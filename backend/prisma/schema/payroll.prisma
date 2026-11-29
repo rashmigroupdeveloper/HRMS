@@ -117,6 +117,10 @@ model PayrollRun {
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   // the people it pays (stage 2)
   employees PayrollRunEmployee[]
+  // stage 7 (arrears): the later runs' arrear lines paying differences of this run's month, and what could not be paid
+  arrearLines     PayrollRunLine[]   @relation("ArrearsOf")
+  arrearNotes     PayrollArrearNote[] @relation("ArrearNotesOfRun")
+  arrearNotesFor  PayrollArrearNote[] @relation("ArrearNotesFor")
   approvalRequest ApprovalRequest? @relation(fields: [approvalRequestId], references: [id], onDelete: Restrict)
   payslipTemplate LetterTemplate?  @relation(fields: [payslipTemplateId], references: [id], onDelete: Restrict)
 
@@ -357,6 +361,18 @@ model PayrollRunLine {
   // wages, the ESI wages, the gross for professional tax, the projected taxable income for TDS - printed on the register
   // and the PF return (ECR); empty for earnings and typed amounts
   base                 Decimal? @db.Decimal(12, 2)
+  // --- Arrears (stage 7, approved by the user 2026-11-28) - an arrear line pays the difference of an earlier approved month
+  // of the same company: that month worked out again from today's records (salary history, attendance, joining / leaving)
+  // against the same month worked out from its OWN saved copy (salary copy + days), both with today's settings - so only
+  // a changed salary, days or dates raise arrears, never a settings edit. All three set together; empty = this month's
+  // own line. amount = arrearsNow - arrearsWas (below zero only on an arrear line - a component down while the month is
+  // up overall; a month lower overall is listed, never deducted - PayrollArrearNote OVERPAID). ---
+  // the earlier run whose month this line pays the difference of
+  arrearsOfRunId       Int?     @map("arrears_of_run_id")
+  // what that month had for the component: worked out again from its own copy, plus arrears paid for it since
+  arrearsWas           Decimal? @map("arrears_was") @db.Decimal(12, 2)
+  // what it comes to from today's records
+  arrearsNow           Decimal? @map("arrears_now") @db.Decimal(12, 2)
   createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   createdById          Int      @map("created_by_id")
   updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -364,9 +380,13 @@ model PayrollRunLine {
 
   runEmployee     PayrollRunEmployee @relation(fields: [payrollRunEmployeeId], references: [id], onDelete: Cascade)
   salaryComponent SalaryComponent    @relation(fields: [salaryComponentId], references: [id], onDelete: Restrict)
+  arrearsOf       PayrollRun?        @relation("ArrearsOf", fields: [arrearsOfRunId], references: [id], onDelete: Restrict)
 
-  @@unique([payrollRunEmployeeId, salaryComponentId])
+  // one line of a person and component for the month itself, one for each earlier month it pays arrears of - two partial
+  // unique indexes in the migration (the month's own lines have no arrears run)
+  @@index([payrollRunEmployeeId, salaryComponentId])
   @@index([salaryComponentId])
+  @@index([arrearsOfRunId])
   @@map("payroll_run_lines")
 }
 
@@ -620,6 +640,9 @@ model PayrollSetting {
   // stage 6 slice 3 (approved by the user 2026-11-28): the daily reminder of a statutory deposit starts this many days
   // before its due date, and goes on until its challan is paid in full (people still left out are not e-mailed)
   depositReminderDays Int     @default(3) @map("deposit_reminder_days") @db.SmallInt
+  // stage 7 (approved by the user 2026-11-28): "Work out pay" looks this many months back for arrears by itself; older
+  // changes are listed for HR (PayrollArrearNote OLDER)
+  arrearsMonths      Int      @default(6) @map("arrears_months") @db.SmallInt
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   createdById        Int      @map("created_by_id")
   updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -903,4 +926,54 @@ model StatutoryDepositGap {
   @@unique([payrollRunEmployeeId, scheme])
   @@index([depositId])
   @@map("statutory_deposit_gaps")
+}
+
+// --- Stage 7, arrears (approved by the user 2026-11-28) ---
+
+// Why an earlier month's arrears are not paid in this run
+enum ArrearNoteReason {
+  // worked out again it comes out lower overall - an overpayment: listed, never deducted (recovery plans come with loans)
+  OVERPAID
+  // in the earlier month but not in this run (left, or moved to another company) - owed, paid by a later run or settlement
+  NOT_IN_THIS_RUN
+  // the earlier month's attendance is open again - its arrears come once it is locked
+  MONTH_OPEN
+  // the earlier run was approved before pay runs saved each line's classification - not worked out again
+  MONTH_UNVERIFIED
+  // working it out again holds (e.g. no salary in force on a day now) - HR looks at it
+  NOT_WORKED_OUT
+  // a salary changed for a month older than the look-back (PayrollSetting.arrearsMonths), or paid before the HRMS
+  OLDER
+
+  @@map("arrear_note_reason")
+}
+
+// What "Work out pay" found but could not pay as arrears in this run, and why - rebuilt each time the run's pay is worked
+// out, like its lines (kept out of the change history, core/audit SKIP_MODELS - approved with the table 2026-11-28). A
+// note about a whole earlier month (MONTH_OPEN, MONTH_UNVERIFIED) has no employee.
+model PayrollArrearNote {
+  id           Int              @id @default(autoincrement())
+  // the run being worked out
+  payrollRunId Int              @map("payroll_run_id")
+  // the person (empty = the whole earlier month)
+  employeeId   Int?             @map("employee_id")
+  // the earlier month; for OLDER the approved month the change starts in (empty = it starts before the company's first
+  // approved run - a month paid before the HRMS)
+  forRunId     Int?             @map("for_run_id")
+  reason       ArrearNoteReason
+  // the overpaid (OVERPAID) or owed (NOT_IN_THIS_RUN) amount of earnings, to the paisa - a salary figure
+  amount       Decimal?         @db.Decimal(12, 2)
+  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById  Int              @map("created_by_id")
+  updatedAt    DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById  Int              @map("updated_by_id")
+
+  run      PayrollRun  @relation("ArrearNotesOfRun", fields: [payrollRunId], references: [id], onDelete: Cascade)
+  forRun   PayrollRun? @relation("ArrearNotesFor", fields: [forRunId], references: [id], onDelete: Restrict)
+  employee Employee?   @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@index([payrollRunId])
+  @@index([forRunId])
+  @@index([employeeId])
+  @@map("payroll_arrear_notes")
 }

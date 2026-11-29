@@ -69,6 +69,8 @@ export const saveSettingsInput = z
     paymentDueDays: z.number().int().min(0).max(60),
     // stage 6 slice 3: reminders of a statutory deposit start this many days before it is due
     depositReminderDays: z.number().int().min(0).max(30),
+    // stage 7: how many months back "Work out pay" looks for arrears by itself
+    arrearsMonths: z.number().int().min(0).max(24),
   })
   .strict()
 

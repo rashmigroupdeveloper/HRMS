@@ -69,6 +69,8 @@ export async function payslipsOf(run: Run, personIds?: number[], db?: DbClient) 
     if (!fact) continue
     const last = person.segments[0]
     const monthlyOf = new Map((last?.lines ?? []).map((l) => [l.salaryComponentId, l.monthlyAmount.toNumber()]))
+    // an arrear line (stage 7) prints as its own row: "Basic - arrears Oct 2026", with no monthly amount
+    const nameOf = (l: (typeof mine)[number]) => (l.arrearsFor ? `${l.component.name} - arrears ${MONTH.format(l.arrearsFor)}` : l.component.name)
     const total = days.get(person.id)
     out.set(person.id, {
       employeeId: person.employeeId,
@@ -97,9 +99,9 @@ export async function payslipsOf(run: Run, personIds?: number[], db?: DbClient) 
         pfNumber: fact.pfNumber,
         esicNumber: fact.esicNumber,
         // the monthly amount of the salary at the period's end - none for a typed input
-        earnings: mine.filter((l) => l.component.kind === 'EARNING').map((l) => ({ name: l.component.name, monthly: monthlyOf.get(l.component.id) ?? null, amount: l.amount })),
+        earnings: mine.filter((l) => l.component.kind === 'EARNING').map((l) => ({ name: nameOf(l), monthly: l.arrearsFor ? null : (monthlyOf.get(l.component.id) ?? null), amount: l.amount })),
         // (a deduction worked out as nothing - e.g. professional tax below the first slab - is not printed)
-        deductions: mine.filter((l) => l.component.kind === 'DEDUCTION' && l.amount !== 0).map((l) => ({ name: l.component.name, amount: l.amount })),
+        deductions: mine.filter((l) => l.component.kind === 'DEDUCTION' && l.amount !== 0).map((l) => ({ name: nameOf(l), amount: l.amount })),
         leave: (leave.get(person.employeeId) ?? []).map(({ name, opening, earned, taken, other, closing }) => ({ name, opening, earned, taken, other, closing })),
         madeOn,
       },

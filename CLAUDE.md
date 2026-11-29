@@ -219,8 +219,9 @@ frontend/src/
   Rows the system rebuilds wholesale from other records are left out (`SKIP_MODELS` in `core/audit/capture.ts`):
   attendance days, a pay run's people / salary copy (payroll stage 2, decided 2026-11-26 - each refresh is recorded
   on the run instead) and a pay run's days and worked-out lines (stage 3, approved 2026-11-27 - its copy of the locked
-  attendance and the amounts worked out from it; each working-out is recorded on the run). People's decisions are never
-  left out; adding a model there needs the user's approval.
+  attendance and the amounts worked out from it; each working-out is recorded on the run) and a run's arrear notes (stage
+  7, approved with the table 2026-11-28 - rebuilt with its pay, like its lines). People's decisions are never left out;
+  adding a model there needs the user's approval.
 - **Stored files - findable without the database** (decided 2026-11-13). Every file in file storage (uploads,
   generated PDFs, images) is named so that, if the database is lost, a person can still tell from the folder and file
   name whose file it is and what it is. The key is `<area>/<owner>/<what>/<date>_<random>.<ext>`:
@@ -378,6 +379,23 @@ frontend/src/
   PF or ESIC; employees see their own months in self-service (Pay & career › Statutory deposits) once the payslips are
   released - "deposited" only when the month's deposit is complete and they are not left out, otherwise pending with why.
   Income tax (TDS) challans come with stage 7.
+  **Stage 7, arrears (built 2026-11-28, `payroll/arrears/`, the run's Arrears tab):** decided by the user - when an approved
+  month changes later, "Work out pay" of the next draft run pays the difference as arrear lines
+  (`PayrollRunLine.arrearsOfRunId / arrearsWas / arrearsNow`, marked with their month - "Basic - arrears Oct 2026"); the
+  approved month never changes. Only a changed salary, days or joining / leaving dates raise arrears, never a settings edit:
+  each approved month within `PayrollSetting.arrearsMonths` (default 6) is worked out twice with today's settings - from its
+  own saved copy and from today's records - and only the difference is paid: the arrear earnings other runs already have for
+  the month count as its own, and each side's deductions are worked out on its earnings, so the statutory amounts follow only
+  the new difference in wages, never a rate edited since. PF, ESIC (that month's coverage), professional tax and LWF follow
+  by that month's rules - with the month's own work location and employment type; a reshuffle with the month up overall pays
+  its statutory difference, below zero too (chosen while building, left to what is best by the user 2026-11-28); income tax
+  is never carried back (this month's TDS counts arrears as one-off income). An overpaid month is listed, never deducted
+  (recovery plans come with loans); a person no longer in the run, a month whose attendance is open again (its arrears wait -
+  the run can still be sent), a month approved before the line classifications and salary changes older than the look-back
+  (each listed once, in the run after the change; with no month when it starts before the company's first approved run) are
+  listed too (`PayrollArrearNote`). A late incentive for a past
+  month is typed as this month's input. Next in stage 7: run kinds (when a part needs them), a simple settlement in payroll
+  (the exit module feeds it later), loans and advances (HR's lending policy first), the tax year, the cut-over.
   **Decided for stage 2 (the user, 2026-11-26):** monthly inputs are entered and changed only by someone with Payroll
   Edit covering the whole company - a plant-level HR person sends their figures to them; salary amounts inside a run
   (the salary copy and its lines) are shown only to a viewer who also has `SALARY` View covering the whole company

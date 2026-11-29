@@ -530,6 +530,17 @@ export function listSalaryAccounts(employeeIds: number[], db: DbClient = prisma)
   })
 }
 
+// These employees' salary rows in force from before `effectiveBefore` that were added or corrected after `changedAfter`,
+// the earliest first (payroll stage 7: a salary changed for a month older than the arrears look-back is listed for HR)
+// data access: the people of one pay run - the payroll service found the run with whole-company Payroll scope first
+export function listSalaryChanges(employeeIds: number[], effectiveBefore: Date, changedAfter: Date, db: DbClient = prisma) {
+  return db.employeeSalary.findMany({
+    where: { employeeId: { in: employeeIds }, effectiveFrom: { lt: effectiveBefore }, updatedAt: { gt: changedAfter } },
+    orderBy: { effectiveFrom: 'asc' },
+    select: { employeeId: true, effectiveFrom: true, updatedAt: true },
+  })
+}
+
 // Each of these employees' PF UAN and ESIC insurance number as they are now (payroll stage 6 slice 3: who can go into a PF
 // or ESIC return)
 // data access: the people of an approved run - the payroll service checked Statutory deposits over their whole company first

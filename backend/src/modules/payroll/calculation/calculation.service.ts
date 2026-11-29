@@ -5,6 +5,8 @@ import { employeesService } from '#modules/employees'
 import { salaryComponentsService, workLocationsService } from '#modules/organization'
 import { toPaise } from '#shared/utils/money'
 import * as payrollRepository from '../payroll.repository.js'
+import * as arrearsRepository from '../arrears/arrears.repository.js'
+import * as arrearsService from '../arrears/arrears.service.js'
 import * as daysService from '../days/days.service.js'
 import * as deductionsRepository from '../deductions/deductions.repository.js'
 import * as deductionsService from '../deductions/deductions.service.js'
@@ -19,7 +21,8 @@ import type { ComputeInput } from './calculation.schema.js'
 // deducted, what the company pays on top. "Work out pay" takes the days from the locked attendance (payroll/days), works
 // the earnings out from them (below) and the deductions from the earnings (payroll/deductions) in one step; the results
 // (PayrollRunLine) and why anyone is held (PayrollRunEmployee.heldFor) are rebuilt each time, the run records who and
-// when (computedAt / ById).
+// when (computedAt / ById). Stage 7: the same step pays the arrears of earlier approved months (payroll/arrears) as lines
+// of their own, and lists what it cannot pay (PayrollArrearNote).
 
 // --- The rule (pure - unit tested). Decided by the user 2026-11-27, to be checked against a greytHR salary register in
 // the parallel run (BACKLOG item 31); if the register shows another divisor or rounding, it changes here only. ---
@@ -94,7 +97,7 @@ export async function compute(viewer: CurrentUser, { runId, expectedComputedAt }
 // Works out a draft run's pay inside the caller's transaction - "Work out pay", and "Send for approval" just before it
 // sends (payroll stage 5: what is approved is worked out from the records as they are then). The caller has checked the
 // run is a draft the viewer may change.
-export async function workOutRun(run: { id: number; payMonth: Date; attendanceFrom: Date; attendanceTo: Date }, actorId: ActorId, tx: DbClient) {
+export async function workOutRun(run: { id: number; company: { id: number }; payMonth: Date; attendanceFrom: Date; attendanceTo: Date }, actorId: ActorId, tx: DbClient) {
   const rows = await daysService.takeDays(run, actorId, tx)
   const { from, to } = peopleService.payPeriodOf(run)
   const periodDays = peopleService.daysIn(from, to)
@@ -138,6 +141,14 @@ export async function workOutRun(run: { id: number; payMonth: Date; attendanceFr
     months.set(key, month)
   }
   const context: deductionsService.Context = { from, to, payMonth: run.payMonth, settings, components: componentInfo, roleComponent }
+  // stage 7: the arrears of earlier approved months - worked out first, as this month's TDS and limit count them
+  const arrears = await arrearsService.workOutArrears(
+    run,
+    people.map((p) => ({ id: p.id, employeeId: p.employeeId })),
+    { components: new Map(components.map((c) => [c.id, c])), componentInfo, roleComponent, settings, stateOf },
+    { workOutPay },
+    tx,
+  )
 
   const lines: calculationRepository.LineRow[] = []
   const held: { id: number; heldFor: PayHold[]; heldNote: string | null }[] = []
@@ -172,6 +183,7 @@ export async function workOutRun(run: { id: number; payMonth: Date; attendanceFr
         salaries: fact.salaries,
         opening: openingOf.get(person.employeeId) ?? null,
         earlier: earlierOf.get(person.employeeId) ?? new Map(),
+        ...(arrears.perPerson.has(person.id) && { arrears: arrears.perPerson.get(person.id)! }),
       },
       context,
     )
@@ -183,9 +195,22 @@ export async function workOutRun(run: { id: number; payMonth: Date; attendanceFr
     }
     for (const line of deductions.lines) lines.push({ payrollRunEmployeeId: person.id, ...line, ...snapshot(line.salaryComponentId) })
   }
+  // the arrears of everyone whose pay is worked out (a held person's come once they are not held)
+  const heldIds = new Set(held.map((h) => h.id))
+  lines.push(...arrears.lines.filter((l) => !heldIds.has(l.payrollRunEmployeeId)))
   await calculationRepository.replaceLines(run.id, lines, actorId, tx)
+  await arrearsRepository.replaceNotes(run.id, arrears.notes, actorId, tx)
   await calculationRepository.writeHolds(run.id, held, actorId, tx)
   await payrollRepository.markComputed(run.id, actorId, tx)
   const has = (payClass: PayClass) => new Set(rows.filter((r) => r.firstHalf === payClass || r.secondHalf === payClass).map((r) => r.payrollRunEmployeeId)).size
-  return { people: people.length, days: rows.length, peopleWithUnpaidDays: has('UNPAID'), peopleWithUnclearDays: has('UNCLEAR'), peopleHeld: held.length }
+  return {
+    people: people.length,
+    days: rows.length,
+    peopleWithUnpaidDays: has('UNPAID'),
+    peopleWithUnclearDays: has('UNCLEAR'),
+    peopleHeld: held.length,
+    // stage 7: how many people get arrears, and how many notes list what is not paid
+    peopleWithArrears: new Set(arrears.lines.filter((l) => !heldIds.has(l.payrollRunEmployeeId)).map((l) => l.payrollRunEmployeeId)).size,
+    arrearNotes: arrears.notes.length,
+  }
 }

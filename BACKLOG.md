@@ -22,8 +22,9 @@ one at a time, each planned with the user before it is built (the old HRMS is in
 4. **Payroll** - the month-end salary from attendance and leave - **in progress: stages 1 (draft runs) and 2 (people,
    salary copy, inputs) built 2026-11-26; stages 3 (the days and the earnings), 4 (deductions and net pay) and 5
    (approval and finalising) built 2026-11-27; stage 6 slice 1 (salary register, payslips) built 2026-11-27, slice 2
-   (salary payments) and slice 3 (statutory deposits) 2026-11-28; next stage 7 (arrears, loans, leaving, tax year) - the
-   bank file, SAP entry and PF / ESIC upload files wait for finance's sample files**
+   (salary payments) and slice 3 (statutory deposits) 2026-11-28; stage 7 started with arrears 2026-11-28 - next a simple
+   settlement, loans, the tax year, the cut-over; the bank file, SAP entry and PF / ESIC upload files wait for finance's
+   sample files**
 5. **Probation / confirmation** - intern -> probation, probation -> confirmed, with or without a salary hike
 6. **Promotion and increments** - a promotion with a hike, or a hike alone (salary revisions) - **done through job
    changes and the approval service (2026-11-20)**; what is left is item 24
@@ -1044,6 +1045,46 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     aggregate in the code - a list of every month would otherwise read every person's lines); a paid return / challan can
     still be corrected or removed (each change kept in the change history); a supplementary return takes people in when it
     is recorded (or later, "Taken in by…").
+- **Stage 7 started 2026-11-28 - decided by the user:** arrears first; run kinds (supplementary, settlement, bonus - the
+  "one run per company and month" rule widened to "one regular run") when a part first needs them; a simple settlement in
+  payroll first (the leaving date HR records; notice and clearance entered on the settlement - the exit module feeds it
+  later); loans and advances planned into stage 7 (HR's lending-policy questions first - the DEFERRED entry below).
+- **Stage 7, arrears - built 2026-11-28** (the user approved: `PayrollRunLine.arrearsOfRunId / arrearsWas / arrearsNow`;
+  `PayrollArrearNote` - rebuilt with the pay, out of the change history; `PayrollSetting.arrearsMonths`). "Work out pay"
+  pays the difference of each approved month within the look-back, worked out twice with today's settings (its own saved copy
+  against today's salary history, attendance and dates); the Arrears tab of a run; "<component> - arrears <month>" on the
+  payslip, arrears columns in the register; arrears count in the net, payments, deposits and this month's TDS (one-off).
+  **Decided by the user 2026-11-28:** only salary, days and joining / leaving raise arrears (settings corrections are HR's
+  and the CA's); 6 months back (a setting); an overpaid month is listed, never deducted; an open month's arrears wait and the
+  run can still be sent; the notes kept out of the change history like the lines. **Chosen while building, left to "what is
+  best for the overall system" by the user (2026-11-28):** a past month keeps its own work location, employment type and
+  ESIC coverage; a reshuffle with the month up overall pays its statutory difference (below zero too); the arrear earnings
+  already paid for a month count as its own and the deductions are worked out again on them (so a rate edited after earlier
+  arrears never raises any, and the PF / ESI wages of a second arrear are only its own); an older change is listed once, in
+  the run after it (since the last approved run was last worked out), with no month when it starts before the company's
+  first approved run.
+  **Still open:**
+  - [ ] Settings corrections (a rate or component tick fixed later, "PF applicable" turned on for past months, PF that should
+    have been deducted) - HR and the CA decide; the EPF rule lets the employee's share come only from that period's wages.
+  - [ ] Recovering an overpaid month - with the recovery plans (loans and advances).
+  - [ ] Arrears of a person no longer in the run (left, moved company) - paid by the settlement (next) or a supplementary
+    run (run kinds); until then listed every time the pay is worked out.
+  - [ ] Months paid by greytHR cannot be worked out again (no run) - changes for them are listed as older; their arrears are
+    typed as inputs or come with the cut-over's imported history.
+  - [ ] A work location or employment type changed later for a past month does not raise arrears (the month's own are used);
+    neither does a component's PF / ESI / taxable tick.
+  - [ ] A component's "paid in full" tick (`cutForUnpaidDays`) changed after arrears were paid for a month with unpaid days
+    moves that month's earnings a little (the arrears already paid went by the old tick) - exact only with a copy of what each
+    arrear was worked out from (a table of its own - propose to the user if it ever matters). A salary row deleted for a
+    month older than the look-back is not listed (only added or corrected rows are). The very first run of a company lists
+    no older changes (there is no approved run to count from) - the cut-over handles the months before.
+  - [ ] Ask finance (with the ECR / ESIC samples): an arrear line below zero (a reshuffle moving pay out of Basic - PF and
+    PF wages come back negative) nets into the month's PF / ESIC totals and the person's figures; how the return wants it
+    (netted in the month, or a supplementary return) is theirs to say.
+  - Timing (measured 2026-11-28 with 2,500 made-up people, about the largest company): "Work out pay" 17 s with no approved
+    month before it, 25 s with six in the look-back and nothing changed, 24 s with 100 back-dated raises, 26 s with a month
+    locked again (everyone of it worked out again) - inside the step's 120-second limit.
+  - [ ] A much larger company, or a longer look-back, may need arrears as a step of their own.
 - [ ] Remaining pay-run lifecycle: lock inputs before the month's cut-off; the books checks that close a month (net pay =
   paid + owed; deducted = filed = paid - the statutory part is shown on Statutory deposits, stage 6 slice 3, 2026-11-28).
 - [ ] Employee run inputs: uploads, calculated items and backdated salary arrears (typed one-off earnings / deductions
@@ -1067,7 +1108,7 @@ snapshots and monthly inputs; (3) locked attendance, payable days/LOP and gross 
 net and rounding; (5) review/approval/reconciliation/finalization; (6) registers/payslips/bank/payment; (7) arrears, loans,
 F&F, annual/tax outputs and parallel-run cutover. Propose each later model/field before adding it. Stages 1-5 are built
 (2026-11-27), stage 6 slice 1 (register, payslips, 2026-11-27), slice 2 (salary payments) and slice 3 (statutory deposits)
-2026-11-28; stage 7 is next.
+2026-11-28; stage 7 started with arrears (2026-11-28).
 
 **Important differences from main:** new has group-wide attendance locks and two-half attendance facts. Main's
 company locks, SQL triggers, separate approval lifecycle, rupee rounding and post-cutoff assumed-presence policy are
@@ -1154,10 +1195,11 @@ See items 12, 13, 18 and 27.
   profile editing remains HR-only. The earlier submission exclusion no longer applies to these named flows.
 - **PRESENT:** employee import/update/history/error files, punch upload and opening leave-balance import.
 
-#### Loans and advances — DEFERRED
+#### Loans and advances — planned in payroll stage 7 (the user, 2026-11-28; was DEFERRED)
 
-**Reference:** `backend/src/modules/loans/`; payroll Loans page. **Why waiting:** depends on payroll and approved lending policy.
-**Needs:** eligibility, limits, interest, repayment and approval rules.
+**Reference:** `backend/src/modules/loans/`; payroll Loans page. **Why waiting:** HR's lending policy comes first - its
+questions are asked before any table is proposed. **Needs:** eligibility, limits, interest, repayment and approval rules; the
+recovery of an overpaid month (stage 7 arrears) comes with the recovery plans here.
 
 - [ ] Application/approval, eligibility and amortization preview, immutable posting ledger, payroll repayment,
   perquisite valuation and legacy SAP/greytHR loan import/reconciliation.

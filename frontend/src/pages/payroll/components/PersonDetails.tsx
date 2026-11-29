@@ -48,7 +48,15 @@ export function DayStrip({ days }: { days: Day[] }) {
   )
 }
 
-type PayLine = { component: { id: number; name: string; kind: string; cutForUnpaidDays: boolean }; amount: number; base: number | null; fromInput: boolean }
+type PayLine = {
+  component: { id: number; name: string; kind: string; cutForUnpaidDays: boolean }
+  amount: number
+  base: number | null
+  fromInput: boolean
+  // stage 7: an arrear line - the earlier month it pays the difference of, what that month had and what it comes to
+  arrears: { forRunId: number; payMonth: Date; was: number; now: number } | null
+}
+const ARREAR_MONTH = new Intl.DateTimeFormat('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' })
 
 // A group of a person's pay lines - each with what it was worked out on ("on 15,000": the PF / ESI wages, the gross) -
 // and their total
@@ -62,9 +70,14 @@ function PayLines({ title, lines, note, total, muted = false }: { title: string;
             {lines.map((l) => {
               const hint = note(l)
               return (
-                <tr key={l.component.id}>
+                <tr key={`${l.component.id}-${l.arrears?.forRunId ?? 0}`}>
                   <td className="py-0.5">
                     {l.component.name}
+                    {l.arrears && (
+                      <span className="text-[11px] text-muted-foreground" title={`It had ${formatMoney(l.arrears.was, 'INR')}; it comes to ${formatMoney(l.arrears.now, 'INR')}`}>
+                        {' '}- arrears {ARREAR_MONTH.format(l.arrears.payMonth)}
+                      </span>
+                    )}
                     {hint && <span className="text-[11px] text-muted-foreground"> ({hint})</span>}
                     {l.base !== null && <span className="text-[11px] text-muted-foreground"> on {formatMoney(l.base, 'INR')}</span>}
                   </td>

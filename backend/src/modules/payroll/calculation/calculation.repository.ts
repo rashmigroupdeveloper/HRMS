@@ -4,7 +4,19 @@ import { prisma, createdBy, updatedBy, type ActorId, type DbClient, type PayHold
 // a person of the run: the service has already found the run with whole-company Payroll scope, so these rows are reached
 // only through it.
 
-export type LineRow = { payrollRunEmployeeId: number; salaryComponentId: number; amount: number; base: number | null; kind: SalaryComponentKind; statutoryRole: StatutoryRole | null; stateCode: string | null }
+export type LineRow = {
+  payrollRunEmployeeId: number
+  salaryComponentId: number
+  amount: number
+  base: number | null
+  kind: SalaryComponentKind
+  statutoryRole: StatutoryRole | null
+  stateCode: string | null
+  // stage 7: an arrear line - the earlier run whose month it pays the difference of, what the month had, what it comes to
+  arrearsOfRunId?: number
+  arrearsWas?: number
+  arrearsNow?: number
+}
 
 // a line is nine supplied values - well under the database's limit of 65,535 values in one statement
 const BATCH = 5000
@@ -50,6 +62,8 @@ export type PaySource = Awaited<ReturnType<typeof listPaySources>>[number]
 // again)
 export async function clearLines(payrollRunId: number, actorId: ActorId, db: DbClient) {
   await db.payrollRunLine.deleteMany({ where: { runEmployee: { payrollRunId } } })
+  // (and the arrears it could not pay - stage 7: worked out again with the pay)
+  await db.payrollArrearNote.deleteMany({ where: { payrollRunId } })
   await db.payrollRunEmployee.updateMany({ where: { payrollRunId, NOT: { heldFor: { isEmpty: true } } }, data: { heldFor: [], heldNote: null, ...updatedBy(actorId) } })
 }
 
@@ -97,14 +111,31 @@ export async function peopleWithRole(payrollRunId: number, role: StatutoryRole, 
   return new Set(rows.map((r) => r.payrollRunEmployeeId))
 }
 
-// What was worked out for one person, in the order of the payslip
+// What was worked out for one person, in the order of the payslip - the month's own lines first, then the arrears of earlier
+// months (stage 7) with the month, what it had and what it comes to
 export async function listPersonLines(payrollRunEmployeeId: number, db: DbClient = prisma) {
   const rows = await db.payrollRunLine.findMany({
     where: { payrollRunEmployeeId },
-    orderBy: [{ salaryComponent: { displayOrder: 'asc' } }, { salaryComponent: { name: 'asc' } }],
-    select: { amount: true, base: true, kind: true, statutoryRole: true, stateCode: true, salaryComponent: { select: { id: true, name: true, code: true, enteredMonthly: true, cutForUnpaidDays: true } } },
+    orderBy: [{ arrearsOfRunId: { sort: 'asc', nulls: 'first' } }, { salaryComponent: { displayOrder: 'asc' } }, { salaryComponent: { name: 'asc' } }],
+    select: {
+      amount: true,
+      base: true,
+      kind: true,
+      statutoryRole: true,
+      stateCode: true,
+      arrearsWas: true,
+      arrearsNow: true,
+      arrearsOf: { select: { id: true, payMonth: true } },
+      salaryComponent: { select: { id: true, name: true, code: true, enteredMonthly: true, cutForUnpaidDays: true } },
+    },
   })
-  return rows.map((r) => ({ component: { ...r.salaryComponent, kind: r.kind, statutoryRole: r.statutoryRole }, stateCode: r.stateCode, amount: r.amount.toNumber(), base: r.base?.toNumber() ?? null }))
+  return rows.map((r) => ({
+    component: { ...r.salaryComponent, kind: r.kind, statutoryRole: r.statutoryRole },
+    stateCode: r.stateCode,
+    amount: r.amount.toNumber(),
+    base: r.base?.toNumber() ?? null,
+    arrears: r.arrearsOf ? { forRunId: r.arrearsOf.id, payMonth: r.arrearsOf.payMonth, was: r.arrearsWas!.toNumber(), now: r.arrearsNow!.toNumber() } : null,
+  }))
 }
 
 // data access: one run or explicit people already checked by its Payroll / Payroll payments service; the background job

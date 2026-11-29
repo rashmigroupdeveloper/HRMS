@@ -28,17 +28,18 @@ export async function listUnverifiedRuns(runIds: number[], db: DbClient = prisma
 }
 
 // The statutory amounts of these runs added up per run, SAVED statutory role and SAVED State (the State the run charged
-// professional tax and LWF by): how many people, the amount and what it was worked out on. One query in the database - a
+// professional tax and LWF by): how many people, the amount and what it was worked out on - the arrears of earlier months
+// paid with a run (stage 7) included, as they are deposited with its challans. One query in the database - a
 // list of every month would otherwise read every person's lines.
 // data access: runs the service found with whole-company Statutory deposits scope (or the reminder job's own read)
 export async function sumStatutory(runIds: number[], db: DbClient = prisma) {
   if (!runIds.length) return []
   const rows = await db.$queryRaw<{ runId: number; role: StatutoryRole; stateCode: string | null; people: number; amount: string; base: string | null }[]>`
     SELECT e.payroll_run_id AS "runId", l.statutory_role::text AS "role", l.state_code AS "stateCode",
-           COUNT(*)::int AS "people", SUM(l.amount)::text AS "amount", SUM(l.base)::text AS "base"
+           COUNT(DISTINCT e.id)::int AS "people", SUM(l.amount)::text AS "amount", SUM(l.base)::text AS "base"
     FROM payroll_run_lines l
     JOIN payroll_run_employees e ON e.id = l.payroll_run_employee_id
-    WHERE e.payroll_run_id = ANY(${runIds}::int[]) AND l.statutory_role IS NOT NULL AND l.amount > 0
+    WHERE e.payroll_run_id = ANY(${runIds}::int[]) AND l.statutory_role IS NOT NULL AND l.amount <> 0
     GROUP BY e.payroll_run_id, l.statutory_role, l.state_code`
   return rows.map((r) => ({ ...r, amount: Number(r.amount), base: r.base === null ? null : Number(r.base) }))
 }

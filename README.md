@@ -116,7 +116,8 @@ HRMS_NEW/
 │     │  │                      register/ (the salary register, Excel), payslips/ (release, make, download;
 │     │  │                      one's own) + payroll.jobs.ts (makes the released payslips, reminds of deposits),
 │     │  │                      payments/ (batches, holds, what is owed), deposits/ (PF, ESIC, PT and LWF
-│     │  │                      due, returns and challans, people left out)
+│     │  │                      due, returns and challans, people left out), arrears/ (differences of earlier
+│     │  │                      approved months, worked out with the pay)
 │     │  ├─ daily-movement-reports/ group-wide email schedule and HR Head role settings; delivery follows later
 │     │  └─ employees/          directory (+ Excel export), profile, "Add employee" / "Edit details", reporting manager,
 │     │     │                           creating the employee on the joining day, codes from the company's series
@@ -463,6 +464,13 @@ statutory files follow the staged plan in BACKLOG.md, with each new model/field 
 migration. Apply the migrations with `npm run db:migrate` (stage 2: `payroll_stage2_people_inputs`; stage 3:
 `payroll_stage3_days`, `payroll_stage3_amounts`; stage 4: `payroll_stage4_deductions`; stage 5: `payroll_stage5_approval`;
 stage 6: `payroll_stage6_payslips`, `payroll_stage6_payments`, `payroll_line_classifications`, `payroll_stage6_deposits`).
+
+**Stage 7, arrears (2026-11-28):** apply `payroll_stage7_arrears` with `npm run db:migrate`. When a salary revision is
+approved with an earlier date, attendance or leave is corrected after a month was approved, or a joining / leaving date
+is corrected, **Work out pay** on the next draft run pays the difference as arrears - see the run's **Arrears** tab (what
+each month had, what it comes to, the difference) and "Basic - arrears Oct 2026" on the payslip. It looks 6 months back
+(**Arrears look-back** on Payroll › Statutory settings › Run settings). An overpaid month, someone who left, a month whose
+attendance is open again and older changes are listed there, never paid or deducted by themselves.
 
 ### Payroll classification snapshots (2026-11-28)
 

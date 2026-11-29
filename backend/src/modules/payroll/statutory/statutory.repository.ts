@@ -10,12 +10,12 @@ const num = (d: { toNumber(): number }) => d.toNumber()
 export function findPayrollSetting(db: DbClient = prisma) {
   return db.payrollSetting.findUnique({
     where: { id: 1 },
-    select: { tdsCountsDraftRuns: true, bigChangePercent: true, epsAgeSoonMonths: true, paymentDueDays: true, depositReminderDays: true, updatedAt: true, updatedById: true },
+    select: { tdsCountsDraftRuns: true, bigChangePercent: true, epsAgeSoonMonths: true, paymentDueDays: true, depositReminderDays: true, arrearsMonths: true, updatedAt: true, updatedById: true },
   })
 }
 
 export function savePayrollSetting(
-  data: { tdsCountsDraftRuns: boolean; bigChangePercent: number; epsAgeSoonMonths: number; paymentDueDays: number; depositReminderDays: number },
+  data: { tdsCountsDraftRuns: boolean; bigChangePercent: number; epsAgeSoonMonths: number; paymentDueDays: number; depositReminderDays: number; arrearsMonths: number },
   actorId: ActorId,
   db: DbClient = prisma,
 ) {

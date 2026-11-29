@@ -42,9 +42,14 @@ export async function exportRegister(viewer: CurrentUser, { runId }: RegisterInp
   const lines = peopleService.classifiedLines(rawLines)
   const person = await employeesService.lookupPeople(people.map((p) => p.employeeId))
 
-  // the components worked out, earnings first, then deductions and what the company pays on top - each in the payslip's order
-  const components = [...new Map(lines.map((l) => [l.component.id, l.component])).values()].sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind])
-  const amountOf = new Map(lines.map((l) => [`${l.personId}:${l.component.id}`, l.amount]))
+  // the components worked out, earnings first, then deductions and what the company pays on top - each in the payslip's
+  // order; the arrears of earlier months (stage 7) in a column of their own per component, all the months added up
+  const keyOf = (l: (typeof lines)[number]) => (l.arrearsFor ? `${l.component.id}:arrears` : String(l.component.id))
+  const components = [...new Map(lines.map((l) => [keyOf(l), { id: keyOf(l), name: l.arrearsFor ? `${l.component.name} - arrears` : l.component.name, kind: l.component.kind as keyof typeof KIND_ORDER }])).values()].sort(
+    (a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind],
+  )
+  const amountOf = new Map<string, number>()
+  for (const l of lines) amountOf.set(`${l.personId}:${keyOf(l)}`, sum([amountOf.get(`${l.personId}:${keyOf(l)}`) ?? 0, l.amount]))
   const amountsOf = (personId: number, kind: keyof typeof KIND_ORDER) => components.filter((c) => c.kind === kind).map((c) => amountOf.get(`${personId}:${c.id}`) ?? 0)
   const rows = people.map((p) => {
     const last = p.segments[0]

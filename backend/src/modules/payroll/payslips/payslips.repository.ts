@@ -31,15 +31,16 @@ export function listPeople(payrollRunId: number, personIds: number[] | undefined
   })
 }
 
-// What was worked out for these people of the run (or all of them), in the payslip's order
+// What was worked out for these people of the run (or all of them), in the payslip's order - the month's own lines first,
+// then the arrears of earlier months (stage 7), each with the pay month it is for
 // data access: rows of one run the service found with whole-company Payroll scope (or a released run, for the job)
 export async function listLines(payrollRunId: number, personIds: number[] | undefined, db: DbClient = prisma) {
   const rows = await db.payrollRunLine.findMany({
     where: { runEmployee: { payrollRunId, ...(personIds && { id: { in: personIds } }) } },
-    orderBy: [{ salaryComponent: { displayOrder: 'asc' } }, { salaryComponent: { name: 'asc' } }],
-    select: { payrollRunEmployeeId: true, amount: true, kind: true, salaryComponent: { select: { id: true, name: true } } },
+    orderBy: [{ arrearsOfRunId: { sort: 'asc', nulls: 'first' } }, { salaryComponent: { displayOrder: 'asc' } }, { salaryComponent: { name: 'asc' } }],
+    select: { payrollRunEmployeeId: true, amount: true, kind: true, salaryComponent: { select: { id: true, name: true } }, arrearsOf: { select: { payMonth: true } } },
   })
-  return rows.map((r) => ({ personId: r.payrollRunEmployeeId, amount: r.amount.toNumber(), component: { ...r.salaryComponent, kind: r.kind } }))
+  return rows.map((r) => ({ personId: r.payrollRunEmployeeId, amount: r.amount.toNumber(), component: { ...r.salaryComponent, kind: r.kind }, arrearsFor: r.arrearsOf?.payMonth ?? null }))
 }
 
 // Releases the run's payslips with this template - only a final run not released yet: false when someone released it a

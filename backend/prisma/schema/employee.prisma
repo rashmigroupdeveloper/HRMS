@@ -149,6 +149,8 @@ model Employee {
   payrollRuns       PayrollRunEmployee[]
   // income tax paid earlier in a tax year outside this system (payroll stage 4)
   taxOpeningBalances TaxOpeningBalance[]
+  // arrears of earlier months not paid in a run, and why (payroll stage 7)
+  payrollArrearNotes PayrollArrearNote[]
   // Letters issued to the employee (appointment, confirmation, experience, relieving - letters.prisma)
   letters           EmployeeLetter[]
   // The tasks other teams do when the employee joins (onboarding.prisma)

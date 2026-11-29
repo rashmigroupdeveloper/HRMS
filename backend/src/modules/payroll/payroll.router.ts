@@ -11,6 +11,7 @@ import { payslipsRouter } from './payslips/payslips.router.js'
 import { registerRouter } from './register/register.router.js'
 import { paymentsRouter } from './payments/payments.router.js'
 import { depositsRouter } from './deposits/deposits.router.js'
+import { arrearsRouter } from './arrears/arrears.router.js'
 
 export const payrollRouter = {
   setup: accessProcedure('PAYROLL', 'READ').input(setupInput).handler(({ context, input }) => payrollService.getSetup(context.user, input)),
@@ -36,4 +37,6 @@ export const payrollRouter = {
   payments: paymentsRouter,
   // stage 6 slice 3: what the approved runs must deposit to PF, ESIC, professional tax and LWF ("Statutory deposits" area)
   deposits: depositsRouter,
+  // stage 7: arrears of earlier approved months, worked out with the run's pay
+  arrears: arrearsRouter,
 }

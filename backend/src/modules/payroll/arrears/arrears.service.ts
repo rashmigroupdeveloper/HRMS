@@ -1,0 +1,340 @@
+import type { DbClient, PayClass, PayHold, SalaryComponentKind, StatutoryRole } from '#core/db/prisma'
+import type { CurrentUser } from '#core/rpc/procedures'
+import { attendanceService } from '#modules/attendance'
+import { employeesService } from '#modules/employees'
+import { fromPaise, toPaise } from '#shared/utils/money'
+import * as calculationRepository from '../calculation/calculation.repository.js'
+import type { LineRow, PaySource } from '../calculation/calculation.repository.js'
+import * as daysService from '../days/days.service.js'
+import * as deductionsService from '../deductions/deductions.service.js'
+import type { ComponentInfo } from '../deductions/deductions.service.js'
+import * as peopleService from '../people/people.service.js'
+import * as statutoryService from '../statutory/statutory.service.js'
+import type { Settings } from '../statutory/statutory.service.js'
+import * as arrearsRepository from './arrears.repository.js'
+import type { NoteRow } from './arrears.repository.js'
+
+// Payroll stage 7, arrears (approved by the user 2026-11-28). When a month already approved changes later - a salary
+// revision approved with an earlier date, attendance or leave corrected after the lock, a joining or leaving date
+// corrected - "Work out pay" of the next draft run pays the difference, line by line, marked with its month; the approved
+// month itself never changes. How (the user's decisions of 2026-11-28):
+// - Each approved month of the same company within the look-back (PayrollSetting.arrearsMonths, default 6) is worked out
+//   twice with TODAY's settings: from its own saved copy (salary copy, days, inputs) and from today's records (salary
+//   history, attendance, joining / leaving). The arrear earnings other runs already have for the month count as its own
+//   earnings, and each side's deductions are worked out on its earnings - so the arrear is the difference less what is
+//   already paid, its PF / ESIC follows only the new difference in wages, and only a changed salary, days or dates raise
+//   arrears: a settings edit (a rate, "PF applicable", most component ticks) never does, as both sides use the same
+//   settings; the person's work location and employment type are the month's own. (Not covered: a component's "paid in
+//   full" tick changed after arrears were paid for a month with unpaid days - BACKLOG item 31.)
+// - Only people whose salary copy or dates differ, or with arrears already paid for the month - or everyone, when the
+//   month's attendance was locked again after it was approved - are worked out again (comparing first keeps "Work out pay"
+//   fast).
+// - PF, ESIC (by the coverage the month had), professional tax and LWF are worked out by that month's rules on both
+//   sides; income tax is never carried back - this month's TDS counts the arrears as one-off income.
+// - A month that comes out lower overall is an overpayment: listed (OVERPAID), never deducted. People not in this run
+//   (left, moved) are listed (NOT_IN_THIS_RUN); so are a month whose attendance is open again (MONTH_OPEN - its arrears
+//   wait, the run can still be sent), a month approved before the line classifications (MONTH_UNVERIFIED), a person the
+//   month cannot be worked out again for (NOT_WORKED_OUT) and salary changes older than the look-back (OLDER - with no
+//   month when the change starts before the company's first approved run).
+
+type Day = { date: Date; firstHalf: PayClass; secondHalf: PayClass }
+type Pay = { heldFor: PayHold[]; lines: { salaryComponentId: number; amount: number }[] }
+// "Work out pay"'s earnings rule, passed in (it lives in payroll/calculation, which calls this)
+export type Engine = { workOutPay: (person: PaySource, days: Day[], periodDays: number) => Pay }
+export type Component = { id: number; kind: SalaryComponentKind; cutForUnpaidDays: boolean }
+// what "Work out pay" has loaded already: the components, the statutory settings, the work locations' States
+export type Shared = {
+  components: Map<number, Component>
+  componentInfo: Map<number, ComponentInfo>
+  roleComponent: Map<StatutoryRole, number>
+  settings: Settings
+  stateOf: Map<number, string | null>
+}
+export type ArrearLine = LineRow & { arrearsOfRunId: number; arrearsWas: number; arrearsNow: number }
+// the arrears paid with this month, per person of the run (rupees): taxable earnings, earnings, employee's deductions
+export type PersonArrears = { taxable: number; earned: number; deducted: number }
+
+const addMonths = (month: Date, n: number) => new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + n, 1))
+
+// --- The rule (pure - unit tested) ---
+
+// One person's arrears of one month: per component, what the month had and what it comes to now (only the ones that
+// differ), and how much the earnings moved - below zero is an overpayment (listed, never deducted)
+export function differenceOf(was: Map<number, number>, now: Map<number, number>, kindOf: (componentId: number) => SalaryComponentKind | undefined) {
+  const lines: { salaryComponentId: number; was: number; now: number; amount: number }[] = []
+  let earnings = 0
+  for (const id of new Set([...was.keys(), ...now.keys()])) {
+    const w = toPaise(was.get(id) ?? 0)
+    const n = toPaise(now.get(id) ?? 0)
+    if (w === n) continue
+    lines.push({ salaryComponentId: id, was: fromPaise(w), now: fromPaise(n), amount: fromPaise(n - w) })
+    if (kindOf(id) === 'EARNING') earnings += n - w
+  }
+  return { lines, earnings: fromPaise(earnings), overpaid: earnings < 0 }
+}
+
+// What decides a month's pay in a salary copy: the stretches' dates, the salary and its lines (the job's other details -
+// plant, department - only split it)
+export function salaryKey(segments: { fromDate: Date; toDate: Date; annualCtc: number | null; currency: string | null; lines: { salaryComponentId: number; monthlyAmount: number }[] }[]) {
+  return JSON.stringify(
+    segments.map((s) => [s.fromDate.getTime(), s.toDate.getTime(), s.annualCtc, s.currency, [...s.lines].sort((a, b) => a.salaryComponentId - b.salaryComponentId).map((l) => [l.salaryComponentId, toPaise(l.monthlyAmount)])]),
+  )
+}
+
+// amounts by component, paise added up
+function byComponent(...lists: { salaryComponentId: number; amount: number }[][]) {
+  const paise = new Map<number, number>()
+  for (const list of lists) for (const l of list) paise.set(l.salaryComponentId, (paise.get(l.salaryComponentId) ?? 0) + toPaise(l.amount))
+  return new Map([...paise].map(([id, p]) => [id, fromPaise(p)]))
+}
+
+// --- Working the arrears out, for "Work out pay" ---
+
+type Month = { run: Awaited<ReturnType<typeof arrearsRepository.listFinalRuns>>[number]; from: Date; to: Date }
+type Job = {
+  month: Month
+  employeeId: number
+  old: PaySource | undefined
+  oldDays: Day[]
+  next: PaySource | undefined
+  nextDays: Day[]
+  // the month's own: ESIC coverage, work location and employment type (never raising arrears by themselves)
+  esicCovered: boolean | undefined
+  workLocationId: number | null
+  employmentType: PaySource['segments'][number]['employmentType']
+}
+
+// The arrears a draft run pays (its lines - by the person's id in this run), what it lists instead, and each person's
+// arrears totals for this month's TDS and the half-of-wages check. Inside the caller's transaction; the caller found the
+// run with whole-company Payroll scope and may change it.
+export async function workOutArrears(run: { id: number; company: { id: number }; payMonth: Date }, current: { id: number; employeeId: number }[], shared: Shared, engine: Engine, tx: DbClient) {
+  const lines: ArrearLine[] = []
+  const notes: NoteRow[] = []
+  const perPerson = new Map<number, PersonArrears>()
+  const { arrearsMonths } = await statutoryService.runSettings(tx)
+  const companyId = run.company.id
+  const all = await arrearsRepository.listFinalRuns(companyId, run.payMonth, tx)
+  const windowStart = addMonths(run.payMonth, -arrearsMonths)
+  const months: Month[] = all.filter((r) => r.payMonth >= windowStart).map((r) => ({ run: r, ...peopleService.payPeriodOf(r) }))
+  const personOf = new Map(current.map((p) => [p.employeeId, p.id]))
+
+  // salary changes starting before the look-back, made since the company's last approved run was last worked out (it listed
+  // the ones before) - so each is listed in the run after it, not in every later run: for HR to handle by hand. Each person
+  // once, by the earliest change: the approved month it starts in, or none when it starts before the company's first
+  // approved run (a month paid before the HRMS)
+  const older = all.filter((r) => r.payMonth < windowStart)
+  const last = all.reduce<(typeof all)[number] | null>((l, r) => (r.finalisedAt && (!l || r.finalisedAt > l.finalisedAt!) ? r : l), null)
+  const since = last && (last.computedAt ?? last.finalisedAt)
+  if (since && current.length) {
+    const cutoff = months[0]?.from ?? peopleService.payPeriodOf(older.at(-1)!).to
+    const firstFrom = peopleService.payPeriodOf(all[0]!).from
+    const listed = new Set<number>()
+    for (const change of await employeesService.listSalaryChanges(current.map((p) => p.employeeId), cutoff, since, tx)) {
+      if (listed.has(change.employeeId)) continue
+      const hit = change.effectiveFrom < firstFrom ? null : older.find((r) => peopleService.payPeriodOf(r).to >= change.effectiveFrom)
+      // (a month between approved runs that has none of its own: nothing was paid for it here)
+      if (hit === undefined) continue
+      listed.add(change.employeeId)
+      notes.push({ employeeId: change.employeeId, forRunId: hit?.id ?? null, reason: 'OLDER', amount: null })
+    }
+  }
+  if (!months.length) return { lines, notes, perPerson }
+
+  // today's records over the look-back, read once
+  const sources = await employeesService.listForPayrollRun(companyId, months[0]!.from, months.at(-1)!.to, tx)
+  // the arrear earnings other runs already have for these months, by person and month
+  const paid = new Map<string, { salaryComponentId: number; amount: number }[]>()
+  for (const p of await arrearsRepository.listPaidEarnings(months.map((m) => m.run.id), run.id, tx)) {
+    const key = `${p.employeeId}:${p.forRunId}`
+    const list = paid.get(key)
+    if (list) list.push(p)
+    else paid.set(key, [p])
+  }
+  const asPaySource = (employeeId: number, segments: ReturnType<typeof peopleService.buildPeople>[number]['segments'], inputs: PaySource['inputs']): PaySource => ({
+    id: 0,
+    employeeId,
+    segments: segments.map((s) => ({
+      fromDate: s.fromDate,
+      toDate: s.toDate,
+      annualCtc: s.annualCtc,
+      currency: s.currency,
+      workLocationId: s.workLocationId,
+      employmentType: s.employmentType,
+      lines: s.lines.flatMap((l) => {
+        const c = shared.components.get(l.salaryComponentId)
+        return c ? [{ salaryComponentId: l.salaryComponentId, monthlyAmount: l.monthlyAmount, kind: c.kind, cutForUnpaidDays: c.cutForUnpaidDays }] : []
+      }),
+    })),
+    inputs,
+  })
+
+  // who to work out again, month by month
+  const jobs: Job[] = []
+  for (const month of months) {
+    const id = month.run.id
+    if (!(await peopleService.classificationsVerified(id, tx))) {
+      notes.push({ employeeId: null, forRunId: id, reason: 'MONTH_UNVERIFIED', amount: null })
+      continue
+    }
+    const lock = await attendanceService.payrollLockOf(month.from, month.to, tx)
+    if (!lock.locked) {
+      notes.push({ employeeId: null, forRunId: id, reason: 'MONTH_OPEN', amount: null })
+      continue
+    }
+    // locked again after the month was approved: anyone's days may differ
+    const relocked = lock.lockedAt !== null && month.run.computedAt !== null && lock.lockedAt > month.run.computedAt
+    const oldOf = new Map((await calculationRepository.listPaySources(id, tx)).map((s) => [s.employeeId, s]))
+    const nextOf = new Map(peopleService.buildPeople(companyId, month.from, month.to, sources).map((p) => [p.employeeId, p]))
+    // (and anyone with arrears already paid for the month: a raise taken back entirely makes the copy match again, yet what
+    // was paid is now overpaid)
+    const candidates = [...new Set([...oldOf.keys(), ...nextOf.keys()])].filter((e) => {
+      const old = oldOf.get(e)
+      const next = nextOf.get(e)
+      return relocked || !old || !next || paid.has(`${e}:${id}`) || salaryKey(old.segments) !== salaryKey(next.segments)
+    })
+    if (!candidates.length) continue
+    // (the month's saved days and ESIC coverage of only the people worked out again - a month nobody changed reads none)
+    const [oldDays, esic] = await Promise.all([arrearsRepository.listRunDays(id, candidates, tx), arrearsRepository.listEsicCovered(id, candidates, tx)])
+    const spans = candidates.flatMap((e) => (nextOf.has(e) ? [{ id: e, employeeId: e, segments: nextOf.get(e)!.segments }] : []))
+    const nextDays = new Map<number, Day[]>()
+    if (spans.length) {
+      for (const day of daysService.buildDays(spans, await attendanceService.listPayrollDays(spans.map((s) => s.employeeId), month.from, month.to))) {
+        const list = nextDays.get(day.payrollRunEmployeeId)
+        if (list) list.push(day)
+        else nextDays.set(day.payrollRunEmployeeId, [day])
+      }
+    }
+    for (const e of candidates) {
+      const old = oldOf.get(e)
+      const next = nextOf.get(e)
+      const last = (old ?? next)!.segments.at(-1)!
+      jobs.push({
+        month,
+        employeeId: e,
+        old,
+        oldDays: oldDays.get(e) ?? [],
+        next: next ? asPaySource(e, next.segments, old?.inputs ?? []) : undefined,
+        nextDays: nextDays.get(e) ?? [],
+        esicCovered: old ? esic.has(e) : undefined,
+        workLocationId: last.workLocationId,
+        employmentType: last.employmentType,
+      })
+    }
+  }
+  if (!jobs.length) return { lines, notes, perPerson }
+
+  const facts = new Map((await employeesService.listPayrollFacts([...new Set(jobs.map((j) => j.employeeId))], months.at(-1)!.to, tx)).map((f) => [f.id, f]))
+  const none: Pay = { heldFor: [], lines: [] }
+  for (const job of jobs) {
+    const { month } = job
+    const fact = facts.get(job.employeeId)
+    const periodDays = peopleService.daysIn(month.from, month.to)
+    const oldPay = job.old ? engine.workOutPay(job.old, job.oldDays, periodDays) : none
+    const nextPay = job.next ? engine.workOutPay(job.next, job.nextDays, periodDays) : none
+    const notWorkedOut = () => notes.push({ employeeId: job.employeeId, forRunId: month.run.id, reason: 'NOT_WORKED_OUT', amount: null })
+    if (!fact || oldPay.heldFor.length || nextPay.heldFor.length) {
+      notWorkedOut()
+      continue
+    }
+    const stateCode = job.workLocationId === null ? undefined : (shared.stateOf.get(job.workLocationId) ?? null)
+    const ctx: deductionsService.Context = { from: month.from, to: month.to, payMonth: month.run.payMonth, settings: shared.settings, components: shared.componentInfo, roleComponent: shared.roleComponent, arrears: true }
+    const personWith = (earnings: Pay['lines']): deductionsService.Person => ({
+      earnings,
+      deductionInputs: [],
+      employmentType: job.employmentType,
+      stateCode,
+      monthlyTaxable: 0,
+      dateOfBirth: fact.dateOfBirth,
+      gender: fact.gender,
+      isPhysicallyDisabled: fact.isPhysicallyDisabled,
+      dateOfJoining: fact.dateOfJoining,
+      dateOfLeaving: fact.dateOfLeaving,
+      statutory: fact.statutory,
+      salaries: fact.salaries,
+      opening: null,
+      earlier: new Map(),
+      ...(job.esicCovered !== undefined && { esicCovered: job.esicCovered }),
+    })
+    // what the month has had: its own earnings worked out again plus the arrear earnings already paid for it - and the
+    // deductions worked out on both together, by today's settings like the other side (the deductions those arrears carried
+    // went by the settings of their day: counted as they were, a rate edited since would raise arrears - never, the user
+    // 2026-11-28; and the PF / ESI wages they added would be counted again)
+    const paidEarnings = paid.get(`${job.employeeId}:${month.run.id}`) ?? []
+    const hadEarnings = [...byComponent(oldPay.lines, paidEarnings)].map(([salaryComponentId, amount]) => ({ salaryComponentId, amount }))
+    const nothing = { heldFor: [], notes: [], lines: [] }
+    const oldDeductions = job.old || paidEarnings.length ? deductionsService.workOutDeductions(personWith(hadEarnings), ctx) : nothing
+    const nextDeductions = job.next ? deductionsService.workOutDeductions(personWith(nextPay.lines), ctx) : nothing
+    if (oldDeductions.heldFor.length || nextDeductions.heldFor.length) {
+      notWorkedOut()
+      continue
+    }
+    const was = byComponent(hadEarnings, oldDeductions.lines)
+    const now = byComponent(nextPay.lines, nextDeductions.lines)
+    const difference = differenceOf(was, now, (componentId) => shared.componentInfo.get(componentId)?.kind)
+    if (!difference.lines.length) continue
+    if (difference.overpaid) {
+      notes.push({ employeeId: job.employeeId, forRunId: month.run.id, reason: 'OVERPAID', amount: -difference.earnings })
+      continue
+    }
+    const personId = personOf.get(job.employeeId)
+    if (personId === undefined) {
+      if (difference.earnings > 0) notes.push({ employeeId: job.employeeId, forRunId: month.run.id, reason: 'NOT_IN_THIS_RUN', amount: difference.earnings })
+      continue
+    }
+    // what the statutory amounts were worked out on, as a difference too (PF / ESI wages of the arrears - for the returns)
+    const baseOf = (list: deductionsService.Line[], componentId: number) => list.find((l) => l.salaryComponentId === componentId)?.base ?? null
+    const totals = perPerson.get(personId) ?? { taxable: 0, earned: 0, deducted: 0 }
+    for (const l of difference.lines) {
+      const info = shared.componentInfo.get(l.salaryComponentId)
+      if (!info || info.statutoryRole === 'INCOME_TAX') continue
+      const oldBase = baseOf(oldDeductions.lines, l.salaryComponentId)
+      const nextBase = baseOf(nextDeductions.lines, l.salaryComponentId)
+      lines.push({
+        payrollRunEmployeeId: personId,
+        salaryComponentId: l.salaryComponentId,
+        amount: l.amount,
+        base: oldBase === null && nextBase === null ? null : fromPaise(toPaise(nextBase ?? 0) - toPaise(oldBase ?? 0)),
+        kind: info.kind,
+        statutoryRole: info.statutoryRole,
+        stateCode: stateCode ?? null,
+        arrearsOfRunId: month.run.id,
+        arrearsWas: l.was,
+        arrearsNow: l.now,
+      })
+      if (info.kind === 'EARNING') {
+        totals.earned = fromPaise(toPaise(totals.earned) + toPaise(l.amount))
+        if (info.taxable) totals.taxable = fromPaise(toPaise(totals.taxable) + toPaise(l.amount))
+      } else if (info.kind === 'DEDUCTION') totals.deducted = fromPaise(toPaise(totals.deducted) + toPaise(l.amount))
+    }
+    perPerson.set(personId, totals)
+  }
+  return { lines, notes, perPerson }
+}
+
+// --- Reading, from the API ---
+
+// A run's arrears: each person's arrear lines by earlier month (what it had, what it comes to, the difference - the amounts
+// only with Salary View over the whole company, as every salary figure of a run), and what the run lists instead
+export async function listArrears(viewer: CurrentUser, { runId }: { runId: number }) {
+  const run = await peopleService.runFor(viewer, runId)
+  const sees = peopleService.seesSalaries(viewer, run.company.id)
+  const [lines, notes, settings] = await Promise.all([arrearsRepository.listArrearLines(run.id), arrearsRepository.listNotes(run.id), statutoryService.runSettings()])
+  const person = await employeesService.lookupPeople([...lines.map((l) => l.runEmployee.employeeId), ...notes.map((n) => n.employeeId)])
+  const people = new Map<number, { personId: number; employeeCode: string; name: string; net: number; months: Map<number, { forRunId: number; payMonth: Date; lines: { component: { id: number; name: string }; kind: SalaryComponentKind | null; was: number | null; now: number | null; amount: number | null }[] }> }>()
+  for (const l of lines) {
+    const p = people.get(l.runEmployee.id) ?? { personId: l.runEmployee.id, employeeCode: l.runEmployee.employeeCode, name: person(l.runEmployee.employeeId)?.name ?? '', net: 0, months: new Map() }
+    const month = p.months.get(l.arrearsOf!.id) ?? { forRunId: l.arrearsOf!.id, payMonth: l.arrearsOf!.payMonth, lines: [] }
+    month.lines.push({ component: l.salaryComponent, kind: l.kind, was: sees ? l.arrearsWas : null, now: sees ? l.arrearsNow : null, amount: sees ? l.amount : null })
+    p.months.set(month.forRunId, month)
+    // net to the employee: earnings less their deductions (employer contributions are on top)
+    if (l.kind === 'EARNING') p.net = fromPaise(toPaise(p.net) + toPaise(l.amount))
+    else if (l.kind === 'DEDUCTION') p.net = fromPaise(toPaise(p.net) - toPaise(l.amount))
+    people.set(l.runEmployee.id, p)
+  }
+  return {
+    people: [...people.values()].map(({ months, net, ...p }) => ({ ...p, net: sees ? net : null, months: [...months.values()] })),
+    notes: notes.map((n) => ({ employee: person(n.employeeId), forMonth: n.forRun?.payMonth ?? null, reason: n.reason, amount: sees ? n.amount : null })),
+    arrearsMonths: settings.arrearsMonths,
+    seesAmounts: sees,
+  }
+}

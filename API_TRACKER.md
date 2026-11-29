@@ -86,7 +86,7 @@ sign-outs are recorded too. The entries are hash-chained, so a row altered in th
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 359**
+**Total APIs: 360**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -449,6 +449,7 @@ sign-outs are recorded too. The entries are hash-chained, so a row altered in th
 | 357 | `masterControl.organisation` | Pinned developer account only | The same headcount for every company — counts only, no names |
 | 358 | `employees.exportOrganisationBoard` | Logged in | The organisation board as Excel - the same counts the caller sees |
 | 359 | `masterControl.exportOrganisation` | Pinned developer account only | The whole-installation headcount as Excel |
+| 360 | `payroll.arrears.list` | Payroll: View covering whole company (amounts + Salary View) | A run's arrears of earlier approved months and what it lists instead |
 
 ---
 
@@ -4587,7 +4588,8 @@ Salary View rules. The three fields do not snapshot component labels, taxability
   null }], days: [{ date, firstHalf, secondHalf ('PAID' | 'UNPAID' | 'UNCLEAR'), firstStatus, secondStatus (what
   attendance said; null = attendance had no day), firstLeaveCode, secondLeaveCode }] | null, dayTotals: { paidDays,
   unpaidDays, unclearDays, allAbsent } | null, pay: { status: 'WORKED_OUT' | 'HELD' | 'AGAIN', heldFor, heldNote, periodDays,
-  lines: [{ component: { id, name, code, kind, enteredMonthly, cutForUnpaidDays, statutoryRole }, amount, base, fromInput }]
+  lines: [{ component: { id, name, code, kind, enteredMonthly, cutForUnpaidDays, statutoryRole }, amount, base, fromInput, arrears:
+  { forRunId, payMonth, was, now } | null (stage 7 - an arrear line of an earlier month, after the month's own lines) }]
   | null, earnedGross | null, deductions | null, netPay | null, employerContributions | null } | null }` - `days` / `dayTotals` / `pay` null until the pay is worked out; `pay.lines` and `earnedGross` are
   salary figures (null without Salary View over the whole company), the status and reasons are shown to every viewer.
 - **Does:** shows the copy the run holds for one person: each stretch of days with its placement and salary, and
@@ -4676,8 +4678,9 @@ Salary View rules. The three fields do not snapshot component labels, taxability
   Salary access is not needed either: the answer holds counts, never an amount. No team or HOD fallback.
 - **Input:** `{ runId: positive int, expectedComputedAt: Date | null }` - the time the screen showed the pay was last
   worked out (null = never); strict.
-- **Returns:** `{ people, days (day rows written), peopleWithUnpaidDays, peopleWithUnclearDays, peopleHeld }` - counts
-  only; the amounts are read with `payroll.people.list / get` under the salary rule. Also read for the deductions
+- **Returns:** `{ people, days (day rows written), peopleWithUnpaidDays, peopleWithUnclearDays, peopleHeld, peopleWithArrears,
+  arrearNotes }` - counts only (stage 7: how many people get arrears of earlier months, how many notes list what is not paid
+  - see the arrears section and `payroll.arrears.list`); the amounts are read with `payroll.people.list / get` under the salary rule. Also read for the deductions
   (stage 4): the statutory settings, the people's payroll facts (`employeesService.listPayrollFacts`), their opening tax
   figures and their earlier runs of the tax year in any company of the group (their own income tax - documented
   `// data access:` reads) - finalised runs only, unless the payroll setting counts drafts too (stage 5).
@@ -4728,8 +4731,8 @@ The deductions themselves are worked out by `payroll.calculation.compute` and re
   [{ id, stateCode, effectiveFrom, employeeAmount, employerAmount, months, reference, updatedAt, updatedBy }], taxSets: [{
   regime, taxYearFrom, reference, updatedAt, slabs: [{ incomeFrom, incomeTo, ratePercent }] }], dueDates: [{ id, scheme,
   stateCode, effectiveFrom, day, reference, createdAt, updatedAt, updatedBy }] (stage 6 slice 3), settings: { tdsCountsDraftRuns,
-  bigChangePercent, epsAgeSoonMonths, paymentDueDays (stage 6 slice 2), depositReminderDays (stage 6 slice 3), saved, updatedAt,
-  updatedBy } (stage 5 - the defaults until saved), canChange }` -
+  bigChangePercent, epsAgeSoonMonths, paymentDueDays (stage 6 slice 2), depositReminderDays (stage 6 slice 3), arrearsMonths
+  (stage 7), saved, updatedAt, updatedBy } (stage 5 - the defaults until saved), canChange }` -
   `canChange`: Payroll Edit for every company.
 - **Does:** the statutory settings page (`/manage/payroll/statutory`).
 - **Errors:** UNAUTHORIZED, FORBIDDEN.
@@ -4861,14 +4864,15 @@ The deductions themselves are worked out by `payroll.calculation.compute` and re
 - **Access:** as `payroll.statutory.saveRate`.
 - **Scope:** as `payroll.statutory.saveRate` (one row for the group).
 - **Input:** `{ tdsCountsDraftRuns: boolean, bigChangePercent: 1-1000, epsAgeSoonMonths: 0-24, paymentDueDays: 0-60,
-  depositReminderDays: 0-30 }`; strict.
+  depositReminderDays: 0-30, arrearsMonths: 0-24 (0 = no arrears worked out) }`; strict.
 - **Returns:** the settings now in force.
 - **Does:** saves the payroll settings (stage 5, approved 2026-11-27 - "nothing should be hardcoded"): whether earlier months'
   TDS counts draft runs too (default: finalised only), the BIG_CHANGE warning's % (default 20), how many months ahead the
   EPS age limit is warned of (default 2), and (stage 6 slice 2, 2026-11-28) how many days after the pay period's end wages
   are due - the owed list's days overdue (default 7; to verify with counsel), and (stage 6 slice 3) how many days before a
-  statutory deposit's due date its daily reminder starts (default 3). They count from the next "Work out pay" (the reminder
-  from its next run). Recorded in the change history.
+  statutory deposit's due date its daily reminder starts (default 3), and (stage 7) how many months back "Work out pay" looks
+  for arrears by itself (default 6). They count from the next "Work out pay" (the reminder from its next run). Recorded in the
+  change history.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST.
 
 ### `payroll.statutory.saveDueDate`
@@ -4962,8 +4966,9 @@ company transfer. The register can be downloaded before the run is final, marked
 - **Input:** `{ runId: positive int }`; strict.
 - **Returns:** an Excel file `salary-register-<company>-<yyyy-mm>[-DRAFT].xlsx`: sheet "Register" (one row per person in
   code order: code, name, department, plant, cost centre, work location, days paid / unpaid, each earning, earned gross,
-  each deduction, total deductions, net pay, each employer contribution, employer total, pay status), sheet "Totals" (each
-  component: kind, people, amount) and the review notes. A run not FINALISED: sheets "DRAFT Register" / "DRAFT Totals",
+  each deduction, total deductions, net pay, each employer contribution, employer total, pay status - the arrears of earlier
+  months, stage 7, in a "<component> - arrears" column of their own, the months added up), sheet "Totals" (each component:
+  kind, people, amount) and the review notes. A run not FINALISED: sheets "DRAFT Register" / "DRAFT Totals",
   the title starts "DRAFT - not final" and the notes give when the pay was worked out.
 - **Does:** a held person's earnings are shown, their deductions and net are not (as on the run page).
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; BAD_REQUEST the pay is not worked out yet.
@@ -5325,6 +5330,37 @@ left out, not taken in yet), `FILED_NOT_PAID` (a return / challan filed and not 
 - **Does:** "deposited" only when the month's deposit of the scheme is complete and they are not left out (or a later deposit
   took them in and is paid) - otherwise pending (Pay & career › Statutory deposits).
 - **Errors:** UNAUTHORIZED.
+
+## Payroll stage 7 — arrears (2026-11-28)
+
+Approved by the user 2026-11-28 (stage 7 starts with arrears): when an approved month changes later - a salary revision with
+an earlier date, attendance or leave corrected after the lock, a joining or leaving date corrected - "Work out pay"
+(`payroll.calculation.compute`, and "Send for approval", which works the pay out again) pays the difference in the draft run
+as arrear lines (`PayrollRunLine.arrearsOfRunId / arrearsWas / arrearsNow`), marked with their month; the approved month
+never changes. Each approved month of the same company within the look-back (`PayrollSetting.arrearsMonths`, default 6) is
+worked out twice with today's settings - from its own saved copy and from today's records - so only a changed salary, days
+or dates raise arrears, never a settings edit. The arrear earnings other runs (approved or drafts) already have for a month
+count as its own, and each side's deductions are worked out on its earnings - so nothing is paid twice and the statutory
+amounts follow only the new difference in wages. PF, ESIC (the month's own coverage), professional tax and LWF follow by that
+month's rules; income tax is never carried back - this month's TDS counts arrears as one-off income. An overpaid month, a
+person no longer in the run, a month open again, a month approved before the line classifications, a person who cannot be
+worked out again and salary changes older than the look-back (made since the last approved run was worked out) are listed
+(`PayrollArrearNote`), never paid or deducted. Arrear lines
+count in the net pay, the payments, the deposits and the payslip ("Basic - arrears Oct 2026") like the month's own lines.
+
+### `payroll.arrears.list`
+- **HTTP:** `POST /api/rpc/payroll/arrears/list` · **Code:** `backend/src/modules/payroll/arrears/`
+- **Access:** Payroll: View.
+- **Scope:** the run found with whole-company Payroll scope (outside = NOT_FOUND); the amounts only with Salary View over
+  the whole company as well (null otherwise) - who and why is shown to every Payroll viewer of the run.
+- **Input:** `{ runId: positive int }`; strict.
+- **Returns:** `{ people: [{ personId, employeeCode, name, net (earnings less the employee's deductions) | null, months: [{
+  forRunId, payMonth, lines: [{ component { id, name }, kind, was | null, now | null, amount | null }] }] }], notes: [{
+  employee { employeeCode, name } | null (the whole month), forMonth (for OLDER the month the change starts in) | null (an
+  OLDER change starting before the company's first approved run), reason: OVERPAID | NOT_IN_THIS_RUN | MONTH_OPEN |
+  MONTH_UNVERIFIED | NOT_WORKED_OUT | OLDER, amount | null }], arrearsMonths, seesAmounts }`.
+- **Does:** the run's Arrears tab: what the last "Work out pay" pays for earlier months and what it lists instead.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST.
 
 ## Attendance — "attendance not tracked" (2026-11-27)
 

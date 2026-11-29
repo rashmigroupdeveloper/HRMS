@@ -112,7 +112,8 @@ describe('Payroll stage 3: the days of a run', () => {
     locked()
     const result = await calculationService.compute(payroll(a), { runId: runA, expectedComputedAt: null })
     // (none of them has a salary: everyone's pay is held)
-    expect(result).toEqual({ people: 3, days: days * 3, peopleWithUnpaidDays: 2, peopleWithUnclearDays: 2, peopleHeld: 3 })
+    // (stage 7: no earlier approved month of this company - no arrears)
+    expect(result).toEqual({ people: 3, days: days * 3, peopleWithUnpaidDays: 2, peopleWithUnclearDays: 2, peopleHeld: 3, peopleWithArrears: 0, arrearNotes: 0 })
     const people = await list()
     expect(people.daysWorkedOut).toBe(true)
     const of = (employeeId: number) => people.items.find((p) => p.id === person.get(employeeId))!

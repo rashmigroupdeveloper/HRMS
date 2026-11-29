@@ -9,7 +9,27 @@ export const RUN_FACT_LABELS = ['Pay period', 'People copied', 'Pay worked out']
 export const RUN_OVERVIEW_METRICS = ['People', 'Monthly inputs', 'To check'] as const
 export const RUN_MONEY_LABELS = ['Earned gross', 'Deductions', 'Employer contributions'] as const
 export const RUN_PREPARATION_STEPS = ['People copied', 'Pay worked out', 'Approval'] as const
-export const RUN_TABS = [{ value: 'people', label: 'People' }, { value: 'inputs', label: 'Inputs' }, { value: 'checks', label: 'Checks' }] as const
+export const RUN_TABS = [{ value: 'people', label: 'People' }, { value: 'inputs', label: 'Inputs' }, { value: 'arrears', label: 'Arrears' }, { value: 'checks', label: 'Checks' }] as const
+
+// Stage 7, arrears (approved by the user 2026-11-28) - the run's Arrears tab; the reasons follow the backend's
+// ArrearNoteReason (change both together)
+export const ARREARS_TITLE = 'Arrears of earlier months'
+export const ARREARS_NOTE = (months: number) =>
+  `"Work out pay" works each approved month of the last ${months} ${months === 1 ? 'month' : 'months'} out again from today's salary history, attendance and joining / leaving dates, and pays only the difference here, marked with its month. Changed settings never raise arrears; income tax on them is this month's.`
+export const ARREAR_COLUMNS = ['Employee', 'Month', 'Component', 'It had', 'It comes to', 'Arrears'] as const
+export const ARREAR_WIDTHS = ['24%', '12%', '22%', '14%', '14%', '14%'] as const
+export const NOTES_TITLE = 'Not paid in this run'
+export const ARREAR_NOTE = {
+  OVERPAID: ['Overpaid', 'Worked out again it comes out lower - listed, never deducted'],
+  NOT_IN_THIS_RUN: ['Not in this run', 'Left or moved company - owed, paid by a later run or settlement'],
+  MONTH_OPEN: ['Month open', 'Its attendance is open again - its arrears come once it is locked'],
+  MONTH_UNVERIFIED: ['Before classifications', 'Approved before pay runs saved each line\'s classification - not worked out again'],
+  NOT_WORKED_OUT: ['Not worked out', 'Cannot be worked out again (e.g. no salary in force on a day now) - look at it'],
+  OLDER: ['Older', 'A salary changed from a month older than the look-back - handle it by hand'],
+} as const
+// an "Older" note's month when the change starts before the company's first approved run here
+export const BEFORE_THIS_SYSTEM = 'From before this system'
+export type ArrearNoteKey = keyof typeof ARREAR_NOTE
 
 // Stage 5: where a run stands (backend PayrollRunStatus - change both together)
 export const RUN_STATUS = { DRAFT: 'Draft', IN_APPROVAL: 'In approval', FINALISED: 'Final' } as const

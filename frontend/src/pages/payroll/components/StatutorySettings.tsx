@@ -604,7 +604,11 @@ const settingValue = (key: keyof typeof SETTING_LABELS, s: RunSettings) =>
         ? `${s.paymentDueDays} ${s.paymentDueDays === 1 ? 'day' : 'days'} after the period`
         : key === 'depositReminderDays'
           ? `From ${s.depositReminderDays} ${s.depositReminderDays === 1 ? 'day' : 'days'} before`
-          : `${s.epsAgeSoonMonths} ${s.epsAgeSoonMonths === 1 ? 'month' : 'months'} ahead`
+          : key === 'arrearsMonths'
+            ? s.arrearsMonths
+              ? `${s.arrearsMonths} ${s.arrearsMonths === 1 ? 'month' : 'months'} back`
+              : 'Off'
+            : `${s.epsAgeSoonMonths} ${s.epsAgeSoonMonths === 1 ? 'month' : 'months'} ahead`
 
 export function RunSettingsTab({ data, pending, canChange }: { data: Settings | undefined; pending: boolean; canChange: boolean }) {
   const [editing, setEditing] = useState(false)
@@ -635,11 +639,17 @@ function RunSettingsDialog({ current, close }: { current: RunSettings; close: ()
   const [months, setMonths] = useState(String(current.epsAgeSoonMonths))
   const [dueDays, setDueDays] = useState(String(current.paymentDueDays))
   const [reminderDays, setReminderDays] = useState(String(current.depositReminderDays))
+  const [arrearsMonths, setArrearsMonths] = useState(String(current.arrearsMonths))
   const reload = useReload()
   const save = useMutation({ ...orpc.payroll.statutory.saveSettings.mutationOptions(), onSuccess: () => { reload(); close() } })
-  const valid = /^\d{1,4}$/.test(percent) && Number(percent) >= 1 && Number(percent) <= 1000 && /^\d{1,2}$/.test(months) && Number(months) <= 24 && /^\d{1,2}$/.test(dueDays) && Number(dueDays) <= 60 && /^\d{1,2}$/.test(reminderDays) && Number(reminderDays) <= 30
+  const valid = /^\d{1,4}$/.test(percent) && Number(percent) >= 1 && Number(percent) <= 1000 && /^\d{1,2}$/.test(months) && Number(months) <= 24 && /^\d{1,2}$/.test(dueDays) && Number(dueDays) <= 60 && /^\d{1,2}$/.test(reminderDays) && Number(reminderDays) <= 30 && /^\d{1,2}$/.test(arrearsMonths) && Number(arrearsMonths) <= 24
   const dirty =
-    drafts !== (current.tdsCountsDraftRuns ? 'yes' : 'no') || percent !== String(current.bigChangePercent) || months !== String(current.epsAgeSoonMonths) || dueDays !== String(current.paymentDueDays) || reminderDays !== String(current.depositReminderDays)
+    drafts !== (current.tdsCountsDraftRuns ? 'yes' : 'no') ||
+    percent !== String(current.bigChangePercent) ||
+    months !== String(current.epsAgeSoonMonths) ||
+    dueDays !== String(current.paymentDueDays) ||
+    reminderDays !== String(current.depositReminderDays) ||
+    arrearsMonths !== String(current.arrearsMonths)
   return (
     <FormDrawer
       onClose={close}
@@ -647,7 +657,7 @@ function RunSettingsDialog({ current, close }: { current: RunSettings; close: ()
       dirty={dirty && !save.isSuccess}
       title="Run settings"
       description="For every company. Draft runs follow them the next time their pay is worked out."
-      footer={<><DrawerCancel /><Button disabled={!valid || save.isPending} onClick={() => valid && save.mutate({ tdsCountsDraftRuns: drafts === 'yes', bigChangePercent: Number(percent), epsAgeSoonMonths: Number(months), paymentDueDays: Number(dueDays), depositReminderDays: Number(reminderDays) })}>{save.isPending ? 'Saving…' : 'Save'}</Button></>}
+      footer={<><DrawerCancel /><Button disabled={!valid || save.isPending} onClick={() => valid && save.mutate({ tdsCountsDraftRuns: drafts === 'yes', bigChangePercent: Number(percent), epsAgeSoonMonths: Number(months), paymentDueDays: Number(dueDays), depositReminderDays: Number(reminderDays), arrearsMonths: Number(arrearsMonths) })}>{save.isPending ? 'Saving…' : 'Save'}</Button></>}
     >
       <form className="space-y-4" onSubmit={(e) => e.preventDefault()}>
         <fieldset disabled={save.isPending} className="space-y-4">
@@ -668,6 +678,9 @@ function RunSettingsDialog({ current, close }: { current: RunSettings; close: ()
           </Field>
           <Field id="rs-reminder" label={`${SETTING_LABELS.depositReminderDays[0]} (days before the due date)`} hint={SETTING_LABELS.depositReminderDays[1]}>
             <Input id="rs-reminder" className="h-9 tabular-nums" inputMode="numeric" value={reminderDays} onChange={(e) => setReminderDays(e.target.value)} />
+          </Field>
+          <Field id="rs-arrears" label={`${SETTING_LABELS.arrearsMonths[0]} (months, 0 = off)`} hint={SETTING_LABELS.arrearsMonths[1]}>
+            <Input id="rs-arrears" className="h-9 tabular-nums" inputMode="numeric" value={arrearsMonths} onChange={(e) => setArrearsMonths(e.target.value)} />
           </Field>
         </fieldset>
         <FormError error={save.error} />

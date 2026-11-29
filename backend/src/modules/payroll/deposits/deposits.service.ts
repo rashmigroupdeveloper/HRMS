@@ -275,7 +275,11 @@ export async function listPeople(viewer: CurrentUser, input: PeopleInput) {
   const sees = peopleService.seesSalaries(viewer, input.companyId)
   const rows = all.map((p) => {
     const number = (input.scheme === 'PF' ? numbers.get(p.employeeId)?.uan : numbers.get(p.employeeId)?.esicIpNumber) ?? null
-    const share = (role: StatutoryRole) => p.lines.find((l) => l.role === role)
+    // a role's amount and what it was worked out on - the month's own line and any arrears (stage 7) added up
+    const share = (role: StatutoryRole) => {
+      const of = p.lines.filter((l) => l.role === role)
+      return of.length ? { amount: sum(of.map((l) => l.amount)), base: of.some((l) => l.base !== null) ? sum(of.map((l) => l.base ?? 0)) : null } : undefined
+    }
     return {
       personId: p.id,
       employeeCode: p.employeeCode,
@@ -527,8 +531,10 @@ export async function figures(viewer: CurrentUser, input: MonthInput) {
     employeesService.lookupPeople(everyone.map((p) => p.employeeId)),
   ])
   type P = (typeof everyone)[number]
-  const amount = (p: P, role: StatutoryRole) => p.lines.find((l) => l.role === role)?.amount ?? null
-  const base = (p: P, role: StatutoryRole) => p.lines.find((l) => l.role === role)?.base ?? null
+  // (the month's own line and any arrears of earlier months - stage 7 - added up)
+  const ofRole = (p: P, role: StatutoryRole) => p.lines.filter((l) => l.role === role)
+  const amount = (p: P, role: StatutoryRole) => (ofRole(p, role).length ? sum(ofRole(p, role).map((l) => l.amount)) : null)
+  const base = (p: P, role: StatutoryRole) => (ofRole(p, role).some((l) => l.base !== null) ? sum(ofRole(p, role).map((l) => l.base ?? 0)) : null)
   const name = (p: P) => person(p.employeeId)?.name ?? ''
   const days = (p: P, kind: 'paid' | 'unpaid') => (halves.get(p.id)?.[kind] ?? 0) / 2
   const leftOut = (p: P) => (p.gap ? `${REASON_TEXT[p.gap.reason]}${p.gap.depositId ? ` - taken in by ${p.gap.deposit!.reference}` : ''}` : null)
@@ -622,7 +628,8 @@ export async function listMine(viewer: CurrentUser) {
     company: { code: r.run.company.code, name: r.run.company.name },
     employeeCode: r.employeeCode,
     schemes: SCHEMES.flatMap((scheme) => {
-      const amount = r.lines.find((l) => l.role === EMPLOYEE_SHARE[scheme])?.amount
+      const own = r.lines.filter((l) => l.role === EMPLOYEE_SHARE[scheme])
+      const amount = own.length ? sum(own.map((l) => l.amount)) : undefined
       if (!amount) return []
       const line = lineOf.get(keyOf(r.run.company.id, r.run.payMonth, scheme, byState(scheme) ? r.stateCode : null))
       const gap = r.depositGaps.find((g) => g.scheme === scheme)

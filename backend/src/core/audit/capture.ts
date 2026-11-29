@@ -23,6 +23,8 @@ import { currentAuditRequest } from './request.js'
 const SKIP_MODELS = new Set([
   'AuditLog', 'Session', 'CandidateSession', 'JobRun', 'MailRetry', 'Punch', 'AttendanceDay',
   'PayrollRunEmployee', 'PayrollRunSalarySegment', 'PayrollRunSalaryLine', 'PayrollRunDay', 'PayrollRunLine',
+  // rebuilt each time a run's pay is worked out, like its lines (payroll stage 7 arrears - approved 2026-11-28)
+  'PayrollArrearNote',
 ])
 const WRITES = new Set(['create', 'createMany', 'createManyAndReturn', 'update', 'updateMany', 'updateManyAndReturn', 'upsert', 'delete', 'deleteMany'])
 // every row has them; who / when is the history row itself

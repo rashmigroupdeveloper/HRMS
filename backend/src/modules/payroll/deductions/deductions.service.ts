@@ -26,6 +26,10 @@ import type { Settings } from '../statutory/statutory.service.js'
 //   consultant (fee rate - the CA) and income above the surcharge limit need a typed figure (TAX_TO_TYPE).
 // - All deductions together at most half of the month's earned gross (Code on Wages s.18): more holds the person.
 // The hold notes are shown to every Payroll viewer, so they never carry an amount (salary figures need Salary View).
+// Arrears (stage 7, approved by the user 2026-11-28): an earlier month is worked out again with `ctx.arrears` - its PF,
+// ESIC, professional tax and LWF only (income tax is never carried back; no half-of-wages check: that is this month's),
+// ESIC by the coverage that month had (`esicCovered`). This month's TDS counts the arrears paid now as one-off income
+// (never projected), and the half-of-wages check counts their earnings and deductions (`person.arrears`).
 
 export type ComponentInfo = { kind: SalaryComponentKind; pfWage: boolean; esiWage: boolean; taxable: boolean; statutoryRole: StatutoryRole | null }
 type Amount = { salaryComponentId: number; amount: number }
@@ -52,6 +56,11 @@ export type Person = {
   salaries: { effectiveFrom: Date; lines: { salaryComponentId: number; monthlyAmount: number }[] }[]
   opening: { throughPayMonth: Date; taxableIncome: number; taxDeducted: number } | null
   earlier: Map<string, EarlierMonth>
+  // stage 7: the arrears paid with this month (rupees) - taxable earnings (one-off income for TDS), all earnings and the
+  // employee's deductions of them (the half-of-wages check)
+  arrears?: { taxable: number; earned: number; deducted: number }
+  // stage 7, working an earlier month out again: whether ESIC covered the person that month (as it was paid)
+  esicCovered?: boolean
 }
 
 export type Context = {
@@ -61,6 +70,8 @@ export type Context = {
   settings: Settings
   components: Map<number, ComponentInfo>
   roleComponent: Map<StatutoryRole, number>
+  // stage 7: an earlier month worked out again for its arrears - no income tax, no half-of-wages check
+  arrears?: boolean
 }
 
 // --- Arithmetic in whole paise ---
@@ -193,7 +204,7 @@ export function workOutDeductions(person: Person, ctx: Context): { heldFor: PayH
     if (missing.length) hold('NO_RATE', `Not in force on ${formatDate(coverageDay)}: ${missing.splice(0).join(', ')} (Payroll › Statutory settings)`)
     else if (salary) {
       const fullEsi = salary.lines.reduce((sum, l) => (flag(ctx.components.get(l.salaryComponentId), 'esiWage') ? sum + toPaise(l.monthlyAmount) : sum), 0)
-      if (fullEsi <= Math.round(ceiling! * 100)) {
+      if (person.esicCovered ?? fullEsi <= Math.round(ceiling! * 100)) {
         const [employeeRate, employerRate] = (['ESIC_EMPLOYEE_RATE', 'ESIC_EMPLOYER_RATE'] as const).map(over)
         if (missing.length) hold('NO_RATE', `Not in force for the pay period: ${missing.splice(0).join(', ')} (Payroll › Statutory settings)`)
         else {
@@ -237,17 +248,20 @@ export function workOutDeductions(person: Person, ctx: Context): { heldFor: PayH
     }
   }
 
-  // --- Income tax (TDS) ---
+  // --- Income tax (TDS) - never for an earlier month worked out again (arrears are taxed in the month they are paid) ---
   const role = (id: number) => ctx.components.get(id)?.statutoryRole ?? null
   const typedTax = person.deductionInputs.filter((d) => role(d.salaryComponentId) === 'INCOME_TAX')
-  if (typedTax.length) {
+  if (ctx.arrears) {
+    // (nothing)
+  } else if (typedTax.length) {
     add('INCOME_TAX', rupees(typedTax.reduce((sum, d) => sum + toPaise(d.amount), 0)), null)
   } else if (consultant) {
     hold('TAX_TO_TYPE', "A consultant's TDS is typed (the fee rate - your CA confirms): add an Income tax input")
   } else if (person.statutory?.taxRegime === 'OLD') {
     hold('TAX_TO_TYPE', 'On the old tax regime: type the month\'s TDS as an Income tax input (declarations come later)')
   } else {
-    const tds = monthlyTds(person, ctx, sumOf('taxable'))
+    // (the arrears paid now are this month's income - one-off, not projected over the months left)
+    const tds = monthlyTds(person, ctx, sumOf('taxable') + toPaise(person.arrears?.taxable ?? 0))
     if ('hold' in tds) hold(tds.hold, tds.note)
     else if (tds.amount > 0) add('INCOME_TAX', tds.amount, tds.base)
   }
@@ -259,9 +273,9 @@ export function workOutDeductions(person: Person, ctx: Context): { heldFor: PayH
   }
   for (const [salaryComponentId, paise] of other) lines.push({ salaryComponentId, amount: rupees(paise), base: null })
 
-  // --- At most half of the wages ---
-  const deducted = lines.reduce((sum, l) => (ctx.components.get(l.salaryComponentId)?.kind === 'DEDUCTION' ? sum + toPaise(l.amount) : sum), 0)
-  if (!holds.size && deducted * 2 > gross) {
+  // --- At most half of the wages (this month's, with the arrears paid with it) ---
+  const deducted = lines.reduce((sum, l) => (ctx.components.get(l.salaryComponentId)?.kind === 'DEDUCTION' ? sum + toPaise(l.amount) : sum), 0) + toPaise(person.arrears?.deducted ?? 0)
+  if (!ctx.arrears && !holds.size && deducted * 2 > gross + toPaise(person.arrears?.earned ?? 0)) {
     hold('OVER_HALF', 'The deductions are more than half of the wages (Code on Wages) - reduce an input')
   }
 

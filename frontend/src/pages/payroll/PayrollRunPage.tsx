@@ -13,6 +13,7 @@ import { useAccess } from '@/hooks/useAccess'
 import { orpc } from '@/lib/orpc'
 import { formatDate, formatDateTime, formatDoneBy } from '@/lib/utils'
 import { RunOverview } from './components/RunOverview'
+import { RunArrears } from './components/RunArrears'
 import { RunChecks } from './components/RunChecks'
 import { monthPath } from './components/deposits-labels'
 import { RunInputs } from './components/RunInputs'
@@ -156,6 +157,7 @@ export function PayrollRunPage() {
           </PillTabsList>
           <TabsContent value="people" className="mt-3">{r?.classificationsVerified !== false && <RunPeople runId={id} canChange={r ? r.canChange : ready && can('PAYROLL', 'WRITE')} />}</TabsContent>
           <TabsContent value="inputs" className="mt-3"><RunInputs runId={id} canChange={r ? r.canChange : ready && can('PAYROLL', 'WRITE')} /></TabsContent>
+          <TabsContent value="arrears" className="mt-3"><RunArrears runId={id} /></TabsContent>
           <TabsContent value="checks" className="mt-3"><RunChecks runId={id} mayChange={r ? r.canChange : ready && can('PAYROLL', 'WRITE')} /></TabsContent>
         </Tabs>
       )}

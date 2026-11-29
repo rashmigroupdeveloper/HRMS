@@ -22,6 +22,8 @@ export const SETTING_LABELS = {
   paymentDueDays: ['Wages due', 'Wages are due this many days after the pay period ends - the owed list counts days overdue from then (to verify with counsel)'],
   // stage 6 slice 3: the daily reminder of the statutory deposits
   depositReminderDays: ['Deposit reminders', 'The people who record statutory deposits get a daily e-mail from this many days before a due date until its challan is paid'],
+  // stage 7: how far back "Work out pay" looks for arrears
+  arrearsMonths: ['Arrears look-back', 'Work out pay finds arrears of the approved months this far back by itself; older changes are listed for HR'],
 } as const
 export type StatutoryTab = (typeof STATUTORY_TABS)[number]['value']
 export const CHANGE_NOTE = 'Changing them needs Payroll Edit for every company.'

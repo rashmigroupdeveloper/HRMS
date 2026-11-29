@@ -23,13 +23,21 @@ const PERCENT = new Set<StatutoryParameter>(['PF_EMPLOYEE_RATE', 'PF_EMPLOYER_RA
 // --- The payroll settings (stage 5, approved by the user 2026-11-27: "nothing should be hardcoded") ---
 
 // Until the row is saved these apply: TDS counts finalised runs only, a 20% change of net pay is a warning, the EPS age
-// limit is warned of 2 months ahead, wages are due 7 days after the pay period, deposit reminders start 3 days ahead
-export const DEFAULT_SETTINGS = { tdsCountsDraftRuns: false, bigChangePercent: 20, epsAgeSoonMonths: 2, paymentDueDays: 7, depositReminderDays: 3 }
+// limit is warned of 2 months ahead, wages are due 7 days after the pay period, deposit reminders start 3 days ahead,
+// arrears are looked for 6 months back (stage 7)
+export const DEFAULT_SETTINGS = { tdsCountsDraftRuns: false, bigChangePercent: 20, epsAgeSoonMonths: 2, paymentDueDays: 7, depositReminderDays: 3, arrearsMonths: 6 }
 
 export async function runSettings(db?: DbClient) {
   const row = await statutoryRepository.findPayrollSetting(db)
   return row
-    ? { tdsCountsDraftRuns: row.tdsCountsDraftRuns, bigChangePercent: row.bigChangePercent, epsAgeSoonMonths: row.epsAgeSoonMonths, paymentDueDays: row.paymentDueDays, depositReminderDays: row.depositReminderDays }
+    ? {
+        tdsCountsDraftRuns: row.tdsCountsDraftRuns,
+        bigChangePercent: row.bigChangePercent,
+        epsAgeSoonMonths: row.epsAgeSoonMonths,
+        paymentDueDays: row.paymentDueDays,
+        depositReminderDays: row.depositReminderDays,
+        arrearsMonths: row.arrearsMonths,
+      }
     : DEFAULT_SETTINGS
 }
 
@@ -85,6 +93,7 @@ export async function listSettings(viewer: CurrentUser) {
           epsAgeSoonMonths: setting.epsAgeSoonMonths,
           paymentDueDays: setting.paymentDueDays,
           depositReminderDays: setting.depositReminderDays,
+          arrearsMonths: setting.arrearsMonths,
           saved: true,
           updatedAt: setting.updatedAt,
           updatedBy: person(setting.updatedById),

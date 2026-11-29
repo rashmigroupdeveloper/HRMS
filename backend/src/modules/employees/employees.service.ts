@@ -1005,6 +1005,12 @@ export async function listSalaryAccounts(employeeIds: number[], db?: DbClient) {
   return new Map((await employeesRepository.listSalaryAccounts(employeeIds, db)).map(({ employeeId, ...account }) => [employeeId, account]))
 }
 
+// Salary rows in force from before a day that were added or corrected after a moment (payroll stage 7 - changes older than
+// the arrears look-back). No viewer check: the payroll service found the run with whole-company Payroll scope first.
+export function listSalaryChanges(employeeIds: number[], effectiveBefore: Date, changedAfter: Date, db?: DbClient) {
+  return employeesRepository.listSalaryChanges(employeeIds, effectiveBefore, changedAfter, db)
+}
+
 // Each person's PF UAN and ESIC insurance number now (payroll stage 6 slice 3 - the people of a PF / ESIC return). No viewer
 // check: the payroll service checked Statutory deposits over their whole company first.
 export async function listStatutoryNumbers(employeeIds: number[], db?: DbClient) {
