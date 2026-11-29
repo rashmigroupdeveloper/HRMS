@@ -11,6 +11,28 @@ export const RUN_MONEY_LABELS = ['Earned gross', 'Deductions', 'Employer contrib
 export const RUN_PREPARATION_STEPS = ['People copied', 'Pay worked out', 'Approval'] as const
 export const RUN_TABS = [{ value: 'people', label: 'People' }, { value: 'inputs', label: 'Inputs' }, { value: 'arrears', label: 'Arrears' }, { value: 'checks', label: 'Checks' }] as const
 
+// Stage 7, the final settlement (approved by the user 2026-11-29) - a run of its own with a Settlement tab first
+export const SETTLEMENT_RUN_TABS = [{ value: 'settlement', label: 'Settlement' }, ...RUN_TABS] as const
+export const SETTLEMENT_TITLE = 'Final settlement'
+export const NEW_SETTLEMENT_LABEL = 'New settlement'
+export const SETTLEMENT_NOTE = 'Pays the salary up to the leaving date with its PF, ESIC, professional tax and LWF - from the leaver’s days as attendance has them now (check them) - with the leaving items typed below. That month’s regular run leaves the leaver out. Sent for approval once the clearance is recorded.'
+export const SETTLEMENT_FACT_LABELS = ['Leaving date', 'Joined', 'Service', 'Notice', 'Salary days here', 'PF wages a month'] as const
+export const SETTLEMENT_ITEMS_TITLE = 'Leaving items'
+export const SETTLEMENT_ITEM_COLUMNS = ['Item', 'Typed', 'In the settlement', 'Owed by the leaver', ''] as const
+export const SETTLEMENT_ITEM_WIDTHS = ['30%', '17%', '20%', '20%', '13%'] as const
+// SettlementRole (backend - change both together): what each item is and what HR types it from
+export const SETTLEMENT_ROLE = {
+  GRATUITY: ['Gratuity', 'Typed by HR from the service and the last wages - never reduced by a recovery'],
+  LEAVE_ENCASHMENT: ['Leave encashment', 'Typed by HR from the balance of the leave that can be encashed'],
+  NOTICE_PAY: ['Notice pay', 'For notice the company did not ask the leaver to work'],
+  NOTICE_RECOVERY: ['Notice recovery', 'For notice not served - taken from what the settlement pays other than gratuity; the rest is owed'],
+} as const
+export const SETTLEMENT_ROLE_MISSING = 'No salary component carries this item yet - set one up on Organization › Salary components (entered monthly, with this settlement item).'
+export const CLEARANCE_TITLE = 'Notice and clearance'
+export const CLEARANCE_NOTE = 'The settlement is sent for approval only once the clearance is recorded.'
+export const LEAVE_BALANCE_TITLE = 'Leave balance on the leaving date'
+export const NO_SALARY_DAYS_NOTE = 'No salary days here: the regular run of the leaving month paid that salary. This settlement pays the leaving items and any arrears.'
+
 // Stage 7, arrears (approved by the user 2026-11-28) - the run's Arrears tab; the reasons follow the backend's
 // ArrearNoteReason (change both together)
 export const ARREARS_TITLE = 'Arrears of earlier months'

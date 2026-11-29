@@ -20,7 +20,7 @@ import type { Settings } from '../statutory/statutory.service.js'
 //   the period ends; the shares on the month's earned ESI wages, each rounded UP to the rupee (the ESIC rule).
 //   Not for consultants (paid a fee) or apprentices (outside ESIC).
 // - Professional tax and LWF: by the State of the work location at the period's end; the slab by the month's earned
-//   gross. Not for consultants.
+//   gross. Not for consultants, nor for a final settlement whose leaver has no day in its pay period (stage 7).
 // - Income tax (TDS): worked out each month, new regime, no declarations (those come in stage 7): the year's tax on the
 //   projected taxable salary, less what was deducted, over the months left. A typed TDS replaces it; the old regime, a
 //   consultant (fee rate - the CA) and income above the surcharge limit need a typed figure (TAX_TO_TYPE).
@@ -72,6 +72,9 @@ export type Context = {
   roleComponent: Map<StatutoryRole, number>
   // stage 7: an earlier month worked out again for its arrears - no income tax, no half-of-wages check
   arrears?: boolean
+  // stage 7: a final settlement in the month after the leaving month - the leaver has no day in this pay period, so no
+  // professional tax or LWF for it (confirmed by the user 2026-11-30, the CA to confirm the law - BACKLOG item 31)
+  noDaysInPeriod?: boolean
 }
 
 // --- Arithmetic in whole paise ---
@@ -216,8 +219,8 @@ export function workOutDeductions(person: Person, ctx: Context): { heldFor: PayH
     }
   }
 
-  // --- Professional tax and LWF, by the State of the work location ---
-  if (!consultant) {
+  // --- Professional tax and LWF, by the State of the work location (none for a period without a day in the company) ---
+  if (!consultant && !ctx.noDaysInPeriod) {
     if (person.stateCode === undefined) hold('NO_WORK_LOCATION', 'No work location on the job timeline at the end of the pay period (its State decides professional tax and LWF) - set it, then refresh the run')
     else if (person.stateCode === null) hold('NO_RATE', 'The work location has no State (Organization › Work locations)')
     else {

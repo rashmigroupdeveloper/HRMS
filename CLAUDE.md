@@ -295,14 +295,16 @@ frontend/src/
   every plant/department; creation needs Edit for that whole company. Partial rows are never stitched together, and
   reporting-tree/HOD access does not extend to payroll runs. Use `wholeCompanyScopeOf` for list/count/detail and
   `assertWholeSlice` for creation and every change inside a run. Stage 1 creates only regular monthly India drafts,
-  unique per company/pay month; attendance dates are captured from the shared attendance cycle. **The days a run pays
+  unique per company/pay month (stage 7: one REGULAR run per company and month - a leaver's final settlement is a run of
+  its own, below); attendance dates are captured from the shared attendance cycle. **The days a run pays
   are those captured dates** (decided by the user, 2026-11-27: salary is for 26th to 25th, not the calendar month, and
   the start day stays changeable): the attendance cycle of the pay month, read
   only through `payPeriodOf` (`payroll/people/people.service.ts`); the start day is the Attendance setup setting, never a
   day or "calendar month" written in payroll code, and a run already created keeps its dates. Stage 2 (built
   2026-11-26, `payroll/people/`, `payroll/inputs/`) copies each run's people and the salary in force on each day and
   takes the month's inputs. Stage 3 (built 2026-11-27, `payroll/days/`, `payroll/calculation/`): "Work out pay"
-  (`payroll.calculation.compute`) takes the run's OWN copy of each person's days from the LOCKED attendance, reading
+  (`payroll.calculation.compute`) takes the run's OWN copy of each person's days from the LOCKED attendance (a final
+  settlement takes its leaver's days before the lock - stage 7, the user 2026-11-29), reading
   attendance only through `attendanceService` (`listPayrollDays`, `payrollLockOf`), and follows it half by half with no
   rule of its own - present, on duty, weekly off, holiday and paid leave are paid; absent, missed punch and leave without
   pay are unpaid (a half the late rule made absent too, unless regularized or corrected); an absent Saturday is half a
@@ -394,13 +396,30 @@ frontend/src/
   the run can still be sent), a month approved before the line classifications and salary changes older than the look-back
   (each listed once, in the run after the change; with no month when it starts before the company's first approved run) are
   listed too (`PayrollArrearNote`). A late incentive for a past
-  month is typed as this month's input. Next in stage 7: run kinds (when a part needs them), a simple settlement in payroll
-  (the exit module feeds it later), loans and advances (HR's lending policy first), the tax year, the cut-over.
+  month is typed as this month's input.
+  **Stage 7, the final settlement (built 2026-11-29, `payroll/settlements/`, "New settlement" on Payroll, the run's
+  Settlement tab):** decided by the user - run kinds came with it: `PayrollRun.kind` REGULAR (one per company and month) or
+  SETTLEMENT (one leaver, `PayrollSettlement`); **a person is in one run of a pay month.** The settlement pays the salary of
+  the pay period that has the leaving date, up to that date, with the full statutory deductions, from the leaver's days as
+  attendance has them then (the month need not be locked - HR checks them; a later correction shows in the next run's
+  arrears), and that month's regular run leaves the leaver out (the user changed both earlier rules for it, 2026-11-29);
+  when that month's regular run was already sent or approved with them, the settlement is in the next pay month without
+  salary days. The leaving items are typed by HR as the run's inputs on components with a `SalaryComponent.settlementRole`
+  (gratuity, leave encashment, notice pay, notice recovery - HR's rules for working them out come later, never from
+  memory); the notice recovery is deducted from the settlement but never from gratuity, and what it cannot cover is shown as
+  owed by the former employee (it does not count toward the half-of-wages hold, and a settlement in the month after the
+  leaving month - no day in its pay period - has no professional tax or LWF: both confirmed by the user 2026-11-30; the CA
+  to confirm the law). Clearance is recorded on the settlement and
+  blocks sending; approved along the pay-run chain (the sender never approves); then paid, put on a payslip and deposited
+  like any approved run. A changed leaving date: the settlement is removed and made again. Arrears compare a settlement run
+  for its leaver alone. The exit module feeds the notice and clearance later. Next in stage 7: loans and advances (HR's
+  lending policy first), the tax year, the cut-over.
   **Decided for stage 2 (the user, 2026-11-26):** monthly inputs are entered and changed only by someone with Payroll
   Edit covering the whole company - a plant-level HR person sends their figures to them; salary amounts inside a run
   (the salary copy and its lines) are shown only to a viewer who also has `SALARY` View covering the whole company
   (`seesSalaries` in `payroll/people/people.service.ts`) - Payroll alone shows the people, days and inputs but not the
-  salaries; everyone on the company's rolls is in its run, consultants included. The coding plan is in BACKLOG item 31.
+  salaries; everyone on the company's rolls is in its run, consultants included (stage 7, the user 2026-11-29: except the
+  leavers whose final settlement is in that month). The coding plan is in BACKLOG item 31.
 - **Employee document submissions (approved 2026-11-25):** an authenticated employee may upload only to their own
   record without HR Edit access. Files start pending, cannot satisfy evidence checks until HR verifies them, and do
   not replace a verified current copy while pending. Existing scoped HR management and sensitive-type access remain;

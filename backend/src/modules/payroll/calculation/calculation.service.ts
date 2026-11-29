@@ -1,9 +1,9 @@
 import { ORPCError } from '@orpc/server'
-import { prisma, type ActorId, type DbClient, type PayClass, type PayHold, type StatutoryRole } from '#core/db/prisma'
+import { prisma, type ActorId, type DbClient, type PayClass, type PayHold, type PayrollRunKind, type StatutoryRole } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { employeesService } from '#modules/employees'
 import { salaryComponentsService, workLocationsService } from '#modules/organization'
-import { toPaise } from '#shared/utils/money'
+import { fromPaise, toPaise } from '#shared/utils/money'
 import * as payrollRepository from '../payroll.repository.js'
 import * as arrearsRepository from '../arrears/arrears.repository.js'
 import * as arrearsService from '../arrears/arrears.service.js'
@@ -11,6 +11,7 @@ import * as daysService from '../days/days.service.js'
 import * as deductionsRepository from '../deductions/deductions.repository.js'
 import * as deductionsService from '../deductions/deductions.service.js'
 import * as peopleService from '../people/people.service.js'
+import * as settlementsService from '../settlements/settlements.service.js'
 import * as statutoryService from '../statutory/statutory.service.js'
 import * as openingsService from '../tax-openings/tax-openings.service.js'
 import * as calculationRepository from './calculation.repository.js'
@@ -44,10 +45,11 @@ export function nearestRupee(numerator: number, denominator: number) {
   return Math.floor((2 * numerator + 100 * denominator) / (200 * denominator))
 }
 
-// What one person earned: the earning lines, or why their pay is held
-export function workOutPay(person: PaySource, days: Day[], periodDays: number): { heldFor: PayHold[]; lines: { salaryComponentId: number; amount: number }[] } {
+// What one person earned: the earning lines, or why their pay is held. `itemsOnly`: a settlement in the month after the
+// leaving month has no salary days (stage 7) - only its inputs are paid, which is not a hold.
+export function workOutPay(person: PaySource, days: Day[], periodDays: number, itemsOnly = false): { heldFor: PayHold[]; lines: { salaryComponentId: number; amount: number }[] } {
   const unclear = days.reduce((n, d) => n + (d.firstHalf === 'UNCLEAR' ? 1 : 0) + (d.secondHalf === 'UNCLEAR' ? 1 : 0), 0) / 2
-  const heldFor = peopleService.holdReasonsOf(person.segments, unclear)
+  const heldFor = peopleService.holdReasonsOf(person.segments, unclear).filter((h) => !(itemsOnly && h === 'NOT_IN_PERIOD'))
   if (heldFor.length) return { heldFor, lines: [] }
   // per component: the sum over the stretches of monthly paise x halves paid for (a whole period = 2 x periodDays)
   const numerator = new Map<number, number>()
@@ -77,6 +79,12 @@ const HOLD_NOTES: Partial<Record<PayHold, string>> = {
   OTHER_CURRENCY: 'A salary in another currency than INR - an India run does not pay it',
   DAYS_MISSING: 'Days missing in attendance - open the attendance month, lock it again, then work out pay',
 }
+// a settlement takes the leaver's days before the month is locked (stage 7)
+const SETTLEMENT_HOLD_NOTES: Partial<Record<PayHold, string>> = {
+  ...HOLD_NOTES,
+  NOT_IN_PERIOD: 'Not in this company on the leaving date any more - remove the settlement',
+  DAYS_MISSING: 'Days missing in attendance up to the leaving date - fill them in (or correct them), then work out pay',
+}
 
 // Takes the run's days from the locked attendance and works out everyone's pay, replacing what the run held. Only
 // while the run is a draft, only from a locked attendance period, only by someone with Payroll Edit over the whole
@@ -97,7 +105,10 @@ export async function compute(viewer: CurrentUser, { runId, expectedComputedAt }
 // Works out a draft run's pay inside the caller's transaction - "Work out pay", and "Send for approval" just before it
 // sends (payroll stage 5: what is approved is worked out from the records as they are then). The caller has checked the
 // run is a draft the viewer may change.
-export async function workOutRun(run: { id: number; company: { id: number }; payMonth: Date; attendanceFrom: Date; attendanceTo: Date }, actorId: ActorId, tx: DbClient) {
+export async function workOutRun(run: { id: number; kind: PayrollRunKind; company: { id: number }; payMonth: Date; attendanceFrom: Date; attendanceTo: Date }, actorId: ActorId, tx: DbClient) {
+  // stage 7: a settlement - refused when the leaving date changed since it was made
+  const settlement = run.kind === 'SETTLEMENT' ? await settlementsService.forWorkOut(run, tx) : null
+  const holdNotes = settlement ? SETTLEMENT_HOLD_NOTES : HOLD_NOTES
   const rows = await daysService.takeDays(run, actorId, tx)
   const { from, to } = peopleService.payPeriodOf(run)
   const periodDays = peopleService.daysIn(from, to)
@@ -153,12 +164,14 @@ export async function workOutRun(run: { id: number; company: { id: number }; pay
   const lines: calculationRepository.LineRow[] = []
   const held: { id: number; heldFor: PayHold[]; heldNote: string | null }[] = []
   for (const person of people) {
-    const pay = workOutPay(person, daysOf.get(person.id) ?? [], periodDays)
-    if (pay.heldFor.length) {
-      held.push({ id: person.id, heldFor: pay.heldFor, heldNote: pay.heldFor.map((h) => HOLD_NOTES[h]).join('; ') })
+    const pay = workOutPay(person, daysOf.get(person.id) ?? [], periodDays, settlement !== null)
+    // (a settlement without salary days: the leaver's placement on the leaving date)
+    const last = person.segments.at(-1) ?? settlement?.placement
+    if (!last && !pay.heldFor.length) pay.heldFor.push('NOT_IN_PERIOD')
+    if (pay.heldFor.length || !last) {
+      held.push({ id: person.id, heldFor: pay.heldFor, heldNote: pay.heldFor.map((h) => holdNotes[h]).join('; ') })
       continue
     }
-    const last = person.segments.at(-1)!
     const fact = factsOf.get(person.employeeId)!
     const stateCode = last.workLocationId === null ? null : (stateOf.get(last.workLocationId) ?? null)
     // Every output line captures the classifications used in this same calculation, even held earnings.
@@ -167,13 +180,16 @@ export async function workOutRun(run: { id: number; company: { id: number }; pay
       if (!component) throw new ORPCError('CONFLICT', { message: 'A salary component changed while pay was being worked out - try again' })
       return { kind: component.kind, statutoryRole: component.statutoryRole, stateCode }
     }
+    // a settlement's notice recovery is set against the settlement after everything else (below), never typed as an
+    // ordinary deduction there
+    const noticeRecovery = settlement?.noticeRecoveryComponentId ?? null
     const deductions = deductionsService.workOutDeductions(
       {
         earnings: pay.lines,
-        deductionInputs: person.inputs.filter((i) => i.kind === 'DEDUCTION'),
+        deductionInputs: person.inputs.filter((i) => i.kind === 'DEDUCTION' && !(settlement && i.salaryComponentId === noticeRecovery)),
         employmentType: last.employmentType,
         stateCode: last.workLocationId === null ? undefined : (stateOf.get(last.workLocationId) ?? null),
-        monthlyTaxable: last.lines.reduce((sum, l) => (l.kind === 'EARNING' && componentInfo.get(l.salaryComponentId)?.taxable ? sum + l.monthlyAmount : sum), 0),
+        monthlyTaxable: last.lines.reduce((sum, l) => (componentInfo.get(l.salaryComponentId)?.kind === 'EARNING' && componentInfo.get(l.salaryComponentId)?.taxable ? sum + l.monthlyAmount : sum), 0),
         dateOfBirth: fact.dateOfBirth,
         gender: fact.gender,
         isPhysicallyDisabled: fact.isPhysicallyDisabled,
@@ -185,7 +201,8 @@ export async function workOutRun(run: { id: number; company: { id: number }; pay
         earlier: earlierOf.get(person.employeeId) ?? new Map(),
         ...(arrears.perPerson.has(person.id) && { arrears: arrears.perPerson.get(person.id)! }),
       },
-      context,
+      // (a settlement in the month after the leaving month: no day in this pay period)
+      settlement && !person.segments.length ? { ...context, noDaysInPeriod: true } : context,
     )
     // the earnings are kept even when the deductions hold the person (the user, 2026-11-27: show what they earned)
     for (const line of pay.lines) lines.push({ payrollRunEmployeeId: person.id, ...line, base: null, ...snapshot(line.salaryComponentId) })
@@ -194,6 +211,18 @@ export async function workOutRun(run: { id: number; company: { id: number }; pay
       continue
     }
     for (const line of deductions.lines) lines.push({ payrollRunEmployeeId: person.id, ...line, ...snapshot(line.salaryComponentId) })
+    // stage 7 (the user, 2026-11-29): a settlement takes the notice recovery HR typed from what it pays other than gratuity
+    // (its earnings and arrears, less gratuity and every other deduction); the rest is shown as owed by the former employee
+    const typed = settlement && noticeRecovery !== null ? person.inputs.filter((i) => i.salaryComponentId === noticeRecovery).reduce((sum, i) => sum + toPaise(i.amount), 0) : 0
+    if (typed > 0) {
+      const sum = (list: { salaryComponentId: number; amount: number }[], keep: (id: number) => boolean) => fromPaise(list.reduce((n, l) => (keep(l.salaryComponentId) ? n + toPaise(l.amount) : n), 0))
+      const extra = arrears.perPerson.get(person.id)
+      const earned = fromPaise(toPaise(sum(pay.lines, () => true)) + toPaise(extra?.earned ?? 0))
+      const gratuity = sum(pay.lines, (id) => id === settlement!.gratuityComponentId)
+      const deducted = fromPaise(toPaise(sum(deductions.lines, (id) => componentInfo.get(id)?.kind === 'DEDUCTION')) + toPaise(extra?.deducted ?? 0))
+      const { taken } = settlementsService.noticeRecoveryOf(fromPaise(typed), earned, gratuity, deducted)
+      if (taken > 0) lines.push({ payrollRunEmployeeId: person.id, salaryComponentId: noticeRecovery!, amount: taken, base: null, ...snapshot(noticeRecovery!) })
+    }
   }
   // the arrears of everyone whose pay is worked out (a held person's come once they are not held)
   const heldIds = new Set(held.map((h) => h.id))

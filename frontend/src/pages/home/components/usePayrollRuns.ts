@@ -9,10 +9,12 @@ import type { Overview } from '@/pages/attendance/components/labels'
 export function usePayrollRuns(overview: Overview | undefined, enabled = true) {
   const year = todayDay().getUTCFullYear()
   const runs = useQuery({ ...orpc.payroll.list.queryOptions({ input: { year, pageSize: 50 } }), enabled })
+  // the companies' monthly runs only - a leaver's final settlement (stage 7) is a run of its own, not the month's
+  const regular = (list: { kind: 'REGULAR' | 'SETTLEMENT' }[] | undefined) => (list ?? []).filter((r) => r.kind === 'REGULAR')
   // early in a year the latest runs are last year's
-  const lookBack = !!runs.data && runs.data.items.length === 0
+  const lookBack = !!runs.data && regular(runs.data.items).length === 0
   const lastYear = useQuery({ ...orpc.payroll.list.queryOptions({ input: { year: year - 1, pageSize: 50 } }), enabled: enabled && lookBack })
-  const items = lookBack ? (lastYear.data?.items ?? []) : (runs.data?.items ?? [])
+  const items = (lookBack ? (lastYear.data?.items ?? []) : (runs.data?.items ?? [])).filter((r) => r.kind === 'REGULAR')
   const pending = runs.isPending || (lookBack && lastYear.isPending)
   const latest = items[0]?.payMonth
   const ofLatest = latest ? items.filter((r) => r.payMonth.getTime() === latest.getTime()) : []

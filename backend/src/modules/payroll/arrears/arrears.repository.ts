@@ -11,7 +11,7 @@ export function listFinalRuns(companyId: number, beforeMonth: Date, db: DbClient
   return db.payrollRun.findMany({
     where: { companyId, status: 'FINALISED', payMonth: { lt: beforeMonth } },
     orderBy: { payMonth: 'asc' },
-    select: { id: true, payMonth: true, attendanceFrom: true, attendanceTo: true, computedAt: true, finalisedAt: true },
+    select: { id: true, kind: true, payMonth: true, attendanceFrom: true, attendanceTo: true, computedAt: true, finalisedAt: true },
   })
 }
 

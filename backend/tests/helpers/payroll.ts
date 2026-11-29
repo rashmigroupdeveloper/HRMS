@@ -1,4 +1,4 @@
-import { prisma, SYSTEM_ACTOR, type StatutoryParameter, type StatutoryRole } from '#core/db/prisma'
+import { prisma, SYSTEM_ACTOR, type SettlementRole, type StatutoryParameter, type StatutoryRole } from '#core/db/prisma'
 
 // Payroll stage 4 test data: MADE-UP statutory settings - never real rates. Settings are one list for the whole group and
 // the test database is never wiped, so each test file keeps to its own far-off years and its own made-up State codes
@@ -67,6 +67,28 @@ export async function roleComponents() {
         data: { name: `Test ${role}`, kind: employee.has(role) ? 'DEDUCTION' : 'EMPLOYER_CONTRIBUTION', displayOrder: 500, statutoryRole: role, enteredMonthly: role === 'INCOME_TAX', ...by },
         select: { id: true },
       }))
+    ids.set(role, component.id)
+  }
+  return ids
+}
+
+// The components of a final settlement's leaving items (payroll stage 7) - one per role in the whole (never wiped) test
+// database, so found or made once: entered monthly, never PF or ESI wages; gratuity and leave encashment not taxable (as
+// made-up choices - the CA's in real life)
+export async function settlementComponents() {
+  const roles: { role: SettlementRole; kind: 'EARNING' | 'DEDUCTION'; taxable: boolean }[] = [
+    { role: 'GRATUITY', kind: 'EARNING', taxable: false },
+    { role: 'LEAVE_ENCASHMENT', kind: 'EARNING', taxable: false },
+    { role: 'NOTICE_PAY', kind: 'EARNING', taxable: true },
+    { role: 'NOTICE_RECOVERY', kind: 'DEDUCTION', taxable: false },
+  ]
+  const ids = new Map<SettlementRole, number>()
+  for (const { role, kind, taxable } of roles) {
+    const flags = { kind, enteredMonthly: true, pfWage: false, esiWage: false, taxable, isActive: true }
+    const found = await prisma.salaryComponent.findUnique({ where: { settlementRole: role }, select: { id: true } })
+    const component = found
+      ? await prisma.salaryComponent.update({ where: { id: found.id }, data: flags, select: { id: true } })
+      : await prisma.salaryComponent.create({ data: { name: `Test ${role}`, displayOrder: 600, settlementRole: role, ...flags, ...by }, select: { id: true } })
     ids.set(role, component.id)
   }
   return ids

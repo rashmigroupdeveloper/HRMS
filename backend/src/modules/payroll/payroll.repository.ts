@@ -1,8 +1,8 @@
-import { prisma, createdBy, updatedBy, type ActorId, type DbClient } from '#core/db/prisma'
+import { prisma, createdBy, updatedBy, type ActorId, type DbClient, type PayrollRunKind } from '#core/db/prisma'
 import { scopeWhere, type DataScope } from '#core/auth/scope'
 import type { ListInput } from './payroll.schema.js'
 
-const select = { id: true, company: { select: { id: true, code: true, name: true } }, payMonth: true, attendanceFrom: true, attendanceTo: true, status: true, peopleRefreshedAt: true, peopleRefreshedById: true, computedAt: true, computedById: true, approvalRequestId: true, finalisedAt: true, finalisedById: true, payslipsReleasedAt: true, payslipsReleasedById: true, payslipTemplate: { select: { id: true, name: true } }, createdAt: true, createdById: true, updatedAt: true, updatedById: true } as const
+const select = { id: true, kind: true, company: { select: { id: true, code: true, name: true } }, settlement: { select: { employeeId: true, leavingDate: true, clearedAt: true } }, payMonth: true, attendanceFrom: true, attendanceTo: true, status: true, peopleRefreshedAt: true, peopleRefreshedById: true, computedAt: true, computedById: true, approvalRequestId: true, finalisedAt: true, finalisedById: true, payslipsReleasedAt: true, payslipsReleasedById: true, payslipTemplate: { select: { id: true, name: true } }, createdAt: true, createdById: true, updatedAt: true, updatedById: true } as const
 
 // The service supplies wholeCompanyScopeOf: narrower plant/department rows never authorize a whole-company run.
 export async function list(scope: DataScope, input: ListInput, db: DbClient = prisma) {
@@ -15,13 +15,20 @@ export function find(id: number, scope: DataScope, db: DbClient = prisma) {
   return db.payrollRun.findFirst({ where: { AND: [scopeWhere(scope), { id }] }, select })
 }
 
-export function create(data: { companyId: number; payMonth: Date; attendanceFrom: Date; attendanceTo: Date }, actorId: ActorId, db: DbClient = prisma) {
+export function create(data: { companyId: number; kind: PayrollRunKind; payMonth: Date; attendanceFrom: Date; attendanceTo: Date }, actorId: ActorId, db: DbClient = prisma) {
   return db.payrollRun.create({ data: { ...data, status: 'DRAFT', ...createdBy(actorId) }, select })
 }
 
+// The company's regular run of a month (one at most - stage 7: settlement runs are apart), or null
 // data access: uniqueness check after the service verifies whole-company scope; no people's records.
 export function findMonth(companyId: number, payMonth: Date, db: DbClient = prisma) {
-  return db.payrollRun.findUnique({ where: { companyId_payMonth: { companyId, payMonth } }, select: { id: true } })
+  return db.payrollRun.findFirst({ where: { companyId, payMonth, kind: 'REGULAR' }, select: { id: true, status: true, payMonth: true, attendanceFrom: true, attendanceTo: true } })
+}
+
+// Removes a draft run (stage 7: a settlement made by mistake) - its people, copy, days and lines go with it; the caller
+// removed its inputs, acknowledgements and settlement through Prisma first (the change history keeps those)
+export function deleteDraft(id: number, db: DbClient) {
+  return db.payrollRun.deleteMany({ where: { id, status: 'DRAFT' } })
 }
 
 // Records that the run's people and salary copy was rebuilt now, by this actor (stage 2) - this is what the change
@@ -50,7 +57,7 @@ export function backToDraft(approvalRequestId: number, actorId: ActorId, db: DbC
 
 // The run an approval request was sent for, while it is the run's current request (the approval's link)
 export function findByRequest(approvalRequestId: number, db: DbClient = prisma) {
-  return db.payrollRun.findUnique({ where: { approvalRequestId }, select: { id: true } })
+  return db.payrollRun.findUnique({ where: { approvalRequestId }, select: { id: true, kind: true } })
 }
 
 // Records that the run's days were taken from attendance now, by this actor (stage 3) - what the change history keeps

@@ -19,6 +19,18 @@ export function listFinalRuns(scope: DataScope, filter: { companyId?: number | u
   })
 }
 
+// The FINALISED runs of these companies' pay months - every run of each month (stage 7: a month can have its regular run
+// and leavers' settlements; a month's deposit is due on all of them)
+// data access: the months one's own deductions are in (Pay & career › Statutory deposits) - the company totals tell whether
+// the month's deposit is complete; never another person's amount
+export function listFinalRunsOfMonths(months: { companyId: number; payMonth: Date }[], db: DbClient = prisma) {
+  if (!months.length) return Promise.resolve([])
+  return db.payrollRun.findMany({
+    where: { status: 'FINALISED', OR: months.map((m) => ({ companyId: m.companyId, payMonth: m.payMonth })) },
+    select: { id: true, payMonth: true, payslipsReleasedAt: true, company: { select: { id: true, code: true, name: true } } },
+  })
+}
+
 // The runs among these with a line saved before the classification snapshots (`kind` empty) - they cannot be added up
 // data access: runs the service found with whole-company Statutory deposits scope (or the reminder job's own read)
 export async function listUnverifiedRuns(runIds: number[], db: DbClient = prisma) {

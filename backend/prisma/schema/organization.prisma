@@ -391,6 +391,11 @@ model SalaryComponent {
   // The statutory amount this component carries in a pay run (stage 4): one component per role - employee roles are
   // deductions, employer roles employer contributions (service). Empty = not a statutory amount.
   statutoryRole StatutoryRole?     @unique @map("statutory_role")
+  // The leaving item this component carries in a final settlement (payroll stage 7, approved by the user 2026-11-29): HR
+  // types the amount as the settlement's input on it, and the settlement knows which amount is which - gratuity is never
+  // taken for a recovery, the notice recovery is set against the rest. One component per role; entered monthly; gratuity,
+  // leave encashment and notice pay are earnings, the notice recovery a deduction (service). Empty = not a leaving item.
+  settlementRole SettlementRole?   @unique @map("settlement_role")
   isActive     Boolean             @default(true) @map("is_active")
   createdAt    DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   createdById  Int                 @map("created_by_id")
@@ -419,6 +424,23 @@ enum SalaryComponentKind {
   DEDUCTION
 
   @@map("salary_component_kind")
+}
+
+// Which leaving item a component carries in a final settlement (payroll stage 7, approved by the user 2026-11-29). The
+// amounts are typed by HR until HR's rules are agreed (which leave is encashed at what day rate, what gratuity "wages"
+// are, the notice rate) - BACKLOG item 31.
+enum SettlementRole {
+  // gratuity (Social Security Code) - an earning; never reduced by a recovery
+  GRATUITY
+  // the encashed balance of the leave that can be encashed - an earning
+  LEAVE_ENCASHMENT
+  // pay for the notice the company did not ask the leaver to work - an earning
+  NOTICE_PAY
+  // the notice the leaver did not serve - a deduction, set against the settlement (never against gratuity); what it
+  // cannot cover is shown as owed by the former employee (the user, 2026-11-29)
+  NOTICE_RECOVERY
+
+  @@map("settlement_role")
 }
 
 // Which statutory amount a component carries in a pay run (payroll stage 4, approved 2026-11-27)

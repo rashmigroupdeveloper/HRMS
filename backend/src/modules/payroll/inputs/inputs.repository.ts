@@ -42,6 +42,12 @@ export function findPerson(payrollRunId: number, personId: number, db: DbClient 
   return db.payrollRunEmployee.findFirst({ where: { id: personId, payrollRunId }, select: { id: true, employeeId: true, employeeCode: true } })
 }
 
+// Removes every input of a draft run that is removed (stage 7: a settlement made by mistake) - through Prisma, so the change
+// history keeps them
+export function deleteOfRun(payrollRunId: number, db: DbClient) {
+  return db.payrollInput.deleteMany({ where: { runEmployee: { payrollRunId } } })
+}
+
 // How many inputs the run has (for its header)
 // data access: rows of one run the service found with whole-company Payroll scope
 export function count(payrollRunId: number, db: DbClient = prisma) {

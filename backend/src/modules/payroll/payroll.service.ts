@@ -16,6 +16,7 @@ import * as peopleService from './people/people.service.js'
 import * as peopleRepository from './people/people.repository.js'
 import * as payslipsService from './payslips/payslips.service.js'
 import * as paymentsService from './payments/payments.service.js'
+import * as settlementsService from './settlements/settlements.service.js'
 import type { CreateInput, ListInput, SendInput } from './payroll.schema.js'
 
 const companySlice = (companyId: number) => ({ companyId, plantId: null, departmentId: null })
@@ -45,7 +46,7 @@ approvalsService.registerFeature('PAYROLL', {
     // the run while this is its current request; an older request (the run was sent again since) opens the runs list
     link: async (requestId) => {
       const run = await payrollRepository.findByRequest(requestId)
-      return run ? `/manage/payroll/${run.id}` : '/manage/payroll'
+      return run ? `/manage/payroll/${run.id}${run.kind === 'SETTLEMENT' ? '?tab=settlement' : ''}` : '/manage/payroll'
     },
   },
 })
@@ -59,9 +60,15 @@ export async function getSetup(viewer: CurrentUser, { payMonth }: { payMonth: Da
 export async function listRuns(viewer: CurrentUser, input: ListInput) {
   assertAccess(viewer.access, 'PAYROLL', 'READ')
   const result = await prisma.$transaction(tx => payrollRepository.list(wholeCompanyScopeOf(viewer, 'PAYROLL'), input, tx), { isolationLevel: 'RepeatableRead' })
+  // stage 7: a settlement run names its leaver
+  const person = await employeesService.lookupPeople(result.items.flatMap((item) => (item.settlement ? [item.settlement.employeeId] : [])))
   return {
     ...result,
-    items: result.items.map(({ createdById: _created, updatedById: _updated, peopleRefreshedById: _refreshed, computedById: _computed, finalisedById: _finalised, payslipsReleasedById: _released, payslipTemplate: _template, _count, ...item }) => ({ ...item, people: _count.employees })),
+    items: result.items.map(({ createdById: _created, updatedById: _updated, peopleRefreshedById: _refreshed, computedById: _computed, finalisedById: _finalised, payslipsReleasedById: _released, payslipTemplate: _template, _count, settlement, ...item }) => ({
+      ...item,
+      people: _count.employees,
+      settlement: settlement && { employee: person(settlement.employeeId), leavingDate: settlement.leavingDate },
+    })),
   }
 }
 
@@ -87,16 +94,22 @@ export async function getRun(viewer: CurrentUser, { id }: { id: number }) {
     // stage 6 slice 2: where its payments stand (a final run, for a viewer with Payroll payments over the company)
     classificationsVerified ? paymentsService.runSummaryOf(viewer, run) : null,
   ])
-  const person = await employeesService.lookupPeople([run.createdById, run.updatedById, run.peopleRefreshedById, run.computedById, run.finalisedById, run.payslipsReleasedById, approval?.requestedById])
-  const { createdById, updatedById, peopleRefreshedById, computedById, finalisedById, payslipsReleasedById, payslipsReleasedAt: _releasedAt, payslipTemplate: _template, ...safe } = run
+  // stage 7: a settlement's leaver, and whether their leaving date changed since it was made
+  const leaver = run.settlement ? await employeesService.findLeaverFacts(run.settlement.employeeId) : null
+  const leavingDateChanged = !!run.settlement && leaver?.dateOfLeaving?.getTime() !== run.settlement.leavingDate.getTime()
+  const person = await employeesService.lookupPeople([run.createdById, run.updatedById, run.peopleRefreshedById, run.computedById, run.finalisedById, run.payslipsReleasedById, approval?.requestedById, run.settlement?.employeeId])
+  const { createdById, updatedById, peopleRefreshedById, computedById, finalisedById, payslipsReleasedById, payslipsReleasedAt: _releasedAt, payslipTemplate: _template, settlement, ...safe } = run
   const period = peopleService.payPeriodOf(run)
   const canChange = draft && levelOver(viewer, 'PAYROLL', companySlice(run.company.id)) === 'WRITE'
-  // what stops it from being sent (stage 5): in words, for the page
+  // what stops it from being sent (stage 5): in words, for the page. A settlement takes the leaver's days before the month
+  // is locked and waits for clearance instead (stage 7, the user 2026-11-29).
   const blockers = draft
     ? [
         !run.computedAt ? 'Work out the pay first' : '',
         !classificationsVerified ? 'Recalculate to capture the payroll classifications' : '',
-        !lock.attendanceLocked ? 'The attendance month is not locked' : '',
+        run.kind === 'REGULAR' && !lock.attendanceLocked ? 'The attendance month is not locked' : '',
+        settlement && !settlement.clearedAt ? 'Record the clearance first (Settlement)' : '',
+        leavingDateChanged ? 'The leaving date changed - remove this settlement and make it again' : '',
         pay && pay.held ? `${pay.held} ${pay.held === 1 ? 'person is' : 'people are'} held` : '',
         pay && pay.again ? `${pay.again} to work out again` : '',
         openWarnings ? `${openWarnings} ${openWarnings === 1 ? 'warning is' : 'warnings are'} not acknowledged` : '',
@@ -104,6 +117,8 @@ export async function getRun(viewer: CurrentUser, { id }: { id: number }) {
     : []
   return {
     ...safe,
+    // stage 7: a settlement run's leaver and leaving date (null for a regular run)
+    settlement: settlement && { employee: person(settlement.employeeId), leavingDate: settlement.leavingDate, leavingDateChanged, cleared: settlement.clearedAt !== null },
     classificationsVerified,
     classificationNotice: classificationsVerified ? null : peopleService.UNVERIFIED_CLASSIFICATIONS,
     payFrom: period.from,
@@ -161,6 +176,10 @@ export async function sendRun(viewer: CurrentUser, { runId }: SendInput) {
   const sent = await prisma.$transaction(
     async (tx) => {
       const run = await peopleService.draftRunFor(viewer, runId, 'Sending a payroll run for approval', tx)
+      // stage 7: a settlement goes only once its clearance is recorded (the user, 2026-11-29); its leaving date unchanged is
+      // checked when the pay is worked out just below
+      const settlement = run.kind === 'SETTLEMENT' ? await settlementsService.forWorkOut(run, tx) : null
+      if (settlement && !settlement.cleared) throw new ORPCError('CONFLICT', { message: 'Record the leaver\'s clearance first (Settlement) - a settlement is sent only once it is cleared' })
       await calculationService.workOutRun(run, viewer.employeeId, tx)
       const pay = await peopleService.runCountsOf({ id: run.id, computedAt: new Date() }, false, tx)
       if (pay && (pay.held || pay.again)) {
@@ -169,10 +188,10 @@ export async function sendRun(viewer: CurrentUser, { runId }: SendInput) {
       const open = await checksService.openWarningsCount({ id: run.id, companyId: run.company.id, payMonth: run.payMonth, attendanceFrom: run.attendanceFrom, attendanceTo: run.attendanceTo }, tx)
       if (open) throw new ORPCError('CONFLICT', { message: `${open} ${open === 1 ? 'warning is' : 'warnings are'} not acknowledged yet (Checks) - the pay was worked out again just now` })
       const counts = await peopleRepository.countPeople(run.id, tx)
-      const { id, outcome } = await approvalsService.raiseRequest(
-        { feature: 'PAYROLL', kinds: ['PAY_RUN'], companyId: run.company.id, requestedById: viewer.employeeId, summary: `Pay run ${monthName(run.payMonth)} · ${run.company.code} · ${counts.people} people` },
-        tx,
-      )
+      const leaver = settlement ? (await employeesService.lookupPeople([settlement.employeeId]))(settlement.employeeId) : null
+      const summary = leaver ? `Final settlement · ${leaver.name} (${leaver.employeeCode}) · ${run.company.code} · ${monthName(run.payMonth)}` : `Pay run ${monthName(run.payMonth)} · ${run.company.code} · ${counts.people} people`
+      // (a settlement is approved like a pay run - the pay-run chain, the sender never approves; catalogue L16)
+      const { id, outcome } = await approvalsService.raiseRequest({ feature: 'PAYROLL', kinds: ['PAY_RUN'], companyId: run.company.id, requestedById: viewer.employeeId, summary }, tx)
       if (!(await payrollRepository.markSent(run.id, id, viewer.employeeId, tx))) throw new ORPCError('CONFLICT', { message: 'This run was sent a moment ago - reload it' })
       return { id, outcome }
     },
@@ -193,9 +212,9 @@ export async function createRun(viewer: CurrentUser, input: CreateInput) {
     const period = await attendanceService.getPayrollPeriod(input.payMonth.getUTCFullYear(), input.payMonth.getUTCMonth() + 1, tx)
     if (period.from.getTime() !== input.expectedAttendanceFrom.getTime() || period.to.getTime() !== input.expectedAttendanceTo.getTime()) throw new ORPCError('CONFLICT', { message: 'The attendance cycle changed. Close and reopen New payroll run to review its dates.' })
     if (await payrollRepository.findMonth(input.companyId, input.payMonth, tx)) throw new ORPCError('CONFLICT', { message: 'A payroll run already exists for this company and month. Open it from Payroll runs.' })
-    const created = await payrollRepository.create({ companyId: input.companyId, payMonth: input.payMonth, attendanceFrom: period.from, attendanceTo: period.to }, viewer.employeeId, tx)
-    // stage 2: the people and their salary copy, in the same transaction
-    await peopleService.rebuildCopy({ id: created.id, companyId: input.companyId, attendanceFrom: created.attendanceFrom, attendanceTo: created.attendanceTo }, viewer.employeeId, tx)
+    const created = await payrollRepository.create({ companyId: input.companyId, kind: 'REGULAR', payMonth: input.payMonth, attendanceFrom: period.from, attendanceTo: period.to }, viewer.employeeId, tx)
+    // stage 2: the people and their salary copy, in the same transaction (stage 7: leavers settled in the month left out)
+    await peopleService.rebuildCopy({ id: created.id, kind: 'REGULAR', companyId: input.companyId, payMonth: input.payMonth, attendanceFrom: created.attendanceFrom, attendanceTo: created.attendanceTo }, viewer.employeeId, tx)
     return created
   }, { timeout: 120_000 })
   return { id: run.id }

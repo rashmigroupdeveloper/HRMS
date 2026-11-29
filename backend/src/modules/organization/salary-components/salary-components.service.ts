@@ -1,6 +1,6 @@
 import { assertGroupWide } from '#core/auth/scope'
 import { assertAccess } from '#core/auth/access'
-import type { ActorId, SalaryComponentKind, StatutoryRole } from '#core/db/prisma'
+import type { ActorId, SalaryComponentKind, SettlementRole, StatutoryRole } from '#core/db/prisma'
 import { ORPCError } from '@orpc/server'
 import { fromPaise, monthlyOf, toPaise } from '#shared/utils/money'
 import type { CurrentUser } from '#core/rpc/procedures'
@@ -67,9 +67,21 @@ function assertRoleFits(kind: SalaryComponentKind, enteredMonthly: boolean, role
   if (role !== 'INCOME_TAX' && enteredMonthly) throw new ORPCError('BAD_REQUEST', { message: 'A statutory amount other than income tax is worked out from the rates - it is never typed each month' })
 }
 
+// A leaving item of a final settlement (payroll stage 7, approved by the user 2026-11-29) is typed by HR on the settlement,
+// so its component is entered monthly; gratuity, leave encashment and notice pay are paid (earnings), the notice recovery is
+// taken (a deduction); a statutory amount is never a leaving item too
+function assertSettlementRoleFits(kind: SalaryComponentKind, enteredMonthly: boolean, role: SettlementRole | null | undefined, statutoryRole: StatutoryRole | null | undefined) {
+  if (!role) return
+  if (statutoryRole) throw new ORPCError('BAD_REQUEST', { message: 'A statutory amount cannot also be a leaving item of a settlement' })
+  if (role === 'NOTICE_RECOVERY' && kind !== 'DEDUCTION') throw new ORPCError('BAD_REQUEST', { message: 'The notice recovery is taken from the settlement - it is a deduction' })
+  if (role !== 'NOTICE_RECOVERY' && kind !== 'EARNING') throw new ORPCError('BAD_REQUEST', { message: 'Gratuity, leave encashment and notice pay are paid to the leaver - they are earnings' })
+  if (!enteredMonthly) throw new ORPCError('BAD_REQUEST', { message: 'A leaving item is typed on the settlement - mark it "Entered each month in payroll"' })
+}
+
 export async function createSalaryComponent(input: z.infer<typeof createSalaryComponentInput>, actorId: ActorId) {
   assertEnteredMonthlyFits(input.kind, input.enteredMonthly)
   assertRoleFits(input.kind, input.enteredMonthly ?? false, input.statutoryRole)
+  assertSettlementRoleFits(input.kind, input.enteredMonthly ?? false, input.settlementRole, input.statutoryRole)
   return salaryComponentsRepository.create(input, actorId)
 }
 
@@ -78,7 +90,7 @@ export async function createSalaryComponent(input: z.infer<typeof createSalaryCo
 // stage 2) can be switched only on a deduction, which is never on a breakup; an earning gets it when it is created
 // (e.g. Incentive) and keeps it. Unknown id -> 404 (mapped centrally).
 export async function updateSalaryComponent({ id, ...changes }: z.infer<typeof updateSalaryComponentInput>, actorId: ActorId) {
-  if (changes.kind !== undefined || changes.enteredMonthly !== undefined || changes.statutoryRole !== undefined) {
+  if (changes.kind !== undefined || changes.enteredMonthly !== undefined || changes.statutoryRole !== undefined || changes.settlementRole !== undefined) {
     const current = await salaryComponentsRepository.findById(id)
     if (current) {
       const kind = changes.kind ?? current.kind
@@ -90,7 +102,9 @@ export async function updateSalaryComponent({ id, ...changes }: z.infer<typeof u
       if (enteredMonthly !== current.enteredMonthly && kind !== 'DEDUCTION') {
         throw new ORPCError('BAD_REQUEST', { message: 'Whether an earning is entered each month is set when it is added - add a new component instead' })
       }
-      assertRoleFits(kind, enteredMonthly, changes.statutoryRole === undefined ? current.statutoryRole : changes.statutoryRole)
+      const statutoryRole = changes.statutoryRole === undefined ? current.statutoryRole : changes.statutoryRole
+      assertRoleFits(kind, enteredMonthly, statutoryRole)
+      assertSettlementRoleFits(kind, enteredMonthly, changes.settlementRole === undefined ? current.settlementRole : changes.settlementRole, statutoryRole)
     }
   }
   return salaryComponentsRepository.update(id, changes, actorId)

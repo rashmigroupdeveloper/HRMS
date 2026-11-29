@@ -117,7 +117,8 @@ HRMS_NEW/
 │     │  │                      one's own) + payroll.jobs.ts (makes the released payslips, reminds of deposits),
 │     │  │                      payments/ (batches, holds, what is owed), deposits/ (PF, ESIC, PT and LWF
 │     │  │                      due, returns and challans, people left out), arrears/ (differences of earlier
-│     │  │                      approved months, worked out with the pay)
+│     │  │                      approved months, worked out with the pay), settlements/ (a leaver's final
+│     │  │                      settlement - a run of its own)
 │     │  ├─ daily-movement-reports/ group-wide email schedule and HR Head role settings; delivery follows later
 │     │  └─ employees/          directory (+ Excel export), profile, "Add employee" / "Edit details", reporting manager,
 │     │     │                           creating the employee on the joining day, codes from the company's series
@@ -463,7 +464,8 @@ The earnings rule is checked against a greytHR salary register in the parallel r
 statutory files follow the staged plan in BACKLOG.md, with each new model/field agreed before
 migration. Apply the migrations with `npm run db:migrate` (stage 2: `payroll_stage2_people_inputs`; stage 3:
 `payroll_stage3_days`, `payroll_stage3_amounts`; stage 4: `payroll_stage4_deductions`; stage 5: `payroll_stage5_approval`;
-stage 6: `payroll_stage6_payslips`, `payroll_stage6_payments`, `payroll_line_classifications`, `payroll_stage6_deposits`).
+stage 6: `payroll_stage6_payslips`, `payroll_stage6_payments`, `payroll_line_classifications`, `payroll_stage6_deposits`;
+stage 7: `payroll_stage7_arrears`, `payroll_stage7_settlement`).
 
 **Stage 7, arrears (2026-11-28):** apply `payroll_stage7_arrears` with `npm run db:migrate`. When a salary revision is
 approved with an earlier date, attendance or leave is corrected after a month was approved, or a joining / leaving date
@@ -471,6 +473,15 @@ is corrected, **Work out pay** on the next draft run pays the difference as arre
 each month had, what it comes to, the difference) and "Basic - arrears Oct 2026" on the payslip. It looks 6 months back
 (**Arrears look-back** on Payroll › Statutory settings › Run settings). An overpaid month, someone who left, a month whose
 attendance is open again and older changes are listed there, never paid or deducted by themselves.
+
+**Stage 7, the final settlement (2026-11-29):** apply `payroll_stage7_settlement` with `npm run db:migrate`. First set up
+the leaving items on Organization › Salary components: one component each for gratuity, leave encashment and notice pay
+(earnings) and the notice recovery (a deduction), "Entered each month in payroll", with its **Settlement item**. Record the
+leaver's leaving date on the employee, then **New settlement** on Payroll: it makes the leaver's own run in the pay month of
+the leaving date (that month's regular run leaves them out). On its **Settlement** tab type the gratuity, encashment and
+notice amounts (the facts are beside them), record the notice days short and the clearance, then **Work out pay** (no
+attendance lock needed - check the leaver's days) and **Send for approval** (the pay-run chain). A changed leaving date:
+**Remove settlement** and make it again.
 
 ### Payroll classification snapshots (2026-11-28)
 

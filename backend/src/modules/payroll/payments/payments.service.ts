@@ -81,7 +81,7 @@ export async function listOwed(viewer: CurrentUser, input: OwedInput) {
         personId: r.id,
         employeeCode: r.employeeCode,
         name: person(r.employeeId)?.name ?? '',
-        run: { id: r.run.id, payMonth: r.run.payMonth },
+        run: { id: r.run.id, payMonth: r.run.payMonth, kind: r.run.kind },
         company: r.run.company,
         amount,
         state,
@@ -105,7 +105,7 @@ export async function listOwed(viewer: CurrentUser, input: OwedInput) {
   const text = input.search?.toLowerCase()
   const matching = all.filter((p) => (!input.state || p.state === input.state) && (!text || p.employeeCode.toLowerCase().includes(text) || p.name.toLowerCase().includes(text)))
   // the runs with something owed, for the filter
-  const runs = [...new Map(all.map((p) => [p.run.id, { id: p.run.id, payMonth: p.run.payMonth, company: p.company }])).values()]
+  const runs = [...new Map(all.map((p) => [p.run.id, { id: p.run.id, payMonth: p.run.payMonth, kind: p.run.kind, company: p.company }])).values()]
   return {
     items: matching.slice((input.page - 1) * input.pageSize, input.page * input.pageSize),
     total: matching.length,

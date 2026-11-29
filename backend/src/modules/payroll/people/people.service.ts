@@ -1,7 +1,7 @@
 import { ORPCError } from '@orpc/server'
 import { assertAccess } from '#core/auth/access'
 import { assertWholeSlice, levelOver, wholeCompanyScopeOf } from '#core/auth/scope'
-import { prisma, type ActorId, type DayStatus, type DbClient, type PayClass, type PayHold, type SalaryComponentKind } from '#core/db/prisma'
+import { prisma, type ActorId, type DayStatus, type DbClient, type PayClass, type PayHold, type PayrollRunKind, type SalaryComponentKind } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { employeesService } from '#modules/employees'
 import { fromPaise, toPaise } from '#shared/utils/money'
@@ -9,6 +9,7 @@ import * as payrollRepository from '../payroll.repository.js'
 import * as calculationRepository from '../calculation/calculation.repository.js'
 import * as checksRepository from '../checks/checks.repository.js'
 import * as daysRepository from '../days/days.repository.js'
+import * as settlementsRepository from '../settlements/settlements.repository.js'
 import * as peopleRepository from './people.repository.js'
 import type { PersonRow, SegmentRow } from './people.repository.js'
 import type { PeopleListInput } from './people.schema.js'
@@ -111,13 +112,34 @@ export function buildPeople(companyId: number, from: Date, to: Date, sources: So
 
 // --- Writing the copy ---
 
+// Who a run pays (stage 7, approved by the user 2026-11-29 - a person is in one run of a pay month): a regular run everyone
+// on the company's rolls in its period except the leavers whose final settlement is in that month; a settlement run its
+// leaver alone - their days up to the leaving date, or none when the settlement is in the month after (the regular run
+// paid that salary): then they are in it without days, for the leaving items.
+async function peopleOf(run: { id: number; kind: PayrollRunKind; companyId: number; payMonth: Date; attendanceFrom: Date; attendanceTo: Date }, tx: DbClient): Promise<PersonRow[]> {
+  const { from, to } = payPeriodOf(run)
+  if (run.kind === 'REGULAR') {
+    const settled = (await settlementsRepository.listSettledIn(run.companyId, [run.payMonth], tx)).get(run.payMonth.getTime()) ?? new Set<number>()
+    return buildPeople(run.companyId, from, to, await employeesService.listForPayrollRun(run.companyId, from, to, null, tx)).filter((p) => !settled.has(p.employeeId))
+  }
+  const settlement = await settlementsRepository.findByRun(run.id, tx)
+  if (!settlement) throw new ORPCError('NOT_FOUND', { message: 'No settlement found for this run' })
+  const leaver = [settlement.employeeId]
+  const inPeriod = buildPeople(run.companyId, from, to, await employeesService.listForPayrollRun(run.companyId, from, to, leaver, tx))
+  if (inPeriod.length) return inPeriod
+  // (their code in the company on the leaving date)
+  const day = settlement.leavingDate
+  const atLeaving = buildPeople(run.companyId, day, day, await employeesService.listForPayrollRun(run.companyId, day, day, leaver, tx))
+  if (!atLeaving.length) throw new ORPCError('CONFLICT', { message: 'On the leaving date the employee is not in this company any more - remove this settlement' })
+  return [{ ...atLeaving[0]!, segments: [] }]
+}
+
 // Rebuilds the run's people and salary copy from the employee records, inside the caller's transaction. People who no
 // longer belong are removed - except those with inputs, who stay (with no days) so their inputs are not lost. The days
 // taken from attendance and the pay worked out from them (stage 3) belong to the old stretches, so they are removed too
 // and worked out again.
-export async function rebuildCopy(run: { id: number; companyId: number; attendanceFrom: Date; attendanceTo: Date }, actorId: ActorId, tx: DbClient) {
-  const { from, to } = payPeriodOf(run)
-  const people = buildPeople(run.companyId, from, to, await employeesService.listForPayrollRun(run.companyId, from, to, tx))
+export async function rebuildCopy(run: { id: number; kind: PayrollRunKind; companyId: number; payMonth: Date; attendanceFrom: Date; attendanceTo: Date }, actorId: ActorId, tx: DbClient) {
+  const people = await peopleOf(run, tx)
   const belong = new Set(people.map((p) => p.employeeId))
   const dropIds = (await peopleRepository.listMembers(run.id, tx)).filter((m) => !belong.has(m.employeeId) && m._count.inputs === 0).map((m) => m.id)
   // (a dropped person's acknowledgements go first, through Prisma - so the change history keeps them; stage 5)
@@ -435,7 +457,7 @@ export async function refresh(viewer: CurrentUser, { runId, expectedRefreshedAt 
       if ((run.peopleRefreshedAt?.getTime() ?? null) !== seen) {
         throw new ORPCError('CONFLICT', { message: 'Someone refreshed this run in the meantime - reload it to see the latest people' })
       }
-      const { people } = await rebuildCopy({ id: run.id, companyId: run.company.id, attendanceFrom: run.attendanceFrom, attendanceTo: run.attendanceTo }, viewer.employeeId, tx)
+      const { people } = await rebuildCopy({ id: run.id, kind: run.kind, companyId: run.company.id, payMonth: run.payMonth, attendanceFrom: run.attendanceFrom, attendanceTo: run.attendanceTo }, viewer.employeeId, tx)
       return { people }
     },
     { timeout: 120_000 },

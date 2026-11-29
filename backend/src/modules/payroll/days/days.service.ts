@@ -1,5 +1,5 @@
 import { ORPCError } from '@orpc/server'
-import type { ActorId, DayStatus, DbClient, PayClass } from '#core/db/prisma'
+import type { ActorId, DayStatus, DbClient, PayClass, PayrollRunKind } from '#core/db/prisma'
 import { attendanceService } from '#modules/attendance'
 import { formatDate } from '#shared/utils/dates'
 import { dayKey, eachDay } from '#shared/utils/time'
@@ -64,25 +64,28 @@ export function buildDays(people: Span[], attendance: attendanceService.PayrollD
 // --- The attendance lock of a run's period ---
 
 // Whether the run's whole period is locked in attendance now, and whether the days the run holds are older than that
-// lock (attendance was opened and locked again after they were taken - they may no longer match)
-export async function lockStateOf(run: { attendanceFrom: Date; attendanceTo: Date; computedAt: Date | null }, db?: DbClient) {
+// lock (attendance was opened and locked again after they were taken - they may no longer match). A settlement takes the
+// leaver's days before the lock (stage 7), so its days are never "outdated" by it.
+export async function lockStateOf(run: { kind: PayrollRunKind; attendanceFrom: Date; attendanceTo: Date; computedAt: Date | null }, db?: DbClient) {
   const { from, to } = peopleService.payPeriodOf(run)
   const lock = await attendanceService.payrollLockOf(from, to, db)
   return {
     attendanceLocked: lock.locked,
-    daysOutdated: run.computedAt !== null && (!lock.locked || (lock.lockedAt !== null && lock.lockedAt > run.computedAt)),
+    daysOutdated: run.kind === 'REGULAR' && run.computedAt !== null && (!lock.locked || (lock.lockedAt !== null && lock.lockedAt > run.computedAt)),
   }
 }
 
 // --- Taking the days, for "Work out pay" (payroll/calculation) ---
 
 // Takes the run's days from attendance again, inside the caller's transaction: every person's days in their segments,
-// replacing what the run held. Only from a period that is locked in attendance (its days no longer change) - the caller
-// has checked the run is a draft the viewer may change. Returns the rows written.
-export async function takeDays(run: { id: number; attendanceFrom: Date; attendanceTo: Date }, actorId: ActorId, tx: DbClient) {
+// replacing what the run held. A regular run only from a period that is locked in attendance (its days no longer change);
+// a settlement from the leaver's days as attendance has them now (the user, 2026-11-29: the last wages are paid within days
+// of leaving - HR checks them, an unclear day holds the pay; a later correction shows in the next run's arrears, listed as
+// owed or overpaid). The caller has checked the run is a draft the viewer may change. Returns the rows written.
+export async function takeDays(run: { id: number; kind: PayrollRunKind; attendanceFrom: Date; attendanceTo: Date }, actorId: ActorId, tx: DbClient) {
   const { from, to } = peopleService.payPeriodOf(run)
   const lock = await attendanceService.payrollLockOf(from, to, tx)
-  if (!lock.locked) {
+  if (run.kind === 'REGULAR' && !lock.locked) {
     throw new ORPCError('CONFLICT', {
       message: `Attendance from ${formatDate(from)} to ${formatDate(to)} is not locked yet - lock the attendance month first (Attendance setup, Month lock), then work out the pay`,
     })

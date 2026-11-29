@@ -86,7 +86,7 @@ sign-outs are recorded too. The entries are hash-chained, so a row altered in th
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 360**
+**Total APIs: 365**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -450,6 +450,11 @@ sign-outs are recorded too. The entries are hash-chained, so a row altered in th
 | 358 | `employees.exportOrganisationBoard` | Logged in | The organisation board as Excel - the same counts the caller sees |
 | 359 | `masterControl.exportOrganisation` | Pinned developer account only | The whole-installation headcount as Excel |
 | 360 | `payroll.arrears.list` | Payroll: View covering whole company (amounts + Salary View) | A run's arrears of earlier approved months and what it lists instead |
+| 361 | `payroll.settlements.leavers` | Payroll: Edit covering whole company | The leavers a final settlement can be made for |
+| 362 | `payroll.settlements.create` | Payroll: Edit covering whole company | Make a leaver's final settlement (a run of its own) |
+| 363 | `payroll.settlements.get` | Payroll: View covering whole company (amounts + Salary View) | A settlement's leaver, facts, leaving items, notice and clearance |
+| 364 | `payroll.settlements.update` | Payroll: Edit covering whole company | Record the notice days short and the clearance |
+| 365 | `payroll.settlements.remove` | Payroll: Edit covering whole company | Remove a draft settlement (the regular draft takes the leaver back) |
 
 ---
 
@@ -2685,12 +2690,14 @@ site can be used by several companies.
 - **Access:** any logged-in employee; `includeInactive: true` needs Organization: View.
 - **Scope:** not limited by data access (one list for every company).
 - **Input (optional):** `{ includeInactive?: boolean }`
-- **Returns:** `[{ id, name, code, kind, enteredMonthly, cutForUnpaidDays, pfWage, esiWage, taxable, statutoryRole, displayOrder, isActive }]` in breakup order
+- **Returns:** `[{ id, name, code, kind, enteredMonthly, cutForUnpaidDays, pfWage, esiWage, taxable, statutoryRole, settlementRole, displayOrder, isActive }]` in breakup order
   (`displayOrder`, then name). `code`: short upper-case code or null (payroll stage 2); `enteredMonthly`: typed each
   month in payroll, never a breakup line (payroll stage 2); `cutForUnpaidDays`: an earning of the breakup is cut for a
   pay run's unpaid days (true) or paid in full for every day in the company (payroll stage 3); `pfWage` / `esiWage` /
   `taxable`: an earning counts for PF wages / ESI wages / income tax, `statutoryRole`: the statutory amount a deduction or
-  employer contribution carries in a pay run, one component per role (payroll stage 4). `kind`:
+  employer contribution carries in a pay run, one component per role (payroll stage 4); `settlementRole`: GRATUITY |
+  LEAVE_ENCASHMENT | NOTICE_PAY | NOTICE_RECOVERY | null - the leaving item typed on a final settlement, one component per
+  item (payroll stage 7, 2026-11-29). `kind`:
   `EARNING` (adds up to the Monthly Gross), `EMPLOYER_CONTRIBUTION` (PF / ESI / gratuity paid on top - part of the
   CTC, not of the gross) or `DEDUCTION` (taken out of the monthly pay by payroll - never a line of a salary breakup;
   2026-11-24).
@@ -2708,18 +2715,21 @@ site can be used by several companies.
   enteredMonthly?: boolean (default false), cutForUnpaidDays?: boolean (default true; only used for earnings of the
   breakup), pfWage?: boolean (default false), esiWage?: boolean (default true), taxable?: boolean (default true),
   statutoryRole?: 'PF_EMPLOYEE' | 'ESIC_EMPLOYEE' | 'PROFESSIONAL_TAX' | 'LWF_EMPLOYEE' | 'INCOME_TAX' | 'PF_EMPLOYER' | 'EPS'
-  | 'EDLI' | 'ESIC_EMPLOYER' | 'LWF_EMPLOYER' | null (unique) }`
+  | 'EDLI' | 'ESIC_EMPLOYER' | 'LWF_EMPLOYER' | null (unique), settlementRole?: 'GRATUITY' | 'LEAVE_ENCASHMENT' | 'NOTICE_PAY' |
+  'NOTICE_RECOVERY' | null (unique; payroll stage 7) }`
 - **Returns:** the new component.
-- **Errors:** `400` invalid input, `enteredMonthly` on an employer contribution, or a statutory role that does not fit
+- **Errors:** `400` invalid input, `enteredMonthly` on an employer contribution, a statutory role that does not fit
   (employee roles are deductions, employer roles employer contributions; income tax is entered monthly, the others never
-  are) · `409 CONFLICT` name, code or statutory role already used.
+  are), or a settlement item that does not fit (entered monthly; the notice recovery a deduction, the others earnings; never
+  with a statutory role - also a database check) · `409 CONFLICT` name, code, statutory role or settlement item already
+  used.
 
 ### `organization.salaryComponents.update`
 - **HTTP:** `POST /api/rpc/organization/salaryComponents/update` · **Code:** `backend/src/modules/organization/salary-components/`
 - **Access:** Organization: Edit.
 - **Scope:** shared by every company - needs Organization Edit for **all companies** (`403`).
 - **Input:** `{ id: number, name?, kind?, displayOrder?, isActive?: boolean, code?: string | null, enteredMonthly?:
-  boolean, cutForUnpaidDays?: boolean, pfWage?, esiWage?, taxable?, statutoryRole? }` (rules as `create`; a change counts
+  boolean, cutForUnpaidDays?: boolean, pfWage?, esiWage?, taxable?, statutoryRole?, settlementRole? }` (rules as `create`; a change counts
   in a draft pay run the next time its pay is worked out)
 - **Returns:** the component.
 - **What it does:** changes, or retires / re-activates a component. A retired one stays on the offers that use it but
@@ -4484,10 +4494,11 @@ Salary View rules. The three fields do not snapshot component labels, taxability
   company selection returns zero, never broadens. No own-team or HOD fallback for financial company runs.
 - **Input:** required year integer 2000–2100; optional positive companyId; page integer 1–100000 (default 1), pageSize
   integer 1–100 (default 25); strict object.
-- **Returns:** `{ items: [{ id, company: { id, code, name }, payMonth, attendanceFrom, attendanceTo, status,
-  peopleRefreshedAt, computedAt, people, createdAt, updatedAt }], total }` - `people`: how many people the run holds
-  (stage 2); `computedAt`: when its days were last taken from attendance, null = not yet (stage 3). Current status
-  DRAFT only.
+- **Returns:** `{ items: [{ id, kind, company: { id, code, name }, payMonth, attendanceFrom, attendanceTo, status,
+  peopleRefreshedAt, computedAt, people, settlement, createdAt, updatedAt }], total }` - `people`: how many people the run
+  holds (stage 2); `computedAt`: when its days were last taken from attendance, null = not yet (stage 3). Stage 7
+  (2026-11-29): `kind` REGULAR | SETTLEMENT; `settlement: { employee { employeeCode, name }, leavingDate } | null` - a
+  settlement run's leaver (the home's runs card and the desk count the regular runs only).
 - **Does:** lists newest month then ID, bounded pagination; existing runs remain readable when a company is retired
   or its India flag later changes. No raw actor IDs, employee population, financial totals or calculations.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST for invalid filters.
@@ -4524,6 +4535,10 @@ Salary View rules. The three fields do not snapshot component labels, taxability
   them or sees the salaries (Salary View over the whole company - e.g. an approver checking a payslip first).
   Stage 6 slice 2 (2026-11-28): `payments { paid, inBatch, held, returned, toPay, total } | null` - counts of the people
   with pay worked out, for a FINALISED run and a viewer with Payroll payments View over the whole company (no amounts).
+  Stage 7 (2026-11-29): `kind`; `settlement { employee, leavingDate, leavingDateChanged, cleared } | null` (a settlement
+  run's leaver; their leaving date changed since it was made; clearance recorded). For a settlement `attendanceLocked` does
+  not block (its days are taken before the lock; `daysOutdated` is false) and `blockers` add "Record the clearance first"
+  and "The leaving date changed - remove this settlement and make it again".
 - **Does:** read-only run header detail for `/manage/payroll/:id`.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST.
 - **Classification snapshots (2026-11-28):** also returns `classificationsVerified` (no stored line has a missing kind) and `classificationNotice: string | null`. An unverified run stays readable; classified pay totals and payment summary are null, draft warning calculation is skipped and sending is blocked until recalculated. The notice does not certify numerical accuracy.
@@ -4538,7 +4553,8 @@ Salary View rules. The three fields do not snapshot component labels, taxability
 - **Returns:** `{ id }`.
 - **Does:** transaction validates active India payroll company, rereads current attendance dates via attendance service,
   compares the reviewed window, then creates DRAFT with session actor. Stored dates come from the server. Company/month
-  database uniqueness prevents duplicate/racing submissions. In the same transaction (stage 2, 2026-11-26) it copies
+  database uniqueness prevents duplicate/racing submissions - one REGULAR run per company and month (stage 7: settlement
+  runs are made with `payroll.settlements.create`; leavers settled in the month are left out of the copy). In the same transaction (stage 2, 2026-11-26) it copies
   the run's people and their salary stretches - see `payroll.people.refresh` for the rules. The captured attendance
   dates are the run's pay period (2026-11-27) and never move with a later change of the cycle. No computation, money
   calculation, approvals or payments.
@@ -4611,7 +4627,10 @@ Salary View rules. The three fields do not snapshot component labels, taxability
   A person is in when the job timeline places them in the company on at least one day of the pay period between their
   joining and leaving dates (every employment type, consultants included). Their days are cut at every salary change and
   every job-timeline change of plant, department, cost centre, employment type or category; days in another company are
-  left out. People who no longer belong are removed unless they have inputs (they stay, with no days). The days taken
+  left out. Stage 7 (2026-11-29): a regular run leaves out the leavers whose final settlement is in its month (any
+  status); a settlement run holds its leaver alone - their days up to the leaving date, or none when it is in the month
+  after (that month's regular run paid the salary). People who no longer belong are removed unless they have inputs (they
+  stay, with no days). The days taken
   from attendance and the pay worked out from them (stage 3) belong to the old stretches: they are removed and
   `computedAt` emptied - worked out again with `payroll.calculation.compute`. Records the refresh
   on the run (`peopleRefreshedAt` / `ById` - in the change history); the copy rows themselves are not recorded
@@ -4684,8 +4703,15 @@ Salary View rules. The three fields do not snapshot component labels, taxability
   (stage 4): the statutory settings, the people's payroll facts (`employeesService.listPayrollFacts`), their opening tax
   figures and their earlier runs of the tax year in any company of the group (their own income tax - documented
   `// data access:` reads) - finalised runs only, unless the payroll setting counts drafts too (stage 5).
+- **Settlement runs (stage 7, 2026-11-29):** refused (CONFLICT) when the leaver's leaving date changed since the
+  settlement was made; the leaver's days are taken as attendance has them now (no lock needed - an unclear day holds the
+  pay); a settlement without salary days pays its inputs only (not held); the leaver's placement on the leaving date gives
+  the State and employment type then, and that period has no professional tax or LWF for them (no day in it - confirmed
+  by the user 2026-11-30, the CA to confirm the law). Inputs on the NOTICE_RECOVERY component are not ordinary deductions: after the rest is
+  worked out, the settlement takes what HR typed up to its earnings and arrears less gratuity and every other deduction
+  (one line on that component) - the rest is owed (`payroll.settlements.get`). Its arrears are the leaver's only.
 - **Does:** "Work out pay" - stage 3 (approved 2026-11-27). In one transaction, while the run is DRAFT and every day of its pay
-  period lies in a locked attendance month: replaces the run's day rows (`PayrollRunDay`) - one per person and day inside
+  period lies in a locked attendance month (a regular run): replaces the run's day rows (`PayrollRunDay`) - one per person and day inside
   their stretches - with each half classed from attendance: PAID (present, on duty, weekly off, holiday, leave of a paid
   type), UNPAID (absent, missed punch, leave of a type without pay) or UNCLEAR (attendance has no day, or a leave half
   with no approved leave found - never guessed), with attendance's status and the leave type's code. Payroll adds no
@@ -4916,9 +4942,11 @@ changes); rejected, withdrawn or expired = `DRAFT` again.
   the locked attendance); refuses while anyone is held or to work out again, or any warning is not acknowledged (the
   user, 2026-11-27); raises the approval request (summary "Pay run <month> · <company> · N people" - no amounts) and marks
   the run IN_APPROVAL - only if it is still a draft (a double click sends once). With no pay-run chain for the company it
-  is refused (no fallback approver). E-mails go to the first approvers after the transaction.
+  is refused (no fallback approver). E-mails go to the first approvers after the transaction. Stage 7 (2026-11-29): a
+  settlement is refused until its clearance is recorded and while its leaving date changed; it goes along the same pay-run
+  chain (catalogue L16) with the summary "Final settlement · <name> (<code>) · <company> · <month>".
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST; CONFLICT not a draft, attendance not locked, people held,
-  warnings open, no pay-run chain, sent a moment ago.
+  warnings open, no pay-run chain, sent a moment ago, a settlement not cleared or its leaving date changed.
 - **Classification snapshots:** recalculation captures the three fields; CONFLICT if earlier-run tax inputs or previous-net comparisons are unverified. Final approval also refuses a pre-snapshot run; withdraw and recalculate before sending again.
 
 ### `payroll.checks.list`
@@ -5046,10 +5074,11 @@ scope (`wholeCompanyScopeOf`) - outside it NOT_FOUND or an empty list; changes n
   plant-level row: nothing.
 - **Input:** `{ companyId?, runId?, state?: TO_PAY | NO_ACCOUNT | HELD | IN_BATCH | RETURNED, search? (code / name, max
   100), page (default 1), pageSize (1-200, default 50) }`; strict.
-- **Returns:** `{ items: [{ personId, employeeCode, name, run { id, payMonth }, company { id, code, name }, amount (net pay),
+- **Returns:** `{ items: [{ personId, employeeCode, name, run { id, payMonth, kind }, company { id, code, name }, amount (net pay),
   state, batchId (in a batch), returned { reason, at } | null, hold { reason, at, by } | null, account { bankName, last4 } |
   null, dueOn, daysOverdue, own }], total, counts: { <state>: { count, amount } }, owed { count, amount }, paymentDueDays,
-  companies: [{ id, code, name, canPay }], runs: [{ id, payMonth, company }] }`.
+  companies: [{ id, code, name, canPay }], runs: [{ id, payMonth, kind, company }] }` - `kind` REGULAR | SETTLEMENT (stage 7:
+  a leaver's final settlement is a run of its own, labelled in the filter).
 - **Does:** everyone of the approved runs whose pay is worked out, with a net above nil and no paid payment: in a batch,
   held, returned by the bank (the last payment), with no salary account, or to pay. `dueOn` = the pay period's end + the
   payroll setting `paymentDueDays`; `own` = the viewer's own pay (someone else pays it).
@@ -5204,6 +5233,8 @@ left out, not taken in yet), `FILED_NOT_PAID` (a return / challan filed and not 
   daysLate }], total, counts { open, overdue, dueSoon, filedNotPaid, peopleLeftOut, noDueDate }, reminderDays,
   unverifiedMonths: [{ company, payMonth }] (approved before the classification snapshots - not added up), companies: [{
   id, code, name, canRecord }] }` - company totals only. OPEN: the most overdue first, then by due date; ALL: newest month first.
+  Stage 7 (2026-11-29): a month's line adds up all its approved runs - the regular run and any final settlements;
+  `payslipsReleased` once every one of them has its payslips released.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST.
 
 ### `payroll.deposits.month`
@@ -5328,7 +5359,9 @@ left out, not taken in yet), `FILED_NOT_PAID` (a return / challan filed and not 
 - **Returns:** `[{ payMonth, company { code, name }, employeeCode, schemes: [{ scheme, stateCode, amount (their own
   deduction), deposited, depositedOn, leftOut (reason) | null, dueOn }] }]`, newest month first.
 - **Does:** "deposited" only when the month's deposit of the scheme is complete and they are not left out (or a later deposit
-  took them in and is paid) - otherwise pending (Pay & career › Statutory deposits).
+  took them in and is paid) - otherwise pending (Pay & career › Statutory deposits). Stage 7 (2026-11-29): the month's
+  standing is worked out over every approved run of it (the regular run and any final settlements - a documented
+  `// data access:` read of company totals), not only one's own run.
 - **Errors:** UNAUTHORIZED.
 
 ## Payroll stage 7 — arrears (2026-11-28)
@@ -5360,7 +5393,89 @@ count in the net pay, the payments, the deposits and the payslip ("Basic - arrea
   OLDER change starting before the company's first approved run), reason: OVERPAID | NOT_IN_THIS_RUN | MONTH_OPEN |
   MONTH_UNVERIFIED | NOT_WORKED_OUT | OLDER, amount | null }], arrearsMonths, seesAmounts }`.
 - **Does:** the run's Arrears tab: what the last "Work out pay" pays for earlier months and what it lists instead.
+  Stage 7 (2026-11-29): an earlier settlement run is compared for its own leaver only and a regular month without the
+  leavers settled in it; a settlement being worked out pays and lists its leaver's arrears only.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST.
+
+## Payroll stage 7 — the final settlement (2026-11-29)
+
+Approved by the user 2026-11-29 (a simple settlement in payroll first; the exit module feeds the notice and clearance
+later): a leaver's settlement is a pay run of its own (`PayrollRun.kind` SETTLEMENT, the leaver its only person,
+`PayrollSettlement`). It pays the salary of the pay period that has the leaving date, up to that date, with the full
+statutory deductions, from the leaver's days before the month is locked; that month's regular run leaves the leaver out.
+When that month's regular run was already sent or approved with them, it is in the next pay month without salary days.
+The leaving items are typed by HR as the run's inputs on the components with a `settlementRole` (gratuity, leave
+encashment, notice pay, notice recovery - HR's rules come later); the notice recovery is set against the settlement, never
+against gratuity, the rest shown as owed. Sent only once clearance is recorded; approved along the pay-run chain; then paid
+(Salary payments), put on a payslip and deposited like any approved run. The run itself is worked out, refreshed, sent and
+read with the run APIs above.
+
+### `payroll.settlements.leavers`
+- **HTTP:** `POST /api/rpc/payroll/settlements/leavers` · **Code:** `backend/src/modules/payroll/settlements/`
+- **Access:** Payroll: Edit.
+- **Scope:** companies the caller covers in full at Edit (India payroll); the people read with whole-company Payroll scope
+  (`employeesService.listLeavers` takes the `DataScope`). Leavers of other companies never show.
+- **Input:** `{ companyId?: positive int }`; strict.
+- **Returns:** `{ items: [{ employeeId, employeeCode, name, company { id, code, name }, dateOfLeaving }] }` - latest leaving
+  first, at most 500.
+- **Does:** people with a leaving date on or after the start of their company's first regular run (earlier leavers were
+  settled outside this system) whose leaving has no settlement yet.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST.
+
+### `payroll.settlements.create`
+- **HTTP:** `POST /api/rpc/payroll/settlements/create` · **Code:** `backend/src/modules/payroll/settlements/`
+- **Access:** Payroll: Edit, plus `assertWholeSlice` for the leaver's company.
+- **Scope:** the leaver must be in a company the caller sees with whole-company Payroll scope (outside = NOT_FOUND, before
+  anything is revealed); whole-company View only = FORBIDDEN.
+- **Input:** `{ employeeId: positive int }`; strict.
+- **Returns:** `{ id }` - the settlement run.
+- **Does:** in one transaction: needs a leaving date and an active India payroll company; refuses a leaving settled already
+  and a second settlement of the person not approved yet; finds the pay month (the one whose pay period has the leaving
+  date - the next one when that month's regular run is sent or approved with them); makes the run (DRAFT, that month's pay
+  period dates), the settlement and the leaver's copy; that month's regular draft that holds the leaver is refreshed
+  without them (its pay is worked out again).
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; BAD_REQUEST no leaving date / company not active for India payroll;
+  CONFLICT already settled, another settlement open, not in the company on the leaving date.
+
+### `payroll.settlements.get`
+- **HTTP:** `POST /api/rpc/payroll/settlements/get` · **Code:** `backend/src/modules/payroll/settlements/`
+- **Access:** Payroll: View.
+- **Scope:** the run found with whole-company Payroll scope (outside = NOT_FOUND; a regular run = NOT_FOUND); amounts only
+  with Salary View over the whole company as well (null otherwise). The leave balances are read through
+  `leaveBalancesService.periodLeaveOf` for the leaver alone.
+- **Input:** `{ runId: positive int }`; strict.
+- **Returns:** `{ runId, employee { employeeCode, name }, leavingDate, leavingDateNow, leavingDateChanged, dateOfJoining,
+  service { years, months, days }, notice { months, confirmed, daysShort }, pfWagesMonthly | null, leaveBalances [{ code,
+  name, days }], salaryDays, personId, clearance { at, by, note } | null, items [{ role, component { id, name, isActive } |
+  null, inputs [{ id, amount | null, note }], typed | null, worked | null, owed | null }], seesAmounts, canChange, updatedAt }`
+  - `worked`: what the worked-out settlement pays or takes for the item (null until worked out); `owed`: the notice
+  recovery it could not take.
+- **Does:** the run's Settlement tab: the facts HR types the leaving items from (service, the appointment's notice, the
+  month's PF wages in the salary on the leaving date, each paid leave type's balance at the end of the leaving date).
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST.
+
+### `payroll.settlements.update`
+- **HTTP:** `POST /api/rpc/payroll/settlements/update` · **Code:** `backend/src/modules/payroll/settlements/`
+- **Access:** Payroll: Edit, plus `assertWholeSlice` for the run's company.
+- **Scope:** the run found with whole-company Payroll scope (outside = NOT_FOUND); View only = FORBIDDEN; a draft only.
+- **Input:** `{ runId: positive int, noticeDaysShort: int 1-366 | null, clearance: { note: string 1-1000 } | null,
+  expectedUpdatedAt: Date }`; strict.
+- **Returns:** the settlement (as `payroll.settlements.get`).
+- **Does:** records the notice days short and the clearance: recording it keeps who and when (the caller, now); changing
+  only its remarks keeps those; null empties all three. The pay does not change; sending waits for the clearance.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST; CONFLICT not a draft or changed by someone in the meantime.
+
+### `payroll.settlements.remove`
+- **HTTP:** `POST /api/rpc/payroll/settlements/remove` · **Code:** `backend/src/modules/payroll/settlements/`
+- **Access:** Payroll: Edit, plus `assertWholeSlice` for the run's company.
+- **Scope:** the run found with whole-company Payroll scope (outside = NOT_FOUND); View only = FORBIDDEN; a draft settlement
+  only.
+- **Input:** `{ runId: positive int }`; strict.
+- **Returns:** `{ removed: true, regularRunRefreshed }` - whether that month's regular draft was refreshed.
+- **Does:** removes a settlement made by mistake or for a leaving date that changed: its inputs, acknowledgements and the
+  settlement (through Prisma - kept in the change history), then the run; that month's regular draft takes the leaver back
+  (refreshed - its pay is worked out again).
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; BAD_REQUEST a regular run; CONFLICT not a draft (or sent a moment ago).
 
 ## Attendance — "attendance not tracked" (2026-11-27)
 

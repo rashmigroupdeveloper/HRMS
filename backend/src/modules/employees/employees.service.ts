@@ -987,8 +987,20 @@ export async function salaryHistory(viewer: CurrentUser, employeeCode: string) {
 
 // Who worked for a company in a pay run's period, with their job-timeline rows and salaries up to its end (payroll stage
 // 2) - no viewer check: the payroll service checks Payroll access covering the whole company before calling.
-export function listForPayrollRun(companyId: number, from: Date, to: Date, db?: DbClient) {
-  return employeesRepository.listForPayrollRun(companyId, from, to, db)
+// One leaver's facts for their final settlement (payroll stage 7), or null. No viewer check: the payroll service checks
+// whole-company Payroll scope over their company before using them.
+export function findLeaverFacts(employeeId: number, db?: DbClient) {
+  return employeesRepository.findLeaverFacts(employeeId, db)
+}
+
+// The leavers a final settlement can be made for (payroll stage 7): a leaving date on or after each company's `leftFrom`.
+// The payroll service passes whole-company Payroll scope and only companies it covers in full.
+export function listLeavers(scope: DataScope, companies: { companyId: number; leftFrom: Date }[], db?: DbClient) {
+  return employeesRepository.listLeavers(scope, companies, db)
+}
+
+export function listForPayrollRun(companyId: number, from: Date, to: Date, onlyEmployeeIds: number[] | null, db?: DbClient) {
+  return employeesRepository.listForPayrollRun(companyId, from, to, onlyEmployeeIds, db)
 }
 export type PayrollRunSource = Awaited<ReturnType<typeof listForPayrollRun>>[number]
 

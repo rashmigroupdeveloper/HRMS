@@ -161,6 +161,10 @@ describe('professional tax and LWF', () => {
     expect(byRole(workOutDeductions(person(), ctx()).lines)).toMatchObject({ LWF_EMPLOYEE: [5, null], LWF_EMPLOYER: [15, null] })
     expect(byRole(workOutDeductions(person(), ctx({ from: d('2090-06-26'), to: d('2090-07-25'), payMonth: d('2090-07-01') })).lines).LWF_EMPLOYEE).toBeUndefined()
   })
+  it('neither for a settlement whose leaver has no day in the pay period (stage 7)', () => {
+    const lines = byRole(workOutDeductions(person(), ctx({ noDaysInPeriod: true })).lines)
+    expect([lines.PROFESSIONAL_TAX, lines.LWF_EMPLOYEE, lines.LWF_EMPLOYER]).toEqual([undefined, undefined, undefined])
+  })
   it('a State with no slabs, no work location or a location with no State holds; consultants pay neither', () => {
     expect(workOutDeductions(person({ stateCode: 'ZB' }), ctx()).heldFor).toEqual(['NO_RATE'])
     expect(workOutDeductions(person({ stateCode: undefined }), ctx()).heldFor).toEqual(['NO_WORK_LOCATION'])

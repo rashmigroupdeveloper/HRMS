@@ -45,10 +45,11 @@ export async function pfWagesByPerson(payrollRunId: number, db: DbClient = prism
   return new Map(groups.map((g) => [g.payrollRunEmployeeId, g._sum.amount?.toNumber() ?? 0]))
 }
 
-// The run of the month before for the same company, if there is one (the BIG_CHANGE warning)
+// The regular run of the month before for the same company, if there is one (the BIG_CHANGE warning - stage 7: a leaver's
+// settlement compares with the month before too, where their regular pay was)
 // data access: the same company's run - the viewer has whole-company Payroll scope over it
 export function findPreviousRun(companyId: number, payMonth: Date, db: DbClient = prisma) {
-  return db.payrollRun.findUnique({ where: { companyId_payMonth: { companyId, payMonth } }, select: { id: true } })
+  return db.payrollRun.findFirst({ where: { companyId, payMonth, kind: 'REGULAR' }, select: { id: true } })
 }
 
 // The people of a run by their employee (the previous run's figures by employee)

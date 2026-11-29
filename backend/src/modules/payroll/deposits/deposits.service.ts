@@ -145,7 +145,8 @@ async function linesOf(runs: Run[], deposits: Deposit[], now: Date) {
       scheme: l.scheme,
       stateCode: l.stateCode,
       runIds: [...l.runIds],
-      payslipsReleased: !!l.run.payslipsReleasedAt,
+      // (every run of the month - its regular run and any settlements, stage 7)
+      payslipsReleased: l.runIds.size ? [...l.runIds].every((id) => !!runOf.get(id)?.payslipsReleasedAt) : !!l.run.payslipsReleasedAt,
       // the people with an amount of the scheme (the most of any of its roles)
       people: Math.max(0, ...roleSums.map((r) => r.people)),
       due,
@@ -619,9 +620,12 @@ export async function figures(viewer: CurrentUser, input: MonthInput) {
 export async function listMine(viewer: CurrentUser) {
   const rows = await depositsRepository.listOwn(viewer.employeeId, ALL_ROLES)
   if (!rows.length) return []
-  const runs = [...new Map(rows.map((r) => [r.run.id, { id: r.run.id, payMonth: r.run.payMonth, payslipsReleasedAt: null, company: r.run.company }])).values()]
-  const months = [...new Map(runs.map((r) => [`${r.company.id}:${r.payMonth.getTime()}`, { companyId: r.company.id, payMonth: r.payMonth }])).values()]
-  const lines = await linesOf(runs, await depositsRepository.listDepositsOfMonths(months), today())
+  const months = [...new Map(rows.map((r) => [`${r.run.company.id}:${r.run.payMonth.getTime()}`, { companyId: r.run.company.id, payMonth: r.run.payMonth }])).values()]
+  // every approved run of those months, not only one's own (stage 7: a month's regular run and its settlements are deposited
+  // together - one's month is deposited only when the whole month is)
+  const [allRuns, deposits] = await Promise.all([depositsRepository.listFinalRunsOfMonths(months), depositsRepository.listDepositsOfMonths(months)])
+  const unverified = await depositsRepository.listUnverifiedRuns(allRuns.map((r) => r.id))
+  const lines = await linesOf(allRuns.filter((r) => !unverified.has(r.id)), deposits, today())
   const lineOf = new Map(lines.map((l) => [keyOf(l.company.id, l.payMonth, l.scheme, l.stateCode), l]))
   return rows.map((r) => ({
     payMonth: r.run.payMonth,

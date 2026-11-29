@@ -1,4 +1,4 @@
-import { SalaryComponentKind, StatutoryRole } from '#core/db/prisma'
+import { SalaryComponentKind, SettlementRole, StatutoryRole } from '#core/db/prisma'
 import { idSchema, nameSchema } from '#shared/schemas/common.schema'
 import { z } from 'zod'
 
@@ -29,6 +29,8 @@ export const createSalaryComponentInput = z.object({
   esiWage: z.boolean().optional(),
   taxable: z.boolean().optional(),
   statutoryRole: z.enum(StatutoryRole).nullable().optional(),
+  // payroll stage 7 (approved 2026-11-29): the leaving item it carries in a final settlement (one component per item)
+  settlementRole: z.enum(SettlementRole).nullable().optional(),
 })
 
 export const updateSalaryComponentInput = z.object({
@@ -44,4 +46,5 @@ export const updateSalaryComponentInput = z.object({
   esiWage: z.boolean().optional(),
   taxable: z.boolean().optional(),
   statutoryRole: z.enum(StatutoryRole).nullable().optional(),
+  settlementRole: z.enum(SettlementRole).nullable().optional(),
 })

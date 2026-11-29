@@ -420,13 +420,35 @@ export function replaceSalary(id: number, data: Omit<SalaryInput, 'effectiveFrom
 
 // --- For a pay run (payroll stage 2, 2026-11-26) ---
 
+// One leaver's facts for their final settlement (payroll stage 7): company, joining and leaving, confirmation, notice
+export function findLeaverFacts(employeeId: number, db: DbClient = prisma) {
+  return db.employee.findUnique({
+    where: { id: employeeId },
+    select: { id: true, employeeCode: true, companyId: true, dateOfJoining: true, dateOfLeaving: true, confirmationDate: true, noticeMonthsProbation: true, noticeMonthsConfirmed: true },
+  })
+}
+
+// People with a leaving date on or after each company's `leftFrom` (payroll stage 7: the leavers a final settlement can be
+// made for - the payroll service passes the start of each company's first pay run here), latest leaving first
+export function listLeavers(scope: DataScope, companies: { companyId: number; leftFrom: Date }[], db: DbClient = prisma) {
+  if (!companies.length) return Promise.resolve([])
+  return db.employee.findMany({
+    where: { AND: [scopeWhere(scope), { OR: companies.map((c) => ({ companyId: c.companyId, dateOfLeaving: { gte: c.leftFrom } })) }] },
+    orderBy: [{ dateOfLeaving: 'desc' }, { id: 'asc' }],
+    take: 500,
+    select: { id: true, employeeCode: true, companyId: true, dateOfLeaving: true },
+  })
+}
+
 // Everyone who worked for the company on at least one day of [from, to] by the job timeline (whatever their placement
-// or status today), with what a pay run copies: their job-timeline rows and salaries up to `to` (the earlier ones too, to
-// know what was in force on `from`). Filtered by the timeline's company, which scopeWhere cannot express.
+// or status today) - or only these of them (a settlement's leaver, payroll stage 7) - with what a pay run copies: their
+// job-timeline rows and salaries up to `to` (the earlier ones too, to know what was in force on `from`). Filtered by the
+// timeline's company, which scopeWhere cannot express.
 // data access: one company's pay run - the payroll service checked Payroll access covering the whole company first
-export async function listForPayrollRun(companyId: number, from: Date, to: Date, db: DbClient = prisma) {
+export async function listForPayrollRun(companyId: number, from: Date, to: Date, onlyEmployeeIds: number[] | null, db: DbClient = prisma) {
   const rows = await db.employee.findMany({
     where: {
+      ...(onlyEmployeeIds && { id: { in: onlyEmployeeIds } }),
       dateOfJoining: { lte: to },
       OR: [{ dateOfLeaving: null }, { dateOfLeaving: { gte: from } }],
       jobRecords: { some: { companyId, effectiveFrom: { lte: to } } },

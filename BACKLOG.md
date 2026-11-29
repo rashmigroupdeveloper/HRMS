@@ -22,14 +22,15 @@ one at a time, each planned with the user before it is built (the old HRMS is in
 4. **Payroll** - the month-end salary from attendance and leave - **in progress: stages 1 (draft runs) and 2 (people,
    salary copy, inputs) built 2026-11-26; stages 3 (the days and the earnings), 4 (deductions and net pay) and 5
    (approval and finalising) built 2026-11-27; stage 6 slice 1 (salary register, payslips) built 2026-11-27, slice 2
-   (salary payments) and slice 3 (statutory deposits) 2026-11-28; stage 7 started with arrears 2026-11-28 - next a simple
-   settlement, loans, the tax year, the cut-over; the bank file, SAP entry and PF / ESIC upload files wait for finance's
-   sample files**
+   (salary payments) and slice 3 (statutory deposits) 2026-11-28; stage 7 started with arrears 2026-11-28 and the simple
+   final settlement (with run kinds) 2026-11-29 - next loans, the tax year, the cut-over; the bank file, SAP entry and PF /
+   ESIC upload files wait for finance's sample files**
 5. **Probation / confirmation** - intern -> probation, probation -> confirmed, with or without a salary hike
 6. **Promotion and increments** - a promotion with a hike, or a hike alone (salary revisions) - **done through job
    changes and the approval service (2026-11-20)**; what is left is item 24
 7. **Resignation / exit** - notice period, clearance, final settlement; then the experience and relieving letters
-   (item 5)
+   (item 5) - the money side is in payroll since 2026-11-29 (a simple final settlement: notice and clearance typed on it);
+   the exit module feeds it later
 
 ### 0. Old-HRMS features we still lack - the plan (agreed 2026-11-16)
 Everything the old HRMS has in the modules built so far, added phase by phase; each phase is proposed (tables and
@@ -1045,7 +1046,8 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     aggregate in the code - a list of every month would otherwise read every person's lines); a paid return / challan can
     still be corrected or removed (each change kept in the change history); a supplementary return takes people in when it
     is recorded (or later, "Taken in by…").
-- **Stage 7 started 2026-11-28 - decided by the user:** arrears first; run kinds (supplementary, settlement, bonus - the
+- **Stage 7 started 2026-11-28 - decided by the user:** (arrears built 2026-11-28, the simple settlement with run kinds
+  2026-11-29 - below) arrears first; run kinds (supplementary, settlement, bonus - the
   "one run per company and month" rule widened to "one regular run") when a part first needs them; a simple settlement in
   payroll first (the leaving date HR records; notice and clearance entered on the settlement - the exit module feeds it
   later); loans and advances planned into stage 7 (HR's lending-policy questions first - the DEFERRED entry below).
@@ -1067,8 +1069,9 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
   - [ ] Settings corrections (a rate or component tick fixed later, "PF applicable" turned on for past months, PF that should
     have been deducted) - HR and the CA decide; the EPF rule lets the employee's share come only from that period's wages.
   - [ ] Recovering an overpaid month - with the recovery plans (loans and advances).
-  - [ ] Arrears of a person no longer in the run (left, moved company) - paid by the settlement (next) or a supplementary
-    run (run kinds); until then listed every time the pay is worked out.
+  - [ ] Arrears of a person no longer in the run: a leaver's arrears are paid by their final settlement (built 2026-11-29);
+    arrears that turn up after the settlement is approved, or of someone who moved company, are listed every time the pay is
+    worked out until a payment after exit / supplementary run exists (catalogue L19 - a run kind of its own).
   - [ ] Months paid by greytHR cannot be worked out again (no run) - changes for them are listed as older; their arrears are
     typed as inputs or come with the cut-over's imported history.
   - [ ] A work location or employment type changed later for a past month does not raise arrears (the month's own are used);
@@ -1085,6 +1088,38 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     month before it, 25 s with six in the look-back and nothing changed, 24 s with 100 back-dated raises, 26 s with a month
     locked again (everyone of it worked out again) - inside the step's 120-second limit.
   - [ ] A much larger company, or a longer look-back, may need arrears as a step of their own.
+- **Stage 7, the final settlement - built 2026-11-29** (the user approved: `PayrollRun.kind` REGULAR / SETTLEMENT with one
+  regular run per company and month, `PayrollSettlement` - leaver + leaving date, notice days short, clearance;
+  `SalaryComponent.settlementRole`). **Decided by the user 2026-11-29:** the settlement pays the last salary (from the
+  leaver's days before the month is locked; that month's regular run leaves them out - two earlier rules changed for it);
+  a notice shortfall is deducted from the settlement (never from gratuity; the rest owed); HR types gratuity and leave
+  encashment with the facts shown beside them; clearance blocks the whole settlement; when the leaving month's regular run
+  was already sent or approved with the leaver, the settlement is in the next pay month without salary days; it goes along
+  the pay-run chain. Code: `payroll/settlements/`, the run's Settlement tab, "New settlement" on Payroll.
+  **Still open:**
+  - [ ] HR's rules, so the system works the items out instead of HR typing them (as dated settings rows, never from
+    memory): which leave types are encashed and at what day rate (Basic and DA / 30 or 26); what gratuity "wages" are and
+    whether 4 years 240 days counts as 5 (the CA); the gratuity ceiling; the notice rate the appointment letter names; the
+    notice days per category; a gratuity fund or insurer (finance).
+  - [ ] Tax on the leaving items: gratuity and leave encashment are exempt only up to the law's limits (the lifetime limit
+    for encashment) - today the component's taxable tick decides; above a limit, type the TDS (the CA).
+  - [ ] The notice recovery is deducted from the settlement outside the half-of-wages hold (both the user's decisions,
+    2026-11-29 / 2026-11-30) - the research notes say the courts disagree on deducting it from wages; the CA to confirm. What it cannot cover is shown as owed, not yet a
+    recovery plan (comes with loans and advances).
+  - [ ] Encashed leave days are not taken off the leave balance yet (the leave ledger has no encashment entry - propose one
+    with the leave rules).
+  - [ ] The settlement statement PDF (catalogue L24 - with the letters module), the experience and relieving letters.
+  - [ ] Waiving the notice recovery by a named approver with the reason (L5); per-department clearance (the exit module).
+  - [ ] Pay held in Salary payments for earlier months is not shown on the settlement - it is released there.
+  - [ ] Money that turns up after the settlement (L19), death in service (part K), retrenchment compensation (L22), the
+    statutory bonus in proportion (L11) - each when its part is built.
+  - [ ] A settlement in the month after the leaving month (no day in its pay period) has no professional tax or LWF
+    (confirmed by the user 2026-11-30; the CA to confirm the law). Professional tax is worked out on the month's
+    whole gross, so gratuity and encashment typed in it count towards the slab - and towards the half-of-wages limit - the
+    CA to confirm which earnings count (the same holds for such an input in a regular run).
+  - [ ] Deposits with a settlement in a month: the month's due is added up over all its approved runs (the regular run and
+    its settlements), so a settlement approved before the regular run shows a part of the month until the regular run is
+    approved; "payslips released" holds once every run of the month has them.
 - [ ] Remaining pay-run lifecycle: lock inputs before the month's cut-off; the books checks that close a month (net pay =
   paid + owed; deducted = filed = paid - the statutory part is shown on Statutory deposits, stage 6 slice 3, 2026-11-28).
 - [ ] Employee run inputs: uploads, calculated items and backdated salary arrears (typed one-off earnings / deductions

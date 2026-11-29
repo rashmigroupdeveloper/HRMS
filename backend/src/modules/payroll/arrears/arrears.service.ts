@@ -1,4 +1,4 @@
-import type { DbClient, PayClass, PayHold, SalaryComponentKind, StatutoryRole } from '#core/db/prisma'
+import type { DbClient, PayClass, PayHold, PayrollRunKind, SalaryComponentKind, StatutoryRole } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { attendanceService } from '#modules/attendance'
 import { employeesService } from '#modules/employees'
@@ -9,6 +9,7 @@ import * as daysService from '../days/days.service.js'
 import * as deductionsService from '../deductions/deductions.service.js'
 import type { ComponentInfo } from '../deductions/deductions.service.js'
 import * as peopleService from '../people/people.service.js'
+import * as settlementsRepository from '../settlements/settlements.repository.js'
 import * as statutoryService from '../statutory/statutory.service.js'
 import type { Settings } from '../statutory/statutory.service.js'
 import * as arrearsRepository from './arrears.repository.js'
@@ -107,7 +108,10 @@ type Job = {
 // The arrears a draft run pays (its lines - by the person's id in this run), what it lists instead, and each person's
 // arrears totals for this month's TDS and the half-of-wages check. Inside the caller's transaction; the caller found the
 // run with whole-company Payroll scope and may change it.
-export async function workOutArrears(run: { id: number; company: { id: number }; payMonth: Date }, current: { id: number; employeeId: number }[], shared: Shared, engine: Engine, tx: DbClient) {
+// Stage 7, settlements (approved by the user 2026-11-29): a person is in one run of a pay month - a leaver settled in a
+// month is in their settlement run, not the regular one. So an earlier settlement run is compared for its own leaver only,
+// a regular month without the leavers settled in it; and a settlement being worked out pays (and lists) only its leaver's.
+export async function workOutArrears(run: { id: number; kind: PayrollRunKind; company: { id: number }; payMonth: Date }, current: { id: number; employeeId: number }[], shared: Shared, engine: Engine, tx: DbClient) {
   const lines: ArrearLine[] = []
   const notes: NoteRow[] = []
   const perPerson = new Map<number, PersonArrears>()
@@ -141,7 +145,7 @@ export async function workOutArrears(run: { id: number; company: { id: number };
   if (!months.length) return { lines, notes, perPerson }
 
   // today's records over the look-back, read once
-  const sources = await employeesService.listForPayrollRun(companyId, months[0]!.from, months.at(-1)!.to, tx)
+  const sources = await employeesService.listForPayrollRun(companyId, months[0]!.from, months.at(-1)!.to, null, tx)
   // the arrear earnings other runs already have for these months, by person and month
   const paid = new Map<string, { salaryComponentId: number; amount: number }[]>()
   for (const p of await arrearsRepository.listPaidEarnings(months.map((m) => m.run.id), run.id, tx)) {
@@ -168,28 +172,45 @@ export async function workOutArrears(run: { id: number; company: { id: number };
     inputs,
   })
 
-  // who to work out again, month by month
+  // who to work out again, month by month (a note about a whole month names the leaver when a settlement is worked out)
+  const ownOnly = run.kind === 'SETTLEMENT'
+  const monthNoteFor = ownOnly ? (current[0]?.employeeId ?? null) : null
+  const settledIn = await settlementsRepository.listSettledIn(companyId, [...new Set(months.filter((m) => m.run.kind === 'REGULAR').map((m) => m.run.payMonth.getTime()))].map((t) => new Date(t)), tx)
   const jobs: Job[] = []
   for (const month of months) {
     const id = month.run.id
+    const settlementMonth = month.run.kind === 'SETTLEMENT'
     if (!(await peopleService.classificationsVerified(id, tx))) {
-      notes.push({ employeeId: null, forRunId: id, reason: 'MONTH_UNVERIFIED', amount: null })
+      notes.push({ employeeId: monthNoteFor, forRunId: id, reason: 'MONTH_UNVERIFIED', amount: null })
       continue
     }
     const lock = await attendanceService.payrollLockOf(month.from, month.to, tx)
     if (!lock.locked) {
-      notes.push({ employeeId: null, forRunId: id, reason: 'MONTH_OPEN', amount: null })
+      // (an earlier settlement took its leaver's days before the lock - compared once the month is locked; nothing to say to
+      // anyone else meanwhile)
+      if (!settlementMonth) notes.push({ employeeId: monthNoteFor, forRunId: id, reason: 'MONTH_OPEN', amount: null })
       continue
     }
-    // locked again after the month was approved: anyone's days may differ
+    // locked again after the month was approved (or locked after a settlement took the days): anyone's days may differ
     const relocked = lock.lockedAt !== null && month.run.computedAt !== null && lock.lockedAt > month.run.computedAt
     const oldOf = new Map((await calculationRepository.listPaySources(id, tx)).map((s) => [s.employeeId, s]))
-    const nextOf = new Map(peopleService.buildPeople(companyId, month.from, month.to, sources).map((p) => [p.employeeId, p]))
+    // today's records of the month's people: a settlement run's leaver alone; a regular month without the leavers settled in it
+    const settled = settlementMonth ? null : (settledIn.get(month.run.payMonth.getTime()) ?? new Set<number>())
+    const nextOf = new Map(
+      peopleService
+        .buildPeople(companyId, month.from, month.to, sources)
+        .filter((p) => (settled ? !settled.has(p.employeeId) : oldOf.has(p.employeeId)))
+        .map((p) => [p.employeeId, p]),
+    )
     // (and anyone with arrears already paid for the month: a raise taken back entirely makes the copy match again, yet what
     // was paid is now overpaid)
     const candidates = [...new Set([...oldOf.keys(), ...nextOf.keys()])].filter((e) => {
       const old = oldOf.get(e)
       const next = nextOf.get(e)
+      // a settlement being worked out: its leaver's arrears only
+      if (ownOnly && !personOf.has(e)) return false
+      // a settlement without salary days (the month after the leaving month): no salary to compare
+      if (old && !old.segments.length && !next) return false
       return relocked || !old || !next || paid.has(`${e}:${id}`) || salaryKey(old.segments) !== salaryKey(next.segments)
     })
     if (!candidates.length) continue

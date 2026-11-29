@@ -75,11 +75,16 @@ model EmployeeSalaryLine {
   @@map("employee_salary_lines")
 }
 
-// Regular monthly India payroll header, approved 2026-11-26. Captured attendance dates are historical
+// Monthly India payroll header, approved 2026-11-26. Captured attendance dates are historical
 // facts, not recalculated from mutable cycle settings. No employee amounts or payment actions in Stage 1.
+// Stage 7 (approved by the user 2026-11-29): a run is the company's REGULAR run of the month (one per company and month -
+// the partial unique index payroll_runs_one_regular) or one leaver's final SETTLEMENT (PayrollSettlement), which keeps its
+// month's pay period dates so a day is worth the same in both. A person is in one run of a pay month: the regular run
+// leaves out a leaver whose settlement is in that month.
 model PayrollRun {
   id Int @id @default(autoincrement())
   companyId Int @map("company_id")
+  kind PayrollRunKind @default(REGULAR)
   payMonth DateTime @map("pay_month") @db.Date
   attendanceFrom DateTime @map("attendance_from") @db.Date
   attendanceTo DateTime @map("attendance_to") @db.Date
@@ -123,11 +128,58 @@ model PayrollRun {
   arrearNotesFor  PayrollArrearNote[] @relation("ArrearNotesFor")
   approvalRequest ApprovalRequest? @relation(fields: [approvalRequestId], references: [id], onDelete: Restrict)
   payslipTemplate LetterTemplate?  @relation(fields: [payslipTemplateId], references: [id], onDelete: Restrict)
+  // a settlement run's leaver, notice and clearance (stage 7)
+  settlement      PayrollSettlement?
 
-  @@unique([companyId, payMonth])
+  @@index([companyId, payMonth])
   @@index([payMonth, id])
   @@index([payslipTemplateId])
   @@map("payroll_runs")
+}
+
+// What a pay run is (payroll stage 7, approved by the user 2026-11-29 - "run kinds when a part first needs them": the
+// settlement). Supplementary and bonus runs are added when they are built.
+enum PayrollRunKind {
+  // the company's run of the month: everyone on its rolls in the period, except leavers settled in that month
+  REGULAR
+  // one leaver's final settlement: their last salary up to the leaving date and the leaving items
+  SETTLEMENT
+
+  @@map("payroll_run_kind")
+}
+
+// A leaver's final settlement (payroll stage 7, approved by the user 2026-11-29). Its run (kind SETTLEMENT, the leaver its
+// only person) pays the salary of the pay period that has the leaving date, up to that date, with the full statutory
+// deductions - from the leaver's days as attendance has them then (HR checks them; the month need not be locked) - and the
+// month's regular run leaves the leaver out. When that month's regular run was already sent or approved with them, the
+// settlement is in the next pay month with no salary days. The leaving items are the run's inputs on components with a
+// settlementRole (amounts typed by HR); the notice recovery is set against the settlement, never against gratuity, and what
+// it cannot cover is shown as owed. Approved like a pay run (the pay-run chain); sent only once clearance is recorded. The
+// exit module feeds the notice and clearance later.
+model PayrollSettlement {
+  id              Int       @id @default(autoincrement())
+  payrollRunId    Int       @unique @map("payroll_run_id")
+  employeeId      Int       @map("employee_id")
+  // the leaving date it settles - the employee's date when it was made; changed since, the settlement is made again
+  leavingDate     DateTime  @map("leaving_date") @db.Date
+  // the days of notice the leaver did not serve - printed with the notice recovery (its amount is the run's input)
+  noticeDaysShort Int?      @map("notice_days_short") @db.SmallInt
+  // the leaver's clearance (assets returned, dues checked), recorded by HR with remarks - "Send for approval" waits for it
+  // (the user, 2026-11-29)
+  clearedAt       DateTime? @map("cleared_at") @db.Timestamptz(3)
+  clearedById     Int?      @map("cleared_by_id")
+  clearanceNote   String?   @map("clearance_note")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById     Int       @map("created_by_id")
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById     Int       @map("updated_by_id")
+
+  run      PayrollRun @relation(fields: [payrollRunId], references: [id], onDelete: Cascade)
+  employee Employee   @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  // one settlement for each leaving (someone who rejoins and leaves again has a new one)
+  @@unique([employeeId, leavingDate])
+  @@map("payroll_settlements")
 }
 
 // Where a run stands (stage 5, approved 2026-11-27): a DRAFT is worked on; "Send for approval" works its pay out once more

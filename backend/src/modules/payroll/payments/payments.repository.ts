@@ -28,7 +28,7 @@ export function listUnpaid(scope: DataScope, filter: { companyId?: number | unde
       id: true,
       employeeId: true,
       employeeCode: true,
-      run: { select: { id: true, payMonth: true, attendanceTo: true, company: { select: { id: true, code: true, name: true } } } },
+      run: { select: { id: true, kind: true, payMonth: true, attendanceTo: true, company: { select: { id: true, code: true, name: true } } } },
       payments: { where: { status: { in: ['IN_BATCH', 'RETURNED'] } }, orderBy: { id: 'desc' }, take: 1, select: { status: true, batchId: true, returnReason: true, returnedAt: true } },
       paymentHolds: { where: { releasedAt: null }, select: { reason: true, createdAt: true, createdById: true } },
     },

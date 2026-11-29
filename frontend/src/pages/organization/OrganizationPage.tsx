@@ -49,6 +49,14 @@ const STATUTORY_ROLE: Record<StatutoryRoleKey, string> = {
   ESIC_EMPLOYER: 'Employer ESIC (employer)',
   LWF_EMPLOYER: 'Employer LWF (employer)',
 }
+// the leaving item a component carries in a final settlement (payroll stage 7 - backend SettlementRole, change both together)
+type SettlementRoleKey = NonNullable<Awaited<ReturnType<typeof client.organization.salaryComponents.list>>[number]['settlementRole']>
+const SETTLEMENT_ROLE: Record<SettlementRoleKey, string> = {
+  GRATUITY: 'Gratuity (earning)',
+  LEAVE_ENCASHMENT: 'Leave encashment (earning)',
+  NOTICE_PAY: 'Notice pay (earning)',
+  NOTICE_RECOVERY: 'Notice recovery (deduction)',
+}
 // The groups on the page, in this order (as the breakup prints them, then the payslip's deductions - 2026-11-24)
 const SALARY_KIND_GROUP: Record<SalaryKind, { order: number; label: string }> = {
   EARNING: { order: 1, label: 'Earnings - add up to the Monthly Gross' },
@@ -759,7 +767,7 @@ export function OrganizationPage() {
               title: v.name ?? '',
               subtitle: [SALARY_KIND[v.kind as SalaryKind], v.enteredMonthly === 'yes' ? 'Entered each month' : '', v.kind === 'EARNING' && v.enteredMonthly !== 'yes' && v.cutForUnpaidDays === 'no' ? 'Paid in full for unpaid days' : '', v.code ?? ''].filter(Boolean).join(' · '),
             })}
-            item={(s) => ({ lead: <OrderBadge value={s.displayOrder} title="Order in the breakup" />, title: s.name, subtitle: [s.code, s.enteredMonthly ? 'Entered each month in payroll' : '', s.kind === 'EARNING' && !s.enteredMonthly && !s.cutForUnpaidDays ? 'Paid in full for unpaid days' : '', s.kind === 'EARNING' && s.pfWage ? 'PF wage' : '', s.statutoryRole ? STATUTORY_ROLE[s.statutoryRole] : ''].filter(Boolean).join(' · ') || undefined })}
+            item={(s) => ({ lead: <OrderBadge value={s.displayOrder} title="Order in the breakup" />, title: s.name, subtitle: [s.code, s.enteredMonthly ? 'Entered each month in payroll' : '', s.kind === 'EARNING' && !s.enteredMonthly && !s.cutForUnpaidDays ? 'Paid in full for unpaid days' : '', s.kind === 'EARNING' && s.pfWage ? 'PF wage' : '', s.statutoryRole ? STATUTORY_ROLE[s.statutoryRole] : '', s.settlementRole ? `Settlement: ${SETTLEMENT_ROLE[s.settlementRole]}` : ''].filter(Boolean).join(' · ') || undefined })}
             fields={[
               { name: 'name', label: 'Name', required: true, placeholder: 'e.g. Special Allowance', hint: 'As printed in the salary breakup of the offer letter, or on the payslip' },
               {
@@ -807,8 +815,17 @@ export function OrganizationPage() {
                 hint: 'The amount payroll works out into this component - one component each. What the employee pays is a deduction (income tax is also entered each month); what the company pays, an employer contribution.',
                 showWhen: (v) => v.kind !== 'EARNING',
               },
+              {
+                // payroll stage 7 (the user, 2026-11-29): HR types these amounts on a leaver's final settlement
+                name: 'settlementRole',
+                label: 'Settlement item',
+                clearable: true,
+                options: [{ value: '', label: 'None' }, ...Object.entries(SETTLEMENT_ROLE).map(([value, label]) => ({ value, label }))],
+                hint: 'The leaving item typed on a final settlement - one component each. Gratuity, leave encashment and notice pay are earnings; the notice recovery a deduction.',
+                showWhen: (v) => v.enteredMonthly === 'yes' && v.kind !== 'EMPLOYER_CONTRIBUTION',
+              },
             ]}
-            toValues={(s) => ({ name: s.name, kind: s.kind, displayOrder: String(s.displayOrder), code: s.code ?? '', enteredMonthly: s.enteredMonthly ? 'yes' : 'no', cutForUnpaidDays: s.cutForUnpaidDays ? 'yes' : 'no', pfWage: s.pfWage ? 'yes' : 'no', esiWage: s.esiWage ? 'yes' : 'no', taxable: s.taxable ? 'yes' : 'no', statutoryRole: s.statutoryRole ?? '' })}
+            toValues={(s) => ({ name: s.name, kind: s.kind, displayOrder: String(s.displayOrder), code: s.code ?? '', enteredMonthly: s.enteredMonthly ? 'yes' : 'no', cutForUnpaidDays: s.cutForUnpaidDays ? 'yes' : 'no', pfWage: s.pfWage ? 'yes' : 'no', esiWage: s.esiWage ? 'yes' : 'no', taxable: s.taxable ? 'yes' : 'no', statutoryRole: s.statutoryRole ?? '', settlementRole: s.settlementRole ?? '' })}
             create={(v) =>
               client.organization.salaryComponents.create({
                 name: v.name!.trim(),
@@ -821,6 +838,7 @@ export function OrganizationPage() {
                 esiWage: v.esiWage !== 'no',
                 taxable: v.taxable !== 'no',
                 statutoryRole: v.kind !== 'EARNING' && v.statutoryRole ? (v.statutoryRole as StatutoryRoleKey) : null,
+                settlementRole: v.enteredMonthly === 'yes' && v.settlementRole ? (v.settlementRole as SettlementRoleKey) : null,
               })
             }
             update={(id, c, isActive) =>
@@ -836,6 +854,7 @@ export function OrganizationPage() {
                 ...(c.esiWage !== undefined && { esiWage: c.esiWage === 'yes' }),
                 ...(c.taxable !== undefined && { taxable: c.taxable === 'yes' }),
                 ...(c.statutoryRole !== undefined && { statutoryRole: c.statutoryRole ? (c.statutoryRole as StatutoryRoleKey) : null }),
+                ...(c.settlementRole !== undefined && { settlementRole: c.settlementRole ? (c.settlementRole as SettlementRoleKey) : null }),
                 isActive,
               })
             }

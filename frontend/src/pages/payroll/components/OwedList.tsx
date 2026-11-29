@@ -59,7 +59,7 @@ export function OwedList({ filters, setFilter }: { filters: OwedFilters; setFilt
           <Label htmlFor="ow-run" className="text-xs text-muted-foreground">Pay month</Label>
           <NativeSelect id="ow-run" className="w-full [&_select]:h-9" value={filters.runId ? String(filters.runId) : ''} onChange={(e) => change('run', e.target.value)}>
             <NativeSelectOption value="">Every month</NativeSelectOption>
-            {data?.runs.map((r) => <NativeSelectOption key={r.id} value={String(r.id)}>{MONTH_LABEL(r.payMonth)} · {r.company.code}</NativeSelectOption>)}
+            {data?.runs.map((r) => <NativeSelectOption key={r.id} value={String(r.id)}>{MONTH_LABEL(r.payMonth)} · {r.company.code}{r.kind === 'SETTLEMENT' ? ' · final settlement' : ''}</NativeSelectOption>)}
           </NativeSelect>
         </div>
         <div className="w-full space-y-1 sm:w-64">
