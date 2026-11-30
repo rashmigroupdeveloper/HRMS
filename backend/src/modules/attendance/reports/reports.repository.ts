@@ -23,6 +23,7 @@ function where({ scope, employeeIds, filter: f }: ReportQuery): Prisma.Attendanc
     AND: [
       { employee: { AND: [
         scopeWhere(scope),
+        ...(f.salesGroup ? [{ salesClassification: f.salesGroup === 'NONE' ? null : f.salesGroup }] : []),
         ...(f.companyIds?.length ? [{ companyId: { in: f.companyIds } }] : []),
         ...(f.plantIds?.length ? [{ plantId: { in: f.plantIds } }] : []),
         ...(f.departmentIds?.length ? [{ departmentId: { in: f.departmentIds } }] : []),
@@ -38,7 +39,7 @@ const select = {
   id: true, employeeId: true, date: true, status: true, autoStatus: true, firstHalf: true, secondHalf: true,
   firstIn: true, lastOut: true, workedMinutes: true, lateMinutes: true, earlyMinutes: true, punchCount: true, note: true,
   shift: { select: { code: true, name: true } },
-  employee: { select: { employeeCode: true, firstName: true, middleName: true, lastName: true,
+  employee: { select: { employeeCode: true, firstName: true, middleName: true, lastName: true, salesClassification: true,
     company: { select: { code: true } }, plant: { select: { name: true } }, department: { select: { name: true } } } },
 } satisfies Prisma.AttendanceDaySelect
 

@@ -261,7 +261,7 @@ export async function exportCandidates(input: z.infer<typeof exportCandidatesInp
         closeReason: c.closeReason,
       })),
     },
-  ], { filters: [{label:'Filters',value:JSON.stringify(input ?? {})}], title: 'Offers and candidates', preparedBy: `${viewer.name} (${viewer.employeeCode})`, coverage: 'Candidates matching the supplied report filters, within the active role data scope.' })
+  ], { filters: [{ label: 'Company', value: input?.companyId ? rows[0]?.company.code ?? 'Selected company — no matching candidates' : 'All within Onboarding scope' }, { label: 'Status', value: input?.statuses ? input.statuses.map(k => STATUS_NAME[k]).join(', ') || 'No statuses selected' : input?.status ? STATUS_NAME[input.status] : 'All' }], title: 'Offers and candidates', preparedBy: `${viewer.name} (${viewer.employeeCode})`, coverage: 'Candidates matching the supplied report filters, within the active role data scope.' })
   return new File([new Uint8Array(bytes)], `offers-and-candidates-${today().toISOString().slice(0, 10)}.xlsx`, {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   })

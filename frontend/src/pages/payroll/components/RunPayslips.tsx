@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { SALES_CLASSIFICATION } from '@/lib/choices'
 import { client, orpc } from '@/lib/orpc'
 import { downloadFile, formatDateTime } from '@/lib/utils'
 import { REGISTER_DRAFT_HINT, REGISTER_LABEL, RELEASE_LABEL, RELEASE_NOTE } from './payroll-labels'
@@ -19,9 +20,11 @@ type Payslips = NonNullable<Run['payslips']>
 // is final. Payroll and Salary View over the whole company (the page shows it only with the salaries).
 export function RegisterButton({ runId, final }: { runId: number; final: boolean }) {
   const [pending, setPending] = useState(false)
+  const [salesGroup, setSalesGroup] = useState<'SALES' | 'NON_SALES' | 'NONE' | ''>('')
   const [error, setError] = useState<string | null>(null)
   return (
     <span className="inline-flex flex-col items-end gap-1">
+      <label className="flex flex-wrap items-center justify-end gap-2 text-xs"><span>Register group</span><NativeSelect aria-label="Salary register group" value={salesGroup} disabled={pending} onChange={e => setSalesGroup(e.target.value as typeof salesGroup)}><NativeSelectOption value="">All employees</NativeSelectOption>{Object.entries(SALES_CLASSIFICATION).map(([key, label]) => <NativeSelectOption key={key} value={key}>{label}</NativeSelectOption>)}</NativeSelect></label>
       <Button
         variant="secondary"
         className="min-h-9 gap-1.5 rounded-full"
@@ -32,7 +35,7 @@ export function RegisterButton({ runId, final }: { runId: number; final: boolean
           setPending(true)
           setError(null)
           try {
-            await downloadFile(() => client.payroll.register.export({ runId }), setError)
+            await downloadFile(() => client.payroll.register.export({ runId, salesGroup: salesGroup || undefined }), setError)
           } finally {
             setPending(false)
           }

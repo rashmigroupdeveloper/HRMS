@@ -30,6 +30,7 @@ const salary = (id: number, effectiveFrom: string, annualCtc: number) => ({
 })
 const person = (extra: Partial<{ dateOfJoining: Date; dateOfLeaving: Date | null; jobRecords: ReturnType<typeof job>[]; salaries: ReturnType<typeof salary>[] }> = {}) => ({
   id: 7,
+  salesClassification: null,
   dateOfJoining: d('2090-01-01'),
   dateOfLeaving: null,
   jobRecords: [job('2090-01-01')],

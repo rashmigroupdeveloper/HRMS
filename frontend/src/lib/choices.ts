@@ -217,6 +217,8 @@ export const EMPLOYMENT_TYPE: Record<Profile['employmentType'], string> = {
   APPRENTICE: 'Apprentice',
 }
 
+// HR-owned reporting classification; no department-name inference or default for older records.
+export const SALES_CLASSIFICATION: Record<NonNullable<Profile['salesClassification']> | 'NONE', string> = { SALES: 'Sales', NON_SALES: 'Non-sales', NONE: 'Not classified' }
 export const WORKFORCE: Record<Profile['workforceCategory'], string> = { WHITE_COLLAR: 'White collar (staff)', BLUE_COLLAR: 'Blue collar (worker)' }
 
 // Why a salary row exists - the salary history and a pay run's salary copy (payroll)

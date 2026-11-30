@@ -14,6 +14,7 @@ export function listPeople(payrollRunId: number, db: DbClient = prisma) {
       id: true,
       employeeId: true,
       employeeCode: true,
+      salesClassification: true,
       heldFor: true,
       segments: {
         orderBy: { fromDate: 'desc' },

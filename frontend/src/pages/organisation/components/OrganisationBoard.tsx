@@ -1,37 +1,26 @@
+import type { client } from '@/lib/orpc'
 import { type ReactNode, useState } from 'react'
 import { Link } from 'react-router'
 import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react'
 import { ExportButton } from '@/components/ExportButton'
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { EMPLOYMENT_TYPE, JOINING_TYPE, WORKFORCE } from '@/lib/choices'
+import { EMPLOYMENT_TYPE, JOINING_TYPE, WORKFORCE, SALES_CLASSIFICATION } from '@/lib/choices'
 import { cn } from '@/lib/utils'
 import { BOARD_CAPTION, BOARD_TITLE, CLASS_GROUPS, COLUMNS, COUNT_NOTE, DEPARTMENT_CAPTION, DRILL_CAPTION, GROUPING_LABEL, GROUPINGS, type Grouping, MONTH_LABEL, ROW, SPLIT_LABEL, SUMMARY_LABEL, VIEWS, type BoardView } from '../labels'
 
-type Counts = {
-  headcount: number
-  active: number
-  onNotice: number
-  joined: number
-  left: number
-  employmentType: Record<string, number>
-  workforceCategory: Record<string, number>
-  joiningType: Record<string, number>
-  // null: not shown here (the role does not see personal details of everyone in the row)
-  gender: Record<string, number> | null
-  grade: Record<string, number>
-  designation: Record<string, number>
-}
-type Breakdown = { key: 'gender' | 'grade' | 'designation'; label: string; values: { key: string; label: string }[] }
-type Slice = Counts & { companyId: number; plantId: number | null; departmentId: number | null; code: string; name: string; place: string | null }
-type Board = { level: 'COMPANY' | 'DEPARTMENT' | 'NONE'; company: { id: number; code: string; name: string } | null; slices: Slice[]; totals: Counts; period: { from: Date; to: Date }; breakdowns: Breakdown[] }
+type Board = Awaited<ReturnType<typeof client.employees.organisationBoard>>
+// Chart/plant aggregates widen classification keys; the source contract still comes from the typed API.
+type Counts = { [K in keyof Board['totals']]: Board['totals'][K] extends number ? number : K extends 'gender' ? Record<string, number> | null : Record<string, number> }
+type Breakdown = Board['breakdowns'][number]
+type Slice = Omit<Board['slices'][number], keyof Counts> & Counts
 type BaseGroup = (typeof CLASS_GROUPS)[number]['key']
 type Group = BaseGroup | Breakdown['key']
 // one classification value, as Employee records filters it (its address parameter)
-export type PeopleFilter = { param: 'type' | 'workforce' | 'joining' | 'grade' | 'designation'; value: string }
+export type PeopleFilter = { param: 'type' | 'workforce' | 'joining' | 'grade' | 'designation' | 'sales'; value: string }
 // the people behind a count: one company / department (null = everyone on the board), optionally one classification value
-export type PeopleHref = (slice: Slice | null, filter?: PeopleFilter) => string
+export type PeopleHref = (slice: Slice | null, filter?: PeopleFilter) => string | undefined
 // the joiners or leavers of the board's period behind a count (the joiners & leavers report)
-export type MovementHref = (slice: Slice | null, kind: 'JOINER' | 'LEAVER') => string
+export type MovementHref = (slice: Slice | null, kind: 'JOINER' | 'LEAVER') => string | undefined
 
 // the department rows added up per plant (a plant row: no department; `place` keeps the plant's label)
 function byPlant(slices: Slice[]): Slice[] {
@@ -40,7 +29,7 @@ function byPlant(slices: Slice[]): Slice[] {
     if (s.plantId === null) continue
     const plant = plants.get(s.plantId) ?? {
       ...s, departmentId: null, code: '', name: s.place ?? '', place: null, departments: 0,
-      headcount: 0, active: 0, onNotice: 0, joined: 0, left: 0, employmentType: {}, workforceCategory: {}, joiningType: {},
+      headcount: 0, active: 0, onNotice: 0, joined: 0, left: 0, employmentType: {}, workforceCategory: {}, joiningType: {}, salesClassification: {},
       gender: s.gender && {}, grade: {}, designation: {},
     }
     plant.departments++
@@ -66,15 +55,20 @@ const PARTS: Record<BaseGroup, { key: string; color: string }[]> = {
     { key: 'WHITE_COLLAR', color: 'bg-chart-3' },
     { key: 'BLUE_COLLAR', color: 'bg-chart-4' },
   ],
+  salesClassification: [
+    { key: 'SALES', color: 'bg-chart-3' },
+    { key: 'NON_SALES', color: 'bg-chart-4' },
+    { key: 'NONE', color: 'bg-chart-1' },
+  ],
   joiningType: [
     { key: 'REGULAR', color: 'bg-chart-3' },
     { key: 'CONSULTANT_INTERN', color: 'bg-chart-1' },
     { key: 'OVERSEAS', color: 'bg-chart-2' },
   ],
 }
-const LABELS: Record<BaseGroup, Record<string, string>> = { employmentType: EMPLOYMENT_TYPE, workforceCategory: WORKFORCE, joiningType: JOINING_TYPE }
+const LABELS: Record<BaseGroup, Record<string, string>> = { employmentType: EMPLOYMENT_TYPE, workforceCategory: WORKFORCE, joiningType: JOINING_TYPE, salesClassification: SALES_CLASSIFICATION }
 // gender opens nobody: Employee records has no gender filter, as it would show gender to roles without personal details
-const PARAM: Record<Group, PeopleFilter['param'] | null> = { employmentType: 'type', workforceCategory: 'workforce', joiningType: 'joining', gender: null, grade: 'grade', designation: 'designation' }
+const PARAM: Record<Group, PeopleFilter['param'] | null> = { employmentType: 'type', workforceCategory: 'workforce', joiningType: 'joining', salesClassification: 'sales', gender: null, grade: 'grade', designation: 'designation' }
 const PALETTE = ['bg-chart-3', 'bg-chart-4', 'bg-chart-1', 'bg-chart-2', 'bg-chart-5']
 const OTHER_COLOR = 'bg-muted-foreground/35'
 // the overview draws the board's biggest few values of a long list (grades, designations) and puts the rest in "Other"
@@ -89,7 +83,7 @@ function groupsOf(board: Board) {
     return { key: group.key, label: group.label, values, top: new Set(values.map((v) => v.key)) }
   })
   for (const b of board.breakdowns) {
-    const record = b.key === 'gender' ? (board.totals.gender ?? {}) : board.totals[b.key]
+    const record: Record<string, number> = b.key === 'gender' ? (board.totals.gender ?? {}) : board.totals[b.key]
     const biggest = [...b.values].sort((x, y) => (record[y.key] ?? 0) - (record[x.key] ?? 0)).slice(0, b.values.length > SHOWN + 1 ? SHOWN : SHOWN + 1)
     const colorOf = new Map(biggest.map((v, i) => [v.key, PALETTE[i % PALETTE.length]!]))
     const values = b.values.map((v) => ({ ...v, color: colorOf.get(v.key) ?? OTHER_COLOR }))
@@ -99,7 +93,7 @@ function groupsOf(board: Board) {
 }
 type BoardGroup = ReturnType<typeof groupsOf>[number]
 const recordOf = (group: Group, counts: Counts) => (group === 'gender' ? counts.gender : counts[group])
-const linkable = (group: Group, key: string) => PARAM[group] !== null && key !== NONE
+const linkable = (group: Group, key: string) => PARAM[group] !== null && (key !== NONE || group === 'salesClassification')
 
 const count = (n: number) => n.toLocaleString('en-IN')
 const share = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0)
@@ -131,14 +125,14 @@ function SplitBar({ parts, total, className }: { parts: NonNullable<ReturnType<t
 
 function Segments<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: readonly { key: T; label: string }[]; onChange: (key: T) => void }) {
   return (
-    <div role="group" aria-label={label} className="inline-flex rounded-full bg-surface-2 p-0.5">
+    <div role="group" aria-label={label} className="inline-flex max-w-full flex-wrap rounded-2xl bg-surface-2 p-0.5 sm:rounded-full">
       {options.map((option) => (
         <button
           key={option.key}
           type="button"
           aria-pressed={value === option.key}
           onClick={() => onChange(option.key)}
-          className={cn('rounded-full px-3 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring', value === option.key ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+          className={cn('min-h-9 rounded-full px-3 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring', value === option.key ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
         >
           {option.label}
         </button>
@@ -149,9 +143,9 @@ function Segments<T extends string>({ label, value, options, onChange }: { label
 
 // a count that opens the people behind it (no link for nobody, or without `href`)
 function CountLink({ value, href, label, className }: { value: number; href?: string; label: string; className?: string }) {
-  if (value === 0) return <span className={cn('text-muted-foreground/60', className)}>–</span>
+  if (value === 0) return <span className={className ?? 'text-muted-foreground'}>0</span>
   if (!href) return <span className={className}>{count(value)}</span>
-  return <Link to={href} aria-label={label} className={cn('rounded underline decoration-muted-foreground/40 decoration-dotted underline-offset-4 outline-none hover:decoration-foreground hover:decoration-solid focus-visible:ring-2 focus-visible:ring-ring', className)}>{count(value)}</Link>
+  return <Link to={href} aria-label={label} className={cn('inline-flex min-h-9 min-w-9 items-center justify-end rounded underline decoration-muted-foreground/40 decoration-dotted underline-offset-4 outline-none hover:decoration-foreground hover:decoration-solid focus-visible:ring-2 focus-visible:ring-ring', className)}>{count(value)}</Link>
 }
 
 const DARK = { band: 'bg-hero text-hero-foreground', muted: 'text-hero-muted', track: 'bg-hero-foreground/10', notice: 'text-gold' }
@@ -180,6 +174,7 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
   const [lens, setLens] = useState<Group>('employmentType')
   const [view, setView] = useState<BoardView>('overview')
   const [grouping, setGrouping] = useState<Grouping>('department')
+  const [expanded, setExpanded] = useState(false)
   if (board.level === 'NONE') return null
   const isCompanies = board.level === 'COMPANY' && !board.company
   const byPlants = !isCompanies && grouping === 'plant'
@@ -192,6 +187,7 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
   const lensLabel = lensGroup.label
   const totals = board.totals
   const tone = light ? LIGHT : DARK
+  const everyoneHref = peopleHref?.(null)
   const select = byPlants ? undefined : onSelect
   const rowHref = (slice: Slice) => (isCompanies ? companyHref?.(slice.companyId) : select ? undefined : peopleHref?.(slice))
   const rowsLabel = isCompanies ? 'Companies' : byPlants ? 'Plants' : 'Departments'
@@ -215,8 +211,8 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
           <p className="mt-1 text-sm text-muted-foreground">{caption}</p>
         </div>
         <div className="flex items-center gap-2">
-          {peopleHref && (
-            <Link to={peopleHref(null)} className="inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-sm outline-none hover:bg-card/70 focus-visible:ring-2 focus-visible:ring-ring">
+          {everyoneHref && (
+            <Link to={everyoneHref} className="inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-sm outline-none hover:bg-card/70 focus-visible:ring-2 focus-visible:ring-ring">
               View people <ArrowRight aria-hidden className="size-4" />
             </Link>
           )}
@@ -234,15 +230,15 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
           </p>
           <p className={cn('mt-3 text-xs', tone.muted)}>{MONTH_LABEL}</p>
           <p className="mt-1 flex gap-4 text-sm">
-            <span><CountLink value={totals.joined} href={movementHref?.(null, 'JOINER')} label="Joined this month: view them" /> joined</span>
-            <span><CountLink value={totals.left} href={movementHref?.(null, 'LEAVER')} label="Left this month: view them" /> left</span>
+            <span><CountLink value={totals.joined} href={movementHref?.(null, 'JOINER')} label="Joined this month: view them" className={tone.muted} /> joined</span>
+            <span><CountLink value={totals.left} href={movementHref?.(null, 'LEAVER')} label="Left this month: view them" className={tone.muted} /> left</span>
           </p>
         </div>
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 lg:gap-x-8 lg:gap-y-6">
-        {groups.map((group) => {
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 lg:gap-x-8 lg:gap-y-6">
+        {groups.map((group, index) => {
           const parts = partsOf(group, totals)
           return (
-            <div key={group.key} className="min-w-0">
+            <div key={group.key} className={cn('min-w-0', !expanded && index > 0 && 'max-sm:hidden')}>
               <p className={cn('text-xs', tone.muted)}>{group.label}</p>
               {parts === null ? <p className={cn('mt-3 text-sm', tone.muted)}>{NOT_SHOWN}</p> : parts.length === 0 ? <p className={cn('mt-3 text-sm', tone.muted)}>Nobody yet</p> : (
                 <>
@@ -262,7 +258,7 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
                       return (
                         <li key={p.key}>
                           {href
-                            ? <Link to={href} aria-label={`${p.label}: ${count(p.value)} - view people`} className="-mx-1.5 flex items-center gap-2 rounded-md px-1.5 text-sm outline-none hover:bg-current/5 focus-visible:ring-2 focus-visible:ring-ring">{body}</Link>
+                            ? <Link to={href} aria-label={`${p.label}: ${count(p.value)} - view people`} className="-mx-1.5 flex min-h-9 items-center gap-2 rounded-md sm:min-h-0 px-1.5 text-sm outline-none hover:bg-current/5 focus-visible:ring-2 focus-visible:ring-ring">{body}</Link>
                             : <span className="flex items-center gap-2 text-sm">{body}</span>}
                         </li>
                       )
@@ -274,6 +270,7 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
           )
         })}
         </div>
+        <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)} className="min-h-9 justify-self-start rounded-full bg-current/10 px-3 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring sm:hidden">{expanded ? 'Show fewer classifications' : 'Show all classifications'}</button>
       </div>
 
       <div className="rounded-3xl bg-card shadow-card">
@@ -299,7 +296,7 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
         ) : (
           <>
             {/* one row per company or department, biggest first */}
-            <div className={cn(ROW, 'hidden border-y border-border/60 py-2 text-[11px] text-muted-foreground md:grid')} aria-hidden>
+            <div className={cn(ROW, 'hidden border-y border-border/60 py-2 text-xs text-muted-foreground md:grid')} aria-hidden>
               <span>{nameColumn}</span>
               <span className="text-right">{COLUMNS.people}</span>
               <span>{lensLabel}</span>
@@ -323,7 +320,7 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
                       </span>
                       <span className="text-right">
                         <span className="block text-lg leading-none font-light tabular-nums">{count(slice.headcount)}</span>
-                        <span className={cn('mt-1 block text-[11px] tabular-nums', slice.onNotice > 0 ? 'text-warning-ink' : 'text-muted-foreground')}>
+                        <span className={cn('mt-1 block text-xs tabular-nums', slice.onNotice > 0 ? 'text-warning-ink' : 'text-muted-foreground')}>
                           {slice.onNotice > 0 ? `${count(slice.onNotice)} on notice` : `${share(slice.headcount, totals.headcount)}% of all`}
                         </span>
                       </span>
@@ -331,7 +328,7 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
                         {parts === null ? <span className="text-xs text-muted-foreground">Not shown</span> : parts.length === 0 ? <span className="text-xs text-muted-foreground">Nobody</span> : (
                           <>
                             <SplitBar parts={parts} total={slice.headcount} className="bg-surface-2" />
-                            <span className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground">
+                            <span className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
                               {parts.map((p) => (
                                 <span key={p.key} className="inline-flex items-center gap-1">
                                   <span aria-hidden className={cn('size-1.5 rounded-full', p.color)} />
@@ -351,7 +348,7 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
           </>
         )}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 px-5 py-3 sm:px-6">
-          <p className="text-[11px] text-muted-foreground">{COUNT_NOTE}</p>
+          <p className="text-xs text-muted-foreground">{COUNT_NOTE}</p>
           {moreHref && (
             <Link to={moreHref} className="inline-flex items-center gap-1 rounded-md text-xs outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
               {limit && sorted.length > limit ? `All ${count(sorted.length)}` : 'Open the dashboard'} <ArrowRight aria-hidden className="size-3.5" />
@@ -406,9 +403,9 @@ function BoardTable({ groups: all, rows, totals, nameColumn, rowHref, onSelect, 
       <TableHeader>
         <TableRow className="border-t border-border/60 hover:bg-transparent">
           <TableHead rowSpan={2} className="sticky left-0 z-10 min-w-44 bg-card pl-5 align-bottom sm:pl-6">{nameColumn}</TableHead>
-          <TableHead colSpan={3} className={cn('text-center text-[11px]', edge)}>{COLUMNS.people}</TableHead>
-          <TableHead colSpan={2} className={cn('text-center text-[11px]', edge)}>{MONTH_LABEL}</TableHead>
-          {groups.map((group) => <TableHead key={group.key} colSpan={group.values.length} className={cn('text-center text-[11px]', edge)}>{group.label}</TableHead>)}
+          <TableHead colSpan={3} className={cn('text-center text-xs', edge)}>{COLUMNS.people}</TableHead>
+          <TableHead colSpan={2} className={cn('text-center text-xs', edge)}>{MONTH_LABEL}</TableHead>
+          {groups.map((group) => <TableHead key={group.key} colSpan={group.values.length} className={cn('text-center text-xs', edge)}>{group.label}</TableHead>)}
         </TableRow>
         <TableRow className="hover:bg-transparent">
           <TableHead className={cn(num, edge)}>Working now</TableHead>
@@ -433,8 +430,8 @@ function BoardTable({ groups: all, rows, totals, nameColumn, rowHref, onSelect, 
                 <span className="block truncate text-xs text-muted-foreground">{[slice.code, slice.place].filter(Boolean).join(' · ')}</span>
               </TableCell>
               <TableCell className={cn(num, edge, 'font-medium')}><CountLink value={slice.headcount} href={peopleHref?.(slice)} label={`${slice.name}: view people`} /></TableCell>
-              <TableCell className={num}>{slice.active ? count(slice.active) : <span className="text-muted-foreground/60">–</span>}</TableCell>
-              <TableCell className={cn(num, slice.onNotice > 0 && 'text-warning-ink')}>{slice.onNotice ? count(slice.onNotice) : <span className="text-muted-foreground/60">–</span>}</TableCell>
+              <TableCell className={num}>{count(slice.active)}</TableCell>
+              <TableCell className={cn(num, slice.onNotice > 0 && 'text-warning-ink')}>{count(slice.onNotice)}</TableCell>
               {movementCells(slice, slice)}
               {cells(slice, slice)}
             </TableRow>

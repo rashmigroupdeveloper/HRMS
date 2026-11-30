@@ -42,7 +42,7 @@ describe('retired masters on employees', () => {
   it('refuses a retired master on "Add employee" and "Edit details", and keeps one the employee already has', async () => {
     const retired = await designation(true)
     const inUse = await designation(false)
-    const add = { companyId, plantId: plant.id, departmentId, firstName: 'New', dateOfJoining: new Date(Date.UTC(2026, 0, 1)), joiningType: 'OVERSEAS', employmentType: 'PERMANENT', workforceCategory: 'WHITE_COLLAR' } as const
+    const add = { companyId, plantId: plant.id, departmentId, firstName: 'New', dateOfJoining: new Date(Date.UTC(2026, 0, 1)), joiningType: 'OVERSEAS', employmentType: 'PERMANENT', salesClassification: 'NON_SALES', workforceCategory: 'WHITE_COLLAR' } as const
     await expect(employeesService.addEmployee({ ...add, designationId: retired.id }, hr)).rejects.toThrow('no longer in use')
     // a retired company
     const closed = await createCompany()
@@ -73,9 +73,9 @@ describe('retired masters on employees', () => {
     const employee = await createEmployee({ companyId, plantId: plant.id })
     // test data: the employee has the retired designation already
     await prisma.employee.update({ where: { id: employee.id }, data: { designationId: retired.id, updatedById: 0 } })
-    const columns = ['Employee code', 'First name', 'Company code', 'Plant code', 'Department', 'Date of joining', 'Designation'].map((header) => ({ header, key: header }))
+    const columns = ['Employee code', 'First name', 'Company code', 'Plant code', 'Department', 'Date of joining', 'Designation', 'Sales classification'].map((header) => ({ header, key: header }))
     const company = await companiesService.getCompany(companyId)
-    const cells = { 'First name': 'Imported', 'Company code': company.code, 'Plant code': plant.plantCode, Department: departmentName, 'Date of joining': '01-01-2026', Designation: retired.name }
+    const cells = { 'Sales classification': 'Non-sales', 'First name': 'Imported', 'Company code': company.code, 'Plant code': plant.plantCode, Department: departmentName, 'Date of joining': '01-01-2026', Designation: retired.name }
     const file = async (rows: Record<string, string>[]) => new File([new Uint8Array(await writeWorkbook([{ name: 'Employees', columns, rows }]))], 'import.xlsx')
     const checked = await importsService.uploadImport({ file: await file([{ ...cells, 'Employee code': employee.employeeCode }, { ...cells, 'Employee code': `NEW${unique()}` }]) }, hr)
     expect(checked.rows[0]!.errors).toEqual([])
@@ -95,8 +95,8 @@ describe('master names in the import', () => {
     const hr = userWith(colleague, [{ access: { EMPLOYEES: 'WRITE' }, rows: [row(null, null, null)] }])
     const name = `Sales East ${unique()}`
     await designationsService.createDesignation({ name }, SYSTEM_ACTOR)
-    const columns = ['First name', 'Company code', 'Plant code', 'Department', 'Date of joining', 'Designation'].map((header) => ({ header, key: header }))
-    const cells = { 'First name': 'Imported', 'Company code': company.code, 'Plant code': plant.plantCode, Department: department.name, 'Date of joining': '01-01-2026' }
+    const columns = ['First name', 'Company code', 'Plant code', 'Department', 'Date of joining', 'Designation', 'Sales classification'].map((header) => ({ header, key: header }))
+    const cells = { 'Sales classification': 'Non-sales', 'First name': 'Imported', 'Company code': company.code, 'Plant code': plant.plantCode, Department: department.name, 'Date of joining': '01-01-2026' }
     const rows = [{ ...cells, Designation: `  ${name.toUpperCase().replace(' ', '   ')} ` }, { ...cells, Designation: name.replace(' ', '-') }]
     const file = new File([new Uint8Array(await writeWorkbook([{ name: 'Employees', columns, rows }]))], 'import.xlsx')
     const checked = await importsService.uploadImport({ file }, hr)

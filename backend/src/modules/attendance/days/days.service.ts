@@ -4,7 +4,7 @@ import { hasLevelAt, type Placement, scopeOf, SYSTEM_SCOPE } from '#core/auth/sc
 import { assertAccess } from '#core/auth/access'
 import { prisma, type DayStatus, type DbClient } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
-import { employeesService, hodsService } from '#modules/employees'
+import { employeesSchemas, employeesService, hodsService } from '#modules/employees'
 import { today } from '#shared/utils/dates'
 import { addDays, clockOf, DAY_MS, dayKey, eachDay, MINUTE_MS, zonedInstant } from '#shared/utils/time'
 import { ORPCError } from '@orpc/server'
@@ -305,6 +305,7 @@ export async function peopleInScope(viewer: CurrentUser, filter: PeopleFilter, f
     // relationship (relationships, not rows)
     scope: filter.scope === 'ALL' ? scopeOf(viewer, 'ATTENDANCE', 'READ') : SYSTEM_SCOPE,
     ids,
+    salesGroup: filter.salesGroup,
     companyIds: filter.companyIds,
     workLocationIds: filter.workLocationIds,
     departmentIds: filter.departmentIds,
@@ -930,6 +931,7 @@ export async function getBoard(viewer: CurrentUser, { date, page, pageSize, ...f
     return {
       employeeCode: person.employeeCode,
       name: person.name,
+      salesClassification: employeesSchemas.SALES_CLASSIFICATION_LABEL[person.salesClassification ?? 'NONE'],
       company: person.company.code,
       department: person.department?.name ?? null,
       designation: person.designation?.name ?? null,
@@ -990,6 +992,7 @@ export async function getMuster(viewer: CurrentUser, { year, month, page, pageSi
       return {
         employeeCode: person.employeeCode,
         name: person.name,
+        salesClassification: employeesSchemas.SALES_CLASSIFICATION_LABEL[person.salesClassification ?? 'NONE'],
         company: person.company.code,
         department: person.department?.name ?? null,
         // one code per day: P, A, MP, WO, H, OD, a leave type's code (CL) - or the two halves when they differ ("P/WO" a
@@ -1019,6 +1022,7 @@ export async function exportMuster(viewer: CurrentUser, input: z.infer<typeof ex
       columns: [
         { header: 'Employee code', key: 'code', width: 14 },
         { header: 'Name', key: 'name', width: 26 },
+        { header: 'Sales classification (current)', key: 'salesClassification', width: 26 },
         { header: 'Company', key: 'company', width: 10 },
         { header: 'Department', key: 'department', width: 18 },
         ...dayColumns,
@@ -1036,6 +1040,7 @@ export async function exportMuster(viewer: CurrentUser, input: z.infer<typeof ex
       rows: muster.rows.map((r) => ({
         code: r.employeeCode,
         name: r.name,
+        salesClassification: r.salesClassification,
         company: r.company,
         department: r.department,
         ...Object.fromEntries(r.cells.map((c, i) => [`d${i}`, c.code + (c.late ? '*' : '')])),
@@ -1061,7 +1066,7 @@ export async function exportMuster(viewer: CurrentUser, input: z.infer<typeof ex
         { code: '*', means: 'Late that day' },
       ],
     },
-  ], { title: 'Attendance muster', preparedBy: `${viewer.name} (${viewer.employeeCode})`, coverage: 'Attendance for the selected month, people view and placement filters.', filters: [{ label: 'Period', value: `${muster.from.toISOString().slice(0, 10)} to ${muster.to.toISOString().slice(0, 10)}` }] })
+  ], { title: 'Attendance muster', preparedBy: `${viewer.name} (${viewer.employeeCode})`, coverage: 'Attendance for the selected month, people view, current Sales classification and placement filters.', filters: [{ label: 'Period', value: `${muster.from.toISOString().slice(0, 10)} to ${muster.to.toISOString().slice(0, 10)}` }, { label: 'View', value: input.scope }, { label: 'Sales classification (current)', value: input.salesGroup ? employeesSchemas.SALES_CLASSIFICATION_LABEL[input.salesGroup] : 'All employees' }, { label: 'Search', value: input.search ?? 'Everyone' }] })
   return new File([new Uint8Array(bytes)], `muster-${input.year}-${String(input.month).padStart(2, '0')}.xlsx`, {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   })
@@ -1131,10 +1136,11 @@ export async function exportBoard(viewer: CurrentUser, input: z.infer<typeof exp
   const data = await getBoard(viewer, input)
   return reportFile([reportSheet('Day board', data.items, [
     { header: 'Employee code', value: r => r.employeeCode, text: true }, { header: 'Employee', value: r => r.name, width: 30 },
+    { header: 'Sales classification (current)', value: r => r.salesClassification, width: 26 },
     { header: 'Company', value: r => r.company }, { header: 'Department', value: r => r.department, width: 25 },
     { header: 'Status', value: r => r.state }, { header: 'Shift', value: r => r.shift?.code },
     { header: 'First in', value: r => r.inAt }, { header: 'Last out', value: r => r.outAt },
     { header: 'Worked minutes', value: r => r.workedMinutes }, { header: 'Late minutes', value: r => r.lateMinutes },
     { header: 'Correction reason', value: r => r.correction?.reason, width: 40 },
-  ])], { title: 'Attendance day board', preparedBy: `${viewer.name} (${viewer.employeeCode})`, coverage: 'The selected date and people filters, inside the same attendance scope as the board.', filters: [{ label: 'Date', value: input.date.toISOString().slice(0, 10) }, { label: 'View', value: input.scope }, { label: 'Search', value: input.search ?? 'None' }] }, `attendance-board-${input.date.toISOString().slice(0, 10)}`)
+  ])], { title: 'Attendance day board', preparedBy: `${viewer.name} (${viewer.employeeCode})`, coverage: 'The selected date, current Sales classification and people filters, inside the same attendance scope as the board.', filters: [{ label: 'Date', value: input.date.toISOString().slice(0, 10) }, { label: 'View', value: input.scope }, { label: 'Sales classification (current)', value: input.salesGroup ? employeesSchemas.SALES_CLASSIFICATION_LABEL[input.salesGroup] : 'All employees' }, { label: 'Search', value: input.search ?? 'None' }] }, `attendance-board-${input.date.toISOString().slice(0, 10)}`)
 }

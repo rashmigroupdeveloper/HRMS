@@ -105,7 +105,7 @@ export function buildPeople(companyId: number, from: Date, to: Date, sources: So
       currency: p.salary?.currency ?? null,
       lines: p.salary?.lines.map((l) => ({ salaryComponentId: l.salaryComponentId, monthlyAmount: l.monthlyAmount })) ?? [],
     }))
-    people.push({ employeeId: source.id, employeeCode: parts.at(-1)!.job.employeeCode, segments })
+    people.push({ employeeId: source.id, employeeCode: parts.at(-1)!.job.employeeCode, salesClassification: source.salesClassification, segments })
   }
   return people
 }

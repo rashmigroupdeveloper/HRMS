@@ -1,4 +1,4 @@
-import { prisma, createdBy, updatedBy, type ActorId, type DbClient, type EmploymentType, type WorkforceCategory } from '#core/db/prisma'
+import { prisma, createdBy, updatedBy, type ActorId, type DbClient, type EmploymentType, type WorkforceCategory, type SalesClassification } from '#core/db/prisma'
 
 // Database access for a pay run's people and their salary copy (payroll stage 2). Every function takes the run's id:
 // the service has already found the run with whole-company Payroll scope, so these rows are reached only through it.
@@ -17,14 +17,14 @@ export type SegmentRow = {
   currency: string | null
   lines: { salaryComponentId: number; monthlyAmount: number }[]
 }
-export type PersonRow = { employeeId: number; employeeCode: string; segments: SegmentRow[] }
+export type PersonRow = { employeeId: number; employeeCode: string; salesClassification: SalesClassification | null; segments: SegmentRow[] }
 
 // The people already in the run, with whether inputs were typed for them (a refresh never drops those)
 // data access: rows of one run the service found with whole-company Payroll scope
 export function listMembers(payrollRunId: number, db: DbClient = prisma) {
   return db.payrollRunEmployee.findMany({
     where: { payrollRunId },
-    select: { id: true, employeeId: true, employeeCode: true, _count: { select: { inputs: true } } },
+    select: { id: true, employeeId: true, employeeCode: true, salesClassification: true, _count: { select: { inputs: true } } },
   })
 }
 
@@ -36,14 +36,14 @@ export async function replaceCopy(payrollRunId: number, people: PersonRow[], dro
   const existing = new Map((await listMembers(payrollRunId, db)).map((m) => [m.employeeId, m]))
   for (const person of people) {
     const member = existing.get(person.employeeId)
-    if (member && member.employeeCode !== person.employeeCode) {
-      await db.payrollRunEmployee.update({ where: { id: member.id }, data: { employeeCode: person.employeeCode, ...updatedBy(actorId) }, select: { id: true } })
+    if (member && (member.employeeCode !== person.employeeCode || member.salesClassification !== person.salesClassification)) {
+      await db.payrollRunEmployee.update({ where: { id: member.id }, data: { employeeCode: person.employeeCode, salesClassification: person.salesClassification, ...updatedBy(actorId) }, select: { id: true } })
     }
   }
   const added = people.filter((p) => !existing.has(p.employeeId))
   const created = added.length
     ? await db.payrollRunEmployee.createManyAndReturn({
-        data: added.map((p) => ({ payrollRunId, employeeId: p.employeeId, employeeCode: p.employeeCode, ...createdBy(actorId) })),
+        data: added.map((p) => ({ payrollRunId, employeeId: p.employeeId, employeeCode: p.employeeCode, salesClassification: p.salesClassification, ...createdBy(actorId) })),
         select: { id: true, employeeId: true },
       })
     : []
@@ -74,6 +74,7 @@ export async function listPeople(payrollRunId: number, db: DbClient = prisma) {
       id: true,
       employeeId: true,
       employeeCode: true,
+      salesClassification: true,
       heldFor: true,
       heldNote: true,
       _count: { select: { inputs: true } },
@@ -104,6 +105,7 @@ export async function findPerson(payrollRunId: number, personId: number, db: DbC
       id: true,
       employeeId: true,
       employeeCode: true,
+      salesClassification: true,
       heldFor: true,
       heldNote: true,
       segments: {

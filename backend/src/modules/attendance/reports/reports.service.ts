@@ -1,3 +1,4 @@
+import { employeesSchemas } from '#modules/employees'
 import { scopeOf, SYSTEM_SCOPE } from '#core/auth/scope'
 import { prisma } from '#core/db/prisma'
 import { reportFile, reportSheet } from '#core/excel/report'
@@ -31,6 +32,7 @@ function toRows(rows: StoredRow[], groups: Awaited<ReturnType<typeof reportsRepo
   const totals = new Map(groups.map(g => [g.employeeId, g]))
   return rows.map(({ employee: e, employeeId, ...r }) => ({
     ...r, employeeCode: e.employeeCode, employee: [e.firstName, e.middleName, e.lastName].filter(Boolean).join(' '),
+    salesClassification: employeesSchemas.SALES_CLASSIFICATION_LABEL[e.salesClassification ?? 'NONE'],
     company: e.company.code, plant: e.plant.name, department: e.department?.name ?? null,
     employeePeriodRows: totals.get(employeeId)?._count._all ?? 0,
     employeeLateMinutes: totals.get(employeeId)?._sum.lateMinutes ?? 0,
@@ -72,6 +74,7 @@ export async function exportReport(viewer: CurrentUser, input: z.infer<typeof re
   return reportFile([
     reportSheet(title, data.items, [
       { header: 'Employee code', text: true, value: r => r.employeeCode }, { header: 'Employee', width: 26, value: r => r.employee },
+      { header: 'Sales classification (current)', width: 26, value: r => r.salesClassification },
       { header: 'Company', value: r => r.company }, { header: 'Plant', width: 24, value: r => r.plant }, { header: 'Department', width: 24, value: r => r.department },
       { header: 'Work date', date: true, value: r => r.date }, { header: 'Status', value: r => r.status },
       { header: 'First half', value: r => r.firstHalf }, { header: 'Second half', value: r => r.secondHalf }, { header: 'Punch-derived status', value: r => r.autoStatus },
@@ -88,8 +91,8 @@ export async function exportReport(viewer: CurrentUser, input: z.infer<typeof re
     reportSheet('Summary', Object.entries(data.summary).map(([key, value]) => [({ days: 'Matching attendance days', people: 'Distinct employees', workedMinutes: 'Worked minutes', punches: 'Stored punch count', lateMinutes: 'Late minutes', earlyMinutes: 'Early minutes', late: 'Days with late arrival', early: 'Days with early departure', absent: 'Days with an absent half', missedPunch: 'Days with a missed punch' } as Record<string, string>)[key]!, value] as const), [{ header: 'Metric', value: r => r[0] }, { header: 'Value', value: r => r[1] }]),
   ], {
     title, preparedBy: `${viewer.name} (${viewer.employeeCode})`,
-    coverage: 'All matching stored attendance days, not just the displayed page. Current placement and team/HOD membership. Missing/uncomputed days are not inferred as absence. Absent and missed-punch counts include either half; exception categories overlap. Times are exact UTC ISO instants; the work date follows attendance shift ownership. Employee totals follow every active filter. No OT entitlement or penalties are inferred.',
-    filters: [{ label: 'People', value: scopes[input.scope] }, { label: 'Calendar work dates (inclusive)', value: `${dayKey(input.from)} to ${dayKey(input.to)}` },
+    coverage: 'All matching stored attendance days, not just the displayed page. Current placement, Sales classification and team/HOD membership. Missing/uncomputed days are not inferred as absence. Absent and missed-punch counts include either half; exception categories overlap. Times are exact UTC ISO instants; the work date follows attendance shift ownership. Employee totals follow every active filter. No OT entitlement or penalties are inferred.',
+    filters: [{ label: 'People', value: scopes[input.scope] }, { label: 'Sales classification (current)', value: input.salesGroup ? employeesSchemas.SALES_CLASSIFICATION_LABEL[input.salesGroup] : 'All employees' }, { label: 'Calendar work dates (inclusive)', value: `${dayKey(input.from)} to ${dayKey(input.to)}` },
       { label: 'Company', value: selected(input.companyIds, data.options.companies) }, { label: 'Plant', value: selected(input.plantIds, data.options.plants) },
       { label: 'Department', value: selected(input.departmentIds, data.options.departments) }, { label: 'Work location IDs', value: input.workLocationIds?.join(', ') || 'All within scope' },
       { label: 'Search', value: input.search || 'Everyone' }, { label: 'Status', value: input.status ?? 'Every status' },

@@ -100,3 +100,6 @@ body:has(.mc-workspace) header .nav-control:has(.nav-active-surface) { backgroun
 .mc-hour-reading select { min-height: 36px; max-width: 190px; }
 @media (max-width: 1000px) { .mc-attention { order: -1; } }
 @media (max-width: 540px) { .mc-hour-reading { align-items: start; flex-direction: column; gap: 8px; }.mc-hour-reading .mc-select, .mc-hour-reading select { width: 100%; max-width: none; } }
+
+/* Organisation adds a fifth workspace section; every tab remains visible on phones. */
+@media (max-width: 540px) { .mc-toolbar nav { flex-wrap: wrap; justify-content: flex-start; gap: 2px; border-radius: 20px; } }

@@ -1,3 +1,4 @@
+import { SALES_CLASSIFICATION } from '@/lib/choices'
 import { ExportButton } from '@/components/ExportButton'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Columns3, Plus, Search, SlidersHorizontal, Upload, X } from 'lucide-react'
@@ -49,6 +50,7 @@ const FILTERS = [
   { param: 'grade', label: 'Grade', facet: 'gradeId', input: 'gradeIds', numeric: true },
   { param: 'type', label: 'Employment type', facet: 'employmentType', input: 'employmentTypes', numeric: false },
   { param: 'workforce', label: 'Workforce', facet: 'workforceCategory', input: 'workforceCategories', numeric: false },
+  { param: 'sales', label: 'Sales classification', facet: 'salesClassification', input: 'salesGroups', numeric: false },
   { param: 'joining', label: 'Joining type', facet: 'joiningType', input: 'joiningTypes', numeric: false },
 ] as const
 type FilterParam = (typeof FILTERS)[number]['param']
@@ -62,6 +64,7 @@ const COLUMNS = [
   { id: 'joined', label: 'Joined', sort: 'joined' },
   { id: 'type', label: 'Employment type' },
   { id: 'workforce', label: 'Workforce' },
+  { id: 'sales', label: 'Sales classification' },
   { id: 'manager', label: 'Reports to' },
   { id: 'status', label: 'Status' },
 ] as const satisfies readonly { id: string; label: string; sort?: SortKey }[]
@@ -142,6 +145,7 @@ export function EmployeeRecordsView() {
     type: new Map(Object.entries(EMPLOYMENT_TYPE)),
     workforce: new Map(Object.entries(WORKFORCE)),
     joining: new Map(Object.entries(JOINING_TYPE)),
+    sales: new Map(Object.entries(SALES_CLASSIFICATION)),
   }
 
   // the list's filters - also what the Excel export takes
@@ -471,6 +475,7 @@ const CELL_SHAPE: Record<ColumnId, Omit<RecordsCell, 'className'>> = {
   joined: { shape: 'lines', width: 'w-20' },
   type: { shape: 'line', width: 'w-20' },
   workforce: { shape: 'line', width: 'w-24' },
+  sales: { shape: 'line', width: 'w-24' },
   manager: { shape: 'lines', width: 'w-32' },
   status: { shape: 'pill', width: 'w-16' },
 }
@@ -495,6 +500,8 @@ function cellOf(id: ColumnId, e: EmployeeRow) {
           {e.workLocation && <p className="mt-1 text-xs text-muted-foreground">{e.workLocation.name}</p>}
         </>
       )
+    case 'sales':
+      return SALES_CLASSIFICATION[e.salesClassification ?? 'NONE']
     case 'department':
       return e.department?.name ?? <span className="text-muted-foreground">—</span>
     case 'joined':

@@ -14,6 +14,8 @@ model Employee {
   employmentType        EmploymentType    @map("employment_type")
   // Plant workers vs staff - drives overtime and attendance rules
   workforceCategory     WorkforceCategory @map("workforce_category")
+  // HR reporting choice, approved 2026-11-30: required at joining/add; null for existing/imported records not reviewed.
+  salesClassification SalesClassification? @map("sales_classification")
   dateOfJoining         DateTime          @map("date_of_joining") @db.Date
   // End of engagement for contract / trainee / consultant / apprentice
   contractEndDate       DateTime?         @map("contract_end_date") @db.Date
@@ -669,4 +671,10 @@ enum MovementReportCoverage {
   PREVIOUS_DAY
 
   @@map("movement_report_coverage")
+}
+
+// HR-owned reporting group, independent of department, designation and access roles (the user, 2026-11-30).
+enum SalesClassification {
+  SALES
+  NON_SALES
 }

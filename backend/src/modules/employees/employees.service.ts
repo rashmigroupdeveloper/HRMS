@@ -10,7 +10,7 @@ import { formatDate, today } from '#shared/utils/dates'
 import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
 import * as hodsService from './hods/hods.service.js'
-import { boardFile, boardForViewer, installationOrganisationBoard } from './organisation/organisation.service.js'
+import { boardFile, boardForViewer } from './organisation/organisation.service.js'
 import * as employeesRepository from './employees.repository.js'
 import * as jobHistoryRepository from './job-history/job-history.repository.js'
 import { JOB_FIELDS, type JobField, jobDetailsOf } from './job-history/job-history.repository.js'
@@ -21,9 +21,11 @@ import {
   bankAccountSchema,
   certificationSchema,
   createEmployeeInput,
+  SALES_CLASSIFICATION_LABEL,
   emergencyContactSchema,
   EMPLOYMENT_TYPE_LABEL,
   WORKFORCE_LABEL,
+  JOINING_TYPE_LABEL,
   type exportEmployeesInput,
   type searchEmployeesInput,
   type directoryInput,
@@ -366,6 +368,7 @@ function directoryFilter(input: z.infer<typeof listEmployeesInput> | z.infer<typ
     employmentTypes: input?.employmentTypes,
     workforceCategories: input?.workforceCategories,
     joiningTypes: input?.joiningTypes,
+    salesGroups: input?.salesGroups,
     reportingManagerCode: input?.reportingManagerCode,
     status: input?.status,
     numbersPending: seesNumbers ? input?.numbersPending : undefined,
@@ -727,11 +730,14 @@ export async function exportEmployees(input: z.infer<typeof exportEmployeesInput
         { header: 'Employee code', key: 'code', width: 14 },
         { header: 'Name', key: 'name', width: 28 },
         { header: 'Status', key: 'status' },
+        { header: 'Sales classification', key: 'salesClassification', width: 20 },
         { header: 'Company', key: 'company', width: 28 },
         { header: 'Plant', key: 'plant', width: 26 },
         { header: 'Work location', key: 'location', width: 20 },
         { header: 'Department', key: 'department', width: 22 },
         { header: 'Designation', key: 'designation', width: 22 },
+        { header: 'Grade', key: 'grade', width: 20 },
+        { header: 'Joining type', key: 'joiningType', width: 20 },
         { header: 'Position', key: 'position', width: 22 },
         { header: 'Employment type', key: 'employmentType', width: 16 },
         { header: 'Workforce', key: 'workforce', width: 20 },
@@ -753,9 +759,12 @@ export async function exportEmployees(input: z.infer<typeof exportEmployeesInput
         location: e.workLocation?.name,
         department: e.department?.name,
         designation: e.designation?.name,
+        grade: e.grade && `${e.grade.code} · ${e.grade.name}`,
+        joiningType: JOINING_TYPE_LABEL[e.joiningType],
         position: e.position?.name,
         employmentType: EMPLOYMENT_TYPE_LABEL[e.employmentType],
         workforce: WORKFORCE_LABEL[e.workforceCategory],
+        salesClassification: SALES_CLASSIFICATION_LABEL[e.salesClassification ?? 'NONE'],
         dateOfJoining: e.dateOfJoining,
         managerCode: e.reportingManager?.employeeCode,
         managerName: e.reportingManager && fullName(e.reportingManager),
@@ -768,7 +777,7 @@ export async function exportEmployees(input: z.infer<typeof exportEmployeesInput
           : '',
       })),
     },
-  ], { filters: [{label:'Filters',value:JSON.stringify(input ?? {})}], title: 'Employee records', preparedBy: `${viewer.name} (${viewer.employeeCode})`, coverage: 'Employees matching the current filters and sort order, within the active role data scope.' })
+  ], { filters: employeeExportFilters(input ? { ...input, numbersPending: seesNumbers ? input.numbersPending : undefined } : undefined, rows), title: 'Employee records', preparedBy: `${viewer.name} (${viewer.employeeCode})`, coverage: 'Employees matching the current filters and sort order, within the active role data scope.' })
   return new File([new Uint8Array(bytes)], `employees-${today().toISOString().slice(0, 10)}.xlsx`, {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   })
@@ -1166,8 +1175,10 @@ export async function exportDirectory(viewer:CurrentUser,input:z.infer<typeof ex
     {header:'Reporting manager',value:r=>r.reportingManager?.name},{header:'Joined',date:true,value:r=>r.dateOfJoining},
   ])],{title:'People directory',preparedBy:`${viewer.name} (${viewer.employeeCode})`,
     coverage:input?.group?'Basic work-directory fields only, for currently working colleagues of your team or HOD department, with the place/search filters of the directory, across all matching pages.':'Basic work-directory fields only, for currently working colleagues inside your Employees data access, with the place/search filters of the directory, across all matching pages.',
-    filters:[{label:'Group',value:input?.group??'Everyone'},{label:'Search',value:input?.search??'All'},
-      {label:'Placement filters',value:JSON.stringify({companyIds:input?.companyIds,plantIds:input?.plantIds,departmentIds:input?.departmentIds})}],
+    filters:[{label:'Group',value:input?.group === 'TEAM' ? 'Reporting team' : input?.group === 'DEPARTMENT' ? 'HOD departments' : 'Everyone within Employee View scope'},{label:'Search',value:input?.search??'All'},
+      {label:'Company',value: input?.companyIds?.length ? [...new Set(items.map(r => r.company.code))].join(', ') || 'No matching records' : 'All within scope'},
+      {label:'Plant',value: input?.plantIds?.length ? [...new Set(items.map(r => r.plant.name))].join(', ') || 'No matching records' : 'All within scope'},
+      {label:'Department',value: input?.departmentIds?.length ? [...new Set(items.map(r => r.department?.name).filter(Boolean))].join(', ') || 'No matching records' : 'All within scope'}],
   },'people-directory')
 }
 
@@ -1182,14 +1193,37 @@ export async function exportOrganisationBoard(viewer: CurrentUser, input: z.infe
   if (board.level === 'NONE') throw new ORPCError('FORBIDDEN', { message: 'This role covers no company or department, and you head none' })
   return boardFile(board, {
     preparedBy: `${viewer.name} (${viewer.employeeCode})`,
-    coverage: 'People working now (active and on notice) in the companies or departments your active role covers, and the departments you head. Counts only.',
+    coverage: `People working now (active and on notice) in the companies or departments your active role covers, and the departments you head. Sales classification: ${input.salesGroup ? salesClassificationLabel(input.salesGroup) : 'All employees'}. Counts only.`,
+    salesGroup: input.salesGroup,
   })
 }
 
-// Counts for every company. Only master-controls calls this, after assertMasterControl.
-export { installationOrganisationBoard }
+// Shared wording for workforce and payroll exports (including unclassified historical rows).
+export function salesClassificationLabel(group: keyof typeof SALES_CLASSIFICATION_LABEL) {
+  return SALES_CLASSIFICATION_LABEL[group]
+}
 
-// Every company's board as an Excel file. Only master-controls calls this, after assertMasterControl.
-export async function exportInstallationOrganisationBoard(input: z.infer<typeof organisationBoardInput>, preparedBy: string) {
-  return boardFile(await installationOrganisationBoard(input), { preparedBy, coverage: 'Every company of the installation, people working now (active and on notice). Counts only.' })
+// Human-readable report filters. Names come only from scoped matching rows; an empty selection never reveals an
+// outside-scope master name or exposes database identifiers in the workbook.
+function employeeExportFilters(input: z.infer<typeof exportEmployeesInput>, rows: Awaited<ReturnType<typeof employeesRepository.list>>['rows']) {
+  const filters = [
+    { label: 'Sales classification', value: input?.salesGroups?.length ? input.salesGroups.map(salesClassificationLabel).join(', ') : 'All employees' },
+    { label: 'Status', value: input?.status === 'WORKING' ? 'Active and on notice' : input?.status ? STATUS_LABEL[input.status] : 'All statuses' },
+    { label: 'Search', value: input?.search || 'All' },
+    { label: 'Employment type', value: input?.employmentTypes?.map(k => EMPLOYMENT_TYPE_LABEL[k]).join(', ') || 'All' },
+    { label: 'Workforce', value: input?.workforceCategories?.map(k => WORKFORCE_LABEL[k]).join(', ') || 'All' },
+    { label: 'Joining type', value: input?.joiningTypes?.map(k => JOINING_TYPE_LABEL[k]).join(', ') || 'All' },
+    { label: 'Sort', value: `${({ code: 'Employee code', name: 'Name', joined: 'Joining date', designation: 'Designation', department: 'Department', company: 'Company' } as const)[input?.sort ?? 'code']} (${input?.direction === 'desc' ? 'descending' : 'ascending'})` },
+  ]
+  for (const [key, label, field] of [['companyIds', 'Company', 'company'], ['plantIds', 'Plant', 'plant'], ['workLocationIds', 'Work location', 'workLocation'], ['departmentIds', 'Department', 'department'], ['designationIds', 'Designation', 'designation'], ['gradeIds', 'Grade', 'grade']] as const) {
+    const ids = input?.[key]
+    if (ids?.length) {
+      const names = new Map(rows.flatMap(r => r[field] ? [[r[field].id, r[field].name] as const] : []))
+      filters.push({ label, value: [...new Set(ids.map(id => names.get(id) ?? 'No matching records'))].join(', ') })
+    }
+  }
+  if (input?.reportingManagerCode) filters.push({ label: 'Reporting manager', value: input.reportingManagerCode })
+  if (input?.joinedFrom) filters.push({ label: 'Joined on or after', value: formatDate(input.joinedFrom) })
+  if (input?.numbersPending) filters.push({ label: 'Statutory numbers', value: 'Pending within permitted IDs / bank scope' })
+  return filters
 }

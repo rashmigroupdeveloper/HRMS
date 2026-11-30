@@ -53,6 +53,7 @@ export const IMPORT_COLUMNS = [
   { key: 'joiningType', header: 'Joining type' },
   { key: 'employmentType', header: 'Employment type' },
   { key: 'workforceCategory', header: 'Workforce' },
+  { key: 'salesClassification', header: 'Sales classification', note: 'Sales or Non-sales. Required for a new employee; empty cells keep an existing classification. Older unreviewed records remain Not classified.' },
   { key: 'contractEndDate', header: 'Contract end date', date: true, note: 'Only for a fixed-term engagement (not Permanent).' },
   { key: 'probationEndDate', header: 'Probation end date', date: true },
   { key: 'mobile', header: 'Mobile', text: true },

@@ -74,7 +74,7 @@ describe('employees inside and outside the data access', () => {
     await expect(employeesService.updateEmployee({ employeeCode: inA1.employeeCode, plantId: plantA2, departmentId: departmentAtA2 }, hrForA)).resolves.toBeDefined()
     await expect(
       employeesService.addEmployee(
-        { companyId: companyB, plantId: plantB1, departmentId: departmentAtB1, firstName: 'New', dateOfJoining: new Date(Date.UTC(2026, 0, 1)), joiningType: 'OVERSEAS', employmentType: 'PERMANENT', workforceCategory: 'WHITE_COLLAR' },
+        { companyId: companyB, plantId: plantB1, departmentId: departmentAtB1, firstName: 'New', dateOfJoining: new Date(Date.UTC(2026, 0, 1)), joiningType: 'OVERSEAS', employmentType: 'PERMANENT', salesClassification: 'NON_SALES', workforceCategory: 'WHITE_COLLAR' },
         hrForA,
       ),
     ).rejects.toThrow('inside your data access')

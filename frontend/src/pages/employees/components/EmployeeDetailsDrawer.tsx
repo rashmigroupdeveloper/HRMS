@@ -6,6 +6,7 @@ import { DrawerCancel, FormDrawer } from '@/components/FormDrawer'
 import { FormError } from '@/components/FormError'
 import { FieldsGrid } from '@/components/FormFields'
 import { Button } from '@/components/ui/button'
+import { SALES_CLASSIFICATION } from '@/lib/choices'
 import { changedValues, type FieldDef, fromFormValues, type Option, toFormValues, toOptions } from '@/lib/form-values'
 import { useAccess, type Where } from '@/hooks/useAccess'
 import { type client, orpc } from '@/lib/orpc'
@@ -38,6 +39,7 @@ function sections(adding: boolean, personal = true): { title: string; fields: Fi
         { name: 'gradeId', label: 'Grade', type: 'select' },
         { name: 'positionId', label: 'Position', type: 'search' },
         { name: 'costCenterId', label: 'Cost centre', type: 'search' },
+        { name: 'salesClassification', label: 'Sales classification', type: 'select', required: adding, placeholder: 'Select Sales or Non-sales', options: toOptions(SALES_CLASSIFICATION).filter(o => o.value !== 'NONE'), hint: 'For HR and payroll reporting.' },
         { name: 'dateOfJoining', label: 'Date of joining', type: 'date', required: true },
         { name: 'joiningType', label: 'Joining type', type: 'select', options: toOptions(JOINING_TYPE) },
         { name: 'employmentType', label: 'Employment type', type: 'select', options: toOptions(EMPLOYMENT_TYPE) },
@@ -171,6 +173,7 @@ export function EmployeeDetailsDrawer({
     ...field,
     ...(jobLocked && JOB_FIELDS.includes(field.name) && { disabled: true }),
     options: masterOptions[field.name] ?? field.options,
+    ...(field.name === 'salesClassification' && employee?.salesClassification && { required: true }),
     ...(field.name === 'plantId' && !companyId && { placeholder: 'Choose the company first' }),
     ...(field.name === 'departmentId' && !plantId && { placeholder: 'Choose the plant first' }),
     ...(field.name === 'costCenterId' && !companyId && { placeholder: 'Choose the company first' }),

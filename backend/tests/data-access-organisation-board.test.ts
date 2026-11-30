@@ -4,19 +4,18 @@ import { today } from '#shared/utils/dates'
 import { plantsService } from '#modules/organization'
 import * as employeesService from '../src/modules/employees/employees.service.js'
 import * as hodsService from '../src/modules/employees/hods/hods.service.js'
-import { installationOrganisationBoard } from '../src/modules/employees/organisation/organisation.service.js'
 import { createCompany, createDepartment, createEmployee, createPlant } from './helpers/organization.js'
 import { row, userWith } from './helpers/users.js'
 
 describe('organisation board', () => {
-  let companyA: number, companyB: number, plantA: number, dept1: number, dept2: number
+  let companyA: number, companyB: number, plantA: number, plantB: number, dept1: number, dept2: number
   let hod: Awaited<ReturnType<typeof createEmployee>>
   let colleague: Awaited<ReturnType<typeof createEmployee>>
   beforeAll(async () => {
     companyA = (await createCompany()).id
     companyB = (await createCompany()).id
     plantA = (await createPlant(companyA)).id
-    const plantB = (await createPlant(companyB)).id
+    plantB = (await createPlant(companyB)).id
     hod = await createEmployee({ companyId: companyA, plantId: plantA })
     dept1 = hod.department!.id
     colleague = await createEmployee({ companyId: companyA, plantId: plantA, departmentId: dept1 })
@@ -166,9 +165,7 @@ describe('organisation board', () => {
     expect(departments.totals.gender).toBeNull()
 
     expect((await employeesService.organisationBoard(userWith(hod, []), {})).breakdowns.map((b) => b.key)).toEqual(['grade', 'designation'])
-    const installation = await installationOrganisationBoard({})
-    expect(installation.breakdowns).toEqual([])
-    expect(installation.slices.every((s) => s.gender === null && Object.keys(s.grade).length === 0)).toBe(true)
+
   })
 
   it('lets a super admin see every company in this fixture', async () => {
@@ -177,4 +174,71 @@ describe('organisation board', () => {
     expect(board.slices.map((slice) => slice.companyId)).toEqual(expect.arrayContaining([companyA, companyB]))
     expect(board.slices.find((slice) => slice.companyId === companyB)?.headcount).toBeGreaterThanOrEqual(1)
   })
+  it('keeps the HOD-only view on appointed departments even with a broad active Super Admin role', async () => {
+    const head = userWith(hod, [], { isSuperAdmin: true })
+    const own = await employeesService.organisationBoard(head, { scope: 'DEPARTMENT' })
+    expect(own.level).toBe('DEPARTMENT')
+    expect(own.slices.map(slice => slice.departmentId)).toEqual([dept1])
+    expect(own.totals.headcount).toBe(2) // not the HOD, the other department, or company B
+    expect((await employeesService.organisationBoard(head, { scope: 'DEPARTMENT', companyId: companyA })).totals.headcount).toBe(2)
+    await expect(employeesService.organisationBoard(head, { scope: 'DEPARTMENT', companyId: companyB })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    await expect(employeesService.exportOrganisationBoard(head, { scope: 'DEPARTMENT', companyId: companyB })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    expect((await employeesService.organisationBoard(userWith(colleague, [], { isSuperAdmin: true }), { scope: 'DEPARTMENT' })).level).toBe('NONE')
+    const file = await employeesService.exportOrganisationBoard(head, { scope: 'DEPARTMENT' })
+    const ExcelJS = (await import('exceljs')).default
+    const workbook = new ExcelJS.Workbook()
+    await workbook.xlsx.load(await file.arrayBuffer())
+    const sheet = workbook.getWorksheet('Departments')!
+    const header = sheet.getRow(1).values as string[]
+    const headcountColumn = header.indexOf('Working now')
+    expect(sheet.getRow(2).getCell(headcountColumn).value).toBe(2)
+    expect(sheet.getRow(3).getCell(headcountColumn).value).toBe(2) // total
+  })
+
+  it('exposes partial-company departments alongside full-company access without stitching partial payroll grants', async () => {
+    const mixed = userWith(colleague, [
+      { access: { EMPLOYEES: 'READ' }, rows: [row(companyA, plantA, dept2)] },
+      { access: { PAYROLL: 'READ' }, rows: [row(companyB, null, null)] },
+    ])
+    expect((await employeesService.organisationBoard(mixed, {})).slices.map(slice => slice.companyId)).toEqual([companyB])
+    const departments = await employeesService.organisationBoard(mixed, { view: 'DEPARTMENTS' })
+    expect(departments.level).toBe('DEPARTMENT')
+    expect(departments.slices.map(slice => slice.companyId).sort()).toEqual([companyA, companyB].sort())
+    expect(departments.slices.filter(slice => slice.companyId === companyA).map(slice => slice.departmentId)).toEqual([dept2])
+    const partialPayroll = userWith(colleague, [{ access: { PAYROLL: 'READ' }, rows: [row(companyA, plantA, dept1), row(companyA, plantA, dept2)] }])
+    expect((await employeesService.organisationBoard(partialPayroll, {})).level).toBe('NONE')
+    expect((await employeesService.organisationBoard(partialPayroll, { view: 'DEPARTMENTS' })).level).toBe('NONE')
+    await expect(employeesService.organisationBoard(partialPayroll, { companyId: companyA })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    for (const slice of departments.slices) {
+      expect(Object.values(slice.employmentType).reduce((a, b) => a + b, 0)).toBe(slice.headcount)
+      expect(Object.values(slice.workforceCategory).reduce((a, b) => a + b, 0)).toBe(slice.headcount)
+      expect(Object.values(slice.joiningType).reduce((a, b) => a + b, 0)).toBe(slice.headcount)
+      expect(slice.active + slice.onNotice).toBe(slice.headcount)
+    }
+  })
+
+  it('does not add inactive assigned roles or another plant to the active-role department view', async () => {
+    const hiddenPlant = await createPlant(companyA)
+    await createEmployee({ companyId: companyA, plantId: hiddenPlant.id })
+    const limited = userWith(colleague, [{ access: { EMPLOYEES: 'READ' }, rows: [row(companyA, plantA, dept2)] }])
+    limited.availableRoles = [{ id: 999999, name: 'HR Head with broader inactive permissions' }]
+    const board = await employeesService.organisationBoard(limited, { view: 'DEPARTMENTS' })
+    expect(board.slices).toHaveLength(1)
+    expect(board.slices[0]).toMatchObject({ companyId: companyA, plantId: plantA, departmentId: dept2, headcount: 1 })
+    await expect(employeesService.organisationBoard(limited, { companyId: companyB })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+  })
+
+  it('resolves an all-company department grant by real placements without exposing unrelated companies', async () => {
+    await plantsService.addPlantDepartments(plantB, [dept1], SYSTEM_ACTOR)
+    await createEmployee({ companyId: companyB, plantId: plantB, departmentId: dept1 })
+    const departmentOnly = userWith(colleague, [{ access: { EMPLOYEES: 'READ' }, rows: [row(null, null, dept1)] }])
+    const inB = await employeesService.organisationBoard(departmentOnly, { companyId: companyB })
+    expect(inB.slices).toHaveLength(1)
+    expect(inB.slices[0]).toMatchObject({ companyId: companyB, plantId: plantB, departmentId: dept1, headcount: 1 })
+    const unrelated = await createCompany()
+    const unrelatedPlant = await createPlant(unrelated.id)
+    await createEmployee({ companyId: unrelated.id, plantId: unrelatedPlant.id })
+    await expect(employeesService.organisationBoard(departmentOnly, { companyId: unrelated.id })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+  })
+
 })

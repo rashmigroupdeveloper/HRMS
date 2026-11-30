@@ -1,3 +1,4 @@
+import { SALES_CLASSIFICATION_LABEL } from '../employees.schema.js'
 import { ORPCError } from '@orpc/server'
 import { assertAccess } from '#core/auth/access'
 import { scopeOf } from '#core/auth/scope'
@@ -20,7 +21,7 @@ async function snapshot(viewer: CurrentUser, input: Filter) {
   const asOf = today()
   const items = rows.flatMap(r => {
     const person = { employeeCode: r.employeeCode, name: [r.firstName, r.middleName, r.lastName].filter(Boolean).join(' '), status: r.status,
-      company: r.company, plant: r.plant, department: r.department, designation: r.designation?.name ?? null }
+      salesClassification: SALES_CLASSIFICATION_LABEL[r.salesClassification ?? 'NONE'], company: r.company, plant: r.plant, department: r.department, designation: r.designation?.name ?? null }
     const events: { kind: 'JOINER' | 'LEAVER'; date: Date }[] = []
     if (input.kind !== 'LEAVER' && r.dateOfJoining >= input.from && r.dateOfJoining <= input.to) events.push({ kind: 'JOINER', date: r.dateOfJoining })
     if (input.kind !== 'JOINER' && r.dateOfLeaving && r.dateOfLeaving >= input.from && r.dateOfLeaving <= input.to) events.push({ kind: 'LEAVER', date: r.dateOfLeaving })
@@ -46,6 +47,7 @@ export async function exportMovements(viewer: CurrentUser, input: Filter) {
       { header: 'Future date', width: 14, value: r => r.future ? 'Yes' : 'No' },
       { header: 'Employee code', width: 18, text: true, value: r => r.employeeCode },
       { header: 'Name', width: 28, value: r => r.name },
+      { header: 'Sales classification (current)', width: 26, value: r => r.salesClassification },
       { header: 'Company (current)', width: 28, value: r => r.company.name },
       { header: 'Plant (current)', width: 24, value: r => r.plant.name },
       { header: 'Department (current)', width: 24, value: r => r.department?.name },
@@ -56,7 +58,7 @@ export async function exportMovements(viewer: CurrentUser, input: Filter) {
       { header: 'Metric', width: 28, value: r => r[0] }, { header: 'Count', value: r => r[1] },
     ]),
   ], { title: 'Recorded joiners and leavers', preparedBy: `${viewer.name} (${viewer.employeeCode})`, coverage: MOVEMENT_COVERAGE,
-    filters: [{ label: 'Inclusive dates', value: `${key(input.from)} to ${key(input.to)}` }, { label: 'Event type', value: input.kind },
+    filters: [{ label: 'Sales classification (current)', value: input.salesGroup ? SALES_CLASSIFICATION_LABEL[input.salesGroup] : 'All employees' }, { label: 'Inclusive dates', value: `${key(input.from)} to ${key(input.to)}` }, { label: 'Event type', value: input.kind },
       { label: 'Employee search', value: input.search || 'Everyone in scope' },
       ...(['companyIds', 'plantIds', 'departmentIds'] as const).map(k => ({ label: ({ companyIds: 'Companies', plantIds: 'Plants', departmentIds: 'Departments' } as const)[k], value: input[k]?.map(id => { const options = k === 'companyIds' ? report.options.companies : k === 'plantIds' ? report.options.plants : report.options.departments; return options.find(o => o.id === id)?.name ?? 'Selected place (no matching events)' }).join(', ') || 'All within authorized scope' })),
       { label: 'Date used to mark future events', value: key(report.asOf) }],

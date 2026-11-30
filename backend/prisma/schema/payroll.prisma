@@ -209,6 +209,9 @@ model PayrollRunEmployee {
   // The code they had in this company in the period. Copied: a company transfer gives a new code and the job timeline's
   // latest row can be corrected. Printed on the register, payslip and bank file.
   employeeCode String   @map("employee_code")
+  // Copied on draft population/refresh, approved 2026-11-30. Null means not classified, including older runs.
+  // Never infer a finalised run’s group from today’s employee record.
+  salesClassification SalesClassification? @map("sales_classification")
   // Why their pay could not be worked out the last time "Work out pay" ran (stage 4, approved 2026-11-27) - empty when
   // it was; emptied with their lines when their inputs change. heldNote: the detail for HR ("No PF wage ceiling in
   // force on 26 Feb 2027").

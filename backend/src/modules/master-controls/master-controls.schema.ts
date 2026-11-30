@@ -1,4 +1,4 @@
-import { idSchema } from '#shared/schemas/common.schema'
+import { employeesSchemas } from '#modules/employees'
 import { z } from 'zod'
 
 export const runsInput = z.object({
@@ -9,5 +9,5 @@ export const runsInput = z.object({
 }).strict()
 export type RunsInput = z.infer<typeof runsInput>
 
-export const organisationInput = z.object({ companyId: idSchema.optional() }).strict()
+export const organisationInput = employeesSchemas.organisationBoardInput
 export type OrganisationInput = z.infer<typeof organisationInput>

@@ -7,7 +7,7 @@ import { BOARD_CAPTION, BOARD_TITLE, BREAKDOWN_LABELS, CLASS_GROUPS, COLUMNS, CO
 // The organisation board while its counts load: the real titles, labels and the split switch; bars where the numbers,
 // names and splits go. `kind` matches the board this role will get. Change it with OrganisationBoard.
 // `people` / `exports`: the header's "View people" link and Export button, as the loaded board will have them.
-// `breakdowns`: the extra groups the board will show (gender only with personal details access; none on Master Control).
+// `breakdowns`: the groups allowed by the active role, including inside Master Control.
 export function OrganisationBoardSkeleton({ kind, heading = 'h2', label = 'Loading the organisation', light = false, rows, people = false, exports = false, breakdowns = [] }: {
   kind: 'companies' | 'departments' | 'drill'
   heading?: 'h1' | 'h2'
@@ -50,16 +50,16 @@ export function OrganisationBoardSkeleton({ kind, heading = 'h2', label = 'Loadi
         <div>
           <p className={cn('text-xs', muted)}>{SUMMARY_LABEL}</p>
           <Skeleton className={cn('mt-1 h-11 w-24 rounded-lg', bar)} />
-          <Skeleton className={cn('mt-2 h-3 w-32 rounded', bar)} />
+          <p className={cn('mt-2 flex items-center gap-1 text-xs', muted)}><Skeleton className={cn('h-3 w-4 rounded', bar)} /> active · <Skeleton className={cn('h-3 w-4 rounded', bar)} /> on notice</p>
           <p className={cn('mt-3 text-xs', muted)}>{MONTH_LABEL}</p>
           <p className="mt-1 flex h-5 items-center gap-4 text-sm">
             <span className="inline-flex items-center gap-1"><Skeleton className={cn('h-3.5 w-4 rounded', bar)} /> joined</span>
             <span className="inline-flex items-center gap-1"><Skeleton className={cn('h-3.5 w-4 rounded', bar)} /> left</span>
           </p>
         </div>
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 lg:gap-x-8 lg:gap-y-6">
-        {groups.map((group) => (
-          <div key={group.key} className="min-w-0">
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 lg:gap-x-8 lg:gap-y-6">
+        {groups.map((group, index) => (
+          <div key={group.key} className={cn('min-w-0', index > 0 && 'max-sm:hidden')}>
             <p className={cn('text-xs', muted)}>{group.label}</p>
             <Skeleton className={cn('mt-3 h-2 w-full rounded-full', bar)} />
             <div className="mt-3 space-y-1.5">
@@ -74,6 +74,7 @@ export function OrganisationBoardSkeleton({ kind, heading = 'h2', label = 'Loadi
           </div>
         ))}
         </div>
+        <button type="button" disabled className="min-h-9 justify-self-start rounded-full bg-current/10 px-3 text-xs sm:hidden">Show all classifications</button>
       </div>
 
       <div className="rounded-3xl bg-card shadow-card">
@@ -82,13 +83,13 @@ export function OrganisationBoardSkeleton({ kind, heading = 'h2', label = 'Loadi
           <div className="flex flex-wrap items-center gap-2">
             <span className="hidden text-xs text-muted-foreground sm:inline">{SPLIT_LABEL}</span>
             {[groups, ...(kind === 'companies' ? [] : [GROUPINGS]), VIEWS].map((options, n) => (
-              <div key={n} className="inline-flex rounded-full bg-surface-2 p-0.5">
-                {options.map((option, i) => <span key={option.key} className={cn('rounded-full px-3 py-1 text-xs', i === 0 ? 'bg-card shadow-sm' : 'text-muted-foreground')}>{option.label}</span>)}
+              <div key={n} className="inline-flex max-w-full flex-wrap rounded-2xl bg-surface-2 p-0.5 sm:rounded-full">
+                {options.map((option, i) => <span key={option.key} className={cn('inline-flex min-h-9 items-center rounded-full px-3 py-1 text-xs', i === 0 ? 'bg-card shadow-sm' : 'text-muted-foreground')}>{option.label}</span>)}
               </div>
             ))}
           </div>
         </div>
-        <div className={cn(ROW, 'hidden border-y border-border/60 py-2 text-[11px] text-muted-foreground md:grid')}>
+        <div className={cn(ROW, 'hidden border-y border-border/60 py-2 text-xs text-muted-foreground md:grid')}>
           <span>{kind === 'companies' ? COLUMNS.companies : COLUMNS.departments}</span>
           <span className="text-right">{COLUMNS.people}</span>
           <span>{CLASS_GROUPS[0].label}</span>
@@ -114,7 +115,7 @@ export function OrganisationBoardSkeleton({ kind, heading = 'h2', label = 'Loadi
           ))}
         </ul>
         <div className="border-t border-border/60 px-5 py-3 sm:px-6">
-          <p className="text-[11px] text-muted-foreground">{COUNT_NOTE}</p>
+          <p className="text-xs text-muted-foreground">{COUNT_NOTE}</p>
         </div>
       </div>
     </section>

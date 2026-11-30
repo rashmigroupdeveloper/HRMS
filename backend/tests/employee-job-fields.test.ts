@@ -90,7 +90,7 @@ describe('employment & job fields: adding and importing', () => {
   let department: { id: number; name: string }
   let hr: ReturnType<typeof userWith>
   let colleague: { id: number; employeeCode: string }
-  const base = { joiningType: 'OVERSEAS', employmentType: 'PERMANENT', workforceCategory: 'WHITE_COLLAR', dateOfJoining: date(2026, 1, 1) } as const
+  const base = { joiningType: 'OVERSEAS', employmentType: 'PERMANENT', salesClassification: 'NON_SALES', workforceCategory: 'WHITE_COLLAR', dateOfJoining: date(2026, 1, 1) } as const
 
   beforeAll(async () => {
     company = await createCompany()
@@ -119,6 +119,7 @@ describe('employment & job fields: adding and importing', () => {
     const columns = [
       ['Employee code', 'employeeCode'],
       ['First name', 'firstName'],
+      ['Sales classification', 'salesClassification'],
       ['Company code', 'company'],
       ['Plant code', 'plant'],
       ['Department', 'department'],
@@ -128,7 +129,7 @@ describe('employment & job fields: adding and importing', () => {
     ].map(([header, key]) => ({ header: header!, key: key!, ...(key === 'dateOfJoining' && { date: true }) }))
     const file = async (rows: Record<string, unknown>[]) =>
       new File([new Uint8Array(await writeWorkbook([{ name: 'Employees', columns, rows: rows as never }]))], 'import.xlsx')
-    const cells = { firstName: 'Imported', company: company.code, plant: plant.plantCode, department: department.name, dateOfJoining: date(2026, 1, 1) }
+    const cells = { salesClassification: 'Sales', firstName: 'Imported', company: company.code, plant: plant.plantCode, department: department.name, dateOfJoining: date(2026, 1, 1) }
     const wrong = await importsService.uploadImport(
       { file: await file([{ ...cells, employeeCode: `IA${tag}`, costCenter: `IO${tag}`, functionalManagerCode: `NOBODY${tag}` }]) },
       hr,

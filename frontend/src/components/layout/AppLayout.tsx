@@ -85,7 +85,7 @@ export function AppLayout() {
           // the company directory and org chart (2026-11-21)
           { to: '/ess/employees', label: 'People' },
           // an HOD: the employees whose HOD they are (BACKLOG 3e)
-          ...((me.data?.hodPosts ?? 0) > 0 ? [{ to: '/ess/my-department', label: 'My department' }] : []),
+          ...((me.data?.hodPosts ?? 0) > 0 ? [{ to: '/ess/my-department', label: 'My department' }, { to: '/ess/organisation-dashboard', label: 'Workforce' }] : []),
           // the steps named to them (manager, HOD) and their own requests
           { to: '/ess/approvals', label: 'Approvals', count: waiting.data },
         ]

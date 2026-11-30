@@ -1,20 +1,20 @@
-import { combineScopes, hasLevelAt, scopeOf, SYSTEM_SCOPE, wholeCompanyScopeOf, type DataScope } from '#core/auth/scope'
-import type { EmploymentType, Gender, JoiningType, WorkforceCategory } from '#core/db/prisma'
+import { combineScopes, hasLevelAt, scopeAllows, scopeOf, wholeCompanyScopeOf, type DataScope } from '#core/auth/scope'
+import type { EmploymentType, Gender, JoiningType, WorkforceCategory, SalesClassification } from '#core/db/prisma'
 import { reportFile, reportSheet, type ReportField } from '#core/excel/report'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { companiesService, designationsService, gradesService, plantsService } from '#modules/organization'
 import { formatDate, today } from '#shared/utils/dates'
 import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
-import { EMPLOYMENT_TYPE_LABEL, GENDER_LABEL, JOINING_TYPE_LABEL, WORKFORCE_LABEL, type organisationBoardInput } from '../employees.schema.js'
+import { EMPLOYMENT_TYPE_LABEL, GENDER_LABEL, JOINING_TYPE_LABEL, WORKFORCE_LABEL, SALES_CLASSIFICATION_LABEL, type organisationBoardInput } from '../employees.schema.js'
 import * as employeesRepository from '../employees.repository.js'
 
 // Organisation board (the user, 2026-11-28). Counts of people working now (active and on notice), classified by the
 // employment type, workforce and joining type stored on the employee, and by grade and designation (the user,
 // 2026-11-28). Gender too, only where the active role has Employee · Personal details View as well as Employee
 // directory View (seesPart's rule, by place): a row partly outside it shows no gender at all (null), never a partial
-// count, and an HOD's relationship alone shows none. Master Control keeps its decided classifications (no gender, grade
-// or designation). No salary, and no names.
+// count, and an HOD's relationship alone shows none. Master Control uses these same active-role/relationship rules
+// (the user, 2026-11-30); its technical capability never widens HR access. No salary, and no names.
 //
 // Company cards when the active role's Employee directory & job View, or its Payroll View, covers at least one whole
 // company (a Super Admin covers every company). Opening a company lists its departments. Otherwise department cards:
@@ -39,6 +39,7 @@ type Counts = {
   employmentType: Record<(typeof EMPLOYMENT)[number], number>
   workforceCategory: Record<(typeof WORKFORCE)[number], number>
   joiningType: Record<(typeof JOINING)[number], number>
+  salesClassification: Record<SalesClassification | 'NONE', number>
   // null: not shown here (the role does not see personal details of everyone in this row)
   gender: Record<GenderKey, number> | null
   // by grade / designation id, NONE = not recorded
@@ -77,6 +78,7 @@ const blank = (withGender: boolean): Counts => ({
   employmentType: { PERMANENT: 0, CONTRACT: 0, TRAINEE: 0, CONSULTANT: 0, APPRENTICE: 0 },
   workforceCategory: { WHITE_COLLAR: 0, BLUE_COLLAR: 0 },
   joiningType: { REGULAR: 0, CONSULTANT_INTERN: 0, OVERSEAS: 0 },
+  salesClassification: { SALES: 0, NON_SALES: 0, NONE: 0 },
   gender: withGender ? { MALE: 0, FEMALE: 0, TRANSGENDER: 0, NONE: 0 } : null,
   grade: {},
   designation: {},
@@ -102,6 +104,7 @@ const totalsOf = (slices: OrganisationSlice[], withGender: boolean): Counts => {
     for (const key of EMPLOYMENT) totals.employmentType[key] += slice.employmentType[key]
     for (const key of WORKFORCE) totals.workforceCategory[key] += slice.workforceCategory[key]
     for (const key of JOINING) totals.joiningType[key] += slice.joiningType[key]
+    for (const key of ['SALES', 'NON_SALES', 'NONE'] as const) totals.salesClassification[key] += slice.salesClassification[key]
     if (!slice.gender) totals.gender = null
     else if (totals.gender) for (const key of [...GENDERS, NONE] as const) totals.gender[key] += slice.gender[key]
     for (const [key, n] of Object.entries(slice.grade)) addTo(totals.grade, key, n)
@@ -115,9 +118,14 @@ function wholeCompanies(scope: DataScope): 'ALL' | number[] {
   return [...new Set(scope.slices.flatMap((slice) => (slice.companyId !== null && slice.plantId === null && slice.departmentId === null ? [slice.companyId] : [])))]
 }
 
-function scopeTouches(scope: DataScope, companyId: number) {
-  // A slice with no company is not a pass to open every company by id. Whole-group access is already ALL.
-  return scope.slices === 'ALL' || scope.slices.some((slice) => slice.companyId === companyId)
+async function scopeTouches(scope: DataScope, companyId: number) {
+  if (scope.slices === 'ALL') return true
+  // A company-less department/plant grant is real coverage only where a matching organisation placement exists.
+  // Use the same engine as record access, rather than treating null as either no company or every company.
+  const links = await plantsService.listAllPlantDepartments()
+  return links.some(link => link.plant.company.id === companyId && scopeAllows(scope, {
+    companyId, plantId: link.plant.id, departmentId: link.department.id,
+  }))
 }
 
 type Row = Awaited<ReturnType<typeof employeesRepository.countOrganisation>>[number]
@@ -130,6 +138,7 @@ function add(bucket: Counts, row: Row, seesGender: (row: Row) => boolean) {
   bucket.employmentType[row.employmentType] += n
   bucket.workforceCategory[row.workforceCategory] += n
   bucket.joiningType[row.joiningType] += n
+  bucket.salesClassification[row.salesClassification ?? 'NONE'] += n
   if (!seesGender(row)) bucket.gender = null
   else if (bucket.gender) bucket.gender[row.gender ?? NONE] += n
   addTo(bucket.grade, row.gradeId === null ? NONE : String(row.gradeId), n)
@@ -163,6 +172,7 @@ function breakdownsOf(totals: Counts, withGender: boolean, job: JobLists | null)
 // headed post even when nobody else works there.
 async function present(args: {
   scope: DataScope
+  salesGroup?: SalesClassification | 'NONE' | undefined
   companyId?: number
   postIds?: number[]
   exceptId?: number
@@ -172,14 +182,14 @@ async function present(args: {
   keepPostIds?: number[]
   // whose gender the board may count (by the row's place); undefined = no gender at all
   seesGender?: (place: { companyId: number; plantId: number; departmentId: number | null }) => boolean
-  // grade and designation breakdowns (not on Master Control)
+  // grade and designation breakdowns follow the board’s workforce scope
   jobDetails: boolean
 }): Promise<OrganisationBoard> {
   const period = periodOf()
   const withGender = args.seesGender !== undefined
   const seesGender = (row: Row) => !!args.seesGender && row.plantId !== null && args.seesGender({ companyId: row.companyId, plantId: row.plantId, departmentId: row.departmentId })
   const fresh = () => blank(withGender)
-  const filter = { scope: args.scope, companyId: args.companyId, postIds: args.postIds, exceptId: args.exceptId }
+  const filter = { scope: args.scope, companyId: args.companyId, postIds: args.postIds, exceptId: args.exceptId, salesGroup: args.salesGroup }
   const [rows, movements, companies, links, grades, designations] = await Promise.all([
     employeesRepository.countOrganisation(filter),
     employeesRepository.countOrganisationMovements({ ...filter, ...period }),
@@ -282,11 +292,30 @@ export async function boardForViewer(viewer: CurrentUser, input: z.infer<typeof 
   const seesGender = personal.slices === 'ALL' || personal.slices.length > 0
     ? (place: Parameters<typeof hasLevelAt>[2]) => hasLevelAt(viewer, 'EMPLOYEES', place, 'READ') && hasLevelAt(viewer, 'EMPLOYEE_PERSONAL_DETAILS', place, 'READ')
     : undefined
-  const shows = { seesGender, jobDetails: true }
+  const shows = { seesGender, jobDetails: true, salesGroup: input.salesGroup }
   const covers = (companyId: number) => whole === 'ALL' || whole.includes(companyId)
+  if (input.scope === 'DEPARTMENT') {
+    const posts = input.companyId === undefined ? postIds : await postsOfCompany(postIds, input.companyId)
+    if (input.companyId !== undefined && posts.length === 0) throw notFound(input.companyId)
+    if (posts.length === 0) return emptyBoard()
+    const company = input.companyId === undefined ? null : await companiesService.getCompany(input.companyId)
+    return present({
+      scope: combineScopes([]), postIds: posts, exceptId: viewer.employeeId,
+      level: 'DEPARTMENT', company: company && { id: company.id, code: company.code, name: company.name },
+      onlyCompanyIds: null, keepPostIds: posts, ...shows,
+    })
+  }
+  if (input.view === 'DEPARTMENTS' && input.companyId === undefined) {
+    const hasRoleScope = scope.slices === 'ALL' || scope.slices.length > 0
+    if (!hasRoleScope && postIds.length === 0) return emptyBoard()
+    return present({
+      scope, postIds, exceptId: hasRoleScope ? undefined : viewer.employeeId,
+      level: 'DEPARTMENT', company: null, onlyCompanyIds: null, keepPostIds: postIds, ...shows,
+    })
+  }
   if (input.companyId !== undefined) {
     const id = input.companyId
-    const viaPeople = scopeTouches(people, id)
+    const viaPeople = covers(id) || await scopeTouches(people, id)
     const postsHere = await postsOfCompany(postIds, id)
     if (!covers(id) && !viaPeople && postsHere.length === 0) throw notFound(id)
     const company = await companiesService.getCompany(id)
@@ -320,24 +349,8 @@ export async function boardForViewer(viewer: CurrentUser, input: z.infer<typeof 
   })
 }
 
-// Every company, counts only. The caller is master-controls, after assertMasterControl — never an employees route.
-export async function installationOrganisationBoard(input: z.infer<typeof organisationBoardInput>): Promise<OrganisationBoard> {
-  if (input.companyId !== undefined) {
-    const company = await companiesService.getCompany(input.companyId)
-    return present({
-      scope: SYSTEM_SCOPE,
-      companyId: company.id,
-      level: 'DEPARTMENT',
-      company: { id: company.id, code: company.code, name: company.name },
-      onlyCompanyIds: null,
-      jobDetails: false,
-    })
-  }
-  return present({ scope: SYSTEM_SCOPE, level: 'COMPANY', company: null, onlyCompanyIds: 'ALL', jobDetails: false })
-}
-
 // The board as Excel: one row per company or department, each classification value a column, the total last. Counts only.
-export function boardFile(board: OrganisationBoard, details: { preparedBy: string; coverage: string }) {
+export function boardFile(board: OrganisationBoard, details: { preparedBy: string; coverage: string; salesGroup?: SalesClassification | 'NONE' | undefined }) {
   const companies = board.level === 'COMPANY'
   type Line = Counts & { code: string; name: string; place: string | null }
   const lines: Line[] = [...board.slices, { ...board.totals, code: '', name: 'Total', place: null }]
@@ -353,6 +366,7 @@ export function boardFile(board: OrganisationBoard, details: { preparedBy: strin
     ...EMPLOYMENT.map((key) => ({ header: `Employment - ${EMPLOYMENT_TYPE_LABEL[key]}`, value: (r: Line) => r.employmentType[key] })),
     ...WORKFORCE.map((key) => ({ header: `Workforce - ${WORKFORCE_LABEL[key]}`, value: (r: Line) => r.workforceCategory[key] })),
     ...JOINING.map((key) => ({ header: `Joining - ${JOINING_TYPE_LABEL[key]}`, value: (r: Line) => r.joiningType[key] })),
+    ...(['SALES', 'NON_SALES', 'NONE'] as const).map(key => ({ header: `Sales classification - ${SALES_CLASSIFICATION_LABEL[key]}`, value: (r: Line) => r.salesClassification[key] })),
     // gender: "not shown" where the role does not see personal details of everyone in the row
     ...board.breakdowns.flatMap((group) =>
       group.values.map((v) => ({
@@ -365,7 +379,7 @@ export function boardFile(board: OrganisationBoard, details: { preparedBy: strin
   return reportFile(
     [reportSheet(companies ? 'Companies' : 'Departments', lines, fields)],
     { title: board.company ? `${board.company.name} - headcount by department` : 'Organisation headcount', ...details },
-    code ? `organisation-${code}` : 'organisation',
+    `${code ? `organisation-${code}` : 'organisation'}${details.salesGroup ? '-'+details.salesGroup.toLowerCase().replace('_', '-') : ''}`,
   )
 }
 

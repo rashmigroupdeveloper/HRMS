@@ -12,6 +12,7 @@ import {
   GENDER_LABEL,
   JOINING_TYPE_LABEL,
   SALUTATION_LABEL,
+  SALES_CLASSIFICATION_LABEL,
   updateEmployeeInput,
   WORKFORCE_LABEL,
 } from '../employees.schema.js'
@@ -63,6 +64,7 @@ export async function importTemplate() {
     joiningType: Object.values(JOINING_TYPE_LABEL),
     employmentType: Object.values(EMPLOYMENT_TYPE_LABEL),
     workforceCategory: Object.values(WORKFORCE_LABEL),
+    salesClassification: [SALES_CLASSIFICATION_LABEL.SALES, SALES_CLASSIFICATION_LABEL.NON_SALES],
   }
   const bytes = await writeWorkbook([
     {
@@ -394,6 +396,7 @@ function parseRow(
     joiningType: choice('joiningType', JOINING_TYPE_LABEL),
     employmentType: choice('employmentType', EMPLOYMENT_TYPE_LABEL),
     workforceCategory: choice('workforceCategory', WORKFORCE_LABEL),
+    salesClassification: choice('salesClassification', { SALES: SALES_CLASSIFICATION_LABEL.SALES, NON_SALES: SALES_CLASSIFICATION_LABEL.NON_SALES }),
     contractEndDate: date('contractEndDate'),
     probationEndDate: date('probationEndDate'),
     mobile: text('mobile'),

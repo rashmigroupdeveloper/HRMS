@@ -121,6 +121,7 @@ export const router = createBrowserRouter([
               { path: 'pay-career', element: <PayCareerPage /> },
               { path: 'employees', element: <PeoplePage /> },
               { path: 'my-department', element: <MyDepartmentPage /> },
+              { path: 'organisation-dashboard', element: <OrganisationDashboardPage /> },
               { path: 'approvals', element: <ApprovalsPage /> },
               { path: '*', element: <NotFoundPage /> },
             ],

@@ -446,9 +446,9 @@ sign-outs are recorded too. The entries are hash-chained, so a row altered in th
 | 354 | `masterControl.overview` | Pinned developer account only | Private operational health, execution rhythm, mail retry counts and runtime diagnostics |
 | 355 | `masterControl.runs` | Pinned developer account only | Filtered, paged job history with fixed failure guidance |
 | 356 | `employees.organisationBoard` | Logged in | Headcount by company or department, classified by employment, workforce and joining type |
-| 357 | `masterControl.organisation` | Pinned developer account only | The same headcount for every company — counts only, no names |
+| 357 | `masterControl.organisation` | Pinned developer account only | The same headcount within active-role/HOD access — counts only |
 | 358 | `employees.exportOrganisationBoard` | Logged in | The organisation board as Excel - the same counts the caller sees |
-| 359 | `masterControl.exportOrganisation` | Pinned developer account only | The whole-installation headcount as Excel |
+| 359 | `masterControl.exportOrganisation` | Pinned developer account only | The active-role-scoped headcount as Excel |
 | 360 | `payroll.arrears.list` | Payroll: View covering whole company (amounts + Salary View) | A run's arrears of earlier approved months and what it lists instead |
 | 361 | `payroll.settlements.leavers` | Payroll: Edit covering whole company | The leavers a final settlement can be made for |
 | 362 | `payroll.settlements.create` | Payroll: Edit covering whole company | Make a leaver's final settlement (a run of its own) |
@@ -469,9 +469,15 @@ sign-outs are recorded too. The entries are hash-chained, so a row altered in th
 - **What it does:** runs a trivial query against the database.
 - **Errors:** `503 SERVICE_UNAVAILABLE` "Database is unreachable" when the database does not answer.
 
+Finite file responses (2026-11-30): the shared RPC request interceptor discards a completed procedure's response body
+when its client connection has already aborted, before the Node adapter constructs its multipart stream. This avoids
+a closed-producer crash for cancelled preparing exports. It changes no authorization or file contents for a connected
+client, and completed actions retain their ordinary audit behavior.
+
 ## employees
 
 ### `employees.list`
+- **Sales classification update:** Sales reporting (2026-11-30): optional `salesGroups: (SALES | NON_SALES | NONE)[]`, at most three; NONE is unclassified, not Non-sales. Items include nullable `salesClassification`; the sales facet uses NONE for null. Lists and facets retain Employee View scope.
 - **HTTP:** `POST /api/rpc/employees/list` · **Code:** `backend/src/modules/employees/`
 - **Access:** Employees: View.
 - **Scope:** only employees inside the caller's Employee · Directory & job View data access - the list, the filter counts and the tiles; PF / ESIC numbers only where Employee · IDs, bank & statutory View covers the employee.
@@ -560,6 +566,7 @@ sign-outs are recorded too. The entries are hash-chained, so a row altered in th
   "No employee found with code X".
 
 ### `employees.export`
+- **Sales classification update:** Sales reporting (2026-11-30): same optional `salesGroups` filter as the list; adds readable Sales classification, Grade and Joining type columns. Filter notes use labels and scoped matching placement names, not JSON or database ids.
 - **HTTP:** `POST /api/rpc/employees/export` · **Code:** `backend/src/modules/employees/`
 - **Access:** Employees: View.
 - **Scope:** only employees inside the caller's Employee · Directory & job View data access; PF / ESIC numbers only where Employee · IDs, bank & statutory View covers.
@@ -612,6 +619,7 @@ sign-outs are recorded too. The entries are hash-chained, so a row altered in th
 - **Errors:** `400` · `404` unknown employee or one who has left.
 
 ### `employees.create`
+- **Sales classification update:** Sales reporting (2026-11-30): `salesClassification: SALES | NON_SALES` is required. HR must explicitly select; no default. Existing/imported historical records are not reclassified by migration.
 - **HTTP:** `POST /api/rpc/employees/create` · **Code:** `backend/src/modules/employees/`
 - **Access:** Employees: Edit.
 - **Scope:** the new employee's company / plant / department inside the caller's Employee · Directory & job **Edit** data access (`403`).
@@ -658,6 +666,7 @@ sign-outs are recorded too. The entries are hash-chained, so a row altered in th
   work e-mail already used, or an unknown master id. Â· `400` "<master> X is no longer in use - choose one that is" - a retired company, department, work location, designation, grade or position chosen anew (one the employee already has is kept - 2026-11-23)
 
 ### `employees.update`
+- **Sales classification update:** Sales reporting (2026-11-30): optional `salesClassification: SALES | NON_SALES` corrects the reporting group under ordinary Employee Edit scope. It cannot be cleared to null; changes are audited. It is not a dated job transfer and cannot alter saved payroll snapshots.
 - **HTTP:** `POST /api/rpc/employees/update` · **Code:** `backend/src/modules/employees/`
 - **Access:** Employees: Edit.
 - **Scope:** Edit covering the employee (job details: also Approve job & salary changes Edit there - D7) (outside the caller's Employee · Directory & job View data access `404`, View only `403`) and, for a move, covering the new plant / department (`403`).
@@ -901,6 +910,7 @@ sign-outs are recorded too. The entries are hash-chained, so a row altered in th
 - **Errors:** `400` invalid input · `404 NOT_FOUND` unknown employee or outside the data access.
 
 ### `employees.imports.template`
+- **Sales classification update:** Sales reporting (2026-11-30): adds Sales classification dropdown (Sales / Non-sales), required for new rows. Empty cells on existing rows keep the saved value.
 - **HTTP:** `POST /api/rpc/employees/imports/template` · **Code:** `backend/src/modules/employees/imports/`
 - **Access:** Employees: Edit.
 - **Scope:** not limited by data access (the template lists the active masters).
@@ -913,6 +923,7 @@ sign-outs are recorded too. The entries are hash-chained, so a row altered in th
 - **Errors:** `403` (see Access).
 
 ### `employees.imports.upload`
+- **Sales classification update:** Sales reporting (2026-11-30): accepts Sales classification by label/key; a new employee requires Sales or Non-sales, an existing row can omit it to retain the saved value. Existing scoped validation and all-or-none save apply.
 - **HTTP:** `POST /api/rpc/employees/imports/upload` · **Code:** `backend/src/modules/employees/imports/`
 - **Access:** Employees: Edit.
 - **Scope:** every row: the employee and where the row places them inside the caller's Employee · Directory & job **Edit** data access - a code of an employee outside it "cannot be used" (without saying whose it is).
@@ -1106,19 +1117,29 @@ sign-outs are recorded too. The entries are hash-chained, so a row altered in th
 - **Errors:** `401`.
 
 ### `employees.organisationBoard`
+- **Sales classification update:** Sales reporting (2026-11-30): optional `salesGroup: SALES | NON_SALES | NONE` filters headcount, classifications and month movement counts inside the same scope. Counts include `salesClassification: { SALES, NON_SALES, NONE }`; every person belongs to exactly one. NONE means not classified.
 - **HTTP:** `POST /api/rpc/employees/organisationBoard` · **Code:** `backend/src/modules/employees/organisation/`
 - **Access:** any logged-in employee. What comes back follows the active role: Employee · Directory & job View, Payroll View (whole companies only), a Super Admin, or the places the caller heads now. A role with none of these gets an empty board.
-- **Scope:** company cards when `scopeOf` Employee directory & job View, or `wholeCompanyScopeOf` Payroll View, covers at least one whole company (a Super Admin: every company). Opening a company (`companyId`) returns that company's departments inside the same access; a company outside it is not found. With no whole company, department cards for the places those rows cover. An HOD with no such rows gets the places they head now, excluding themselves (the HOD relationship, section 8 rule 7). `level: NONE` reveals no company. Gender counts only where the active role's Employee · Personal details View covers every person of the row as well as Employee directory View (seesPart's rule, by place); otherwise that row's `gender` is `null` - never a partial count - and with no Personal details View anywhere there is no gender breakdown at all; the HOD relationship alone gives none. Counts only — no names, codes or salary.
-- **Input:** `{ companyId?: number }` — omit it for companies (or the caller's departments); set it to open one company. Unknown fields are refused.
+- **Scope:** company cards when `scopeOf` Employee directory & job View, or `wholeCompanyScopeOf` Payroll View, covers at least one whole company (a Super Admin: every company). Opening a company (`companyId`) returns that company's departments inside the same access; a company outside it is not found. With no whole company, department cards for the places those rows cover. An HOD with no such rows gets the places they head now, excluding themselves (the HOD relationship, section 8 rule 7). `level: NONE` reveals no company. Gender counts only where the active role's Employee · Personal details View covers every person of the row as well as Employee directory View (seesPart's rule, by place); otherwise that row's `gender` is `null` - never a partial count - and with no Personal details View anywhere there is no gender breakdown at all; the HOD relationship alone gives none. `scope: DEPARTMENT` restricts both counts and export to current HOD posts and excludes the caller even when a broad
+  role is active; a requested company without a held post is NOT_FOUND. `view: DEPARTMENTS` lists all permitted
+  departmental slices without widening any grant. Counts only — no names, employee codes or salary.
+- **Input:** strict object `{ companyId?: positive integer, scope?: 'ROLE' | 'DEPARTMENT', view?: 'AUTO' | 'DEPARTMENTS' }`.
+  Omitted scope = ROLE, omitted view = AUTO. `companyId` drills into an authorized company; `scope: DEPARTMENT`
+  uses only current HOD appointments and excludes the caller, regardless of active role. `view: DEPARTMENTS` with
+  no company lists every authorized departmental slice, including partial companies alongside whole ones.
+  The HOD-only scope takes precedence over view. Unknown fields are refused.
 - **Returns:** `{ level: 'COMPANY' | 'DEPARTMENT' | 'NONE', company: { id, code, name } | null, slices: [{ companyId, plantId, departmentId, code, name, place, headcount, active, onNotice, joined, left, employmentType, workforceCategory, joiningType, gender, grade, designation }], totals, period: { from, to }, breakdowns: [{ key: 'gender' | 'grade' | 'designation', label, values: [{ key, label }] }] }` of the same counts. Headcount and classifications count people working now only (active and on notice); `joined` / `left` count joining / leaving dates from the first of this month to today (India), whatever the status now, by current placement - the Joiners & leavers report's rule. A department row with no one working but a joiner or leaver this month is still listed. Every employment / workforce / joining key is present, including zeros. `gender`: `{ MALE, FEMALE, TRANSGENDER, NONE }` or `null` (not shown, see Scope); `grade` / `designation`: counts by id, `NONE` = not recorded. `breakdowns` lists the extra groups with their labels: gender (only when shown), grades by seniority and designations biggest first, only those someone holds, then "Not recorded". The page can group a company's department rows by plant (added up in the browser, no extra call).
 - **What it does:** the organisation board (2026-11-28). Payroll Admin and HR Head, and a Super Admin, see a company and open its departments. An HOD sees departments. A plant or department row never becomes a company total. Payroll partial rows are not stitched into a company.
 - **Errors:** `401`; `404` when `companyId` is outside the caller's access or does not exist; `400` for a bad id.
 
 ### `employees.exportOrganisationBoard`
+- **Sales classification update:** Sales reporting (2026-11-30): same salesGroup as the board, three Sales classification columns, readable filter coverage and group-specific filename. Totals are recomputed over the filtered people.
 - **HTTP:** `POST /api/rpc/employees/exportOrganisationBoard` · **Code:** `backend/src/modules/employees/organisation/`
 - **Access:** as `employees.organisationBoard` (any logged-in employee; what it holds follows the active role and the places headed).
-- **Scope:** exactly the board `employees.organisationBoard` returns this caller for the same input - built from it, so the same data access, the same `404` for a company outside it. Counts only — no names, codes or salary.
-- **Input:** `{ companyId?: number }` — as `employees.organisationBoard`.
+- **Scope:** exactly the board `employees.organisationBoard` returns this caller for the same input - built from it, so the same data access, the same `404` for a company outside it. `scope: DEPARTMENT` restricts both counts and export to current HOD posts and excludes the caller even when a broad
+  role is active; a requested company without a held post is NOT_FOUND. `view: DEPARTMENTS` lists all permitted
+  departmental slices without widening any grant. Counts only — no names, employee codes or salary.
+- **Input:** the same strict `companyId`, `scope` and `view` object as `employees.organisationBoard`.
 - **Returns:** a file `organisation.xlsx` (companies) or `organisation-<company code>.xlsx` (one company's departments): one row per company / department (code, name, plant for departments), working now, active, on notice, joined and left this month (the period in the heading), then one column per employment type, workforce and joining type value, then one per value of each of the board's `breakdowns` (gender "not shown" on a row the role does not cover for personal details), and a Total row.
 - **What it does:** the organisation board as Excel (2026-11-28), for review and printing.
 - **Errors:** `401`; `403` when the role covers no company or department and the caller heads none; `404` / `400` as `employees.organisationBoard`.
@@ -1551,6 +1572,7 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
 
 
 ### `candidates.export`
+- **Report presentation (2026-11-30):** filter notes now use readable statuses, dates, scope and selected placement names/codes instead of serialized request JSON. Existing access, row scope, columns and limits are retained.
 - **HTTP:** `POST /api/rpc/candidates/export` · **Code:** `backend/src/modules/candidates/`
 - **Access:** Onboarding: View.
 - **Scope:** only candidates inside the caller's Onboarding View data access.
@@ -2227,6 +2249,7 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
 - **Errors:** `400` invalid input · `404 NOT_FOUND` unknown candidate.
 
 ### `candidates.joining.complete`
+- **Sales classification update:** Sales reporting (2026-11-30): required `salesClassification: SALES | NON_SALES`, chosen by HR at Complete joining and copied to the employee; no inference from department or designation.
 - **HTTP:** `POST /api/rpc/candidates/joining/complete` · **Code:** `backend/src/modules/candidates/joining/`
 - **Access:** Onboarding: Edit.
 - **Scope:** Onboarding Edit covering the candidate (outside the View data access `404`, View only `403`).
@@ -3007,6 +3030,7 @@ profile's Letters tab (and on one's own `/ess/me`).
 
 
 ### `changeHistory.export`
+- **Report presentation (2026-11-30):** filter notes now use readable statuses, dates, scope and selected placement names/codes instead of serialized request JSON. Existing access, row scope, columns and limits are retained.
 - **HTTP:** `POST /api/rpc/changeHistory/export` · **Code:** `backend/src/modules/change-history/`
 - **Access:** as `changeHistory.list`.
 - **Scope:** as `changeHistory.list`.
@@ -3238,8 +3262,8 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **HTTP:** `POST /api/rpc/attendance/days/board` · **Code:** `backend/src/modules/attendance/days/`
 - **Access:** TEAM: any logged-in employee (their reporting tree - empty without one); DEPARTMENT (2026-11-18): any logged-in employee (the employees whose HOD they are - empty when they are no HOD); ALL: Attendance: View.
 - **Scope:** DIRECT (2026-11-27, the self-service home): only the people who report to the caller directly (the relationship, like TEAM); TEAM: the caller's reporting tree; DEPARTMENT: the employees of the places the caller heads as HOD (relationships, not data-access rows); ALL: only employees inside the caller's Attendance View data access.
-- **Input:** `scope` `DIRECT` (only direct reports), `TEAM` (default - the viewer's reporting tree, every level), `DEPARTMENT` (the employees whose HOD the viewer is) or `ALL` (Attendance: View), `companyIds?`, `workLocationIds?`, `departmentIds?`, `search?` (code or name), `date`, `page?` (from 1) + `pageSize?` (1-200) - both given: one page of the people, sorted by employee code (2026-11-27 - Team attendance pages 50 at a time); without them everyone (the home pages)
-- **Returns:** `{ date, isToday, total (everyone in the scope and filters), items: [{ employeeCode, name, company, department, designation, state, ...day (as `myMonth`, with its halves and covers) }], summary { total, in, late, notIn, absent, off, leave, onDuty } }` - the summary always counts everyone, `items` is the page - `state` the day's status, or `NOT_IN` today before the first punch (`LEAVE` / `ON_DUTY` when approved leave / on duty covers a day not worked out yet - 2026-11-22).
+- **Input:** `scope` `DIRECT` (only direct reports), `TEAM` (default - the viewer's reporting tree, every level), `DEPARTMENT` (the employees whose HOD the viewer is) or `ALL` (Attendance: View), `salesGroup?` (`SALES` | `NON_SALES` | `NONE`), `companyIds?`, `workLocationIds?`, `departmentIds?`, `search?` (code or name), `date`, `page?` (from 1) + `pageSize?` (1-200) - both given: one page of the people, sorted by employee code (2026-11-27 - Team attendance pages 50 at a time); without them everyone (the home pages)
+- **Returns:** `{ date, isToday, total (everyone in the scope and filters), items: [{ employeeCode, name, salesClassification, company, department, designation, state, ...day (as `myMonth`, with its halves and covers) }], summary { total, in, late, notIn, absent, off, leave, onDuty } }` - the summary always counts everyone, `items` is the page - `state` the day's status, or `NOT_IN` today before the first punch (`LEAVE` / `ON_DUTY` when approved leave / on duty covers a day not worked out yet - 2026-11-22).
 - **What it does:** who is in / late / not in yet / absent / off on a day. A working day with no punch is "not in yet" today and on a day to come, absent only once it has passed (2026-11-23: a day to come showed everyone absent).
 - **Errors:** `400` · `403`.
 
@@ -3247,8 +3271,8 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **HTTP:** `POST /api/rpc/attendance/days/muster` · **Code:** `backend/src/modules/attendance/days/`
 - **Access:** as `board`.
 - **Scope:** DIRECT (2026-11-27, the self-service home): only the people who report to the caller directly (the relationship, like TEAM); TEAM: the caller's reporting tree; DEPARTMENT: the employees of the places the caller heads as HOD (relationships, not data-access rows); ALL: only employees inside the caller's Attendance View data access.
-- **Input:** `scope` `DIRECT` (only direct reports), `TEAM` (default - the viewer's reporting tree, every level), `DEPARTMENT` (the employees whose HOD the viewer is) or `ALL` (Attendance: View), `companyIds?`, `workLocationIds?`, `departmentIds?`, `search?` (code or name), `year`, `month`, `page?` + `pageSize?` (1-200) - both given: one page of the people by employee code, only their days worked out (2026-11-27); without them everyone
-- **Returns:** `{ year, month, from, to, locked, days: Date[], total (everyone in the scope and filters), rows: [{ employeeCode, name, company, department, cells: [{ code, first, second, late, corrected }], totals }] }` - the attendance month (as `myMonth`) - `code` P / A / MP / WO / H / OD / a leave type's code (CL, SL... - 2026-11-22), or the two halves when they differ (2026-11-22): `P/WO` a Saturday half day, `P/A` a half day worked, `CL/P`; a day to come shows its approved leave / on duty; `first` / `second` each half's code; '' = not worked out yet / not employed; totals in halves (as `myMonth`).
+- **Input:** `scope` `DIRECT` (only direct reports), `TEAM` (default - the viewer's reporting tree, every level), `DEPARTMENT` (the employees whose HOD the viewer is) or `ALL` (Attendance: View), `salesGroup?` (`SALES` | `NON_SALES` | `NONE`), `companyIds?`, `workLocationIds?`, `departmentIds?`, `search?` (code or name), `year`, `month`, `page?` + `pageSize?` (1-200) - both given: one page of the people by employee code, only their days worked out (2026-11-27); without them everyone
+- **Returns:** `{ year, month, from, to, locked, days: Date[], total (everyone in the scope and filters), rows: [{ employeeCode, name, salesClassification, company, department, cells: [{ code, first, second, late, corrected }], totals }] }` - the attendance month (as `myMonth`) - `code` P / A / MP / WO / H / OD / a leave type's code (CL, SL... - 2026-11-22), or the two halves when they differ (2026-11-22): `P/WO` a Saturday half day, `P/A` a half day worked, `CL/P`; a day to come shows its approved leave / on duty; `first` / `second` each half's code; '' = not worked out yet / not employed; totals in halves (as `myMonth`).
 - **What it does:** the monthly muster: everyone in the scope x every day.
 - **Errors:** `400` · `403`.
 
@@ -3257,7 +3281,7 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Access:** as `board`.
 - **Scope:** DIRECT (2026-11-27, the self-service home): only the people who report to the caller directly (the relationship, like TEAM); TEAM: the caller's reporting tree; DEPARTMENT: the employees of the places the caller heads as HOD (relationships, not data-access rows); ALL: only employees inside the caller's Attendance View data access.
 - **Input:** as `muster`, without `page` / `pageSize` (always everyone).
-- **Returns:** a file `muster-YYYY-MM.xlsx` (codes per day - two halves as `P/WO` -, `*` = late, totals in halves, and a sheet explaining the codes).
+- **Returns:** a file `muster-YYYY-MM.xlsx` (code, name, current Sales classification, company, department, codes per day - two halves as `P/WO` -, `*` = late, totals in halves, and a sheet explaining the codes).
 - **What it does:** the muster as Excel.
 - **Errors:** `400` · `403`.
 
@@ -3983,6 +4007,7 @@ salary figures). One open change per employee at a time (waiting for approval, o
 - **Errors:** `400` (also `mine` with `employeeCode`) · `403` · `404` an `employeeCode` outside the data access.
 
 ### `jobChanges.export`
+- **Report presentation (2026-11-30):** filter notes now use readable statuses, dates, scope and selected placement names/codes instead of serialized request JSON. Existing access, row scope, columns and limits are retained.
 - **HTTP:** `POST /api/rpc/jobChanges/export` · **Code:** `backend/src/modules/job-changes/`
 - **Access:** Employees: View.
 - **Scope:** as `list`.
@@ -4068,6 +4093,7 @@ leave year is the calendar year.
 - **Errors:** `400` · `403`.
 
 ### `leave.balances.export`
+- **Report presentation (2026-11-30):** filter notes now use readable statuses, dates, scope and selected placement names/codes instead of serialized request JSON. Existing access, row scope, columns and limits are retained.
 - **HTTP:** `POST /api/rpc/leave/balances/export` · **Code:** `backend/src/modules/leave/balances/`
 - **Access:** as `register`.
 - **Scope:** DIRECT (2026-11-27, the self-service home): only the people who report to the caller directly (the relationship, like TEAM); as `register`.
@@ -4271,8 +4297,8 @@ leave year is the calendar year.
 - **HTTP:** `POST /api/rpc/attendance/days/exportBoard` · **Code:** `backend/src/modules/attendance/days/`
 - **Access:** Logged in; as board.
 - **Scope:** DIRECT (2026-11-27, the self-service home): only the people who report to the caller directly (the relationship, like TEAM); Identical to `attendance.days.board`: TEAM reporting relationship, DEPARTMENT HOD relationship, or ALL Attendance View data access.
-- **Input:** Same as `attendance.days.board` without `page` / `pageSize` (always everyone): date, scope DIRECT/TEAM/DEPARTMENT/ALL (default TEAM), optional search, companyIds, workLocationIds, departmentIds.
-- **Returns:** Excel File with report data and Review notes. One row per authorized employee on the selected date, with code/name/company/department, state, shift, in/out, worked/late minutes and correction reason.
+- **Input:** Same as `attendance.days.board` without `page` / `pageSize` (always everyone): date, scope DIRECT/TEAM/DEPARTMENT/ALL (default TEAM), optional salesGroup (`SALES` | `NON_SALES` | `NONE`), search, companyIds, workLocationIds, departmentIds.
+- **Returns:** Excel File with report data and Review notes. One row per authorized employee on the selected date, with code/name/current Sales classification/company/department, state, shift, in/out, worked/late minutes and correction reason.
 - **What it does:** generates a review/print workbook through the existing authorized service readers and shared report writer; exporting has no write or approval side effects.
 - **Errors:** `400 BAD_REQUEST` invalid input/range or documented export size limit; `401` no session; `403` insufficient access; `404` for an inaccessible employee where the underlying reader uses not-found semantics. Same additional reader errors as the corresponding list.
 
@@ -4295,6 +4321,7 @@ leave year is the calendar year.
 - **Errors:** `400 BAD_REQUEST` invalid input/range or documented export size limit; `401` no session; `403` insufficient access; `404` for an inaccessible employee where the underlying reader uses not-found semantics. Same additional reader errors as the corresponding list.
 
 ### `employees.exportDirectory`
+- **Report presentation (2026-11-30):** filter notes now use readable statuses, dates, scope and selected placement names/codes instead of serialized request JSON. Existing access, row scope, columns and limits are retained.
 - **HTTP:** `POST /api/rpc/employees/exportDirectory` · **Code:** `backend/src/modules/employees/`
 - **Access:** Logged in; exporting everyone (no `group`) needs Employees: View.
 - **Scope:** An export holds only what the viewer's access covers (the user, 2026-11-24 - the directory page itself stays open to all): TEAM uses the reporting relationship; DEPARTMENT the actual HOD relationship; everyone (no `group`) only the employees the viewer's **Employees View data access** covers (`scopeOf` -> `scopeWhere`). Only basic work fields, never HR-only personal/identity/bank/salary fields.
@@ -4381,8 +4408,8 @@ leave year is the calendar year.
 - **HTTP:** `POST /api/rpc/attendance/reports/list` · **Code:** `backend/src/modules/attendance/reports/`
 - **Access:** any logged-in employee, with the requested scope checked in the service.
 - **Scope:** DIRECT (2026-11-27, the self-service home): only the people who report to the caller directly (the relationship, like TEAM); TEAM = current reporting-tree ids; DEPARTMENT = current HOD employees; ALL requires Attendance View and that active role's company/plant/department DataScope. No relationship gives an empty list. Supplied company/plant/department/work-location ids and search only narrow this scope. Identical scope applies to rows, total, all summaries and employee-period totals. Picker options contain only scoped employees' current places within the employment/date range, before report filters; no private employee fields returned. No broad Reports permission.
-- **Input:** `{scope?: DIRECT|TEAM|DEPARTMENT|ALL (TEAM), from: Date, to: Date, mode?: DETAIL|EXCEPTIONS (DETAIL), companyIds?, plantIds?, departmentIds?, workLocationIds?, search?, status?, exception?: ANY|LATE|EARLY|ABSENT|MISSED_PUNCH (ANY), page?: number (1), pageSize?: number (25)}`. Dates required UTC-midnight calendar dates, years 2020–2100, inclusive ordered span at most 366 calendar days; independent of the attendance/payroll cycle. Id arrays positive integers, max 100 each. Search trimmed max 100; every word matches code/first/middle/last name. Status is a DayStatus. Exception applies only in EXCEPTIONS mode: late/early minutes >0, ABSENT/MISSED_PUNCH in either half; ANY matches their union. Other filters combine with AND. Page positive integer; size 1–100.
-- **Returns:** `{total,page,pageSize,items,summary,options}`. Rows: id, work date, employee code/name, current company/plant/department, shift code/name, overall/punch-derived/half statuses, first/last punch instants, worked/late/early minutes, stored punch count, calculation note, employee matching-day/late/early totals for the same filtered period. Summary: matching days, distinct employees, worked/late/early minutes, stored punch count, late/early/absent/missed-punch day counts. Counts include either half, not fractional-day absence totals; categories can overlap. Options: authorized companies/plants/departments. Internal employee ids/contacts are not returned.
+- **Input:** `{scope?: DIRECT|TEAM|DEPARTMENT|ALL (TEAM), salesGroup?: 'SALES'|'NON_SALES'|'NONE', from: Date, to: Date, mode?: DETAIL|EXCEPTIONS (DETAIL), companyIds?, plantIds?, departmentIds?, workLocationIds?, search?, status?, exception?: ANY|LATE|EARLY|ABSENT|MISSED_PUNCH (ANY), page?: number (1), pageSize?: number (25)}`. Dates required UTC-midnight calendar dates, years 2020–2100, inclusive ordered span at most 366 calendar days; independent of the attendance/payroll cycle. Id arrays positive integers, max 100 each. Search trimmed max 100; every word matches code/first/middle/last name. Status is a DayStatus. Exception applies only in EXCEPTIONS mode: late/early minutes >0, ABSENT/MISSED_PUNCH in either half; ANY matches their union. Other filters combine with AND. Page positive integer; size 1–100.
+- **Returns:** `{total,page,pageSize,items,summary,options}`. Rows: id, work date, employee code/name, current Sales classification, current company/plant/department, shift code/name, overall/punch-derived/half statuses, first/last punch instants, worked/late/early minutes, stored punch count, calculation note, employee matching-day/late/early totals for the same filtered period. Summary: matching days, distinct employees, worked/late/early minutes, stored punch count, late/early/absent/missed-punch day counts. Counts include either half, not fractional-day absence totals; categories can overlap. Options: authorized companies/plants/departments. Internal employee ids/contacts are not returned.
 - **What it does:** read-only register of stored computed days; does not recompute or infer uncomputed/missing days as absent. Current placement/team membership governs visibility; historical placement is not claimed. Stable order date descending, employee code ascending, id ascending; pages above the end clamp to the last. Count/page/summaries share a repeatable-read transaction. UI `/attendance-reports`: scope, calendar dates, employee search, company/plant/department/status, detail/exception tabs, filter persistence in URL, compact summaries, pagination and existing days.punches drill-down. All-scoped company/group access works through ALL and the existing grants.
 - **Errors:** `400 BAD_REQUEST` invalid input/range; `401` no usable session; `403 FORBIDDEN` ALL without Attendance View. Outside-scope filters return no rows, not expanded access.
 
@@ -4391,7 +4418,7 @@ leave year is the calendar year.
 - **Access:** same as attendance.reports.list.
 - **Scope:** DIRECT (2026-11-27, the self-service home): only the people who report to the caller directly (the relationship, like TEAM); same identity/DataScope and filters as list, including every summary and employee-period total; never just the current page.
 - **Input:** the list filters without page/pageSize; same defaults and validation.
-- **Returns:** XLSX File with Attendance detail or Attendance exceptions, Summary and Review notes sheets. All matching rows, max 20,000; above cap refuses the export, never silently truncates. Codes and exact UTC ISO first/last timestamps are text; minutes/counts are numeric; work dates are date cells. Includes per-half/punch-derived statuses, shift, current placement, employee filtered-period totals and full stored calculation notes.
+- **Returns:** XLSX File with Attendance detail or Attendance exceptions, Summary and Review notes sheets. All matching rows, max 20,000; above cap refuses the export, never silently truncates. Codes and exact UTC ISO first/last timestamps are text; minutes/counts are numeric; work dates are date cells. Includes current Sales classification (`Sales classification (current)`), per-half/punch-derived statuses, shift, current placement, employee filtered-period totals and full stored calculation notes.
 - **What it does:** uses the same query and repeatable-read summary as the list; filters, current-placement/time/date limitations and preparer recorded in Review notes. Read-only, no corrections/approvals or payroll changes. No OT pay or penalty inferred.
 - **Errors:** same as list; `400 BAD_REQUEST` over 20,000 matching attendance days, asking for narrower dates/filters.
 
@@ -4415,9 +4442,10 @@ and can include two events per employee. No existing API provides that contract.
 - **Scope:** `scopeOf(viewer, 'EMPLOYEES', 'READ')` applied with `scopeWhere` inside AND, alongside the joining/leaving
   date OR and every filter. Rows/options/totals use the same scope and snapshot. No own/team/HOD scope exemption.
 - **Input:** `{ from: Date, to: Date, kind?: 'ALL'|'JOINER'|'LEAVER' (ALL), search?: string (trimmed, max 100),
-  companyIds?: positiveInt[] (max 100), plantIds?: positiveInt[] (max 100), departmentIds?: positiveInt[] (max 100),
-  page?: int (1–20000, default 1), pageSize?: int (1–100, default 25) }`. Dates must be UTC-midnight calendar dates,
-  year 1900–2100; ordered, inclusive range of at most 366 days. Empty place arrays mean all authorized places.
+  salesGroup?: 'SALES'|'NON_SALES'|'NONE', companyIds?: positiveInt[] (max 100), plantIds?: positiveInt[] (max 100),
+  departmentIds?: positiveInt[] (max 100), page?: int (1–20000, default 1), pageSize?: int (1–100, default 25) }`.
+  Dates must be UTC-midnight calendar dates, year 1900–2100; ordered, inclusive range of at most 366 days.
+  Empty place arrays mean all authorized places.
 - **Returns:** `{ items, total, page, pageSize, asOf, summary: { joiners, leavers, people, future },
   options: { companies, plants, departments } }`. Each item: employeeCode/name/current status, current company/plant/
   department `{id,name}`, designation or null, kind JOINER/LEAVER, date, future (date after current IST day).
@@ -4438,9 +4466,10 @@ and can include two events per employee. No existing API provides that contract.
 - **Input:** list filters above, without page/pageSize.
 - **Returns:** File, `joiners-leavers-YYYY-MM-DD-YYYY-MM-DD.xlsx`, with Joiners and leavers, Summary and Review notes.
 - **What it does:** exports all filtered events up to 20,000, not just the page. Explicit columns: recorded date,
-  event type, future marker, employee code/name, current company/plant/department/designation/status. No salary,
-  IDs, bank, medical, personal contacts or documents. Review notes include filters, current placement/recorded-date
-  limitations, prepared-by and export time. No email is sent or scheduled.
+  event type, future marker, employee code/name, current Sales classification (`Sales classification (current)`),
+  current company/plant/department/designation/status. No salary, IDs, bank, medical, personal contacts or documents.
+  Review notes include filters, current placement/recorded-date limitations, prepared-by and export time.
+  No email is sent or scheduled.
 - **Errors:** same validation/access/cap errors as list. Invalid/outside-range selections do not broaden the report.
 
 
@@ -4544,6 +4573,7 @@ Salary View rules. The three fields do not snapshot component labels, taxability
 - **Classification snapshots (2026-11-28):** also returns `classificationsVerified` (no stored line has a missing kind) and `classificationNotice: string | null`. An unverified run stays readable; classified pay totals and payment summary are null, draft warning calculation is skipped and sending is blocked until recalculated. The notice does not certify numerical accuracy.
 
 ### `payroll.create`
+- **Sales classification update:** Sales reporting (2026-11-30): initial people population captures Sales classification; later employee corrections cannot rewrite that saved group.
 - **HTTP:** `POST /api/rpc/payroll/create` · **Code:** `backend/src/modules/payroll/`
 - **Access:** Payroll WRITE on the active role, plus `assertWholeSlice` for the company.
 - **Scope:** checks whole-company visibility before company lookup (outside range/partial-only grants = NOT_FOUND);
@@ -4615,6 +4645,7 @@ Salary View rules. The three fields do not snapshot component labels, taxability
 - **Classification snapshots:** `pay.lines[].component.kind / statutoryRole` come from the result line, which also returns `stateCode: string | null`. CONFLICT for an unverified line after run/person scope checks. Salary-copy component metadata remains current.
 
 ### `payroll.people.refresh`
+- **Sales classification update:** Sales reporting (2026-11-30): copies each included employee’s current nullable Sales classification onto PayrollRunEmployee, including existing members whose code did not change. Draft creation uses the same population path. Old runs remain unclassified until an explicit draft refresh; finalised runs are never backfilled.
 - **HTTP:** `POST /api/rpc/payroll/people/refresh` · **Code:** `backend/src/modules/payroll/people/`
 - **Access:** Payroll WRITE on the active role, plus `assertWholeSlice` for the run's company.
 - **Scope:** run found with whole-company Payroll scope (outside = NOT_FOUND); whole-company View only = FORBIDDEN. The
@@ -4987,11 +5018,12 @@ company transfer. The register can be downloaded before the run is final, marked
 - **Classification snapshots:** CONFLICT if current warnings or their previous-net comparison depend on unverified lines.
 
 ### `payroll.register.export`
+- **Sales classification update:** Sales reporting (2026-11-30): optional `salesGroup: SALES | NON_SALES | NONE` (strict schema). Reads the run’s saved group, never today’s employee record; adds Sales classification column and filter note. Both sheets and totals use only the selected people; filename includes the chosen group. All existing Payroll + Salary gates remain. Older null snapshots are Not classified, never automatically Non-sales.
 - **HTTP:** `POST /api/rpc/payroll/register/export` · **Code:** `backend/src/modules/payroll/register/`
 - **Access:** Payroll: View, plus Salary View covering the whole company (checked in the service).
 - **Scope:** run found with whole-company Payroll scope (outside = NOT_FOUND); the amounts need Salary View covering the
   whole company (FORBIDDEN otherwise - a register without its amounts is not given).
-- **Input:** `{ runId: positive int }`; strict.
+- **Input:** `{ runId: positive int, salesGroup?: SALES | NON_SALES | NONE }`; strict.
 - **Returns:** an Excel file `salary-register-<company>-<yyyy-mm>[-DRAFT].xlsx`: sheet "Register" (one row per person in
   code order: code, name, department, plant, cost centre, work location, days paid / unpaid, each earning, earned gross,
   each deduction, total deductions, net pay, each employer contribution, employer total, pay status - the arrears of earlier
@@ -5567,19 +5599,33 @@ employee or login is provisioned by these APIs. Temporary-password sessions are 
 - **Errors:** same authentication/identity errors as overview; `400 BAD_REQUEST` invalid input.
 
 ### `masterControl.organisation`
+- **Sales classification update:** Sales reporting (2026-11-30): reused input also accepts salesGroup; same scoped filter, classifications and totals as the ordinary board. Master identity does not widen access.
 - **HTTP:** `POST /api/rpc/masterControl/organisation` · **Code:** `backend/src/modules/master-controls/`
 - **Access:** same exclusive owner identity gate as `masterControl.overview`.
-- **Scope:** not limited by data access — the pinned owner sees every company. Counts only (company, department, employment type, workforce, joining type, active and on notice). No employee names, codes, records, mail or salary.
-- **Input:** strict object; `companyId` optional positive integer. Omit it for companies; set it to open that company's departments. Other fields are refused.
-- **Returns:** the same shape as `employees.organisationBoard`, with no `breakdowns` (no gender, grade or designation - Master Control keeps its decided classifications) and empty `gender` / `grade` / `designation`.
-- **What it does:** the organisation board on Master Control (2026-11-28), for the whole installation. Opening a company lists its departments. It does not grant Payroll, Employees or any other area.
-- **Errors:** same authentication/identity errors as overview; `404` when `companyId` does not exist; `400` for a bad id.
+- **Scope:** revised by the user, 2026-11-30: exactly `employees.organisationBoard` for the caller's active-role
+  Employee directory / whole-company Payroll scope and current HOD relationship. Master capability grants no
+  installation-wide workforce access. No applicable role/appointment = `level: NONE`. No salary or employee records.
+- **Input:** reuses `employees.organisationBoard`'s strict schema: optional `companyId`, `scope`, `view` and `salesGroup`.
+- **Returns:** exactly the scoped organisation board, including permitted grade/designation and gender breakdowns
+  (gender requires Directory + Personal details access over every counted person of the row).
+- **What it does:** company's department drill-down and classifications within existing workforce permissions. The
+  technical workspace remains owner-only; its Organisation tab and manual/automatic refresh use the scoped reader.
+- **Errors:** same authentication/identity errors as overview; `404` when company is outside scope or absent;
+  `400` invalid input.
 
 ### `masterControl.exportOrganisation`
+- **Sales classification update:** Sales reporting (2026-11-30): salesGroup filters the matching scoped export, with the same group labels, totals and filename.
 - **HTTP:** `POST /api/rpc/masterControl/exportOrganisation` · **Code:** `backend/src/modules/master-controls/`
 - **Access:** same exclusive owner identity gate as `masterControl.overview`.
-- **Scope:** not limited by data access — as `masterControl.organisation`, every company. Counts only.
+- **Scope:** exactly `employees.exportOrganisationBoard` for the caller's active role/HOD appointments and requested
+  company/scope/view, never installation-wide merely because of Master Control.
 - **Input:** as `masterControl.organisation`.
-- **Returns:** the Excel file of `employees.exportOrganisationBoard`, for the whole installation.
-- **What it does:** the Master Control organisation board as Excel (2026-11-28).
-- **Errors:** as `masterControl.organisation`.
+- **Returns:** the same scoped Excel file as `employees.exportOrganisationBoard`.
+- **What it does:** exports the Master's currently authorized organisation counts and classifications.
+- **Errors:** as `masterControl.organisation`; `403 FORBIDDEN` when there is no workforce coverage to export.
+
+
+Recorded movement reporting update (2026-11-30): joiners/leavers list, totals and Excel now accept optional
+Sales / Non-sales / Not classified (`salesGroup`) within existing Employee Directory View scope.
+The classification is current, not historical; dashboard movement links preserve it. No Salary or personal-detail
+permission is implied. The movement export adds the readable current classification column.

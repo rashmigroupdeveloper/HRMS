@@ -14,6 +14,7 @@ import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { client, orpc } from '@/lib/orpc'
+import { SALES_CLASSIFICATION } from '@/lib/choices'
 import { formatDate, fromDateInput, toDateInput, todayDay } from '@/lib/utils'
 import { type Overview, hours, segment, SEGMENTS, STATUS } from './labels'
 import { ReportSummary } from './ReportSummary'
@@ -30,14 +31,16 @@ export function AttendanceReportView({ overview, overviewFailed }: { overview?: 
   const now = todayDay(), start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
   const from = params.get('from') ?? toDateInput(start), to = params.get('to') ?? toDateInput(now)
   const fromDay = fromDateInput(from), toDay = fromDateInput(to)
-  const valid = !!fromDay && !!toDay && toDay >= fromDay && toDay.getTime() - fromDay.getTime() < 366 * 86_400_000
+  const rawSales = params.get('sales')
+  const salesGroup: Filter['salesGroup'] = rawSales === 'SALES' || rawSales === 'NON_SALES' || rawSales === 'NONE' ? rawSales : undefined
+  const valid = (!rawSales || !!salesGroup) && !!fromDay && !!toDay && toDay >= fromDay && toDay.getTime() - fromDay.getTime() < 366 * 86_400_000
   const scopes = [ ...(overview?.teamSize ? [['TEAM', 'My team'] as const] : []), ...(overview?.departmentSize ? [['DEPARTMENT', 'My department'] as const] : []), ...(overview?.canSeeAll ? [['ALL', 'Within my access'] as const] : []) ]
   const scope = scopes.find(([value]) => value === params.get('scope'))?.[0] ?? scopes[0]?.[0] ?? 'TEAM'
   const mode = params.get('mode') === 'EXCEPTIONS' ? 'EXCEPTIONS' : 'DETAIL'
   const exception = EXCEPTION_OPTIONS.find(([key]) => key === params.get('exception'))?.[0] ?? 'ANY'
   const status = Object.keys(STATUS).find(key => key === params.get('status')) as Filter['status']
   const search = params.get('search') ?? '', deferredSearch = useDeferredValue(search)
-  const filter: Filter = { scope, from: fromDay!, to: toDay!, mode, exception, status, search: deferredSearch.trim() || undefined,
+  const filter: Filter = { scope, salesGroup, from: fromDay!, to: toDay!, mode, exception, status, search: deferredSearch.trim() || undefined,
     companyIds: integer(params.get('company')) ? [integer(params.get('company'))!] : undefined,
     plantIds: integer(params.get('plant')) ? [integer(params.get('plant'))!] : undefined,
     departmentIds: integer(params.get('department')) ? [integer(params.get('department'))!] : undefined }
@@ -61,6 +64,14 @@ export function AttendanceReportView({ overview, overviewFailed }: { overview?: 
       <div className="space-y-1"><Label className="text-xs text-muted-foreground" htmlFor="report-to">To</Label><Input id="report-to" type="date" min="2020-01-01" max="2100-12-31" className="min-w-0 rounded-xl px-2 text-sm" value={to} onChange={e => change('to', e.target.value)} /></div>
       <label className="col-span-2 space-y-1 sm:col-span-1"><span className="text-xs text-muted-foreground">Employee</span><div className="relative"><Search aria-hidden className="absolute top-2.5 left-3 size-4 text-muted-foreground" /><Input aria-label="Name or employee code" className="rounded-xl pl-9" placeholder="Name or code" maxLength={100} value={search} onChange={e => change('search', e.target.value)} /></div></label>
     </div>
+    <label className="flex flex-wrap items-center gap-2 text-xs">
+      <span>Sales classification</span>
+      <NativeSelect aria-label="Attendance Sales classification" value={salesGroup ?? ''} onChange={e => change('sales', e.target.value)} className="[&_select]:min-h-9 [&_select]:rounded-full">
+        <NativeSelectOption value="">All employees</NativeSelectOption>
+        {Object.entries(SALES_CLASSIFICATION).map(([key, label]) => <NativeSelectOption key={key} value={key}>{label}</NativeSelectOption>)}
+      </NativeSelect>
+      <span className="text-muted-foreground">Current employee classification</span>
+    </label>
     <details className="group rounded-xl bg-surface-2/40 px-3">
       <summary className="flex min-h-10 cursor-pointer items-center text-sm focus-visible:outline-2 focus-visible:outline-ring">Filters<span className="ml-2 text-xs text-muted-foreground">{[status && STATUS[status].label, mode === 'EXCEPTIONS' && EXCEPTION_OPTIONS.find(([key]) => key === exception)?.[1], filter.companyIds && 'Company', filter.plantIds && 'Plant', filter.departmentIds && 'Department'].filter(Boolean).join(' · ') || 'Company, plant, department & status'}</span></summary>
       <div className="space-y-3 pb-3"><div className="grid grid-cols-2 gap-2 sm:grid-cols-4">      <label className="space-y-1"><span className="text-xs text-muted-foreground">Status</span><NativeSelect aria-label="Status" className="w-full [&_select]:w-full [&_select]:rounded-xl" value={status ?? ''} onChange={e => change('status', e.target.value)}><NativeSelectOption value="">Every status</NativeSelectOption>{Object.entries(STATUS).map(([key, value]) => <NativeSelectOption key={key} value={key}>{value.label}</NativeSelectOption>)}</NativeSelect></label>
@@ -75,7 +86,7 @@ export function AttendanceReportView({ overview, overviewFailed }: { overview?: 
 </div>
     </details>
     <p className="text-xs text-muted-foreground">Calendar work dates · current placement · stored attendance only · punch times in IST. Missing days are not counted as absent.</p>
-    {!valid && <p role="alert" className="text-sm text-negative-ink">Choose an ordered date range of at most 366 days.</p>}
+    {!valid && <p role="alert" className="text-sm text-negative-ink">Use valid filters and an ordered date range of at most 366 days.</p>}
     <FormError error={report.error} />
     {!overview && !overviewFailed && <AttendanceReportsSkeleton />}
     {overview && scopes.length === 0 && <EmptyState title="No attendance reports to show" hint="Reports cover your reporting team, HOD department or Attendance View access." />}
@@ -94,7 +105,7 @@ export function AttendanceReportView({ overview, overviewFailed }: { overview?: 
 
 function AttendanceRow({ row: r, onOpen }: { row: Row; onOpen: () => void }) {
   return <TableRow className="h-20 [&>td]:align-top">
-    <TableCell className="whitespace-normal break-words"><p className="font-medium">{r.employee}</p><p className="text-xs text-muted-foreground">{r.employeeCode} · {formatDate(r.date)}</p><details className="text-xs text-muted-foreground"><summary className="min-h-9 cursor-pointer py-1 sm:min-h-5">Placement &amp; totals</summary><p className="py-1">{r.company} · {r.plant} · {r.department}</p><p>{r.employeePeriodRows} matching days · late {r.employeeLateMinutes}m · early {r.employeeEarlyMinutes}m in filtered period</p>{r.note && <p className="mt-1 whitespace-pre-wrap">{r.note}</p>}<p className="mt-1">Punch-derived status: {STATUS[r.autoStatus].label}</p></details></TableCell>
+    <TableCell className="whitespace-normal break-words"><p className="font-medium">{r.employee}</p><p className="text-xs text-muted-foreground">{r.employeeCode} · {formatDate(r.date)}</p><details className="text-xs text-muted-foreground"><summary className="min-h-9 cursor-pointer py-1 sm:min-h-5">Placement &amp; totals</summary><p className="py-1">{r.company} · {r.plant} · {r.department} · {r.salesClassification}</p><p>{r.employeePeriodRows} matching days · late {r.employeeLateMinutes}m · early {r.employeeEarlyMinutes}m in filtered period</p>{r.note && <p className="mt-1 whitespace-pre-wrap">{r.note}</p>}<p className="mt-1">Punch-derived status: {STATUS[r.autoStatus].label}</p></details></TableCell>
     <TableCell className="whitespace-normal break-words"><Pill tone={STATUS[r.status].tone}>{STATUS[r.status].label}</Pill>{r.firstHalf !== r.secondHalf && <p className="mt-1 text-xs">{STATUS[r.firstHalf].short} / {STATUS[r.secondHalf].short}</p>}<p className="mt-1 text-xs tabular-nums">{clock(r.firstIn)} – {clock(r.lastOut)}{r.shift ? ` · ${r.shift.code}` : ''}</p><p className="text-xs text-muted-foreground md:hidden">{hours(r.workedMinutes)} · late {r.lateMinutes}m / early {r.earlyMinutes}m</p><Button variant="ghost" className="mt-1 min-h-9 rounded-full px-2 md:hidden" aria-label={`Raw punches for ${r.employeeCode} on ${toDateInput(r.date)}`} onClick={onOpen}>View {r.punchCount} punches</Button></TableCell>
     <TableCell className="hidden text-right tabular-nums md:table-cell">{hours(r.workedMinutes)}</TableCell>
     <TableCell className="hidden text-right tabular-nums md:table-cell">{r.lateMinutes}m / {r.earlyMinutes}m</TableCell>

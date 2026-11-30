@@ -216,6 +216,7 @@ const JOB_LABELS = [
   'Joining type',
   'Employment type',
   'Workforce',
+  'Sales classification',
 ]
 const CONTACTS: [LucideIcon, string][] = [
   [Mail, 'Work e-mail'],

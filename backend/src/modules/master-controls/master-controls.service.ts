@@ -50,14 +50,14 @@ export async function listRuns(viewer: CurrentUser, input: RunsInput) {
   })) }
 }
 
-// Headcount for every company. Counts only — the organisation board, not people records.
+// Master identity permits the technical workspace, not broader workforce data. Reuse the active-role board.
 export async function getOrganisation(viewer: CurrentUser, input: OrganisationInput) {
   await accountsService.assertMasterControl(viewer)
-  return employeesService.installationOrganisationBoard(input)
+  return employeesService.organisationBoard(viewer, input)
 }
 
 // The same headcount as an Excel file
 export async function exportOrganisation(viewer: CurrentUser, input: OrganisationInput) {
   await accountsService.assertMasterControl(viewer)
-  return employeesService.exportInstallationOrganisationBoard(input, `${viewer.name} (${viewer.employeeCode}) - Master Control`)
+  return employeesService.exportOrganisationBoard(viewer, input)
 }

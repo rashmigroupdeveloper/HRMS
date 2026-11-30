@@ -12,6 +12,7 @@ export function listRecorded({ scope, filter: f }: MovementQuery, db: DbClient =
   if (f.kind !== 'JOINER') events.push({ dateOfLeaving: between })
   return db.employee.findMany({
     where: { AND: [scopeWhere(scope), { OR: events },
+      ...(f.salesGroup ? [{ salesClassification: f.salesGroup === 'NONE' ? null : f.salesGroup }] : []),
       ...(f.companyIds?.length ? [{ companyId: { in: f.companyIds } }] : []),
       ...(f.plantIds?.length ? [{ plantId: { in: f.plantIds } }] : []),
       ...(f.departmentIds?.length ? [{ departmentId: { in: f.departmentIds } }] : []),
@@ -19,7 +20,7 @@ export function listRecorded({ scope, filter: f }: MovementQuery, db: DbClient =
     ] },
     orderBy: { employeeCode: 'asc' }, take: 20_001,
     select: { employeeCode: true, firstName: true, middleName: true, lastName: true, status: true,
-      dateOfJoining: true, dateOfLeaving: true,
+      dateOfJoining: true, dateOfLeaving: true, salesClassification: true,
       company: { select: { id: true, name: true } }, plant: { select: { id: true, name: true } },
       department: { select: { id: true, name: true } }, designation: { select: { name: true } },
     },

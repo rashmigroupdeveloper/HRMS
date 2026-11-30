@@ -351,10 +351,10 @@ Compared with an employee-profile screen from another HR system (2026-11-14); th
   that access sees the departments they head. Counts are people working now, classified by employment type, workforce
   and joining type, as an overview or a full table, exported to Excel; each count opens those people on Employee records
   (with directory access). A company's departments can be grouped by plant; every row shows joiners and leavers this
-  month (opening the Joiners & leavers report). Master Control shows the same board for every company, counts only. No
+  month (opening the Joiners & leavers report). Master Control follows the active role's same workforce scope (revised by the user, 2026-11-30), counts only. No
   salary figures. Grade and designation splits too (2026-11-28, the user), and gender only where the role also has
   Employee · Personal details View over everyone in the row (gender counts open nobody - Employee records has no gender
-  filter; Master Control has none of the three). Not yet: attrition rates and month-on-month trends (need agreed metric
+  filter; Master Control follows the same classification permissions). Not yet: attrition rates and month-on-month trends (need agreed metric
   definitions, item below). An HOD-only viewer's counts open nothing in the role portal (their people are on My
   department in self-service).
 - **Still deferred:** broader HR workload trends, executive trends and device-health panels (they need the Kent
@@ -1308,7 +1308,7 @@ See items 3, 15 and 18.
 **Needs:** scoped source data and agreed metrics/recipients; avoid counting the same capability twice.
 
 - **PRESENT (2026-11-28):** organisation headcount by company and department, classified by employment type, workforce
-  and joining type (`employees.organisationBoard`, Master Control counts for every company). Historical trends stay deferred.
+  and joining type (`employees.organisationBoard`, Master Control counts within active-role/HOD access). Historical trends stay deferred.
 - **PRESENT (2026-11-24, selected by the user):** daily-work Home with decisions/request drill-down, own leave and
   attendance, recent requests, manager/HOD/Attendance View People today, scope selector and Reports & Excel links (item 16).
   Home separates employee, manager, HR joining-work/pre-joining and administration priorities using active capabilities.
@@ -1491,3 +1491,52 @@ isolation, stale/replayed/concurrent requests, invalid rows/files, true Excel sc
   controls, permission diagnostics, sensitive-read auditing and integration health/replay. Need each owning contract,
   approved fields/models where required, scope/security decisions and idempotent recovery. Arbitrary "run any job",
   raw database/secret editors and approval bypasses are not part of the console. Keep existing business permission gates.
+
+
+### 35. Organisation dashboard access and drill-down hardening (2026-11-30)
+
+- Reuses the existing organisational board for Payroll Admin / HR Head capabilities, HOD appointments, Super Admin and
+  Master. No role-name conditions, new tables, fields, libraries or speculative payroll figures.
+- **User decision:** Master follows the active role's existing workforce permissions; the former installation-wide
+  count/export bypass was removed. A master with no HR/Payroll scope and no HOD appointment gets no workforce data.
+- Added appointment-only `scope: DEPARTMENT`, used by My department and self-service Workforce. A broader HR/Payroll/
+  Super Admin role cannot widen that view. "All covered departments" exposes authorized partial-company rows alongside
+  whole-company access; it does not combine partial Payroll grants into a whole company.
+- Count-to-record links cover the complete counted employee slice. Counts from Payroll or an HOD relationship never
+  grant employee profile or salary access. Exports use the same requested scope/view. Errors clear the old board rather
+  than leaving stale counts or an endless skeleton. Phone classification controls wrap and full summaries can expand.
+- **User-managed configuration (confirmed 2026-11-30):** the user will configure role holders and coverage directly
+  on the server through Roles & access. Role names and coverage remain configurable, independent of Master identity.
+  This local development database has demo Admin, HR and Super Admin roles only. Real
+  Payroll Admin/HR Head staff and company scopes must be configured against their actual accounts in Roles & access;
+  no staff assignments or group-wide grants were guessed. Historical executive trends and payroll-cost dashboards
+  still wait for their owning definitions and data-access decisions (item 16/31).
+
+
+### 36. HR analytics/access/export review and Sales reporting (2026-11-30)
+
+- Approved/built this slice: explicit Sales / Non-sales choice at joining/add and new Excel import rows; older records
+  remain Not classified until HR reviews them. Scoped Employee records/facets and workforce graphs/exports can isolate
+  each group. Payroll population/refresh captures a nullable snapshot; dedicated registers use that saved group and
+  matching component totals. Employee changes never rewrite a finalised run. No role-name conditions or permission bypass.
+- The evidence/report inventory is in docs/test-runs/2026-11-30-hr-analytics-sales-classification.md. Existing workforce,
+  attendance, leave, onboarding, approval, payroll, payment and statutory reports retain their own access boundaries.
+- Remaining analytics: historical headcount/attrition trends need dated as-of placement and a chosen denominator;
+  overtime/cost comparisons need approved rules and reconciled payroll periods; recruitment funnel/time-to-fill needs
+  requisition/vacancy data; budget vs actual needs approved budgets. Do not display invented trends or zeros for missing
+  facts. Movement Sales filtering and attendance Sales filtering (day board, muster, detail/exception reports and their exports) are now implemented; leave and other Sales filters remain pending; those reports currently
+  retain their existing filters and scopes and must be extended through their owning service when requested.
+- Export presentation: technical JSON filter notes were replaced with readable filters/names in employee records,
+  candidate, job-change, leave-balance, change-history and directory exports. Existing row scope and sensitive-field
+  gates remain; these reports are not automatically Sales-filtered.
+- Export cancellation: fixed an observed Node multipart producer crash when the client disconnected before file
+  preparation finished. Shared response cancellation check; regression aborts 25 exports and verifies the next full file.
+- Server rollout: apply migration and configure actual role holders/company scope; HR reviews older unclassified
+  employees. Historical finalised payroll groups stay unknown; no automatic backfill. Bank/SAP/statutory upload layouts
+  still need Finance samples (item 31); a regular workbook is not an official import format.
+
+
+Recorded movement reporting update (2026-11-30): joiners/leavers list, totals and Excel now accept optional
+Sales / Non-sales / Not classified (`salesGroup`) within existing Employee Directory View scope.
+The classification is current, not historical; dashboard movement links preserve it. No Salary or personal-detail
+permission is implied. The movement export adds the readable current classification column.

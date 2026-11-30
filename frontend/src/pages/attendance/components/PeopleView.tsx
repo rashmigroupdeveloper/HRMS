@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { client, orpc } from '@/lib/orpc'
+import { SALES_CLASSIFICATION } from '@/lib/choices'
 import { cn, formatDate, fromDateInput, toDateInput, todayDay } from '@/lib/utils'
 import { BOARD_STATE, cycleRange, REACH, type Reach, HALF_STATUSES, type HalfStatus, hours, type MonthDay, MUSTER_TOTALS, segment, SEGMENTS, STATUS, splitFill, statusOfCode } from './labels'
 import { useAttendanceMonth, useCycleStartDay } from './useAttendanceMonth'
@@ -30,13 +31,14 @@ const PAGE_SIZE = 50
 export function PeopleView({ scope, canEdit }: { scope: Scope; canEdit: boolean }) {
   const [view, setView] = useState<'board' | 'muster'>('board')
   const [search, setSearch] = useState('')
+  const [salesGroup, setSalesGroup] = useState<Filter['salesGroup']>(undefined)
   const [companyId, setCompanyId] = useState('')
   // the team view starts with the direct reports (as the People directory's "My team")
   const [reach, setReach] = useState<Reach>('DIRECT')
   const companies = useQuery({ ...orpc.organization.companies.list.queryOptions(), enabled: scope === 'ALL' })
   const [person, setPerson] = useState<string | null>(null)
   const [date, setDate] = useState(toDateInput(todayDay()))
-  const filter: Filter = { scope: scope === 'TEAM' ? reach : scope, search: search.trim() || undefined, companyIds: companyId ? [Number(companyId)] : undefined }
+  const filter: Filter = { scope: scope === 'TEAM' ? reach : scope, salesGroup, search: search.trim() || undefined, companyIds: companyId ? [Number(companyId)] : undefined }
   // back to the first page whenever the list changes (another view, scope, search, company or day)
   const listKey = JSON.stringify([view, filter, view === 'board' ? date : null])
   const [paging, setPaging] = useState({ key: listKey, page: 1 })
@@ -68,12 +70,25 @@ export function PeopleView({ scope, canEdit }: { scope: Scope; canEdit: boolean 
             ))}
           </div>
         )}
-        {/* a phone: the search on a line of its own, the company and the day in two equal columns under it */}
-        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
+        {/* a phone: the search on a line of its own, sales/company and the day under it */}
+        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
           <div className="relative col-span-2">
             <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input className="h-9 w-full rounded-full pl-9 sm:w-56" placeholder="Name or employee code" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <Input className="h-9 w-full rounded-full pl-9 sm:w-52" placeholder="Name or employee code" value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
+          <NativeSelect
+            className={cn('w-full sm:w-auto [&_select]:h-9 [&_select]:w-full [&_select]:rounded-full', scope !== 'ALL' && view !== 'board' && 'col-span-2')}
+            aria-label="Sales classification"
+            value={salesGroup ?? ''}
+            onChange={(e) => setSalesGroup((e.target.value || undefined) as Filter['salesGroup'])}
+          >
+            <NativeSelectOption value="">All employees</NativeSelectOption>
+            {Object.entries(SALES_CLASSIFICATION).map(([key, label]) => (
+              <NativeSelectOption key={key} value={key}>
+                {label}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
           {scope === 'ALL' && (
             <NativeSelect className="w-full sm:w-auto [&_select]:h-9 [&_select]:w-full [&_select]:rounded-full" aria-label="Company" value={companyId} onChange={(e) => setCompanyId(e.target.value)}>
               <NativeSelectOption value="">Every company</NativeSelectOption>
@@ -85,7 +100,7 @@ export function PeopleView({ scope, canEdit }: { scope: Scope; canEdit: boolean 
             </NativeSelect>
           )}
           {view === 'board' && (
-            <div className={cn('flex items-center gap-0.5', scope !== 'ALL' && 'col-span-2')}>
+            <div className={cn('flex items-center gap-0.5', scope === 'ALL' && 'col-span-2')}>
               <Button variant="ghost" size="icon" className="hidden sm:inline-flex" aria-label="Previous day" onClick={() => moveDay(-1)}>
                 <ChevronLeft />
               </Button>
@@ -107,7 +122,7 @@ export function PeopleView({ scope, canEdit }: { scope: Scope; canEdit: boolean 
   )
 }
 
-type Filter = { scope: Exclude<Scope, 'TEAM'> | Reach; search?: string; companyIds?: number[] }
+type Filter = { scope: Exclude<Scope, 'TEAM'> | Reach; salesGroup?: 'SALES' | 'NON_SALES' | 'NONE'; search?: string; companyIds?: number[] }
 type Paging = { page: number; onPage: (page: number) => void }
 
 function DayBoard({ filter, date, page, onPage, onOpen }: { filter: Filter; date: string; onOpen: (code: string) => void } & Paging) {
@@ -160,6 +175,7 @@ function DayBoard({ filter, date, page, onPage, onOpen }: { filter: Filter; date
                       <p className="hidden text-xs text-muted-foreground sm:block">
                         {i.employeeCode}
                         {i.department && ` · ${i.department}`}
+                        {` · ${i.salesClassification}`}
                       </p>
                       <p className="truncate text-xs text-foreground/70 tabular-nums sm:hidden">{parts.join(' · ')}</p>
                     </TableCell>

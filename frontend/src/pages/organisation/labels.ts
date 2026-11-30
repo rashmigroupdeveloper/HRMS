@@ -1,8 +1,8 @@
 // Shared by the organisation board and its skeleton. Change both together.
 export const BOARD_TITLE = 'Organisation'
 export const BOARD_CAPTION = 'Headcount of each company this role covers. Open a company to see its departments.'
-export const DEPARTMENT_CAPTION = 'Headcount of the departments this role covers, including places you head.'
-export const DRILL_CAPTION = 'Headcount of each department of this company.'
+export const DEPARTMENT_CAPTION = 'Headcount within your authorized departments.'
+export const DRILL_CAPTION = 'Headcount of the authorized departments in this company.'
 export const COUNT_NOTE = 'Counts people working now - active and on notice. Exited people are not included.'
 export const SUMMARY_LABEL = 'Working now'
 export const SPLIT_LABEL = 'Split by'
@@ -25,6 +25,7 @@ export const CLASS_GROUPS = [
   { key: 'employmentType', label: 'Employment' },
   { key: 'workforceCategory', label: 'Workforce' },
   { key: 'joiningType', label: 'Joining' },
+  { key: 'salesClassification', label: 'Sales classification' },
 ] as const
 // the extra groups the server adds (`breakdowns`), as the skeleton draws them - change together with breakdownsOf in
 // backend/src/modules/employees/organisation/organisation.service.ts

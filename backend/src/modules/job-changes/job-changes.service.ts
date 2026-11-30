@@ -532,6 +532,7 @@ export async function exportJobChanges(viewer: CurrentUser, input: z.infer<typeo
   const { rows, total } = await jobChangesRepository.list(await filterOf(viewer, input), { skip: 0, take: 20_000 })
   if (total > rows.length) throw new ORPCError('BAD_REQUEST', { message: 'This report exceeds 20,000 changes. Narrow the filters and export again.' })
   const items = await toRows(rows)
+  const companies = input?.companyIds?.length ? (await companiesService.listCompanies(true)).filter(c => input.companyIds!.includes(c.id)) : []
   const bytes = await writeReport([
     {
       name: 'Job changes',
@@ -562,7 +563,7 @@ export async function exportJobChanges(viewer: CurrentUser, input: z.infer<typeo
         on: r.raisedAt,
       })),
     },
-  ], { filters: [{label:'Filters',value:JSON.stringify(input ?? {})}], title: 'Job and salary changes', preparedBy: `${viewer.name} (${viewer.employeeCode})`, coverage: 'Changes matching the current filters, within the active role data scope. Salary values retain their separate access checks.' })
+  ], { filters: [{ label: 'Employee', value: input?.employeeCode ?? 'All within scope' }, { label: 'Company', value: input?.companyIds?.length ? companies.map(c => `${c.code} · ${c.name}`).join(', ') || 'No matching companies' : 'All within scope' }, { label: 'Status', value: input?.statuses?.map(k => STATUS_LABEL[k]).join(', ') || 'All' }, { label: 'Kind', value: input?.kinds?.map(k => KIND_LABEL[k]).join(', ') || 'All' }, { label: 'Applies from', value: input?.from ? day(input.from) : 'Any date' }, { label: 'Applies through', value: input?.to ? day(input.to) : 'Any date' }], title: 'Job and salary changes', preparedBy: `${viewer.name} (${viewer.employeeCode})`, coverage: 'Changes matching the current filters, within the active role data scope. Salary values retain their separate access checks.' })
   return new File([new Uint8Array(bytes)], `job-changes-${day(today())}.xlsx`, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
 }
 

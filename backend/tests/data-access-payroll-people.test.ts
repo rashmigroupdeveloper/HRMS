@@ -146,9 +146,11 @@ describe('Payroll stage 2: people, salary copy, inputs', () => {
     // left the day before the period starts
     const left = addDays(from, -1)
     await prisma.employee.updateMany({ where: { id: { in: [e2, e4] } }, data: { dateOfLeaving: left, status: 'EXITED' } })
+    await prisma.employee.update({ where: { id: e1 }, data: { salesClassification: 'SALES', updatedById: SYSTEM_ACTOR } })
     const before = await payrollService.getRun(admin, { id: runA })
     const result = await peopleService.refresh(payroll(a), { runId: runA, expectedRefreshedAt: before.peopleRefreshedAt })
     expect(result.people).toBe(1)
+    expect((await prisma.payrollRunEmployee.findUniqueOrThrow({ where: { id: personE1 }, select: { salesClassification: true } })).salesClassification).toBe('SALES')
     const list = await peopleService.listPeople(payroll(a, 'READ'), { runId: runA, page: 1, pageSize: 50 })
     expect(list.items.map((p) => p.id).sort()).toEqual([personE1, personE2].sort())
     expect(list.items.find((p) => p.id === personE2)).toMatchObject({ days: 0, segments: 0, inputs: 1, flags: { notInPeriod: true } })

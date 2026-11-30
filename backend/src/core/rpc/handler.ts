@@ -25,6 +25,14 @@ export function createRpcMiddleware(router: Router<any, Context>, { resolveUser,
   const handler = new RPCHandler(router, {
     // ResponseHeadersPlugin gives procedures `context.resHeaders` (used to set the session cookie)
     plugins: [new BodyLimitPlugin({ maxBodySize: MAX_REQUEST_BYTES }), new ResponseHeadersPlugin()],
+    // A procedure can finish after its browser tab disconnected (e.g. while preparing an Excel export). Discard
+    // that response body before the Node adapter creates a multipart stream: cancelling the producer before it
+    // starts can otherwise enqueue into an already-closed stream. Completed actions and authorization are retained.
+    interceptors: [async ({ request, next }) => {
+      const result = await next()
+      if (result.matched && request.signal?.aborted) return { ...result, response: { ...result.response, body: undefined } }
+      return result
+    }],
     clientInterceptors: [
       async ({ next }) => {
         try {

@@ -213,6 +213,7 @@ export async function completeJoining(input: z.infer<typeof completeJoiningInput
             joiningType: candidate.joiningType,
             employmentType: candidate.employmentType,
             workforceCategory: candidate.workforceCategory,
+            salesClassification: input.salesClassification,
             dateOfJoining: input.dateOfJoining,
             // a permanent employee has no end date (an offer made before that rule may still carry one)
             contractEndDate: candidate.employmentType === 'PERMANENT' ? undefined : (candidate.contractEndDate ?? undefined),

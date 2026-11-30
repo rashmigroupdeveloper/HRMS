@@ -32,14 +32,17 @@ const HOLD: Record<PayHold, string> = {
 }
 const sum = (amounts: number[]) => fromPaise(amounts.reduce((total, a) => total + toPaise(a), 0))
 
-export async function exportRegister(viewer: CurrentUser, { runId }: RegisterInput) {
+export async function exportRegister(viewer: CurrentUser, { runId, salesGroup }: RegisterInput) {
   const run = await peopleService.runFor(viewer, runId)
   if (!peopleService.seesSalaries(viewer, run.company.id)) {
     throw new ORPCError('FORBIDDEN', { message: 'The salary register shows salaries - it needs Salary View covering the whole company as well as Payroll' })
   }
   if (!run.computedAt) throw new ORPCError('BAD_REQUEST', { message: 'Work out the pay first - the register is made from it' })
-  const [people, rawLines, days] = await Promise.all([registerRepository.listPeople(run.id), payslipsRepository.listLines(run.id, undefined), peopleService.dayTotalsOf(run.id)])
-  const lines = peopleService.classifiedLines(rawLines)
+  const [allPeople, rawLines, days] = await Promise.all([registerRepository.listPeople(run.id), payslipsRepository.listLines(run.id, undefined), peopleService.dayTotalsOf(run.id)])
+  const people = allPeople.filter(p => !salesGroup || (p.salesClassification ?? 'NONE') === salesGroup)
+  const groupLabel = salesGroup ? employeesService.salesClassificationLabel(salesGroup) : 'All employees'
+  const selectedIds = new Set(people.map(p => p.id))
+  const lines = peopleService.classifiedLines(rawLines).filter(line => selectedIds.has(line.personId))
   const person = await employeesService.lookupPeople(people.map((p) => p.employeeId))
 
   // the components worked out, earnings first, then deductions and what the company pays on top - each in the payslip's
@@ -61,6 +64,7 @@ export async function exportRegister(viewer: CurrentUser, { runId }: RegisterInp
     return {
       id: p.id,
       employeeCode: p.employeeCode,
+      salesClassification: employeesService.salesClassificationLabel(p.salesClassification ?? 'NONE'),
       name: person(p.employeeId)?.name ?? '',
       department: last?.department.name ?? null,
       plant: last?.plant.name ?? null,
@@ -86,6 +90,7 @@ export async function exportRegister(viewer: CurrentUser, { runId }: RegisterInp
   const register = reportSheet(`${final ? '' : 'DRAFT '}Register`, rows, [
     { header: 'Employee code', text: true, width: 14, value: (r) => r.employeeCode },
     { header: 'Name', width: 26, value: (r) => r.name },
+    { header: 'Sales classification', width: 20, value: (r) => r.salesClassification },
     { header: 'Department', width: 18, value: (r) => r.department },
     { header: 'Plant', width: 16, value: (r) => r.plant },
     { header: 'Cost centre', text: true, width: 12, value: (r) => r.costCentre },
@@ -120,14 +125,15 @@ export async function exportRegister(viewer: CurrentUser, { runId }: RegisterInp
     {
       title: `${draft}Salary register · ${run.company.code} · ${month}`,
       preparedBy: `${viewer.name} (${viewer.employeeCode})`,
-      coverage: `Every person of the ${run.company.name} pay run for ${month}, with the days and amounts the run worked out. A held person's earnings are shown; their deductions and net pay are not worked out.`,
+      coverage: `${groupLabel} of the ${run.company.name} pay run for ${month}, with the days and amounts the run worked out. A held person's earnings are shown; their deductions and net pay are not worked out.`,
       filters: [
+        { label: 'Sales classification', value: `${groupLabel} — saved in this run at population/refresh; not today’s employee classification` },
         { label: 'Company', value: `${run.company.code} · ${run.company.name}` },
         { label: 'Pay month', value: month },
         { label: 'Pay period', value: `${DAY.format(period.from)} to ${DAY.format(period.to)}` },
         { label: 'Run status', value: final ? `Final - approved ${run.finalisedAt ? STAMP.format(run.finalisedAt) : ''}` : `DRAFT - not final; pay worked out ${STAMP.format(run.computedAt)}` },
       ],
     },
-    `salary-register-${run.company.code}-${run.payMonth.toISOString().slice(0, 7)}${final ? '' : '-DRAFT'}`,
+    `salary-register-${run.company.code}-${run.payMonth.toISOString().slice(0, 7)}${salesGroup ? '-'+salesGroup.toLowerCase().replace('_','-') : ''}${final ? '' : '-DRAFT'}`,
   )
 }

@@ -1,3 +1,4 @@
+import { SALES_CLASSIFICATION } from '@/lib/choices'
 import { STATUS_LABEL } from './labels'
 import { useQuery } from '@tanstack/react-query'
 import { useDeferredValue, useState } from 'react'
@@ -30,15 +31,17 @@ export function MovementReportView() {
   const to = params.get('to') ?? toDateInput(now)
   const fromDay = fromDateInput(from), toDay = fromDateInput(to)
   const kind = MOVEMENT_KINDS.find(([value]) => value === (params.get('kind') ?? 'ALL'))?.[0]
-  const valid = !!kind && !!fromDay && !!toDay && toDateInput(fromDay) === from && toDateInput(toDay) === to && fromDay.getUTCFullYear() >= 1900 && toDay.getUTCFullYear() <= 2100 && toDay >= fromDay && toDay.getTime() - fromDay.getTime() < 366 * 86_400_000 && ['company', 'plant', 'department', 'page'].every(k => !params.has(k) || !!id(params.get(k)))
+  const rawSales = params.get('sales')
+  const salesGroup: Parameters<typeof client.employees.movements.export>[0]['salesGroup'] = rawSales === 'SALES' || rawSales === 'NON_SALES' || rawSales === 'NONE' ? rawSales : undefined
+  const valid = (!rawSales || !!salesGroup) && !!kind && !!fromDay && !!toDay && toDateInput(fromDay) === from && toDateInput(toDay) === to && fromDay.getUTCFullYear() >= 1900 && toDay.getUTCFullYear() <= 2100 && toDay >= fromDay && toDay.getTime() - fromDay.getTime() < 366 * 86_400_000 && ['company', 'plant', 'department', 'page'].every(k => !params.has(k) || !!id(params.get(k)))
   const search = params.get('search') ?? '', deferredSearch = useDeferredValue(search)
-  const filter = { from: fromDay ?? now, to: toDay ?? now, kind: kind ?? 'ALL', search: deferredSearch.trim() || undefined,
+  const filter = { salesGroup, from: fromDay ?? now, to: toDay ?? now, kind: kind ?? 'ALL', search: deferredSearch.trim() || undefined,
     companyIds: id(params.get('company')) ? [id(params.get('company'))!] : undefined,
     plantIds: id(params.get('plant')) ? [id(params.get('plant'))!] : undefined,
     departmentIds: id(params.get('department')) ? [id(params.get('department'))!] : undefined }
   const page = Math.min(id(params.get('page')) ?? 1, 20_000)
   const report = useQuery({ ...orpc.employees.movements.list.queryOptions({ input: { ...filter, page, pageSize: 25 } }), enabled: valid && ready && can('EMPLOYEES') })
-  const data = report.data
+  const data = report.isError ? undefined : report.data
   const stale = report.isFetching || search !== deferredSearch
   function change(key: string, value: string) {
     setParams(old => { const p = new URLSearchParams(old); if (value) p.set(key, value); else p.delete(key); if (key !== 'page') p.delete('page'); if (key === 'company') { p.delete('plant'); p.delete('department') } if (key === 'plant') p.delete('department'); return p }, { replace: true })
@@ -52,6 +55,7 @@ export function MovementReportView() {
       <label className="space-y-1"><span className="text-xs text-muted-foreground">Events</span><NativeSelect value={kind ?? ''} aria-label="Events" className="w-full [&_select]:h-9 [&_select]:rounded-xl" onChange={e => change('kind', e.target.value)}>{!kind && <NativeSelectOption value="">Choose an event type</NativeSelectOption>}{MOVEMENT_KINDS.map(([value, label]) => <NativeSelectOption value={value} key={value}>{label}</NativeSelectOption>)}</NativeSelect></label>
       <div className="space-y-1"><Label htmlFor="movement-person" className="text-xs text-muted-foreground">Employee</Label><Input id="movement-person" value={search} placeholder="Name or code" maxLength={100} className="rounded-xl" onChange={e => change('search', e.target.value)} /></div>
     </div>
+    <label className="flex flex-wrap items-center gap-2 text-xs"><span>Sales classification</span><NativeSelect aria-label="Movement Sales classification" value={salesGroup ?? ''} onChange={e => change('sales', e.target.value)} className="[&_select]:min-h-9 [&_select]:rounded-full"><NativeSelectOption value="">All employees</NativeSelectOption>{Object.entries(SALES_CLASSIFICATION).map(([key,label]) => <NativeSelectOption key={key} value={key}>{label}</NativeSelectOption>)}</NativeSelect><span className="text-muted-foreground">Current employee classification</span></label>
     <details className="rounded-xl bg-surface-2/50 px-3"><summary className="flex min-h-10 cursor-pointer flex-wrap items-center justify-between gap-2 text-sm focus-visible:outline-2 focus-visible:outline-ring"><span>Company, plant &amp; department</span><span className="text-xs text-muted-foreground">{['company', 'plant', 'department'].filter(k => params.has(k)).length || 'All'} within your access</span></summary><div className="flex flex-wrap gap-2 pb-3">{(['company', 'plant', 'department'] as const).map((key, i) => {
       const options = data?.options[(['companies', 'plants', 'departments'] as const)[i]!]
       const selected = id(params.get(key))

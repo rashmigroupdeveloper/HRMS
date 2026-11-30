@@ -118,6 +118,8 @@ describe('Payroll stage 6: register and payslips', () => {
       ],
     })
     const input = (companyId: number) => ({ companyId, payMonth, expectedAttendanceFrom: from, expectedAttendanceTo: to })
+    await prisma.employee.update({ where: { id: e1 }, data: { salesClassification: 'SALES', ...by } })
+    await prisma.employee.update({ where: { id: e2 }, data: { salesClassification: 'NON_SALES', ...by } })
     runA = (await payrollService.createRun(payroll(a), input(a))).id
     runB = (await payrollService.createRun(payroll(b), input(b))).id
     p1 = (await prisma.payrollRunEmployee.findFirstOrThrow({ where: { payrollRunId: runA, employeeId: e1 }, select: { id: true } })).id
@@ -139,6 +141,31 @@ describe('Payroll stage 6: register and payslips', () => {
     expect(sheet.headers).toEqual(expect.arrayContaining(['Employee code', 'Days paid', `Basic ${tag}`, 'Earned gross', 'Total deductions', 'Net pay', 'Pay status']))
     expect(sheet.rows.map((r) => r.values['Employee code']).sort()).toEqual([e1Code, e2Code].sort())
     expect(sheet.rows.find((r) => r.values['Employee code'] === e1Code)?.values).toMatchObject({ 'Days paid': days, [`Basic ${tag}`]: 28000, 'Earned gross': 28000, 'Net pay': 28000, 'Pay status': 'Worked out' })
+    // Current employee corrections must not rewrite the classification the pay run captured.
+    await prisma.employee.update({ where: { id: e1 }, data: { salesClassification: 'NON_SALES', ...by } })
+    const salesFile = await registerService.exportRegister(payroll(a, 'READ'), { runId: runA, salesGroup: 'SALES' })
+    expect(salesFile.name).toContain('-sales-DRAFT')
+    const salesSheet = await readFirstSheet(new Uint8Array(await salesFile.arrayBuffer()))
+    expect(salesSheet.rows.map(r => r.values['Employee code'])).toEqual([e1Code])
+    expect(salesSheet.rows[0]?.values['Sales classification']).toBe('Sales')
+    const nonSales = await registerService.exportRegister(payroll(a, 'READ'), { runId: runA, salesGroup: 'NON_SALES' })
+    expect((await readFirstSheet(new Uint8Array(await nonSales.arrayBuffer()))).rows.map(r => r.values['Employee code'])).toEqual([e2Code])
+    // An older run's null snapshot stays unclassified even when the current employee is now Non-sales.
+    await prisma.payrollRunEmployee.update({ where: { id: p1 }, data: { salesClassification: null, ...by } })
+    const legacy = await registerService.exportRegister(payroll(a, 'READ'), { runId: runA, salesGroup: 'NONE' })
+    const legacySheet = await readFirstSheet(new Uint8Array(await legacy.arrayBuffer()))
+    expect(legacySheet.rows.map(r => r.values['Employee code'])).toEqual([e1Code])
+    expect(legacySheet.rows[0]?.values['Sales classification']).toBe('Not classified')
+    expect((await readFirstSheet(new Uint8Array(await (await registerService.exportRegister(payroll(a, 'READ'), { runId: runA, salesGroup: 'SALES' })).arrayBuffer()))).rows).toEqual([])
+    await prisma.payrollRunEmployee.update({ where: { id: p1 }, data: { salesClassification: 'SALES', ...by } })
+    const { Workbook } = await import('exceljs')
+    const book = new Workbook()
+    await book.xlsx.load(await salesFile.arrayBuffer())
+    expect(JSON.stringify(book.getWorksheet('DRAFT Totals')?.getSheetValues())).toContain('28000')
+    expect(JSON.stringify(book.getWorksheet('DRAFT Totals')?.getSheetValues())).not.toContain('56000')
+    await expect(registerService.exportRegister(payroll(a, 'READ', false), { runId: runA, salesGroup: 'SALES' })).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await expect(registerService.exportRegister(payroll(b, 'READ'), { runId: runA, salesGroup: 'NON_SALES' })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+
   })
 
   it('payslips wait for a final run; preview needs Salary View and a payslip template; release needs Payroll Edit', async () => {

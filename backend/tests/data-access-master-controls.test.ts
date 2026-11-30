@@ -7,7 +7,7 @@ import { accountsService } from '#modules/accounts'
 import { masterControlsRouter, masterControlsService } from '#modules/master-controls'
 import { createCompany, createEmployee, createPlant } from './helpers/organization.js'
 import { giveLogin } from './helpers/approvals.js'
-import { userWith } from './helpers/users.js'
+import { row, userWith } from './helpers/users.js'
 
 const by = { createdById: 0, updatedById: 0 }
 const ownerMail = 'core_developers@rashmigroup.com'
@@ -16,7 +16,7 @@ const input = { hours: 24 as const, status: 'ALL' as const, search: '', page: 1 
 
 describe('Master Control: pinned account boundary and honest operational data', () => {
   let owner: CurrentUser, other: CurrentUser
-  let runId: number, mailId: number
+  let runId: number, mailId: number, ownerCompany: number
   const previousPin = env.MASTER_CONTROL_ACCOUNT_ID
   const tag = `master-test-${Math.random().toString(36).slice(2)}`
   beforeAll(async () => {
@@ -24,6 +24,7 @@ describe('Master Control: pinned account boundary and honest operational data', 
     const reserved = await prisma.employee.findUnique({ where: { workEmail: ownerMail }, select: { id: true } })
     if (reserved) throw new Error('The test database already has the reserved owner email; remove only the old synthetic fixture before running this test.')
     const c = await createCompany(), p = await createPlant(c.id)
+    ownerCompany = c.id
     const a = await createEmployee({ companyId: c.id, plantId: p.id })
     const b = await createEmployee({ companyId: c.id, plantId: p.id })
     const aa = await giveLogin(a.id, []), bb = await giveLogin(b.id, [])
@@ -53,15 +54,23 @@ describe('Master Control: pinned account boundary and honest operational data', 
     expect(overview.jobs.timeline.reduce((n, bin) => n + bin.count, 0)).toBe(overview.jobs.total)
     expect(JSON.stringify(overview)).not.toMatch(/synthetic@example|Private one-time|not-selected|DATABASE_URL|DATA_ENCRYPTION_KEY/)
     const board = await call(masterControlsRouter.organisation, {}, { context: contextOf(owner) })
-    expect(board.level).toBe('COMPANY')
-    expect(board.slices.length).toBeGreaterThan(0)
-    expect(JSON.stringify(board)).not.toMatch(/employeeCode|firstName|workEmail/)
-    const departments = await call(masterControlsRouter.organisation, { companyId: board.slices[0]!.companyId }, { context: contextOf(owner) })
+    expect(board.level).toBe('NONE')
+    expect(board.slices).toEqual([])
+    await expect(call(masterControlsRouter.exportOrganisation, {}, { context: contextOf(owner) })).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    const authorized = { ...userWith({ id: owner.employeeId, employeeCode: owner.employeeCode }, [{ access: { PAYROLL: 'READ' }, rows: [row(ownerCompany, null, null)] }]), accountId: owner.accountId }
+    const scoped = await call(masterControlsRouter.organisation, {}, { context: contextOf(authorized) })
+    expect(scoped.level).toBe('COMPANY')
+    expect(scoped.slices.map(slice => slice.companyId)).toEqual([ownerCompany])
+    expect(JSON.stringify(scoped)).not.toMatch(/employeeCode|firstName|workEmail|salary/)
+    const departments = await call(masterControlsRouter.organisation, { companyId: ownerCompany }, { context: contextOf(authorized) })
     expect(departments.level).toBe('DEPARTMENT')
-    expect(departments.company?.id).toBe(board.slices[0]!.companyId)
-    const file = await call(masterControlsRouter.exportOrganisation, {}, { context: contextOf(owner) })
+    const outside = (await createCompany()).id
+    await expect(call(masterControlsRouter.organisation, { companyId: outside }, { context: contextOf(authorized) })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    await expect(call(masterControlsRouter.exportOrganisation, { companyId: outside }, { context: contextOf(authorized) })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    const file = await call(masterControlsRouter.exportOrganisation, {}, { context: contextOf(authorized) })
     expect(file.name).toBe('organisation.xlsx')
     expect(file.size).toBeGreaterThan(0)
+
   })
 
   it('refuses unauthenticated, temporary-password and other Super Admin callers on both APIs', async () => {

@@ -10,6 +10,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { SALES_CLASSIFICATION } from '@/lib/choices'
 import { orpc } from '@/lib/orpc'
 import { cn, errorMessage, fromDateInput, toDateInput, todayDay } from '@/lib/utils'
 import { JoiningChecklistSkeleton } from '@/components/skeletons/onboarding/JoiningChecklistSkeleton'
@@ -43,6 +44,7 @@ function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: ()
   const proposed = toDateInput(candidate.proposedJoiningDate)
   // who the new employee reports to (their employee code)
   const [managerCode, setManagerCode] = useState('')
+  const [salesClassification, setSalesClassification] = useState<'SALES' | 'NON_SALES' | ''>('')
   // the holiday list followed from the date of joining (the user, 2026-11-24): the plant's default, until HR picks another
   // ('' = none - no holidays until HR gives one); the lists in use of the candidate's company or of every company
   const holidayLists = useQuery(orpc.attendance.holidayLists.list.queryOptions({ input: {} }))
@@ -154,7 +156,7 @@ function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: ()
   const items = checklist.data?.items ?? []
   const ready = checklist.data?.ready ?? false
   // anything typed or picked that differs from what the form opened with
-  const dirty = !!managerCode.trim() || listPicked !== null || dateOfJoining !== startDate || !!workEmail.trim() || probationTyped !== null || Object.keys(picked).length > 0 || noTasks || skipped.size > 0
+  const dirty = !!salesClassification || !!managerCode.trim() || listPicked !== null || dateOfJoining !== startDate || !!workEmail.trim() || probationTyped !== null || Object.keys(picked).length > 0 || noTasks || skipped.size > 0
   return (
     <FormDrawer
       onClose={onClose}
@@ -173,9 +175,10 @@ function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: ()
           <Button
             variant="gold"
             // (the holiday lists loaded: the plant's default is chosen, never "no list" by a slow or failed load)
-            disabled={!ready || !dateOfJoining || !tasksReady || !holidayLists.isSuccess || complete.isPending}
+            disabled={!salesClassification || !ready || !dateOfJoining || !tasksReady || !holidayLists.isSuccess || complete.isPending}
             onClick={() =>
-              complete.mutate({
+              salesClassification && complete.mutate({
+                salesClassification,
                 candidateId: candidate.id,
                 reportingManagerCode: managerCode || undefined,
                 holidayListId: holidayListId ? Number(holidayListId) : undefined,
@@ -246,6 +249,14 @@ function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: ()
       </section>
 
       <section className="grid gap-4 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <Label htmlFor="join-sales">Sales classification *</Label>
+          <NativeSelect id="join-sales" className="w-full" value={salesClassification} onChange={e => setSalesClassification(e.target.value as typeof salesClassification)}>
+            <NativeSelectOption value="">Select Sales or Non-sales</NativeSelectOption>
+            {(['SALES', 'NON_SALES'] as const).map(key => <NativeSelectOption key={key} value={key}>{SALES_CLASSIFICATION[key]}</NativeSelectOption>)}
+          </NativeSelect>
+          <p className="text-xs text-muted-foreground">Used for dedicated HR and payroll reports.</p>
+        </div>
         <div className="space-y-1.5">
           <Label>Employee code</Label>
           {/* the next of the company's series, given when joining is completed */}

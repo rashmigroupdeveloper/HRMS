@@ -22,7 +22,7 @@ const HEADINGS = ['Employee', 'Designation', 'Department · plant', 'Joined', 'R
 // with the leave module. Names are not links: an HOD may have no access to profiles.
 export function MyDepartmentPage() {
   const department = useQuery(orpc.employees.hods.myDepartment.queryOptions())
-  const board = useQuery(orpc.employees.organisationBoard.queryOptions({ input: {} }))
+  const board = useQuery(orpc.employees.organisationBoard.queryOptions({ input: { scope: 'DEPARTMENT' } }))
   const [search, setSearch] = useState('')
   // one post's employees (when the viewer heads several), null = all
   const [postId, setPostId] = useState<number | null>(null)
@@ -67,10 +67,10 @@ export function MyDepartmentPage() {
         <EmptyState title="You are not an HOD" hint="HR appoints HODs on the Organization page (Department heads)." />
       ) : (
         <>
-        {board.isPending ? <OrganisationBoardSkeleton kind="departments" exports breakdowns={breakdownsFor(false)} /> : board.data && board.data.level !== 'NONE' && (
+        {board.isPending ? <OrganisationBoardSkeleton kind="departments" exports breakdowns={breakdownsFor(false)} /> : !board.isError && board.data && board.data.level !== 'NONE' && (
           <OrganisationBoard
             board={board.data}
-            onExport={() => client.employees.exportOrganisationBoard({})}
+            onExport={() => client.employees.exportOrganisationBoard({ scope: 'DEPARTMENT' })}
             onSelect={(slice) => {
               const post = data.posts.find((item) => item.department.id === slice.departmentId && item.plant.id === slice.plantId)
               if (post) setPostId(post.id)
@@ -88,7 +88,7 @@ export function MyDepartmentPage() {
                 disabled={data.posts.length === 1}
                 onClick={() => setPostId(postId === post.id ? null : post.id)}
                 className={cn(
-                  'rounded-full px-3 py-1.5 text-left text-xs transition-colors',
+                  'min-h-9 rounded-full px-3 py-1.5 text-left text-xs transition-colors',
                   postId === post.id ? 'bg-hero text-hero-foreground' : 'bg-surface-2 enabled:hover:bg-surface-2/70',
                 )}
               >

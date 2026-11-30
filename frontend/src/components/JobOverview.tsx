@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { type client, orpc } from '@/lib/orpc'
 import { cn, formatDate, formatLastDay, formatMoment, relativeDay } from '@/lib/utils'
-import { EMPLOYMENT_TYPE, JOINING_TYPE, WORKFORCE } from '@/lib/choices'
+import { EMPLOYMENT_TYPE, JOINING_TYPE, WORKFORCE, SALES_CLASSIFICATION } from '@/lib/choices'
 import { InfoCard, Lines } from './ProfileCards'
 import { HolidayListValueSkeleton } from './skeletons/employees/EmployeeProfileSkeleton'
 
@@ -94,6 +94,7 @@ export function JobOverview({ employee: e, self }: { employee: Employee; self: b
             ['Joining type', JOINING_TYPE[e.joiningType]],
             ['Employment type', EMPLOYMENT_TYPE[e.employmentType]],
             ['Workforce', WORKFORCE[e.workforceCategory]],
+            ['Sales classification', SALES_CLASSIFICATION[e.salesClassification ?? 'NONE']],
           ]}
         />
       </InfoCard>

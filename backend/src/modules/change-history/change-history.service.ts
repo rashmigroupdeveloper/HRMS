@@ -2,7 +2,7 @@ import { writeReport } from '#core/excel/report'
 import { ORPCError } from '@orpc/server'
 import { ALL_OF_GROUP, hasLevelAt, levelOver } from '#core/auth/scope'
 import { GENESIS_HASH, hashEntry } from '#core/audit/hash'
-import { today } from '#shared/utils/dates'
+import { formatDate, today } from '#shared/utils/dates'
 import { assertAccess } from '#core/auth/access'
 import { SYSTEM_ACTOR, type AccessArea } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
@@ -311,7 +311,7 @@ export async function exportChangeHistory(viewer: CurrentUser, input: z.infer<ty
       ],
       rows,
     },
-  ], { filters: [{label:'Filters',value:JSON.stringify(input ?? {})}], title: 'Change history', preparedBy: `${viewer.name} (${viewer.employeeCode})`, coverage: 'Audit entries matching the current filters, within the active role data scope. One row per changed field.' })
+  ], { filters: [{ label: 'From', value: input?.from ? formatDate(input.from) : 'Any date' }, { label: 'Through', value: input?.to ? formatDate(input.to) : 'Any date' }, { label: 'Changed by', value: input?.actorCode ?? 'Anyone' }, { label: 'Employee', value: input?.employeeCode ?? 'All within scope' }, { label: 'Candidate', value: input?.candidateId ? `Candidate #${input.candidateId}` : 'All within scope' }, { label: 'Record', value: input?.model ? modelLabel(input.model) : 'All permitted record types' }, { label: 'Action', value: input?.action ? ACTION_WORD[input.action] ?? input.action : 'All' }], title: 'Change history', preparedBy: `${viewer.name} (${viewer.employeeCode})`, coverage: 'Audit entries matching the current filters, within the active role data scope. One row per changed field.' })
   return new File([new Uint8Array(bytes)], `change-history-${today().toISOString().slice(0, 10)}.xlsx`, {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   })

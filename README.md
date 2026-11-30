@@ -184,15 +184,36 @@ has the same headline numbers as `/ess`, from the role's access. Who is in today
 cycle under that header (Attendance setup's start day; on leave includes on duty, and absent stays separate). Below it,
 one regular tile grid, most urgent first: decisions waiting, a month over and not locked, open joining tasks, a pay
 month without a run; what needs nothing gets a check in the calm line; the role's pages complete the last row.
-**Organisation (2026-11-28):** a role whose Payroll or Employee directory & job access covers a whole company (a Super
-Admin: every company) sees company cards on `/manage` and under Workforce (`/manage/organisation-dashboard`); opening a
-company lists its departments. An HOD without that access sees the departments they head (also on My department). It
-counts people working now by employment type, workforce, joining type, grade and designation - and gender, only where the role also has
-Employee · Personal details View for everyone in the row - an overview (a bar per row, split by one
-classification) or a table (every value a column, with totals) - and exports to Excel. With Employee directory & job
-View every count opens those people on Employee records ("Working now" status and the same filters). A company's
-departments can be grouped by plant, and every row shows joiners and leavers this month (opening the Joiners & leavers
-report). No salary figures. Motion on the homes
+**Organisation (revised 2026-11-30):** Payroll Admin and HR Head use their active role's existing permissions,
+not a role-name check. Whole-company Payroll View or Employee directory & job View gives company cards at `/manage`
+and Workforce (`/manage/organisation-dashboard`); opening a company shows departments. Partial directory scope stays
+at department level; partial Payroll scope cannot be stitched into a company. "All covered departments" includes both
+whole- and partial-company coverage, so narrower authorized departments are not hidden by another whole company.
+"Departments I head" uses current HOD appointments only and excludes the HOD, even with a broader active role.
+HODs also have `/ess/organisation-dashboard` and My department; their board/export stays appointment-only there.
+
+Classifications are employment, workforce, joining type, Sales / Non-sales, grade and designation; gender requires both Directory View
+and Personal details View for every counted person in the row. The dashboard has an overview or full table and matching
+Excel export. Count links open Employee records/movement reports only when Directory View covers the complete slice;
+Payroll counts do not imply profile access. Department rows may be grouped by plant. Counts are current placement,
+active/on-notice people and recorded joiners/leavers this month, not historical attrition or salary figures.
+Master's Organisation tab follows these same active-role/relationship rules; the technical master capability alone
+returns no workforce data. Local demo role names do not provision production Payroll Admin/HR Head assignments:
+configure the needed area and company/plant/department coverage in Roles & access for the actual holders. The user
+will configure these assignments on the server (confirmed 2026-11-30); no Master role or fixed business role name is required.
+
+**Sales / Non-sales (2026-11-30):** HR must choose at Complete joining / Add employee and for new Excel import rows.
+Older records remain **Not classified** until reviewed; there is no department-name inference or default to Non-sales.
+Edit details or an existing-row import corrects the group within Employee Edit scope. The workforce dashboard,
+Employee records filter (including saved views), and matching exports support Sales / Non-sales / Not classified.
+Review notes for employee/candidate/job-change/leave-balance/history/directory exports use readable filters rather than request JSON.
+The RPC handler discards a preparing export’s response body if its browser connection already closed, avoiding a
+closed multipart producer crash while retaining completed actions.
+Payroll captures the choice when populating/refreshing a draft; the salary register's Register group filter uses that
+saved value and matching totals, with ordinary whole-company Payroll + Salary access. Changing today's employee group
+never changes a finalised run. A new nullable-field migration is required on other environments; old runs keep null.
+
+Motion on the homes
 only tells something (a changed number glows once, bars grow to their value, the "now" marker slides) and stops under
 reduced motion. The cream/charcoal/gold tiles follow Crextio's composition, in one grid of equal height.
 Business priorities come from main. Both reuse existing typed APIs, without schema changes, role-name
@@ -501,7 +522,7 @@ of them until it is reconciled.
 ## Master Control — private developer workspace (2026-11-28)
 
 The developer workspace at `/ess/master-control` or `/manage/master-control` shows a selectable service map,
-an Organisation tab (headcount by company and department, counts only, with an Excel export),
+an Organisation tab (active-role-scoped headcount by company and department, counts only, with matching Excel export),
 open outcome numerals, proportional execution mix, selectable 24-hour execution rhythm, job search/result/time filters and paging, mail retry metadata, runtime/storage/migration
 observations and a redacted diagnostic copy/download. Automatic refresh can be paused. Unknown recovery status is
 shown explicitly; there is no simulated backup/heartbeat/delivery status and no web-based arbitrary job rerun.
@@ -530,3 +551,9 @@ The run page groups net/gross/deductions/employer contributions with its recorde
 expands audit timestamps and the calculation notes. The progress link opens Checks. The visual refinement uses the
 Crextio reference's open numerals, warm surfaces, charcoal focus and round navigation, with no reference photographs
 or invented performance figures. Desktop and phone loading layouts share the real labels and structure.
+
+
+Recorded movement and attendance reporting update (2026-11-30): joiners/leavers list, totals and Excel as well as attendance day board, month muster, detail/exception reports and their exports now accept optional
+Sales / Non-sales / Not classified (`salesGroup`) within existing Employee Directory / Attendance / reporting-tree / HOD scopes.
+The classification is current, not historical; dashboard movement links preserve it. No Salary or personal-detail
+permission is implied. Those exports add the readable current classification column.

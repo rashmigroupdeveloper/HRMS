@@ -13,6 +13,7 @@ import {
   MedicalCondition,
   NominationScheme,
   Salutation,
+  SalesClassification,
   SocialCategory,
   Sport,
   TaxRegime,
@@ -29,6 +30,11 @@ export const employeeCodeSchema = z.string().trim().min(1, 'Employee code is req
 export const getEmployeeByCodeInput = z.object({
   employeeCode: employeeCodeSchema,
 })
+
+// 'NONE' selects genuinely unclassified records, never Non-sales by default.
+export const salesClassificationSchema = z.enum(SalesClassification)
+export const salesGroupSchema = z.enum(['SALES', 'NON_SALES', 'NONE'])
+export const SALES_CLASSIFICATION_LABEL = { SALES: 'Sales', NON_SALES: 'Non-sales', NONE: 'Not classified' } as const
 
 // The employee directory: optional search and filters, one page at a time (sorted by employee code)
 // The directory's sort orders
@@ -48,6 +54,7 @@ export const listEmployeesInput = z
     employmentTypes: z.array(z.enum(EmploymentType)).max(10).optional(),
     workforceCategories: z.array(z.enum(WorkforceCategory)).max(2).optional(),
     joiningTypes: z.array(z.enum(JoiningType)).max(3).optional(),
+    salesGroups: z.array(salesGroupSchema).max(3).optional(),
     // only those who report to this employee
     reportingManagerCode: employeeCodeSchema.optional(),
     // WORKING = active and on notice (the people the organisation board counts)
@@ -467,6 +474,7 @@ export const createEmployeeInput = z.object({
   joiningType: z.enum(JoiningType),
   employmentType: z.enum(EmploymentType),
   workforceCategory: z.enum(WorkforceCategory),
+  salesClassification: salesClassificationSchema.optional(),
   dateOfJoining: z.date(),
   contractEndDate: z.date().optional(),
   probationEndDate: z.date().optional(),
@@ -534,6 +542,7 @@ const employeeDetailsShape = {
   joiningType: z.enum(JoiningType).default('REGULAR'),
   employmentType: z.enum(EmploymentType).default('PERMANENT'),
   workforceCategory: z.enum(WorkforceCategory).default('WHITE_COLLAR'),
+  salesClassification: salesClassificationSchema,
   // only for a fixed-term engagement (not PERMANENT)
   contractEndDate: z.date().optional(),
   probationEndDate: z.date().optional(),
@@ -571,6 +580,7 @@ export const updateEmployeeInput = z.object({
   joiningType: z.enum(JoiningType).optional(),
   employmentType: z.enum(EmploymentType).optional(),
   workforceCategory: z.enum(WorkforceCategory).optional(),
+  salesClassification: salesClassificationSchema.optional(),
   contractEndDate: z.date().nullable().optional(),
   probationEndDate: z.date().nullable().optional(),
   confirmationDate: z.date().nullable().optional(),
@@ -607,7 +617,14 @@ export const directoryInput = z
 export const orgChartInput = z.object({ employeeCode: employeeCodeSchema.optional() }).optional()
 
 // Organisation board (2026-11-28): no company = the companies or departments this role covers; a company = its departments
-export const organisationBoardInput = z.object({ companyId: idSchema.optional() }).strict()
+export const organisationBoardInput = z.object({
+  companyId: idSchema.optional(),
+  // A relationship-only department view never inherits a wider active HR/payroll role.
+  scope: z.enum(['ROLE', 'DEPARTMENT']).optional(),
+  salesGroup: salesGroupSchema.optional(),
+  // Explicit department view also includes authorized partial-company rows hidden by a company-only overview.
+  view: z.enum(['AUTO', 'DEPARTMENTS']).optional(),
+}).strict()
 
 // An employee's salary history (2026-11-20)
 export const salaryHistoryInput = z.object({ employeeCode: employeeCodeSchema })

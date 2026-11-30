@@ -17,6 +17,7 @@ export const scopeSchema = z.enum(['DIRECT', 'TEAM', 'DEPARTMENT', 'ALL'])
 // Which employees a list shows, within the scope
 export const peopleFilterSchema = z.object({
   scope: scopeSchema.default('TEAM'),
+  salesGroup: employeesSchemas.salesGroupSchema.optional(),
   companyIds: z.array(idSchema).max(100).optional(),
   workLocationIds: z.array(idSchema).max(100).optional(),
   departmentIds: z.array(idSchema).max(100).optional(),

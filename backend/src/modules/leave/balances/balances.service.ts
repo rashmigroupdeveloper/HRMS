@@ -4,8 +4,9 @@ import { prisma, SYSTEM_ACTOR } from '#core/db/prisma'
 import { readFirstSheet, writeWorkbook, type CellValue } from '#core/excel/workbook'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { attendanceService } from '#modules/attendance'
-import { employeesService } from '#modules/employees'
+import { employeesSchemas, employeesService } from '#modules/employees'
 import { today } from '#shared/utils/dates'
+import { companiesService, departmentsService } from '#modules/organization'
 import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
 import * as leaveService from '../leave.service.js'
@@ -208,6 +209,7 @@ export async function getRegister(viewer: CurrentUser, { year: asked, ...filter 
     rows: people.map((p) => ({
       employeeCode: p.employeeCode,
       name: p.name,
+      salesClassification: employeesSchemas.SALES_CLASSIFICATION_LABEL[p.salesClassification ?? 'NONE'],
       company: p.company.code,
       department: p.department?.name ?? null,
       // per type id: the balance (null: unpaid), what waits, what was taken in the year
@@ -219,12 +221,15 @@ export async function getRegister(viewer: CurrentUser, { year: asked, ...filter 
 
 export async function exportRegister(viewer: CurrentUser, input: z.infer<typeof registerInput>) {
   const register = await getRegister(viewer, input)
+  const companies = input.companyIds?.length ? (await companiesService.listCompanies(true)).filter(c => input.companyIds!.includes(c.id)) : []
+  const departments = input.departmentIds?.length ? (await departmentsService.listDepartments(true)).filter(d => input.departmentIds!.includes(d.id)) : []
   const bytes = await writeReport([
     {
       name: `Leave ${register.year}`,
       columns: [
         { header: 'Employee code', key: 'code', width: 14 },
         { header: 'Name', key: 'name', width: 26 },
+        { header: 'Sales classification (current)', key: 'salesClassification', width: 26 },
         { header: 'Company', key: 'company', width: 10 },
         { header: 'Department', key: 'department', width: 18 },
         ...register.types.flatMap((t) => [
@@ -235,12 +240,13 @@ export async function exportRegister(viewer: CurrentUser, input: z.infer<typeof 
       rows: register.rows.map((r) => ({
         code: r.employeeCode,
         name: r.name,
+        salesClassification: r.salesClassification,
         company: r.company,
         department: r.department,
         ...Object.fromEntries(register.types.flatMap((t) => [[`b${t.id}`, r.balances[t.id]?.balance ?? null], [`t${t.id}`, r.balances[t.id]?.taken ?? null]])),
       })),
     },
-  ], { filters: [{label:'Filters',value:JSON.stringify(input ?? {})}], title: 'Leave balances', preparedBy: `${viewer.name} (${viewer.employeeCode})`, coverage: 'Balances for the selected year, people view and placement filters.' })
+  ], { filters: [{ label: 'Year', value: String(register.year) }, { label: 'People', value: ({ DIRECT: 'Direct reports', TEAM: 'Reporting team', DEPARTMENT: 'HOD departments', ALL: 'Leave View scope' } as const)[input.scope] }, { label: 'Sales classification (current)', value: input.salesGroup ? employeesSchemas.SALES_CLASSIFICATION_LABEL[input.salesGroup] : 'All employees' }, { label: 'Search', value: input.search || 'All' }, { label: 'Company', value: input.companyIds?.length ? companies.map(c => `${c.code} · ${c.name}`).join(', ') || 'No matching companies' : 'All within scope' }, { label: 'Department', value: input.departmentIds?.length ? departments.map(d => d.name).join(', ') || 'No matching departments' : 'All within scope' }], title: 'Leave balances', preparedBy: `${viewer.name} (${viewer.employeeCode})`, coverage: 'Balances for the selected year, people view, current Sales classification and placement filters.' })
   return new File([new Uint8Array(bytes)], `leave-balances-${register.year}.xlsx`, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
 }
 

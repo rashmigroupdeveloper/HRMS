@@ -8,6 +8,7 @@ export const joiningChecklistInput = z.object({ candidateId: idSchema })
 // What HR fills in on the joining day; everything else comes from the offer and the joining-form draft.
 export const completeJoiningInput = z.object({
   candidateId: idSchema,
+  salesClassification: employeesSchemas.salesClassificationSchema,
   // (no employee code: the next of the company's series is taken - 2026-11-16)
   // who the new employee reports to, by employee code
   reportingManagerCode: employeesSchemas.employeeCodeSchema.optional(),

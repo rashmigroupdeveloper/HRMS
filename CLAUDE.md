@@ -283,13 +283,30 @@ frontend/src/
   inherit it. It grants no business-area or data-access permissions. The same read-only workspace is in both portals
   (`/ess/master-control`, `/manage/master-control`); business tool links still require the active role's access.
   Operational responses exclude people records, mail recipients/content and raw errors. The Organisation tab
-  (2026-11-28) is headcount only: companies, their departments, and employment / workforce / joining classifications
-  for people working now — counts, never names or records. Jobs are inspected, never
+  (revised by the user, 2026-11-30) uses the active role's existing workforce permissions and current HOD relationship,
+  exactly like `employees.organisationBoard` — never installation-wide access from the technical capability alone.
+  Classifications follow that board's permissions (gender requires Personal details as well as directory access).
+  With no workforce scope or HOD appointment it returns NONE; no salary, names or employee records are exposed. Jobs are inspected, never
   arbitrarily rerun; backups, restore, maintenance writes and integration controls await their owning workflows.
 - **Data access - whose records (decided 2026-11-18, BACKLOG 3a).** Each role given to an employee has rows of company ->
   plant -> department ("all" at any level) at View / Edit, worked out only by `core/auth/scope.ts`; only the active role's
   rows count. Every API that
   reads or changes people's records follows **section 8** - read it before writing or changing any API.
+- **Organisational dashboards (the user, 2026-11-30):** roles are checked by capabilities, never their names. Payroll
+  View over a whole company or Employee directory & job View over a whole company gives its company overview and
+  department drill-down; partial directory scope remains departmental, and partial Payroll rows never combine into
+  a whole company. "All covered departments" also includes authorized partial-company rows that a whole-company
+  overview cannot show. "Departments I head" (`scope: DEPARTMENT`), including My department and self-service Workforce,
+  uses current HOD appointments only and excludes the HOD, even with a broader role active. Its export uses the same
+  view. Count-to-record links require Directory View over the entire counted slice; Payroll/HOD counts alone do not
+  authorize employee profiles or salary. Master Control follows these same workforce rules as selected by the user.
+- **Sales classification (approved 2026-11-30):** HR explicitly selects Sales / Non-sales when completing joining,
+  adding an employee or importing a new employee. `Employee.salesClassification` is nullable for older unreviewed
+  records and internal historical imports; null is "Not classified", never Non-sales. Employee Edit may correct this
+  reporting choice inside its scope; it is independent of role, department and designation. Lists, facets, workforce
+  counts and exports use the same filter and permissions. PayrollRunEmployee saves the nullable choice at draft
+  population/refresh, including unchanged employee codes. Finalised runs and old null snapshots are not backfilled;
+  dedicated salary registers use the saved choice and selected-person totals, still requiring Payroll + Salary View.
 - **Payroll draft runs (approved 2026-11-26):** `/manage/payroll` uses the dedicated `PAYROLL` area, separate from
   an employee's `SALARY` profile access. Each run covers one whole company: View needs one active-role row covering
   every plant/department; creation needs Edit for that whole company. Partial rows are never stitched together, and
@@ -425,6 +442,9 @@ frontend/src/
   not replace a verified current copy while pending. Existing scoped HR management and sensitive-type access remain;
   an employee never reviews their own submission. Family/nominee requests are approved in principle but wait for
   their proposed schema/process (BACKLOG item 32); this exception does not allow direct profile editing.
+- **Disconnected RPC responses (2026-11-30):** after a procedure completes, the shared handler discards its response
+  body if the request AbortSignal is already aborted, before the Node adapter constructs a multipart producer. Never
+  suppress process exceptions to hide cancelled export failures, or silently undo a completed authorized action.
 - The frontend decides what to show with `useAccess().can(area, level)` and `useAccess().covers(area, level, where)` (from
   `accounts.me`), never with role names; the backend checks the same access on every call. The exclusive technical
   Master Control entry uses `accounts.me.canMasterControl` and its dedicated server identity check above.
@@ -559,3 +579,9 @@ your answer which rule the API follows.
     without a `DataScope` or a `// data access:` reason - and `npm run check:api-tracker` (the Scope line).
 
 When you change an existing API, re-read its Scope line and keep it true.
+
+
+Recorded movement and attendance reporting update (2026-11-30): joiners/leavers list, totals and Excel as well as attendance day board, month muster, detail/exception reports and their exports now accept optional
+Sales / Non-sales / Not classified (`salesGroup`) within existing Employee Directory / Attendance / reporting-tree / HOD scopes.
+The classification is current, not historical; dashboard movement links preserve it. No Salary or personal-detail
+permission is implied. Those exports add the readable current classification column.
