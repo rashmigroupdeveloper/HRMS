@@ -13,6 +13,7 @@ import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
+import { SALES_CLASSIFICATION } from '@/lib/choices'
 import { client, orpc } from '@/lib/orpc'
 import { cn } from '@/lib/utils'
 import { useAccess } from '@/hooks/useAccess'
@@ -25,24 +26,41 @@ import type { Register } from './labels'
 // given, a mistake put right), always with a reason.
 type Scope = 'TEAM' | 'DEPARTMENT' | 'ALL'
 type Row = Register['rows'][number]
+type SalesGroup = Parameters<typeof client.leave.balances.register>[0]['salesGroup']
 
 export function LeaveRegister({ scope }: { scope: Scope }) {
   const [search, setSearch] = useState('')
+  const [salesGroup, setSalesGroup] = useState<SalesGroup>(undefined)
   const [adjusting, setAdjusting] = useState<Row | null>(null)
   const [importing, setImporting] = useState(false)
   // days of a type to many at once (2026-11-24)
   const [giving, setGiving] = useState(false)
   // the opening balances import: Leave Edit (each row's employee is checked by the backend)
   const canImport = useAccess().can('LEAVE', 'WRITE')
-  const input = { scope, search: search.trim() || undefined }
+  const input = { scope, salesGroup, search: search.trim() || undefined }
   const register = useQuery({ ...orpc.leave.balances.register.queryOptions({ input }), placeholderData: keepPreviousData })
   const r = register.data
   return (
     <section className="space-y-3 rounded-3xl bg-card p-4 shadow-card sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="relative min-w-44 flex-1 sm:max-w-64">
-          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input aria-label="Search by name or code" placeholder="Name or code" className="h-9 rounded-xl pl-9" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          <div className="relative min-w-44 flex-1 sm:max-w-56">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input aria-label="Search by name or code" placeholder="Name or code" className="h-9 rounded-xl pl-9" value={search} onChange={(e) => setSearch(e.target.value)} />
+          </div>
+          <NativeSelect
+            aria-label="Register Sales classification"
+            className="w-full sm:w-auto [&_select]:h-9 [&_select]:w-full [&_select]:rounded-full"
+            value={salesGroup ?? ''}
+            onChange={(e) => setSalesGroup((e.target.value || undefined) as SalesGroup)}
+          >
+            <NativeSelectOption value="">All employees</NativeSelectOption>
+            {Object.entries(SALES_CLASSIFICATION).map(([key, label]) => (
+              <NativeSelectOption key={key} value={key}>
+                {label}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
         </div>
         <div className="flex flex-wrap gap-2">
           {canImport && (
@@ -61,7 +79,7 @@ export function LeaveRegister({ scope }: { scope: Scope }) {
 
       <FormError error={register.error} />
       {register.isPending && <RegisterSkeleton label="Loading the leave balances" />}
-      {r?.rows.length === 0 && <EmptyState className="py-6" title="Nobody to show" hint="Nobody matches the search." />}
+      {r?.rows.length === 0 && <EmptyState className="py-6" title="Nobody to show" hint="Nobody matches the current filters." />}
       {!!r?.rows.length && (
         <div className={cn('overflow-x-auto', register.isFetching && 'opacity-60')}>
           <Table>
@@ -88,6 +106,7 @@ export function LeaveRegister({ scope }: { scope: Scope }) {
                         {' '}
                         · {row.company}
                         {row.department && ` · ${row.department}`}
+                        {` · ${row.salesClassification}`}
                       </span>
                     </span>
                   </TableCell>

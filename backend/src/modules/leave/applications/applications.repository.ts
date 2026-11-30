@@ -18,7 +18,7 @@ const applicationSelect = {
   cancelReason: true,
   createdAt: true,
   leaveType: { select: { id: true, code: true, name: true, isPaid: true, holidaysOnly: true } },
-  employee: { select: { id: true, employeeCode: true, firstName: true, middleName: true, lastName: true, companyId: true, plantId: true, departmentId: true } },
+  employee: { select: { id: true, employeeCode: true, firstName: true, middleName: true, lastName: true, salesClassification: true, companyId: true, plantId: true, departmentId: true } },
 } satisfies Prisma.LeaveApplicationSelect
 export type ApplicationRow = Prisma.LeaveApplicationGetPayload<{ select: typeof applicationSelect }>
 

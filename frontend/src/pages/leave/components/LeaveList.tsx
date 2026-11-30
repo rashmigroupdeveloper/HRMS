@@ -16,6 +16,7 @@ export function LeaveList({ rows, showEmployee = false, actions }: { rows: Appli
             <div className="min-w-0 flex-1 basis-60">
               <p className="flex flex-wrap items-baseline gap-x-2">
                 {showEmployee && <span className="font-medium">{a.employee.name}</span>}
+                {showEmployee && <span className="text-xs text-muted-foreground">{a.employee.employeeCode} · {a.employee.salesClassification}</span>}
                 <span className={cn('font-semibold', showEmployee && 'text-xs')}>{a.leaveType.code}</span>
                 <span className={cn(!showEmployee && 'font-medium')}>{spanText(a)}</span>
                 <span className="text-xs text-muted-foreground tabular-nums">{daysText(a.days)}</span>

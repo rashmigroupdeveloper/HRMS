@@ -6,11 +6,11 @@ import { ExportButton } from '@/components/ExportButton'
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { EMPLOYMENT_TYPE, JOINING_TYPE, WORKFORCE, SALES_CLASSIFICATION } from '@/lib/choices'
 import { cn } from '@/lib/utils'
-import { BOARD_CAPTION, BOARD_TITLE, CLASS_GROUPS, COLUMNS, COUNT_NOTE, DEPARTMENT_CAPTION, DRILL_CAPTION, GROUPING_LABEL, GROUPINGS, type Grouping, MONTH_LABEL, ROW, SPLIT_LABEL, SUMMARY_LABEL, VIEWS, type BoardView } from '../labels'
+import { BOARD_CAPTION, BOARD_TITLE, CLASS_GROUPS, COLUMNS, COUNT_NOTE, DEPARTMENT_CAPTION, DRILL_CAPTION, GROUPING_LABEL, GROUPINGS, groupGridClass, type Grouping, MONTH_LABEL, ROW, SPLIT_LABEL, SUMMARY_LABEL, VIEWS, type BoardView } from '../labels'
 
 type Board = Awaited<ReturnType<typeof client.employees.organisationBoard>>
 // Chart/plant aggregates widen classification keys; the source contract still comes from the typed API.
-type Counts = { [K in keyof Board['totals']]: Board['totals'][K] extends number ? number : K extends 'gender' ? Record<string, number> | null : Record<string, number> }
+type Counts = { [K in keyof Board['totals']]: Board['totals'][K] extends number ? number : K extends 'gender' | 'ageBand' ? Record<string, number> | null : Record<string, number> }
 type Breakdown = Board['breakdowns'][number]
 type Slice = Omit<Board['slices'][number], keyof Counts> & Counts
 type BaseGroup = (typeof CLASS_GROUPS)[number]['key']
@@ -30,13 +30,17 @@ function byPlant(slices: Slice[]): Slice[] {
     const plant = plants.get(s.plantId) ?? {
       ...s, departmentId: null, code: '', name: s.place ?? '', place: null, departments: 0,
       headcount: 0, active: 0, onNotice: 0, joined: 0, left: 0, employmentType: {}, workforceCategory: {}, joiningType: {}, salesClassification: {},
-      gender: s.gender && {}, grade: {}, designation: {},
+      tenure: {}, gender: s.gender && {}, ageBand: s.ageBand && {}, grade: {}, designation: {},
     }
     plant.departments++
     for (const key of ['headcount', 'active', 'onNotice', 'joined', 'left'] as const) plant[key] += s[key]
-    for (const key of [...CLASS_GROUPS.map((g) => g.key), 'grade', 'designation'] as const) for (const [k, v] of Object.entries(s[key])) plant[key][k] = (plant[key][k] ?? 0) + v
-    if (!s.gender) plant.gender = null
-    else if (plant.gender) for (const [k, v] of Object.entries(s.gender)) plant.gender[k] = (plant.gender[k] ?? 0) + v
+    for (const key of [...CLASS_GROUPS.map((g) => g.key), 'tenure', 'grade', 'designation'] as const) for (const [k, v] of Object.entries(s[key])) plant[key][k] = (plant[key][k] ?? 0) + v
+    for (const key of ['gender', 'ageBand'] as const) {
+      const src = s[key]
+      const dst = plant[key]
+      if (!src) plant[key] = null
+      else if (dst) for (const [k, v] of Object.entries(src)) dst[k] = (dst[k] ?? 0) + v
+    }
     plants.set(s.plantId, plant)
   }
   return [...plants.values()].map(({ departments, ...plant }) => ({ ...plant, place: `${departments} ${departments === 1 ? 'department' : 'departments'}` }))
@@ -67,8 +71,8 @@ const PARTS: Record<BaseGroup, { key: string; color: string }[]> = {
   ],
 }
 const LABELS: Record<BaseGroup, Record<string, string>> = { employmentType: EMPLOYMENT_TYPE, workforceCategory: WORKFORCE, joiningType: JOINING_TYPE, salesClassification: SALES_CLASSIFICATION }
-// gender opens nobody: Employee records has no gender filter, as it would show gender to roles without personal details
-const PARAM: Record<Group, PeopleFilter['param'] | null> = { employmentType: 'type', workforceCategory: 'workforce', joiningType: 'joining', salesClassification: 'sales', gender: null, grade: 'grade', designation: 'designation' }
+// gender and ageBand open nobody (personal details); tenure has no Employee records filter
+const PARAM: Record<Group, PeopleFilter['param'] | null> = { employmentType: 'type', workforceCategory: 'workforce', joiningType: 'joining', salesClassification: 'sales', gender: null, ageBand: null, tenure: null, grade: 'grade', designation: 'designation' }
 const PALETTE = ['bg-chart-3', 'bg-chart-4', 'bg-chart-1', 'bg-chart-2', 'bg-chart-5']
 const OTHER_COLOR = 'bg-muted-foreground/35'
 // the overview draws the board's biggest few values of a long list (grades, designations) and puts the rest in "Other"
@@ -83,6 +87,16 @@ function groupsOf(board: Board) {
     return { key: group.key, label: group.label, values, top: new Set(values.map((v) => v.key)) }
   })
   for (const b of board.breakdowns) {
+    if (b.key === 'tenure' || b.key === 'ageBand') {
+      // Preserve chronological band order without collapsing small cohorts into "Other"; keep missing DOB muted.
+      let colorIndex = 0
+      const values = b.values.map((v) => ({
+        ...v,
+        color: v.key === NONE ? OTHER_COLOR : PALETTE[colorIndex++ % PALETTE.length]!,
+      }))
+      groups.push({ key: b.key, label: b.label, values, top: new Set(values.map((v) => v.key)) })
+      continue
+    }
     const record: Record<string, number> = b.key === 'gender' ? (board.totals.gender ?? {}) : board.totals[b.key]
     const biggest = [...b.values].sort((x, y) => (record[y.key] ?? 0) - (record[x.key] ?? 0)).slice(0, b.values.length > SHOWN + 1 ? SHOWN : SHOWN + 1)
     const colorOf = new Map(biggest.map((v, i) => [v.key, PALETTE[i % PALETTE.length]!]))
@@ -92,7 +106,7 @@ function groupsOf(board: Board) {
   return groups
 }
 type BoardGroup = ReturnType<typeof groupsOf>[number]
-const recordOf = (group: Group, counts: Counts) => (group === 'gender' ? counts.gender : counts[group])
+const recordOf = (group: Group, counts: Counts): Record<string, number> | null => counts[group]
 const linkable = (group: Group, key: string) => PARAM[group] !== null && (key !== NONE || group === 'salesClassification')
 
 const count = (n: number) => n.toLocaleString('en-IN')
@@ -234,7 +248,7 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
             <span><CountLink value={totals.left} href={movementHref?.(null, 'LEAVER')} label="Left this month: view them" className={tone.muted} /> left</span>
           </p>
         </div>
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 lg:gap-x-8 lg:gap-y-6">
+        <div className={groupGridClass(groups.length)}>
         {groups.map((group, index) => {
           const parts = partsOf(group, totals)
           return (

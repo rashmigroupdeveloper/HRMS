@@ -44,7 +44,7 @@ export async function getChangeablePerson(viewer: CurrentUser, employeeCode: str
   return person
 }
 
-export type PeopleFilter = { scope: 'DIRECT' | 'TEAM' | 'DEPARTMENT' | 'ALL'; companyIds?: number[]; departmentIds?: number[]; search?: string }
+export type PeopleFilter = { scope: 'DIRECT' | 'TEAM' | 'DEPARTMENT' | 'ALL'; salesGroup?: 'SALES' | 'NON_SALES' | 'NONE'; companyIds?: number[]; departmentIds?: number[]; search?: string }
 
 // The employees a list shows, employed at some point from..to: the viewer's reporting tree (TEAM), the employees whose HOD
 // they are (DEPARTMENT), or everyone in their Leave View data access (ALL)
@@ -63,6 +63,7 @@ export async function peopleInScope(viewer: CurrentUser, filter: PeopleFilter, f
     // everyone: the viewer's Leave View data access; the team / department: the relationship, with the ids
     scope: filter.scope === 'ALL' ? scopeOf(viewer, 'LEAVE', 'READ') : SYSTEM_SCOPE,
     ids,
+    salesGroup: filter.salesGroup,
     companyIds: filter.companyIds,
     departmentIds: filter.departmentIds,
     search: filter.search,

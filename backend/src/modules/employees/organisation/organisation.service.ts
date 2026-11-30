@@ -3,18 +3,19 @@ import type { EmploymentType, Gender, JoiningType, WorkforceCategory, SalesClass
 import { reportFile, reportSheet, type ReportField } from '#core/excel/report'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { companiesService, designationsService, gradesService, plantsService } from '#modules/organization'
-import { formatDate, today } from '#shared/utils/dates'
+import { formatDate, today, yearsOld } from '#shared/utils/dates'
 import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
 import { EMPLOYMENT_TYPE_LABEL, GENDER_LABEL, JOINING_TYPE_LABEL, WORKFORCE_LABEL, SALES_CLASSIFICATION_LABEL, type organisationBoardInput } from '../employees.schema.js'
 import * as employeesRepository from '../employees.repository.js'
 
 // Organisation board (the user, 2026-11-28). Counts of people working now (active and on notice), classified by the
-// employment type, workforce and joining type stored on the employee, and by grade and designation (the user,
-// 2026-11-28). Gender too, only where the active role has Employee · Personal details View as well as Employee
-// directory View (seesPart's rule, by place): a row partly outside it shows no gender at all (null), never a partial
-// count, and an HOD's relationship alone shows none. Master Control uses these same active-role/relationship rules
-// (the user, 2026-11-30); its technical capability never widens HR access. No salary, and no names.
+// employment type, workforce, joining type, sales classification and tenure stored on the employee, and by grade and
+// designation (the user, 2026-11-28). Gender and age band too, only where the active role has Employee · Personal details
+// View as well as Employee directory View (seesPart's rule, by place): a row partly outside it shows neither at all
+// (null), never a partial count, and an HOD's relationship alone shows neither. Master Control uses these same
+// active-role/relationship rules (the user, 2026-11-30); its technical capability never widens HR access. No salary,
+// no birth dates, and no names.
 //
 // Company cards when the active role's Employee directory & job View, or its Payroll View, covers at least one whole
 // company (a Super Admin covers every company). Opening a company lists its departments. Otherwise department cards:
@@ -24,10 +25,45 @@ const EMPLOYMENT = ['PERMANENT', 'CONTRACT', 'TRAINEE', 'CONSULTANT', 'APPRENTIC
 const WORKFORCE = ['WHITE_COLLAR', 'BLUE_COLLAR'] as const satisfies readonly WorkforceCategory[]
 const JOINING = ['REGULAR', 'CONSULTANT_INTERN', 'OVERSEAS'] as const satisfies readonly JoiningType[]
 const GENDERS = ['MALE', 'FEMALE', 'TRANSGENDER'] as const satisfies readonly Gender[]
-// the key of "not recorded" (no gender / grade / designation on the record)
+const TENURE_BANDS = [
+  { key: 'LT_1Y', label: '< 1 yr' },
+  { key: 'Y1_3', label: '1–3 yrs' },
+  { key: 'Y3_5', label: '3–5 yrs' },
+  { key: 'Y5_10', label: '5–10 yrs' },
+  { key: 'Y10_PLUS', label: '10+ yrs' },
+] as const
+const AGE_BANDS = [
+  { key: 'UNDER_25', label: 'Under 25' },
+  { key: 'A25_34', label: '25–34' },
+  { key: 'A35_44', label: '35–44' },
+  { key: 'A45_54', label: '45–54' },
+  { key: 'A55_PLUS', label: '55+' },
+] as const
+// the key of "not recorded" (no gender / date of birth / grade / designation on the record)
 const NONE = 'NONE'
 const NONE_LABEL = 'Not recorded'
 type GenderKey = (typeof GENDERS)[number] | typeof NONE
+type TenureKey = (typeof TENURE_BANDS)[number]['key']
+type AgeBandKey = (typeof AGE_BANDS)[number]['key'] | typeof NONE
+
+function tenureBandOf(joined: Date, on: Date): TenureKey {
+  const years = yearsOld(joined, on)
+  if (years < 1) return 'LT_1Y'
+  if (years < 3) return 'Y1_3'
+  if (years < 5) return 'Y3_5'
+  if (years < 10) return 'Y5_10'
+  return 'Y10_PLUS'
+}
+
+function ageBandOf(birth: Date | null, on: Date): AgeBandKey {
+  if (!birth) return NONE
+  const age = yearsOld(birth, on)
+  if (age < 25) return 'UNDER_25'
+  if (age < 35) return 'A25_34'
+  if (age < 45) return 'A35_44'
+  if (age < 55) return 'A45_54'
+  return 'A55_PLUS'
+}
 
 type Counts = {
   headcount: number
@@ -40,15 +76,17 @@ type Counts = {
   workforceCategory: Record<(typeof WORKFORCE)[number], number>
   joiningType: Record<(typeof JOINING)[number], number>
   salesClassification: Record<SalesClassification | 'NONE', number>
+  tenure: Record<TenureKey, number>
   // null: not shown here (the role does not see personal details of everyone in this row)
   gender: Record<GenderKey, number> | null
+  ageBand: Record<AgeBandKey, number> | null
   // by grade / designation id, NONE = not recorded
   grade: Record<string, number>
   designation: Record<string, number>
 }
 
 // the extra classifications this board shows, each value with its label (in display order)
-export type Breakdown = { key: 'gender' | 'grade' | 'designation'; label: string; values: { key: string; label: string }[] }
+export type Breakdown = { key: 'gender' | 'ageBand' | 'tenure' | 'grade' | 'designation'; label: string; values: { key: string; label: string }[] }
 
 export type OrganisationSlice = Counts & {
   companyId: number
@@ -69,7 +107,7 @@ export type OrganisationBoard = {
   breakdowns: Breakdown[]
 }
 
-const blank = (withGender: boolean): Counts => ({
+const blank = (withPersonal: boolean): Counts => ({
   headcount: 0,
   active: 0,
   onNotice: 0,
@@ -79,7 +117,9 @@ const blank = (withGender: boolean): Counts => ({
   workforceCategory: { WHITE_COLLAR: 0, BLUE_COLLAR: 0 },
   joiningType: { REGULAR: 0, CONSULTANT_INTERN: 0, OVERSEAS: 0 },
   salesClassification: { SALES: 0, NON_SALES: 0, NONE: 0 },
-  gender: withGender ? { MALE: 0, FEMALE: 0, TRANSGENDER: 0, NONE: 0 } : null,
+  tenure: { LT_1Y: 0, Y1_3: 0, Y3_5: 0, Y5_10: 0, Y10_PLUS: 0 },
+  gender: withPersonal ? { MALE: 0, FEMALE: 0, TRANSGENDER: 0, NONE: 0 } : null,
+  ageBand: withPersonal ? { UNDER_25: 0, A25_34: 0, A35_44: 0, A45_54: 0, A55_PLUS: 0, NONE: 0 } : null,
   grade: {},
   designation: {},
 })
@@ -93,8 +133,8 @@ function periodOf(now = new Date()) {
 }
 const emptyBoard = (): OrganisationBoard => ({ level: 'NONE', company: null, slices: [], totals: blank(false), period: periodOf(), breakdowns: [] })
 const notFound = (id: number) => new ORPCError('NOT_FOUND', { message: `No company found with id ${id}` })
-const totalsOf = (slices: OrganisationSlice[], withGender: boolean): Counts => {
-  const totals = blank(withGender)
+const totalsOf = (slices: OrganisationSlice[], withPersonal: boolean): Counts => {
+  const totals = blank(withPersonal)
   for (const slice of slices) {
     totals.headcount += slice.headcount
     totals.active += slice.active
@@ -105,8 +145,11 @@ const totalsOf = (slices: OrganisationSlice[], withGender: boolean): Counts => {
     for (const key of WORKFORCE) totals.workforceCategory[key] += slice.workforceCategory[key]
     for (const key of JOINING) totals.joiningType[key] += slice.joiningType[key]
     for (const key of ['SALES', 'NON_SALES', 'NONE'] as const) totals.salesClassification[key] += slice.salesClassification[key]
+    for (const b of TENURE_BANDS) totals.tenure[b.key] += slice.tenure[b.key]
     if (!slice.gender) totals.gender = null
     else if (totals.gender) for (const key of [...GENDERS, NONE] as const) totals.gender[key] += slice.gender[key]
+    if (!slice.ageBand) totals.ageBand = null
+    else if (totals.ageBand) for (const key of [...AGE_BANDS.map((b) => b.key), NONE] as const) totals.ageBand[key] += slice.ageBand[key]
     for (const [key, n] of Object.entries(slice.grade)) addTo(totals.grade, key, n)
     for (const [key, n] of Object.entries(slice.designation)) addTo(totals.designation, key, n)
   }
@@ -129,7 +172,11 @@ async function scopeTouches(scope: DataScope, companyId: number) {
 }
 
 type Row = Awaited<ReturnType<typeof employeesRepository.countOrganisation>>[number]
-function add(bucket: Counts, row: Row, seesGender: (row: Row) => boolean) {
+type TenureRow = Awaited<ReturnType<typeof employeesRepository.countOrganisationTenure>>[number]
+type AgeRow = Awaited<ReturnType<typeof employeesRepository.countOrganisationAge>>[number]
+type PlaceRow = { companyId: number; plantId: number | null; departmentId: number | null }
+
+function add(bucket: Counts, row: Row, seesPersonal: (row: PlaceRow) => boolean) {
   if (row.status !== 'ACTIVE' && row.status !== 'ON_NOTICE') return
   const n = row._count._all
   bucket.headcount += n
@@ -139,22 +186,30 @@ function add(bucket: Counts, row: Row, seesGender: (row: Row) => boolean) {
   bucket.workforceCategory[row.workforceCategory] += n
   bucket.joiningType[row.joiningType] += n
   bucket.salesClassification[row.salesClassification ?? 'NONE'] += n
-  if (!seesGender(row)) bucket.gender = null
+  if (!seesPersonal(row)) bucket.gender = null
   else if (bucket.gender) bucket.gender[row.gender ?? NONE] += n
   addTo(bucket.grade, row.gradeId === null ? NONE : String(row.gradeId), n)
   addTo(bucket.designation, row.designationId === null ? NONE : String(row.designationId), n)
 }
 
+function addAge(bucket: Counts, row: AgeRow, on: Date, seesPersonal: (row: PlaceRow) => boolean) {
+  if (row._count._all <= 0) return
+  if (!seesPersonal(row)) bucket.ageBand = null
+  else if (bucket.ageBand) bucket.ageBand[ageBandOf(row.dateOfBirth, on)] += row._count._all
+}
+
 type Link = Awaited<ReturnType<typeof plantsService.listAllPlantDepartments>>[number]
 type JobLists = { grades: { id: number; code: string; name: string }[]; designations: { id: number; name: string }[] }
 
-// Gender's values always (zeros too); grades by seniority and designations biggest first, only those someone holds, then
-// "not recorded" when someone has none
-function breakdownsOf(totals: Counts, withGender: boolean, job: JobLists | null): Breakdown[] {
+// Gender and ageBand values always when shown (zeros too); tenure always; grades by seniority and designations biggest
+// first, only those someone holds, then "not recorded" when someone has none. Order matches frontend `breakdownsFor`.
+function breakdownsOf(totals: Counts, withPersonal: boolean, job: JobLists | null): Breakdown[] {
   const list: Breakdown[] = []
-  if (withGender) {
+  if (withPersonal) {
     list.push({ key: 'gender', label: 'Gender', values: [...GENDERS.map((key) => ({ key, label: GENDER_LABEL[key] })), { key: NONE, label: NONE_LABEL }] })
+    list.push({ key: 'ageBand', label: 'Age band', values: [...AGE_BANDS, { key: NONE, label: NONE_LABEL }] })
   }
+  list.push({ key: 'tenure', label: 'Tenure', values: [...TENURE_BANDS] })
   if (!job) return list
   const held = (record: Record<string, number>, key: string) => (record[key] ?? 0) > 0
   const none = (record: Record<string, number>) => (held(record, NONE) ? [{ key: NONE, label: NONE_LABEL }] : [])
@@ -180,18 +235,20 @@ async function present(args: {
   company: { id: number; code: string; name: string } | null
   onlyCompanyIds: 'ALL' | number[] | null
   keepPostIds?: number[]
-  // whose gender the board may count (by the row's place); undefined = no gender at all
-  seesGender?: (place: { companyId: number; plantId: number; departmentId: number | null }) => boolean
+  // whose personal details (gender & ageBand) the board may count (by row's place); undefined = hidden everywhere
+  seesPersonal?: (place: { companyId: number; plantId: number; departmentId: number | null }) => boolean
   // grade and designation breakdowns follow the board’s workforce scope
   jobDetails: boolean
 }): Promise<OrganisationBoard> {
   const period = periodOf()
-  const withGender = args.seesGender !== undefined
-  const seesGender = (row: Row) => !!args.seesGender && row.plantId !== null && args.seesGender({ companyId: row.companyId, plantId: row.plantId, departmentId: row.departmentId })
-  const fresh = () => blank(withGender)
+  const withPersonal = args.seesPersonal !== undefined
+  const seesPersonal = (row: PlaceRow) => !!args.seesPersonal && row.plantId !== null && args.seesPersonal({ companyId: row.companyId, plantId: row.plantId, departmentId: row.departmentId })
+  const fresh = () => blank(withPersonal)
   const filter = { scope: args.scope, companyId: args.companyId, postIds: args.postIds, exceptId: args.exceptId, salesGroup: args.salesGroup }
-  const [rows, movements, companies, links, grades, designations] = await Promise.all([
+  const [rows, tenureRows, ageRows, movements, companies, links, grades, designations] = await Promise.all([
     employeesRepository.countOrganisation(filter),
+    employeesRepository.countOrganisationTenure(filter),
+    withPersonal ? employeesRepository.countOrganisationAge(filter) : ([] as AgeRow[]),
     employeesRepository.countOrganisationMovements({ ...filter, ...period }),
     companiesService.listCompanies(true),
     plantsService.listAllPlantDepartments(),
@@ -199,9 +256,23 @@ async function present(args: {
     args.jobDetails ? designationsService.listDesignations(true) : [],
   ])
   const finish = (slices: OrganisationSlice[]) => {
-    const totals = totalsOf(slices, withGender)
+    const totals = totalsOf(slices, withPersonal)
     if (!args.jobDetails) for (const slice of [...slices, totals]) Object.assign(slice, { grade: {}, designation: {} })
-    return { totals, breakdowns: breakdownsOf(totals, withGender, args.jobDetails ? { grades, designations } : null) }
+    return { totals, breakdowns: breakdownsOf(totals, withPersonal, args.jobDetails ? { grades, designations } : null) }
+  }
+  const fillBuckets = <K>(buckets: Map<K, Counts>, keyOf: (row: PlaceRow) => K, allowed?: (row: PlaceRow) => boolean) => {
+    const pick = (row: PlaceRow) => {
+      const k = keyOf(row)
+      const bucket = buckets.get(k) ?? fresh()
+      buckets.set(k, bucket)
+      return bucket
+    }
+    for (const row of rows) if (!allowed || allowed(row)) add(pick(row), row, seesPersonal)
+    for (const row of tenureRows as TenureRow[]) {
+      if (allowed && !allowed(row)) continue
+      pick(row).tenure[tenureBandOf(row.dateOfJoining, period.to)] += row._count._all
+    }
+    for (const row of ageRows) if (!allowed || allowed(row)) addAge(pick(row), row, period.to, seesPersonal)
   }
   // joiners and leavers into the buckets, by the same key as the headcount
   type Moved = (typeof movements.joined)[number]
@@ -221,12 +292,7 @@ async function present(args: {
   if (args.level === 'COMPANY') {
     const allowed = args.onlyCompanyIds === 'ALL' || args.onlyCompanyIds === null ? null : new Set(args.onlyCompanyIds)
     const byCompany = new Map<number, Counts>()
-    for (const row of rows) {
-      if (allowed && !allowed.has(row.companyId)) continue
-      const bucket = byCompany.get(row.companyId) ?? fresh()
-      add(bucket, row, seesGender)
-      byCompany.set(row.companyId, bucket)
-    }
+    fillBuckets(byCompany, (row) => row.companyId, (row) => !allowed || allowed.has(row.companyId))
     addMovements(byCompany, (row) => row.companyId, (row) => !allowed || allowed.has(row.companyId))
     const shown = companies.filter((company) => (allowed ? allowed.has(company.id) : company.isActive || moved(byCompany.get(company.id))))
     const slices = shown
@@ -243,12 +309,7 @@ async function present(args: {
     return { level: 'COMPANY', company: null, slices, period, ...finish(slices) }
   }
   const byPlace = new Map<string, Counts>()
-  for (const row of rows) {
-    const key = `${row.plantId}:${row.departmentId}`
-    const bucket = byPlace.get(key) ?? fresh()
-    add(bucket, row, seesGender)
-    byPlace.set(key, bucket)
-  }
+  fillBuckets(byPlace, (row) => `${row.plantId}:${row.departmentId}`)
   addMovements(byPlace, (row) => `${row.plantId}:${row.departmentId}`)
   const showCompany = args.company === null
   const sliceOf = (link: Link, counts: Counts): OrganisationSlice => ({
@@ -289,10 +350,10 @@ export async function boardForViewer(viewer: CurrentUser, input: z.infer<typeof 
   const scope = combineScopes([people, payroll])
   const whole = wholeCompanies(scope)
   const personal = scopeOf(viewer, 'EMPLOYEE_PERSONAL_DETAILS', 'READ')
-  const seesGender = personal.slices === 'ALL' || personal.slices.length > 0
+  const seesPersonal = personal.slices === 'ALL' || personal.slices.length > 0
     ? (place: Parameters<typeof hasLevelAt>[2]) => hasLevelAt(viewer, 'EMPLOYEES', place, 'READ') && hasLevelAt(viewer, 'EMPLOYEE_PERSONAL_DETAILS', place, 'READ')
     : undefined
-  const shows = { seesGender, jobDetails: true, salesGroup: input.salesGroup }
+  const shows = { seesPersonal, jobDetails: true, salesGroup: input.salesGroup }
   const covers = (companyId: number) => whole === 'ALL' || whole.includes(companyId)
   if (input.scope === 'DEPARTMENT') {
     const posts = input.companyId === undefined ? postIds : await postsOfCompany(postIds, input.companyId)
@@ -367,11 +428,14 @@ export function boardFile(board: OrganisationBoard, details: { preparedBy: strin
     ...WORKFORCE.map((key) => ({ header: `Workforce - ${WORKFORCE_LABEL[key]}`, value: (r: Line) => r.workforceCategory[key] })),
     ...JOINING.map((key) => ({ header: `Joining - ${JOINING_TYPE_LABEL[key]}`, value: (r: Line) => r.joiningType[key] })),
     ...(['SALES', 'NON_SALES', 'NONE'] as const).map(key => ({ header: `Sales classification - ${SALES_CLASSIFICATION_LABEL[key]}`, value: (r: Line) => r.salesClassification[key] })),
-    // gender: "not shown" where the role does not see personal details of everyone in the row
+    // gender and ageBand: "not shown" where the role does not see personal details of everyone in the row
     ...board.breakdowns.flatMap((group) =>
       group.values.map((v) => ({
         header: `${group.label} - ${v.label}`,
-        value: (r: Line) => (group.key === 'gender' ? (r.gender ? r.gender[v.key as GenderKey] : 'not shown') : (r[group.key][v.key] ?? 0)),
+        value: (r: Line) => {
+          const rec = r[group.key] as Record<string, number> | null
+          return rec ? (rec[v.key] ?? 0) : 'not shown'
+        },
       })),
     ),
   ]

@@ -18,7 +18,7 @@ hard-coded Payroll Admin / HR Head role or Master business role.
   corrections cannot change a finalised register. Null snapshots remain explicitly unclassified.
 - Master uses its active role's scope for the same graphs and filtered exports. It grants no HR or Salary access.
 - Movement and employee count links preserve the Sales filter; movement, attendance (day board, muster, detail/exception
-  reports) and employee exports remain available for the filtered counts.
+  reports), leave (applications list, balances register) and employee exports remain available for the filtered counts.
 
 ## Useful graph/report review
 
@@ -118,8 +118,7 @@ The audit also found technical JSON in older review-export filter notes. Employe
 leave-balance, change-history and directory notes now use readable statuses, dates, scopes and placement names/codes;
 no permission or row-scope change accompanies that presentation fix. Technical audit record identifiers remain in
 change-history rows because they identify the record being investigated.
-Sales filtering in leave reports remains pending; movement and attendance (day board, muster, detail/exception reports and exports) Sales filtering is now implemented; do not label leave exports as Sales-only
-or link a Sales-only count to an unfiltered destination.
+Movement, attendance (day board, muster, detail/exception reports and exports) and leave (applications list, balances register and exports) Sales filtering are now implemented. Remaining non-report surfaces retain their existing filters and scopes.
 
 ## Export cancellation defect found and fixed
 

@@ -192,7 +192,7 @@ whole- and partial-company coverage, so narrower authorized departments are not 
 "Departments I head" uses current HOD appointments only and excludes the HOD, even with a broader active role.
 HODs also have `/ess/organisation-dashboard` and My department; their board/export stays appointment-only there.
 
-Classifications are employment, workforce, joining type, Sales / Non-sales, grade and designation; gender requires both Directory View
+Classifications are employment, workforce, joining type, Sales / Non-sales, tenure, grade and designation; gender and age band require both Directory View
 and Personal details View for every counted person in the row. The dashboard has an overview or full table and matching
 Excel export. Count links open Employee records/movement reports only when Directory View covers the complete slice;
 Payroll counts do not imply profile access. Department rows may be grouped by plant. Counts are current placement,
@@ -235,7 +235,7 @@ Family/nominee requests, scheduled report emails, additional imports and biometr
 
 ## Recorded joiners and leavers (2026-11-25)
 
-**People → Joiners & leavers** (`/employees?view=movements`) requires Employee directory & job View. Inclusive dates,
+**People → Joiners & leavers** (`/employees?view=movements`) and **People → Probation** (`/employees?view=probation`) require Employee directory & job View. Inclusive dates,
 joining/leaving type, name/code and company/plant/department filters stay in the URL. Company-wide and group-wide views
 follow the active role's permitted range; totals and full Excel exports share those filters and scope. One employee
 may have both events. Viewing/exporting above 20,000 matching events is refused rather than truncated.
@@ -553,7 +553,7 @@ Crextio reference's open numerals, warm surfaces, charcoal focus and round navig
 or invented performance figures. Desktop and phone loading layouts share the real labels and structure.
 
 
-Recorded movement and attendance reporting update (2026-11-30): joiners/leavers list, totals and Excel as well as attendance day board, month muster, detail/exception reports and their exports now accept optional
+Recorded movement, attendance and leave reporting update (2026-11-30): joiners/leavers list, totals and Excel; attendance day board, month muster, detail/exception reports and exports; and leave applications list, balances register and exports now accept optional
 Sales / Non-sales / Not classified (`salesGroup`) within existing Employee Directory / Attendance / reporting-tree / HOD scopes.
 The classification is current, not historical; dashboard movement links preserve it. No Salary or personal-detail
 permission is implied. Those exports add the readable current classification column.

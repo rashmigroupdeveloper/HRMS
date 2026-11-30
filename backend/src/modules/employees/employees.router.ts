@@ -1,4 +1,5 @@
 import { movementsRouter } from './movements/movements.router.js'
+import { probationRouter } from './probation/probation.router.js'
 import { accessAllProcedure, accessProcedure, authedProcedure } from '#core/rpc/procedures'
 import { employeeDocumentsRouter } from './documents/documents.router.js'
 import {
@@ -75,6 +76,7 @@ export const employeesRouter = {
   jobHistory: jobHistoryRouter,
   imports: employeeImportsRouter,
   movements: movementsRouter,
+  probation: probationRouter,
   // HR edits the employee's records (the joining form's sections) after joining
   form: employeeFormRouter,
   // HOD posts and appointments, the employees' HOD, the gap list and an HOD's "My department" (BACKLOG 3e)

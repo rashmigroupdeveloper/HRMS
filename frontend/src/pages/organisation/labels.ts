@@ -29,6 +29,12 @@ export const CLASS_GROUPS = [
 ] as const
 // the extra groups the server adds (`breakdowns`), as the skeleton draws them - change together with breakdownsOf in
 // backend/src/modules/employees/organisation/organisation.service.ts
-export const BREAKDOWN_LABELS = { gender: 'Gender', grade: 'Grade', designation: 'Designation' } as const
-// the groups a role's board will have: gender needs Employee · Personal details View
-export const breakdownsFor = (personal: boolean) => (personal ? (['gender', 'grade', 'designation'] as const) : (['grade', 'designation'] as const))
+export const BREAKDOWN_LABELS = { gender: 'Gender', ageBand: 'Age band', tenure: 'Tenure', grade: 'Grade', designation: 'Designation' } as const
+// the groups a role's board will have: gender and age band need Employee · Personal details View
+export const breakdownsFor = (personal: boolean) =>
+  (personal ? ['gender', 'ageBand', 'tenure', 'grade', 'designation'] : ['tenure', 'grade', 'designation']) as readonly (keyof typeof BREAKDOWN_LABELS)[]
+// Avoid an orphan 9th card on wide viewports when all 9 groups are shown; keep 4 cols when 7 groups fit in 2 rows.
+export const groupGridClass = (count: number) =>
+  count % 3 === 0
+    ? 'grid gap-5 sm:grid-cols-2 lg:grid-cols-3 lg:gap-x-8 lg:gap-y-6'
+    : 'grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 lg:gap-x-8 lg:gap-y-6'

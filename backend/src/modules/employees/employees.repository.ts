@@ -1176,26 +1176,51 @@ export function findDirectoryEntry(where: { employeeCode: string } | { id: numbe
   return db.employee.findFirst({ where: { ...where, status: { not: 'EXITED' } }, select: colleagueSelect })
 }
 
-// Headcount of people working now, by place and classification (gender, grade and designation too - the service shows
-// gender only where the viewer sees personal details).
+// Headcount of people working now, by place and classification (gender, age band, grade, designation and tenure too -
+// the service shows gender and age band only where the viewer sees personal details).
 // data access: `scope` is required (scopeWhere). `postIds`, when set, also includes employees on those HOD posts —
 // the service passes only the caller's own current posts (the HOD relationship, section 8 rule 7). `exceptId` drops
 // the HOD from that posts-only count, matching My department.
 export type OrganisationCountFilter = { scope: DataScope; companyId?: number | undefined; postIds?: number[] | undefined; exceptId?: number | undefined; salesGroup?: SalesClassification | 'NONE' | undefined }
-export function countOrganisation(filter: OrganisationCountFilter, db: DbClient = prisma) {
+
+function organisationWhere(filter: OrganisationCountFilter): Prisma.EmployeeWhereInput {
   const posts = filter.postIds?.length ? { hodPostId: { in: filter.postIds } } : null
   const coverage = !posts || filter.scope.slices === 'ALL' ? scopeWhere(filter.scope) : { OR: [scopeWhere(filter.scope), posts] }
+  return {
+    AND: [
+      coverage,
+      ...(filter.salesGroup ? [{ salesClassification: filter.salesGroup === 'NONE' ? null : filter.salesGroup }] : []),
+      { status: { in: ['ACTIVE', 'ON_NOTICE'] } },
+      ...(filter.companyId !== undefined ? [{ companyId: filter.companyId }] : []),
+      ...(filter.exceptId !== undefined ? [{ id: { not: filter.exceptId } }] : []),
+    ],
+  }
+}
+
+export function countOrganisation(filter: OrganisationCountFilter, db: DbClient = prisma) {
   return db.employee.groupBy({
     by: ['companyId', 'plantId', 'departmentId', 'status', 'employmentType', 'workforceCategory', 'joiningType', 'gender', 'gradeId', 'designationId', 'salesClassification'],
-    where: {
-      AND: [
-        coverage,
-        ...(filter.salesGroup ? [{ salesClassification: filter.salesGroup === 'NONE' ? null : filter.salesGroup }] : []),
-        { status: { in: ['ACTIVE', 'ON_NOTICE'] } },
-        ...(filter.companyId !== undefined ? [{ companyId: filter.companyId }] : []),
-        ...(filter.exceptId !== undefined ? [{ id: { not: filter.exceptId } }] : []),
-      ],
-    },
+    where: organisationWhere(filter),
+    _count: { _all: true },
+  })
+}
+
+// Tenure distribution for working employees (counts by placement and joining date, no names/DOBs).
+// data access: as countOrganisation - requires `scope` via OrganisationCountFilter.
+export function countOrganisationTenure(filter: OrganisationCountFilter, db: DbClient = prisma) {
+  return db.employee.groupBy({
+    by: ['companyId', 'plantId', 'departmentId', 'dateOfJoining'],
+    where: organisationWhere(filter),
+    _count: { _all: true },
+  })
+}
+
+// Age-band distribution for working employees (called only when the active role has personal-details access).
+// data access: as countOrganisation - requires `scope` via OrganisationCountFilter.
+export function countOrganisationAge(filter: OrganisationCountFilter, db: DbClient = prisma) {
+  return db.employee.groupBy({
+    by: ['companyId', 'plantId', 'departmentId', 'dateOfBirth'],
+    where: organisationWhere(filter),
     _count: { _all: true },
   })
 }

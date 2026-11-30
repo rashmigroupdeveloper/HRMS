@@ -139,8 +139,9 @@ describe('organisation board', () => {
 
     const directory = userWith(colleague, [{ access: { EMPLOYEES: 'READ' }, rows: [row(companyA, null, null)] }])
     const plain = await employeesService.organisationBoard(directory, {})
-    expect(plain.breakdowns.map((b) => b.key)).toEqual(['grade', 'designation'])
+    expect(plain.breakdowns.map((b) => b.key)).toEqual(['tenure', 'grade', 'designation'])
     expect(plain.slices[0]!.gender).toBeNull()
+    expect(plain.slices[0]!.ageBand).toBeNull()
     expect(plain.slices[0]!.grade[String(grade.id)]).toBe(1)
     expect(plain.slices[0]!.designation[String(designation.id)]).toBe(1)
     expect(plain.breakdowns.find((b) => b.key === 'grade')?.values.map((v) => v.key)).toContain(String(grade.id))
@@ -149,7 +150,7 @@ describe('organisation board', () => {
 
     const personal = userWith(colleague, [{ access: { EMPLOYEES: 'READ', EMPLOYEE_PERSONAL_DETAILS: 'READ' }, rows: [row(companyA, null, null)] }])
     const full = await employeesService.organisationBoard(personal, {})
-    expect(full.breakdowns.map((b) => b.key)).toEqual(['gender', 'grade', 'designation'])
+    expect(full.breakdowns.map((b) => b.key)).toEqual(['gender', 'ageBand', 'tenure', 'grade', 'designation'])
     expect(full.slices[0]!.gender).toMatchObject({ FEMALE: 1, MALE: 0 })
     expect(full.totals.gender?.FEMALE).toBe(1)
 
@@ -159,12 +160,15 @@ describe('organisation board', () => {
       { access: { EMPLOYEES: 'READ', EMPLOYEE_PERSONAL_DETAILS: 'READ' }, rows: [row(companyA, plantA, dept1)] },
     ])
     expect((await employeesService.organisationBoard(mixed, {})).slices[0]!.gender).toBeNull()
+    expect((await employeesService.organisationBoard(mixed, {})).slices[0]!.ageBand).toBeNull()
     const departments = await employeesService.organisationBoard(mixed, { companyId: companyA })
     expect(departments.slices.find((s) => s.departmentId === dept1)?.gender?.FEMALE).toBe(1)
     expect(departments.slices.find((s) => s.departmentId === dept2)?.gender).toBeNull()
+    expect(departments.slices.find((s) => s.departmentId === dept2)?.ageBand).toBeNull()
     expect(departments.totals.gender).toBeNull()
+    expect(departments.totals.ageBand).toBeNull()
 
-    expect((await employeesService.organisationBoard(userWith(hod, []), {})).breakdowns.map((b) => b.key)).toEqual(['grade', 'designation'])
+    expect((await employeesService.organisationBoard(userWith(hod, []), {})).breakdowns.map((b) => b.key)).toEqual(['tenure', 'grade', 'designation'])
 
   })
 
@@ -239,6 +243,107 @@ describe('organisation board', () => {
     const unrelatedPlant = await createPlant(unrelated.id)
     await createEmployee({ companyId: unrelated.id, plantId: unrelatedPlant.id })
     await expect(employeesService.organisationBoard(departmentOnly, { companyId: unrelated.id })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+  })
+
+  it('groups tenure for every workforce viewer and gates age bands behind Personal details access', async () => {
+    const co = await createCompany()
+    const pl = await createPlant(co.id)
+    const d1 = await createDepartment()
+    const d2 = await createDepartment()
+    await plantsService.addPlantDepartments(pl.id, [d1.id, d2.id], SYSTEM_ACTOR)
+
+    const ref = today()
+    const yearsAgo = (years: number, deltaDays = 0) =>
+      new Date(Date.UTC(ref.getUTCFullYear() - years, ref.getUTCMonth(), ref.getUTCDate() + deltaDays))
+
+    const d1Staff = [
+      { join: yearsAgo(0, -180), birth: yearsAgo(23), sales: 'SALES' as const },
+      { join: yearsAgo(1, 1), birth: yearsAgo(25, 1), sales: 'SALES' as const }, // < 1 yr & 24 yrs (day before 25th birthday)
+      { join: yearsAgo(1, 0), birth: yearsAgo(25, 0), sales: 'NON_SALES' as const }, // exact 1 yr & exact 25th birthday
+      { join: yearsAgo(4), birth: yearsAgo(40), sales: 'NON_SALES' as const },
+      { join: yearsAgo(7), birth: yearsAgo(50), sales: null },
+      { join: yearsAgo(11), birth: yearsAgo(56), sales: 'SALES' as const },
+    ]
+    for (const spec of d1Staff) {
+      const emp = await createEmployee({ companyId: co.id, plantId: pl.id, departmentId: d1.id })
+      await prisma.employee.update({
+        where: { id: emp.id },
+        data: { dateOfJoining: spec.join, dateOfBirth: spec.birth, salesClassification: spec.sales },
+      })
+    }
+    const d2Emp = await createEmployee({ companyId: co.id, plantId: pl.id, departmentId: d2.id })
+    await prisma.employee.update({
+      where: { id: d2Emp.id },
+      data: { dateOfJoining: yearsAgo(3), dateOfBirth: null, salesClassification: 'NON_SALES' },
+    })
+    // exited employee must not count
+    const exited = await createEmployee({ companyId: co.id, plantId: pl.id, departmentId: d1.id })
+    await prisma.employee.update({
+      where: { id: exited.id },
+      data: { status: 'EXITED', dateOfJoining: yearsAgo(12), dateOfBirth: yearsAgo(58), dateOfLeaving: yearsAgo(0, -10) },
+    })
+
+    const noPersonal = userWith(d2Emp, [{ access: { EMPLOYEES: 'READ' }, rows: [row(co.id, null, null)] }])
+    const plain = await employeesService.organisationBoard(noPersonal, {})
+    expect(plain.breakdowns.map((b) => b.key)).toEqual(['tenure', 'grade', 'designation'])
+    expect(plain.slices[0]!.tenure).toEqual({ LT_1Y: 2, Y1_3: 1, Y3_5: 2, Y5_10: 1, Y10_PLUS: 1 })
+    expect(plain.slices[0]!.ageBand).toBeNull()
+    expect(plain.totals.ageBand).toBeNull()
+
+    const withPersonal = userWith(d2Emp, [{ access: { EMPLOYEES: 'READ', EMPLOYEE_PERSONAL_DETAILS: 'READ' }, rows: [row(co.id, null, null)] }])
+    const full = await employeesService.organisationBoard(withPersonal, {})
+    expect(full.breakdowns.map((b) => b.key)).toEqual(['gender', 'ageBand', 'tenure', 'grade', 'designation'])
+    expect(full.slices[0]!.ageBand).toEqual({ UNDER_25: 2, A25_34: 1, A35_44: 1, A45_54: 1, A55_PLUS: 1, NONE: 1 })
+    expect(full.totals.ageBand).toEqual({ UNDER_25: 2, A25_34: 1, A35_44: 1, A45_54: 1, A55_PLUS: 1, NONE: 1 })
+
+    const salesOnly = await employeesService.organisationBoard(withPersonal, { salesGroup: 'SALES' })
+    expect(salesOnly.totals.headcount).toBe(3)
+    expect(salesOnly.totals.tenure).toEqual({ LT_1Y: 2, Y1_3: 0, Y3_5: 0, Y5_10: 0, Y10_PLUS: 1 })
+    expect(salesOnly.totals.ageBand).toEqual({ UNDER_25: 2, A25_34: 0, A35_44: 0, A45_54: 0, A55_PLUS: 1, NONE: 0 })
+
+    // Partial personal details (only d1): company overview suppresses ageBand; department drill hides d2 & totals
+    const partial = userWith(d2Emp, [
+      { access: { EMPLOYEES: 'READ' }, rows: [row(co.id, null, null)] },
+      { access: { EMPLOYEES: 'READ', EMPLOYEE_PERSONAL_DETAILS: 'READ' }, rows: [row(co.id, pl.id, d1.id)] },
+    ])
+    expect((await employeesService.organisationBoard(partial, {})).slices[0]!.ageBand).toBeNull()
+    const drill = await employeesService.organisationBoard(partial, { companyId: co.id })
+    expect(drill.slices.find((s) => s.departmentId === d1.id)?.ageBand).toEqual({ UNDER_25: 2, A25_34: 1, A35_44: 1, A45_54: 1, A55_PLUS: 1, NONE: 0 })
+    expect(drill.slices.find((s) => s.departmentId === d2.id)?.ageBand).toBeNull()
+    expect(drill.totals.ageBand).toBeNull()
+
+    // Excel export: tenure always present; age band omitted when no personal access, "not shown" for uncovered rows
+    const ExcelJS = (await import('exceljs')).default
+    const plainBook = new ExcelJS.Workbook()
+    await plainBook.xlsx.load(await (await employeesService.exportOrganisationBoard(noPersonal, {})).arrayBuffer())
+    const plainHeaders = plainBook.getWorksheet('Companies')!.getRow(1).values as string[]
+    expect(plainHeaders).toContain('Tenure - < 1 yr')
+    expect(plainHeaders).toContain('Tenure - 10+ yrs')
+    expect(plainHeaders.some((h) => String(h).startsWith('Age band -'))).toBe(false)
+
+    const partialBook = new ExcelJS.Workbook()
+    await partialBook.xlsx.load(await (await employeesService.exportOrganisationBoard(partial, { companyId: co.id })).arrayBuffer())
+    const deptSheet = partialBook.getWorksheet('Departments')!
+    const deptHeaders = deptSheet.getRow(1).values as string[]
+    const ageUnder25Col = deptHeaders.indexOf('Age band - Under 25')
+    const tenure10PlusCol = deptHeaders.indexOf('Tenure - 10+ yrs')
+    expect(ageUnder25Col).toBeGreaterThan(0)
+    expect(tenure10PlusCol).toBeGreaterThan(0)
+    const rowsByDept = new Map<string, number>()
+    deptSheet.eachRow((r, n) => {
+      if (n >= 2) rowsByDept.set(String(r.getCell(2).value), n)
+    })
+    expect(deptSheet.getRow(rowsByDept.get(d1.name)!).getCell(ageUnder25Col).value).toBe(2)
+    expect(deptSheet.getRow(rowsByDept.get(d2.name)!).getCell(ageUnder25Col).value).toBe('not shown')
+    expect(deptSheet.getRow(rowsByDept.get('Total')!).getCell(ageUnder25Col).value).toBe('not shown')
+    expect(deptSheet.getRow(rowsByDept.get('Total')!).getCell(tenure10PlusCol).value).toBe(1)
+
+    // HOD-only scope sees tenure (without self) and hides age bands
+    const boss = await createEmployee({ companyId: co.id, plantId: pl.id, departmentId: d2.id })
+    await hodsService.appointHod({ employeeCode: boss.employeeCode, postIds: [boss.hodPostId!] }, userWith(boss, [], { isSuperAdmin: true }))
+    const hodBoard = await employeesService.organisationBoard(userWith(boss, []), {})
+    expect(hodBoard.totals.tenure).toEqual({ LT_1Y: 0, Y1_3: 0, Y3_5: 1, Y5_10: 0, Y10_PLUS: 0 })
+    expect(hodBoard.totals.ageBand).toBeNull()
   })
 
 })

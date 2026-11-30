@@ -285,7 +285,7 @@ frontend/src/
   Operational responses exclude people records, mail recipients/content and raw errors. The Organisation tab
   (revised by the user, 2026-11-30) uses the active role's existing workforce permissions and current HOD relationship,
   exactly like `employees.organisationBoard` — never installation-wide access from the technical capability alone.
-  Classifications follow that board's permissions (gender requires Personal details as well as directory access).
+  Classifications follow that board's permissions (gender and age bands require Personal details as well as directory access).
   With no workforce scope or HOD appointment it returns NONE; no salary, names or employee records are exposed. Jobs are inspected, never
   arbitrarily rerun; backups, restore, maintenance writes and integration controls await their owning workflows.
 - **Data access - whose records (decided 2026-11-18, BACKLOG 3a).** Each role given to an employee has rows of company ->
@@ -581,7 +581,7 @@ your answer which rule the API follows.
 When you change an existing API, re-read its Scope line and keep it true.
 
 
-Recorded movement and attendance reporting update (2026-11-30): joiners/leavers list, totals and Excel as well as attendance day board, month muster, detail/exception reports and their exports now accept optional
-Sales / Non-sales / Not classified (`salesGroup`) within existing Employee Directory / Attendance / reporting-tree / HOD scopes.
+Recorded movement, attendance, leave, probation and workforce demographic update (2026-11-30): joiners/leavers list, totals and Excel; probation-due/confirmation report and Excel (`employees.probation.*`); organisation board tenure bands and `EMPLOYEE_PERSONAL_DETAILS`-gated age bands (`employees.organisationBoard` / `masterControl.organisation` + exports); attendance day board, month muster, detail/exception reports and exports; and leave applications list, balances register and exports now accept optional
+Sales / Non-sales / Not classified (`salesGroup`) within existing Employee Directory / Attendance / Leave / reporting-tree / HOD scopes.
 The classification is current, not historical; dashboard movement links preserve it. No Salary or personal-detail
 permission is implied. Those exports add the readable current classification column.

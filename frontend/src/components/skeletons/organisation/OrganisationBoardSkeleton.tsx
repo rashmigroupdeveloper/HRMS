@@ -2,7 +2,7 @@ import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react'
 import { ExportButton } from '@/components/ExportButton'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
-import { BOARD_CAPTION, BOARD_TITLE, BREAKDOWN_LABELS, CLASS_GROUPS, COLUMNS, COUNT_NOTE, DEPARTMENT_CAPTION, DRILL_CAPTION, ROW, SPLIT_LABEL, SUMMARY_LABEL, VIEWS, GROUPINGS, MONTH_LABEL } from '@/pages/organisation/labels'
+import { BOARD_CAPTION, BOARD_TITLE, BREAKDOWN_LABELS, CLASS_GROUPS, COLUMNS, COUNT_NOTE, DEPARTMENT_CAPTION, DRILL_CAPTION, groupGridClass, ROW, SPLIT_LABEL, SUMMARY_LABEL, VIEWS, GROUPINGS, MONTH_LABEL } from '@/pages/organisation/labels'
 
 // The organisation board while its counts load: the real titles, labels and the split switch; bars where the numbers,
 // names and splits go. `kind` matches the board this role will get. Change it with OrganisationBoard.
@@ -57,7 +57,7 @@ export function OrganisationBoardSkeleton({ kind, heading = 'h2', label = 'Loadi
             <span className="inline-flex items-center gap-1"><Skeleton className={cn('h-3.5 w-4 rounded', bar)} /> left</span>
           </p>
         </div>
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 lg:gap-x-8 lg:gap-y-6">
+        <div className={groupGridClass(groups.length)}>
         {groups.map((group, index) => (
           <div key={group.key} className={cn('min-w-0', index > 0 && 'max-sm:hidden')}>
             <p className={cn('text-xs', muted)}>{group.label}</p>

@@ -352,9 +352,8 @@ Compared with an employee-profile screen from another HR system (2026-11-14); th
   and joining type, as an overview or a full table, exported to Excel; each count opens those people on Employee records
   (with directory access). A company's departments can be grouped by plant; every row shows joiners and leavers this
   month (opening the Joiners & leavers report). Master Control follows the active role's same workforce scope (revised by the user, 2026-11-30), counts only. No
-  salary figures. Grade and designation splits too (2026-11-28, the user), and gender only where the role also has
-  Employee · Personal details View over everyone in the row (gender counts open nobody - Employee records has no gender
-  filter; Master Control follows the same classification permissions). Not yet: attrition rates and month-on-month trends (need agreed metric
+  salary figures. Tenure, grade and designation splits too (tenure added 2026-11-30), and gender and age band only where the role also has
+  Employee · Personal details View over everyone in the row (neither opens Employee records; Master Control follows the same classification permissions). Not yet: attrition rates and month-on-month trends (need agreed metric
   definitions, item below). An HOD-only viewer's counts open nothing in the role portal (their people are on My
   department in self-service).
 - **Still deferred:** broader HR workload trends, executive trends and device-health panels (they need the Kent
@@ -1307,8 +1306,8 @@ See items 3, 15 and 18.
 **Reference:** `backend/src/modules/reports/`, `audit/`, `feedback/`; home/executive/report screens.
 **Needs:** scoped source data and agreed metrics/recipients; avoid counting the same capability twice.
 
-- **PRESENT (2026-11-28):** organisation headcount by company and department, classified by employment type, workforce
-  and joining type (`employees.organisationBoard`, Master Control counts within active-role/HOD access). Historical trends stay deferred.
+- **PRESENT (2026-11-28, updated 2026-11-30):** organisation headcount by company and department, classified by employment type, workforce,
+  joining type, Sales / Non-sales, tenure, grade, designation, and (with Personal details access) gender and age band (`employees.organisationBoard`, Master Control counts within active-role/HOD access). Historical trends stay deferred.
 - **PRESENT (2026-11-24, selected by the user):** daily-work Home with decisions/request drill-down, own leave and
   attendance, recent requests, manager/HOD/Attendance View People today, scope selector and Reports & Excel links (item 16).
   Home separates employee, manager, HR joining-work/pre-joining and administration priorities using active capabilities.
@@ -1319,7 +1318,10 @@ See items 3, 15 and 18.
   are explicit. See API_TRACKER attendance.reports.* and docs/test-runs/2026-11-24-attendance-reports-home.md.
 - [ ] **Stage 2:** extend/reuse Team requests for regularization/OD reporting; no second request/message store.
 - **PRESENT (2026-11-25):** recorded joiner/leaver register and Excel, scoped to Employee directory & job View (item 32).
-- [ ] **Stage 3 remaining:** probation-due list from existing dates; full exit/review details wait for their owning workflows.
+- **PRESENT (2026-11-30):** Probation & confirmation report (`employees.probation.*`, People → Probation) from recorded
+  `probationEndDate` and `confirmationDate` with overdue/due-soon/later/confirmed/unset buckets, Sales filter, scope
+  isolation and Excel export; full evaluation workflow, reminders and confirmation salary switch still wait under item 31
+  ("Probation, confirmation and employee exit").
 - [ ] **DEFERRED with owning modules (Stage 4):** OT, absence-case, probation-outcome, complete attrition, asset,
   helpdesk, policy and claim reports/exports. Needs their approved business process/schema, not report-only tables.
 - [ ] **Still deferred (Stage 5 / item 16):** broader HR workload trends, payroll/leadership/device-health dashboards,
@@ -1524,7 +1526,7 @@ isolation, stale/replayed/concurrent requests, invalid rows/files, true Excel sc
 - Remaining analytics: historical headcount/attrition trends need dated as-of placement and a chosen denominator;
   overtime/cost comparisons need approved rules and reconciled payroll periods; recruitment funnel/time-to-fill needs
   requisition/vacancy data; budget vs actual needs approved budgets. Do not display invented trends or zeros for missing
-  facts. Movement Sales filtering and attendance Sales filtering (day board, muster, detail/exception reports and their exports) are now implemented; leave and other Sales filters remain pending; those reports currently
+  facts. Movement, attendance (day board, muster, detail/exception reports and their exports) and leave (applications list, balances register and their exports) Sales filtering are now implemented; other reports currently
   retain their existing filters and scopes and must be extended through their owning service when requested.
 - Export presentation: technical JSON filter notes were replaced with readable filters/names in employee records,
   candidate, job-change, leave-balance, change-history and directory exports. Existing row scope and sensitive-field

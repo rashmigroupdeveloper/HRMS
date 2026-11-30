@@ -5,7 +5,7 @@ import { sendMail } from '#core/mail/mailer'
 import { prisma, SYSTEM_ACTOR, type DbClient, type LeaveStatus } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { approvalsService } from '#modules/approvals'
-import { employeesService } from '#modules/employees'
+import { employeesSchemas, employeesService } from '#modules/employees'
 import { attendanceService } from '#modules/attendance'
 import { today } from '#shared/utils/dates'
 import { addDays, DAY_MS, dayKey, eachDay } from '#shared/utils/time'
@@ -173,7 +173,7 @@ async function toApplications(rows: applicationsRepository.ApplicationRow[]) {
     const cancelling = r.cancelApprovalRequestId ? (approvals.get(r.cancelApprovalRequestId) ?? null) : null
     return {
       id: r.id,
-      employee: { employeeCode: r.employee.employeeCode, name: fullName(r.employee) },
+      employee: { employeeCode: r.employee.employeeCode, name: fullName(r.employee), salesClassification: employeesSchemas.SALES_CLASSIFICATION_LABEL[r.employee.salesClassification ?? 'NONE'] },
       leaveType: r.leaveType,
       fromDate: r.fromDate,
       toDate: r.toDate,
@@ -540,6 +540,7 @@ function applicationSheet(rows: Awaited<ReturnType<typeof listMine>>) {
   return reportSheet('Applications', rows, [
     {header:'Employee code',text:true,value:r=>r.employee.employeeCode},
     {header:'Employee',value:r=>r.employee.name},
+    {header:'Sales classification (current)',width:26,value:r=>r.employee.salesClassification},
     {header:'Leave type',value:r=>r.leaveType.name},
     {header:'From',date:true,value:r=>r.fromDate},
     {header:'To',date:true,value:r=>r.toDate},
@@ -555,8 +556,8 @@ function applicationSheet(rows: Awaited<ReturnType<typeof listMine>>) {
 export async function exportApplications(viewer: CurrentUser, input: z.infer<typeof listInput>) {
   return reportFile([applicationSheet(await list(viewer,input))], {
     title:'Leave applications',preparedBy:`${viewer.name} (${viewer.employeeCode})`,
-    coverage:'Applications overlapping the selected dates within the same team, HOD department or Leave View data access as the page.',
-    filters:[{label:'Scope',value:input.scope},{label:'From',value:input.from.toISOString().slice(0,10)},
+    coverage:'Applications overlapping the selected dates within the same team, HOD department or Leave View data access as the page. Sales classification reflects the current employee record.',
+    filters:[{label:'Scope',value:input.scope},{label:'Sales classification (current)',value:input.salesGroup?employeesSchemas.SALES_CLASSIFICATION_LABEL[input.salesGroup]:'All employees'},{label:'From',value:input.from.toISOString().slice(0,10)},
       {label:'To',value:input.to.toISOString().slice(0,10)},{label:'Status',value:input.statuses?.join(', ')||'PENDING, APPROVED'},
       {label:'Search',value:input.search||'All'}],
   },'leave-applications')
