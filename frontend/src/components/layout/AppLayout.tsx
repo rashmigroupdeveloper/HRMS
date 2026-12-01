@@ -105,13 +105,14 @@ export function AppLayout() {
   // the set-up pages - under "More" on wide screens
   const moreItems: NavItem[] =
     portal === 'ess'
-      ? [...(team ? [{ to: '/ess/attendance-reports', label: 'Attendance reports', short: 'Reports' }] : []), ...(me.data?.canMasterControl ? [{ to: '/ess/master-control', label: 'Master Control' }] : [])]
+      ? [{ to: '/ess/exits', label: 'My resignation' }, ...(team ? [{ to: '/ess/attendance-reports', label: 'Attendance reports', short: 'Reports' }] : []), ...(me.data?.canMasterControl ? [{ to: '/ess/master-control', label: 'Master Control' }] : [])]
       : [
           ...(can('ATTENDANCE') || team ? [{ to: '/manage/attendance-reports', label: 'Attendance reports', short: 'Reports' }] : []),
           // the tasks given to me (Joining tasks), or all of them (Onboarding)
           ...(can('JOINING_TASKS') || can('ONBOARDING') || can('JOINING_TASK_TYPES') ? [{ to: '/manage/joining-tasks', label: 'Joining checklist', short: 'Checklist' }] : []),
           ...(can('ORGANIZATION') || can('HOD_APPOINTMENTS') ? [{ to: '/manage/organization', label: 'Organization' }] : []),
           ...(can('PAYROLL') ? [{ to: '/manage/payroll', label: 'Payroll' }] : []),
+          ...(can('EXIT_MANAGEMENT') ? [{ to: '/manage/exits', label: 'Exits & handovers', short: 'Exits' }] : []),
           // paying the approved runs (payroll stage 6 slice 2) - often finance's, apart from payroll
           ...(can('PAYROLL_PAYMENTS') ? [{ to: '/manage/salary-payments', label: 'Salary payments', short: 'Payments' }] : []),
           // what the approved runs must deposit to PF, ESIC, professional tax and LWF (payroll stage 6 slice 3)

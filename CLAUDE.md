@@ -437,11 +437,7 @@ frontend/src/
   (`seesSalaries` in `payroll/people/people.service.ts`) - Payroll alone shows the people, days and inputs but not the
   salaries; everyone on the company's rolls is in its run, consultants included (stage 7, the user 2026-11-29: except the
   leavers whose final settlement is in that month). The coding plan is in BACKLOG item 31.
-- **Employee document submissions (approved 2026-11-25):** an authenticated employee may upload only to their own
-  record without HR Edit access. Files start pending, cannot satisfy evidence checks until HR verifies them, and do
-  not replace a verified current copy while pending. Existing scoped HR management and sensitive-type access remain;
-  an employee never reviews their own submission. Family/nominee requests are approved in principle but wait for
-  their proposed schema/process (BACKLOG item 32); this exception does not allow direct profile editing.
+- **Employee document & family/nominee submissions (documents 2026-11-25; family/nominees 2026-12-01):** an authenticated employee may upload their own documents or submit family/nominee/Form F change requests (`employees.profileRequests.*` via `EmployeeProfileChangeRequest` and the `FAMILY_NOMINEE_CHANGE` approval workflow) without HR Edit access. Pending documents do not satisfy evidence checks until HR verifies them, and proposed family/nominee changes stay encrypted in the request snapshot with a canonical `beforeHash` guard (failing with `CONFLICT` if HR edited canonical records in between) so canonical rows only change inside the final approval transaction after revalidating marital, share and minor-guardian rules. One open request per employee/section; employees never self-approve or self-verify.
 - **Disconnected RPC responses (2026-11-30):** after a procedure completes, the shared handler discards its response
   body if the request AbortSignal is already aborted, before the Node adapter constructs a multipart producer. Never
   suppress process exceptions to hide cancelled export failures, or silently undo a completed authorized action.
@@ -581,7 +577,63 @@ your answer which rule the API follows.
 When you change an existing API, re-read its Scope line and keep it true.
 
 
-Recorded movement, attendance, leave, probation and workforce demographic update (2026-11-30): joiners/leavers list, totals and Excel; probation-due/confirmation report and Excel (`employees.probation.*`); organisation board tenure bands and `EMPLOYEE_PERSONAL_DETAILS`-gated age bands (`employees.organisationBoard` / `masterControl.organisation` + exports); attendance day board, month muster, detail/exception reports and exports; and leave applications list, balances register and exports now accept optional
+Recorded movement, attendance, leave, probation, payroll variance, document queue, ID/bank Excel import and workforce demographic update (2026-11-30): joiners/leavers list, totals and Excel; probation-due/confirmation report and Excel (`employees.probation.*`); organisation board tenure bands and `EMPLOYEE_PERSONAL_DETAILS`-gated age bands (`employees.organisationBoard` / `masterControl.organisation` + exports); month-over-month regular payroll variance and Excel (`payroll/variance/`, `payroll.variance.*` with whole-company Payroll + Salary gates for amounts/export); consolidated pending document submission queue (`employees.documents.queue`, **People → Documents**, intersecting Directory View + Documents View and preserving sensitive masking + non-self-review); encrypted ID/PF/ESIC/salary-bank columns in employee Excel import (`employees.imports.*` with per-row `EMPLOYEE_IDS_BANK` Edit, masked last-4 preservation, bank history retention and redacted errors); attendance day board, month muster, detail/exception reports and exports; and leave applications list, balances register and exports now accept optional
 Sales / Non-sales / Not classified (`salesGroup`) within existing Employee Directory / Attendance / Leave / reporting-tree / HOD scopes.
 The classification is current, not historical; dashboard movement links preserve it. No Salary or personal-detail
 permission is implied. Those exports add the readable current classification column.
+
+
+### Probation workflow foundation — approved 2026-11-30, stage 1
+
+The user approved ProbationReview, optional proposed salary-component lines, durable 30/14/7 reminder checkpoints,
+a separate scoped PROBATION_REVIEWS access area and the PROBATION_REVIEW approval kind/feature. Implemented as
+`prisma/schema/probation.prisma`: one employee/due-date cycle, manager/evaluation attribution, proposed outcome and
+effective/extension dates, optional explicit salary, approval and template links, application tracking. EmployeeLetter's
+unique optional review link prevents duplicate linked confirmation letters. Existing salary and letters are untouched.
+Reminder timestamps mean queued, not delivered. No guessed salary hike, automatic exit or existing-employee backfill.
+
+### Self-service family & nominee change requests — built 2026-12-01
+
+Added `ProfileChangeSection` (`FAMILY | NOMINEES`), `EmployeeProfileChangeRequest` (`employee-background.prisma`, partial
+unique index on open `(employee_id, section)`), `FAMILY_NOMINEE_CHANGE` approval kind/feature + default shared chain
+(`ACCESS: EMPLOYEE_PERSONAL_DETAILS`), and `employees/profile-requests/` (`employees.profileRequests.*`). Snapshots stay
+encrypted (`beforeSnapshotEncrypted`, `proposedSnapshotEncrypted`, `beforeHash` redacted in change history and hidden without
+`EMPLOYEE_PERSONAL_DETAILS`); diffs mask Aadhaar strictly to `aadhaarLast4`; canonical rows update only on final approval
+after verifying `beforeHash` matches and re-running marriage, Form F share/family and minor-guardian rules.
+
+This is a persistence/configuration foundation, NOT an operational workflow. The existing probation report is unchanged.
+Remaining in subsequent stages: scoped services and APIs, ESS manager evaluation, HR proposal/approval, effective-day
+salary/date application, reminder scheduling/recipient rules and retry behavior, automatic PDF letter issuance, and the
+review workspace with desktop/phone/loading/access/Excel verification. No workflow handler, scheduler or new review UI
+is claimed live merely because its enum/schema exists. The new permission/chain labels explicitly say implementation
+pending. No existing roles are granted this permission automatically.
+
+
+Exit workflow approval (2026-11-30): use recorded probation/confirmed appointment notice terms; unknown terms require
+an explicit authorized HR resolution, never a guessed zero/default. After the approved LWD ends (IST), close business
+access and HOD appointments independently of clearance/payment; retain restricted own-document/settlement access,
+without business roles. Master uses the active role's permissions. These policies are approved. Submission and approval are implemented below; scheduled closure and restricted former-employee access remain pending.
+
+Foundation stage adds SeparationCase, CompanyExitPolicy, ExitClearanceRule and ExitClearance, linked to the existing
+approval engine and PayrollSettlement. Clearance responsibilities are copied per case; policy edits do not rewrite
+existing checks. A partial unique index prevents concurrent open cases per employee. Notification timing remains
+disabled/unset until configured; no hard-coded clearance departments or staff roles. Exit management and resignation approval are active; Exit clearance decisions and notice waivers remain marked pending. Change-history values also require their owning exit/clearance access; probation
+proposal amounts require Salary access as well as Change history. The foundation migration changes no accounts, HOD appointments, employment status or settlement amounts.
+
+
+Exit stage 2 (2026-11-30): `/manage/exits` now provides a scoped case register, detail and matching Excel export;
+company clearance policy configuration requires Exit management View/Edit covering the whole company, never stitched
+partial rows. Roles are selected by Exit clearance Edit capability, not names. An active Super Admin can configure
+all companies; technical Master alone grants no business access, and its Exit policies shortcut requires the active
+role's Exit management View. Existing Roles & access and Approval rules configure grants and routing.
+
+`/ess/exits` provides own resignation history, a review-before-submit form and withdrawal while pending. Identity and
+filing date come from the session and IST clock. One open case per employee; active employment without an existing
+leaving date is required. Appointment notice is snapshotted using actual confirmation date, never the projected
+probation end. Unknown notice stays unresolved; another employee with scoped Exit management Edit records an explicit
+source/reason before approval. The shared approval engine owns decisions, withdrawal, routing, reminders and audit;
+rejected/withdrawn cases retain history. Approval saves the requested LWD as the approved case date. It does not yet
+change employment status/leaving date, HOD appointments, logins or settlement. Short notice cannot be approved through
+this flow until the separately approved waiver stage exists. Full notice uses calendar months, clamped at month end.
+Clearance responsibilities are copied at submission; later policy changes cannot rewrite them. Policy saves reject
+stale revisions. Reminder scheduling settings are not exposed as functioning controls before the scheduler exists.

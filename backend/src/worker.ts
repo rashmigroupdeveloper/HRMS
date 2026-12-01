@@ -1,3 +1,6 @@
+// Register resignation and family/nominee change handlers for approval retries/time limits in this process.
+import '#modules/separations'
+import { profileRequestsService } from '#modules/employees'
 import { prisma } from '#core/db/prisma'
 import { startScheduler } from '#core/jobs/scheduler'
 import { mailJobs } from '#core/mail/mailer'
@@ -10,6 +13,8 @@ import { joiningTasksJobs } from '#modules/joining-tasks'
 import { leaveJobs } from '#modules/leave'
 // (loading it also registers its approval handler - a pay run's approval time limits run here)
 import { payrollJobs } from '#modules/payroll'
+
+profileRequestsService.ensureFeatureRegistered()
 
 // The background worker (phase 5, 2026-11-16): runs every module's scheduled jobs (<module>.jobs.ts). A process of its
 // own next to the API (npm run worker); a second worker is harmless - each job runs once at a time.

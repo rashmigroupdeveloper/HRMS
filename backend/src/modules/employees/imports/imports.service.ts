@@ -1,5 +1,6 @@
 import { hasLevelAt, type Placement } from '#core/auth/scope'
-import { prisma } from '#core/db/prisma'
+import { decrypt, encrypt, fingerprint, last4 } from '#core/crypto/encryption'
+import { prisma, type BankAccountType, type DbClient, type IdentityDocumentType } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { readFirstSheet, writeWorkbook, type CellValue } from '#core/excel/workbook'
 import { companiesService, costCentersService, departmentsService, designationsService, gradesService, plantsService, positionsService, workLocationsService } from '#modules/organization'
@@ -8,17 +9,21 @@ import type { z } from 'zod'
 import * as employeesRepository from '../employees.repository.js'
 import {
   addEmployeeInput,
+  BANK_ACCOUNT_TYPE_LABEL,
+  bankAccountSchema,
   EMPLOYMENT_TYPE_LABEL,
   GENDER_LABEL,
+  identityDocumentSchema,
   JOINING_TYPE_LABEL,
   SALUTATION_LABEL,
   SALES_CLASSIFICATION_LABEL,
+  statutorySchema,
   updateEmployeeInput,
   WORKFORCE_LABEL,
 } from '../employees.schema.js'
 import * as employeesService from '../employees.service.js'
 import * as importsRepository from './imports.repository.js'
-import { IMPORT_COLUMNS, MAX_IMPORT_ROWS, type ImportColumnKey, type uploadImportInput } from './imports.schema.js'
+import { IMPORT_COLUMNS, MAX_IMPORT_ROWS, SENSITIVE_IMPORT_KEYS, type ImportColumnKey, type uploadImportInput } from './imports.schema.js'
 
 // Excel import of employees (EMPLOYEES WRITE; old HRMS bulk import, agreed 2026-11-16). A row with a new or empty code
 // adds an employee, checked with the "Add employee" rules; a row whose code is already used updates that employee - only
@@ -65,6 +70,7 @@ export async function importTemplate() {
     employmentType: Object.values(EMPLOYMENT_TYPE_LABEL),
     workforceCategory: Object.values(WORKFORCE_LABEL),
     salesClassification: [SALES_CLASSIFICATION_LABEL.SALES, SALES_CLASSIFICATION_LABEL.NON_SALES],
+    bankAccountType: Object.values(BANK_ACCOUNT_TYPE_LABEL),
   }
   const bytes = await writeWorkbook([
     {
@@ -100,19 +106,39 @@ export async function importTemplate() {
         { column: 'Rules', required: '', what: 'One row per employee. The file is saved only when every row is correct - fix the rows the check lists.' },
         { column: '', required: '', what: 'At least 18 years old on the date of joining (when the date of birth is given). Joining type, employment type and workforce default to Regular, Permanent and White collar.' },
         { column: '', required: '', what: 'Imported employees get no login - give logins on the Roles & access page.' },
+        { column: '', required: '', what: 'IDs, PF / ESIC and salary bank columns need Employee · IDs, bank & statutory Edit access. Empty cells keep saved values; masked numbers ending in the saved 4 digits (e.g. XXXX-XXXX-1234 or XXXX5678) keep existing numbers unchanged.' },
       ],
     },
   ])
   return new File([new Uint8Array(bytes)], 'employee-import-template.xlsx', { type: XLSX_TYPE })
 }
 
-type RowResult = { rowNumber: number; employeeCode: string | null; name: string; action: 'ADD' | 'UPDATE'; errors: string[] }
+type RowResult = { rowNumber: number; employeeCode: string | null; name: string; action: 'ADD' | 'UPDATE'; hasSensitive: boolean; errors: string[] }
 type AddInput = z.infer<typeof addEmployeeInput> & { employeeCode?: string | undefined }
 type UpdateInput = z.infer<typeof updateEmployeeInput>
+type ParsedIdentityWrite = { type: IdentityDocumentType; numberEncrypted: string; numberLast4: string; numberHash: string }
+type ParsedBankPlan = {
+  bankName: string
+  branch: string | null
+  accountHolderName: string
+  ifsc: string | null
+  accountType: BankAccountType
+  accountNumberEncrypted: string
+  accountNumberLast4: string
+  plainAccountNumber?: string
+}
+type SensitivePlan = {
+  hasSensitive: boolean
+  identities: ParsedIdentityWrite[]
+  identityHashes: { type: IdentityDocumentType; hash: string; label: string }[]
+  statutory: { uan?: string; pfNumber?: string; esicIpNumber?: string }
+  bank: ParsedBankPlan | null
+}
 type ParsedRow = {
   result: RowResult
   add: AddInput | null
   update: { id: number; changes: UpdateInput } | null
+  sensitive: SensitivePlan
   keys: { employeeCode?: string; workEmail?: string; reportingManagerCode?: string; functionalManagerCode?: string }
 }
 
@@ -150,20 +176,35 @@ export async function uploadImport({ file, save }: z.infer<typeof uploadImportIn
   // data access (2026-11-18): rows may only add or change employees inside the viewer's "Employee · Directory & job" Edit
   // range - an employee outside it is never changed or named
   const canPlace = (placement: Placement) => hasLevelAt(viewer, 'EMPLOYEES', placement, 'WRITE')
+  // IDs, PF / ESIC and salary bank columns need "Employee · IDs, bank & statutory" Edit covering each row's employee (BACKLOG item 18)
+  const canEditIds = (placement: Placement) => hasLevelAt(viewer, 'EMPLOYEE_IDS_BANK', placement, 'WRITE')
   // D7 (2026-11-20): a row changing an employee's job details needs "Approve job & salary changes" there
   const canChangeJob = (at: Placement[]) => employeesService.mayChangeJobDirectly(viewer, at)
-  const parsed = sheet.rows.map(({ rowNumber, values }) => parseRow(rowNumber, cellOf(values), masters, existing, canPlace, canChangeJob))
+  const parsed = sheet.rows.map(({ rowNumber, values }) => parseRow(rowNumber, cellOf(values), masters, existing, canPlace, canEditIds, canChangeJob))
 
   // checks across the file and against the database
   // (from what each row says, also on rows with other problems - every problem of a row is listed at once)
   const codes = parsed.flatMap((row) => (row.keys.employeeCode ? [row.keys.employeeCode] : []))
   const workEmails = parsed.flatMap((row) => (row.keys.workEmail ? [row.keys.workEmail] : []))
   const managerCodes = parsed.flatMap((row) => [row.keys.reportingManagerCode, row.keys.functionalManagerCode].filter((code) => code !== undefined))
-  const [usedEmails, managers] = await Promise.all([
+  const identityLookups = parsed.flatMap((row) => row.sensitive.identityHashes.map((h) => ({ type: h.type, hash: h.hash })))
+  const uanLookups = parsed.flatMap((row) => (row.sensitive.statutory.uan ? [row.sensitive.statutory.uan] : []))
+  const esicLookups = parsed.flatMap((row) => (row.sensitive.statutory.esicIpNumber ? [row.sensitive.statutory.esicIpNumber] : []))
+  const [usedEmails, managers, identityOwners, statutoryOwners] = await Promise.all([
     importsRepository.listUsedWorkEmails(workEmails),
     importsRepository.listManagersByCodes([...new Set(managerCodes)]),
+    importsRepository.findIdentityOwnersByHashes(identityLookups),
+    importsRepository.findStatutoryOwners(uanLookups, esicLookups),
   ])
   const fileCodes = new Set(codes)
+  const identityCount = new Map<string, number>()
+  const uanCount = new Map<string, number>()
+  const esicCount = new Map<string, number>()
+  for (const r of parsed) {
+    for (const h of r.sensitive.identityHashes) identityCount.set(`${h.type}:${h.hash}`, (identityCount.get(`${h.type}:${h.hash}`) ?? 0) + 1)
+    if (r.sensitive.statutory.uan) uanCount.set(r.sensitive.statutory.uan, (uanCount.get(r.sensitive.statutory.uan) ?? 0) + 1)
+    if (r.sensitive.statutory.esicIpNumber) esicCount.set(r.sensitive.statutory.esicIpNumber, (esicCount.get(r.sensitive.statutory.esicIpNumber) ?? 0) + 1)
+  }
   const managerOf = new Map(parsed.flatMap((row) => (row.keys.employeeCode && row.keys.reportingManagerCode ? [[row.keys.employeeCode, row.keys.reportingManagerCode] as const] : [])))
   for (const row of parsed) {
     const input = row.keys
@@ -183,6 +224,23 @@ export async function uploadImport({ file, save }: z.infer<typeof uploadImportIn
       // (an employee being updated may keep their own work e-mail)
       if (owner && owner !== input.employeeCode) err(`The work e-mail is already used by ${owner}`)
       if (workEmails.filter((e) => e === input.workEmail).length > 1) err('The work e-mail is on more than one row')
+    }
+    const rowEmpId = row.update?.id ?? (input.employeeCode ? existing.get(input.employeeCode)?.id : undefined)
+    for (const h of row.sensitive.identityHashes) {
+      const key = `${h.type}:${h.hash}`
+      if ((identityCount.get(key) ?? 0) > 1) err(`${h.label}: appears on more than one row in this file`)
+      const ownerId = identityOwners.get(key)
+      if (ownerId !== undefined && ownerId !== rowEmpId) err(`${h.label}: is already registered to another employee`)
+    }
+    if (row.sensitive.statutory.uan) {
+      if ((uanCount.get(row.sensitive.statutory.uan) ?? 0) > 1) err('UAN: appears on more than one row in this file')
+      const ownerId = statutoryOwners.uans.get(row.sensitive.statutory.uan)
+      if (ownerId !== undefined && ownerId !== rowEmpId) err('UAN: already belongs to another employee')
+    }
+    if (row.sensitive.statutory.esicIpNumber) {
+      if ((esicCount.get(row.sensitive.statutory.esicIpNumber) ?? 0) > 1) err('ESIC IP number: appears on more than one row in this file')
+      const ownerId = statutoryOwners.esics.get(row.sensitive.statutory.esicIpNumber)
+      if (ownerId !== undefined && ownerId !== rowEmpId) err('ESIC IP number: already belongs to another employee')
     }
     const managerCode = input.reportingManagerCode
     if (managerCode) {
@@ -219,8 +277,9 @@ export async function uploadImport({ file, save }: z.infer<typeof uploadImportIn
   const withErrors = rows.filter((row) => row.errors.length).length
   const toAdd = rows.filter((row) => row.action === 'ADD').length
   const toUpdate = rows.length - toAdd
+  const sensitiveRows = rows.filter((row) => row.hasSensitive).length
   if (withErrors) {
-    // kept in the history, so the wrong rows can be downloaded as an Excel file
+    // kept in the history, so the wrong rows can be downloaded as an Excel file (raw sensitive values are never stored in errors)
     const record = await importsRepository.createImport(
       {
         fileName: file.name,
@@ -232,9 +291,9 @@ export async function uploadImport({ file, save }: z.infer<typeof uploadImportIn
       },
       actorId,
     )
-    return { saved: false, total: rows.length, withErrors, toAdd, toUpdate, rows, importId: record.id }
+    return { saved: false, total: rows.length, withErrors, toAdd, toUpdate, sensitiveRows, rows, importId: record.id }
   }
-  if (!save) return { saved: false, total: rows.length, withErrors, toAdd, toUpdate, rows, importId: null }
+  if (!save) return { saved: false, total: rows.length, withErrors, toAdd, toUpdate, sensitiveRows, rows, importId: null }
 
   // all rows or none: one transaction; the managers are set once every row exists (a manager can be a later row)
   const record = await prisma.$transaction(
@@ -249,6 +308,7 @@ export async function uploadImport({ file, save }: z.infer<typeof uploadImportIn
           row.result.employeeCode = employee.employeeCode
           idByCode.set(employee.employeeCode, employee.id)
           if (reportingManagerCode || functionalManagerCode) managersToSet.push({ id: employee.id, managerCode: reportingManagerCode, functionalCode: functionalManagerCode })
+          if (row.sensitive.hasSensitive) await saveSensitive(employee.id, undefined, row.sensitive, actorId, tx)
         } else if (row.update) {
           const { employeeCode, reportingManagerCode, functionalManagerCode, ...changes } = row.update.changes
           idByCode.set(employeeCode, row.update.id)
@@ -264,6 +324,7 @@ export async function uploadImport({ file, save }: z.infer<typeof uploadImportIn
           if (reportingManagerCode !== undefined || functionalManagerCode !== undefined) {
             managersToSet.push({ id: row.update.id, managerCode: reportingManagerCode, functionalCode: functionalManagerCode })
           }
+          if (row.sensitive.hasSensitive) await saveSensitive(row.update.id, saved, row.sensitive, actorId, tx)
         }
       }
       for (const { id, managerCode, functionalCode } of managersToSet) {
@@ -292,7 +353,7 @@ export async function uploadImport({ file, save }: z.infer<typeof uploadImportIn
     // a big file takes longer than a normal request
     { timeout: 300_000, maxWait: 10_000 },
   )
-  return { saved: true, total: rows.length, withErrors: 0, toAdd, toUpdate, rows, importId: record.id }
+  return { saved: true, total: rows.length, withErrors: 0, toAdd, toUpdate, sensitiveRows, rows, importId: record.id }
 }
 
 // The history: the files imported and the ones with errors, newest first
@@ -334,6 +395,7 @@ function parseRow(
   masters: Masters,
   existing: Map<string, importsRepository.ExistingEmployee>,
   canPlace: (placement: Placement) => boolean,
+  canEditIds: (placement: Placement) => boolean,
   canChangeJob: (at: Placement[]) => boolean,
 ): ParsedRow {
   const errors: string[] = []
@@ -425,10 +487,14 @@ function parseRow(
   }
   // data access: an employee being updated must be inside the viewer's Edit range (else the code cannot be used - without
   // saying whose it is), and where the row places someone too
+  const targetPlace = companyOfRow !== undefined && plantAfter !== undefined ? { companyId: companyOfRow, plantId: plantAfter, departmentId: departmentAfter ?? null } : null
+  let placeDenied = false
   if (current && !canPlace({ companyId: current.companyId, plantId: current.plantId, departmentId: current.departmentId })) {
+    placeDenied = true
     errors.push(`${label('employeeCode')}: "${givenCode}" cannot be used - give another code, or leave it empty for the next of the company's series`)
-  } else if (companyOfRow !== undefined && plantAfter !== undefined && (choosesAnew || !current)) {
-    if (!canPlace({ companyId: companyOfRow, plantId: plantAfter, departmentId: departmentAfter ?? null })) {
+  } else if (targetPlace && (choosesAnew || !current)) {
+    if (!canPlace(targetPlace)) {
+      placeDenied = true
       errors.push(`${label('plant')}: you can only place employees in a company / plant / department inside your data access`)
     }
   }
@@ -439,10 +505,18 @@ function parseRow(
     const costCenters = masters.costCenters.filter((c) => c.company.id === companyOfRow)
     costCenterId = pick('costCenter', costCenters, costCenterText, current?.costCenterId, 'is not a cost centre of the company (Organization page)')
   }
+  const sensitive = parseSensitive(text, choice, current, errors, label)
+  if (sensitive.hasSensitive && !placeDenied) {
+    const allowedNow = !current || canEditIds({ companyId: current.companyId, plantId: current.plantId, departmentId: current.departmentId })
+    const allowedTarget = !targetPlace || canEditIds(targetPlace)
+    if (!allowedNow || !allowedTarget) {
+      errors.push('IDs, PF / ESIC and salary bank columns require Employee · IDs, bank & statutory Edit access for this employee')
+    }
+  }
   const raw2 = { ...raw, plantId, costCenterId }
   const name = [raw.firstName, raw.middleName, raw.lastName].filter(Boolean).join(' ')
   // (the code as the file gives it - the checks across the file name the employee by their code now)
-  const result: RowResult = { rowNumber, employeeCode: givenCode ?? null, name, action: current ? 'UPDATE' : 'ADD', errors }
+  const result: RowResult = { rowNumber, employeeCode: givenCode ?? null, name, action: current ? 'UPDATE' : 'ADD', hasSensitive: sensitive.hasSensitive, errors }
   const keys = {
     ...(raw.employeeCode && { employeeCode: raw.employeeCode }),
     ...(raw.workEmail && { workEmail: raw.workEmail.trim().toLowerCase() }),
@@ -468,7 +542,7 @@ function parseRow(
     if (jobChanged && !canChangeJob([here, { companyId: current.companyId, plantId: plantAfter ?? current.plantId, departmentId: departmentAfter ?? null }])) {
       errors.push('Job details (plant, department, designation, grade, position, cost centre, managers, employment type...) change through approval - leave them as they are, or ask for a job change on the Pay & career page (Raise a change)')
     }
-    return parseUpdate(raw2, current, result, keys, label)
+    return parseUpdate(raw2, current, result, sensitive, keys, label)
   }
   if (raw.employeeCode && !/^[A-Z0-9][A-Z0-9/-]{1,29}$/.test(raw.employeeCode)) errors.push(`${label('employeeCode')}: use letters and digits, e.g. RML035384`)
   // the "Add employee" rules; a value that was wrong above is already reported, so only the others are added
@@ -490,7 +564,7 @@ function parseRow(
       errors.push(error instanceof ORPCError ? error.message : String(error))
     }
   }
-  return { result, add: checked.success && !errors.length ? { ...checked.data, employeeCode: raw.employeeCode } : null, update: null, keys }
+  return { result, add: checked.success && !errors.length ? { ...checked.data, employeeCode: raw.employeeCode } : null, update: null, sensitive, keys }
 }
 
 // A row for an employee already in the system: only the cells filled in change ("Edit details" rules); the company stays
@@ -498,6 +572,7 @@ function parseUpdate(
   raw: Record<string, unknown> & { employeeCode?: string; companyId?: number },
   current: importsRepository.ExistingEmployee,
   result: RowResult,
+  sensitive: SensitivePlan,
   keys: ParsedRow['keys'],
   label: (key: ImportColumnKey) => string,
 ): ParsedRow {
@@ -530,7 +605,224 @@ function parseUpdate(
       errors.push(error instanceof ORPCError ? error.message : String(error))
     }
   }
-  return { result, add: null, update: checked.success && !errors.length ? { id: current.id, changes: checked.data } : null, keys }
+  return { result, add: null, update: checked.success && !errors.length ? { id: current.id, changes: checked.data } : null, sensitive, keys }
+}
+
+// Matches intentionally masked display strings ending in 4 visible characters (e.g. XXXX-XXXX-1234, ****5678) without matching real unmasked values.
+const maskedLast4Of = (value: string, minMaskChars = 2): string | null => {
+  const match = value.trim().toUpperCase().match(/^(?:[X*•]+[\s-]*)+([A-Z0-9]{4})$/)
+  if (!match) return null
+  const maskPrefix = value.trim().slice(0, value.trim().length - 4).replace(/[\s-]/g, '')
+  return maskPrefix.length >= minMaskChars && /^[X*•]+$/i.test(maskPrefix) ? match[1]! : null
+}
+
+function parseSensitive(
+  text: (key: ImportColumnKey) => string | undefined,
+  choice: <T extends string>(key: ImportColumnKey, labels: Record<T, string>) => T | undefined,
+  current: importsRepository.ExistingEmployee | undefined,
+  errors: string[],
+  label: (key: ImportColumnKey) => string,
+): SensitivePlan {
+  const hasSensitive = SENSITIVE_IMPORT_KEYS.some((k) => text(k) !== undefined)
+  if (!hasSensitive) return { hasSensitive: false, identities: [], identityHashes: [], statutory: {}, bank: null }
+
+  const identities: ParsedIdentityWrite[] = []
+  const identityHashes: SensitivePlan['identityHashes'] = []
+
+  const readIdentity = (key: 'aadhaarNumber' | 'panNumber', type: IdentityDocumentType, maskDigitsOnly: boolean) => {
+    const raw = text(key)
+    if (!raw) return
+    const saved = current?.identityDocuments.find((d) => d.type === type)
+    const parsedDirect = identityDocumentSchema.safeParse({ type, number: raw })
+    if (!parsedDirect.success) {
+      const maskLast4 = maskedLast4Of(raw, 2)
+      if (maskLast4 && (!maskDigitsOnly || /^\d{4}$/.test(maskLast4))) {
+        if (saved && saved.numberLast4 === maskLast4) return // kept unchanged by last 4 digits
+        errors.push(`${label(key)}: enter the full number (masked last 4 digits do not match the saved record)`)
+        return
+      }
+      errors.push(`${label(key)}: ${parsedDirect.error.issues[0]?.message ?? 'invalid format'}`)
+      return
+    }
+    const clean = parsedDirect.data.number
+    const numberHash = fingerprint(clean)
+    identityHashes.push({ type, hash: numberHash, label: label(key) })
+    identities.push({
+      type,
+      numberEncrypted: encrypt(clean),
+      numberLast4: last4(clean),
+      numberHash,
+    })
+  }
+
+  readIdentity('aadhaarNumber', 'AADHAAR', true)
+  readIdentity('panNumber', 'PAN', false)
+
+  const statutory: SensitivePlan['statutory'] = {}
+  const uanRaw = text('uan')
+  if (uanRaw) {
+    const parsed = statutorySchema.shape.uan.safeParse(uanRaw)
+    if (!parsed.success || !parsed.data) errors.push(`${label('uan')}: must be 12 digits`)
+    else statutory.uan = parsed.data
+  }
+  const pfRaw = text('pfNumber')
+  if (pfRaw) {
+    const parsed = statutorySchema.shape.pfNumber.safeParse(pfRaw)
+    if (!parsed.success || !parsed.data) errors.push(`${label('pfNumber')}: at most 30 characters`)
+    else statutory.pfNumber = parsed.data
+  }
+  const esicRaw = text('esicIpNumber')
+  if (esicRaw) {
+    const parsed = statutorySchema.shape.esicIpNumber.safeParse(esicRaw)
+    if (!parsed.success || !parsed.data) errors.push(`${label('esicIpNumber')}: must be 10 digits`)
+    else statutory.esicIpNumber = parsed.data
+  }
+
+  let bank: ParsedBankPlan | null = null
+  const bankCells = {
+    bankName: text('bankName'),
+    branch: text('bankBranch'),
+    ifsc: text('bankIfsc'),
+    accountHolderName: text('bankAccountHolderName'),
+    accountNumber: text('bankAccountNumber'),
+    accountType: choice('bankAccountType', BANK_ACCOUNT_TYPE_LABEL),
+  }
+  const hasBankInput = Object.values(bankCells).some((v) => v !== undefined)
+  if (hasBankInput) {
+    const savedBank = current?.bankAccounts[0]
+    let resolvedEncrypted = savedBank?.accountNumberEncrypted
+    let resolvedLast4 = savedBank?.accountNumberLast4
+    let plainAccountNumber: string | undefined
+
+    if (bankCells.accountNumber !== undefined) {
+      const maskLast4 = maskedLast4Of(bankCells.accountNumber, 3)
+      if (maskLast4) {
+        if (!savedBank || savedBank.accountNumberLast4 !== maskLast4) {
+          errors.push(`${label('bankAccountNumber')}: enter the full account number (masked last 4 digits do not match the saved account)`)
+        }
+      } else {
+        const parsedAcc = bankAccountSchema.shape.accountNumber.safeParse(bankCells.accountNumber)
+        if (!parsedAcc.success) {
+          errors.push(`${label('bankAccountNumber')}: ${parsedAcc.error.issues[0]?.message ?? 'use 6-34 letters or digits'}`)
+        } else {
+          plainAccountNumber = parsedAcc.data
+          resolvedEncrypted = encrypt(parsedAcc.data)
+          resolvedLast4 = last4(parsedAcc.data)
+        }
+      }
+    } else if (!savedBank) {
+      errors.push(`${label('bankAccountNumber')}: required when adding a salary bank account`)
+    }
+
+    const mergedBankName = bankCells.bankName ?? savedBank?.bankName
+    const mergedHolder = bankCells.accountHolderName ?? savedBank?.accountHolderName
+    if (!mergedBankName) errors.push(`${label('bankName')}: required when adding a salary bank account`)
+    if (!mergedHolder) errors.push(`${label('bankAccountHolderName')}: required when adding a salary bank account`)
+
+    if (bankCells.ifsc !== undefined) {
+      const parsedIfsc = bankAccountSchema.shape.ifsc.safeParse(bankCells.ifsc)
+      if (!parsedIfsc.success) errors.push(`${label('bankIfsc')}: An IFSC looks like ABCD0123456`)
+    }
+
+    if (mergedBankName && mergedHolder && resolvedEncrypted && resolvedLast4) {
+      const mergedType = bankCells.accountType ?? savedBank?.accountType ?? 'SAVINGS'
+      const mergedBranch = bankCells.branch ?? savedBank?.branch ?? null
+      const mergedIfsc = bankCells.ifsc ? bankCells.ifsc.trim().toUpperCase() : (savedBank?.ifsc ?? null)
+      const fullCheck = bankAccountSchema.safeParse({
+        bankName: mergedBankName,
+        branch: mergedBranch ?? undefined,
+        accountHolderName: mergedHolder,
+        accountNumber: plainAccountNumber ?? `000000${resolvedLast4}`,
+        ifsc: mergedIfsc ?? undefined,
+        accountType: mergedType,
+      })
+      if (!fullCheck.success) {
+        for (const issue of fullCheck.error.issues) {
+          if (issue.path[0] === 'accountNumber') continue
+          const fieldMap: Record<string, ImportColumnKey> = {
+            bankName: 'bankName',
+            branch: 'bankBranch',
+            accountHolderName: 'bankAccountHolderName',
+            ifsc: 'bankIfsc',
+            accountType: 'bankAccountType',
+          }
+          const colKey = fieldMap[String(issue.path[0] ?? '')]
+          const colHeader = colKey ? label(colKey) : 'Bank details'
+          if (!errors.some((e) => e.startsWith(`${colHeader}:`))) errors.push(`${colHeader}: ${issue.message}`)
+        }
+      } else {
+        bank = {
+          bankName: fullCheck.data.bankName,
+          branch: fullCheck.data.branch ?? null,
+          accountHolderName: fullCheck.data.accountHolderName,
+          ifsc: fullCheck.data.ifsc ?? null,
+          accountType: fullCheck.data.accountType,
+          accountNumberEncrypted: resolvedEncrypted,
+          accountNumberLast4: resolvedLast4,
+          plainAccountNumber,
+        }
+      }
+    }
+  }
+
+  return { hasSensitive: true, identities, identityHashes, statutory, bank }
+}
+
+async function saveSensitive(
+  employeeId: number,
+  current: importsRepository.ExistingEmployee | undefined,
+  plan: SensitivePlan,
+  actorId: number,
+  db: DbClient,
+) {
+  for (const idWrite of plan.identities) {
+    const saved = current?.identityDocuments.find((d) => d.type === idWrite.type)
+    if (saved?.numberHash === idWrite.numberHash) continue
+    await importsRepository.saveImportedIdentity(employeeId, idWrite.type, {
+      numberEncrypted: idWrite.numberEncrypted,
+      numberLast4: idWrite.numberLast4,
+      numberHash: idWrite.numberHash,
+    }, actorId, db)
+  }
+
+  const statUpdates: { uan?: string; pfNumber?: string; esicIpNumber?: string } = {}
+  if (plan.statutory.uan && plan.statutory.uan !== current?.statutory?.uan) statUpdates.uan = plan.statutory.uan
+  if (plan.statutory.pfNumber && plan.statutory.pfNumber !== current?.statutory?.pfNumber) statUpdates.pfNumber = plan.statutory.pfNumber
+  if (plan.statutory.esicIpNumber && plan.statutory.esicIpNumber !== current?.statutory?.esicIpNumber) statUpdates.esicIpNumber = plan.statutory.esicIpNumber
+  if (Object.keys(statUpdates).length) {
+    await employeesRepository.upsertStatutoryNumbers(employeeId, statUpdates, actorId, db)
+  }
+
+  if (plan.bank) {
+    const savedBank = current?.bankAccounts[0]
+    const metaUnchanged =
+      !!savedBank &&
+      savedBank.bankName === plan.bank.bankName &&
+      (savedBank.branch ?? null) === plan.bank.branch &&
+      savedBank.accountHolderName === plan.bank.accountHolderName &&
+      (savedBank.ifsc ?? null) === plan.bank.ifsc &&
+      savedBank.accountType === plan.bank.accountType
+    const numberUnchanged =
+      !!savedBank &&
+      (plan.bank.plainAccountNumber === undefined || decrypt(savedBank.accountNumberEncrypted) === plan.bank.plainAccountNumber)
+
+    if (!metaUnchanged || !numberUnchanged) {
+      await importsRepository.saveImportedBankAccount(
+        employeeId,
+        {
+          bankName: plan.bank.bankName,
+          branch: plan.bank.branch,
+          accountHolderName: plan.bank.accountHolderName,
+          accountNumberEncrypted: plan.bank.accountNumberEncrypted,
+          accountNumberLast4: plan.bank.accountNumberLast4,
+          ifsc: plan.bank.ifsc,
+          accountType: plan.bank.accountType,
+        },
+        actorId,
+        db,
+      )
+    }
+  }
 }
 
 // fixed values (gender, employment type...): any case, spaces or punctuation ("white collar" = WHITE_COLLAR)

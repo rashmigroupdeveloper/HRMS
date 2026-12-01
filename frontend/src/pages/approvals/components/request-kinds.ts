@@ -1,5 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query'
-import { BriefcaseBusiness, CalendarDays, CalendarPlus, Clock3, Fingerprint, Landmark, type LucideIcon } from 'lucide-react'
+import { BriefcaseBusiness, CalendarDays, CalendarPlus, Clock3, Fingerprint, Landmark, Users, type LucideIcon } from 'lucide-react'
 import { type client, orpc } from '@/lib/orpc'
 
 // The Approvals page's kind tabs and the look of each kind of request (the user, 2026-11-22: "add tabs for different
@@ -23,6 +23,8 @@ export const REQUEST_KINDS: { feature: ApprovalFeature; tab: string; icon: Lucid
   { feature: 'SHIFT_CHANGE', tab: 'Shift change', icon: Clock3, tint: 'bg-warning/15 text-warning-ink' },
   { feature: 'JOB_CHANGE', tab: 'Job & salary', icon: BriefcaseBusiness, tint: 'bg-surface-2 text-foreground' },
   // a company's pay run (payroll stage 5) - about the company, not an employee
+  { feature: 'SEPARATION', tab: 'Resignations', icon: BriefcaseBusiness, tint: 'bg-surface-2 text-foreground' },
+  { feature: 'FAMILY_NOMINEE_CHANGE', tab: 'Family & nominees', icon: Users, tint: 'bg-info/15 text-info-ink' },
   { feature: 'PAYROLL', tab: 'Pay runs', icon: Landmark, tint: 'bg-hero text-hero-foreground' },
 ]
 
@@ -30,7 +32,7 @@ export const kindOf = (feature: ApprovalFeature) => REQUEST_KINDS.find((k) => k.
 
 // A decision changes the feature's own records too - every list that shows them loads again
 export function refreshAfterDecision(queryClient: QueryClient) {
-  for (const key of [orpc.approvals.key(), orpc.jobChanges.key(), orpc.leave.key(), orpc.attendance.key(), orpc.employees.key(), orpc.payroll.key()]) {
+  for (const key of [orpc.approvals.key(), orpc.jobChanges.key(), orpc.leave.key(), orpc.attendance.key(), orpc.employees.key(), orpc.payroll.key(), orpc.separations.key()]) {
     void queryClient.invalidateQueries({ queryKey: key })
   }
 }

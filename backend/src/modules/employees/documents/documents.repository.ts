@@ -1,4 +1,7 @@
+import { scopeWhere, type DataScope } from '#core/auth/scope'
 import { createdBy, prisma, updatedBy, type ActorId, type DbClient, type DocumentType, type Prisma } from '#core/db/prisma'
+import type { z } from 'zod'
+import type { pendingDocumentsQueueFilter } from './documents.schema.js'
 
 // Database access for employee_documents.
 
@@ -78,4 +81,58 @@ export function create(
 // Its review (verified / rejected) or its deletion / restoring
 export function update(id: number, data: Prisma.EmployeeDocumentUncheckedUpdateInput, actorId: ActorId, db: DbClient = prisma) {
   return db.employeeDocument.update({ where: { id }, data: { ...data, ...updatedBy(actorId) }, select: documentSelect })
+}
+
+export type PendingDocumentsQuery = { scope: DataScope; filter: z.infer<typeof pendingDocumentsQueueFilter> }
+
+// Scoped queue of non-deleted employee documents awaiting verification (FIFO: oldest upload first).
+export function listPendingQueue({ scope, filter: f }: PendingDocumentsQuery, db: DbClient = prisma) {
+  return db.employeeDocument.findMany({
+    where: {
+      AND: [
+        { isDeleted: false, verificationStatus: 'PENDING' },
+        ...(f.type ? [{ type: f.type }] : []),
+        {
+          employee: {
+            AND: [
+              scopeWhere(scope),
+              ...(f.salesGroup ? [{ salesClassification: f.salesGroup === 'NONE' ? null : f.salesGroup }] : []),
+              ...(f.companyIds?.length ? [{ companyId: { in: f.companyIds } }] : []),
+              ...(f.plantIds?.length ? [{ plantId: { in: f.plantIds } }] : []),
+              ...(f.departmentIds?.length ? [{ departmentId: { in: f.departmentIds } }] : []),
+              ...(f.search
+                ? f.search.split(/\s+/).map(
+                    (term) =>
+                      ({
+                        OR: ['employeeCode', 'firstName', 'middleName', 'lastName'].map((key) => ({ [key]: { contains: term, mode: 'insensitive' } })),
+                      }) satisfies Prisma.EmployeeWhereInput,
+                  )
+                : []),
+            ],
+          },
+        },
+      ],
+    },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    take: 5_001,
+    select: {
+      ...documentSelect,
+      employee: {
+        select: {
+          id: true,
+          employeeCode: true,
+          firstName: true,
+          middleName: true,
+          lastName: true,
+          salesClassification: true,
+          companyId: true,
+          plantId: true,
+          departmentId: true,
+          company: { select: { id: true, name: true } },
+          plant: { select: { id: true, name: true } },
+          department: { select: { id: true, name: true } },
+        },
+      },
+    },
+  })
 }

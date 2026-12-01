@@ -1,4 +1,5 @@
 import { MovementReportView } from './components/MovementReportView'
+import { PendingDocumentsView } from './components/PendingDocumentsView'
 import { ProbationReportView } from './components/ProbationReportView'
 import { Navigate, useSearchParams } from 'react-router'
 import { PillTabsList, PillTabsTrigger } from '@/components/PillTabs'
@@ -19,8 +20,16 @@ export function PeoplePage() {
   const { portal } = usePortal()
   const [params, setParams] = useSearchParams()
   const hr = can('EMPLOYEES')
+  const canDocs = hr && can('EMPLOYEE_DOCUMENTS')
   const asked = params.get('view')
-  const tabs: [string, string][] = portal === 'ess' ? [['directory', 'Directory'], ['chart', 'Org chart']] : [['records', 'Employee records'], ['movements', 'Joiners & leavers'], ['probation', 'Probation']]
+  const tabs: [string, string][] = portal === 'ess'
+    ? [['directory', 'Directory'], ['chart', 'Org chart']]
+    : [
+        ['records', 'Employee records'],
+        ['movements', 'Joiners & leavers'],
+        ['probation', 'Probation'],
+        ...(canDocs || (!ready && asked === 'documents') ? [['documents', 'Documents'] as [string, string]] : []),
+      ]
   const first = tabs[0]![0]
   const view = tabs.some(([value]) => value === asked) ? asked! : first
   // a new tab starts without the other tab's address values (records keep their own filters there)
@@ -40,6 +49,7 @@ export function PeoplePage() {
       {view === 'records' && <EmployeeRecordsView />}
       {view === 'movements' && <MovementReportView />}
       {view === 'probation' && <ProbationReportView />}
+      {view === 'documents' && canDocs && <PendingDocumentsView />}
     </Tabs>
   )
 }

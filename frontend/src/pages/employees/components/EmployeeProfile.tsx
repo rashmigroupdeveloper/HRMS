@@ -1,4 +1,5 @@
 import { DOCUMENT_UPLOAD_NOTE } from './document-labels'
+import { DocumentReasonDialog } from './DocumentReasonDialog'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Activity,
@@ -48,7 +49,6 @@ import { DialogCancel, FormDialog } from '@/components/FormDialog'
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsContent } from '@/components/ui/tabs'
-import { Textarea } from '@/components/ui/textarea'
 import { type AccessArea, useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
 import { cn, errorMessage, formatDate, formatDoneBy, initialsOf } from '@/lib/utils'
@@ -63,6 +63,8 @@ import { SalaryCard } from '@/components/SalaryCard'
 import { SalaryHistory } from '@/components/SalaryHistory'
 import { Layoffs } from './Layoffs'
 import { OnboardingChecklistDialog } from './OnboardingChecklistDialog'
+import { FamilyNomineeRequestsCard } from './FamilyNomineeRequestsCard'
+import { RequestProfileChangeDrawer } from './RequestProfileChangeDrawer'
 import { Chip, EmptyNote, InfoCard, ItemList, ItemRow, type LineRow, Lines } from '@/components/ProfileCards'
 import { StatutoryNumbersDialog } from './StatutoryNumbersDialog'
 import {
@@ -177,8 +179,17 @@ export function EmployeeProfile({ employeeCode, self }: { employeeCode: string; 
   const [editingDetails, setEditingDetails] = useState(false)
   // the tab whose records HR is editing
   const [editingTab, setEditingTab] = useState<EditableTab | null>(null)
+  const [requestSection, setRequestSection] = useState<'FAMILY' | 'NOMINEES' | null>(null)
   // ('' = one's own code is not known yet - /me before accounts.me answers: the skeleton shows until it is)
   const profile = useQuery({ ...orpc.employees.getByCode.queryOptions({ input: { employeeCode } }), enabled: employeeCode !== '' })
+  const myProfileRequests = useQuery({
+    ...orpc.employees.profileRequests.mine.queryOptions(),
+    enabled: self && tab === 'family' && employeeCode !== '',
+  })
+  const hrProfileRequests = useQuery({
+    ...orpc.employees.profileRequests.list.queryOptions({ input: { employeeCode, status: 'ALL', page: 1, pageSize: 20 } }),
+    enabled: !self && tab === 'family' && employeeCode !== '' && access.can('EMPLOYEES') && access.can('EMPLOYEE_PERSONAL_DETAILS'),
+  })
 
   // the way back to the list - shown while the profile loads too
   const back = can('EMPLOYEES') && (
@@ -321,6 +332,7 @@ export function EmployeeProfile({ employeeCode, self }: { employeeCode: string; 
           onClose={() => setEditingTab(null)}
         />
       )}
+      {requestSection && <RequestProfileChangeDrawer section={requestSection} onClose={() => setRequestSection(null)} />}
 
       {/* The tabs: a menu on the left on a wide screen (2026-11-21 - twelve tabs did not fit in one row; grouped, it stays in
           view while the tab scrolls), the pill row on top below that (narrower screens keep the whole width for the cards) */}
@@ -594,9 +606,25 @@ export function EmployeeProfile({ employeeCode, self }: { employeeCode: string; 
           </div>
         </TabsContent>
 
-        <TabsContent value="family" className="mt-4 xl:col-start-2 xl:row-start-1 xl:mt-0">
+        <TabsContent value="family" className="mt-4 space-y-4 xl:col-start-2 xl:row-start-1 xl:mt-0">
           <div className="grid gap-4 lg:grid-cols-2">
-            <InfoCard icon={Users} title="Family" aside={e.familyMembers.length > 0 && <Chip>{e.familyMembers.length}</Chip>}>
+            <InfoCard
+              icon={Users}
+              title="Family"
+              aside={
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {e.familyMembers.length > 0 && <Chip>{e.familyMembers.length}</Chip>}
+                  {self &&
+                    (myProfileRequests.data?.items.some((r) => r.section === 'FAMILY' && r.approvalStatus === 'PENDING') ? (
+                      <Pill tone="warning">Pending update</Pill>
+                    ) : myProfileRequests.data?.canSubmit ? (
+                      <Button variant="secondary" size="sm" className="h-9 sm:h-8" onClick={() => setRequestSection('FAMILY')}>
+                        <Pencil /> Request change
+                      </Button>
+                    ) : null)}
+                </div>
+              }
+            >
               {e.familyMembers.length === 0 ? (
                 <EmptyNote />
               ) : (
@@ -621,10 +649,42 @@ export function EmployeeProfile({ employeeCode, self }: { employeeCode: string; 
                 </ItemList>
               )}
             </InfoCard>
-            <InfoCard icon={HandHeart} title="Nominees">
+            <InfoCard
+              icon={HandHeart}
+              title="Nominees"
+              aside={
+                self &&
+                (myProfileRequests.data?.items.some((r) => r.section === 'NOMINEES' && r.approvalStatus === 'PENDING') ? (
+                  <Pill tone="warning">Pending update</Pill>
+                ) : myProfileRequests.data?.canSubmit ? (
+                  <Button variant="secondary" size="sm" className="h-9 sm:h-8" onClick={() => setRequestSection('NOMINEES')}>
+                    <Pencil /> Request change
+                  </Button>
+                ) : null)
+              }
+            >
               {e.nominees.length === 0 ? <EmptyNote /> : <Nominees nominees={e.nominees} />}
             </InfoCard>
           </div>
+          {self ? (
+            <FamilyNomineeRequestsCard
+              items={myProfileRequests.data?.items}
+              isPending={myProfileRequests.isPending}
+              error={myProfileRequests.error}
+              self
+            />
+          ) : (
+            sees.EMPLOYEE_PERSONAL_DETAILS &&
+            access.covers('EMPLOYEES', 'READ', here) &&
+            access.covers('EMPLOYEE_PERSONAL_DETAILS', 'READ', here) && (
+              <FamilyNomineeRequestsCard
+                items={hrProfileRequests.data?.items}
+                isPending={hrProfileRequests.isPending}
+                error={hrProfileRequests.error}
+                self={false}
+              />
+            )
+          )}
         </TabsContent>
 
         <TabsContent value="documents" className="mt-4 xl:col-start-2 xl:row-start-1 xl:mt-0">
@@ -1077,7 +1137,7 @@ function Documents({ employeeCode, canManage, canUpload }: { employeeCode: strin
       )}
       {adding && <AddDocumentDialog employeeCode={employeeCode} onClose={() => setAdding(false)} onAdded={refresh} />}
       {asking && (
-        <ReasonDialog
+        <DocumentReasonDialog
           title={asking.action === 'reject' ? `Reject ${DOCUMENT_TYPE[asking.doc.type]}?` : `Delete ${DOCUMENT_TYPE[asking.doc.type]}?`}
           label={asking.action === 'reject' ? 'What is wrong with it' : 'Why it is deleted (it is kept and can be restored)'}
           confirm={asking.action === 'reject' ? 'Reject' : 'Delete'}
@@ -1131,30 +1191,6 @@ function AddDocumentDialog({ employeeCode, onClose, onAdded }: { employeeCode: s
           <DialogCancel />
           <Button variant="gold" disabled={!type || !file || upload.isPending} onClick={() => type && file && upload.mutate({ employeeCode, type, file })}>
             {upload.isPending ? 'Uploading…' : 'Add document'}
-          </Button>
-        </DialogFooter>
-    </FormDialog>
-  )
-}
-
-// Asks for a reason (rejecting / deleting a document)
-function ReasonDialog({ title, label, confirm, onClose, onConfirm }: { title: string; label: string; confirm: string; onClose: () => void; onConfirm: (reason: string) => void }) {
-  const [reason, setReason] = useState('')
-  return (
-    <FormDialog onOpenChange={(open) => !open && onClose()} dirty={!!reason.trim()} className="rounded-3xl sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-        </DialogHeader>
-        <div className="space-y-1">
-          <label htmlFor="reason" className="text-xs font-medium text-muted-foreground">
-            {label}
-          </label>
-          <Textarea id="reason" className="rounded-xl" value={reason} onChange={(e) => setReason(e.target.value)} />
-        </div>
-        <DialogFooter>
-          <DialogCancel />
-          <Button variant="destructive" disabled={!reason.trim()} onClick={() => onConfirm(reason.trim())}>
-            {confirm}
           </Button>
         </DialogFooter>
     </FormDialog>

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowDown, ArrowUp, Bell, BellOff, Briefcase, CalendarClock, CalendarMinus, CalendarPlus, CalendarOff, ChevronRight, CircleCheck, Clock, Eye, FileClock, MapPin, EyeOff, GitBranch, IndianRupee, Lock, Pencil, Plus, ShieldCheck, SkipForward, Trash2, UserX, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Bell, BellOff, Briefcase, CalendarClock, CalendarMinus, CalendarPlus, CalendarOff, ChevronRight, CircleCheck, Clock, Eye, FileClock, MapPin, EyeOff, GitBranch, IndianRupee, Lock, Pencil, Plus, ShieldCheck, SkipForward, Trash2, UserX, Users, X } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { DrawerCancel, FormDrawer } from '@/components/FormDrawer'
@@ -31,6 +31,7 @@ type Step = {
   accessArea: AreaInfo['area'] | null
   // a ROLE / ACCESS step named to one holder (null: anyone holding it - the user, 2026-11-20)
   approverId: number | null
+  allowDelegation: boolean
   seesConfidential: boolean
   // the SLA (2026-11-20): hours, what happens when they pass, the role to escalate to
   slaHours: number | null
@@ -69,6 +70,7 @@ const KIND_ICON: Partial<Record<Kind['kind'], typeof GitBranch>> = {
   REGULARIZATION: FileClock,
   ON_DUTY: MapPin,
   COMP_OFF: CalendarPlus,
+  FAMILY_NOMINEE_CHANGE: Users,
 }
 const isNamedType = (t: Step['approverType']) => t === 'REPORTING_MANAGER' || t === 'FUNCTIONAL_MANAGER' || t === 'HOD'
 const newStep = (approverType: Step['approverType'], seesConfidential: boolean): Step => ({
@@ -76,6 +78,7 @@ const newStep = (approverType: Step['approverType'], seesConfidential: boolean):
   roleId: null,
   accessArea: null,
   approverId: null,
+  allowDelegation: false,
   seesConfidential,
   slaHours: null,
   onBreach: 'WAIT',
@@ -116,6 +119,7 @@ export function ApprovalChains({ canChange }: { canChange: boolean }) {
       roleId: s.roleId,
       accessArea: s.accessArea,
       approverId: s.approverId,
+      allowDelegation: Boolean(s.allowDelegation),
       seesConfidential: s.seesConfidential,
       slaHours: s.slaHours,
       onBreach: s.onBreach,
@@ -360,7 +364,7 @@ function ChainDrawer({
     }),
   )
   const dirty = JSON.stringify(steps) !== JSON.stringify(start) || isActive !== startActive
-  const change = (index: number, patch: Partial<Step>) => setSteps((all) => all.map((s, n) => (n === index ? { ...s, ...patch } : s)))
+  const change = (index: number, patch: Partial<Step>) => setSteps((all) => all.map((s, n) => { const next = { ...s, ...patch }; return n === index ? { ...next, allowDelegation: isNamedType(next.approverType) && !next.seesConfidential && next.allowDelegation } : s }))
   const move = (index: number, by: number) =>
     setSteps((all) => {
       const next = [...all]
@@ -515,7 +519,8 @@ function ChainDrawer({
                   )
                 })()}
 
-                {kind.confidential && (
+                {isNamedType(step.approverType) && !step.seesConfidential && <label className="flex min-h-9 items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-foreground" checked={step.allowDelegation} onChange={e => change(index, {allowDelegation:e.target.checked})}/>Allow dated delegation for this step</label>}
+              {kind.confidential && (
                   <button
                     type="button"
                     aria-pressed={step.seesConfidential}

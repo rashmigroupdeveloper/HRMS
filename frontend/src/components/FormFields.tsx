@@ -251,6 +251,7 @@ export function SectionForm({
   state,
   disabled,
   bare,
+  saveButtonText,
 }: ShellProps & {
   fields: FieldDef[]
   data: Record<string, unknown> | null | undefined
@@ -261,6 +262,7 @@ export function SectionForm({
   disabled?: boolean
   // no card and title - the caller draws them
   bare?: boolean
+  saveButtonText?: string
 }) {
   const [values, setValues] = useState(() => toFormValues(fields, data))
   return (
@@ -276,7 +278,7 @@ export function SectionForm({
             </Button>
           )}
           <Button disabled={state.pending} onClick={() => onSave(fromFormValues(fields, values))}>
-            {state.pending ? 'Saving…' : `Save ${saveLabel(title)}`}
+            {state.pending ? 'Saving…' : (saveButtonText ?? `Save ${saveLabel(title)}`)}
           </Button>
         </div>
       )}
@@ -300,6 +302,7 @@ export function ListSectionForm({
   disabled,
   bare,
   startWithRow,
+  saveButtonText,
 }: ShellProps & {
   itemLabel: string
   fields: FieldDef[]
@@ -312,6 +315,7 @@ export function ListSectionForm({
   bare?: boolean
   // an empty list starts with one blank row (opened with "Add ...")
   startWithRow?: boolean
+  saveButtonText?: string
 }) {
   const [rows, setRows] = useState<FormValues[]>(() => {
     const existing = (data ?? []).map((item) => toFormValues(fields, item))
@@ -376,7 +380,7 @@ export function ListSectionForm({
               </Button>
             )}
             <Button disabled={state.pending} onClick={() => onSave(rows.map((row) => fromFormValues(fields, row)))}>
-              {state.pending ? 'Saving…' : `Save ${saveLabel(title)}`}
+              {state.pending ? 'Saving…' : (saveButtonText ?? `Save ${saveLabel(title)}`)}
             </Button>
           </div>
         </div>

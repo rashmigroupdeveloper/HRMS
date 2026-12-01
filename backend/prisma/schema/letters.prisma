@@ -4,6 +4,7 @@
 // offer (decided 2026-11-13). The document format of `body` is described in src/core/pdf/letter-pdf.ts.
 
 model LetterTemplate {
+  probationReviews ProbationReview[]
   id               Int          @id @default(autoincrement())
   kind             LetterKind
   // Suggested for offers of this joining type when HR picks the template to send; none = for any joining type.
@@ -98,6 +99,9 @@ enum LetterKind {
 // relieving - written from a template, numbered, kept exactly as issued (a later template change does not change it)
 // and e-mailed to the employee. The employee sees their own on /me.
 model EmployeeLetter {
+  // Unique review link prevents issuing a second confirmation letter on retry (approved 2026-11-30).
+  probationReviewId Int? @unique @map("probation_review_id")
+  probationReview ProbationReview? @relation(fields: [probationReviewId], references: [id], onDelete: Restrict)
   id               Int        @id @default(autoincrement())
   employeeId       Int        @map("employee_id")
   kind             LetterKind

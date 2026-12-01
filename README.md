@@ -48,7 +48,7 @@ HRMS_NEW/
 │  │  │  ├─ employee.prisma     Employee, EmployeeOnboarding (the joining record), EmployeeAddress, EmployeeEmergencyContact, EmployeeDocument
 │  │  │  ├─ employee-statutory.prisma  EmployeeIdentityDocument, EmployeeBankAccount, EmployeeStatutory (encrypted numbers)
 │  │  │  ├─ employee-background.prisma EmployeeQualification, EmployeeCertification, EmployeePreviousEmployment,
-│  │  │  │                      EmployeeFamilyMember, EmployeeNominee (joining form §6-8, family, nominations)
+│  │  │  │                      EmployeeFamilyMember, EmployeeNominee, EmployeeProfileChangeRequest (joining form §6-8, family, nominations & change requests)
 │  │  │  ├─ employee-medical.prisma EmployeeMedicalInfo (the joining form's medical pages - health data, MEDICAL area)
 │  │  │  ├─ onboarding.prisma   Candidate (offer -> joining day), CandidateSalaryLine, OfferLetter (sent letters + online
 │  │  │  │                      answer), OfferNumberSequence, CandidateDocument, BackgroundCheck,
@@ -119,12 +119,14 @@ HRMS_NEW/
 │     │  │                      due, returns and challans, people left out), arrears/ (differences of earlier
 │     │  │                      approved months, worked out with the pay), settlements/ (a leaver's final
 │     │  │                      settlement - a run of its own)
+│     │  ├─ separations/        scoped exit policies, resignation submission/withdrawal, shared approval and case Excel
 │     │  ├─ daily-movement-reports/ group-wide email schedule and HR Head role settings; delivery follows later
 │     │  └─ employees/          directory (+ Excel export), profile, "Add employee" / "Edit details", reporting manager,
 │     │     │                           creating the employee on the joining day, codes from the company's series
 │     │     ├─ movements/               recorded joining/leaving events, scoped summaries and Excel (no exit workflow)
 │     │     ├─ documents/               sub-folder: the employee's documents (moved in on the joining day)
-│     │     ├─ imports/                 sub-folder: Excel import of existing employees (template, check, save)
+│     │     ├─ imports/                 sub-folder: Excel import of employees incl. encrypted ID/PF/ESIC/bank columns (template, check, save)
+│     │     ├─ profile-requests/        sub-folder: self-service family & nominee / Form F change requests with encrypted snapshots & approval diff
 │     │     ├─ employees.router.ts      layer 1: routes + controller (thin)
 │     │     ├─ employees.service.ts     layer 2: business rules
 │     │     ├─ employees.repository.ts  layer 3: database queries
@@ -152,6 +154,7 @@ HRMS_NEW/
                            list + one page per template with the Word-like letter editor, joining-tasks/ My tasks + the task list,
                            attendance/ My attendance, Team attendance (board + muster), Attendance setup and Attendance reports,
                            leave/ My leave (balances, applying, history) + Team leave (who is away, the register, leave types),
+                           separations/ company policies + scoped exit register and own resignation,
                            offer-response/ the candidate's public offer page + their joining form after accepting, not-found/)
 ```
 
@@ -225,13 +228,9 @@ Excel exports all matching stored rows (maximum 20,000, refusing larger files). 
 follow Attendance View data access. Raw-punch drill-down/export reuses night-shift ownership and shows only retained
 source metadata. Missing days are not inferred as absence; current placement/team membership is used.
 
-## Employee submissions (2026-11-25)
+## Employee submissions (documents 2026-11-25; family & nominees 2026-12-01)
 
-Employees can add a PDF/JPG/PNG up to 5 MB in **My profile → Documents**. Submissions remain pending until another
-scoped HR reviewer verifies or rejects them. Employees see review status/reasons and can submit a corrected copy.
-An existing verified copy stays current while its replacement waits; pending employee evidence does not satisfy
-consent checks. HR reviews through the employee's Documents tab; employees cannot verify/delete/restore submissions.
-Family/nominee requests, scheduled report emails, additional imports and biometric stages remain in BACKLOG item 32.
+Employees can add a PDF/JPG/PNG up to 5 MB in **My profile → Documents**, and submit family details or nominees & Form F change requests in **My profile → Family & nominees** (`employees.profileRequests.*`, one open request per section, withdrawn/rejected history kept). Documents remain pending until another scoped HR reviewer verifies or rejects them; verified copies stay current while a replacement waits. Family/nominee change requests keep encrypted before/proposed snapshots (`beforeHash` stale guard + Aadhaar masked to last 4 digits in diffs) and route through shared Approvals (`FAMILY_NOMINEE_CHANGE` chain) where HR reviews the field-by-field before/after diff in `ApprovalDrawer`; canonical `EmployeeFamilyMember`, `EmployeeNominee` and Form F declarations only update atomically upon approval. Scheduled report emails, additional imports and biometric stages remain in BACKLOG item 32.
 
 ## Recorded joiners and leavers (2026-11-25)
 
@@ -504,6 +503,12 @@ notice amounts (the facts are beside them), record the notice days short and the
 attendance lock needed - check the leaver's days) and **Send for approval** (the pay-run chain). A changed leaving date:
 **Remove settlement** and make it again.
 
+**Stage 7, month-over-month variance (2026-11-30):** worked-out regular runs add a **Variance** tab comparing the run
+against the latest (or chosen) finalised earlier regular run of the same company (`payroll.variance.get / export`),
+highlighting additions, exits/settlement exclusions, held pay, paid-day changes and net pay deltas with reason cues,
+Sales / change / search filters and a matching Excel export (Payroll + Salary View over the whole company; Payroll without
+Salary View sees paid-day and status variance without amounts).
+
 ### Payroll classification snapshots (2026-11-28)
 
 Apply `payroll_line_classifications` with `npm run db:migrate`. Each calculation now saves the result line's kind,
@@ -557,3 +562,40 @@ Recorded movement, attendance and leave reporting update (2026-11-30): joiners/l
 Sales / Non-sales / Not classified (`salesGroup`) within existing Employee Directory / Attendance / reporting-tree / HOD scopes.
 The classification is current, not historical; dashboard movement links preserve it. No Salary or personal-detail
 permission is implied. Those exports add the readable current classification column.
+
+
+**Probation reviews — foundation only (2026-11-30):** approved schema adds review cycles, manager evaluation,
+HR proposals, optional salary lines, approval/letter links and reminder queue checkpoints. `PROBATION_REVIEWS` is a
+separate configurable access area; no existing role grants are changed. Review services, reminder jobs, approval
+application and the new UI are not yet implemented. The existing probation report continues unchanged.
+Migration: `20261130060000_probation_review_foundation`; see BACKLOG for the remaining stages.
+
+
+Exit workflow approval (2026-11-30): use recorded probation/confirmed appointment notice terms; unknown terms require
+an explicit authorized HR resolution, never a guessed zero/default. After the approved LWD ends (IST), close business
+access and HOD appointments independently of clearance/payment; retain restricted own-document/settlement access,
+without business roles. Master uses the active role's permissions. These policies are approved. Submission and approval are implemented below; scheduled closure and restricted former-employee access remain pending.
+
+Foundation stage adds SeparationCase, CompanyExitPolicy, ExitClearanceRule and ExitClearance, linked to the existing
+approval engine and PayrollSettlement. Clearance responsibilities are copied per case; policy edits do not rewrite
+existing checks. A partial unique index prevents concurrent open cases per employee. Notification timing remains
+disabled/unset until configured; no hard-coded clearance departments or staff roles. Exit management and resignation approval are active; Exit clearance decisions and notice waivers remain marked pending. Change-history values also require their owning exit/clearance access; probation
+proposal amounts require Salary access as well as Change history. The foundation migration changes no accounts, HOD appointments, employment status or settlement amounts.
+
+
+Exit stage 2 (2026-11-30): `/manage/exits` now provides a scoped case register, detail and matching Excel export;
+company clearance policy configuration requires Exit management View/Edit covering the whole company, never stitched
+partial rows. Roles are selected by Exit clearance Edit capability, not names. An active Super Admin can configure
+all companies; technical Master alone grants no business access, and its Exit policies shortcut requires the active
+role's Exit management View. Existing Roles & access and Approval rules configure grants and routing.
+
+`/ess/exits` provides own resignation history, a review-before-submit form and withdrawal while pending. Identity and
+filing date come from the session and IST clock. One open case per employee; active employment without an existing
+leaving date is required. Appointment notice is snapshotted using actual confirmation date, never the projected
+probation end. Unknown notice stays unresolved; another employee with scoped Exit management Edit records an explicit
+source/reason before approval. The shared approval engine owns decisions, withdrawal, routing, reminders and audit;
+rejected/withdrawn cases retain history. Approval saves the requested LWD as the approved case date. It does not yet
+change employment status/leaving date, HOD appointments, logins or settlement. Short notice cannot be approved through
+this flow until the separately approved waiver stage exists. Full notice uses calendar months, clamped at month end.
+Clearance responsibilities are copied at submission; later policy changes cannot rewrite them. Policy saves reject
+stale revisions. Reminder scheduling settings are not exposed as functioning controls before the scheduler exists.

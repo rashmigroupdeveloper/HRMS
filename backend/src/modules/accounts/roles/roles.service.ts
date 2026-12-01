@@ -14,6 +14,9 @@ import type { createRoleInput, updateRoleInput } from './roles.schema.js'
 
 // What each area means - shown on the "Roles & access" page next to the View / Edit choice.
 export const AREA_INFO: Record<AccessArea, { label: string; read: string; write: string }> = {
+  EXIT_MANAGEMENT: { label: 'Exit management', read: 'View exit cases within assigned scope', write: 'Manage scoped exit cases and whole-company exit settings; salary/payment access stays separate' },
+  EXIT_CLEARANCE: { label: 'Exit clearance (workflow pending)', read: 'View assigned clearance responsibilities within scope', write: 'Decide assigned clearances within scope; cannot grant exit, salary or payment powers' },
+  PROBATION_REVIEWS: { label: 'Probation reviews', read: 'View probation reviews within assigned data scope (workflow implementation pending)', write: 'Also administer probation proposals within assigned scope; salary and approval checks remain separate (workflow implementation pending)' },
   PAYROLL: {
     label: 'Payroll',
     read: 'See the pay runs of companies covered in full - people, days, inputs, warnings and approval; with Employee · Salary View over the whole company also the amounts, the salary register and payslips (payslips show the full bank account number and PAN)',

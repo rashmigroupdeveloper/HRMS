@@ -7,6 +7,9 @@
 
 // What a chain is for - one chain per kind (and, if HR wants, one per company that wins over the shared one)
 enum ApprovalKind {
+  SEPARATION
+  NOTICE_WAIVER
+  PROBATION_REVIEW
   // a change of an employee's job details: promotion, transfer, redesignation, manager... (job-changes module)
   JOB_CHANGE
   // a change of an employee's salary, alone or with a job change
@@ -26,12 +29,16 @@ enum ApprovalKind {
   // a company's monthly pay run (payroll stage 5, 2026-11-27) - about the company, not an employee; its chain has role
   // steps only, each role with Payroll View and Salary View (approvals chains service)
   PAY_RUN
+  // self-service request to change family members or nominees + Form F declarations (2026-11-30)
+  FAMILY_NOMINEE_CHANGE
 
   @@map("approval_kind")
 }
 
 // Which feature a request belongs to - the one that acts on the final decision
 enum ApprovalFeature {
+  SEPARATION
+  PROBATION_REVIEW
   // modules/job-changes: a job and / or salary change of an employee
   JOB_CHANGE
   // modules/attendance/shift-changes: a one-day shift change or swap (2026-11-22)
@@ -44,6 +51,8 @@ enum ApprovalFeature {
   COMP_OFF
   // modules/payroll: a company's pay run sent for approval (stage 5, 2026-11-27)
   PAYROLL
+  // modules/employees/family-requests: employee self-service family & nominee change requests (2026-11-30)
+  FAMILY_NOMINEE_CHANGE
 
   @@map("approval_feature")
 }
@@ -154,6 +163,7 @@ model ApprovalChainStep {
   // a request they cannot decide (left, the role or data access changed) goes to the fallback approver
   approverId       Int?         @map("approver_id")
   // this approver sees the confidential part of a request (e.g. the proposed salary - the user, 2026-11-20)
+  allowDelegation Boolean @default(false) @map("allow_delegation")
   seesConfidential Boolean      @default(false) @map("sees_confidential")
   // the time limit to decide it, in hours (empty: none), and what happens when it passes (2026-11-20)
   slaHours         Int?         @map("sla_hours") @db.SmallInt
@@ -179,6 +189,9 @@ model ApprovalChainStep {
 // promotion with a hike follows both the job and the salary chain, merged) and where it stands. Its steps are a copy of
 // the chains made when it was raised, so editing a chain later never changes a request in flight.
 model ApprovalRequest {
+  separationCase SeparationCase? @relation("SeparationApproval")
+  separationWaiver SeparationCase? @relation("SeparationWaiver")
+  probationReview ProbationReview?
   id                 Int              @id @default(autoincrement())
   feature            ApprovalFeature
   kinds              ApprovalKind[]
@@ -221,8 +234,9 @@ model ApprovalRequest {
   shiftChange ShiftChangeRequest?
   leave       LeaveApplication?      @relation("LeaveApproval")
   leaveCancel LeaveApplication?      @relation("LeaveCancelApproval")
-  regularization RegularizationRequest?
-  compOffClaim   CompOffClaim?
+  regularization       RegularizationRequest?
+  compOffClaim         CompOffClaim?
+  profileChangeRequest EmployeeProfileChangeRequest?
 
   @@index([employeeId])
   @@index([companyId])
@@ -233,6 +247,11 @@ model ApprovalRequest {
 
 // One step of a request: who was to decide it, and what happened
 model ApprovalRequestStep {
+  // Opt-in copied from its chain. A delegated decision records both the original approver and authority used.
+  allowDelegation Boolean @default(false) @map("allow_delegation")
+  delegatedFromId Int? @map("delegated_from_id")
+  delegationId Int? @map("delegation_id")
+  delegation ApprovalDelegation? @relation(fields: [delegationId], references: [id], onDelete: Restrict)
   id               Int                @id @default(autoincrement())
   requestId        Int                @map("request_id")
   stepNo           Int                @map("step_no") @db.SmallInt
@@ -284,4 +303,29 @@ model ApprovalRequestStep {
   @@index([approverId])
   @@index([roleId])
   @@map("approval_request_steps")
+}
+
+
+// Approved 2026-11-30: dated, revocable authority for opted-in named approval steps, limited to the subject company.
+// Never a role grant. The decision keeps its original approver and delegation link; expired/revoked rows remain history.
+// The migration's partial unique index permits one unrevoked window per owner/company; expired windows close on replacement.
+model ApprovalDelegation {
+  id Int @id @default(autoincrement())
+  fromEmployeeId Int @map("from_employee_id")
+  toEmployeeId Int @map("to_employee_id")
+  companyId Int @map("company_id")
+  fromDate DateTime @map("from_date") @db.Date
+  toDate DateTime @map("to_date") @db.Date
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  revokedById Int? @map("revoked_by_id")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById Int @map("created_by_id")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById Int @map("updated_by_id")
+  fromEmployee Employee @relation("DelegationOwner", fields: [fromEmployeeId], references: [id], onDelete: Restrict)
+  toEmployee Employee @relation("DelegationRecipient", fields: [toEmployeeId], references: [id], onDelete: Restrict)
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  steps ApprovalRequestStep[]
+  @@index([toEmployeeId, fromDate, toDate])
+  @@map("approval_delegations")
 }

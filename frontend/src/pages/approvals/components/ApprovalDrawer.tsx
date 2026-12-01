@@ -1,3 +1,7 @@
+import { ExitDetailSkeleton } from '@/components/skeletons/separations/ExitSkeleton'
+import { ProfileChangeDiffSkeleton } from '@/components/skeletons/employees/ProfileChangeSkeleton'
+import { ProfileChangeDiffView } from '@/pages/employees/components/ProfileChangeDiffView'
+import { ExitFacts } from '@/pages/separations/components/ExitDetails'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Ban, Check, RotateCcw, X } from 'lucide-react'
 import { useState } from 'react'
@@ -35,6 +39,8 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
   const jobChange = useQuery({ ...orpc.jobChanges.get.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'JOB_CHANGE' })
   // a leave: its reason and the employee's balance of its type now (2026-11-22)
   const leave = useQuery({ ...orpc.leave.applications.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'LEAVE' })
+  const separation = useQuery({ ...orpc.separations.get.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'SEPARATION' })
+  const profileChange = useQuery({ ...orpc.employees.profileRequests.get.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'FAMILY_NOMINEE_CHANGE' })
   const [asking, setAsking] = useState<'reject' | 'cancel' | null>(null)
   const refresh = () => {
     refreshAfterDecision(queryClient)
@@ -100,6 +106,14 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
       {r && (
         <>
           <p className="text-sm">{r.summary}</p>
+          {r?.feature === 'SEPARATION' && <><FormError error={separation.error} />{separation.isPending && <ExitDetailSkeleton />}{separation.data && <ExitFacts record={separation.data} />}</>}
+          {r?.feature === 'FAMILY_NOMINEE_CHANGE' && (
+            <>
+              <FormError error={profileChange.error} />
+              {profileChange.isPending && <ProfileChangeDiffSkeleton />}
+              {profileChange.data && <ProfileChangeDiffView request={profileChange.data} showReason={false} />}
+            </>
+          )}
           {jobChange.data && <JobChangeDetails change={jobChange.data} meta={false} />}
           {leave.data && (
             <dl className="grid grid-cols-2 gap-2 rounded-xl bg-surface-2/60 px-3 py-2 text-sm">

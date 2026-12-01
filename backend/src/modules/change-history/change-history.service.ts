@@ -69,9 +69,14 @@ const IDS_MODELS = new Set(['EmployeeIdentityDocument', 'EmployeeBankAccount', '
 
 // Which access a model's values (or one field's) need, besides Change history (the employee areas split 2026-11-16)
 function neededAccess(model: string | null, field: string): AccessArea | null {
+  if (model === 'ApprovalDelegation') return 'APPROVAL_CHAINS'
+  if (model === 'SeparationCase' || model === 'CompanyExitPolicy' || model === 'ExitClearanceRule') return 'EXIT_MANAGEMENT'
+  if (model === 'ExitClearance') return 'EXIT_CLEARANCE'
+  if (model === 'ProbationReviewSalaryLine' || (model === 'ProbationReview' && ['annualCtc', 'performancePayAnnual', 'currency'].includes(field))) return 'SALARY'
+  if (model === 'ProbationReview') return 'PROBATION_REVIEWS'
   if (model === 'EmployeeSalary' || model === 'EmployeeSalaryLine' || model === 'JobChangeSalary' || model === 'JobChangeSalaryLine') return 'SALARY'
   if (model === 'Employee' && PERSONAL_COLUMNS.has(field)) return 'EMPLOYEE_PERSONAL_DETAILS'
-  if (model && PERSONAL_MODELS.has(model)) return 'EMPLOYEE_PERSONAL_DETAILS'
+  if (model && (PERSONAL_MODELS.has(model) || model === 'EmployeeProfileChangeRequest')) return 'EMPLOYEE_PERSONAL_DETAILS'
   if (model && IDS_MODELS.has(model)) return 'EMPLOYEE_IDS_BANK'
   if (model === 'EmployeeDocument') return 'EMPLOYEE_DOCUMENTS'
   if (model === 'EmployeeMedicalInfo' || (/^medical/.test(field) && (model === 'Candidate' || model === 'EmployeeOnboarding'))) return 'MEDICAL'

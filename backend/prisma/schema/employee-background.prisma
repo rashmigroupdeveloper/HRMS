@@ -152,3 +152,38 @@ enum NominationScheme {
 
   @@map("nomination_scheme")
 }
+
+// Self-service family or nominee change requests (2026-11-30, BACKLOG item 32.4). Review state and decisions live on
+// ApprovalRequest; before and proposed snapshots are encrypted (never plaintext Aadhaar); beforeHash detects intervening
+// HR edits so approval-time application never silently overwrites canonical family or nominee records.
+enum ProfileChangeSection {
+  FAMILY
+  NOMINEES
+
+  @@map("profile_change_section")
+}
+
+model EmployeeProfileChangeRequest {
+  id                        Int                  @id @default(autoincrement())
+  employeeId                Int                  @map("employee_id")
+  section                   ProfileChangeSection
+  reason                    String
+  beforeSnapshotEncrypted   String               @map("before_snapshot_encrypted")
+  beforeHash                String               @map("before_hash")
+  proposedSnapshotEncrypted String               @map("proposed_snapshot_encrypted")
+  approvalRequestId         Int                  @unique @map("approval_request_id")
+  // Mirrors ApprovalRequest.closedAt (NULL while pending) so a partial unique index allows one open request per
+  // (employee_id, section) while preserving withdrawn, rejected and expired history rows.
+  closedAt                  DateTime?            @map("closed_at") @db.Timestamptz(3)
+  appliedAt                 DateTime?            @map("applied_at") @db.Timestamptz(3)
+  createdAt                 DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById               Int                  @map("created_by_id")
+  updatedAt                 DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById               Int                  @map("updated_by_id")
+
+  employee        Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  approvalRequest ApprovalRequest @relation(fields: [approvalRequestId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, section, createdAt])
+  @@map("employee_profile_change_requests")
+}

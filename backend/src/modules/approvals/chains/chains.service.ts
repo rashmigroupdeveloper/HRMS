@@ -17,6 +17,9 @@ import type { removeChainInput, saveChainInput } from './chains.schema.js'
 
 // What each kind is, and what its confidential part is (shown only to steps set to see it)
 export const KIND_INFO: Record<ApprovalKind, { label: string; confidential: string | null }> = {
+  PROBATION_REVIEW: { label: 'Probation review (workflow implementation pending)', confidential: 'the proposed salary figures' },
+  SEPARATION: { label: 'Resignation', confidential: null },
+  NOTICE_WAIVER: { label: 'Notice waiver (workflow pending)', confidential: null },
   JOB_CHANGE: { label: 'Job / position change', confidential: null },
   SALARY_REVISION: { label: 'Salary revision', confidential: 'the salary figures' },
   SHIFT_CHANGE: { label: 'Shift change', confidential: null },
@@ -27,6 +30,8 @@ export const KIND_INFO: Record<ApprovalKind, { label: string; confidential: stri
   COMP_OFF: { label: 'Comp-off claim', confidential: null },
   // about a whole company (payroll stage 5): its approvers open the run itself, with their own Payroll and Salary access
   PAY_RUN: { label: 'Pay run', confidential: null },
+  // employee self-service request for family details, nominees and Form F declarations (2026-11-30)
+  FAMILY_NOMINEE_CHANGE: { label: 'Family & nominee change', confidential: null },
 }
 
 export type ChainStep = {
@@ -36,6 +41,7 @@ export type ChainStep = {
   accessArea: AccessArea | null
   // a ROLE / ACCESS step named to one holder (null: anyone holding it - the user, 2026-11-20)
   approverId: number | null
+  allowDelegation?: boolean
   seesConfidential: boolean
   // the time limit (2026-11-20): hours (null: none), what happens when it passes, the role to escalate to
   slaHours: number | null
@@ -63,7 +69,7 @@ export function mergeChains(chains: ChainStep[][]): ChainStep[] {
     for (const step of chain) {
       const found = merged.findIndex((m) => sameApprover(m, step))
       if (found >= 0) {
-        merged[found] = { ...merged[found]!, seesConfidential: merged[found]!.seesConfidential || step.seesConfidential }
+        merged[found] = { ...merged[found]!, allowDelegation: !!merged[found]!.allowDelegation && !!step.allowDelegation && !merged[found]!.seesConfidential && !step.seesConfidential, seesConfidential: merged[found]!.seesConfidential || step.seesConfidential }
         at = Math.max(at, found + 1)
       } else {
         merged.splice(at, 0, step)
@@ -81,6 +87,7 @@ const toSteps = (chain: chainsRepository.ChainRow): ChainStep[] =>
     roleName: s.role?.name ?? null,
     accessArea: s.accessArea,
     approverId: s.approverId,
+    allowDelegation: s.allowDelegation,
     seesConfidential: s.seesConfidential,
     slaHours: s.slaHours,
     onBreach: s.onBreach,
@@ -163,6 +170,7 @@ export async function saveChain(viewer: CurrentUser, { kind, companyId, isActive
   }
   const clean = steps.map((step, index) => {
     const at = `Step ${index + 1}`
+    if (step.allowDelegation && (!['REPORTING_MANAGER', 'FUNCTIONAL_MANAGER', 'HOD'].includes(step.approverType) || step.seesConfidential)) throw new ORPCError('BAD_REQUEST', { message: `${at}: delegation is only available on non-confidential manager, functional manager or HOD steps` })
     const pool = step.approverType === 'ROLE' || step.approverType === 'ACCESS'
     // a named holder must hold the role / access over the chain's whole reach (the user, 2026-11-20)
     if (pool && step.approverId) {
@@ -190,6 +198,7 @@ export async function saveChain(viewer: CurrentUser, { kind, companyId, isActive
       roleId: step.approverType === 'ROLE' ? step.roleId! : null,
       accessArea: step.approverType === 'ACCESS' ? step.accessArea! : null,
       approverId: pool ? (step.approverId ?? null) : null,
+      allowDelegation: step.allowDelegation ?? false,
       seesConfidential: step.seesConfidential ?? false,
       slaHours,
       onBreach,
@@ -228,6 +237,7 @@ export async function exportChains(viewer:CurrentUser){
     {header:'Status',value:r=>r.chain ? (r.chain.isActive?'Active':'Inactive') : 'Not configured'},{header:'Step',value:r=>r.number},
     {header:'Approver type',value:r=>r.step?.approverType},{header:'Role',value:r=>r.step?.roleName},
     {header:'Access area',value:r=>r.step?.accessArea},{header:'Named approver',value:r=>r.step?.approver?.name},
+    {header:'Delegation allowed',value:r=>r.step ? (r.step.allowDelegation?'Yes':'No') : null},
     {header:'Confidential data',value:r=>r.step ? (r.step.seesConfidential?'Yes':'No') : null},
     {header:'Time limit (hours)',value:r=>r.step?.slaHours},{header:'When overdue',value:r=>r.step?.onBreach},
     {header:'Updated by',value:r=>r.chain?.updatedBy?.name},{header:'Updated at',dateTime:true,value:r=>r.chain?.updatedAt},

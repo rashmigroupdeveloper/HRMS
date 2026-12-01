@@ -1,13 +1,15 @@
 import type { ActorId, DbClient, DocumentType, DocumentVerificationStatus } from '#core/db/prisma'
-import { assertSelfService } from '#core/auth/access'
+import { assertAccess, assertSelfService } from '#core/auth/access'
+import { scopeOf } from '#core/auth/scope'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { copyFile, deleteFile, isOldKey, readStoredFile, saveFile, type FilePlace } from '#core/storage/file-storage'
 import { cleanFileName, detectFileType, type DetectedFileType } from '#shared/utils/file-type'
 import type { z } from 'zod'
 import { ORPCError } from '@orpc/server'
+import { SALES_CLASSIFICATION_LABEL } from '../employees.schema.js'
 import { assertPart, canSeeEmployee, type EmployeeRef, getEmployeeFor, lookupPeople, seesPart } from '../employees.service.js'
 import * as documentsRepository from './documents.repository.js'
-import type { deleteEmployeeDocumentInput, reviewEmployeeDocumentInput, uploadEmployeeDocumentInput } from './documents.schema.js'
+import type { PendingDocumentsQueueInput, deleteEmployeeDocumentInput, reviewEmployeeDocumentInput, uploadEmployeeDocumentInput } from './documents.schema.js'
 
 // Business rules for an employee's documents. They arrive from the candidate on the joining day (already reviewed by
 // HR). Since 2026-11-25 employees may submit their own files for HR review; HR may still add files for others.
@@ -268,4 +270,86 @@ export async function restoreDocument(id: number, viewer: CurrentUser) {
   const document = await getDocument(id, viewer)
   if (!document.isDeleted) throw new ORPCError('CONFLICT', { message: 'This document is not deleted' })
   return withPeopleOne(await documentsRepository.update(id, { isDeleted: false, deletedAt: null, deletedById: null, deleteReason: null }, actorId))
+}
+
+// Pending employee document submissions across all employees inside the viewer's scoped directory & Documents access.
+// Sensitive files missing their extra access area keep fileName masked (`locked: true`) and cannot be reviewed here.
+export async function listPendingQueue(viewer: CurrentUser, input: PendingDocumentsQueueInput) {
+  assertAccess(viewer.access, 'EMPLOYEES', 'READ')
+  assertAccess(viewer.access, 'EMPLOYEE_DOCUMENTS', 'READ')
+  const raw = await documentsRepository.listPendingQueue({ scope: scopeOf(viewer, 'EMPLOYEES', 'READ'), filter: input })
+  if (raw.length > 5_000) {
+    throw new ORPCError('BAD_REQUEST', { message: 'More than 5,000 pending documents match - narrow the search or place filters.' })
+  }
+
+  // Enforce EMPLOYEE_DOCUMENTS READ per employee placement (narrower document access inside a broader directory grant).
+  const visible = raw.filter((row) => seesPart(viewer, row.employee, 'EMPLOYEE_DOCUMENTS'))
+  const person = await lookupPeople(visible.map((d) => d.createdById))
+  const fullName = (e: { firstName: string; middleName: string | null; lastName: string | null }) =>
+    [e.firstName, e.middleName, e.lastName].filter(Boolean).join(' ')
+
+  const enriched = visible.map((row) => {
+    const missing = missingAreas(viewer, row.employee, row.type)
+    const locked = missing.length > 0
+    const selfSubmitted = row.createdById === row.employee.id
+    const isOwnSubmission = row.employee.employeeCode === viewer.employeeCode && row.createdById === viewer.employeeId
+    const canEditDocs = seesPart(viewer, row.employee, 'EMPLOYEE_DOCUMENTS', 'WRITE')
+    const canReview = !locked && !isOwnSubmission && canEditDocs
+    const reviewHint = locked
+      ? `Requires ${missing.map((a) => AREA_NAME[a]).join(' and ')}`
+      : isOwnSubmission
+        ? 'Your own submission must be reviewed by another HR employee'
+        : !canEditDocs
+          ? 'Employee · Documents & letters Edit access required'
+          : null
+
+    return {
+      id: row.id,
+      type: row.type,
+      fileName: locked ? null : row.fileName,
+      mimeType: locked ? null : row.mimeType,
+      sizeBytes: row.sizeBytes,
+      createdAt: row.createdAt,
+      uploadedBy: person(row.createdById),
+      selfSubmitted,
+      locked,
+      canReview,
+      reviewHint,
+      employee: {
+        employeeCode: row.employee.employeeCode,
+        name: fullName(row.employee),
+        salesClassification: SALES_CLASSIFICATION_LABEL[row.employee.salesClassification ?? 'NONE'],
+        company: row.employee.company,
+        plant: row.employee.plant,
+        department: row.employee.department,
+      },
+    }
+  })
+
+  const summary = {
+    totalPending: enriched.length,
+    employeeSubmitted: enriched.filter((d) => d.selfSubmitted).length,
+    hrUploaded: enriched.filter((d) => !d.selfSubmitted).length,
+    sensitiveLocked: enriched.filter((d) => d.locked).length,
+    readyToReview: enriched.filter((d) => d.canReview).length,
+  }
+
+  const filtered = enriched.filter((d) =>
+    input.origin === 'EMPLOYEE' ? d.selfSubmitted : input.origin === 'HR' ? !d.selfSubmitted : true,
+  )
+  const option = (values: { id: number; name: string }[]) =>
+    [...new Map(values.map((v) => [v.id, v])).values()].sort((a, b) => a.name.localeCompare(b.name))
+
+  return {
+    items: filtered.slice((input.page - 1) * input.pageSize, input.page * input.pageSize),
+    total: filtered.length,
+    page: input.page,
+    pageSize: input.pageSize,
+    summary,
+    options: {
+      companies: option(enriched.map((d) => d.employee.company)),
+      plants: option(enriched.map((d) => d.employee.plant)),
+      departments: option(enriched.flatMap((d) => (d.employee.department ? [d.employee.department] : []))),
+    },
+  }
 }

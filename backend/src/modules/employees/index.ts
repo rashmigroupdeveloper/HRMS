@@ -10,3 +10,5 @@ export * as employeesSchemas from './employees.schema.js'
 export * as hodsService from './hods/hods.service.js'
 // the job timeline: checking and applying an approved job change (modules/job-changes)
 export * as jobHistoryService from './job-history/job-history.service.js'
+// Register family & nominee approval handlers whenever the employees module loads.
+export * as profileRequestsService from './profile-requests/profile-requests.service.js'

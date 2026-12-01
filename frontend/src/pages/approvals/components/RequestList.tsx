@@ -142,6 +142,7 @@ function StepProgress({ step }: { step: NonNullable<ApprovalRow['step']> }) {
           Step {step.stepNo} of {step.of}
         </span>
         <span className="truncate">{step.approver?.name ?? step.who}</span>
+        {step.delegatedFrom && <span className="text-xs text-muted-foreground">for {step.delegatedFrom.name}</span>}
         {step.byFallback && <Pill tone="gold">Fallback</Pill>}
         {step.late && <Pill tone="negative">Late</Pill>}
       </p>

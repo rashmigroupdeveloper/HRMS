@@ -22,6 +22,9 @@ const stepSelect = {
   roleId: true,
   roleName: true,
   accessArea: true,
+  allowDelegation: true,
+  delegationId: true,
+  delegatedFromId: true,
   seesConfidential: true,
   approverId: true,
   byFallback: true,
@@ -74,6 +77,7 @@ export type NewStep = {
   roleId: number | null
   roleName: string | null
   accessArea: AccessArea | null
+  allowDelegation?: boolean
   seesConfidential: boolean
   slaHours: number | null
   onBreach: ApprovalBreachAction

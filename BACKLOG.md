@@ -30,7 +30,8 @@ one at a time, each planned with the user before it is built (the old HRMS is in
    changes and the approval service (2026-11-20)**; what is left is item 24
 7. **Resignation / exit** - notice period, clearance, final settlement; then the experience and relieving letters
    (item 5) - the money side is in payroll since 2026-11-29 (a simple final settlement: notice and clearance typed on it);
-   the exit module feeds it later
+   scoped policies, ESS resignation submission/withdrawal and shared approval are built (2026-11-30). Remaining:
+   notice waivers, clearance decisions, employment/access closure, payroll handoff and letters.
 
 ### 0. Old-HRMS features we still lack - the plan (agreed 2026-11-16)
 Everything the old HRMS has in the modules built so far, added phase by phase; each phase is proposed (tables and
@@ -42,10 +43,10 @@ and the "Reports to" filter.
 - **Phase 4 - access scopes: skipped for now (2026-11-16 - "we will do this later")** - the plan is in item 3a. Its
   "personal details" access area is done: the employee areas were split in four on 2026-11-16 (Employee directory &
   job / personal details / IDs, bank & PF-ESIC / documents, next to Employee · Salary and medical information).
-- **Phase 5: built 2026-11-16, decision revised 2026-11-25:** HR still edits canonical profile sections and manages
-  documents. Employees may now submit their own documents for HR review; family/nominee change requests are approved
-  in principle and await their schema (item 32). Employees do not directly edit the canonical family/nominee records.
-  Worker/session cleanup/reminders remain built as before.
+- **Phase 5: built 2026-11-16, decision revised 2026-11-25 & 2026-12-01:** HR still edits canonical profile sections and manages
+  documents. Employees submit their own documents for HR review, and (2026-12-01) submit encrypted family/nominee/Form F
+  change requests (`employees.profileRequests.*`) through the `FAMILY_NOMINEE_CHANGE` approval workflow. Employees do not
+  directly edit canonical family/nominee records. Worker/session cleanup/reminders remain built as before.
 - **Phase 6 - onboarding extras: done (2026-11-16) except the offer approval** (skipped by the user - item 2): the
   Letter of Intent before the full offer, joining tasks for other teams (each task given to one person with the
   "Joining tasks" access, My tasks page, morning reminders), and letters to employees (appointment automatically on
@@ -81,9 +82,9 @@ and the "Reports to" filter.
 - **Logins for employees who joined before 2026-11-15, were added with "Add employee" or imported** (as in the old
   HRMS, 2026-11-16: no automatic login): HR gives them one by one on the Roles & access page. **Later:** "give logins"
   to many employees at once (e.g. a whole import), e-mailed in batches.
-- **Employee submissions (revised by the user 2026-11-25):** own document uploads for HR review are built.
-  Family/nominee change requests are now selected work, awaiting schema approval (item 32); direct canonical editing
-  is still HR-only. This supersedes the 2026-11-16 exclusion for these named submission flows.
+- **Employee submissions (revised 2026-11-25; family/nominees built 2026-12-01):** own document uploads and self-service
+  family/nominee/Form F change requests (`employees.profileRequests.*`) for HR review are built; direct canonical
+  editing stays HR-only. This supersedes the 2026-11-16 exclusion for these named submission flows.
 
 ### 3a. Data access by company, plant and department (agreed with the user 2026-11-18 - phases 0-5 built)
 Compared with the old HRMS (org units, fails open, gaps) and VBMS (company -> plant -> department tree, leaks through
@@ -183,7 +184,7 @@ forgotten filters and grant hand-outs) on 2026-11-17. A role says WHAT (areas, V
   Attendance tab; tests in `backend/tests/data-access-hods.test.ts`.
 - **With the leave module (approvals):** a place without an HOD sends its approvals to HR; who approves for an HOD who
   heads the place they work in themselves; requests waiting with an HOD who moves (proposed: they follow the place).
-- **Leavers (2026-11-19):** nothing records a resignation yet - HR ends the appointment with the last day, in advance too;
+- **Leavers (2026-11-19):** resignation cases and approval now exist (2026-11-30), but HOD closure is not integrated; HR still ends the appointment with the last day, in advance too;
   the gap list flags places whose HOD stops with nobody appointed after, and HODs (now or upcoming) who have left or whose
   leaving day comes before their appointment ends; nobody can be appointed from after their leaving day. **With the exit
   module:** recording the last working day plans the end of the leaver's appointments (and cancels upcoming ones).
@@ -400,9 +401,9 @@ sign-in lasts 7 days from signing in (now a security rule).
   views keep them); the Excel export follows the filters and the order.
 - [x] Excel import also updates employees already in the system (a row with their code; empty cells keep what is
   saved), shows how many rows add / update, keeps a history of imports, and gives the rows to fix as an Excel file.
-- [ ] The import's ID and bank columns (Aadhaar, PAN, UAN, PF / ESIC numbers, salary bank account) - left for a round
-  of its own: the numbers are encrypted and must merge with the ones already saved (kept by their last 4 digits), with
-  the "Employee · IDs, bank & statutory" access checked per row.
+- [x] The import's ID and bank columns (Aadhaar, PAN, UAN, PF / ESIC numbers, salary bank account) — built 2026-11-30:
+  optional columns encrypted and merged with saved records (`XXXX...last4` keeps existing numbers, previous salary bank
+  accounts kept as history), per-row "Employee · IDs, bank & statutory" Edit checked, and raw numbers never echoed in error exports.
 - [x] Stricter Indian ID checks (`shared/utils/identity.ts`): Aadhaar check digit (Verhoeff), a person's PAN (4th letter
   P), a 10-digit Indian mobile or + and the country code for one abroad.
 - [x] Sensitive documents need their own access too: ID copies, bank proof and the EPF / ESIC forms also "Employee IDs,
@@ -630,8 +631,7 @@ region (on the work location), the work location's address, lay offs, and the jo
 - **Until then:** lay offs cannot be recorded from any screen - the APIs stay (`employees.layoffs.create` / `update` /
   `delete`, Employees: Edit, recorded directly without approval); the old add / edit / remove dialog is in the git history
   (`pages/employees/components/Layoffs.tsx` before 2026-11-21).
-- **Needs:** the page (list + record a lay off / the day back at work); resignations with the exit module (module roadmap:
-  exit) - notice period, last working day, clearance, final settlement; ask the user whether a lay off should go through
+- **Needs:** the layoff page (list + record a lay off / the day back at work). Resignation submission, register, notice snapshot/resolution and shared approval are built (2026-11-30); exit clearance decisions, notice waivers, employment/access closure and payroll handoff remain. Ask the user whether a lay off should go through
   approval (today it does not) and which access area it needs (today Employees: Edit).
 ### 27. Photos on the People directory and org chart (the user, 2026-11-21)
 - **Why it waits:** the directory card and the org chart show initials for now - the user: "for now leave it".
@@ -1125,8 +1125,9 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
   and component codes: stage 2; payable and unpaid days, component proration and the earned gross: stage 3, built
   2026-11-27 - to be checked against a register).
 - [ ] Salary holds and releases, with the effect on calculation/payment defined.
-- [ ] Run output bundles; bank payment files, SAP GL/JV mapping/exports and variance reports (payslips and one's own
-  payslips: stage 6 slice 1, built 2026-11-27).
+- [ ] Run output bundles: bank payment files and SAP GL/JV mapping/exports (payslips and one's own payslips: stage 6
+  slice 1, built 2026-11-27; month-over-month regular run variance report + Excel export: stage 7 slice 3, built
+  2026-11-30, `payroll.variance.*`, run **Variance** tab).
 - [ ] ECR, ESIC return, PTRC and Form D outputs from a finalised run (the calculations and dated rates: stage 4, built
   2026-11-27; the deposits, challans and a plain figures sheet per person: stage 6 slice 3, 2026-11-28 - the upload files
   wait for finance's samples).
@@ -1162,13 +1163,14 @@ See items 5, 24 and 26; reuse employee dates, letters, HOD appointments and appr
 
 - [ ] Probation review creation/evaluation, due alerts, confirmation/extension decisions, confirmation salary switch
   and confirmation letter tied to the approved process.
-- [ ] Resignation, notice calculation, approval/rejection/withdrawal, absconding and agreed last-working-day handling.
+- [x] Resignation submission, appointment-notice snapshot/HR resolution, calendar-month full-notice approval gate, approval/rejection/withdrawal, scoped register/Excel and company clearance policies (2026-11-30).
+- [ ] Absconding/termination, separately approved notice waivers, amendments to an agreed last day and application to employment/payroll.
 - [ ] Department clearance, F&F calculation/review/calendar/payment and experience/relieving letters tied to exit.
 - [ ] End leavers' access/HOD appointments and other assignments under explicit exit rules; alumni view of exit/settlement.
 - [ ] Scheduled joiner/leaver email/configuration remains (item 32); recorded-date report + Excel are built 2026-11-25.
   HR Head receives it, Super Admin configures others; agree time/coverage and schema before enabling delivery.
 - **PRESENT:** manual confirmation-date editing, manual issue of employee letters, job changes/transfers and layoff APIs.
-  A dedicated layoff/resignation page still waits under item 26; avoid rebuilding these existing APIs.
+  Dedicated resignation ESS/register/policy screens are built (2026-11-30); the layoff page still waits under item 26. Avoid rebuilding existing APIs.
 
 #### Attendance and biometric devices — DEFERRED extensions
 
@@ -1224,9 +1226,10 @@ See items 12, 13, 18 and 27.
 - [ ] **DEFERRED with owning module:** salary-assignment/payroll-input, legacy-loan, asset, holiday, statutory-rate
   and PT-slab imports; preview/commit/discard and error-report workflow. Reuse current imports where sufficient;
   a generic import framework is not a requirement by itself.
-- **DECISION REVISED (2026-11-25):** the user selected employee family/nominee submissions and document uploads
-  with HR review. Own uploads are built; family/nominee requests await schema approval in item 32. Direct canonical
-  profile editing remains HR-only. The earlier submission exclusion no longer applies to these named flows.
+- **DECISION REVISED (2026-11-25; family/nominees built 2026-12-01):** the user selected employee family/nominee
+  submissions and document uploads with HR review. Own uploads (`employees.documents.*`) and encrypted family/nominee/Form F
+  change requests (`employees.profileRequests.*`, item 32.4) are built. Direct canonical profile editing remains HR-only.
+  The earlier submission exclusion no longer applies to these named flows.
 - **PRESENT:** employee import/update/history/error files, punch upload and opening leave-balance import.
 
 #### Loans and advances — planned in payroll stage 7 (the user, 2026-11-28; was DEFERRED)
@@ -1388,8 +1391,9 @@ is proposed before its migration per CLAUDE.md section 2.
    employees.documents.*. Own upload is authenticated and bound to employee ID; other employees keep existing HR
    scope/area checks. Review/delete/restore remain HR management operations. Self-review is forbidden. Pending own
    evidence cannot satisfy consent; verified copies stay current until a replacement is verified. HR uses the
-   employee's Documents tab. Remaining improvement: a consolidated scoped HR submission queue/notifications, using
-   these same rows and reviewers rather than a second document store.
+   employee's Documents tab or **People → Documents** (`employees.documents.queue`, built 2026-11-30 — consolidated
+   oldest-first pending queue over these same rows and reviewers). Remaining improvement: pending submission
+   notifications.
 2. **Recorded joiner/leaver register + Excel — built 2026-11-25, no schema changes.** Employee.dateOfJoining and
    dateOfLeaving exist; a complete resignation/clearance/F&F domain does not. Use inclusive work-date range, event
    type, person and company/plant/department filters; summaries and full matching export share EMPLOYEES READ scope.
@@ -1416,17 +1420,16 @@ is proposed before its migration per CLAUDE.md section 2.
    one at a time; build scoped recipient resolution, scheduler integration and guarded/regenerated retries before
    activation. Existing generic frozen-payload MailRetry is insufficient for changing recipient access. No real
    scheduled email is enabled by this stage.
-4. **Family/nominee change requests — schema proposal needed.** Reuse employeesSchemas family/nominee validation,
-   core encryption, FormDialog/FormDrawer and approvalsService.registerFeature/raiseRequest. Proposed one
-   `EmployeeProfileChangeRequest` model: employee FK, section FAMILY/NOMINEES, encrypted before/proposed snapshots,
-   reason, approval request link, and standard audit fields. Review state belongs to the existing approval request;
-   do not duplicate its decisions/status. Add the required ApprovalKind/ApprovalFeature values with that model.
-   Canonical EmployeeFamilyMember/EmployeeNominee rows change only in the final approval transaction, after checking
-   the before snapshot still matches and revalidating current marriage, nomination/share and guardian rules. A stale
-   request requires review/resubmission; never overwrite HR's intervening edits. Owners may read their requests;
-   HR review requires scoped EMPLOYEES READ + EMPLOYEE_PERSONAL_DETAILS WRITE, and relevant sensitive access for the
-   encrypted fields. No self-approval. One pending request per employee/section; withdraw/reject/resubmit preserve
-   history. Confirm HR reviewer chain before activating it. Family/request payloads never appear in plaintext logs.
+4. **Family/nominee change requests — built 2026-12-01 (`EmployeeProfileChangeRequest`).** Schema & defaults approved
+   2026-11-30 and implemented with `20261130170000_family_nominee_change_requests` + default shared HR chain
+   `20261130170100_family_nominee_approval_chain` (`ACCESS: EMPLOYEE_PERSONAL_DETAILS`). Reuses `employeesSchemas` rules,
+   `core/crypto/encryption`, `JoiningFormSections`/`FormDrawer`, `ProfileChangeDiffView` inside `ApprovalDrawer` and
+   `EmployeeProfile`, and `approvalsService.registerFeature('FAMILY_NOMINEE_CHANGE', ...)`. Keeps `beforeSnapshotEncrypted`,
+   `proposedSnapshotEncrypted` and `beforeHash` encrypted/redacted; canonical `EmployeeFamilyMember`, `EmployeeNominee` and
+   Form F answers only mutate atomically in the final approval transaction after rechecking `beforeHash` (`CONFLICT` on
+   intervening HR edits) and revalidating marriage, Gratuity share/family and minor-guardian rules. Enforces one open
+   request per `(employee_id, section)` via partial unique index, preserves withdrawn/rejected history, blocks
+   self-approval, and gates non-owner reads behind `EMPLOYEES READ + EMPLOYEE_PERSONAL_DETAILS READ`.
 5. **Imports — build domain-specific slices before a shared job schema.** Current employee import already previews
    (`save:false`), commits atomically (`save:true`), records successful/failed files and exports errors; it has no
    durable staged preview or discard state. Punch upload and opening leave balances have their own real workflows.
@@ -1542,3 +1545,55 @@ Recorded movement reporting update (2026-11-30): joiners/leavers list, totals an
 Sales / Non-sales / Not classified (`salesGroup`) within existing Employee Directory View scope.
 The classification is current, not historical; dashboard movement links preserve it. No Salary or personal-detail
 permission is implied. The movement export adds the readable current classification column.
+
+
+### Probation workflow foundation — approved 2026-11-30, stage 1
+
+The user approved ProbationReview, optional proposed salary-component lines, durable 30/14/7 reminder checkpoints,
+a separate scoped PROBATION_REVIEWS access area and the PROBATION_REVIEW approval kind/feature. Implemented as
+`prisma/schema/probation.prisma`: one employee/due-date cycle, manager/evaluation attribution, proposed outcome and
+effective/extension dates, optional explicit salary, approval and template links, application tracking. EmployeeLetter's
+unique optional review link prevents duplicate linked confirmation letters. Existing salary and letters are untouched.
+Reminder timestamps mean queued, not delivered. No guessed salary hike, automatic exit or existing-employee backfill.
+
+This is a persistence/configuration foundation, NOT an operational workflow. The existing probation report is unchanged.
+Remaining in subsequent stages: scoped services and APIs, ESS manager evaluation, HR proposal/approval, effective-day
+salary/date application, reminder scheduling/recipient rules and retry behavior, automatic PDF letter issuance, and the
+review workspace with desktop/phone/loading/access/Excel verification. No workflow handler, scheduler or new review UI
+is claimed live merely because its enum/schema exists. The new permission/chain labels explicitly say implementation
+pending. No existing roles are granted this permission automatically.
+
+
+Exit workflow approval (2026-11-30): use recorded probation/confirmed appointment notice terms; unknown terms require
+an explicit authorized HR resolution, never a guessed zero/default. After the approved LWD ends (IST), close business
+access and HOD appointments independently of clearance/payment; retain restricted own-document/settlement access,
+without business roles. Master uses the active role's permissions. These policies are approved. Submission and approval are implemented below; scheduled closure and restricted former-employee access remain pending.
+
+Foundation stage adds SeparationCase, CompanyExitPolicy, ExitClearanceRule and ExitClearance, linked to the existing
+approval engine and PayrollSettlement. Clearance responsibilities are copied per case; policy edits do not rewrite
+existing checks. A partial unique index prevents concurrent open cases per employee. Notification timing remains
+disabled/unset until configured; no hard-coded clearance departments or staff roles. Exit management and resignation approval are active; Exit clearance decisions and notice waivers remain marked pending. Change-history values also require their owning exit/clearance access; probation
+proposal amounts require Salary access as well as Change history. The foundation migration changes no accounts, HOD appointments, employment status or settlement amounts.
+
+Remaining exit stages: notice-waiver requests/handlers, clearance decision UI, approved-date/notice handoff to payroll, LWD closure with restricted
+former-employee authentication, scheduled notifications, letters and desktop/phone/loading/access/export verification.
+The existing manual settlement clearance remains unchanged until the case-to-settlement integration is implemented.
+Do not describe the operational exit workflow as complete. Probation's pending stages remain separate.
+
+
+Exit stage 2 (2026-11-30): `/manage/exits` now provides a scoped case register, detail and matching Excel export;
+company clearance policy configuration requires Exit management View/Edit covering the whole company, never stitched
+partial rows. Roles are selected by Exit clearance Edit capability, not names. An active Super Admin can configure
+all companies; technical Master alone grants no business access, and its Exit policies shortcut requires the active
+role's Exit management View. Existing Roles & access and Approval rules configure grants and routing.
+
+`/ess/exits` provides own resignation history, a review-before-submit form and withdrawal while pending. Identity and
+filing date come from the session and IST clock. One open case per employee; active employment without an existing
+leaving date is required. Appointment notice is snapshotted using actual confirmation date, never the projected
+probation end. Unknown notice stays unresolved; another employee with scoped Exit management Edit records an explicit
+source/reason before approval. The shared approval engine owns decisions, withdrawal, routing, reminders and audit;
+rejected/withdrawn cases retain history. Approval saves the requested LWD as the approved case date. It does not yet
+change employment status/leaving date, HOD appointments, logins or settlement. Short notice cannot be approved through
+this flow until the separately approved waiver stage exists. Full notice uses calendar months, clamped at month end.
+Clearance responsibilities are copied at submission; later policy changes cannot rewrite them. Policy saves reject
+stale revisions. Reminder scheduling settings are not exposed as functioning controls before the scheduler exists.

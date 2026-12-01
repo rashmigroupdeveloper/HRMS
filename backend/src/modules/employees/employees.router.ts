@@ -22,6 +22,7 @@ import { hodsRouter } from './hods/hods.router.js'
 import { jobHistoryRouter } from './job-history/job-history.router.js'
 import { layoffsRouter } from './layoffs/layoffs.router.js'
 import { employeeImportsRouter } from './imports/imports.router.js'
+import { profileRequestsRouter } from './profile-requests/profile-requests.router.js'
 import * as employeesService from './employees.service.js'
 
 // Routes + controller layer: auth, input validation -> service -> result. No business logic here.
@@ -79,6 +80,8 @@ export const employeesRouter = {
   probation: probationRouter,
   // HR edits the employee's records (the joining form's sections) after joining
   form: employeeFormRouter,
+  // Employee self-service change requests for family members & nominees / Gratuity Form F (2026-11-30)
+  profileRequests: profileRequestsRouter,
   // HOD posts and appointments, the employees' HOD, the gap list and an HOD's "My department" (BACKLOG 3e)
   hods: hodsRouter,
 }

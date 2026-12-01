@@ -18,6 +18,7 @@ const chainSelect = {
       roleId: true,
       accessArea: true,
       approverId: true,
+      allowDelegation: true,
       seesConfidential: true,
       slaHours: true,
       onBreach: true,
@@ -50,6 +51,7 @@ type NewChainStep = {
   roleId: number | null
   accessArea: AccessArea | null
   approverId: number | null
+  allowDelegation: boolean
   seesConfidential: boolean
   slaHours: number | null
   onBreach: ApprovalBreachAction

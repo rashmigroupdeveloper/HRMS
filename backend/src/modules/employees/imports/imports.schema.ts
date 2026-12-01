@@ -66,8 +66,83 @@ export const IMPORT_COLUMNS = [
     text: true,
     note: 'A second manager the employee works for day to day, shown on the profile only - an existing employee or another row of this file.',
   },
+  // Sensitive IDs, PF / ESIC and salary bank account (BACKLOG item 18): optional; requires EMPLOYEE_IDS_BANK Edit per row.
+  {
+    key: 'aadhaarNumber',
+    header: 'Aadhaar number',
+    text: true,
+    sensitive: true,
+    note: 'Optional (IDs, bank & statutory Edit). Full 12 digits, or XXXX-XXXX-1234 matching the saved last 4 digits; empty keeps saved.',
+  },
+  {
+    key: 'panNumber',
+    header: 'PAN',
+    text: true,
+    sensitive: true,
+    note: 'Optional (IDs, bank & statutory Edit). Personal PAN (e.g. ABCPE1234F), or masked ******234F matching saved last 4; empty keeps saved.',
+  },
+  {
+    key: 'uan',
+    header: 'UAN',
+    text: true,
+    sensitive: true,
+    note: 'Optional (IDs, bank & statutory Edit). 12-digit EPFO UAN; empty keeps saved.',
+  },
+  {
+    key: 'pfNumber',
+    header: 'PF member number',
+    text: true,
+    sensitive: true,
+    note: 'Optional (IDs, bank & statutory Edit). Employer-allotted PF member number (up to 30 chars); empty keeps saved.',
+  },
+  {
+    key: 'esicIpNumber',
+    header: 'ESIC IP number',
+    text: true,
+    sensitive: true,
+    note: 'Optional (IDs, bank & statutory Edit). 10-digit ESIC Insurance No.; empty keeps saved.',
+  },
+  {
+    key: 'bankName',
+    header: 'Bank name',
+    sensitive: true,
+    note: 'Optional (IDs, bank & statutory Edit). Salary bank name (required when adding a new salary account).',
+  },
+  {
+    key: 'bankBranch',
+    header: 'Bank branch',
+    sensitive: true,
+    note: 'Optional (IDs, bank & statutory Edit). Branch name of the salary account.',
+  },
+  {
+    key: 'bankIfsc',
+    header: 'IFSC',
+    text: true,
+    sensitive: true,
+    note: 'Optional (IDs, bank & statutory Edit). 11-character IFSC code, e.g. HDFC0001234.',
+  },
+  {
+    key: 'bankAccountHolderName',
+    header: 'Account holder name',
+    sensitive: true,
+    note: 'Optional (IDs, bank & statutory Edit). Account holder name (required when adding a new salary account).',
+  },
+  {
+    key: 'bankAccountNumber',
+    header: 'Salary account number',
+    text: true,
+    sensitive: true,
+    note: 'Optional (IDs, bank & statutory Edit). Full 6-34 alphanumeric characters, or XXXX1234 matching the saved last 4 digits.',
+  },
+  {
+    key: 'bankAccountType',
+    header: 'Account type',
+    sensitive: true,
+    note: 'Optional (IDs, bank & statutory Edit). Savings or Current (defaults to Savings on a new account).',
+  },
 ] as const
 
 export type ImportColumnKey = (typeof IMPORT_COLUMNS)[number]['key']
+export const SENSITIVE_IMPORT_KEYS = IMPORT_COLUMNS.filter((c) => 'sensitive' in c && c.sensitive).map((c) => c.key)
 
 export const importIdInput = z.object({ id: z.number().int().positive() })

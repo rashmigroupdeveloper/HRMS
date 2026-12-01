@@ -157,6 +157,7 @@ enum PayrollRunKind {
 // it cannot cover is shown as owed. Approved like a pay run (the pay-run chain); sent only once clearance is recorded. The
 // exit module feeds the notice and clearance later.
 model PayrollSettlement {
+  separationCase SeparationCase?
   id              Int       @id @default(autoincrement())
   payrollRunId    Int       @unique @map("payroll_run_id")
   employeeId      Int       @map("employee_id")

@@ -62,6 +62,7 @@ export function ApprovalTrail({ request }: { request: ApprovalRequest }) {
                 {step.byFallback && <Pill tone="gold">Fallback approver</Pill>}
                 {step.seesConfidential && <span className="text-xs text-muted-foreground">sees the figures</span>}
               </div>
+              {step.delegatedFrom && <p className="text-xs text-muted-foreground">On behalf of {step.delegatedFrom.name} · {step.delegatedFrom.employeeCode}</p>}
               {step.note && <p className="text-xs text-muted-foreground">{step.note}</p>}
               {step.decidedAt && (
                 <p className="text-xs text-muted-foreground">

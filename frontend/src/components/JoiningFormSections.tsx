@@ -937,6 +937,8 @@ export function JoiningFormSections({
   state,
   onSave,
   onEditingChange,
+  initialOpenSections,
+  saveButtonText,
 }: {
   // the form as returned by the API (HR: full numbers; the candidate: masked - see `masked`)
   form: Record<string, unknown>
@@ -964,6 +966,8 @@ export function JoiningFormSections({
   // a section's form was opened (true) or closed (false) - e.g. so a drawer asks before discarding an open form. Only
   // opening by hand is told (not a required part that starts open)
   onEditingChange?: (section: JoiningFormSection, editing: boolean) => void
+  initialOpenSections?: JoiningFormSection[]
+  saveButtonText?: string
 }) {
   const defs = sectionDefs(masked, forCandidate, pack, true, contextOf(form))
   // a section not in this pack (e.g. the Form F declarations for a consultant) is left out
@@ -987,9 +991,10 @@ export function JoiningFormSections({
             // only a required part opens by itself - an optional one (certifications, earlier jobs) waits for "Add", so
             // it does not look compulsory
             // (a required part already satisfied - "no family members" ticked - stays closed)
-            startOpen={!disabled && !!req && !req.ok && !isFilled(form[def.key])}
+            startOpen={Boolean(initialOpenSections?.includes(def.key)) || (!disabled && !!req && !req.ok && !isFilled(form[def.key]))}
             noneTick={allowNoFamily ? noneTickOf(def.key, form, onSave) : undefined}
             state={state(def.key)}
+            saveButtonText={saveButtonText}
             onSave={(v, done) => onSave(def.key, v, done)}
             onEditingChange={onEditingChange && ((editing) => onEditingChange(def.key, editing))}
           />
@@ -1101,6 +1106,7 @@ function SectionRow({
   onSave,
   noneTick,
   onEditingChange,
+  saveButtonText,
 }: {
   def: SectionDef
   data: unknown
@@ -1119,6 +1125,7 @@ function SectionRow({
   // a list nobody may have to fill (the family details): "I have none" as a tick while the list is empty
   noneTick?: { label: string; hint: string; checked: boolean; onChange: (checked: boolean) => void }
   onEditingChange?: (editing: boolean) => void
+  saveButtonText?: string
 }) {
   const [editing, setEditingState] = useState(startOpen)
   const setEditing = (next: boolean) => {
@@ -1196,7 +1203,7 @@ function SectionRow({
               {def.key === 'addresses' ? (
                 <AddressesForm bare title={def.title} data={items} disabled={false} state={state} onSave={save} onCancel={() => setEditing(false)} />
               ) : def.kind === 'one' ? (
-                <SectionForm bare title={def.title} fields={def.fields} data={editData as Record<string, unknown> | undefined} disabled={false} state={state} onSave={save} onCancel={() => setEditing(false)} />
+                <SectionForm bare title={def.title} fields={def.fields} data={editData as Record<string, unknown> | undefined} disabled={false} state={state} saveButtonText={saveButtonText} onSave={save} onCancel={() => setEditing(false)} />
               ) : (
                 <ListSectionForm
                   bare
@@ -1208,6 +1215,7 @@ function SectionRow({
                   data={Array.isArray(editData) ? (editData as Record<string, unknown>[]) : items}
                   disabled={false}
                   state={state}
+                  saveButtonText={saveButtonText}
                   onSave={save}
                   onCancel={() => setEditing(false)}
                 />

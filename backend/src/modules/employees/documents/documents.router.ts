@@ -3,6 +3,7 @@ import {
   deleteEmployeeDocumentInput,
   employeeDocumentIdInput,
   listEmployeeDocumentsInput,
+  pendingDocumentsQueueInput,
   reviewEmployeeDocumentInput,
   uploadEmployeeDocumentInput,
 } from './documents.schema.js'
@@ -13,6 +14,9 @@ import * as documentsService from './documents.service.js'
 // Changing them: "Employee · Documents & letters" Edit.
 const manage = () => accessAllProcedure(['EMPLOYEES', 'READ'], ['EMPLOYEE_DOCUMENTS', 'WRITE'])
 export const employeeDocumentsRouter = {
+  queue: accessAllProcedure(['EMPLOYEES', 'READ'], ['EMPLOYEE_DOCUMENTS', 'READ'])
+    .input(pendingDocumentsQueueInput)
+    .handler(({ input, context }) => documentsService.listPendingQueue(context.user, input)),
   list: authedProcedure
     .input(listEmployeeDocumentsInput)
     .handler(({ input, context }) => documentsService.listDocuments(context.user, input.employeeCode)),

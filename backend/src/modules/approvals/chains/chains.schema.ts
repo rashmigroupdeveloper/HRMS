@@ -10,6 +10,7 @@ const chainStepSchema = z.object({
   accessArea: z.enum(AccessArea).nullable().optional(),
   // a ROLE / ACCESS step named to one holder of it over the chain's whole reach (empty: anyone holding it)
   approverId: idSchema.nullable().optional(),
+  allowDelegation: z.boolean().optional(),
   seesConfidential: z.boolean().default(false),
   // the SLA in hours and what happens when it passes (2026-11-20): WAIT reminds the approver every SLA hours - without
   // hours it waits with no reminder; any other action needs the hours

@@ -2,7 +2,7 @@ import { SALES_CLASSIFICATION } from '@/lib/choices'
 import { useDeferredValue, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowRight, CirclePause, Radio, RefreshCw, ShieldCheck } from 'lucide-react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { usePortal } from '@/hooks/usePortal'
 import { client, orpc } from '@/lib/orpc'
@@ -51,7 +51,7 @@ export function MasterControlPage() {
   const busy = view === 'Organisation' ? organisation.isFetching : overview.isFetching || (view === 'Job explorer' && runs.isFetching)
   const refresh = () => {if (view === 'Organisation') void organisation.refetch();else {void overview.refetch();if (view === 'Job explorer') void runs.refetch()}}
   return <div className="mc-workspace">
-    <div className="mc-title-row"><div><h1>Master Control<span className="mc-title-mark" aria-hidden="true"><span /><span /><span /></span></h1><p>The system, in focus.</p></div><div className="mc-owner"><ShieldCheck aria-hidden="true" /><span>Private workspace<span>RML033903</span></span></div></div>
+    <div className="mc-title-row"><div><h1>Master Control<span className="mc-title-mark" aria-hidden="true"><span /><span /><span /></span></h1><p>The system, in focus.</p></div>{hasAccess(me.data, 'APPROVAL_CHAINS') && <Link className="min-h-10 rounded-full bg-card px-4 py-2 text-sm shadow-card" to="/manage/approvals?tab=delegations">Approval delegation <ArrowRight aria-hidden className="ml-1 inline size-4" /></Link>}{hasAccess(me.data, 'EXIT_MANAGEMENT') && <Link className="min-h-10 rounded-full bg-card px-4 py-2 text-sm shadow-card" to="/manage/exits?view=policy">Exit policies <ArrowRight aria-hidden className="ml-1 inline size-4" /></Link>}<div className="mc-owner"><ShieldCheck aria-hidden="true" /><span>Private workspace<span>RML033903</span></span></div></div>
     <div className="mc-toolbar"><nav aria-label="Master Control sections">{CONTROL_TABS.map(tab => <button type="button" key={tab} aria-current={view === tab ? 'page' : undefined} onClick={() => switchView(tab)}>{tab}</button>)}</nav><div className="mc-refresh-controls"><button type="button" className="mc-live" aria-pressed={live} onClick={() => setLive(!live)}>{live ? <Radio aria-hidden="true" /> : <CirclePause aria-hidden="true" />}{live ? 'Live · 15s' : 'Paused'}</button><button type="button" className="mc-refresh" disabled={busy || !allowed} onClick={refresh}><RefreshCw aria-hidden="true" className={busy ? 'mc-refreshing' : ''} />{busy ? 'Checking…' : 'Refresh'}</button></div></div>
     <div className="mc-freshness" aria-live="polite">{view === 'Organisation' ? 'Headcount of people working now' : data ? `${overview.isError ? 'Refresh failed · last successful check' : 'Last successful check'} ${stamp(data.checkedAt)}` : 'Connecting to system diagnostics'}<span>{view === 'Organisation' ? 'Active-role access · counts only' : 'Account-bound access · operational data only'}</span></div>
     <FormError error={overview.error} />

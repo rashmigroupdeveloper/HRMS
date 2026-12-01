@@ -9,7 +9,22 @@ export const RUN_FACT_LABELS = ['Pay period', 'People copied', 'Pay worked out']
 export const RUN_OVERVIEW_METRICS = ['People', 'Monthly inputs', 'To check'] as const
 export const RUN_MONEY_LABELS = ['Earned gross', 'Deductions', 'Employer contributions'] as const
 export const RUN_PREPARATION_STEPS = ['People copied', 'Pay worked out', 'Approval'] as const
-export const RUN_TABS = [{ value: 'people', label: 'People' }, { value: 'inputs', label: 'Inputs' }, { value: 'arrears', label: 'Arrears' }, { value: 'checks', label: 'Checks' }] as const
+export const RUN_TABS = [{ value: 'people', label: 'People' }, { value: 'inputs', label: 'Inputs' }, { value: 'arrears', label: 'Arrears' }, { value: 'variance', label: 'Variance' }, { value: 'checks', label: 'Checks' }] as const
+
+// Month-over-month variance vs the previous finalised regular run
+export const VARIANCE_TITLE = 'Month-over-month variance'
+export const VARIANCE_SUMMARY_LABELS = ['Net pay Δ', 'Earned gross Δ', 'Deductions Δ', 'Headcount & days'] as const
+export const VARIANCE_COLUMNS = ['Employee', 'Change', 'Paid / LOP days', 'Earned gross', 'Deductions', 'Net pay', 'Why'] as const
+export const VARIANCE_WIDTHS = ['18%', '15%', '14%', '13%', '10%', '15%', '15%'] as const
+export const VARIANCE_KINDS = [
+  ['ALL', 'Everyone'],
+  ['CHANGED', 'All changes'],
+  ['INCREASED', 'Increased'],
+  ['DECREASED', 'Decreased'],
+  ['ADDED', 'New in run'],
+  ['REMOVED', 'Not in run'],
+  ['HELD', 'Pay held'],
+] as const
 
 // Stage 7, the final settlement (approved by the user 2026-11-29) - a run of its own with a Settlement tab first
 export const SETTLEMENT_RUN_TABS = [{ value: 'settlement', label: 'Settlement' }, ...RUN_TABS] as const

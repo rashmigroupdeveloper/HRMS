@@ -4,6 +4,11 @@
 // Rule: every field must have a real purpose (a form, a statutory need, or an HR process) - no "nice to have" columns.
 
 model Employee {
+  delegationsGiven ApprovalDelegation[] @relation("DelegationOwner")
+  delegationsReceived ApprovalDelegation[] @relation("DelegationRecipient")
+  separationCases SeparationCase[] @relation("SeparationSubject")
+  probationReviews ProbationReview[] @relation("ProbationSubject")
+  managedProbationReviews ProbationReview[] @relation("ProbationManager")
   id Int @id @default(autoincrement())
 
   // --- Official / employment (JF §1) ---
@@ -136,8 +141,9 @@ model Employee {
   qualifications    EmployeeQualification[]
   certifications    EmployeeCertification[]
   previousJobs      EmployeePreviousEmployment[]
-  familyMembers     EmployeeFamilyMember[]
-  nominees          EmployeeNominee[]
+  familyMembers          EmployeeFamilyMember[]
+  nominees               EmployeeNominee[]
+  profileChangeRequests  EmployeeProfileChangeRequest[]
   onboarding        EmployeeOnboarding?
   medicalInfo       EmployeeMedicalInfo?
   account           UserAccount?

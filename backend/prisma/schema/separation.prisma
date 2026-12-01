@@ -1,0 +1,134 @@
+// Exit workflow foundation approved 2026-11-30. Notice comes from appointment terms; unknown terms need an explicit
+// HR resolution. Business access ends after approved LWD (IST), independently of clearance/payment. Restricted own
+// documents/settlement access is the approved future auth contract, not a business-role grant. Stage 2 implements scoped policy, ESS submission and shared approval. Closure/settlement integration is pending.
+
+enum SeparationKind {
+  RESIGNATION
+  TERMINATION
+  ABSCONDING
+  RETIREMENT
+  CONTRACT_END
+  DEATH
+  @@map("separation_kind")
+}
+
+enum SeparationState {
+  SUBMITTED
+  APPROVED
+  REJECTED
+  WITHDRAWN
+  EXITED
+  @@map("separation_state")
+}
+
+enum ExitClearanceState {
+  PENDING
+  CLEARED
+  BLOCKED
+  WAIVED
+  @@map("exit_clearance_state")
+}
+
+// Partial unique separation_cases_one_open (migration) prevents concurrent submitted/approved cases for one person.
+model SeparationCase {
+  id Int @id @default(autoincrement())
+  employeeId Int @map("employee_id")
+  // Company responsible for this case, retained even after a later transfer/rehire.
+  companyId Int @map("company_id")
+  kind SeparationKind
+  state SeparationState @default(SUBMITTED)
+  reason String
+  filedOn DateTime @map("filed_on") @db.Date
+  requestedLwd DateTime @map("requested_lwd") @db.Date
+  approvedLwd DateTime? @map("approved_lwd") @db.Date
+  // Snapshot of the applicable recorded appointment terms. Null is unresolved, never zero notice.
+  noticeMonths Int? @map("notice_months")
+  noticeResolutionReason String? @map("notice_resolution_reason")
+  noticeResolvedAt DateTime? @map("notice_resolved_at") @db.Timestamptz(3)
+  noticeResolvedById Int? @map("notice_resolved_by_id")
+  approvalRequestId Int? @unique @map("approval_request_id")
+  // A separately approved waiver; monetary recovery remains owned by PayrollSettlement and its inputs.
+  waivedNoticeDays Int? @map("waived_notice_days")
+  waiverReason String? @map("waiver_reason")
+  waiverApprovalRequestId Int? @unique @map("waiver_approval_request_id")
+  waiverAppliedAt DateTime? @map("waiver_applied_at") @db.Timestamptz(3)
+  waiverAppliedById Int? @map("waiver_applied_by_id")
+  // Existing Stage 7 settlement, not another F&F calculator.
+  settlementRunId Int? @unique @map("settlement_run_id")
+  accessClosedAt DateTime? @map("access_closed_at") @db.Timestamptz(3)
+  accessClosedById Int? @map("access_closed_by_id")
+  closeError String? @map("close_error")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById Int @map("created_by_id")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById Int @map("updated_by_id")
+
+  employee Employee @relation("SeparationSubject", fields: [employeeId], references: [id], onDelete: Restrict)
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  approvalRequest ApprovalRequest? @relation("SeparationApproval", fields: [approvalRequestId], references: [id], onDelete: Restrict)
+  waiverApprovalRequest ApprovalRequest? @relation("SeparationWaiver", fields: [waiverApprovalRequestId], references: [id], onDelete: Restrict)
+  settlement PayrollSettlement? @relation(fields: [settlementRunId], references: [payrollRunId], onDelete: Restrict)
+  clearances ExitClearance[]
+
+  @@index([companyId, state, approvedLwd])
+  @@index([employeeId, createdAt])
+  @@map("separation_cases")
+}
+
+model CompanyExitPolicy {
+  id Int @id @default(autoincrement())
+  companyId Int @unique @map("company_id")
+  // Notification timing is explicit configuration; disabled until set by an authorized company administrator.
+  notificationsEnabled Boolean @default(false) @map("notifications_enabled")
+  reminderDaysBefore Int[] @default([]) @map("reminder_days_before")
+  reminderTime String? @map("reminder_time") @db.VarChar(5)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById Int @map("created_by_id")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById Int @map("updated_by_id")
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  clearanceRules ExitClearanceRule[]
+  @@map("company_exit_policies")
+}
+
+model ExitClearanceRule {
+  id Int @id @default(autoincrement())
+  policyId Int @map("policy_id")
+  label String
+  roleId Int @map("role_id")
+  isRequired Boolean @default(true) @map("is_required")
+  isActive Boolean @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById Int @map("created_by_id")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById Int @map("updated_by_id")
+
+  policy CompanyExitPolicy @relation(fields: [policyId], references: [id], onDelete: Restrict)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  @@unique([policyId, label])
+  @@map("exit_clearance_rules")
+}
+
+model ExitClearance {
+  id Int @id @default(autoincrement())
+  separationCaseId Int @map("separation_case_id")
+  // Copy the configured responsibility onto the case: editing policy must not rewrite a decision in flight.
+  label String
+  roleId Int @map("role_id")
+  isRequired Boolean @map("is_required")
+  state ExitClearanceState @default(PENDING)
+  note String?
+  decidedAt DateTime? @map("decided_at") @db.Timestamptz(3)
+  decidedById Int? @map("decided_by_id")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById Int @map("created_by_id")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById Int @map("updated_by_id")
+
+  separationCase SeparationCase @relation(fields: [separationCaseId], references: [id], onDelete: Restrict)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  @@unique([separationCaseId, label])
+  @@index([roleId, state])
+  @@map("exit_clearances")
+}

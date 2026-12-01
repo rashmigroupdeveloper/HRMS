@@ -102,6 +102,8 @@ model Session {
 
 // A role, e.g. "HR", "Recruiter", "Payroll clerk" - created and changed by the super admin
 model Role {
+  exitClearanceRules ExitClearanceRule[]
+  exitClearances ExitClearance[]
   id           Int      @id @default(autoincrement())
   // Shown on the roles page and used by `npm run set-password -- <code> --role <name>`
   name         String   @unique
@@ -200,6 +202,10 @@ model UserAccountRoleScope {
 // The parts of the system access is given for. A new module adds its area here (and its label in
 // modules/accounts/roles/roles.service.ts).
 enum AccessArea {
+  EXIT_MANAGEMENT
+  EXIT_CLEARANCE
+  // Approved 2026-11-30: scoped probation review administration; Salary remains separately gated.
+  PROBATION_REVIEWS
   // Regular payroll runs; separate from viewing an employee's agreed salary.
   PAYROLL
   // "Payroll payments" (payroll stage 6 slice 2, approved by the user 2026-11-28 - apart from preparing the payroll, as

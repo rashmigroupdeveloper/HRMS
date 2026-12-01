@@ -1,3 +1,4 @@
+import { DelegationPanel } from './components/DelegationPanel'
 import { TeamRequests } from './components/TeamRequests'
 import { ExportButton } from '@/components/ExportButton'
 import { useQuery } from '@tanstack/react-query'
@@ -26,7 +27,7 @@ import { type Decided, RequestList } from './components/RequestList'
 // their own requests; in the role portal the role's steps and the requests they raised for others.
 
 export function ApprovalsPage() {
-  const { can } = useAccess()
+  const { can, ready } = useAccess()
   const { portal } = usePortal()
   const [params, setParams] = useSearchParams()
   // a link can open one request (a pay run's page: ?request=<id>)
@@ -42,10 +43,11 @@ export function ApprovalsPage() {
     ['decided', 'Decided by me', undefined],
     ['mine', portal === 'ess' ? 'My requests' : 'Raised for others', undefined],
     ['team', 'Team requests', undefined],
+    ...(portal === 'ess' || can('APPROVAL_CHAINS') ? [['delegations', 'Delegation', undefined] as [string, string, undefined]] : []),
     ...(canRepair ? ([['held', 'Held', held.data?.length]] as [string, string, number | undefined][]) : []),
   ]
   const asked = params.get('tab')
-  const tab = tabs.some(([value]) => value === asked) ? asked! : 'waiting'
+  const tab = asked === 'delegations' && !ready ? 'delegations' : tabs.some(([value]) => value === asked) ? asked! : 'waiting'
   const kind = params.get('kind')
   const go = (next: { tab?: string; kind?: string | null }) => {
     const t = next.tab ?? tab
@@ -62,12 +64,13 @@ export function ApprovalsPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-light tracking-tight sm:text-3xl">Approvals</h1>
-          {tab !== 'team' && <p className="mt-1 max-w-2xl text-sm text-muted-foreground max-sm:hidden">
+          {tab !== 'team' && tab !== 'delegations' && <p className="mt-1 max-w-2xl text-sm text-muted-foreground max-sm:hidden">
             Each request goes through its approval chain one step at a time, and applies on its day once the last step approves it.
           </p>}
         </div>
-        {tab !== 'team' && <ExportButton load={() => client.approvals.export({ mode: tab as 'waiting' | 'decided' | 'mine' | 'held', feature: REQUEST_KINDS.some((k) => k.feature === kind) ? kind! : undefined })} />}
-        {tab !== 'team' && late > 0 && (
+        {(portal === 'ess' || can('APPROVAL_CHAINS')) && tab !== 'delegations' && <Button variant="secondary" className="rounded-full" onClick={() => go({tab:'delegations',kind:null})}>Approval delegation</Button>}
+        {tab !== 'team' && tab !== 'delegations' && <ExportButton load={() => client.approvals.export({ mode: tab as 'waiting' | 'decided' | 'mine' | 'held', feature: REQUEST_KINDS.some((k) => k.feature === kind) ? kind! : undefined })} />}
+        {tab !== 'team' && tab !== 'delegations' && late > 0 && (
           <p className="rounded-full bg-destructive/10 px-3 py-1.5 text-sm font-medium text-negative-ink">
             {late} {late === 1 ? 'request is' : 'requests are'} past the time limit
           </p>
@@ -98,6 +101,7 @@ export function ApprovalsPage() {
             </Button>
           </div>
         )}
+        <TabsContent value="delegations" className="mt-4"><DelegationPanel/></TabsContent>
         <TabsContent value="waiting" className="mt-4">
           <FormError error={toDecide.error} />
           <Requests

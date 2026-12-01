@@ -5,6 +5,9 @@
 
 // Legal entity of the group (JF header "Company Name")
 model Company {
+  approvalDelegations ApprovalDelegation[]
+  separationCases SeparationCase[]
+  exitPolicy CompanyExitPolicy?
   payrollRuns PayrollRun[]
   // the salary payment batches (payroll stage 6 slice 2)
   paymentBatches PayrollPaymentBatch[]
@@ -363,6 +366,7 @@ model CostCenter {
 // A line of the salary breakup: Basic, HRA, Employer PF... (Annexure-I of the offer letter). One group-wide list,
 // so every offer uses the same names; payroll reuses it later (decided 2026-11-12).
 model SalaryComponent {
+  probationReviewLines ProbationReviewSalaryLine[]
   id           Int                 @id @default(autoincrement())
   name         String              @unique
   // EARNING: paid to the employee (the earnings add up to the Monthly Gross);

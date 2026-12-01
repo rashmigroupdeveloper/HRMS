@@ -1,0 +1,76 @@
+// Probation review workflow foundation, approved by the user 2026-11-30. Separate from the read-only probation report.
+// One employee / recorded due-date cycle. Approval state belongs to ApprovalRequest, not a second approval engine.
+// Manager evaluation and HR proposal are distinct; proposed salaries are explicit, never a guessed confirmation hike.
+// Reminder checkpoints record enqueue attempts accepted by the mail system, not proof of delivery.
+
+enum ProbationOutcome {
+  CONFIRM
+  EXTEND
+  SEPARATE
+
+  @@map("probation_outcome")
+}
+
+model ProbationReview {
+  id Int @id @default(autoincrement())
+  employeeId Int @map("employee_id")
+  dueDate DateTime @map("due_date") @db.Date
+  // Manager assigned to this cycle; changing the employee's manager must not rewrite an earlier evaluation.
+  managerId Int? @map("manager_id")
+  recommendation ProbationOutcome?
+  evaluationNotes String? @map("evaluation_notes")
+  evaluatedAt DateTime? @map("evaluated_at") @db.Timestamptz(3)
+  evaluatedById Int? @map("evaluated_by_id")
+  proposedOutcome ProbationOutcome? @map("proposed_outcome")
+  decisionNotes String? @map("decision_notes")
+  effectiveFrom DateTime? @map("effective_from") @db.Date
+  extendedUntil DateTime? @map("extended_until") @db.Date
+  // Null salary = retain the salary already in force. Same units as EmployeeSalary.
+  annualCtc Int? @map("annual_ctc")
+  performancePayAnnual Int? @map("performance_pay_annual")
+  currency String? @db.Char(3)
+  letterTemplateId Int? @map("letter_template_id")
+  approvalRequestId Int? @unique @map("approval_request_id")
+  appliedAt DateTime? @map("applied_at") @db.Timestamptz(3)
+  appliedById Int? @map("applied_by_id")
+  applyError String? @map("apply_error")
+  reminder30QueuedAt DateTime? @map("reminder_30_queued_at") @db.Timestamptz(3)
+  reminder30QueuedById Int? @map("reminder_30_queued_by_id")
+  reminder14QueuedAt DateTime? @map("reminder_14_queued_at") @db.Timestamptz(3)
+  reminder14QueuedById Int? @map("reminder_14_queued_by_id")
+  reminder7QueuedAt DateTime? @map("reminder_7_queued_at") @db.Timestamptz(3)
+  reminder7QueuedById Int? @map("reminder_7_queued_by_id")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById Int @map("created_by_id")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById Int @map("updated_by_id")
+
+  employee Employee @relation("ProbationSubject", fields: [employeeId], references: [id], onDelete: Restrict)
+  manager Employee? @relation("ProbationManager", fields: [managerId], references: [id], onDelete: Restrict)
+  approvalRequest ApprovalRequest? @relation(fields: [approvalRequestId], references: [id], onDelete: Restrict)
+  letterTemplate LetterTemplate? @relation(fields: [letterTemplateId], references: [id], onDelete: Restrict)
+  confirmationLetter EmployeeLetter?
+  salaryLines ProbationReviewSalaryLine[]
+
+  @@unique([employeeId, dueDate])
+  @@index([managerId, dueDate])
+  @@index([appliedAt, dueDate])
+  @@map("probation_reviews")
+}
+
+model ProbationReviewSalaryLine {
+  id Int @id @default(autoincrement())
+  probationReviewId Int @map("probation_review_id")
+  salaryComponentId Int @map("salary_component_id")
+  monthlyAmount Decimal @map("monthly_amount") @db.Decimal(12, 2)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById Int @map("created_by_id")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById Int @map("updated_by_id")
+
+  review ProbationReview @relation(fields: [probationReviewId], references: [id], onDelete: Cascade)
+  salaryComponent SalaryComponent @relation(fields: [salaryComponentId], references: [id], onDelete: Restrict)
+
+  @@unique([probationReviewId, salaryComponentId])
+  @@map("probation_review_salary_lines")
+}

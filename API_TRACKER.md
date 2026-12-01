@@ -86,7 +86,7 @@ sign-outs are recorded too. The entries are hash-chained, so a row altered in th
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 367**
+**Total APIs: 390**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -457,6 +457,30 @@ sign-outs are recorded too. The entries are hash-chained, so a row altered in th
 | 365 | `payroll.settlements.remove` | Payroll: Edit covering whole company | Remove a draft settlement (the regular draft takes the leaver back) |
 | 366 | `employees.probation.list` | Employees: View | Working employees grouped by probation due/overdue/confirmed status within scope |
 | 367 | `employees.probation.export` | Employees: View | The probation and confirmation report as an Excel file |
+| 368 | `employees.documents.queue` | Employees: View + Documents & letters: View (sensitive files masked without their area; review requires Documents Edit and colleague reviewer) | Consolidated pending employee and HR document submissions across visible employees, oldest first |
+| 369 | `payroll.variance.get` | Payroll: View covering whole company (amounts + Salary View) | Month-over-month payroll variance comparing a worked-out regular run against a finalised earlier regular run |
+| 370 | `payroll.variance.export` | Payroll: View + Salary View covering whole company | Month-over-month payroll variance workbook and summary as Excel |
+
+| 371 | `separations.setup` | Exit management: View | Whole-company policy choices and clearance-role names |
+| 372 | `separations.policy` | Exit management: View over whole company | One company clearance policy |
+| 373 | `separations.savePolicy` | Exit management: Edit over whole company | Save clearance responsibilities with revision check |
+| 374 | `separations.mine` | Employee self-service | Own notice terms and resignation history |
+| 375 | `separations.submit` | Employee self-service | Submit own resignation through shared approval |
+| 376 | `separations.withdraw` | Employee self-service | Withdraw own pending resignation |
+| 377 | `separations.get` | Authenticated, relationship/scope check | Case for employee, scoped HR or approval participant |
+| 378 | `separations.list` | Exit management: View | Scoped paginated exit case register |
+| 379 | `separations.resolveNotice` | Exit management: Edit | Resolve another employee’s missing notice terms |
+| 380 | `separations.export` | Exit management: View | Matching scoped exit case Excel register |
+| 381 | `approvals.delegations.options` | Logged in (own ESS or Approval chains View covering whole company) | Active companies where delegation can be configured |
+| 382 | `approvals.delegations.list` | Logged in (own ESS or Approval chains View covering whole company) | Paged approval delegations given, received or administered |
+| 383 | `approvals.delegations.save` | Logged in (own ESS or Approval chains Edit covering whole company) | Schedule or create a date-window approval delegation |
+| 384 | `approvals.delegations.export` | Logged in (own ESS or Approval chains View covering whole company) | Scoped approval delegation register as Excel |
+| 385 | `approvals.delegations.revoke` | Logged in (own ESS or Approval chains Edit covering whole company) | Revoke an active or scheduled approval delegation |
+| 386 | `employees.profileRequests.mine` | Employee self-service (`selfServiceProcedure`) | Own draft form context and family / nominee change request history |
+| 387 | `employees.profileRequests.submit` | Employee self-service (`selfServiceProcedure`) | Submit family details or nominees & Form F change request through approval |
+| 388 | `employees.profileRequests.withdraw` | Employee self-service (`selfServiceProcedure`) | Withdraw own pending family or nominee change request |
+| 389 | `employees.profileRequests.get` | Logged in (own, scoped Employees View + Personal details View, or approval participant) | Masked before/proposed diff for one change request |
+| 390 | `employees.profileRequests.list` | Employees: View + Personal details: View | Scoped paginated queue/history of family & nominee change requests |
 
 ---
 
@@ -829,6 +853,15 @@ client, and completed actions retain their ordinary audit behavior.
 - **What it does:** brings back a deleted document (its review as it was).
 - **Errors:** `404 NOT_FOUND` · `409 CONFLICT` not deleted. Â· `404` "No document found with id N" - also when its employee is outside the viewer's View (never names the employee - 2026-11-23)
 
+### `employees.documents.queue`
+- **HTTP:** `POST /api/rpc/employees/documents/queue` · **Code:** `backend/src/modules/employees/documents/`
+- **Access:** Employee · Directory & job: View + Employee · Documents & letters: View (2026-11-30).
+- **Scope:** pending (`verificationStatus = PENDING`, `isDeleted = false`) documents of employees covered by the caller's Employee · Directory & job View AND Employee · Documents & letters View (`EMPLOYEES` `READ` in database scope, intersected per row with `EMPLOYEE_DOCUMENTS` `READ`). Sensitive document types missing their extra area (`EMPLOYEE_STATUTORY` or `EMPLOYEE_MEDICAL`) stay in the queue with `locked: true`, `fileName: null`, `mimeType: null`, `canReview: false` and `reviewHint`. Reviewing (`canReview`) also requires Employee · Documents & letters Edit covering that employee and is blocked for one's own submission.
+- **Input:** `{ search?: string (trimmed 0-100), type?: DocumentType, origin?: 'ALL' | 'EMPLOYEE' | 'HR' (default 'ALL'), salesGroup?: 'SALES' | 'NON_SALES' | 'NONE', companyIds?: int[], plantIds?: int[], departmentIds?: int[], page?: int 1-100000 (default 1), pageSize?: int 1-100 (default 25) }`; strict.
+- **Returns:** `{ items: [{ id, type, fileName | null, mimeType | null, sizeBytes, createdAt, uploadedBy { employeeCode, name } | null, selfSubmitted, locked, canReview, reviewHint | null, employee: { employeeCode, name, salesClassification, company, plant, department | null } }], total, page, pageSize, summary: { totalPending, employeeSubmitted, hrUploaded, sensitiveLocked, readyToReview }, options: { companies, plants, departments } }`, oldest pending first (`createdAt asc, id asc`).
+- **What it does:** powers HR's consolidated **People → Documents** queue (`/manage/employees?view=documents`) across these same `EmployeeDocument` rows; viewing and reviewing reuse `employees.documents.download` and `employees.documents.review`. Refuses queries matching over 5,000 pending documents.
+- **Errors:** `401 UNAUTHORIZED` · `403 FORBIDDEN` without both Directory View and Documents View · `400 BAD_REQUEST` invalid filter or over 5,000 matching rows.
+
 ### `employees.layoffs.list`
 - **HTTP:** `POST /api/rpc/employees/layoffs/list` · **Code:** `backend/src/modules/employees/layoffs/`
 - **Access:** any logged-in employee for their own code; anyone else's: Employee · Directory & job: View.
@@ -913,12 +946,13 @@ client, and completed actions retain their ordinary audit behavior.
 
 ### `employees.imports.template`
 - **Sales classification update:** Sales reporting (2026-11-30): adds Sales classification dropdown (Sales / Non-sales), required for new rows. Empty cells on existing rows keep the saved value.
+- **IDs, PF/ESIC & bank update (2026-11-30):** adds 11 optional columns (`Aadhaar number`, `PAN`, `UAN`, `PF member number`, `ESIC IP number`, `Bank name`, `Bank branch`, `IFSC`, `Account holder name`, `Salary account number`, `Account type` dropdown `Savings | Current`), marked as text cells where numbers/codes can carry leading zeros, with merge & access notes on **How to fill**.
 - **HTTP:** `POST /api/rpc/employees/imports/template` · **Code:** `backend/src/modules/employees/imports/`
 - **Access:** Employees: Edit.
 - **Scope:** not limited by data access (the template lists the active masters).
 - **Input:** none.
 - **Returns:** a file `employee-import-template.xlsx`: sheet "Employees" with one column per field of
-  `employees.create` plus `Employee code` (dropdowns of the active companies, plant codes, work locations, departments, designations,
+  `employees.create` plus `Employee code` and optional ID, PF/ESIC & salary bank columns (dropdowns of the active companies, plant codes, work locations, departments, designations,
   grades, positions, cost-centre codes (2026-11-19) and the fixed values; date columns as dd-mm-yyyy; a note on every header), and a sheet "How to fill".
 - **What it does:** the template for importing existing employees (old HRMS bulk import, 2026-11-16).
 - **Since 2026-11-23 (the review):** the code, plant, cost centre, mobile and manager-code columns are text cells (leading zeros are kept).
@@ -926,13 +960,14 @@ client, and completed actions retain their ordinary audit behavior.
 
 ### `employees.imports.upload`
 - **Sales classification update:** Sales reporting (2026-11-30): accepts Sales classification by label/key; a new employee requires Sales or Non-sales, an existing row can omit it to retain the saved value. Existing scoped validation and all-or-none save apply.
+- **IDs, PF/ESIC & bank update (2026-11-30):** supports optional Aadhaar, PAN, UAN, PF member number, ESIC IP number and salary bank columns within the same all-or-none transaction. Requires per-row `Employee · IDs, bank & statutory` Edit when any ID/PF/ESIC/bank cell is filled; empty cells preserve existing records. Aadhaar, PAN and salary account numbers are encrypted (`core/crypto`), checked for duplicates across file + DB via blind-index fingerprints / unique columns, support masked last-4 preservation (`XXXX-XXXX-1234`, `******234F`, `XXXX1234` matching the employee's saved last 4 digits), keep previous salary bank accounts as history when replaced, and never echo raw ID or bank numbers in `errors[]` or error reports.
 - **HTTP:** `POST /api/rpc/employees/imports/upload` · **Code:** `backend/src/modules/employees/imports/`
-- **Access:** Employees: Edit.
-- **Scope:** every row: the employee and where the row places them inside the caller's Employee · Directory & job **Edit** data access - a code of an employee outside it "cannot be used" (without saying whose it is).
+- **Access:** Employees: Edit (and per-row `Employee · IDs, bank & statutory` Edit when ID, PF/ESIC or bank columns are filled).
+- **Scope:** every row: the employee and where the row places them inside the caller's Employee · Directory & job **Edit** data access - a code of an employee outside it "cannot be used" (without saying whose it is); any row containing non-empty ID, statutory or bank columns also requires Employee · IDs, bank & statutory **Edit** covering the employee's current and target placement.
 - **Input:** `{ file: File (.xlsx, up to 5 MB), save?: boolean }`
-- **Returns:** `{ saved, total, withErrors, toAdd, toUpdate, importId, rows: [{ rowNumber, employeeCode, name, action, errors[] }] }` -
+- **Returns:** `{ saved, total, withErrors, toAdd, toUpdate, sensitiveRows, importId, rows: [{ rowNumber, employeeCode, name, action, hasSensitive, errors[] }] }` -
   `employeeCode` is the code in the file (null = the next of the series), after saving the code given; `action` `ADD` /
-  `UPDATE`; `importId` the history entry (a saved file, or a file with errors - `employees.imports.errorReport`).
+  `UPDATE`; `hasSensitive` indicates IDs/PF/ESIC/bank columns present on the row; `importId` the history entry (a saved file, or a file with errors - `employees.imports.errorReport`).
 - **Job details (D7, 2026-11-20):** a row changing an existing employee's job details (plant, department, work location,
   designation, grade, position, cost centre, managers, employment type, workforce) needs Approve job & salary changes: Edit
   for them - else the row is in error ("change through approval"). A code the employee had before a company transfer names
@@ -1103,7 +1138,7 @@ client, and completed actions retain their ordinary audit behavior.
 - **What it does:** the gap list (BACKLOG 3e, 2026-11-19): `vacant` places with employees but no HOD now (their approvals
   go to HR) - with who is appointed next, if anyone; `ending` places with employees whose HOD stops at a planned moment
   with nobody appointed from then (soonest first); `leavers` HODs (now or upcoming) who have left, or whose leaving day
-  comes before their appointment ends (nothing records a resignation yet - HR ends the appointment).
+  comes before their appointment ends (resignation cases now exist, but HOD closure is not integrated yet - HR still ends the appointment).
 - **Errors:** `403` (see Access).
 
 ### `employees.hods.myDepartment`
@@ -1406,6 +1441,8 @@ access.
   company / department id.
 
 ### `accounts.roles.list`
+- **Exit foundation (2026-11-30):** catalogue/input accepts EXIT_MANAGEMENT (active policy/case administration) and EXIT_CLEARANCE (decisions pending). No automatic staff grants; technical Master grants no business access.
+- **Probation foundation (2026-11-30):** permission catalogue/input also supports `PROBATION_REVIEWS`; its label states the workflow is pending. No grants are assigned automatically and no review workflow API is introduced in this stage.
 - **HTTP:** `POST /api/rpc/accounts/roles/list` · **Code:** `backend/src/modules/accounts/roles/`
 - **Access:** Roles & access: View.
 - **Scope:** not limited by data access (roles are shared by every company).
@@ -1456,6 +1493,8 @@ access.
 - **Review format (2026-11-24):** shared Excel review-report formatting and separate Review notes sheet described above; existing data columns and authorization retained.
 
 ### `accounts.roles.create`
+- **Exit foundation (2026-11-30):** catalogue/input accepts EXIT_MANAGEMENT (active policy/case administration) and EXIT_CLEARANCE (decisions pending). No automatic staff grants; technical Master grants no business access.
+- **Probation foundation (2026-11-30):** permission catalogue/input also supports `PROBATION_REVIEWS`; its label states the workflow is pending. No grants are assigned automatically and no review workflow API is introduced in this stage.
 - **HTTP:** `POST /api/rpc/accounts/roles/create` · **Code:** `backend/src/modules/accounts/roles/`
 - **Access:** Roles & access: Edit.
 - **Scope:** shared by every company - needs Roles & access Edit for **all companies** (`403` "... is shared by every company").
@@ -1476,6 +1515,8 @@ access.
   `409 CONFLICT` "A role named X already exists".
 
 ### `accounts.roles.update`
+- **Exit foundation (2026-11-30):** catalogue/input accepts EXIT_MANAGEMENT (active policy/case administration) and EXIT_CLEARANCE (decisions pending). No automatic staff grants; technical Master grants no business access.
+- **Probation foundation (2026-11-30):** permission catalogue/input also supports `PROBATION_REVIEWS`; its label states the workflow is pending. No grants are assigned automatically and no review workflow API is introduced in this stage.
 - **HTTP:** `POST /api/rpc/accounts/roles/update` · **Code:** `backend/src/modules/accounts/roles/`
 - **Access:** Roles & access: Edit.
 - **Scope:** shared by every company - needs Roles & access Edit for **all companies** (`403` "... is shared by every company").
@@ -2976,6 +3017,7 @@ the text it starts on the next page. Layout: `backend/src/core/pdf/letter-pdf.ts
 ## changeHistory
 
 ### `changeHistory.list`
+- **Lifecycle audit values (2026-11-30):** SeparationCase/company exit policy/rule values additionally require EXIT_MANAGEMENT; clearance values require EXIT_CLEARANCE. Probation review values require PROBATION_REVIEWS, and proposed salary fields/lines require SALARY. Existing history scope checks still apply.
 - **HTTP:** `POST /api/rpc/changeHistory/list` · **Code:** `backend/src/modules/change-history/`
 - **Access:** Change history: View (checked in the service) - also for one employee's history (`employeeCode`, the profile's
   History tab): Employees View no longer shows it, nor is it shown to the employee themselves (2026-11-21).
@@ -3033,6 +3075,7 @@ profile's Letters tab (and on one's own `/ess/me`).
 
 
 ### `changeHistory.export`
+- **Lifecycle audit values (2026-11-30):** SeparationCase/company exit policy/rule values additionally require EXIT_MANAGEMENT; clearance values require EXIT_CLEARANCE. Probation review values require PROBATION_REVIEWS, and proposed salary fields/lines require SALARY. Existing history scope checks still apply.
 - **Report presentation (2026-11-30):** filter notes now use readable statuses, dates, scope and selected placement names/codes instead of serialized request JSON. Existing access, row scope, columns and limits are retained.
 - **HTTP:** `POST /api/rpc/changeHistory/export` · **Code:** `backend/src/modules/change-history/`
 - **Access:** as `changeHistory.list`.
@@ -3893,6 +3936,7 @@ already raised go on.
 - **Errors:** `403` · `404` · `409` not held.
 
 ### `approvals.chains.list`
+- **Probation foundation (2026-11-30):** includes `PROBATION_REVIEW` in the kind catalogue, marked pending implementation; its confidential part is proposed salary. No live feature handler in this stage.
 - **HTTP:** `POST /api/rpc/approvals/chains/list` · **Code:** `backend/src/modules/approvals/chains/`
 - **Access:** Approval chains: View.
 - **Scope:** not limited by data access (settings shared by every company). The role / access holders listed are a picker of
@@ -3908,6 +3952,7 @@ already raised go on.
 - **Errors:** `403`.
 
 ### `approvals.chains.save`
+- **Probation foundation (2026-11-30):** includes `PROBATION_REVIEW` in the kind catalogue, marked pending implementation; its confidential part is proposed salary. No live feature handler in this stage.
 - **HTTP:** `POST /api/rpc/approvals/chains/save` · **Code:** `backend/src/modules/approvals/chains/`
 - **Access:** Approval chains: Edit.
 - **Scope:** the shared chain (companyId null) is shared by every company - needs Approval chains Edit for **all companies**; a company's own chain needs Approval chains Edit for that **whole company** (`403`).
@@ -5663,3 +5708,195 @@ Recorded movement reporting update (2026-11-30): joiners/leavers list, totals an
 Sales / Non-sales / Not classified (`salesGroup`) within existing Employee Directory View scope.
 The classification is current, not historical; dashboard movement links preserve it. No Salary or personal-detail
 permission is implied. The movement export adds the readable current classification column.
+
+---
+
+## Payroll variance (2026-11-30)
+
+### `payroll.variance.get`
+- **HTTP:** `POST /api/rpc/payroll/variance/get` · **Code:** `backend/src/modules/payroll/variance/`
+- **Access:** Payroll: View (and Salary View over the whole company to reveal amounts).
+- **Scope:** the pay run and its comparison baseline belong to the viewer's whole-company Payroll scope (`wholeCompanyScopeOf`, `peopleService.runFor`); outside it NOT_FOUND; employees follow the selected run within the company, filtered optionally by current `salesGroup` (Payroll scope only, never individual salary unless whole-company Salary View is present).
+- **Input:** `{ runId, compareRunId?, salesGroup?: 'SALES' | 'NON_SALES' | 'NONE', kind?: 'ALL' | 'CHANGED' | 'INCREASED' | 'DECREASED' | 'ADDED' | 'REMOVED' | 'HELD', search? }`.
+- **Returns:** `{ run, salaryHidden, hasBaseline, previousRun, baselineOptions, summary, items, total }` — compares a worked-out regular run against a finalised earlier regular baseline run of the same company (`hasBaseline: false` when none exists; hides money fields and computes deltas on paid/unpaid days when `salaryHidden`).
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST (not a regular run or not worked out yet).
+
+### `payroll.variance.export`
+- **HTTP:** `POST /api/rpc/payroll/variance/export` · **Code:** `backend/src/modules/payroll/variance/`
+- **Access:** Payroll: View + Salary View covering the whole company.
+- **Scope:** same whole-company Payroll scope as `payroll.variance.get`, plus whole-company Salary View (`FORBIDDEN` if `salaryHidden`).
+- **Input:** same as `payroll.variance.get`.
+- **Returns:** two-sheet Excel report (`Variance` and `Summary` + shared `Review notes` sheet) comparing current run vs finalised baseline.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST (no finalised baseline run).
+
+---
+
+## Separations & resignation exit pipeline (2026-11-30)
+
+### `separations.setup`
+- **HTTP:** `POST /api/rpc/separations/setup` · **Code:** `backend/src/modules/separations/`
+- **Access:** Exit management: View.
+- **Scope:** companies within the viewer's `EXIT_MANAGEMENT` View scope (`scopeOf`); clearance roles are listed only when the viewer can edit policy on at least one whole company.
+- **Input:** none.
+- **Returns:** `{ companies: [{ id, code, name, canViewPolicy, canEdit }], roles }`.
+- **Errors:** UNAUTHORIZED, FORBIDDEN.
+
+### `separations.policy`
+- **HTTP:** `POST /api/rpc/separations/policy` · **Code:** `backend/src/modules/separations/`
+- **Access:** Exit management: View covering the whole company.
+- **Scope:** `levelOver(viewer, 'EXIT_MANAGEMENT', { companyId, plantId: null, departmentId: null })`; outside whole-company scope: NOT_FOUND.
+- **Input:** `{ companyId }`.
+- **Returns:** `{ company, updatedAt, rules, canEdit }`.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND.
+
+### `separations.savePolicy`
+- **HTTP:** `POST /api/rpc/separations/savePolicy` · **Code:** `backend/src/modules/separations/`
+- **Access:** Exit management: Edit covering the whole company.
+- **Scope:** `assertWholeSlice` on `{ companyId, plantId: null, departmentId: null }`.
+- **Input:** `{ companyId, updatedAt: Date | null, rules: [{ label, roleId, isRequired, isActive }] }` with unique rule labels.
+- **Returns:** updated `separations.policy` payload.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST (active rule role lacks Exit clearance Edit), CONFLICT (company inactive or optimistic `updatedAt` mismatch).
+
+### `separations.mine`
+- **HTTP:** `POST /api/rpc/separations/mine` · **Code:** `backend/src/modules/separations/`
+- **Access:** Employee self-service (`selfServiceProcedure`).
+- **Scope:** strictly the viewer's own employee record (`viewer.employeeId`).
+- **Input:** none.
+- **Returns:** `{ employee, noticeMonths, canSubmit, items }`.
+- **Errors:** UNAUTHORIZED, FORBIDDEN (switched into an active role), NOT_FOUND.
+
+### `separations.submit`
+- **HTTP:** `POST /api/rpc/separations/submit` · **Code:** `backend/src/modules/separations/`
+- **Access:** Employee self-service (`selfServiceProcedure`).
+- **Scope:** strictly the viewer's own employee record (`viewer.employeeId`); raises a `SEPARATION` approval request and creates active company clearance items.
+- **Input:** `{ requestedLwd: Date (calendar date), reason: string (10..2000) }`.
+- **Returns:** created separation case decorated with current approval state.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST (LWD before today or before joining), CONFLICT (inactive/exited employee or inactive company).
+
+### `separations.withdraw`
+- **HTTP:** `POST /api/rpc/separations/withdraw` · **Code:** `backend/src/modules/separations/`
+- **Access:** Employee self-service (`selfServiceProcedure`).
+- **Scope:** own pending resignation case (`record.employeeId === viewer.employeeId`).
+- **Input:** `{ id }`.
+- **Returns:** updated separation case (`state: 'WITHDRAWN'`).
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, CONFLICT (not awaiting approval).
+
+### `separations.get`
+- **HTTP:** `POST /api/rpc/separations/get` · **Code:** `backend/src/modules/separations/`
+- **Access:** Logged in (`authedProcedure`).
+- **Scope:** visible only to the employee themselves, scoped Exit management View (`hasLevelAt(viewer, 'EXIT_MANAGEMENT', record.employee, 'READ')`), or a live participant of its linked approval request (`approvalsService.canSeeRequest`).
+- **Input:** `{ id } | { approvalRequestId }`.
+- **Returns:** decorated separation case with clearances, notice state, approval progress, and caller capabilities (`canResolveNotice`, `canWithdraw`).
+- **Errors:** UNAUTHORIZED, NOT_FOUND.
+
+### `separations.list`
+- **HTTP:** `POST /api/rpc/separations/list` · **Code:** `backend/src/modules/separations/`
+- **Access:** Exit management: View.
+- **Scope:** paginated exit cases filtered by `scopeOf(viewer, 'EXIT_MANAGEMENT')`, optional `companyId` and `state`.
+- **Input:** `{ companyId?, state?, page? }`.
+- **Returns:** `{ items, total, page }`.
+- **Errors:** UNAUTHORIZED, FORBIDDEN.
+
+### `separations.resolveNotice`
+- **HTTP:** `POST /api/rpc/separations/resolveNotice` · **Code:** `backend/src/modules/separations/`
+- **Access:** Exit management: Edit covering another employee.
+- **Scope:** another employee inside `hasLevelAt(viewer, 'EXIT_MANAGEMENT', record.employee, 'WRITE')` (never self).
+- **Input:** `{ id, noticeMonths: int (0..24), reason: string (10..1000) }`.
+- **Returns:** updated separation case.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, CONFLICT (notice already resolved or case closed).
+
+### `separations.export`
+- **HTTP:** `POST /api/rpc/separations/export` · **Code:** `backend/src/modules/separations/`
+- **Access:** Exit management: View.
+- **Scope:** same `EXIT_MANAGEMENT` View scope as `separations.list` (no salary or payment columns, max 20,000 rows).
+- **Input:** `{ companyId?, state?, page? }`.
+- **Returns:** Excel workbook `exit-cases-<yyyy-mm-dd>.xlsx`.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST (over 20,000 cases).
+
+---
+
+## Approval delegations (2026-11-30)
+
+### `approvals.delegations.options`
+- **HTTP:** `POST /api/rpc/approvals/delegations/options` · **Code:** `backend/src/modules/approvals/delegations/`
+- **Access:** Logged in (`authedProcedure`: self-service or `APPROVAL_CHAINS` View).
+- **Scope:** self-service sees companies with `canEdit: true` for own delegation; active-role viewers see active companies filtered by whole-company `APPROVAL_CHAINS` access (`levelOver`).
+- **Input:** none.
+- **Returns:** `{ selfService, companies: [{ id, code, name, canEdit }] }`.
+- **Errors:** UNAUTHORIZED, FORBIDDEN.
+
+### `approvals.delegations.list`
+- **HTTP:** `POST /api/rpc/approvals/delegations/list` · **Code:** `backend/src/modules/approvals/delegations/`
+- **Access:** Logged in (`authedProcedure`: self-service or `APPROVAL_CHAINS` View covering whole company).
+- **Scope:** self-service sees only delegations where `fromEmployeeId` or `toEmployeeId` equals `viewer.employeeId` (`participantId`); role-mode uses `wholeCompanyScopeOf(viewer, 'APPROVAL_CHAINS')`.
+- **Input:** `{ companyId?, page? }`.
+- **Returns:** `{ total, page, items }` with live window states (`ACTIVE`, `SCHEDULED`, `ENDED`, `REVOKED`) and `canRevoke`.
+- **Errors:** UNAUTHORIZED, FORBIDDEN.
+
+### `approvals.delegations.save`
+- **HTTP:** `POST /api/rpc/approvals/delegations/save` · **Code:** `backend/src/modules/approvals/delegations/`
+- **Access:** Logged in (`authedProcedure`: self-service for own delegation, or `APPROVAL_CHAINS` Edit covering whole company + `READ` over grantor).
+- **Scope:** own `viewer.employeeId` in self-service, or `assertWholeSlice(..., 'APPROVAL_CHAINS', { companyId, plantId: null, departmentId: null })` with `hasLevelAt(..., owner, 'READ')`; target must be a different active employee in the same active company with sign-in access.
+- **Input:** `{ companyId, fromEmployeeCode?, toEmployeeCode, fromDate, toDate }`.
+- **Returns:** `{ id, saved: true }`.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST (invalid window or ineligible target), CONFLICT (existing active/scheduled delegation or inactive company).
+
+### `approvals.delegations.export`
+- **HTTP:** `POST /api/rpc/approvals/delegations/export` · **Code:** `backend/src/modules/approvals/delegations/`
+- **Access:** Logged in (`authedProcedure`: self-service or `APPROVAL_CHAINS` View covering whole company).
+- **Scope:** same visibility scope as `approvals.delegations.list` (max 20,000 rows, no approval authority or salary data).
+- **Input:** `{ companyId?, page? }`.
+- **Returns:** Excel workbook `approval-delegations.xlsx`.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST (over 20,000 delegations).
+
+### `approvals.delegations.revoke`
+- **HTTP:** `POST /api/rpc/approvals/delegations/revoke` · **Code:** `backend/src/modules/approvals/delegations/`
+- **Access:** Logged in (`authedProcedure`: own delegation in self-service, or whole-company `APPROVAL_CHAINS` Edit covering grantor).
+- **Scope:** same grantor/company ownership rules as `approvals.delegations.save` (no revoking own delegation via admin role without switching to self-service).
+- **Input:** `{ id }`.
+- **Returns:** `{ revoked: true }`.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, CONFLICT (already ended).
+
+---
+
+## Employee family & nominee change requests (2026-12-01)
+
+### `employees.profileRequests.mine`
+- **HTTP:** `POST /api/rpc/employees/profileRequests/mine` · **Code:** `backend/src/modules/employees/profile-requests/`
+- **Access:** Employee self-service (`selfServiceProcedure`).
+- **Scope:** strictly `viewer.employeeId` from the authenticated session (masked Aadhaar `aadhaarLast4` only; never returns `aadhaarEncrypted`).
+- **Input:** none.
+- **Returns:** `{ canSubmit, joiningType, draftForm, items }` with live draft context (`personal`, `addresses`, `statutory`, `familyMembers`, `nominees`, `gratuity`) and decorated pending/past requests.
+- **Errors:** UNAUTHORIZED, FORBIDDEN (switched into an active role), NOT_FOUND.
+
+### `employees.profileRequests.submit`
+- **HTTP:** `POST /api/rpc/employees/profileRequests/submit` · **Code:** `backend/src/modules/employees/profile-requests/`
+- **Access:** Employee self-service (`selfServiceProcedure`).
+- **Scope:** strictly `viewer.employeeId`; creates `EmployeeProfileChangeRequest` with encrypted `before` + `proposed` snapshots, `beforeHash`, and raises `FAMILY_NOMINEE_CHANGE` approval request without altering canonical tables.
+- **Input:** `{ section: 'FAMILY' | 'NOMINEES', reason: string (10..500), familyMembers?, nominees?, gratuity? }`.
+- **Returns:** created decorated change request (`id`, `section`, `approvalRequestId`, `approvalStatus`, masked diff).
+- **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST (unchanged snapshot, invalid Aadhaar/nominee shares/guardian/spouse rules, kept Aadhaar name mismatch), CONFLICT (exited employee or existing open request for that section).
+
+### `employees.profileRequests.withdraw`
+- **HTTP:** `POST /api/rpc/employees/profileRequests/withdraw` · **Code:** `backend/src/modules/employees/profile-requests/`
+- **Access:** Employee self-service (`selfServiceProcedure`).
+- **Scope:** own pending request (`row.employeeId === viewer.employeeId`).
+- **Input:** `{ id }`.
+- **Returns:** updated decorated request (`approvalStatus: 'CANCELLED'`, `closedAt` set; canonical tables untouched).
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, CONFLICT (request already closed).
+
+### `employees.profileRequests.get`
+- **HTTP:** `POST /api/rpc/employees/profileRequests/get` · **Code:** `backend/src/modules/employees/profile-requests/`
+- **Access:** Logged in (`authedProcedure`).
+- **Scope:** visible only to the owner (`row.employeeId === viewer.employeeId`), scoped HR holding both `EMPLOYEES: READ` and `EMPLOYEE_PERSONAL_DETAILS: READ`, or an active approval participant via `approvalsService.canSeeRequest` (`diffLocked: true` without both employee/personal read permissions). Never exposes `aadhaarEncrypted` or plaintext Aadhaar.
+- **Input:** `{ id } | { approvalRequestId }`.
+- **Returns:** decorated request with masked field-by-field before → proposed diff (or locked summary).
+- **Errors:** UNAUTHORIZED, NOT_FOUND.
+
+### `employees.profileRequests.list`
+- **HTTP:** `POST /api/rpc/employees/profileRequests/list` · **Code:** `backend/src/modules/employees/profile-requests/`
+- **Access:** Employees: View + Personal details: View (`accessAllProcedure`).
+- **Scope:** intersects `scopeOf(viewer, 'EMPLOYEES')` and `scopeOf(viewer, 'EMPLOYEE_PERSONAL_DETAILS')` via `scopeWhere`.
+- **Input:** `{ section?, status?: 'PENDING' | 'ALL', employeeCode?, page?, pageSize? }`.
+- **Returns:** `{ items, total, page, pageSize }`.
+- **Errors:** UNAUTHORIZED, FORBIDDEN.

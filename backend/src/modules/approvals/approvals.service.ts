@@ -1,3 +1,4 @@
+import * as delegationsService from './delegations/delegations.service.js'
 import * as reportsService from './reports/reports.service.js'
 import { assertAccess, assertSelfService, inSelfService } from '#core/auth/access'
 import { reportFile, reportSheet } from '#core/excel/report'
@@ -177,10 +178,20 @@ async function poolsOf(items: { step: Pick<StepRow, 'approverType' | 'roleId' | 
   })
 }
 
+// Resolve opted-in named ownership at read/decision time. Ended/revoked/unavailable delegation restores the original
+// owner; a changed manager/HOD must be refreshed by normal routing first. No chained delegation or role-pool transfer.
+async function routeOf(request: RequestRow, step: StepRow, db?: DbClient) {
+  if (step.status !== 'OPEN' || !step.allowDelegation || step.seesConfidential || !['REPORTING_MANAGER', 'FUNCTIONAL_MANAGER', 'HOD'].includes(step.approverType) || request.employeeId === null || !step.approverId) return { approverId: step.approverId, delegation: null }
+  const current = await namedApprover(step, request)
+  if (!('id' in current) || current.id !== step.approverId) return { approverId: null, delegation: null }
+  const delegation = await delegationsService.routeFor(step.approverId, request.employee!.companyId, request.employeeId, request.requestedById, db)
+  return { approverId: delegation?.toEmployeeId ?? step.approverId, delegation }
+}
+
 // The viewer may decide this open step
-async function mayDecide(viewer: CurrentUser, request: RequestRow, step: StepRow) {
+async function mayDecide(viewer: CurrentUser, request: RequestRow, step: StepRow, db?: DbClient) {
   if (viewer.employeeId === request.employeeId || viewer.employeeId === request.requestedById) return false
-  if (isNamed(step)) return inSelfService(viewer) && step.approverId === viewer.employeeId
+  if (isNamed(step)) return inSelfService(viewer) && (await routeOf(request, step, db)).approverId === viewer.employeeId
   if (!activeRoleCoversStep(viewer, request, step)) return false
   const [pool] = await poolsOf([{ step, request }])
   return pool!.includes(viewer.employeeId)
@@ -371,11 +382,12 @@ const isLate = (step: Pick<StepRow, 'status' | 'dueAt'>) => step.status === 'OPE
 // Where a request stands, as a feature shows it ("Waiting - step 2 of 3: HR")
 export async function statusOf(requestIds: number[]) {
   const rows = await approvalsRepository.findRequests([...new Set(requestIds)])
-  const named = await employeesService.lookupPeople(rows.flatMap((r) => r.steps.map((s) => s.approverId)))
+  const routes = await Promise.all(rows.map(r => { const open = r.steps.find(s => s.status === 'OPEN'); return open ? routeOf(r, open) : null }))
+  const named = await employeesService.lookupPeople([...rows.flatMap((r) => r.steps.map((s) => s.approverId)), ...routes.flatMap(r => [r?.approverId, r?.delegation?.fromEmployeeId])])
   return new Map(
-    rows.flatMap((r) => {
+    rows.flatMap((r, index) => {
       const open = r.steps.find((s) => s.status === 'OPEN')
-      return [[r.id, { status: r.status, held: r.heldReason, raisedAt: r.createdAt, requestedById: r.requestedById, closedAt: r.closedAt, closedById: r.closedById, step: open ? { stepNo: open.stepNo, of: r.steps.length, who: stepLabel(open), approver: named(open.approverId), byFallback: open.byFallback, late: isLate(open) } : null }] as const]
+      return [[r.id, { status: r.status, held: r.heldReason, raisedAt: r.createdAt, requestedById: r.requestedById, closedAt: r.closedAt, closedById: r.closedById, step: open ? { stepNo: open.stepNo, of: r.steps.length, who: stepLabel(open), approver: named(routes[index]?.approverId), delegatedFrom: named(routes[index]?.delegation?.fromEmployeeId), byFallback: open.byFallback, late: isLate(open) } : null }] as const]
     }),
   )
 }
@@ -392,7 +404,8 @@ async function mail(to: { email: string | null; name: string } | null | undefine
 }
 
 async function mailApprovers(request: RequestRow, step: StepRow, subject: string, lines: string[]) {
-  const ids = isNamed(step) ? (step.approverId ? [step.approverId] : []) : (await poolsOf([{ step, request }]))[0]!
+  const recipient = isNamed(step) ? (await routeOf(request, step)).approverId : null
+  const ids = isNamed(step) ? (recipient ? [recipient] : []) : (await poolsOf([{ step, request }]))[0]!
   for (const person of await employeesService.listMailContacts(ids)) await mail(person, subject, lines, isNamed(step) ? 'ess' : 'manage')
 }
 
@@ -465,7 +478,7 @@ async function mailNotices(requestId: number, outcome: Outcome) {
 // it while held (Approval chains Edit covering the employee) - or the feature lets them (e.g. Employees View)
 async function canSee(viewer: CurrentUser, request: RequestRow) {
   if (request.requestedById === viewer.employeeId) return true
-  if (request.steps.some((s) => s.decidedById === viewer.employeeId || s.approverId === viewer.employeeId)) return true
+  if (request.steps.some((s) => s.decidedById === viewer.employeeId || s.approverId === viewer.employeeId || s.delegatedFromId === viewer.employeeId)) return true
   if (request.heldAt && covers(viewer, 'APPROVAL_CHAINS', 'WRITE', request)) return true
   if (featureAllows(viewer, request, 'canView')) return true
   const open = request.steps.find((s) => s.status === 'OPEN')
@@ -487,8 +500,9 @@ async function getVisible(viewer: CurrentUser, id: number, db?: DbClient) {
 // One request with its whole trail: who was to decide each step, what they decided, when and why
 export async function getRequest(viewer: CurrentUser, id: number) {
   const request = await getVisible(viewer, id)
-  const person = await employeesService.lookupPeople([request.requestedById, request.closedById, ...request.steps.flatMap((s) => [s.approverId, s.decidedById])])
   const open = request.steps.find((s) => s.status === 'OPEN')
+  const route = open ? await routeOf(request, open) : null
+  const person = await employeesService.lookupPeople([request.requestedById, request.closedById, route?.approverId, route?.delegation?.fromEmployeeId, ...request.steps.flatMap((s) => [s.approverId, s.decidedById, s.delegatedFromId])])
   return {
     id: request.id,
     feature: request.feature,
@@ -513,7 +527,8 @@ export async function getRequest(viewer: CurrentUser, id: number) {
       byFallback: s.byFallback,
       note: s.note,
       seesConfidential: s.seesConfidential,
-      approver: person(s.approverId),
+      approver: person(s.id === open?.id ? route?.approverId : s.approverId),
+      delegatedFrom: person(s.delegatedFromId ?? (s.id === open?.id ? route?.delegation?.fromEmployeeId : null)),
       openedAt: s.openedAt,
       decidedAt: s.decidedAt,
       decidedBy: person(s.decidedById),
@@ -537,7 +552,8 @@ export async function getRequest(viewer: CurrentUser, id: number) {
 
 // A list row: the request and the step it is at
 async function toRows(requests: RequestRow[]) {
-  const person = await employeesService.lookupPeople(requests.flatMap((r) => [r.requestedById, ...r.steps.map((s) => s.approverId)]))
+  const routes = await Promise.all(requests.map(r => { const open = r.steps.find(s => s.status === 'OPEN'); return open ? routeOf(r, open) : null }))
+  const person = await employeesService.lookupPeople([...requests.flatMap((r) => [r.requestedById, ...r.steps.flatMap((s) => [s.approverId, s.delegatedFromId])]), ...routes.flatMap(r => [r?.approverId, r?.delegation?.fromEmployeeId])])
   const links = await Promise.all(requests.map(linkOf))
   return requests.map((r, n) => {
     const open = r.steps.find((s) => s.status === 'OPEN')
@@ -554,7 +570,7 @@ async function toRows(requests: RequestRow[]) {
       closedAt: r.closedAt,
       held: r.heldAt ? { at: r.heldAt, reason: r.heldReason } : null,
       step: open
-        ? { stepNo: open.stepNo, of: r.steps.length, who: stepLabel(open), approver: person(open.approverId), byFallback: open.byFallback, note: open.note, openedAt: open.openedAt, dueAt: open.dueAt, late: isLate(open) }
+        ? { stepNo: open.stepNo, of: r.steps.length, who: stepLabel(open), approver: person(routes[n]?.approverId), delegatedFrom: person(routes[n]?.delegation?.fromEmployeeId), byFallback: open.byFallback, note: open.note, openedAt: open.openedAt, dueAt: open.dueAt, late: isLate(open) }
         : null,
       link: links[n]!,
     }
@@ -571,7 +587,10 @@ async function waitingFor(viewer: CurrentUser) {
       const step = request.steps.find((s) => s.status === 'OPEN')
       return step ? [{ request, step }] : []
     })
-  const named = inSelfService(viewer) ? open.filter(({ step }) => isNamed(step) && step.approverId === viewer.employeeId) : []
+  const origins = inSelfService(viewer) ? await delegationsService.originsFor(viewer.employeeId) : []
+  const candidates = inSelfService(viewer) ? open.filter(({ request, step }) => isNamed(step) && (step.approverId === viewer.employeeId || origins.some(d => d.fromEmployeeId === step.approverId && d.companyId === request.employee?.companyId))) : []
+  const permitted = await Promise.all(candidates.map(({ request, step }) => mayDecide(viewer, request, step)))
+  const named = candidates.filter((_, index) => permitted[index])
   const pooled = open.filter(({ request, step }) => !isNamed(step) && activeRoleCoversStep(viewer, request, step))
   const pools = await poolsOf(pooled)
   return [...named, ...pooled.filter((_, n) => pools[n]!.includes(viewer.employeeId))]
@@ -624,10 +643,13 @@ export async function decide(viewer: CurrentUser, { id, approve, comment }: z.in
     if (!step) throw new ORPCError('CONFLICT', { message: 'This request is held - nobody can decide it until its approval routing is repaired' })
     // a step named to the viewer, opened in the role portal: theirs, but decided in Employee self-service
     if (isNamed(step) && step.approverId === viewer.employeeId) assertSelfService(viewer)
-    if (!(await mayDecide(viewer, request, step))) throw new ORPCError('FORBIDDEN', { message: 'This step is not yours to decide' })
+    if (!(await mayDecide(viewer, request, step, tx))) throw new ORPCError('FORBIDDEN', { message: 'This step is not yours to decide' })
+    const route = isNamed(step) ? await routeOf(request, step, tx) : null
+    if (isNamed(step) && route?.approverId !== viewer.employeeId) throw new ORPCError('FORBIDDEN', { message: 'Approval ownership changed. Reload the request.' })
+    if (route?.delegation && !await delegationsService.claim(route.delegation.id, viewer.employeeId, tx)) throw new ORPCError('CONFLICT', { message: 'This delegation ended while you were deciding. Reload the request.' })
     const decided = await approvalsRepository.decideStepIfOpen(
       step.id,
-      { status: approve ? 'APPROVED' : 'REJECTED', decidedAt: new Date(), decidedById: viewer.employeeId, comment: comment ?? null },
+      { status: approve ? 'APPROVED' : 'REJECTED', decidedAt: new Date(), decidedById: viewer.employeeId, comment: comment ?? null, ...(route?.delegation ? { approverId: viewer.employeeId, delegatedFromId: route.delegation.fromEmployeeId, delegationId: route.delegation.id } : {}) },
       viewer.employeeId,
       tx,
     )
@@ -937,6 +959,7 @@ export async function exportApprovals(viewer: CurrentUser, input: z.infer<typeof
     { header: 'Summary', value: r => r.summary, width: 48 }, { header: 'Status', value: r => r.status },
     { header: 'Raised by', value: r => r.requestedBy?.name, width: 28 }, { header: 'Raised at', value: r => r.raisedAt, dateTime: true, width: 22 },
     { header: 'Current step', value: r => r.step ? `${r.step.stepNo} of ${r.step.of} · ${r.step.who}` : '', width: 32 },
+    { header: 'Current approver', value: r => r.step?.approver?.name, width: 28 }, { header: 'On behalf of', value: r => r.step?.delegatedFrom?.name, width: 28 },
     { header: 'Due at', value: r => r.step?.dueAt, dateTime: true, width: 22 }, { header: 'Held reason', value: r => r.held?.reason, width: 40 },
     { header: 'Closed at', value: r => r.closedAt, dateTime: true, width: 22 },
     { header:'Your decision',value:r=>r.decision?.status }, { header:'Decided at',dateTime:true,value:r=>r.decision?.decidedAt }, { header:'Decision comment',width:40,value:r=>r.decision?.comment },
