@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { prisma, SYSTEM_ACTOR } from '#core/db/prisma'
 import { today } from '#shared/utils/dates'
-import { plantsService } from '#modules/organization'
+import { plantsService, costCentersService } from '#modules/organization'
 import * as employeesService from '../src/modules/employees/employees.service.js'
 import * as hodsService from '../src/modules/employees/hods/hods.service.js'
 import { createCompany, createDepartment, createEmployee, createPlant } from './helpers/organization.js'
@@ -346,4 +346,55 @@ describe('organisation board', () => {
     expect(hodBoard.totals.ageBand).toBeNull()
   })
 
+  it('splits MIS / OUMIS vs LEGAL organisation board and protects cross-company PII', async () => {
+    const tag = Math.random().toString(36).slice(2, 8).toUpperCase()
+    const legalCo = await createCompany()
+    const destCo = await createCompany()
+    const legalPlant = await createPlant(legalCo.id)
+    const destPlant = await createPlant(destCo.id)
+    const destDept = await createDepartment()
+    await plantsService.addPlantDepartments(destPlant.id, [destDept.id], SYSTEM_ACTOR)
+    const destCcWithPlant = await costCentersService.createCostCenter({ companyId: destCo.id, plantId: destPlant.id, code: `DP${tag}`, name: 'Dest Plant CC' }, SYSTEM_ACTOR)
+    const destCcCompanyOnly = await costCentersService.createCostCenter({ companyId: destCo.id, code: `DC${tag}`, name: 'Dest Co CC' }, SYSTEM_ACTOR)
+
+    const legalHrEmp = await createEmployee({ companyId: legalCo.id, plantId: legalPlant.id })
+    const legalHr = userWith(legalHrEmp, [{ access: { EMPLOYEES: 'WRITE', JOB_CHANGE_APPROVAL: 'WRITE' }, rows: [row(legalCo.id, null, null)] }])
+
+    // Emp 1: legalCo -> destCo with OUMIS (destPlant, destDept)
+    const assigned = await createEmployee({ companyId: legalCo.id, plantId: legalPlant.id })
+    await employeesService.updateEmployee(
+      { employeeCode: assigned.employeeCode, costCenterId: destCcWithPlant.id, oumisPlantId: destPlant.id, oumisDepartmentId: destDept.id },
+      legalHr,
+    )
+    // Emp 2: legalCo -> destCo with NO OUMIS set yet (falls into NO-OUMIS slice under destCo MIS drill)
+    const unassigned = await createEmployee({ companyId: legalCo.id, plantId: legalPlant.id })
+    await employeesService.updateEmployee({ employeeCode: unassigned.employeeCode, costCenterId: destCcCompanyOnly.id }, legalHr)
+
+    const destViewerEmp = await createEmployee({ companyId: destCo.id, plantId: destPlant.id, departmentId: destDept.id })
+    const destHr = userWith(destViewerEmp, [
+      { access: { EMPLOYEES: 'READ', EMPLOYEE_PERSONAL_DETAILS: 'READ' }, rows: [row(destCo.id, null, null)] },
+    ])
+
+    const misBoard = await employeesService.organisationBoard(destHr, { basis: 'MIS' })
+    expect(misBoard.slices).toHaveLength(1)
+    expect(misBoard.slices[0]!.companyId).toBe(destCo.id)
+    // destViewerEmp (1) + assigned (1) + unassigned (1) = 3 in destCo MIS
+    expect(misBoard.slices[0]!.headcount).toBe(3)
+    // Slice contains cross-company employees where destHr lacks legal EMPLOYEE_PERSONAL_DETAILS -> ageBand/gender suppressed
+    expect(misBoard.slices[0]!.ageBand).toBeNull()
+    expect(misBoard.slices[0]!.gender).toBeNull()
+
+    const misDrill = await employeesService.organisationBoard(destHr, { basis: 'MIS', companyId: destCo.id })
+    expect(misDrill.slices.find((s) => s.departmentId === destDept.id)?.headcount).toBe(2)
+    expect(misDrill.slices.find((s) => s.code === 'NO-OUMIS')?.headcount).toBe(1)
+
+    // LEGAL basis sees only destCo legal employee (1) and keeps ageBand visible for legal own employee
+    const legalBoard = await employeesService.organisationBoard(destHr, { basis: 'LEGAL' })
+    expect(legalBoard.slices[0]!.headcount).toBe(1)
+    expect(legalBoard.slices[0]!.ageBand).not.toBeNull()
+
+    // Legal HR on LEGAL basis sees all 3 legalCo employees; on MIS basis sees only legalHrEmp (1)
+    expect((await employeesService.organisationBoard(legalHr, { basis: 'LEGAL' })).slices[0]!.headcount).toBe(3)
+    expect((await employeesService.organisationBoard(legalHr, { basis: 'MIS' })).slices[0]!.headcount).toBe(1)
+  })
 })

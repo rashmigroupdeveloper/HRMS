@@ -1,7 +1,7 @@
 import { reportFile, reportSheet } from '#core/excel/report'
 import { writeReport } from '#core/excel/report'
 import { hasAccess } from '#core/auth/access'
-import { type DataScope, hasLevelAt, type Placement, scopeAllows, scopeOf } from '#core/auth/scope'
+import { type DataScope, hasLevelAt, levelOver, type Placement, scopeAllows, scopeOf } from '#core/auth/scope'
 import { decrypt, encrypt, fingerprint, last4 } from '#core/crypto/encryption'
 import { prisma, SYSTEM_ACTOR, type AccessArea, type AccessLevel, type ActorId, type EmployeeStatus, type DbClient, type EmploymentType, type IdentityDocumentType, type MedicalResult, type Prisma } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
@@ -16,6 +16,7 @@ import * as jobHistoryRepository from './job-history/job-history.repository.js'
 import { JOB_FIELDS, type JobField, jobDetailsOf } from './job-history/job-history.repository.js'
 import {
   type addEmployeeInput,
+  type bulkUpdateMisInput,
   addressesSchema,
   addressSchema,
   bankAccountSchema,
@@ -75,6 +76,39 @@ const noAccess = () => new ORPCError('FORBIDDEN', { message: 'You do not have ac
 export function canSeeEmployee(viewer: CurrentUser, employee: EmployeeRef) {
   return viewer.employeeCode === employee.employeeCode || hasLevelAt(viewer, 'EMPLOYEES', placementOf(employee), 'READ')
 }
+export type MisRef = EmployeeRef & {
+  oumisPost?: { plant: { id: number; company: { id: number } }; department: { id: number } } | null
+  costCenter?: { company: { id: number }; plant: { id: number } | null } | null
+}
+// Read-only Directory / MIS visibility (decided 2026-12-02): legal placement OR OUMIS placement OR (when OUMIS is unset) cost-centre placement.
+export function canSeeInDirectory(viewer: CurrentUser, employee: MisRef) {
+  if (canSeeEmployee(viewer, employee)) return true
+  if (employee.oumisPost) {
+    return hasLevelAt(viewer, 'EMPLOYEES', { companyId: employee.oumisPost.plant.company.id, plantId: employee.oumisPost.plant.id, departmentId: employee.oumisPost.department.id }, 'READ')
+  }
+  if (employee.costCenter) {
+    return levelOver(viewer, 'EMPLOYEES', { companyId: employee.costCenter.company.id, plantId: employee.costCenter.plant?.id ?? null, departmentId: null }) !== undefined
+  }
+  return false
+}
+export const formatOumis = (
+  oumisPost:
+    | {
+        id: number
+        plant: { id: number; plantCode: string; name: string; company: { id: number; code: string; name: string } }
+        department: { id: number; code: string; name: string }
+      }
+    | null
+    | undefined,
+) =>
+  oumisPost
+    ? {
+        postId: oumisPost.id,
+        company: oumisPost.plant.company,
+        plant: { id: oumisPost.plant.id, plantCode: oumisPost.plant.plantCode, name: oumisPost.plant.name },
+        department: oumisPost.department,
+      }
+    : null
 // Outside one's data access an employee is "not found" (A3, 2026-11-18) - their existence is not given away
 export function assertCanView(viewer: CurrentUser, employee: EmployeeRef) {
   if (!canSeeEmployee(viewer, employee)) throw notFound(employee.employeeCode)
@@ -171,8 +205,8 @@ const HIDDEN_IDS = { identityDocuments: [], bankAccounts: [], statutory: null }
 export async function getByCodeFor(viewer: CurrentUser, employeeCode: string) {
   const employee = await employeesRepository.findProfileByCode(employeeCode)
   const ref = employee && { employeeCode, companyId: employee.company.id, plantId: employee.plant.id, departmentId: employee.department?.id ?? null }
-  if (!employee || !ref || !canSeeEmployee(viewer, ref)) throw notFound(employeeCode)
-  const { createdById, updatedById, onboarding, candidate, medicalInfo, reportingManager, functionalManager, hodPost, ...rest } = employee
+  if (!employee || !ref || !canSeeInDirectory(viewer, { ...ref, oumisPost: employee.oumisPost, costCenter: employee.costCenter })) throw notFound(employeeCode)
+  const { createdById, updatedById, onboarding, candidate, medicalInfo, reportingManager, functionalManager, hodPost, oumisPost, ...rest } = employee
   // who heads the post now, and who is appointed next (earliest first - BACKLOG 3e)
   const now = new Date()
   const [first, second] = hodPost?.hodAppointments ?? []
@@ -200,6 +234,8 @@ export async function getByCodeFor(viewer: CurrentUser, employeeCode: string) {
     personalDetailsHidden: !seesPersonal,
     idsBankHidden: !seesIds,
     documentsHidden: !seesPart(viewer, ref, 'EMPLOYEE_DOCUMENTS'),
+    legalView: canSeeEmployee(viewer, ref),
+    oumis: formatOumis(oumisPost),
     reportingManager: reportingManager && { employeeCode: reportingManager.employeeCode, name: fullName(reportingManager) },
     functionalManager: functionalManager && { employeeCode: functionalManager.employeeCode, name: fullName(functionalManager) },
     // the HOD post (a plant-department - BACKLOG 3e), who heads it now - null holder: nobody (approvals go to HR); the
@@ -330,9 +366,10 @@ export async function listEmployees(input: z.infer<typeof listEmployeesInput>, v
   const seesNumbersOf = (row: { company: { id: number }; plant: { id: number }; department: { id: number } | null }) =>
     scopeAllows(scopes.numbers, { companyId: row.company.id, plantId: row.plant.id, departmentId: row.department?.id ?? null })
   return {
-    items: rows.map(({ id: _id, firstName, middleName, lastName, statutory, reportingManager, functionalManager, ...row }) => ({
+    items: rows.map(({ id: _id, firstName, middleName, lastName, statutory, reportingManager, functionalManager, oumisPost, ...row }) => ({
       ...row,
       name: fullName({ firstName, middleName, lastName }),
+      oumis: formatOumis(oumisPost),
       reportingManager: reportingManager && { employeeCode: reportingManager.employeeCode, name: fullName(reportingManager) },
       functionalManager: functionalManager && { employeeCode: functionalManager.employeeCode, name: fullName(functionalManager) },
       pendingNumbers: seesNumbersOf(row) ? pendingNumbers(statutory) : [],
@@ -363,6 +400,10 @@ function directoryFilter(input: z.infer<typeof listEmployeesInput> | z.infer<typ
     plantIds: input?.plantIds,
     workLocationIds: input?.workLocationIds,
     departmentIds: input?.departmentIds,
+    costCenterIds: input?.costCenterIds,
+    misCompanyIds: input?.misCompanyIds,
+    misPlantIds: input?.misPlantIds,
+    misDepartmentIds: input?.misDepartmentIds,
     designationIds: input?.designationIds,
     gradeIds: input?.gradeIds,
     employmentTypes: input?.employmentTypes,
@@ -493,8 +534,9 @@ export async function createFromJoining(input: JoiningInput, actorId: ActorId, d
 export async function createEmployee(input: z.input<typeof createEmployeeInput>, actorId: ActorId, db?: DbClient) {
   const parsed = createEmployeeInput.parse(input)
   await plantsService.assertPlacement(parsed, { plant: true, department: true }, db)
-  if (parsed.costCenterId !== undefined) await assertCostCenter(parsed.costCenterId, parsed.companyId, db)
-  // the HOD post: the plant-department they are placed in (BACKLOG 3e)
+  if (parsed.costCenterId !== undefined) await assertCostCenter(parsed.costCenterId, db)
+  if (parsed.oumisPostId !== undefined) await assertOumisMatches(parsed.oumisPostId, parsed.companyId, parsed.costCenterId ?? null, true, db)
+  // the HOD post: OUMIS plant-department when set, else legal placement (BACKLOG 3e / 2026-12-02)
   const hodPostId = await hodPostOf(parsed, db)
   const employeeCode = parsed.employeeCode ?? (await takeEmployeeCode(parsed.companyId, actorId, db))
   return employeesRepository.create({ ...parsed, hodPostId, employeeCode }, actorId, db)
@@ -545,12 +587,37 @@ export async function resolveFunctionalManager(managerCode: string, employeeId: 
   return manager.id
 }
 
-// The cost centre an employee's salary is booked to (the user, 2026-11-19): one of their own company's, and active when
-// chosen (one retired since stays on the employees who have it)
-export async function assertCostCenter(costCenterId: number, companyId: number, db?: DbClient) {
+// The cost centre an employee's salary / MIS is booked to (2026-11-19; cross-company allowed 2026-12-02): any active
+// group cost centre when chosen (one retired since stays on the employees who already have it)
+export async function assertCostCenter(costCenterId: number, db?: DbClient) {
   const costCenter = await costCentersService.getCostCenter(costCenterId, db)
-  if (costCenter.company.id !== companyId) throw new ORPCError('BAD_REQUEST', { message: `Cost centre ${costCenter.code} belongs to another company` })
   if (!costCenter.isActive) throw new ORPCError('BAD_REQUEST', { message: `Cost centre ${costCenter.code} is no longer active` })
+  return costCenter
+}
+
+// Operational / MIS plant + department (OUMIS, decided 2026-12-02): must be active when newly chosen, match the cost
+// centre's company (and plant, when the cost centre names one), or the employee's company when no cost centre is set.
+export async function assertOumisMatches(oumisPostId: number | null, companyId: number, costCenterId: number | null, changedOumis: boolean, db?: DbClient) {
+  if (oumisPostId === null) return null
+  const link = await plantsService.findPlantDepartmentById(oumisPostId, db)
+  if (!link) throw new ORPCError('BAD_REQUEST', { message: `No OUMIS post found with id ${oumisPostId}` })
+  if (changedOumis && (!link.isActive || !link.plant.isActive || !link.department.isActive)) {
+    throw new ORPCError('BAD_REQUEST', {
+      message: `OUMIS ${link.plant.company.code} · ${link.plant.plantCode} ${link.plant.name} · ${link.department.name} is no longer active`,
+    })
+  }
+  if (costCenterId !== null) {
+    const cc = await costCentersService.getCostCenter(costCenterId, db)
+    if (link.plant.company.id !== cc.company.id) {
+      throw new ORPCError('BAD_REQUEST', { message: `OUMIS must belong to cost centre ${cc.code}'s company (${cc.company.code})` })
+    }
+    if (cc.plant && link.plant.id !== cc.plant.id) {
+      throw new ORPCError('BAD_REQUEST', { message: `OUMIS must be at cost centre ${cc.code}'s plant (${cc.plant.plantCode} · ${cc.plant.name})` })
+    }
+  } else if (link.plant.company.id !== companyId) {
+    throw new ORPCError('BAD_REQUEST', { message: "Without a cost centre of another company, OUMIS must belong to the employee's company" })
+  }
+  return link
 }
 
 // The masters an employee is given anew must still be in use (2026-11-23, the review - only the plant, the department at
@@ -612,14 +679,15 @@ export function checkEmploymentDates(d: EmploymentDates) {
 // who heads it (hods/hods.service.ts). Every employee stores theirs - for now always the one they are placed in, set
 // whenever they are placed (none without a department: approvals go to HR). Stored (the user's decision) to find the HOD
 // directly, and so that someone can later be given an HOD from another place.
-export function hodPostOf(placement: { plantId: number; departmentId?: number | null | undefined }, db?: DbClient) {
+export function hodPostOf(placement: { plantId: number; departmentId?: number | null | undefined; oumisPostId?: number | null | undefined }, db?: DbClient) {
+  if (placement.oumisPostId != null) return Promise.resolve(placement.oumisPostId)
   return placement.departmentId == null ? Promise.resolve(null) : plantsService.findPlantDepartmentId(placement.plantId, placement.departmentId, db)
 }
 
 // "Add employee" (EMPLOYEES WRITE): HR adds someone directly, without onboarding (old HRMS, agreed 2026-11-16) - a new
 // active employee with the core details; the code is the next of the company's series. No login is created (as in the
 // old HRMS - HR gives logins on the Roles & access page).
-export async function addEmployee({ reportingManagerCode, functionalManagerCode, ...details }: z.infer<typeof addEmployeeInput>, viewer: CurrentUser) {
+export async function addEmployee({ reportingManagerCode, functionalManagerCode, oumisPlantId, oumisDepartmentId, ...details }: z.infer<typeof addEmployeeInput>, viewer: CurrentUser) {
   const actorId = viewer.employeeId
   assertCanPlace(viewer, { companyId: details.companyId, plantId: details.plantId, departmentId: details.departmentId ?? null })
   checkEmploymentDates(details)
@@ -627,13 +695,14 @@ export async function addEmployee({ reportingManagerCode, functionalManagerCode,
   return prisma.$transaction(async (tx) => {
     const reportingManagerId = reportingManagerCode ? await resolveReportingManager(reportingManagerCode, null, tx) : undefined
     const functionalManagerId = functionalManagerCode ? await resolveFunctionalManager(functionalManagerCode, null, tx) : undefined
-    const created = await createEmployee({ ...details, status: 'ACTIVE', reportingManagerId, functionalManagerId }, actorId, tx)
+    const oumisPostId = oumisPlantId !== undefined ? (await plantsService.assertOumisPlacement(oumisPlantId, oumisDepartmentId!, true, tx)).id : undefined
+    const created = await createEmployee({ ...details, status: 'ACTIVE', reportingManagerId, functionalManagerId, oumisPostId }, actorId, tx)
     return { employeeCode: created.employeeCode }
   })
 }
 
 // "Edit details" (EMPLOYEES WRITE): the core details of an employee - only the fields sent change, null clears one.
-export async function updateEmployee({ employeeCode, reportingManagerCode, functionalManagerCode, ...changes }: z.infer<typeof updateEmployeeInput>, viewer: CurrentUser) {
+export async function updateEmployee({ employeeCode, reportingManagerCode, functionalManagerCode, oumisPlantId, oumisDepartmentId, ...changes }: z.infer<typeof updateEmployeeInput>, viewer: CurrentUser) {
   const actorId = viewer.employeeId
   const current = await getByCode(employeeCode)
   const ref = { employeeCode, companyId: current.company.id, plantId: current.plant.id, departmentId: current.department?.id ?? null }
@@ -644,9 +713,14 @@ export async function updateEmployee({ employeeCode, reportingManagerCode, funct
     'EMPLOYEES',
     moved ? { companyId: ref.companyId, plantId: changes.plantId ?? ref.plantId, departmentId: changes.departmentId === undefined ? ref.departmentId : changes.departmentId } : undefined,
   )
+  const differs = <T>(change: T | undefined, now: T) => change !== undefined && change !== now
+  const currentOumisPlant = current.oumisPost?.plant.id ?? null
+  const currentOumisDept = current.oumisPost?.department.id ?? null
+  const nextOumisPlant = oumisPlantId === undefined ? currentOumisPlant : oumisPlantId
+  const nextOumisDept = oumisDepartmentId === undefined ? currentOumisDept : oumisDepartmentId
+  const oumisChanged = nextOumisPlant !== currentOumisPlant || nextOumisDept !== currentOumisDept
   // D7 (the user, 2026-11-20): job details change through approval (jobChanges.create); changing them here directly
   // needs "Approve job & salary changes" where the employee is (and where a move goes)
-  const differs = <T>(change: T | undefined, now: T) => change !== undefined && change !== now
   const jobChanged =
     differs(changes.plantId, current.plant.id) ||
     differs(changes.departmentId, current.department?.id ?? null) ||
@@ -655,6 +729,7 @@ export async function updateEmployee({ employeeCode, reportingManagerCode, funct
     differs(changes.gradeId, current.grade?.id ?? null) ||
     differs(changes.positionId, current.position?.id ?? null) ||
     differs(changes.costCenterId, current.costCenter?.id ?? null) ||
+    oumisChanged ||
     differs(changes.employmentType, current.employmentType) ||
     differs(changes.workforceCategory, current.workforceCategory) ||
     differs(reportingManagerCode, current.reportingManager?.employeeCode ?? null) ||
@@ -680,7 +755,18 @@ export async function updateEmployee({ employeeCode, reportingManagerCode, funct
       department: changes.departmentId != null && changes.departmentId !== current.department?.id,
     },
   )
-  if (changes.costCenterId != null && changes.costCenterId !== current.costCenter?.id) await assertCostCenter(changes.costCenterId, current.company.id)
+  if (changes.costCenterId != null && changes.costCenterId !== current.costCenter?.id) await assertCostCenter(changes.costCenterId)
+  const resolvedOumisId =
+    oumisPlantId === undefined
+      ? undefined
+      : oumisPlantId === null
+        ? null
+        : (await plantsService.assertOumisPlacement(oumisPlantId, oumisDepartmentId!, oumisChanged)).id
+  const costCenterAfter = changes.costCenterId === undefined ? (current.costCenter?.id ?? null) : changes.costCenterId
+  const oumisAfter = resolvedOumisId === undefined ? (current.oumisPost?.id ?? null) : resolvedOumisId
+  if (oumisAfter !== null && (changes.costCenterId !== undefined || resolvedOumisId !== undefined)) {
+    await assertOumisMatches(oumisAfter, current.company.id, costCenterAfter, oumisChanged)
+  }
   const anew = <T>(change: T | undefined, now: T) => (differs(change, now) ? change : undefined)
   await assertMastersInUse({
     departmentId: anew(changes.departmentId, current.department?.id ?? null),
@@ -691,21 +777,86 @@ export async function updateEmployee({ employeeCode, reportingManagerCode, funct
   })
   return prisma.$transaction(async (tx) => {
     const data: Prisma.EmployeeUncheckedUpdateInput = { ...changes }
+    if (resolvedOumisId !== undefined) data.oumisPostId = resolvedOumisId
     if (reportingManagerCode !== undefined) {
       data.reportingManagerId = reportingManagerCode === null ? null : await resolveReportingManager(reportingManagerCode, current.id, tx)
     }
     if (functionalManagerCode !== undefined) {
       data.functionalManagerId = functionalManagerCode === null ? null : await resolveFunctionalManager(functionalManagerCode, current.id, tx)
     }
-    // a move: the HOD post follows - the plant-department they are placed in now (BACKLOG 3e)
-    const placementAfter = { plantId: changes.plantId ?? current.plant.id, departmentId: pick(changes.departmentId, current.department?.id ?? null) }
-    if (placementAfter.plantId !== current.plant.id || placementAfter.departmentId !== (current.department?.id ?? null)) {
+    // a move (legal or OUMIS): the HOD post follows - OUMIS plant-department when set, else legal placement (BACKLOG 3e)
+    const placementAfter = {
+      plantId: changes.plantId ?? current.plant.id,
+      departmentId: pick(changes.departmentId, current.department?.id ?? null),
+      oumisPostId: oumisAfter,
+    }
+    if (placementAfter.plantId !== current.plant.id || placementAfter.departmentId !== (current.department?.id ?? null) || oumisChanged) {
       data.hodPostId = await hodPostOf(placementAfter, tx)
     }
     await employeesRepository.update(current.id, data, actorId, tx)
     // a correction: the job timeline's entry in force is fixed too (no new entry - that is "Change job")
     await correctJobRecords(current.id, data, actorId, tx)
     return { employeeCode }
+  })
+}
+
+// Bulk update Cost Centre & OUMIS working placement for ticked employees within the caller's legal EMPLOYEES + JOB_CHANGE_APPROVAL Edit access.
+// Keeps legal company/plant/department & billing intact; recomputes hodPostId and fixes the current job-timeline entry.
+export async function bulkUpdateMis(
+  { employeeCodes, costCenterId, oumisPlantId, oumisDepartmentId }: z.infer<typeof bulkUpdateMisInput>,
+  viewer: CurrentUser,
+) {
+  const actorId = viewer.employeeId
+  const codes = [...new Set(employeeCodes)]
+  if (costCenterId != null) await assertCostCenter(costCenterId)
+  const resolvedOumisId =
+    oumisPlantId === undefined
+      ? undefined
+      : oumisPlantId === null
+        ? null
+        : (await plantsService.assertOumisPlacement(oumisPlantId, oumisDepartmentId!, true)).id
+
+  const targets = await Promise.all(
+    codes.map(async (code) => {
+      const current = await getByCode(code)
+      const ref = { employeeCode: current.employeeCode, companyId: current.company.id, plantId: current.plant.id, departmentId: current.department?.id ?? null }
+      assertCanChange(viewer, ref, 'EMPLOYEES')
+      assertMayChangeJobDirectly(viewer, [placementOf(ref)])
+      return current
+    }),
+  )
+
+  for (const current of targets) {
+    const costCenterAfter = costCenterId === undefined ? (current.costCenter?.id ?? null) : costCenterId
+    const oumisAfter = resolvedOumisId === undefined ? (current.oumisPost?.id ?? null) : resolvedOumisId
+    if (oumisAfter !== null && (costCenterId !== undefined || resolvedOumisId !== undefined)) {
+      await assertOumisMatches(oumisAfter, current.company.id, costCenterAfter, resolvedOumisId !== undefined)
+    }
+  }
+
+  return prisma.$transaction(async (tx) => {
+    let updated = 0
+    let skippedUnchanged = 0
+    for (const current of targets) {
+      const nextCostCenter = costCenterId === undefined ? undefined : costCenterId === (current.costCenter?.id ?? null) ? undefined : costCenterId
+      const currentOumis = current.oumisPost?.id ?? null
+      const nextOumis = resolvedOumisId === undefined ? undefined : resolvedOumisId === currentOumis ? undefined : resolvedOumisId
+      if (nextCostCenter === undefined && nextOumis === undefined) {
+        skippedUnchanged++
+        continue
+      }
+      const data: Prisma.EmployeeUncheckedUpdateInput = {
+        ...(nextCostCenter !== undefined && { costCenterId: nextCostCenter }),
+        ...(nextOumis !== undefined && {
+          oumisPostId: nextOumis,
+          hodPostId: await hodPostOf({ plantId: current.plant.id, departmentId: current.department?.id ?? null, oumisPostId: nextOumis }, tx),
+        }),
+      }
+      await employeesRepository.update(current.id, data, actorId, tx)
+      await correctJobRecords(current.id, data, actorId, tx)
+      updated++
+    }
+    return { updated, skippedUnchanged, employeeCodes: targets.map((t) => t.employeeCode) }
   })
 }
 
@@ -746,7 +897,9 @@ export async function exportEmployees(input: z.infer<typeof exportEmployeesInput
         { header: 'Reporting manager', key: 'managerName', width: 26 },
         { header: 'Functional manager code', key: 'functionalCode', width: 16 },
         { header: 'Functional manager', key: 'functionalName', width: 26 },
-        { header: 'Cost centre', key: 'costCenter', width: 22 },
+        { header: 'Cost centre', key: 'costCenter', width: 26 },
+        { header: 'Cost centre company', key: 'costCenterCompany', width: 20 },
+        { header: 'OUMIS', key: 'oumis', width: 32 },
         // IDs / PF information - only with "Employee · IDs, bank & statutory" View
         ...(seesNumbers ? [{ header: 'PF / ESIC numbers to record', key: 'pending', width: 30 }] : []),
       ],
@@ -771,6 +924,8 @@ export async function exportEmployees(input: z.infer<typeof exportEmployeesInput
         functionalCode: e.functionalManager?.employeeCode,
         functionalName: e.functionalManager && fullName(e.functionalManager),
         costCenter: e.costCenter && `${e.costCenter.code} ${e.costCenter.name}`,
+        costCenterCompany: e.costCenter?.company.code,
+        oumis: e.oumisPost ? `${e.oumisPost.plant.company.code} · ${e.oumisPost.plant.plantCode} ${e.oumisPost.plant.name} · ${e.oumisPost.department.name}` : undefined,
         // only for employees whose IDs / PF information the viewer may see (data access)
         pending: scopeAllows(scopes.numbers, { companyId: e.company.id, plantId: e.plant.id, departmentId: e.department?.id ?? null })
           ? pendingNumbers(e.statutory).join(', ')
@@ -1223,6 +1378,19 @@ function employeeExportFilters(input: z.infer<typeof exportEmployeesInput>, rows
     }
   }
   if (input?.reportingManagerCode) filters.push({ label: 'Reporting manager', value: input.reportingManagerCode })
+  if (input?.costCenterIds?.length) {
+    const names = new Map(rows.flatMap((r) => (r.costCenter ? [[r.costCenter.id, `${r.costCenter.company.code} · ${r.costCenter.code} ${r.costCenter.name}`] as const] : [])))
+    filters.push({ label: 'Cost centre', value: [...new Set(input.costCenterIds.map((id) => names.get(id) ?? 'No matching records'))].join(', ') })
+  }
+  if (input?.misCompanyIds?.length) {
+    const names = new Map(
+      rows.flatMap((r) => {
+        const co = r.oumisPost?.plant.company ?? r.costCenter?.company ?? r.company
+        return [[co.id, co.name] as const]
+      }),
+    )
+    filters.push({ label: 'MIS company', value: [...new Set(input.misCompanyIds.map((id) => names.get(id) ?? 'No matching records'))].join(', ') })
+  }
   if (input?.joinedFrom) filters.push({ label: 'Joined on or after', value: formatDate(input.joinedFrom) })
   if (input?.numbersPending) filters.push({ label: 'Statutory numbers', value: 'Pending within permitted IDs / bank scope' })
   return filters

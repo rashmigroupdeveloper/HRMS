@@ -1,11 +1,13 @@
-import { prisma } from '#core/db/prisma'
+import { prisma, SYSTEM_ACTOR } from '#core/db/prisma'
 import { employeesService } from '#modules/employees'
+import { costCentersService, departmentsService, plantsService } from '#modules/organization'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import * as jobHistoryService from '../src/modules/employees/job-history/job-history.service.js'
 import * as jobChangesService from '../src/modules/job-changes/job-changes.service.js'
 import * as documentsService from '../src/modules/employees/documents/documents.service.js'
 import * as layoffsService from '../src/modules/employees/layoffs/layoffs.service.js'
-import { createCompany, createEmployee, createPlant } from './helpers/organization.js'
+import * as hodsService from '../src/modules/employees/hods/hods.service.js'
+import { createCompany, createDepartment, createEmployee, createPlant } from './helpers/organization.js'
 import { row, userWith } from './helpers/users.js'
 
 // Data access on employees (2026-11-18): the directory, its counts, a profile, changes and moves only inside the
@@ -196,5 +198,80 @@ describe('documents and lay offs by id outside the data access', () => {
     await same(layoff.id, (id) => layoffsService.updateLayoff({ id, reason: 'Changed' }, hrForA))
     await same(layoff.id, (id) => layoffsService.deleteLayoff(id, hrForA))
     expect(await answer(() => documentsService.downloadDocument(hrForA, document.id))).not.toContain(inB.employeeCode)
+  })
+})
+
+describe('cross-company cost centre & OUMIS MIS visibility', () => {
+  it('gives destination READ-only MIS & directory visibility plus OUMIS HOD routing while keeping writes and sensitive parts on the legal company', async () => {
+    const tag = Math.random().toString(36).slice(2, 8).toUpperCase()
+    const legalCo = await createCompany()
+    const workingCo = await createCompany()
+    const legalPlant = await createPlant(legalCo.id)
+    const workingPlant = await createPlant(workingCo.id)
+    const workingDept = await createDepartment()
+    await plantsService.addPlantDepartments(workingPlant.id, [workingDept.id], SYSTEM_ACTOR)
+    const workingCc = await costCentersService.createCostCenter(
+      { companyId: workingCo.id, plantId: workingPlant.id, code: `WC${tag}`, name: 'Working Plant CC' },
+      SYSTEM_ACTOR,
+    )
+
+    const legalHrEmp = await createEmployee({ companyId: legalCo.id, plantId: legalPlant.id })
+    const legalHr = userWith(legalHrEmp, [{ access: { EMPLOYEES: 'WRITE', JOB_CHANGE_APPROVAL: 'WRITE' }, rows: [row(legalCo.id, null, null)] }])
+    const employee = await createEmployee({ companyId: legalCo.id, plantId: legalPlant.id })
+    await employeesService.updateEmployee(
+      { employeeCode: employee.employeeCode, costCenterId: workingCc.id, oumisPlantId: workingPlant.id, oumisDepartmentId: workingDept.id },
+      legalHr,
+    )
+
+    const workingViewerEmp = await createEmployee({ companyId: workingCo.id, plantId: workingPlant.id, departmentId: workingDept.id })
+    await hodsService.appointHod({ employeeCode: workingViewerEmp.employeeCode, postIds: [workingViewerEmp.hodPostId!] }, userWith(workingViewerEmp, [], { isSuperAdmin: true }))
+    // Full HR/Payroll/Salary rights on workingCo only — still read-only MIS on legalCo's employee
+    const workingHr = userWith(workingViewerEmp, [
+      {
+        access: { EMPLOYEES: 'WRITE', SALARY: 'READ', EMPLOYEE_PERSONAL_DETAILS: 'READ', EMPLOYEE_IDS_BANK: 'READ', EMPLOYEE_DOCUMENTS: 'READ', JOB_CHANGE_APPROVAL: 'WRITE' },
+        rows: [row(workingCo.id, null, null)],
+      },
+    ])
+
+    const list = await employeesService.listEmployees({ misCompanyIds: [workingCo.id], costCenterIds: [workingCc.id] }, workingHr)
+    expect(list.items.map((i) => i.employeeCode)).toEqual([employee.employeeCode])
+    expect(list.items[0]!.oumis?.plant.id).toBe(workingPlant.id)
+
+    const profile = await employeesService.getByCodeFor(workingHr, employee.employeeCode)
+    expect(profile.legalView).toBe(false)
+    expect(profile.personalDetailsHidden).toBe(true)
+    expect(profile.idsBankHidden).toBe(true)
+    expect(profile.documentsHidden).toBe(true)
+    expect(profile.salary).toBeNull()
+    expect(profile.hod?.holder?.employeeCode).toBe(workingViewerEmp.employeeCode)
+
+    // Writes, job history, and layoffs remain strictly gated on legal placement (legalCo)
+    await expect(employeesService.updateEmployee({ employeeCode: employee.employeeCode, firstName: 'Blocked' }, workingHr)).rejects.toThrow()
+    await expect(jobHistoryService.listJobHistory(workingHr, employee.employeeCode)).rejects.toThrow()
+    await expect(layoffsService.listLayoffs(workingHr, employee.employeeCode)).rejects.toThrow()
+
+    // Destination OUMIS HOD sees the employee in "My department" directory and hods.listHods/listPlaces reflects currentPlant + OUMIS counts
+    const workingHod = userWith(workingViewerEmp, [{ access: {}, rows: [] }])
+    const hodDept = await employeesService.listDirectory(workingHod, { group: 'DEPARTMENT', page: 1, pageSize: 50 })
+    expect(hodDept.items.map((i) => i.employeeCode)).toContain(employee.employeeCode)
+
+    const myDept = await hodsService.myDepartment(workingHod)
+    const rowInDept = myDept.employees.find((e) => e.employeeCode === employee.employeeCode)
+    expect(rowInDept).toMatchObject({
+      legalCompany: legalCo.code,
+      company: workingCo.code,
+      plant: { plantCode: workingPlant.plantCode },
+      department: workingDept.name,
+      costCenter: { code: `WC${tag}`, company: workingCo.code },
+    })
+
+    const hodAdmin = userWith(workingViewerEmp, [{ access: { HOD_APPOINTMENTS: 'READ' }, rows: [row(workingCo.id, null, null)] }])
+    const hodsList = await hodsService.listHods(hodAdmin)
+    expect(hodsList.find((h) => h.employeeCode === workingViewerEmp.employeeCode)?.currentPlant.id).toBe(workingPlant.id)
+    const placesList = await hodsService.listPlaces(hodAdmin)
+    expect(placesList.find((p) => p.id === workingViewerEmp.hodPostId)?.employees).toBe(2)
+
+    // Unused variable check guard for helper dept name if needed
+    expect(await departmentsService.listDepartments()).toBeDefined()
   })
 })

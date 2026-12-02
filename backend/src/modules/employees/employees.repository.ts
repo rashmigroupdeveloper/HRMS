@@ -1,4 +1,4 @@
-import { type DataScope, scopeWhere } from '#core/auth/scope'
+import { type DataScope, directoryScopeWhere, scopeWhere } from '#core/auth/scope'
 import {
   createdBy,
   linesAsNumbers,
@@ -21,6 +21,24 @@ import {
 import { jobDetailsOf, joiningRecord } from './job-history/job-history.repository.js'
 
 // Database access for employees - the only file that queries the employees table (and its joining-form records).
+
+const costCenterSelect = {
+  select: {
+    id: true,
+    code: true,
+    name: true,
+    company: { select: { id: true, code: true, name: true } },
+    plant: { select: { id: true, plantCode: true, name: true } },
+  },
+} as const
+
+const oumisSelect = {
+  select: {
+    id: true,
+    plant: { select: { id: true, plantCode: true, name: true, company: { select: { id: true, code: true, name: true } } } },
+    department: { select: { id: true, code: true, name: true } },
+  },
+} as const
 
 // Columns returned to callers. Listing them explicitly means sensitive columns added later
 // (bank account, PAN, salary) are never returned by accident.
@@ -48,7 +66,8 @@ const employeeSelect = {
   designation: { select: { id: true, name: true } },
   grade: { select: { id: true, name: true } },
   position: { select: { id: true, name: true } },
-  costCenter: { select: { id: true, code: true, name: true } },
+  costCenter: costCenterSelect,
+  oumisPost: oumisSelect,
   functionalManager: { select: { employeeCode: true, firstName: true, middleName: true, lastName: true } },
   reportingManager: { select: { employeeCode: true, firstName: true, middleName: true, lastName: true } },
   // the HOD post: the plant-department they are placed in (BACKLOG 3e)
@@ -257,7 +276,8 @@ const directorySelect = {
   grade: { select: { id: true, code: true, name: true } },
   designation: { select: { id: true, name: true } },
   position: { select: { name: true } },
-  costCenter: { select: { code: true, name: true } },
+  costCenter: costCenterSelect,
+  oumisPost: oumisSelect,
   reportingManager: { select: { employeeCode: true, firstName: true, middleName: true, lastName: true } },
   functionalManager: { select: { employeeCode: true, firstName: true, middleName: true, lastName: true } },
 } satisfies Prisma.EmployeeSelect
@@ -474,6 +494,7 @@ export async function listForPayrollRun(companyId: number, from: Date, to: Date,
           plantId: true,
           departmentId: true,
           costCenterId: true,
+          oumisPostId: true,
           // the State for professional tax and LWF (payroll stage 4)
           workLocationId: true,
           employmentType: true,
@@ -630,6 +651,10 @@ export type DirectoryFilter = {
   plantIds?: number[] | undefined
   workLocationIds?: number[] | undefined
   departmentIds?: number[] | undefined
+  costCenterIds?: number[] | undefined
+  misCompanyIds?: number[] | undefined
+  misPlantIds?: number[] | undefined
+  misDepartmentIds?: number[] | undefined
   designationIds?: number[] | undefined
   gradeIds?: number[] | undefined
   employmentTypes?: EmploymentType[] | undefined
@@ -656,10 +681,21 @@ const numbersPendingWhere: Prisma.EmployeeWhereInput = {
   },
 }
 
+// Shared filter matching MIS company (OUMIS company -> cost-centre company -> legal company)
+function misCompanyWhere(companyIds: number[]): Prisma.EmployeeWhereInput {
+  return {
+    OR: [
+      { oumisPost: { is: { plant: { is: { companyId: { in: companyIds } } } } } },
+      { oumisPostId: null, costCenter: { is: { companyId: { in: companyIds } } } },
+      { oumisPostId: null, costCenterId: null, companyId: { in: companyIds } },
+    ],
+  }
+}
+
 // The directory's counts (the employees in `scope`, whatever the filters): by status, joined since `monthStart`, and the
 // active employees (in `numbers` too) whose PF / ESIC numbers are not all recorded
 export async function summary(monthStart: Date, scopes: { scope: DataScope; numbers: DataScope }, db: DbClient = prisma) {
-  const inScope = scopeWhere(scopes.scope)
+  const inScope = directoryScopeWhere(scopes.scope)
   const [byStatus, joinedThisMonth, numbersPending] = await Promise.all([
     db.employee.groupBy({ by: ['status'], where: inScope, _count: { _all: true } }),
     db.employee.count({ where: { AND: [inScope, { dateOfJoining: { gte: monthStart } }] } }),
@@ -679,6 +715,7 @@ function directoryWhere(filter: DirectoryFilter, except?: DirectoryFacet): Prism
     ...(except !== 'plantId' && filter.plantIds?.length && { plantId: any(filter.plantIds) }),
     ...(except !== 'workLocationId' && filter.workLocationIds?.length && { workLocationId: any(filter.workLocationIds) }),
     ...(except !== 'departmentId' && filter.departmentIds?.length && { departmentId: any(filter.departmentIds) }),
+    ...(except !== 'costCenterId' && filter.costCenterIds?.length && { costCenterId: any(filter.costCenterIds) }),
     ...(except !== 'designationId' && filter.designationIds?.length && { designationId: any(filter.designationIds) }),
     ...(except !== 'gradeId' && filter.gradeIds?.length && { gradeId: any(filter.gradeIds) }),
     ...(except !== 'employmentType' && filter.employmentTypes?.length && { employmentType: any(filter.employmentTypes) }),
@@ -688,7 +725,29 @@ function directoryWhere(filter: DirectoryFilter, except?: DirectoryFacet): Prism
     ...(filter.status !== undefined && { status: filter.status === 'WORKING' ? { in: ['ACTIVE', 'ON_NOTICE'] } : filter.status }),
     ...(filter.joinedFrom !== undefined && { dateOfJoining: { gte: filter.joinedFrom } }),
     AND: [
-      scopeWhere(filter.scope),
+      directoryScopeWhere(filter.scope),
+      ...(filter.misCompanyIds?.length ? [misCompanyWhere(filter.misCompanyIds)] : []),
+      ...(filter.misPlantIds?.length
+        ? [
+            {
+              OR: [
+                { oumisPost: { is: { plantId: { in: filter.misPlantIds } } } },
+                { oumisPostId: null, costCenter: { is: { plantId: { in: filter.misPlantIds } } } },
+                { oumisPostId: null, costCenterId: null, plantId: { in: filter.misPlantIds } },
+              ],
+            },
+          ]
+        : []),
+      ...(filter.misDepartmentIds?.length
+        ? [
+            {
+              OR: [
+                { oumisPost: { is: { departmentId: { in: filter.misDepartmentIds } } } },
+                { oumisPostId: null, departmentId: { in: filter.misDepartmentIds } },
+              ],
+            },
+          ]
+        : []),
       ...(except !== 'salesClassification' && filter.salesGroups?.length ? [{ OR: filter.salesGroups.map(group => ({ salesClassification: group === 'NONE' ? null : group })) }] : []),
       ...(filter.numbersPending ? [scopeWhere(filter.numbersScope), numbersPendingWhere] : []),
       ...words.map((word) => ({
@@ -763,8 +822,8 @@ export async function list(
 
 // How many employees each value of a filter would show, with the other filters applied (a value's count does not
 // shrink when another value of the same filter is ticked). Null = not set (e.g. no department).
-export type DirectoryFacet = 'companyId' | 'plantId' | 'workLocationId' | 'departmentId' | 'designationId' | 'gradeId' | 'employmentType' | 'workforceCategory' | 'joiningType' | 'salesClassification'
-const FACETS: DirectoryFacet[] = ['companyId', 'plantId', 'workLocationId', 'departmentId', 'designationId', 'gradeId', 'employmentType', 'workforceCategory', 'joiningType', 'salesClassification']
+export type DirectoryFacet = 'companyId' | 'plantId' | 'workLocationId' | 'departmentId' | 'costCenterId' | 'designationId' | 'gradeId' | 'employmentType' | 'workforceCategory' | 'joiningType' | 'salesClassification'
+const FACETS: DirectoryFacet[] = ['companyId', 'plantId', 'workLocationId', 'departmentId', 'costCenterId', 'designationId', 'gradeId', 'employmentType', 'workforceCategory', 'joiningType', 'salesClassification']
 export async function facets(filter: DirectoryFilter, db: DbClient = prisma) {
   const counts = await Promise.all(
     FACETS.map(async (facet) => {
@@ -1161,7 +1220,7 @@ export async function listDirectory(filter: ColleagueFilter, paging: { skip: num
       ...(filter.departmentIds?.length ? [{ departmentId: { in: filter.departmentIds } }] : []),
       ...(filter.reportingManagerId !== undefined ? [{ reportingManagerId: filter.reportingManagerId }] : []),
       ...(filter.ids ? [{ id: { in: filter.ids } }] : []),
-      ...(filter.scope ? [scopeWhere(filter.scope)] : []),
+      ...(filter.scope ? [directoryScopeWhere(filter.scope)] : []),
     ],
   }
   const [rows, total] = await Promise.all([
@@ -1182,17 +1241,40 @@ export function findDirectoryEntry(where: { employeeCode: string } | { id: numbe
 // data access: `scope` is required (scopeWhere). `postIds`, when set, also includes employees on those HOD posts —
 // the service passes only the caller's own current posts (the HOD relationship, section 8 rule 7). `exceptId` drops
 // the HOD from that posts-only count, matching My department.
-export type OrganisationCountFilter = { scope: DataScope; companyId?: number | undefined; postIds?: number[] | undefined; exceptId?: number | undefined; salesGroup?: SalesClassification | 'NONE' | undefined }
+export type OrganisationCountFilter = {
+  scope: DataScope
+  payrollScope?: DataScope | undefined
+  basis?: 'MIS' | 'LEGAL' | undefined
+  companyId?: number | undefined
+  postIds?: number[] | undefined
+  exceptId?: number | undefined
+  salesGroup?: SalesClassification | 'NONE' | undefined
+}
 
-function organisationWhere(filter: OrganisationCountFilter): Prisma.EmployeeWhereInput {
+function organisationCoverage(filter: OrganisationCountFilter): Prisma.EmployeeWhereInput {
   const posts = filter.postIds?.length ? { hodPostId: { in: filter.postIds } } : null
-  const coverage = !posts || filter.scope.slices === 'ALL' ? scopeWhere(filter.scope) : { OR: [scopeWhere(filter.scope), posts] }
+  if (filter.basis === 'LEGAL') {
+    const roleWhere = filter.payrollScope ? { OR: [scopeWhere(filter.scope), scopeWhere(filter.payrollScope)] } : scopeWhere(filter.scope)
+    return !posts || filter.scope.slices === 'ALL' ? roleWhere : { OR: [roleWhere, posts] }
+  }
+  const roleWhere = filter.payrollScope ? { OR: [directoryScopeWhere(filter.scope), scopeWhere(filter.payrollScope)] } : directoryScopeWhere(filter.scope)
+  return !posts || filter.scope.slices === 'ALL' ? roleWhere : { OR: [roleWhere, posts] }
+}
+
+function organisationWhere(filter: OrganisationCountFilter, extra?: Prisma.EmployeeWhereInput): Prisma.EmployeeWhereInput {
+  const active: Prisma.EmployeeWhereInput = { status: { in: ['ACTIVE', 'ON_NOTICE'] } }
+  const companyFilter =
+    filter.companyId === undefined
+      ? []
+      : filter.basis === 'LEGAL'
+        ? [{ companyId: filter.companyId }]
+        : [misCompanyWhere([filter.companyId])]
   return {
     AND: [
-      coverage,
+      organisationCoverage(filter),
       ...(filter.salesGroup ? [{ salesClassification: filter.salesGroup === 'NONE' ? null : filter.salesGroup }] : []),
-      { status: { in: ['ACTIVE', 'ON_NOTICE'] } },
-      ...(filter.companyId !== undefined ? [{ companyId: filter.companyId }] : []),
+      ...(extra ? [extra] : [active]),
+      ...companyFilter,
       ...(filter.exceptId !== undefined ? [{ id: { not: filter.exceptId } }] : []),
     ],
   }
@@ -1200,7 +1282,7 @@ function organisationWhere(filter: OrganisationCountFilter): Prisma.EmployeeWher
 
 export function countOrganisation(filter: OrganisationCountFilter, db: DbClient = prisma) {
   return db.employee.groupBy({
-    by: ['companyId', 'plantId', 'departmentId', 'status', 'employmentType', 'workforceCategory', 'joiningType', 'gender', 'gradeId', 'designationId', 'salesClassification'],
+    by: ['companyId', 'plantId', 'departmentId', 'oumisPostId', 'costCenterId', 'status', 'employmentType', 'workforceCategory', 'joiningType', 'gender', 'gradeId', 'designationId', 'salesClassification'],
     where: organisationWhere(filter),
     _count: { _all: true },
   })
@@ -1210,7 +1292,7 @@ export function countOrganisation(filter: OrganisationCountFilter, db: DbClient 
 // data access: as countOrganisation - requires `scope` via OrganisationCountFilter.
 export function countOrganisationTenure(filter: OrganisationCountFilter, db: DbClient = prisma) {
   return db.employee.groupBy({
-    by: ['companyId', 'plantId', 'departmentId', 'dateOfJoining'],
+    by: ['companyId', 'plantId', 'departmentId', 'oumisPostId', 'costCenterId', 'dateOfJoining'],
     where: organisationWhere(filter),
     _count: { _all: true },
   })
@@ -1220,7 +1302,7 @@ export function countOrganisationTenure(filter: OrganisationCountFilter, db: DbC
 // data access: as countOrganisation - requires `scope` via OrganisationCountFilter.
 export function countOrganisationAge(filter: OrganisationCountFilter, db: DbClient = prisma) {
   return db.employee.groupBy({
-    by: ['companyId', 'plantId', 'departmentId', 'dateOfBirth'],
+    by: ['companyId', 'plantId', 'departmentId', 'oumisPostId', 'costCenterId', 'dateOfBirth'],
     where: organisationWhere(filter),
     _count: { _all: true },
   })
@@ -1230,21 +1312,10 @@ export function countOrganisationAge(filter: OrganisationCountFilter, db: DbClie
 // leavers report counts them (current placement).
 // data access: as countOrganisation - the same required `scope`, the caller's own posts and `exceptId`.
 export async function countOrganisationMovements(filter: OrganisationCountFilter & { from: Date; to: Date }, db: DbClient = prisma) {
-  const posts = filter.postIds?.length ? { hodPostId: { in: filter.postIds } } : null
-  const coverage = !posts || filter.scope.slices === 'ALL' ? scopeWhere(filter.scope) : { OR: [scopeWhere(filter.scope), posts] }
-  const where = (date: Prisma.EmployeeWhereInput): Prisma.EmployeeWhereInput => ({
-    AND: [
-      coverage,
-      ...(filter.salesGroup ? [{ salesClassification: filter.salesGroup === 'NONE' ? null : filter.salesGroup }] : []),
-      date,
-      ...(filter.companyId !== undefined ? [{ companyId: filter.companyId }] : []),
-      ...(filter.exceptId !== undefined ? [{ id: { not: filter.exceptId } }] : []),
-    ],
-  })
-  const by = ['companyId', 'plantId', 'departmentId'] as const
+  const by = ['companyId', 'plantId', 'departmentId', 'oumisPostId', 'costCenterId'] as const
   const [joined, left] = await Promise.all([
-    db.employee.groupBy({ by: [...by], where: where({ dateOfJoining: { gte: filter.from, lte: filter.to } }), _count: { _all: true } }),
-    db.employee.groupBy({ by: [...by], where: where({ dateOfLeaving: { gte: filter.from, lte: filter.to } }), _count: { _all: true } }),
+    db.employee.groupBy({ by: [...by], where: organisationWhere(filter, { dateOfJoining: { gte: filter.from, lte: filter.to } }), _count: { _all: true } }),
+    db.employee.groupBy({ by: [...by], where: organisationWhere(filter, { dateOfLeaving: { gte: filter.from, lte: filter.to } }), _count: { _all: true } }),
   ])
   return { joined, left }
 }

@@ -2,10 +2,12 @@ import { useQuery } from '@tanstack/react-query'
 import { AtSign, BriefcaseBusiness, CalendarClock, Mail, Phone, Smartphone, type LucideIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
+import { useAccess } from '@/hooks/useAccess'
 import { type client, orpc } from '@/lib/orpc'
 import { cn, formatDate, formatLastDay, formatMoment, relativeDay } from '@/lib/utils'
 import { EMPLOYMENT_TYPE, JOINING_TYPE, WORKFORCE, SALES_CLASSIFICATION } from '@/lib/choices'
-import { InfoCard, Lines } from './ProfileCards'
+import { HodPlacesDrawer } from '@/pages/organization/components/HodDialogs'
+import { InfoCard, Lines, type LineRow } from './ProfileCards'
 import { HolidayListValueSkeleton } from './skeletons/employees/EmployeeProfileSkeleton'
 
 // The profile's Job tab (redesigned 2026-11-17, compact): the position as label-value rows in two columns, the contact
@@ -15,13 +17,22 @@ import { HolidayListValueSkeleton } from './skeletons/employees/EmployeeProfileS
 type Employee = Awaited<ReturnType<typeof client.employees.getByCode>>
 
 export function JobOverview({ employee: e, self }: { employee: Employee; self: boolean }) {
+  const { covers } = useAccess()
+  const [configuringHod, setConfiguringHod] = useState(false)
   const manager = e.reportingManager
   const functional = e.functionalManager
-  // the HOD of their plant + department (BACKLOG 3e) - none when nobody heads it (HR approves)
+  // the HOD of their working OUMIS or legal plant + department (BACKLOG 3e) - none when nobody heads it (HR approves)
   const hod = e.hod
   const headsOwnPlace = !!hod?.holder && hod.holder.employeeCode === e.employeeCode
+  const hodWhere = e.oumis
+    ? { companyId: e.oumis.company.id, plantId: e.oumis.plant.id, departmentId: e.oumis.department.id }
+    : { companyId: e.company.id, plantId: e.plant.id, departmentId: e.department?.id ?? null }
+  const canConfigureHod = !self && !!hod && covers('HOD_APPOINTMENTS', 'WRITE', hodWhere)
   // the holiday list they follow (the user, 2026-11-25 - its name only; HR changes it on Attendance setup > Schedules)
-  const holidayList = useQuery(orpc.attendance.holidayLists.ofEmployee.queryOptions({ input: { employeeCode: e.employeeCode } }))
+  const holidayList = useQuery({
+    ...orpc.attendance.holidayLists.ofEmployee.queryOptions({ input: { employeeCode: e.employeeCode } }),
+    enabled: self || e.legalView,
+  })
   return (
     <div className="grid gap-4 lg:grid-cols-5">
       <InfoCard icon={BriefcaseBusiness} title="Job & placement" className="lg:col-span-3">
@@ -38,15 +49,20 @@ export function JobOverview({ employee: e, self }: { employee: Employee; self: b
             ['Designation', e.designation?.name],
             ['Grade', e.grade?.name],
             ['Position', e.position?.name],
-            ['Cost centre', e.costCenter && `${e.costCenter.code} · ${e.costCenter.name}`],
-            [
-              'Holiday list',
-              holidayList.isPending ? (
-                <HolidayListValueSkeleton key="holidays" />
-              ) : (
-                (holidayList.data?.holidayList?.name ?? (holidayList.data ? <span key="holidays" className="font-normal text-muted-foreground">None - no holidays</span> : null))
-              ),
-            ],
+            ['Cost centre', e.costCenter && `${e.costCenter.company.code} · ${e.costCenter.code} · ${e.costCenter.name}`],
+            ['OUMIS (working)', e.oumis && `${e.oumis.company.code} · ${e.oumis.plant.plantCode} ${e.oumis.plant.name} · ${e.oumis.department.name}`],
+            ...(self || e.legalView
+              ? ([
+                  [
+                    'Holiday list',
+                    holidayList.isPending ? (
+                      <HolidayListValueSkeleton key="holidays" />
+                    ) : (
+                      (holidayList.data?.holidayList?.name ?? (holidayList.data ? <span key="holidays" className="font-normal text-muted-foreground">None - no holidays</span> : null))
+                    ),
+                  ],
+                ] satisfies LineRow[])
+              : []),
             [
               'Reports to',
               manager &&
@@ -89,6 +105,15 @@ export function JobOverview({ employee: e, self }: { employee: Employee; self: b
                     {formatMoment(hod.next.from, true)}
                   </span>
                 )}
+                {canConfigureHod && hod && (
+                  <button
+                    type="button"
+                    onClick={() => setConfiguringHod(true)}
+                    className="ml-2 inline-flex rounded-full border border-border px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
+                  >
+                    Configure
+                  </button>
+                )}
               </span>,
             ],
             ['Joining type', JOINING_TYPE[e.joiningType]],
@@ -120,6 +145,9 @@ export function JobOverview({ employee: e, self }: { employee: Employee; self: b
       >
         <Timeline steps={milestones(e)} />
       </InfoCard>
+      {configuringHod && hod && (
+        <HodPlacesDrawer preselect={[hod.postId]} focusPlantId={hodWhere.plantId} onClose={() => setConfiguringHod(false)} />
+      )}
     </div>
   )
 }

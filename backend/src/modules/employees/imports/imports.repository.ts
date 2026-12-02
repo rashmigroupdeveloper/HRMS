@@ -51,6 +51,8 @@ export async function listExistingByCodes(codes: string[], db: DbClient = prisma
       gradeId: true,
       positionId: true,
       costCenterId: true,
+      oumisPostId: true,
+      oumisPost: { select: { plantId: true, departmentId: true } },
       workforceCategory: true,
       reportingManager: { select: { employeeCode: true } },
       functionalManager: { select: { employeeCode: true } },
@@ -90,6 +92,8 @@ export type ExistingEmployee = {
   gradeId: number | null
   positionId: number | null
   costCenterId: number | null
+  oumisPostId: number | null
+  oumisPost: { plantId: number; departmentId: number } | null
   workforceCategory: Prisma.EmployeeGetPayload<{ select: { workforceCategory: true } }>['workforceCategory']
   reportingManager: { employeeCode: string } | null
   functionalManager: { employeeCode: string } | null

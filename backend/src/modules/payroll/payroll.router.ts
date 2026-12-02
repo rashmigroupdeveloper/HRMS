@@ -14,6 +14,7 @@ import { depositsRouter } from './deposits/deposits.router.js'
 import { arrearsRouter } from './arrears/arrears.router.js'
 import { settlementsRouter } from './settlements/settlements.router.js'
 import { varianceRouter } from './variance/variance.router.js'
+import { plantReportRouter } from './plant-report/plant-report.router.js'
 
 export const payrollRouter = {
   setup: accessProcedure('PAYROLL', 'READ').input(setupInput).handler(({ context, input }) => payrollService.getSetup(context.user, input)),
@@ -43,6 +44,8 @@ export const payrollRouter = {
   arrears: arrearsRouter,
   // month-over-month variance vs previous finalised regular run
   variance: varianceRouter,
+  // Stage 3: plant-based headcount & total salary summary + Excel download
+  plantReport: plantReportRouter,
   // stage 7: a leaver's final settlement - a run of its own
   settlements: settlementsRouter,
 }

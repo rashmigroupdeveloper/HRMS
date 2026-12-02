@@ -11,7 +11,7 @@ const NAME = ['w-36', 'w-28', 'w-44', 'w-32']
 // Loading placeholder for the employee records table: the real header row (`head` - the page's own column headings, so
 // sorting still works), then `rows` rows as the table draws them - round initials, the name over the code, each shown
 // column's value in its shape (`columns`, with the real columns' classes so the same ones hide on a phone) and the chevron
-export function RecordsTableSkeleton({ head, columns, rows = 8, label = 'Loading', className }: { head: React.ReactNode; columns: RecordsCell[]; rows?: number; label?: string; className?: string }) {
+export function RecordsTableSkeleton({ head, columns, selectable = false, rows = 8, label = 'Loading', className }: { head: React.ReactNode; columns: RecordsCell[]; selectable?: boolean; rows?: number; label?: string; className?: string }) {
   return (
     <div role="status" aria-label={label} className={cn('overflow-x-auto', className)}>
       <Table>
@@ -19,6 +19,11 @@ export function RecordsTableSkeleton({ head, columns, rows = 8, label = 'Loading
         <TableBody>
           {Array.from({ length: rows }, (_, r) => (
             <TableRow key={r}>
+              {selectable && (
+                <TableCell className="w-10">
+                  <Skeleton className="size-4 rounded" />
+                </TableCell>
+              )}
               <TableCell>
                 <div className="flex items-center gap-3">
                   <Skeleton className="size-9 shrink-0 rounded-full" />

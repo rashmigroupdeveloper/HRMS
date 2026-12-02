@@ -12,6 +12,7 @@ import { PayrollRunPage } from '@/pages/payroll/PayrollRunPage'
 import { PaymentBatchPage } from '@/pages/payroll/PaymentBatchPage'
 import { PaymentsPage } from '@/pages/payroll/PaymentsPage'
 import { DepositMonthPage } from '@/pages/payroll/DepositMonthPage'
+import { PlantReportPage } from '@/pages/payroll/PlantReportPage'
 import { StatutoryDepositsPage } from '@/pages/payroll/StatutoryDepositsPage'
 import { StatutoryPage } from '@/pages/payroll/StatutoryPage'
 import { AttendanceReportsPage } from '@/pages/attendance/AttendanceReportsPage'
@@ -153,6 +154,7 @@ export const router = createBrowserRouter([
               { path: 'organisation-dashboard', element: <OrganisationDashboardPage /> },
               { path: 'master-control', element: <MasterControlPage /> },
               { element: <RequireAccess area="EXIT_MANAGEMENT" />, children: [{ path: 'exits', element: <ExitsPage /> }] },
+              { element: <RequireAccess area={['PAYROLL', 'SALARY']} />, children: [{ path: 'payroll/plant-report', element: <PlantReportPage /> }] },
               { element: <RequireAccess area="PAYROLL" />, children: [{ path: 'payroll', element: <PayrollPage /> }, { path: 'payroll/statutory', element: <StatutoryPage /> }, { path: 'payroll/:id', element: <PayrollRunPage /> }] },
               { element: <RequireAccess area="PAYROLL_PAYMENTS" />, children: [{ path: 'salary-payments', element: <PaymentsPage /> }, { path: 'salary-payments/:id', element: <PaymentBatchPage /> }] },
               { element: <RequireAccess area="STATUTORY_DEPOSITS" />, children: [{ path: 'statutory-deposits', element: <StatutoryDepositsPage /> }, { path: 'statutory-deposits/:companyId/:month', element: <DepositMonthPage /> }] },

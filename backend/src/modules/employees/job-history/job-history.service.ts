@@ -5,7 +5,7 @@ import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
 import * as employeesRepository from '../employees.repository.js'
 import * as documentsService from '../documents/documents.service.js'
-import { assertCostCenter, assertMastersInUse, assertNoReportingLoop, ensureFirstJobRecord, fullName, getEmployeeFor, hodPostOf, lookupPeople, takeEmployeeCode } from '../employees.service.js'
+import { assertCostCenter, assertMastersInUse, assertNoReportingLoop, assertOumisMatches, ensureFirstJobRecord, fullName, getEmployeeFor, hodPostOf, lookupPeople, takeEmployeeCode } from '../employees.service.js'
 import * as jobHistoryRepository from './job-history.repository.js'
 import { JOB_FIELDS, type JobDetails, type JobField, jobDetailsOf } from './job-history.repository.js'
 import type { jobAsOfInput } from './job-history.schema.js'
@@ -30,7 +30,8 @@ const DISPLAY: Record<JobField, (r: NamedRecord) => string | null> = {
   designationId: (r) => r.designation?.name ?? null,
   gradeId: (r) => r.grade?.name ?? null,
   positionId: (r) => r.position?.name ?? null,
-  costCenterId: (r) => (r.costCenter ? `${r.costCenter.code} · ${r.costCenter.name}` : null),
+  costCenterId: (r) => (r.costCenter ? `${r.costCenter.company.code} · ${r.costCenter.code} · ${r.costCenter.name}` : null),
+  oumisPostId: (r) => (r.oumisPost ? `${r.oumisPost.plant.company.code} · ${r.oumisPost.plant.plantCode} ${r.oumisPost.plant.name} · ${r.oumisPost.department.name}` : null),
   reportingManagerId: (r) => (r.reportingManager ? `${fullName(r.reportingManager)} (${r.reportingManager.employeeCode})` : null),
   functionalManagerId: (r) => (r.functionalManager ? `${fullName(r.functionalManager)} (${r.functionalManager.employeeCode})` : null),
   employmentType: (r) => r.employmentType,
@@ -82,7 +83,8 @@ export async function describeJob(details: JobDetails, db?: DbClient) {
     designationId: n.designation?.name ?? null,
     gradeId: n.grade?.name ?? null,
     positionId: n.position?.name ?? null,
-    costCenterId: n.costCenter ? `${n.costCenter.code} · ${n.costCenter.name}` : null,
+    costCenterId: n.costCenter ? `${n.costCenter.company.code} · ${n.costCenter.code} · ${n.costCenter.name}` : null,
+    oumisPostId: n.oumisPost ? `${n.oumisPost.plant.company.code} · ${n.oumisPost.plant.plantCode} ${n.oumisPost.plant.name} · ${n.oumisPost.department.name}` : null,
     reportingManagerId: person(n.reportingManager),
     functionalManagerId: person(n.functionalManager),
     employmentType: details.employmentType,
@@ -111,9 +113,12 @@ export async function checkJobChange(employeeId: number, companyId: number, base
     { plant: next.plantId !== base.plantId, department: next.departmentId !== base.departmentId },
     db,
   )
-  if (next.costCenterId !== null && next.costCenterId !== base.costCenterId) await assertCostCenter(next.costCenterId, companyId, db)
-  const anew = (field: 'departmentId' | 'workLocationId' | 'designationId' | 'gradeId' | 'positionId') => (next[field] !== base[field] ? next[field] : null)
   const saved = await jobHistoryRepository.findEmployeeJob(employeeId, db)
+  if (next.costCenterId !== null && next.costCenterId !== base.costCenterId) await assertCostCenter(next.costCenterId, db)
+  if (next.oumisPostId !== null && (next.oumisPostId !== base.oumisPostId || next.costCenterId !== base.costCenterId || saved?.companyId !== companyId)) {
+    await assertOumisMatches(next.oumisPostId, companyId, next.costCenterId, next.oumisPostId !== base.oumisPostId, db)
+  }
+  const anew = (field: 'departmentId' | 'workLocationId' | 'designationId' | 'gradeId' | 'positionId') => (next[field] !== base[field] ? next[field] : null)
   await assertMastersInUse(
     {
       // a company transfer: the new company
@@ -160,7 +165,7 @@ export async function applyJobChange(
   const current = (await jobHistoryRepository.findEmployeeJob(employeeId, tx))!
   const company = await companiesService.getCompany(current.companyId, tx)
   const before = { ...(await describeJob(jobDetailsOf(current), tx)), company: `${company.name} (${company.code})`, employeeCode: current.employeeCode }
-  const moved = current.plantId !== change.details.plantId || current.departmentId !== change.details.departmentId
+  const moved = current.plantId !== change.details.plantId || current.departmentId !== change.details.departmentId || current.oumisPostId !== change.details.oumisPostId
   let companyId = current.companyId
   let employeeCode = current.employeeCode
   let files = { oldKeys: [] as string[], newKeys: [] as string[] }

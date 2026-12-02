@@ -1,4 +1,4 @@
-import { type DataScope, scopeWhere } from '#core/auth/scope'
+import { type DataScope, directoryScopeWhere, scopeWhere } from '#core/auth/scope'
 import { createdBy, prisma, updatedBy, type ActorId, type DbClient, type Prisma } from '#core/db/prisma'
 
 // Database access for HOD appointments (BACKLOG 3e - an HOD post is a plant-department, changed with the user 2026-11-19)
@@ -13,6 +13,8 @@ const personSelect = {
   lastName: true,
   status: true,
   dateOfLeaving: true,
+  plant: { select: { id: true, plantCode: true, name: true, company: { select: { id: true, code: true } } } },
+  oumisPost: { select: { plant: { select: { id: true, plantCode: true, name: true, company: { select: { id: true, code: true } } } } } },
 } satisfies Prisma.EmployeeSelect
 
 const appointmentSelect = {
@@ -100,11 +102,11 @@ export function findEmployeeByCode(employeeCode: string, db: DbClient = prisma) 
   return db.employee.findUnique({ where: { employeeCode }, select: personSelect })
 }
 
-// How many employees who have not left have each post - of those in `scope` (the counts follow data access)
+// How many employees who have not left have each post - of those visible in directory/MIS `scope` (including cross-company OUMIS workers)
 export async function countEmployeesByPost(scope: DataScope, db: DbClient = prisma) {
   const rows = await db.employee.groupBy({
     by: ['hodPostId'],
-    where: { AND: [scopeWhere(scope), { hodPostId: { not: null }, status: { not: 'EXITED' } }] },
+    where: { AND: [directoryScopeWhere(scope), { hodPostId: { not: null }, status: { not: 'EXITED' } }] },
     _count: { _all: true },
   })
   return new Map(rows.map((row) => [row.hodPostId ?? 0, row._count._all]))
@@ -131,6 +133,8 @@ export function listOnPosts(filter: { scope: DataScope; postIds: number[]; excep
       plant: { select: { plantCode: true, name: true } },
       workLocation: { select: { name: true } },
       department: { select: { name: true } },
+      costCenter: { select: { code: true, name: true, company: { select: { code: true } } } },
+      oumisPost: { select: { plant: { select: { plantCode: true, name: true, company: { select: { code: true } } } }, department: { select: { name: true } } } },
       designation: { select: { name: true } },
       reportingManager: { select: { employeeCode: true, firstName: true, middleName: true, lastName: true } },
     },

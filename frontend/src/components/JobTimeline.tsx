@@ -31,6 +31,7 @@ const FIELD_LABEL: Record<Field, string> = {
   gradeId: 'Grade',
   positionId: 'Position',
   costCenterId: 'Cost centre',
+  oumisPostId: 'OUMIS',
   reportingManagerId: 'Reporting manager',
   functionalManagerId: 'Functional manager',
   employmentType: 'Employment type',

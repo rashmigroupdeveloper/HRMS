@@ -376,10 +376,13 @@ describe('job changes', () => {
     const hrBoth = userWith(hrEmployee, [{ access: { EMPLOYEES: 'WRITE', JOB_CHANGE_REQUEST: 'WRITE', LEAVE: 'WRITE' }, rows: [row(companyA, null, null), row(companyC.id, null, null)] }])
     await expect(jobChangesService.createJobChange({ ...transfer, kind: 'TRANSFER' }, hrBoth)).rejects.toThrow('is a company transfer')
     await expect(jobChangesService.createJobChange({ ...transfer, plantId: undefined }, hrBoth)).rejects.toThrow('plant and department of the new company')
-    // found in the 2026-11-23 review: the old company's cost centre, kept selected, passed as "unchanged"
+    // old cost centre stays cleared automatically when omitted on COMPANY_TRANSFER, and old company's OUMIS is rejected without a cross-company cost centre
     const oldCostCenter = await costCentersService.createCostCenter({ companyId: companyA, code: `CC${tag}`, name: 'Old company' }, SYSTEM_ACTOR)
     await prisma.employee.update({ where: { id: employee.id }, data: { costCenterId: oldCostCenter.id } })
-    await expect(jobChangesService.createJobChange({ ...transfer, costCenterId: oldCostCenter.id }, hrBoth)).rejects.toThrow(/cost cent/i)
+    const oldPlace = await employeesService.getByCode(employee.employeeCode)
+    await expect(
+      jobChangesService.createJobChange({ ...transfer, oumisPlantId: oldPlace.plant.id, oumisDepartmentId: oldPlace.department!.id }, hrBoth),
+    ).rejects.toThrow(/OUMIS must belong/)
 
     await chainsService.saveChain(admin, { kind: 'JOB_CHANGE', companyId: companyA, steps: [{ approverType: 'ROLE', roleId: role.id, seesConfidential: false }] })
     try {

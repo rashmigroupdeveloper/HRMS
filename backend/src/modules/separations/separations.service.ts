@@ -90,7 +90,10 @@ export async function getCase(viewer: CurrentUser, id: number) {
   const canManage = r.employeeId !== viewer.employeeId && hasLevelAt(viewer, 'EXIT_MANAGEMENT', r.employee, 'WRITE')
   const settlement = r.approvedLwd ? await payrollService.exitSettlementStatus(r.employeeId, r.approvedLwd) : { runId: null, status: 'NOT_PREPARED' as const }
   const payrollVisible = levelOver(viewer, 'PAYROLL', slice(r.companyId)) !== undefined
-  return { ...(await decorate([r], viewer))[0]!, settlement: { status: settlement.status, runId: payrollVisible ? settlement.runId : null }, canManage, canFinalise: canManage && (viewer.isSuperAdmin || !!policy?.hrFinaliserRoleId && viewer.activeRoleId === policy.hrFinaliserRoleId), canReadFeedback: !!r.interview && r.interview.reviewerRoleId === viewer.activeRoleId && hasLevelAt(viewer, 'EXIT_INTERVIEWS', r.employee, 'READ'), own: r.employeeId === viewer.employeeId }
+  const canFinalise = canManage && (viewer.isSuperAdmin || !!policy?.hrFinaliserRoleId && viewer.activeRoleId === policy.hrFinaliserRoleId)
+  const base = (await decorate([r], viewer))[0]!
+  const clearances = await Promise.all(base.clearances.map(async c => ({ ...c, canOpenReview: c.approvalRequestId !== null && await approvalsService.canSeeRequest(viewer, c.approvalRequestId) })))
+  return { ...base, clearances, canOpenApproval: r.approvalRequestId !== null && await approvalsService.canSeeRequest(viewer, r.approvalRequestId), canOpenDocuments: hasLevelAt(viewer, 'EMPLOYEES', r.employee, 'READ') && hasLevelAt(viewer, 'EMPLOYEE_DOCUMENTS', r.employee, 'READ'), canIssueLetters: canManage && hasLevelAt(viewer, 'EMPLOYEES', r.employee, 'READ') && hasLevelAt(viewer, 'EMPLOYEE_DOCUMENTS', r.employee, 'WRITE'), canFinaliseNow: canFinalise && base.phase === 'POST_CLEARANCE' && r.approvedLwd !== null && r.approvedLwd < today() && !r.finalisedAt, settlement: { status: settlement.status, runId: payrollVisible ? settlement.runId : null, canOpenPayroll: payrollVisible }, canManage, canFinalise, canReadFeedback: !!r.interview && r.interview.reviewerRoleId === viewer.activeRoleId && hasLevelAt(viewer, 'EXIT_INTERVIEWS', r.employee, 'READ'), own: r.employeeId === viewer.employeeId }
 }
 export async function list(viewer: CurrentUser, input: z.infer<typeof listInput>) {
   assertAccess(viewer.access, 'EXIT_MANAGEMENT', 'READ')
@@ -122,7 +125,7 @@ export async function withdraw(viewer: CurrentUser, id: number) {
   assertSelfService(viewer)
   const record = await visible(viewer, id)
   if (record.employeeId !== viewer.employeeId) throw missing()
-  if (record.state !== 'SUBMITTED' || !record.approvalRequestId) throw new ORPCError('CONFLICT', { message: 'Only a resignation still awaiting approval can be withdrawn' })
+  if (record.kind !== 'RESIGNATION' || record.state !== 'SUBMITTED' || !record.approvalRequestId) throw new ORPCError('CONFLICT', { message: 'Only a resignation still awaiting approval can be withdrawn' })
   await approvalsService.cancel(viewer, { id: record.approvalRequestId, reason: 'Employee withdrew resignation' })
   return getCase(viewer, id)
 }
@@ -290,8 +293,9 @@ export async function clearance(viewer: CurrentUser, id: number) {
   const stages = r.clearances.filter(c => c.roleId === viewer.activeRoleId && hasLevelAt(viewer, 'EXIT_CLEARANCE', r.employee, 'READ')).map(c => c.stage)
   if (!own && !hr && !stages.length) throw missing()
   const finance = stages.includes('FINANCE')
+  const ready = (stage: 'IT' | 'ADMIN' | 'FINANCE' | null) => stage !== null && r.clearances.some(c => c.stage === stage && c.roleId === viewer.activeRoleId && c.approvalRequestId && !assessed(c.state)) && r.clearances.filter(c => c.stage && stageOrder[c.stage] < stageOrder[stage]).every(c => assessed(c.state))
   const [held, resolutions] = await Promise.all([assetsService.heldForExit(r.employeeId, r.createdAt), repository.resolutions(id)])
-  return { items: held.filter(a => own || hr || finance || stages.includes(a.asset.category.clearanceStage)).map(a => ({ assignmentId: a.id, assetId: a.assetId, assetTag: a.asset.assetTag, serialNumber: a.asset.serialNumber, category: a.asset.category.name, stage: a.asset.category.clearanceStage, returnedAt: a.returnedAt, condition: a.returnCondition, state: a.asset.serviceState, canRefer: !own && !r.finalisedAt && stages.includes(a.asset.category.clearanceStage) && hasLevelAt(viewer, 'EXIT_CLEARANCE', r.employee, 'WRITE') })), resolutions: resolutions.filter(x => own || hr || finance || held.some(a => a.id === x.assetAssignmentId && stages.includes(a.asset.category.clearanceStage))).map(x => ({ id: x.id, assignmentId: x.assetAssignmentId, assetTag: x.assignment.asset.assetTag, note: x.note, outcome: x.financeOutcome, ...(finance ? { proposedAmount: x.proposedAmount === null ? null : Number(x.proposedAmount), approvedAmount: x.approvedAmount === null ? null : Number(x.approvedAmount), currency: x.currency, financeNote: x.financeNote } : {}) })), canResolveFinance: !own && !r.finalisedAt && finance && hasLevelAt(viewer, 'EXIT_CLEARANCE', r.employee, 'WRITE') }
+  return { items: held.filter(a => own || hr || finance || stages.includes(a.asset.category.clearanceStage)).map(a => ({ assignmentId: a.id, assetId: a.assetId, assetTag: a.asset.assetTag, serialNumber: a.asset.serialNumber, category: a.asset.category.name, stage: a.asset.category.clearanceStage, returnedAt: a.returnedAt, condition: a.returnCondition, state: a.asset.serviceState, canRefer: !own && !r.finalisedAt && (a.returnCondition === 'DAMAGED' || a.asset.serviceState === 'LOST') && stages.includes(a.asset.category.clearanceStage) && ready(a.asset.category.clearanceStage) && hasLevelAt(viewer, 'EXIT_CLEARANCE', r.employee, 'WRITE') })), resolutions: resolutions.filter(x => own || hr || finance || held.some(a => a.id === x.assetAssignmentId && stages.includes(a.asset.category.clearanceStage))).map(x => ({ id: x.id, assignmentId: x.assetAssignmentId, assetTag: x.assignment.asset.assetTag, note: x.note, outcome: x.financeOutcome, ...(finance ? { proposedAmount: x.proposedAmount === null ? null : Number(x.proposedAmount), approvedAmount: x.approvedAmount === null ? null : Number(x.approvedAmount), currency: x.currency, financeNote: x.financeNote } : {}) })), canResolveFinance: !own && !r.finalisedAt && finance && ready('FINANCE') && hasLevelAt(viewer, 'EXIT_CLEARANCE', r.employee, 'WRITE') }
 }
 export async function referAsset(viewer: CurrentUser, input: z.infer<typeof schema.referAssetInput>) {
   const record = await visible(viewer, input.id)
@@ -301,6 +305,7 @@ export async function referAsset(viewer: CurrentUser, input: z.infer<typeof sche
     if (r.finalisedAt || !['APPROVED', 'EXITED'].includes(r.state) || r.employeeId === viewer.employeeId) throw new ORPCError('CONFLICT')
     const a = (await assetsService.heldForExit(r.employeeId, r.createdAt, tx)).find(x => x.id === input.assignmentId)
     if (!a) throw new ORPCError('NOT_FOUND', { message: 'Outstanding custody not found' })
+    if (a.returnCondition !== 'DAMAGED' && a.asset.serviceState !== 'LOST') throw new ORPCError('CONFLICT', { message: 'Record the equipment as missing in Assets before referring a recovery to Finance' })
     if (!r.clearances.some(c => c.roleId === viewer.activeRoleId && c.stage === a.asset.category.clearanceStage) || !hasLevelAt(viewer, 'EXIT_CLEARANCE', r.employee, 'WRITE')) throw new ORPCError('FORBIDDEN')
     const stage = r.clearances.find(c => c.roleId === viewer.activeRoleId && c.stage === a.asset.category.clearanceStage)!
     if (!stage.approvalRequestId) throw new ORPCError('CONFLICT', { message: 'This clearance stage has not opened yet' })
@@ -323,7 +328,7 @@ export async function resolveFinance(viewer: CurrentUser, input: z.infer<typeof 
     if (!x || x.separationCaseId !== r.id) throw missing()
     if (input.outcome === 'RECOVERED' && !x.assignment.returnedAt) throw new ORPCError('CONFLICT', { message: 'IT or Admin must physically receive this unit first' })
     if (input.outcome === 'RECOVERY_ACCEPTED' && !input.currency) throw new ORPCError('BAD_REQUEST', { message: 'The proposed recovery needs its currency first' })
-    if (input.outcome !== 'RECOVERED') await assetsService.closeAcceptedRecovery(x.assetAssignmentId, input.note, viewer.employeeId, tx)
+    if (input.outcome !== 'RECOVERED') await assetsService.closeAcceptedRecovery(x.assetAssignmentId, `Exit clearance case ${r.id}: Finance ${input.outcome === 'WAIVED' ? 'waived' : 'accepted'} recovery. No physical return recorded.`, viewer.employeeId, tx)
     await repository.updateResolution(x.id, { financeOutcome: input.outcome, currency: input.outcome === 'RECOVERY_ACCEPTED' ? input.currency : x.currency, approvedAmount: input.outcome === 'RECOVERY_ACCEPTED' ? input.amount : null, financeNote: input.note, decidedAt: new Date(), decidedById: viewer.employeeId }, viewer.employeeId, tx)
   })
   return clearance(viewer, input.id)
@@ -331,11 +336,17 @@ export async function resolveFinance(viewer: CurrentUser, input: z.infer<typeof 
 export async function reopenClearance(viewer: CurrentUser, input: z.infer<typeof schema.noteInput>) {
   const r = await visible(viewer, input.id)
   if (r.employeeId === viewer.employeeId || !hasLevelAt(viewer, 'EXIT_MANAGEMENT', r.employee, 'WRITE')) throw new ORPCError('FORBIDDEN')
-  await prisma.$transaction(async tx => { await assetsService.lockCustody(r.employeeId, tx); await invalidateClearance(r.employeeId, viewer.employeeId, tx, input.note) })
+  await prisma.$transaction(async tx => {
+    await assetsService.lockCustody(r.employeeId, tx)
+    const fresh = await repository.findCase(r.id, tx)
+    if (!fresh || fresh.finalisedAt || !['APPROVED', 'EXITED'].includes(fresh.state) || !fresh.clearances.some(c => c.approvalRequestId)) throw new ORPCError('CONFLICT', { message: 'Only routed clearance before HR finalisation can be reopened' })
+    await invalidateClearance(r.employeeId, viewer.employeeId, tx, input.note, r.id)
+  })
   return getCase(viewer, r.id)
 }
-async function invalidateClearance(employeeId: number, actorId: ActorId, tx: DbClient, note = 'Asset custody changed; review current recovery facts') {
+async function invalidateClearance(employeeId: number, actorId: ActorId, tx: DbClient, note = 'Asset custody changed; review current recovery facts', caseId?: number) {
   for (const r of await repository.activeForSubject(employeeId, tx)) {
+    if (caseId !== undefined && r.id !== caseId) continue
     for (const c of r.clearances) {
       if (c.approvalRequestId) await approvalsService.restartClearance(c.approvalRequestId, c.roleId, `${c.label} · review again: ${note}`, actorId, tx)
       await repository.updateClearance(c.id, { state: 'PENDING', note, decidedAt: null, decidedById: null }, actorId, tx)
@@ -350,7 +361,7 @@ export async function applyPolicy(viewer: CurrentUser, input: z.infer<typeof sch
   await prisma.$transaction(async tx => {
     await assetsService.lockCustody(r.employeeId, tx)
     const fresh = (await repository.findCase(r.id, tx))!
-    if (fresh.finalisedAt || fresh.clearances.some(c => c.approvalRequestId || c.state !== 'PENDING')) throw new ORPCError('CONFLICT', { message: 'Policy can only be applied before clearance routing starts' })
+    if (!['SUBMITTED', 'APPROVED', 'EXITED'].includes(fresh.state) || fresh.finalisedAt || fresh.clearances.some(c => c.approvalRequestId || c.state !== 'PENDING')) throw new ORPCError('CONFLICT', { message: 'Policy can only be applied before clearance routing starts' })
     const policy = await repository.findPolicy(r.companyId, tx)
     if (!policy) throw new ORPCError('CONFLICT', { message: 'Configure an exit policy first' })
     await repository.removeUnroutedClearances(r.id, tx)

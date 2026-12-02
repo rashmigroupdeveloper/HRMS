@@ -20,8 +20,8 @@ type AddInput = Parameters<typeof client.employees.create>[0]
 type UpdateInput = Parameters<typeof client.employees.update>[0]
 
 // the job details - in "Edit details" only with "Approve job & salary changes" (D7, 2026-11-20)
-const JOB_FIELDS = ['plantId', 'departmentId', 'workLocationId', 'designationId', 'gradeId', 'positionId', 'costCenterId', 'employmentType', 'workforceCategory']
-const ID_FIELDS = ['companyId', 'plantId', 'workLocationId', 'departmentId', 'designationId', 'gradeId', 'positionId', 'costCenterId']
+const JOB_FIELDS = ['plantId', 'departmentId', 'workLocationId', 'designationId', 'gradeId', 'positionId', 'costCenterId', 'oumisPlantId', 'oumisDepartmentId', 'employmentType', 'workforceCategory']
+const ID_FIELDS = ['companyId', 'plantId', 'workLocationId', 'departmentId', 'designationId', 'gradeId', 'positionId', 'costCenterId', 'oumisPlantId', 'oumisDepartmentId']
 
 // `personal`: the viewer sees personal details (gender, date of birth) - editing without that area leaves them out
 function sections(adding: boolean, personal = true): { title: string; fields: FieldDef[] }[] {
@@ -38,7 +38,9 @@ function sections(adding: boolean, personal = true): { title: string; fields: Fi
         { name: 'workLocationId', label: 'Work location', type: 'search' },
         { name: 'gradeId', label: 'Grade', type: 'select' },
         { name: 'positionId', label: 'Position', type: 'search' },
-        { name: 'costCenterId', label: 'Cost centre', type: 'search' },
+        { name: 'costCenterId', label: 'Cost centre', type: 'search', hint: 'May belong to another group company (billing stays with legal company).' },
+        { name: 'oumisPlantId', label: 'OUMIS plant (working)', type: 'select', placeholder: 'Same as legal plant', hint: 'Optional. Plant where the person actually works for MIS & HOD.' },
+        { name: 'oumisDepartmentId', label: 'OUMIS department (working)', type: 'select', placeholder: 'Same as legal department', hint: 'HOD of this plant + department approves leave & attendance.' },
         { name: 'salesClassification', label: 'Sales classification', type: 'select', required: adding, placeholder: 'Select Sales or Non-sales', options: toOptions(SALES_CLASSIFICATION).filter(o => o.value !== 'NONE'), hint: 'For HR and payroll reporting.' },
         { name: 'dateOfJoining', label: 'Date of joining', type: 'date', required: true },
         { name: 'joiningType', label: 'Joining type', type: 'select', options: toOptions(JOINING_TYPE) },
@@ -93,6 +95,8 @@ export function EmployeeDetailsDrawer({
 }) {
   const adding = !employee
   const queryClient = useQueryClient()
+  const { covers } = useAccess()
+  const jobLocked = !adding && !covers('JOB_CHANGE_APPROVAL', 'WRITE', { companyId: employee.company.id, plantId: employee.plant.id, departmentId: employee.department?.id ?? null })
   const all = sections(adding, !employee?.personalDetailsHidden)
   const fields = all.flatMap((s) => s.fields)
   const [initial] = useState(() =>
@@ -108,10 +112,17 @@ export function EmployeeDetailsDrawer({
             gradeId: employee.grade?.id,
             positionId: employee.position?.id,
             costCenterId: employee.costCenter?.id,
+            oumisPlantId: employee.oumis?.plant.id ?? (!jobLocked ? employee.costCenter?.plant?.id : undefined),
+            oumisDepartmentId: employee.oumis?.department.id,
           }
         : { joiningType: 'REGULAR', employmentType: 'PERMANENT', workforceCategory: 'WHITE_COLLAR' },
     ),
   )
+  // initial stores the saved OUMIS (empty string when none), even if costCenter pre-populates oumisPlantId for convenience
+  const [savedOumis] = useState(() => ({
+    plantId: employee?.oumis ? String(employee.oumis.plant.id) : '',
+    departmentId: employee?.oumis ? String(employee.oumis.department.id) : '',
+  }))
   const [values, setValues] = useState(initial)
   const initialManager = employee?.reportingManager ?? null
   const [managerCode, setManagerCode] = useState(initialManager?.employeeCode ?? '')
@@ -129,10 +140,16 @@ export function EmployeeDetailsDrawer({
   const designations = useQuery(orpc.organization.designations.list.queryOptions())
   const grades = useQuery(orpc.organization.grades.list.queryOptions())
   const positions = useQuery(orpc.organization.positions.list.queryOptions())
-  // the company's cost centres
-  const costCenters = useQuery({ ...orpc.organization.costCenters.list.queryOptions({ input: { companyId } }), enabled: companyId > 0 })
+  // any active group cost centre may be assigned (cross-company MIS while billing stays with the legal company)
+  const costCenters = useQuery(orpc.organization.costCenters.list.queryOptions({ input: {} }))
+  const activeCostCenter =
+    (costCenters.data ?? []).find((c) => String(c.id) === values.costCenterId) ??
+    (employee?.costCenter && String(employee.costCenter.id) === values.costCenterId ? employee.costCenter : undefined)
+  const oumisCompanyId = activeCostCenter ? activeCostCenter.company.id : companyId
+  const oumisPlantIdNum = Number(values.oumisPlantId) || 0
+  const oumisPlants = useQuery({ ...orpc.organization.plants.list.queryOptions({ input: { companyId: oumisCompanyId } }), enabled: oumisCompanyId > 0 })
+  const oumisDepartments = useQuery({ ...orpc.organization.departments.list.queryOptions({ input: { plantId: oumisPlantIdNum } }), enabled: oumisPlantIdNum > 0 })
   // only where the viewer may place people (data access - the backend checks the same)
-  const { covers } = useAccess()
   const placeable = (where: Where) => covers('EMPLOYEES', 'WRITE', where)
   const masterOptions: Record<string, Option[]> = {
     companyId: (companies.data ?? []).filter((c) => placeable({ companyId: c.id })).map((c) => ({ value: String(c.id), label: `${c.name} (${c.code})` })),
@@ -146,7 +163,16 @@ export function EmployeeDetailsDrawer({
     designationId: (designations.data ?? []).map((d) => ({ value: String(d.id), label: d.name })),
     gradeId: (grades.data ?? []).map((g) => ({ value: String(g.id), label: g.name })),
     positionId: (positions.data ?? []).map((p) => ({ value: String(p.id), label: p.name })),
-    costCenterId: companyId ? (costCenters.data ?? []).map((c) => ({ value: String(c.id), label: `${c.code} · ${c.name}` })) : [],
+    costCenterId: (costCenters.data ?? []).map((c) => ({
+      value: String(c.id),
+      label: `${c.company.code} · ${c.code} · ${c.name}${c.plant ? ` (${c.plant.plantCode})` : ''}`,
+    })),
+    oumisPlantId: oumisCompanyId
+      ? (oumisPlants.data ?? []).map((p) => ({ value: String(p.id), label: `${p.plantCode} · ${p.name}` }))
+      : [],
+    oumisDepartmentId: oumisPlantIdNum
+      ? (oumisDepartments.data ?? []).map((d) => ({ value: String(d.id), label: d.name }))
+      : [],
   }
   // an employee's current master that was retired since still shows
   if (employee) {
@@ -161,14 +187,24 @@ export function EmployeeDetailsDrawer({
     }
     const costCenter = employee.costCenter
     if (costCenter && !masterOptions.costCenterId!.some((o) => o.value === String(costCenter.id))) {
-      masterOptions.costCenterId!.push({ value: String(costCenter.id), label: `${costCenter.code} · ${costCenter.name}` })
+      masterOptions.costCenterId!.push({
+        value: String(costCenter.id),
+        label: `${costCenter.company.code} · ${costCenter.code} · ${costCenter.name}${costCenter.plant ? ` (${costCenter.plant.plantCode})` : ''}`,
+      })
     }
     const plant = employee.plant
     if (!masterOptions.plantId!.some((o) => o.value === String(plant.id))) masterOptions.plantId!.push({ value: String(plant.id), label: `${plant.plantCode} · ${plant.name}` })
+    if (employee.oumis) {
+      if (oumisCompanyId === employee.oumis.company.id && !masterOptions.oumisPlantId!.some((o) => o.value === String(employee.oumis!.plant.id))) {
+        masterOptions.oumisPlantId!.push({ value: String(employee.oumis.plant.id), label: `${employee.oumis.plant.plantCode} · ${employee.oumis.plant.name}` })
+      }
+      if (oumisPlantIdNum === employee.oumis.plant.id && !masterOptions.oumisDepartmentId!.some((o) => o.value === String(employee.oumis!.department.id))) {
+        masterOptions.oumisDepartmentId!.push({ value: String(employee.oumis.department.id), label: employee.oumis.department.name })
+      }
+    }
   }
   // D7 (2026-11-20): job details change through approval (Request a change on the Pay & career page - Raise a change); changing them here needs
   // "Approve job & salary changes" for the employee (the backend checks the same)
-  const jobLocked = !adding && !covers('JOB_CHANGE_APPROVAL', 'WRITE', { companyId: employee.company.id, plantId: employee.plant.id, departmentId: employee.department?.id ?? null })
   const prepare = (field: FieldDef): FieldDef => ({
     ...field,
     ...(jobLocked && JOB_FIELDS.includes(field.name) && { disabled: true }),
@@ -176,16 +212,49 @@ export function EmployeeDetailsDrawer({
     ...(field.name === 'salesClassification' && employee?.salesClassification && { required: true }),
     ...(field.name === 'plantId' && !companyId && { placeholder: 'Choose the company first' }),
     ...(field.name === 'departmentId' && !plantId && { placeholder: 'Choose the plant first' }),
-    ...(field.name === 'costCenterId' && !companyId && { placeholder: 'Choose the company first' }),
+    ...(field.name === 'oumisPlantId' && activeCostCenter?.plant && {
+      disabled: true,
+      hint: `Fixed by cost centre ${activeCostCenter.code} (${activeCostCenter.plant.plantCode} · ${activeCostCenter.plant.name}).`,
+    }),
+    ...(field.name === 'oumisPlantId' && !oumisCompanyId && { placeholder: 'Choose company or cost centre first' }),
+    ...(field.name === 'oumisDepartmentId' && !oumisPlantIdNum && { placeholder: 'Choose the OUMIS plant first' }),
+    ...(field.name === 'oumisDepartmentId' && !activeCostCenter?.plant && !!values.oumisPlantId && !values.oumisDepartmentId && {
+      required: true,
+      hint: 'Pick the OUMIS department at this plant (or clear OUMIS plant).',
+    }),
   })
   // another company has other plants, another plant other departments: pick them again
   const set = (name: string, value: string) =>
-    setValues((v) => ({
-      ...v,
-      [name]: value,
-      ...(name === 'companyId' && value !== v.companyId && { plantId: '', departmentId: '', costCenterId: '' }),
-      ...(name === 'plantId' && value !== v.plantId && { departmentId: '' }),
-    }))
+    setValues((v) => {
+      if (name === 'companyId' && value !== v.companyId) {
+        const ccSelected = (costCenters.data ?? []).find((c) => String(c.id) === v.costCenterId)
+        return {
+          ...v,
+          companyId: value,
+          plantId: '',
+          departmentId: '',
+          ...(!ccSelected && { oumisPlantId: '', oumisDepartmentId: '' }),
+        }
+      }
+      if (name === 'plantId' && value !== v.plantId) {
+        return { ...v, plantId: value, departmentId: '' }
+      }
+      if (name === 'costCenterId' && value !== v.costCenterId) {
+        const nextCc = (costCenters.data ?? []).find((c) => String(c.id) === value)
+        const nextCompanyId = nextCc ? nextCc.company.id : companyId
+        const nextOumisPlant = nextCc?.plant
+          ? String(nextCc.plant.id)
+          : nextCompanyId === oumisCompanyId
+            ? v.oumisPlantId
+            : ''
+        const keepDept = nextOumisPlant && nextOumisPlant === v.oumisPlantId ? v.oumisDepartmentId : ''
+        return { ...v, costCenterId: value, oumisPlantId: nextOumisPlant, oumisDepartmentId: keepDept }
+      }
+      if (name === 'oumisPlantId' && value !== v.oumisPlantId) {
+        return { ...v, oumisPlantId: value, oumisDepartmentId: '' }
+      }
+      return { ...v, [name]: value }
+    })
 
   const company = companies.data?.find((c) => String(c.id) === values.companyId)
   const nextCode = nextCodeOf(company)
@@ -205,19 +274,29 @@ export function EmployeeDetailsDrawer({
   const pending = create.isPending || update.isPending
   const managerChanged = managerCode !== (initialManager?.employeeCode ?? '')
   const functionalChanged = functionalCode !== (initialFunctional?.employeeCode ?? '')
-  const changes = changedValues(fields, initial, values)
-  const dirty = Object.keys(changes).length > 0 || managerChanged || functionalChanged
+  const effectiveOumisPlant = values.oumisDepartmentId ? values.oumisPlantId : ''
+  const effectiveOumisDept = values.oumisDepartmentId ?? ''
+  const oumisChanged = effectiveOumisPlant !== savedOumis.plantId || effectiveOumisDept !== savedOumis.departmentId
+  const nonOumisFields = fields.filter((f) => f.name !== 'oumisPlantId' && f.name !== 'oumisDepartmentId')
+  const changes = changedValues(nonOumisFields, initial, values)
+  const dirty = Object.keys(changes).length > 0 || oumisChanged || managerChanged || functionalChanged
+  const oumisIncomplete = !activeCostCenter?.plant && !!values.oumisPlantId && !values.oumisDepartmentId
   // a required field left empty (e.g. the department after the plant changed): pick it before saving
-  const missing = fields.some((f) => f.required && !f.readOnly && !(values[f.name] ?? '').trim())
+  const missing = fields.some((f) => f.required && !f.readOnly && !(values[f.name] ?? '').trim()) || oumisIncomplete
 
   const withIds = (payload: Record<string, unknown>) => {
     for (const key of ID_FIELDS) if (typeof payload[key] === 'string') payload[key] = Number(payload[key])
     return payload
   }
   function submit() {
+    const oumisPayload =
+      effectiveOumisPlant && effectiveOumisDept
+        ? { oumisPlantId: Number(effectiveOumisPlant), oumisDepartmentId: Number(effectiveOumisDept) }
+        : { oumisPlantId: null, oumisDepartmentId: null }
     if (adding) {
       create.mutate({
-        ...withIds(fromFormValues(fields, values)),
+        ...withIds(fromFormValues(nonOumisFields, values)),
+        ...(effectiveOumisPlant && effectiveOumisDept ? oumisPayload : {}),
         ...(managerCode && { reportingManagerCode: managerCode }),
         ...(functionalCode && { functionalManagerCode: functionalCode }),
       } as AddInput)
@@ -227,6 +306,7 @@ export function EmployeeDetailsDrawer({
     update.mutate({
       employeeCode: employee.employeeCode,
       ...withIds(changes),
+      ...(oumisChanged && oumisPayload),
       ...(managerChanged && { reportingManagerCode: managerCode || null }),
       ...(functionalChanged && { functionalManagerCode: functionalCode || null }),
     } as UpdateInput)

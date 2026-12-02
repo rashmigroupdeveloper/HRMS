@@ -11,12 +11,16 @@ import { groupPlaces } from './hod-places'
 // (HOD appointments: Edit covering them) are offered.
 
 export type HodPlace = Awaited<ReturnType<typeof client.employees.hods.places>>[number]
+export type PlantRef = { id: number; plantCode: string; name: string; company: { id: number; code: string } }
 
 export function HodPlacesPicker({
   places,
   selected,
   onChange,
   person,
+  currentPlant,
+  focusPlantId,
+  onFocusPlantChange,
 }: {
   // every place from employees.hods.places
   places: HodPlace[]
@@ -24,13 +28,25 @@ export function HodPlacesPicker({
   onChange: (selected: Set<number>) => void
   // the HOD being chosen for, by code - their own places say so instead of their name
   person?: string
+  // optional current working plant of the chosen person, plus optional filter to one plant
+  currentPlant?: PlantRef
+  focusPlantId?: number | null
+  onFocusPlantChange?: (plantId: number | null) => void
 }) {
   const [search, setSearch] = useState('')
-  // the companies opened by hand (the ones with ticks start open)
-  const [opened, setOpened] = useState<Set<number>>(() => new Set(places.filter((p) => selected.has(p.id)).map((p) => p.company.id)))
+  // the companies opened by hand (the ones with ticks or the focused/current plant start open)
+  const [opened, setOpened] = useState<Set<number>>(
+    () =>
+      new Set([
+        ...places.filter((p) => selected.has(p.id) || p.plant.id === focusPlantId || p.plant.id === currentPlant?.id).map((p) => p.company.id),
+      ]),
+  )
   const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const choosable = places.filter((p) => p.canChange)
-  const shown = choosable.filter((p) => words.every((w) => `${p.label} ${p.hod?.name ?? ''}`.toLowerCase().includes(w)))
+  const focusedPlace = focusPlantId ? choosable.find((p) => p.plant.id === focusPlantId) : undefined
+  const shown = choosable.filter(
+    (p) => (!focusPlantId || p.plant.id === focusPlantId) && words.every((w) => `${p.label} ${p.hod?.name ?? ''}`.toLowerCase().includes(w)),
+  )
   const companies = groupPlaces(shown)
   const tick = (ids: number[], on: boolean) => {
     const next = new Set(selected)
@@ -49,17 +65,42 @@ export function HodPlacesPicker({
     })
 
   if (!choosable.length) return <p className="text-sm text-muted-foreground">No place inside your data access - a place is a department ticked at a plant (Plants tab).</p>
+  const currentPlantChoosable = currentPlant ? choosable.some((p) => p.plant.id === currentPlant.id) : false
   return (
     <div className="space-y-2">
-      <div className="relative">
-        <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
-        <Input type="search" aria-label="Search places" placeholder="Company, plant or department" className="h-9 rounded-full pl-8" value={search} onChange={(e) => setSearch(e.target.value)} />
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-48 flex-1">
+          <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input type="search" aria-label="Search places" placeholder="Company, plant or department" className="h-9 rounded-full pl-8" value={search} onChange={(e) => setSearch(e.target.value)} />
+        </div>
+        {onFocusPlantChange && currentPlant && currentPlantChoosable && (
+          <button
+            type="button"
+            aria-pressed={focusPlantId === currentPlant.id}
+            onClick={() => onFocusPlantChange(focusPlantId === currentPlant.id ? null : currentPlant.id)}
+            className={cn(
+              'inline-flex h-9 items-center rounded-full px-3 text-xs font-medium transition-colors',
+              focusPlantId === currentPlant.id ? 'bg-hero text-hero-foreground' : 'bg-surface-2 text-muted-foreground hover:text-foreground',
+            )}
+          >
+            Current plant: {currentPlant.company.code} · {currentPlant.plantCode}
+          </button>
+        )}
+        {onFocusPlantChange && focusPlantId && focusPlantId !== currentPlant?.id && focusedPlace && (
+          <button
+            type="button"
+            onClick={() => onFocusPlantChange(null)}
+            className="inline-flex h-9 items-center rounded-full bg-hero px-3 text-xs font-medium text-hero-foreground"
+          >
+            Plant: {focusedPlace.company.code} · {focusedPlace.plant.plantCode} × Show all
+          </button>
+        )}
       </div>
       {companies.length === 0 && <p className="text-sm text-muted-foreground">Nothing matches.</p>}
       {companies.map((company) => {
         const ids = company.places.map((p) => p.id)
         const ticked = ids.filter((id) => selected.has(id)).length
-        const open = opened.has(company.id) || words.length > 0
+        const open = opened.has(company.id) || words.length > 0 || !!focusPlantId
         return (
           <section key={company.id} className="rounded-2xl bg-surface-2/60">
             <div className="flex items-center gap-2.5 px-3 py-2">

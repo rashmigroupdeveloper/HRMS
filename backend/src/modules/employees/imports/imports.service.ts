@@ -65,7 +65,9 @@ export async function importTemplate() {
     designation: inUse(masters.designations).map((d) => d.name),
     grade: inUse(masters.grades).map((g) => g.name),
     position: inUse(masters.positions).map((p) => p.name),
-    costCenter: [...new Set(inUse(masters.costCenters).map((c) => c.code))],
+    costCenter: [...new Set(inUse(masters.costCenters).map((c) => `${c.company.code}:${c.code}`))],
+    oumisPlant: [...new Set(inUse(masters.plants).map((p) => p.plantCode))],
+    oumisDepartment: inUse(masters.departments).map((d) => d.name),
     joiningType: Object.values(JOINING_TYPE_LABEL),
     employmentType: Object.values(EMPLOYMENT_TYPE_LABEL),
     workforceCategory: Object.values(WORKFORCE_LABEL),
@@ -303,19 +305,35 @@ export async function uploadImport({ file, save }: z.infer<typeof uploadImportIn
       const managersToSet: { id: number; managerCode: string | null | undefined; functionalCode: string | null | undefined }[] = []
       for (const row of parsed) {
         if (row.add) {
-          const { reportingManagerCode, functionalManagerCode, ...details } = row.add
-          const employee = await employeesService.createEmployee({ ...details, status: 'ACTIVE' }, actorId, tx)
+          const { reportingManagerCode, functionalManagerCode, oumisPlantId, oumisDepartmentId, ...details } = row.add
+          const oumisPostId = oumisPlantId !== undefined ? masters.plantDepartments.get(`${oumisPlantId}:${oumisDepartmentId}`) : undefined
+          const employee = await employeesService.createEmployee({ ...details, oumisPostId, status: 'ACTIVE' }, actorId, tx)
           row.result.employeeCode = employee.employeeCode
           idByCode.set(employee.employeeCode, employee.id)
           if (reportingManagerCode || functionalManagerCode) managersToSet.push({ id: employee.id, managerCode: reportingManagerCode, functionalCode: functionalManagerCode })
           if (row.sensitive.hasSensitive) await saveSensitive(employee.id, undefined, row.sensitive, actorId, tx)
         } else if (row.update) {
-          const { employeeCode, reportingManagerCode, functionalManagerCode, ...changes } = row.update.changes
+          const { employeeCode, reportingManagerCode, functionalManagerCode, oumisPlantId, oumisDepartmentId, ...changes } = row.update.changes
           idByCode.set(employeeCode, row.update.id)
-          // a move: the HOD post follows - the plant-department they are placed in now (BACKLOG 3e)
           const saved = existing.get(employeeCode)
-          const placement = saved && { plantId: changes.plantId ?? saved.plantId, departmentId: changes.departmentId === undefined ? saved.departmentId : changes.departmentId }
-          const data = placement && (placement.plantId !== saved.plantId || placement.departmentId !== saved.departmentId) ? { ...changes, hodPostId: await employeesService.hodPostOf(placement, tx) } : changes
+          const oumisPostId =
+            oumisPlantId === undefined
+              ? undefined
+              : oumisPlantId === null
+                ? null
+                : (masters.plantDepartments.get(`${oumisPlantId}:${oumisDepartmentId}`) ?? (await plantsService.findPlantDepartmentId(oumisPlantId, oumisDepartmentId!, tx)))
+          const updateData = { ...changes, ...(oumisPostId !== undefined && { oumisPostId }) }
+          // a move (legal or OUMIS): the HOD post follows - OUMIS plant-department when set, else legal placement (BACKLOG 3e)
+          const placement = saved && {
+            plantId: changes.plantId ?? saved.plantId,
+            departmentId: changes.departmentId === undefined ? saved.departmentId : changes.departmentId,
+            oumisPostId: oumisPostId === undefined ? saved.oumisPostId : oumisPostId,
+          }
+          const moved =
+            !!placement &&
+            !!saved &&
+            (placement.plantId !== saved.plantId || placement.departmentId !== saved.departmentId || placement.oumisPostId !== saved.oumisPostId)
+          const data = moved ? { ...updateData, hodPostId: await employeesService.hodPostOf(placement, tx) } : updateData
           if (Object.keys(data).length) {
             await employeesRepository.update(row.update.id, data, actorId, tx)
             // a correction: the job timeline's entry in force is fixed too
@@ -498,12 +516,76 @@ function parseRow(
       errors.push(`${label('plant')}: you can only place employees in a company / plant / department inside your data access`)
     }
   }
-  // the cost centre: by its code (or name) among the active cost centres of the row's company
+  // the cost centre: any active group cost centre ("COMPANY:CODE", or bare code preferring the row's company first)
   const costCenterText = text('costCenter')
   let costCenterId: number | undefined
-  if (costCenterText && companyOfRow !== undefined) {
-    const costCenters = masters.costCenters.filter((c) => c.company.id === companyOfRow)
-    costCenterId = pick('costCenter', costCenters, costCenterText, current?.costCenterId, 'is not a cost centre of the company (Organization page)')
+  if (costCenterText) {
+    const split = costCenterText.match(/^([^:·]+)\s*[:·]\s*(.+)$/)
+    let pool = masters.costCenters
+    let wantedText = costCenterText
+    if (split) {
+      const companyCode = same(split[1]!)
+      const co = masters.companies.find((c) => same(c.code) === companyCode || same(c.name) === companyCode)
+      if (!co) errors.push(`${label('costCenter')}: unknown company "${split[1]}"`)
+      else pool = masters.costCenters.filter((c) => c.company.id === co.id)
+      wantedText = split[2]!.trim()
+    } else if (companyOfRow !== undefined) {
+      const wanted = same(costCenterText)
+      const ownMatches = masters.costCenters.filter((c) => c.company.id === companyOfRow && [c.name, c.code].some((v) => v && same(v) === wanted))
+      if (ownMatches.length) pool = masters.costCenters.filter((c) => c.company.id === companyOfRow)
+    }
+    if (!split || pool.length || !errors.some((e) => e.startsWith(`${label('costCenter')}:`))) {
+      const wanted = same(wantedText)
+      const matches = pool.filter((c) => [c.name, c.code].some((v) => v && same(v) === wanted))
+      const inUseOnly = matches.length > 1 ? matches.filter((c) => c.isActive) : matches
+      if (inUseOnly.length > 1) {
+        errors.push(`${label('costCenter')}: "${costCenterText}" exists in multiple companies - write COMPANY:CODE`)
+      } else {
+        costCenterId = pick('costCenter', pool, wantedText, current?.costCenterId, 'is not in the cost centres list (Organization page)')
+      }
+    }
+  }
+  const costCenterAfterId = costCenterId ?? current?.costCenterId ?? null
+  const costCenterObj = costCenterAfterId !== null ? masters.costCenters.find((c) => c.id === costCenterAfterId) : undefined
+  const oumisCompany = costCenterObj?.company.id ?? companyOfRow
+
+  // OUMIS (optional): Plant + Department under the cost centre's company/plant (or employee's company)
+  const oumisPlantText = text('oumisPlant')
+  const oumisDeptText = text('oumisDepartment')
+  let oumisPlantId: number | undefined
+  let oumisDepartmentId: number | undefined
+  if (oumisPlantText || oumisDeptText) {
+    if (oumisPlantText && oumisCompany !== undefined) {
+      const plants = masters.plants.filter((p) => p.company.id === oumisCompany)
+      oumisPlantId = pick('oumisPlant', plants, oumisPlantText, current?.oumisPost?.plantId, 'is not a plant of the cost centre company (Organization page)')
+    } else if (!oumisPlantText && costCenterObj?.plant) {
+      oumisPlantId = costCenterObj.plant.id
+    } else if (!oumisPlantText && current?.oumisPost?.plantId) {
+      oumisPlantId = current.oumisPost.plantId
+    } else if (!oumisPlantText) {
+      errors.push(`${label('oumisPlant')}: required when setting OUMIS department`)
+    }
+    if (oumisDeptText) {
+      oumisDepartmentId = pick('oumisDepartment', masters.departments, oumisDeptText, current?.oumisPost?.departmentId, 'is not in the departments list (Organization page)')
+    } else if (current?.oumisPost?.departmentId && oumisPlantId !== undefined) {
+      oumisDepartmentId = current.oumisPost.departmentId
+    } else if (!oumisDeptText) {
+      errors.push(`${label('oumisDepartment')}: required when setting OUMIS plant`)
+    }
+    if (oumisPlantId !== undefined && oumisDepartmentId !== undefined) {
+      if (costCenterObj?.plant && oumisPlantId !== costCenterObj.plant.id) {
+        errors.push(`${label('oumisPlant')}: must match cost centre ${costCenterObj.code}'s plant (${costCenterObj.plant.plantCode})`)
+      } else if (!masters.plantDepartments.has(`${oumisPlantId}:${oumisDepartmentId}`)) {
+        errors.push(`${label('oumisDepartment')}: does not run at the OUMIS plant - choose one of its departments on the Organization page`)
+      }
+    }
+  } else if (current?.oumisPost && costCenterId !== undefined && costCenterId !== current.costCenterId && costCenterObj) {
+    const existingOumisPlant = masters.plants.find((p) => p.id === current.oumisPost!.plantId)
+    if (existingOumisPlant && existingOumisPlant.company.id !== costCenterObj.company.id) {
+      errors.push(`${label('oumisPlant')}: saved OUMIS is in ${existingOumisPlant.company.code} - set OUMIS plant & department for cost centre ${costCenterObj.code} (${costCenterObj.company.code})`)
+    } else if (costCenterObj.plant && current.oumisPost.plantId !== costCenterObj.plant.id) {
+      errors.push(`${label('oumisPlant')}: saved OUMIS does not match cost centre ${costCenterObj.code}'s plant (${costCenterObj.plant.plantCode}) - update OUMIS plant & department`)
+    }
   }
   const sensitive = parseSensitive(text, choice, current, errors, label)
   if (sensitive.hasSensitive && !placeDenied) {
@@ -513,7 +595,7 @@ function parseRow(
       errors.push('IDs, PF / ESIC and salary bank columns require Employee · IDs, bank & statutory Edit access for this employee')
     }
   }
-  const raw2 = { ...raw, plantId, costCenterId }
+  const raw2 = { ...raw, plantId, costCenterId, oumisPlantId, oumisDepartmentId }
   const name = [raw.firstName, raw.middleName, raw.lastName].filter(Boolean).join(' ')
   // (the code as the file gives it - the checks across the file name the employee by their code now)
   const result: RowResult = { rowNumber, employeeCode: givenCode ?? null, name, action: current ? 'UPDATE' : 'ADD', hasSensitive: sensitive.hasSensitive, errors }
@@ -534,6 +616,8 @@ function parseRow(
       differs(raw.gradeId, current.gradeId) ||
       differs(raw.positionId, current.positionId) ||
       differs(costCenterId, current.costCenterId) ||
+      differs(oumisPlantId, current.oumisPost?.plantId ?? undefined) ||
+      differs(oumisDepartmentId, current.oumisPost?.departmentId ?? undefined) ||
       differs(raw.employmentType, current.employmentType) ||
       differs(raw.workforceCategory, current.workforceCategory) ||
       differs(raw.reportingManagerCode, current.reportingManager?.employeeCode) ||

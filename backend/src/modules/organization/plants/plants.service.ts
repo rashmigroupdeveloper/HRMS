@@ -48,7 +48,16 @@ export async function setPlantDepartments({ id, departmentIds }: z.infer<typeof 
   const known = new Set(links.map((link) => link.departmentId))
   const leftOut = links.filter((link) => link.isActive && !wanted.has(link.departmentId))
   const used = (link: (typeof links)[number]) =>
-    link._count.employees + link._count.candidates + link._count.hodAppointments + link._count.hodEmployees + link._count.jobRecords > 0
+    link._count.employees +
+      link._count.candidates +
+      link._count.hodAppointments +
+      link._count.hodEmployees +
+      link._count.jobRecords +
+      link._count.oumisEmployees +
+      link._count.oumisJobRecords +
+      link._count.oumisJobChanges +
+      link._count.oumisPayrollSegments >
+    0
   const toRetire = leftOut.filter(used).map((link) => link.departmentId)
   const toDelete = leftOut.filter((link) => !used(link)).map((link) => link.departmentId)
   const toBringBack = links.filter((link) => !link.isActive && wanted.has(link.departmentId)).map((link) => link.departmentId)
@@ -77,9 +86,34 @@ export async function listPlantDepartmentKeys(db?: DbClient) {
   return new Map(pairs.map((pair) => [`${pair.plantId}:${pair.departmentId}`, pair.id]))
 }
 
-// The id of the department's link at the plant (retired too), or null - an employee's HOD post (BACKLOG 3e)
+// The id of the department's link at the plant (retired too), or null - an employee's HOD / OUMIS post (BACKLOG 3e)
 export async function findPlantDepartmentId(plantId: number, departmentId: number, db?: DbClient) {
   return (await plantsRepository.findDepartmentLink(plantId, departmentId, db))?.id ?? null
+}
+
+// One plant-department link by id (retired too) with its company, plant and department
+export function findPlantDepartmentById(id: number, db?: DbClient) {
+  return plantsRepository.findDepartmentLinkById(id, db)
+}
+
+// Checks and returns an active plant-department link (OUMIS placement, without restricting to the legal company)
+export async function assertOumisPlacement(plantId: number, departmentId: number, changed: boolean, db?: DbClient) {
+  const link = await plantsRepository.findDepartmentLink(plantId, departmentId, db)
+  if (!link) {
+    const plant = await plantsRepository.findById(plantId, db)
+    if (!plant) throw new ORPCError('BAD_REQUEST', { message: `No OUMIS plant found with id ${plantId}` })
+    throw new ORPCError('BAD_REQUEST', {
+      message: `The OUMIS department does not run at plant ${plant.plantCode} ${plant.name} - choose one of the plant's departments, or add it on the Organization page`,
+    })
+  }
+  const full = await plantsRepository.findDepartmentLinkById(link.id, db)
+  if (!full) throw new ORPCError('NOT_FOUND', { message: `No OUMIS post found with id ${link.id}` })
+  if (changed && (!full.isActive || !full.plant.isActive || !full.department.isActive)) {
+    throw new ORPCError('BAD_REQUEST', {
+      message: `OUMIS ${full.plant.company.code} · ${full.plant.plantCode} ${full.plant.name} · ${full.department.name} is no longer active`,
+    })
+  }
+  return full
 }
 
 // Every link (retired too) with its company, plant and department - the HOD posts (BACKLOG 3e)

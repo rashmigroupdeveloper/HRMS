@@ -52,17 +52,19 @@ model Employee {
   gradeId            Int? @map("grade_id")
   // The post they fill (the user, 2026-11-19 - from the "Employment & Job" screen); optional
   positionId         Int? @map("position_id")
-  // The cost centre the employee's salary is booked to - one of their company's (the user, 2026-11-19; checked in the
-  // service); optional
+  // The cost centre the employee's salary / MIS is booked to - any active group cost centre (may be another company,
+  // e.g. RML employee booked to an RDL plant's cost centre while billed from RML; decided 2026-12-02); optional
   costCenterId       Int? @map("cost_center_id")
+  // Operational / MIS plant + department (OUMIS, decided 2026-12-02): when working under another plant/team than the
+  // legal placement (e.g. RML employee working at RDL Plant 1), stores that PlantDepartment; null = same as legal
+  // (plantId, departmentId). Drives OUMIS HOD routing and read-only Directory/MIS visibility.
+  oumisPostId        Int? @map("oumis_post_id")
   // Who the employee reports to (old HRMS reporting manager, agreed 2026-11-16): approves their leave and attendance
   // and sees their team. Optional - the head of a company reports to no one, and imported records may lack it
   reportingManagerId Int? @map("reporting_manager_id")
-  // The employee's HOD post (BACKLOG 3e, changed with the user 2026-11-19): the plant-department whose HOD is their HOD -
-  // for now always the one they are placed in, set whenever they are placed. Stored on the employee (the user's decision)
-  // to find their HOD directly, and so that later someone can be given an HOD from another place. The post is stored,
-  // not the person: replacing the HOD changes nobody's record. Whether the post has an HOD now is in HodAppointment
-  // (none: approvals go to HR)
+  // The employee's HOD post (BACKLOG 3e, changed 2026-11-19 / 2026-12-02): resolves to oumisPostId when set, else the
+  // legal (plantId, departmentId) PlantDepartment. The post is stored, not the person: replacing the HOD changes
+  // nobody's record. Whether the post has an HOD now is in HodAppointment (none: approvals go to HR)
   hodPostId          Int? @map("hod_post_id")
   // A second manager the employee works for day to day (the user, 2026-11-19 - "functional manager"). Shown only:
   // approvals and the team view stay with the reporting manager. Optional
@@ -126,6 +128,7 @@ model Employee {
   grade            Grade?        @relation(fields: [gradeId], references: [id], onDelete: Restrict)
   position         Position?     @relation(fields: [positionId], references: [id], onDelete: Restrict)
   costCenter       CostCenter?   @relation(fields: [costCenterId], references: [id], onDelete: Restrict)
+  oumisPost        PlantDepartment? @relation("EmployeeOumisPost", fields: [oumisPostId], references: [id], onDelete: Restrict)
   reportingManager Employee?     @relation("ReportingManager", fields: [reportingManagerId], references: [id], onDelete: Restrict)
   // the employees who report to this one
   directReports    Employee[]    @relation("ReportingManager")
@@ -209,6 +212,7 @@ model Employee {
   @@index([gradeId])
   @@index([positionId])
   @@index([costCenterId])
+  @@index([oumisPostId])
   @@index([functionalManagerId])
   @@index([reportingManagerId])
   @@index([hodPostId])
@@ -259,6 +263,7 @@ model EmployeeJobRecord {
   gradeId             Int?           @map("grade_id")
   positionId          Int?           @map("position_id")
   costCenterId        Int?           @map("cost_center_id")
+  oumisPostId         Int?           @map("oumis_post_id")
   reportingManagerId  Int?           @map("reporting_manager_id")
   functionalManagerId Int?           @map("functional_manager_id")
   employmentType      EmploymentType @map("employment_type")
@@ -283,6 +288,7 @@ model EmployeeJobRecord {
   grade             Grade?       @relation(fields: [gradeId], references: [id], onDelete: Restrict)
   position          Position?    @relation(fields: [positionId], references: [id], onDelete: Restrict)
   costCenter        CostCenter?  @relation(fields: [costCenterId], references: [id], onDelete: Restrict)
+  oumisPost         PlantDepartment? @relation("JobRecordOumisPost", fields: [oumisPostId], references: [id], onDelete: Restrict)
   reportingManager  Employee?    @relation("JobRecordReportingManager", fields: [reportingManagerId], references: [id], onDelete: Restrict)
   functionalManager Employee?    @relation("JobRecordFunctionalManager", fields: [functionalManagerId], references: [id], onDelete: Restrict)
   jobChangeRequest  JobChangeRequest? @relation(fields: [jobChangeRequestId], references: [id], onDelete: Restrict)
@@ -298,6 +304,7 @@ model EmployeeJobRecord {
   @@index([gradeId])
   @@index([positionId])
   @@index([costCenterId])
+  @@index([oumisPostId])
   @@index([reportingManagerId])
   @@index([functionalManagerId])
   @@map("employee_job_records")

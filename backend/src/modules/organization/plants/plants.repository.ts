@@ -50,7 +50,19 @@ export function listDepartmentLinks(plantId: number, db: DbClient = prisma) {
     select: {
       departmentId: true,
       isActive: true,
-      _count: { select: { employees: true, candidates: true, hodAppointments: true, hodEmployees: true, jobRecords: true } },
+      _count: {
+        select: {
+          employees: true,
+          candidates: true,
+          hodAppointments: true,
+          hodEmployees: true,
+          jobRecords: true,
+          oumisEmployees: true,
+          oumisJobRecords: true,
+          oumisJobChanges: true,
+          oumisPayrollSegments: true,
+        },
+      },
     },
   })
 }
@@ -63,6 +75,19 @@ export function listActiveDepartmentPairs(db: DbClient = prisma) {
 // The link of the department at the plant (whether it is retired), or null
 export function findDepartmentLink(plantId: number, departmentId: number, db: DbClient = prisma) {
   return db.plantDepartment.findUnique({ where: { plantId_departmentId: { plantId, departmentId } }, select: { id: true, isActive: true } })
+}
+
+// One plant-department link by id (retired too) with its company, plant and department
+export function findDepartmentLinkById(id: number, db: DbClient = prisma) {
+  return db.plantDepartment.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      isActive: true,
+      plant: { select: { id: true, plantCode: true, name: true, isActive: true, company: { select: { id: true, code: true, name: true } } } },
+      department: { select: { id: true, code: true, name: true, isActive: true } },
+    },
+  })
 }
 
 // Every link (retired ones too) with its company, plant and department - the HOD posts (BACKLOG 3e)

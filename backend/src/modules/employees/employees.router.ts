@@ -4,6 +4,7 @@ import { accessAllProcedure, accessProcedure, authedProcedure } from '#core/rpc/
 import { employeeDocumentsRouter } from './documents/documents.router.js'
 import {
   addEmployeeInput,
+  bulkUpdateMisInput,
   directoryInput,
   exportDirectoryInput,
   orgChartInput,
@@ -57,6 +58,10 @@ export const employeesRouter = {
   update: accessProcedure('EMPLOYEES', 'WRITE')
     .input(updateEmployeeInput)
     .handler(({ input, context }) => employeesService.updateEmployee(input, context.user)),
+  // Bulk update Cost Centre & OUMIS working placement across selected employees (billing company unchanged).
+  bulkUpdateMis: accessProcedure('EMPLOYEES', 'WRITE')
+    .input(bulkUpdateMisInput)
+    .handler(({ input, context }) => employeesService.bulkUpdateMis(input, context.user)),
   // One employee's profile by employee code, e.g. "RML035384" (case-insensitive).
   // Own record: any logged-in employee; anyone else's: EMPLOYEES READ covering where they are (checked in the service).
   getByCode: authedProcedure

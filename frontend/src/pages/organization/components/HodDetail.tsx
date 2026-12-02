@@ -29,6 +29,7 @@ export function HodDetail({ hod, totals, compact, onOpen }: { hod: Hod; totals: 
     plural(sum(now), 'employee'),
     plural(now.length, 'place'),
     ...(later.length ? [`${later.length} upcoming`] : []),
+    `Working at ${hod.currentPlant.company.code} · ${hod.currentPlant.plantCode}`,
   ].join(' · ')
 
   return (

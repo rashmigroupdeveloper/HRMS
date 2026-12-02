@@ -176,7 +176,13 @@ export function PersonDetails({ runId, personId, canChange, close }: { runId: nu
                   <dl className="grid grid-cols-2 gap-2 text-xs">
                     <div><dt className="text-muted-foreground">Plant</dt><dd>{s.plant.plantCode} · {s.plant.name}</dd></div>
                     <div><dt className="text-muted-foreground">Department</dt><dd>{s.department.name}</dd></div>
-                    <div><dt className="text-muted-foreground">Cost centre</dt><dd>{s.costCenter ? `${s.costCenter.code} · ${s.costCenter.name}` : '—'}</dd></div>
+                    <div><dt className="text-muted-foreground">Cost centre</dt><dd>{s.costCenter ? `${s.costCenter.company.code} · ${s.costCenter.code} · ${s.costCenter.name}` : '—'}</dd></div>
+                    {s.oumisPost && (
+                      <div>
+                        <dt className="text-muted-foreground">OUMIS</dt>
+                        <dd>{s.oumisPost.plant.company.code} · {s.oumisPost.plant.plantCode} · {s.oumisPost.department.name}</dd>
+                      </div>
+                    )}
                     <div><dt className="text-muted-foreground">Type</dt><dd>{EMPLOYMENT_TYPE[s.employmentType]} · {WORKFORCE[s.workforceCategory]}</dd></div>
                   </dl>
                   {p.days && <DayStrip days={p.days.filter((d) => d.date >= s.fromDate && d.date <= s.toDate)} />}

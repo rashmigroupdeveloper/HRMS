@@ -25,7 +25,7 @@ import { groupPlaces, type PlaceTotals, placeTotals, plural } from './hod-places
 // - "By place": every place by company and plant with who heads it (HodPlacesMap).
 
 type Open =
-  | { kind: 'add'; preselect?: number[]; from?: When }
+  | { kind: 'add'; preselect?: number[]; focusPlantId?: number; from?: When }
   | { kind: 'places' | 'handover' | 'history'; hod: Hod }
   | { kind: 'end'; person: HodPerson }
   | { kind: 'gaps' }
@@ -129,7 +129,7 @@ export function DepartmentHeadsTab() {
               setSearch('')
               setPicked(code)
             }}
-            onAppoint={(postIds) => setOpen({ kind: 'add', preselect: postIds })}
+            onAppoint={(postIds, focusPlantId) => setOpen({ kind: 'add', preselect: postIds, focusPlantId })}
             onHistory={(title, list) => setOpen({ kind: 'placeHistory', title, places: list })}
           />
         )
@@ -163,7 +163,7 @@ export function DepartmentHeadsTab() {
         </div>
       )}
 
-      {open?.kind === 'add' && <HodPlacesDrawer preselect={open.preselect} from={open.from} onClose={close} />}
+      {open?.kind === 'add' && <HodPlacesDrawer preselect={open.preselect} focusPlantId={open.focusPlantId} from={open.from} onClose={close} />}
       {open?.kind === 'places' && <HodPlacesDrawer hod={open.hod} onClose={close} />}
       {open?.kind === 'handover' && <HandOverDialog hod={open.hod} onClose={close} />}
       {open?.kind === 'history' && <HodHistoryDialog person={open.hod} onClose={close} />}

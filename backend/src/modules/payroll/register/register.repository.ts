@@ -22,7 +22,8 @@ export function listPeople(payrollRunId: number, db: DbClient = prisma) {
         select: {
           department: { select: { name: true } },
           plant: { select: { name: true } },
-          costCenter: { select: { code: true } },
+          costCenter: { select: { code: true, company: { select: { code: true } } } },
+          oumisPost: { select: { plant: { select: { plantCode: true, name: true, company: { select: { code: true } } } }, department: { select: { name: true } } } },
           workLocation: { select: { name: true } },
         },
       },

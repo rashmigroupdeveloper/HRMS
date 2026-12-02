@@ -49,6 +49,11 @@ export const listEmployeesInput = z
     plantIds: z.array(idSchema).max(200).optional(),
     workLocationIds: z.array(idSchema).max(100).optional(),
     departmentIds: z.array(idSchema).max(100).optional(),
+    costCenterIds: z.array(idSchema).max(200).optional(),
+    // MIS / operational filters (2026-12-02): filter by cost-centre / OUMIS company, OUMIS plant, or OUMIS department
+    misCompanyIds: z.array(idSchema).max(100).optional(),
+    misPlantIds: z.array(idSchema).max(200).optional(),
+    misDepartmentIds: z.array(idSchema).max(100).optional(),
     designationIds: z.array(idSchema).max(200).optional(),
     gradeIds: z.array(idSchema).max(100).optional(),
     employmentTypes: z.array(z.enum(EmploymentType)).max(10).optional(),
@@ -493,8 +498,10 @@ export const createEmployeeInput = z.object({
   designationId: idSchema.optional(),
   gradeId: idSchema.optional(),
   positionId: idSchema.optional(),
-  // one of the company's cost centres (checked in the service)
+  // any active group cost centre (may belong to another company for MIS / SAP cost allocation; checked in the service)
   costCenterId: idSchema.optional(),
+  // optional operational / MIS placement (OUMIS = Plant + Department of cost centre)
+  oumisPostId: idSchema.optional(),
   // who the employee reports to (checked in the service: a current employee, no loop)
   reportingManagerId: idSchema.optional(),
   // a second manager, shown only (checked in the service: a current employee, not themselves)
@@ -536,8 +543,11 @@ const employeeDetailsShape = {
   designationId: idSchema.optional(),
   gradeId: idSchema.optional(),
   positionId: idSchema.optional(),
-  // one of the company's cost centres
+  // any active group cost centre (checked in the service)
   costCenterId: idSchema.optional(),
+  // operational / MIS plant + department (OUMIS = Plant + Department of cost centre; resolved to oumisPostId)
+  oumisPlantId: idSchema.optional(),
+  oumisDepartmentId: idSchema.optional(),
   dateOfJoining: z.date(),
   joiningType: z.enum(JoiningType).default('REGULAR'),
   employmentType: z.enum(EmploymentType).default('PERMANENT'),
@@ -556,41 +566,74 @@ const employeeDetailsShape = {
 }
 
 // "Add employee": a new active employee in this company; the code is the next of the company's series
-export const addEmployeeInput = z.object({ companyId: idSchema, ...employeeDetailsShape })
+export const addEmployeeInput = z
+  .object({ companyId: idSchema, ...employeeDetailsShape })
+  .refine((v) => (v.oumisPlantId === undefined) === (v.oumisDepartmentId === undefined), {
+    message: 'Pick both OUMIS plant and OUMIS department, or leave both empty',
+    path: ['oumisDepartmentId'],
+  })
 
 // "Edit details": only the fields sent change; null clears an optional one. The company and the code do not change
 // here (a move to another company is a transfer - a later module), nor the status (joining / leaving).
-export const updateEmployeeInput = z.object({
-  employeeCode: employeeCodeSchema,
-  salutation: employeeDetailsShape.salutation.unwrap().nullable().optional(),
-  firstName: employeeDetailsShape.firstName.optional(),
-  middleName: text().nullable().optional(),
-  lastName: text().nullable().optional(),
-  gender: z.enum(Gender).nullable().optional(),
-  dateOfBirth: dateOfBirthSchema.nullable().optional(),
-  plantId: idSchema.optional(),
-  workLocationId: idSchema.nullable().optional(),
-  // can be changed, never cleared (required since 2026-11-19)
-  departmentId: idSchema.optional(),
-  designationId: idSchema.nullable().optional(),
-  gradeId: idSchema.nullable().optional(),
-  positionId: idSchema.nullable().optional(),
-  costCenterId: idSchema.nullable().optional(),
-  dateOfJoining: z.date().optional(),
-  joiningType: z.enum(JoiningType).optional(),
-  employmentType: z.enum(EmploymentType).optional(),
-  workforceCategory: z.enum(WorkforceCategory).optional(),
-  salesClassification: salesClassificationSchema.optional(),
-  contractEndDate: z.date().nullable().optional(),
-  probationEndDate: z.date().nullable().optional(),
-  confirmationDate: z.date().nullable().optional(),
-  mobile: mobileSchema.nullable().optional(),
-  alternateMobile: mobileSchema.nullable().optional(),
-  personalEmail: emailSchema.nullable().optional(),
-  workEmail: emailSchema.nullable().optional(),
-  reportingManagerCode: employeeCodeSchema.nullable().optional(),
-  functionalManagerCode: employeeCodeSchema.nullable().optional(),
-})
+export const updateEmployeeInput = z
+  .object({
+    employeeCode: employeeCodeSchema,
+    salutation: employeeDetailsShape.salutation.unwrap().nullable().optional(),
+    firstName: employeeDetailsShape.firstName.optional(),
+    middleName: text().nullable().optional(),
+    lastName: text().nullable().optional(),
+    gender: z.enum(Gender).nullable().optional(),
+    dateOfBirth: dateOfBirthSchema.nullable().optional(),
+    plantId: idSchema.optional(),
+    workLocationId: idSchema.nullable().optional(),
+    // can be changed, never cleared (required since 2026-11-19)
+    departmentId: idSchema.optional(),
+    designationId: idSchema.nullable().optional(),
+    gradeId: idSchema.nullable().optional(),
+    positionId: idSchema.nullable().optional(),
+    costCenterId: idSchema.nullable().optional(),
+    oumisPlantId: idSchema.nullable().optional(),
+    oumisDepartmentId: idSchema.nullable().optional(),
+    dateOfJoining: z.date().optional(),
+    joiningType: z.enum(JoiningType).optional(),
+    employmentType: z.enum(EmploymentType).optional(),
+    workforceCategory: z.enum(WorkforceCategory).optional(),
+    salesClassification: salesClassificationSchema.optional(),
+    contractEndDate: z.date().nullable().optional(),
+    probationEndDate: z.date().nullable().optional(),
+    confirmationDate: z.date().nullable().optional(),
+    mobile: mobileSchema.nullable().optional(),
+    alternateMobile: mobileSchema.nullable().optional(),
+    personalEmail: emailSchema.nullable().optional(),
+    workEmail: emailSchema.nullable().optional(),
+    reportingManagerCode: employeeCodeSchema.nullable().optional(),
+    functionalManagerCode: employeeCodeSchema.nullable().optional(),
+  })
+  .refine((v) => (v.oumisPlantId === undefined) === (v.oumisDepartmentId === undefined) && ((v.oumisPlantId === null) === (v.oumisDepartmentId === null)), {
+    message: 'Send both OUMIS plant and OUMIS department together (or clear both with null)',
+    path: ['oumisDepartmentId'],
+  })
+
+// Stage 2: bulk update of Cost Centre & OUMIS working placement on selected legal employees (keeps billing company intact).
+export const bulkUpdateMisInput = z
+  .object({
+    employeeCodes: z.array(employeeCodeSchema).min(1, 'Tick at least one employee').max(500),
+    costCenterId: idSchema.nullable().optional(),
+    oumisPlantId: idSchema.nullable().optional(),
+    oumisDepartmentId: idSchema.nullable().optional(),
+  })
+  .strict()
+  .refine((v) => (v.oumisPlantId === undefined) === (v.oumisDepartmentId === undefined), {
+    message: 'Send both OUMIS plant and OUMIS department together (or clear both with null)',
+    path: ['oumisDepartmentId'],
+  })
+  .refine((v) => (v.oumisPlantId === null) === (v.oumisDepartmentId === null), {
+    message: 'Send both OUMIS plant and OUMIS department together (or clear both with null)',
+    path: ['oumisDepartmentId'],
+  })
+  .refine((v) => v.costCenterId !== undefined || v.oumisPlantId !== undefined, {
+    message: 'Choose a cost centre or OUMIS placement to update',
+  })
 
 // The directory as an Excel file: the same filters as the list, every matching employee
 // People pickers (a reporting manager, a colleague...): employees who have not left, by code or name - across the whole
@@ -621,6 +664,8 @@ export const organisationBoardInput = z.object({
   companyId: idSchema.optional(),
   // A relationship-only department view never inherits a wider active HR/payroll role.
   scope: z.enum(['ROLE', 'DEPARTMENT']).optional(),
+  // MIS (default): groups by OUMIS / cost-centre placement when set; LEGAL: legal billing company & placement.
+  basis: z.enum(['MIS', 'LEGAL']).optional(),
   salesGroup: salesGroupSchema.optional(),
   // Explicit department view also includes authorized partial-company rows hidden by a company-only overview.
   view: z.enum(['AUTO', 'DEPARTMENTS']).optional(),

@@ -2,7 +2,9 @@
 
 Main reference commit: `4e87cf2478f877ffafbd2f041b2b9a67cbbf74b5`.
 
-Status: research and implementation mapping completed; the new schema below is proposed, not migrated or built.
+Status: user-approved schema and controls implemented and locally migrated on 2 December 2026.
+The user separately approved Asset.brand, model, imageStorageKey and imageSourceUrl. Final verification and
+remaining integration boundaries are recorded in `2026-12-02-exit-assets-verification.md`.
 Existing `hrms-new` work is preserved. Read `main` with `git show`; no checkout, merge, database import or deployment.
 
 ## Confirmed user workflow
@@ -10,8 +12,8 @@ Existing `hrms-new` work is preserved. Read `main` with `git show`; no checkout,
 Resignation: employee submission → reporting manager → HOD → HR authorisation.
 Then clearance: IT → Admin → Finance. HR performs post-clearance finalisation.
 Termination is initiated by authorised HR, not by the employee. Its authorisation is separately configurable.
-The exit interview is online. Company-specific roles identify IT, Admin, Finance and HR responsibilities; role names
-are not code. Technical Master uses the active role's business permissions.
+The exit interview is online. Existing configurable roles identify IT, Admin, Finance and HR responsibilities across all, selected or one
+company. Shared group policy defaults and selected-company overrides are supported; role names are not code. Technical Master uses the active role's business permissions.
 
 Physical employment exit/access cutoff and administrative closure are distinct. Preserve the previously approved
 rule: close business access/HOD appointments after the approved LWD in IST even when asset recovery or payment is
@@ -49,9 +51,9 @@ permission strings, hand-written response interfaces or the old UI library.
 Observed defect to avoid: main's returnAsset assigns `in_stock` for any condition except `damaged`, including
 `not_returned`. A missing unit must remain held/lost and unavailable; a financial write-off must never claim physical
 receipt. Damaged physical returns go to repair, not available stock. Main clearance also hard-codes department names;
-new clearance owners must be company-scoped role references.
+new clearance owners use configurable role references and the active role's existing company/plant scope.
 
-## Concrete schema proposal requiring user approval
+## Approved schema implemented
 
 Every new table also has the project's required id, createdAt/By and updatedAt/By. All relations below are actual
 foreign keys; choices are typed enums, not role-name comparisons. No new package or top-level folder is needed.
@@ -85,7 +87,7 @@ physical return/employee receipt acknowledgement is needed. Company+code unique.
 ### Asset
 
 Fields: companyId, plantId, categoryId, assetTag (unique lasting business key), serialNumber?, description?,
-purchasedOn?, warrantyUntil?, condition, serviceState (IN_SERVICE / REPAIR / LOST / RETIRED).
+brand?, model?, imageStorageKey?, imageSourceUrl?, purchasedOn?, warrantyUntil?, condition, serviceState (IN_SERVICE / REPAIR / LOST / RETIRED).
 In stock versus assigned is derived from open custody, not another independent stock counter. Past warranty dates
 are valid. Asset tags cannot be rewritten after use. Cross-scope changes need old and new placement permissions.
 
@@ -116,7 +118,7 @@ and independently authorised inputs; legal valuation/deduction rules are not inv
 ### ExitInterviewQuestion
 
 Fields: companyId, code, prompt, answerKind (TEXT / CHOICE / RATING), options[], minRating?, maxRating?, isRequired, displayOrder, isActive.
-Company-owned HR question configuration, not a generic survey subsystem. Rating bounds/choices must be explicit in
+Shared or company-owned HR question configuration, not a generic survey subsystem. Rating bounds/choices must be explicit in
 its validated configuration. Retire questions without rewriting already-issued interview prompts.
 
 ### ExitInterview
@@ -130,8 +132,8 @@ withhold salary/payment; any required HR follow-up is visible and separately rec
 
 ## Operational and UI behaviour
 
-- Extend `/ess/exits` and `/manage/exits`, not another exit store. Show a compact stage rail: Approval → IT → Admin →
-  Finance → HR finalisation, with current owner, LWD, next action and actual blockers.
+- Extend `/ess/exits` and `/manage/exits`, not another exit store. Show three explicit phases: Approval → Clearance → Post-clearance, with
+  IT → Admin → Finance inside Clearance, current owner, LWD, next action and actual blockers.
 - Managers/HOD see only their approval work. Clearance staff see their company-scoped queue and relevant asset facts;
   sensitive HR interview responses and salary remain separately gated.
 - Assets workspace: Register, With people, Leaving, Repairs. Search tag/serial/holder, filter company/plant/category,
@@ -147,11 +149,20 @@ withhold salary/payment; any required HR follow-up is visible and separately rec
 - Use only existing UI/storage/mail/excel/approval infrastructure. Keep each stock count/export under the same scope;
   retain minimal historical custody identity without granting employee profile, salary or interview access.
 
-## Verification plan
+## Verification coverage
 
 One combined end-of-batch review as requested; affected reruns only after real failures or changed behaviour.
 Test RM/HOD/HR ordering and missing authorities; HR-only termination entry; sequential clearance plus Finance referrals;
 cross-company denials; concurrent/double issue/return; damaged/missing outcomes; asset changes after clearance;
 confidential interview access and stale submissions; HR finalisation prerequisites and access closure after LWD;
-matching list/count/Excel filters. Run the repository's required checks and record results honestly. No current
-production configuration, inventory import or employee exit is authorised merely by this proposal.
+matching list/count/Excel filters. Run the repository's required checks and record results honestly. No production configuration, inventory import, deployment or real employee exit was performed.
+
+## Product imagery and further primary references
+
+- SAP offboarding: https://help.sap.com/docs/successfactors-onboarding/implementing-onboarding/offboarding
+  Supports treating offboarding as coordinated tasks; our three-phase terminology follows the user's process.
+- Commons image metadata: https://www.mediawiki.org/wiki/API:Imageinfo
+- Commons reuse: https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia
+  Product images require verified provenance. Implemented lookup accepts only public-domain/CC0 PNG/JPEG
+  results from official Commons hosts, with bounded downloads and byte validation. IT confirms the exact model
+  or uploads an authorised photo. Category icons remain until a verified photo is saved; no fabricated product match.

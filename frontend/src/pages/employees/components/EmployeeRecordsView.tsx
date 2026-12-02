@@ -1,7 +1,7 @@
 import { SALES_CLASSIFICATION } from '@/lib/choices'
 import { ExportButton } from '@/components/ExportButton'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Columns3, Plus, Search, SlidersHorizontal, Upload, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Columns3, Layers, Plus, Search, SlidersHorizontal, Upload, X } from 'lucide-react'
 import { useDeferredValue, useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { EmployeePicker, type PickedEmployee } from '@/components/EmployeePicker'
@@ -18,6 +18,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
 import { cn, errorMessage, formatDate, toDateInput } from '@/lib/utils'
+import { BulkMisDrawer, type BulkPerson } from './BulkMisDrawer'
 import { EmployeeDetailsDrawer } from './EmployeeDetailsDrawer'
 import { ImportEmployeesDrawer } from './ImportEmployeesDrawer'
 import { EMPLOYMENT_TYPE, type EmployeeRow, type EmployeeStatus, JOINING_TYPE, STATUS_LABEL, STATUS_TONE, WORKFORCE } from './labels'
@@ -46,6 +47,7 @@ const FILTERS = [
   { param: 'plant', label: 'Plant', facet: 'plantId', input: 'plantIds', numeric: true },
   { param: 'location', label: 'Work location', facet: 'workLocationId', input: 'workLocationIds', numeric: true },
   { param: 'department', label: 'Department', facet: 'departmentId', input: 'departmentIds', numeric: true },
+  { param: 'costCenter', label: 'Cost centre', facet: 'costCenterId', input: 'costCenterIds', numeric: true },
   { param: 'designation', label: 'Designation', facet: 'designationId', input: 'designationIds', numeric: true },
   { param: 'grade', label: 'Grade', facet: 'gradeId', input: 'gradeIds', numeric: true },
   { param: 'type', label: 'Employment type', facet: 'employmentType', input: 'employmentTypes', numeric: false },
@@ -61,6 +63,8 @@ const COLUMNS = [
   { id: 'role', label: 'Role', sort: 'designation' },
   { id: 'company', label: 'Company', sort: 'company' },
   { id: 'department', label: 'Department', sort: 'department' },
+  { id: 'costCenter', label: 'Cost centre' },
+  { id: 'oumis', label: 'OUMIS (working)' },
   { id: 'joined', label: 'Joined', sort: 'joined' },
   { id: 'type', label: 'Employment type' },
   { id: 'workforce', label: 'Workforce' },
@@ -86,12 +90,15 @@ const listOf = (value: string | null) => (value ? value.split(',').filter(Boolea
 // shows the same list and a saved view keeps all of it.
 export function EmployeeRecordsView() {
   const navigate = useNavigate()
-  const { can } = useAccess()
+  const { can, covers } = useAccess()
+  const canBulkMis = can('EMPLOYEES', 'WRITE') && can('JOB_CHANGE_APPROVAL', 'WRITE')
   const [params, setParams] = useSearchParams()
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [columnsOpen, setColumnsOpen] = useState(false)
   const [adding, setAdding] = useState(false)
   const [importing, setImporting] = useState(false)
+  const [ticked, setTicked] = useState<Map<string, BulkPerson>>(() => new Map())
+  const [bulkOpen, setBulkOpen] = useState(false)
 
   // the list's state, from the address
   const status = (params.get('status') ?? 'ACTIVE') as EmployeeStatus | 'WORKING' | 'ALL'
@@ -99,6 +106,9 @@ export function EmployeeRecordsView() {
   const joinedThisMonth = params.get('joined') === 'month'
   const page = Math.max(1, Number(params.get('page')) || 1)
   const selection = Object.fromEntries(FILTERS.map((f) => [f.param, listOf(params.get(f.param))])) as Selection
+  const misCompanyIds = listOf(params.get('misCompany')).map(Number).filter(Boolean)
+  const misPlantIds = listOf(params.get('misPlant')).map(Number).filter(Boolean)
+  const misDepartmentIds = listOf(params.get('misDepartment')).map(Number).filter(Boolean)
   // the employees who report to this employee (their code)
   const manager = params.get('manager') ?? ''
   const [sortField, sortDirection] = (params.get('sort') ?? 'code-asc').split('-') as [SortKey, 'asc' | 'desc']
@@ -132,21 +142,9 @@ export function EmployeeRecordsView() {
   const plants = useQuery(orpc.organization.plants.list.queryOptions())
   const locations = useQuery(orpc.organization.workLocations.list.queryOptions())
   const departments = useQuery(orpc.organization.departments.list.queryOptions())
+  const costCenters = useQuery(orpc.organization.costCenters.list.queryOptions({ input: {} }))
   const designations = useQuery(orpc.organization.designations.list.queryOptions())
   const grades = useQuery(orpc.organization.grades.list.queryOptions())
-  // a value's name (masters by id; the fixed kinds by their label)
-  const names: Record<FilterParam, Map<string, string>> = {
-    company: new Map((companies.data ?? []).map((c) => [String(c.id), `${c.code} · ${c.name}`])),
-    plant: new Map((plants.data ?? []).map((p) => [String(p.id), `${p.company.code} · ${p.plantCode} ${p.name}`])),
-    location: new Map((locations.data ?? []).map((l) => [String(l.id), l.name])),
-    department: new Map((departments.data ?? []).map((d) => [String(d.id), d.name])),
-    designation: new Map((designations.data ?? []).map((d) => [String(d.id), d.name])),
-    grade: new Map((grades.data ?? []).map((g) => [String(g.id), `${g.code} · ${g.name}`])),
-    type: new Map(Object.entries(EMPLOYMENT_TYPE)),
-    workforce: new Map(Object.entries(WORKFORCE)),
-    joining: new Map(Object.entries(JOINING_TYPE)),
-    sales: new Map(Object.entries(SALES_CLASSIFICATION)),
-  }
 
   // the list's filters - also what the Excel export takes
   const filters = toInput(selection, {
@@ -155,6 +153,9 @@ export function EmployeeRecordsView() {
     status: status === 'ALL' ? undefined : status,
     numbersPending: numbersPending || undefined,
     joinedFrom: joinedThisMonth ? monthStart() : undefined,
+    misCompanyIds: misCompanyIds.length ? misCompanyIds : undefined,
+    misPlantIds: misPlantIds.length ? misPlantIds : undefined,
+    misDepartmentIds: misDepartmentIds.length ? misDepartmentIds : undefined,
     sort: sortField,
     direction: sortDirection,
   })
@@ -168,17 +169,46 @@ export function EmployeeRecordsView() {
   const first = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1
   const last = Math.min(page * PAGE_SIZE, total)
 
+  const costCenterNames = new Map((costCenters.data ?? []).map((c) => [String(c.id), `${c.company.code} · ${c.code} · ${c.name}`]))
+  for (const row of list.data?.items ?? []) {
+    if (row.costCenter && !costCenterNames.has(String(row.costCenter.id))) {
+      costCenterNames.set(String(row.costCenter.id), `${row.costCenter.company.code} · ${row.costCenter.code} · ${row.costCenter.name}`)
+    }
+  }
+  // a value's name (masters by id; the fixed kinds by their label)
+  const names: Record<FilterParam, Map<string, string>> = {
+    company: new Map((companies.data ?? []).map((c) => [String(c.id), `${c.code} · ${c.name}`])),
+    plant: new Map((plants.data ?? []).map((p) => [String(p.id), `${p.company.code} · ${p.plantCode} ${p.name}`])),
+    location: new Map((locations.data ?? []).map((l) => [String(l.id), l.name])),
+    department: new Map((departments.data ?? []).map((d) => [String(d.id), d.name])),
+    costCenter: costCenterNames,
+    designation: new Map((designations.data ?? []).map((d) => [String(d.id), d.name])),
+    grade: new Map((grades.data ?? []).map((g) => [String(g.id), `${g.code} · ${g.name}`])),
+    type: new Map(Object.entries(EMPLOYMENT_TYPE)),
+    workforce: new Map(Object.entries(WORKFORCE)),
+    joining: new Map(Object.entries(JOINING_TYPE)),
+    sales: new Map(Object.entries(SALES_CLASSIFICATION)),
+  }
+
   // one chip per filter in use (its values together), besides the status segment
   const chips: { key: string; label: string; clear: Record<string, null> }[] = [
     ...FILTERS.filter((f) => selection[f.param].length).map((f) => {
       const values = selection[f.param].map((v) => names[f.param].get(v) ?? '…')
       return { key: f.param, label: `${f.label}: ${values.length > 2 ? `${values.slice(0, 2).join(', ')} +${values.length - 2}` : values.join(', ')}`, clear: { [f.param]: null } }
     }),
+    ...(misCompanyIds.length ? [{ key: 'misCompany', label: `MIS company: ${misCompanyIds.map((id) => names.company.get(String(id)) ?? id).join(', ')}`, clear: { misCompany: null } }] : []),
+    ...(misPlantIds.length ? [{ key: 'misPlant', label: `MIS plant: ${misPlantIds.map((id) => names.plant.get(String(id)) ?? id).join(', ')}`, clear: { misPlant: null } }] : []),
+    ...(misDepartmentIds.length ? [{ key: 'misDepartment', label: `MIS department: ${misDepartmentIds.map((id) => names.department.get(String(id)) ?? id).join(', ')}`, clear: { misDepartment: null } }] : []),
     ...(manager ? [{ key: 'manager', label: `Reports to ${params.get('managerName') ?? manager}`, clear: { manager: null, managerName: null } }] : []),
     ...(numbersPending ? [{ key: 'pending', label: 'PF / ESIC numbers pending', clear: { pending: null } }] : []),
     ...(joinedThisMonth ? [{ key: 'joined', label: 'Joined this month', clear: { joined: null } }] : []),
   ]
-  const filterCount = FILTERS.filter((f) => selection[f.param].length).length + (manager ? 1 : 0)
+  const filterCount =
+    FILTERS.filter((f) => selection[f.param].length).length +
+    (misCompanyIds.length ? 1 : 0) +
+    (misPlantIds.length ? 1 : 0) +
+    (misDepartmentIds.length ? 1 : 0) +
+    (manager ? 1 : 0)
   const clearAll = () => {
     setSearch('')
     // the order and the columns are how the list looks, not what it shows - they stay
@@ -198,9 +228,45 @@ export function EmployeeRecordsView() {
     update({ cols: next.join(',') === DEFAULT_COLUMNS.join(',') ? null : next.join(',') || 'none' })
   }
 
+  const pageItems = list.data?.items ?? []
+  const mayEditRow = (e: EmployeeRow) =>
+    canBulkMis &&
+    covers('EMPLOYEES', 'WRITE', { companyId: e.company.id, plantId: e.plant.id, departmentId: e.department?.id ?? null }) &&
+    covers('JOB_CHANGE_APPROVAL', 'WRITE', { companyId: e.company.id, plantId: e.plant.id, departmentId: e.department?.id ?? null })
+  const eligible = pageItems.filter(mayEditRow)
+  const pageTicked = eligible.filter((e) => ticked.has(e.employeeCode)).length
+  const allPage = eligible.length > 0 && pageTicked === eligible.length
+  const tickPage = (on: boolean) =>
+    setTicked((curr) => {
+      const next = new Map(curr)
+      for (const e of eligible) {
+        if (on) next.set(e.employeeCode, { employeeCode: e.employeeCode, name: e.name, companyCode: e.company.code })
+        else next.delete(e.employeeCode)
+      }
+      return next
+    })
+  const tickOne = (e: EmployeeRow, on: boolean) =>
+    setTicked((curr) => {
+      const next = new Map(curr)
+      if (on) next.set(e.employeeCode, { employeeCode: e.employeeCode, name: e.name, companyCode: e.company.code })
+      else next.delete(e.employeeCode)
+      return next
+    })
+
   // the table's header row - also on the skeleton while the list loads
   const head = (
     <TableRow>
+      {canBulkMis && (
+        <TableHead className="w-10">
+          <Checkbox
+            aria-label={allPage ? 'Untick employees on this page' : 'Tick eligible employees on this page'}
+            checked={allPage}
+            indeterminate={pageTicked > 0 && !allPage}
+            disabled={!eligible.length}
+            onCheckedChange={(on) => tickPage(on === true)}
+          />
+        </TableHead>
+      )}
       <SortHead label="Employee" field="name" className="w-2/5" current={sortField} direction={sortDirection} onSort={sortBy} />
       {COLUMNS.filter((c) => shownColumns.includes(c.id)).map((c) =>
         'sort' in c ? (
@@ -349,9 +415,26 @@ export function EmployeeRecordsView() {
           </div>
         )}
 
+        {canBulkMis && ticked.size > 0 && (
+          <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-gold-soft/60 px-3.5 py-2 text-sm">
+            <span className="font-medium tabular-nums">
+              {ticked.size} employee{ticked.size === 1 ? '' : 's'} ticked
+            </span>
+            <span className="text-xs text-muted-foreground">Updates Cost Centre &amp; OUMIS while keeping legal billing company intact</span>
+            <span className="flex-1" />
+            <Button variant="ghost" size="sm" onClick={() => setTicked(new Map())}>
+              Untick all
+            </Button>
+            <Button variant="gold" size="sm" onClick={() => setBulkOpen(true)}>
+              <Layers /> Update Cost Centre &amp; OUMIS
+            </Button>
+          </div>
+        )}
+
         {list.isPending ? (
           <RecordsTableSkeleton
             head={head}
+            selectable={canBulkMis}
             columns={COLUMNS.filter((c) => shownColumns.includes(c.id)).map((c) => ({ className: columnClass(c.id), ...CELL_SHAPE[c.id] }))}
             label="Loading employees"
           />
@@ -377,7 +460,23 @@ export function EmployeeRecordsView() {
               </TableHeader>
               <TableBody>
                 {list.data.items.map((e) => (
-                  <TableRow key={e.employeeCode} className="group cursor-pointer" onClick={() => void navigate(`/manage/employees/${e.employeeCode}`)}>
+                  <TableRow
+                    key={e.employeeCode}
+                    data-state={ticked.has(e.employeeCode) ? 'selected' : undefined}
+                    className="group cursor-pointer"
+                    onClick={() => void navigate(`/manage/employees/${e.employeeCode}`)}
+                  >
+                    {canBulkMis && (
+                      <TableCell className="w-10" onClick={(ev) => ev.stopPropagation()}>
+                        <Checkbox
+                          aria-label={`Tick ${e.name}`}
+                          checked={ticked.has(e.employeeCode)}
+                          disabled={!mayEditRow(e)}
+                          title={!mayEditRow(e) ? `Read-only MIS view — managed by ${e.company.code}` : undefined}
+                          onCheckedChange={(on) => tickOne(e, on === true)}
+                        />
+                      </TableCell>
+                    )}
                     <TableCell>
                       <div className="flex items-center gap-3">
                         <Initials name={e.name} />
@@ -449,6 +548,7 @@ export function EmployeeRecordsView() {
       )}
       {adding && <EmployeeDetailsDrawer onClose={() => setAdding(false)} onAdded={(code) => void navigate(`/manage/employees/${code}`)} />}
       {importing && <ImportEmployeesDrawer onClose={() => setImporting(false)} />}
+      {bulkOpen && ticked.size > 0 && <BulkMisDrawer people={[...ticked.values()]} onClose={() => setBulkOpen(false)} onDone={() => setTicked(new Map())} />}
     </div>
   )
 }
@@ -456,7 +556,7 @@ export function EmployeeRecordsView() {
 const emptySelection = () => Object.fromEntries(FILTERS.map((f) => [f.param, []])) as unknown as Selection
 
 // The list input of a selection of filter values, with the other inputs
-function toInput(selection: Selection, rest: Omit<ListInput, 'companyIds' | 'plantIds' | 'workLocationIds' | 'departmentIds' | 'designationIds' | 'gradeIds' | 'employmentTypes' | 'workforceCategories'>): ListInput {
+function toInput(selection: Selection, rest: Omit<ListInput, 'companyIds' | 'plantIds' | 'workLocationIds' | 'departmentIds' | 'costCenterIds' | 'designationIds' | 'gradeIds' | 'employmentTypes' | 'workforceCategories'>): ListInput {
   const input: Record<string, unknown> = { ...rest }
   for (const f of FILTERS) {
     const values = selection[f.param]
@@ -472,6 +572,8 @@ const CELL_SHAPE: Record<ColumnId, Omit<RecordsCell, 'className'>> = {
   role: { shape: 'lines', width: 'w-36' },
   company: { shape: 'pill-line', width: 'w-24' },
   department: { shape: 'line', width: 'w-28' },
+  costCenter: { shape: 'lines', width: 'w-28' },
+  oumis: { shape: 'lines', width: 'w-32' },
   joined: { shape: 'lines', width: 'w-20' },
   type: { shape: 'line', width: 'w-20' },
   workforce: { shape: 'line', width: 'w-24' },
@@ -504,6 +606,28 @@ function cellOf(id: ColumnId, e: EmployeeRow) {
       return SALES_CLASSIFICATION[e.salesClassification ?? 'NONE']
     case 'department':
       return e.department?.name ?? <span className="text-muted-foreground">—</span>
+    case 'costCenter':
+      return e.costCenter ? (
+        <>
+          <p className="tabular-nums">{e.costCenter.code}</p>
+          <p className="text-xs text-muted-foreground">
+            {e.costCenter.company.code} · {e.costCenter.name}
+          </p>
+        </>
+      ) : (
+        <span className="text-muted-foreground">—</span>
+      )
+    case 'oumis':
+      return e.oumis ? (
+        <>
+          <p>
+            {e.oumis.company.code} · {e.oumis.plant.plantCode}
+          </p>
+          <p className="text-xs text-muted-foreground">{e.oumis.department.name}</p>
+        </>
+      ) : (
+        <span className="text-muted-foreground">—</span>
+      )
     case 'joined':
       return (
         <>

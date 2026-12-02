@@ -41,6 +41,7 @@ model JobChangeRequest {
   gradeId             Int?               @map("grade_id")
   positionId          Int?               @map("position_id")
   costCenterId        Int?               @map("cost_center_id")
+  oumisPostId         Int?               @map("oumis_post_id")
   reportingManagerId  Int?               @map("reporting_manager_id")
   functionalManagerId Int?               @map("functional_manager_id")
   employmentType      EmploymentType?    @map("employment_type")
@@ -76,6 +77,7 @@ model JobChangeRequest {
   grade             Grade?            @relation(fields: [gradeId], references: [id], onDelete: Restrict)
   position          Position?         @relation(fields: [positionId], references: [id], onDelete: Restrict)
   costCenter        CostCenter?       @relation(fields: [costCenterId], references: [id], onDelete: Restrict)
+  oumisPost         PlantDepartment?  @relation("JobChangeOumisPost", fields: [oumisPostId], references: [id], onDelete: Restrict)
   reportingManager  Employee?         @relation("JobChangeReportingManager", fields: [reportingManagerId], references: [id], onDelete: Restrict)
   functionalManager Employee?         @relation("JobChangeFunctionalManager", fields: [functionalManagerId], references: [id], onDelete: Restrict)
   // the timeline entry it wrote when applied
@@ -97,6 +99,7 @@ model JobChangeRequest {
   @@index([gradeId])
   @@index([positionId])
   @@index([costCenterId])
+  @@index([oumisPostId])
   @@index([reportingManagerId])
   @@index([functionalManagerId])
   @@map("job_change_requests")

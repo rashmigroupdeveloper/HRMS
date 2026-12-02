@@ -145,6 +145,46 @@ export function scopeWhere(scope: DataScope): { OR?: { companyId?: number; plant
   }
 }
 
+// Read-only Directory / MIS visibility (decided 2026-12-02): matches employees whose legal placement, OUMIS placement,
+// or (when OUMIS is unset) cost-centre placement falls inside `scope`. Writes and sensitive parts still use scopeWhere.
+export function directoryScopeWhere(scope: DataScope) {
+  if (scope.slices === 'ALL') return {}
+  if (scope.slices.length === 0) return { id: { in: [] } }
+  return {
+    OR: scope.slices.flatMap((slice) => {
+      const legal = {
+        ...(slice.companyId !== null && { companyId: slice.companyId }),
+        ...(slice.plantId !== null && { plantId: slice.plantId }),
+        ...(slice.departmentId !== null && { departmentId: slice.departmentId }),
+      }
+      const oumis = {
+        oumisPost: {
+          is: {
+            ...(slice.companyId !== null && { plant: { is: { companyId: slice.companyId } } }),
+            ...(slice.plantId !== null && { plantId: slice.plantId }),
+            ...(slice.departmentId !== null && { departmentId: slice.departmentId }),
+          },
+        },
+      }
+      const costCenter =
+        slice.departmentId === null
+          ? [
+              {
+                oumisPostId: null,
+                costCenter: {
+                  is: {
+                    ...(slice.companyId !== null && { companyId: slice.companyId }),
+                    ...(slice.plantId !== null && { plantId: slice.plantId }),
+                  },
+                },
+              },
+            ]
+          : []
+      return [legal, oumis, ...costCenter]
+    }),
+  }
+}
+
 // --- Checks that throw ---
 
 // Things shared by every company (shifts, master lists, roles, templates...) - changing them needs the area at Edit for

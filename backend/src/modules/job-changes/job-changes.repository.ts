@@ -32,6 +32,14 @@ const changeSelect = {
   gradeId: true,
   positionId: true,
   costCenterId: true,
+  oumisPostId: true,
+  oumisPost: {
+    select: {
+      id: true,
+      plant: { select: { id: true, plantCode: true, name: true, company: { select: { id: true, code: true, name: true } } } },
+      department: { select: { id: true, code: true, name: true } },
+    },
+  },
   reportingManagerId: true,
   functionalManagerId: true,
   employmentType: true,

@@ -12,7 +12,7 @@ import { approvalsService } from '#modules/approvals'
 import { employeesSchemas, employeesService, jobHistoryService } from '#modules/employees'
 import { employeeLettersService } from '#modules/employee-letters'
 import { payrollService } from '#modules/payroll'
-import { companiesService, salaryComponentsService } from '#modules/organization'
+import { companiesService, plantsService, salaryComponentsService } from '#modules/organization'
 import { today } from '#shared/utils/dates'
 import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
@@ -40,6 +40,7 @@ export const FIELD_LABEL: Record<JobField, string> = {
   gradeId: 'Grade',
   positionId: 'Position',
   costCenterId: 'Cost centre',
+  oumisPostId: 'OUMIS',
   reportingManagerId: 'Reporting manager',
   functionalManagerId: 'Functional manager',
   employmentType: 'Employment type',
@@ -111,6 +112,7 @@ const CLEARABLE_JOB_FIELDS = [
   'gradeId',
   'positionId',
   'costCenterId',
+  'oumisPostId',
   'reportingManagerId',
   'functionalManagerId',
   'employmentType',
@@ -154,8 +156,16 @@ async function prepareJobChange(input: z.infer<typeof createJobChangeInput>, vie
   if (input.functionalManagerCode !== undefined) {
     next.functionalManagerId = input.functionalManagerCode === null ? null : await employeesService.resolveFunctionalManager(input.functionalManagerCode, employee.id)
   }
-  // a cost centre belongs to one company: kept across a company transfer only if a new one is picked
+  if (input.oumisPlantId !== undefined) {
+    if (input.oumisPlantId === null) next.oumisPostId = null
+    else {
+      const changedOumis = true
+      next.oumisPostId = (await plantsService.assertOumisPlacement(input.oumisPlantId, input.oumisDepartmentId!, changedOumis)).id
+    }
+  }
+  // cleared on a company transfer unless explicitly chosen
   if (toCompany !== null && input.costCenterId === undefined) next.costCenterId = null
+  if (toCompany !== null && input.oumisPlantId === undefined) next.oumisPostId = null
   const changedFields = JOB_FIELDS.filter((f) => next[f] !== base[f])
   const salaryKind = SALARY_KINDS.includes(input.kind)
   if (!changedFields.length && !input.salary && toCompany === null) throw new ORPCError('BAD_REQUEST', { message: 'Nothing changes - pick at least one new detail' })
@@ -170,9 +180,13 @@ async function prepareJobChange(input: z.infer<typeof createJobChangeInput>, vie
         message: now.latestEntryFrom ? `The change must apply after the latest entry of the job timeline (${day(after)})` : `The change must apply after the date of joining (${day(after)})`,
       })
     }
-    // a company transfer: the place and the cost centre are all checked against the new company (2026-11-23: the old
-    // company's cost centre, kept selected, passed as "unchanged")
-    await jobHistoryService.checkJobChange(employee.id, companyAfter, toCompany !== null ? { ...base, plantId: 0, departmentId: 0, costCenterId: null } : base, next)
+    // a company transfer: re-check placement, cost centre and OUMIS against the new state
+    await jobHistoryService.checkJobChange(
+      employee.id,
+      companyAfter,
+      toCompany !== null ? { ...base, plantId: 0, departmentId: 0, costCenterId: null, oumisPostId: null } : base,
+      next,
+    )
   }
   let salary: (SalaryInput & { currency: string }) | null = null
   if (input.salary) {
@@ -362,7 +376,13 @@ export async function applyNow(id: number, actorId: ActorId) {
       if (record.changedFields.length || record.companyId !== null) {
         const next = merged(now.details, record)
         const toCompany = record.companyId !== null && record.companyId !== now.companyId ? record.companyId : null
-        await jobHistoryService.checkJobChange(record.employeeId, toCompany ?? now.companyId, toCompany !== null ? { ...now.details, plantId: 0, departmentId: 0, costCenterId: null } : now.details, next, tx)
+        await jobHistoryService.checkJobChange(
+          record.employeeId,
+          toCompany ?? now.companyId,
+          toCompany !== null ? { ...now.details, plantId: 0, departmentId: 0, costCenterId: null, oumisPostId: null } : now.details,
+          next,
+          tx,
+        )
         if (toCompany !== null) {
           await overtimeService.assertTransferReady(record.employeeId, now.companyId, tx)
           await leaveBenefitsService.applyTransfer(record.id, actorId, tx)
@@ -554,6 +574,7 @@ export async function getJobChange(viewer: CurrentUser, id: number) {
       gradeId: record.gradeId,
       positionId: record.positionId,
       costCenterId: record.costCenterId,
+      oumis: employeesService.formatOumis(record.oumisPost),
       reportingManager: person(record.reportingManagerId),
       functionalManager: person(record.functionalManagerId),
       employmentType: record.employmentType,

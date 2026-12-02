@@ -127,6 +127,8 @@ export function MyDepartmentPage() {
                       {e.department}
                       <span className="block text-xs text-muted-foreground">
                         {e.company} · {e.plant.plantCode} {e.plant.name}
+                        {e.legalCompany !== e.company && ` · legal ${e.legalCompany}`}
+                        {e.costCenter && ` · CC ${e.costCenter.company}:${e.costCenter.code}`}
                       </span>
                     </TableCell>
                     <TableCell className="tabular-nums">{formatDate(e.dateOfJoining)}</TableCell>

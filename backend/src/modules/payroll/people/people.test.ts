@@ -9,13 +9,14 @@ const OTHER = 2
 const from = d('2092-03-01')
 const to = d('2092-03-31')
 
-const job = (effectiveFrom: string, extra: Partial<{ companyId: number; plantId: number; departmentId: number; costCenterId: number | null; workLocationId: number | null; employeeCode: string }> = {}) => ({
+const job = (effectiveFrom: string, extra: Partial<{ companyId: number; plantId: number; departmentId: number; costCenterId: number | null; oumisPostId: number | null; workLocationId: number | null; employeeCode: string }> = {}) => ({
   effectiveFrom: d(effectiveFrom),
   companyId: COMPANY,
   employeeCode: 'TST001',
   plantId: 10,
   departmentId: 20,
   costCenterId: null,
+  oumisPostId: null,
   workLocationId: null as number | null,
   employmentType: 'PERMANENT' as const,
   workforceCategory: 'WHITE_COLLAR' as const,

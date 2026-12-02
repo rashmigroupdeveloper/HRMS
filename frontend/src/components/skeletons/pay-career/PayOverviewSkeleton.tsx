@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils'
 
 // The job details' groups and labels - the same as MyJobDetails (pages/pay-career/components); change both together
 const GROUPS: [title: string, labels: string[]][] = [
-  ['Where', ['Plant', 'Department', 'Work location', 'Region', 'Cost centre']],
+  ['Where', ['Plant', 'Department', 'Work location', 'Region', 'Cost centre', 'OUMIS (working)']],
   ['Role', ['Designation', 'Position', 'Grade', 'Employment type', 'Workforce', 'Joining type']],
   ['People', ['Reports to', 'Functional manager', 'HOD']],
 ]

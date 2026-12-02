@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 457**
+**Total APIs: 460**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -557,6 +557,9 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 455 | `separations.interviews.save` | Employee self-service, including retained own access | Validates snapshot text/choices/rating, unknown codes and submission-required answers |
 | 456 | `separations.interviews.decline` | Employee self-service, including retained own access | Voluntary decline before submission clears draft answers and records actor/time |
 | 457 | `separations.interviews.review` | Exit interviews Edit | Submitted/declined questionnaire only |
+| 458 | `employees.bulkUpdateMis` | Employees: Edit + Approve job & salary changes: Edit | Bulk update Cost Centre & OUMIS working placement across selected employees (keeps legal billing company) |
+| 459 | `payroll.plantReport.get` | Payroll + Salary View (monthly) or Employees + Salary View (active) | Plant-based headcount and total salary breakdown (Working MIS vs Legal Billing + Plant x Billing matrix) |
+| 460 | `payroll.plantReport.export` | Payroll + Salary View (monthly) or Employees + Salary View (active) | Downloadable Excel workbook for plant headcount and total salary |
 
 ---
 
@@ -580,15 +583,17 @@ client, and completed actions retain their ordinary audit behavior.
 
 ### `employees.list`
 - **Sales classification update:** Sales reporting (2026-11-30): optional `salesGroups: (SALES | NON_SALES | NONE)[]`, at most three; NONE is unclassified, not Non-sales. Items include nullable `salesClassification`; the sales facet uses NONE for null. Lists and facets retain Employee View scope.
+- **Cross-company Cost Centre & OUMIS update (2026-12-02):** optional `costCenterIds`, `misCompanyIds`, `misPlantIds`, `misDepartmentIds`; items include `costCenter { id, code, name, company, plant } | null` and `oumis { id, company, plant, department } | null`; `facets` includes `costCenterId`.
 - **HTTP:** `POST /api/rpc/employees/list` · **Code:** `backend/src/modules/employees/`
 - **Access:** Employees: View.
-- **Scope:** only employees inside the caller's Employee · Directory & job View data access - the list, the filter counts and the tiles; PF / ESIC numbers only where Employee · IDs, bank & statutory View covers the employee.
+- **Scope:** employees inside the caller's Employee · Directory & job View data access (`directoryScopeWhere`: legal placement OR destination `oumisPost` / cross-company `costCenter` when `oumisPostId` is unset) - the list, the filter counts and the tiles; PF / ESIC numbers only where Employee · IDs, bank & statutory View covers the legal placement.
 - **Input (optional):**
 
   | Field | Type | Required | Rules |
   |---|---|---|---|
   | `search` | string | no | up to 100 chars; every word must match the code or a part of the name |
-  | `companyIds`, `plantIds`, `workLocationIds`, `departmentIds`, `designationIds`, `gradeIds` | number[] | no | any of these (several values per filter - 2026-11-16; plants 2026-11-18; grades 2026-11-28, the organisation board's grade counts open these people) |
+  | `companyIds`, `plantIds`, `workLocationIds`, `departmentIds`, `costCenterIds`, `designationIds`, `gradeIds` | number[] | no | any of these (several values per filter - 2026-11-16; plants 2026-11-18; grades 2026-11-28; cost centres 2026-12-02) |
+  | `misCompanyIds`, `misPlantIds`, `misDepartmentIds` | number[] | no | filter by working MIS placement (`oumisPost`, falling back to `costCenter` company/plant when unset, then legal placement) |
   | `employmentTypes` | EmploymentType[] | no | any of these |
   | `workforceCategories` | (`WHITE_COLLAR` \| `BLUE_COLLAR`)[] | no | any of these |
   | `joiningTypes` | (`REGULAR` \| `CONSULTANT_INTERN` \| `OVERSEAS`)[] | no | any of these (2026-11-28 - the organisation board's counts open these people) |
@@ -602,9 +607,9 @@ client, and completed actions retain their ordinary audit behavior.
   | `pageSize` | number | no | 1-100, default 25 |
 
 - **Returns:** `{ items: [{ employeeCode, name, status, employmentType, workforceCategory, dateOfJoining, company {id, code, name}, plant {id, plantCode, name}, workLocation {id, name},
-  department {id, name}, designation {id, name}, position {name} | null, costCenter {code, name} | null, reportingManager {employeeCode, name} | null,
+  department {id, name}, designation {id, name}, position {name} | null, costCenter {id, code, name, company {id, code, name}, plant {id, plantCode, name} | null} | null, oumis {id, company {id, code, name}, plant {id, plantCode, name}, department {id, code, name}} | null, reportingManager {employeeCode, name} | null,
   functionalManager {employeeCode, name} | null, pendingNumbers }], total, page, pageSize, summary, facets }`,
-  in the chosen order. `facets` (2026-11-16): for `companyId`, `plantId`, `workLocationId`, `departmentId`, `designationId`,
+  in the chosen order. `facets` (2026-11-16): for `companyId`, `plantId`, `workLocationId`, `departmentId`, `costCenterId` (2026-12-02), `designationId`,
   `gradeId`, `employmentType`, `workforceCategory`, `joiningType` (2026-11-28) - `[{ value, count }]` how many employees each value would show with the other
   filters applied (a filter's own ticks do not shrink its counts; `value: null` = not set, e.g. no department). `summary` (the employees inside the caller's data access, whatever the filters - the page's stat tiles, 2026-11-15): `{ active, onNotice,
   exited, joinedThisMonth, numbersPending }` (`numbersPending`: active employees with PF / ESIC numbers to record).
@@ -625,20 +630,20 @@ client, and completed actions retain their ordinary audit behavior.
   `identityDocuments`, `bankAccounts` are empty and `statutory` null; the answer then says so with
   `personalDetailsHidden`, `idsBankHidden` (and `documentsHidden` for the documents area). Salary and medical as
   below (their areas, also with Employee · Directory & job for someone else's).
-- **Scope:** one's own record; anyone else's: Employee · Directory & job View covering the employee (else `404` "No employee found"); each part (personal, IDs & bank, documents, medical, salary) needs its area covering the employee too.
+- **Scope:** one's own record; anyone else's: Employee · Directory & job View covering legal placement OR destination `oumisPost` / `costCenter` (else `404` "No employee found"); every sensitive part (personal, IDs & bank, documents, medical, salary) and all writes require access over the employee's **legal placement** (`legalView: true` — read-only destination MIS viewers get `legalView: false` with `personalDetailsHidden`, `idsBankHidden`, `documentsHidden`, `salary: null`, `medicalInfo: null`).
 - **Input:**
 
   | Field | Type | Required | Rules |
   |---|---|---|---|
   | `employeeCode` | string | yes | trimmed, upper-cased, 1-30 chars (`" rml001 "` finds `RML001`) |
 
-- **Returns:** the employee - official (`employeeCode`, `joiningType`, `employmentType`, `workforceCategory`,
+- **Returns:** the employee - `legalView: boolean` (true for own record or legal-placement Employee View; false for read-only destination MIS view), official (`employeeCode`, `joiningType`, `employmentType`, `workforceCategory`,
   `dateOfJoining`, `contractEndDate`, `probationEndDate`, `noticeMonthsProbation`, `noticeMonthsConfirmed` (from the
   offer), `confirmationDate`, `dateOfLeaving`, `status`), placement
   (`company {id, code, name}`, `plant {id, plantCode, name}`, `workLocation {id, name, countryCode, address, postalCode, region {name} | null}`
   (the address and region of the location - 2026-11-19), `department`, `designation`, `grade`, `position` (2026-11-19) as
-  `{id, name}`, `costCenter {id, code, name}` or null (2026-11-19), `reportingManager` as `{employeeCode, name}` or null - 2026-11-16,
-  `functionalManager` as `{employeeCode, name}` or null (shown only - 2026-11-19), `hod` - their HOD post (BACKLOG 3e, 2026-11-19: the plant-department they are placed in): `{ postId, company (code), plant {plantCode, name}, department (name), holder {employeeCode, name, since, until | null} | null (nobody heads it now - HR approves; the employee themselves when they head it; `until` a planned end), next {employeeCode, name, from} | null (appointed from a later moment) }`; every employee has one - department required since 2026-11-19), personal (`salutation` (from the offer), names, `fatherName`, `motherName`, `gender`, `dateOfBirth`, `placeOfBirth`, `maritalStatus`, `spouseName`, `marriageDate`,
+  `{id, name}`, `costCenter {id, code, name, company {id, code, name}, plant {id, plantCode, name} | null}` or null (2026-12-02), `oumis {id, company {id, code, name}, plant {id, plantCode, name}, department {id, code, name}}` or null (2026-12-02), `reportingManager` as `{employeeCode, name}` or null - 2026-11-16,
+  `functionalManager` as `{employeeCode, name}` or null (shown only - 2026-11-19), `hod` - their HOD post (`oumisPostId ?? legalPlantDepartmentId`, 2026-12-02): `{ postId, company (code), plant {plantCode, name}, department (name), holder {employeeCode, name, since, until | null} | null (nobody heads it now - HR approves; the employee themselves when they head it; `until` a planned end), next {employeeCode, name, from} | null (appointed from a later moment) }`; every employee has one - department required since 2026-11-19), personal (`salutation` (from the offer), names, `fatherName`, `motherName`, `gender`, `dateOfBirth`, `placeOfBirth`, `maritalStatus`, `spouseName`, `marriageDate`,
   `countryOfOrigin`, `nationality`, `religion`, `category`, `bloodGroup`, `heightCm`, `weightKg`, `identificationMark`,
   `hobbies`, `isPhysicallyDisabled`, `disabilityType`, `disabilityPercent`) and contact (`workEmail`, `personalEmail`, `mobile`, `alternateMobile`);
   `medicalInfo` (the medical information as in `joiningForm.save` + `consentAt`, `consentById`) only for the employee
@@ -669,15 +674,16 @@ client, and completed actions retain their ordinary audit behavior.
 
 ### `employees.export`
 - **Sales classification update:** Sales reporting (2026-11-30): same optional `salesGroups` filter as the list; adds readable Sales classification, Grade and Joining type columns. Filter notes use labels and scoped matching placement names, not JSON or database ids.
+- **Cross-company Cost Centre & OUMIS update (2026-12-02):** supports `costCenterIds`, `misCompanyIds`, `misPlantIds`, `misDepartmentIds` and exports `Cost centre company` + `OUMIS` columns with readable MIS filter notes.
 - **HTTP:** `POST /api/rpc/employees/export` · **Code:** `backend/src/modules/employees/`
 - **Access:** Employees: View.
-- **Scope:** only employees inside the caller's Employee · Directory & job View data access; PF / ESIC numbers only where Employee · IDs, bank & statutory View covers.
-- **Input (optional):** the filters and order of `employees.list` (`search`, `companyIds`, `plantIds`, `workLocationIds`, `departmentIds`,
-  `designationIds`, `gradeIds`, `employmentTypes`, `workforceCategories`, `joiningTypes`, `reportingManagerCode`, `status` (incl. `WORKING`), `numbersPending`, `joinedFrom`,
+- **Scope:** employees inside the caller's Employee · Directory & job View data access (`directoryScopeWhere`); PF / ESIC numbers only where Employee · IDs, bank & statutory View covers legal placement.
+- **Input (optional):** the filters and order of `employees.list` (`search`, `companyIds`, `plantIds`, `workLocationIds`, `departmentIds`, `costCenterIds`,
+  `designationIds`, `gradeIds`, `employmentTypes`, `workforceCategories`, `joiningTypes`, `misCompanyIds`, `misPlantIds`, `misDepartmentIds`, `reportingManagerCode`, `status` (incl. `WORKING`), `numbersPending`, `joinedFrom`,
   `sort`, `direction`) - no paging.
 - **Returns:** a file `employees-YYYY-MM-DD.xlsx` - one row per matching employee (up to 20 000): code, name, status,
   company, plant, work location, department, designation, position, employment type, workforce, date of joining, reporting manager (code and name),
-  functional manager (code and name), cost centre (2026-11-19), the PF / ESIC numbers still to record.
+  functional manager (code and name), cost centre, cost centre company, OUMIS (working plant-department), the PF / ESIC numbers still to record.
 - **What it does:** the directory as an Excel file (old HRMS export, 2026-11-16). The "PF / ESIC numbers to record"
   column only with Employee · IDs, bank & statutory View.
 - **Errors:** `400` invalid input · `403` (see Access).
@@ -735,7 +741,8 @@ client, and completed actions retain their ordinary audit behavior.
   | `designationId` | number | no | |
   | `workLocationId`, `gradeId` | number | no | |
   | `positionId` | number | no | a position (2026-11-19) |
-  | `costCenterId` | number | no | an **active cost centre of the company** (2026-11-19) |
+  | `costCenterId` | number | no | any active group cost centre (cross-company MIS allowed since 2026-12-02; legal billing stays with `companyId`) |
+  | `oumisPlantId`, `oumisDepartmentId` | number | no | paired optional OUMIS working plant + department (active, belonging to the chosen cost centre's company/plant, or `companyId` if no cost centre) |
   | `salutation` | `MR` \| `MS` \| `MRS` \| `DR` | no | |
   | `firstName` | string | yes | 1-100 chars |
   | `middleName`, `lastName` | string | no | 1-100 chars |
@@ -760,10 +767,9 @@ client, and completed actions retain their ordinary audit behavior.
   employee with these core details (IDs, bank, family... are added later). The code is the next of the company's series
   (`ecodePrefix` + `nextEmployeeNumber` as 6 digits, e.g. `RML035385`; a code already used is skipped); the company row
   is locked until the employee is saved, so two people never get the same code. No login is created (as in the old
-  HRMS) - give one with `accounts.create`. The employee's HOD post (BACKLOG 3e, 2026-11-19) is the plant-department they
-  are placed in. The job timeline gets its first entry (`JOINING`, from the date of joining - `employees.jobHistory.list`).
+  HRMS) - give one with `accounts.create`. The employee's HOD post (BACKLOG 3e, updated 2026-12-02) is `oumisPostId` when OUMIS is set, otherwise the legal plant-department they are placed in. The job timeline gets its first entry (`JOINING`, from the date of joining - `employees.jobHistory.list`).
 - **Errors:** `400` invalid input, a date rule, a plant that is not an active plant of the company, a department that does
-  not run at the plant, a cost centre of another company or retired, the company has no code series yet ("set its next
+  not run at the plant, a retired cost centre, mismatched/retired OUMIS plant-department, the company has no code series yet ("set its next
   employee number on the Organization page"), or the reporting / functional manager is unknown / has left · `409 CONFLICT`
   work e-mail already used, or an unknown master id. Â· `400` "<master> X is no longer in use - choose one that is" - a retired company, department, work location, designation, grade or position chosen anew (one the employee already has is kept - 2026-11-23)
 
@@ -774,7 +780,7 @@ client, and completed actions retain their ordinary audit behavior.
 - **Scope:** Edit covering the employee (job details: also Approve job & salary changes Edit there - D7) (outside the caller's Employee · Directory & job View data access `404`, View only `403`) and, for a move, covering the new plant / department (`403`).
 - **Input:** `employeeCode` (required - which employee) plus any field of `create` except `companyId`, and
   `confirmationDate` (Date), `alternateMobile` (string). Only the fields sent change; `null` clears an optional one
-  (`salutation`, `middleName`, `lastName`, `workLocationId`, `gradeId`, `positionId`, `costCenterId`, `contractEndDate`,
+  (`salutation`, `middleName`, `lastName`, `workLocationId`, `gradeId`, `positionId`, `costCenterId`, paired `oumisPlantId`/`oumisDepartmentId`, `contractEndDate`,
   `probationEndDate`, `confirmationDate`, `alternateMobile`, `personalEmail`, `workEmail`, `reportingManagerCode`,
   `functionalManagerCode`).
 - **Returns:** `{ employeeCode }`
@@ -783,11 +789,11 @@ client, and completed actions retain their ordinary audit behavior.
   a move to another plant needs a department running there) must be a plant of the
   employee's company - a newly chosen one active - and the department must run at the plant as it will be (a newly chosen plant or department: not retired there); the reporting manager must not have left, not be the employee
   and not report (directly or further up) to the employee - no loops. The company, code and status do not change here
-  (a transfer and joining / leaving are their own processes). A move to another plant / department gives the employee
-  that place's HOD post (2026-11-19). A newly chosen cost centre must be an active one of the employee's company; the
+  (a transfer and joining / leaving are their own processes). A move to another legal or OUMIS plant / department updates
+  the employee's HOD post (`oumisPostId ?? legalPlantDepartmentId`, 2026-12-02). A newly chosen cost centre may be any active group cost centre (cross-company allowed, OUMIS must match its company/plant); the
   functional manager must not have left nor be the employee (no loop check - it gives no rights). **Job details
   through approval (D7, 2026-11-20):** changing the plant, department, work location, designation, grade, position, cost
-  centre, managers, employment type or workforce here needs **Approve job & salary changes: Edit** covering the employee
+  centre, OUMIS, managers, employment type or workforce here needs **Approve job & salary changes: Edit** covering the employee
   (and where a move goes) - else `403` "ask for a job change instead" (`jobChanges.create`); names, dates and contacts need
   only Employees: Edit. **A correction, not a
   change from a day on (2026-11-19):** the job timeline's entry in force takes the corrected details (no new entry - that
@@ -796,6 +802,15 @@ client, and completed actions retain their ordinary audit behavior.
 - **Errors:** `400` invalid input, a date rule, a plant / department rule, a cost-centre rule, a reporting / functional
   manager rule, or a date of joining on / after the first job change · `404 NOT_FOUND` unknown employee ·
   `409 CONFLICT` work e-mail already used, or an unknown master id. Â· `400` "<master> X is no longer in use - choose one that is" - a retired company, department, work location, designation, grade or position chosen anew (one the employee already has is kept - 2026-11-23)
+
+### `employees.bulkUpdateMis`
+- **HTTP:** `POST /api/rpc/employees/bulkUpdateMis` · **Code:** `backend/src/modules/employees/`
+- **Access:** Employees: Edit + Approve job & salary changes: Edit (D7).
+- **Scope:** every employee in `employeeCodes` inside the caller's legal Employees View/Edit and Approve job & salary changes Edit data access (outside View = `404`, View-only or missing `JOB_CHANGE_APPROVAL` = `403`).
+- **Input:** `{ employeeCodes (1-500), costCenterId? (id | null), oumisPlantId? (id | null), oumisDepartmentId? (id | null) }` (paired OUMIS plant + department, at least Cost Centre or OUMIS supplied).
+- **Returns:** `{ updated, skippedUnchanged, employeeCodes }`.
+- **What it does:** atomically updates Cost Centre and/or OUMIS working placement on selected legal employees inside one transaction while keeping legal company, employee code, PF/statutory, and payroll billing untouched; recalculates `hodPostId` via `hodPostOf` (`oumisPostId ?? legalPlantDepartmentId`) and corrects the current job-timeline entry.
+- **Errors:** `400` retired cost centre, mismatched/inactive OUMIS against resultant cost centre or legal company · `403` missing Edit / D7 approval access · `404` unknown or out-of-scope employee.
 
 ### `employees.updateStatutoryNumbers`
 - **HTTP:** `POST /api/rpc/employees/updateStatutoryNumbers` · **Code:** `backend/src/modules/employees/`
@@ -1000,7 +1015,7 @@ client, and completed actions retain their ordinary audit behavior.
   enteredBy {employeeCode, name} | null, details, changed }]`, latest first. `kind`: `JOINING` | `PROMOTION` | `TRANSFER` |
   `COMPANY_TRANSFER` | `REDESIGNATION` | `MANAGER_CHANGE` | `OTHER`. `company` / `employeeCode`: in force from that day (a
   company transfer changes both). `details`: the whole picture from that day, as shown - `plantId` ("code · name"),
-  `departmentId`, `workLocationId`, `designationId`, `gradeId`, `positionId`, `costCenterId` ("code · name"),
+  `departmentId`, `workLocationId`, `designationId`, `gradeId`, `positionId`, `costCenterId` ("code · name"), `oumisPostId` ("company · plantCode · department", 2026-12-02),
   `reportingManagerId` / `functionalManagerId` ("name (code)"), `employmentType`, `workforceCategory` (codes) - each a string
   or null. `changed`: which of those differ from the entry before (empty for the first). `jobChangeRequestId`: the approved
   job change that wrote it (`jobChanges.get`).
@@ -1023,6 +1038,7 @@ client, and completed actions retain their ordinary audit behavior.
 ### `employees.imports.template`
 - **Sales classification update:** Sales reporting (2026-11-30): adds Sales classification dropdown (Sales / Non-sales), required for new rows. Empty cells on existing rows keep the saved value.
 - **IDs, PF/ESIC & bank update (2026-11-30):** adds 11 optional columns (`Aadhaar number`, `PAN`, `UAN`, `PF member number`, `ESIC IP number`, `Bank name`, `Bank branch`, `IFSC`, `Account holder name`, `Salary account number`, `Account type` dropdown `Savings | Current`), marked as text cells where numbers/codes can carry leading zeros, with merge & access notes on **How to fill**.
+- **OUMIS & cross-company Cost Centre update (2026-12-02):** adds optional `OUMIS plant code` and `OUMIS department` text columns and notes `COMPANY:CODE` cost-centre syntax on **How to fill**.
 - **HTTP:** `POST /api/rpc/employees/imports/template` · **Code:** `backend/src/modules/employees/imports/`
 - **Access:** Employees: Edit.
 - **Scope:** not limited by data access (the template lists the active masters).
@@ -1045,7 +1061,7 @@ client, and completed actions retain their ordinary audit behavior.
   `employeeCode` is the code in the file (null = the next of the series), after saving the code given; `action` `ADD` /
   `UPDATE`; `hasSensitive` indicates IDs/PF/ESIC/bank columns present on the row; `importId` the history entry (a saved file, or a file with errors - `employees.imports.errorReport`).
 - **Job details (D7, 2026-11-20):** a row changing an existing employee's job details (plant, department, work location,
-  designation, grade, position, cost centre, managers, employment type, workforce) needs Approve job & salary changes: Edit
+  designation, grade, position, cost centre, OUMIS, managers, employment type, workforce) needs Approve job & salary changes: Edit
   for them - else the row is in error ("change through approval"). A code the employee had before a company transfer names
   them (never a new employee).
 - **What it does:** reads the first sheet (headers as in the template; up to 2000 rows). **A row whose employee code is
@@ -1056,14 +1072,13 @@ client, and completed actions retain their ordinary audit behavior.
   plants; the **Department** column - required for a new employee, 2026-11-19 - must run at the plant and not be retired there, when the row chooses either anew), fixed values by their label or
   code, dates as date cells or text like 25-03-2024; plus across the file and the database - an employee code or work
   code on two rows, a work e-mail used by another employee or on two rows, a reporting manager who is not an employee nor another row, has left, is the
-  employee, or makes a loop with other rows; the **Cost centre** column by code or name among the row's company's active cost
-  centres, and a **Functional manager code** that is not an employee nor another row, has left, or is the employee
+  employee, or makes a loop with other rows; the **Cost centre** column resolves any active group cost centre (`COMPANY:CODE` or unambiguous bare code across companies, 2026-12-02) alongside optional **OUMIS plant code** / **OUMIS department** validated against the cost centre's company/plant, and a **Functional manager code** that is not an employee nor another row, has left, or is the employee
   (2026-11-19). With `save: true` and no row in error, all rows are saved in one
   transaction (all or none): new `ACTIVE` employees keeping the code given (an empty one takes the next of the company's
   series) and the updates, then the reporting and functional managers (a manager may be a later row; a loop is refused - checked again against the saved data once every row is in, so a loop through a manager's saved manager, or a manager row who has left, refuses the whole file, 2026-11-23).
   A new employee's job timeline starts with its joining entry; an update is a correction of the entry in force (as
   `employees.update`). No logins are
-  created (as in the old HRMS). Each employee's HOD post is the plant-department the row places them in (2026-11-19). Every saved file and every file with errors is kept in the history
+  created (as in the old HRMS). Each employee's HOD post follows `oumisPostId ?? legalPlantDepartmentId` (2026-12-02). Every saved file and every file with errors is kept in the history
   (`employees.imports.history`).
 - **Since 2026-11-23 (the review):** masters match by name or code after trim, case and spaces only (punctuation counts) - an unknown one is reported, several matches ask for the code; a retired master / plant / cost centre chosen anew is refused ("is retired - choose one in use"), one the employee has is kept; padded codes keep their zeros (a 000-formatted 7 reads "007"); a former employee code is read as the employee's code now, and two rows naming one employee by a former and the current code are both refused; rich-text and hyperlink cells read as their text.
 - **Errors:** `400` not an Excel file, a required column missing, no rows or more than 2000 · `403` (see Access).
@@ -1129,9 +1144,9 @@ client, and completed actions retain their ordinary audit behavior.
 ### `employees.hods.list`
 - **HTTP:** `POST /api/rpc/employees/hods/list` · **Code:** `backend/src/modules/employees/hods/`
 - **Access:** HOD appointments: View.
-- **Scope:** only the places inside the caller's HOD appointments View data access (an HOD is listed when one of their places is); `employees` counts only employees inside it.
+- **Scope:** only the places inside the caller's HOD appointments View data access (an HOD is listed when one of their places is); `employees` counts non-exited employees whose directory/MIS placement (`directoryScopeWhere`) matches that access, including cross-company OUMIS workers headed by the post.
 - **Input:** none
-- **Returns:** `[{ employeeCode, name, hasLeft, leavingOn | null, places: [{ id, isActive, label, company {id, code, name}, plant {id, plantCode, name}, department {id, code, name}, appointmentId, status, startsAt, endsAt | null, employees, canChange }] }]` -
+- **Returns:** `[{ employeeCode, name, hasLeft, leavingOn | null, currentPlant {id, plantCode, name, company {id, code}}, places: [{ id, isActive, label, company {id, code, name}, plant {id, plantCode, name}, department {id, code, name}, appointmentId, status, startsAt, endsAt | null, employees, canChange }] }]` -
   by name; `places` the ones they head now (`status` `CURRENT`, `endsAt` a planned end or null) or will head (`UPCOMING`,
   from `startsAt`), "RML · 1101 RML HQ · Maintenance"; `employees` how many employees who have not left have the place as
   their HOD post; `canChange` the caller's Edit covers it; `leavingOn` their leaving day when known (not for one who left -
@@ -1144,7 +1159,7 @@ client, and completed actions retain their ordinary audit behavior.
 ### `employees.hods.places`
 - **HTTP:** `POST /api/rpc/employees/hods/places` · **Code:** `backend/src/modules/employees/hods/`
 - **Access:** HOD appointments: View.
-- **Scope:** only the places inside the caller's HOD appointments View data access; `employees` counts only employees inside it.
+- **Scope:** only the places inside the caller's HOD appointments View data access; `employees` counts non-exited employees whose directory/MIS placement (`directoryScopeWhere`) matches that access, including cross-company OUMIS workers headed by the post.
 - **Input:** none
 - **Returns:** `[{ id, isActive, label, company {id, code, name}, plant {id, plantCode, name}, department {id, code, name}, hod {employeeCode, name, since, until | null} | null, next {employeeCode, name, from} | null, employees, canChange }]` -
   by company, plant and department; active places, and retired ones someone still heads, will head or has. `hod` who
@@ -1222,7 +1237,7 @@ client, and completed actions retain their ordinary audit behavior.
 - **Access:** any logged-in employee (an HOD needs no role for it).
 - **Scope:** not limited by data access - the HOD relationship: the employees whose HOD post is a place the caller heads now, never the caller (CLAUDE.md section 8, rule 7).
 - **Input:** none
-- **Returns:** `{ posts: [place + since + until | null + employees], employees: [{ employeeCode, name, status, postId, employmentType, dateOfJoining, workEmail, company (code), plant {plantCode, name}, workLocation, department, designation, reportingManager {employeeCode, name} | null }] }` -
+- **Returns:** `{ posts: [place + since + until | null + employees], employees: [{ employeeCode, name, status, postId, employmentType, dateOfJoining, workEmail, legalCompany, company (working code), plant {plantCode, name}, workLocation, department (working name), costCenter {code, name, company} | null, designation, reportingManager {employeeCode, name} | null }] }` -
   employees who have not left, by code; empty lists when the caller heads no place now (an upcoming appointment gives
   nothing until it starts - 2026-11-19).
 - **What it does:** "My department" (H2): the HOD's read-only view of their employees' directory & job details (their
@@ -1232,12 +1247,13 @@ client, and completed actions retain their ordinary audit behavior.
 ### `employees.organisationBoard`
 - **Sales classification update:** Sales reporting (2026-11-30): optional `salesGroup: SALES | NON_SALES | NONE` filters headcount, classifications and month movement counts inside the same scope. Counts include `salesClassification: { SALES, NON_SALES, NONE }`; every person belongs to exactly one. NONE means not classified.
 - **Demographic bands update (2026-11-30):** Working-headcount counts now include `tenure` (`LT_1Y`, `Y1_3`, `Y3_5`, `Y5_10`, `Y10_PLUS` from `dateOfJoining`) for all workforce viewers and `ageBand` (`UNDER_25`, `A25_34`, `A35_44`, `A45_54`, `A55_PLUS`, `NONE` from `dateOfBirth`) gated behind `EMPLOYEE_PERSONAL_DETAILS` + `EMPLOYEES` View identically to `gender`.
+- **MIS vs LEGAL basis update (2026-12-02):** optional `basis?: 'MIS' | 'LEGAL'` (default `'MIS'`). In `'MIS'` mode, Employees Directory viewers group and count by working MIS placement (`oumisPost`, else `costCenter` company/plant when unset, else legal placement; cross-company cost centre without OUMIS renders a synthetic `NO-OUMIS` department slice under its cost centre company). In `'LEGAL'` mode, or for Payroll-scoped viewers, counts follow legal billing placement (`companyId`, `plantId`, `departmentId`). `scope: 'DEPARTMENT'` uses current HOD appointments (`hodPostId`, which follows OUMIS when set).
 - **HTTP:** `POST /api/rpc/employees/organisationBoard` · **Code:** `backend/src/modules/employees/organisation/`
 - **Access:** any logged-in employee. What comes back follows the active role: Employee · Directory & job View, Payroll View (whole companies only), a Super Admin, or the places the caller heads now. A role with none of these gets an empty board.
-- **Scope:** company cards when `scopeOf` Employee directory & job View, or `wholeCompanyScopeOf` Payroll View, covers at least one whole company (a Super Admin: every company). Opening a company (`companyId`) returns that company's departments inside the same access; a company outside it is not found. With no whole company, department cards for the places those rows cover. An HOD with no such rows gets the places they head now, excluding themselves (the HOD relationship, section 8 rule 7). `level: NONE` reveals no company. Gender and age band count only where the active role's Employee · Personal details View covers every person of the row as well as Employee directory View (seesPart's rule, by place); otherwise that row's `gender` and `ageBand` are `null` - never a partial count - and with no Personal details View anywhere neither breakdown appears at all (`dateOfBirth` is not queried); the HOD relationship alone gives neither. `scope: DEPARTMENT` restricts both counts and export to current HOD posts and excludes the caller even when a broad
+- **Scope:** company cards when `directoryScopeWhere` / `scopeOf` Employee directory & job View, or `wholeCompanyScopeOf` Payroll View, covers at least one whole company (a Super Admin: every company). Opening a company (`companyId`) returns that company's departments inside the same access; a company outside it is not found. With no whole company, department cards for the places those rows cover. An HOD with no such rows gets the places they head now, excluding themselves (the HOD relationship, section 8 rule 7). `level: NONE` reveals no company. Gender and age band count only where the active role's Employee · Personal details View + Employee View cover every person's **legal placement** (`seesPersonal` by `row.companyId, row.plantId, row.departmentId`); otherwise any slice containing a cross-company MIS or uncovered person returns `gender: null` and `ageBand: null` - never a partial count - and with no Personal details View anywhere neither breakdown appears at all (`dateOfBirth` is not queried); the HOD relationship alone gives neither. `scope: DEPARTMENT` restricts both counts and export to current HOD posts and excludes the caller even when a broad
   role is active; a requested company without a held post is NOT_FOUND. `view: DEPARTMENTS` lists all permitted
   departmental slices without widening any grant. Counts only — no names, employee codes, birth dates or salary.
-- **Input:** strict object `{ companyId?: positive integer, scope?: 'ROLE' | 'DEPARTMENT', view?: 'AUTO' | 'DEPARTMENTS', salesGroup?: 'SALES' | 'NON_SALES' | 'NONE' }`.
+- **Input:** strict object `{ companyId?: positive integer, scope?: 'ROLE' | 'DEPARTMENT', basis?: 'MIS' | 'LEGAL', view?: 'AUTO' | 'DEPARTMENTS', salesGroup?: 'SALES' | 'NON_SALES' | 'NONE' }`.
   Omitted scope = ROLE, omitted view = AUTO. `companyId` drills into an authorized company; `scope: DEPARTMENT`
   uses only current HOD appointments and excludes the caller, regardless of active role. `view: DEPARTMENTS` with
   no company lists every authorized departmental slice, including partial companies alongside whole ones.
@@ -1253,7 +1269,7 @@ client, and completed actions retain their ordinary audit behavior.
 - **Scope:** exactly the board `employees.organisationBoard` returns this caller for the same input - built from it, so the same data access, the same `404` for a company outside it. `scope: DEPARTMENT` restricts both counts and export to current HOD posts and excludes the caller even when a broad
   role is active; a requested company without a held post is NOT_FOUND. `view: DEPARTMENTS` lists all permitted
   departmental slices without widening any grant. Counts only — no names, employee codes or salary.
-- **Input:** the same strict `companyId`, `scope`, `view` and `salesGroup` object as `employees.organisationBoard`.
+- **Input:** the same strict `companyId`, `scope`, `basis`, `view` and `salesGroup` object as `employees.organisationBoard`.
 - **Returns:** a file `organisation.xlsx` (companies) or `organisation-<company code>.xlsx` (one company's departments): one row per company / department (code, name, plant for departments), working now, active, on notice, joined and left this month (the period in the heading), then one column per employment type, workforce, joining type and sales classification value, then one per value of each of the board's `breakdowns` including tenure and permitted gender / age bands ("not shown" on a row the role does not cover for personal details), and a Total row.
 - **What it does:** the organisation board as Excel (2026-11-28), for review and printing.
 - **Errors:** `401`; `403` when the role covers no company or department and the caller heads none; `404` / `400` as `employees.organisationBoard`.
@@ -4146,7 +4162,8 @@ salary figures). One open change per employee at a time (waiting for approval, o
   | `companyId` | number | for `COMPANY_TRANSFER` | another active company with a code series; then `plantId` and `departmentId` are required |
   | `plantId`, `departmentId` | number | no | a plant of the (new) company - a newly chosen one active; the department runs there |
   | `workLocationId`, `designationId`, `gradeId`, `positionId` | number \| null | no | `null` clears |
-  | `costCenterId` | number \| null | no | an active cost centre of the (new) company - on a company transfer always checked against the new company, also when it is the employee's present one (2026-11-23); a company transfer without one clears it |
+  | `costCenterId` | number \| null | no | any active group cost centre (cross-company MIS allowed since 2026-12-02); if omitted on a `COMPANY_TRANSFER`, the old company's cost centre is cleared automatically |
+  | `oumisPlantId`, `oumisDepartmentId` | number \| null | no | paired optional OUMIS working plant + department (`null, null` clears); active and matching the resulting cost centre's company/plant (or the legal company if no cost centre) |
   | `reportingManagerCode` | string \| null | no | an employee who has not left, not the employee, no loop |
   | `functionalManagerCode` | string \| null | no | an employee who has not left, not the employee |
   | `employmentType`, `workforceCategory` | enum | no | |
@@ -4519,7 +4536,7 @@ leave year is the calendar year.
 - **Report presentation (2026-11-30):** filter notes now use readable statuses, dates, scope and selected placement names/codes instead of serialized request JSON. Existing access, row scope, columns and limits are retained.
 - **HTTP:** `POST /api/rpc/employees/exportDirectory` · **Code:** `backend/src/modules/employees/`
 - **Access:** Logged in; exporting everyone (no `group`) needs Employees: View.
-- **Scope:** An export holds only what the viewer's access covers (the user, 2026-11-24 - the directory page itself stays open to all): TEAM uses the reporting relationship; DEPARTMENT the actual HOD relationship; everyone (no `group`) only the employees the viewer's **Employees View data access** covers (`scopeOf` -> `scopeWhere`). Only basic work fields, never HR-only personal/identity/bank/salary fields.
+- **Scope:** An export holds only what the viewer's access covers (the user, 2026-11-24 - the directory page itself stays open to all): TEAM uses the reporting relationship; DEPARTMENT the actual HOD relationship (`hodPostId`, which follows OUMIS when set); everyone (no `group`) the employees the viewer's **Employees View data access** covers (`directoryScopeWhere`: legal placement OR destination `oumisPost` / cross-company `costCenter` when `oumisPostId` is unset). Only basic work fields, never HR-only personal/identity/bank/salary fields.
 - **Input:** Same optional input as `employees.directory`: group TEAM/DEPARTMENT (omitted everyone), search up to 100 characters, companyIds up to 100, plantIds up to 200, departmentIds up to 100; no pagination fields.
 - **Returns:** Excel File with report data and Review notes. All matching currently working colleagues inside that scope, maximum 20,000; code, name, designation, company, plant, department, location, work email, manager and joined date. Above limit returns BAD_REQUEST asking for narrower filters, never a partial workbook.
 - **What it does:** generates a review/print workbook through the existing authorized service readers and shared report writer; exporting has no write or approval side effects.
@@ -4855,7 +4872,7 @@ Salary View rules. The three fields do not snapshot component labels, taxability
   Salary figures need Salary View over the whole company as for `payroll.people.list`.
 - **Input:** `{ runId: positive int, personId: positive int }`; strict.
 - **Returns:** `{ id, employeeCode, name, salaryHidden, segments: [{ id, fromDate, toDate, days, employmentType,
-  workforceCategory, plant, department, costCenter | null, hasSalary, salary: { annualCtc, currency, effectiveFrom,
+  workforceCategory, plant, department, costCenter { id, code, name, company } | null, oumisPost { id, plant, department } | null, hasSalary, salary: { annualCtc, currency, effectiveFrom,
   reason, monthlyGross, lines: [{ component: { id, name, code, kind }, monthlyAmount }] } | null, employeeSalaryId |
   null }], days: [{ date, firstHalf, secondHalf ('PAID' | 'UNPAID' | 'UNCLEAR'), firstStatus, secondStatus (what
   attendance said; null = attendance had no day), firstLeaveCode, secondLeaveCode }] | null, dayTotals: { paidDays,
@@ -5159,38 +5176,6 @@ The deductions themselves are worked out by `payroll.calculation.compute` and re
 - **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST.
 
 ### `payroll.statutory.saveDueDate`
-- **HTTP:** `POST /api/rpc/payroll/statutory/saveDueDate` · **Code:** `backend/src/modules/payroll/statutory/`
-- **Access:** as `payroll.statutory.saveRate`.
-- **Scope:** as `payroll.statutory.saveRate` (one list for the group).
-- **Input:** `{ id?: positive int (a change), scheme: 'PF' | 'ESIC' | 'PROFESSIONAL_TAX' | 'LWF', stateCode: 2 letters (professional
-  tax and LWF) | null (PF and ESIC), effectiveFrom: a day, day: 1-31, reference: string 3-300 }`; strict.
-- **Returns:** `{ id }`.
-- **Does:** stage 6 slice 3 (approved 2026-11-28): when a scheme's deposit of a pay month is due - on `day` of the month after
-  the pay month (a day past that month's end = its last day), from `effectiveFrom` (the row in force on the pay month's first
-  day counts). Nothing is written in code: a month with no row in force shows "no due date set". Recorded in the change
-  history.
-- **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST (a State given for PF / ESIC or missing for professional tax / LWF),
-  CONFLICT the same scheme and State from that day already, NOT_FOUND (a change of a row that is gone).
-
-### `payroll.statutory.deleteDueDate`
-- **HTTP:** `POST /api/rpc/payroll/statutory/deleteDueDate` · **Code:** `backend/src/modules/payroll/statutory/`
-- **Access:** as `payroll.statutory.saveRate`.
-- **Scope:** as `payroll.statutory.saveRate`.
-- **Input:** `{ id: positive int }`; strict.
-- **Returns:** `{ id }`.
-- **Does:** removes a due date (kept in the change history).
-- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND.
-
-## Payroll — Stage 5, approval and finalising (2026-11-27)
-
-A draft run is sent for approval as a request about its whole company (kind `PAY_RUN`, feature `PAYROLL`) through the one
-approval service; deciding and withdrawing are `approvals.decide` / `approvals.cancel`. Approved = `FINALISED` (never
-changes); rejected, withdrawn or expired = `DRAFT` again.
-
-### `payroll.send`
-- **HTTP:** `POST /api/rpc/payroll/send` · **Code:** `backend/src/modules/payroll/`
-- **Access:** Payroll WRITE on the active role, plus `assertWholeSlice` for the run's company.
-- **Scope:** run found with whole-company Payroll scope (outside = NOT_FOUND); whole-company View only = FORBIDDEN. Its
   approvers are worked out by the approval service: holders of the pay-run chain's roles with one data-access row covering
   the whole company - never the sender.
 - **Input:** `{ runId: positive int }`; strict.
@@ -5252,7 +5237,7 @@ company transfer. The register can be downloaded before the run is final, marked
   whole company (FORBIDDEN otherwise - a register without its amounts is not given).
 - **Input:** `{ runId: positive int, salesGroup?: SALES | NON_SALES | NONE }`; strict.
 - **Returns:** an Excel file `salary-register-<company>-<yyyy-mm>[-DRAFT].xlsx`: sheet "Register" (one row per person in
-  code order: code, name, department, plant, cost centre, work location, days paid / unpaid, each earning, earned gross,
+  code order: code, name, department, plant, cost centre, cost centre company, OUMIS, work location, days paid / unpaid, each earning, earned gross,
   each deduction, total deductions, net pay, each employer contribution, employer total, pay status - the arrears of earlier
   months, stage 7, in a "<component> - arrears" column of their own, the months added up), sheet "Totals" (each component:
   kind, people, amount) and the review notes. A run not FINALISED: sheets "DRAFT Register" / "DRAFT Totals",
@@ -5277,6 +5262,23 @@ company transfer. The register can be downloaded before the run is final, marked
 - **Input:** `{ id: positive int }` (the payslip); strict.
 - **Returns:** the stored PDF `Payslip <Mon yyyy> <code>.pdf`.
 - **Errors:** UNAUTHORIZED; NOT_FOUND.
+
+### `payroll.plantReport.get`
+- **HTTP:** `POST /api/rpc/payroll/plantReport/get` · **Code:** `backend/src/modules/payroll/plant-report/`
+- **Access:** `source: 'PAYROLL'` requires Payroll: View + whole-company Salary: View; `source: 'ACTIVE'` requires Employees: View + Salary: View.
+- **Scope:** for `PAYROLL`, regular computed runs within `wholeCompanyScopeOf(viewer, 'PAYROLL', 'READ')` where `seesSalaries` covers the company (runs missing `SALARY: READ` are excluded and listed in `excludedSalaryCompanies`, or `FORBIDDEN` if an explicit `runId` / all companies lack salary access); for `ACTIVE`, working employees strictly intersecting `scopeOf(viewer, 'EMPLOYEES', 'READ')` AND `scopeOf(viewer, 'SALARY', 'READ')` on legal placement.
+- **Input:** `{ source?: 'PAYROLL' | 'ACTIVE', basis?: 'MIS' | 'LEGAL', payMonth?, runId?, companyId?, salesGroup? }` (strict).
+- **Returns:** `{ source, basis, selectedMonth, hasDraftRuns, uncomputedRunsCount, excludedSalaryCompanies, availableMonths, companies, runs, plants: [{ plantId, plantCode, plantName, companyId, companyCode, companyName, headcount, primaryCount, secondaryCount, paidDays, earnedGross, deductions, netPay, employerContributions, totalCost, monthlyGross, annualCtc, currency, mixedCurrency, billingMix }], matrix: [{ workingPlantId, workingPlantCode, workingPlantName, workingCompanyId, workingCompanyCode, legalCompanyId, legalCompanyCode, legalCompanyName, isCrossCompany, headcount, ... }], totals }`.
+- **What it does:** aggregates headcount and total salary per plant (grouped by working MIS/OUMIS plant or legal billing plant) along with a Working Plant × Legal Billing Company breakdown.
+- **Errors:** `400`, `401`, `403 FORBIDDEN` without required Salary/Payroll/Employees access, `404` unknown/out-of-scope runId, `409 CONFLICT` unverified classifications.
+
+### `payroll.plantReport.export`
+- **HTTP:** `POST /api/rpc/payroll/plantReport/export` · **Code:** `backend/src/modules/payroll/plant-report/`
+- **Access:** same as `payroll.plantReport.get`.
+- **Scope:** identical authorization and row aggregation rules as `payroll.plantReport.get`.
+- **Input:** same strict schema as `payroll.plantReport.get`.
+- **Returns:** Excel workbook `plant-headcount-salary-<source>-<basis>-<period>[-DRAFT].xlsx` with `By Working Plant (MIS)` / `By Billing Plant (Legal)` summary, `Plant x Billing Matrix`, and `Review notes`.
+- **Errors:** same as `payroll.plantReport.get`.
 
 ## Payroll stage 6 slice 2 — salary payments (2026-11-28)
 
@@ -5796,7 +5798,7 @@ employee or login is provisioned by these APIs. Temporary-password sessions are 
 - **Scope:** revised by the user, 2026-11-30: exactly `employees.organisationBoard` for the caller's active-role
   Employee directory / whole-company Payroll scope and current HOD relationship. Master capability grants no
   installation-wide workforce access. No applicable role/appointment = `level: NONE`. No salary or employee records.
-- **Input:** reuses `employees.organisationBoard`'s strict schema: optional `companyId`, `scope`, `view` and `salesGroup`.
+- **Input:** reuses `employees.organisationBoard`'s strict schema: optional `companyId`, `scope`, `basis`, `view` and `salesGroup`.
 - **Returns:** exactly the scoped organisation board, including permitted tenure, grade, designation, gender and age-band breakdowns
   (gender and age bands require Directory + Personal details access over every counted person of the row).
 - **What it does:** company's department drill-down and classifications within existing workforce permissions. The
@@ -5903,7 +5905,7 @@ permission is implied. The movement export adds the readable current classificat
 - **Access:** Authenticated, including retained own access.
 - **Scope:** Known case: own employee, scoped EXIT_MANAGEMENT View, linked approval participant, or configured clearance role with EXIT_CLEARANCE View covering the subject. No private feedback answers or salary figures.
 - **Input:** {id:caseId}|{approvalRequestId} (separation, waiver or clearance link).
-- **Returns:** case facts; phase; clearance/feedback metadata; scoped actor capabilities; HR closure and F&F status (no amounts); run link only with whole-company Payroll View.
+- **Returns:** case facts; phase; clearance/feedback metadata; scoped actor capabilities (including whether each approval review, documents, letter issuance and HR finalisation can be opened/performed); HR closure and F&F status (no amounts); run link only with whole-company Payroll View.
 - **Behaviour:** Keeps separation state, clearance, HR closure and settlement/payment statuses distinct. No private answers, HR interview notes or bank data
 - **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
 
@@ -6530,7 +6532,7 @@ Resignation/separation approval, clearance and post-clearance HR closure are dis
 - **Scope:** Non-self, active configured stage role plus EXIT_CLEARANCE Edit covering the subject. Subject advisory lock serializes custody and signatures; prior stages must be assessed.
 - **Input:** {id:caseId,assignmentId,note:string10..2000,proposedAmount:number0..999999999|null,currency:3-uppercase|null}; amount/currency together.
 - **Returns:** refreshed clearance.
-- **Behaviour:** Only actual outstanding returnable custody for this employee can be referred by its IT/Admin stage owner. Records proposed assessment; does not deduct pay.
+- **Behaviour:** Only actual recorded missing or returned-damaged custody for this employee can be referred by its IT/Admin stage owner; equipment still in normal use is not silently labelled lost. Records proposed assessment; does not deduct pay.
 - **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
 
 ### `separations.resolveFinance`

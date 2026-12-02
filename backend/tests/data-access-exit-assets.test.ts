@@ -52,7 +52,7 @@ describe('exit phases, custody integrity and private feedback',()=>{
  })
  it('keeps approvals, ordered clearance and payroll handoff distinct; feedback drafts stay private',async()=>{
   const p=await person(),self=userWith(p,[]),a=await asset();await assetsService.issue(itOwner,{id:a.id,employeeCode:p.employeeCode})
-  const r=await terminate(p);expect(r.state).toBe('APPROVED');expect(r.phase).toBe('CLEARANCE');expect(r.finalisedAt).toBeNull()
+  const r=await terminate(p);expect(r.state).toBe('APPROVED');expect(r.phase).toBe('CLEARANCE');expect(r.finalisedAt).toBeNull();expect((await exits.getCase(self,r.id)).clearances.some(c=>c.canOpenReview)).toBe(false);expect((await exits.clearance(finance,r.id)).canResolveFinance).toBe(false)
   expect(await prisma.employee.findUnique({where:{id:p.id},select:{status:true,dateOfLeaving:true}})).toMatchObject({status:'ON_NOTICE',dateOfLeaving:r.approvedLwd})
   expect(r.clearances.find(c=>c.stage==='ADMIN')?.approvalRequestId).toBeNull()
   await expect(sign(r.id,'IT',itOwner)).rejects.toThrow('equipment')
@@ -65,6 +65,7 @@ describe('exit phases, custody integrity and private feedback',()=>{
   expect((await interviews.get(reviewer,r.id)).answers.REASON).toContain('new role')
   await expect(interviews.saveResponse(self,{id:r.id,answers:{REASON:'Changed'},submit:false})).rejects.toMatchObject({code:'CONFLICT'})
   const custody=(await exits.clearance(itOwner,r.id)).items[0]!
+  await assetsService.recordReturn(itOwner,{id:custody.assignmentId,condition:'MISSING',note:'Equipment was not received after the documented recovery request'})
   await exits.referAsset(itOwner,{id:r.id,assignmentId:custody.assignmentId,note:'Equipment is missing; referred for a documented recovery decision',proposedAmount:300,currency:'AED'})
   await sign(r.id,'IT',itOwner);await sign(r.id,'ADMIN',admin)
   await expect(sign(r.id,'FINANCE',finance)).rejects.toThrow('Resolve each')

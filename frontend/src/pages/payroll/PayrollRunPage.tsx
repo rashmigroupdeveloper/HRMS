@@ -106,7 +106,14 @@ export function PayrollRunPage() {
                 </Button>
               )}
               {/* stage 6: the register - once the pay is worked out, for those who see the salaries */}
-              {r.computedAt && r.classificationsVerified && !r.salaryHidden && <RegisterButton runId={id} final={r.status === 'FINALISED'} />}
+              {r.computedAt && r.classificationsVerified && !r.salaryHidden && (
+                <>
+                  <Button variant="secondary" className="min-h-9 rounded-full" nativeButton={false} render={<Link to={`/manage/payroll/plant-report?source=PAYROLL&runId=${id}`} />}>
+                    Plant summary
+                  </Button>
+                  <RegisterButton runId={id} final={r.status === 'FINALISED'} />
+                </>
+              )}
             </div>
           </div>
           <p className="text-sm text-muted-foreground">{r.settlement ? `${monthLabel(r.payMonth)} · ${r.company.code} · ${r.company.name} · left ${formatDate(r.settlement.leavingDate)}` : r.company.name}</p>

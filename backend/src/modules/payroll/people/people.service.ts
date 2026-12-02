@@ -58,6 +58,7 @@ const sameSegment = (a: { job: JobRow; salary: SalaryRow | undefined }, b: { job
   a.job.plantId === b.job.plantId &&
   a.job.departmentId === b.job.departmentId &&
   a.job.costCenterId === b.job.costCenterId &&
+  a.job.oumisPostId === b.job.oumisPostId &&
   a.job.workLocationId === b.job.workLocationId &&
   a.job.employmentType === b.job.employmentType &&
   a.job.workforceCategory === b.job.workforceCategory
@@ -97,6 +98,7 @@ export function buildPeople(companyId: number, from: Date, to: Date, sources: So
       plantId: p.job.plantId,
       departmentId: p.job.departmentId,
       costCenterId: p.job.costCenterId,
+      oumisPostId: p.job.oumisPostId,
       workLocationId: p.job.workLocationId,
       employmentType: p.job.employmentType,
       workforceCategory: p.job.workforceCategory,

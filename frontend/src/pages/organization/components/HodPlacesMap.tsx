@@ -52,7 +52,7 @@ export function HodPlacesMap({
   onlyGaps: boolean
   canEdit: boolean
   onPickHod: (employeeCode: string) => void
-  onAppoint: (postIds: number[]) => void
+  onAppoint: (postIds: number[], focusPlantId?: number) => void
   // a plant's HOD history: its title and its departments (the ones headed now first)
   onHistory: (title: string, places: { id: number; label: string }[]) => void
 }) {
@@ -151,6 +151,8 @@ export function HodPlacesMap({
                     <PlantRow
                       key={plant.id}
                       plant={plant}
+                      canEdit={canEdit}
+                      onConfigurePlant={(postIds) => onAppoint(postIds, plant.id)}
                       // searching shows every match; a plant with only quiet departments shows them
                       quietOpen={words.length > 0 || plant.places.every(quiet) || quietPlacesOpen.has(plant.id)}
                       onToggleQuiet={() => setQuietPlacesOpen((set) => toggled(set, plant.id))}
@@ -194,6 +196,8 @@ export function HodPlacesMap({
 // One plant: one chip per HOD with their departments, the departments that need an HOD, and the rest folded
 function PlantRow({
   plant,
+  canEdit,
+  onConfigurePlant,
   quietOpen,
   onToggleQuiet,
   onPickHod,
@@ -201,6 +205,8 @@ function PlantRow({
   onHistory,
 }: {
   plant: PlantGroup<HodPlace>
+  canEdit: boolean
+  onConfigurePlant: (postIds: number[]) => void
   quietOpen: boolean
   onToggleQuiet: () => void
   onPickHod: (employeeCode: string) => void
@@ -210,6 +216,7 @@ function PlantRow({
 }) {
   const rest = plant.places.filter(quiet)
   const gaps = plant.places.filter(needsHod)
+  const changeable = canEdit ? plant.places.filter((p) => p.canChange) : []
   const heads = new Map<string, { hod: HodOfPlace; places: HodPlace[] }>()
   for (const place of plant.places) {
     if (!place.hod) continue
@@ -218,8 +225,8 @@ function PlantRow({
     heads.set(place.hod.employeeCode, entry)
   }
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)] gap-x-3 gap-y-1.5 px-3 py-2 sm:grid-cols-[minmax(8rem,13rem)_minmax(0,1fr)]">
-      <p className="flex items-center gap-1 py-0.5 text-xs leading-6">
+    <li className="grid grid-cols-[minmax(0,1fr)] gap-x-3 gap-y-1.5 px-3 py-2 sm:grid-cols-[minmax(8rem,15rem)_minmax(0,1fr)]">
+      <p className="flex flex-wrap items-center gap-1 py-0.5 text-xs leading-6">
         <span className="text-muted-foreground tabular-nums">{plant.plantCode}</span> <span className="font-medium">{plant.name}</span>
         <button
           type="button"
@@ -230,6 +237,19 @@ function PlantRow({
         >
           <History className="size-3.5" />
         </button>
+        {changeable.length > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              const gapIds = gaps.filter((p) => p.canChange).map((p) => p.id)
+              onConfigurePlant(gapIds.length ? gapIds : changeable.map((p) => p.id))
+            }}
+            title="Appoint anyone across the group for this plant's departments"
+            className="ml-0.5 rounded-full border border-border px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
+          >
+            Configure plant
+          </button>
+        )}
       </p>
       <div className="flex min-w-0 flex-wrap items-center gap-1">
         {plant.whole && sameHod(plant.places) ? (

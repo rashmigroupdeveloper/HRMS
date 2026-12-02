@@ -9,6 +9,7 @@ export type SegmentRow = {
   plantId: number
   departmentId: number
   costCenterId: number | null
+  oumisPostId: number | null
   workLocationId: number | null
   employmentType: EmploymentType
   workforceCategory: WorkforceCategory
@@ -121,7 +122,14 @@ export async function findPerson(payrollRunId: number, personId: number, db: DbC
           currency: true,
           plant: { select: { id: true, plantCode: true, name: true } },
           department: { select: { id: true, code: true, name: true } },
-          costCenter: { select: { id: true, code: true, name: true } },
+          costCenter: { select: { id: true, code: true, name: true, company: { select: { id: true, code: true, name: true } } } },
+          oumisPost: {
+            select: {
+              id: true,
+              plant: { select: { id: true, plantCode: true, name: true, company: { select: { id: true, code: true, name: true } } } },
+              department: { select: { id: true, code: true, name: true } },
+            },
+          },
           workLocation: { select: { id: true, name: true, stateCode: true } },
           employeeSalary: { select: { effectiveFrom: true, reason: true } },
           lines: {

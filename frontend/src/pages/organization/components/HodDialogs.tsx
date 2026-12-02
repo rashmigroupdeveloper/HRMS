@@ -16,7 +16,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { type client, orpc } from '@/lib/orpc'
 import { cn, formatLastDay, formatMoment, fromDateInput, toDateInput } from '@/lib/utils'
 import { HodAvatar } from './HodAvatar'
-import { HodPlacesPicker } from './HodPlacesPicker'
+import { HodPlacesPicker, type PlantRef } from './HodPlacesPicker'
 
 // The Department heads tab's dialogs (BACKLOG 3e): add an HOD / change their places, hand their places over, end their
 // appointments, their history, a place's history. A change takes effect now, or from a day - earlier (it was already made) or later (it is
@@ -139,13 +139,37 @@ function WhenField({ id, value, onChange, end, keep }: { id: string; value: When
 
 // Add an HOD (pick the person) - or change an HOD's places: tick the places they head; the ones ticked anew start at the
 // moment chosen (replacing whoever heads them then), the ones unticked end at that moment
-// `from`: the moment offered first (else now)
-export function HodPlacesDrawer({ hod, preselect, from, onClose }: { hod?: Hod; preselect?: number[]; from?: When; onClose: () => void }) {
+// `from`: the moment offered first (else now); `focusPlantId`: optional plant to filter the picker initially
+export function HodPlacesDrawer({ hod, preselect, focusPlantId, from, onClose }: { hod?: Hod; preselect?: number[]; focusPlantId?: number; from?: When; onClose: () => void }) {
   const changed = useHodsChanged()
   const places = useQuery(orpc.employees.hods.places.queryOptions())
   const [code, setCode] = useState(hod?.employeeCode ?? '')
   const [start] = useState<When>(from ?? NOW)
   const [when, setWhen] = useState<When>(start)
+  const [plantFilterId, setPlantFilterId] = useState<number | null>(focusPlantId ?? null)
+  // look up the picked employee's current working plant (OUMIS if set, else legal plant) silently when possible
+  const pickedProfile = useQuery({
+    ...orpc.employees.getByCode.queryOptions({ input: { employeeCode: code } }),
+    enabled: !hod && !!code,
+    retry: false,
+  })
+  const currentPlant: PlantRef | undefined = hod
+    ? hod.currentPlant
+    : pickedProfile.data
+      ? pickedProfile.data.oumis
+        ? {
+            id: pickedProfile.data.oumis.plant.id,
+            plantCode: pickedProfile.data.oumis.plant.plantCode,
+            name: pickedProfile.data.oumis.plant.name,
+            company: { id: pickedProfile.data.oumis.company.id, code: pickedProfile.data.oumis.company.code },
+          }
+        : {
+            id: pickedProfile.data.plant.id,
+            plantCode: pickedProfile.data.plant.plantCode,
+            name: pickedProfile.data.plant.name,
+            company: { id: pickedProfile.data.company.id, code: pickedProfile.data.company.code },
+          }
+      : undefined
   // the places they head (or will) that the user may change (Change places) - or the ones to start with (the gap list)
   const [initial] = useState(() => new Set(hod ? hod.places.filter((p) => p.canChange).map((p) => p.id) : (preselect ?? [])))
   const [selected, setSelected] = useState(initial)
@@ -158,6 +182,9 @@ export function HodPlacesDrawer({ hod, preselect, from, onClose }: { hod?: Hod; 
     const holder = byId.get(id)?.hod
     return holder && holder.employeeCode !== code
   }).length
+  const currentPlantIds = currentPlant
+    ? (places.data ?? []).filter((p) => p.canChange && p.plant.id === currentPlant.id).map((p) => p.id)
+    : []
   const appoint = useMutation(
     orpc.employees.hods.appoint.mutationOptions({
       onSuccess: () => {
@@ -207,6 +234,35 @@ export function HodPlacesDrawer({ hod, preselect, from, onClose }: { hod?: Hod; 
         )}
         <WhenField id="hod-from" value={when} onChange={setWhen} />
       </div>
+      {currentPlant && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-surface-2/60 px-3 py-2 text-xs">
+          <span>
+            Current plant: <span className="font-medium">{currentPlant.company.code} · {currentPlant.plantCode} {currentPlant.name}</span>
+          </span>
+          {currentPlantIds.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="h-7 rounded-full px-2.5 text-xs"
+                onClick={() => setPlantFilterId((id) => (id === currentPlant.id ? null : currentPlant.id))}
+              >
+                {plantFilterId === currentPlant.id ? 'Show all plants' : 'Filter to current plant'}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="h-7 rounded-full px-2.5 text-xs"
+                onClick={() => setSelected((prev) => new Set([...prev, ...currentPlantIds]))}
+              >
+                Tick all {currentPlantIds.length} at current plant
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
       {(added.length > 0 || removed.length > 0) && (
         <p className="text-xs text-muted-foreground">
           {added.length > 0 && `${added.length} place${added.length === 1 ? '' : 's'} added${replacing ? ` (${replacing} with another HOD now - replaced at that moment)` : ''}`}
@@ -218,7 +274,15 @@ export function HodPlacesDrawer({ hod, preselect, from, onClose }: { hod?: Hod; 
       {places.isPending ? (
         <HodPlacesSkeleton label="Loading the places" />
       ) : (
-        <HodPlacesPicker places={places.data ?? []} selected={selected} onChange={setSelected} person={code || undefined} />
+        <HodPlacesPicker
+          places={places.data ?? []}
+          selected={selected}
+          onChange={setSelected}
+          person={code || undefined}
+          currentPlant={currentPlant}
+          focusPlantId={plantFilterId}
+          onFocusPlantChange={setPlantFilterId}
+        />
       )}
     </FormDrawer>
   )

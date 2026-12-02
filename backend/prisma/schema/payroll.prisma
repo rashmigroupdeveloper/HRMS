@@ -260,8 +260,10 @@ model PayrollRunSalarySegment {
   // the plant the salary cost is posted to (stage 6); the State for professional tax and LWF comes from workLocationId
   plantId              Int               @map("plant_id")
   departmentId         Int               @map("department_id")
-  // the accounting entry (stage 6); optional on the employee today
+  // the accounting entry (stage 6); optional on the employee today (may belong to another company for MIS billing)
   costCenterId         Int?              @map("cost_center_id")
+  // Operational / MIS plant + department (OUMIS, decided 2026-12-02) in force on these days; null = same as (plantId, departmentId)
+  oumisPostId          Int?              @map("oumis_post_id")
   // where they work, copied from the job timeline: its State decides professional tax and LWF (stage 4, approved
   // 2026-11-27 - the stretch at the period's end counts); empty = the person is held
   workLocationId       Int?              @map("work_location_id")
@@ -284,6 +286,7 @@ model PayrollRunSalarySegment {
   plant          Plant                  @relation(fields: [plantId], references: [id], onDelete: Restrict)
   department     Department             @relation(fields: [departmentId], references: [id], onDelete: Restrict)
   costCenter     CostCenter?            @relation(fields: [costCenterId], references: [id], onDelete: Restrict)
+  oumisPost      PlantDepartment?       @relation("PayrollSegmentOumisPost", fields: [oumisPostId], references: [id], onDelete: Restrict)
   workLocation   WorkLocation?          @relation(fields: [workLocationId], references: [id], onDelete: Restrict)
   employeeSalary EmployeeSalary?        @relation(fields: [employeeSalaryId], references: [id], onDelete: SetNull)
   lines          PayrollRunSalaryLine[]
@@ -292,6 +295,7 @@ model PayrollRunSalarySegment {
   @@index([plantId])
   @@index([departmentId])
   @@index([costCenterId])
+  @@index([oumisPostId])
   @@index([workLocationId])
   @@index([employeeSalaryId])
   @@map("payroll_run_salary_segments")

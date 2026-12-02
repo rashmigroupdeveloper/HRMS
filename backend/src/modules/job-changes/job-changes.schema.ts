@@ -37,12 +37,17 @@ export const createJobChangeInput = z.object({
   gradeId: idSchema.nullable().optional(),
   positionId: idSchema.nullable().optional(),
   costCenterId: idSchema.nullable().optional(),
+  oumisPlantId: idSchema.nullable().optional(),
+  oumisDepartmentId: idSchema.nullable().optional(),
   reportingManagerCode: employeeCodeSchema.nullable().optional(),
   functionalManagerCode: employeeCodeSchema.nullable().optional(),
   employmentType: z.enum(EmploymentType).optional(),
   workforceCategory: z.enum(WorkforceCategory).optional(),
   // the new salary: alone (an increment / a correction) or with a job change (a promotion's hike) - Employee · Salary: Edit
   salary: salarySchema.optional(),
+}).refine((v) => (v.oumisPlantId === undefined) === (v.oumisDepartmentId === undefined) && ((v.oumisPlantId === null) === (v.oumisDepartmentId === null)), {
+  message: 'Send both OUMIS plant and OUMIS department together (or clear both with null)',
+  path: ['oumisDepartmentId'],
 })
 
 const filterShape = {

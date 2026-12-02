@@ -2,7 +2,7 @@ import { combineScopes, hasLevelAt, scopeAllows, scopeOf, wholeCompanyScopeOf, t
 import type { EmploymentType, Gender, JoiningType, WorkforceCategory, SalesClassification } from '#core/db/prisma'
 import { reportFile, reportSheet, type ReportField } from '#core/excel/report'
 import type { CurrentUser } from '#core/rpc/procedures'
-import { companiesService, designationsService, gradesService, plantsService } from '#modules/organization'
+import { companiesService, costCentersService, designationsService, gradesService, plantsService } from '#modules/organization'
 import { formatDate, today, yearsOld } from '#shared/utils/dates'
 import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
@@ -174,7 +174,7 @@ async function scopeTouches(scope: DataScope, companyId: number) {
 type Row = Awaited<ReturnType<typeof employeesRepository.countOrganisation>>[number]
 type TenureRow = Awaited<ReturnType<typeof employeesRepository.countOrganisationTenure>>[number]
 type AgeRow = Awaited<ReturnType<typeof employeesRepository.countOrganisationAge>>[number]
-type PlaceRow = { companyId: number; plantId: number | null; departmentId: number | null }
+type PlaceRow = { companyId: number; plantId: number | null; departmentId: number | null; oumisPostId: number | null; costCenterId: number | null }
 
 function add(bucket: Counts, row: Row, seesPersonal: (row: PlaceRow) => boolean) {
   if (row.status !== 'ACTIVE' && row.status !== 'ON_NOTICE') return
@@ -227,6 +227,8 @@ function breakdownsOf(totals: Counts, withPersonal: boolean, job: JobLists | nul
 // headed post even when nobody else works there.
 async function present(args: {
   scope: DataScope
+  payrollScope?: DataScope | undefined
+  basis: 'MIS' | 'LEGAL'
   salesGroup?: SalesClassification | 'NONE' | undefined
   companyId?: number
   postIds?: number[]
@@ -244,14 +246,15 @@ async function present(args: {
   const withPersonal = args.seesPersonal !== undefined
   const seesPersonal = (row: PlaceRow) => !!args.seesPersonal && row.plantId !== null && args.seesPersonal({ companyId: row.companyId, plantId: row.plantId, departmentId: row.departmentId })
   const fresh = () => blank(withPersonal)
-  const filter = { scope: args.scope, companyId: args.companyId, postIds: args.postIds, exceptId: args.exceptId, salesGroup: args.salesGroup }
-  const [rows, tenureRows, ageRows, movements, companies, links, grades, designations] = await Promise.all([
+  const filter = { scope: args.scope, payrollScope: args.payrollScope, basis: args.basis, companyId: args.companyId, postIds: args.postIds, exceptId: args.exceptId, salesGroup: args.salesGroup }
+  const [rows, tenureRows, ageRows, movements, companies, links, costCenters, grades, designations] = await Promise.all([
     employeesRepository.countOrganisation(filter),
     employeesRepository.countOrganisationTenure(filter),
     withPersonal ? employeesRepository.countOrganisationAge(filter) : ([] as AgeRow[]),
     employeesRepository.countOrganisationMovements({ ...filter, ...period }),
     companiesService.listCompanies(true),
     plantsService.listAllPlantDepartments(),
+    args.basis === 'MIS' ? costCentersService.listCostCenters({ includeInactive: true }) : [],
     args.jobDetails ? gradesService.listGrades(true) : [],
     args.jobDetails ? designationsService.listDesignations(true) : [],
   ])
@@ -259,6 +262,26 @@ async function present(args: {
     const totals = totalsOf(slices, withPersonal)
     if (!args.jobDetails) for (const slice of [...slices, totals]) Object.assign(slice, { grade: {}, designation: {} })
     return { totals, breakdowns: breakdownsOf(totals, withPersonal, args.jobDetails ? { grades, designations } : null) }
+  }
+  const moved = (counts: Counts | undefined) => !!counts && (counts.headcount > 0 || counts.joined > 0 || counts.left > 0)
+  const linkById = new Map(links.map((link) => [link.id, link]))
+  const linkByPlace = new Map(links.map((link) => [`${link.plant.id}:${link.department.id}`, link]))
+  const costCenterById = new Map(costCenters.map((cc) => [cc.id, cc]))
+  const companyById = new Map(companies.map((co) => [co.id, co]))
+  const misCompanyOf = (row: Pick<PlaceRow, 'companyId' | 'oumisPostId' | 'costCenterId'>) => {
+    if (args.basis === 'LEGAL') return row.companyId
+    const oumis = row.oumisPostId !== null ? linkById.get(row.oumisPostId) : undefined
+    if (oumis) return oumis.plant.company.id
+    const cc = row.costCenterId !== null ? costCenterById.get(row.costCenterId) : undefined
+    return cc ? cc.company.id : row.companyId
+  }
+  const misPlaceKeyOf = (row: Pick<PlaceRow, 'companyId' | 'plantId' | 'departmentId' | 'oumisPostId' | 'costCenterId'>) => {
+    if (args.basis === 'LEGAL') return `${row.plantId}:${row.departmentId}`
+    const oumis = row.oumisPostId !== null ? linkById.get(row.oumisPostId) : undefined
+    if (oumis) return `${oumis.plant.id}:${oumis.department.id}`
+    const cc = row.costCenterId !== null ? costCenterById.get(row.costCenterId) : undefined
+    if (cc && cc.company.id !== row.companyId) return `unassigned:${cc.company.id}:${cc.plant?.id ?? 0}`
+    return `${row.plantId}:${row.departmentId}`
   }
   const fillBuckets = <K>(buckets: Map<K, Counts>, keyOf: (row: PlaceRow) => K, allowed?: (row: PlaceRow) => boolean) => {
     const pick = (row: PlaceRow) => {
@@ -286,14 +309,11 @@ async function present(args: {
       }
     }
   }
-  const moved = (counts: Counts | undefined) => !!counts && (counts.headcount > 0 || counts.joined > 0 || counts.left > 0)
-  const linkById = new Map(links.map((link) => [link.id, link]))
-  const linkByPlace = new Map(links.map((link) => [`${link.plant.id}:${link.department.id}`, link]))
   if (args.level === 'COMPANY') {
     const allowed = args.onlyCompanyIds === 'ALL' || args.onlyCompanyIds === null ? null : new Set(args.onlyCompanyIds)
     const byCompany = new Map<number, Counts>()
-    fillBuckets(byCompany, (row) => row.companyId, (row) => !allowed || allowed.has(row.companyId))
-    addMovements(byCompany, (row) => row.companyId, (row) => !allowed || allowed.has(row.companyId))
+    fillBuckets(byCompany, misCompanyOf, (row) => !allowed || allowed.has(misCompanyOf(row)))
+    addMovements(byCompany, misCompanyOf, (row) => !allowed || allowed.has(misCompanyOf(row)))
     const shown = companies.filter((company) => (allowed ? allowed.has(company.id) : company.isActive || moved(byCompany.get(company.id))))
     const slices = shown
       .map((company): OrganisationSlice => ({
@@ -309,8 +329,8 @@ async function present(args: {
     return { level: 'COMPANY', company: null, slices, period, ...finish(slices) }
   }
   const byPlace = new Map<string, Counts>()
-  fillBuckets(byPlace, (row) => `${row.plantId}:${row.departmentId}`)
-  addMovements(byPlace, (row) => `${row.plantId}:${row.departmentId}`)
+  fillBuckets(byPlace, misPlaceKeyOf)
+  addMovements(byPlace, misPlaceKeyOf)
   const showCompany = args.company === null
   const sliceOf = (link: Link, counts: Counts): OrganisationSlice => ({
     companyId: link.plant.company.id,
@@ -325,6 +345,25 @@ async function present(args: {
   const seen = new Set<string>()
   for (const [key, counts] of byPlace) {
     if (!moved(counts)) continue
+    if (key.startsWith('unassigned:')) {
+      const [, cidStr, pidStr] = key.split(':')
+      const cid = Number(cidStr)
+      const pid = Number(pidStr) || null
+      if (args.company && cid !== args.company.id) continue
+      const co = companyById.get(cid)
+      const cc = pid ? costCenters.find((c) => c.company.id === cid && c.plant?.id === pid) : undefined
+      slices.push({
+        companyId: cid,
+        plantId: pid,
+        departmentId: null,
+        code: 'NO-OUMIS',
+        name: 'OUMIS department not set',
+        place: cc?.plant ? (showCompany && co ? `${co.code} · ${cc.plant.plantCode} ${cc.plant.name}` : `${cc.plant.plantCode} ${cc.plant.name}`) : co?.code ?? null,
+        ...counts,
+      })
+      seen.add(key)
+      continue
+    }
     const link = linkByPlace.get(key)
     if (!link) continue
     if (args.company && link.plant.company.id !== args.company.id) continue
@@ -345,6 +384,7 @@ async function present(args: {
 
 // The caller's board. `postIds` are the posts they head now (worked out by the employees service).
 export async function boardForViewer(viewer: CurrentUser, input: z.infer<typeof organisationBoardInput>, postIds: number[]): Promise<OrganisationBoard> {
+  const basis = input.basis ?? 'MIS'
   const people = scopeOf(viewer, 'EMPLOYEES', 'READ')
   const payroll = wholeCompanyScopeOf(viewer, 'PAYROLL', 'READ')
   const scope = combineScopes([people, payroll])
@@ -353,7 +393,7 @@ export async function boardForViewer(viewer: CurrentUser, input: z.infer<typeof 
   const seesPersonal = personal.slices === 'ALL' || personal.slices.length > 0
     ? (place: Parameters<typeof hasLevelAt>[2]) => hasLevelAt(viewer, 'EMPLOYEES', place, 'READ') && hasLevelAt(viewer, 'EMPLOYEE_PERSONAL_DETAILS', place, 'READ')
     : undefined
-  const shows = { seesPersonal, jobDetails: true, salesGroup: input.salesGroup }
+  const shows = { seesPersonal, jobDetails: true, salesGroup: input.salesGroup, basis }
   const covers = (companyId: number) => whole === 'ALL' || whole.includes(companyId)
   if (input.scope === 'DEPARTMENT') {
     const posts = input.companyId === undefined ? postIds : await postsOfCompany(postIds, input.companyId)
@@ -370,7 +410,7 @@ export async function boardForViewer(viewer: CurrentUser, input: z.infer<typeof 
     const hasRoleScope = scope.slices === 'ALL' || scope.slices.length > 0
     if (!hasRoleScope && postIds.length === 0) return emptyBoard()
     return present({
-      scope, postIds, exceptId: hasRoleScope ? undefined : viewer.employeeId,
+      scope: people, payrollScope: payroll, postIds, exceptId: hasRoleScope ? undefined : viewer.employeeId,
       level: 'DEPARTMENT', company: null, onlyCompanyIds: null, keepPostIds: postIds, ...shows,
     })
   }
@@ -382,7 +422,8 @@ export async function boardForViewer(viewer: CurrentUser, input: z.infer<typeof 
     const company = await companiesService.getCompany(id)
     const broad = covers(id)
     return present({
-      scope: broad ? scope : viaPeople ? people : combineScopes([]),
+      scope: broad || viaPeople ? people : combineScopes([]),
+      payrollScope: broad ? payroll : undefined,
       companyId: id,
       postIds: broad ? undefined : postsHere,
       exceptId: broad || viaPeople ? undefined : viewer.employeeId,
@@ -394,7 +435,7 @@ export async function boardForViewer(viewer: CurrentUser, input: z.infer<typeof 
     })
   }
   if (whole === 'ALL' || whole.length > 0) {
-    return present({ scope, level: 'COMPANY', company: null, onlyCompanyIds: whole, ...shows })
+    return present({ scope: people, payrollScope: payroll, level: 'COMPANY', company: null, onlyCompanyIds: whole, ...shows })
   }
   const peopleHas = people.slices !== 'ALL' && people.slices.length > 0
   if (!peopleHas && postIds.length === 0) return emptyBoard()

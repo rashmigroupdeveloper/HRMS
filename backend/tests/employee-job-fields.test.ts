@@ -32,15 +32,64 @@ describe('employment & job fields', () => {
   })
   afterAll(() => prisma.$disconnect())
 
-  it("takes only a cost centre of the employee's own company, and an active one", async () => {
+  it('allows any active group cost centre across companies, enforces active OUMIS + updates hodPostId, and refuses retired ones', async () => {
     const own = await costCentersService.createCostCenter({ companyId: companyA, code: `CA${tag}`, name: 'Own' }, SYSTEM_ACTOR)
-    const other = await costCentersService.createCostCenter({ companyId: companyB, code: `CB${tag}`, name: 'Other' }, SYSTEM_ACTOR)
+    const plantB = (await createPlant(companyB)).id
+    const deptB = (await departmentsService.createDepartment({ code: `OB${tag}`, name: `Oumis Dept ${tag}` }, SYSTEM_ACTOR)).id
+    await plantsService.addPlantDepartments(plantB, [deptB], SYSTEM_ACTOR)
+    const other = await costCentersService.createCostCenter({ companyId: companyB, plantId: plantB, code: `CB${tag}`, name: 'Other Plant' }, SYSTEM_ACTOR)
     const retired = await costCentersService.createCostCenter({ companyId: companyA, code: `CR${tag}`, name: 'Retired' }, SYSTEM_ACTOR)
     await costCentersService.updateCostCenter({ id: retired.id, isActive: false }, SYSTEM_ACTOR)
-    await expect(employeesService.updateEmployee({ employeeCode: employee.employeeCode, costCenterId: other.id }, hr)).rejects.toThrow('belongs to another company')
     await expect(employeesService.updateEmployee({ employeeCode: employee.employeeCode, costCenterId: retired.id }, hr)).rejects.toThrow('no longer active')
-    await employeesService.updateEmployee({ employeeCode: employee.employeeCode, costCenterId: own.id }, hr)
-    expect((await employeesService.getByCode(employee.employeeCode)).costCenter?.id).toBe(own.id)
+    const legalDeptId = (await employeesService.getByCode(employee.employeeCode)).department!.id
+    await expect(
+      employeesService.updateEmployee({ employeeCode: employee.employeeCode, costCenterId: other.id, oumisPlantId: plantA, oumisDepartmentId: legalDeptId }, hr),
+    ).rejects.toThrow(/OUMIS must belong to cost centre/)
+    await employeesService.updateEmployee(
+      { employeeCode: employee.employeeCode, costCenterId: other.id, oumisPlantId: plantB, oumisDepartmentId: deptB },
+      hr,
+    )
+    const updated = await employeesService.getByCode(employee.employeeCode)
+    expect(updated.costCenter?.id).toBe(other.id)
+    expect(updated.company.id).toBe(companyA)
+    expect([updated.oumisPost?.plant.company.id, updated.oumisPost?.plant.id, updated.oumisPost?.department.id]).toEqual([companyB, plantB, deptB])
+    const rawEmp = await prisma.employee.findUniqueOrThrow({ where: { id: employee.id }, select: { hodPostId: true } })
+    expect(rawEmp.hodPostId).toBe(updated.oumisPost!.id)
+    await employeesService.updateEmployee({ employeeCode: employee.employeeCode, costCenterId: own.id, oumisPlantId: null, oumisDepartmentId: null }, hr)
+    const reverted = await employeesService.getByCode(employee.employeeCode)
+    expect(reverted.costCenter?.id).toBe(own.id)
+    expect(reverted.oumisPost).toBeNull()
+  })
+
+  it('bulk updates Cost Centre & OUMIS across selected legal employees atomically and updates HOD + job history', async () => {
+    const emp1 = await createEmployee({ companyId: companyA, plantId: plantA })
+    const emp2 = await createEmployee({ companyId: companyA, plantId: plantA })
+    const plantB = (await createPlant(companyB)).id
+    const deptB = (await departmentsService.createDepartment({ code: `BK${tag}`, name: `Bulk Dept ${tag}` }, SYSTEM_ACTOR)).id
+    await plantsService.addPlantDepartments(plantB, [deptB], SYSTEM_ACTOR)
+    const ccB = await costCentersService.createCostCenter({ companyId: companyB, plantId: plantB, code: `BKCC${tag}`, name: 'Bulk Plant CC' }, SYSTEM_ACTOR)
+
+    const res = await employeesService.bulkUpdateMis(
+      { employeeCodes: [emp1.employeeCode, emp2.employeeCode], costCenterId: ccB.id, oumisPlantId: plantB, oumisDepartmentId: deptB },
+      hr,
+    )
+    expect(res.updated).toBe(2)
+    for (const code of [emp1.employeeCode, emp2.employeeCode]) {
+      const p = await employeesService.getByCode(code)
+      expect(p.company.id).toBe(companyA)
+      expect(p.costCenter?.id).toBe(ccB.id)
+      expect([p.oumisPost?.plant.company.id, p.oumisPost?.plant.id, p.oumisPost?.department.id]).toEqual([companyB, plantB, deptB])
+    }
+    const [j] = await jobHistoryService.listJobHistory(hr, emp1.employeeCode)
+    expect(j!.details.costCenterId).toContain(`BKCC${tag}`)
+    expect(j!.details.oumisPostId).toContain(`Bulk Dept ${tag}`)
+
+    // Refuses bulk clearing costCentre when cross-company OUMIS remains without OUMIS update
+    await expect(employeesService.bulkUpdateMis({ employeeCodes: [emp1.employeeCode], costCenterId: null }, hr)).rejects.toThrow(/OUMIS must belong/)
+
+    // Viewer with EMPLOYEES WRITE only (no JOB_CHANGE_APPROVAL) is forbidden; cross-company viewer gets NOT_FOUND/denied
+    const noApproval = userWith(colleague, [{ access: { EMPLOYEES: 'WRITE' }, rows: [row(companyA, null, null)] }])
+    await expect(employeesService.bulkUpdateMis({ employeeCodes: [emp1.employeeCode], costCenterId: null, oumisPlantId: null, oumisDepartmentId: null }, noApproval)).rejects.toThrow()
   })
 
   it('takes a functional manager who has not left and is not the employee', async () => {
@@ -102,10 +151,22 @@ describe('employment & job fields: adding and importing', () => {
     hr = userWith(colleague, [{ access: { EMPLOYEES: 'WRITE', JOB_CHANGE_APPROVAL: 'WRITE' }, rows: [row(company.id, null, null)] }])
   })
 
-  it('refuses a cost centre of another company and a functional manager who has left when adding', async () => {
-    const other = await costCentersService.createCostCenter({ companyId: otherCompany, code: `OX${tag}`, name: 'Other' }, SYSTEM_ACTOR)
+  it('allows a cross-company cost centre with matching OUMIS on add, and refuses mismatched OUMIS or left functional manager', async () => {
+    const otherPlant = await createPlant(otherCompany)
+    const otherDept = await departmentsService.createDepartment({ code: `OD${tag}`, name: `Other Dept ${tag}` }, SYSTEM_ACTOR)
+    await plantsService.addPlantDepartments(otherPlant.id, [otherDept.id], SYSTEM_ACTOR)
+    const other = await costCentersService.createCostCenter({ companyId: otherCompany, plantId: otherPlant.id, code: `OX${tag}`, name: 'Other' }, SYSTEM_ACTOR)
     const add = { companyId: company.id, plantId: plant.id, departmentId: department.id, firstName: 'New', ...base }
-    await expect(employeesService.addEmployee({ ...add, costCenterId: other.id }, hr)).rejects.toThrow('belongs to another company')
+    await expect(
+      employeesService.addEmployee({ ...add, costCenterId: other.id, oumisPlantId: plant.id, oumisDepartmentId: department.id }, hr),
+    ).rejects.toThrow(/OUMIS must belong to cost centre/)
+    const added = await employeesService.addEmployee(
+      { ...add, costCenterId: other.id, oumisPlantId: otherPlant.id, oumisDepartmentId: otherDept.id },
+      hr,
+    )
+    const addedProfile = await employeesService.getByCode(added.employeeCode)
+    expect(addedProfile.costCenter?.id).toBe(other.id)
+    expect(addedProfile.oumisPost?.plant.id).toBe(otherPlant.id)
     const left = await employeesService.createEmployee(
       { employeeCode: `LF${tag}`, companyId: company.id, plantId: plant.id, departmentId: department.id, firstName: 'Left', status: 'EXITED', ...base },
       SYSTEM_ACTOR,
@@ -113,9 +174,14 @@ describe('employment & job fields: adding and importing', () => {
     await expect(employeesService.addEmployee({ ...add, functionalManagerCode: left.employeeCode }, hr)).rejects.toThrow('has left')
   })
 
-  it("imports the cost centre (by code, in the row's company) and the functional manager", async () => {
-    await costCentersService.createCostCenter({ companyId: company.id, code: `IC${tag}`, name: 'Imported' }, SYSTEM_ACTOR)
-    await costCentersService.createCostCenter({ companyId: otherCompany, code: `IO${tag}`, name: 'Elsewhere' }, SYSTEM_ACTOR)
+  it('imports cross-company cost centres (including COMPANY:CODE disambiguation), OUMIS plant/department, and functional manager', async () => {
+    const thirdCompany = await createCompany()
+    const otherPlant = await createPlant(otherCompany)
+    const otherDept = await departmentsService.createDepartment({ code: `OI${tag}`, name: `Oumis Imp ${tag}` }, SYSTEM_ACTOR)
+    await plantsService.addPlantDepartments(otherPlant.id, [otherDept.id], SYSTEM_ACTOR)
+    await costCentersService.createCostCenter({ companyId: otherCompany, plantId: otherPlant.id, code: `IO${tag}`, name: 'Elsewhere' }, SYSTEM_ACTOR)
+    await costCentersService.createCostCenter({ companyId: otherCompany, code: `AM${tag}`, name: 'Shared' }, SYSTEM_ACTOR)
+    await costCentersService.createCostCenter({ companyId: thirdCompany.id, code: `AM${tag}`, name: 'Shared' }, SYSTEM_ACTOR)
     const columns = [
       ['Employee code', 'employeeCode'],
       ['First name', 'firstName'],
@@ -125,25 +191,52 @@ describe('employment & job fields: adding and importing', () => {
       ['Department', 'department'],
       ['Date of joining', 'dateOfJoining'],
       ['Cost centre', 'costCenter'],
+      ['OUMIS plant code', 'oumisPlant'],
+      ['OUMIS department', 'oumisDepartment'],
       ['Functional manager code', 'functionalManagerCode'],
     ].map(([header, key]) => ({ header: header!, key: key!, ...(key === 'dateOfJoining' && { date: true }) }))
     const file = async (rows: Record<string, unknown>[]) =>
       new File([new Uint8Array(await writeWorkbook([{ name: 'Employees', columns, rows: rows as never }]))], 'import.xlsx')
     const cells = { salesClassification: 'Sales', firstName: 'Imported', company: company.code, plant: plant.plantCode, department: department.name, dateOfJoining: date(2026, 1, 1) }
     const wrong = await importsService.uploadImport(
-      { file: await file([{ ...cells, employeeCode: `IA${tag}`, costCenter: `IO${tag}`, functionalManagerCode: `NOBODY${tag}` }]) },
+      { file: await file([{ ...cells, employeeCode: `IA${tag}`, costCenter: `AM${tag}`, functionalManagerCode: `NOBODY${tag}` }]) },
       hr,
     )
-    expect(wrong.rows[0]!.errors.join(' | ')).toMatch(/not a cost centre of the company.*No employee found with code NOBODY/)
+    expect(wrong.rows[0]!.errors.join(' | ')).toMatch(/exists in multiple companies.*No employee found with code NOBODY/)
     const saved = await importsService.uploadImport(
-      { file: await file([{ ...cells, employeeCode: `IB${tag}`, costCenter: `IC${tag}`, functionalManagerCode: colleague.employeeCode }]), save: true },
+      {
+        file: await file([
+          {
+            ...cells,
+            employeeCode: `IB${tag}`,
+            costCenter: `IO${tag}`,
+            oumisPlant: otherPlant.plantCode,
+            oumisDepartment: otherDept.name,
+            functionalManagerCode: colleague.employeeCode,
+          },
+          {
+            ...cells,
+            employeeCode: `IC2${tag}`,
+            costCenter: `${thirdCompany.code}:AM${tag}`,
+          },
+        ]),
+        save: true,
+      },
       hr,
     )
     expect(saved.saved).toBe(true)
     const imported = await employeesService.getByCodeFor(hr, `IB${tag}`)
-    expect([imported.costCenter?.code, imported.functionalManager?.employeeCode]).toEqual([`IC${tag}`, colleague.employeeCode])
+    expect([imported.costCenter?.code, imported.oumis?.plant.plantCode, imported.oumis?.department.name, imported.functionalManager?.employeeCode]).toEqual([
+      `IO${tag}`,
+      otherPlant.plantCode,
+      otherDept.name,
+      colleague.employeeCode,
+    ])
+    const prefixed = await employeesService.getByCodeFor(hr, `IC2${tag}`)
+    expect([prefixed.costCenter?.code, prefixed.costCenter?.company.id]).toEqual([`AM${tag}`, thirdCompany.id])
     // the timeline's joining entry has them too
     const [joining] = await jobHistoryService.listJobHistory(hr, `IB${tag}`)
     expect(joining!.details.functionalManagerId).toContain(colleague.employeeCode)
+    expect(joining!.details.oumisPostId).toContain(otherPlant.plantCode)
   })
 })

@@ -21,7 +21,8 @@ export function MyJobDetails({ e }: { e: EmployeeProfile }) {
         ['Department', e.department?.name],
         ['Work location', e.workLocation && `${e.workLocation.name} (${e.workLocation.countryCode})`, e.workLocation?.address],
         ['Region', e.workLocation?.region?.name],
-        ['Cost centre', e.costCenter && `${e.costCenter.code} · ${e.costCenter.name}`],
+        ['Cost centre', e.costCenter && `${e.costCenter.company.code} · ${e.costCenter.code} · ${e.costCenter.name}`],
+        ['OUMIS (working)', e.oumis && `${e.oumis.company.code} · ${e.oumis.plant.plantCode} ${e.oumis.plant.name} · ${e.oumis.department.name}`],
       ],
     ],
     [

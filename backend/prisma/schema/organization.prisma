@@ -306,6 +306,11 @@ model PlantDepartment {
   // as the HOD post: who heads it from when to when, and the employees whose HOD post it is
   hodAppointments HodAppointment[]
   hodEmployees    Employee[]       @relation("EmployeeHodPost")
+  // operational / MIS placement (OUMIS: Plant + Department of cost centre, when different from legal placement)
+  oumisEmployees       Employee[]               @relation("EmployeeOumisPost")
+  oumisJobRecords      EmployeeJobRecord[]      @relation("JobRecordOumisPost")
+  oumisJobChanges      JobChangeRequest[]       @relation("JobChangeOumisPost")
+  oumisPayrollSegments PayrollRunSalarySegment[] @relation("PayrollSegmentOumisPost")
   // job-timeline entries placing someone here (past or planned) - such a link is retired, never deleted
   jobRecords      EmployeeJobRecord[] @relation("JobRecordPlacement")
 

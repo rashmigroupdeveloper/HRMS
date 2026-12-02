@@ -234,12 +234,13 @@ export function EmployeeProfile({ employeeCode, self }: { employeeCode: string; 
   const here = { companyId: e.company.id, plantId: e.plant.id, departmentId: e.department?.id ?? null }
   // what the viewer may change on THIS employee - the area at Edit covering where they are (and Employees View there for a
   // part), as the backend checks per record; `can` alone offered buttons it refused for an employee outside the data access
-  const mayChange = (area: AccessArea) => !self && access.covers(area, 'WRITE', here) && (area === 'EMPLOYEES' || access.covers('EMPLOYEES', 'READ', here))
+  // Cross-company MIS viewers (`!e.legalView`) have read-only directory/MIS visibility only.
+  const mayChange = (area: AccessArea) => !self && e.legalView && access.covers(area, 'WRITE', here) && (area === 'EMPLOYEES' || access.covers('EMPLOYEES', 'READ', here))
   // a tab that would only say "no access" is not shown (2026-11-21); one's own profile shows salary and medical always
-  const seesSalary = self || access.covers('SALARY', 'READ', here)
-  const seesMedical = self || access.covers('MEDICAL', 'READ', here)
+  const seesSalary = self || (e.legalView && access.covers('SALARY', 'READ', here))
+  const seesMedical = self || (e.legalView && access.covers('MEDICAL', 'READ', here))
   // who changed what: Change history View covering the employee - not Employees View, not on one's own profile
-  const seesHistory = !self && access.covers('CHANGE_HISTORY', 'READ', here)
+  const seesHistory = !self && e.legalView && access.covers('CHANGE_HISTORY', 'READ', here)
   const hiddenTab =
     (['personal', 'contact', 'background', 'family'].includes(tab) && e.personalDetailsHidden) ||
     (['ids', 'statutory'].includes(tab) && e.idsBankHidden) ||
@@ -290,6 +291,9 @@ export function EmployeeProfile({ employeeCode, self }: { employeeCode: string; 
               </span>
               <span className="rounded-full border border-hero-foreground/15 px-2 py-0.5 text-[11px] font-medium text-hero-foreground/80 tabular-nums">{e.employeeCode}</span>
               {self && <span className="rounded-full bg-gold/20 px-2 py-0.5 text-[11px] font-medium text-gold">My profile</span>}
+              {!self && !e.legalView && (
+                <span className="rounded-full bg-hero-foreground/15 px-2 py-0.5 text-[11px] font-medium text-hero-foreground/85">Read-only MIS · legal {e.company.code}</span>
+              )}
             </div>
             <p className="mt-0.5 text-sm text-hero-foreground/70">
               {e.designation?.name ? <span className="font-medium text-hero-foreground/90">{e.designation.name}</span> : 'No designation yet'}
@@ -304,6 +308,11 @@ export function EmployeeProfile({ employeeCode, self }: { employeeCode: string; 
         </div>
         <ul className="relative mt-3 flex flex-wrap gap-1.5 border-t border-hero-foreground/10 pt-3 text-xs text-hero-foreground/80">
           <Fact icon={Building2}>{e.company.name}</Fact>
+          {e.oumis && (
+            <Fact icon={MapPin}>
+              OUMIS: {e.oumis.company.code} · {e.oumis.plant.plantCode} · {e.oumis.department.name}
+            </Fact>
+          )}
           {e.workLocation && <Fact icon={MapPin}>{e.workLocation.name}</Fact>}
           <Fact icon={CalendarDays}>{joinedText(e.dateOfJoining)}</Fact>
           {e.reportingManager && (
@@ -377,10 +386,12 @@ export function EmployeeProfile({ employeeCode, self }: { employeeCode: string; 
 
         <TabsContent value="job" className="mt-4 xl:col-start-2 xl:row-start-1 xl:mt-0">
           <JobOverview employee={e} self={self} />
-          <div className="mt-4 grid gap-4 lg:grid-cols-2">
-            <JobTimeline employee={e} canSeeChanges={!self && access.can('EMPLOYEES')} />
-            <Layoffs employeeCode={e.employeeCode} />
-          </div>
+          {(self || e.legalView) && (
+            <div className="mt-4 grid gap-4 lg:grid-cols-2">
+              <JobTimeline employee={e} canSeeChanges={!self && access.can('EMPLOYEES')} />
+              <Layoffs employeeCode={e.employeeCode} />
+            </div>
+          )}
         </TabsContent>
 
         <TabsContent value="personal" className="mt-4 xl:col-start-2 xl:row-start-1 xl:mt-0">

@@ -956,7 +956,8 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     and need their own purpose/design before more historical snapshots are proposed. (Statutory deposits - slice 3,
     built the same day - group by the saved role and State; a month with unverified lines stays out of them.)
   - [ ] Waiting for finance's real sample files (never a layout from memory): the bank's salary upload and result file,
-    the SAP upload layout and the account per component, which code is the SAP cost centre (OUMIS?); the PF ECR and ESIC
+    the SAP upload layout and the account per component, which SAP field uses cost centre vs OUMIS (2026-12-02: `oumisPostId`
+    and cross-company `costCenterId` are now stored per employee and exported on the payroll register); the PF ECR and ESIC
     upload files against a file the company uploaded before.
   - [ ] The loans table of HR's current payslip waits for loans (stage 7).
   - [ ] A payslip that fails to be made (e.g. its file cannot be written) is tried again each minute and listed in the
@@ -1333,8 +1334,14 @@ See items 3, 15 and 18.
 
 ## Questions to settle with HR
 
-- **OU / OUMIS and DEPTMIS** (on the "Employment & Job" screen, 2026-11-19): what are they - the company code / SAP code
-  and the department code we already have, or organisation units of their own? Do we need them?
+- **OU / OUMIS and DEPTMIS — settled & built 2026-12-02 (Stages 1–3 complete):** OUMIS is the operational
+  `Plant + Department` (`oumisPostId -> PlantDepartment`) of an employee's chosen SAP `CostCenter` (optional; defaults to
+  legal placement when unset). Stage 1 delivered cross-company cost centre assignment, OUMIS tracking across employees /
+  imports / job-changes / payroll segments & register, `hodPostId` routing to OUMIS, read-only destination MIS & directory
+  visibility (`legalView: false`), and `MIS` / `LEGAL` toggle on Organisation Board. Stage 2 delivered `employees.bulkUpdateMis`
+  on Employee Directory, `directoryScopeWhere` HOD headcount accuracy, and current-plant / whole-plant HOD controls across
+  Department Heads and Employee Profile. Stage 3 delivered `payroll.plantReport.*` (`/manage/payroll/plant-report`) with
+  plant-based headcount & total salary tables, Working Plant × Billing Company matrix, and multi-sheet Excel download.
 - **Position and cost centre on the offer:** should HR choose them when making the offer (copied on the joining day), or
   only on the employee (as built, 2026-11-19)?
 

@@ -144,6 +144,7 @@ export async function listHods(viewer: CurrentUser) {
       hasLeft: employee.status === 'EXITED',
       // their leaving day, when known and still to come or just past (an exited one: hasLeft)
       leavingOn: employee.status === 'EXITED' ? null : employee.dateOfLeaving,
+      currentPlant: employee.oumisPost?.plant ?? employee.plant,
       places: places.sort((a, b) => a.label.localeCompare(b.label) || a.startsAt.getTime() - b.startsAt.getTime()),
     }))
     .sort((a, b) => a.name.localeCompare(b.name))
@@ -428,10 +429,12 @@ export async function myDepartment(viewer: CurrentUser) {
       employmentType: row.employmentType,
       dateOfJoining: row.dateOfJoining,
       workEmail: row.workEmail,
-      company: row.company.code,
-      plant: row.plant,
+      legalCompany: row.company.code,
+      company: row.oumisPost ? row.oumisPost.plant.company.code : row.company.code,
+      plant: row.oumisPost ? { plantCode: row.oumisPost.plant.plantCode, name: row.oumisPost.plant.name } : row.plant,
       workLocation: row.workLocation?.name ?? null,
-      department: row.department.name,
+      department: row.oumisPost?.department.name ?? row.department.name,
+      costCenter: row.costCenter ? { code: row.costCenter.code, name: row.costCenter.name, company: row.costCenter.company.code } : null,
       designation: row.designation?.name ?? null,
       reportingManager: row.reportingManager && { employeeCode: row.reportingManager.employeeCode, name: employeesService.fullName(row.reportingManager) },
     })),
@@ -474,8 +477,10 @@ export async function exportHods(viewer: CurrentUser, input: z.infer<typeof expo
     const rows = data.employees.filter((e) => (!input.postId || e.postId === input.postId) && words.every((w) => `${e.employeeCode} ${e.name}`.toLowerCase().includes(w)))
     return reportFile([reportSheet('My department', rows, [
       { header: 'Employee code', value: r => r.employeeCode, text: true }, { header: 'Employee', value: r => r.name, width: 30 },
-      { header: 'Designation', value: r => r.designation, width: 28 }, { header: 'Company', value: r => r.company },
+      { header: 'Designation', value: r => r.designation, width: 28 }, { header: 'Working company', value: r => r.company },
+      { header: 'Legal company', value: r => r.legalCompany },
       { header: 'Plant', value: r => `${r.plant.plantCode} · ${r.plant.name}`, width: 28 }, { header: 'Department', value: r => r.department, width: 28 },
+      { header: 'Cost centre', value: r => r.costCenter && `${r.costCenter.company} · ${r.costCenter.code} · ${r.costCenter.name}`, width: 28 },
       { header: 'Joined', value: r => r.dateOfJoining, date: true }, { header: 'Reporting manager', value: r => r.reportingManager?.name, width: 28 },
       { header: 'Work email', value: r => r.workEmail, width: 34 }, { header: 'Status', value: r => r.status },
     ])], { title: 'My department', preparedBy, coverage: 'Only employees in the departments you currently head, with the selected department and search filters.' }, 'my-department')

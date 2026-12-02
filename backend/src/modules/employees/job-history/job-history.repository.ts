@@ -11,6 +11,7 @@ export const JOB_FIELDS = [
   'gradeId',
   'positionId',
   'costCenterId',
+  'oumisPostId',
   'reportingManagerId',
   'functionalManagerId',
   'employmentType',
@@ -25,6 +26,7 @@ export type JobDetails = {
   gradeId: number | null
   positionId: number | null
   costCenterId: number | null
+  oumisPostId: number | null
   reportingManagerId: number | null
   functionalManagerId: number | null
   employmentType: EmploymentType
@@ -42,6 +44,7 @@ export function jobDetailsOf(row: { plantId: number; departmentId: number; emplo
     gradeId: id(row.gradeId),
     positionId: id(row.positionId),
     costCenterId: id(row.costCenterId),
+    oumisPostId: id(row.oumisPostId),
     reportingManagerId: id(row.reportingManagerId),
     functionalManagerId: id(row.functionalManagerId),
     employmentType: row.employmentType,
@@ -78,7 +81,8 @@ const namedSelect = {
   designation: { select: { name: true } },
   grade: { select: { name: true } },
   position: { select: { name: true } },
-  costCenter: { select: { code: true, name: true } },
+  costCenter: { select: { code: true, name: true, company: { select: { code: true } } } },
+  oumisPost: { select: { plant: { select: { plantCode: true, name: true, company: { select: { code: true } } } }, department: { select: { name: true } } } },
   reportingManager: person,
   functionalManager: person,
 } satisfies Prisma.EmployeeJobRecordSelect
@@ -95,18 +99,24 @@ export function findNamedOn(employeeId: number, day: Date, db: DbClient = prisma
 
 // The names of what a set of job details stands for (a job change shows old -> new)
 export async function findNames(d: JobDetails, db: DbClient = prisma) {
-  const [plant, department, workLocation, designation, grade, position, costCenter, reportingManager, functionalManager] = await Promise.all([
+  const [plant, department, workLocation, designation, grade, position, costCenter, oumisPost, reportingManager, functionalManager] = await Promise.all([
     db.plant.findUnique({ where: { id: d.plantId }, select: { plantCode: true, name: true } }),
     db.department.findUnique({ where: { id: d.departmentId }, select: { name: true } }),
     d.workLocationId === null ? null : db.workLocation.findUnique({ where: { id: d.workLocationId }, select: { name: true } }),
     d.designationId === null ? null : db.designation.findUnique({ where: { id: d.designationId }, select: { name: true } }),
     d.gradeId === null ? null : db.grade.findUnique({ where: { id: d.gradeId }, select: { name: true } }),
     d.positionId === null ? null : db.position.findUnique({ where: { id: d.positionId }, select: { name: true } }),
-    d.costCenterId === null ? null : db.costCenter.findUnique({ where: { id: d.costCenterId }, select: { code: true, name: true } }),
+    d.costCenterId === null ? null : db.costCenter.findUnique({ where: { id: d.costCenterId }, select: { code: true, name: true, company: { select: { code: true } } } }),
+    d.oumisPostId === null
+      ? null
+      : db.plantDepartment.findUnique({
+          where: { id: d.oumisPostId },
+          select: { plant: { select: { plantCode: true, name: true, company: { select: { code: true } } } }, department: { select: { name: true } } },
+        }),
     d.reportingManagerId === null ? null : db.employee.findUnique({ where: { id: d.reportingManagerId }, select: person.select }),
     d.functionalManagerId === null ? null : db.employee.findUnique({ where: { id: d.functionalManagerId }, select: person.select }),
   ])
-  return { plant, department, workLocation, designation, grade, position, costCenter, reportingManager, functionalManager }
+  return { plant, department, workLocation, designation, grade, position, costCenter, oumisPost, reportingManager, functionalManager }
 }
 
 // The employee's entries, earliest first (ids only)
