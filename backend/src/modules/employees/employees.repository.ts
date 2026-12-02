@@ -840,6 +840,7 @@ export function findByIdentityHash(type: IdentityDocumentType, numberHash: strin
 
 // Just enough to identify an employee (login, "who is logged in").
 const employeeSummarySelect = {
+  dateOfLeaving: true,
   id: true,
   employeeCode: true,
   firstName: true,
@@ -1098,7 +1099,7 @@ export async function mapCodesToIds(codes: string[], db: DbClient = prisma) {
 export function listMailContactsByIds(ids: number[], db: DbClient = prisma) {
   return db.employee.findMany({
     where: { id: { in: ids } },
-    select: { id: true, employeeCode: true, firstName: true, middleName: true, lastName: true, status: true, workEmail: true, personalEmail: true },
+    select: { id: true, employeeCode: true, firstName: true, middleName: true, lastName: true, status: true, dateOfLeaving: true, workEmail: true, personalEmail: true },
   })
 }
 
@@ -1257,4 +1258,16 @@ export function listDirectReports(managerId: number, db: DbClient = prisma) {
     take: 200,
     select: colleagueSelect,
   })
+}
+
+// Internal approved probation application: explicit employee identity supplied by the review workflow.
+export function findProbationDates(id:number,db:DbClient=prisma) {return db.employee.findUnique({where:{id},select:{status:true,employmentType:true,dateOfJoining:true,dateOfLeaving:true,probationEndDate:true,confirmationDate:true,contractEndDate:true}})}
+
+// data access: lifecycle writer for the already-authorised approval subject; never a browse API.
+export function applyExitNotice(id: number, companyId: number, lwd: Date, actorId: ActorId, db: DbClient = prisma) {
+  return db.employee.updateMany({ where: { id, companyId, status: 'ACTIVE', dateOfLeaving: null }, data: { status: 'ON_NOTICE', dateOfLeaving: lwd, ...updatedBy(actorId) } })
+}
+
+export function closeExitEmployment(id: number, lwd: Date, actorId: ActorId, db: DbClient = prisma) {
+  return db.employee.updateMany({ where: { id, status: 'ON_NOTICE', dateOfLeaving: lwd }, data: { status: 'EXITED', ...updatedBy(actorId) } })
 }

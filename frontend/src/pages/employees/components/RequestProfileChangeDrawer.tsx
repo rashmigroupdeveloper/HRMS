@@ -10,28 +10,53 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { type client, orpc } from '@/lib/orpc'
 import { errorMessage } from '@/lib/utils'
+import { refreshAfterDecision } from '@/pages/approvals/components/request-kinds'
+import type { ProfileChangeDetail } from './ProfileChangeDiffView'
 
 type SubmitInput = Parameters<typeof client.employees.profileRequests.submit>[0]
 
 export function RequestProfileChangeDrawer({
   section,
+  returned,
   onClose,
 }: {
   section: 'FAMILY' | 'NOMINEES'
+  returned?: ProfileChangeDetail
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
   const mineQuery = orpc.employees.profileRequests.mine.queryOptions()
   const mine = useQuery(mineQuery)
 
-  const [reason, setReason] = useState('')
+  const [initialReason] = useState(() => returned?.reason ?? '')
+  const [reason, setReason] = useState(initialReason)
   const [draftOverride, setDraftOverride] = useState<Record<string, unknown> | null>(null)
-  const [stagedSections, setStagedSections] = useState<JoiningFormSection[]>([])
+  const [stagedSections, setStagedSections] = useState<JoiningFormSection[]>(() =>
+    returned
+      ? section === 'FAMILY'
+        ? ['familyMembers']
+        : ['nominees', ...(returned.draftProposed?.gratuity ? ['gratuity' as const] : [])]
+      : [],
+  )
   const [openSections, setOpenSections] = useState<JoiningFormSection[]>([])
   const [localError, setLocalError] = useState<string | null>(null)
   const [closed, setClosed] = useState(false)
 
-  const draft = draftOverride ?? (mine.data?.draftForm ? { ...mine.data.draftForm } : null)
+  const baseReturnedDraft =
+    returned?.draftProposed && mine.data?.draftForm
+      ? {
+          ...mine.data.draftForm,
+          ...(section === 'FAMILY'
+            ? { familyMembers: returned.draftProposed.familyMembers }
+            : {
+                nominees: returned.draftProposed.nominees,
+                ...(returned.draftProposed.gratuity ? { gratuity: returned.draftProposed.gratuity } : {}),
+              }),
+        }
+      : mine.data?.draftForm
+        ? { ...mine.data.draftForm }
+        : null
+  const draft = draftOverride ?? baseReturnedDraft
 
   const submit = useMutation(
     orpc.employees.profileRequests.submit.mutationOptions({
@@ -42,13 +67,24 @@ export function RequestProfileChangeDrawer({
       },
     }),
   )
+  const resubmit = useMutation(
+    orpc.approvals.resubmit.mutationOptions({
+      onSuccess: () => {
+        refreshAfterDecision(queryClient)
+        setClosed(true)
+      },
+    }),
+  )
+  const pending = submit.isPending || resubmit.isPending
 
   const regular = mine.data?.joiningType === 'REGULAR'
   const shownSections: JoiningFormSection[] =
     section === 'FAMILY' ? ['familyMembers'] : regular ? ['nominees', 'gratuity'] : ['nominees']
   const initialOpenSections: JoiningFormSection[] = section === 'FAMILY' ? ['familyMembers'] : ['nominees']
 
-  const isDirty = reason.trim().length > 0 || stagedSections.length > 0 || openSections.length > 0
+  const isDirty = returned
+    ? reason.trim() !== initialReason.trim() || draftOverride !== null || openSections.length > 0
+    : reason.trim().length > 0 || stagedSections.length > 0 || openSections.length > 0
 
   const handleSubmit = () => {
     setLocalError(null)
@@ -81,7 +117,8 @@ export function RequestProfileChangeDrawer({
               ? { gratuity: draft.gratuity as SubmitInput['gratuity'] }
               : {}),
           }
-    submit.mutate(payload)
+    if (returned) resubmit.mutate({ id: returned.approvalRequestId, correction: payload })
+    else submit.mutate(payload)
   }
 
   return (
@@ -90,11 +127,21 @@ export function RequestProfileChangeDrawer({
       closed={closed}
       dirty={isDirty}
       width={880}
-      title={section === 'FAMILY' ? 'Request family details change' : 'Request nominees & Form F change'}
+      title={
+        returned
+          ? section === 'FAMILY'
+            ? 'Correct & resubmit family details'
+            : 'Correct & resubmit nominees & Form F'
+          : section === 'FAMILY'
+            ? 'Request family details change'
+            : 'Request nominees & Form F change'
+      }
       description={
-        section === 'FAMILY'
-          ? 'HR reviews updates before replacing saved records. Saved Aadhaar digits stay masked — leave blank to keep them, click "Apply to request", then submit with your reason.'
-          : 'HR reviews updates to your nominees and Gratuity Form F before replacing saved records. Click "Apply to request" in each edited section, then submit with your reason.'
+        returned
+          ? 'Every approval step will restart from step 1. Edit details, click "Apply to request", then resubmit.'
+          : section === 'FAMILY'
+            ? 'HR reviews updates before replacing saved records. Saved Aadhaar digits stay masked — leave blank to keep them, click "Apply to request", then submit with your reason.'
+            : 'HR reviews updates to your nominees and Gratuity Form F before replacing saved records. Click "Apply to request" in each edited section, then submit with your reason.'
       }
       footer={
         <>
@@ -105,9 +152,9 @@ export function RequestProfileChangeDrawer({
           <Button
             variant="gold"
             onClick={handleSubmit}
-            disabled={mine.isPending || !mine.data?.canSubmit || submit.isPending}
+            disabled={mine.isPending || !mine.data?.canSubmit || pending}
           >
-            <Check /> {submit.isPending ? 'Submitting…' : 'Submit for approval'}
+            <Check /> {pending ? 'Submitting…' : returned ? 'Resubmit for approval' : 'Submit for approval'}
           </Button>
         </>
       }
@@ -133,11 +180,11 @@ export function RequestProfileChangeDrawer({
               ? 'e.g. Adding newborn daughter and updating dependent parent details for ESIC'
               : 'e.g. Updating Gratuity Form F share percentages and guardian details'
           }
-          disabled={submit.isPending}
+          disabled={pending}
         />
       </div>
 
-      {localError ? <FormError error={localError} /> : <FormError error={submit.error} />}
+      {localError ? <FormError error={localError} /> : <FormError error={submit.error ?? resubmit.error} />}
 
       {mine.isPending || !draft ? (
         <SectionRowsSkeleton sections={shownSections} label="Loading current details" />
@@ -153,8 +200,8 @@ export function RequestProfileChangeDrawer({
           forCandidate={false}
           allowNoFamily={false}
           pack={mine.data.joiningType}
-          disabled={submit.isPending}
-          note={(s) => (stagedSections.includes(s) ? 'Ready in draft — click Submit for approval below' : undefined)}
+          disabled={pending}
+          note={(s) => (stagedSections.includes(s) ? 'Ready in draft — click Submit below' : undefined)}
           state={(s) => ({
             pending: false,
             error: null,
@@ -164,7 +211,7 @@ export function RequestProfileChangeDrawer({
             setOpenSections((curr) => (editing ? [...curr.filter((x) => x !== s), s] : curr.filter((x) => x !== s)))
           }
           onSave={(s, value, done) => {
-            setDraftOverride((curr) => ({ ...(curr ?? (mine.data?.draftForm ? { ...mine.data.draftForm } : {})), [s]: value }))
+            setDraftOverride((curr) => ({ ...(curr ?? baseReturnedDraft ?? {}), [s]: value }))
             setStagedSections((curr) => [...curr.filter((x) => x !== s), s])
             setLocalError(null)
             done()

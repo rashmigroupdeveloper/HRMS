@@ -34,8 +34,8 @@ export function find(id: number, db: DbClient = prisma) {
 }
 
 // A request of this employee for this day still waiting
-export function findOpen(employeeId: number, date: Date, db: DbClient = prisma) {
-  return db.shiftChangeRequest.findFirst({ where: { employeeId, date, status: 'PENDING' }, select: { id: true } })
+export function findOpen(employeeId: number, date: Date, exceptId?: number, db: DbClient = prisma) {
+  return db.shiftChangeRequest.findFirst({ where: { employeeId, date, status: 'PENDING', ...(exceptId !== undefined && { id: { not: exceptId } }) }, select: { id: true } })
 }
 
 // The request of an approval request (the approval service's decision comes back by it)

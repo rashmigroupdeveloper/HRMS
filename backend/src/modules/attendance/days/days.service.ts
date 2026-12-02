@@ -92,7 +92,7 @@ export type Half = 'FIRST' | 'SECOND'
 export type DayCover = { employeeId: number; date: Date; half: Half; status: 'LEAVE' | 'PRESENT' | 'ON_DUTY' | 'HOLIDAY'; code: string; label: string; paid: boolean }
 // The leave module gives its approved leave (and, when asked, the leave still waiting for approval) as covers - it
 // registers this when it loads (attendance never imports leave: leave depends on attendance)
-export type LeaveCoverSource = (employeeIds: number[], from: Date, to: Date, options: { pending: boolean }) => Promise<DayCover[]>
+export type LeaveCoverSource = (employeeIds: number[], from: Date, to: Date, options: { pending: boolean; excludeLeaveId?: number }) => Promise<DayCover[]>
 let leaveCovers: LeaveCoverSource | null = null
 export function registerLeaveCovers(source: LeaveCoverSource) {
   leaveCovers = source
@@ -141,10 +141,13 @@ const REQUEST_COVER = {
 
 // Approved leave and approved regularization / on-duty requests over from..to (`pending`: also those still waiting), per
 // employee and day ("<id>:<day>")
-export async function loadCovers(employeeIds: number[], from: Date, to: Date, { pending = false }: { pending?: boolean } = {}) {
+export async function loadCovers(employeeIds: number[], from: Date, to: Date, { pending = false, excludeLeaveId, excludeRegularizationId }: { pending?: boolean; excludeLeaveId?: number; excludeRegularizationId?: number } = {}) {
   const byDay = new Map<string, DayCover[]>()
   if (!employeeIds.length) return byDay
-  const [leave, requests] = await Promise.all([leaveSource()(employeeIds, from, to, { pending }), daysRepository.listRegularizations(employeeIds, from, to, pending)])
+  const [leave, requests] = await Promise.all([
+    leaveSource()(employeeIds, from, to, { pending, ...(excludeLeaveId !== undefined && { excludeLeaveId }) }),
+    daysRepository.listRegularizations(employeeIds, from, to, pending, undefined, excludeRegularizationId),
+  ])
   const covers = [...leave]
   for (const r of requests) {
     const cover = REQUEST_COVER[r.kind]
@@ -1143,4 +1146,18 @@ export async function exportBoard(viewer: CurrentUser, input: z.infer<typeof exp
     { header: 'Worked minutes', value: r => r.workedMinutes }, { header: 'Late minutes', value: r => r.lateMinutes },
     { header: 'Correction reason', value: r => r.correction?.reason, width: 40 },
   ])], { title: 'Attendance day board', preparedBy: `${viewer.name} (${viewer.employeeCode})`, coverage: 'The selected date, current Sales classification and people filters, inside the same attendance scope as the board.', filters: [{ label: 'Date', value: input.date.toISOString().slice(0, 10) }, { label: 'View', value: input.scope }, { label: 'Sales classification (current)', value: input.salesGroup ? employeesSchemas.SALES_CLASSIFICATION_LABEL[input.salesGroup] : 'All employees' }, { label: 'Search', value: input.search ?? 'None' }] }, `attendance-board-${input.date.toISOString().slice(0, 10)}`)
+}
+
+// Internal overtime facts: real punch calculation and the same planned shift span used by attendance.
+// The caller has authorized the employee; weekly-off/holiday claims stay in the existing comp-off workflow.
+export async function overtimeFacts(employeeId:number,date:Date) {
+  const [person]=await employeesService.listAttendancePeople({scope:SYSTEM_SCOPE,ids:[employeeId],from:date,to:date})
+  if(!person) return null
+  const plan=(await loadPlans([person],date,date)).get(employeeId)?.get(dayKey(date))
+  const [record]=await daysRepository.listDays([employeeId],date,date)
+  if(!plan||!record||!record.firstIn||!record.lastOut) return null
+  const part=partOf(plan)
+  const span=spanOf(date,plan.shift,person.timezone,part)
+  const shiftMinutes=Math.round((span.end.getTime()-span.start.getTime())/MINUTE_MS)
+  return {kind:plan.kind,workedMinutes:record.workedMinutes,plannedMinutes:Math.max(0,shiftMinutes-(part==='WHOLE'?plan.shift.breakMinutes:0)),status:record.status}
 }

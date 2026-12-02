@@ -1,3 +1,4 @@
+import { ApprovalDrawer } from '@/pages/approvals/components/ApprovalDrawer'
 import { ExportButton } from '@/components/ExportButton'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CalendarPlus } from 'lucide-react'
@@ -16,12 +17,14 @@ import { LeavePages } from './components/LeavePages'
 import { BalanceTiles } from './components/BalanceTiles'
 import { type Application, daysText, LEAVE_STATUS } from './components/labels'
 import { LeaveList } from './components/LeaveList'
+import { CompOffDialog, type CompOffClaim } from '@/pages/attendance/components/CompOffDialog'
 
 // My leave (/leave - everyone, 2026-11-22): the balance of each leave type, applying for leave, one's applications (withdraw
 // one still waiting; ask to cancel an approved one - that goes for approval too) and the year's balance history (every
 // credit and debit). The leave shows on My attendance as well; one's holidays are on Holidays (/holidays - 2026-11-25).
 export function LeavePage() {
   const queryClient = useQueryClient()
+  const [correctionApprovalId, setCorrectionApprovalId] = useState<number | null>(null)
   const balances = useQuery(orpc.leave.balances.get.queryOptions({ input: {} }))
   const mine = useQuery(orpc.leave.applications.mine.queryOptions())
   // comp-off claims for work on a weekly off / holiday (2026-11-22) - claimed from My attendance
@@ -29,6 +32,7 @@ export function LeavePage() {
   const withdrawClaim = useMutation(orpc.leave.compOff.cancel.mutationOptions({ onSuccess: refreshLater }))
   const [applying, setApplying] = useState<{ typeId?: number } | null>(null)
   const [cancelling, setCancelling] = useState<Application | null>(null)
+  const [correctingClaim, setCorrectingClaim] = useState<CompOffClaim | null>(null)
   // the balance history grows all year: the latest 5 until asked
   const [allHistory, setAllHistory] = useState(false)
   function refreshLater() {
@@ -81,7 +85,9 @@ export function LeavePage() {
             <LeaveList
               rows={mine.data}
               actions={(a) =>
-                a.status === 'PENDING' ? (
+                a.approval?.status === 'SENT_BACK' || a.cancelRequest?.status === 'SENT_BACK' ? (
+                  <Button variant="secondary" size="sm" onClick={() => setCorrectionApprovalId(a.cancelRequest?.status === 'SENT_BACK' ? a.cancelRequest.approvalRequestId : a.approvalRequestId)}>Correct & resubmit</Button>
+                ) : a.status === 'PENDING' ? (
                   <Button variant="ghost" size="sm" disabled={cancel.isPending} onClick={() => cancel.mutate({ id: a.id })}>
                     Withdraw
                   </Button>
@@ -102,28 +108,37 @@ export function LeavePage() {
           <h2 className="text-lg font-light tracking-tight">Comp-off claims</h2>
           <FormError error={withdrawClaim.error} />
           <ul className="divide-y">
-            {claims.data.map((c) => (
-              <li key={c.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 text-sm">
-                <div className="min-w-0 flex-1 basis-60">
-                  <p>
-                    <span className="font-medium">{formatDate(c.workDate)}</span> <span className="text-xs text-muted-foreground">{daysText(c.days)}</span>
-                  </p>
-                  <p className="truncate text-xs text-muted-foreground">
-                    {c.reason}
-                    {c.expiresOn && ` · use by ${formatDate(c.expiresOn)}`}
-                    {c.status === 'PENDING' && c.approval?.step && ` · with ${c.approval.step.approver?.name ?? c.approval.step.who}`}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Pill tone={LEAVE_STATUS[c.status].tone}>{LEAVE_STATUS[c.status].label}</Pill>
-                  {c.status === 'PENDING' && (
-                    <Button variant="ghost" size="sm" disabled={withdrawClaim.isPending} onClick={() => withdrawClaim.mutate({ id: c.id })}>
-                      Withdraw
-                    </Button>
-                  )}
-                </div>
-              </li>
-            ))}
+            {claims.data.map((c) => {
+              const returned = c.status === 'PENDING' && c.approval?.status === 'SENT_BACK'
+              return (
+                <li key={c.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 text-sm">
+                  <div className="min-w-0 flex-1 basis-60">
+                    <p>
+                      <span className="font-medium">{formatDate(c.workDate)}</span> <span className="text-xs text-muted-foreground">{daysText(c.days)}</span>
+                    </p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {c.reason}
+                      {c.expiresOn && ` · use by ${formatDate(c.expiresOn)}`}
+                      {returned && <span className="text-warning-ink"> · sent back for correction</span>}
+                      {!returned && c.status === 'PENDING' && c.approval?.step && ` · with ${c.approval.step.approver?.name ?? c.approval.step.who}`}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Pill tone={LEAVE_STATUS[c.status].tone}>{returned ? 'Needs correction' : LEAVE_STATUS[c.status].label}</Pill>
+                    {returned && (
+                      <Button variant="secondary" size="sm" onClick={() => setCorrectingClaim(c)}>
+                        Correct &amp; resubmit
+                      </Button>
+                    )}
+                    {c.status === 'PENDING' && (
+                      <Button variant="ghost" size="sm" disabled={withdrawClaim.isPending} onClick={() => withdrawClaim.mutate({ id: c.id })}>
+                        Withdraw
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              )
+            })}
           </ul>
         </section>
       )}
@@ -181,6 +196,8 @@ export function LeavePage() {
           onClose={() => setCancelling(null)}
         />
       )}
+      {correctionApprovalId !== null && <ApprovalDrawer id={correctionApprovalId} onClose={() => setCorrectionApprovalId(null)} />}
+      {correctingClaim && <CompOffDialog returned={correctingClaim} onClose={() => setCorrectingClaim(null)} />}
     </div>
   )
 }

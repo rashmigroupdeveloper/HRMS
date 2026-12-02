@@ -10,6 +10,7 @@ export type ApprovalRequest = Awaited<ReturnType<typeof client.approvals.get>>
 type Step = ApprovalRequest['steps'][number]
 
 const STEP: Record<Step['status'], { label: string; tone: Tone }> = {
+  SENT_BACK: { label: 'Needs correction', tone: 'warning' },
   WAITING: { label: 'Not reached', tone: 'neutral' },
   OPEN: { label: 'Waiting', tone: 'warning' },
   APPROVED: { label: 'Approved', tone: 'positive' },
@@ -20,6 +21,7 @@ const STEP: Record<Step['status'], { label: string; tone: Tone }> = {
 }
 
 const APPROVAL_STATUS: Record<ApprovalRequest['status'], { label: string; tone: Tone }> = {
+  SENT_BACK: { label: 'Needs correction', tone: 'warning' },
   PENDING: { label: 'Waiting', tone: 'warning' },
   APPROVED: { label: 'Approved', tone: 'positive' },
   REJECTED: { label: 'Rejected', tone: 'negative' },
@@ -51,11 +53,11 @@ export function ApprovalTrail({ request }: { request: ApprovalRequest }) {
       )}
       <ol className="space-y-1.5">
         {request.steps.map((step) => (
-          <li key={step.stepNo} className={cn('grid grid-cols-[1.5rem_1fr] gap-2 text-sm', step.status === 'WAITING' && 'opacity-60')}>
+          <li key={`${step.roundNo}-${step.stepNo}`} className={cn('grid grid-cols-[1.5rem_1fr] gap-2 text-sm', step.status === 'WAITING' && 'opacity-60')}>
             <span className="pt-0.5 text-right text-xs text-muted-foreground tabular-nums">{step.stepNo}.</span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium">{step.who}</span>
+                <span className="font-medium">{step.who}</span>{request.currentRound > 1 && <span className="text-xs text-muted-foreground">Submission {step.roundNo}</span>}
                 {step.approver && <span className="text-muted-foreground">· {step.approver.name}</span>}
                 <Pill tone={STEP[step.status].tone}>{STEP[step.status].label}</Pill>
                 {step.late && <Pill tone="negative">Late</Pill>}

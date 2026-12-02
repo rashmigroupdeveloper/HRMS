@@ -178,6 +178,7 @@ export async function sendRun(viewer: CurrentUser, { runId }: SendInput) {
       const run = await peopleService.draftRunFor(viewer, runId, 'Sending a payroll run for approval', tx)
       // stage 7: a settlement goes only once its clearance is recorded (the user, 2026-11-29); its leaving date unchanged is
       // checked when the pay is worked out just below
+      if (run.settlement) await settlementsService.enforceExitClearance(run.settlement.employeeId, run.settlement.leavingDate, run.id, viewer.employeeId, tx)
       const settlement = run.kind === 'SETTLEMENT' ? await settlementsService.forWorkOut(run, tx) : null
       if (settlement && !settlement.cleared) throw new ORPCError('CONFLICT', { message: 'Record the leaver\'s clearance first (Settlement) - a settlement is sent only once it is cleared' })
       await calculationService.workOutRun(run, viewer.employeeId, tx)
@@ -219,3 +220,6 @@ export async function createRun(viewer: CurrentUser, input: CreateInput) {
   }, { timeout: 120_000 })
   return { id: run.id }
 }
+
+export const registerExitLifecycle = settlementsService.registerExitLifecycle
+export const exitSettlementStatus = settlementsService.exitStatus

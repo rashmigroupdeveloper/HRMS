@@ -2,6 +2,7 @@ import type { client } from '@/lib/orpc'
 import { type ReactNode, useState } from 'react'
 import { Link } from 'react-router'
 import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react'
+import { CompanyLogo } from '@/components/CompanyLogo'
 import { ExportButton } from '@/components/ExportButton'
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { EMPLOYMENT_TYPE, JOINING_TYPE, WORKFORCE, SALES_CLASSIFICATION } from '@/lib/choices'
@@ -220,7 +221,7 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
             </nav>
           )}
           <Title id="organisation-board-title" className={cn('leading-tight font-light tracking-tight', heading === 'h1' ? 'text-[26px] sm:text-[30px]' : 'text-xl')}>
-            {board.company?.name ?? BOARD_TITLE}
+            <span className="flex items-center gap-3">{board.company && <CompanyLogo companyId={board.company.id} code={board.company.code} className="h-12 w-16 bg-card" />}<span>{board.company?.name ?? BOARD_TITLE}</span></span>
           </Title>
           <p className="mt-1 text-sm text-muted-foreground">{caption}</p>
         </div>

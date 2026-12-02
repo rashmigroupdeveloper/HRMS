@@ -50,6 +50,7 @@ type Props = {
   // whether the letter has a header / footer image - the PDF leaves room for them on every page
   letterhead: { header: boolean; footer: boolean }
   // the letterhead images (data: URLs) - null while loading or when there is none
+  companyIdentity?: { name: string; address: string; logo: string | null; hasLogo: boolean } | undefined
   header?: string | null
   footer?: string | null
   // the stamp + signature image, shown in the letter's signature block
@@ -69,6 +70,7 @@ export function LetterEditor({
   header,
   footer,
   signature = null,
+  companyIdentity,
   aside,
 }: Props) {
   const editor = useEditor({
@@ -279,7 +281,7 @@ export function LetterEditor({
               editor.commands.focus('end')
             }}
           >
-            <Sheets pages={pages} letterhead={letterhead} header={header ?? null} footer={footer ?? null} />
+            <Sheets companyIdentity={companyIdentity} pages={pages} letterhead={letterhead} header={header ?? null} footer={footer ?? null} />
             <div
               className="relative text-[10pt] text-black"
               style={{ padding: `${pageTop(letterhead.header)}pt ${PAGE.side}pt 0`, fontFamily: 'Roboto, sans-serif' }}
@@ -300,11 +302,13 @@ export function LetterEditor({
 // draws them - the header 18 pt from the top, fitted into 495 × 78 pt; the footer at the top of the bottom margin,
 // fitted into 495 × 34 pt.
 function Sheets({
+  companyIdentity,
   pages,
   letterhead,
   header,
   footer,
 }: {
+  companyIdentity?: Props['companyIdentity']
   pages: number
   letterhead: { header: boolean; footer: boolean }
   header: string | null
@@ -320,6 +324,10 @@ function Sheets({
       className="absolute inset-x-0 bg-white shadow-float"
       style={{ top: i * SHEET_PITCH, height: PAGE.height * PX }}
     >
+      {!header && companyIdentity && <div data-company-identity className="absolute flex items-start gap-[12pt] text-black" style={{ top: '18pt', left: `${PAGE.side}pt`, width: `${width}pt`, fontFamily: 'Roboto, sans-serif' }}>
+        {companyIdentity.hasLogo && <span className="h-[48pt] w-[80pt] shrink-0">{companyIdentity.logo && <img src={companyIdentity.logo} alt="" className="h-[48pt] w-[70pt] object-contain object-left-top" />}</span>}
+        <div className="min-w-0 flex-1"><p className="mb-[4pt] text-[11pt] font-bold">{companyIdentity.name}</p><p className="text-[8pt] leading-[1.1]">{companyIdentity.address}</p></div>
+      </div>}
       {letterhead.header && header && (
         <img
           src={header}

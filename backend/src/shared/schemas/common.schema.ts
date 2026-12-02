@@ -36,3 +36,6 @@ export const mobileSchema = z
   .trim()
   .max(20)
   .refine(isValidMobile, 'Use a 10-digit Indian mobile number (e.g. 9876543210), or + and the country code for a number abroad')
+
+// Calendar dates are stored as PostgreSQL DATE. Refuse timestamps that would be truncated to another instant.
+export const calendarDateSchema = z.date().refine(d => d.getUTCHours() === 0 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0 && d.getUTCMilliseconds() === 0, 'Use a calendar date at UTC midnight')

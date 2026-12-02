@@ -13,7 +13,7 @@ const requestSelect = {
   status: true,
   approvalRequestId: true,
   createdAt: true,
-  employee: { select: { id: true, employeeCode: true, firstName: true, middleName: true, lastName: true } },
+  employee: { select: { id: true, employeeCode: true, firstName: true, middleName: true, lastName: true, companyId: true, plantId: true, departmentId: true } },
 } satisfies Prisma.RegularizationRequestSelect
 export type RequestRow = Prisma.RegularizationRequestGetPayload<{ select: typeof requestSelect }>
 

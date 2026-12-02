@@ -68,6 +68,8 @@ export type LetterPdfInput = {
   blocks?: Record<string, PdfBlock>
   // Letterhead: drawn at the top / bottom of every page (PNG or JPEG)
   header?: Uint8Array | undefined
+  // Default identity when the caller has no custom letterhead header.
+  companyIdentity?: { name: string; address: string; logo?: Uint8Array | undefined } | undefined
   footer?: Uint8Array | undefined
   // Document title (PDF properties)
   title: string
@@ -217,7 +219,7 @@ function nodeContent(node: LetterNode, blocks: Record<string, PdfBlock>, listNum
 }
 
 // The PDF bytes
-export async function renderLetterPdf({ doc, blocks = {}, header, footer, title }: LetterPdfInput): Promise<Buffer> {
+export async function renderLetterPdf({ doc, blocks = {}, header, footer, companyIdentity, title }: LetterPdfInput): Promise<Buffer> {
   const content: Content[] = []
   let newPage = false
   for (const node of doc.content ?? []) {
@@ -233,12 +235,19 @@ export async function renderLetterPdf({ doc, blocks = {}, header, footer, title 
   const definition: DocumentDefinition = {
     info: { title },
     pageSize: 'A4',
-    pageMargins: [SIDE_MARGIN, header ? HEADER_HEIGHT + 40 : 50, SIDE_MARGIN, footer ? FOOTER_HEIGHT + 36 : 50],
+    pageMargins: [SIDE_MARGIN, header || companyIdentity ? HEADER_HEIGHT + 40 : 50, SIDE_MARGIN, footer ? FOOTER_HEIGHT + 36 : 50],
     defaultStyle: { font: 'Roboto', fontSize: 10, lineHeight: 1.25 },
     header: (currentPage: number) => ({
       margin: [SIDE_MARGIN, 18, SIDE_MARGIN, 0],
       stack: [
         ...(header ? [{ image: dataUrl(header), fit: [CONTENT_WIDTH, HEADER_HEIGHT] as [number, number], alignment: 'center' as const }] : []),
+        ...(!header && companyIdentity ? [{ columns: [
+          ...(companyIdentity.logo ? [{ width: 80, image: dataUrl(companyIdentity.logo), fit: [70, 48] as [number, number] }] : []),
+          { width: '*', stack: [
+            { text: companyIdentity.name, bold: true, fontSize: 11, margin: [0, 0, 0, 4] as [number, number, number, number] },
+            { text: companyIdentity.address, fontSize: 8, lineHeight: 1.1 },
+          ] },
+        ], columnGap: 12 }] : []),
         // ":: 2 ::" on every page after the first, as on the printed letters
         ...(currentPage > 1 ? [{ text: `:: ${currentPage} ::`, alignment: 'center' as const, fontSize: 9, margin: [0, 4, 0, 0] as [number, number, number, number] }] : []),
       ],

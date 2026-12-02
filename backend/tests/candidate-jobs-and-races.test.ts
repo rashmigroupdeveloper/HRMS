@@ -10,6 +10,7 @@ import { createRole, giveLogin } from './helpers/approvals.js'
 import { createCompany, createEmployee, createPlant } from './helpers/organization.js'
 import { userWith } from './helpers/users.js'
 
+
 // Found in the 2026-11-23 review: HR's joining reminder listed joinings that can no longer be confirmed; one error stopped
 // the nightly offer expiry; a step failing after a letter was saved deleted its PDF; a candidate's accept and HR's
 // withdraw at the same moment - the last write won.
@@ -104,6 +105,17 @@ describe('candidates: jobs and changes at the same moment (2026-11-23 review)', 
   const statusOf = async (id: number) => (await prisma.candidate.findUniqueOrThrow({ where: { id }, select: { status: true } })).status
 
   beforeAll(async () => {
+    // Feature registration may preload employee letters before factory mocks. Bind fault injection to those actual exports too.
+    const writer = await vi.importActual<typeof import('../src/modules/letter-templates/letter-templates.service.js')>('../src/modules/letter-templates/letter-templates.service.js')
+    vi.spyOn(writer, 'writeLetter').mockResolvedValue(Buffer.from('%PDF-1.4\n%%EOF'))
+    const mail = await vi.importActual<typeof import('#core/mail/mailer')>('#core/mail/mailer')
+    vi.spyOn(mail, 'sendMail').mockImplementation(sendMail)
+    const rows = await vi.importActual<typeof import('../src/modules/employee-letters/employee-letters.repository.js')>('../src/modules/employee-letters/employee-letters.repository.js')
+    const setEmailedTo = rows.setEmailedTo
+    vi.spyOn(rows, 'setEmailedTo').mockImplementation((...args) => {
+      if (hooks.failAfterSave) throw new Error('test: recording the e-mail failed')
+      return setEmailedTo(...args)
+    })
     companyId = (await createCompany()).id
     plantId = (await createPlant(companyId)).id
     designationId = (await designationsService.createDesignation({ name: `Race test ${companyId}-${Date.now()}` }, SYSTEM_ACTOR)).id
@@ -112,7 +124,7 @@ describe('candidates: jobs and changes at the same moment (2026-11-23 review)', 
     sendMail.mockClear()
     Object.assign(hooks, { afterRead: null, failReadOf: null, failAfterSave: false })
   })
-  afterAll(() => prisma.$disconnect())
+  afterAll(() => { vi.restoreAllMocks(); return prisma.$disconnect() })
 
   it('saves an offer whose CTC does not divide by 12 with its breakup to the paisa (2026-11-24)', async () => {
     const offer = { joiningType: 'REGULAR', employmentType: 'PERMANENT', workforceCategory: 'WHITE_COLLAR' } as const

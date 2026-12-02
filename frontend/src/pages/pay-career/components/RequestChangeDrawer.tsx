@@ -1,3 +1,5 @@
+import { TransferBalancesSkeleton } from '@/components/skeletons/work-benefits/BenefitsSkeleton'
+import { Checkbox } from '@/components/ui/checkbox'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BriefcaseBusiness, Wallet } from 'lucide-react'
 import { useState } from 'react'
@@ -5,7 +7,7 @@ import { EmployeePicker } from '@/components/EmployeePicker'
 import { DrawerCancel, FormDrawer } from '@/components/FormDrawer'
 import { FormError } from '@/components/FormError'
 import { FieldsGrid } from '@/components/FormFields'
-import { JobChangeKindIcon } from '@/components/JobChangeDetails'
+import { type JobChange, JobChangeKindIcon } from '@/components/JobChangeDetails'
 import { SalaryBreakupFields } from '@/components/SalaryBreakupFields'
 import { SalaryStructurePicker, SalaryStructureStatus } from '@/components/SalaryStructurePicker'
 import { Button } from '@/components/ui/button'
@@ -15,6 +17,7 @@ import { useStructureBreakup } from '@/hooks/useStructureBreakup'
 import { type BreakupValues, breakupLines, changedValues, type FieldDef, type FormValues, type Option, toFormValues, toOptions } from '@/lib/form-values'
 import { type client, orpc } from '@/lib/orpc'
 import { cn, formatDate, formatMoney, fromDateInput, toDateInput } from '@/lib/utils'
+import { refreshAfterDecision } from '@/pages/approvals/components/request-kinds'
 import { EMPLOYMENT_TYPE, type EmployeeProfile, fullName, JOB_CHANGE_KIND, WORKFORCE } from '../../employees/components/labels'
 
 // "Request a change" (the user, 2026-11-20; on Pay & career - Raise a change - since 2026-11-21): a change of the employee's job details and / or salary from a day on - a
@@ -67,14 +70,25 @@ const DETAILS_OF: Partial<Record<Kind, Detail[]>> = {
 }
 const heading = 'flex items-center gap-2 text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase after:h-px after:flex-1 after:bg-border'
 
-export function RequestChangeDrawer({ employee, onClose }: { employee: EmployeeProfile; onClose: () => void }) {
+export function ResubmitJobChangeDrawer({ change, onClose }: { change: JobChange; onClose: () => void }) {
+  const profile = useQuery(orpc.employees.getByCode.queryOptions({ input: { employeeCode: change.employee.employeeCode } }))
+  if (profile.data) return <RequestChangeDrawer employee={profile.data} returned={change} onClose={onClose} />
+  return (
+    <FormDrawer onClose={onClose} width={560} title="Correct & resubmit change" description={`${change.employee.employeeCode} · ${change.employee.name}`} footer={<DrawerCancel>Close</DrawerCancel>}>
+      <FormError error={profile.error} />
+      {profile.isPending && <p className="text-sm text-muted-foreground">Loading employee details…</p>}
+    </FormDrawer>
+  )
+}
+
+export function RequestChangeDrawer({ employee, returned, onClose }: { employee: EmployeeProfile; returned?: JobChange; onClose: () => void }) {
   const queryClient = useQueryClient()
   const { covers } = useAccess()
   const here = { companyId: employee.company.id, plantId: employee.plant.id, departmentId: employee.department?.id ?? null }
   const canJob = covers('JOB_CHANGE_REQUEST', 'WRITE', here)
   const canSalary = covers('SALARY_CHANGE_REQUEST', 'WRITE', here) && covers('SALARY', 'READ', here)
   const current = employee.salary
-  const [initial] = useState<FormValues>(() => ({
+  const [baseline] = useState<FormValues>(() => ({
     ...toFormValues(CHANGE, { kind: canJob ? 'PROMOTION' : 'SALARY_REVISION' }),
     ...toFormValues(DETAILS, {
       plantId: employee.plant.id,
@@ -89,22 +103,64 @@ export function RequestChangeDrawer({ employee, onClose }: { employee: EmployeeP
     }),
     companyId: String(employee.company.id),
   }))
+  const [initial] = useState<FormValues>(() => {
+    if (!returned) return baseline
+    const touched = new Set(returned.draft.changedFields)
+    return {
+      ...baseline,
+      ...toFormValues(CHANGE, { kind: returned.kind, effectiveFrom: returned.effectiveFrom, reason: returned.reason }),
+      ...toFormValues(DETAILS, {
+        plantId: touched.has('plantId') ? returned.draft.plantId : employee.plant.id,
+        departmentId: touched.has('departmentId') ? returned.draft.departmentId : employee.department?.id,
+        workLocationId: touched.has('workLocationId') ? returned.draft.workLocationId : employee.workLocation?.id,
+        designationId: touched.has('designationId') ? returned.draft.designationId : employee.designation?.id,
+        gradeId: touched.has('gradeId') ? returned.draft.gradeId : employee.grade?.id,
+        positionId: touched.has('positionId') ? returned.draft.positionId : employee.position?.id,
+        costCenterId: touched.has('costCenterId') ? returned.draft.costCenterId : employee.costCenter?.id,
+        employmentType: touched.has('employmentType') ? returned.draft.employmentType : employee.employmentType,
+        workforceCategory: touched.has('workforceCategory') ? returned.draft.workforceCategory : employee.workforceCategory,
+      }),
+      companyId: returned.draft.companyId ? String(returned.draft.companyId) : String(employee.company.id),
+    }
+  })
   const [values, setValues] = useState(initial)
-  const [managerCode, setManagerCode] = useState(employee.reportingManager?.employeeCode ?? '')
-  const [functionalCode, setFunctionalCode] = useState(employee.functionalManager?.employeeCode ?? '')
+  const [startManagerCode] = useState(() =>
+    returned?.draft.changedFields.includes('reportingManagerId') ? (returned.draft.reportingManager?.employeeCode ?? '') : (employee.reportingManager?.employeeCode ?? ''),
+  )
+  const [startFunctionalCode] = useState(() =>
+    returned?.draft.changedFields.includes('functionalManagerId') ? (returned.draft.functionalManager?.employeeCode ?? '') : (employee.functionalManager?.employeeCode ?? ''),
+  )
+  const [startManagerName] = useState(() =>
+    returned?.draft.changedFields.includes('reportingManagerId') ? (returned.draft.reportingManager?.name ?? '') : (employee.reportingManager?.name ?? ''),
+  )
+  const [startFunctionalName] = useState(() =>
+    returned?.draft.changedFields.includes('functionalManagerId') ? (returned.draft.functionalManager?.name ?? '') : (employee.functionalManager?.name ?? ''),
+  )
+  const [managerCode, setManagerCode] = useState(startManagerCode)
+  const [functionalCode, setFunctionalCode] = useState(startFunctionalCode)
   // the names picked, for the summary
-  const [managerName, setManagerName] = useState(employee.reportingManager?.name ?? '')
-  const [functionalName, setFunctionalName] = useState(employee.functionalManager?.name ?? '')
+  const [managerName, setManagerName] = useState(startManagerName)
+  const [functionalName, setFunctionalName] = useState(startFunctionalName)
   // the salary part: starts from the salary in force (the viewer sees it with the salary access)
-  const startBreakup: BreakupValues = Object.fromEntries((current?.lines ?? []).map((l) => [l.salaryComponent.id, String(l.monthlyAmount)]))
-  const [withSalary, setWithSalary] = useState(false)
-  const [annualCtc, setAnnualCtc] = useState(current ? String(current.annualCtc) : '')
-  const [performancePay, setPerformancePay] = useState(current?.performancePayAnnual ? String(current.performancePayAnnual) : '')
+  const startBreakup: BreakupValues = Object.fromEntries(
+    (returned?.salary ? returned.salary.lines : (current?.lines ?? [])).map((l) => [l.salaryComponent.id, String(l.monthlyAmount)]),
+  )
+  const [startWithSalary] = useState(() => (returned ? !!returned.salary && !SALARY_KINDS.includes(returned.kind as Kind) : false))
+  const [startCtc] = useState(() => (returned?.salary ? String(returned.salary.annualCtc) : current ? String(current.annualCtc) : ''))
+  const [startPerformance] = useState(() =>
+    returned?.salary ? (returned.salary.performancePayAnnual ? String(returned.salary.performancePayAnnual) : '') : current?.performancePayAnnual ? String(current.performancePayAnnual) : '',
+  )
+  const [withSalary, setWithSalary] = useState(startWithSalary)
+  const [annualCtc, setAnnualCtc] = useState(startCtc)
+  const [performancePay, setPerformancePay] = useState(startPerformance)
   const [closed, setClosed] = useState(false)
 
   const kind = values.kind as Kind
   const salaryOnly = SALARY_KINDS.includes(kind)
   const companyTransfer = kind === 'COMPANY_TRANSFER'
+  const transferBalances = useQuery({ ...orpc.leave.benefits.transferOptions.queryOptions({ input: { employeeCode: employee.employeeCode } }), enabled: companyTransfer && covers('LEAVE', 'READ', here) })
+  const [confirmedBalances, setConfirmedBalances] = useState<string | null>(null)
+  const balancesReady = !!transferBalances.data && confirmedBalances === JSON.stringify(transferBalances.data)
   const salaryShown = salaryOnly || withSalary
   // the breakup worked out from the new CTC by a salary structure (2026-11-24, as on the offer): it starts from the salary
   // in force and fills in from the structure once a new CTC is typed (or "Recalculate" / a structure is picked); the
@@ -115,7 +171,7 @@ export function RequestChangeDrawer({ employee, onClose }: { employee: EmployeeP
     employmentType: values.employmentType as EmployeeProfile['employmentType'],
     workforceCategory: values.workforceCategory as EmployeeProfile['workforceCategory'],
     start: startBreakup,
-    startFollowing: !current,
+    startFollowing: !current && !returned?.salary,
     disabled: !canSalary || !salaryShown,
   })
   const breakup = structure.breakup
@@ -149,7 +205,7 @@ export function RequestChangeDrawer({ employee, onClose }: { employee: EmployeeP
   const sameCompany = companyId === employee.company.id
   for (const [key, held] of [
     ['plantId', sameCompany && { id: employee.plant.id, name: `${employee.plant.plantCode} · ${employee.plant.name}` }],
-    ['departmentId', sameCompany && values.plantId === initial.plantId && employee.department],
+    ['departmentId', sameCompany && values.plantId === baseline.plantId && employee.department],
     ['workLocationId', employee.workLocation],
     ['designationId', employee.designation],
     ['gradeId', employee.grade],
@@ -179,7 +235,7 @@ export function RequestChangeDrawer({ employee, onClose }: { employee: EmployeeP
     const list = name === 'companyId' ? companyOptions : (options[name] ?? DETAILS.find((f) => f.name === name)?.options ?? [])
     return list.find((o) => o.value === value)?.label ?? (name === 'companyId' ? employee.company.name : value)
   }
-  const changedField = (name: string) => (values[name] ?? '') !== (initial[name] ?? '')
+  const changedField = (name: string) => (values[name] ?? '') !== (baseline[name] ?? '')
   const prepare = (field: FieldDef): FieldDef => ({
     ...field,
     options: options[field.name] ?? field.options,
@@ -196,23 +252,23 @@ export function RequestChangeDrawer({ employee, onClose }: { employee: EmployeeP
       // a correction is for the salary in force: its day
       if (name === 'kind' && value === 'SALARY_CORRECTION' && !v.effectiveFrom && current) next.effectiveFrom = toDateInput(current.effectiveFrom)
       // leaving a company transfer: back to their own company
-      if (name === 'kind' && value !== 'COMPANY_TRANSFER' && v.kind === 'COMPANY_TRANSFER') Object.assign(next, { companyId: initial.companyId, plantId: initial.plantId, departmentId: initial.departmentId, costCenterId: initial.costCenterId })
+      if (name === 'kind' && value !== 'COMPANY_TRANSFER' && v.kind === 'COMPANY_TRANSFER') Object.assign(next, { companyId: baseline.companyId, plantId: baseline.plantId, departmentId: baseline.departmentId, costCenterId: baseline.costCenterId })
       return next
     })
 
   const managerChanged = shows('reportingManager') && managerCode !== (employee.reportingManager?.employeeCode ?? '')
   const functionalChanged = shows('functionalManager') && functionalCode !== (employee.functionalManager?.employeeCode ?? '')
-  const changes = changedValues(shownDetails, initial, values)
-  const changesJob = Object.keys(changes).length > 0 || (!salaryOnly && (managerChanged || functionalChanged)) || (companyTransfer && values.companyId !== initial.companyId)
+  const changes = changedValues(shownDetails, baseline, values)
+  const changesJob = Object.keys(changes).length > 0 || (!salaryOnly && (managerChanged || functionalChanged)) || (companyTransfer && values.companyId !== baseline.companyId)
   const lines = breakupLines(breakup)
   const salaryReady = !salaryShown || (Number(annualCtc) > 0 && lines.length > 0)
   const dirty =
-    changesJob ||
-    withSalary ||
-    values.effectiveFrom !== '' ||
-    values.reason !== '' ||
-    values.kind !== initial.kind ||
-    annualCtc !== (current ? String(current.annualCtc) : '') ||
+    JSON.stringify(values) !== JSON.stringify(initial) ||
+    managerCode !== startManagerCode ||
+    functionalCode !== startFunctionalCode ||
+    withSalary !== startWithSalary ||
+    annualCtc !== startCtc ||
+    performancePay !== startPerformance ||
     JSON.stringify(lines) !== JSON.stringify(breakupLines(startBreakup))
   const money = (amount: number) => formatMoney(amount, current?.currency ?? 'INR')
   // what is asked for, above the buttons: [what, from, to]
@@ -251,6 +307,15 @@ export function RequestChangeDrawer({ employee, onClose }: { employee: EmployeeP
       },
     }),
   )
+  const resubmit = useMutation(
+    orpc.approvals.resubmit.mutationOptions({
+      onSuccess: () => {
+        refreshAfterDecision(queryClient)
+        setClosed(true)
+      },
+    }),
+  )
+  const pending = save.isPending || resubmit.isPending
   function submit() {
     const details: Record<string, unknown> = { ...changes }
     for (const key of ID_FIELDS) if (key in details) details[key] = details[key] == null || details[key] === '' ? null : Number(details[key])
@@ -259,19 +324,21 @@ export function RequestChangeDrawer({ employee, onClose }: { employee: EmployeeP
       details.plantId = Number(values.plantId)
       details.departmentId = Number(values.departmentId)
     }
-    save.mutate({
+    const payload = {
       employeeCode: employee.employeeCode,
       effectiveFrom: fromDateInput(values.effectiveFrom)!,
       kind,
       reason: values.reason.trim(),
       ...(!salaryOnly && details),
-      ...(companyTransfer && { companyId }),
+      ...(companyTransfer && { companyId, leaveAllocations: (transferBalances.data ?? []).map(r => ({ leaveTypeId: r.leaveTypeId, carriedDays: r.days })) }),
       ...(!salaryOnly && managerChanged && { reportingManagerCode: managerCode || null }),
       ...(!salaryOnly && functionalChanged && { functionalManagerCode: functionalCode || null }),
       ...(salaryShown && {
         salary: { annualCtc: Number(annualCtc), performancePayAnnual: performancePay ? Number(performancePay) : null, currency: current?.currency, lines },
       }),
-    } as CreateInput)
+    } as CreateInput
+    if (returned) resubmit.mutate({ id: returned.approvalRequestId, correction: payload })
+    else save.mutate(payload)
   }
 
   return (
@@ -280,13 +347,17 @@ export function RequestChangeDrawer({ employee, onClose }: { employee: EmployeeP
       closed={closed}
       dirty={dirty}
       width={720}
-      title="Request a change"
-      description="It goes for approval, then applies on its day. A typing mistake is fixed with Edit details instead."
+      title={returned ? 'Correct & resubmit change' : 'Request a change'}
+      description={
+        returned
+          ? 'Every approval step will restart from step 1. Earlier decisions remain in the history.'
+          : 'It goes for approval, then applies on its day. A typing mistake is fixed with Edit details instead.'
+      }
       footer={
         <>
           <DrawerCancel />
-          <Button variant="gold" disabled={save.isPending || missing || !salaryReady || (!changesJob && !salaryShown)} onClick={submit}>
-            {save.isPending ? 'Sending…' : 'Send for approval'}
+          <Button variant="gold" disabled={pending || missing || !salaryReady || (!changesJob && !salaryShown) || (companyTransfer && !balancesReady)} onClick={submit}>
+            {pending ? 'Sending…' : returned ? 'Resubmit for approval' : 'Send for approval'}
           </Button>
         </>
       }
@@ -493,7 +564,8 @@ export function RequestChangeDrawer({ employee, onClose }: { employee: EmployeeP
           </ul>
         </section>
       )}
-      <FormError error={save.error} />
+      {companyTransfer && <section className="space-y-3 rounded-xl bg-surface-2 p-3"><h3 className="text-sm font-medium">Company-transfer leave</h3><p className="text-xs text-muted-foreground">Carry the remaining balances to the new company. Complete any approved encashment first. Leave Edit must cover both placements.</p><FormError error={transferBalances.error}/>{transferBalances.isPending && covers('LEAVE', 'READ', here) && <TransferBalancesSkeleton/>}{!covers('LEAVE', 'READ', here) && <p className="text-sm text-negative-ink">Leave View is required to review the balances.</p>}{transferBalances.data && <><dl className="space-y-2">{transferBalances.data.map(r => <div key={r.leaveTypeId} className="flex justify-between gap-3 text-sm"><dt>{r.name}</dt><dd className="tabular-nums">{r.days} days carried</dd></div>)}</dl>{transferBalances.data.length === 0 && <p className="text-sm text-muted-foreground">No outstanding leave balances.</p>}<label className="flex min-h-9 items-center gap-2 text-sm"><Checkbox checked={balancesReady} onCheckedChange={checked => setConfirmedBalances(checked ? JSON.stringify(transferBalances.data) : null)}/>I have reviewed these balances</label></>}</section>}
+      <FormError error={save.error ?? resubmit.error} />
     </FormDrawer>
   )
 }

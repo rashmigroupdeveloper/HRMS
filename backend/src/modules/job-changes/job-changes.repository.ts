@@ -95,8 +95,30 @@ export async function findByApprovalRequestId(approvalRequestId: number, db: DbC
 }
 
 // The employee's open change (waiting for approval, or approved and waiting for its day), or null - one at a time
-export function findOpen(employeeId: number, db: DbClient = prisma) {
-  return db.jobChangeRequest.findFirst({ where: { employeeId, status: { in: ['PENDING', 'APPROVED'] } }, select: { id: true, status: true, effectiveFrom: true } })
+export function findOpen(employeeId: number, exceptId?: number, db: DbClient = prisma) {
+  return db.jobChangeRequest.findFirst({
+    where: { employeeId, status: { in: ['PENDING', 'APPROVED'] }, ...(exceptId !== undefined && { id: { not: exceptId } }) },
+    select: { id: true, status: true, effectiveFrom: true },
+  })
+}
+
+export function deleteSalary(jobChangeRequestId: number, db: DbClient = prisma) {
+  return db.jobChangeSalary.deleteMany({ where: { jobChangeRequestId } })
+}
+
+export async function replaceSalary(
+  jobChangeRequestId: number,
+  data: { annualCtc: number; performancePayAnnual: number | null; currency: string; lines: { salaryComponentId: number; monthlyAmount: number }[] },
+  actorId: ActorId,
+  db: DbClient = prisma,
+) {
+  const existing = await db.jobChangeSalary.findUnique({ where: { jobChangeRequestId }, select: { id: true } })
+  if (!existing) return createSalary(jobChangeRequestId, data, actorId, db)
+  const { lines, ...salary } = data
+  await db.jobChangeSalary.update({ where: { id: existing.id }, data: { ...salary, ...updatedBy(actorId) }, select: { id: true } })
+  await db.jobChangeSalaryLine.deleteMany({ where: { jobChangeSalaryId: existing.id } })
+  await db.jobChangeSalaryLine.createMany({ data: lines.map((line) => ({ ...line, jobChangeSalaryId: existing.id, ...createdBy(actorId) })) })
+  return { id: existing.id }
 }
 
 export function update(id: number, data: Prisma.JobChangeRequestUncheckedUpdateInput, actorId: ActorId, db: DbClient = prisma) {

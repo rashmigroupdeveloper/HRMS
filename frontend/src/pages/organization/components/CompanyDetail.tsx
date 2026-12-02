@@ -1,4 +1,6 @@
 import { CircleAlert, Factory } from 'lucide-react'
+import { CompanyLogo } from '@/components/CompanyLogo'
+import { CompanyBranding } from './CompanyBranding'
 import { Pill } from '@/components/Pill'
 import type { client } from '@/lib/orpc'
 import { cn } from '@/lib/utils'
@@ -44,7 +46,7 @@ export function CompanyDetail({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <CompanyTile code={c.code} size="md" />
+        <CompanyLogo companyId={c.id} code={c.code} />
         <div className="min-w-52 flex-1">
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="text-base font-medium">{c.name}</span>
@@ -55,7 +57,7 @@ export function CompanyDetail({
             {[c.sapCompanyCode && `SAP ${c.sapCompanyCode}`, country, `${own.length} ${own.length === 1 ? 'plant' : 'plants'}`].filter(Boolean).join(' · ')}
           </p>
         </div>
-        {actions}
+        <div className="flex flex-wrap items-center gap-1"><CompanyBranding company={c} />{actions}</div>
       </div>
 
       <div className="grid gap-2 md:grid-cols-2">

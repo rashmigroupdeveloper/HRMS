@@ -21,7 +21,7 @@ import { cn, formatDate, formatMoment, fromDateInput, toDateInput, todayDay } fr
 type Filter = Omit<Parameters<typeof client.approvals.report>[0], 'page' | 'pageSize'>
 type Row = Awaited<ReturnType<typeof client.approvals.report>>['items'][number]
 const KINDS: [NonNullable<Filter['kind']>, string][] = [['LEAVE','Leave'],['LEAVE_CANCEL','Leave cancellation'],['REGULARIZATION','Regularisation'],['ON_DUTY','On duty'],['COMP_OFF','Comp off'],['SHIFT_CHANGE','Shift change']]
-const STATUSES: [NonNullable<Filter['status']>, string][] = [['PENDING','Waiting'],['APPROVED','Approved'],['REJECTED','Rejected'],['CANCELLED','Withdrawn'],['EXPIRED','Expired'],['HELD','Held']]
+const STATUSES: [NonNullable<Filter['status']>, string][] = [['SENT_BACK','Needs correction'],['PENDING','Waiting'],['APPROVED','Approved'],['REJECTED','Rejected'],['CANCELLED','Withdrawn'],['EXPIRED','Expired'],['HELD','Held']]
 
 export function TeamRequests() {
   const { me, can } = useAccess()

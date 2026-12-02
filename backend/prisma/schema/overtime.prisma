@@ -1,0 +1,79 @@
+// Working-day overtime, approved 2026-12-01. HR enters every threshold, conversion and pay rule; no policy is seeded.
+// Versions are append-only. Approved entries keep their policy and valued outcome when a newer version is disabled.
+enum OvertimeOutcome {
+  PAY
+  COMP_OFF
+
+  @@map("overtime_outcome")
+}
+
+model OvertimePolicy {
+  id                  Int                  @id @default(autoincrement())
+  companyId           Int                  @map("company_id")
+  version             Int
+  effectiveFrom       DateTime             @map("effective_from") @db.Date
+  isEnabled           Boolean              @map("is_enabled")
+  employmentTypes     EmploymentType[]     @map("employment_types")
+  workforceCategories WorkforceCategory[]  @map("workforce_categories")
+  // Excess worked minutes over the planned paid shift; floor to a whole rounding unit after the minimum is met.
+  minimumMinutes      Int                  @map("minimum_minutes")
+  roundingMinutes     Int                  @map("rounding_minutes")
+  maximumMinutes      Int                  @map("maximum_minutes")
+  // Copied onto the entry's approval step deadlines. No automatic approval of money.
+  decisionHours       Int                  @map("decision_hours")
+  onBreach            ApprovalBreachAction @map("on_breach")
+  allowPay            Boolean              @map("allow_pay")
+  allowCompOff        Boolean              @map("allow_comp_off")
+  // Pay = selected monthly component / explicit monthly hours * multiplier * approved minutes / 60.
+  basisComponentId    Int?                 @map("basis_component_id")
+  monthlyHours        Decimal?             @map("monthly_hours") @db.Decimal(8, 2)
+  multiplier          Decimal?             @db.Decimal(6, 3)
+  earningComponentId  Int?                 @map("earning_component_id")
+  // Comp-off uses HR's explicit conversion and expiry; never the holiday comp-off defaults.
+  minutesPerDay       Int?                 @map("minutes_per_day")
+  expiryDays          Int?                 @map("expiry_days")
+  createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById         Int                  @map("created_by_id")
+  updatedAt           DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById         Int                  @map("updated_by_id")
+  company             Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  basisComponent      SalaryComponent?     @relation("OvertimeBasis", fields: [basisComponentId], references: [id], onDelete: Restrict)
+  earningComponent    SalaryComponent?     @relation("OvertimeEarning", fields: [earningComponentId], references: [id], onDelete: Restrict)
+  entries             OvertimeEntry[]
+
+  @@unique([companyId, version])
+  @@index([companyId, effectiveFrom])
+  @@map("overtime_policies")
+}
+
+model OvertimeEntry {
+  id                   Int                 @id @default(autoincrement())
+  employeeId           Int                 @map("employee_id")
+  companyId            Int                 @map("company_id")
+  workDate             DateTime            @map("work_date") @db.Date
+  policyId             Int                 @map("policy_id")
+  // The employee asks for at most the calculated excess; the approval snapshot is never silently recomputed afterwards.
+  minutes              Int
+  outcome              OvertimeOutcome
+  reason               String
+  approvalRequestId    Int                 @unique @map("approval_request_id")
+  approvedAt           DateTime?           @map("approved_at") @db.Timestamptz(3)
+  approvedById         Int?                @map("approved_by_id")
+  amount               Decimal?            @db.Decimal(12, 2)
+  currency             String?             @db.Char(3)
+  // Reserved by one payroll member on computation; rebuilding/removing a draft releases the reservation via SetNull.
+  payrollRunEmployeeId Int?                @map("payroll_run_employee_id")
+  createdAt            DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById          Int                 @map("created_by_id")
+  updatedAt            DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById          Int                 @map("updated_by_id")
+  employee             Employee            @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  company              Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  policy               OvertimePolicy      @relation(fields: [policyId], references: [id], onDelete: Restrict)
+  approvalRequest      ApprovalRequest     @relation(fields: [approvalRequestId], references: [id], onDelete: Restrict)
+  payrollMember        PayrollRunEmployee? @relation(fields: [payrollRunEmployeeId], references: [id], onDelete: SetNull)
+  leaveCredit          LeaveLedgerEntry?
+
+  @@unique([employeeId, workDate])
+  @@map("overtime_entries")
+}

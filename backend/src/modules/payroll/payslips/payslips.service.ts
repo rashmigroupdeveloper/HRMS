@@ -57,7 +57,7 @@ export async function payslipsOf(run: Run, personIds?: number[], db?: DbClient) 
   const linesOf = new Map<number, typeof lines>()
   for (const line of lines) linesOf.set(line.personId, [...(linesOf.get(line.personId) ?? []), line])
   const periodDays = peopleService.daysIn(period.from, period.to)
-  const companyAddress = [company.address, company.postalCode].filter(Boolean).join(' - ') || null
+  const companyAddress = [company.address, company.region, company.postalCode].filter(Boolean).join(', ') || null
   // India's calendar day (a payslip made at 01:00 in India is dated that day, not the UTC day before)
   const madeOn = today()
   const out = new Map<number, { employeeId: number; employeeCode: string; data: letterTemplatesService.PayslipData }>()
@@ -76,6 +76,7 @@ export async function payslipsOf(run: Run, personIds?: number[], db?: DbClient) 
       employeeId: person.employeeId,
       employeeCode: person.employeeCode,
       data: {
+        companyId: company.id,
         company: company.name,
         companyAddress,
         payMonth: run.payMonth,
@@ -126,7 +127,7 @@ async function runWithSalaries(viewer: CurrentUser, runId: number) {
 export async function preview(viewer: CurrentUser, { runId, personId, templateId }: PreviewInput) {
   const run = await runWithSalaries(viewer, runId)
   if (run.status !== 'FINALISED') throw new ORPCError('CONFLICT', { message: 'Payslips are made from an approved run - this run is not final yet' })
-  await letterTemplatesService.assertPayslipTemplate(templateId)
+  await letterTemplatesService.assertPayslipTemplate(templateId, run.company.id)
   const payslip = (await payslipsOf(runOf(run), [personId])).get(personId)
   if (!payslip) throw new ORPCError('NOT_FOUND', { message: 'This person is not in the payroll run, or has no pay worked out' })
   return pdfFile(await letterTemplatesService.writePayslip(templateId, payslip.data), fileName(run.payMonth, payslip.employeeCode, true))
@@ -141,7 +142,7 @@ export async function release(viewer: CurrentUser, { runId, templateId }: Releas
   if (run.status !== 'FINALISED') throw new ORPCError('CONFLICT', { message: 'Only an approved (final) run can release its payslips' })
   await peopleService.assertClassifiedRun(run.id)
   if (run.payslipsReleasedAt) throw new ORPCError('CONFLICT', { message: "This run's payslips are already released" })
-  await letterTemplatesService.assertPayslipTemplate(templateId)
+  await letterTemplatesService.assertPayslipTemplate(templateId, run.company.id)
   if (!(await payslipsRepository.release(run.id, templateId, viewer.employeeId))) {
     throw new ORPCError('CONFLICT', { message: "This run's payslips were released a moment ago - reload the page" })
   }
@@ -171,7 +172,7 @@ export async function statusOf(viewer: CurrentUser, run: { id: number; company: 
     made: counts.made,
     total: counts.total,
     canRelease,
-    templates: canRelease || mayPreview ? await letterTemplatesService.listPayslipTemplates() : [],
+    templates: canRelease || mayPreview ? await letterTemplatesService.listPayslipTemplates(run.company.id) : [],
   }
 }
 

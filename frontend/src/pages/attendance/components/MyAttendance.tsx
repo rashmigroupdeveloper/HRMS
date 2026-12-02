@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button'
 import { client, orpc } from '@/lib/orpc'
 import { useSearchParams } from 'react-router'
 import { formatDate, fromDateInput, todayDay } from '@/lib/utils'
-import { compOffDays, cycleRange, type MonthDay, REQUEST_STATUS, type Regularization } from './labels'
+import { compOffDays, cycleRange, type MonthDay, REQUEST_STATUS, type Regularization, type ShiftChange } from './labels'
 import { useAttendanceMonth, useCycleStartDay } from './useAttendanceMonth'
 import { MonthCalendar, MonthPicker, MonthTotals } from './MonthCalendar'
 import { CompOffDialog } from './CompOffDialog'
@@ -33,6 +33,8 @@ export function MyAttendance() {
   const requests = useQuery(orpc.attendance.shiftChanges.mine.queryOptions())
   const cancel = useMutation(orpc.attendance.shiftChanges.cancel.mutationOptions({ onSuccess: () => void queryClient.invalidateQueries({ queryKey: orpc.attendance.key() }) }))
   const [asking, setAsking] = useState<{ date?: Date } | null>(null)
+  const [correctingShift, setCorrectingShift] = useState<ShiftChange | null>(null)
+  const [correctingReg, setCorrectingReg] = useState<Regularization | null>(null)
   const regularizations = useQuery(orpc.attendance.regularizations.mine.queryOptions())
   const withdraw = useMutation(orpc.attendance.regularizations.cancel.mutationOptions({ onSuccess: () => void queryClient.invalidateQueries({ queryKey: orpc.attendance.key() }) }))
   // ?regularize=2026-11-27 (the home page's "Fix this day" - 2026-11-27) opens the request for that day; closing it drops
@@ -157,30 +159,39 @@ export function MyAttendance() {
           {requests.data?.length === 0 && <p className="py-1 text-sm text-muted-foreground">No shift-change requests yet.</p>}
           <FormError error={cancel.error} />
           <ul className="divide-y">
-            {requests.data?.map((r) => (
-              <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
-                <div className="min-w-0">
-                  <p className="font-medium">
-                    {formatDate(r.date)} ·{' '}
-                    {r.kind === 'SWAP' ? `swap with ${r.swapWith?.name ?? '—'}` : r.requestedShift ? `${r.requestedShift.name} shift` : 'off'}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {r.reason}
-                    {/* where its approval stands (the approval service - 2026-11-22) */}
-                    {r.status === 'PENDING' && r.approval?.step && ` · step ${r.approval.step.stepNo} of ${r.approval.step.of}: with ${r.approval.step.approver?.name ?? r.approval.step.who}`}
-                    {r.status === 'PENDING' && r.approval?.held && <span className="text-warning-ink"> · held: {r.approval.held}</span>}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Pill tone={REQUEST_STATUS[r.status].tone}>{REQUEST_STATUS[r.status].label}</Pill>
-                  {r.status === 'PENDING' && (
-                    <Button variant="ghost" size="sm" disabled={cancel.isPending} onClick={() => cancel.mutate({ id: r.id })}>
-                      Cancel
-                    </Button>
-                  )}
-                </div>
-              </li>
-            ))}
+            {requests.data?.map((r) => {
+              const returned = r.status === 'PENDING' && r.approval?.status === 'SENT_BACK'
+              return (
+                <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
+                  <div className="min-w-0">
+                    <p className="font-medium">
+                      {formatDate(r.date)} ·{' '}
+                      {r.kind === 'SWAP' ? `swap with ${r.swapWith?.name ?? '—'}` : r.requestedShift ? `${r.requestedShift.name} shift` : 'off'}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {r.reason}
+                      {/* where its approval stands (the approval service - 2026-11-22) */}
+                      {returned && <span className="text-warning-ink"> · sent back for correction</span>}
+                      {!returned && r.status === 'PENDING' && r.approval?.step && ` · step ${r.approval.step.stepNo} of ${r.approval.step.of}: with ${r.approval.step.approver?.name ?? r.approval.step.who}`}
+                      {!returned && r.status === 'PENDING' && r.approval?.held && <span className="text-warning-ink"> · held: {r.approval.held}</span>}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Pill tone={REQUEST_STATUS[r.status].tone}>{returned ? 'Needs correction' : REQUEST_STATUS[r.status].label}</Pill>
+                    {returned && (
+                      <Button variant="secondary" size="sm" onClick={() => setCorrectingShift(r)}>
+                        Correct &amp; resubmit
+                      </Button>
+                    )}
+                    {r.status === 'PENDING' && (
+                      <Button variant="ghost" size="sm" disabled={cancel.isPending} onClick={() => cancel.mutate({ id: r.id })}>
+                        Cancel
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              )
+            })}
           </ul>
         </section>
         <section className="space-y-2 rounded-3xl bg-card p-4 shadow-card sm:p-5">
@@ -191,34 +202,45 @@ export function MyAttendance() {
           {regularizations.data?.length === 0 && <p className="py-1 text-sm text-muted-foreground">No regularization or on-duty requests yet.</p>}
           <FormError error={withdraw.error} />
           <ul className="divide-y">
-            {regularizations.data?.map((r) => (
-              <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
-                <div className="min-w-0">
-                  <p className="font-medium">
-                    {r.kind === 'ON_DUTY' ? 'On duty' : 'Missed punch'} · {requestDays(r)}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {r.reason}
-                    {r.status === 'PENDING' && r.approval?.step && ` · step ${r.approval.step.stepNo} of ${r.approval.step.of}: with ${r.approval.step.approver?.name ?? r.approval.step.who}`}
-                    {r.status === 'PENDING' && r.approval?.held && <span className="text-warning-ink"> · held: {r.approval.held}</span>}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Pill tone={REQUEST_STATUS[r.status].tone}>{REQUEST_STATUS[r.status].label}</Pill>
-                  {r.status === 'PENDING' && (
-                    <Button variant="ghost" size="sm" disabled={withdraw.isPending} onClick={() => withdraw.mutate({ id: r.id })}>
-                      Withdraw
-                    </Button>
-                  )}
-                </div>
-              </li>
-            ))}
+            {regularizations.data?.map((r) => {
+              const returned = r.status === 'PENDING' && r.approval?.status === 'SENT_BACK'
+              return (
+                <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
+                  <div className="min-w-0">
+                    <p className="font-medium">
+                      {r.kind === 'ON_DUTY' ? 'On duty' : 'Missed punch'} · {requestDays(r)}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {r.reason}
+                      {returned && <span className="text-warning-ink"> · sent back for correction</span>}
+                      {!returned && r.status === 'PENDING' && r.approval?.step && ` · step ${r.approval.step.stepNo} of ${r.approval.step.of}: with ${r.approval.step.approver?.name ?? r.approval.step.who}`}
+                      {!returned && r.status === 'PENDING' && r.approval?.held && <span className="text-warning-ink"> · held: {r.approval.held}</span>}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Pill tone={REQUEST_STATUS[r.status].tone}>{returned ? 'Needs correction' : REQUEST_STATUS[r.status].label}</Pill>
+                    {returned && (
+                      <Button variant="secondary" size="sm" onClick={() => setCorrectingReg(r)}>
+                        Correct &amp; resubmit
+                      </Button>
+                    )}
+                    {r.status === 'PENDING' && (
+                      <Button variant="ghost" size="sm" disabled={withdraw.isPending} onClick={() => withdraw.mutate({ id: r.id })}>
+                        Withdraw
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              )
+            })}
           </ul>
         </section>
       </div>
       {asking && <ShiftChangeDialog initialDate={asking.date} onClose={() => setAsking(null)} onSent={sent} />}
+      {correctingShift && <ShiftChangeDialog returned={correctingShift} onClose={() => setCorrectingShift(null)} onSent={sent} />}
       {claiming && <CompOffDialog day={claiming} onClose={() => setClaiming(null)} onSent={sent} />}
       {regularizing && <RegularizationDialog initialDate={regularizing.date} onClose={closeRegularizing} onSent={sent} />}
+      {correctingReg && <RegularizationDialog returned={correctingReg} onClose={() => setCorrectingReg(null)} onSent={sent} />}
     </div>
   )
 }

@@ -6,3 +6,6 @@ export { leaveRouter } from './leave.router.js'
 export { leaveJobs } from './leave.jobs.js'
 // the leave of a pay period for payslips (payroll stage 6) - only periodLeaveOf is meant for other modules
 export * as leaveBalancesService from './balances/balances.service.js'
+
+export * as leaveBenefitsService from './benefits/benefits.service.js'
+export * as leaveBenefitsSchemas from './benefits/benefits.schema.js'

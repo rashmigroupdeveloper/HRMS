@@ -76,8 +76,8 @@ export const letterheadImageInput = z.object({ imageId: idSchema })
 // The uploaded images of one part, to pick from
 export const listLetterheadImagesInput = z.object({ part: z.enum(TEMPLATE_IMAGE_PARTS) })
 
-// Use an image already uploaded as the template's header / footer / stamp + signature
-export const setTemplateImageInput = templateImageInput.extend({ imageId: idSchema })
+// Select a retained image, or null to remove the override (HEADER then uses company default branding).
+export const setTemplateImageInput = templateImageInput.extend({ imageId: idSchema.nullable() })
 
 // PNG or JPEG - checked from the file's content in the service
 export const uploadTemplateImageInput = templateImageInput.extend({
@@ -88,6 +88,7 @@ export const createTemplateInput = z.object({
   kind: z.enum(LetterKind),
   // none = for every joining type without a template of its own
   joiningType: z.enum(JoiningType).optional(),
+  companyId: idSchema.nullable().optional(),
   name: templateNameSchema,
   body: letterDocumentSchema,
   // letterhead images picked from the ones already uploaded (more can be uploaded once it is created)
@@ -98,6 +99,7 @@ export const createTemplateInput = z.object({
 export const updateTemplateInput = z.object({
   id: idSchema,
   joiningType: z.enum(JoiningType).nullable().optional(),
+  companyId: idSchema.nullable().optional(),
   name: templateNameSchema.optional(),
   body: letterDocumentSchema.optional(),
   isActive: z.boolean().optional(),
@@ -106,6 +108,7 @@ export const updateTemplateInput = z.object({
 // A PDF of the given (possibly unsaved) letter filled with example values; with the letterhead of template `id` if
 // given (the template being edited)
 export const previewTemplateInput = z.object({
+  companyId: idSchema.nullable().optional(),
   kind: z.enum(LetterKind),
   body: letterDocumentSchema,
   id: idSchema.optional(),

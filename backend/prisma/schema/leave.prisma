@@ -9,6 +9,9 @@
 // A kind of leave and its rules (old HRMS lv.leave_types, its seeded values in the migration - "pending HR's sign-off"
 // there too). The same for every company (like shifts): Leave Edit for all companies.
 model LeaveType {
+  encashmentPolicies LeaveEncashmentPolicy[]
+  encashments LeaveEncashment[]
+  transferLines CompanyTransferLeaveLine[]
   id                        Int              @id @default(autoincrement())
   // short code shown on the muster and the balances, e.g. CL, SL, EL
   code                      String           @unique
@@ -66,6 +69,9 @@ model LeaveType {
 }
 
 enum LeaveEntryKind {
+  ENCASHMENT
+  TRANSFER_OUT
+  TRANSFER_IN
   // the monthly credit (by System, on the 1st)
   CREDIT
   // an approved leave taken (negative)
@@ -87,6 +93,12 @@ enum LeaveEntryKind {
 // One credit or debit of a leave balance (old HRMS lv.ledger). Never changed or removed - a mistake is put right by
 // another row. Balance = the sum of an employee's rows of a type.
 model LeaveLedgerEntry {
+  overtimeEntryId Int? @unique @map("overtime_entry_id")
+  overtimeEntry OvertimeEntry? @relation(fields:[overtimeEntryId],references:[id],onDelete:Restrict)
+  encashmentId Int? @unique @map("encashment_id")
+  encashment LeaveEncashment? @relation(fields:[encashmentId],references:[id],onDelete:Restrict)
+  transferLineId Int? @map("transfer_line_id")
+  transferLine CompanyTransferLeaveLine? @relation(fields:[transferLineId],references:[id],onDelete:Restrict)
   id            Int            @id @default(autoincrement())
   employeeId    Int            @map("employee_id")
   leaveTypeId   Int            @map("leave_type_id")

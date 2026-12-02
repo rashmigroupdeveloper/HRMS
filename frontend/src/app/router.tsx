@@ -1,3 +1,9 @@
+import { ExitFeedbackPage } from '@/pages/separations/ExitFeedbackPage'
+import { FormerEmployeePage } from '@/pages/separations/FormerEmployeePage'
+import { AssetsPage } from '@/pages/assets/AssetsPage'
+import { OwnAssetsPage } from '@/pages/assets/OwnAssetsPage'
+import { WorkBenefitsPage } from '@/pages/work-benefits/WorkBenefitsPage'
+import { ProbationReviewsPage } from '@/pages/probation-reviews/ProbationReviewsPage'
 import { ExitsPage } from '@/pages/separations/ExitsPage'
 import { MyResignationPage } from '@/pages/separations/MyResignationPage'
 import { MasterControlPage } from '@/pages/master-control/MasterControlPage'
@@ -101,6 +107,7 @@ export const router = createBrowserRouter([
   {
     element: <RequireLogin />,
     children: [
+      { path: '/former-employee', element: <FormerEmployeePage /> },
       {
         path: '/',
         element: <AppLayout />,
@@ -114,6 +121,10 @@ export const router = createBrowserRouter([
               { index: true, element: <HomePage /> },
               { path: 'master-control', element: <MasterControlPage /> },
               { path: 'exits', element: <MyResignationPage /> },
+              { path: 'assets', element: <OwnAssetsPage /> },
+              { path: 'probation-reviews', element: <ProbationReviewsPage /> },
+              { path: 'overtime', element: <WorkBenefitsPage kind="overtime" /> },
+              { path: 'leave-encashments', element: <WorkBenefitsPage kind="encashment" /> },
               { path: 'me', element: <MyProfilePage /> },
               { path: 'attendance', element: <MyAttendancePage /> },
               { path: 'team-attendance', element: <TeamAttendancePage /> },
@@ -134,6 +145,11 @@ export const router = createBrowserRouter([
             element: <RequirePortal portal="manage" />,
             children: [
               { index: true, element: <ManageHomePage /> },
+              { element: <RequireAccess area="EXIT_INTERVIEWS" />, children: [{ path: 'exit-feedback', element: <ExitFeedbackPage /> }] },
+              { element: <RequireAccess area="ASSETS" />, children: [{ path: 'assets', element: <AssetsPage /> }] },
+              { path: 'probation-reviews', element: <ProbationReviewsPage /> },
+              { path: 'overtime', element: <WorkBenefitsPage kind="overtime" /> },
+              { path: 'leave-encashments', element: <WorkBenefitsPage kind="encashment" /> },
               { path: 'organisation-dashboard', element: <OrganisationDashboardPage /> },
               { path: 'master-control', element: <MasterControlPage /> },
               { element: <RequireAccess area="EXIT_MANAGEMENT" />, children: [{ path: 'exits', element: <ExitsPage /> }] },

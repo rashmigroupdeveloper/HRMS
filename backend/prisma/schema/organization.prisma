@@ -5,6 +5,19 @@
 
 // Legal entity of the group (JF header "Company Name")
 model Company {
+  assets Asset[]
+  assetCategories AssetCategory[]
+  assetAssignments AssetAssignment[]
+  exitInterviewQuestions ExitInterviewQuestion[]
+  // Company workspace identity, approved 2026-12-01; actual uploaded asset, never inferred from a letterhead.
+  logoStorageKey String? @map("logo_storage_key")
+  letterTemplates LetterTemplate[]
+  overtimePolicies OvertimePolicy[]
+  overtimeEntries OvertimeEntry[]
+  encashmentPolicies LeaveEncashmentPolicy[]
+  leaveEncashments LeaveEncashment[]
+  leaveTransfersFrom CompanyTransferLeave[] @relation("TransferLeaveFrom")
+  leaveTransfersTo CompanyTransferLeave[] @relation("TransferLeaveTo")
   approvalDelegations ApprovalDelegation[]
   separationCases SeparationCase[]
   exitPolicy CompanyExitPolicy?
@@ -224,6 +237,8 @@ model Position {
 // A plant of a company, by its SAP plant code (old HRMS core.plants; list from VBMS / SAP): salary costs are posted
 // to the GL by plant. Not linked to Location - a location is where employees are placed (decided 2026-11-12).
 model Plant {
+  assets Asset[]
+  assetAssignments AssetAssignment[]
   id          Int      @id @default(autoincrement())
   companyId   Int      @map("company_id")
   // SAP plant code, stored in UPPER CASE, unique within the company
@@ -366,6 +381,10 @@ model CostCenter {
 // A line of the salary breakup: Basic, HRA, Employer PF... (Annexure-I of the offer letter). One group-wide list,
 // so every offer uses the same names; payroll reuses it later (decided 2026-11-12).
 model SalaryComponent {
+  overtimeBasis OvertimePolicy[] @relation("OvertimeBasis")
+  overtimeEarning OvertimePolicy[] @relation("OvertimeEarning")
+  encashmentBasis LeaveEncashmentPolicy[] @relation("EncashmentBasis")
+  encashmentEarning LeaveEncashmentPolicy[] @relation("EncashmentEarning")
   probationReviewLines ProbationReviewSalaryLine[]
   id           Int                 @id @default(autoincrement())
   name         String              @unique

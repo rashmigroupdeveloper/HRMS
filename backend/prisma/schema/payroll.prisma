@@ -204,6 +204,8 @@ enum PayrollRunStatus {
 // One person in a pay run: the company pays them for at least one day of the run's period (every employment type,
 // consultants included - the user, 2026-11-26).
 model PayrollRunEmployee {
+  overtimeEntries OvertimeEntry[]
+  leaveEncashments LeaveEncashment[]
   id           Int      @id @default(autoincrement())
   payrollRunId Int      @map("payroll_run_id")
   employeeId   Int      @map("employee_id")

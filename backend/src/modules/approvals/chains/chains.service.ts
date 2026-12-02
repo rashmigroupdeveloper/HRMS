@@ -17,9 +17,13 @@ import type { removeChainInput, saveChainInput } from './chains.schema.js'
 
 // What each kind is, and what its confidential part is (shown only to steps set to see it)
 export const KIND_INFO: Record<ApprovalKind, { label: string; confidential: string | null }> = {
-  PROBATION_REVIEW: { label: 'Probation review (workflow implementation pending)', confidential: 'the proposed salary figures' },
+  TERMINATION: { label: 'HR-initiated termination', confidential: null },
+  EXIT_CLEARANCE: { label: 'Exit clearance', confidential: null },
+  PROBATION_REVIEW: { label: 'Probation review', confidential: 'the proposed salary figures' },
+  OVERTIME: { label: 'Working-day overtime', confidential: 'the overtime pay valuation' },
+  LEAVE_ENCASHMENT: { label: 'Leave encashment', confidential: 'the encashment valuation' },
   SEPARATION: { label: 'Resignation', confidential: null },
-  NOTICE_WAIVER: { label: 'Notice waiver (workflow pending)', confidential: null },
+  NOTICE_WAIVER: { label: 'Notice waiver', confidential: null },
   JOB_CHANGE: { label: 'Job / position change', confidential: null },
   SALARY_REVISION: { label: 'Salary revision', confidential: 'the salary figures' },
   SHIFT_CHANGE: { label: 'Shift change', confidential: null },

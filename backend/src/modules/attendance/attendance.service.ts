@@ -179,3 +179,5 @@ export type { PayrollDay, PayrollHalf } from './days/days.service.js'
 export function listPayrollDays(employeeIds: number[], from: Date, to: Date) {
   return daysService.listForPayroll(employeeIds, from, to)
 }
+
+export { overtimeFacts } from './days/days.service.js'

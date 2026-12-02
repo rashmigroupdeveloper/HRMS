@@ -11,7 +11,8 @@ const reportSelect = {
   requestedById: true, heldAt: true, heldReason: true, closedAt: true, cancelReason: true,
   employee: { select: { employeeCode: true, firstName: true, middleName: true, lastName: true,
     company: { select: { code: true } }, department: { select: { name: true } } } },
-  steps: { orderBy: { stepNo: 'asc' }, select: {
+  steps: { orderBy: [{ roundNo: 'asc' }, { stepNo: 'asc' }], select: {
+    roundNo: true,
     stepNo: true, roleName: true, approverType: true, status: true, openedAt: true,
     decidedAt: true, decidedById: true, comment: true, autoDecided: true,
   } },

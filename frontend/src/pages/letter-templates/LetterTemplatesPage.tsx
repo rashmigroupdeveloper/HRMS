@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Plus } from 'lucide-react'
 import { Link } from 'react-router'
 import { FormError } from '@/components/FormError'
-import { SharedListNote } from '@/components/SharedListNote'
+import { LetterTemplatesSkeleton } from '@/components/skeletons/letter-templates/LetterTemplatesSkeleton'
 import { Pill } from '@/components/Pill'
 import { Button } from '@/components/ui/button'
 import { useAccess } from '@/hooks/useAccess'
@@ -17,8 +17,9 @@ import { JOINING_TYPE, KIND, KIND_HINT, KIND_ORDER } from './components/labels'
 
 export function LetterTemplatesPage() {
   const queryClient = useQueryClient()
-  // templates are shared by every company: Edit for all companies (B13)
-  const canChange = useAccess().coversGroup('LETTER_TEMPLATES')
+  const access = useAccess()
+  const companies = useQuery(orpc.organization.companies.list.queryOptions({ input: {} }))
+  const canChange = access.coversGroup('LETTER_TEMPLATES') || (companies.data ?? []).some(c => access.coversWhole('LETTER_TEMPLATES', 'WRITE', { companyId: c.id }))
   const templates = useQuery(orpc.letterTemplates.list.queryOptions())
   const toggle = useMutation(
     orpc.letterTemplates.update.mutationOptions({ onSuccess: () => void queryClient.invalidateQueries({ queryKey: orpc.letterTemplates.key() }) }),
@@ -32,7 +33,6 @@ export function LetterTemplatesPage() {
   return (
     <div className="space-y-5">
       <div>
-        <p className="text-sm text-muted-foreground">Administration</p>
         <h1 className="mt-1 text-3xl font-light tracking-tight sm:text-4xl">Letter templates</h1>
         <p className="mt-1 max-w-2xl text-sm text-muted-foreground max-sm:hidden">
           The wording of the letters to candidates and employees, filled in with the person's details on the company's letterhead. Changes
@@ -40,10 +40,11 @@ export function LetterTemplatesPage() {
         </p>
       </div>
 
-      <SharedListNote area="LETTER_TEMPLATES" label="Letter templates" />
+      <p className="text-xs text-muted-foreground">Shared templates serve every company. Company templates serve their owner only.</p>
       {templates.error && <FormError error={templates.error} />}
       <FormError error={toggle.error} />
 
+      {templates.isPending && <LetterTemplatesSkeleton />}
       {templates.data && (
         <div className="grid items-start gap-x-6 gap-y-5 lg:grid-cols-2">
           {kinds.map((kind) => {
@@ -89,11 +90,11 @@ export function LetterTemplatesPage() {
                     )}
                   </div>
                 )}
-                {ofKind.map((t) => (
+                {ofKind.map((t) => { const canEdit = t.companyId === null ? access.coversGroup('LETTER_TEMPLATES') : access.coversWhole('LETTER_TEMPLATES', 'WRITE', { companyId: t.companyId }); return (
                   <article key={t.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-2xl bg-card px-4 py-3 shadow-card">
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <h3 className="text-base font-medium">{t.name}</h3>
+                        <h3 className="text-base font-medium">{t.name}</h3><Pill tone="neutral">{t.company?.code ?? 'Shared'}</Pill>
                         <Pill tone={t.isActive ? 'positive' : 'neutral'} className="py-0.5">{t.isActive ? 'Active' : 'Retired'}</Pill>
                         {/* (a payslip needs no letterhead) */}
                         {t.kind !== 'PAYSLIP' && <Pill tone={t.ready ? 'positive' : 'warning'} className="py-0.5">{t.ready ? 'Letterhead ready' : 'Letterhead missing'}</Pill>}
@@ -104,16 +105,16 @@ export function LetterTemplatesPage() {
                     </div>
                     <div className="flex shrink-0 gap-1">
                       <Button variant="secondary" size="sm" className="max-sm:h-9" nativeButton={false} render={<Link to={`/manage/letter-templates/${t.id}`} />}>
-                        <Pencil /> {canChange ? 'Edit' : 'View'}
+                        <Pencil /> {canEdit ? 'Edit' : 'View'}
                       </Button>
-                      {canChange && (
+                      {canEdit && (
                         <Button variant="ghost" size="sm" className="max-sm:h-9" disabled={toggle.isPending} onClick={() => toggle.mutate({ id: t.id, isActive: !t.isActive })}>
                           {t.isActive ? 'Retire' : 'Re-activate'}
                         </Button>
                       )}
                     </div>
                   </article>
-                ))}
+                )})}
               </section>
             )
           })}

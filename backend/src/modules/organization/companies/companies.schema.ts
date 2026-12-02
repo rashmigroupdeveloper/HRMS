@@ -47,6 +47,10 @@ export const createCompanyInput = z.object({
   ptRegistrationNo: registration(/^[A-Z0-9/-]{4,30}$/, 'Use 4-30 letters, digits, / or -'),
 })
 
+export const companyLogoInput = z.object({ id: idSchema })
+export const removeCompanyLogoInput = companyLogoInput.extend({ expectedUpdatedAt: z.coerce.date() })
+export const uploadCompanyLogoInput = removeCompanyLogoInput.extend({ file: z.file().min(1).max(512 * 1024, 'Use a PNG or JPEG of 512 KB or smaller') })
+
 export const updateCompanyInput = createCompanyInput.partial().extend({
   id: idSchema,
   isActive: z.boolean().optional(),

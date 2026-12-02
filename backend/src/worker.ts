@@ -1,5 +1,6 @@
+import { probationReviewsJobs } from '#modules/probation-reviews'
 // Register resignation and family/nominee change handlers for approval retries/time limits in this process.
-import '#modules/separations'
+import { separationsJobs } from '#modules/separations'
 import { profileRequestsService } from '#modules/employees'
 import { prisma } from '#core/db/prisma'
 import { startScheduler } from '#core/jobs/scheduler'
@@ -18,7 +19,7 @@ profileRequestsService.ensureFeatureRegistered()
 
 // The background worker (phase 5, 2026-11-16): runs every module's scheduled jobs (<module>.jobs.ts). A process of its
 // own next to the API (npm run worker); a second worker is harmless - each job runs once at a time.
-const jobs = [...mailJobs, ...accountsJobs, ...candidatesJobs, ...joiningTasksJobs, ...attendanceJobs, ...leaveJobs, ...approvalsJobs, ...jobChangesJobs, ...payrollJobs]
+const jobs = [...separationsJobs, ...probationReviewsJobs, ...mailJobs, ...accountsJobs, ...candidatesJobs, ...joiningTasksJobs, ...attendanceJobs, ...leaveJobs, ...approvalsJobs, ...jobChangesJobs, ...payrollJobs]
 const stop = await startScheduler(jobs)
 console.log(`Worker ready - ${jobs.length} jobs: ${jobs.map((j) => j.name).join(', ')}`)
 

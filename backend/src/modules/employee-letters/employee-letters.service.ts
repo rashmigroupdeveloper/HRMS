@@ -55,6 +55,7 @@ async function writePdf(kind: EmployeeLetterKind, templateId: number, details: D
   const salutation = e.salutation ? employeesSchemas.SALUTATION_LABEL[e.salutation] : undefined
   return letterTemplatesService.writeLetter({
     templateId,
+    companyId: e.company.id,
     kind,
     title: `${KIND_NAME[kind]} ${letterNumber}`,
     values: {
@@ -111,12 +112,13 @@ export async function templatesFor(viewer: CurrentUser, employeeCode: string, ki
 }
 async function templatesOf(employeeCode: string, kind: EmployeeLetterKind) {
   const { employee } = await employeesService.getForLetter(employeeCode)
-  return letterTemplatesService.listTemplatesToSend(kind, employee.joiningType)
+  return letterTemplatesService.listTemplatesToSend(kind, employee.joiningType, employee.company.id)
 }
 
 // The letter as it would be issued now (the number is given when it is issued)
 export async function previewLetter({ employeeCode, kind, templateId, letterDate, lastWorkingDay }: WriteInput, viewer: CurrentUser) {
   await assertMayWrite(viewer, employeeCode)
+  await checkExitLetter({ employeeCode, kind, templateId, letterDate, lastWorkingDay })
   const details = await employeesService.getForLetter(employeeCode)
   checkCanWrite(kind, details, lastWorkingDay)
   const pdf = await writePdf(kind, templateId, details, '(given when issued)', letterDate ?? today(), lastWorkingDay)
@@ -126,6 +128,7 @@ export async function previewLetter({ employeeCode, kind, templateId, letterDate
 // Issues the letter: numbered, stored, recorded, then e-mailed to the employee (work e-mail, else personal)
 export async function issueLetter(input: WriteInput, viewer: CurrentUser) {
   await assertMayWrite(viewer, input.employeeCode)
+  await checkExitLetter(input)
   return issue(input, viewer.employeeId)
 }
 // a company transfer (2026-11-20): the employee's files move to the folder of their new code. Each file is copied and its
@@ -149,7 +152,7 @@ export async function moveFilesToCode(employeeId: number, employeeCode: string, 
 }
 
 // (also the joining day's appointment letter, by System)
-async function issue({ employeeCode, kind, templateId, letterDate, lastWorkingDay }: WriteInput, actorId: ActorId) {
+async function issue({ employeeCode, kind, templateId, letterDate, lastWorkingDay }: WriteInput, actorId: ActorId, probationReviewId?: number) {
   const details = await employeesService.getForLetter(employeeCode)
   checkCanWrite(kind, details, lastWorkingDay)
   const e = details.employee
@@ -166,6 +169,7 @@ async function issue({ employeeCode, kind, templateId, letterDate, lastWorkingDa
         const letter = await lettersRepository.create(
           {
             employeeId: e.id,
+            ...(probationReviewId !== undefined && { probationReviewId }),
             kind,
             letterTemplateId: templateId,
             letterNumber,
@@ -243,4 +247,20 @@ export async function downloadLetter(viewer: CurrentUser, id: number) {
   if (!letter) throw new ORPCError('NOT_FOUND', { message: `No letter found with id ${id}` })
   employeesService.assertPart(viewer, letter.employee, 'EMPLOYEE_DOCUMENTS')
   return pdfFile(await readStoredFile(letter.storageKey), fileNameOf(letter.kind as EmployeeLetterKind, letter.letterNumber))
+}
+
+// The unique review link makes retries safe. Concurrent renders cannot produce two issued letters.
+export async function issueConfirmationForReview(employeeCode:string,templateId:number,probationReviewId:number,effectiveFrom:Date,actorId:ActorId) {
+  const existing = await lettersRepository.findForProbation(probationReviewId)
+  if(existing) return existing
+  return issue({employeeCode,kind:'CONFIRMATION_LETTER',templateId,letterDate:effectiveFrom},actorId,probationReviewId)
+}
+
+// Lifecycle supplies the approved-date/HR-closure rule; letters retain ownership of templates, PDF, numbering and mail.
+let exitLetterGate: ((employeeCode: string, lastWorkingDay: Date | undefined) => Promise<void>) | undefined
+export function registerExitLetterGate(check: NonNullable<typeof exitLetterGate>) { exitLetterGate = check }
+async function checkExitLetter(input: WriteInput) {
+  if (input.kind !== 'RELIEVING_LETTER' && input.kind !== 'EXPERIENCE_LETTER') return
+  if (!exitLetterGate) throw new ORPCError('INTERNAL_SERVER_ERROR', { message: 'Exit letter validation is not registered' })
+  await exitLetterGate(input.employeeCode, input.lastWorkingDay)
 }

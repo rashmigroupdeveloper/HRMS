@@ -5,6 +5,8 @@ import { createdBy, prisma, updatedBy, type ActorId, type DbClient, type Letterh
 
 const templateSummarySelect = {
   id: true,
+  companyId: true,
+  company: { select: { id: true, code: true, name: true, logoStorageKey: true } },
   kind: true,
   joiningType: true,
   name: true,
@@ -46,7 +48,7 @@ export function update(id: number, data: Prisma.LetterTemplateUncheckedUpdateInp
 
 // --- Letterhead images ---
 
-const templateRef = { select: { id: true, name: true }, orderBy: { name: 'asc' } } as const
+const templateRef = { select: { id: true, name: true, companyId: true }, orderBy: { name: 'asc' } } as const
 
 // Returned to the service: the image and the templates that use it
 const imageSelect = {

@@ -1,3 +1,4 @@
+import { encrypt, decrypt } from '#core/crypto/encryption'
 import * as delegationsService from './delegations/delegations.service.js'
 import * as reportsService from './reports/reports.service.js'
 import { assertAccess, assertSelfService, inSelfService } from '#core/auth/access'
@@ -36,10 +37,32 @@ export type ClosedStatus = 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'EXPIRED'
 export type FeatureHandler = {
   // how a request of this feature is called ("Job change")
   label: string
+  poolArea?: (kinds: ApprovalKind[]) => AccessArea
+  lockSubject?: (employeeId: number, tx: DbClient) => Promise<unknown>
+  canDecide?: (viewer: CurrentUser, requestId: number, db?: DbClient) => Promise<boolean>
   // the final decision, inside the deciding transaction - throwing undoes the decision too
   onApproved: (requestId: number, actorId: ActorId, tx: DbClient) => Promise<void>
   onRejected: (requestId: number, actorId: ActorId, tx: DbClient) => Promise<void>
   onCancelled: (requestId: number, actorId: ActorId, tx: DbClient, reason: string | null) => Promise<void>
+  // Only features with a real correction/validation path offer Send back. Snapshots are encrypted at the engine boundary.
+  timeLimit?: (requestId:number,tx:DbClient) => Promise<{hours:number;onBreach:'WAIT'|'EXPIRE'|'AUTO_REJECT'}>
+  revision?: {
+    kinds?: ApprovalKind[]
+    snapshot: (requestId: number, tx: DbClient) => Promise<unknown>
+    correct: (
+      requestId: number,
+      viewer: CurrentUser,
+      input: Record<string, unknown>,
+      tx: DbClient,
+    ) => Promise<
+      | string
+      | {
+          summary: string
+          kinds?: ApprovalKind[]
+          target?: { companyId: number | null; plantId: number | null; departmentId: number | null }
+        }
+    >
+  }
   // after the decision is saved (e-mails); a failure here never undoes it
   afterClosed?: (requestId: number, status: ClosedStatus) => Promise<void>
   // who else may see a request (e.g. Employees View covering the employee) and cancel one still waiting
@@ -136,7 +159,7 @@ async function linkOf(request: RequestRow) {
 }
 // A company request has no fallback approver (the user, 2026-11-27: a payroll is never approved by whoever happens to be
 // the fallback) - with nobody to decide a step it is held
-const hasFallback = (request: RequestRow) => request.companyId === null
+const hasFallback = (request: RequestRow) => request.companyId === null && !['SEPARATION', 'EXIT_CLEARANCE'].includes(request.feature)
 
 // The person a manager / functional manager / HOD step is named to now - or why there is nobody
 async function namedApprover(step: StepRow, request: RequestRow): Promise<{ id: number } | { vacant: string }> {
@@ -162,6 +185,8 @@ async function namedApprover(step: StepRow, request: RequestRow): Promise<{ id: 
 // goes to), never the employee themselves nor the requester - for a step named to one holder (the user, 2026-11-20),
 // only them, while they still qualify
 async function poolsOf(items: { step: Pick<StepRow, 'approverType' | 'roleId' | 'accessArea' | 'byFallback' | 'approverId'>; request: RequestRow }[]) {
+  const roleIds = [...new Set(items.flatMap(({ step, request }) => step.approverType === 'ROLE' && step.roleId && handlerOf(request.feature).poolArea ? [step.roleId] : []))]
+  const authorityRoles = new Map(await Promise.all(roleIds.map(async id => [id, await approvalsRepository.roleDefinition(id)] as const)))
   const lists = await accountsService.listApprovers(
     items.map(({ step, request }) => {
       const placements = placementsOf(request)
@@ -173,6 +198,11 @@ async function poolsOf(items: { step: Pick<StepRow, 'approverType' | 'roleId' | 
   )
   return lists.map((ids, n) => {
     const { step, request } = items[n]!
+    const area = handlerOf(request.feature).poolArea?.(request.kinds)
+    if (area && step.approverType === 'ROLE') {
+      const role = step.roleId ? authorityRoles.get(step.roleId) : null
+      if (!role || !role.isSuperAdmin && !role.permissions.some(p => p.area === area && p.level === 'WRITE')) return []
+    }
     const named = !(step.approverType === 'FALLBACK' || step.byFallback) && step.approverId ? step.approverId : null
     return ids.filter((id) => id !== request.employeeId && id !== request.requestedById && (named === null || id === named))
   })
@@ -191,6 +221,7 @@ async function routeOf(request: RequestRow, step: StepRow, db?: DbClient) {
 // The viewer may decide this open step
 async function mayDecide(viewer: CurrentUser, request: RequestRow, step: StepRow, db?: DbClient) {
   if (viewer.employeeId === request.employeeId || viewer.employeeId === request.requestedById) return false
+  if (handlerOf(request.feature).canDecide && !await handlerOf(request.feature).canDecide!(viewer, request.id, db)) return false
   if (isNamed(step)) return inSelfService(viewer) && (await routeOf(request, step, db)).approverId === viewer.employeeId
   if (!activeRoleCoversStep(viewer, request, step)) return false
   const [pool] = await poolsOf([{ step, request }])
@@ -265,6 +296,7 @@ async function advance(requestId: number, actorId: ActorId, tx: DbClient): Promi
     if (!isNamed(step)) return openPoolStep(request, step, actorId, tx)
     const found = await namedApprover(step, request)
     if ('vacant' in found) {
+      if (request.feature === 'SEPARATION') { await approvalsRepository.updateRequest(request.id, { heldAt: now, heldById: actorId, heldReason: found.vacant }, actorId, tx); return { held: found.vacant } }
       await approvalsRepository.updateStep(step.id, { status: 'SKIPPED', note: found.vacant }, actorId, tx)
       continue
     }
@@ -287,7 +319,7 @@ async function advance(requestId: number, actorId: ActorId, tx: DbClient): Promi
   const seesConfidential = request.steps.length === 0 || request.steps.some((s) => s.seesConfidential)
   await approvalsRepository.addStep(
     request.id,
-    { stepNo, approverType: 'FALLBACK', roleId: null, roleName: null, accessArea: null, seesConfidential, slaHours: FALLBACK_REMIND_HOURS, onBreach: 'WAIT', escalateRoleId: null, escalateRoleName: null },
+    { stepNo, approverType: 'FALLBACK', roleId: null, roleName: null, accessArea: null, seesConfidential, slaHours: request.feature === 'OVERTIME' ? request.steps[0]!.slaHours : FALLBACK_REMIND_HOURS, onBreach: request.feature === 'OVERTIME' ? request.steps[0]!.onBreach : 'WAIT', escalateRoleId: null, escalateRoleName: null },
     actorId,
     tx,
   )
@@ -295,12 +327,30 @@ async function advance(requestId: number, actorId: ActorId, tx: DbClient): Promi
   return openPoolStep(again, again.steps.at(-1)!, actorId, tx, request.steps.length ? 'Every step was skipped - nobody has approved it yet' : 'The chain has no step')
 }
 
+function validateExitChain(feature: ApprovalFeature, kinds: ApprovalKind[], steps: Awaited<ReturnType<typeof chainsService.stepsFor>>) {
+  if (feature === 'SEPARATION' && kinds.includes('SEPARATION')) {
+    if (steps.length !== 3 || steps[0]?.approverType !== 'REPORTING_MANAGER' || steps[1]?.approverType !== 'HOD' || !['ROLE', 'ACCESS'].includes(steps[2]?.approverType ?? '') || steps[2]?.approverType === 'ACCESS' && steps[2].accessArea !== 'EXIT_MANAGEMENT') throw new ORPCError('CONFLICT', { message: 'Configure resignation approval as Reporting manager → HOD → an authorised HR role (or Exit management Edit)' })
+  }
+  if (['SEPARATION', 'EXIT_CLEARANCE'].includes(feature) && steps.some(s => s.onBreach !== 'WAIT')) throw new ORPCError('BAD_REQUEST', { message: 'Exit signatures require a person: use Wait for overdue steps, not automatic decisions' })
+}
+
+async function assertExitAuthority(feature: ApprovalFeature, kinds: ApprovalKind[], steps: Awaited<ReturnType<typeof chainsService.stepsFor>>, tx: DbClient) {
+  if (feature !== 'SEPARATION' && feature !== 'EXIT_CLEARANCE') return
+  const area = feature === 'EXIT_CLEARANCE' ? 'EXIT_CLEARANCE' : kinds.includes('TERMINATION') ? 'EXIT_TERMINATIONS' : 'EXIT_MANAGEMENT'
+  const authority = kinds.includes('SEPARATION') ? steps.slice(2) : steps
+  if (authority.some(s => !['ROLE', 'ACCESS'].includes(s.approverType) || s.approverType === 'ACCESS' && s.accessArea !== area)) throw new ORPCError('CONFLICT', { message: `Configure the approval authority with ${area.toLowerCase().replaceAll('_', ' ')} Edit roles` })
+  for (const s of authority) if (s.approverType === 'ROLE') {
+    const role = s.roleId ? await approvalsRepository.roleDefinition(s.roleId, tx) : null
+    if (!role || !role.isSuperAdmin && !role.permissions.some(p => p.area === area && p.level === 'WRITE')) throw new ORPCError('CONFLICT', { message: `The configured role needs ${area.toLowerCase().replaceAll('_', ' ')} Edit` })
+  }
+}
+
 // --- For features ---
 
 // Raises a request inside the feature's transaction (the feature saves its own record with the id). Steps: per kind the
 // company's own chain or the shared one, merged. Send the notices after the transaction (sendNotices).
 export async function raiseRequest(
-  input: { feature: ApprovalFeature; kinds: ApprovalKind[]; requestedById: number; summary: string; target?: Placement | null } & ({ employeeId: number; companyId?: never } | { companyId: number; employeeId?: never }),
+  input: { feature: ApprovalFeature; kinds: ApprovalKind[]; requestedById: number; summary: string; timeLimit?: {hours:number;onBreach:'WAIT'|'EXPIRE'|'AUTO_REJECT'}; roleId?: number; submissionSnapshot?: unknown; target?: Placement | null } & ({ employeeId: number; companyId?: never } | { companyId: number; employeeId?: never }),
   tx: DbClient,
 ) {
   let companyId: number
@@ -309,9 +359,13 @@ export async function raiseRequest(
     if (!subject) throw new ORPCError('NOT_FOUND', { message: `No employee found with id ${input.employeeId}` })
     companyId = subject.companyId
   } else companyId = input.companyId
-  const steps = await chainsService.stepsFor(input.kinds, companyId)
+  const steps = input.roleId !== undefined
+    ? input.feature === 'EXIT_CLEARANCE' ? await clearanceRoleSteps(input.roleId, tx) : []
+    : await chainsService.stepsFor(input.kinds, companyId)
+  validateExitChain(input.feature, input.kinds, steps)
+  await assertExitAuthority(input.feature, input.kinds, steps, tx)
   // a request about a whole company needs its chain: it has no fallback approver (the user, 2026-11-27)
-  if (input.employeeId === undefined && !steps.length) {
+  if ((input.employeeId === undefined || ['OVERTIME', 'SEPARATION', 'EXIT_CLEARANCE'].includes(input.feature)) && !steps.length) {
     throw new ORPCError('CONFLICT', { message: `Set up the ${input.kinds.map((kind) => chainsService.KIND_INFO[kind].label.toLowerCase()).join(' + ')} approval chain first (Approvals › Approval rules)` })
   }
   const { id } = await approvalsRepository.createRequest(
@@ -325,11 +379,12 @@ export async function raiseRequest(
       targetCompanyId: input.target?.companyId ?? null,
       targetPlantId: input.target?.plantId ?? null,
       targetDepartmentId: input.target?.departmentId ?? null,
-      steps: steps.map((step, index) => ({ ...step, stepNo: index + 1 })),
+      steps: steps.map((step, index) => ({ ...step, stepNo: index + 1, ...(input.timeLimit && {slaHours:input.timeLimit.hours,onBreach:input.timeLimit.onBreach}) })),
     },
     input.requestedById,
     tx,
   )
+  if (input.submissionSnapshot !== undefined) await approvalsRepository.saveSubmission(id, 1, input.summary, encrypt(JSON.stringify(input.submissionSnapshot)), input.requestedById, tx)
   const outcome = await advance(id, input.requestedById, tx)
   return { id, outcome }
 }
@@ -337,7 +392,7 @@ export async function raiseRequest(
 // Cancels a request still waiting, from a feature's own step (e.g. the employee left) - inside its transaction
 export async function cancelRequest(requestId: number, reason: string, actorId: ActorId, tx: DbClient) {
   const request = await approvalsRepository.findRequest(requestId, tx)
-  if (!request || request.status !== 'PENDING') return false
+  if (!request || !['PENDING', 'SENT_BACK'].includes(request.status)) return false
   return closeAsCancelled(request, reason, actorId, tx)
 }
 
@@ -478,7 +533,7 @@ async function mailNotices(requestId: number, outcome: Outcome) {
 // it while held (Approval chains Edit covering the employee) - or the feature lets them (e.g. Employees View)
 async function canSee(viewer: CurrentUser, request: RequestRow) {
   if (request.requestedById === viewer.employeeId) return true
-  if (request.steps.some((s) => s.decidedById === viewer.employeeId || s.approverId === viewer.employeeId || s.delegatedFromId === viewer.employeeId)) return true
+  if ([...request.historySteps, ...request.steps].some((s) => s.decidedById === viewer.employeeId || s.approverId === viewer.employeeId || s.delegatedFromId === viewer.employeeId)) return true
   if (request.heldAt && covers(viewer, 'APPROVAL_CHAINS', 'WRITE', request)) return true
   if (featureAllows(viewer, request, 'canView')) return true
   const open = request.steps.find((s) => s.status === 'OPEN')
@@ -502,7 +557,7 @@ export async function getRequest(viewer: CurrentUser, id: number) {
   const request = await getVisible(viewer, id)
   const open = request.steps.find((s) => s.status === 'OPEN')
   const route = open ? await routeOf(request, open) : null
-  const person = await employeesService.lookupPeople([request.requestedById, request.closedById, route?.approverId, route?.delegation?.fromEmployeeId, ...request.steps.flatMap((s) => [s.approverId, s.decidedById, s.delegatedFromId])])
+  const person = await employeesService.lookupPeople([request.requestedById, request.closedById, route?.approverId, route?.delegation?.fromEmployeeId, ...[...request.historySteps, ...request.steps].flatMap((s) => [s.approverId, s.decidedById, s.delegatedFromId])])
   return {
     id: request.id,
     feature: request.feature,
@@ -519,7 +574,10 @@ export async function getRequest(viewer: CurrentUser, id: number) {
     closedBy: person(request.closedById),
     cancelReason: request.cancelReason,
     held: request.heldAt ? { at: request.heldAt, reason: request.heldReason } : null,
-    steps: request.steps.map((s) => ({
+    submissions: request.submissions,
+    currentRound: request.currentRound,
+    steps: [...request.historySteps, ...request.steps].map((s) => ({
+      roundNo: s.roundNo,
       stepNo: s.stepNo,
       who: stepLabel(s),
       approverType: s.approverType,
@@ -543,7 +601,9 @@ export async function getRequest(viewer: CurrentUser, id: number) {
       late: isLate(s),
     })),
     canDecide: request.status === 'PENDING' && !!open && (await mayDecide(viewer, request, open)),
-    canCancel: request.status === 'PENDING' && (request.requestedById === viewer.employeeId || featureAllows(viewer, request, 'canCancel')),
+    canSendBack: request.status === 'PENDING' && !!handlerOf(request.feature).revision && (!handlerOf(request.feature).revision?.kinds || request.kinds.every(k => handlerOf(request.feature).revision!.kinds!.includes(k))) && !!open && (await mayDecide(viewer, request, open)),
+    canResubmit: request.status === 'SENT_BACK' && request.requestedById === viewer.employeeId && !!handlerOf(request.feature).revision && (!handlerOf(request.feature).revision?.kinds || request.kinds.every(k => handlerOf(request.feature).revision!.kinds!.includes(k))),
+    canCancel: ['PENDING', 'SENT_BACK'].includes(request.status) && (request.requestedById === viewer.employeeId || featureAllows(viewer, request, 'canCancel')),
     canRetry: request.status === 'PENDING' && !!request.heldAt && covers(viewer, 'APPROVAL_CHAINS', 'WRITE', request),
     seesConfidential: await confidentialFor(viewer, request),
     link: await linkOf(request),
@@ -622,7 +682,7 @@ export async function listDecided(viewer: CurrentUser) {
   const rows = await toRows(requests)
   return rows
     .map((row, n) => {
-      const mine = requests[n]!.steps.filter((s) => s.decidedById === viewer.employeeId && isNamed(s) === named).at(-1)!
+      const mine = [...requests[n]!.historySteps, ...requests[n]!.steps].filter((s) => s.decidedById === viewer.employeeId && isNamed(s) === named).at(-1)!
       return { ...row, decision: { status: mine.status, decidedAt: mine.decidedAt, comment: mine.comment } }
     })
     .sort((a, b) => (b.decision.decidedAt?.getTime() ?? 0) - (a.decision.decidedAt?.getTime() ?? 0))
@@ -637,6 +697,8 @@ export async function listHeld(viewer: CurrentUser) {
 export async function decide(viewer: CurrentUser, { id, approve, comment }: z.infer<typeof decideApprovalInput>) {
   if (!approve && !comment) throw new ORPCError('BAD_REQUEST', { message: 'Give the reason for rejecting it' })
   const outcome = await prisma.$transaction(async (tx): Promise<Outcome> => {
+    const peek = await getVisible(viewer, id, tx)
+    if (peek.employeeId !== null) await handlerOf(peek.feature).lockSubject?.(peek.employeeId, tx)
     const request = await getVisible(viewer, id, tx)
     if (request.status !== 'PENDING') throw new ORPCError('CONFLICT', { message: 'This request is already decided' })
     const step = request.steps.find((s) => s.status === 'OPEN')
@@ -669,7 +731,7 @@ export async function cancel(viewer: CurrentUser, { id, reason }: z.infer<typeof
     const request = await getVisible(viewer, id, tx)
     // withdrawing one's own request (raised by them about themselves) is self-service (2026-11-25)
     if (request.employeeId === viewer.employeeId && request.requestedById === viewer.employeeId) assertSelfService(viewer)
-    if (request.status !== 'PENDING') throw new ORPCError('CONFLICT', { message: 'This request is already decided' })
+    if (!['PENDING', 'SENT_BACK'].includes(request.status)) throw new ORPCError('CONFLICT', { message: 'This request is already decided' })
     if (request.requestedById !== viewer.employeeId && !featureAllows(viewer, request, 'canCancel')) {
       throw new ORPCError('FORBIDDEN', { message: 'Only the person who raised it (or HR for the employee) can cancel it' })
     }
@@ -967,3 +1029,86 @@ export async function exportApprovals(viewer: CurrentUser, input: z.infer<typeof
   const coverage = input.mode === 'mine' ? 'The latest 100 requests raised by you, as on this tab, then narrowed by request kind.' : input.mode === 'decided' ? 'The latest 200 requests you decided, as on this tab, then narrowed by request kind.' : 'The current authorized tab, narrowed by request kind. This file does not decide any request.'
   return reportFile([sheet], { title: `Approvals · ${title}`, preparedBy: `${viewer.name} (${viewer.employeeCode})`, coverage, filters: [{ label: 'Request kind', value: input.feature ?? 'All kinds' }] }, `approvals-${input.mode}`)
 }
+
+// Return is a decision by the CURRENT approver, with the same live delegation and portal checks as Approve.
+export async function sendBack(viewer: CurrentUser, input: { id: number; reason: string }) {
+  await prisma.$transaction(async tx => {
+    const peek = await approvalsRepository.findRequest(input.id, tx)
+    if (peek?.employeeId) await handlerOf(peek.feature).lockSubject?.(peek.employeeId, tx)
+    await approvalsRepository.lockRequest(input.id, tx)
+    const request = await getVisible(viewer, input.id, tx)
+    const revision = handlerOf(request.feature).revision
+    if (!revision || revision.kinds && !request.kinds.every(k => revision.kinds!.includes(k))) throw new ORPCError('BAD_REQUEST', { message: 'This request does not support corrections yet' })
+    if (request.status !== 'PENDING') throw new ORPCError('CONFLICT', { message: 'This request is no longer waiting' })
+    const step = request.steps.find(s => s.status === 'OPEN')
+    if (!step || !await mayDecide(viewer, request, step, tx)) throw new ORPCError('FORBIDDEN', { message: 'This step is not yours to return' })
+    if (isNamed(step)) assertSelfService(viewer)
+    const route = isNamed(step) ? await routeOf(request, step, tx) : null
+    if (route?.delegation && !await delegationsService.claim(route.delegation.id, viewer.employeeId, tx)) throw new ORPCError('CONFLICT', { message: 'The delegation ended. Reload.' })
+    if (!await approvalsRepository.decideStepIfOpen(step.id, { status: 'SENT_BACK', comment: input.reason, decidedAt: new Date(), decidedById: viewer.employeeId,
+      ...(route?.delegation ? { approverId: viewer.employeeId, delegatedFromId: route.delegation.fromEmployeeId, delegationId: route.delegation.id } : {}) }, viewer.employeeId, tx)) throw new ORPCError('CONFLICT', { message: 'This step changed. Reload.' })
+    await approvalsRepository.saveSubmission(request.id, request.currentRound, request.summary, encrypt(JSON.stringify(await revision.snapshot(request.id, tx))), viewer.employeeId, tx)
+    await approvalsRepository.cancelOpenSteps(request.id, viewer.employeeId, tx)
+    await approvalsRepository.updateRequest(request.id, { status: 'SENT_BACK', heldAt: null, heldById: null, heldReason: null }, viewer.employeeId, tx)
+  })
+  const request = await approvalsRepository.findRequest(input.id)
+  const contact = request ? await employeesService.findMailContact(request.requestedById) : null
+  if (contact?.email) await sendMail({ to: contact.email, subject: 'Your request needs a correction', text: `${request!.summary}\n\n${input.reason}\n\nOpen Approvals → Raised by me to correct and resubmit. ${env.APP_URL}/ess/approvals` }).catch(error => console.error('[mail] returned approval:', error))
+  return getRequest(viewer, input.id)
+}
+
+export async function resubmit(viewer: CurrentUser, input: { id: number; correction: Record<string, unknown> }) {
+  const outcome = await prisma.$transaction(async tx => {
+    const peek = await approvalsRepository.findRequest(input.id, tx)
+    if (peek?.employeeId) await handlerOf(peek.feature).lockSubject?.(peek.employeeId, tx)
+    await approvalsRepository.lockRequest(input.id, tx)
+    const request = await getVisible(viewer, input.id, tx)
+    if (request.requestedById !== viewer.employeeId) throw new ORPCError('FORBIDDEN', { message: 'Only the requester can correct and resubmit' })
+    if (request.employeeId === viewer.employeeId) assertSelfService(viewer)
+    if (request.status !== 'SENT_BACK') throw new ORPCError('CONFLICT', { message: 'This request is not waiting for a correction' })
+    const revision = handlerOf(request.feature).revision
+    if (!revision || revision.kinds && !request.kinds.every(k => revision.kinds!.includes(k))) throw new ORPCError('BAD_REQUEST', { message: 'This feature does not support corrections' })
+    const companyId = request.companyId ?? (await employeesService.findApprovalSubject(request.employeeId!, tx))?.companyId
+    if (!companyId) throw new ORPCError('CONFLICT', { message: 'The subject is no longer available' })
+    const stepsFor=(kinds:ApprovalKind[])=>chainsService.stepsFor(kinds,companyId)
+    const corrected = await revision.correct(request.id, viewer, input.correction, tx)
+    const nextKinds = typeof corrected === 'string' ? undefined : corrected.kinds
+    const nextTarget = typeof corrected === 'string' ? undefined : corrected.target
+    const summary = typeof corrected === 'string' ? corrected : corrected.summary
+    const steps = await stepsFor(nextKinds ?? request.kinds)
+    validateExitChain(request.feature, nextKinds ?? request.kinds, steps)
+    await assertExitAuthority(request.feature, nextKinds ?? request.kinds, steps, tx)
+    const timeLimit=await handlerOf(request.feature).timeLimit?.(request.id,tx)
+    const roundNo = request.currentRound + 1
+    if (!await approvalsRepository.reopenReturned(
+      request.id,
+      roundNo,
+      summary,
+      steps.map((s,i) => ({ ...s, stepNo:i+1, ...(timeLimit && {slaHours:timeLimit.hours,onBreach:timeLimit.onBreach}) })),
+      viewer.employeeId,
+      tx,
+      nextKinds || nextTarget !== undefined ? { ...(nextKinds ? { kinds: nextKinds } : {}), ...(nextTarget !== undefined ? { target: nextTarget } : {}) } : undefined,
+    )) throw new ORPCError('CONFLICT', { message: 'This request changed. Reload.' })
+    await approvalsRepository.saveSubmission(request.id, roundNo, summary, encrypt(JSON.stringify(await revision.snapshot(request.id, tx))), viewer.employeeId, tx)
+    return advance(request.id, viewer.employeeId, tx)
+  })
+  await finishAndNotify(input.id, outcome)
+  return getRequest(viewer, input.id)
+}
+
+// Internal clearance authority, never caller-supplied API steps. All decisions still use the ordinary engine.
+async function clearanceRoleSteps(roleId: number, db: DbClient) {
+  const role = await approvalsRepository.roleDefinition(roleId, db)
+  if (!role) throw new ORPCError('CONFLICT', { message: 'The configured clearance role no longer exists' })
+  return [{ approverId: null, approverType: 'ROLE' as const, roleId: role.id, roleName: role.name, accessArea: null, seesConfidential: false, allowDelegation: false, slaHours: null, onBreach: 'WAIT' as const, escalateRoleId: null, escalateRoleName: null }]
+}
+export async function restartClearance(requestId: number, roleId: number, summary: string, actorId: ActorId, tx: DbClient) {
+  await approvalsRepository.lockRequest(requestId, tx)
+  const request = await approvalsRepository.findRequest(requestId, tx)
+  if (!request || request.feature !== 'EXIT_CLEARANCE') throw new ORPCError('CONFLICT', { message: 'Clearance approval not found' })
+  await approvalsRepository.cancelOpenSteps(requestId, actorId, tx)
+  await approvalsRepository.saveSubmission(requestId, request.currentRound, request.summary, encrypt(JSON.stringify({ summary: request.summary, status: request.status })), actorId, tx)
+  await approvalsRepository.restartReview(requestId, request.currentRound + 1, summary, (await clearanceRoleSteps(roleId, tx)).map(s => ({ ...s, stepNo: 1 })), actorId, tx)
+  return advance(requestId, actorId, tx)
+}
+export async function featureSnapshot(requestId: number, tx: DbClient) { const row = await approvalsRepository.submission(requestId, tx); return row ? JSON.parse(decrypt(row.snapshotEncrypted)) as unknown : null }

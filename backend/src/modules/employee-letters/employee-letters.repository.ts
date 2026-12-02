@@ -39,6 +39,7 @@ export function findById(id: number, db: DbClient = prisma) {
 export function create(
   data: {
     employeeId: number
+    probationReviewId?: number
     kind: LetterKind
     letterTemplateId: number
     letterNumber: string
@@ -58,3 +59,5 @@ export function create(
 export function setEmailedTo(id: number, emailedTo: string, actorId: ActorId, db: DbClient = prisma) {
   return db.employeeLetter.update({ where: { id }, data: { emailedTo, ...updatedBy(actorId) }, select: { id: true } })
 }
+
+export function findForProbation(probationReviewId:number,db:DbClient=prisma) {return db.employeeLetter.findUnique({where:{probationReviewId},select:letterSelect})}

@@ -13,6 +13,9 @@ export type NewEntry = {
   note?: string | null
   // a comp-off credit: when it expires, and the claim it was earned by
   expiresOn?: Date | null
+  overtimeEntryId?: number
+  encashmentId?: number
+  transferLineId?: number
   compOffClaimId?: number | null
 }
 
@@ -55,7 +58,10 @@ export async function sumByKind(employeeIds: number[], from: Date, to: Date, db:
 export async function sumPending(employeeIds: number[], db: DbClient = prisma) {
   if (!employeeIds.length) return []
   const rows = await db.leaveApplication.groupBy({ by: ['employeeId', 'leaveTypeId'], where: { employeeId: { in: employeeIds }, status: 'PENDING' }, _sum: { days: true } })
-  return rows.map((r) => ({ employeeId: r.employeeId, leaveTypeId: r.leaveTypeId, days: r._sum.days?.toNumber() ?? 0 }))
+  const encashments = await db.leaveEncashment.groupBy({by:['employeeId','leaveTypeId'],where:{employeeId:{in:employeeIds},approvalRequest:{status:{in:['PENDING','SENT_BACK']}}},_sum:{days:true}})
+  const sums=new Map<string,{employeeId:number;leaveTypeId:number;days:number}>()
+  for(const r of [...rows,...encashments]) { const key=`${r.employeeId}:${r.leaveTypeId}`;const previous=sums.get(key);sums.set(key,{employeeId:r.employeeId,leaveTypeId:r.leaveTypeId,days:(previous?.days??0)+(r._sum.days?.toNumber()??0)}) }
+  return [...sums.values()]
 }
 
 const entrySelect = {

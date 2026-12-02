@@ -11,7 +11,7 @@ import * as balancesRepository from '../balances/balances.repository.js'
 import * as leaveService from '../leave.service.js'
 import * as typesService from '../types/types.service.js'
 import * as compOffRepository from './comp-off.repository.js'
-import type { claimCompOffInput } from './comp-off.schema.js'
+import { claimCompOffInput } from './comp-off.schema.js'
 
 // Comp-off claims (the user, 2026-11-22): an employee who worked on a weekly off or a holiday (e.g. a Sunday) claims
 // comp-off for it; the manager approves (the approval service, kind COMP_OFF - seeded: the reporting manager, 48 h, then
@@ -76,23 +76,30 @@ async function toClaims(rows: compOffRepository.ClaimRow[]) {
   }))
 }
 
-export async function claim(viewer: CurrentUser, input: z.infer<typeof claimCompOffInput>) {
+async function prepareCompOff(employeeId: number, input: z.infer<typeof claimCompOffInput>, existing?: { id: number; workDate: Date }, db?: DbClient) {
   const now = today()
   if (input.workDate >= now) throw new ORPCError('BAD_REQUEST', { message: 'Comp-off is claimed once the day is over' })
-  if (input.workDate < addDays(now, -CLAIM_DAYS_BACK)) throw new ORPCError('BAD_REQUEST', { message: `Comp-off is claimed within ${CLAIM_DAYS_BACK} days of the day worked` })
+  if ((!existing || existing.workDate.getTime() !== input.workDate.getTime()) && input.workDate < addDays(now, -CLAIM_DAYS_BACK)) {
+    throw new ORPCError('BAD_REQUEST', { message: `Comp-off is claimed within ${CLAIM_DAYS_BACK} days of the day worked` })
+  }
   const type = await typesService.compOffType()
   if (!type) throw new ORPCError('CONFLICT', { message: 'No leave type receives comp-off - ask HR to tick one on Team leave > Leave types' })
-  const person = await leaveService.findPerson(viewer.employeeId)
+  const person = await leaveService.findPerson(employeeId)
   if (!person || !leaveService.typeAppliesTo(type, person)) throw new ORPCError('BAD_REQUEST', { message: `${type.name} does not apply to you` })
-  if (await compOffRepository.findOpen(viewer.employeeId, input.workDate)) throw new ORPCError('CONFLICT', { message: 'You already claimed comp-off for that day' })
-  const { day, days } = await checkDay(viewer.employeeId, input.workDate)
+  if (await compOffRepository.findOpen(employeeId, input.workDate, existing?.id, db)) throw new ORPCError('CONFLICT', { message: 'You already claimed comp-off for that day' })
+  const { day, days } = await checkDay(employeeId, input.workDate)
   const summary = `Comp-off - ${dateText(input.workDate)} (${day.holiday ?? 'weekly off'}): worked ${hoursText(day.workedMinutes)}${day.inAt ? ` (${day.inAt}-${day.outAt ?? '?'})` : ''}, ${days === 1 ? '1 day' : 'half a day'}`
+  return { days, summary }
+}
+
+export async function claim(viewer: CurrentUser, input: z.infer<typeof claimCompOffInput>) {
+  await prepareCompOff(viewer.employeeId, input)
   const created = await prisma.$transaction(async (tx) => {
     // one claim of this employee at a time, checked again now that the one before (a double click) is saved
     await compOffRepository.lockEmployee(viewer.employeeId, tx)
-    if (await compOffRepository.findOpen(viewer.employeeId, input.workDate, tx)) throw new ORPCError('CONFLICT', { message: 'You already claimed comp-off for that day' })
-    const approval = await approvalsService.raiseRequest({ feature: 'COMP_OFF', kinds: ['COMP_OFF'], employeeId: viewer.employeeId, requestedById: viewer.employeeId, summary }, tx)
-    const row = await compOffRepository.create({ employeeId: viewer.employeeId, workDate: input.workDate, days, reason: input.reason, status: 'PENDING', approvalRequestId: approval.id }, viewer.employeeId, tx)
+    const freshPrep = await prepareCompOff(viewer.employeeId, input, undefined, tx)
+    const approval = await approvalsService.raiseRequest({ feature: 'COMP_OFF', kinds: ['COMP_OFF'], employeeId: viewer.employeeId, requestedById: viewer.employeeId, summary: freshPrep.summary }, tx)
+    const row = await compOffRepository.create({ employeeId: viewer.employeeId, workDate: input.workDate, days: freshPrep.days, reason: input.reason, status: 'PENDING', approvalRequestId: approval.id }, viewer.employeeId, tx)
     return { approval, row }
   })
   await approvalsService.finishAndNotify(created.approval.id, created.approval.outcome)
@@ -106,6 +113,14 @@ export async function cancel(viewer: CurrentUser, id: number) {
   if (row.status !== 'PENDING') throw new ORPCError('CONFLICT', { message: 'This claim is already decided' })
   await approvalsService.cancel(viewer, { id: row.approvalRequestId })
   return (await toClaims([(await compOffRepository.find(id))!]))[0]!
+}
+
+export async function getForApproval(viewer: CurrentUser, approvalRequestId: number) {
+  const row = await compOffRepository.findByApprovalRequestId(approvalRequestId)
+  if (!row || !(row.employeeId === viewer.employeeId || hasLevelAt(viewer, 'LEAVE', row.employee, 'READ') || (await approvalsService.canSeeRequest(viewer, approvalRequestId)))) {
+    throw new ORPCError('NOT_FOUND', { message: `No comp-off claim found for approval ${approvalRequestId}` })
+  }
+  return (await toClaims([row]))[0]!
 }
 
 export async function listMine(viewer: CurrentUser) {
@@ -146,4 +161,20 @@ approvalsService.registerFeature('COMP_OFF', {
   canView: (viewer, placement) => hasLevelAt(viewer, 'LEAVE', placement, 'READ'),
   canCancel: (viewer, placement) => hasLevelAt(viewer, 'LEAVE', placement, 'WRITE'),
   link: () => '/leave',
+  revision: {
+    snapshot: async (requestId, tx) => {
+      const r = await recordOf(requestId, tx)
+      return { workDate: r.workDate, days: r.days.toNumber(), reason: r.reason }
+    },
+    correct: async (requestId, viewer, input, tx) => {
+      const r = await recordOf(requestId, tx)
+      if (r.employeeId !== viewer.employeeId) throw new ORPCError('FORBIDDEN')
+      if (r.status !== 'PENDING') throw new ORPCError('CONFLICT', { message: 'This claim is already decided' })
+      const parsed = claimCompOffInput.parse(input)
+      await compOffRepository.lockEmployee(r.employeeId, tx)
+      const prep = await prepareCompOff(r.employeeId, parsed, { id: r.id, workDate: r.workDate }, tx)
+      await compOffRepository.update(r.id, { workDate: parsed.workDate, days: prep.days, reason: parsed.reason }, viewer.employeeId, tx)
+      return prep.summary
+    },
+  },
 })

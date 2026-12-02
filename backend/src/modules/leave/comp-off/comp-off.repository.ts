@@ -11,7 +11,7 @@ const claimSelect = {
   status: true,
   approvalRequestId: true,
   createdAt: true,
-  employee: { select: { id: true, employeeCode: true, firstName: true, middleName: true, lastName: true } },
+  employee: { select: { id: true, employeeCode: true, firstName: true, middleName: true, lastName: true, companyId: true, plantId: true, departmentId: true } },
   entry: { select: { expiresOn: true } },
 } satisfies Prisma.CompOffClaimSelect
 export type ClaimRow = Prisma.CompOffClaimGetPayload<{ select: typeof claimSelect }>
@@ -34,8 +34,8 @@ export function findByApprovalRequestId(approvalRequestId: number, db: DbClient 
 }
 
 // A claim of this employee for this day still waiting or approved (one per day)
-export function findOpen(employeeId: number, workDate: Date, db: DbClient = prisma) {
-  return db.compOffClaim.findFirst({ where: { employeeId, workDate, status: { in: ['PENDING', 'APPROVED'] } }, select: { id: true } })
+export function findOpen(employeeId: number, workDate: Date, exceptId?: number, db: DbClient = prisma) {
+  return db.compOffClaim.findFirst({ where: { employeeId, workDate, status: { in: ['PENDING', 'APPROVED'] }, ...(exceptId !== undefined && { id: { not: exceptId } }) }, select: { id: true } })
 }
 
 // One employee's claims, newest first

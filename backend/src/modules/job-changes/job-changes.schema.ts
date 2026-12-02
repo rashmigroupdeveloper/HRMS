@@ -1,3 +1,4 @@
+import { leaveBenefitsSchemas } from '#modules/leave'
 import { EmploymentType, JobChangeKind, JobChangeStatus, WorkforceCategory } from '#core/db/prisma'
 import { idSchema, monthlyAmountSchema } from '#shared/schemas/common.schema'
 import { employeesSchemas } from '#modules/employees'
@@ -28,6 +29,7 @@ export const createJobChangeInput = z.object({
   reason: z.string().trim().min(1, 'Give the reason').max(500),
   // a company transfer (2026-11-20): the company of the group they move to - with its plant and department
   companyId: idSchema.optional(),
+  leaveAllocations: leaveBenefitsSchemas.transferAllocation.optional(),
   plantId: idSchema.optional(),
   departmentId: idSchema.optional(),
   workLocationId: idSchema.nullable().optional(),

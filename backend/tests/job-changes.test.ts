@@ -345,9 +345,11 @@ describe('job changes', () => {
     // and in the change history: the proposed figures only with the salary access
     const historyOf = async (access: Parameters<typeof userWith>[1][number]['access']) =>
       (await changeHistoryService.listChangeHistory(userWith({ id: 0, employeeCode: 'AUDIT' }, [{ access, rows: [row(null, null, null)] }]), { model: 'JobChangeSalary', pageSize: 50 })).items
-    const noSalary = (await historyOf({ CHANGE_HISTORY: 'READ' })).flatMap((i) => i.changes.filter((c) => c.field === 'annualCtc'))
-    expect(noSalary.length).toBeGreaterThan(0)
-    expect(noSalary.every((c) => c.after === '(hidden)')).toBe(true)
+    const noSalary = (await historyOf({ CHANGE_HISTORY: 'READ' })).flatMap((i) =>
+      i.changes.filter((c) => c.field === 'annualCtc').map((c) => ({ action: i.action, after: c.after })),
+    )
+    expect(noSalary.some((c) => c.action !== 'DELETE')).toBe(true)
+    expect(noSalary.every((c) => (c.action === 'DELETE' ? c.after === null : c.after === '(hidden)'))).toBe(true)
     const withSalaryAccess = (await historyOf({ CHANGE_HISTORY: 'READ', SALARY: 'READ' })).flatMap((i) => i.changes.filter((c) => c.field === 'annualCtc'))
     expect(withSalaryAccess.some((c) => typeof c.after === 'number')).toBe(true)
   })
@@ -362,7 +364,7 @@ describe('job changes', () => {
     const employee = await createEmployee({ companyId: companyA, plantId: plantA })
     const departmentC = (await createEmployee({ companyId: companyC.id, plantId: plantC.id })).employeeCode
     const department = (await employeesService.getByCode(departmentC)).department.id
-    const transfer = { employeeCode: employee.employeeCode, effectiveFrom: date(2026, 2, 1), kind: 'COMPANY_TRANSFER' as const, reason: 'Group move', companyId: companyC.id, plantId: plantC.id, departmentId: department }
+    const transfer = { employeeCode: employee.employeeCode, effectiveFrom: date(2026, 2, 1), kind: 'COMPANY_TRANSFER' as const, leaveAllocations: [], reason: 'Group move', companyId: companyC.id, plantId: plantC.id, departmentId: department }
     // a document of theirs: its file moves to the folder of the new code
     const docsHr = userWith(hrEmployee, [{ access: { EMPLOYEES: 'READ', EMPLOYEE_DOCUMENTS: 'WRITE' }, rows: [row(companyA, null, null), row(companyC.id, null, null)] }])
     const pdf = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a, 0x25, 0x25, 0x45, 0x4f, 0x46])], 'aadhaar.pdf', { type: 'application/pdf' })
@@ -371,7 +373,7 @@ describe('job changes', () => {
 
     // the requester needs Edit where they are and where they go
     await expect(jobChangesService.createJobChange(transfer, hr)).rejects.toThrow('only move an employee')
-    const hrBoth = userWith(hrEmployee, [{ access: { EMPLOYEES: 'WRITE', JOB_CHANGE_REQUEST: 'WRITE' }, rows: [row(companyA, null, null), row(companyC.id, null, null)] }])
+    const hrBoth = userWith(hrEmployee, [{ access: { EMPLOYEES: 'WRITE', JOB_CHANGE_REQUEST: 'WRITE', LEAVE: 'WRITE' }, rows: [row(companyA, null, null), row(companyC.id, null, null)] }])
     await expect(jobChangesService.createJobChange({ ...transfer, kind: 'TRANSFER' }, hrBoth)).rejects.toThrow('is a company transfer')
     await expect(jobChangesService.createJobChange({ ...transfer, plantId: undefined }, hrBoth)).rejects.toThrow('plant and department of the new company')
     // found in the 2026-11-23 review: the old company's cost centre, kept selected, passed as "unchanged"

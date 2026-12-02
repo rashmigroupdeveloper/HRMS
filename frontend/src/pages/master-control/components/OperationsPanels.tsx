@@ -32,6 +32,9 @@ export function Toolbox({ data }: { data?: Overview }) {
     worker: data.worker, mail: { pending: data.mail.pending, failed: data.mail.failed }, recovery: 'Not connected' }, null, 2) : ''
   const download = () => { if (!data) return; const url = URL.createObjectURL(new Blob([report()], { type: 'application/json' })); const a = document.createElement('a'); a.href = url; a.download = `hrms-diagnostics-${new Date(data.checkedAt).toISOString().slice(0, 10)}.json`; a.click(); URL.revokeObjectURL(url) }
   const tools = [
+    { to: '/manage/probation-reviews', name: 'Probation reviews', detail: 'Evaluations, decisions and confirmation letters', area: 'PROBATION_REVIEWS' as const },
+    { to: '/manage/overtime', name: 'Working-day overtime', detail: 'Company policy, pay and comp-off outcomes', area: 'OVERTIME' as const },
+    { to: '/manage/leave-encashments', name: 'Leave encashment', detail: 'Company policy, balances and payroll posting', area: 'LEAVE_ENCASHMENT' as const },
     { to: '/manage/access', name: 'Roles & sessions', detail: 'Permissions, login recovery and signed-in devices', area: 'ACCESS' as const },
     { to: '/manage/change-history', name: 'Change history', detail: 'Inspect changes, export records and verify integrity', area: 'CHANGE_HISTORY' as const },
     { to: '/manage/approval-chains', name: 'Approval rules', detail: 'Routing, escalation and held requests', area: 'APPROVAL_CHAINS' as const },

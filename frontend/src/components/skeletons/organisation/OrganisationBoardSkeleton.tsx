@@ -34,7 +34,7 @@ export function OrganisationBoardSkeleton({ kind, heading = 'h2', label = 'Loadi
             </div>
           )}
           {kind === 'drill'
-            ? <Skeleton className={cn('rounded', heading === 'h1' ? 'h-8 w-56' : 'h-6 w-44', 'max-w-full')} />
+            ? <div className="flex items-center gap-3"><Skeleton className="h-12 w-16 shrink-0 rounded-xl" /><Skeleton className={cn('rounded', heading === 'h1' ? 'h-8 w-56' : 'h-6 w-44', 'max-w-full')} /></div>
             : <Title className={cn('leading-tight font-light tracking-tight', heading === 'h1' ? 'text-[26px] sm:text-[30px]' : 'text-xl')}>{BOARD_TITLE}</Title>}
           <p className="mt-1 text-sm text-muted-foreground">{caption}</p>
         </div>

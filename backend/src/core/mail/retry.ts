@@ -1,6 +1,6 @@
 import { outsideTransaction } from '../audit/capture.js'
 import { decrypt, encrypt } from '../crypto/encryption.js'
-import { createdBy, prisma, SYSTEM_ACTOR, updatedBy } from '../db/prisma.js'
+import { createdBy, prisma, SYSTEM_ACTOR, updatedBy, type ActorId, type DbClient } from '../db/prisma.js'
 import type { Job } from '../jobs/scheduler.js'
 import type { Mail } from './mailer.js'
 
@@ -34,6 +34,13 @@ export async function keepForRetry(mail: Mail, error: unknown) {
       },
     }),
   )
+}
+
+// Durable enqueue for workflow reminders. The owning workflow saves its checkpoint in the same transaction;
+// the existing mail worker owns delivery/retries, so a transient SMTP failure cannot enqueue the reminder twice.
+export async function enqueueMail(mail: Mail, actorId: ActorId, db: DbClient) {
+  const stored: StoredMail = { ...mail, attachments: mail.attachments?.map(a => ({ ...a, content: a.content.toString('base64') })) }
+  return db.mailRetry.create({ data: { recipient: mail.to, subject: mail.subject.slice(0, 300), messageEncrypted: encrypt(JSON.stringify(stored)), status: 'PENDING', attempts: 0, nextAttemptAt: new Date(), ...createdBy(actorId) }, select: { id: true } })
 }
 
 // The worker: tries the waiting e-mails that are due; removes old failed ones. `send` is the real sending (mailer).

@@ -23,3 +23,7 @@ const inboxExportInput = z.object({
 })
 
 export const exportApprovalsInput = z.union([inboxExportInput, reportFilter.extend({mode:z.literal('team')})])
+
+// The owning feature validates corrections with its own schema; the engine never treats arbitrary fields as trusted.
+export const returnApprovalInput = z.object({ id: idSchema, reason: z.string().trim().min(3).max(500) })
+export const resubmitApprovalInput = z.object({ id: idSchema, correction: z.record(z.string(), z.unknown()) })

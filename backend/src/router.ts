@@ -1,3 +1,6 @@
+import { assetsRouter } from '#modules/assets'
+import { overtimeRouter } from '#modules/overtime'
+import { probationReviewsRouter } from '#modules/probation-reviews'
 import { separationsRouter } from '#modules/separations'
 import { masterControlsRouter } from '#modules/master-controls'
 import { dailyMovementReportsRouter } from '#modules/daily-movement-reports'
@@ -21,8 +24,11 @@ profileRequestsService.ensureFeatureRegistered()
 // The whole API. Every module's router is added here.
 // The frontend imports the *type* of this object, so it always knows every input and output.
 export const router = {
+  assets: assetsRouter,
   masterControl: masterControlsRouter,
   health: healthRouter,
+  overtime: overtimeRouter,
+  probationReviews: probationReviewsRouter,
   separations: separationsRouter,
   accounts: accountsRouter,
   payroll: payrollRouter,

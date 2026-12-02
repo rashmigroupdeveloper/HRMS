@@ -1,3 +1,5 @@
+import { overtimeService } from '#modules/overtime'
+import { leaveBenefitsService } from '#modules/leave'
 import { ORPCError } from '@orpc/server'
 import { prisma, type ActorId, type DbClient, type PayClass, type PayHold, type PayrollRunKind, type StatutoryRole } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
@@ -161,6 +163,7 @@ export async function workOutRun(run: { id: number; kind: PayrollRunKind; compan
     tx,
   )
 
+  const benefitSources = [...await overtimeService.takePayables(run.company.id, people, to, actorId, tx), ...await leaveBenefitsService.takePayables(run.company.id, people, to, actorId, tx)]
   const lines: calculationRepository.LineRow[] = []
   const held: { id: number; heldFor: PayHold[]; heldNote: string | null }[] = []
   for (const person of people) {
@@ -171,6 +174,15 @@ export async function workOutRun(run: { id: number; kind: PayrollRunKind; compan
     if (pay.heldFor.length || !last) {
       held.push({ id: person.id, heldFor: pay.heldFor, heldNote: pay.heldFor.map((h) => holdNotes[h]).join('; ') })
       continue
+    }
+    for (const source of benefitSources.filter(s => s.personId === person.id)) {
+      const component = componentInfo.get(source.salaryComponentId)
+      if (!component || component.kind !== 'EARNING' || !component.enteredMonthly || component.statutoryRole) throw new ORPCError('CONFLICT', { message: 'An approved overtime or encashment earning component is no longer a variable earning. Restore it before computing payroll.' })
+      if (source.currency !== last.currency) throw new ORPCError('CONFLICT', { message: 'An approved benefit currency differs from the salary currency. Resolve it before computing payroll.' })
+      if (person.inputs.some(i => i.salaryComponentId === source.salaryComponentId)) throw new ORPCError('CONFLICT', { message: 'A manual input uses the same component as an approved overtime or encashment source. Remove the duplicate input before computing payroll.' })
+      const existing = pay.lines.find(l => l.salaryComponentId === source.salaryComponentId)
+      if (existing) existing.amount = fromPaise(toPaise(existing.amount) + toPaise(source.amount))
+      else pay.lines.push({ salaryComponentId: source.salaryComponentId, amount: source.amount })
     }
     const fact = factsOf.get(person.employeeId)!
     const stateCode = last.workLocationId === null ? null : (stateOf.get(last.workLocationId) ?? null)

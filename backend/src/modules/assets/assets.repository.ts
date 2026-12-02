@@ -1,0 +1,58 @@
+import { prisma, createdBy, updatedBy, type ActorId, type DbClient, type Prisma } from '#core/db/prisma'
+import { scopeWhere, type DataScope } from '#core/auth/scope'
+
+// Stock is owned by company/plant. Department-only slices never authorize the whole store.
+export function ownerWhere(scope: DataScope) {
+  return scope.slices === 'ALL' ? {} : { OR: scope.slices.filter(s => s.departmentId === null).map(s => ({ ...(s.companyId !== null && { companyId: s.companyId }), ...(s.plantId !== null && { plantId: s.plantId }) })) }
+}
+const person = { id: true, employeeCode: true, firstName: true, middleName: true, lastName: true, status: true, dateOfLeaving: true, companyId: true, plantId: true, departmentId: true } satisfies Prisma.EmployeeSelect
+export const categorySelect = { id: true, companyId: true, code: true, name: true, managingRoleId: true, managingRole: { select: { id: true, name: true } }, returnRequired: true, clearanceStage: true, acknowledgementRequired: true, isActive: true, updatedAt: true } satisfies Prisma.AssetCategorySelect
+const assignmentSelect = { id: true, assetId: true, companyId: true, plantId: true, employeeId: true, employee: { select: person }, thirdPartyName: true, thirdPartyOrg: true, issuedAt: true, issuedById: true, issueNote: true, acknowledgedAt: true, acknowledgedById: true, returnedById: true, writtenOffById: true, returnedAt: true, returnCondition: true, returnNote: true, writtenOffAt: true, writeOffReason: true } satisfies Prisma.AssetAssignmentSelect
+const maintenanceSelect = { id: true, assetId: true, kind: true, description: true, scheduledFor: true, resolvedAt: true, resolution: true, cost: true, currency: true, createdAt: true, createdById: true, resolvedById: true } satisfies Prisma.AssetMaintenanceSelect
+const assetSelect = { id: true, companyId: true, plantId: true, categoryId: true, assetTag: true, serialNumber: true, description: true, brand: true, model: true, imageStorageKey: true, imageSourceUrl: true, purchasedOn: true, warrantyUntil: true, condition: true, serviceState: true, updatedAt: true, company: { select: { id: true, code: true, name: true } }, plant: { select: { id: true, name: true } }, category: { select: categorySelect }, assignments: { where: { returnedAt: null, writtenOffAt: null }, take: 1, select: assignmentSelect }, _count: { select: { assignments: true } } } satisfies Prisma.AssetSelect
+export function lockCustody(employeeId: number, db: DbClient = prisma) { return db.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('exit-asset-custody'), ${employeeId})::text` }
+export function lockAsset(id: number, db: DbClient = prisma) { return db.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('asset-unit'), ${id})::text` }
+// data access: shared/configuration categories, no people. Service checks whole-company/group authority before mutation.
+export function categories(companyId?: number, db: DbClient = prisma) { return db.assetCategory.findMany({ where: companyId === undefined ? {} : { OR: [{ companyId }, { companyId: null }] }, select: categorySelect, orderBy: [{ companyId: 'asc' }, { name: 'asc' }] }) }
+export function findCategory(id: number, db: DbClient = prisma) { return db.assetCategory.findUnique({ where: { id }, select: categorySelect }) }
+export function saveCategory(id: number | undefined, data: Omit<Prisma.AssetCategoryUncheckedCreateInput, 'createdById' | 'updatedById'>, actorId: ActorId, db: DbClient = prisma) { return id ? db.assetCategory.update({ where: { id }, data: { ...data, ...updatedBy(actorId) }, select: categorySelect }) : db.assetCategory.create({ data: { ...data, ...createdBy(actorId) }, select: categorySelect }) }
+// data access: role definitions only; never role holders or employee assignments.
+export function roles(db: DbClient = prisma) { return db.role.findMany({ where: { OR: [{ isSuperAdmin: true }, { permissions: { some: { area: 'ASSETS', level: 'WRITE' } } }] }, select: { id: true, name: true }, orderBy: { name: 'asc' } }) }
+// data access: one already identified stock unit. Minimal holder identity is part of its scoped custody ledger, not profile access.
+export function findAsset(id: number, db: DbClient = prisma) { return db.asset.findUnique({ where: { id }, select: assetSelect }) }
+export function findPlant(id: number, db: DbClient = prisma) { return db.plant.findUnique({ where: { id }, select: { id: true, companyId: true, isActive: true } }) }
+export function list(scope: DataScope, input: { companyId?: number | undefined; plantId?: number | undefined; categoryId?: number | undefined; search?: string | undefined; view: string; page: number }, take = 25, db: DbClient = prisma) {
+  const open = { returnedAt: null, writtenOffAt: null }
+  const search = input.search ? { OR: [{ assetTag: { contains: input.search, mode: 'insensitive' as const } }, { serialNumber: { contains: input.search, mode: 'insensitive' as const } }, { brand: { contains: input.search, mode: 'insensitive' as const } }, { model: { contains: input.search, mode: 'insensitive' as const } }, { assignments: { some: { ...open, OR: [{ employee: { employeeCode: { contains: input.search, mode: 'insensitive' as const } } }, { employee: { firstName: { contains: input.search, mode: 'insensitive' as const } } }, { employee: { lastName: { contains: input.search, mode: 'insensitive' as const } } }, { thirdPartyName: { contains: input.search, mode: 'insensitive' as const } }] } } }] } : {}
+  const filter: Prisma.AssetWhereInput = input.view === 'STOCK' ? { serviceState: 'IN_SERVICE', condition: 'GOOD', assignments: { none: open } } : input.view === 'ASSIGNED' ? { assignments: { some: open } } : input.view === 'LEAVING' ? { assignments: { some: { ...open, employee: { dateOfLeaving: { not: null } } } } } : input.view === 'REPAIRS' ? { serviceState: 'REPAIR' } : input.view === 'LOST' ? { serviceState: 'LOST' } : input.view === 'RETIRED' ? { serviceState: 'RETIRED' } : {}
+  const base: Prisma.AssetWhereInput[] = [ownerWhere(scope), { ...(input.companyId && { companyId: input.companyId }), ...(input.plantId && { plantId: input.plantId }), ...(input.categoryId && { categoryId: input.categoryId }) }, search]
+  const where: Prisma.AssetWhereInput = { AND: [...base, filter] }
+  return Promise.all([db.asset.findMany({ where, select: assetSelect, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }], skip: (input.page - 1) * 25, take }), db.asset.count({ where }), db.asset.groupBy({ by: ['serviceState'], where: { AND: base }, _count: true })])
+}
+export function assignees(scope: DataScope, search: string, db: DbClient = prisma) { return db.employee.findMany({ where: { AND: [scopeWhere(scope), { status: { in: ['ACTIVE', 'ON_NOTICE'] } }, { OR: [{ employeeCode: { contains: search, mode: 'insensitive' } }, { firstName: { contains: search, mode: 'insensitive' } }, { lastName: { contains: search, mode: 'insensitive' } }] }] }, select: person, take: 30, orderBy: { employeeCode: 'asc' } }) }
+export function findAssignee(scope: DataScope, employeeCode: string, db: DbClient = prisma) { return db.employee.findFirst({ where: { AND: [scopeWhere(scope), { employeeCode }] }, select: person }) }
+// data access: own custody only, employee identity from session; the caller cannot choose another employee.
+export function ownAssignments(employeeId: number, db: DbClient = prisma) { return db.assetAssignment.findMany({ where: { employeeId }, select: { ...assignmentSelect, asset: { select: { id: true, assetTag: true, brand: true, model: true, category: { select: { name: true, returnRequired: true, acknowledgementRequired: true } }, serviceState: true } } }, orderBy: { issuedAt: 'desc' }, take: 200 }) }
+// data access: single assignment; the service checks the owning unit before exposing/changing it.
+export function findAssignment(id: number, db: DbClient = prisma) { return db.assetAssignment.findUnique({ where: { id }, select: { ...assignmentSelect, asset: { select: assetSelect } } }) }
+export function createAsset(data: Omit<Prisma.AssetUncheckedCreateInput, 'createdById' | 'updatedById'>, actorId: ActorId, db: DbClient = prisma) { return db.asset.create({ data: { ...data, ...createdBy(actorId) }, select: assetSelect }) }
+export function updateAsset(id: number, data: Prisma.AssetUncheckedUpdateInput, actorId: ActorId, db: DbClient = prisma) { return db.asset.update({ where: { id }, data: { ...data, ...updatedBy(actorId) }, select: assetSelect }) }
+export function createAssignment(data: Omit<Prisma.AssetAssignmentUncheckedCreateInput, 'createdById' | 'updatedById'>, actorId: ActorId, db: DbClient = prisma) { return db.assetAssignment.create({ data: { ...data, ...createdBy(actorId) }, select: assignmentSelect }) }
+export function updateAssignment(id: number, data: Prisma.AssetAssignmentUncheckedUpdateInput, actorId: ActorId, db: DbClient = prisma) { return db.assetAssignment.update({ where: { id }, data: { ...data, ...updatedBy(actorId) }, select: assignmentSelect }) }
+export function findMaintenance(id: number, db: DbClient = prisma) { return db.assetMaintenance.findUnique({ where: { id }, select: maintenanceSelect }) }
+export function createMaintenance(data: Omit<Prisma.AssetMaintenanceUncheckedCreateInput, 'createdById' | 'updatedById'>, actorId: ActorId, db: DbClient = prisma) { return db.assetMaintenance.create({ data: { ...data, ...createdBy(actorId) }, select: maintenanceSelect }) }
+export function updateMaintenance(id: number, data: Prisma.AssetMaintenanceUncheckedUpdateInput, actorId: ActorId, db: DbClient = prisma) { return db.assetMaintenance.update({ where: { id }, data: { ...data, ...updatedBy(actorId) }, select: maintenanceSelect }) }
+// data access: a previously authorized exit subject, in its clearance transaction. Minimal unit/assignment facts, no other people.
+export function heldForExit(employeeId: number, since: Date, db: DbClient = prisma) { return db.assetAssignment.findMany({ where: { employeeId, asset: { category: { returnRequired: true } }, OR: [{ returnedAt: null, writtenOffAt: null }, { returnCondition: 'DAMAGED', returnedAt: { gte: since } }] }, select: { ...assignmentSelect, asset: { select: { id: true, assetTag: true, serialNumber: true, condition: true, serviceState: true, category: { select: { name: true, clearanceStage: true } } } } }, orderBy: { issuedAt: 'asc' } }) }
+
+export function lockCategory(id: number, db: DbClient = prisma) { return db.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('asset-category'), ${id})::text` }
+// data access: integrity existence check, returns no employee identity, for an authorised category.
+export function hasCustody(categoryId: number, db: DbClient = prisma) { return db.assetAssignment.count({ where: { asset: { categoryId } } }) }
+
+// data access: integrity facts of an already authorised unit; no people in maintenance rows, never truncate open repairs.
+export function openMaintenance(assetId: number, db: DbClient = prisma) { return db.assetMaintenance.findMany({ where: { assetId, resolvedAt: null }, select: maintenanceSelect }) }
+export function historyPage(scope: DataScope, assetId: number, page: number, db: DbClient = prisma) {
+  const where = { AND: [ownerWhere(scope), { assetId }] }
+  return Promise.all([db.assetAssignment.findMany({ where, select: assignmentSelect, orderBy: [{ issuedAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * 25, take: 25 }), db.assetAssignment.count({ where })])
+}
+export function maintenancePage(assetId: number, page: number, db: DbClient = prisma) { return Promise.all([db.assetMaintenance.findMany({ where: { assetId }, select: maintenanceSelect, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * 25, take: 25 }), db.assetMaintenance.count({ where: { assetId } })]) }

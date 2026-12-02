@@ -1,5 +1,7 @@
 // Register resignation and family/nominee change handlers for approval retries/time limits in this process.
 import '#modules/approvals'
+import '#modules/attendance'
+import '#modules/job-changes'
 import '#modules/separations'
 import { profileRequestsService } from '#modules/employees'
 // Runs before every test file (vitest setupFiles): loads the leave module, as the API and the worker do (src/router.ts,

@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Ban, ChevronDown, ChevronUp, Clock, History } from 'lucide-react'
+import { Ban, ChevronDown, ChevronUp, Clock, History, RotateCcw } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { FormDialog } from '@/components/FormDialog'
@@ -13,9 +13,11 @@ import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/co
 import { orpc } from '@/lib/orpc'
 import { errorMessage, formatDate } from '@/lib/utils'
 import { ProfileChangeDiffView, type ProfileChangeDetail } from './ProfileChangeDiffView'
+import { RequestProfileChangeDrawer } from './RequestProfileChangeDrawer'
 
 const SECTION_LABEL = { FAMILY: 'Family details', NOMINEES: 'Nominees & Form F' } as const
 const STATUS_TONE: Record<string, { tone: Tone; label: string }> = {
+  SENT_BACK: { tone: 'warning', label: 'Needs correction' },
   PENDING: { tone: 'warning', label: 'Waiting for approval' },
   APPROVED: { tone: 'positive', label: 'Approved · Applied' },
   REJECTED: { tone: 'negative', label: 'Rejected' },
@@ -36,6 +38,7 @@ export function FamilyNomineeRequestsCard({
 }) {
   const queryClient = useQueryClient()
   const [withdrawingId, setWithdrawingId] = useState<number | null>(null)
+  const [correcting, setCorrecting] = useState<ProfileChangeDetail | null>(null)
   const [expanded, setExpanded] = useState<Record<number, boolean>>({})
 
   const withdraw = useMutation(
@@ -58,6 +61,7 @@ export function FamilyNomineeRequestsCard({
   }
 
   const list = items ?? []
+  const sentBackCount = list.filter((item) => item.approvalStatus === 'SENT_BACK').length
   const pendingCount = list.filter((item) => item.approvalStatus === 'PENDING').length
 
   return (
@@ -65,8 +69,10 @@ export function FamilyNomineeRequestsCard({
       icon={History}
       title={self ? 'My change requests' : 'Family & nominee change requests'}
       aside={
-        pendingCount > 0 && (
-          <Pill tone="warning">{pendingCount} awaiting approval</Pill>
+        (sentBackCount > 0 || pendingCount > 0) && (
+          <Pill tone="warning">
+            {sentBackCount > 0 ? `${sentBackCount} needs correction` : `${pendingCount} awaiting approval`}
+          </Pill>
         )
       }
     >
@@ -80,7 +86,7 @@ export function FamilyNomineeRequestsCard({
         <div className="space-y-3">
           {list.map((req) => {
             const statusInfo = STATUS_TONE[req.approvalStatus] ?? { tone: 'neutral' as const, label: req.approvalStatus }
-            const isOpen = expanded[req.id] ?? req.approvalStatus === 'PENDING'
+            const isOpen = expanded[req.id] ?? (req.approvalStatus === 'PENDING' || req.approvalStatus === 'SENT_BACK')
             const stepText = req.approval?.step ? `Step ${req.approval.step.stepNo} of ${req.approval.step.of} · ${req.approval.step.who}` : null
             return (
               <article key={req.id} className="rounded-2xl border border-border/70 bg-surface-2/35 p-3.5 sm:p-4">
@@ -104,6 +110,16 @@ export function FamilyNomineeRequestsCard({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    {req.canCorrect && (
+                      <Button
+                        variant="gold"
+                        size="sm"
+                        className="h-9 sm:h-8"
+                        onClick={() => setCorrecting(req)}
+                      >
+                        <RotateCcw /> Correct &amp; resubmit
+                      </Button>
+                    )}
                     {req.canWithdraw && (
                       <Button
                         variant="destructive"
@@ -174,6 +190,9 @@ export function FamilyNomineeRequestsCard({
             </Button>
           </DialogFooter>
         </FormDialog>
+      )}
+      {correcting && (
+        <RequestProfileChangeDrawer section={correcting.section} returned={correcting} onClose={() => setCorrecting(null)} />
       )}
     </InfoCard>
   )

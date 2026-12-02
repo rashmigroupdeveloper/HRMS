@@ -66,3 +66,5 @@ async function sendOnly(mail: Mail) {
   await (await transport()).sendMail({ from: env.MAIL_FROM, ...mail })
 }
 export const mailJobs = retryJobs(sendOnly)
+
+export { enqueueMail } from './retry.js'

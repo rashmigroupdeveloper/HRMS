@@ -13,7 +13,7 @@ import * as daysService from '../days/days.service.js'
 import * as rostersService from '../rosters/rosters.service.js'
 import * as shiftsService from '../shifts/shifts.service.js'
 import * as shiftChangesRepository from './shift-changes.repository.js'
-import type { createShiftChangeInput } from './shift-changes.schema.js'
+import { createShiftChangeInput } from './shift-changes.schema.js'
 
 // Shift-change requests (attendance, 2026-11-16): an employee asks to change one day - another shift or off - or to swap
 // it with a colleague. Approved through the approval service (2026-11-22 - the user: every approval goes through it; kind
@@ -66,14 +66,14 @@ async function mail(to: { email: string | null; name: string } | null | undefine
   )
 }
 
-// The employee asks (today onwards; not a holiday; one open request per day) - the request goes for approval
-export async function createRequest(viewer: CurrentUser, input: z.infer<typeof createShiftChangeInput>) {
+// Shared validation for creating and correcting shift-change / swap requests
+async function prepareShiftChange(viewer: CurrentUser, employeeId: number, input: z.infer<typeof createShiftChangeInput>, exceptId?: number, db?: DbClient) {
   if (input.date < today()) throw new ORPCError('BAD_REQUEST', { message: 'A shift change is for today or a day to come' })
   await daysService.assertOpenDays([input.date])
-  const mine = await shiftOn(viewer.employeeId, input.date)
+  const mine = await shiftOn(employeeId, input.date)
   if (!mine.employed) throw new ORPCError('BAD_REQUEST', { message: 'You are not employed on that day' })
   if (mine.kind === 'HOLIDAY') throw new ORPCError('BAD_REQUEST', { message: 'That day is a holiday' })
-  if (await shiftChangesRepository.findOpen(viewer.employeeId, input.date)) throw new ORPCError('CONFLICT', { message: 'You already asked for a change on that day' })
+  if (await shiftChangesRepository.findOpen(employeeId, input.date, exceptId, db)) throw new ORPCError('CONFLICT', { message: 'You already asked for a change on that day' })
   let swapWithEmployeeId: number | null = null
   let requestedShift: { id: number; name: string } | null = null
   if (input.kind === 'CHANGE') {
@@ -86,22 +86,28 @@ export async function createRequest(viewer: CurrentUser, input: z.infer<typeof c
   } else {
     swapWithEmployeeId = (await employeesService.mapCodesToIds([input.swapWithCode!])).get(input.swapWithCode!) ?? null
     if (!swapWithEmployeeId) throw new ORPCError('NOT_FOUND', { message: `No employee found with code ${input.swapWithCode}` })
-    if (swapWithEmployeeId === viewer.employeeId) throw new ORPCError('BAD_REQUEST', { message: 'Pick a colleague, not yourself' })
+    if (swapWithEmployeeId === employeeId) throw new ORPCError('BAD_REQUEST', { message: 'Pick a colleague, not yourself' })
     const theirs = await shiftOn(swapWithEmployeeId, input.date)
     if (!theirs.employed || theirs.kind === 'HOLIDAY') throw new ORPCError('BAD_REQUEST', { message: 'Your colleague is not working on that day' })
     if (theirs.shiftId === mine.shiftId) throw new ORPCError('BAD_REQUEST', { message: 'You and your colleague have the same shift that day' })
   }
   const [colleague] = swapWithEmployeeId ? await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, ids: [swapWithEmployeeId], ...EVER }) : []
   const summary = `Shift change - ${describe({ date: input.date, kind: input.kind, requestedShift, swapWith: colleague ?? null })}`
+  return { requestedShiftId: input.kind === 'CHANGE' ? (input.requestedShiftId ?? null) : null, swapWithEmployeeId, summary }
+}
+
+// The employee asks (today onwards; not a holiday; one open request per day) - the request goes for approval
+export async function createRequest(viewer: CurrentUser, input: z.infer<typeof createShiftChangeInput>) {
+  const prep = await prepareShiftChange(viewer, viewer.employeeId, input)
   const created = await prisma.$transaction(async (tx) => {
-    const approval = await approvalsService.raiseRequest({ feature: 'SHIFT_CHANGE', kinds: ['SHIFT_CHANGE'], employeeId: viewer.employeeId, requestedById: viewer.employeeId, summary }, tx)
+    const approval = await approvalsService.raiseRequest({ feature: 'SHIFT_CHANGE', kinds: ['SHIFT_CHANGE'], employeeId: viewer.employeeId, requestedById: viewer.employeeId, summary: prep.summary }, tx)
     const request = await shiftChangesRepository.create(
       {
         employeeId: viewer.employeeId,
         date: input.date,
         kind: input.kind,
-        requestedShiftId: input.kind === 'CHANGE' ? (input.requestedShiftId ?? null) : null,
-        swapWithEmployeeId,
+        requestedShiftId: prep.requestedShiftId,
+        swapWithEmployeeId: prep.swapWithEmployeeId,
         reason: input.reason,
         status: 'PENDING',
         approvalRequestId: approval.id,
@@ -123,6 +129,14 @@ export async function cancelRequest(viewer: CurrentUser, id: number) {
   if (request.status !== 'PENDING') throw new ORPCError('CONFLICT', { message: 'This request is already decided' })
   await approvalsService.cancel(viewer, { id: request.approvalRequestId })
   return (await toRequests([(await shiftChangesRepository.find(id))!]))[0]!
+}
+
+export async function getForApproval(viewer: CurrentUser, approvalRequestId: number) {
+  const request = await shiftChangesRepository.findByApprovalRequestId(approvalRequestId)
+  if (!request || !(request.employeeId === viewer.employeeId || hasLevelAt(viewer, 'ATTENDANCE', request.employee, 'READ') || (await approvalsService.canSeeRequest(viewer, approvalRequestId)))) {
+    throw new ORPCError('NOT_FOUND', { message: `No shift change found for approval ${approvalRequestId}` })
+  }
+  return (await toRequests([request]))[0]!
 }
 
 export async function listMine(viewer: CurrentUser) {
@@ -177,4 +191,30 @@ approvalsService.registerFeature('SHIFT_CHANGE', {
   canView: (viewer, placement) => hasLevelAt(viewer, 'ATTENDANCE', placement, 'READ'),
   canCancel: (viewer, placement) => hasLevelAt(viewer, 'ATTENDANCE', placement, 'WRITE'),
   link: () => '/attendance',
+  revision: {
+    snapshot: async (requestId, tx) => {
+      const r = await recordOf(requestId, tx)
+      return {
+        date: r.date,
+        kind: r.kind,
+        requestedShiftId: r.requestedShift?.id ?? null,
+        swapWithCode: r.swapWith?.employeeCode ?? null,
+        reason: r.reason,
+      }
+    },
+    correct: async (requestId, viewer, input, tx) => {
+      const r = await recordOf(requestId, tx)
+      if (r.employeeId !== viewer.employeeId) throw new ORPCError('FORBIDDEN')
+      if (r.status !== 'PENDING') throw new ORPCError('CONFLICT', { message: 'This request is already decided' })
+      const parsed = createShiftChangeInput.parse(input)
+      const prep = await prepareShiftChange(viewer, r.employeeId, parsed, r.id, tx)
+      await shiftChangesRepository.update(
+        r.id,
+        { date: parsed.date, kind: parsed.kind, requestedShiftId: prep.requestedShiftId, swapWithEmployeeId: prep.swapWithEmployeeId, reason: parsed.reason },
+        viewer.employeeId,
+        tx,
+      )
+      return prep.summary
+    },
+  },
 })

@@ -4,13 +4,13 @@ import { ArrowLeft, FileText } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router'
 import { FormError } from '@/components/FormError'
-import { SharedListNote } from '@/components/SharedListNote'
 import { Pill } from '@/components/Pill'
 import { LetterEditorSkeleton } from '@/components/skeletons/letter-templates/LetterEditorSkeleton'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { useCompanyLogo } from '@/hooks/useCompanyLogo'
 import { useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
 import { errorMessage, formatDoneBy } from '@/lib/utils'
@@ -65,6 +65,8 @@ const NEW_PAYSLIP: LetterDocument = {
 type Lists = Pick<TemplateRow, 'placeholders' | 'blocks'>
 
 export function LetterTemplatePage() {
+  const queryClient = useQueryClient()
+  const companies = useQuery(orpc.organization.companies.list.queryOptions({ input: {} }))
   const { id } = useParams()
   const isNew = id === undefined
   const kindParam = useSearchParams()[0].get('kind')
@@ -73,19 +75,19 @@ export function LetterTemplatePage() {
   // a new template gets the field / block lists of its kind
   const list = useQuery({ ...orpc.letterTemplates.kinds.queryOptions(), enabled: isNew })
   // the editor's toolbar shows only for those who may change templates (as in TemplateForm)
-  const canChange = useAccess().coversGroup('LETTER_TEMPLATES')
+  const canChange = useAccess().can('LETTER_TEMPLATES', 'WRITE')
 
   const back = (
     <Link to="/manage/letter-templates" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
       <ArrowLeft className="size-4" /> Letter templates
     </Link>
   )
-  if ((!isNew && template.isPending) || (isNew && list.isPending)) {
+  if (companies.isPending || (!isNew && template.isPending) || (isNew && list.isPending)) {
     // a new template's title and kind are known from the address
     const heading = isNew ? { title: `New ${KIND[newKind].toLowerCase()} template`, kind: KIND[newKind] } : undefined
-    return <LetterEditorSkeleton back={back} canChange={canChange} heading={heading} label="Loading the letter template" />
+    return <LetterEditorSkeleton back={back} canChange={canChange} heading={heading} kind={isNew ? newKind : queryClient.getQueryData(orpc.letterTemplates.list.queryKey())?.find(t => t.id === Number(id))?.kind} label="Loading the letter template" />
   }
-  const error = isNew ? list.error : template.error
+  const error = companies.error ?? (isNew ? list.error : template.error)
   if (error) {
     return (
       <div className="space-y-4">
@@ -102,21 +104,23 @@ export function LetterTemplatePage() {
       template={isNew ? 'new' : template.data!}
       kind={isNew ? newKind : template.data!.kind}
       lists={lists}
+      companies={companies.data!}
       back={back}
     />
   )
 }
 
-function TemplateForm({ template, kind, lists, back }: { template: Template | 'new'; kind: LetterKind; lists: Lists; back: React.ReactNode }) {
+function TemplateForm({ template, kind, lists, companies, back }: { template: Template | 'new'; kind: LetterKind; lists: Lists; companies: Awaited<ReturnType<typeof client.organization.companies.list>>; back: React.ReactNode }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
-  // templates are shared by every company: Edit for all companies (B13)
-  const canChange = useAccess().coversGroup('LETTER_TEMPLATES')
+  const access = useAccess()
   const isNew = template === 'new'
   // what is saved - anything different is an unsaved change (the letter: the editor's own form of it, set when ready)
-  const [start, setStart] = useState(() => ({ name: isNew ? '' : template.name, joiningType: isNew ? '' : (template.joiningType ?? '') }))
+  const [start, setStart] = useState(() => ({ name: isNew ? '' : template.name, joiningType: isNew ? '' : (template.joiningType ?? ''), companyId: isNew ? '' : String(template.companyId ?? '') }))
   const [startDoc, setStartDoc] = useState<string | null>(null)
   const [values, setValues] = useState(start)
+  const canOwn = (companyId: string) => companyId ? access.coversWhole('LETTER_TEMPLATES', 'WRITE', { companyId: Number(companyId) }) : access.coversGroup('LETTER_TEMPLATES')
+  const canChange = canOwn(values.companyId) && (isNew || canOwn(String(template.companyId ?? '')))
   const [doc, setDoc] = useState<JSONContent>(() => (isNew ? (kind === 'PAYSLIP' ? NEW_PAYSLIP : NEW_LETTER) : template.body) as JSONContent)
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [previewing, setPreviewing] = useState(false)
@@ -127,12 +131,16 @@ function TemplateForm({ template, kind, lists, back }: { template: Template | 'n
   const [picked, setPicked] = useState<ImageIds>({ header: null, footer: null, signature: null })
   const imageIds = isNew ? picked : template.imageIds
   const dirty =
+    values.companyId !== start.companyId ||
     values.name !== start.name ||
     values.joiningType !== start.joiningType ||
     (startDoc !== null && JSON.stringify(doc) !== startDoc) ||
     (isNew && Object.values(picked).some((id) => id !== null))
 
   // the template's letterhead on the paper (a new template: the images picked for it)
+  const company = companies.find(c => c.id === Number(values.companyId))
+  const companyLogo = useCompanyLogo(company?.id ?? null)
+  const companyIdentity = company && imageIds.header === null ? { name: company.name, address: [company.address, company.region, company.postalCode].filter(Boolean).join(', '), logo: companyLogo, hasLogo: company.hasLogo } : undefined
   const headerImage = useLetterheadImage(imageIds.header)
   const footerImage = useLetterheadImage(imageIds.footer)
   const signatureImage = useLetterheadImage(imageIds.signature)
@@ -166,7 +174,7 @@ function TemplateForm({ template, kind, lists, back }: { template: Template | 'n
     orpc.letterTemplates.update.mutationOptions({
       onSuccess: (updated) => {
         // what was saved is the new starting point
-        const now = { name: updated.name, joiningType: updated.joiningType ?? '' }
+        const now = { name: updated.name, joiningType: updated.joiningType ?? '', companyId: String(updated.companyId ?? '') }
         setStart(now)
         setValues(now)
         setStartDoc(JSON.stringify(doc))
@@ -181,8 +189,8 @@ function TemplateForm({ template, kind, lists, back }: { template: Template | 'n
     const joiningType = (values.joiningType || null) as JoiningType | null
     const body = doc as LetterDocument
     setSaved(false)
-    if (isNew) create.mutate({ kind, name: values.name, body, imageIds: pickedIds, ...(joiningType && { joiningType }) })
-    else update.mutate({ id: template.id, name: values.name, body, joiningType })
+    if (isNew) create.mutate({ kind, companyId: values.companyId ? Number(values.companyId) : null, name: values.name, body, imageIds: pickedIds, ...(joiningType && { joiningType }) })
+    else update.mutate({ id: template.id, companyId: values.companyId ? Number(values.companyId) : null, name: values.name, body, joiningType })
   }
 
   async function preview() {
@@ -191,6 +199,7 @@ function TemplateForm({ template, kind, lists, back }: { template: Template | 'n
     try {
       const blob = await client.letterTemplates.preview({
         kind,
+        companyId: values.companyId ? Number(values.companyId) : null,
         body: doc as LetterDocument,
         ...(isNew ? { imageIds: pickedIds } : { id: template.id }),
       })
@@ -221,7 +230,7 @@ function TemplateForm({ template, kind, lists, back }: { template: Template | 'n
               ? 'Letters already sent never change - they are kept as PDFs.'
               : `Last changed ${formatDoneBy(template.updatedAt, template.updatedBy)}. Letters already sent never change.`}
           </p>
-          <SharedListNote area="LETTER_TEMPLATES" label="Letter templates" />
+          <p className="text-xs text-muted-foreground">Shared templates serve every company. Company templates serve their owner only.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" disabled={previewing} onClick={() => void preview()}>
@@ -274,13 +283,23 @@ function TemplateForm({ template, kind, lists, back }: { template: Template | 'n
           setDoc(ready)
           setStartDoc(JSON.stringify(ready))
         }}
-        letterhead={{ header: imageIds.header !== null, footer: imageIds.footer !== null }}
+        letterhead={{ header: imageIds.header !== null || !!companyIdentity, footer: imageIds.footer !== null }}
+        companyIdentity={companyIdentity}
         header={headerImage}
         footer={footerImage}
         signature={signatureImage}
         // the template's settings, level with the paper (stays in view, below the toolbar, while scrolling the letter)
         aside={
           <aside className="space-y-4 rounded-3xl bg-card p-5 shadow-card lg:sticky lg:top-[8.5rem]">
+            <div className="space-y-1.5">
+              <Label htmlFor="tpl-company">Company</Label>
+              <NativeSelect id="tpl-company" value={values.companyId} disabled={!isNew} onChange={event => setValues(v => ({ ...v, companyId: event.target.value }))}>
+                <NativeSelectOption value="" disabled={!access.coversGroup('LETTER_TEMPLATES')}>{access.coversGroup('LETTER_TEMPLATES') ? 'Shared · all companies' : 'Choose a company'}</NativeSelectOption>
+                {companies.filter(c => canOwn(String(c.id)) || (!isNew && c.id === template.companyId)).map(c => <NativeSelectOption key={c.id} value={c.id}>{c.name}</NativeSelectOption>)}
+              </NativeSelect>
+              <p className="text-xs text-muted-foreground">Ownership is set when created. Create a separate template for another company.</p>
+              <p className="text-xs text-muted-foreground">Logo and address: {company && access.coversWhole('ORGANIZATION', 'READ', { companyId: company.id }) ? <Link to="/manage/organization" className="underline underline-offset-2">Organization → Companies</Link> : 'Organization → Companies'}.</p>
+            </div>
             <div className="space-y-1.5">
               <Label htmlFor="tpl-name">
                 Name<span className="text-negative-ink">*</span>
@@ -318,6 +337,7 @@ function TemplateForm({ template, kind, lists, back }: { template: Template | 'n
                 templateId={isNew ? null : template.id}
                 imageIds={imageIds}
                 optional={kind === 'PAYSLIP'}
+                companyHeader={!!company?.hasLogo}
                 canChange={canChange}
                 onPick={(field, imageId) => setPicked((current) => ({ ...current, [field]: imageId }))}
               />

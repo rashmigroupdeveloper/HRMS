@@ -11,7 +11,7 @@ import type { reportFilter, reportInput } from './reports.schema.js'
 
 const MAX_EXPORT = 20_000
 const TYPES = { LEAVE: 'Leave', LEAVE_CANCEL: 'Leave cancellation', REGULARIZATION: 'Regularisation', ON_DUTY: 'On duty', COMP_OFF: 'Comp off', SHIFT_CHANGE: 'Shift change' } as const
-const STATUSES = { PENDING: 'Waiting', APPROVED: 'Approved', REJECTED: 'Rejected', CANCELLED: 'Withdrawn', EXPIRED: 'Expired' } as const
+const STATUSES = { SENT_BACK: 'Needs correction', PENDING: 'Waiting', APPROVED: 'Approved', REJECTED: 'Rejected', CANCELLED: 'Withdrawn', EXPIRED: 'Expired' } as const
 const APPROVER = { REPORTING_MANAGER: 'Reporting manager', FUNCTIONAL_MANAGER: 'Functional manager', HOD: 'Department head', ROLE: 'Role approver', ACCESS: 'Authorized approver', FALLBACK: 'Fallback approver', ESCALATION: 'Escalated approver' } as const
 const day = (date: Date) => date.toISOString().slice(0, 10)
 
@@ -58,7 +58,7 @@ async function toRows(rows: SourceRow[]) {
       currentStep: open && !r.heldAt ? `Step ${open.stepNo} · ${open.roleName ?? APPROVER[open.approverType]}` : null,
       heldReason: r.heldReason, closedAt: r.closedAt, withdrawalReason: r.cancelReason,
       decisions: r.steps.filter(s => s.decidedAt || s.comment).map(s => ({
-        step: s.stepNo, status: s.status, at: s.decidedAt, by: person(s.decidedById), comment: s.comment, automatic: s.autoDecided,
+        round: s.roundNo, step: s.stepNo, status: s.status, at: s.decidedAt, by: person(s.decidedById), comment: s.comment, automatic: s.autoDecided,
       })),
     }
   })
@@ -94,7 +94,7 @@ export async function exportReport(viewer: CurrentUser, input: z.infer<typeof re
       { header: 'Days', value: r => r.days }, { header: 'Portion', width: 25, value: r => r.portion },
       { header: 'Employee message', width: 55, value: r => r.reason ?? (r.sourceAvailable ? '' : 'Source details unavailable; see request summary') },
       { header: 'Status', value: r => r.status }, { header: 'Current step', width: 30, value: r => r.currentStep },
-      { header: 'Approval remarks', width: 60, value: r => r.decisions.map(d => `Step ${d.step}: ${d.status} · ${d.by?.name ?? (d.automatic ? 'Automatic' : 'Unknown')}\n${d.comment ?? ''}`).join('\n\n') },
+      { header: 'Approval remarks', width: 60, value: r => r.decisions.map(d => `Submission ${d.round}, step ${d.step}: ${d.status} · ${d.by?.name ?? (d.automatic ? 'Automatic' : 'Unknown')}\n${d.comment ?? ''}`).join('\n\n') },
       { header: 'Requested at', dateTime: true, value: r => r.raisedAt }, { header: 'Raised by', value: r => r.raisedBy?.name },
       { header: 'Closed at', dateTime: true, value: r => r.closedAt }, { header: 'Withdrawal reason', width: 40, value: r => r.withdrawalReason },
       { header: 'Held reason', width: 40, value: r => r.heldReason }, { header: 'Request summary', width: 55, value: r => r.summary },
@@ -102,7 +102,7 @@ export async function exportReport(viewer: CurrentUser, input: z.infer<typeof re
     reportSheet('Approval history', decisions, [
       { header: 'Request #', text: true, value: r => String(r.request.id) }, { header: 'Employee code', text: true, value: r => r.request.employeeCode },
       { header: 'Employee', value: r => r.request.employee }, { header: 'Request type', value: r => r.request.kind },
-      { header: 'Step', value: r => r.decision.step }, { header: 'Decision', value: r => r.decision.status },
+      { header: 'Submission', value: r => r.decision.round }, { header: 'Step', value: r => r.decision.step }, { header: 'Decision', value: r => r.decision.status },
       { header: 'By', value: r => r.decision.by?.name }, { header: 'At', dateTime: true, value: r => r.decision.at },
       { header: 'Automatic', value: r => r.decision.automatic ? 'Yes' : 'No' }, { header: 'Remarks', width: 70, value: r => r.decision.comment },
     ]),

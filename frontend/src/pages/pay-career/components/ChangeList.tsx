@@ -108,11 +108,12 @@ export function WhatChanges({ c }: { c: ChangeItem }) {
 
 // Where a change stands: its pill, and while it waits the approval's progress - a dot per step (done, now, to come) and who has it
 export function Standing({ c }: { c: ChangeItem }) {
-  const step = c.status === 'PENDING' ? c.approval?.step : null
+  const returned = c.status === 'PENDING' && c.approval?.status === 'SENT_BACK'
+  const step = c.status === 'PENDING' && !returned ? c.approval?.step : null
   return (
     <span className="block space-y-1">
       <span className="flex flex-wrap items-center gap-1.5">
-        <JobChangeStatusPill status={c.status} label={c.statusLabel} />
+        <JobChangeStatusPill status={c.status} label={returned ? 'Needs correction' : c.statusLabel} />
         {c.status === 'PENDING' && c.approval?.held && <Pill tone="warning">Held</Pill>}
         {step?.late && <Pill tone="negative">Late</Pill>}
         {c.applyError && <Pill tone="warning">Not applied</Pill>}

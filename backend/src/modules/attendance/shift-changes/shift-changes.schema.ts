@@ -19,3 +19,4 @@ export const createShiftChangeInput = z
   .refine((v) => v.kind !== 'SWAP' || !!v.swapWithCode, { message: 'Pick the colleague to swap with', path: ['swapWithCode'] })
 
 export const shiftChangeIdInput = z.object({ id: idSchema })
+export const shiftChangeApprovalInput = z.object({ approvalRequestId: idSchema })

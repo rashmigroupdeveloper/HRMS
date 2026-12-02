@@ -23,7 +23,7 @@ export async function createRequestReportFixture() {
       steps:{create:{...by,stepNo:1,approverType:'REPORTING_MANAGER',approverId:manager.id,status:status==='PENDING'?'OPEN':status==='APPROVED'?'APPROVED':status==='REJECTED'?'REJECTED':'CANCELLED',
         openedAt:new Date(),openedById:0,...(status!=='PENDING'?{decidedAt:new Date(),decidedById:manager.id,comment:status==='REJECTED'?'Please confirm the customer visit dates before applying again.':'Checked the attendance and handover; agreed.'}:{})}},
     },select:{id:true}})
-    const base={...by,employeeId:person.id,approvalRequestId:record.id,status:status==='EXPIRED'?'REJECTED' as const:status,reason:message}
+    const base={...by,employeeId:person.id,approvalRequestId:record.id,status:status==='EXPIRED'?'REJECTED' as const:status==='SENT_BACK'?'PENDING' as const:status,reason:message}
     if(kind==='LEAVE'||kind==='LEAVE_CANCEL'){
       const original=kind==='LEAVE_CANCEL'?await prisma.approvalRequest.create({data:{...by,employeeId:person.id,requestedById:person.id,feature:'LEAVE',kinds:['LEAVE'],status:'APPROVED',summary:'Original leave',createdAt:new Date('2020-01-01')},select:{id:true}}):null
       await prisma.leaveApplication.create({data:{...base,leaveTypeId:type.id,fromDate:date,toDate:date,days:1,

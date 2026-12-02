@@ -24,7 +24,7 @@ const BATCH = 5000
 // What each person's pay is worked out from: the stretches of the salary copy (each line with its component's kind and
 // whether it is cut for unpaid days) and the inputs typed for them
 // data access: rows of one run the service found with whole-company Payroll scope
-export async function listPaySources(payrollRunId: number, db: DbClient = prisma) {
+async function paySources(payrollRunId: number, includeBenefits: boolean, db: DbClient) {
   const rows = await db.payrollRunEmployee.findMany({
     where: { payrollRunId },
     orderBy: { id: 'asc' },
@@ -44,6 +44,8 @@ export async function listPaySources(payrollRunId: number, db: DbClient = prisma
         },
       },
       inputs: { select: { salaryComponentId: true, amount: true, salaryComponent: { select: { kind: true } } } },
+      overtimeEntries: { select: { amount: true, policy: { select: { earningComponentId: true } } } },
+      leaveEncashments: { select: { amount: true, policy: { select: { earningComponentId: true } } } },
     },
   })
   return rows.map((row) => ({
@@ -53,9 +55,17 @@ export async function listPaySources(payrollRunId: number, db: DbClient = prisma
       ...segment,
       lines: lines.map((l) => ({ salaryComponentId: l.salaryComponentId, monthlyAmount: l.monthlyAmount.toNumber(), kind: l.salaryComponent.kind, cutForUnpaidDays: l.salaryComponent.cutForUnpaidDays })),
     })),
-    inputs: row.inputs.map((i) => ({ salaryComponentId: i.salaryComponentId, amount: i.amount.toNumber(), kind: i.salaryComponent.kind })),
+    inputs: [
+      ...row.inputs.map((i) => ({ salaryComponentId: i.salaryComponentId, amount: i.amount.toNumber(), kind: i.salaryComponent.kind })),
+      ...(includeBenefits ? [...row.overtimeEntries, ...row.leaveEncashments].map(i => ({ salaryComponentId: i.policy.earningComponentId!, amount: i.amount!.toNumber(), kind: 'EARNING' as const })) : []),
+    ],
   }))
 }
+// data access: explicit run already authorized by whole-company payroll access. Current computation reserves sources separately.
+export function listPaySources(payrollRunId: number, db: DbClient = prisma) { return paySources(payrollRunId, false, db) }
+// data access: same authorized historical run. Carry approved benefits into BOTH sides of arrear recomputation so ceilings
+// account for what was already paid, without generating a second overtime/encashment payment.
+export function listHistoricalPaySources(payrollRunId: number, db: DbClient = prisma) { return paySources(payrollRunId, true, db) }
 export type PaySource = Awaited<ReturnType<typeof listPaySources>>[number]
 
 // Removes everything the run worked out and why anyone was held (the people copy was rebuilt: the pay is worked out

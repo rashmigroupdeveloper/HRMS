@@ -155,6 +155,9 @@ export async function availableOf(employeeId: number, type: Pick<LeaveType, 'id'
 }
 
 const ENTRY_LABEL = {
+  ENCASHMENT: 'Leave encashed',
+  TRANSFER_OUT: 'Transferred from company',
+  TRANSFER_IN: 'Carried to company',
   CREDIT: 'Monthly credit',
   TAKEN: 'Leave taken',
   RETURNED: 'Leave cancelled - days back',
@@ -325,6 +328,8 @@ export function compOffToExpire(rows: CompOffRow[], asOf: Date) {
   for (const r of rows) if (r.kind === 'RETURNED' && r.applicationId !== null) returned.set(r.applicationId, (returned.get(r.applicationId) ?? 0) + r.days)
   let alreadyExpired = 0
   for (const r of rows) {
+    // Transfer rows only record company provenance for the same employee balance. Keep the original credit's expiry.
+    if (r.kind === 'TRANSFER_IN' || r.kind === 'TRANSFER_OUT') continue
     if (r.kind === 'EXPIRED') alreadyExpired -= r.days
     else if (r.kind === 'RETURNED' && r.applicationId !== null) continue
     else if (r.days > 0) lots.push({ earned: r.effectiveDate, expiresOn: r.kind === 'COMP_OFF' ? r.expiresOn : null, left: r.days })

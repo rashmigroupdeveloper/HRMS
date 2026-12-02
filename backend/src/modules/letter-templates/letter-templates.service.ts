@@ -1,8 +1,9 @@
 import type { CurrentUser } from '#core/rpc/procedures'
-import { assertGroupWide } from '#core/auth/scope'
+import { assertGroupWide, assertWholeSlice, levelOver } from '#core/auth/scope'
 import { prisma, type ActorId, type JoiningType, type LetterKind, type SalaryComponentKind, type DbClient } from '#core/db/prisma'
 import { markupToDocument, renderLetterPdf, type LetterNode, type PdfBlock, type PdfCell, type PdfTable } from '#core/pdf/letter-pdf'
 import { copyFile, deleteFile, isOldKey, namedOwner, readStoredFile, saveFile, type FilePlace } from '#core/storage/file-storage'
+import { companiesService } from '#modules/organization'
 import { employeesService } from '#modules/employees'
 import { cleanFileName, detectFileType } from '#shared/utils/file-type'
 import { today } from '#shared/utils/dates'
@@ -44,6 +45,7 @@ const EMPLOYEE_PLACEHOLDERS: Placeholder[] = [
   { name: 'employee_code', label: 'Employee code' },
   { name: 'address', label: 'Address (present, else permanent - its line is left out when there is none)', optional: true },
   { name: 'company', label: 'Company name' },
+  { name: 'company_address', label: 'Company registered address', optional: true },
   { name: 'designation', label: 'Designation' },
   { name: 'department', label: 'Department' },
   { name: 'grade', label: 'Grade' },
@@ -110,6 +112,7 @@ export const PLACEHOLDERS: Record<LetterKind, Placeholder[]> = {
     { name: 'email', label: 'Personal e-mail (its line is left out when there is none)', optional: true },
     { name: 'mobile', label: 'Mobile' },
     { name: 'company', label: 'Company name' },
+  { name: 'company_address', label: 'Company registered address', optional: true },
     { name: 'designation', label: 'Designation' },
     { name: 'department', label: 'Department' },
     { name: 'grade', label: 'Grade' },
@@ -137,6 +140,7 @@ export const PLACEHOLDERS: Record<LetterKind, Placeholder[]> = {
     { name: 'email', label: 'Personal e-mail (its line is left out when there is none)', optional: true },
     { name: 'mobile', label: 'Mobile' },
     { name: 'company', label: 'Company name' },
+  { name: 'company_address', label: 'Company registered address', optional: true },
     { name: 'designation', label: 'Designation' },
     { name: 'department', label: 'Department' },
     { name: 'grade', label: 'Grade' },
@@ -308,6 +312,7 @@ type TemplateRow = NonNullable<Awaited<ReturnType<typeof letterTemplatesReposito
 type ImageRef = { storageKey: string } | null
 // A template's letterhead: the image ids, and the images with their storage keys
 type TemplateImages = {
+  company: { id: number; name: string; code: string; logoStorageKey: string | null } | null
   headerImageId: number | null
   footerImageId: number | null
   signatureImageId: number | null
@@ -329,12 +334,12 @@ const IMAGE_COLUMN = { HEADER: 'headerImageId', FOOTER: 'footerImageId', SIGNATU
 >
 
 // For the API: the storage keys stay inside - whether each letterhead image is there, the image ids (to show them -
-// `letterTemplates.image`), and `ready` = all three (a letter can be sent from it) - a payslip needs none
+// `letterTemplates.image`), and readiness includes the owner company logo as a default header; a payslip needs no images.
 function withImages<T extends TemplateImages & { kind: LetterKind }>(template: T) {
-  const { headerImageId, footerImageId, signatureImageId, headerImage, footerImage, signatureImage, ...row } = template
+  const { headerImageId, footerImageId, signatureImageId, headerImage, footerImage, signatureImage, company, ...row } = template
   const images = { header: headerImageId !== null, footer: footerImageId !== null, signature: signatureImageId !== null }
   const imageIds = { header: headerImageId, footer: footerImageId, signature: signatureImageId }
-  return { ...row, images, imageIds, ready: template.kind === 'PAYSLIP' || (images.header && images.footer && images.signature) }
+  return { ...row, company: company ? { id: company.id, code: company.code, name: company.name } : null, images, imageIds, ready: template.kind === 'PAYSLIP' || ((images.header || !!company?.logoStorageKey) && images.footer && images.signature) }
 }
 
 async function getTemplateRow(id: number) {
@@ -368,8 +373,8 @@ export function listKinds() {
   return (Object.keys(PLACEHOLDERS) as LetterKind[]).map((kind) => ({ kind, placeholders: PLACEHOLDERS[kind], blocks: blocksOf(kind) }))
 }
 
-export async function listTemplates() {
-  const rows = await letterTemplatesRepository.list()
+export async function listTemplates(viewer?: CurrentUser) {
+  const rows = (await letterTemplatesRepository.list()).filter(row => !viewer || canReadTemplate(viewer, row.companyId))
   const person = await employeesService.lookupPeople(rows.map((r) => r.updatedById))
   return rows.map(({ updatedById, ...row }) => ({
     ...withImages(row),
@@ -392,6 +397,9 @@ export async function createTemplate({ body, imageIds, ...input }: z.infer<typeo
 // Letters already sent keep their wording - they are stored as PDFs.
 export async function updateTemplate({ id, body, ...changes }: z.infer<typeof updateTemplateInput>, actorId: ActorId) {
   const current = await getTemplateRow(id)
+  if (changes.companyId !== undefined && changes.companyId !== current.companyId) {
+    throw new ORPCError('CONFLICT', { message: 'Template ownership is set when created. Create a separate template for another company.' })
+  }
   if (body !== undefined) checkBody(current.kind, body)
   return toTemplate(await letterTemplatesRepository.update(id, { ...changes, ...(body !== undefined && { body: JSON.stringify(body) }) }, actorId))
 }
@@ -443,18 +451,18 @@ export async function uploadImage({ id, part, file }: z.infer<typeof uploadTempl
 // Uses an image already uploaded (for this or another template) as the template's header / footer / stamp.
 export async function setImage({ id, part, imageId }: z.infer<typeof setTemplateImageInput>, actorId: ActorId) {
   await getTemplateRow(id)
-  const columns = await checkImageIds({ [PART_FIELD[part]]: imageId })
+  const columns = imageId === null ? { [IMAGE_COLUMN[part]]: null } : await checkImageIds({ [PART_FIELD[part]]: imageId })
   return toTemplate(await letterTemplatesRepository.update(id, columns, actorId))
 }
 
 // The uploaded images of one part, newest first, with who uploaded them and the templates using them
-export async function listImages({ part }: z.infer<typeof listLetterheadImagesInput>) {
+export async function listImages({ part }: z.infer<typeof listLetterheadImagesInput>, viewer?: CurrentUser) {
   const rows = await letterTemplatesRepository.listImages(part)
   const person = await employeesService.lookupPeople(rows.map((r) => r.createdById))
   return rows.map(({ createdById, headerOf, footerOf, signatureOf, ...image }) => ({
     ...image,
     uploadedBy: person(createdById),
-    usedBy: [...headerOf, ...footerOf, ...signatureOf],
+    usedBy: [...headerOf, ...footerOf, ...signatureOf].filter(t => !viewer || canReadTemplate(viewer, t.companyId)),
   }))
 }
 
@@ -491,19 +499,20 @@ export async function getImage({ imageId }: z.infer<typeof letterheadImageInput>
 
 // The active templates of `kind` HR can pick from, and the one to pre-select: a ready one (all images) for the
 // joining type, else a ready one for any joining type, else the first ready one
-export async function listTemplatesToSend(kind: LetterKind, joiningType: JoiningType) {
-  const templates = (await letterTemplatesRepository.listActive(kind)).map((t) => {
-    const { id, name, joiningType: type, ready } = withImages(t)
-    return { id, name, joiningType: type, ready }
+export async function listTemplatesToSend(kind: LetterKind, joiningType: JoiningType, companyId: number) {
+  const company = await companiesService.getCompany(companyId)
+  const templates = (await letterTemplatesRepository.listActive(kind)).filter(t => t.companyId === null || t.companyId === companyId).sort((a, b) => Number(b.companyId !== null) - Number(a.companyId !== null)).map((t) => {
+    const { id, name, joiningType: type, ready, companyId } = withImages(t)
+    return { id, name, joiningType: type, ready: ready || (company.hasLogo && t.footerImageId !== null && t.signatureImageId !== null), companyId }
   })
-  const ready = templates.filter((t) => t.ready)
-  const suggested = ready.find((t) => t.joiningType === joiningType) ?? ready.find((t) => t.joiningType === null) ?? ready[0]
+  const ready = templates.filter((t) => t.ready && (t.joiningType === joiningType || t.joiningType === null))
+  const suggested = ready.find(t => t.companyId === companyId && t.joiningType === joiningType) ?? ready.find(t => t.companyId === companyId) ?? ready.find(t => t.joiningType === joiningType) ?? ready[0]
   return { templates, suggestedId: suggested?.id ?? null }
 }
 
 // The active payslip templates to release a pay run's payslips with (payroll stage 6) - a payslip needs no letterhead
-export async function listPayslipTemplates() {
-  return (await letterTemplatesRepository.listActive('PAYSLIP')).map(({ id, name }) => ({ id, name }))
+export async function listPayslipTemplates(companyId: number) {
+  return (await letterTemplatesRepository.listActive('PAYSLIP')).filter(t => t.companyId === null || t.companyId === companyId).map(({ id, name }) => ({ id, name }))
 }
 
 // --- Writing a letter ---
@@ -574,6 +583,7 @@ async function render(options: {
   blocks: Record<string, PdfBlock>
   // the letterhead images used (none: no letterhead)
   images?: Letterhead | undefined
+  companyIdentity?: Awaited<ReturnType<typeof companiesService.documentIdentity>> | undefined
   // a real letter must have the full letterhead; a preview shows whatever there is
   requireLetterhead: boolean
   title: string
@@ -581,7 +591,7 @@ async function render(options: {
   const { kind, body, values, title } = options
   const blocks = { ...options.blocks }
   const letterhead = options.images ? await readImages(options.images) : undefined
-  if (options.requireLetterhead && !(letterhead?.header && letterhead.footer && letterhead.signature)) {
+  if (options.requireLetterhead && !((letterhead?.header || options.companyIdentity?.logo) && letterhead?.footer && letterhead.signature)) {
     badRequest("This template has no complete letterhead - upload its header, footer and stamp + signature on the Letter templates page")
   }
   blocks.signature = letterhead?.signature
@@ -590,7 +600,7 @@ async function render(options: {
 
   const { doc, missing } = fillIn(kind, body, values, blocks)
   if (missing.size) badRequest(`The letter needs: ${[...missing].join(', ')}`)
-  return renderLetterPdf({ doc, blocks, header: letterhead?.header, footer: letterhead?.footer, title })
+  return renderLetterPdf({ doc, blocks, header: letterhead?.header, footer: letterhead?.footer, companyIdentity: options.companyIdentity, title })
 }
 
 // A letter of `kind` from the active template `templateId` (its wording and letterhead), filled with `values`.
@@ -598,14 +608,17 @@ async function render(options: {
 // that is missing (listed).
 export async function writeLetter(options: {
   templateId: number
+  companyId: number
   kind: LetterKind
   values: LetterValues
   blocks: Record<string, PdfBlock>
   title: string
 }) {
   const template = await getTemplateRow(options.templateId)
+  assertTemplateCompany(template, options.companyId)
   if (!template.isActive || template.kind !== options.kind) badRequest(`"${template.name}" cannot be used - pick an active template of this kind of letter`)
-  return render({ ...options, body: documentOf(template.body), images: letterheadOf(template), requireLetterhead: true })
+  const companyIdentity = await companiesService.documentIdentity(options.companyId)
+  return render({ ...options, values: { ...options.values, company: companyIdentity.name, company_address: companyIdentity.address }, companyIdentity, body: documentOf(template.body), images: letterheadOf(template), requireLetterhead: true })
 }
 
 // --- Payslips (payroll stage 6, approved by the user 2026-11-27) ---
@@ -613,6 +626,7 @@ export async function writeLetter(options: {
 // The bank account number and PAN come in full (the user's choice, 2026-11-27).
 
 export type PayslipData = {
+  companyId: number
   company: string
   companyAddress: string | null
   // the month the salary is for (its 1st) and the pay period (the attendance cycle the run pays)
@@ -758,11 +772,13 @@ export function payslipBlocks(p: PayslipData): Record<'employee_details' | 'pay_
 // image when it has them - none is needed). BAD_REQUEST: not a payslip template, or retired - unless `released`: the
 // payslips of a run already released with it are still made after it is retired.
 export async function writePayslip(templateId: number, payslip: PayslipData, released = false) {
-  const template = await payslipTemplateRow(templateId, released)
+  const template = await payslipTemplateRow(templateId, payslip.companyId, released)
+  const companyIdentity = await companiesService.documentIdentity(payslip.companyId)
   return render({
     kind: 'PAYSLIP',
     body: documentOf(template.body),
     values: payslipValues(payslip),
+    companyIdentity: { ...companyIdentity, name: payslip.company, address: payslip.companyAddress ?? companyIdentity.address },
     blocks: payslipBlocks(payslip),
     images: letterheadOf(template),
     requireLetterhead: false,
@@ -770,20 +786,22 @@ export async function writePayslip(templateId: number, payslip: PayslipData, rel
   })
 }
 
-async function payslipTemplateRow(templateId: number, evenIfRetired = false) {
+async function payslipTemplateRow(templateId: number, companyId: number, evenIfRetired = false) {
   const template = await getTemplateRow(templateId)
+  assertTemplateCompany(template, companyId)
   if ((!template.isActive && !evenIfRetired) || template.kind !== 'PAYSLIP') badRequest(`"${template.name}" cannot be used - pick an active payslip template`)
   return template
 }
 
 // The template is an active payslip template, or BAD_REQUEST (payroll checks it before releasing)
-export async function assertPayslipTemplate(templateId: number) {
-  const { id, name } = await payslipTemplateRow(templateId)
+export async function assertPayslipTemplate(templateId: number, companyId: number) {
+  const { id, name } = await payslipTemplateRow(templateId, companyId)
   return { id, name }
 }
 
 // Made-up values for the editor and the preview
 const EXAMPLE_PAYSLIP: PayslipData = {
+  companyId: 0,
   company: 'Rashmi Metaliks Limited',
   companyAddress: '12 Park Street, Kolkata, West Bengal - 700016',
   payMonth: new Date(Date.UTC(2026, 10, 1)),
@@ -930,18 +948,21 @@ const EXAMPLE_TABLES: Record<LetterKind, Partial<Record<string, PdfTable>>> = {
 }
 
 // The (possibly unsaved) wording filled with example values, as a PDF
-export async function previewTemplate({ kind, body, id, imageIds }: z.infer<typeof previewTemplateInput>) {
+export async function previewTemplate({ kind, body, id, imageIds, companyId }: z.infer<typeof previewTemplateInput>) {
   checkBody(kind, body)
   // a saved template: its own letterhead; a new one: the images picked for it
   const picked = async (imageId: number | undefined): Promise<ImageRef> => (imageId ? { storageKey: (await getImageRow(imageId)).storageKey } : null)
   const images = id
     ? letterheadOf(await getTemplateRow(id))
     : { header: await picked(imageIds?.header), footer: await picked(imageIds?.footer), signature: await picked(imageIds?.signature) }
-  const example = EXAMPLE_VALUES[kind]
+  const ownerId = companyId ?? (id ? (await getTemplateRow(id)).companyId : null)
+  const companyIdentity = ownerId ? await companiesService.documentIdentity(ownerId) : undefined
+  const example = { ...EXAMPLE_VALUES[kind], company_address: EXAMPLE_PAYSLIP.companyAddress, ...(companyIdentity && { company: companyIdentity.name, company_address: companyIdentity.address }) }
   const pdf = await render({
     kind,
     body,
     values: example,
+    companyIdentity,
     blocks: EXAMPLE_TABLES[kind] as Record<string, PdfBlock>,
     images,
     requireLetterhead: false,
@@ -950,20 +971,50 @@ export async function previewTemplate({ kind, body, id, imageIds }: z.infer<type
   return new File([new Uint8Array(pdf)], 'letter-preview.pdf', { type: 'application/pdf' })
 }
 
-// --- From the API (data access, A4 2026-11-18): the letters are the same for every company - Letter templates Edit for all companies ---
+
+// Shared wording needs group Edit; company-owned wording needs Edit covering that entire company.
+const templateSlice = (companyId: number) => ({ companyId, plantId: null, departmentId: null })
+function canReadTemplate(viewer: CurrentUser, companyId: number | null) {
+  return companyId === null || levelOver(viewer, 'LETTER_TEMPLATES', templateSlice(companyId)) !== undefined
+}
+function assertTemplateCompany(template: { companyId: number | null }, companyId: number) {
+  if (template.companyId !== null && template.companyId !== companyId) badRequest('Choose a template belonging to this company or a shared template')
+}
+async function assertTemplateWrite(viewer: CurrentUser, companyId: number | null | undefined) {
+  if (companyId == null) assertGroupWide(viewer, 'LETTER_TEMPLATES', 'A shared letter template')
+  else {
+    assertWholeSlice(viewer, 'LETTER_TEMPLATES', templateSlice(companyId), 'Company letter templates')
+    await companiesService.getCompany(companyId)
+  }
+}
+export async function getTemplateFor(viewer: CurrentUser, id: number) {
+  const row = await getTemplateRow(id)
+  if (!canReadTemplate(viewer, row.companyId)) throw new ORPCError('NOT_FOUND', { message: 'Template not found' })
+  return toTemplate(row)
+}
+export async function previewTemplateFor(viewer: CurrentUser, input: z.infer<typeof previewTemplateInput>) {
+  if (input.id !== undefined) {
+    const current = await getTemplateFor(viewer, input.id)
+    if (input.companyId != null && input.companyId !== current.companyId) badRequest('Preview the template in its own company')
+  }
+  if (input.companyId != null && !canReadTemplate(viewer, input.companyId)) throw new ORPCError('NOT_FOUND', { message: 'Company template access not found' })
+  return previewTemplate(input)
+}
 export async function createTemplateFor(viewer: CurrentUser, input: z.infer<typeof createTemplateInput>) {
-  assertGroupWide(viewer, 'LETTER_TEMPLATES', 'A letter template')
+  await assertTemplateWrite(viewer, input.companyId)
   return createTemplate(input, viewer.employeeId)
 }
 export async function updateTemplateFor(viewer: CurrentUser, input: z.infer<typeof updateTemplateInput>) {
-  assertGroupWide(viewer, 'LETTER_TEMPLATES', 'A letter template')
+  const current = await getTemplateFor(viewer, input.id)
+  await assertTemplateWrite(viewer, current.companyId)
+  if (input.companyId !== undefined) await assertTemplateWrite(viewer, input.companyId)
   return updateTemplate(input, viewer.employeeId)
 }
 export async function uploadImageFor(viewer: CurrentUser, input: z.infer<typeof uploadTemplateImageInput>) {
-  assertGroupWide(viewer, 'LETTER_TEMPLATES', 'A letter template')
+  await assertTemplateWrite(viewer, (await getTemplateFor(viewer, input.id)).companyId)
   return uploadImage(input, viewer.employeeId)
 }
 export async function setImageFor(viewer: CurrentUser, input: z.infer<typeof setTemplateImageInput>) {
-  assertGroupWide(viewer, 'LETTER_TEMPLATES', 'A letter template')
+  await assertTemplateWrite(viewer, (await getTemplateFor(viewer, input.id)).companyId)
   return setImage(input, viewer.employeeId)
 }

@@ -918,7 +918,7 @@ export async function listMailContacts(ids: number[], db?: DbClient) {
   const rows = ids.length ? await employeesRepository.listMailContactsByIds(ids, db) : []
   return rows.flatMap((row) => {
     const email = row.workEmail ?? row.personalEmail
-    return email ? [{ id: row.id, employeeCode: row.employeeCode, name: fullName(row), status: row.status, email }] : []
+    return email ? [{ id: row.id, employeeCode: row.employeeCode, name: fullName(row), status: row.status, dateOfLeaving: row.dateOfLeaving, email }] : []
   })
 }
 
@@ -1226,4 +1226,24 @@ function employeeExportFilters(input: z.infer<typeof exportEmployeesInput>, rows
   if (input?.joinedFrom) filters.push({ label: 'Joined on or after', value: formatDate(input.joinedFrom) })
   if (input?.numbersPending) filters.push({ label: 'Statutory numbers', value: 'Pending within permitted IDs / bank scope' })
   return filters
+}
+
+// Internal probation workflow write. The caller owns the approved review and serializes the employee/cycle.
+export async function applyProbationDates(employeeId: number, expectedDue: Date, outcome: 'CONFIRM' | 'EXTEND', effectiveFrom: Date, extendedUntil: Date | null, actorId: ActorId, tx: DbClient) {
+  const current = await employeesRepository.findProbationDates(employeeId, tx)
+  if (!current || current.confirmationDate || current.probationEndDate?.getTime() !== expectedDue.getTime() || current.status === 'EXITED') throw new ORPCError('CONFLICT', { message: 'The employee probation dates changed. Review the decision before applying it.' })
+  checkEmploymentDates({ ...current, ...(outcome === 'CONFIRM' ? { confirmationDate: effectiveFrom } : { probationEndDate: extendedUntil }) })
+  await employeesRepository.update(employeeId, outcome === 'CONFIRM' ? { confirmationDate: effectiveFrom } : { probationEndDate: extendedUntil }, actorId, tx)
+}
+
+// Internal exit approval boundary. The calling lifecycle feature owns authority and subject locking.
+export async function applyExitNotice(employeeId: number, companyId: number, lwd: Date, actorId: ActorId, tx: DbClient) {
+  if (!(await employeesRepository.applyExitNotice(employeeId, companyId, lwd, actorId, tx)).count) throw new ORPCError('CONFLICT', { message: 'Employment changed while approving the exit. Review the case.' })
+}
+
+export async function closeExitEmployment(id: number, lwd: Date, actorId: ActorId, tx: DbClient) {
+  const p = await employeesRepository.findSummaryById(id, tx)
+  if (!p || p.dateOfLeaving?.getTime() !== lwd.getTime() || !['ON_NOTICE', 'EXITED'].includes(p.status)) throw new ORPCError('CONFLICT', { message: 'Employment no longer matches the approved exit date' })
+  await hodsService.closeForExit(id, lwd, actorId, tx)
+  await employeesRepository.closeExitEmployment(id, lwd, actorId, tx)
 }

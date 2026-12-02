@@ -8,6 +8,7 @@ import type { AccessArea, AccessLevel } from '../db/prisma.js'
 
 // The logged-in employee, from the session cookie.
 export type CurrentUser = {
+  isFormerEmployee?: boolean
   sessionId: number
   accountId: number
   employeeId: number
@@ -70,13 +71,20 @@ export const sessionProcedure = base.use(async ({ context, next }) => {
   return next({ context: { user } })
 })
 
-// Needs a logged-in employee whose password is not temporary; the handler gets `context.user`.
-export const authedProcedure = sessionProcedure.use(({ context, next }) => {
+// Session with a non-temporary password; only the explicitly whitelisted own operations retain former access.
+export const retainedEmployeeProcedure = sessionProcedure.use(({ context, next }) => {
   if (context.user.mustChangePassword) {
     throw new ORPCError('FORBIDDEN', { message: 'Change your temporary password first', data: { passwordChangeRequired: true } })
   }
   return next()
 })
+
+// Former employees retain only explicitly whitelisted own-document/exit procedures.
+export const authedProcedure = retainedEmployeeProcedure.use(({ context, next }) => {
+  if (context.user.isFormerEmployee) throw new ORPCError('FORBIDDEN', { message: 'Business access ended after your last working day', data: { formerEmployee: true } })
+  return next()
+})
+export const retainedSelfServiceProcedure = retainedEmployeeProcedure.use(({ context, next }) => { assertSelfService(context.user); return next() })
 
 // One's own action in Employee self-service (2026-11-25): a logged-in employee with no active role. Refused in the role
 // portal - even a Super Admin applies for their own leave as an employee. A mixed API (own record or HR's change of

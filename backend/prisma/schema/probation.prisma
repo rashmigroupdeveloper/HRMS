@@ -1,4 +1,5 @@
-// Probation review workflow foundation, approved by the user 2026-11-30. Separate from the read-only probation report.
+// Probation review cycles, approved 2026-11-30; operational workflow and placement snapshots added 2026-12-01.
+// Separate from the read-only probation report.
 // One employee / recorded due-date cycle. Approval state belongs to ApprovalRequest, not a second approval engine.
 // Manager evaluation and HR proposal are distinct; proposed salaries are explicit, never a guessed confirmation hike.
 // Reminder checkpoints record enqueue attempts accepted by the mail system, not proof of delivery.
@@ -21,6 +22,10 @@ model ProbationReview {
   evaluationNotes String? @map("evaluation_notes")
   evaluatedAt DateTime? @map("evaluated_at") @db.Timestamptz(3)
   evaluatedById Int? @map("evaluated_by_id")
+  // Placement approved by HR. A later move pauses a scheduled application for a fresh review.
+  proposalCompanyId Int? @map("proposal_company_id")
+  proposalPlantId Int? @map("proposal_plant_id")
+  proposalDepartmentId Int? @map("proposal_department_id")
   proposedOutcome ProbationOutcome? @map("proposed_outcome")
   decisionNotes String? @map("decision_notes")
   effectiveFrom DateTime? @map("effective_from") @db.Date

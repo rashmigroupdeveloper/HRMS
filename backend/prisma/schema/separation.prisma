@@ -1,6 +1,7 @@
 // Exit workflow foundation approved 2026-11-30. Notice comes from appointment terms; unknown terms need an explicit
 // HR resolution. Business access ends after approved LWD (IST), independently of clearance/payment. Restricted own
-// documents/settlement access is the approved future auth contract, not a business-role grant. Stage 2 implements scoped policy, ESS submission and shared approval. Closure/settlement integration is pending.
+// documents/settlement access is enforced without business-role grants. Approval, ordered clearance, HR closure,
+// private feedback, scheduled HOD/session closure and Payroll handoff are implemented (2026-12-02).
 
 enum SeparationKind {
   RESIGNATION
@@ -22,6 +23,7 @@ enum SeparationState {
 }
 
 enum ExitClearanceState {
+  REFERRED_TO_FINANCE
   PENDING
   CLEARED
   BLOCKED
@@ -31,6 +33,12 @@ enum ExitClearanceState {
 
 // Partial unique separation_cases_one_open (migration) prevents concurrent submitted/approved cases for one person.
 model SeparationCase {
+  assetResolutions ExitAssetResolution[]
+  interview ExitInterview?
+  // HR administrative sign-off after clearance; not the date of physical employment exit.
+  finalisedAt DateTime? @map("finalised_at") @db.Timestamptz(3)
+  finalisedById Int? @map("finalised_by_id")
+  finalisationNote String? @map("finalisation_note")
   id Int @id @default(autoincrement())
   employeeId Int @map("employee_id")
   // Company responsible for this case, retained even after a later transfer/rehire.
@@ -76,8 +84,14 @@ model SeparationCase {
 }
 
 model CompanyExitPolicy {
+  hrFinaliserRoleId Int? @map("hr_finaliser_role_id")
+  hrFinaliserRole Role? @relation("ExitFinaliserRole", fields: [hrFinaliserRoleId], references: [id], onDelete: Restrict)
+  terminationApprovalRequired Boolean? @map("termination_approval_required")
+  interviewEnabled Boolean @default(false) @map("interview_enabled")
+  interviewReviewerRoleId Int? @map("interview_reviewer_role_id")
+  interviewReviewerRole Role? @relation("ExitInterviewPolicyRole", fields: [interviewReviewerRoleId], references: [id], onDelete: Restrict)
   id Int @id @default(autoincrement())
-  companyId Int @unique @map("company_id")
+  companyId Int? @unique @map("company_id")
   // Notification timing is explicit configuration; disabled until set by an authorized company administrator.
   notificationsEnabled Boolean @default(false) @map("notifications_enabled")
   reminderDaysBefore Int[] @default([]) @map("reminder_days_before")
@@ -87,12 +101,13 @@ model CompanyExitPolicy {
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
   updatedById Int @map("updated_by_id")
 
-  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  company Company? @relation(fields: [companyId], references: [id], onDelete: Restrict)
   clearanceRules ExitClearanceRule[]
   @@map("company_exit_policies")
 }
 
 model ExitClearanceRule {
+  stage ExitClearanceStage?
   id Int @id @default(autoincrement())
   policyId Int @map("policy_id")
   label String
@@ -111,6 +126,9 @@ model ExitClearanceRule {
 }
 
 model ExitClearance {
+  stage ExitClearanceStage?
+  approvalRequestId Int? @unique @map("approval_request_id")
+  approvalRequest ApprovalRequest? @relation("ExitClearanceApproval", fields: [approvalRequestId], references: [id], onDelete: Restrict)
   id Int @id @default(autoincrement())
   separationCaseId Int @map("separation_case_id")
   // Copy the configured responsibility onto the case: editing policy must not rewrite a decision in flight.
@@ -131,4 +149,12 @@ model ExitClearance {
   @@unique([separationCaseId, label])
   @@index([roleId, state])
   @@map("exit_clearances")
+}
+
+// Ordered responsibility lanes, not role names. Owners are configurable for the group or selected companies.
+enum ExitClearanceStage {
+  IT
+  ADMIN
+  FINANCE
+  @@map("exit_clearance_stage")
 }

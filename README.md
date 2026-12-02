@@ -119,7 +119,8 @@ HRMS_NEW/
 │     │  │                      due, returns and challans, people left out), arrears/ (differences of earlier
 │     │  │                      approved months, worked out with the pay), settlements/ (a leaver's final
 │     │  │                      settlement - a run of its own)
-│     │  ├─ separations/        scoped exit policies, resignation submission/withdrawal, shared approval and case Excel
+│     │  ├─ separations/        separation approval, ordered clearance, HR closure, private interviews and LWD job
+│     │  ├─ assets/             scoped physical inventory, custody, returns/repairs and verified product photos
 │     │  ├─ daily-movement-reports/ group-wide email schedule and HR Head role settings; delivery follows later
 │     │  └─ employees/          directory (+ Excel export), profile, "Add employee" / "Edit details", reporting manager,
 │     │     │                           creating the employee on the joining day, codes from the company's series
@@ -154,7 +155,7 @@ HRMS_NEW/
                            list + one page per template with the Word-like letter editor, joining-tasks/ My tasks + the task list,
                            attendance/ My attendance, Team attendance (board + muster), Attendance setup and Attendance reports,
                            leave/ My leave (balances, applying, history) + Team leave (who is away, the register, leave types),
-                           separations/ company policies + scoped exit register and own resignation,
+                           separations/ phased exit register, policies, private feedback and retained own access; assets/ inventory and own receipts,
                            offer-response/ the candidate's public offer page + their joining form after accepting, not-found/)
 ```
 
@@ -564,38 +565,112 @@ The classification is current, not historical; dashboard movement links preserve
 permission is implied. Those exports add the readable current classification column.
 
 
-**Probation reviews — foundation only (2026-11-30):** approved schema adds review cycles, manager evaluation,
-HR proposals, optional salary lines, approval/letter links and reminder queue checkpoints. `PROBATION_REVIEWS` is a
-separate configurable access area; no existing role grants are changed. Review services, reminder jobs, approval
-application and the new UI are not yet implemented. The existing probation report continues unchanged.
-Migration: `20261130060000_probation_review_foundation`; see BACKLOG for the remaining stages.
+### Workflow batch — implemented 2026-12-01
+
+The user approved the five-feature batch and its schemas on 2026-12-01. `probation-reviews/` uses the existing
+review schema, approval engine, salary history and employee-letter writer: manager evaluation in ESS, scoped HR
+proposal, explicit confirmation/extension dates, optional complete Salary-Edit-gated breakup, scheduled application,
+retryable unique confirmation letter, and durable 30/14/7-day reminder checkpoints. The mail queue row and reminder
+checkpoint are saved together; queued never means delivered. A changed cycle, placement or overlapping salary pauses
+application. A separation recommendation does not terminate employment; use the exit workflow. No role is auto-granted.
+
+Approval corrections support leave/cancellation, probation, working-day OT, encashment, shift change, regularization/on-duty, comp-off, resignation, family/nominee change, and job/salary changes (`JOB_CHANGE`, including `COMPANY_TRANSFER` allocations and salary proposals). SENT_BACK preserves the original proposal encrypted (with Aadhaar masked in profile-request snapshots), stops undecided steps and requires the original requester to correct it. Every resubmission validates the feature again, refreshes dynamic kinds and target placements where applicable, and restarts the entire current chain. Earlier decisions/rounds remain visible; confidential authority never carries forward. Payroll run (`PAYROLL`) send-back remains separate in `BACKLOG`.
+
+`overtime/` and `leave/benefits/` provide versioned whole-company policies and scoped registers/Excel. Grant OVERTIME
+or LEAVE_ENCASHMENT through normal configurable roles; names such as Payroll Admin and HR Head have no special powers.
+Technical Master uses the active role's business permissions. No policy values are seeded: HR explicitly enters limits,
+SLA/action, salary basis/divisor/multiplier, pay component, or comp-off conversion/expiry before enabling the feature.
+Working-day OT uses recorded punch time above the actual planned paid shift; weekly-off/holiday comp-off stays separate.
+Approved outcomes are immutable and remain owed after a switch is turned off. Encashment reserves days while pending
+or returned, then atomically debits the ledger and freezes its value on approval. Payroll reserves each approved source
+to one member and includes it in the existing earnings/deduction engine; recomputation cannot pay it twice. Historical arrear recomputation carries the same approved benefit into both sides, preserving already-used statutory ceilings. Removing a
+draft member releases its source reservation. Manual inputs on a source's component must be resolved before computation.
+
+Company transfers require explicit remaining leave allocations and Leave Edit at both placements. Encash under the
+source company's policy first; resolve pending requests and finalise approved source-company benefit pay before moving.
+Application rechecks balances, then records paired carry ledger entries atomically with the job move. Changed balances
+pause the transfer for cancellation/recreation after HR review; they are never silently lost or recalculated.
 
 
-Exit workflow approval (2026-11-30): use recorded probation/confirmed appointment notice terms; unknown terms require
-an explicit authorized HR resolution, never a guessed zero/default. After the approved LWD ends (IST), close business
-access and HOD appointments independently of clearance/payment; retain restricted own-document/settlement access,
-without business roles. Master uses the active role's permissions. These policies are approved. Submission and approval are implemented below; scheduled closure and restricted former-employee access remain pending.
 
-Foundation stage adds SeparationCase, CompanyExitPolicy, ExitClearanceRule and ExitClearance, linked to the existing
-approval engine and PayrollSettlement. Clearance responsibilities are copied per case; policy edits do not rewrite
-existing checks. A partial unique index prevents concurrent open cases per employee. Notification timing remains
-disabled/unset until configured; no hard-coded clearance departments or staff roles. Exit management and resignation approval are active; Exit clearance decisions and notice waivers remain marked pending. Change-history values also require their owning exit/clearance access; probation
-proposal amounts require Salary access as well as Change history. The foundation migration changes no accounts, HOD appointments, employment status or settlement amounts.
+Exit workflow and IT assets (approved and implemented 2026-12-02): resignation/separation approval, clearance and
+post-clearance HR closure are distinct phases. Resignation uses Reporting manager → HOD → an authorised HR role or
+Exit management Edit. A vacancy holds; exit signatures never auto-approve/reject/escalate on an SLA. Correcting a
+resignation restarts the entire current chain and retains past rounds. HR-initiated termination needs both
+EXIT_TERMINATIONS and EXIT_MANAGEMENT Edit covering another employee; its policy explicitly chooses separate approval
+or authorised direct confirmation. No termination authority is assumed when the setting is unset.
 
+Recorded appointment notice uses actual confirmation date and calendar months clamped at month end. Unknown terms
+need an authorised HR source/reason. Short notice needs its separate NOTICE_WAIVER approval, encrypted and bound to the
+case/date/exact shortfall. A date with a waiver cannot silently change; withdraw/file afresh. Approval atomically records
+ON_NOTICE and the approved LWD. One open case per employee is protected by the existing partial unique index.
 
-Exit stage 2 (2026-11-30): `/manage/exits` now provides a scoped case register, detail and matching Excel export;
-company clearance policy configuration requires Exit management View/Edit covering the whole company, never stitched
-partial rows. Roles are selected by Exit clearance Edit capability, not names. An active Super Admin can configure
-all companies; technical Master alone grants no business access, and its Exit policies shortcut requires the active
-role's Exit management View. Existing Roles & access and Approval rules configure grants and routing.
+Exit policy supports shared group defaults (companyId=null) and atomic selected-company overrides with optimistic
+versions. Existing Roles & access scopes can cover all companies, several companies or individual company/plant slices;
+no hard-coded department names or automatic staff assignments. Configure required IT → Admin → Finance checks, HR
+finaliser role and optional private interview reviewer. Checks/role ownership are copied onto the case. HR can explicitly
+apply current policy to an unrouted case; later policy edits never rewrite routed signatures. Legacy unmapped lanes
+need this explicit review rather than guessing from labels. Master retains the active role's business permissions.
 
-`/ess/exits` provides own resignation history, a review-before-submit form and withdrawal while pending. Identity and
-filing date come from the session and IST clock. One open case per employee; active employment without an existing
-leaving date is required. Appointment notice is snapshotted using actual confirmation date, never the projected
-probation end. Unknown notice stays unresolved; another employee with scoped Exit management Edit records an explicit
-source/reason before approval. The shared approval engine owns decisions, withdrawal, routing, reminders and audit;
-rejected/withdrawn cases retain history. Approval saves the requested LWD as the approved case date. It does not yet
-change employment status/leaving date, HOD appointments, logins or settlement. Short notice cannot be approved through
-this flow until the separately approved waiver stage exists. Full notice uses calendar months, clamped at month end.
-Clearance responsibilities are copied at submission; later policy changes cannot rewrite them. Policy saves reject
-stale revisions. Reminder scheduling settings are not exposed as functioning controls before the scheduler exists.
+Clearance signatures use the shared approval engine (EXIT_CLEARANCE), one lane at a time, with live scope and frozen
+owner role checks. IT/Admin recover their assigned equipment or refer actual missing/damaged custody to Finance.
+Finance records physical recovery, accepted recovery or waiver before signing. An assessment is never a collected
+payment or automatic wage deduction. Custody changes before HR closure restart clearance reviews and retain prior
+signatures. HR finalises only after LWD, required checks and recovery outcomes. Feedback never gates clearance/pay.
+
+The existing Payroll settlement remains the sole F&F calculation, approval and payment system. It can be prepared
+separately; sending a settlement for a lifecycle case rechecks HR finalisation under the subject lock, links the case
+and copies authoritative clearance/notice facts. Draft removal releases that link. HR closure never means paid: the
+exit view separately shows not prepared, draft, in approval, approved awaiting payment, payment in progress or paid,
+without employee salary/bank amounts. Relieving/experience letters use the existing employee-letter system with the
+approved LWD after HR closure, company-specific template/logo/address and retained PDF. Historical leavers without a
+lifecycle case keep explicit HR letter/manual settlement workflows; a mismatched modern case date requires review.
+
+After approved LWD ends (IST), authentication immediately removes business roles even if the worker is delayed. The
+five-minute separations.closeDueAccess job records EXITED, ends/cancels HOD appointments and revokes existing sessions,
+independent of clearance/F&F. A retained login has no role choices, business grants or Master Control. The dedicated
+former-employee page (route `/former-employee`) permits only own exit progress, voluntary feedback, issued letters,
+released payslips and approved own-document reads/downloads; business procedures reject it. Manual login disable still
+blocks authentication. Password reset remains available for an enabled retained login.
+
+Assets use one tagged physical unit and one current custody record, never a duplicate stock counter. Stock scope is
+whole company/plant ASSETS scope; department-only rows do not authorise a store. Mutations also need the category's
+managing active role (or active Super Admin). Employee allocation additionally checks the recipient's Assets Edit
+placement. Category settings are whole-company/group scoped and versioned; issued categories retain return rules.
+Goods physically returned become available, damaged returns open repair, and missing items stay LOST/unavailable.
+Finance closure does not invent a receipt. Later physical recovery is explicit. History/maintenance pages preserve
+actors, snapshots and pagination; integrity checks never truncate open repairs. Register/search/leaver/repair views and
+Excel share filters/scope. Employee self-service has own receipts and acknowledgement, never self-return.
+
+Approved Asset.brand/model/imageStorageKey/imageSourceUrl retain exact product identity and image provenance. IT may
+upload an authorised PNG/JPEG or select a verified public-domain/CC0 Commons product photo. Only official Commons
+metadata/upload hosts are fetched, redirects/oversize files are rejected, bytes are validated and images are stored
+under readable asset tags. No automatic brand/model guess or unrestricted manufacturer-image claim. Missing photos
+use a category icon. Old stored files remain retained for recovery.
+
+Optional online exit feedback opens after approval and remains available during notice or retained own access. HR
+configures shared/company questions; each questionnaire freezes questions and exact reviewer role. Draft answers stay
+visible only to the employee; submitted answers and encrypted HR notes require that designated reviewer role plus
+EXIT_INTERVIEWS scope. Generic HR/manager/IT/Admin/Finance and generic change history never reveal answers/HR notes.
+Feedback is identifiable, voluntary and can be declined before submission; it is not promised anonymous. Notification
+policy fields remain disabled/unexposed until their recipient/delivery workflow is implemented (BACKLOG).
+
+Company branding (approved and implemented 2026-12-01): `Company.logoStorageKey` identifies the uploaded workspace
+logo; public company metadata returns only `hasLogo` and `updatedAt`. Organization → Companies offers PNG/JPEG
+upload/removal (512 KB) with whole-company Organization Edit and a stale-revision guard. Company workforce dashboard
+headers use the logo, with a company-code fallback. Earlier logo files remain retained for recovery. Custom letterhead headers override this default. This does not imply a global company filter on unrelated pages.
+
+`LetterTemplate.companyId` is null for shared wording or identifies one company. Shared edits require group-wide
+Letter templates Edit; company wording/images require that capability over the entire owner company. Company templates
+are visible only with whole-company Letter templates View. The editor and register show ownership; document pickers
+and final offer/employee-letter/probation/payslip writers enforce the recipient/run company. A template
+cannot change ownership after creation; create a new one instead. Existing shared templates and stored PDFs are retained. Letterhead
+images remain a shared asset catalogue; the company logo/name/address provide a default header; custom headers override it. Footer/signature remain explicitly configured for letters.
+
+Company document defaults (user request, 2026-12-01): LOIs, offers, employee letters and salary slips use the target
+company's uploaded logo, name and recorded address when no custom template header is selected. A custom header wins;
+existing stored PDFs never change. Company address is also an insertable field on letters. Company-owned template
+PDF previews use that company's actual identity with synthetic employee values; new previews accept companyId after
+whole-company Letter templates View validation. Shared templates resolve identity from the recipient/run at issuance.
+
+The header image control offers **Use company default** to clear an override; other selected parts offer **Remove image**. Assets stay in the catalogue for reuse. These controls use the existing scoped `letterTemplates.setImage` API with nullable imageId.

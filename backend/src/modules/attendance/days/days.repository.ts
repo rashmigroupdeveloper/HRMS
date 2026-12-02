@@ -197,9 +197,15 @@ export function listHalves(employeeIds: number[], from: Date, to: Date, db: DbCl
 
 // Approved regularization / on-duty requests over from..to (`pending`: also those waiting) - what covers the days besides
 // the punches (2026-11-22)
-export function listRegularizations(employeeIds: number[], from: Date, to: Date, pending: boolean, db: DbClient = prisma) {
+export function listRegularizations(employeeIds: number[], from: Date, to: Date, pending: boolean, db: DbClient = prisma, excludeRegularizationId?: number) {
   return db.regularizationRequest.findMany({
-    where: { employeeId: { in: employeeIds }, fromDate: { lte: to }, toDate: { gte: from }, status: { in: pending ? ['APPROVED', 'PENDING'] : ['APPROVED'] } },
+    where: {
+      employeeId: { in: employeeIds },
+      fromDate: { lte: to },
+      toDate: { gte: from },
+      status: { in: pending ? ['APPROVED', 'PENDING'] : ['APPROVED'] },
+      ...(excludeRegularizationId !== undefined && { id: { not: excludeRegularizationId } }),
+    },
     select: { employeeId: true, kind: true, fromDate: true, toDate: true, portion: true },
   })
 }

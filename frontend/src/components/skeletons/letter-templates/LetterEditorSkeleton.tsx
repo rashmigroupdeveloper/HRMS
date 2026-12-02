@@ -21,7 +21,7 @@ import {
   Undo2,
   Upload,
 } from 'lucide-react'
-import { SharedListNote } from '@/components/SharedListNote'
+import type { LetterKind } from '@/pages/letter-templates/components/labels'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -45,11 +45,13 @@ const TOOLS = [[Bold, Italic, Underline], [ListOrdered, List, IndentIncrease, In
 export function LetterEditorSkeleton({
   back,
   canChange = true,
+  kind,
   heading,
   label = 'Loading',
 }: {
   back?: React.ReactNode
   canChange?: boolean
+  kind?: LetterKind
   heading?: { title: string; kind: string }
   label?: string
 }) {
@@ -87,7 +89,7 @@ export function LetterEditorSkeleton({
               change.
             </div>
           )}
-          <SharedListNote area="LETTER_TEMPLATES" label="Letter templates" />
+          <p className="text-xs text-muted-foreground">Shared templates serve every company. Company templates serve their owner only.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" disabled>
@@ -159,6 +161,7 @@ export function LetterEditorSkeleton({
           </div>
 
           <aside className="space-y-4 rounded-3xl bg-card p-5 shadow-card">
+            <div className="space-y-1.5"><Label>Company</Label><Skeleton className="h-9 w-full rounded-lg" /><p className="text-xs text-muted-foreground">Ownership is set when created. Create a separate template for another company.</p><p className="text-xs text-muted-foreground">Logo and address: Organization → Companies.</p></div>
             <div className="space-y-1.5">
               <Label>
                 Name<span className="text-negative-ink">*</span>
@@ -167,15 +170,16 @@ export function LetterEditorSkeleton({
                 {!heading && <Skeleton className="h-3.5 w-28 rounded-full" />}
               </div>
             </div>
-            <div className="space-y-1.5">
+            {kind !== 'PAYSLIP' && <div className="space-y-1.5">
               <Label>Suggested for</Label>
               <div className="flex h-10 items-center justify-between rounded-xl border border-input px-3">
                 {heading ? <span className="text-sm">Any joining type</span> : <Skeleton className="h-3.5 w-32 rounded-full" />}
                 <ChevronDown className="size-4 text-muted-foreground" />
               </div>
-            </div>
+            </div>}
             <div className="space-y-3 border-t pt-4">
               <p className="text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase">Letterhead</p>
+              {kind === 'PAYSLIP' && <p className="rounded-xl bg-gold-soft px-3 py-2 text-xs">Uses the company logo, name and address by default. A custom header overrides them. The stamp is not used.</p>}
               {heading && (
                 <p className="rounded-xl bg-gold-soft px-3 py-2 text-xs">Choose images uploaded before, or create the template first and then upload new ones.</p>
               )}

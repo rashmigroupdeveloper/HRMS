@@ -9,3 +9,4 @@ export const claimCompOffInput = z.object({
 })
 
 export const compOffIdInput = z.object({ id: idSchema })
+export const compOffApprovalInput = z.object({ approvalRequestId: idSchema })

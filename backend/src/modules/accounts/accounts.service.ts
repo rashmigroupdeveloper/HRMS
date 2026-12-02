@@ -41,7 +41,9 @@ import * as rolesService from './roles/roles.service.js'
 // a session's "last used" is written at most this often
 const TOUCH_SECONDS = 60
 // Exited employees cannot log in
-const CAN_LOG_IN: readonly EmployeeStatus[] = ['ACTIVE', 'ON_NOTICE']
+const BUSINESS_STATUSES: readonly EmployeeStatus[] = ['ACTIVE', 'ON_NOTICE']
+const AUTHENTICATED_STATUSES: readonly EmployeeStatus[] = [...BUSINESS_STATUSES, 'EXITED']
+const canUseBusiness = (p: { status: EmployeeStatus; dateOfLeaving?: Date | null }) => BUSINESS_STATUSES.includes(p.status) && (!p.dateOfLeaving || p.dateOfLeaving >= today())
 // Same message for an unknown code and a wrong password, so codes cannot be discovered by guessing
 const INVALID_LOGIN = 'Invalid employee code / e-mail or password'
 // Lockout: maxFailedLogins wrong passwords in a row lock the login for lockMinutes (an admin can unlock it earlier)
@@ -117,10 +119,11 @@ function selectActiveRole(account: AccountRoles, selection?: string) {
 
 // What the frontend gets about the logged-in employee. Pages and menus are shown from `access`.
 async function toMe(
-  user: Pick<CurrentUser, 'accountId' | 'employeeId' | 'employeeCode' | 'name' | 'roles' | 'isSuperAdmin' | 'access' | 'grants' | 'mustChangePassword' | 'passwordConfirmedUntil' | 'availableRoles' | 'activeRoleId'>,
+  user: Pick<CurrentUser, 'accountId' | 'employeeId' | 'employeeCode' | 'name' | 'roles' | 'isSuperAdmin' | 'access' | 'grants' | 'mustChangePassword' | 'passwordConfirmedUntil' | 'availableRoles' | 'activeRoleId' | 'isFormerEmployee'>,
 ) {
   return {
     // what the password pages say a new password needs (security rules)
+    isFormerEmployee: user.isFormerEmployee ?? false,
     passwordRule: await securityService.passwordRule(),
     employeeCode: user.employeeCode,
     name: user.name,
@@ -128,7 +131,7 @@ async function toMe(
     availableRoles: user.availableRoles,
     activeRoleId: user.activeRoleId ?? null,
     isSuperAdmin: user.isSuperAdmin,
-    canMasterControl: !user.mustChangePassword && await canUseMasterControl(user),
+    canMasterControl: !user.isFormerEmployee && !user.mustChangePassword && await canUseMasterControl(user),
     access: user.access,
     // whose records each area covers, to view (READ) and to change (WRITE): 'ALL' or slices of the group (null = every
     // company / plant / department) - forms offer only what may be chosen; the backend checks it on every call
@@ -136,7 +139,7 @@ async function toMe(
       (Object.keys(user.access) as AccessArea[]).map((area) => [area, { READ: scopeOf(user, area, 'READ').slices, WRITE: scopeOf(user, area, 'WRITE').slices }]),
     ) as Partial<Record<AccessArea, { READ: ReturnType<typeof scopeOf>['slices']; WRITE: ReturnType<typeof scopeOf>['slices'] }>>,
     // how many HOD posts the employee holds now (0: no "My department" page - BACKLOG 3e)
-    hodPosts: await hodsService.countHeldPosts(user.employeeId),
+    hodPosts: user.isFormerEmployee ? 0 : await hodsService.countHeldPosts(user.employeeId),
     // true = signed in with a temporary password; the frontend sends them to "Change password" first
     mustChangePassword: user.mustChangePassword,
     // until when the password counts as re-entered (changing roles asks for it again after that)
@@ -150,7 +153,7 @@ export async function canUseMasterControl(user: Pick<CurrentUser, 'accountId' | 
   if (!env.MASTER_CONTROL_ACCOUNT_ID || user.accountId !== env.MASTER_CONTROL_ACCOUNT_ID) return false
   const identity = await accountsRepository.findMasterIdentity(user.accountId)
   return Boolean(identity && identity.employeeId === user.employeeId && !identity.disabledAt &&
-    CAN_LOG_IN.includes(identity.employee.status) &&
+    canUseBusiness(identity.employee) &&
     identity.employee.workEmail?.trim().toLowerCase() === 'core_developers@rashmigroup.com')
 }
 
@@ -190,7 +193,7 @@ export async function login(
   // the employee code, the work e-mail and former codes reach the same login: its own count of tries too (2026-11-23)
   if (account) countAccountTry('signIn', account.id)
   const passwordOk = await verifyPassword(password, account?.passwordHash ?? (await (dummyHash ??= hashPassword('-'))))
-  if (!employee || !account || !CAN_LOG_IN.includes(employee.status)) {
+  if (!employee || !account || !AUTHENTICATED_STATUSES.includes(employee.status)) {
     await failedSignIn(!employee ? 'No such employee code / e-mail' : !account ? 'No login' : `Employee is ${employee.status}`)
     throw new ORPCError('UNAUTHORIZED', { message: INVALID_LOGIN })
   }
@@ -226,7 +229,8 @@ export async function login(
     name: fullName(employee),
     mustChangePassword: account.mustChangePassword,
     passwordConfirmedUntil: null,
-    ...selectActiveRole(account),
+    isFormerEmployee: employee.status === 'EXITED' || !!employee.dateOfLeaving && employee.dateOfLeaving < today(),
+    ...selectActiveRole(employee.status === 'EXITED' || employee.dateOfLeaving && employee.dateOfLeaving < today() ? { roles: [] } : account),
   })
 }
 
@@ -256,7 +260,8 @@ export async function resolveUser(headers: IncomingHttpHeaders): Promise<Current
   const now = new Date()
   if (!session || session.expiresAt <= now || session.account.disabledAt) return null
   const employee = await employeesService.findSummaryById(session.account.employeeId)
-  if (!employee || !CAN_LOG_IN.includes(employee.status)) return null
+  if (!employee || !AUTHENTICATED_STATUSES.includes(employee.status)) return null
+  const former = employee.status === 'EXITED' || !!employee.dateOfLeaving && employee.dateOfLeaving < today()
   // "last used" for the Sessions lists, at most once a minute
   if (now.getTime() - session.lastSeenAt.getTime() > TOUCH_SECONDS * 1000) await accountsRepository.touchSession(session.id, now)
   return {
@@ -267,7 +272,8 @@ export async function resolveUser(headers: IncomingHttpHeaders): Promise<Current
     name: fullName(employee),
     mustChangePassword: session.account.mustChangePassword,
     passwordConfirmedUntil: session.confirmedUntil && session.confirmedUntil > now ? session.confirmedUntil : null,
-    ...selectActiveRole(session.account, typeof headers['x-hrms-role'] === 'string' ? headers['x-hrms-role'] : undefined),
+    isFormerEmployee: former,
+    ...selectActiveRole(former ? { roles: [] } : session.account, typeof headers['x-hrms-role'] === 'string' ? headers['x-hrms-role'] : undefined),
   }
 }
 
@@ -331,7 +337,7 @@ const resetCodeHash = (accountId: number, code: string) => createHash('sha256').
 export async function requestPasswordReset({ employeeCode }: z.infer<typeof requestPasswordResetInput>, ip: string | null) {
   countPasswordTry('requestReset', employeeCode, ip)
   const employee = await employeesService.findContactByCode(employeeCode)
-  const found = employee && CAN_LOG_IN.includes(employee.status) && employee.personalEmail ? await accountsRepository.findResetCode(employee.id) : null
+  const found = employee && AUTHENTICATED_STATUSES.includes(employee.status) && employee.personalEmail ? await accountsRepository.findResetCode(employee.id) : null
   // a turned-off login gets no code (2026-11-23, the review) - the same answer
   const account = found && !found.disabledAt ? found : null
   const rules = await securityService.getRules()
@@ -377,7 +383,7 @@ export async function requestPasswordReset({ employeeCode }: z.infer<typeof requ
 export async function resetPasswordWithCode({ employeeCode, code, newPassword }: z.infer<typeof resetPasswordWithCodeInput>, ip: string | null) {
   countPasswordTry('resetWithCode', employeeCode, ip)
   const employee = await employeesService.findContactByCode(employeeCode)
-  const account = employee && CAN_LOG_IN.includes(employee.status) ? await accountsRepository.findResetCode(employee.id) : null
+  const account = employee && AUTHENTICATED_STATUSES.includes(employee.status) ? await accountsRepository.findResetCode(employee.id) : null
   if (!employee || !account || account.disabledAt || !account.resetCodeHash || !account.resetCodeValidUntil || account.resetCodeValidUntil < new Date())
     badRequest(RESET_CODE_WRONG)
   // every try is counted before the code is compared (in the database: parallel guesses each count - 2026-11-23)
@@ -495,7 +501,7 @@ export async function createLogin(user: CurrentUser, { employeeCode }: z.infer<t
   const employee = await employeesService.findSummaryByCode(employeeCode)
   if (!employee) throw new ORPCError('NOT_FOUND', { message: `No employee found with code ${employeeCode}` })
   assertManagesEmployee(user, employee)
-  if (!CAN_LOG_IN.includes(employee.status)) {
+  if (!canUseBusiness(employee)) {
     throw new ORPCError('CONFLICT', { message: `${employee.employeeCode} is ${employee.status} and cannot log in` })
   }
   if (await accountsRepository.findByEmployeeId(employee.id)) {
@@ -566,7 +572,7 @@ export async function listAccounts(viewer: CurrentUser) {
           status: employee.status,
           // the employee's own company - the data access suggested for a role newly given
           companyId: employee.companyId,
-          canLogIn: CAN_LOG_IN.includes(employee.status),
+          canLogIn: canUseBusiness(employee),
           // still on a temporary password
           mustChangePassword: account.mustChangePassword,
           // set only while the login is locked
@@ -641,7 +647,7 @@ export async function setAccountRoles({ employeeCode, roles }: z.infer<typeof se
     employeeCode: employee.employeeCode,
     name: fullName(employee),
     status: employee.status,
-    canLogIn: CAN_LOG_IN.includes(employee.status),
+    canLogIn: canUseBusiness(employee),
     roles: (saved?.roles ?? []).map(({ role, scopes }) => ({ id: role.id, name: role.name, isSuperAdmin: role.isSuperAdmin, dataAccess: scopes.map(toDataAccessRow) })),
   }
 }
@@ -951,7 +957,7 @@ export async function mailRecipientsFor<T extends { placement: Placement }>(area
     const mine = items.filter((item) => accountHas(account, area, level, item.placement))
     if (mine.length) covered.set(account.employeeId, mine)
   }
-  const people = (await employeesService.listMailContacts([...covered.keys()])).filter((person) => CAN_LOG_IN.includes(person.status))
+  const people = (await employeesService.listMailContacts([...covered.keys()])).filter((person) => canUseBusiness(person))
   return people.map((person) => ({ person, items: covered.get(person.id) ?? [] }))
 }
 
@@ -970,7 +976,7 @@ export async function mailRecipientsOver<T extends { slice: Slice }>(area: Acces
     })
     if (mine.length) covered.set(account.employeeId, mine)
   }
-  const people = (await employeesService.listMailContacts([...covered.keys()])).filter((person) => CAN_LOG_IN.includes(person.status))
+  const people = (await employeesService.listMailContacts([...covered.keys()])).filter((person) => canUseBusiness(person))
   return people.map((person) => ({ person, items: covered.get(person.id) ?? [] }))
 }
 
@@ -981,7 +987,7 @@ type SignIns = { accounts: Awaited<ReturnType<typeof accountsRepository.list>>; 
 async function readSignIns(): Promise<SignIns> {
   const accounts = (await accountsRepository.list()).filter((account) => !account.disabledAt)
   const people = accounts.length ? await employeesService.listSummariesByIds(accounts.map((account) => account.employeeId)) : []
-  return { accounts, canSignIn: new Set(people.filter((person) => CAN_LOG_IN.includes(person.status)).map((person) => person.id)) }
+  return { accounts, canSignIn: new Set(people.filter((person) => canUseBusiness(person)).map((person) => person.id)) }
 }
 
 // A job going through many requests reads the logins once per run, not once per request (2026-11-20: the nightly
@@ -1033,7 +1039,7 @@ export type ChainApproverChoice = { employeeId: number; employeeCode: string; na
 export async function listChainApproverChoices() {
   const accounts = (await accountsRepository.list()).filter((account) => !account.disabledAt)
   const people = accounts.length ? await employeesService.listSummariesByIds(accounts.map((account) => account.employeeId)) : []
-  const person = new Map(people.filter((p) => CAN_LOG_IN.includes(p.status)).map((p) => [p.id, p]))
+  const person = new Map(people.filter((p) => canUseBusiness(p)).map((p) => [p.id, p]))
   const byRole: Record<number, ChainApproverChoice[]> = {}
   const byArea: Partial<Record<AccessArea, ChainApproverChoice[]>> = {}
   const choice = (p: NonNullable<ReturnType<typeof person.get>>, everyCompany: boolean, companyIds: number[]): ChainApproverChoice => ({
@@ -1076,7 +1082,7 @@ export async function listRolesWithAccess(area: AccessArea, level: AccessLevel, 
   const [{ roles }, accounts] = await Promise.all([rolesService.listRoles(), accountsRepository.list()])
   const enabled = accounts.filter((account) => !account.disabledAt)
   const people = enabled.length ? await employeesService.listSummariesByIds(enabled.map((account) => account.employeeId)) : []
-  const person = new Map(people.filter((p) => CAN_LOG_IN.includes(p.status)).map((p) => [p.id, p]))
+  const person = new Map(people.filter((p) => canUseBusiness(p)).map((p) => [p.id, p]))
   return roles
     .filter((role) => hasAccess(role.access, area, level))
     .map((role) => ({
@@ -1120,7 +1126,7 @@ export async function listSignInIds(ids: number[]) {
   }
   const accounts = (await accountsRepository.list()).filter((account) => !account.disabledAt && ids.includes(account.employeeId))
   const people = accounts.length ? await employeesService.listSummariesByIds(accounts.map((account) => account.employeeId)) : []
-  return new Set(people.filter((person) => CAN_LOG_IN.includes(person.status)).map((person) => person.id))
+  return new Set(people.filter((person) => canUseBusiness(person)).map((person) => person.id))
 }
 
 // Who gets an HR reminder about an area: everyone whose roles give at least this level there - for a record at
@@ -1129,10 +1135,16 @@ export async function listSignInIds(ids: number[]) {
 export async function mailRecipients(area: AccessArea, level: AccessLevel, placement?: Placement) {
   const accounts = await accountsRepository.list()
   const ids = accounts.filter((a) => accountHas(a, area, level, placement)).map((a) => a.employeeId)
-  return (await employeesService.listMailContacts(ids)).filter((person) => CAN_LOG_IN.includes(person.status))
+  return (await employeesService.listMailContacts(ids)).filter((person) => canUseBusiness(person))
 }
 
 // Shared configuration uses this metadata-only picker; choosing a role never changes its permissions.
 export function listRoleChoicesForAccess(area: AccessArea, level: AccessLevel) {
   return rolesService.listRoleChoicesForAccess(area, level)
+}
+
+// Internal lifecycle: end existing sessions; the retained login resolves to no business roles.
+export async function closeBusinessSessions(employeeId: number, tx: DbClient) {
+  const account = await accountsRepository.findLoginByEmployeeId(employeeId, tx)
+  if (account) await accountsRepository.deleteSessions(account.id, { onlyExpired: false }, tx)
 }

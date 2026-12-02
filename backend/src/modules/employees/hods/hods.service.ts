@@ -490,3 +490,14 @@ export async function exportHods(viewer: CurrentUser, input: z.infer<typeof expo
     { header: 'Next HOD', value: r => r.next?.name, width: 30 }, { header: 'Next starts', value: r => r.next?.from, dateTime: true },
   ])], { title: 'Department head coverage', preparedBy, coverage: 'Places within your active role HOD appointments View scope, with current search and gap filters.' }, 'department-heads')
 }
+
+// Internal lifecycle boundary: preserve past appointments; cancel future posts with automatic audit history.
+export async function closeForExit(employeeId: number, lwd: Date, actorId: ActorId, tx: DbClient) {
+  const until = zonedInstant(addDays(lwd, 1), 0, ZONE)
+  const initial = await hodsRepository.listAppointmentsOfEmployee(employeeId, tx)
+  await hodsRepository.lockPosts(initial.map(a => a.postId), tx)
+  for (const a of await hodsRepository.listAppointmentsOfEmployee(employeeId, tx)) {
+    if (a.startsAt >= until) await hodsRepository.deleteAppointments([a.id], tx)
+    else if (!a.endsAt || a.endsAt > until) await hodsRepository.updateAppointment(a.id, { endsAt: until }, actorId, tx)
+  }
+}

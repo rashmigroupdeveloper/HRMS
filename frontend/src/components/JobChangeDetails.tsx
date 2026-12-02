@@ -85,7 +85,7 @@ export function JobChangeDetails({ change, meta = true }: { change: JobChange; m
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium">{change.kindLabel}</span>
-            {meta && <JobChangeStatusPill status={change.status} label={change.statusLabel} />}
+            {meta && <JobChangeStatusPill status={change.status} label={change.status === 'PENDING' && change.approval?.status === 'SENT_BACK' ? 'Needs correction' : change.statusLabel} />}
           </div>
           <p className="mt-0.5 text-xs text-muted-foreground">
             Applies from <span className="font-medium text-foreground tabular-nums">{formatDate(change.effectiveFrom)}</span>

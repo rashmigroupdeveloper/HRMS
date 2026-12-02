@@ -1,7 +1,18 @@
+import { BenefitRequestForm } from '@/pages/work-benefits/components/BenefitRequestForm'
+import { BenefitFactsSkeleton } from '@/components/skeletons/work-benefits/BenefitsSkeleton'
+import { ProbationDrawer, ProbationFacts } from '@/pages/probation-reviews/components/ProbationDrawer'
+import { ProbationDetailSkeleton } from '@/components/skeletons/probation-reviews/ProbationSkeleton'
+import { ResubmitLeaveForm } from './ResubmitLeaveForm'
 import { ExitDetailSkeleton } from '@/components/skeletons/separations/ExitSkeleton'
 import { ProfileChangeDiffSkeleton } from '@/components/skeletons/employees/ProfileChangeSkeleton'
 import { ProfileChangeDiffView } from '@/pages/employees/components/ProfileChangeDiffView'
+import { RequestProfileChangeDrawer } from '@/pages/employees/components/RequestProfileChangeDrawer'
 import { ExitFacts } from '@/pages/separations/components/ExitDetails'
+import { ResignationForm } from '@/pages/separations/components/ExitForms'
+import { ShiftChangeDialog } from '@/pages/attendance/components/ShiftChangeDialog'
+import { RegularizationDialog } from '@/pages/attendance/components/RegularizationDialog'
+import { CompOffDialog } from '@/pages/attendance/components/CompOffDialog'
+import { ResubmitJobChangeDrawer } from '@/pages/pay-career/components/RequestChangeDrawer'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Ban, Check, RotateCcw, X } from 'lucide-react'
 import { useState } from 'react'
@@ -40,16 +51,23 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
   // a leave: its reason and the employee's balance of its type now (2026-11-22)
   const leave = useQuery({ ...orpc.leave.applications.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'LEAVE' })
   const separation = useQuery({ ...orpc.separations.get.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'SEPARATION' })
+  const probation = useQuery({ ...orpc.probationReviews.get.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'PROBATION_REVIEW' })
+  const overtime = useQuery({ ...orpc.overtime.get.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'OVERTIME' })
+  const encashment = useQuery({ ...orpc.leave.benefits.get.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'LEAVE_ENCASHMENT' })
   const profileChange = useQuery({ ...orpc.employees.profileRequests.get.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'FAMILY_NOMINEE_CHANGE' })
-  const [asking, setAsking] = useState<'reject' | 'cancel' | null>(null)
+  const shiftChange = useQuery({ ...orpc.attendance.shiftChanges.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'SHIFT_CHANGE' })
+  const regularization = useQuery({ ...orpc.attendance.regularizations.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'REGULARIZATION' })
+  const compOff = useQuery({ ...orpc.leave.compOff.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'COMP_OFF' })
+  const [asking, setAsking] = useState<'reject' | 'cancel' | 'return' | 'resubmit' | null>(null)
   const refresh = () => {
     refreshAfterDecision(queryClient)
     setAsking(null)
   }
   const decide = useMutation(orpc.approvals.decide.mutationOptions({ onSuccess: refresh }))
+  const sendBack = useMutation(orpc.approvals.sendBack.mutationOptions({ onSuccess: refresh }))
   const cancel = useMutation(orpc.approvals.cancel.mutationOptions({ onSuccess: refresh }))
   const retry = useMutation(orpc.approvals.retryRouting.mutationOptions({ onSuccess: refresh }))
-  const error = decide.error ?? cancel.error ?? retry.error
+  const error = decide.error ?? cancel.error ?? retry.error ?? sendBack.error
 
   return (
     <FormDrawer
@@ -82,6 +100,8 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
                 <Ban /> Withdraw request
               </Button>
             )}
+            {r.canResubmit && <Button variant="gold" disabled={settling} onClick={() => setAsking('resubmit')}><RotateCcw /> Correct & resubmit</Button>}
+            {r.canSendBack && <Button variant="secondary" disabled={settling || sendBack.isPending} onClick={() => setAsking('return')}><RotateCcw /> Send back</Button>}
             {r.canRetry && (
               <Button variant="secondary" onClick={() => retry.mutate({ id })} disabled={retry.isPending || settling}>
                 <RotateCcw /> Send through again
@@ -106,6 +126,10 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
       {r && (
         <>
           <p className="text-sm">{r.summary}</p>
+          {r.status === 'SENT_BACK' && <p className="rounded-xl bg-warning/10 px-3 py-2 text-sm text-warning-ink">The requester must correct and resubmit. Every approval step will restart.</p>}
+          {r.feature === 'PROBATION_REVIEW' && <><FormError error={probation.error}/>{probation.isPending ? <ProbationDetailSkeleton/> : probation.data && <ProbationFacts record={probation.data}/>}</>}
+          {(r.feature === 'OVERTIME' || r.feature === 'LEAVE_ENCASHMENT') && <><FormError error={overtime.error ?? encashment.error}/>{(r.feature === 'OVERTIME' ? overtime.isPending : encashment.isPending) && <BenefitFactsSkeleton/>}{(overtime.data ?? encashment.data) && <div className="rounded-xl bg-surface-2 p-3 text-sm"><p>{(overtime.data ?? encashment.data)?.reason}</p><p className="mt-2 text-xs text-muted-foreground">Policy version {(overtime.data ?? encashment.data)?.policyVersion} · valued on final approval</p></div>}</>}
+
           {r?.feature === 'SEPARATION' && <><FormError error={separation.error} />{separation.isPending && <ExitDetailSkeleton />}{separation.data && <ExitFacts record={separation.data} />}</>}
           {r?.feature === 'FAMILY_NOMINEE_CHANGE' && (
             <>
@@ -134,12 +158,77 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
             </dl>
           )}
           {leave.data && !leave.data.isCancelRequest && <TeamOffNote away={leave.data.teamOff} />}
+          {shiftChange.data && (
+            <dl className="grid grid-cols-2 gap-2 rounded-xl bg-surface-2/60 px-3 py-2 text-sm">
+              <div>
+                <dt className="text-xs text-muted-foreground">Day</dt>
+                <dd>{formatDate(shiftChange.data.date)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">{shiftChange.data.kind === 'SWAP' ? 'Swap with' : 'Requested shift'}</dt>
+                <dd>{shiftChange.data.kind === 'SWAP' ? (shiftChange.data.swapWith?.name ?? '—') : (shiftChange.data.requestedShift?.name ?? 'Off')}</dd>
+              </div>
+              <div className="col-span-2 min-w-0">
+                <dt className="text-xs text-muted-foreground">Reason</dt>
+                <dd className="break-words">{shiftChange.data.reason}</dd>
+              </div>
+            </dl>
+          )}
+          {regularization.data && (
+            <dl className="grid grid-cols-2 gap-2 rounded-xl bg-surface-2/60 px-3 py-2 text-sm">
+              <div>
+                <dt className="text-xs text-muted-foreground">Type</dt>
+                <dd>{regularization.data.kind === 'ON_DUTY' ? 'On duty' : 'Missed punch'}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">Period</dt>
+                <dd>
+                  {regularization.data.fromDate.getTime() === regularization.data.toDate.getTime()
+                    ? formatDate(regularization.data.fromDate)
+                    : `${formatDate(regularization.data.fromDate)} – ${formatDate(regularization.data.toDate)}`}
+                  {regularization.data.portion !== 'FULL_DAY' && ` (${regularization.data.portion === 'FIRST_HALF' ? 'first half' : 'second half'})`}
+                </dd>
+              </div>
+              <div className="col-span-2 min-w-0">
+                <dt className="text-xs text-muted-foreground">Reason</dt>
+                <dd className="break-words">{regularization.data.reason}</dd>
+              </div>
+            </dl>
+          )}
+          {compOff.data && (
+            <dl className="grid grid-cols-2 gap-2 rounded-xl bg-surface-2/60 px-3 py-2 text-sm">
+              <div>
+                <dt className="text-xs text-muted-foreground">Day worked</dt>
+                <dd>{formatDate(compOff.data.workDate)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">Comp-off credit</dt>
+                <dd className="tabular-nums">{compOff.data.days === 1 ? '1 day' : `${compOff.data.days} day`}</dd>
+              </div>
+              <div className="col-span-2 min-w-0">
+                <dt className="text-xs text-muted-foreground">Work done</dt>
+                <dd className="break-words">{compOff.data.reason}</dd>
+              </div>
+            </dl>
+          )}
+          {r.submissions.length > 0 && <details className="rounded-xl bg-surface-2 px-3 py-2 text-sm"><summary className="cursor-pointer font-medium">Submission history · {r.currentRound}</summary><ol className="mt-2 space-y-2">{r.submissions.map(s => <li key={s.roundNo}><span className="text-xs text-muted-foreground">Submission {s.roundNo}</span><p>{s.summary}</p></li>)}</ol></details>}
           <section className="space-y-2">
             <h3 className="text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase">Steps</h3>
             <ApprovalTrail request={r} />
           </section>
         </>
       )}
+      {asking === 'return' && <ReasonDialog title="Send back for correction?" description="Explain what needs to change. Existing decisions remain in the history." label="Required correction" confirm="Send back" required pending={sendBack.isPending} error={sendBack.error ? errorMessage(sendBack.error) : null} onConfirm={reason => sendBack.mutate({id,reason:reason??''})} onClose={() => setAsking(null)}/>}
+      {asking === 'resubmit' && r?.feature === 'LEAVE' && leave.data && <ResubmitLeaveForm record={leave.data} approvalId={id} onClose={() => setAsking(null)}/>}
+      {asking === 'resubmit' && r?.feature === 'OVERTIME' && overtime.data && <BenefitRequestForm kind="overtime" returned={overtime.data} onClose={() => setAsking(null)}/>}
+      {asking === 'resubmit' && r?.feature === 'LEAVE_ENCASHMENT' && encashment.data && <BenefitRequestForm kind="encashment" returned={encashment.data} onClose={() => setAsking(null)}/>}
+      {asking === 'resubmit' && r?.feature === 'PROBATION_REVIEW' && probation.data && <ProbationDrawer id={probation.data.id} returned onClose={() => setAsking(null)}/>}
+      {asking === 'resubmit' && r?.feature === 'SHIFT_CHANGE' && shiftChange.data && <ShiftChangeDialog returned={shiftChange.data} onClose={() => setAsking(null)}/>}
+      {asking === 'resubmit' && r?.feature === 'REGULARIZATION' && regularization.data && <RegularizationDialog returned={regularization.data} onClose={() => setAsking(null)}/>}
+      {asking === 'resubmit' && r?.feature === 'COMP_OFF' && compOff.data && <CompOffDialog returned={compOff.data} onClose={() => setAsking(null)}/>}
+      {asking === 'resubmit' && r?.feature === 'JOB_CHANGE' && jobChange.data && <ResubmitJobChangeDrawer change={jobChange.data} onClose={() => setAsking(null)}/>}
+      {asking === 'resubmit' && r?.feature === 'SEPARATION' && separation.data && <ResignationForm noticeMonths={separation.data.noticeMonths} returned={{ approvalRequestId: id, requestedLwd: separation.data.requestedLwd, reason: separation.data.reason, noticeMonths: separation.data.noticeMonths, filedOn: separation.data.filedOn }} close={() => setAsking(null)} saved={() => refresh()}/>}
+      {asking === 'resubmit' && r?.feature === 'FAMILY_NOMINEE_CHANGE' && profileChange.data && <RequestProfileChangeDrawer section={profileChange.data.section} returned={profileChange.data} onClose={() => setAsking(null)}/>}
       {asking === 'reject' && (
         <ReasonDialog
           title="Reject this request?"

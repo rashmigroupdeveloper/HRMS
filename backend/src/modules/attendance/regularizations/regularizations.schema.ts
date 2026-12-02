@@ -17,3 +17,4 @@ export const createRegularizationInput = z
   .refine((v) => v.portion === 'FULL_DAY' || v.fromDate.getTime() === v.toDate.getTime(), { message: 'A half day is for one day only', path: ['portion'] })
 
 export const regularizationIdInput = z.object({ id: idSchema })
+export const regularizationApprovalInput = z.object({ approvalRequestId: idSchema })

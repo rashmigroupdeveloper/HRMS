@@ -24,12 +24,13 @@ export function LeaveList({ rows, showEmployee = false, actions }: { rows: Appli
               <p className="truncate text-xs text-muted-foreground">
                 {a.reason}
                 {a.cancelRequest?.status === 'PENDING' && ' · asked to cancel'}
+                {a.cancelRequest?.status === 'SENT_BACK' && ' · cancellation needs correction'}
                 {step && ` · step ${step.stepNo} of ${step.of}: with ${step.approver?.name ?? step.who}`}
                 {held && <span className="text-warning-ink"> · held: {held}</span>}
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <Pill tone={LEAVE_STATUS[a.status].tone}>{LEAVE_STATUS[a.status].label}</Pill>
+              <Pill tone={LEAVE_STATUS[a.status].tone}>{a.approval?.status === 'SENT_BACK' ? 'Needs correction' : LEAVE_STATUS[a.status].label}</Pill>
               {actions?.(a)}
             </div>
           </li>

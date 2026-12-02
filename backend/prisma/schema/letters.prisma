@@ -4,6 +4,9 @@
 // offer (decided 2026-11-13). The document format of `body` is described in src/core/pdf/letter-pdf.ts.
 
 model LetterTemplate {
+  // Approved 2026-12-01: null is shared; a company-bound template cannot issue another company’s documents.
+  companyId Int? @map("company_id")
+  company Company? @relation(fields: [companyId], references: [id], onDelete: Restrict)
   probationReviews ProbationReview[]
   id               Int          @id @default(autoincrement())
   kind             LetterKind

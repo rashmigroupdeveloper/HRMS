@@ -7,6 +7,7 @@ import { useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
 import { cn } from '@/lib/utils'
 import { DepartmentHeadsTab } from './components/DepartmentHeadsTab'
+import { CompanyLogo } from '@/components/CompanyLogo'
 import { CompanyDetail, CompanyTile } from './components/CompanyDetail'
 import { lacksEmployerDetails, nextCodeOf } from './components/company-facts'
 import { MasterSection } from './components/MasterSection'
@@ -198,7 +199,7 @@ export function OrganizationPage() {
                 .join(' · '),
             })}
             item={(c) => ({
-              lead: <CompanyTile code={c.code} />,
+              lead: <CompanyLogo companyId={c.id} code={c.code} className="h-8" />,
               title: c.name,
               subtitle: [c.sapCompanyCode && `SAP ${c.sapCompanyCode}`, nextCodeOf(c) && `next ${nextCodeOf(c)}`, !c.isIndiaPayroll && 'Overseas']
                 .filter(Boolean)

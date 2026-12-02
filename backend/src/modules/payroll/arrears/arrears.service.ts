@@ -193,7 +193,7 @@ export async function workOutArrears(run: { id: number; kind: PayrollRunKind; co
     }
     // locked again after the month was approved (or locked after a settlement took the days): anyone's days may differ
     const relocked = lock.lockedAt !== null && month.run.computedAt !== null && lock.lockedAt > month.run.computedAt
-    const oldOf = new Map((await calculationRepository.listPaySources(id, tx)).map((s) => [s.employeeId, s]))
+    const oldOf = new Map((await calculationRepository.listHistoricalPaySources(id, tx)).map((s) => [s.employeeId, s]))
     // today's records of the month's people: a settlement run's leaver alone; a regular month without the leavers settled in it
     const settled = settlementMonth ? null : (settledIn.get(month.run.payMonth.getTime()) ?? new Set<number>())
     const nextOf = new Map(

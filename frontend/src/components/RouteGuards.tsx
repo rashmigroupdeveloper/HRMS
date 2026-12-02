@@ -26,6 +26,8 @@ export function RequireLogin() {
   // Another failure only when nobody is known yet - a failed background re-check stays on the last answer
   if (!me.data) return <FullPageMessage>{errorMessage(me.error)}</FullPageMessage>
   if (me.data.mustChangePassword && location.pathname !== '/change-password') return <Navigate to="/change-password" replace />
+  if (me.data.isFormerEmployee && !['/former-employee', '/change-password'].includes(location.pathname)) return <Navigate to="/former-employee" replace />
+  if (!me.data.isFormerEmployee && location.pathname === '/former-employee') return <Navigate to="/ess" replace />
   return <Outlet />
 }
 

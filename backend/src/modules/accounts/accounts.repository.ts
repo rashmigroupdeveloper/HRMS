@@ -6,7 +6,7 @@ import { createdBy, prisma, recordAuditEvent, updatedBy, type AccessLevel, type 
 export function findMasterIdentity(accountId: number, db: DbClient = prisma) {
   return db.userAccount.findUnique({
     where: { id: accountId },
-    select: { employeeId: true, disabledAt: true, employee: { select: { workEmail: true, status: true } } },
+    select: { employeeId: true, disabledAt: true, employee: { select: { workEmail: true, status: true, dateOfLeaving: true } } },
   })
 }
 

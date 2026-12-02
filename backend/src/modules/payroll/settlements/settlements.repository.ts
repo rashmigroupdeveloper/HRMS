@@ -66,3 +66,8 @@ export async function listFirstRunStarts(companyIds: number[], db: DbClient = pr
   const rows = await db.payrollRun.groupBy({ by: ['companyId'], where: { companyId: { in: companyIds }, kind: 'REGULAR' }, _min: { attendanceFrom: true } })
   return rows.flatMap((r) => (r._min.attendanceFrom ? [{ companyId: r.companyId, leftFrom: r._min.attendanceFrom }] : []))
 }
+
+// data access: status-only facts for one authorised exit subject/date. No amounts, banking or other employees.
+export function exitStatus(employeeId: number, leavingDate: Date, db: DbClient = prisma) {
+  return db.payrollSettlement.findUnique({ where: { employeeId_leavingDate: { employeeId, leavingDate } }, select: { payrollRunId: true, clearedAt: true, run: { select: { status: true, employees: { where: { employeeId }, select: { payments: { select: { status: true } } } } } } } })
+}

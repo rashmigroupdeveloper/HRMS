@@ -16,7 +16,8 @@ import * as balancesRepository from '../balances/balances.repository.js'
 import * as leaveService from '../leave.service.js'
 import * as typesService from '../types/types.service.js'
 import * as applicationsRepository from './applications.repository.js'
-import type { applyInput, cancelInput, listInput, previewInput, recountInput, recountsInput } from './applications.schema.js'
+import { applyInput } from './applications.schema.js'
+import type { cancelInput, listInput, previewInput, recountInput, recountsInput } from './applications.schema.js'
 
 // Leave applications (2026-11-22 - the old HRMS's lv.applications and its rules):
 // - The days are counted from the attendance plan: each working half is 0.5 (a half-day weekday such as RML's Saturday
@@ -102,7 +103,7 @@ async function holidayProblems(employeeId: number, type: Pick<typesService.Leave
 }
 
 // Every rule an application must meet (create and preview); the days it takes and the balance
-async function check(employeeId: number, v: Days) {
+async function check(employeeId: number, v: Days, exclude?: applicationsRepository.ApplicationRow) {
   const problems: Problem[] = []
   const person = await leaveService.findPerson(employeeId)
   if (!person) throw new ORPCError('NOT_FOUND', { message: 'No such employee' })
@@ -124,13 +125,14 @@ async function check(employeeId: number, v: Days) {
     problems.push({ code: 'CONFLICT', message: error instanceof Error ? error.message : 'A locked attendance month' })
   }
   // nothing twice on the same half: leave or a regularization / on-duty request, approved or waiting
-  const taken = await attendanceService.loadCovers([employeeId], v.fromDate, v.toDate, { pending: true })
+  const taken = await attendanceService.loadCovers([employeeId], v.fromDate, v.toDate, { pending: true, ...(exclude && { excludeLeaveId: exclude.id }) })
   const clash = halvesOfLeave(v).find(({ date, half }) => taken.get(`${employeeId}:${dayKey(date)}`)?.some((c) => c.half === half))
   if (clash) {
     const what = taken.get(`${employeeId}:${dayKey(clash.date)}`)!.find((c) => c.half === clash.half)!
     problems.push({ code: 'CONFLICT', message: `${dateText(clash.date)} already has ${what.status === 'LEAVE' ? `leave (${what.label})` : `a request (${what.label})`}` })
   }
   const balance = await balancesService.availableOf(employeeId, type)
+  if (balance && exclude?.leaveTypeId === type.id && exclude.status === 'PENDING') { balance.available += exclude.days.toNumber(); balance.pending -= exclude.days.toNumber() }
   if (balance && counted.days > balance.available && !counted.problem) {
     problems.push({ code: 'CONFLICT', message: `Not enough ${type.code}: ${balance.available} available${balance.pending ? ` (${balance.pending} waiting for approval)` : ''}, ${counted.days} asked` })
   }
@@ -260,7 +262,7 @@ export async function cancel(viewer: CurrentUser, { id, reason }: z.infer<typeof
     const assertNoCancelWaiting = async (record: applicationsRepository.ApplicationRow) => {
       if (!record.cancelApprovalRequestId) return
       const [current] = (await approvalsService.statusOf([record.cancelApprovalRequestId])).values()
-      if (current?.status === 'PENDING') throw new ORPCError('CONFLICT', { message: 'You already asked to cancel this leave - it is waiting for approval' })
+      if (current && ['PENDING', 'SENT_BACK'].includes(current.status)) throw new ORPCError('CONFLICT', { message: 'You already asked to cancel this leave - it is waiting for approval' })
     }
     await assertNoCancelWaiting(application)
     await assertNotLapsed(application)
@@ -366,7 +368,7 @@ export async function recount(viewer: CurrentUser, { id }: z.infer<typeof recoun
   if (application.status !== 'APPROVED') throw new ORPCError('CONFLICT', { message: 'Only an approved leave is counted again' })
   if (application.cancelApprovalRequestId) {
     const [cancelling] = (await approvalsService.statusOf([application.cancelApprovalRequestId])).values()
-    if (cancelling?.status === 'PENDING') throw new ORPCError('CONFLICT', { message: 'The employee asked to cancel this leave - decide that first' })
+    if (cancelling && ['PENDING', 'SENT_BACK'].includes(cancelling.status)) throw new ORPCError('CONFLICT', { message: 'The employee asked to cancel this leave - decide that first' })
   }
   await assertNotLapsed(application)
   await attendanceService.assertOpenDays(eachDay(application.fromDate, application.toDate))
@@ -419,8 +421,35 @@ async function recordOf(requestId: number, db?: DbClient) {
 
 approvalsService.registerFeature('LEAVE', {
   label: 'Leave',
+  revision: {
+    snapshot: async (requestId, tx) => {
+      const { record, isCancel } = await recordOf(requestId, tx)
+      return { leaveTypeId: record.leaveTypeId, fromDate: record.fromDate, toDate: record.toDate, fromSecondHalf: record.fromSecondHalf, toFirstHalf: record.toFirstHalf, days: record.days.toNumber(), reason: isCancel ? record.cancelReason : record.reason }
+    },
+    correct: async (requestId, viewer, correction, tx) => {
+      const { record, isCancel } = await recordOf(requestId, tx)
+      if (record.employeeId !== viewer.employeeId) throw new ORPCError('FORBIDDEN', { message: 'Only the employee can correct this leave' })
+      await applicationsRepository.lockEmployee(record.employeeId, tx)
+      if (isCancel) {
+        const reason = applyInput.shape.reason.parse(correction.reason)
+        if (record.status !== 'APPROVED') throw new ORPCError('CONFLICT', { message: 'The leave is no longer approved' })
+        await assertNotLapsed(record)
+        await attendanceService.assertOpenDays(eachDay(record.fromDate, record.toDate))
+        await applicationsRepository.update(record.id, { cancelReason: reason }, viewer.employeeId, tx)
+        return `Cancel ${describe(record.leaveType, { ...record, days: record.days.toNumber() })}`
+      }
+      const input = applyInput.parse(correction)
+      if (record.status !== 'PENDING') throw new ORPCError('CONFLICT', { message: 'This leave is no longer pending' })
+      const result = await check(record.employeeId, input, record)
+      const problem = result.problems[0]
+      if (problem) throw new ORPCError(problem.code, { message: problem.message })
+      await applicationsRepository.update(record.id, { ...input, leaveTypeId: input.leaveTypeId, days: result.days }, viewer.employeeId, tx)
+      return describe(result.type, { ...input, days: result.days })
+    },
+  },
   onApproved: async (requestId, actorId, tx) => {
     const { record, isCancel } = await recordOf(requestId, tx)
+    await applicationsRepository.lockEmployee(record.employeeId, tx)
     // a cancel whose year end passed while it waited: refused (nothing changes)
     if (isCancel) await assertNotLapsed(record)
     // a month locked meanwhile: the approval is refused (nothing changes)
@@ -442,7 +471,8 @@ approvalsService.registerFeature('LEAVE', {
     if (type.isPaid) {
       const sums = await balancesRepository.sumBalances([record.employeeId], undefined, tx)
       const balance = sums.find((s) => s.leaveTypeId === type.id)?.days ?? 0
-      if (balance < days) throw new ORPCError('CONFLICT', { message: `Not enough ${type.code} left: ${balance}, the leave takes ${days}` })
+      const pending = (await balancesRepository.sumPending([record.employeeId], tx)).find(s => s.leaveTypeId === type.id)?.days ?? 0
+      if (balance - pending + (record.status === 'PENDING' ? days : 0) < days) throw new ORPCError('CONFLICT', { message: `Not enough ${type.code} left: ${balance}, the leave takes ${days}` })
       await balancesRepository.addEntries([{ employeeId: record.employeeId, leaveTypeId: type.id, kind: 'TAKEN', days: -days, effectiveDate: record.fromDate, applicationId: record.id }], actorId, tx)
     }
     await applicationsRepository.update(record.id, { status: 'APPROVED' }, actorId, tx)
@@ -471,9 +501,9 @@ approvalsService.registerFeature('LEAVE', {
 // --- The leave on the attendance days (attendance asks for it - registered once, when this loads) ---
 
 // data access: attendance asks for the employees it works out / shows - it chose them
-attendanceService.registerLeaveCovers(async (employeeIds, from, to, { pending }) => {
+attendanceService.registerLeaveCovers(async (employeeIds, from, to, { pending, excludeLeaveId }) => {
   const rows = await applicationsRepository.listForEmployees(employeeIds, from, to, pending ? ['APPROVED', 'PENDING'] : ['APPROVED'])
-  return rows.flatMap((r) =>
+  return rows.filter(r => r.id !== excludeLeaveId).flatMap((r) =>
     halvesOfLeave(r)
       .filter(({ date }) => date >= from && date <= to)
       // (a holiday taken from a type only on its holiday dates makes the half a holiday - 2026-11-24)
@@ -547,7 +577,8 @@ function applicationSheet(rows: Awaited<ReturnType<typeof listMine>>) {
     {header:'Starts in second half',value:r=>r.fromSecondHalf?'Yes':'No'},
     {header:'Ends in first half',value:r=>r.toFirstHalf?'Yes':'No'},
     {header:'Days',value:r=>r.days},
-    {header:'Status',value:r=>r.status},
+    {header:'Status',value:r=>r.approval?.status === 'SENT_BACK' ? 'Needs correction' : r.status},
+    {header:'Cancellation approval',value:r=>r.cancelRequest?.status === 'SENT_BACK' ? 'Needs correction' : r.cancelRequest?.status},
     {header:'Reason',width:45,value:r=>r.reason},
     {header:'Requested at',dateTime:true,value:r=>r.createdAt},
     {header:'Cancellation reason',width:35,value:r=>r.cancelReason},

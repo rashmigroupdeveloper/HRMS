@@ -7,6 +7,10 @@
 
 // What a chain is for - one chain per kind (and, if HR wants, one per company that wins over the shared one)
 enum ApprovalKind {
+  TERMINATION
+  EXIT_CLEARANCE
+  OVERTIME
+  LEAVE_ENCASHMENT
   SEPARATION
   NOTICE_WAIVER
   PROBATION_REVIEW
@@ -37,6 +41,9 @@ enum ApprovalKind {
 
 // Which feature a request belongs to - the one that acts on the final decision
 enum ApprovalFeature {
+  EXIT_CLEARANCE
+  OVERTIME
+  LEAVE_ENCASHMENT
   SEPARATION
   PROBATION_REVIEW
   // modules/job-changes: a job and / or salary change of an employee
@@ -80,6 +87,7 @@ enum ApproverType {
 }
 
 enum ApprovalStatus {
+  SENT_BACK
   PENDING
   APPROVED
   REJECTED
@@ -91,6 +99,7 @@ enum ApprovalStatus {
 }
 
 enum ApprovalStepStatus {
+  SENT_BACK
   // not reached yet
   WAITING
   // waiting for its approver now
@@ -189,6 +198,9 @@ model ApprovalChainStep {
 // promotion with a hike follows both the job and the salary chain, merged) and where it stands. Its steps are a copy of
 // the chains made when it was raised, so editing a chain later never changes a request in flight.
 model ApprovalRequest {
+  exitClearance ExitClearance? @relation("ExitClearanceApproval")
+  overtimeEntry OvertimeEntry?
+  leaveEncashment LeaveEncashment?
   separationCase SeparationCase? @relation("SeparationApproval")
   separationWaiver SeparationCase? @relation("SeparationWaiver")
   probationReview ProbationReview?
@@ -201,6 +213,9 @@ model ApprovalRequest {
   companyId          Int?             @map("company_id")
   // who raised it (never one of its approvers)
   requestedById      Int              @map("requested_by_id")
+  // Resubmission starts a new chain; earlier decisions retain their submission number. Approved 2026-12-01.
+  currentRound       Int              @default(1) @map("current_round")
+  submissions        ApprovalSubmission[]
   status             ApprovalStatus   @default(PENDING)
   // one plain line shown in lists and e-mails - never confidential (no salary figures)
   summary            String
@@ -254,6 +269,7 @@ model ApprovalRequestStep {
   delegation ApprovalDelegation? @relation(fields: [delegationId], references: [id], onDelete: Restrict)
   id               Int                @id @default(autoincrement())
   requestId        Int                @map("request_id")
+  roundNo          Int                @default(1) @map("round_no")
   stepNo           Int                @map("step_no") @db.SmallInt
   approverType     ApproverType       @map("approver_type")
   // a ROLE step's role, and its name when the request was raised (the role may be renamed or deleted later)
@@ -297,7 +313,7 @@ model ApprovalRequestStep {
   request ApprovalRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
   role    Role?           @relation("RequestStepRole", fields: [roleId], references: [id], onDelete: SetNull)
 
-  @@unique([requestId, stepNo])
+  @@unique([requestId, roundNo, stepNo])
   @@index([dueAt])
   @@index([status])
   @@index([approverId])
@@ -328,4 +344,21 @@ model ApprovalDelegation {
   steps ApprovalRequestStep[]
   @@index([toEmployeeId, fromDate, toDate])
   @@map("approval_delegations")
+}
+
+// Immutable proposal captured before a return, and after each correction. Never returned by the generic approvals API:
+// encrypted proposals may include personal or salary details owned by the feature's existing access checks.
+model ApprovalSubmission {
+  id Int @id @default(autoincrement())
+  requestId Int @map("request_id")
+  roundNo Int @map("round_no")
+  summary String
+  snapshotEncrypted String @map("snapshot_encrypted")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById Int @map("created_by_id")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById Int @map("updated_by_id")
+  request ApprovalRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  @@unique([requestId, roundNo])
+  @@map("approval_submissions")
 }

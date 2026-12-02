@@ -1,7 +1,7 @@
 import { delegationsRouter } from './delegations/delegations.router.js'
 import { reportsRouter } from './reports/reports.router.js'
 import { accessProcedure, authedProcedure } from '#core/rpc/procedures'
-import { approvalIdInput, cancelApprovalInput, decideApprovalInput, exportApprovalsInput } from './approvals.schema.js'
+import { returnApprovalInput, resubmitApprovalInput, approvalIdInput, cancelApprovalInput, decideApprovalInput, exportApprovalsInput } from './approvals.schema.js'
 import * as approvalsService from './approvals.service.js'
 import { chainsRouter } from './chains/chains.router.js'
 
@@ -10,6 +10,8 @@ import { chainsRouter } from './chains/chains.router.js'
 // Approval chains Edit (covering the employee - in the service).
 export const approvalsRouter = {
   delegations: delegationsRouter,
+  sendBack: authedProcedure.input(returnApprovalInput).handler(({ input, context }) => approvalsService.sendBack(context.user, input)),
+  resubmit: authedProcedure.input(resubmitApprovalInput).handler(({ input, context }) => approvalsService.resubmit(context.user, input)),
   report: reportsRouter.list,
   export: authedProcedure.input(exportApprovalsInput).handler(({ input, context }) => approvalsService.exportApprovals(context.user, input)),
   listToDecide: authedProcedure.handler(({ context }) => approvalsService.listToDecide(context.user)),

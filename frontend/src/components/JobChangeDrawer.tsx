@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ban } from 'lucide-react'
+import { Ban, RotateCcw } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { ApprovalTrail } from '@/components/ApprovalTrail'
@@ -10,6 +10,7 @@ import { ReasonDialog } from '@/components/ReasonDialog'
 import { Button } from '@/components/ui/button'
 import { orpc } from '@/lib/orpc'
 import { errorMessage } from '@/lib/utils'
+import { ResubmitJobChangeDrawer } from '@/pages/pay-career/components/RequestChangeDrawer'
 
 // One job change in a side panel (the user, 2026-11-20): its details and its approval's steps; "Cancel the change" while
 // it waits for approval or for its day (the requester, or Employees: Edit for the employee). Used by the job changes list
@@ -20,6 +21,7 @@ export function JobChangeDrawer({ id, onClose }: { id: number; onClose: () => vo
   const approvalId = change.data?.approvalRequestId
   const approval = useQuery({ ...orpc.approvals.get.queryOptions({ input: { id: approvalId ?? 0 } }), enabled: !!approvalId, retry: false })
   const [cancelling, setCancelling] = useState(false)
+  const [correcting, setCorrecting] = useState(false)
   const cancel = useMutation(
     orpc.jobChanges.cancel.mutationOptions({
       onSuccess: () => {
@@ -31,6 +33,7 @@ export function JobChangeDrawer({ id, onClose }: { id: number; onClose: () => vo
     }),
   )
   const c = change.data
+  if (correcting && c) return <ResubmitJobChangeDrawer change={c} onClose={() => setCorrecting(false)} />
   return (
     <FormDrawer
       onClose={onClose}
@@ -52,11 +55,21 @@ export function JobChangeDrawer({ id, onClose }: { id: number; onClose: () => vo
               <Ban /> {c.status === 'PENDING' ? 'Withdraw request' : 'Stop this change'}
             </Button>
           )}
+          {c?.canCorrect && (
+            <Button variant="gold" onClick={() => setCorrecting(true)}>
+              <RotateCcw /> Correct &amp; resubmit
+            </Button>
+          )}
           <DrawerCancel>Close</DrawerCancel>
         </>
       }
     >
       <FormError error={change.error} />
+      {c?.approval?.status === 'SENT_BACK' && (
+        <p className="rounded-xl bg-warning/10 px-3 py-2 text-sm text-warning-ink">
+          Sent back for correction. Every approval step will restart after resubmission.
+        </p>
+      )}
       {c && <JobChangeDetails change={c} />}
       {approval.data && (
         <section className="space-y-2">

@@ -11,18 +11,34 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
 import { orpc } from '@/lib/orpc'
 import { cn, fromDateInput, toDateInput, todayDay } from '@/lib/utils'
+import { refreshAfterDecision } from '@/pages/approvals/components/request-kinds'
+import type { ShiftChange } from './labels'
 
 // Asking for a shift change on one day: another shift (or off), or a swap with a colleague. The manager approves, then
 // HR; only then does the roster change.
-export function ShiftChangeDialog({ initialDate, onClose, onSent }: { initialDate?: Date; onClose: () => void; onSent?: (message: string) => void }) {
+export function ShiftChangeDialog({
+  initialDate,
+  returned,
+  onClose,
+  onSent,
+}: {
+  initialDate?: Date
+  returned?: ShiftChange
+  onClose: () => void
+  onSent?: (message: string) => void
+}) {
   const queryClient = useQueryClient()
   const shifts = useQuery(orpc.attendance.shifts.list.queryOptions({ input: {} }))
-  const [startDate] = useState(() => toDateInput(initialDate && initialDate >= todayDay() ? initialDate : todayDay()))
+  const [startDate] = useState(() => toDateInput(returned ? returned.date : initialDate && initialDate >= todayDay() ? initialDate : todayDay()))
+  const [initialKind] = useState<'CHANGE' | 'SWAP'>(() => returned?.kind ?? 'CHANGE')
+  const [initialShift] = useState(() => (returned?.kind === 'CHANGE' ? (returned.requestedShift ? String(returned.requestedShift.id) : 'off') : ''))
+  const [initialColleague] = useState<PickedEmployee | null>(() => returned?.swapWith ?? null)
+  const [initialReason] = useState(() => returned?.reason ?? '')
   const [date, setDate] = useState(startDate)
-  const [kind, setKind] = useState<'CHANGE' | 'SWAP'>('CHANGE')
-  const [shift, setShift] = useState('')
-  const [colleague, setColleague] = useState<PickedEmployee | null>(null)
-  const [reason, setReason] = useState('')
+  const [kind, setKind] = useState<'CHANGE' | 'SWAP'>(initialKind)
+  const [shift, setShift] = useState(initialShift)
+  const [colleague, setColleague] = useState<PickedEmployee | null>(initialColleague)
+  const [reason, setReason] = useState(initialReason)
   const create = useMutation(
     orpc.attendance.shiftChanges.create.mutationOptions({
       onSuccess: () => {
@@ -32,13 +48,32 @@ export function ShiftChangeDialog({ initialDate, onClose, onSent }: { initialDat
       },
     }),
   )
-  const dirty = date !== startDate || kind !== 'CHANGE' || shift !== '' || !!colleague || !!reason.trim()
+  const resubmit = useMutation(
+    orpc.approvals.resubmit.mutationOptions({
+      onSuccess: () => {
+        refreshAfterDecision(queryClient)
+        onSent?.('Shift change corrected and resubmitted for approval.')
+        onClose()
+      },
+    }),
+  )
+  const pending = create.isPending || resubmit.isPending
+  const dirty =
+    date !== startDate ||
+    kind !== initialKind ||
+    shift !== initialShift ||
+    (colleague?.employeeCode ?? '') !== (initialColleague?.employeeCode ?? '') ||
+    reason !== initialReason
   const ready = !!date && reason.trim().length >= 3 && (kind === 'CHANGE' ? shift !== '' : !!colleague)
   return (
     <FormDialog onOpenChange={(open) => !open && onClose()} dirty={dirty} className="attendance-request-dialog max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-3xl sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Ask for a shift change</DialogTitle>
-          <DialogDescription>Your manager approves it, then HR. Your roster changes once both have approved.</DialogDescription>
+          <DialogTitle>{returned ? 'Correct & resubmit shift change' : 'Ask for a shift change'}</DialogTitle>
+          <DialogDescription>
+            {returned
+              ? 'Every approval step will restart. Earlier decisions remain in the history.'
+              : 'Your manager approves it, then HR. Your roster changes once both have approved.'}
+          </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-0.5 rounded-full bg-surface-2 p-0.5">
@@ -85,7 +120,7 @@ export function ShiftChangeDialog({ initialDate, onClose, onSent }: { initialDat
               <Label htmlFor="sc-colleague" className="text-xs text-muted-foreground">
                 Swap my shift that day with
               </Label>
-              <EmployeePicker id="sc-colleague" value={colleague?.employeeCode ?? ''} onChange={setColleague} placeholder="Type a colleague's name or code" />
+              <EmployeePicker id="sc-colleague" value={colleague?.employeeCode ?? ''} initial={initialColleague} onChange={setColleague} placeholder="Type a colleague's name or code" />
               <p className="text-xs text-muted-foreground">They are told; both days change once approved.</p>
             </div>
           )}
@@ -96,22 +131,24 @@ export function ShiftChangeDialog({ initialDate, onClose, onSent }: { initialDat
             <Textarea id="sc-reason" className="rounded-xl" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. covering for a colleague on leave" />
           </div>
         </div>
-        <FormError error={create.error} />
+        <FormError error={create.error ?? resubmit.error} />
         <DialogFooter>
           <DialogCancel />
           <Button
             variant="gold"
-            disabled={!ready || create.isPending}
-            onClick={() =>
-              create.mutate({
+            disabled={!ready || pending}
+            onClick={() => {
+              const payload = {
                 date: fromDateInput(date)!,
                 kind,
                 reason,
                 ...(kind === 'CHANGE' ? { requestedShiftId: shift === 'off' ? null : Number(shift) } : { swapWithCode: colleague!.employeeCode }),
-              })
-            }
+              }
+              if (returned) resubmit.mutate({ id: returned.approvalRequestId, correction: payload })
+              else create.mutate(payload)
+            }}
           >
-            {create.isPending ? 'Sending…' : 'Send request'}
+            {pending ? 'Sending…' : returned ? 'Resubmit for approval' : 'Send request'}
           </Button>
         </DialogFooter>
     </FormDialog>

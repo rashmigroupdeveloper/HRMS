@@ -1,3 +1,5 @@
+import { overtimeService } from '#modules/overtime'
+import { leaveBenefitsService } from '#modules/leave'
 import { writeReport } from '#core/excel/report'
 import { assertAccess } from '#core/auth/access'
 import { hasLevelAt, type Placement, SYSTEM_SCOPE, scopeOf } from '#core/auth/scope'
@@ -16,7 +18,7 @@ import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
 import * as jobChangesRepository from './job-changes.repository.js'
 import type { ChangeRow } from './job-changes.repository.js'
-import type { cancelJobChangeInput, createJobChangeInput, exportJobChangesInput, listJobChangesInput } from './job-changes.schema.js'
+import { createJobChangeInput, type cancelJobChangeInput, type exportJobChangesInput, type listJobChangesInput } from './job-changes.schema.js'
 
 // Job changes through approval (the user, 2026-11-20): HR asks for a promotion, transfer, redesignation, change of
 // manager... from a day on, with a reason. It goes through the approval chain(s) (modules/approvals - registered below),
@@ -101,13 +103,27 @@ function merged(base: JobDetails, r: Pick<ChangeRow, 'changedFields'> & Partial<
 
 // --- Ask ---
 
-export async function createJobChange(input: z.infer<typeof createJobChangeInput>, viewer: CurrentUser) {
+const CLEARABLE_JOB_FIELDS = [
+  'plantId',
+  'departmentId',
+  'workLocationId',
+  'designationId',
+  'gradeId',
+  'positionId',
+  'costCenterId',
+  'reportingManagerId',
+  'functionalManagerId',
+  'employmentType',
+  'workforceCategory',
+] as const
+
+async function prepareJobChange(input: z.infer<typeof createJobChangeInput>, viewer: CurrentUser, exceptId?: number) {
   const employee = await employeesService.getEmployeeFor(viewer, input.employeeCode)
   // for others only (the user, 2026-11-21): a change of one's own job or salary is asked for by someone who looks after them
   if (employee.id === viewer.employeeId) throw new ORPCError('FORBIDDEN', { message: 'You cannot ask for a change of your own job or salary - someone who looks after you asks for it' })
   if (employee.status === 'EXITED') throw new ORPCError('BAD_REQUEST', { message: `${employee.employeeCode} has left` })
 
-  const open = await jobChangesRepository.findOpen(employee.id)
+  const open = await jobChangesRepository.findOpen(employee.id, exceptId)
   if (open) {
     throw new ORPCError('CONFLICT', {
       message: `${employee.employeeCode} already has a job change ${open.status === 'PENDING' ? 'waiting for approval' : `approved for ${day(open.effectiveFrom)}`} - it must be decided, applied or cancelled first`,
@@ -179,29 +195,39 @@ export async function createJobChange(input: z.infer<typeof createJobChangeInput
   // never the figures - the summary shows in lists and e-mails
   const what = [...(toCompany !== null ? ['Company'] : []), ...changedFields.map((f) => FIELD_LABEL[f]), ...(salary ? ['Salary'] : [])].join(', ')
   const summary = `${KIND_LABEL[input.kind]} from ${day(input.effectiveFrom)}: ${what}`
+  return { employee, toCompany, next, changedFields, moves, target, salary, kinds, summary }
+}
+
+export async function createJobChange(input: z.infer<typeof createJobChangeInput>, viewer: CurrentUser) {
+  const prep = await prepareJobChange(input, viewer)
   const created = await prisma.$transaction(async (tx) => {
     const approval = await approvalsService.raiseRequest(
-      { feature: 'JOB_CHANGE', kinds, employeeId: employee.id, requestedById: viewer.employeeId, summary, target: moves ? target : null },
+      { feature: 'JOB_CHANGE', kinds: prep.kinds, employeeId: prep.employee.id, requestedById: viewer.employeeId, summary: prep.summary, target: prep.moves ? prep.target : null },
       tx,
     )
     const record = await jobChangesRepository.create(
       {
-        employeeId: employee.id,
+        employeeId: prep.employee.id,
         approvalRequestId: approval.id,
         effectiveFrom: input.effectiveFrom,
         kind: input.kind,
         reason: input.reason,
-        companyId: toCompany,
-        changedFields,
-        ...Object.fromEntries(changedFields.map((f) => [f, next[f]])),
+        companyId: prep.toCompany,
+        changedFields: prep.changedFields,
+        ...Object.fromEntries(prep.changedFields.map((f) => [f, prep.next[f]])),
       },
       viewer.employeeId,
       tx,
     )
-    if (salary) {
+    if (prep.toCompany !== null) {
+      await overtimeService.assertTransferReady(prep.employee.id, prep.employee.companyId, tx)
+      if (!input.leaveAllocations) throw new ORPCError('BAD_REQUEST', { message: 'Review and confirm the company-transfer leave balances first' })
+      await leaveBenefitsService.prepareTransfer(viewer, { jobChangeRequestId: record.id, employeeId: prep.employee.id, from: employeesService.placementOf(prep.employee), to: prep.target, effectiveDate: input.effectiveFrom, allocations: input.leaveAllocations }, tx)
+    }
+    if (prep.salary) {
       await jobChangesRepository.createSalary(
         record.id,
-        { annualCtc: salary.annualCtc, performancePayAnnual: salary.performancePayAnnual ?? null, currency: salary.currency, lines: salary.lines },
+        { annualCtc: prep.salary.annualCtc, performancePayAnnual: prep.salary.performancePayAnnual ?? null, currency: prep.salary.currency, lines: prep.salary.lines },
         viewer.employeeId,
         tx,
       )
@@ -244,6 +270,75 @@ approvalsService.registerFeature('JOB_CHANGE', {
   canView: (viewer, placement) => hasLevelAt(viewer, 'EMPLOYEES', placement, 'READ'),
   canCancel: (viewer, placement) => hasLevelAt(viewer, 'EMPLOYEES', placement, 'WRITE'),
   link: (employeeCode) => `/employees/${employeeCode}?tab=job`,
+  revision: {
+    snapshot: async (requestId, tx) => {
+      const r = await recordOf(requestId, tx)
+      return {
+        effectiveFrom: r.effectiveFrom,
+        kind: r.kind,
+        reason: r.reason,
+        companyId: r.companyId,
+        changedFields: r.changedFields,
+        ...(r.salary
+          ? {
+              salary: {
+                annualCtc: r.salary.annualCtc,
+                performancePayAnnual: r.salary.performancePayAnnual,
+                currency: r.salary.currency,
+                lines: r.salary.lines.map((l) => ({ salaryComponentId: l.salaryComponent.id, monthlyAmount: l.monthlyAmount })),
+              },
+            }
+          : {}),
+      }
+    },
+    correct: async (requestId, viewer, rawInput, tx) => {
+      const record = await recordOf(requestId, tx)
+      if (record.createdById !== viewer.employeeId) throw new ORPCError('FORBIDDEN', { message: 'Only the requester can correct and resubmit' })
+      if (record.status !== 'PENDING') throw new ORPCError('CONFLICT', { message: 'Only a pending job change can be corrected' })
+      const parsed = createJobChangeInput.parse(rawInput)
+      if (parsed.employeeCode !== record.employee.employeeCode) throw new ORPCError('BAD_REQUEST', { message: 'Withdraw this request to ask for a different employee' })
+      const prep = await prepareJobChange(parsed, viewer, record.id)
+      const resetFields = Object.fromEntries(CLEARABLE_JOB_FIELDS.map((f) => [f, prep.changedFields.includes(f) ? prep.next[f] : null]))
+      await jobChangesRepository.update(
+        record.id,
+        {
+          effectiveFrom: parsed.effectiveFrom,
+          kind: parsed.kind,
+          reason: parsed.reason,
+          companyId: prep.toCompany,
+          changedFields: prep.changedFields,
+          ...resetFields,
+        },
+        viewer.employeeId,
+        tx,
+      )
+      await leaveBenefitsService.clearTransfer(record.id, tx)
+      if (prep.toCompany !== null) {
+        await overtimeService.assertTransferReady(prep.employee.id, prep.employee.companyId, tx)
+        if (!parsed.leaveAllocations) throw new ORPCError('BAD_REQUEST', { message: 'Review and confirm the company-transfer leave balances first' })
+        await leaveBenefitsService.prepareTransfer(
+          viewer,
+          { jobChangeRequestId: record.id, employeeId: prep.employee.id, from: employeesService.placementOf(prep.employee), to: prep.target, effectiveDate: parsed.effectiveFrom, allocations: parsed.leaveAllocations },
+          tx,
+        )
+      }
+      if (prep.salary) {
+        await jobChangesRepository.replaceSalary(
+          record.id,
+          { annualCtc: prep.salary.annualCtc, performancePayAnnual: prep.salary.performancePayAnnual ?? null, currency: prep.salary.currency, lines: prep.salary.lines },
+          viewer.employeeId,
+          tx,
+        )
+      } else {
+        await jobChangesRepository.deleteSalary(record.id, tx)
+      }
+      return {
+        summary: prep.summary,
+        kinds: prep.kinds,
+        target: prep.moves ? prep.target : { companyId: null, plantId: null, departmentId: null },
+      }
+    },
+  },
 })
 
 // --- Apply (on its day) ---
@@ -268,6 +363,10 @@ export async function applyNow(id: number, actorId: ActorId) {
         const next = merged(now.details, record)
         const toCompany = record.companyId !== null && record.companyId !== now.companyId ? record.companyId : null
         await jobHistoryService.checkJobChange(record.employeeId, toCompany ?? now.companyId, toCompany !== null ? { ...now.details, plantId: 0, departmentId: 0, costCenterId: null } : now.details, next, tx)
+        if (toCompany !== null) {
+          await overtimeService.assertTransferReady(record.employeeId, now.companyId, tx)
+          await leaveBenefitsService.applyTransfer(record.id, actorId, tx)
+        }
         const result = await jobHistoryService.applyJobChange(
           record.employeeId,
           { details: next, companyId: toCompany, effectiveFrom: record.effectiveFrom, kind: record.kind, note: record.reason, jobChangeRequestId: record.id },
@@ -431,7 +530,7 @@ async function salaryOf(viewer: CurrentUser, record: ChangeRow) {
 
 export async function getJobChange(viewer: CurrentUser, id: number) {
   const record = await getVisible(viewer, id)
-  const person = await employeesService.lookupPeople([record.createdById, record.appliedById, record.cancelledById])
+  const person = await employeesService.lookupPeople([record.createdById, record.appliedById, record.cancelledById, record.reportingManagerId, record.functionalManagerId])
   const approval = (await approvalsService.statusOf([record.approvalRequestId])).get(record.approvalRequestId) ?? null
   const mayChange = hasLevelAt(viewer, 'EMPLOYEES', placementOf(record), 'WRITE')
   return {
@@ -445,6 +544,21 @@ export async function getJobChange(viewer: CurrentUser, id: number) {
     statusLabel: STATUS_LABEL[record.status],
     changes: await changesOf(record),
     ...(await salaryOf(viewer, record)),
+    draft: {
+      companyId: record.companyId,
+      changedFields: record.changedFields,
+      plantId: record.plantId,
+      departmentId: record.departmentId,
+      workLocationId: record.workLocationId,
+      designationId: record.designationId,
+      gradeId: record.gradeId,
+      positionId: record.positionId,
+      costCenterId: record.costCenterId,
+      reportingManager: person(record.reportingManagerId),
+      functionalManager: person(record.functionalManagerId),
+      employmentType: record.employmentType,
+      workforceCategory: record.workforceCategory,
+    },
     applyError: record.applyError,
     appliedAt: record.appliedAt,
     appliedBy: person(record.appliedById),
@@ -455,6 +569,7 @@ export async function getJobChange(viewer: CurrentUser, id: number) {
     requestedBy: person(record.createdById),
     approvalRequestId: record.approvalRequestId,
     approval,
+    canCorrect: approval?.status === 'SENT_BACK' && record.status === 'PENDING' && record.createdById === viewer.employeeId,
     canCancel: (record.status === 'PENDING' && (mayChange || record.createdById === viewer.employeeId)) || (record.status === 'APPROVED' && mayChange),
   }
 }

@@ -1,6 +1,8 @@
 import { prisma, type DbClient, type Prisma, createdBy, updatedBy, type ActorId, type NewRow } from '#core/db/prisma'
 
 const companySelect = {
+  logoStorageKey: true,
+  updatedAt: true,
   id: true,
   code: true,
   name: true,
@@ -51,4 +53,9 @@ export async function takeNextEmployeeNumber(id: number, actorId: ActorId, db: D
 
 export function update(id: number, data: Prisma.CompanyUpdateInput, actorId: ActorId, db: DbClient = prisma) {
   return db.company.update({ where: { id }, data: { ...data, ...updatedBy(actorId) }, select: companySelect })
+}
+
+// Compare-and-swap avoids silently overwriting a logo selected by another editor.
+export function updateLogo(id: number, expectedUpdatedAt: Date, logoStorageKey: string | null, actorId: ActorId, db: DbClient = prisma) {
+  return db.company.updateMany({ where: { id, updatedAt: expectedUpdatedAt }, data: { logoStorageKey, ...updatedBy(actorId) } })
 }

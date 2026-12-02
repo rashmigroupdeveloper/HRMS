@@ -31,27 +31,30 @@ export function LetterheadImages({
   canChange,
   onPick,
   optional = false,
+  companyHeader = false,
 }: {
   templateId: number | null
   imageIds: ImageIds
   canChange: boolean
-  onPick?: (field: Field, imageId: number) => void
+  onPick?: (field: Field, imageId: number | null) => void
   // a payslip: none of the images is needed (payroll stage 6)
   optional?: boolean
+  companyHeader?: boolean
 }) {
-  const ready = imageIds.header !== null && imageIds.footer !== null && imageIds.signature !== null
+  const ready = (imageIds.header !== null || companyHeader) && imageIds.footer !== null && imageIds.signature !== null
   return (
     <div className="space-y-3">
       <p className="text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase">Letterhead</p>
       {optional ? (
-        <p className="rounded-xl bg-surface-2/60 px-3 py-2 text-xs">A payslip needs no letterhead. A header image (logo, company name) or footer image is printed when there is one; the stamp is not used.</p>
+        <p className="rounded-xl bg-surface-2/60 px-3 py-2 text-xs">Uses the company logo, name and address by default. A custom header overrides them. The stamp is not used.</p>
       ) : !ready && (
         <p className="rounded-xl bg-gold-soft px-3 py-2 text-xs">
           {templateId === null
             ? 'Choose images uploaded before, or create the template first and then upload new ones.'
-            : 'Offers can be sent with this template once all three images are there.'}
+            : 'Letters need a header (custom or company logo), footer and stamp + signature.'}
         </p>
       )}
+      {!optional && <p className="text-xs text-muted-foreground">Without a custom header, the company logo, name and address are used.</p>}
       {PARTS.map((p) => (
         <LetterheadImage key={p.part} templateId={templateId} imageId={imageIds[p.field]} canChange={canChange} onPick={onPick} {...p} />
       ))}
@@ -70,7 +73,7 @@ function LetterheadImage({
   label,
   hint,
   height,
-}: (typeof PARTS)[number] & { templateId: number | null; imageId: number | null; canChange: boolean; onPick?: (field: Field, imageId: number) => void }) {
+}: (typeof PARTS)[number] & { templateId: number | null; imageId: number | null; canChange: boolean; onPick?: (field: Field, imageId: number | null) => void }) {
   const queryClient = useQueryClient()
   const url = useLetterheadImage(imageId)
   const [choosing, setChoosing] = useState(false)
@@ -79,7 +82,7 @@ function LetterheadImage({
   const setImage = useMutation(orpc.letterTemplates.setImage.mutationOptions({ onSuccess: () => { setChoosing(false); void refresh() } }))
   const inputId = `template-image-${part}`
 
-  function pick(picked: number) {
+  function pick(picked: number | null) {
     if (templateId === null) {
       onPick?.(field, picked)
       setChoosing(false)
@@ -118,14 +121,15 @@ function LetterheadImage({
       </div>
       <div className={cn('flex items-center justify-center overflow-hidden rounded-xl border border-dashed bg-white p-1', height)} title={hint}>
         {imageId === null ? (
-          <span className="text-xs text-muted-foreground">None yet</span>
+          <span className="text-xs text-muted-foreground">{part === 'HEADER' ? 'Company default' : 'None yet'}</span>
         ) : url ? (
           <img src={url} alt={label} className="max-h-full max-w-full object-contain" />
         ) : (
           <Skeleton role="status" aria-label={`Loading the ${label.toLowerCase()}`} className="size-full rounded-lg" />
         )}
       </div>
-      <FormError error={upload.error} />
+      {canChange && imageId !== null && <Button variant="ghost" size="sm" className="max-sm:h-9" disabled={setImage.isPending || upload.isPending} onClick={() => pick(null)}>{part === 'HEADER' ? 'Use company default' : 'Remove image'}</Button>}
+      <FormError error={upload.error ?? setImage.error} />
       {choosing && (
         <ImagePicker
           part={part}
@@ -156,7 +160,7 @@ function ImagePicker({
   currentId: number | null
   pending: boolean
   error: unknown
-  onPick: (imageId: number) => void
+  onPick: (imageId: number | null) => void
   onClose: () => void
 }) {
   const images = useQuery(orpc.letterTemplates.images.queryOptions({ input: { part } }))

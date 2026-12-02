@@ -3,7 +3,7 @@ import { idSchema } from '#shared/schemas/common.schema'
 import { z } from 'zod'
 
 // Letters HR issues to an employee (2026-11-16). The appointment letter is also issued automatically on the joining
-// day; experience and relieving letters by HR for now (later after the resignation module's approvals).
+// day; experience/relieving letters for a lifecycle case require HR closure and the approved LWD.
 export const EMPLOYEE_LETTER_KINDS = ['APPOINTMENT_LETTER', 'CONFIRMATION_LETTER', 'EXPERIENCE_LETTER', 'RELIEVING_LETTER', 'SALARY_CERTIFICATE'] as const
 export type EmployeeLetterKind = (typeof EMPLOYEE_LETTER_KINDS)[number]
 

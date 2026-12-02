@@ -69,8 +69,15 @@ const IDS_MODELS = new Set(['EmployeeIdentityDocument', 'EmployeeBankAccount', '
 
 // Which access a model's values (or one field's) need, besides Change history (the employee areas split 2026-11-16)
 function neededAccess(model: string | null, field: string): AccessArea | null {
+  if ((model === 'OvertimeEntry' || model === 'LeaveEncashment') && (field === 'amount' || field === 'currency')) return 'SALARY'
+  if (model === 'OvertimeEntry' || model === 'OvertimePolicy') return 'OVERTIME'
+  if (model === 'LeaveEncashment' || model === 'LeaveEncashmentPolicy') return 'LEAVE_ENCASHMENT'
+  if (model === 'CompanyTransferLeave' || model === 'CompanyTransferLeaveLine') return 'LEAVE'
   if (model === 'ApprovalDelegation') return 'APPROVAL_CHAINS'
   if (model === 'SeparationCase' || model === 'CompanyExitPolicy' || model === 'ExitClearanceRule') return 'EXIT_MANAGEMENT'
+  if (model === 'ExitInterview' || model === 'ExitInterviewQuestion') return 'EXIT_INTERVIEWS'
+  if (model === 'Asset' || model === 'AssetCategory' || model === 'AssetAssignment' || model === 'AssetMaintenance') return 'ASSETS'
+  if (model === 'ExitAssetResolution') return 'EXIT_CLEARANCE'
   if (model === 'ExitClearance') return 'EXIT_CLEARANCE'
   if (model === 'ProbationReviewSalaryLine' || (model === 'ProbationReview' && ['annualCtc', 'performancePayAnnual', 'currency'].includes(field))) return 'SALARY'
   if (model === 'ProbationReview') return 'PROBATION_REVIEWS'
@@ -161,7 +168,8 @@ export async function listChangeHistory(viewer: CurrentUser, input: z.infer<type
           .filter(([field]) => !(field === 'accountId' && row.employeeId !== null))
           .map(([field, [before, after]]) => {
           const access = neededAccess(row.model, field)
-          const hide = access !== null && !seesArea(access)
+          const ownerArea = row.model === 'OvertimeEntry' ? 'OVERTIME' : row.model === 'LeaveEncashment' ? 'LEAVE_ENCASHMENT' : row.model === 'ProbationReview' || row.model === 'ProbationReviewSalaryLine' ? 'PROBATION_REVIEWS' : null
+          const hide = row.model === 'ExitInterview' || row.model === 'ExitAssetResolution' || (access !== null && !seesArea(access)) || (ownerArea !== null && !seesArea(ownerArea))
           const show = (value: unknown) => (hide && value !== null ? HIDDEN : named(field, value, names, person))
           return { field, label: fieldLabel(field), before: show(before), after: show(after) }
         }),

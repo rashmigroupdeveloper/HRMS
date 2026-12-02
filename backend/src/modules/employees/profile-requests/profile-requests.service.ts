@@ -248,7 +248,7 @@ function assertFamilyRules(maritalStatus: MaritalStatus | null, members: StoredF
 function normalizeProposedFamily(
   maritalStatus: MaritalStatus | null,
   inputMembers: NonNullable<SubmitInput['familyMembers']>,
-  savedMembers: LiveProfileState['familyMembers'],
+  savedMembers: readonly { name: string; aadhaarEncrypted?: string | null; aadhaarLast4?: string | null }[],
 ): StoredFamilySnapshot {
   const familyMembers: StoredFamilyMember[] = inputMembers.map(({ aadhaar, aadhaarLast4, ...rest }) => {
     const parsed = parseOrBadRequest(familyMemberSchema, { ...rest, aadhaar })
@@ -549,7 +549,8 @@ async function decorate(rows: ProfileChangeRequestRow[], viewer: CurrentUser) {
       approvalStatus: r.approvalRequest.status,
       cancelReason: r.approvalRequest.cancelReason,
       approval,
-      canWithdraw: own && inSelfService(viewer) && r.closedAt === null && r.approvalRequest.status === 'PENDING',
+      canWithdraw: own && inSelfService(viewer) && r.closedAt === null && (r.approvalRequest.status === 'PENDING' || r.approvalRequest.status === 'SENT_BACK'),
+      canCorrect: own && inSelfService(viewer) && r.closedAt === null && r.approvalRequest.status === 'SENT_BACK',
       employee: {
         employeeCode: r.employee.employeeCode,
         name: fullName(r.employee),
@@ -562,8 +563,10 @@ async function decorate(rows: ProfileChangeRequestRow[], viewer: CurrentUser) {
         ...base,
         familyDiff: null,
         nomineeDiff: null,
+        draftProposed: null,
       }
     }
+    const showDraft = own && inSelfService(viewer) && r.closedAt === null && approval?.status === 'SENT_BACK'
     if (r.section === 'FAMILY') {
       const before = decryptJson<StoredFamilySnapshot>(r.beforeSnapshotEncrypted)
       const proposed = decryptJson<StoredFamilySnapshot>(r.proposedSnapshotEncrypted)
@@ -575,6 +578,16 @@ async function decorate(rows: ProfileChangeRequestRow[], viewer: CurrentUser) {
           proposedCount: proposed.familyMembers.length,
         },
         nomineeDiff: null,
+        draftProposed: showDraft
+          ? {
+              familyMembers: proposed.familyMembers.map(({ aadhaarEncrypted: _a, dateOfBirth, ...m }) => ({
+                ...m,
+                ...(dateOfBirth ? { dateOfBirth: toUtcDate(dateOfBirth) } : {}),
+              })),
+              nominees: [] as StoredNominee[],
+              gratuity: undefined,
+            }
+          : null,
       }
     }
     const before = decryptJson<StoredNomineesSnapshot>(r.beforeSnapshotEncrypted)
@@ -587,6 +600,23 @@ async function decorate(rows: ProfileChangeRequestRow[], viewer: CurrentUser) {
         beforeCount: before.nominees.length,
         proposedCount: proposed.nominees.length,
       },
+      draftProposed: showDraft
+        ? {
+            familyMembers: [] as Omit<StoredFamilyMember, 'aadhaarEncrypted'>[],
+            nominees: proposed.nominees.map(({ dateOfBirth, ...n }) => ({
+              ...n,
+              ...(dateOfBirth ? { dateOfBirth: toUtcDate(dateOfBirth) } : {}),
+            })),
+            gratuity: proposed.gratuity
+              ? {
+                  ...proposed.gratuity,
+                  ...(proposed.gratuity.gratuityHusbandExcludedOn
+                    ? { gratuityHusbandExcludedOn: toUtcDate(proposed.gratuity.gratuityHusbandExcludedOn) }
+                    : {}),
+                }
+              : undefined,
+          }
+        : null,
     }
   })
 }
@@ -644,6 +674,42 @@ export async function list(viewer: CurrentUser, input: z.infer<typeof listProfil
   }
 }
 
+function prepareProfileProposal(state: LiveProfileState, input: SubmitInput, priorProposedEncrypted?: string) {
+  let beforeEncrypted: string
+  let beforeHash: string
+  let proposedEncrypted: string
+  let summary: string
+  const cleanReason = input.reason.trim().replace(/\s+/g, ' ')
+  const shortReason = cleanReason.length > 140 ? `${cleanReason.slice(0, 137)}…` : cleanReason
+
+  if (input.section === 'FAMILY') {
+    const before = buildFamilyBefore(state)
+    const priorMembers = priorProposedEncrypted ? decryptJson<StoredFamilySnapshot>(priorProposedEncrypted).familyMembers : []
+    const proposed = normalizeProposedFamily(state.maritalStatus, input.familyMembers ?? [], [...state.familyMembers, ...priorMembers])
+    beforeHash = hashOf(familyComparePayload(before))
+    const proposedHash = hashOf(familyComparePayload(proposed))
+    if (beforeHash === proposedHash) {
+      throw new ORPCError('BAD_REQUEST', { message: 'No changes detected from your saved family details' })
+    }
+    beforeEncrypted = encryptJson(before)
+    proposedEncrypted = encryptJson(proposed)
+    summary = `Family details update (${before.familyMembers.length} -> ${proposed.familyMembers.length} members) · ${shortReason}`
+  } else {
+    const before = buildNomineesBefore(state)
+    const proposed = normalizeProposedNominees(state, input)
+    beforeHash = hashOf(nomineesComparePayload(before))
+    const proposedHash = hashOf(nomineesComparePayload(proposed))
+    if (beforeHash === proposedHash) {
+      throw new ORPCError('BAD_REQUEST', { message: 'No changes detected from your saved nominees or Form F answers' })
+    }
+    beforeEncrypted = encryptJson(before)
+    proposedEncrypted = encryptJson(proposed)
+    const schemes = [...new Set(proposed.nominees.map((n) => NOMINEE_SCHEME_LABEL[n.scheme]))].join(', ') || 'None'
+    summary = `Nominees & Form F update (${schemes}) · ${shortReason}`
+  }
+  return { cleanReason, beforeEncrypted, beforeHash, proposedEncrypted, summary }
+}
+
 export async function submit(viewer: CurrentUser, input: SubmitInput) {
   ensureFeatureRegistered()
   assertSelfService(viewer)
@@ -662,37 +728,7 @@ export async function submit(viewer: CurrentUser, input: SubmitInput) {
         })
       }
 
-      let beforeEncrypted: string
-      let beforeHash: string
-      let proposedEncrypted: string
-      let summary: string
-      const cleanReason = input.reason.trim().replace(/\s+/g, ' ')
-      const shortReason = cleanReason.length > 140 ? `${cleanReason.slice(0, 137)}…` : cleanReason
-
-      if (input.section === 'FAMILY') {
-        const before = buildFamilyBefore(state)
-        const proposed = normalizeProposedFamily(state.maritalStatus, input.familyMembers ?? [], state.familyMembers)
-        beforeHash = hashOf(familyComparePayload(before))
-        const proposedHash = hashOf(familyComparePayload(proposed))
-        if (beforeHash === proposedHash) {
-          throw new ORPCError('BAD_REQUEST', { message: 'No changes detected from your saved family details' })
-        }
-        beforeEncrypted = encryptJson(before)
-        proposedEncrypted = encryptJson(proposed)
-        summary = `Family details update (${before.familyMembers.length} -> ${proposed.familyMembers.length} members) · ${shortReason}`
-      } else {
-        const before = buildNomineesBefore(state)
-        const proposed = normalizeProposedNominees(state, input)
-        beforeHash = hashOf(nomineesComparePayload(before))
-        const proposedHash = hashOf(nomineesComparePayload(proposed))
-        if (beforeHash === proposedHash) {
-          throw new ORPCError('BAD_REQUEST', { message: 'No changes detected from your saved nominees or Form F answers' })
-        }
-        beforeEncrypted = encryptJson(before)
-        proposedEncrypted = encryptJson(proposed)
-        const schemes = [...new Set(proposed.nominees.map((n) => NOMINEE_SCHEME_LABEL[n.scheme]))].join(', ') || 'None'
-        summary = `Nominees & Form F update (${schemes}) · ${shortReason}`
-      }
+      const { cleanReason, beforeEncrypted, beforeHash, proposedEncrypted, summary } = prepareProfileProposal(state, input)
 
       const approval = await approvalsService.raiseRequest(
         {
@@ -736,7 +772,7 @@ export async function withdraw(viewer: CurrentUser, id: number) {
   assertSelfService(viewer)
   const row = await repository.findById(id)
   if (!row || row.employeeId !== viewer.employeeId) throw missing()
-  if (row.closedAt !== null || row.approvalRequest.status !== 'PENDING') {
+  if (row.closedAt !== null || (row.approvalRequest.status !== 'PENDING' && row.approvalRequest.status !== 'SENT_BACK')) {
     throw new ORPCError('CONFLICT', { message: 'Only a pending change request can be withdrawn' })
   }
   await approvalsService.cancel(viewer, { id: row.approvalRequestId, reason: 'Withdrawn by employee' })
@@ -843,5 +879,44 @@ export function ensureFeatureRegistered() {
     canView: (viewer, placement) => hasLevelAt(viewer, 'EMPLOYEES', placement, 'READ') && hasLevelAt(viewer, 'EMPLOYEE_PERSONAL_DETAILS', placement, 'READ'),
     canCancel: (viewer, placement) => hasLevelAt(viewer, 'EMPLOYEES', placement, 'READ') && hasLevelAt(viewer, 'EMPLOYEE_PERSONAL_DETAILS', placement, 'WRITE'),
     link: (employeeCode) => `/manage/employees/${employeeCode}?tab=family`,
+    revision: {
+      snapshot: async (approvalRequestId, tx) => {
+        const row = (await repository.findByApproval(approvalRequestId, tx))!
+        if (row.section === ('FAMILY' satisfies ProfileChangeSection)) {
+          const proposed = decryptJson<StoredFamilySnapshot>(row.proposedSnapshotEncrypted)
+          return {
+            section: row.section,
+            reason: row.reason,
+            beforeHash: row.beforeHash,
+            // never store raw/encrypted Aadhaar in approval submission history
+            proposed: { maritalStatus: proposed.maritalStatus, familyMembers: proposed.familyMembers.map(({ aadhaarEncrypted: _a, ...rest }) => rest) },
+          }
+        }
+        return {
+          section: row.section,
+          reason: row.reason,
+          beforeHash: row.beforeHash,
+          proposed: decryptJson<StoredNomineesSnapshot>(row.proposedSnapshotEncrypted),
+        }
+      },
+      correct: async (approvalRequestId, viewer, input, tx) => {
+        const row = await repository.findByApproval(approvalRequestId, tx)
+        if (!row || row.employeeId !== viewer.employeeId) throw new ORPCError('FORBIDDEN')
+        if (row.closedAt !== null) throw new ORPCError('CONFLICT', { message: 'This profile change request is already closed' })
+        const parsed = submitProfileChangeInput.parse(input)
+        if (parsed.section !== row.section) throw new ORPCError('BAD_REQUEST', { message: 'Withdraw this request to change a different profile section' })
+        const state = await repository.findLiveState(viewer.employeeId, tx)
+        if (!state) throw missing()
+        if (state.status === 'EXITED') throw new ORPCError('CONFLICT', { message: 'Exited employees cannot submit profile change requests' })
+        const { cleanReason, beforeEncrypted, beforeHash, proposedEncrypted, summary } = prepareProfileProposal(state, parsed, row.proposedSnapshotEncrypted)
+        await repository.updateRequest(
+          row.id,
+          { reason: cleanReason, beforeSnapshotEncrypted: beforeEncrypted, beforeHash, proposedSnapshotEncrypted: proposedEncrypted },
+          viewer.employeeId,
+          tx,
+        )
+        return summary
+      },
+    },
   })
 }

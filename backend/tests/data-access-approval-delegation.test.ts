@@ -6,7 +6,7 @@ import { separationsService } from '#modules/separations'
 import * as delegations from '../src/modules/approvals/delegations/delegations.service.js'
 import * as chains from '../src/modules/approvals/chains/chains.service.js'
 import { createCompany, createEmployee, createPlant } from './helpers/organization.js'
-import { giveLogin } from './helpers/approvals.js'
+import { createRole, giveLogin } from './helpers/approvals.js'
 import { row, userWith } from './helpers/users.js'
 import { today } from '#shared/utils/dates'
 let companyId:number,otherCompany:number,plantId:number
@@ -17,7 +17,8 @@ beforeAll(async()=>{
  companyId=(await createCompany()).id;otherCompany=(await createCompany()).id;plantId=(await createPlant(companyId)).id
  owner=await createEmployee({companyId,plantId});target=await createEmployee({companyId,plantId});third=await createEmployee({companyId,plantId})
  for(const e of [owner,target,third])await giveLogin(e.id,[])
- await prisma.approvalChain.create({data:{kind:'SEPARATION',companyId,...by,steps:{create:{stepNo:1,approverType:'REPORTING_MANAGER',allowDelegation:true,...by}}},select:{id:true}})
+ const hrRole=await createRole({EXIT_MANAGEMENT:'WRITE'})
+ await prisma.approvalChain.create({data:{kind:'SEPARATION',companyId,...by,steps:{create:[{stepNo:1,approverType:'REPORTING_MANAGER',allowDelegation:true,...by},{stepNo:2,approverType:'HOD',...by},{stepNo:3,approverType:'ROLE',roleId:hrRole.id,...by}]}},select:{id:true}})
 })
 afterAll(()=>prisma.$disconnect())
 const own=()=>userWith(owner,[]),delegate=()=>userWith(target,[])
@@ -93,6 +94,6 @@ it('serializes revocation and decision without reopening or overwriting the appr
  const authority=await schedule(),request=await pending()
  const [decision]=await Promise.allSettled([approvalsService.decide(delegate(),{id:request,approve:true}),delegations.revoke(own(),authority.id)])
  const state=await approvalsService.getRequest(own(),request)
- if(decision.status==='fulfilled'){expect(state.status).toBe('APPROVED');expect(state.steps[0]?.delegatedFrom?.employeeCode).toBe(owner.employeeCode)}
+ if(decision.status==='fulfilled'){expect(state.status).toBe('PENDING');expect(state.steps[0]?.status).toBe('APPROVED');expect(state.steps[0]?.delegatedFrom?.employeeCode).toBe(owner.employeeCode)}
  else{expect(state.status).toBe('PENDING');expect(state.canDecide).toBe(true);await approvalsService.decide(own(),{id:request,approve:false,comment:'Synthetic cleanup rejection'})}
 })

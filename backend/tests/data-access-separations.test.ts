@@ -10,8 +10,10 @@ import { row, userWith } from './helpers/users.js'
 import { today } from '#shared/utils/dates'
 import type { CurrentUser } from '#core/rpc/procedures'
 let companyA:number,companyB:number,plantA:number,plantB:number,roleId:number
-let a:Awaited<ReturnType<typeof createEmployee>>,b:typeof a,hr:CurrentUser,other:CurrentUser,readOnly:CurrentUser
+let a:Awaited<ReturnType<typeof createEmployee>>,b:typeof a,hr:CurrentUser,other:CurrentUser,readOnly:CurrentUser,managerActor:CurrentUser,hodActor:CurrentUser
 const by={createdById:0,updatedById:0}
+async function makeChain(companyId:number){await prisma.approvalChain.create({data:{kind:'SEPARATION',companyId,...by,steps:{create:[{stepNo:1,approverType:'REPORTING_MANAGER',...by},{stepNo:2,approverType:'HOD',...by},{stepNo:3,approverType:'ROLE',roleId,...by}]}},select:{id:true}})}
+async function signManagers(id:number){await approvalsService.decide(managerActor,{id,approve:true});await approvalsService.decide(hodActor,{id,approve:true})}
 const future=()=>{const d=today();d.setUTCMonth(d.getUTCMonth()+3);return d}
 beforeAll(async()=>{
  companyA=(await createCompany()).id;companyB=(await createCompany()).id;plantA=(await createPlant(companyA)).id;plantB=(await createPlant(companyB)).id
@@ -22,7 +24,9 @@ beforeAll(async()=>{
  hr={...userWith(manager,[{access:{EXIT_MANAGEMENT:'WRITE'},rows:[row(companyA,null,null)]}]),activeRoleId:roleId}
  other=userWith(b,[{access:{EXIT_MANAGEMENT:'WRITE'},rows:[row(companyB,null,null)]}])
  readOnly=userWith(manager,[{access:{EXIT_MANAGEMENT:'READ'},rows:[row(companyA,null,null)]}])
- await prisma.approvalChain.create({data:{kind:'SEPARATION',companyId:companyA,...by,steps:{create:{stepNo:1,approverType:'ROLE',roleId,...by}}},select:{id:true}})
+ const m=await createEmployee({companyId:companyA,plantId:plantA}),h=await createEmployee({companyId:companyA,plantId:plantA});await giveLogin(m.id,[]);await giveLogin(h.id,[]);managerActor=userWith(m,[]);hodActor=userWith(h,[])
+ for(const e of [a,b]){await prisma.employee.update({where:{id:e.id},data:{reportingManagerId:m.id,...by}});const subject=await prisma.employee.findUniqueOrThrow({where:{id:e.id},select:{hodPostId:true}});await prisma.hodAppointment.create({data:{postId:subject.hodPostId!,employeeId:h.id,startsAt:new Date(Date.now()-86400000),...by}})}
+ await makeChain(companyA)
 })
 afterAll(()=>prisma.$disconnect())
 it('requires whole-company policy access, validates roles and prevents stale overwrite',async()=>{
@@ -33,8 +37,8 @@ it('requires whole-company policy access, validates roles and prevents stale ove
  await expect(exits.savePolicy(readOnly,{companyId:companyA,updatedAt:null,rules:[]})).rejects.toMatchObject({code:'FORBIDDEN'})
  const invalidRole=await createRole()
  await expect(exits.savePolicy(hr,{companyId:companyA,updatedAt:null,rules:[{label:'Assets',roleId:invalidRole.id,isRequired:true,isActive:true}]})).rejects.toMatchObject({code:'BAD_REQUEST'})
- const first=await exits.savePolicy(hr,{companyId:companyA,updatedAt:null,rules:[{label:'Equipment return',roleId,isRequired:true,isActive:true}]})
- const saved=await exits.savePolicy(hr,{companyId:companyA,updatedAt:first.updatedAt,rules:[{label:'Equipment return',roleId,isRequired:true,isActive:true}]})
+ const first=await exits.savePolicy(hr,{companyId:companyA,updatedAt:null,rules:[{label:'Equipment return',stage:'IT',roleId,isRequired:true,isActive:true}]})
+ const saved=await exits.savePolicy(hr,{companyId:companyA,updatedAt:first.updatedAt,rules:[{label:'Equipment return',stage:'IT',roleId,isRequired:true,isActive:true}]})
  await expect(exits.savePolicy(hr,{companyId:companyA,updatedAt:first.updatedAt,rules:[]})).rejects.toMatchObject({code:'CONFLICT'})
  expect(saved.rules).toHaveLength(1)
  expect(savePolicyInput.safeParse({companyId:companyA,updatedAt:null,rules:[{label:'Assets',roleId,isRequired:true,isActive:true},{label:'assets',roleId,isRequired:true,isActive:true}]}).success).toBe(false)
@@ -59,8 +63,10 @@ it('submits only for session identity, snapshots clearances, enforces scope on l
  expect((await prisma.employee.findUniqueOrThrow({where:{id:a.id},select:{status:true,dateOfLeaving:true}}))).toEqual({status:'ACTIVE',dateOfLeaving:null})
 })
 it('blocks missing notice approval, allows scoped HR resolution and shares the approval result',async()=>{
+ const policy=await exits.getPolicy(hr,companyA);await exits.savePolicy(hr,{companyId:companyA,updatedAt:policy.updatedAt,rules:['IT','ADMIN','FINANCE'].map(stage=>({label:stage,stage:stage as 'IT'|'ADMIN'|'FINANCE',roleId,isRequired:true,isActive:true}))})
  await prisma.employee.update({where:{id:a.id},data:{noticeMonthsProbation:null,...by}})
  const self=userWith(a,[]),record=await exits.submit(self,{requestedLwd:future(),reason:'Synthetic unknown terms example'})
+ await signManagers(record.approvalRequestId!)
  await expect(approvalsService.decide(hr,{id:record.approvalRequestId!,approve:true})).rejects.toMatchObject({code:'CONFLICT'})
  expect((await exits.getCase(self,record.id)).state).toBe('SUBMITTED')
  await expect(exits.resolveNotice(other,{id:record.id,noticeMonths:1,reason:'Appointment letter source'})).rejects.toMatchObject({code:'NOT_FOUND'})
@@ -75,11 +81,12 @@ it('does not silently waive short notice, validates submission and clamps calend
  expect(submitInput.safeParse({requestedLwd:'2027-02-28T12:00:00Z',reason:'Synthetic reason'}).success).toBe(false)
  expect(submitInput.safeParse({requestedLwd:'2027-02-28',reason:'short'}).success).toBe(false)
  await prisma.employee.update({where:{id:b.id},data:{noticeMonthsProbation:2,...by}})
- await prisma.approvalChain.create({data:{kind:'SEPARATION',companyId:companyB,...by,steps:{create:{stepNo:1,approverType:'ROLE',roleId,...by}}},select:{id:true}})
+ await makeChain(companyB)
  const tomorrow=today();tomorrow.setUTCDate(tomorrow.getUTCDate()+1)
  const approver=await createEmployee({companyId:companyB,plantId:plantB});await giveLogin(approver.id,[{roleId,companyId:companyB}])
  const who={...userWith(approver,[{access:{EXIT_MANAGEMENT:'WRITE'},rows:[row(companyB,null,null)]}]),activeRoleId:roleId}
  const self=userWith(b,[]),record=await exits.submit(self,{requestedLwd:tomorrow,reason:'Synthetic short notice request'})
+ await signManagers(record.approvalRequestId!)
  expect((await approvalsService.getRequest(who,record.approvalRequestId!)).canDecide).toBe(true)
  await expect(approvalsService.decide(who,{id:record.approvalRequestId!,approve:true})).rejects.toMatchObject({code:'CONFLICT',message:expect.stringContaining('shorter')})
  await exits.withdraw(self,record.id)

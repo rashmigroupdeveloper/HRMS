@@ -18,6 +18,7 @@ enum JobChangeStatus {
 }
 
 model JobChangeRequest {
+  leaveTransfer CompanyTransferLeave?
   id                  Int                @id @default(autoincrement())
   employeeId          Int                @map("employee_id")
   // its approval (modules/approvals)

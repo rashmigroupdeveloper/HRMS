@@ -4,6 +4,10 @@
 // Rule: every field must have a real purpose (a form, a statutory need, or an HR process) - no "nice to have" columns.
 
 model Employee {
+  assetAssignments AssetAssignment[]
+  overtimeEntries OvertimeEntry[]
+  leaveEncashments LeaveEncashment[]
+  leaveTransfers CompanyTransferLeave[]
   delegationsGiven ApprovalDelegation[] @relation("DelegationOwner")
   delegationsReceived ApprovalDelegation[] @relation("DelegationRecipient")
   separationCases SeparationCase[] @relation("SeparationSubject")

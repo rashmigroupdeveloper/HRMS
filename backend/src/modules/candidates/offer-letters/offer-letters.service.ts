@@ -100,6 +100,7 @@ async function writeOfferLetter(candidate: Candidate, offerNumber: string, templ
   const totalCtc = candidate.annualCtc + (candidate.performancePayAnnual ?? 0)
   return letterTemplatesService.writeLetter({
     templateId,
+    companyId: candidate.company.id,
     kind,
     title: `${kind === 'LETTER_OF_INTENT' ? 'Letter of Intent' : 'Offer letter'} ${offerNumber}`,
     values: {
@@ -147,7 +148,7 @@ async function writeOfferLetter(candidate: Candidate, offerNumber: string, templ
 // The offer letter templates HR can pick for this offer, and the one to pre-select (a ready one for its joining type)
 export async function listTemplatesForOffer(candidateId: number, kind: SentKind = 'OFFER_LETTER', viewer: CurrentUser) {
   const candidate = await candidatesService.getCandidateFor(viewer, candidateId)
-  const list = await letterTemplatesService.listTemplatesToSend(kind, candidate.joiningType)
+  const list = await letterTemplatesService.listTemplatesToSend(kind, candidate.joiningType, candidate.company.id)
   // a Letter of Intent only before the full offer: from a draft whose LOI was not accepted yet
   return { ...list, canSendLoi: candidate.status === 'DRAFT' && !candidate.loiAcceptedAt && !candidate.offerNumber }
 }

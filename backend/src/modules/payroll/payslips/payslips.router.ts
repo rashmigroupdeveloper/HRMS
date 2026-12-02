@@ -1,4 +1,4 @@
-import { accessProcedure, authedProcedure } from '#core/rpc/procedures'
+import { accessProcedure, retainedEmployeeProcedure } from '#core/rpc/procedures'
 import * as payslipsService from './payslips.service.js'
 import { myPayslipInput, payslipInput, previewInput, releaseInput } from './payslips.schema.js'
 
@@ -9,6 +9,6 @@ export const payslipsRouter = {
   preview: accessProcedure('PAYROLL', 'READ').input(previewInput).handler(({ context, input }) => payslipsService.preview(context.user, input)),
   release: accessProcedure('PAYROLL', 'WRITE').input(releaseInput).handler(({ context, input }) => payslipsService.release(context.user, input)),
   download: accessProcedure('PAYROLL', 'READ').input(payslipInput).handler(({ context, input }) => payslipsService.download(context.user, input)),
-  mine: authedProcedure.handler(({ context }) => payslipsService.listMine(context.user)),
-  downloadMine: authedProcedure.input(myPayslipInput).handler(({ context, input }) => payslipsService.downloadMine(context.user, input)),
+  mine: retainedEmployeeProcedure.handler(({ context }) => payslipsService.listMine(context.user)),
+  downloadMine: retainedEmployeeProcedure.input(myPayslipInput).handler(({ context, input }) => payslipsService.downloadMine(context.user, input)),
 }

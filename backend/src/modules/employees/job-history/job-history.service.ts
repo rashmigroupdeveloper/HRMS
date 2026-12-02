@@ -194,3 +194,9 @@ export async function applyJobChange(
   )
   return { before, employeeCode, codeChanged: employeeCode !== current.employeeCode, files }
 }
+
+// Internal dated eligibility for approved benefit policies; callers authorize the explicit employee first.
+export async function benefitPlacementOn(employeeId:number,date:Date,db?:DbClient) {
+ const record=await jobHistoryRepository.findNamedOn(employeeId,date,db)
+ return record?{companyId:record.companyId,employmentType:record.employmentType,workforceCategory:record.workforceCategory}:null
+}

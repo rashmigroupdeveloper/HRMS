@@ -1,4 +1,4 @@
-import { accessAllProcedure, authedProcedure } from '#core/rpc/procedures'
+import { accessAllProcedure, authedProcedure, retainedEmployeeProcedure } from '#core/rpc/procedures'
 import {
   deleteEmployeeDocumentInput,
   employeeDocumentIdInput,
@@ -17,10 +17,10 @@ export const employeeDocumentsRouter = {
   queue: accessAllProcedure(['EMPLOYEES', 'READ'], ['EMPLOYEE_DOCUMENTS', 'READ'])
     .input(pendingDocumentsQueueInput)
     .handler(({ input, context }) => documentsService.listPendingQueue(context.user, input)),
-  list: authedProcedure
+  list: retainedEmployeeProcedure
     .input(listEmployeeDocumentsInput)
     .handler(({ input, context }) => documentsService.listDocuments(context.user, input.employeeCode)),
-  download: authedProcedure
+  download: retainedEmployeeProcedure
     .input(employeeDocumentIdInput)
     .handler(({ input, context }) => documentsService.downloadDocument(context.user, input.id)),
   // Own uploads are pending submissions; other people require the existing scoped document-management access.

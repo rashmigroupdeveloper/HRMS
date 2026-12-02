@@ -9,6 +9,8 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { orpc } from '@/lib/orpc'
 import { cn, fromDateInput, toDateInput, todayDay } from '@/lib/utils'
+import { refreshAfterDecision } from '@/pages/approvals/components/request-kinds'
+import type { Regularization } from './labels'
 
 // Asking for a missed punch to count as present (days already come, up to 30 days back), or to be marked on official duty
 // outside the office (days to come too) - the whole day(s) or one half of a single day. Approved through the approval chain
@@ -30,16 +32,30 @@ const PORTIONS: [Portion, string][] = [
 const chip = (active: boolean) =>
   cn('rounded-full px-3 py-2.5 text-xs leading-4 font-medium sm:py-1.5', active ? 'bg-card text-foreground shadow-card' : 'text-muted-foreground hover:text-foreground')
 
-export function RegularizationDialog({ initialDate, onClose, onSent }: { initialDate?: Date; onClose: () => void; onSent?: (message: string) => void }) {
+export function RegularizationDialog({
+  initialDate,
+  returned,
+  onClose,
+  onSent,
+}: {
+  initialDate?: Date
+  returned?: Regularization
+  onClose: () => void
+  onSent?: (message: string) => void
+}) {
   const queryClient = useQueryClient()
   const today = todayDay()
   const start = initialDate ?? today
-  const [initialKind] = useState<Kind>(start > today ? 'ON_DUTY' : 'MISSED_PUNCH')
+  const [initialKind] = useState<Kind>(() => returned?.kind ?? (start > today ? 'ON_DUTY' : 'MISSED_PUNCH'))
+  const [initialFrom] = useState(() => toDateInput(returned ? returned.fromDate : start))
+  const [initialTo] = useState(() => toDateInput(returned ? returned.toDate : start))
+  const [initialPortion] = useState<Portion>(() => returned?.portion ?? 'FULL_DAY')
+  const [initialReason] = useState(() => returned?.reason ?? '')
   const [kind, setKind] = useState<Kind>(initialKind)
-  const [from, setFrom] = useState(toDateInput(start))
-  const [to, setTo] = useState(toDateInput(start))
-  const [portion, setPortion] = useState<Portion>('FULL_DAY')
-  const [reason, setReason] = useState('')
+  const [from, setFrom] = useState(initialFrom)
+  const [to, setTo] = useState(initialTo)
+  const [portion, setPortion] = useState<Portion>(initialPortion)
+  const [reason, setReason] = useState(initialReason)
   const create = useMutation(
     orpc.attendance.regularizations.create.mutationOptions({
       onSuccess: () => {
@@ -49,19 +65,32 @@ export function RegularizationDialog({ initialDate, onClose, onSent }: { initial
       },
     }),
   )
+  const resubmit = useMutation(
+    orpc.approvals.resubmit.mutationOptions({
+      onSuccess: () => {
+        refreshAfterDecision(queryClient)
+        onSent?.('Attendance request corrected and resubmitted for approval.')
+        onClose()
+      },
+    }),
+  )
+  const pending = create.isPending || resubmit.isPending
   const oneDay = from === to
-  const min = toDateInput(new Date(today.getTime() - DAYS_BACK * 86_400_000))
+  const defaultMin = toDateInput(new Date(today.getTime() - DAYS_BACK * 86_400_000))
+  const min = returned && initialFrom < defaultMin && kind === initialKind ? initialFrom : defaultMin
   const max = kind === 'MISSED_PUNCH' ? toDateInput(today) : undefined
-  const dirty = kind !== initialKind || from !== toDateInput(start) || to !== toDateInput(start) || portion !== 'FULL_DAY' || !!reason.trim()
+  const dirty = kind !== initialKind || from !== initialFrom || to !== initialTo || portion !== initialPortion || reason !== initialReason
   const ready = !!from && !!to && to >= from && reason.trim().length >= 5
   return (
     <FormDialog onOpenChange={(open) => !open && onClose()} dirty={dirty} className="attendance-request-dialog max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-3xl sm:max-w-md">
       <DialogHeader>
-        <DialogTitle>Regularize / on duty</DialogTitle>
+        <DialogTitle>{returned ? 'Correct & resubmit request' : 'Regularize / on duty'}</DialogTitle>
         <DialogDescription>
-          {kind === 'MISSED_PUNCH'
-            ? 'A day you worked but a punch is missing - it counts as present once your manager approves.'
-            : 'Work outside the office (a client, another site, travel) - the days show as on duty once your manager approves.'}
+          {returned
+            ? 'Every approval step will restart. Earlier decisions remain in the history.'
+            : kind === 'MISSED_PUNCH'
+              ? 'A day you worked but a punch is missing - it counts as present once your manager approves.'
+              : 'Work outside the office (a client, another site, travel) - the days show as on duty once your manager approves.'}
         </DialogDescription>
       </DialogHeader>
       <div className="space-y-4">
@@ -121,15 +150,19 @@ export function RegularizationDialog({ initialDate, onClose, onSent }: { initial
           />
         </div>
       </div>
-      <FormError error={create.error} />
+      <FormError error={create.error ?? resubmit.error} />
       <DialogFooter>
         <DialogCancel />
         <Button
           variant="gold"
-          disabled={!ready || create.isPending}
-          onClick={() => create.mutate({ kind, fromDate: fromDateInput(from)!, toDate: fromDateInput(to)!, portion: oneDay ? portion : 'FULL_DAY', reason })}
+          disabled={!ready || pending}
+          onClick={() => {
+            const payload = { kind, fromDate: fromDateInput(from)!, toDate: fromDateInput(to)!, portion: oneDay ? portion : 'FULL_DAY', reason }
+            if (returned) resubmit.mutate({ id: returned.approvalRequestId, correction: payload })
+            else create.mutate(payload)
+          }}
         >
-          {create.isPending ? 'Sending…' : 'Send request'}
+          {pending ? 'Sending…' : returned ? 'Resubmit for approval' : 'Send request'}
         </Button>
       </DialogFooter>
     </FormDialog>

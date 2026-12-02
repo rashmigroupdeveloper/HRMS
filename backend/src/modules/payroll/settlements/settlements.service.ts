@@ -235,6 +235,11 @@ export async function removeSettlement(viewer: CurrentUser, { runId }: RunInput)
       const members = await peopleRepository.listMembers(run.id, tx)
       await inputsRepository.deleteOfRun(run.id, tx)
       await checksRepository.deleteAcksOf(members.map((m) => m.id), tx)
+      const linked = await settlementsRepository.findByRun(run.id, tx)
+      if (linked) {
+        if (!exitLifecycle) throw new ORPCError('INTERNAL_SERVER_ERROR', { message: 'Exit lifecycle is not registered' })
+        await exitLifecycle.detach(linked.employeeId, linked.leavingDate, run.id, viewer.employeeId, tx)
+      }
       await settlementsRepository.deleteOf(run.id, tx)
       if (!(await payrollRepository.deleteDraft(run.id, tx)).count) throw new ORPCError('CONFLICT', { message: 'This settlement was sent a moment ago - reload it' })
       const regular = await payrollRepository.findMonth(run.company.id, run.payMonth, tx)
@@ -272,3 +277,20 @@ export async function forWorkOut(run: { id: number; company: { id: number } }, t
   }
 }
 export type ForWorkOut = Awaited<ReturnType<typeof forWorkOut>>
+
+type ExitLifecycle = { detach: (employeeId: number, lwd: Date, runId: number, actorId: number, tx: DbClient) => Promise<void>; handoff: (employeeId: number, lwd: Date, runId: number, actorId: number, tx: DbClient) => Promise<{ finalisedAt: Date; finalisedById: number; noticeDaysShort: number | null; note: string } | null> }
+let exitLifecycle: ExitLifecycle | undefined
+export function registerExitLifecycle(provider: ExitLifecycle) { exitLifecycle = provider }
+export async function enforceExitClearance(employeeId: number, lwd: Date, runId: number, actorId: number, tx: DbClient) {
+  if (!exitLifecycle) throw new ORPCError('INTERNAL_SERVER_ERROR', { message: 'Exit lifecycle is not registered' })
+  const exit = await exitLifecycle.handoff(employeeId, lwd, runId, actorId, tx)
+  if (!exit) return
+  const s = await settlementsRepository.findByRun(runId, tx)
+  if (!s || !await settlementsRepository.update(runId, s.updatedAt, { noticeDaysShort: exit.noticeDaysShort, clearedAt: exit.finalisedAt, clearedById: exit.finalisedById, clearanceNote: exit.note }, actorId, tx)) throw new ORPCError('CONFLICT', { message: 'The settlement changed while handing off exit clearance' })
+}
+export async function exitStatus(employeeId: number, lwd: Date, db?: DbClient) {
+  const s = await settlementsRepository.exitStatus(employeeId, lwd, db)
+  if (!s) return { runId: null, status: 'NOT_PREPARED' as const }
+  const payments = s.run.employees.flatMap(p => p.payments)
+  return { runId: s.payrollRunId, status: payments.some(p => p.status === 'PAID') ? 'PAID' as const : payments.some(p => p.status === 'IN_BATCH') ? 'PAYMENT_IN_PROGRESS' as const : s.run.status === 'FINALISED' ? 'APPROVED_AWAITING_PAYMENT' as const : s.run.status }
+}

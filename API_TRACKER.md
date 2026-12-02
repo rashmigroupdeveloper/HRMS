@@ -81,12 +81,21 @@ that changed (old -> new; passwords, codes, tokens and encrypted numbers as "(se
 sign-outs are recorded too. The entries are hash-chained, so a row altered in the database is found by
 `changeHistory.verify`. This applies to every API below without being repeated in each entry.
 
+
+**Retained former-employee access (2026-12-02):** status EXITED or a recorded leaving date before today's IST day forces
+`isFormerEmployee=true`, no active/available roles, no business grants/HOD capability/Master Control, even before the
+worker runs. Authentication and personal-email password recovery remain possible for an enabled login; a manually
+disabled account remains blocked. Business `authedProcedure` rejects retained sessions. Only `separations.mine/get/clearance`,
+self feedback get/save/decline, `employeeLetters.list/download`, `employees.documents.list/download`, released own
+`payroll.payslips.mine/downloadMine` and session me/logout/password operations are whitelisted. Mixed document APIs
+still require exact own identity or their normal scoped permissions. The worker revokes existing sessions at closure.
+
 ## Summary
 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 390**
+**Total APIs: 457**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -481,6 +490,73 @@ sign-outs are recorded too. The entries are hash-chained, so a row altered in th
 | 388 | `employees.profileRequests.withdraw` | Employee self-service (`selfServiceProcedure`) | Withdraw own pending family or nominee change request |
 | 389 | `employees.profileRequests.get` | Logged in (own, scoped Employees View + Personal details View, or approval participant) | Masked before/proposed diff for one change request |
 | 390 | `employees.profileRequests.list` | Employees: View + Personal details: View | Scoped paginated queue/history of family & nominee change requests |
+| 391 | `attendance.shiftChanges.forApproval` | Request employee, Attendance View covering employee, or approval participant | Shift-change / swap request details for an approval drawer or correction |
+| 392 | `attendance.regularizations.forApproval` | Request employee, Attendance View covering employee, or approval participant | Regularization / on-duty request details for an approval drawer or correction |
+| 393 | `leave.compOff.forApproval` | Request employee, Leave View covering employee, or approval participant | Comp-off claim details for an approval drawer or correction |
+| 394 | `organization.companies.logo` | Logged in | Company workspace logo |
+| 395 | `organization.companies.uploadLogo` | Organization: Edit | Replace company workspace logo |
+| 396 | `organization.companies.removeLogo` | Organization: Edit | Remove company workspace logo |
+| 397 | `approvals.sendBack` | See scoped entry | sendBack |
+| 398 | `approvals.resubmit` | Original requester of a `SENT_BACK` request (`canCorrect` & live feature access) | Correct and resubmit a returned request, restarting the current approval chain |
+| 399 | `probationReviews.list` | See scoped entry | list |
+| 400 | `probationReviews.export` | See scoped entry | export |
+| 401 | `probationReviews.start` | See scoped entry | start |
+| 402 | `probationReviews.get` | See scoped entry | get |
+| 403 | `probationReviews.evaluate` | See scoped entry | evaluate |
+| 404 | `probationReviews.propose` | See scoped entry | propose |
+| 405 | `probationReviews.retry` | See scoped entry | retry |
+| 406 | `overtime.setup` | See scoped entry | setup |
+| 407 | `overtime.policy` | See scoped entry | policy |
+| 408 | `overtime.savePolicy` | See scoped entry | savePolicy |
+| 409 | `overtime.preview` | See scoped entry | preview |
+| 410 | `overtime.submit` | See scoped entry | submit |
+| 411 | `overtime.get` | See scoped entry | get |
+| 412 | `overtime.list` | See scoped entry | list |
+| 413 | `overtime.export` | See scoped entry | export |
+| 414 | `leave.benefits.setup` | See scoped entry | setup |
+| 415 | `leave.benefits.policies` | See scoped entry | policies |
+| 416 | `leave.benefits.savePolicy` | See scoped entry | savePolicy |
+| 417 | `leave.benefits.options` | See scoped entry | options |
+| 418 | `leave.benefits.submit` | See scoped entry | submit |
+| 419 | `leave.benefits.get` | See scoped entry | get |
+| 420 | `leave.benefits.list` | See scoped entry | list |
+| 421 | `leave.benefits.export` | See scoped entry | export |
+| 422 | `leave.benefits.transferOptions` | See scoped entry | transferOptions |
+| 423 | `assets.setup` | Assets View | Supplies authorised pickers |
+| 424 | `assets.list` | Assets View | Searches tags, serial, brand/model and current holder |
+| 425 | `assets.get` | Assets View | Returns complete navigable history |
+| 426 | `assets.save` | Assets Edit | Creates one physical unit |
+| 427 | `assets.saveCategory` | Assets Edit | Returnable category requires a recovery stage |
+| 428 | `assets.assignees` | Assets Edit | Finds active/on-notice staff |
+| 429 | `assets.issue` | Assets Edit | Only inspected-good, serviceable, unassigned units can issue |
+| 430 | `assets.recordReturn` | Assets Edit | GOOD physical receipt closes custody; DAMAGED closes custody and opens repair |
+| 431 | `assets.logMaintenance` | Assets Edit | Records repair/loss and removes unit from availability |
+| 432 | `assets.resolveMaintenance` | Assets Edit | Requires physical custody closed and loss recovered |
+| 433 | `assets.recover` | Assets Edit | Explicit physical recovery after Finance closed missing custody |
+| 434 | `assets.own` | Employee self-service | Employee can see actual recorded returns and current responsibility, but cannot self-declare equipment returned |
+| 435 | `assets.acknowledge` | Employee self-service | Records acknowledgement once; closed custody cannot be acknowledged |
+| 436 | `assets.image` | Assets View | Authorises the unit before reading its product photo |
+| 437 | `assets.uploadImage` | Assets Edit | Validates actual bytes, stores under readable asset tag, then reauthorises under asset lock |
+| 438 | `assets.removeImage` | Assets Edit | Clears the selected image/source under lock; old stored file is retained |
+| 439 | `assets.imageSuggestions` | Assets Edit | Queries official Wikimedia Commons API; only public-domain/CC0 PNG/JPEG results are offered |
+| 440 | `assets.selectImage` | Assets Edit | Rechecks Commons metadata/licence, permits only Commons/upload hosts, rejects redirects/oversized downloads, validates file bytes and stores locally with source |
+| 441 | `assets.export` | Assets View | Same view/search/scope as list, up to 20,000 units |
+| 442 | `separations.subjects` | Terminations Edit | Finds candidates for an HR-initiated termination, without granting profile access |
+| 443 | `separations.terminate` | Terminations Edit and Exit management Edit | Requires explicitly entered terminationApprovalRequired policy |
+| 444 | `separations.clearance` | Authenticated, including retained own access | Own/HR can follow recovery facts; stage owners see their stage, Finance its referrals |
+| 445 | `separations.referAsset` | Exit clearance Edit | Only actual outstanding returnable custody for this employee can be referred by its IT/Admin stage owner |
+| 446 | `separations.resolveFinance` | Exit clearance Edit | RECOVERED requires physical receipt |
+| 447 | `separations.reopenClearance` | Exit management Edit | Restarts signed/current clearance rounds with reason, retaining previous decisions |
+| 448 | `separations.applyPolicy` | Exit management Edit | Explicitly replaces only unrouted pending clearance checks with current effective policy |
+| 449 | `separations.requestWaiver` | Exit management Edit | Raises separate NOTICE_WAIVER approval |
+| 450 | `separations.finalise` | Exit management Edit | After approved LWD, all required signatures and recovery outcomes, records HR administrative closure |
+| 451 | `separations.interviews.inbox` | Exit interviews View | Private reviewer workspace |
+| 452 | `separations.interviews.questions` | Exit interviews Edit | Company code overrides shared matching code; this is configuration, not employee feedback |
+| 453 | `separations.interviews.saveQuestion` | Exit interviews Edit | Choices need distinct options; rating needs ordered bounds |
+| 454 | `separations.interviews.get` | Authenticated, including retained own access | Draft answers only to employee |
+| 455 | `separations.interviews.save` | Employee self-service, including retained own access | Validates snapshot text/choices/rating, unknown codes and submission-required answers |
+| 456 | `separations.interviews.decline` | Employee self-service, including retained own access | Voluntary decline before submission clears draft answers and records actor/time |
+| 457 | `separations.interviews.review` | Exit interviews Edit | Submitted/declined questionnaire only |
 
 ---
 
@@ -1202,7 +1278,7 @@ access.
   7 days from sign-in - as the old HRMS, 2026-11-16; not extended by use).
 - **What it does:** checks the password (scrypt hash), starts a session (only the token's SHA-256 hash is stored; with
   the IP and browser, for the Sessions lists), sets the login's `lastLoginAt` and removes this account's expired
-  sessions. Only `ACTIVE` / `ON_NOTICE` employees with a login that is not turned off can log in.
+  sessions. Enabled `ACTIVE` / `ON_NOTICE` logins have business access through LWD. `EXITED` or elapsed-LWD logins retain only whitelisted own access, without business roles.
   **Lockout:** 5 wrong passwords in a row lock the login for 15 minutes (an admin can unlock it earlier with
   `accounts.unlock`); a correct password resets the count. Each wrong password is counted in the database, so wrong
   passwords sent at the same moment each count; the 5 tries a minute apply per login too, whatever name it is reached by
@@ -1211,7 +1287,7 @@ access.
   such code / e-mail, no login, not active, wrong password, locked, turned off) - 2026-11-16. `accounts.logout`
   records the sign-out.
 - **Errors:** `400` invalid input · `401 UNAUTHORIZED` "Invalid employee code / e-mail or password" - the same message
-  for an unknown code, a wrong password, no login or an exited employee, so codes cannot be discovered by guessing ·
+  for an unknown code, a wrong password, no login or an unavailable identity, so codes cannot be discovered by guessing ·
   `401 UNAUTHORIZED` "Too many wrong passwords - this login is locked. Try again in N minutes..." while locked ·
   `401 UNAUTHORIZED` "This login is turned off - ask HR" (only after the right password).
 
@@ -1230,7 +1306,7 @@ access.
 - **Scope:** not limited by data access - the caller's own login; returns the caller's own data access (`dataAccess`).
 - **Input:** none
 - **Returns:** `{ employeeCode, name, roles: string[] (role names), isSuperAdmin, access, dataAccess, hodPosts, mustChangePassword,
-  passwordConfirmedUntil, passwordRule, availableRoles, activeRoleId, canMasterControl }` - `dataAccess` (2026-11-18): per area of `access`, `{ READ, WRITE }` - whose
+  passwordConfirmedUntil, passwordRule, availableRoles, activeRoleId, canMasterControl, isFormerEmployee }` - `dataAccess` (2026-11-18): per area of `access`, `{ READ, WRITE }` - whose
   records it covers to view / change: `'ALL'` or slices `{ companyId, plantId, departmentId }` (null = every ...), so forms
   offer only what may be chosen; `passwordConfirmedUntil`: until when the password counts as re-entered
   (`accounts.confirmPassword`), else null; `passwordRule` `{ minLength, history }` what a new password needs (the
@@ -2420,6 +2496,8 @@ site can be used by several companies.
 - **What it does:** lists companies of the group.
 - **Errors:** `400` invalid input · `403 FORBIDDEN` `includeInactive` without Organization: View.
 
+- **Branding (2026-12-01):** public rows include `hasLogo` and `updatedAt` for asset caching and concurrent logo edits. Storage keys are never returned.
+
 ### `organization.companies.create`
 - **HTTP:** `POST /api/rpc/organization/companies/create` · **Code:** `backend/src/modules/organization/companies/`
 - **Access:** Organization: Edit.
@@ -2465,6 +2543,34 @@ site can be used by several companies.
   from the VBMS import (which may lack them, 2026-11-19) is completed the first time it is saved.
 - **Errors:** `400` invalid input, GSTIN not matching the PAN, a missing address / state, or the PIN / PF / ESIC rules of `create` · `404
   NOT_FOUND` unknown id · `409 CONFLICT` code, name or e-code prefix already used.
+
+
+### `organization.companies.logo`
+- **HTTP:** `POST /api/rpc/organization/companies/logo` · **Code:** `backend/src/modules/organization/companies/`
+- **Access:** any logged-in employee; an inactive company needs Organization View.
+- **Scope:** not limited by data access: company identity is shared picker metadata, never people or salary access.
+- **Input:** `id` positive company id.
+- **Returns:** PNG/JPEG file; no storage path.
+- **What it does:** serves the currently assigned company logo.
+- **Errors:** `404` unknown company/no logo; `403` inactive-company access.
+
+### `organization.companies.uploadLogo`
+- **HTTP:** `POST /api/rpc/organization/companies/uploadLogo` · **Code:** `backend/src/modules/organization/companies/`
+- **Access:** Organization Edit.
+- **Scope:** Organization Edit covering the entire company, via `assertWholeSlice`; technical Master has no bypass.
+- **Input:** `id`, `expectedUpdatedAt` (company revision from list); `file` PNG/JPEG, nonempty and at most 512 KB, detected from bytes.
+- **Returns:** updated public company metadata, including `hasLogo`, `updatedAt`; never its storage key.
+- **What it does:** stores and selects a new workspace logo using an optimistic revision check. Earlier assets are retained for recovery; default document headers use company identity; custom template headers override it.
+- **Errors:** `400` invalid input/image; `403` outside whole-company Edit; `404` unknown company; `409` stale revision.
+
+### `organization.companies.removeLogo`
+- **HTTP:** `POST /api/rpc/organization/companies/removeLogo` · **Code:** `backend/src/modules/organization/companies/`
+- **Access:** Organization Edit.
+- **Scope:** Organization Edit covering the entire company, via `assertWholeSlice`; technical Master has no bypass.
+- **Input:** `id`, `expectedUpdatedAt` (company revision from list).
+- **Returns:** updated public company metadata, including `hasLogo`, `updatedAt`; never its storage key.
+- **What it does:** clears the current workspace logo using an optimistic revision check. Earlier assets are retained for recovery; default document headers use company identity; custom template headers override it.
+- **Errors:** `400` invalid input/image; `403` outside whole-company Edit; `404` unknown company; `409` stale revision.
 
 ### `organization.workLocations.list`
 - **HTTP:** `POST /api/rpc/organization/workLocations/list` · **Code:** `backend/src/modules/organization/work-locations/`
@@ -2899,12 +3005,13 @@ the text it starts on the next page. Layout: `backend/src/core/pdf/letter-pdf.ts
 ### `letterTemplates.list`
 - **HTTP:** `POST /api/rpc/letterTemplates/list` · **Code:** `backend/src/modules/letter-templates/`
 - **Access:** Letter templates: View.
-- **Scope:** not limited by data access (the letters are the same for every company).
+- **Scope:** shared templates are visible with Letter templates View; company-bound templates need that area covering the whole owner company. Outside-company details return `404`.
 - **Input:** none
+- **What it does:** returns `companyId` and `company { id, code, name }` (null for shared) alongside the fields below; filters company-owned templates by active-role access.
 - **Returns:** `[{ id, kind, joiningType, name, images { header, footer, signature }, imageIds { header, footer,
   signature }, ready, isActive, updatedAt, updatedBy, placeholders: [{ name, label, optional? }], blocks: [{ name,
   label, example }] }]` (without the letter), by kind and name. `images` says which letterhead images the template has
-  (booleans), `imageIds` which ones (`null` = none; show one with `letterTemplates.image`); `ready` = all three (offers
+  (booleans), `imageIds` which ones (`null` = none; show one with `letterTemplates.image`); `ready` = footer and signature plus a custom header or the owner company logo (offers
   can be sent with it) - always true for a `PAYSLIP` template, which needs no letterhead (payroll stage 6, 2026-11-27).
   `example` is, for a table block (`ctc_table`; a payslip's `employee_details`, `pay_table`, `leave_table`), the example table the preview PDF prints -
   `{ kind: 'table', widths: (points | '*')[], rows: [[{ text, bold?, align?, colSpan?, shaded? }]] }` - so the editor
@@ -2927,8 +3034,9 @@ the text it starts on the next page. Layout: `backend/src/core/pdf/letter-pdf.ts
 ### `letterTemplates.get`
 - **HTTP:** `POST /api/rpc/letterTemplates/get` · **Code:** `backend/src/modules/letter-templates/`
 - **Access:** Letter templates: View.
-- **Scope:** not limited by data access (the letters are the same for every company).
+- **Scope:** shared templates are visible with Letter templates View; company-bound templates need that area covering the whole owner company. Outside-company details return `404`.
 - **Input:** `{ id: number }`
+- **What it does:** returns `companyId` and `company { id, code, name }` (null for shared) alongside the fields below; filters company-owned templates by active-role access.
 - **Returns:** `{ id, kind, joiningType, name, body (the letter document), images, imageIds, ready, isActive, createdAt,
   createdBy, updatedAt, updatedBy, placeholders, blocks }` (`images` / `imageIds` and `blocks` with their `example`, as
   in `list`)
@@ -2937,7 +3045,7 @@ the text it starts on the next page. Layout: `backend/src/core/pdf/letter-pdf.ts
 ### `letterTemplates.create`
 - **HTTP:** `POST /api/rpc/letterTemplates/create` · **Code:** `backend/src/modules/letter-templates/`
 - **Access:** Letter templates: Edit.
-- **Scope:** shared by every company - needs Letter templates Edit for **all companies** (`403`).
+- **Scope:** shared templates need group-wide Letter templates Edit; company-bound templates need Edit for the whole company. Ownership is immutable after creation to keep concurrent document issuance in the original company.
 - **Input:** `{ kind: LetterKind, joiningType?: JoiningType, name: string (1-100, unique), body: letter document
   (not empty), imageIds?: { header?: number, footer?: number, signature?: number } }` - letterhead images picked from
   the ones uploaded before (`letterTemplates.images`); each must be of its part.
@@ -2946,10 +3054,12 @@ the text it starts on the next page. Layout: `backend/src/core/pdf/letter-pdf.ts
   have ("Unknown fields in the letter: ..."), or a picked image of another part · `404 NOT_FOUND` unknown image ·
   `409 CONFLICT` name already used.
 
+- **Company ownership (2026-12-01):** optional nullable `companyId`; null is shared, omitted on update preserves the current owner. Changing ownership after creation returns `409`, even before use, so concurrent document issuance cannot race a reassignment; create a separate template instead.
+
 ### `letterTemplates.update`
 - **HTTP:** `POST /api/rpc/letterTemplates/update` · **Code:** `backend/src/modules/letter-templates/`
 - **Access:** Letter templates: Edit.
-- **Scope:** shared by every company - needs Letter templates Edit for **all companies** (`403`).
+- **Scope:** shared templates need group-wide Letter templates Edit; company-bound templates need Edit for the whole company. Ownership is immutable after creation to keep concurrent document issuance in the original company.
 - **Input:** `{ id: number, joiningType?: JoiningType | null, name?, body?, isActive?: boolean }` (rules as `create`;
   `joiningType: null` = suggested for none)
 - **Returns:** the template.
@@ -2957,10 +3067,12 @@ the text it starts on the next page. Layout: `backend/src/core/pdf/letter-pdf.ts
   from now on.
 - **Errors:** as `create` · `404 NOT_FOUND`.
 
+- **Company ownership (2026-12-01):** optional nullable `companyId`; null is shared, omitted on update preserves the current owner. Changing ownership after creation returns `409`, even before use, so concurrent document issuance cannot race a reassignment; create a separate template instead.
+
 ### `letterTemplates.preview`
 - **HTTP:** `POST /api/rpc/letterTemplates/preview` · **Code:** `backend/src/modules/letter-templates/`
 - **Access:** Letter templates: View.
-- **Scope:** not limited by data access (a sample, no one's data).
+- **Scope:** shared templates are visible with Letter templates View; company-bound templates need that area covering the whole owner company. Outside-company details return `404`.
 - **Input:** `{ kind: LetterKind, body: letter document, id?: number, imageIds?: { header?, footer?, signature? } }`
 - **Returns:** a PDF file.
 - **What it does:** the given (possibly unsaved) wording filled with example values, on the letterhead of template
@@ -2972,7 +3084,7 @@ the text it starts on the next page. Layout: `backend/src/core/pdf/letter-pdf.ts
 ### `letterTemplates.uploadImage`
 - **HTTP:** `POST /api/rpc/letterTemplates/uploadImage` (multipart) · **Code:** `backend/src/modules/letter-templates/`
 - **Access:** Letter templates: Edit.
-- **Scope:** shared by every company - needs Letter templates Edit for **all companies** (`403`).
+- **Scope:** shared templates need group-wide Letter templates Edit; company-bound templates need Edit for the whole company. Ownership is immutable after creation to keep concurrent document issuance in the original company.
 - **Input:** `{ id: number, part: 'HEADER' | 'FOOTER' | 'SIGNATURE', file: File }` - PNG or JPG (checked from the
   content), up to 2 MB.
 - **Returns:** the template (shape of `get`).
@@ -2988,12 +3100,14 @@ the text it starts on the next page. Layout: `backend/src/core/pdf/letter-pdf.ts
 ### `letterTemplates.setImage`
 - **HTTP:** `POST /api/rpc/letterTemplates/setImage` · **Code:** `backend/src/modules/letter-templates/`
 - **Access:** Letter templates: Edit.
-- **Scope:** shared by every company - needs Letter templates Edit for **all companies** (`403`).
+- **Scope:** shared templates need group-wide Letter templates Edit; company-bound templates need Edit for the whole company. Ownership is immutable after creation to keep concurrent document issuance in the original company.
 - **Input:** `{ id: number, part: 'HEADER' | 'FOOTER' | 'SIGNATURE', imageId: number }`
 - **Returns:** the template (shape of `get`).
 - **What it does:** uses a letterhead image uploaded before (for this or another template) as the template's image of
   that part. One image can serve several templates; the image it replaces is kept.
 - **Errors:** `400` invalid input, or the image is of another part · `404 NOT_FOUND` unknown template or image.
+
+- **Revert/remove (2026-12-01):** `imageId` accepts null to clear the selected part without deleting its retained asset. Clearing HEADER restores company default branding. The same owner-company/shared edit gates apply.
 
 ### `letterTemplates.images`
 - **HTTP:** `POST /api/rpc/letterTemplates/images` · **Code:** `backend/src/modules/letter-templates/`
@@ -3005,6 +3119,8 @@ the text it starts on the next page. Layout: `backend/src/core/pdf/letter-pdf.ts
 - **What it does:** every image uploaded for that part of a letterhead, for any template - to pick one for a template
   (`setImage`, or `create` with `imageIds`).
 - **Errors:** `400` invalid input.
+
+- **Company ownership (2026-12-01):** catalogue assets remain shared; `usedBy` includes only shared templates or company templates the active role may read.
 
 ### `letterTemplates.image`
 - **HTTP:** `POST /api/rpc/letterTemplates/image` · **Code:** `backend/src/modules/letter-templates/`
@@ -3124,6 +3240,7 @@ profile's Letters tab (and on one's own `/ess/me`).
   lastWorkingDay?: Date (experience / relieving: required) }`
 - **Returns:** a PDF - the letter as `issue` would write it now (number "(given when issued)"). Nothing is stored.
 - **Errors:** as `issue`.
+- **2026-12-02:** Lifecycle relieving/experience previews require HR-finalised case and its exact approved LWD; historical no-case HR previews remain available.
 
 ### `employeeLetters.issue`
 - **HTTP:** `POST /api/rpc/employeeLetters/issue` · **Code:** `backend/src/modules/employee-letters/`
@@ -3138,6 +3255,8 @@ profile's Letters tab (and on one's own `/ess/me`).
   (missing details, e.g. the designation), a confirmation letter without the employee's confirmation date, an
   experience / relieving letter without `lastWorkingDay` or with one before the date of joining, an appointment letter or
   salary certificate without a salary on record · `403` · `404 NOT_FOUND` employee or template.
+- **2026-12-02:** Lifecycle relieving/experience issuance requires HR-finalised case and its exact approved LWD; no automatic exit letter without a ready matching-company template. Historical no-case HR issuance remains available.
+
 
 ---
 
@@ -3773,6 +3892,15 @@ not exist is skipped, not rolled over; a file is read as Excel only when it is o
 - **What it does:** the employee's requests and where they stand (who has its approval now).
 - **Errors:** `401`.
 
+### `attendance.shiftChanges.forApproval`
+- **HTTP:** `POST /api/rpc/attendance/shiftChanges/forApproval` · **Code:** `backend/src/modules/attendance/shift-changes/`
+- **Access:** logged in; requester, Attendance: View covering the employee, or approval request participant.
+- **Scope:** Own request (`employeeId`), active-role `ATTENDANCE` `READ` scope covering the employee, or `approvalsService.canSeeRequest(viewer, approvalRequestId)`; else `404`.
+- **Input:** `{ approvalRequestId }`
+- **Returns:** the shift-change request, as `create`.
+- **What it does:** loads full shift-change / swap details behind an approval request for reviewing or correcting a returned request.
+- **Errors:** `404`.
+
 ### `attendance.regularizations.create`
 - **HTTP:** `POST /api/rpc/attendance/regularizations/create` · **Code:** `backend/src/modules/attendance/regularizations/`
 - **Access:** any logged-in employee (their own). **Employee self-service only** (2026-11-25, `selfServiceProcedure`): no active role - `403` while a role is active ("Switch to Employee self-service"), even for a Super Admin.
@@ -3804,6 +3932,15 @@ not exist is skipped, not rolled over; a file is read as Excel only when it is o
 - **Returns:** the viewer's requests (latest 50), as `create`.
 - **What it does:** the employee's regularization / on-duty requests and where they stand.
 - **Errors:** `401`.
+
+### `attendance.regularizations.forApproval`
+- **HTTP:** `POST /api/rpc/attendance/regularizations/forApproval` · **Code:** `backend/src/modules/attendance/regularizations/`
+- **Access:** logged in; requester, Attendance: View covering the employee, or approval request participant.
+- **Scope:** Own request (`employeeId`), active-role `ATTENDANCE` `READ` scope covering the employee, or `approvalsService.canSeeRequest(viewer, approvalRequestId)`; else `404`.
+- **Input:** `{ approvalRequestId }`
+- **Returns:** the regularization / on-duty request, as `create`.
+- **What it does:** loads full regularization or on-duty request details behind an approval request for reviewing or correcting a returned request.
+- **Errors:** `404`.
 
 ## approvals
 
@@ -3888,6 +4025,7 @@ already raised go on.
   `link`: a pay run's page while the request is the run's current one (an older one: the runs list).
 - **What it does:** one request with its whole trail.
 - **Errors:** `400` invalid input · `404 NOT_FOUND`.
+- **2026-12-02:** Exit-clearance has its own feature/kind; separation/waiver/clearance decision capabilities require the owning feature’s live role/scope and readiness checks. Send-back/resubmit remains supported for resignation, not termination/waiver/clearance.
 
 ### `approvals.decide`
 - **HTTP:** `POST /api/rpc/approvals/decide` · **Code:** `backend/src/modules/approvals/`
@@ -4301,6 +4439,15 @@ leave year is the calendar year.
 - **Returns:** the viewer's claims (latest 50), as `claim`.
 - **What it does:** the employee's comp-off claims and where they stand.
 - **Errors:** `401`.
+
+### `leave.compOff.forApproval`
+- **HTTP:** `POST /api/rpc/leave/compOff/forApproval` · **Code:** `backend/src/modules/leave/comp-off/`
+- **Access:** Logged in; requester, Leave: View covering the employee, or approval request participant.
+- **Scope:** Own claim (`employeeId`), active-role `LEAVE` `READ` scope covering the employee, or `approvalsService.canSeeRequest(viewer, approvalRequestId)`; else `404`.
+- **Input:** `{ approvalRequestId }`
+- **Returns:** the comp-off claim, as `claim`.
+- **What it does:** loads full comp-off claim details behind an approval request for reviewing or correcting a returned claim.
+- **Errors:** `404`.
 
 ### `organization.export`
 - **HTTP:** `POST /api/rpc/organization/export` · **Code:** `backend/src/modules/organization/`
@@ -5058,6 +5205,7 @@ changes); rejected, withdrawn or expired = `DRAFT` again.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST; CONFLICT not a draft, attendance not locked, people held,
   warnings open, no pay-run chain, sent a moment ago, a settlement not cleared or its leaving date changed.
 - **Classification snapshots:** recalculation captures the three fields; CONFLICT if earlier-run tax inputs or previous-net comparisons are unverified. Final approval also refuses a pre-snapshot run; withdraw and recalculate before sending again.
+- **2026-12-02:** For a settlement with a lifecycle case, rechecks HR finalisation under the subject lock, links the case and copies authoritative clearance/notice into the existing settlement before calculation/approval. This does not mark payment collected or paid; mismatched case/date is refused.
 
 ### `payroll.checks.list`
 - **HTTP:** `POST /api/rpc/payroll/checks/list` · **Code:** `backend/src/modules/payroll/checks/`
@@ -5125,43 +5273,6 @@ company transfer. The register can be downloaded before the run is final, marked
   numbers) and their paid leave in the pay period (`leaveBalancesService.periodLeaveOf`).
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; BAD_REQUEST not an active payslip template; CONFLICT the run is not
   final.
-- **Classification snapshots:** rendered earning/deduction sections use saved line kinds; CONFLICT if the requested person has unverified lines.
-
-### `payroll.payslips.release`
-- **HTTP:** `POST /api/rpc/payroll/payslips/release` · **Code:** `backend/src/modules/payroll/payslips/`
-- **Access:** Payroll: Edit, plus `assertWholeSlice` for the run's company.
-- **Scope:** run found with whole-company Payroll scope (NOT_FOUND outside); Edit over the whole company (FORBIDDEN).
-- **Input:** `{ runId, templateId }`, positive ints; strict.
-- **Returns:** `{ released: true }`.
-- **Does:** once, on a FINALISED run: records the template and who released them when (`PayrollRun.payslipTemplateId /
-  payslipsReleasedAt / ById`). The job then makes, stores and e-mails each payslip within minutes (a template retired
-  after the release is still used for that run).
-- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; BAD_REQUEST not an active payslip template; CONFLICT not final, or
-  already released.
-- **Classification snapshots:** CONFLICT for any unverified run line; background rendering also refuses such lines. Stored PDFs and their downloads are unchanged.
-
-### `payroll.payslips.download`
-- **HTTP:** `POST /api/rpc/payroll/payslips/download` · **Code:** `backend/src/modules/payroll/payslips/`
-- **Access:** Payroll: View, plus Salary View covering the whole company (checked in the service).
-- **Scope:** run found with whole-company Payroll scope (NOT_FOUND outside); Salary View covering the whole company
-  (FORBIDDEN otherwise).
-- **Input:** `{ runId, personId }`, positive ints; strict.
-- **Returns:** the stored PDF `Payslip <Mon yyyy> <code>.pdf` exactly as it was made.
-- **Errors:** UNAUTHORIZED, FORBIDDEN; NOT_FOUND outside the scope, not released, or not made yet.
-
-### `payroll.payslips.mine`
-- **HTTP:** `POST /api/rpc/payroll/payslips/mine` · **Code:** `backend/src/modules/payroll/payslips/`
-- **Access:** any logged-in employee (`authedProcedure`), in either portal.
-- **Scope:** own record - only `context.user.employeeId`'s, never an id from the request.
-- **Input:** none.
-- **Returns:** `[{ personId, id (the payslip - null while it is being made), payMonth, payFrom, payTo, company { code,
-  name }, employeeCode (their code in that run), madeAt }]` - every run whose payslips are released and that paid them,
-  newest month first.
-- **Errors:** UNAUTHORIZED.
-
-### `payroll.payslips.downloadMine`
-- **HTTP:** `POST /api/rpc/payroll/payslips/downloadMine` · **Code:** `backend/src/modules/payroll/payslips/`
-- **Access:** any logged-in employee (`authedProcedure`), in either portal.
 - **Scope:** own record - the payslip must be the logged-in employee's, from a released run (anyone else's: NOT_FOUND).
 - **Input:** `{ id: positive int }` (the payslip); strict.
 - **Returns:** the stored PDF `Payslip <Mon yyyy> <code>.pdf`.
@@ -5591,6 +5702,7 @@ read with the run APIs above.
 ## Attendance — "attendance not tracked" (2026-11-27)
 
 Who is marked is read with the Schedules list: `attendance.shifts.schedules` (`notTracked` on each row, and its filter).
+- **2026-12-02:** Removing a draft settlement releases its lifecycle case link through the lifecycle provider in the same transaction; signed exit history/HR closure remains retained.
 
 ### `attendance.exemptions.create`
 - **HTTP:** `POST /api/rpc/attendance/exemptions/create` · **Code:** `backend/src/modules/attendance/exemptions/`
@@ -5735,43 +5847,48 @@ permission is implied. The movement export adds the readable current classificat
 
 ### `separations.setup`
 - **HTTP:** `POST /api/rpc/separations/setup` · **Code:** `backend/src/modules/separations/`
-- **Access:** Exit management: View.
-- **Scope:** companies within the viewer's `EXIT_MANAGEMENT` View scope (`scopeOf`); clearance roles are listed only when the viewer can edit policy on at least one whole company.
+- **Access:** Exit management View.
+- **Scope:** Visible EXIT_MANAGEMENT companies and whole-company configuration flags; definitions only for role pickers.
 - **Input:** none.
-- **Returns:** `{ companies: [{ id, code, name, canViewPolicy, canEdit }], roles }`.
-- **Errors:** UNAUTHORIZED, FORBIDDEN.
+- **Returns:** companies, clearance roles, HR roles, reviewer roles, canConfigureGroup.
+- **Behaviour:** Settings support shared group defaults and explicit selected-company overrides; roles are configured by capability, never department names
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
 
 ### `separations.policy`
 - **HTTP:** `POST /api/rpc/separations/policy` · **Code:** `backend/src/modules/separations/`
-- **Access:** Exit management: View covering the whole company.
-- **Scope:** `levelOver(viewer, 'EXIT_MANAGEMENT', { companyId, plantId: null, departmentId: null })`; outside whole-company scope: NOT_FOUND.
-- **Input:** `{ companyId }`.
-- **Returns:** `{ company, updatedAt, rules, canEdit }`.
-- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND.
+- **Access:** Exit management View.
+- **Scope:** Whole requested owner company, or whole group for companyId=null; NOT_FOUND outside scope.
+- **Input:** {companyId:number|null}.
+- **Returns:** company|null, own optimistic updatedAt|null, effective rules/settings, inherited flag, canEdit.
+- **Behaviour:** Company override wins, otherwise shared defaults. updatedAt refers to own row for safe override creation; inherited policy is never silently edited
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
 
 ### `separations.savePolicy`
 - **HTTP:** `POST /api/rpc/separations/savePolicy` · **Code:** `backend/src/modules/separations/`
-- **Access:** Exit management: Edit covering the whole company.
-- **Scope:** `assertWholeSlice` on `{ companyId, plantId: null, departmentId: null }`.
-- **Input:** `{ companyId, updatedAt: Date | null, rules: [{ label, roleId, isRequired, isActive }] }` with unique rule labels.
-- **Returns:** updated `separations.policy` payload.
-- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST (active rule role lacks Exit clearance Edit), CONFLICT (company inactive or optimistic `updatedAt` mismatch).
+- **Access:** Exit management Edit.
+- **Scope:** assertWholeSlice for every selected company; assertGroupWide for shared null owner.
+- **Input:** {companyId:number|null,updatedAt:Date|null,rules:[{label:string1..100,stage?:IT|ADMIN|FINANCE|null,roleId,isRequired,isActive}],hrFinaliserRoleId?,terminationApprovalRequired?:boolean|null,interviewEnabled?,interviewReviewerRoleId?,targets?:[{companyId,updatedAt:Date|null}]}.
+- **Returns:** effective requested policy.
+- **Behaviour:** Atomic optimistic update for all targets. Active checks require mapped stage/Exit clearance Edit role. HR/reviewer roles need their capability. No default termination authority, reminder schedule or staff assignment is assumed
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
 
 ### `separations.mine`
 - **HTTP:** `POST /api/rpc/separations/mine` · **Code:** `backend/src/modules/separations/`
-- **Access:** Employee self-service (`selfServiceProcedure`).
-- **Scope:** strictly the viewer's own employee record (`viewer.employeeId`).
+- **Access:** Employee self-service, including retained own access.
+- **Scope:** Session employee only.
 - **Input:** none.
-- **Returns:** `{ employee, noticeMonths, canSubmit, items }`.
-- **Errors:** UNAUTHORIZED, FORBIDDEN (switched into an active role), NOT_FOUND.
+- **Returns:** own employee identity, applicable notice months, canSubmit and latest 100 case rows.
+- **Behaviour:** Retains own history after employment ends; no business roles granted
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
 
 ### `separations.submit`
 - **HTTP:** `POST /api/rpc/separations/submit` · **Code:** `backend/src/modules/separations/`
-- **Access:** Employee self-service (`selfServiceProcedure`).
-- **Scope:** strictly the viewer's own employee record (`viewer.employeeId`); raises a `SEPARATION` approval request and creates active company clearance items.
-- **Input:** `{ requestedLwd: Date (calendar date), reason: string (10..2000) }`.
-- **Returns:** created separation case decorated with current approval state.
-- **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST (LWD before today or before joining), CONFLICT (inactive/exited employee or inactive company).
+- **Access:** Employee self-service.
+- **Scope:** Session employee only, locked with custody subject.
+- **Input:** {requestedLwd:calendarDate,reason:string10..2000}.
+- **Returns:** new decorated case.
+- **Behaviour:** Raises exact Reporting manager → HOD → authorised HR chain, with WAIT-only SLA actions; vacancies hold. Snapshots effective clearance rules. Approval updates ON_NOTICE and LWD, opens ordered clearance and optional frozen questionnaire. Unknown notice or unapproved shortfall prevents approval
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
 
 ### `separations.withdraw`
 - **HTTP:** `POST /api/rpc/separations/withdraw` · **Code:** `backend/src/modules/separations/`
@@ -5783,19 +5900,21 @@ permission is implied. The movement export adds the readable current classificat
 
 ### `separations.get`
 - **HTTP:** `POST /api/rpc/separations/get` · **Code:** `backend/src/modules/separations/`
-- **Access:** Logged in (`authedProcedure`).
-- **Scope:** visible only to the employee themselves, scoped Exit management View (`hasLevelAt(viewer, 'EXIT_MANAGEMENT', record.employee, 'READ')`), or a live participant of its linked approval request (`approvalsService.canSeeRequest`).
-- **Input:** `{ id } | { approvalRequestId }`.
-- **Returns:** decorated separation case with clearances, notice state, approval progress, and caller capabilities (`canResolveNotice`, `canWithdraw`).
-- **Errors:** UNAUTHORIZED, NOT_FOUND.
+- **Access:** Authenticated, including retained own access.
+- **Scope:** Known case: own employee, scoped EXIT_MANAGEMENT View, linked approval participant, or configured clearance role with EXIT_CLEARANCE View covering the subject. No private feedback answers or salary figures.
+- **Input:** {id:caseId}|{approvalRequestId} (separation, waiver or clearance link).
+- **Returns:** case facts; phase; clearance/feedback metadata; scoped actor capabilities; HR closure and F&F status (no amounts); run link only with whole-company Payroll View.
+- **Behaviour:** Keeps separation state, clearance, HR closure and settlement/payment statuses distinct. No private answers, HR interview notes or bank data
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
 
 ### `separations.list`
 - **HTTP:** `POST /api/rpc/separations/list` · **Code:** `backend/src/modules/separations/`
-- **Access:** Exit management: View.
-- **Scope:** paginated exit cases filtered by `scopeOf(viewer, 'EXIT_MANAGEMENT')`, optional `companyId` and `state`.
-- **Input:** `{ companyId?, state?, page? }`.
-- **Returns:** `{ items, total, page }`.
-- **Errors:** UNAUTHORIZED, FORBIDDEN.
+- **Access:** Exit management View.
+- **Scope:** EXIT_MANAGEMENT View DataScope over current employee placement, plus filters; counts match rows.
+- **Input:** {companyId?,state?:SUBMITTED|APPROVED|REJECTED|WITHDRAWN|EXITED,phase?:APPROVAL|CLEARANCE|POST_CLEARANCE|CLOSED,page?:int1..100000 (1)}.
+- **Returns:** 25 decorated case rows, total/page.
+- **Behaviour:** Phase is derived from existing case/clearance/HR closure facts; no duplicate lifecycle state store. Approval tab means submitted requests; rejected/withdrawn remain in all/history
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
 
 ### `separations.resolveNotice`
 - **HTTP:** `POST /api/rpc/separations/resolveNotice` · **Code:** `backend/src/modules/separations/`
@@ -5807,11 +5926,13 @@ permission is implied. The movement export adds the readable current classificat
 
 ### `separations.export`
 - **HTTP:** `POST /api/rpc/separations/export` · **Code:** `backend/src/modules/separations/`
-- **Access:** Exit management: View.
-- **Scope:** same `EXIT_MANAGEMENT` View scope as `separations.list` (no salary or payment columns, max 20,000 rows).
-- **Input:** `{ companyId?, state?, page? }`.
-- **Returns:** Excel workbook `exit-cases-<yyyy-mm-dd>.xlsx`.
-- **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST (over 20,000 cases).
+- **Access:** Exit management View.
+- **Scope:** Same scope/filters as separations.list; maximum 20,000 cases.
+- **Input:** same as separations.list.
+- **Returns:** Excel register with Review notes.
+- **Behaviour:** Exports recorded separation/notice/clearance facts, no salary, banking or private feedback. Does not issue a clearance or pay settlement
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
 
 ---
 
@@ -5900,3 +6021,622 @@ permission is implied. The movement export adds the readable current classificat
 - **Input:** `{ section?, status?: 'PENDING' | 'ALL', employeeCode?, page?, pageSize? }`.
 - **Returns:** `{ items, total, page, pageSize }`.
 - **Errors:** UNAUTHORIZED, FORBIDDEN.
+
+### `approvals.sendBack`
+- **HTTP:** `POST /api/rpc/approvals/sendBack` · **Code:** `backend/src/modules/approvals/`
+- **Access:** Logged in; current approver.
+- **Scope:** Current actionable step only, with current delegation and feature-specific authority rechecked; cannot return own request.
+- **Input:** { id, reason: string (10..2000) }.
+- **Returns:** Updated request with SENT_BACK status and immutable submission/round history. Undecided steps stop; canonical leave stays reserved.
+- **What it does:** Updated request with SENT_BACK status and immutable submission/round history. Undecided steps stop; canonical leave stays reserved.
+- **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+
+### `approvals.resubmit`
+- **HTTP:** `POST /api/rpc/approvals/resubmit` · **Code:** `backend/src/modules/approvals/`
+- **Access:** Logged in; original requester.
+- **Scope:** Only the original requester of a SENT_BACK supported request. Feature correction validates own/scoped edit and placement access again.
+- **Input:** { id, correction: feature-specific corrected proposal }.
+- **Returns:** Updated request with a fresh full approval round; previous proposals stay encrypted and decisions remain in history.
+- **What it does:** Updated request with a fresh full approval round; previous proposals stay encrypted and decisions remain in history.
+- **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+- **2026-12-02:** Resignation resubmission revalidates exact RM → HOD → authorised HR route and WAIT-only exit SLA actions; a waiver-bound date cannot silently change.
+
+### `probationReviews.list`
+- **HTTP:** `POST /api/rpc/probationReviews/list` · **Code:** `backend/src/modules/probation-reviews/`
+- **Access:** Logged in; manager ESS or Probation reviews View/Edit as appropriate.
+- **Scope:** Manager relationship in ESS or PROBATION_REVIEWS scope; original/current manager rechecked for evaluation, HR Edit for proposals/retries; salary separately requires SALARY. Lists/counts/export use the same people scope.
+- **Input:** { companyId?, from, to, search? }.
+- **Returns:** Scoped due cycles and recorded reviews, manager/proposal/application/letter state; salary values separately gated.
+- **What it does:** Scoped due cycles and recorded reviews, manager/proposal/application/letter state; salary values separately gated.
+- **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+
+### `probationReviews.export`
+- **HTTP:** `POST /api/rpc/probationReviews/export` · **Code:** `backend/src/modules/probation-reviews/`
+- **Access:** Logged in; manager ESS or Probation reviews View/Edit as appropriate.
+- **Scope:** Manager relationship in ESS or PROBATION_REVIEWS scope; original/current manager rechecked for evaluation, HR Edit for proposals/retries; salary separately requires SALARY. Lists/counts/export use the same people scope.
+- **Input:** same filters as list.
+- **Returns:** Matching scoped Excel workbook without unauthorized salary data.
+- **What it does:** Matching scoped Excel workbook without unauthorized salary data.
+- **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+
+### `probationReviews.start`
+- **HTTP:** `POST /api/rpc/probationReviews/start` · **Code:** `backend/src/modules/probation-reviews/`
+- **Access:** Logged in; manager ESS or Probation reviews View/Edit as appropriate.
+- **Scope:** Manager relationship in ESS or PROBATION_REVIEWS scope; original/current manager rechecked for evaluation, HR Edit for proposals/retries; salary separately requires SALARY. Lists/counts/export use the same people scope.
+- **Input:** { employeeCode }.
+- **Returns:** Idempotently opened employee/cycle review; only unevaluated manager assignments may be refreshed.
+- **What it does:** Idempotently opened employee/cycle review; only unevaluated manager assignments may be refreshed.
+- **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+
+### `probationReviews.get`
+- **HTTP:** `POST /api/rpc/probationReviews/get` · **Code:** `backend/src/modules/probation-reviews/`
+- **Access:** Logged in; manager ESS or Probation reviews View/Edit as appropriate.
+- **Scope:** Manager relationship in ESS or PROBATION_REVIEWS scope; original/current manager rechecked for evaluation, HR Edit for proposals/retries; salary separately requires SALARY. Lists/counts/export use the same people scope.
+- **Input:** { id } or { approvalRequestId }.
+- **Returns:** Review facts, visible evaluation/proposal/salary, eligible company/shared confirmation templates and available controls.
+- **What it does:** Review facts, visible evaluation/proposal/salary, eligible company/shared confirmation templates and available controls.
+- **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+
+### `probationReviews.evaluate`
+- **HTTP:** `POST /api/rpc/probationReviews/evaluate` · **Code:** `backend/src/modules/probation-reviews/`
+- **Access:** Logged in; manager ESS or Probation reviews View/Edit as appropriate.
+- **Scope:** Manager relationship in ESS or PROBATION_REVIEWS scope; original/current manager rechecked for evaluation, HR Edit for proposals/retries; salary separately requires SALARY. Lists/counts/export use the same people scope.
+- **Input:** { id, recommendation: CONFIRM | EXTEND | SEPARATE, notes (10..4000) }.
+- **Returns:** Saved current manager evaluation, before an approval proposal.
+- **What it does:** Saved current manager evaluation, before an approval proposal.
+- **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+
+### `probationReviews.propose`
+- **HTTP:** `POST /api/rpc/probationReviews/propose` · **Code:** `backend/src/modules/probation-reviews/`
+- **Access:** Logged in; manager ESS or Probation reviews View/Edit as appropriate.
+- **Scope:** Manager relationship in ESS or PROBATION_REVIEWS scope; original/current manager rechecked for evaluation, HR Edit for proposals/retries; salary separately requires SALARY. Lists/counts/export use the same people scope.
+- **Input:** { id, outcome, notes (10..4000), effectiveFrom, extendedUntil?, templateId?, salary?: { annualCtc, performancePayAnnual, currency, lines: [{ salaryComponentId, monthlyAmount }] } }.
+- **Returns:** Existing approval request for a non-self reviewed proposal; confirmation requires template, extension requires a later end; salary requires Salary Edit.
+- **What it does:** Existing approval request for a non-self reviewed proposal; confirmation requires template, extension requires a later end; salary requires Salary Edit.
+- **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+
+### `probationReviews.retry`
+- **HTTP:** `POST /api/rpc/probationReviews/retry` · **Code:** `backend/src/modules/probation-reviews/`
+- **Access:** Logged in; manager ESS or Probation reviews View/Edit as appropriate.
+- **Scope:** Manager relationship in ESS or PROBATION_REVIEWS scope; original/current manager rechecked for evaluation, HR Edit for proposals/retries; salary separately requires SALARY. Lists/counts/export use the same people scope.
+- **Input:** { id }.
+- **Returns:** Retry of an approved due application or unique confirmation-letter issuance; changed cycle/placement/salary pauses application.
+- **What it does:** Retry of an approved due application or unique confirmation-letter issuance; changed cycle/placement/salary pauses application.
+- **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+
+### `overtime.setup`
+- **HTTP:** `POST /api/rpc/overtime/setup` · **Code:** `backend/src/modules/overtime/`
+- **Access:** OVERTIME View/Edit for policy saves, or own/approval-participant access for requests.
+- **Scope:** Policy settings require OVERTIME covering a whole company; registers/export use OVERTIME people scope or own ESS identity. One request additionally permits authorized approval participants. Salary values require separate SALARY View; transfer options require scoped job-change/Leave authority.
+- **Input:** none.
+- **Returns:** Permitted whole-company choices and applicable policy-form master options.
+- **What it does:** Permitted whole-company choices and applicable policy-form master options.
+- **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+
+### `overtime.policy`
+- **HTTP:** `POST /api/rpc/overtime/policy` · **Code:** `backend/src/modules/overtime/`
+- **Access:** OVERTIME View/Edit for policy saves, or own/approval-participant access for requests.
+- **Scope:** Policy settings require OVERTIME covering a whole company; registers/export use OVERTIME people scope or own ESS identity. One request additionally permits authorized approval participants. Salary values require separate SALARY View; transfer options require scoped job-change/Leave authority.
+- **Input:** { companyId }.
+- **Returns:** Current versioned policy or explicit unconfigured state.
+- **What it does:** Current versioned policy or explicit unconfigured state.
+- **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+
+### `overtime.savePolicy`
+- **HTTP:** `POST /api/rpc/overtime/savePolicy` · **Code:** `backend/src/modules/overtime/`
+- **Access:** OVERTIME View/Edit for policy saves, or own/approval-participant access for requests.
+- **Scope:** Policy settings require OVERTIME covering a whole company; registers/export use OVERTIME people scope or own ESS identity. One request additionally permits authorized approval participants. Salary values require separate SALARY View; transfer options require scoped job-change/Leave authority.
+- **Input:** { companyId, expectedVersion, effectiveFrom, isEnabled, employmentTypes[], workforceCategories[], minimumMinutes, roundingMinutes, maximumMinutes, decisionHours, onBreach: WAIT | EXPIRE | AUTO_REJECT, allowPay, allowCompOff, basisComponentId: number|null, monthlyHours: number|null, multiplier: number|null, earningComponentId: number|null, minutesPerDay: number|null, expiryDays: number|null }.
+- **Returns:** New audited dated policy version; no business defaults, stale expectedVersion rejected, effective date not after today or before previous version. Disabling prevents new claims while approved amounts remain owed.
+- **What it does:** New audited dated policy version; no business defaults, stale expectedVersion rejected, effective date not after today or before previous version. Disabling prevents new claims while approved amounts remain owed.
+- **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+
+### `overtime.preview`
+- **HTTP:** `POST /api/rpc/overtime/preview` · **Code:** `backend/src/modules/overtime/`
+- **Access:** Employee self-service.
+- **Scope:** Own authenticated employee only; no employee id accepted.
+- **Input:** { workDate }.
+- **Returns:** Recorded workday punch/shift eligibility and dated explicit policy; cannot substitute for attendance facts.
+- **What it does:** Recorded workday punch/shift eligibility and dated explicit policy; cannot substitute for attendance facts.
+- **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+
+### `overtime.submit`
+- **HTTP:** `POST /api/rpc/overtime/submit` · **Code:** `backend/src/modules/overtime/`
+- **Access:** Employee self-service.
+- **Scope:** Own authenticated employee only; no employee id accepted.
+- **Input:** { workDate, minutes, outcome: PAY | COMP_OFF, reason (10..1000) }.
+- **Returns:** Raised approval request with frozen policy; encashment reserves days while pending/returned. Final approval alone freezes money/ledger outcome.
+- **What it does:** Raised approval request with frozen policy; encashment reserves days while pending/returned. Final approval alone freezes money/ledger outcome.
+- **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+
+### `overtime.get`
+- **HTTP:** `POST /api/rpc/overtime/get` · **Code:** `backend/src/modules/overtime/`
+- **Access:** OVERTIME View/Edit for policy saves, or own/approval-participant access for requests.
+- **Scope:** Policy settings require OVERTIME covering a whole company; registers/export use OVERTIME people scope or own ESS identity. One request additionally permits authorized approval participants. Salary values require separate SALARY View; transfer options require scoped job-change/Leave authority.
+- **Input:** { approvalRequestId }.
+- **Returns:** Visible request facts, approval link and authorized controls; salary amounts masked without Salary View.
+- **What it does:** Visible request facts, approval link and authorized controls; salary amounts masked without Salary View.
+- **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+
+### `overtime.list`
+- **HTTP:** `POST /api/rpc/overtime/list` · **Code:** `backend/src/modules/overtime/`
+- **Access:** OVERTIME View/Edit for policy saves, or own/approval-participant access for requests.
+- **Scope:** Policy settings require OVERTIME covering a whole company; registers/export use OVERTIME people scope or own ESS identity. One request additionally permits authorized approval participants. Salary values require separate SALARY View; transfer options require scoped job-change/Leave authority.
+- **Input:** { from, to, companyId? }.
+- **Returns:** Scoped requests for the period, with amounts separately permission-gated.
+- **What it does:** Scoped requests for the period, with amounts separately permission-gated.
+- **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+
+### `overtime.export`
+- **HTTP:** `POST /api/rpc/overtime/export` · **Code:** `backend/src/modules/overtime/`
+- **Access:** OVERTIME View/Edit for policy saves, or own/approval-participant access for requests.
+- **Scope:** Policy settings require OVERTIME covering a whole company; registers/export use OVERTIME people scope or own ESS identity. One request additionally permits authorized approval participants. Salary values require separate SALARY View; transfer options require scoped job-change/Leave authority.
+- **Input:** { from, to, companyId? }.
+- **Returns:** Excel with exactly the list scope, date/company filters and amount masking.
+- **What it does:** Excel with exactly the list scope, date/company filters and amount masking.
+- **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+
+### `leave.benefits.setup`
+- **HTTP:** `POST /api/rpc/leave/benefits/setup` · **Code:** `backend/src/modules/leave/benefits/`
+- **Access:** LEAVE_ENCASHMENT View/Edit for policy saves, or own/approval-participant access for requests.
+- **Scope:** Policy settings require LEAVE_ENCASHMENT covering a whole company; registers/export use LEAVE_ENCASHMENT people scope or own ESS identity. One request additionally permits authorized approval participants. Salary values require separate SALARY View; transfer options require scoped job-change/Leave authority.
+- **Input:** none.
+- **Returns:** Permitted whole-company choices and applicable policy-form master options.
+- **What it does:** Permitted whole-company choices and applicable policy-form master options.
+- **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+
+### `leave.benefits.policies`
+- **HTTP:** `POST /api/rpc/leave/benefits/policies` · **Code:** `backend/src/modules/leave/benefits/`
+- **Access:** LEAVE_ENCASHMENT View/Edit for policy saves, or own/approval-participant access for requests.
+- **Scope:** Policy settings require LEAVE_ENCASHMENT covering a whole company; registers/export use LEAVE_ENCASHMENT people scope or own ESS identity. One request additionally permits authorized approval participants. Salary values require separate SALARY View; transfer options require scoped job-change/Leave authority.
+- **Input:** { companyId }.
+- **Returns:** Current versioned leave-type policies for the permitted company.
+- **What it does:** Current versioned leave-type policies for the permitted company.
+- **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+
+### `leave.benefits.savePolicy`
+- **HTTP:** `POST /api/rpc/leave/benefits/savePolicy` · **Code:** `backend/src/modules/leave/benefits/`
+- **Access:** LEAVE_ENCASHMENT View/Edit for policy saves, or own/approval-participant access for requests.
+- **Scope:** Policy settings require LEAVE_ENCASHMENT covering a whole company; registers/export use LEAVE_ENCASHMENT people scope or own ESS identity. One request additionally permits authorized approval participants. Salary values require separate SALARY View; transfer options require scoped job-change/Leave authority.
+- **Input:** { companyId, expectedVersion, effectiveFrom, isEnabled, leaveTypeId, maximumDays, retainedDays, yearlyDays, basisComponentId, monthlyDays, earningComponentId }.
+- **Returns:** New audited dated policy version; no business defaults, stale expectedVersion rejected, effective date not after today or before previous version. Disabling prevents new claims while approved amounts remain owed.
+- **What it does:** New audited dated policy version; no business defaults, stale expectedVersion rejected, effective date not after today or before previous version. Disabling prevents new claims while approved amounts remain owed.
+- **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+
+### `leave.benefits.options`
+- **HTTP:** `POST /api/rpc/leave/benefits/options` · **Code:** `backend/src/modules/leave/benefits/`
+- **Access:** Employee self-service.
+- **Scope:** Own authenticated employee only; no employee id accepted.
+- **Input:** none.
+- **Returns:** Own eligible leave balances and enabled policy options.
+- **What it does:** Own eligible leave balances and enabled policy options.
+- **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+
+### `leave.benefits.submit`
+- **HTTP:** `POST /api/rpc/leave/benefits/submit` · **Code:** `backend/src/modules/leave/benefits/`
+- **Access:** Employee self-service.
+- **Scope:** Own authenticated employee only; no employee id accepted.
+- **Input:** { leaveTypeId, days (positive half-days), effectiveDate (today), reason (10..1000) }.
+- **Returns:** Raised approval request with frozen policy; encashment reserves days while pending/returned. Final approval alone freezes money/ledger outcome.
+- **What it does:** Raised approval request with frozen policy; encashment reserves days while pending/returned. Final approval alone freezes money/ledger outcome.
+- **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+
+### `leave.benefits.get`
+- **HTTP:** `POST /api/rpc/leave/benefits/get` · **Code:** `backend/src/modules/leave/benefits/`
+- **Access:** LEAVE_ENCASHMENT View/Edit for policy saves, or own/approval-participant access for requests.
+- **Scope:** Policy settings require LEAVE_ENCASHMENT covering a whole company; registers/export use LEAVE_ENCASHMENT people scope or own ESS identity. One request additionally permits authorized approval participants. Salary values require separate SALARY View; transfer options require scoped job-change/Leave authority.
+- **Input:** { approvalRequestId }.
+- **Returns:** Visible request facts, approval link and authorized controls; salary amounts masked without Salary View.
+- **What it does:** Visible request facts, approval link and authorized controls; salary amounts masked without Salary View.
+- **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+
+### `leave.benefits.list`
+- **HTTP:** `POST /api/rpc/leave/benefits/list` · **Code:** `backend/src/modules/leave/benefits/`
+- **Access:** LEAVE_ENCASHMENT View/Edit for policy saves, or own/approval-participant access for requests.
+- **Scope:** Policy settings require LEAVE_ENCASHMENT covering a whole company; registers/export use LEAVE_ENCASHMENT people scope or own ESS identity. One request additionally permits authorized approval participants. Salary values require separate SALARY View; transfer options require scoped job-change/Leave authority.
+- **Input:** { from, to, companyId? }.
+- **Returns:** Scoped requests for the period, with amounts separately permission-gated.
+- **What it does:** Scoped requests for the period, with amounts separately permission-gated.
+- **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+
+### `leave.benefits.export`
+- **HTTP:** `POST /api/rpc/leave/benefits/export` · **Code:** `backend/src/modules/leave/benefits/`
+- **Access:** LEAVE_ENCASHMENT View/Edit for policy saves, or own/approval-participant access for requests.
+- **Scope:** Policy settings require LEAVE_ENCASHMENT covering a whole company; registers/export use LEAVE_ENCASHMENT people scope or own ESS identity. One request additionally permits authorized approval participants. Salary values require separate SALARY View; transfer options require scoped job-change/Leave authority.
+- **Input:** { from, to, companyId? }.
+- **Returns:** Excel with exactly the list scope, date/company filters and amount masking.
+- **What it does:** Excel with exactly the list scope, date/company filters and amount masking.
+- **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+
+### `leave.benefits.transferOptions`
+- **HTTP:** `POST /api/rpc/leave/benefits/transferOptions` · **Code:** `backend/src/modules/leave/benefits/`
+- **Access:** LEAVE_ENCASHMENT View/Edit for policy saves, or own/approval-participant access for requests.
+- **Scope:** Policy settings require LEAVE_ENCASHMENT covering a whole company; registers/export use LEAVE_ENCASHMENT people scope or own ESS identity. One request additionally permits authorized approval participants. Salary values require separate SALARY View; transfer options require scoped job-change/Leave authority.
+- **Input:** { employeeCode }.
+- **Returns:** Source-company leave balances and explicit full carry allocations to prepare a company transfer; pending/unpaid benefits prevent a move.
+- **What it does:** Source-company leave balances and explicit full carry allocations to prepare a company transfer; pending/unpaid benefits prevent a move.
+- **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+
+Company document ownership (2026-12-01): offers, employee letters, probation and payslip pickers plus final writers accept only the recipient/run company’s templates or shared templates. Existing stored PDFs remain unchanged.
+
+### `payroll.payslips.release`
+- **HTTP:** `POST /api/rpc/payroll/payslips/release` · **Code:** `backend/src/modules/payroll/payslips/`
+- **Access:** Payroll: Edit, plus `assertWholeSlice` for the run's company.
+- **Scope:** run found with whole-company Payroll scope (NOT_FOUND outside); Edit over the whole company (FORBIDDEN).
+- **Input:** `{ runId, templateId }`, positive ints; strict.
+- **Returns:** `{ released: true }`.
+- **Does:** once, on a FINALISED run: records the template and who released them when (`PayrollRun.payslipTemplateId /
+  payslipsReleasedAt / ById`). The job then makes, stores and e-mails each payslip within minutes (a template retired
+  after the release is still used for that run).
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; BAD_REQUEST not an active payslip template; CONFLICT not final, or
+  already released.
+- **Classification snapshots:** CONFLICT for any unverified run line; background rendering also refuses such lines. Stored PDFs and their downloads are unchanged.
+
+
+### `payroll.payslips.download`
+- **HTTP:** `POST /api/rpc/payroll/payslips/download` · **Code:** `backend/src/modules/payroll/payslips/`
+- **Access:** Payroll: View, plus Salary View covering the whole company (checked in the service).
+- **Scope:** run found with whole-company Payroll scope (NOT_FOUND outside); Salary View covering the whole company
+  (FORBIDDEN otherwise).
+- **Input:** `{ runId, personId }`, positive ints; strict.
+- **Returns:** the stored PDF `Payslip <Mon yyyy> <code>.pdf` exactly as it was made.
+- **Errors:** UNAUTHORIZED, FORBIDDEN; NOT_FOUND outside the scope, not released, or not made yet.
+
+
+### `payroll.payslips.downloadMine`
+- **HTTP:** `POST /api/rpc/payroll/payslips/downloadMine` · **Code:** `backend/src/modules/payroll/payslips/`
+- **Access:** any logged-in employee (`authedProcedure`), in either portal.
+- **Scope:** own record - the payslip must be the logged-in employee's, from a released run (anyone else's: NOT_FOUND).
+- **Input:** `{ id: positive int }` (the payslip); strict.
+- **Returns:** the stored PDF `Payslip <Mon yyyy> <code>.pdf`.
+- **Errors:** UNAUTHORIZED; NOT_FOUND.
+
+## Payroll stage 6 slice 2 — salary payments (2026-11-28)
+
+Approved by the user 2026-11-28: the "Payroll payments" area (apart from preparing the payroll); batches of one company
+(bank transfer, cheques, cash) of people of its approved (FINALISED) runs - made up (OPEN), sent, each payment paid with the
+day and the bank's reference or returned with its reason, closed once nothing waits; holds; the owed list worked out from
+these rows. Each person's net pay as the run worked it out; at most one payment of a person in a batch or paid at a time
+(a partial unique index); the salary account copied onto the payment (number encrypted). Nobody acts on their own payment
+(adding, taking out, holding, releasing, marking it paid or returned on its own); a batch-wide step (sent, paid, given up)
+covers everyone in it. Every API: the batch / run / person is found through its company with whole-company Payroll payments
+scope (`wholeCompanyScopeOf`) - outside it NOT_FOUND or an empty list; changes need Edit over that whole company.
+
+
+### `payroll.payslips.mine`
+- **HTTP:** `POST /api/rpc/payroll/payslips/mine` · **Code:** `backend/src/modules/payroll/payslips/`
+- **Access:** any logged-in employee (`authedProcedure`), in either portal.
+- **Scope:** own record - only `context.user.employeeId`'s, never an id from the request.
+- **Input:** none.
+- **Returns:** `[{ personId, id (the payslip - null while it is being made), payMonth, payFrom, payTo, company { code,
+  name }, employeeCode (their code in that run), madeAt }]` - every run whose payslips are released and that paid them,
+  newest month first.
+- **Errors:** UNAUTHORIZED.
+
+Document branding update (2026-12-01): `letterTemplates.preview` accepts optional nullable `companyId` for a new
+company-owned preview. It needs Letter templates View covering that whole company, and an existing template cannot
+preview as a different owner. Company-owned previews use actual company name/address/logo and synthetic person values.
+LOI/offer/employee letter and salary-slip renderers use company identity as a default header; custom template headers
+override it. `company_address` is available in all letter kinds. Public template company metadata never exposes storage
+keys. Company-bound template readiness accepts the owner's logo in place of a custom header; footer/signature are still
+required for letters. At issuance a shared template resolves the actual target company. Existing stored PDFs are retained.
+
+
+## Exit workflow and assets batch (2026-12-02)
+
+Resignation/separation approval, clearance and post-clearance HR closure are distinct. Feedback is available after approval and never gates payroll. Role ownership is shared/group or company-overridden; role assignment scopes can cover all or selected companies. All ids are positive integers unless explicitly nullable.
+
+### `assets.setup`
+- **HTTP:** `POST /api/rpc/assets/setup` · **Code:** `backend/src/modules/assets/`
+- **Access:** Assets View.
+- **Scope:** Visible whole-plant/company stock slices; role/category definitions contain no employee records.
+- **Input:** none.
+- **Returns:** companies/plants with write/configuration flags, applicable categories with managing role/canManage, role definitions and group-configuration flag.
+- **Behaviour:** Supplies authorised pickers. Shared categories can be used across selected/all companies through normal role scopes.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `assets.list`
+- **HTTP:** `POST /api/rpc/assets/list` · **Code:** `backend/src/modules/assets/`
+- **Access:** Assets View.
+- **Scope:** Active-role ASSETS at the owning company/whole plant; department-only rows do not grant store access. Writes also require the category managing role (or active Super Admin). Historical custody pages retain their original owning-store scope.
+- **Input:** {companyId?,plantId?,categoryId?,search?:string<=100,view:ALL|STOCK|ASSIGNED|LEAVING|REPAIRS|LOST|RETIRED (ALL),page:int>=1 (1)}.
+- **Returns:** 25 scoped units, total/page and service-state summary.
+- **Behaviour:** Searches tags, serial, brand/model and current holder. Units derive availability from real custody and physical state. Summary shares scope/company/plant/category/search; view narrows rows and export. No invented stock counters.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `assets.get`
+- **HTTP:** `POST /api/rpc/assets/get` · **Code:** `backend/src/modules/assets/`
+- **Access:** Assets View.
+- **Scope:** Active-role ASSETS at the owning company/whole plant; department-only rows do not grant store access. Writes also require the category managing role (or active Super Admin). Historical custody pages retain their original owning-store scope.
+- **Input:** {id,historyPage?:int>=1 (1),maintenancePage?:int>=1 (1)}.
+- **Returns:** unit, minimal current holder, canEdit, paginated custody/maintenance (25 each), totals/pages, actors as names/codes.
+- **Behaviour:** Returns complete navigable history. Storage keys stay private; maintenance cost is asset expenditure, not employee salary.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `assets.save`
+- **HTTP:** `POST /api/rpc/assets/save` · **Code:** `backend/src/modules/assets/`
+- **Access:** Assets Edit.
+- **Scope:** Active-role ASSETS at the owning company/whole plant; department-only rows do not grant store access. Writes also require the category managing role (or active Super Admin). Historical custody pages retain their original owning-store scope.
+- **Input:** {id?,expectedUpdatedAt?:Date (required on edit),companyId,plantId,categoryId,assetTag:string1..80,serialNumber:string<=100|null,description:string<=1000|null,brand:string<=100|null,model:string<=150|null,purchasedOn:calendarDate|null,warrantyUntil:calendarDate|null,condition:GOOD|DAMAGED|UNKNOWN}.
+- **Returns:** saved public unit.
+- **Behaviour:** Creates one physical unit. Validates active plant/category, both old/new store authority, permanent issued tag and stale revisions. Assigned units cannot change store/category. Damaged registration opens repair; unknown condition requires inspection before issue.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `assets.saveCategory`
+- **HTTP:** `POST /api/rpc/assets/saveCategory` · **Code:** `backend/src/modules/assets/`
+- **Access:** Assets Edit.
+- **Scope:** Whole owner company via assertWholeSlice; shared companyId=null requires assertGroupWide. Naming an owner never grants its holders data access.
+- **Input:** {id?,expectedUpdatedAt?:Date (required on edit),companyId:number|null,code:string1..30,name:string1..100,managingRoleId,returnRequired:boolean,clearanceStage:IT|ADMIN|null,acknowledgementRequired:boolean,isActive:boolean}.
+- **Returns:** saved category.
+- **Behaviour:** Returnable category requires a recovery stage. Owner role needs Assets Edit. Ownership cannot move; return rules cannot change after any custody exists. Locked optimistic update preserves history.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `assets.assignees`
+- **HTTP:** `POST /api/rpc/assets/assignees` · **Code:** `backend/src/modules/assets/`
+- **Access:** Assets Edit.
+- **Scope:** Employee picker intersects ASSETS Edit employee placement; minimal code/name only.
+- **Input:** {search:string2..100}.
+- **Returns:** up to 30 employee code/name options.
+- **Behaviour:** Finds active/on-notice staff. Issue rechecks employment and placement under lock.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `assets.issue`
+- **HTTP:** `POST /api/rpc/assets/issue` · **Code:** `backend/src/modules/assets/`
+- **Access:** Assets Edit.
+- **Scope:** Active-role ASSETS at the owning company/whole plant; department-only rows do not grant store access. Writes also require the category managing role (or active Super Admin). Historical custody pages retain their original owning-store scope. Employee allocations additionally need ASSETS Edit over the recipient placement.
+- **Input:** {id:assetId,employeeCode?:string1..30,thirdPartyName?:string2..150,thirdPartyOrg?:string<=150,note?:string3..2000}; exactly one employee or identified third party.
+- **Returns:** refreshed asset detail.
+- **Behaviour:** Only inspected-good, serviceable, unassigned units can issue. One open-holder database constraint and locks prevent double issue. Records actual actor; changes reopen an active exit’s signed clearance.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `assets.recordReturn`
+- **HTTP:** `POST /api/rpc/assets/recordReturn` · **Code:** `backend/src/modules/assets/`
+- **Access:** Assets Edit.
+- **Scope:** Active-role ASSETS at the owning company/whole plant; department-only rows do not grant store access. Writes also require the category managing role (or active Super Admin). Historical custody pages retain their original owning-store scope.
+- **Input:** {id:assignmentId,condition:GOOD|DAMAGED|MISSING,note:string3..2000}.
+- **Returns:** refreshed asset detail.
+- **Behaviour:** GOOD physical receipt closes custody; DAMAGED closes custody and opens repair. MISSING retains custody and marks LOST, never available. Resolves loss only on physical recovery. Reopens affected exit reviews while preserving prior signatures.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `assets.logMaintenance`
+- **HTTP:** `POST /api/rpc/assets/logMaintenance` · **Code:** `backend/src/modules/assets/`
+- **Access:** Assets Edit.
+- **Scope:** Active-role ASSETS at the owning company/whole plant; department-only rows do not grant store access. Writes also require the category managing role (or active Super Admin). Historical custody pages retain their original owning-store scope.
+- **Input:** {id:assetId,kind:SCHEDULED|INCIDENT|DAMAGE|LOSS,description:string3..2000,scheduledFor:calendarDate|null}.
+- **Returns:** refreshed asset detail.
+- **Behaviour:** Records repair/loss and removes unit from availability. A missing unit cannot be presented as physically in repair.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `assets.resolveMaintenance`
+- **HTTP:** `POST /api/rpc/assets/resolveMaintenance` · **Code:** `backend/src/modules/assets/`
+- **Access:** Assets Edit.
+- **Scope:** Active-role ASSETS at the owning company/whole plant; department-only rows do not grant store access. Writes also require the category managing role (or active Super Admin). Historical custody pages retain their original owning-store scope.
+- **Input:** {id:maintenanceId,resolution:string3..2000,cost:number0..999999999|null,currency:three uppercase letters|null,outcome:IN_SERVICE|RETIRED}; cost/currency supplied together.
+- **Returns:** refreshed asset detail.
+- **Behaviour:** Requires physical custody closed and loss recovered. Other unresolved repairs keep the unit unavailable. Resolving the final repair records good inspection or retirement.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `assets.recover`
+- **HTTP:** `POST /api/rpc/assets/recover` · **Code:** `backend/src/modules/assets/`
+- **Access:** Assets Edit.
+- **Scope:** Active-role ASSETS at the owning company/whole plant; department-only rows do not grant store access. Writes also require the category managing role (or active Super Admin). Historical custody pages retain their original owning-store scope.
+- **Input:** {id:assetId,condition:GOOD|DAMAGED,note:string3..2000}.
+- **Returns:** refreshed asset detail.
+- **Behaviour:** Explicit physical recovery after Finance closed missing custody. Requires LOST with no open holder; resolves loss, records inspection, and retains a repair if damaged. Does not alter the earlier Finance decision.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `assets.own`
+- **HTTP:** `POST /api/rpc/assets/own` · **Code:** `backend/src/modules/assets/`
+- **Access:** Employee self-service.
+- **Scope:** Not limited by role data access: session employee only, no employee input.
+- **Input:** none.
+- **Returns:** latest 200 own issue/return receipts and receipt capability.
+- **Behaviour:** Employee can see actual recorded returns and current responsibility, but cannot self-declare equipment returned.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `assets.acknowledge`
+- **HTTP:** `POST /api/rpc/assets/acknowledge` · **Code:** `backend/src/modules/assets/`
+- **Access:** Employee self-service.
+- **Scope:** Own open custody from session employeeId; refused in role portal.
+- **Input:** {id:assignmentId}.
+- **Returns:** own receipts.
+- **Behaviour:** Records acknowledgement once; closed custody cannot be acknowledged.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `assets.image`
+- **HTTP:** `POST /api/rpc/assets/image` · **Code:** `backend/src/modules/assets/`
+- **Access:** Assets View.
+- **Scope:** Active-role ASSETS at the owning company/whole plant; department-only rows do not grant store access. Writes also require the category managing role (or active Super Admin). Historical custody pages retain their original owning-store scope.
+- **Input:** {id:assetId}.
+- **Returns:** stored PNG/JPEG File.
+- **Behaviour:** Authorises the unit before reading its product photo. Never exposes a storage key.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `assets.uploadImage`
+- **HTTP:** `POST /api/rpc/assets/uploadImage` · **Code:** `backend/src/modules/assets/`
+- **Access:** Assets Edit.
+- **Scope:** Active-role ASSETS at the owning company/whole plant; department-only rows do not grant store access. Writes also require the category managing role (or active Super Admin). Historical custody pages retain their original owning-store scope.
+- **Input:** {id:assetId,file:PNG/JPEG<=4MB,sourceUrl?:https URL}.
+- **Returns:** refreshed asset detail.
+- **Behaviour:** Validates actual bytes, stores under readable asset tag, then reauthorises under asset lock. Keeps prior files for recovery.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `assets.removeImage`
+- **HTTP:** `POST /api/rpc/assets/removeImage` · **Code:** `backend/src/modules/assets/`
+- **Access:** Assets Edit.
+- **Scope:** Active-role ASSETS at the owning company/whole plant; department-only rows do not grant store access. Writes also require the category managing role (or active Super Admin). Historical custody pages retain their original owning-store scope.
+- **Input:** {id:assetId}.
+- **Returns:** refreshed asset detail.
+- **Behaviour:** Clears the selected image/source under lock; old stored file is retained.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `assets.imageSuggestions`
+- **HTTP:** `POST /api/rpc/assets/imageSuggestions` · **Code:** `backend/src/modules/assets/`
+- **Access:** Assets Edit.
+- **Scope:** Not limited by employee data access: external product catalogue search only, no people records or stock identifiers.
+- **Input:** {query:string3..160}.
+- **Returns:** eligible title, thumbnail URL, source URL and licence.
+- **Behaviour:** Queries official Wikimedia Commons API; only public-domain/CC0 PNG/JPEG results are offered. IT must verify exact model. Network failure gives upload fallback.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; BAD_REQUEST; SERVICE_UNAVAILABLE when external lookup fails.
+
+### `assets.selectImage`
+- **HTTP:** `POST /api/rpc/assets/selectImage` · **Code:** `backend/src/modules/assets/`
+- **Access:** Assets Edit.
+- **Scope:** Active-role ASSETS at the owning company/whole plant; department-only rows do not grant store access. Writes also require the category managing role (or active Super Admin). Historical custody pages retain their original owning-store scope.
+- **Input:** {id:assetId,title:string starting File:,<=300}.
+- **Returns:** refreshed asset detail.
+- **Behaviour:** Rechecks Commons metadata/licence, permits only Commons/upload hosts, rejects redirects/oversized downloads, validates file bytes and stores locally with source. No arbitrary URL fetch or automatic brand guessing.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `assets.export`
+- **HTTP:** `POST /api/rpc/assets/export` · **Code:** `backend/src/modules/assets/`
+- **Access:** Assets View.
+- **Scope:** Active-role ASSETS at the owning company/whole plant; department-only rows do not grant store access. Writes also require the category managing role (or active Super Admin). Historical custody pages retain their original owning-store scope.
+- **Input:** same filters as assets.list.
+- **Returns:** Excel register with Review notes.
+- **Behaviour:** Same view/search/scope as list, up to 20,000 units. Readable tag/serial/company/plant/category/brand/model/state/holder/code/LWD/issue/warranty columns; no private HR feedback or salary.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `separations.subjects`
+- **HTTP:** `POST /api/rpc/separations/subjects` · **Code:** `backend/src/modules/separations/`
+- **Access:** Terminations Edit.
+- **Scope:** Intersection of EXIT_TERMINATIONS Edit and EXIT_MANAGEMENT Edit over active/on-notice employees.
+- **Input:** {search:string2..100}.
+- **Returns:** up to 30 minimal code/name choices.
+- **Behaviour:** Finds candidates for an HR-initiated termination, without granting profile access.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `separations.terminate`
+- **HTTP:** `POST /api/rpc/separations/terminate` · **Code:** `backend/src/modules/separations/`
+- **Access:** Terminations Edit and Exit management Edit.
+- **Scope:** Non-self employee within both areas’ Edit scopes.
+- **Input:** {employeeCode,requestedLwd:calendarDate,reason:string10..2000}.
+- **Returns:** new case.
+- **Behaviour:** Requires explicitly entered terminationApprovalRequired policy. Authorised HR confirms directly only when configured false; otherwise TERMINATION uses its configured role/area approval chain. On approval sets ON_NOTICE/LWD, snapshots clearance and questionnaire; no money calculation.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `separations.clearance`
+- **HTTP:** `POST /api/rpc/separations/clearance` · **Code:** `backend/src/modules/separations/`
+- **Access:** Authenticated, including retained own access.
+- **Scope:** Known case: own employee, scoped EXIT_MANAGEMENT View, linked approval participant, or configured clearance role with EXIT_CLEARANCE View covering the subject. No private feedback answers or salary figures.
+- **Input:** {id:caseId}.
+- **Returns:** stage-relevant outstanding equipment, recovery decisions and action flags.
+- **Behaviour:** Own/HR can follow recovery facts; stage owners see their stage, Finance its referrals. Monetary assessments/Finance notes are restricted to configured Finance. Feedback answers never appear here.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `separations.referAsset`
+- **HTTP:** `POST /api/rpc/separations/referAsset` · **Code:** `backend/src/modules/separations/`
+- **Access:** Exit clearance Edit.
+- **Scope:** Non-self, active configured stage role plus EXIT_CLEARANCE Edit covering the subject. Subject advisory lock serializes custody and signatures; prior stages must be assessed.
+- **Input:** {id:caseId,assignmentId,note:string10..2000,proposedAmount:number0..999999999|null,currency:3-uppercase|null}; amount/currency together.
+- **Returns:** refreshed clearance.
+- **Behaviour:** Only actual outstanding returnable custody for this employee can be referred by its IT/Admin stage owner. Records proposed assessment; does not deduct pay.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `separations.resolveFinance`
+- **HTTP:** `POST /api/rpc/separations/resolveFinance` · **Code:** `backend/src/modules/separations/`
+- **Access:** Exit clearance Edit.
+- **Scope:** Non-self, active configured stage role plus EXIT_CLEARANCE Edit covering the subject. Subject advisory lock serializes custody and signatures; prior stages must be assessed. Configured FINANCE lane only.
+- **Input:** {id:caseId,resolutionId,outcome:RECOVERED|RECOVERY_ACCEPTED|WAIVED,amount:number0..999999999|null,currency:3-uppercase|null,note:string10..2000}; accepted recovery requires amount/currency.
+- **Returns:** refreshed clearance.
+- **Behaviour:** RECOVERED requires physical receipt. Accepted/waived recovery closes financial custody without pretending return; missing unit stays LOST. Does not collect money or create wage deduction. Finance cannot sign until all recovery assessments have outcomes.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `separations.reopenClearance`
+- **HTTP:** `POST /api/rpc/separations/reopenClearance` · **Code:** `backend/src/modules/separations/`
+- **Access:** Exit management Edit.
+- **Scope:** Non-self case within EXIT_MANAGEMENT Edit; subject lock and no HR-finalised case.
+- **Input:** {id:caseId,note:string10..2000}.
+- **Returns:** refreshed case.
+- **Behaviour:** Restarts signed/current clearance rounds with reason, retaining previous decisions. Earlier stage readiness continues to gate every signature.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `separations.applyPolicy`
+- **HTTP:** `POST /api/rpc/separations/applyPolicy` · **Code:** `backend/src/modules/separations/`
+- **Access:** Exit management Edit.
+- **Scope:** Non-self case within EXIT_MANAGEMENT Edit.
+- **Input:** {id:caseId,note:string10..2000}.
+- **Returns:** refreshed case.
+- **Behaviour:** Explicitly replaces only unrouted pending clearance checks with current effective policy. Refused after any clearance request has routed or HR finalised; preserves audit reason.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `separations.requestWaiver`
+- **HTTP:** `POST /api/rpc/separations/requestWaiver` · **Code:** `backend/src/modules/separations/`
+- **Access:** Exit management Edit.
+- **Scope:** Non-self submitted resignation within EXIT_MANAGEMENT Edit, resolved recorded notice.
+- **Input:** {id:caseId,days:int1..732,reason:string10..2000}.
+- **Returns:** refreshed case.
+- **Behaviour:** Raises separate NOTICE_WAIVER approval. Days must exactly match calendar shortfall; encrypted submission binds case/date/days. Approval alone applies waiver. A date with a waiver cannot silently change on resubmission; withdraw/file afresh. No automatic notice deduction.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `separations.finalise`
+- **HTTP:** `POST /api/rpc/separations/finalise` · **Code:** `backend/src/modules/separations/`
+- **Access:** Exit management Edit.
+- **Scope:** Non-self subject covered by EXIT_MANAGEMENT Edit, active configured HR finaliser role (or active Super Admin).
+- **Input:** {id:caseId,note:string10..2000}.
+- **Returns:** refreshed case.
+- **Behaviour:** After approved LWD, all required signatures and recovery outcomes, records HR administrative closure. Independent of feedback or payment. F&F reuses Payroll and cannot be sent for a case until HR finalisation.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `separations.interviews.inbox`
+- **HTTP:** `POST /api/rpc/separations/interviews/inbox` · **Code:** `backend/src/modules/separations/interviews/`
+- **Access:** Exit interviews View.
+- **Scope:** Active frozen reviewer role and EXIT_INTERVIEWS View DataScope; repository filters both.
+- **Input:** none.
+- **Returns:** latest 200 questionnaire metadata rows with minimal employee identity/company/LWD/status.
+- **Behaviour:** Private reviewer workspace. Draft answers are never listed.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `separations.interviews.questions`
+- **HTTP:** `POST /api/rpc/separations/interviews/questions` · **Code:** `backend/src/modules/separations/interviews/`
+- **Access:** Exit interviews Edit.
+- **Scope:** Shared null owner requires group-wide EXIT_INTERVIEWS Edit; company requires whole-company Edit.
+- **Input:** {companyId:number|null}.
+- **Returns:** shared/company question definitions.
+- **Behaviour:** Company code overrides shared matching code; this is configuration, not employee feedback.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `separations.interviews.saveQuestion`
+- **HTTP:** `POST /api/rpc/separations/interviews/saveQuestion` · **Code:** `backend/src/modules/separations/interviews/`
+- **Access:** Exit interviews Edit.
+- **Scope:** Same whole-owner/group setting rule as interviews.questions; no ownership moves.
+- **Input:** {id?,companyId:number|null,code:string1..40,prompt:string5..1000,answerKind:TEXT|CHOICE|RATING,options:string[]<=20,minRating:int0..10|null,maxRating:int1..10|null,isRequired:boolean,displayOrder:int0..1000,isActive:boolean}.
+- **Returns:** saved question.
+- **Behaviour:** Choices need distinct options; rating needs ordered bounds. Approved exits freeze exact questions/reviewer role. Existing answers and questionnaires do not change.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `separations.interviews.get`
+- **HTTP:** `POST /api/rpc/separations/interviews/get` · **Code:** `backend/src/modules/separations/interviews/`
+- **Access:** Authenticated, including retained own access.
+- **Scope:** Session employee for their own questionnaire; otherwise exact frozen reviewer role with EXIT_INTERVIEWS scope over the subject. Generic HR, manager, IT, Admin and Finance access does not reveal answers.
+- **Input:** {id:caseId}.
+- **Returns:** snapshot questions, permitted answers, status, own/canReview and private HR note for reviewer.
+- **Behaviour:** Draft answers only to employee. Submitted answers to scoped designated reviewers. Employee does not see internal HR note. Encrypted storage and generic-history hiding apply.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `separations.interviews.save`
+- **HTTP:** `POST /api/rpc/separations/interviews/save` · **Code:** `backend/src/modules/separations/interviews/`
+- **Access:** Employee self-service, including retained own access.
+- **Scope:** Session employee for their own questionnaire; otherwise exact frozen reviewer role with EXIT_INTERVIEWS scope over the subject. Generic HR, manager, IT, Admin and Finance access does not reveal answers. Only own branch writes.
+- **Input:** {id:caseId,answers:Record<questionCode,string<=5000|number>,submit:boolean}.
+- **Returns:** refreshed own questionnaire.
+- **Behaviour:** Validates snapshot text/choices/rating, unknown codes and submission-required answers. Drafts stay private. Submit freezes answers; feedback never blocks pay or clearance.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `separations.interviews.decline`
+- **HTTP:** `POST /api/rpc/separations/interviews/decline` · **Code:** `backend/src/modules/separations/interviews/`
+- **Access:** Employee self-service, including retained own access.
+- **Scope:** Own questionnaire only; no employee id input.
+- **Input:** {id:caseId}.
+- **Returns:** refreshed questionnaire.
+- **Behaviour:** Voluntary decline before submission clears draft answers and records actor/time. Does not block clearance/payment.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `separations.interviews.review`
+- **HTTP:** `POST /api/rpc/separations/interviews/review` · **Code:** `backend/src/modules/separations/interviews/`
+- **Access:** Exit interviews Edit.
+- **Scope:** Session employee for their own questionnaire; otherwise exact frozen reviewer role with EXIT_INTERVIEWS scope over the subject. Generic HR, manager, IT, Admin and Finance access does not reveal answers. Non-self designated reviewer with Edit only.
+- **Input:** {id:caseId,note:string3..5000}.
+- **Returns:** refreshed reviewer questionnaire.
+- **Behaviour:** Submitted/declined questionnaire only. Records encrypted HR note and named review; no generic audit-value exposure.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
