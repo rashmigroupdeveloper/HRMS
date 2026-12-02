@@ -4,6 +4,7 @@ import { assertWholeSlice, levelOver, wholeCompanyScopeOf } from '#core/auth/sco
 import { prisma, type ActorId, type DbClient } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { approvalsService } from '#modules/approvals'
+import { loansService } from '#modules/loans'
 import { attendanceService } from '#modules/attendance'
 import { companiesService } from '#modules/organization'
 import { employeesService } from '#modules/employees'
@@ -31,6 +32,8 @@ approvalsService.registerFeature('PAYROLL', {
   onApproved: async (requestId, actorId, tx) => {
     const run = await payrollRepository.findByRequest(requestId, tx)
     if (run) await peopleService.assertClassifiedRun(run.id, tx)
+    // stage 7: its loan lines become the loans' ledger (paid out, instalments taken) - with the run, or not at all
+    if (run) await loansService.postRun(run, actorId, tx)
     await payrollRepository.finalise(requestId, actorId, tx)
   },
   onRejected: async (requestId, actorId, tx) => void (await payrollRepository.backToDraft(requestId, actorId, tx)),

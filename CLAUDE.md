@@ -429,8 +429,30 @@ frontend/src/
   to confirm the law). Clearance is recorded on the settlement and
   blocks sending; approved along the pay-run chain (the sender never approves); then paid, put on a payslip and deposited
   like any approved run. A changed leaving date: the settlement is removed and made again. Arrears compare a settlement run
-  for its leaver alone. The exit module feeds the notice and clearance later. Next in stage 7: loans and advances (HR's
-  lending policy first), the tax year, the cut-over.
+  for its leaver alone. The exit module feeds the notice and clearance later.
+  **Stage 7, loans and advances (built 2026-12-02, `modules/loans/`, `/ess/loans`, `/manage/loans`):** decided by the user -
+  five kinds as the old HRMS had them (reducing balance, flat interest, no interest, salary advance, travel advance) as
+  **loan types HR sets up** (`LoanType`: the interest rate and the eligibility settings - least service, most instalments,
+  how many open at once, the instalment at most a share of the monthly gross; no number in code, none seeded; Payroll Edit
+  for every company). The employee asks in Employee self-service (HR may ask for an employee in the role portal);
+  eligibility is enforced; it goes through the approval service (kind LOAN, feature LOANS - a chain HR sets). **Paid out
+  per loan** (the user, after how Keka does it): with salary - the next regular run adds it on the component marked "Loan
+  paid out" (`SalaryComponent.loanRole` DISBURSAL), never wages: added after the deductions, outside every wage base - or
+  outside payroll - HR records the day and the bank reference; instalments never start before it is paid out. "Work out
+  pay" takes each running loan's instalment (`PayrollRunLine.loanId`; principal on the type's RECOVERY component, interest
+  on the INTEREST component) from the first recovery month on unless the month is paused (`LoanPause`); the instalments count
+  in the half-of-wages hold, and a cheap or free loan's taxable benefit (the dated `LOAN_BENCHMARK_RATE` /
+  `LOAN_BENEFIT_EXEMPT_LIMIT` on Statutory settings - never in code) counts in that month's TDS. **The ledger
+  (`LoanRecovery`) is written only when the run is approved** (the pay run's last approval) and never changed; the balance
+  is always the amount less the ledger, never stored. Early payments and a write-off are HR's ledger rows; a leaver's
+  balance is taken by the final settlement within half of what it pays other than gratuity, the rest stays owed on the
+  loan. A loan running in SAP / greytHR is brought over as it stands (`loans.bringOver`). Managing a loan needs Payroll
+  over the borrower's whole company (`wholeCompanyScopeOf` / `assertWholeSlice`); nobody manages their own. **Chosen
+  while building, not yet confirmed by the user (BACKLOG, Loans):** a loan is to be paid with salary unless HR changes it;
+  recording a pay-out, an early payment, a pause and a write-off need no second person; interest is charged only in the
+  months an instalment is taken (none before the first recovery month, in a paused month, or on what a settlement takes);
+  a settlement takes the loan balances before the notice recovery; the cheap-loan benefit is what is owed x (benchmark -
+  loan rate) / 12 above the exemption limit (the CA to confirm). Next in stage 7: the tax year, the cut-over.
   **Decided for stage 2 (the user, 2026-11-26):** monthly inputs are entered and changed only by someone with Payroll
   Edit covering the whole company - a plant-level HR person sends their figures to them; salary amounts inside a run
   (the salary copy and its lines) are shown only to a viewer who also has `SALARY` View covering the whole company

@@ -242,6 +242,9 @@ model PayrollRunEmployee {
   paymentHolds PayrollPaymentHold[]
   // their PF / ESIC deduction left out of the month's return, until a later deposit takes it in (stage 6 slice 3)
   depositGaps StatutoryDepositGap[]
+  // stage 7: loans paid out with them (reserved while the run is a draft) and instalments taken from them
+  loansDisbursed EmployeeLoan[] @relation("LoanDisbursedIn")
+  loanRecoveries LoanRecovery[] @relation("LoanRecoveredIn")
 
   @@unique([payrollRunId, employeeId])
   @@index([employeeId])
@@ -435,6 +438,10 @@ model PayrollRunLine {
   arrearsWas           Decimal? @map("arrears_was") @db.Decimal(12, 2)
   // what it comes to from today's records
   arrearsNow           Decimal? @map("arrears_now") @db.Decimal(12, 2)
+  // --- Loans and advances (stage 7, approved by the user 2026-12-02): the loan a line belongs to - its pay-out (the
+  // DISBURSAL earning), or one month's instalment (its RECOVERY principal and its INTEREST). Empty for every other line.
+  // On an instalment's RECOVERY line `base` is the month's taxable benefit of a cheap or free loan, counted in the TDS. ---
+  loanId               Int?     @map("loan_id")
   createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   createdById          Int      @map("created_by_id")
   updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -443,12 +450,14 @@ model PayrollRunLine {
   runEmployee     PayrollRunEmployee @relation(fields: [payrollRunEmployeeId], references: [id], onDelete: Cascade)
   salaryComponent SalaryComponent    @relation(fields: [salaryComponentId], references: [id], onDelete: Restrict)
   arrearsOf       PayrollRun?        @relation("ArrearsOf", fields: [arrearsOfRunId], references: [id], onDelete: Restrict)
+  loan            EmployeeLoan?      @relation(fields: [loanId], references: [id], onDelete: Restrict)
 
-  // one line of a person and component for the month itself, one for each earlier month it pays arrears of - two partial
-  // unique indexes in the migration (the month's own lines have no arrears run)
+  // one line of a person and component for the month itself (and one per loan on a loan's component), one for each earlier
+  // month it pays arrears of - partial unique indexes in the migrations (the month's own lines have no arrears run)
   @@index([payrollRunEmployeeId, salaryComponentId])
   @@index([salaryComponentId])
   @@index([arrearsOfRunId])
+  @@index([loanId])
   @@map("payroll_run_lines")
 }
 
@@ -521,6 +530,10 @@ enum StatutoryParameter {
   TAX_REBATE_MAX
   TAX_CESS_RATE
   TAX_SURCHARGE_FROM
+  // a cheap or free loan's taxable benefit (stage 7, 2026-12-02): the benchmark interest rate in percent a year, and the
+  // limit in rupees up to which the loans of a person are exempt
+  LOAN_BENCHMARK_RATE
+  LOAN_BENEFIT_EXEMPT_LIMIT
 
   @@map("statutory_parameter")
 }

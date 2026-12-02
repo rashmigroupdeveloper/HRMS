@@ -45,6 +45,9 @@ export const PARAMETERS = {
   TAX_REBATE_MAX: { label: 'Largest rebate', unit: '₹ a year', group: 'Income tax' },
   TAX_CESS_RATE: { label: 'Health and education cess', unit: '%', group: 'Income tax' },
   TAX_SURCHARGE_FROM: { label: 'Surcharge from (TDS typed above it)', unit: '₹ a year', group: 'Income tax' },
+  // loans and advances (stage 7): a cheap or free loan's taxable benefit
+  LOAN_BENCHMARK_RATE: { label: 'Benchmark interest rate (cheap-loan benefit)', unit: '% a year', group: 'Loans' },
+  LOAN_BENEFIT_EXEMPT_LIMIT: { label: 'Loans exempt up to (in all, per person)', unit: '₹', group: 'Loans' },
 } as const
 export type Parameter = keyof typeof PARAMETERS
 export const RATE_COLUMNS = ['Rate', 'From', 'Value', 'Notification', ''] as const

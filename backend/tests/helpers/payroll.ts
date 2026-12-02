@@ -28,6 +28,9 @@ export const MADE_UP: Record<StatutoryParameter, number> = {
   TAX_REBATE_MAX: 20000,
   TAX_CESS_RATE: 4,
   TAX_SURCHARGE_FROM: 5000000,
+  // loans (stage 7): a made-up benchmark rate and exemption limit for a cheap loan's taxable benefit
+  LOAN_BENCHMARK_RATE: 12,
+  LOAN_BENEFIT_EXEMPT_LIMIT: 20000,
 }
 
 // Every rate from 1 January of `fromYear` (the tax values from 1 April of it), a nil professional tax and labour welfare
@@ -92,6 +95,20 @@ export async function settlementComponents() {
     ids.set(role, component.id)
   }
   return ids
+}
+
+// The components loans need (payroll stage 7) - the two shared ones found or made once in the never-wiped test database,
+// and a recovery deduction of the caller's own
+export async function loanComponents() {
+  const shared = async (loanRole: 'DISBURSAL' | 'INTEREST') => {
+    const found = await prisma.salaryComponent.findFirst({ where: { loanRole }, select: { id: true } })
+    if (found) return (await prisma.salaryComponent.update({ where: { id: found.id }, data: { isActive: true }, select: { id: true } })).id
+    const flags = loanRole === 'DISBURSAL' ? { kind: 'EARNING' as const, enteredMonthly: true, pfWage: false, esiWage: false, taxable: false } : { kind: 'DEDUCTION' as const, enteredMonthly: false }
+    return (await prisma.salaryComponent.create({ data: { name: `Test loan ${loanRole}`, displayOrder: 610, loanRole, ...flags, ...by }, select: { id: true } })).id
+  }
+  const tag = Math.random().toString(36).slice(2, 8)
+  const recovery = (await prisma.salaryComponent.create({ data: { name: `Test loan recovery ${tag}`, kind: 'DEDUCTION', displayOrder: 611, loanRole: 'RECOVERY', ...by }, select: { id: true } })).id
+  return { disbursal: await shared('DISBURSAL'), interest: await shared('INTEREST'), recovery }
 }
 
 // A made-up work location in a made-up State, and an employee's job timeline placed there

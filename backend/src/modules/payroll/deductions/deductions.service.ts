@@ -61,6 +61,9 @@ export type Person = {
   arrears?: { taxable: number; earned: number; deducted: number }
   // stage 7, working an earlier month out again: whether ESIC covered the person that month (as it was paid)
   esicCovered?: boolean
+  // stage 7, loans and advances (rupees): the instalments taken this month (they count in the half-of-wages check) and the
+  // month's taxable benefit of cheap or free loans (income for the TDS, never paid)
+  loans?: { deducted: number; taxableBenefit: number }
 }
 
 export type Context = {
@@ -264,7 +267,7 @@ export function workOutDeductions(person: Person, ctx: Context): { heldFor: PayH
     hold('TAX_TO_TYPE', 'On the old tax regime: type the month\'s TDS as an Income tax input (declarations come later)')
   } else {
     // (the arrears paid now are this month's income - one-off, not projected over the months left)
-    const tds = monthlyTds(person, ctx, sumOf('taxable') + toPaise(person.arrears?.taxable ?? 0))
+    const tds = monthlyTds(person, ctx, sumOf('taxable') + toPaise(person.arrears?.taxable ?? 0) + toPaise(person.loans?.taxableBenefit ?? 0))
     if ('hold' in tds) hold(tds.hold, tds.note)
     else if (tds.amount > 0) add('INCOME_TAX', tds.amount, tds.base)
   }
@@ -277,9 +280,9 @@ export function workOutDeductions(person: Person, ctx: Context): { heldFor: PayH
   for (const [salaryComponentId, paise] of other) lines.push({ salaryComponentId, amount: rupees(paise), base: null })
 
   // --- At most half of the wages (this month's, with the arrears paid with it) ---
-  const deducted = lines.reduce((sum, l) => (ctx.components.get(l.salaryComponentId)?.kind === 'DEDUCTION' ? sum + toPaise(l.amount) : sum), 0) + toPaise(person.arrears?.deducted ?? 0)
+  const deducted = lines.reduce((sum, l) => (ctx.components.get(l.salaryComponentId)?.kind === 'DEDUCTION' ? sum + toPaise(l.amount) : sum), 0) + toPaise(person.arrears?.deducted ?? 0) + toPaise(person.loans?.deducted ?? 0)
   if (!ctx.arrears && !holds.size && deducted * 2 > gross + toPaise(person.arrears?.earned ?? 0)) {
-    hold('OVER_HALF', 'The deductions are more than half of the wages (Code on Wages) - reduce an input')
+    hold('OVER_HALF', person.loans?.deducted ? 'The deductions with the loan instalments are more than half of the wages (Code on Wages) - reduce an input or pause an instalment' : 'The deductions are more than half of the wages (Code on Wages) - reduce an input')
   }
 
   return holds.size ? { heldFor: [...holds], notes, lines: [] } : { heldFor: [], notes: [], lines }

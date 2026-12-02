@@ -27,7 +27,7 @@ import { ReasonDialog } from '@/components/ReasonDialog'
 import { Button } from '@/components/ui/button'
 import { useAccess } from '@/hooks/useAccess'
 import { orpc } from '@/lib/orpc'
-import { errorMessage, formatDate } from '@/lib/utils'
+import { errorMessage, formatDate, formatMoney } from '@/lib/utils'
 import { refreshAfterDecision } from './request-kinds'
 
 // who a request is about: the employee - or, for a pay run, its company (payroll stage 5)
@@ -52,6 +52,7 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
   const leave = useQuery({ ...orpc.leave.applications.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'LEAVE' })
   const separation = useQuery({ ...orpc.separations.get.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'SEPARATION' })
   const probation = useQuery({ ...orpc.probationReviews.get.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'PROBATION_REVIEW' })
+  const loan = useQuery({ ...orpc.loans.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'LOANS' })
   const overtime = useQuery({ ...orpc.overtime.get.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'OVERTIME' })
   const encashment = useQuery({ ...orpc.leave.benefits.get.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'LEAVE_ENCASHMENT' })
   const profileChange = useQuery({ ...orpc.employees.profileRequests.get.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'FAMILY_NOMINEE_CHANGE' })
@@ -130,6 +131,7 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
           {r.feature === 'PROBATION_REVIEW' && <><FormError error={probation.error}/>{probation.isPending ? <ProbationDetailSkeleton/> : probation.data && <ProbationFacts record={probation.data}/>}</>}
           {(r.feature === 'OVERTIME' || r.feature === 'LEAVE_ENCASHMENT') && <><FormError error={overtime.error ?? encashment.error}/>{(r.feature === 'OVERTIME' ? overtime.isPending : encashment.isPending) && <BenefitFactsSkeleton/>}{(overtime.data ?? encashment.data) && <div className="rounded-xl bg-surface-2 p-3 text-sm"><p>{(overtime.data ?? encashment.data)?.reason}</p><p className="mt-2 text-xs text-muted-foreground">Policy version {(overtime.data ?? encashment.data)?.policyVersion} · valued on final approval</p></div>}</>}
 
+          {r.feature === 'LOANS' && <><FormError error={loan.error}/>{loan.isPending ? <BenefitFactsSkeleton/> : loan.data && <div className="rounded-xl bg-surface-2 p-3 text-sm"><p>{loan.data.reason}</p><p className="mt-2 text-xs text-muted-foreground tabular-nums">{loan.data.type.name} · {formatMoney(loan.data.amount, 'INR')} · {formatMoney(loan.data.instalment, 'INR')} a month × {loan.data.instalments}{loan.data.interestRatePercent ? ` · ${loan.data.interestRatePercent}% a year` : ''} · first instalment {formatDate(loan.data.firstRecoveryMonth)}</p></div>}</>}
           {r?.feature === 'SEPARATION' && <><FormError error={separation.error} />{separation.isPending && <ExitDetailSkeleton />}{separation.data && <ExitFacts record={separation.data} />}</>}
           {r?.feature === 'FAMILY_NOMINEE_CHANGE' && (
             <>

@@ -1,6 +1,6 @@
 import { assertGroupWide } from '#core/auth/scope'
 import { assertAccess } from '#core/auth/access'
-import type { ActorId, SalaryComponentKind, SettlementRole, StatutoryRole } from '#core/db/prisma'
+import type { ActorId, LoanRole, SalaryComponentKind, SettlementRole, StatutoryRole } from '#core/db/prisma'
 import { ORPCError } from '@orpc/server'
 import { fromPaise, monthlyOf, toPaise } from '#shared/utils/money'
 import type { CurrentUser } from '#core/rpc/procedures'
@@ -78,10 +78,25 @@ function assertSettlementRoleFits(kind: SalaryComponentKind, enteredMonthly: boo
   if (!enteredMonthly) throw new ORPCError('BAD_REQUEST', { message: 'A leaving item is typed on the settlement - mark it "Entered each month in payroll"' })
 }
 
+// The part a component plays for loans and advances (payroll stage 7, approved by the user 2026-12-02): the pay-out is an
+// earning that is never wages (entered monthly so it is never on a salary breakup; not PF / ESI wages, not taxable); the
+// recovery and the interest are deductions payroll works out, never typed. Never also a statutory amount or leaving item.
+function assertLoanRoleFits(c: { kind: SalaryComponentKind; enteredMonthly: boolean; pfWage: boolean; esiWage: boolean; taxable: boolean }, role: LoanRole | null | undefined, statutoryRole: StatutoryRole | null | undefined, settlementRole: SettlementRole | null | undefined) {
+  if (!role) return
+  if (statutoryRole || settlementRole) throw new ORPCError('BAD_REQUEST', { message: 'A loan component cannot also be a statutory amount or a settlement item' })
+  if (role === 'DISBURSAL') {
+    if (c.kind !== 'EARNING' || !c.enteredMonthly) throw new ORPCError('BAD_REQUEST', { message: 'The loan paid out with salary is an earning "Entered each month in payroll" (never part of a salary breakup)' })
+    if (c.pfWage || c.esiWage || c.taxable) throw new ORPCError('BAD_REQUEST', { message: 'A loan paid out is not wages: not a PF wage, not an ESI wage, not taxable' })
+  } else if (c.kind !== 'DEDUCTION' || c.enteredMonthly) {
+    throw new ORPCError('BAD_REQUEST', { message: 'A loan recovery or loan interest is a deduction payroll works out - not entered each month' })
+  }
+}
+
 export async function createSalaryComponent(input: z.infer<typeof createSalaryComponentInput>, actorId: ActorId) {
   assertEnteredMonthlyFits(input.kind, input.enteredMonthly)
   assertRoleFits(input.kind, input.enteredMonthly ?? false, input.statutoryRole)
   assertSettlementRoleFits(input.kind, input.enteredMonthly ?? false, input.settlementRole, input.statutoryRole)
+  assertLoanRoleFits({ kind: input.kind, enteredMonthly: input.enteredMonthly ?? false, pfWage: input.pfWage ?? false, esiWage: input.esiWage ?? true, taxable: input.taxable ?? true }, input.loanRole, input.statutoryRole, input.settlementRole)
   return salaryComponentsRepository.create(input, actorId)
 }
 
@@ -90,7 +105,7 @@ export async function createSalaryComponent(input: z.infer<typeof createSalaryCo
 // stage 2) can be switched only on a deduction, which is never on a breakup; an earning gets it when it is created
 // (e.g. Incentive) and keeps it. Unknown id -> 404 (mapped centrally).
 export async function updateSalaryComponent({ id, ...changes }: z.infer<typeof updateSalaryComponentInput>, actorId: ActorId) {
-  if (changes.kind !== undefined || changes.enteredMonthly !== undefined || changes.statutoryRole !== undefined || changes.settlementRole !== undefined) {
+  if (Object.values(changes).some((v) => v !== undefined)) {
     const current = await salaryComponentsRepository.findById(id)
     if (current) {
       const kind = changes.kind ?? current.kind
@@ -104,7 +119,9 @@ export async function updateSalaryComponent({ id, ...changes }: z.infer<typeof u
       }
       const statutoryRole = changes.statutoryRole === undefined ? current.statutoryRole : changes.statutoryRole
       assertRoleFits(kind, enteredMonthly, statutoryRole)
-      assertSettlementRoleFits(kind, enteredMonthly, changes.settlementRole === undefined ? current.settlementRole : changes.settlementRole, statutoryRole)
+      const settlementRole = changes.settlementRole === undefined ? current.settlementRole : changes.settlementRole
+      assertSettlementRoleFits(kind, enteredMonthly, settlementRole, statutoryRole)
+      assertLoanRoleFits({ kind, enteredMonthly, pfWage: changes.pfWage ?? current.pfWage, esiWage: changes.esiWage ?? current.esiWage, taxable: changes.taxable ?? current.taxable }, changes.loanRole === undefined ? current.loanRole : changes.loanRole, statutoryRole, settlementRole)
     }
   }
   return salaryComponentsRepository.update(id, changes, actorId)

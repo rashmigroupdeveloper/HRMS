@@ -67,10 +67,10 @@ function PayLines({ title, lines, note, total, muted = false }: { title: string;
       {lines.length ? (
         <table className="w-full tabular-nums">
           <tbody>
-            {lines.map((l) => {
+            {lines.map((l, i) => {
               const hint = note(l)
               return (
-                <tr key={`${l.component.id}-${l.arrears?.forRunId ?? 0}`}>
+                <tr key={`${l.component.id}-${l.arrears?.forRunId ?? 0}-${i}`}>
                   <td className="py-0.5">
                     {l.component.name}
                     {l.arrears && (

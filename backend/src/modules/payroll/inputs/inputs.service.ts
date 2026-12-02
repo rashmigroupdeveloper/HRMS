@@ -23,6 +23,8 @@ async function monthlyComponent(id: number) {
   if (!component.enteredMonthly) throw new ORPCError('BAD_REQUEST', { message: `${component.name} comes from the salary - only components entered each month can be typed here` })
   // (stage 4: of the statutory amounts only income tax is typed - it replaces the worked-out TDS)
   if (component.statutoryRole && component.statutoryRole !== 'INCOME_TAX') throw new ORPCError('BAD_REQUEST', { message: `${component.name} is worked out from the statutory rates - it is not typed` })
+  // (stage 7: a loan is paid out and recovered from the loan itself, never typed)
+  if (component.loanRole) throw new ORPCError('BAD_REQUEST', { message: `${component.name} belongs to loans and advances - it comes from the loan, it is not typed` })
   return component
 }
 

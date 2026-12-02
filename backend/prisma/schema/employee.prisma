@@ -168,6 +168,8 @@ model Employee {
   payrollArrearNotes PayrollArrearNote[]
   // their final settlements, one for each leaving (payroll stage 7)
   payrollSettlements PayrollSettlement[]
+  // their loans and advances (payroll stage 7)
+  loans             EmployeeLoan[]
   // Letters issued to the employee (appointment, confirmation, experience, relieving - letters.prisma)
   letters           EmployeeLetter[]
   // The tasks other teams do when the employee joins (onboarding.prisma)

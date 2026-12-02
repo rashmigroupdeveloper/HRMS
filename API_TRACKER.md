@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 460**
+**Total APIs: 477**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -560,6 +560,23 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 458 | `employees.bulkUpdateMis` | Employees: Edit + Approve job & salary changes: Edit | Bulk update Cost Centre & OUMIS working placement across selected employees (keeps legal billing company) |
 | 459 | `payroll.plantReport.get` | Payroll + Salary View (monthly) or Employees + Salary View (active) | Plant-based headcount and total salary breakdown (Working MIS vs Legal Billing + Plant x Billing matrix) |
 | 460 | `payroll.plantReport.export` | Payroll + Salary View (monthly) or Employees + Salary View (active) | Downloadable Excel workbook for plant headcount and total salary |
+| 461 | `loans.types` | Logged in (every type with its settings: Payroll View) | The loan types an employee may ask for, or all of them with HR's settings |
+| 462 | `loans.typeSetup` | Payroll: View | The components a loan type can use and whether the caller may change the types |
+| 463 | `loans.saveType` | Payroll: Edit for all companies | Add or change a loan type (HR's lending settings) |
+| 464 | `loans.preview` | Own (self-service) or Payroll: Edit covering whole company | What a loan of these terms would be, and whether the type's limits allow it |
+| 465 | `loans.apply` | Own (self-service) or Payroll: Edit covering whole company | Ask for a loan or advance - goes for approval |
+| 466 | `loans.mine` | Own record | One's own loans with the ledger and what is still to come |
+| 467 | `loans.list` | Payroll: View covering whole company | The loans of the companies covered in full |
+| 468 | `loans.get` | Own, Payroll: View covering whole company, or an approver | One loan with its ledger, pauses and schedule |
+| 469 | `loans.setMode` | Payroll: Edit covering whole company (never one's own) | Pay an approved loan with salary or outside payroll |
+| 470 | `loans.disburse` | Payroll: Edit covering whole company (never one's own) | Record a loan paid out outside payroll |
+| 471 | `loans.cancel` | Payroll: Edit covering whole company (never one's own) | Cancel an approved loan not paid out |
+| 472 | `loans.pause` | Payroll: Edit covering whole company (never one's own) | Skip a pay month's instalment |
+| 473 | `loans.unpause` | Payroll: Edit covering whole company (never one's own) | Take back a paused month |
+| 474 | `loans.prepay` | Payroll: Edit covering whole company (never one's own) | Record money paid back early |
+| 475 | `loans.writeOff` | Payroll: Edit covering whole company (never one's own) | Write off what is still owed |
+| 476 | `loans.bringOver` | Payroll: Edit covering whole company (never one's own) | Bring over a loan running in SAP / greytHR |
+| 477 | `loans.forApproval` | Own, Payroll: View covering whole company, or an approver | The loan of an approval request (the Approvals page) |
 
 ---
 
@@ -4977,6 +4994,13 @@ Salary View rules. The three fields do not snapshot component labels, taxability
   (stage 4): the statutory settings, the people's payroll facts (`employeesService.listPayrollFacts`), their opening tax
   figures and their earlier runs of the tax year in any company of the group (their own income tax - documented
   `// data access:` reads) - finalised runs only, unless the payroll setting counts drafts too (stage 5).
+- **Loans and advances (stage 7, 2026-12-02):** a regular run adds each approved loan set to "with salary" as a line on
+  the "Loan paid out" component (kept for this run only - never wages: after the deductions, outside every wage base) and
+  each running loan's instalment (principal on the type's recovery component with the month's taxable benefit as `base`,
+  interest on the "Loan interest" component) unless the month is paused or already recovered; the instalments count in
+  the half-of-wages check and the benefit in the TDS. A settlement takes the balances up to half of what it pays other
+  than gratuity less the other deductions. A missing loan component or benchmark rate holds the person (NO_RATE). The
+  lines carry `loanId`; the ledger is written when the run is approved.
 - **Settlement runs (stage 7, 2026-11-29):** refused (CONFLICT) when the leaver's leaving date changed since the
   settlement was made; the leaver's days are taken as attendance has them now (no lock needed - an unclear day holds the
   pay); a settlement without salary days pays its inputs only (not held); the leaver's placement on the leaving date gives
@@ -5176,6 +5200,38 @@ The deductions themselves are worked out by `payroll.calculation.compute` and re
 - **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST.
 
 ### `payroll.statutory.saveDueDate`
+- **HTTP:** `POST /api/rpc/payroll/statutory/saveDueDate` · **Code:** `backend/src/modules/payroll/statutory/`
+- **Access:** as `payroll.statutory.saveRate`.
+- **Scope:** as `payroll.statutory.saveRate` (one list for the group).
+- **Input:** `{ id?: positive int (a change), scheme: 'PF' | 'ESIC' | 'PROFESSIONAL_TAX' | 'LWF', stateCode: 2 letters (professional
+  tax and LWF) | null (PF and ESIC), effectiveFrom: a day, day: 1-31, reference: string 3-300 }`; strict.
+- **Returns:** `{ id }`.
+- **Does:** stage 6 slice 3 (approved 2026-11-28): when a scheme's deposit of a pay month is due - on `day` of the month after
+  the pay month (a day past that month's end = its last day), from `effectiveFrom` (the row in force on the pay month's first
+  day counts). Nothing is written in code: a month with no row in force shows "no due date set". Recorded in the change
+  history.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST (a State given for PF / ESIC or missing for professional tax / LWF),
+  CONFLICT the same scheme and State from that day already, NOT_FOUND (a change of a row that is gone).
+
+### `payroll.statutory.deleteDueDate`
+- **HTTP:** `POST /api/rpc/payroll/statutory/deleteDueDate` · **Code:** `backend/src/modules/payroll/statutory/`
+- **Access:** as `payroll.statutory.saveRate`.
+- **Scope:** as `payroll.statutory.saveRate`.
+- **Input:** `{ id: positive int }`; strict.
+- **Returns:** `{ id }`.
+- **Does:** removes a due date (kept in the change history).
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND.
+
+## Payroll — Stage 5, approval and finalising (2026-11-27)
+
+A draft run is sent for approval as a request about its whole company (kind `PAY_RUN`, feature `PAYROLL`) through the one
+approval service; deciding and withdrawing are `approvals.decide` / `approvals.cancel`. Approved = `FINALISED` (never
+changes); rejected, withdrawn or expired = `DRAFT` again.
+
+### `payroll.send`
+- **HTTP:** `POST /api/rpc/payroll/send` · **Code:** `backend/src/modules/payroll/`
+- **Access:** Payroll WRITE on the active role, plus `assertWholeSlice` for the run's company.
+- **Scope:** run found with whole-company Payroll scope (outside = NOT_FOUND); whole-company View only = FORBIDDEN. Its
   approvers are worked out by the approval service: holders of the pay-run chain's roles with one data-access row covering
   the whole company - never the sender.
 - **Input:** `{ runId: positive int }`; strict.
@@ -6323,6 +6379,201 @@ override it. `company_address` is available in all letter kinds. Public template
 keys. Company-bound template readiness accepts the owner's logo in place of a custom header; footer/signature are still
 required for letters. At issuance a shared template resolves the actual target company. Existing stored PDFs are retained.
 
+
+## Payroll stage 7 — loans and advances (2026-12-02)
+
+Approved by the user 2026-12-02 (`LoanType`, `EmployeeLoan`, `LoanRecovery`, `LoanPause`, `PayrollRunLine.loanId`,
+`SalaryComponent.loanRole`, the statutory parameters `LOAN_BENCHMARK_RATE` / `LOAN_BENEFIT_EXEMPT_LIMIT`, approval kind
+LOAN). Five kinds as loan types HR sets up (reducing balance, flat interest, no interest, salary advance, travel advance),
+each with its interest rate and eligibility settings - no number in code, none seeded. An employee asks in self-service (HR
+may ask for an employee); the approval service decides (kind LOAN, feature LOANS). Approved, it is paid out with salary (a
+pay-run line on the "Loan paid out" component - never wages) or outside payroll (HR records the day and bank reference).
+Then "Work out pay" takes each month's instalment (principal on the type's recovery component, interest on the "Loan
+interest" component; both count in the half-of-wages check; a cheap loan's taxable benefit counts in the TDS) unless the
+month is paused; a final settlement takes the balance within half of what it pays other than gratuity, the rest stays owed.
+The ledger (`LoanRecovery`) is written when the run is approved (`payroll.send`'s last approval), never before; the balance
+is always the amount less the ledger. Managing a loan needs Payroll Edit over the employee's whole company; nobody manages
+their own; a loan request is seen and withdrawn with Payroll over the borrower's whole company (never a plant-level row).
+Code: `backend/src/modules/loans/`.
+
+### `loans.types`
+- **HTTP:** `POST /api/rpc/loans/types` · **Code:** `backend/src/modules/loans/`
+- **Access:** any logged-in employee; `includeInactive: true` needs Payroll: View.
+- **Scope:** not limited by data access (one list for every company - HR's settings, no people's records).
+- **Input:** `{ includeInactive?: boolean }`; strict.
+- **Returns:** `[{ id, name, method: REDUCING_BALANCE | FLAT | NO_INTEREST | SALARY_ADVANCE | TRAVEL_ADVANCE,
+  interestRatePercent, minServiceMonths, maxInstalments, maxOpen, maxInstalmentPercentOfGross, taxableBenefit, isActive,
+  recoveryComponent { id, name } }]` by name.
+- **Does:** the kinds an employee may ask for (the apply form), or every type with its settings (the Loan types tab).
+- **Errors:** UNAUTHORIZED, FORBIDDEN (`includeInactive` without Payroll View), BAD_REQUEST.
+
+### `loans.typeSetup`
+- **HTTP:** `POST /api/rpc/loans/typeSetup` · **Code:** `backend/src/modules/loans/`
+- **Access:** Payroll: View.
+- **Scope:** not limited by data access (shared settings); `canEdit` only with Payroll Edit over every company.
+- **Input:** none.
+- **Returns:** `{ recoveryComponents [{ id, name }] (deductions marked "Loan recovery"), hasInterestComponent,
+  hasDisbursalComponent, canEdit }`.
+- **Errors:** UNAUTHORIZED, FORBIDDEN.
+
+### `loans.saveType`
+- **HTTP:** `POST /api/rpc/loans/saveType` · **Code:** `backend/src/modules/loans/`
+- **Access:** Payroll: Edit.
+- **Scope:** shared by every company - needs Payroll Edit for **all companies** (`assertGroupWide`, 403).
+- **Input:** `{ id?: positive int (change that type), name (2-80, unique), method, interestRatePercent (0-100, 3 decimals; 0
+  unless the method charges interest), minServiceMonths (0-600), maxInstalments (1-360), maxOpen (1-20),
+  maxInstalmentPercentOfGross (>0-100), recoveryComponentId (a deduction with loanRole RECOVERY), taxableBenefit, isActive }`;
+  strict.
+- **Returns:** the type.
+- **Does:** HR's lending settings. A loan already given keeps the rate it was given with.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST (wrong component, interest on a kind without it, interest with no "Loan
+  interest" component), CONFLICT name taken.
+
+### `loans.preview`
+- **HTTP:** `POST /api/rpc/loans/preview` · **Code:** `backend/src/modules/loans/`
+- **Access:** any logged-in employee for their own (Employee self-service only - `assertSelfService`); with `employeeCode`
+  Payroll: Edit.
+- **Scope:** one's own record; for another employee they must be in a company the caller covers in full with Payroll
+  (outside = NOT_FOUND) at Edit (`assertWholeSlice`).
+- **Input:** `{ loanTypeId, amount (>0, 2 decimals), instalments (1-360), employeeCode? }`; strict.
+- **Returns:** `{ type { id, name, method, interestRatePercent }, instalment (whole rupees), totalInterest, months,
+  lastInstalment, eligible, refusals: string[] }`.
+- **Does:** works the terms out from the type and checks its settings against the employee: months of service, how many of
+  the type are open (asked, approved or running), the instalment against the monthly gross in force, a leaving date.
+- **Errors:** UNAUTHORIZED, FORBIDDEN (own in the role portal), NOT_FOUND, BAD_REQUEST.
+
+### `loans.apply`
+- **HTTP:** `POST /api/rpc/loans/apply` · **Code:** `backend/src/modules/loans/`
+- **Access / Scope:** as `loans.preview`.
+- **Scope:** one's own record in self-service, or an employee of a company covered in full with Payroll Edit (outside =
+  NOT_FOUND).
+- **Input:** `{ loanTypeId, amount, instalments, firstRecoveryMonth (first day of a month, not in the past), reason (2-500),
+  employeeCode? }`; strict.
+- **Returns:** the loan (as `loans.get`).
+- **Does:** in one transaction: eligibility enforced (refused with the reasons), the rate and instalment taken from the
+  type, an approval request raised (kind LOAN - "<type> · ₹amount · N instalments"), the loan REQUESTED and to be paid with
+  salary. Approved -> APPROVED; rejected / withdrawn -> REJECTED / CANCELLED.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST (not eligible, a past month), CONFLICT (no approver - held).
+
+### `loans.mine`
+- **HTTP:** `POST /api/rpc/loans/mine` · **Code:** `backend/src/modules/loans/`
+- **Access:** any logged-in employee, both portals.
+- **Scope:** one's own record - the logged-in employee's loans only.
+- **Input:** none.
+- **Returns:** `[loan]` newest first - each as `loans.get` without `own` / `canManage`.
+- **Errors:** UNAUTHORIZED.
+
+### `loans.list`
+- **HTTP:** `POST /api/rpc/loans/list` · **Code:** `backend/src/modules/loans/`
+- **Access:** Payroll: View.
+- **Scope:** `wholeCompanyScopeOf(viewer, PAYROLL)` applied to the borrower inside the repository's AND (list, total and
+  the counts by status); a plant-level row or another company: nothing.
+- **Input:** `{ companyId?, status?, search? (code / name, max 100), page (default 1), pageSize (1-200, default 50) }`; strict.
+- **Returns:** `{ items: [loan], total, counts { <status>: n }, companies [{ id, code, name, canEdit }] }`.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST.
+
+### `loans.get`
+- **HTTP:** `POST /api/rpc/loans/get` · **Code:** `backend/src/modules/loans/`
+- **Access:** any logged-in employee.
+- **Scope:** one's own loan; or the borrower's company covered in full with Payroll View; or a request the caller takes
+  part in approving (`approvalsService.canSeeRequest`) - anything else NOT_FOUND.
+- **Input:** `{ id: positive int }`; strict.
+- **Returns:** `{ id, employee { employeeCode, name }, company, type { id, name, method }, amount, interestRatePercent,
+  instalments, instalment, firstRecoveryMonth, status: REQUESTED | APPROVED | ACTIVE | CLOSED | REJECTED | CANCELLED |
+  WRITTEN_OFF, reason, disbursalMode: WITH_SALARY | OUTSIDE_PAYROLL, disbursedOn, disbursementReference, disbursedBy,
+  disbursedInRun { id, payMonth, approved } | null, sourceReference, repaid, interestPaid, outstanding, approval { requestId,
+  status, held, step } | null, askedOn, askedBy, recoveries [{ id, kind: OPENING | INSTALMENT | PREPAYMENT | SETTLEMENT |
+  WRITE_OFF, principal, interest, payMonth | null, recoveredOn, reference, note, by, at }], pauses [{ payMonth, reason, by }],
+  schedule [{ payMonth, principal, interest, balance }] (what is still to come, at most 120 rows), own, canManage }`.
+- **Errors:** UNAUTHORIZED, NOT_FOUND, BAD_REQUEST.
+
+### `loans.forApproval`
+- **HTTP:** `POST /api/rpc/loans/forApproval` · **Code:** `backend/src/modules/loans/`
+- **Access:** any logged-in employee.
+- **Scope:** as `loans.get`: one's own loan, the borrower's company covered in full with Payroll View, or a request the
+  caller takes part in approving - anything else NOT_FOUND.
+- **Input:** `{ approvalRequestId: positive int }`; strict.
+- **Returns:** the loan (as `loans.get`).
+- **Does:** what an approver sees of a loan request on the Approvals page.
+- **Errors:** UNAUTHORIZED, NOT_FOUND, BAD_REQUEST.
+
+### `loans.setMode`
+- **HTTP:** `POST /api/rpc/loans/setMode` · **Code:** `backend/src/modules/loans/`
+- **Access:** Payroll: Edit, plus `assertWholeSlice` for the borrower's company.
+- **Scope:** the loan's borrower in a company covered in full (outside = NOT_FOUND; View only = FORBIDDEN); never one's own
+  loan (FORBIDDEN).
+- **Input:** `{ id, disbursalMode: WITH_SALARY | OUTSIDE_PAYROLL }`; strict.
+- **Returns:** the loan.
+- **Does:** an APPROVED loan only; a draft pay run that held it for its pay-out lets go of it.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST; CONFLICT not approved / paid out, or a run paying it out is
+  waiting for approval.
+
+### `loans.disburse`
+- **HTTP:** `POST /api/rpc/loans/disburse` · **Code:** `backend/src/modules/loans/`
+- **Access / Scope:** as `loans.setMode`.
+- **Scope:** the borrower's company covered in full with Payroll Edit; never one's own loan.
+- **Input:** `{ id, disbursedOn: Date (not in the future), reference (2-100) }`; strict.
+- **Returns:** the loan.
+- **Does:** an APPROVED loan set to OUTSIDE_PAYROLL becomes ACTIVE with the day, the bank reference and who recorded it.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST, CONFLICT (not approved, or set to "with salary").
+
+### `loans.cancel`
+- **HTTP:** `POST /api/rpc/loans/cancel` · **Code:** `backend/src/modules/loans/`
+- **Access / Scope:** as `loans.setMode`.
+- **Scope:** the borrower's company covered in full with Payroll Edit; never one's own loan.
+- **Input:** `{ id }`; strict.
+- **Returns:** the loan.
+- **Does:** an APPROVED loan not paid out is CANCELLED (one still waiting for approval is withdrawn on Approvals).
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, CONFLICT.
+
+### `loans.pause`
+- **HTTP:** `POST /api/rpc/loans/pause` · **Code:** `backend/src/modules/loans/`
+- **Access / Scope:** as `loans.setMode`.
+- **Scope:** the borrower's company covered in full with Payroll Edit; never one's own loan.
+- **Input:** `{ id, payMonth (first day of a month, not past), reason (2-300) }`; strict.
+- **Returns:** the loan.
+- **Does:** no instalment is taken in that pay month (an approved or running loan); the loan ends a month later.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST, CONFLICT (already paused, not approved / running, or a pay
+  run waiting for approval holds the loan's instalment - also for `loans.prepay` and `loans.writeOff`).
+
+### `loans.unpause`
+- **HTTP:** `POST /api/rpc/loans/unpause` · **Code:** `backend/src/modules/loans/`
+- **Access / Scope:** as `loans.setMode`.
+- **Scope:** the borrower's company covered in full with Payroll Edit; never one's own loan.
+- **Input:** `{ id, payMonth }`; strict.
+- **Returns:** the loan.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND (also: that month is not paused).
+
+### `loans.prepay`
+- **HTTP:** `POST /api/rpc/loans/prepay` · **Code:** `backend/src/modules/loans/`
+- **Access / Scope:** as `loans.setMode`.
+- **Scope:** the borrower's company covered in full with Payroll Edit; never one's own loan.
+- **Input:** `{ id, amount (>0, at most what is owed), recoveredOn: Date (not in the future), reference (2-100), note? }`;
+  strict.
+- **Returns:** the loan.
+- **Does:** a PREPAYMENT ledger row (principal); CLOSED when nothing is owed any more. A running loan only.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST, CONFLICT.
+
+### `loans.writeOff`
+- **HTTP:** `POST /api/rpc/loans/writeOff` · **Code:** `backend/src/modules/loans/`
+- **Access / Scope:** as `loans.setMode`.
+- **Scope:** the borrower's company covered in full with Payroll Edit; never one's own loan.
+- **Input:** `{ id, note (2-500 - why) }`; strict.
+- **Returns:** the loan.
+- **Does:** what is still owed becomes a WRITE_OFF ledger row and the loan WRITTEN_OFF. A running loan only.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, CONFLICT.
+
+### `loans.bringOver`
+- **HTTP:** `POST /api/rpc/loans/bringOver` · **Code:** `backend/src/modules/loans/`
+- **Access:** Payroll: Edit, plus `assertWholeSlice` for the employee's company.
+- **Scope:** the employee in a company covered in full with Payroll (outside = NOT_FOUND); never one's own.
+- **Input:** `{ employeeCode, loanTypeId, amount, instalments, instalment (whole rupees), interestRatePercent (0-100),
+  alreadyRepaid (>= 0, below the amount), repaidUpTo: Date, firstRecoveryMonth, sourceReference (2-100, once per
+  employee), reason }`; strict.
+- **Returns:** the loan.
+- **Does:** a loan already running in SAP / greytHR at the cut-over: ACTIVE at once (no approval, no eligibility check),
+  with what was repaid there as its OPENING ledger row.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST, CONFLICT (that reference is brought over already).
 
 ## Exit workflow and assets batch (2026-12-02)
 

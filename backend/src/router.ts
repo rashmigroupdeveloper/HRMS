@@ -1,5 +1,6 @@
 import { assetsRouter } from '#modules/assets'
 import { overtimeRouter } from '#modules/overtime'
+import { loansRouter } from '#modules/loans'
 import { probationReviewsRouter } from '#modules/probation-reviews'
 import { separationsRouter } from '#modules/separations'
 import { masterControlsRouter } from '#modules/master-controls'
@@ -28,6 +29,7 @@ export const router = {
   masterControl: masterControlsRouter,
   health: healthRouter,
   overtime: overtimeRouter,
+  loans: loansRouter,
   probationReviews: probationReviewsRouter,
   separations: separationsRouter,
   accounts: accountsRouter,

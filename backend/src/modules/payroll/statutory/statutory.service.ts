@@ -18,7 +18,7 @@ import type { SavePtSlabsInput, SaveTaxSlabsInput, saveDueDateInput, saveLwfInpu
 const WHAT = 'The statutory rates and slabs'
 
 // Rates in percent (at most 100); the others are rupees (a month or a year) or years
-const PERCENT = new Set<StatutoryParameter>(['PF_EMPLOYEE_RATE', 'PF_EMPLOYER_RATE', 'EPS_RATE', 'EDLI_RATE', 'ESIC_EMPLOYEE_RATE', 'ESIC_EMPLOYER_RATE', 'TAX_CESS_RATE'])
+const PERCENT = new Set<StatutoryParameter>(['PF_EMPLOYEE_RATE', 'PF_EMPLOYER_RATE', 'EPS_RATE', 'EDLI_RATE', 'ESIC_EMPLOYEE_RATE', 'ESIC_EMPLOYER_RATE', 'TAX_CESS_RATE', 'LOAN_BENCHMARK_RATE'])
 
 // --- The payroll settings (stage 5, approved by the user 2026-11-27: "nothing should be hardcoded") ---
 

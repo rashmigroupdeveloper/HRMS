@@ -23,7 +23,7 @@ one at a time, each planned with the user before it is built (the old HRMS is in
    salary copy, inputs) built 2026-11-26; stages 3 (the days and the earnings), 4 (deductions and net pay) and 5
    (approval and finalising) built 2026-11-27; stage 6 slice 1 (salary register, payslips) built 2026-11-27, slice 2
    (salary payments) and slice 3 (statutory deposits) 2026-11-28; stage 7 started with arrears 2026-11-28 and the simple
-   final settlement (with run kinds) 2026-11-29 - next loans, the tax year, the cut-over; the bank file, SAP entry and PF /
+   final settlement (with run kinds) 2026-11-29, loans and advances 2026-12-02 - next the tax year, the cut-over; the bank file, SAP entry and PF /
    ESIC upload files wait for finance's sample files**
 5. **Probation / confirmation** - intern -> probation, probation -> confirmed, with or without a salary hike
 6. **Promotion and increments** - a promotion with a hike, or a hike alone (salary revisions) - **done through job
@@ -1217,14 +1217,45 @@ See items 12, 13, 18 and 27.
   The earlier submission exclusion no longer applies to these named flows.
 - **PRESENT:** employee import/update/history/error files, punch upload and opening leave-balance import.
 
-#### Loans and advances — planned in payroll stage 7 (the user, 2026-11-28; was DEFERRED)
+#### Loans and advances — built 2026-12-02 (payroll stage 7)
 
-**Reference:** `backend/src/modules/loans/`; payroll Loans page. **Why waiting:** HR's lending policy comes first - its
-questions are asked before any table is proposed. **Needs:** eligibility, limits, interest, repayment and approval rules; the
-recovery of an overpaid month (stage 7 arrears) comes with the recovery plans here.
+**Built** (`backend/src/modules/loans/`, `/ess/loans`, `/manage/loans`; the user approved `LoanType`, `EmployeeLoan`,
+`LoanRecovery`, `LoanPause`, `PayrollRunLine.loanId`, `SalaryComponent.loanRole`, two dated statutory rates and the
+approval kind LOAN). **Decided by the user 2026-12-02:** all five kinds of the old HRMS; the old eligibility checks as
+HR's settings per loan type; the employee asks in self-service through the approval service; repaid from pay, a leaver's
+balance from the final settlement (never gratuity, within half of the wages), the rest owed; paid out per loan - with
+salary or outside payroll (as Keka does; the old HRMS recorded no pay-out at all).
 
-- [ ] Application/approval, eligibility and amortization preview, immutable posting ledger, payroll repayment,
-  perquisite valuation and legacy SAP/greytHR loan import/reconciliation.
+**Chosen while building - to confirm with the user:**
+- [ ] An approved loan is to be paid out with salary unless HR switches it to "outside payroll" (so it goes into the next
+  regular run by itself).
+- [ ] Recording a pay-out outside payroll, an early payment, a paused month and a write-off is done by one person with
+  Payroll Edit over the whole company - no second approval (each is in the change history; never on one's own loan).
+- [ ] Interest is charged only in the months an instalment is taken: none between the pay-out and the first recovery
+  month, none in a paused month, none on what a settlement takes.
+- [ ] A settlement takes the loan balances first (within half of what it pays other than gratuity), the notice recovery
+  after them.
+
+**Still open:**
+- [ ] A loan action (payment, pause, write-off) is refused while a pay run waiting for approval holds the loan's
+  instalment; two runs sent at once that both take a loan's last instalment make the second approval fail (withdraw it
+  and work it out again).
+- [ ] HR to enter the real lending policy as loan types (nothing is seeded), set the LOAN approval chain on Approval
+  rules, and create the components: one "Loan paid out", one "Loan interest", a "Loan recovery" per register column.
+- [ ] The CA to confirm the cheap-loan taxable benefit (the benchmark rate and exemption limit are dated rows on
+  Statutory settings; the rule used: what is owed x (benchmark - loan rate) / 12, nothing while the person's running
+  loans together are within the limit; medical loans are not treated apart).
+- [ ] A reducing-balance loan's interest is worked out on what the ledger says is owed: two draft runs open at once
+  (two months) both see the same balance until the first is approved - work the later one out again after approving.
+- [ ] "Earned gross" on a run includes a loan paid out with salary (it is an earning line that is not wages) - a label /
+  split on the run header and register if finance wants it apart.
+- [ ] Recovering an overpaid month (arrears) and the notice shortfall owed after a settlement as recovery plans of their
+  own kind; top-up of a running loan; changing the instalment (restructuring); several pay-outs of one loan.
+- [ ] An Excel import of the loans running in SAP / greytHR (today one by one with `loans.bringOver`) and a register /
+  Excel of the loans; the loan on the payslip shows as its component line, not with the balance still owed.
+- [ ] A loan whose borrower moves company: the balance stays on the loan and is recovered by the new company's runs
+  (the loan follows the employee) - finance to confirm the books (catalogue: "moves to the new company's books").
+- [ ] A travel advance settles against the travel module's claims when that exists; today it is recovered like an advance.
 
 #### Reimbursements and payment batches — DEFERRED
 

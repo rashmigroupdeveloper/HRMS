@@ -119,6 +119,8 @@ HRMS_NEW/
 │     │  │                      due, returns and challans, people left out), arrears/ (differences of earlier
 │     │  │                      approved months, worked out with the pay), settlements/ (a leaver's final
 │     │  │                      settlement - a run of its own)
+│     │  ├─ loans/              loan types (HR's lending settings), loans and advances, their ledger; payroll pays them
+│     │  │                      out and takes the instalments
 │     │  ├─ separations/        separation approval, ordered clearance, HR closure, private interviews and LWD job
 │     │  ├─ assets/             scoped physical inventory, custody, returns/repairs and verified product photos
 │     │  ├─ daily-movement-reports/ group-wide email schedule and HR Head role settings; delivery follows later
@@ -503,6 +505,16 @@ the leaving date (that month's regular run leaves them out). On its **Settlement
 notice amounts (the facts are beside them), record the notice days short and the clearance, then **Work out pay** (no
 attendance lock needed - check the leaver's days) and **Send for approval** (the pay-run chain). A changed leaving date:
 **Remove settlement** and make it again.
+
+**Stage 7, loans and advances (2026-12-02):** apply `payroll_stage7_loans` with `npm run db:migrate`. Set up first: on
+Organization › Salary components one earning "Loan paid out" (entered each month; not a PF or ESI wage, not taxable), one
+deduction "Loan interest" and a deduction "Loan recovery" (the **Loans** choice on each); on Payroll › Statutory settings
+the benchmark rate and exemption limit for the cheap-loan benefit, if a type is taxable; on **Loans & advances › Loan
+types** each kind the company gives with its limits; on Approval rules the chain for "Loan or advance". An employee asks
+on **Loans & advances** in Employee self-service (HR: **Loan for an employee**). Once approved it is paid out with the
+next pay run, or - **Pay outside payroll instead** - by finance, recorded with **Record it paid out**. The pay run then
+takes the instalment each month; HR can pause a month, record an early payment or write off what is owed. A leaver's
+balance is taken by the final settlement.
 
 **Stage 7, month-over-month variance (2026-11-30):** worked-out regular runs add a **Variance** tab comparing the run
 against the latest (or chosen) finalised earlier regular run of the same company (`payroll.variance.get / export`),

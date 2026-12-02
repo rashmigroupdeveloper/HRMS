@@ -424,6 +424,11 @@ model SalaryComponent {
   // taken for a recovery, the notice recovery is set against the rest. One component per role; entered monthly; gratuity,
   // leave encashment and notice pay are earnings, the notice recovery a deduction (service). Empty = not a leaving item.
   settlementRole SettlementRole?   @unique @map("settlement_role")
+  // The part it plays for loans and advances (payroll stage 7, approved by the user 2026-12-02): DISBURSAL - the earning
+  // a loan paid with salary is put on, never wages (not PF / ESI wages, not taxable); INTEREST - the deduction of an
+  // instalment's interest (one component each of these two - a partial unique index); RECOVERY - a deduction an
+  // instalment's principal is taken on (several - each loan type names its own). Never with a statutory or settlement role.
+  loanRole     LoanRole?           @map("loan_role")
   isActive     Boolean             @default(true) @map("is_active")
   createdAt    DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   createdById  Int                 @map("created_by_id")
@@ -442,6 +447,8 @@ model SalaryComponent {
   payrollInputs       PayrollInput[]
   // what pay runs worked out with it (stage 3)
   payrollResults      PayrollRunLine[]
+  // loan types whose instalments are taken on it (stage 7)
+  loanTypes           LoanType[]          @relation("LoanTypeRecovery")
 
   @@map("salary_components")
 }

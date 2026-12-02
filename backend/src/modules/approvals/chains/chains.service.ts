@@ -36,6 +36,8 @@ export const KIND_INFO: Record<ApprovalKind, { label: string; confidential: stri
   PAY_RUN: { label: 'Pay run', confidential: null },
   // employee self-service request for family details, nominees and Form F declarations (2026-11-30)
   FAMILY_NOMINEE_CHANGE: { label: 'Family & nominee change', confidential: null },
+  // an employee's loan or advance (payroll stage 7, 2026-12-02): the amount is the request itself - nothing hidden
+  LOAN: { label: 'Loan or advance', confidential: null },
 }
 
 export type ChainStep = {

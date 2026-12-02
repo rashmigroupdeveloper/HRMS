@@ -1,4 +1,5 @@
 import { overtimeService } from '#modules/overtime'
+import { loansService } from '#modules/loans'
 import { leaveBenefitsService } from '#modules/leave'
 import { ORPCError } from '@orpc/server'
 import { prisma, type ActorId, type DbClient, type PayClass, type PayHold, type PayrollRunKind, type StatutoryRole } from '#core/db/prisma'
@@ -151,6 +152,8 @@ export async function workOutRun(run: { id: number; kind: PayrollRunKind; compan
       if (line.taxable) month.taxable += line.amount
     }
     if (line.statutoryRole === 'INCOME_TAX') month.tds += line.amount
+    // (the month's taxable benefit of a cheap or free loan was income then too)
+    month.taxable += line.loanBenefit
     months.set(key, month)
   }
   const context: deductionsService.Context = { from, to, payMonth: run.payMonth, settings, components: componentInfo, roleComponent }
@@ -163,6 +166,14 @@ export async function workOutRun(run: { id: number; kind: PayrollRunKind; compan
     tx,
   )
 
+  // stage 7, loans and advances: what this run pays out and takes back, person by person
+  const loansOf = await loansService.forRun(
+    run,
+    people.map((p) => ({ id: p.id, employeeId: p.employeeId })),
+    { benchmarkPercent: statutoryService.valueOn(settings.rates, 'LOAN_BENCHMARK_RATE', to), exemptLimit: statutoryService.valueOn(settings.rates, 'LOAN_BENEFIT_EXEMPT_LIMIT', to) },
+    actorId,
+    tx,
+  )
   const benefitSources = [...await overtimeService.takePayables(run.company.id, people, to, actorId, tx), ...await leaveBenefitsService.takePayables(run.company.id, people, to, actorId, tx)]
   const lines: calculationRepository.LineRow[] = []
   const held: { id: number; heldFor: PayHold[]; heldNote: string | null }[] = []
@@ -192,6 +203,16 @@ export async function workOutRun(run: { id: number; kind: PayrollRunKind; compan
       if (!component) throw new ORPCError('CONFLICT', { message: 'A salary component changed while pay was being worked out - try again' })
       return { kind: component.kind, statutoryRole: component.statutoryRole, stateCode }
     }
+    // stage 7, loans: a regular run takes the month's instalments (they count in the half-of-wages check; a cheap loan's
+    // benefit is income for the TDS); a settlement takes what it can bear of the balances after the other deductions (below)
+    const loans = loansOf.get(person.id)
+    if (loans?.problem) {
+      for (const line of pay.lines) lines.push({ payrollRunEmployeeId: person.id, ...line, base: null, ...snapshot(line.salaryComponentId) })
+      held.push({ id: person.id, heldFor: ['NO_RATE'], heldNote: loans.problem })
+      continue
+    }
+    const instalments = settlement ? [] : (loans?.recoveries ?? [])
+    const loanTotal = fromPaise(instalments.reduce((sum, l) => sum + toPaise(l.amount), 0))
     // a settlement's notice recovery is set against the settlement after everything else (below), never typed as an
     // ordinary deduction there
     const noticeRecovery = settlement?.noticeRecoveryComponentId ?? null
@@ -212,6 +233,7 @@ export async function workOutRun(run: { id: number; kind: PayrollRunKind; compan
         opening: openingOf.get(person.employeeId) ?? null,
         earlier: earlierOf.get(person.employeeId) ?? new Map(),
         ...(arrears.perPerson.has(person.id) && { arrears: arrears.perPerson.get(person.id)! }),
+        ...(loans && !settlement && { loans: { deducted: loanTotal, taxableBenefit: loans.benefit } }),
       },
       // (a settlement in the month after the leaving month: no day in this pay period)
       settlement && !person.segments.length ? { ...context, noDaysInPeriod: true } : context,
@@ -223,6 +245,26 @@ export async function workOutRun(run: { id: number; kind: PayrollRunKind; compan
       continue
     }
     for (const line of deductions.lines) lines.push({ payrollRunEmployeeId: person.id, ...line, ...snapshot(line.salaryComponentId) })
+    // stage 7, loans: the pay-outs (never wages - added after the deductions were worked out), the month's instalments, and
+    // in a settlement the balances up to half of what it pays other than gratuity, less the other deductions (the user,
+    // 2026-12-02: never from gratuity, within the half-of-wages rule - the rest stays owed on the loan)
+    let loanTaken = 0
+    if (loans) {
+      const paiseOf = (list: { salaryComponentId: number; amount: number }[], keep: (id: number) => boolean) => list.reduce((n, l) => (keep(l.salaryComponentId) ? n + toPaise(l.amount) : n), 0)
+      for (const line of loans.disbursals) lines.push({ payrollRunEmployeeId: person.id, ...line, ...snapshot(line.salaryComponentId) })
+      let room = Infinity
+      if (settlement) {
+        const extra = arrears.perPerson.get(person.id)
+        const wages = paiseOf(pay.lines, (id) => id !== settlement.gratuityComponentId) + toPaise(extra?.earned ?? 0)
+        room = Math.max(0, Math.floor(wages / 2) - paiseOf(deductions.lines, (id) => componentInfo.get(id)?.kind === 'DEDUCTION') - toPaise(extra?.deducted ?? 0))
+      }
+      for (const line of settlement ? loans.recoveries : instalments) {
+        const taken = Math.min(toPaise(line.amount), room)
+        room -= taken
+        loanTaken += taken
+        if (taken > 0 || line.base) lines.push({ payrollRunEmployeeId: person.id, ...line, amount: fromPaise(taken), ...snapshot(line.salaryComponentId) })
+      }
+    }
     // stage 7 (the user, 2026-11-29): a settlement takes the notice recovery HR typed from what it pays other than gratuity
     // (its earnings and arrears, less gratuity and every other deduction); the rest is shown as owed by the former employee
     const typed = settlement && noticeRecovery !== null ? person.inputs.filter((i) => i.salaryComponentId === noticeRecovery).reduce((sum, i) => sum + toPaise(i.amount), 0) : 0
@@ -231,7 +273,7 @@ export async function workOutRun(run: { id: number; kind: PayrollRunKind; compan
       const extra = arrears.perPerson.get(person.id)
       const earned = fromPaise(toPaise(sum(pay.lines, () => true)) + toPaise(extra?.earned ?? 0))
       const gratuity = sum(pay.lines, (id) => id === settlement!.gratuityComponentId)
-      const deducted = fromPaise(toPaise(sum(deductions.lines, (id) => componentInfo.get(id)?.kind === 'DEDUCTION')) + toPaise(extra?.deducted ?? 0))
+      const deducted = fromPaise(toPaise(sum(deductions.lines, (id) => componentInfo.get(id)?.kind === 'DEDUCTION')) + toPaise(extra?.deducted ?? 0) + loanTaken)
       const { taken } = settlementsService.noticeRecoveryOf(fromPaise(typed), earned, gratuity, deducted)
       if (taken > 0) lines.push({ payrollRunEmployeeId: person.id, salaryComponentId: noticeRecovery!, amount: taken, base: null, ...snapshot(noticeRecovery!) })
     }

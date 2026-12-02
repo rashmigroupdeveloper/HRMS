@@ -1,0 +1,208 @@
+// Loans and advances (payroll stage 7, approved by the user 2026-12-02). HR's lending policy is data: each loan type
+// carries its own method, interest rate and eligibility settings, entered by HR (none seeded, no number in code). An
+// employee asks in self-service; the request goes through the approval service (kind LOAN, a chain HR sets). The money is
+// paid out with salary (a pay-run line that is never wages) or outside payroll (HR records the day and bank reference);
+// instalments never start before that. Recovery: each month's instalment in the pay run (within the half-of-wages rule),
+// paused months, early payments; a leaver's balance from the final settlement, never from gratuity - the rest stays owed.
+// The balance is never stored: it is the amount less the ledger (LoanRecovery).
+
+// How a loan type is repaid (the old HRMS's five kinds - the user, 2026-12-02)
+enum LoanMethod {
+  // interest each month on what is still owed; equal instalments (EMI)
+  REDUCING_BALANCE
+  // interest on the whole amount for the whole term, spread over the instalments
+  FLAT
+  // equal instalments, no interest
+  NO_INTEREST
+  // a salary advance: no interest, a few instalments
+  SALARY_ADVANCE
+  // a travel advance: no interest, recovered in instalments
+  TRAVEL_ADVANCE
+
+  @@map("loan_method")
+}
+
+// Where a loan stands
+enum LoanStatus {
+  // asked for, waiting for its approval
+  REQUESTED
+  // approved, not paid out yet - no instalment is taken
+  APPROVED
+  // paid out: instalments are taken until nothing is owed
+  ACTIVE
+  // nothing owed any more
+  CLOSED
+  REJECTED
+  // withdrawn before approval (or approved and never paid out, cancelled by HR)
+  CANCELLED
+  // what was still owed written off by HR, with the reason
+  WRITTEN_OFF
+
+  @@map("loan_status")
+}
+
+// How an approved loan is paid out (the user, 2026-12-02 - chosen per loan, changeable until the first instalment)
+enum LoanDisbursalMode {
+  // added to a pay run as a line that is never wages and paid with the salary
+  WITH_SALARY
+  // paid by finance outside payroll; HR records the day and the bank reference
+  OUTSIDE_PAYROLL
+
+  @@map("loan_disbursal_mode")
+}
+
+// What reduced a loan's balance - one ledger row each, never changed
+enum LoanRecoveryKind {
+  // a loan brought over from SAP / greytHR: what was already repaid there (the cut-over)
+  OPENING
+  // a month's instalment, from an approved pay run
+  INSTALMENT
+  // paid back early by the employee, recorded by HR
+  PREPAYMENT
+  // taken from the leaver's final settlement
+  SETTLEMENT
+  // written off by HR
+  WRITE_OFF
+
+  @@map("loan_recovery_kind")
+}
+
+// The part a salary component plays for loans (SalaryComponent.loanRole)
+enum LoanRole {
+  // the earning that carries a loan paid out with salary - never wages: no PF, ESIC, professional tax or income tax, not
+  // in the half-of-wages base (one component)
+  DISBURSAL
+  // the deduction an instalment's principal is taken on - each loan type names its own (one column each in the register)
+  RECOVERY
+  // the deduction an instalment's interest is taken on (one component)
+  INTEREST
+
+  @@map("loan_role")
+}
+
+// A kind of loan or advance with HR's rules - one list for every company (Payroll Edit for all companies)
+model LoanType {
+  id                          Int        @id @default(autoincrement())
+  name                        String     @unique
+  method                      LoanMethod
+  // percent a year, set by HR - the employee never chooses it; 0 for the methods without interest (service)
+  interestRatePercent         Decimal    @default(0) @map("interest_rate_percent") @db.Decimal(6, 3)
+  // eligibility (the old HRMS's checks, as HR's settings - the user, 2026-12-02): the least months of service, the most
+  // instalments, how many of this type one person may have open at once, the instalment at most this percent of the
+  // monthly gross in force
+  minServiceMonths            Int        @map("min_service_months") @db.SmallInt
+  maxInstalments              Int        @map("max_instalments") @db.SmallInt
+  maxOpen                     Int        @map("max_open") @db.SmallInt
+  maxInstalmentPercentOfGross Decimal    @map("max_instalment_percent_of_gross") @db.Decimal(5, 2)
+  // the deduction component (loanRole RECOVERY) its instalments' principal is taken on
+  recoveryComponentId         Int        @map("recovery_component_id")
+  // a cheap or free loan's benefit is taxable income (Income-tax perquisite) - worked out from the dated benchmark rate
+  // and exemption limit on Statutory settings
+  taxableBenefit              Boolean    @default(false) @map("taxable_benefit")
+  isActive                    Boolean    @default(true) @map("is_active")
+  createdAt                   DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById                 Int        @map("created_by_id")
+  updatedAt                   DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById                 Int        @map("updated_by_id")
+
+  recoveryComponent SalaryComponent @relation("LoanTypeRecovery", fields: [recoveryComponentId], references: [id], onDelete: Restrict)
+  loans             EmployeeLoan[]
+
+  @@index([recoveryComponentId])
+  @@map("loan_types")
+}
+
+// One loan or advance of an employee
+model EmployeeLoan {
+  id                       Int               @id @default(autoincrement())
+  employeeId               Int               @map("employee_id")
+  loanTypeId               Int               @map("loan_type_id")
+  // what is lent, to the paisa
+  amount                   Decimal           @db.Decimal(12, 2)
+  // the type's rate when it was asked for, kept - a later change of the type never changes a loan
+  interestRatePercent      Decimal           @map("interest_rate_percent") @db.Decimal(6, 3)
+  instalments              Int               @db.SmallInt
+  // the regular instalment (principal and interest together for an EMI) in whole rupees; the last one takes what is left
+  instalment               Decimal           @db.Decimal(12, 2)
+  // the first pay month an instalment may be taken (and never before the loan is paid out)
+  firstRecoveryMonth       DateTime          @map("first_recovery_month") @db.Date
+  status                   LoanStatus        @default(REQUESTED)
+  // why the employee asks for it (or HR's note)
+  reason                   String
+  disbursalMode            LoanDisbursalMode @map("disbursal_mode")
+  // its approval request (an existing loan brought over has none)
+  approvalRequestId        Int?              @unique @map("approval_request_id")
+  // paid out outside payroll: the day finance paid it and the bank reference, recorded by HR (set together)
+  disbursedOn              DateTime?         @map("disbursed_on") @db.Date
+  disbursementReference    String?           @map("disbursement_reference")
+  disbursedById            Int?              @map("disbursed_by_id")
+  // paid out with salary: the person in the pay run that pays it - reserved while that run is a draft (so two runs never
+  // pay it twice; emptied if that person is removed), paid when the run is approved
+  disbursedInRunEmployeeId Int?              @map("disbursed_in_run_employee_id")
+  // a loan brought over from SAP / greytHR at the cut-over: its reference there (what was repaid there is an OPENING row)
+  sourceReference          String?           @map("source_reference")
+  createdAt                DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById              Int               @map("created_by_id")
+  updatedAt                DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById              Int               @map("updated_by_id")
+
+  employee            Employee            @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  loanType            LoanType            @relation(fields: [loanTypeId], references: [id], onDelete: Restrict)
+  approvalRequest     ApprovalRequest?    @relation(fields: [approvalRequestId], references: [id], onDelete: Restrict)
+  disbursedInRun      PayrollRunEmployee? @relation("LoanDisbursedIn", fields: [disbursedInRunEmployeeId], references: [id], onDelete: SetNull)
+  recoveries          LoanRecovery[]
+  pauses              LoanPause[]
+  payrollLines        PayrollRunLine[]
+
+  @@index([employeeId, status])
+  @@index([loanTypeId])
+  @@index([disbursedInRunEmployeeId])
+  @@map("employee_loans")
+}
+
+// The ledger: each thing that reduced a loan's balance - never changed. The balance = the amount less the principal here.
+model LoanRecovery {
+  id                   Int              @id @default(autoincrement())
+  loanId               Int              @map("loan_id")
+  kind                 LoanRecoveryKind
+  // to the paisa
+  principal            Decimal          @db.Decimal(12, 2)
+  interest             Decimal          @default(0) @db.Decimal(12, 2)
+  // the month's taxable benefit of a cheap or free loan (an INSTALMENT row; counted in that month's TDS)
+  taxableBenefit       Decimal          @default(0) @map("taxable_benefit") @db.Decimal(12, 2)
+  // an INSTALMENT or SETTLEMENT row: the person in the approved pay run it was taken in
+  payrollRunEmployeeId Int?             @map("payroll_run_employee_id")
+  // the other rows: the day and the reference (a receipt, the bank transfer), and HR's note (a write-off says why)
+  recoveredOn          DateTime?        @map("recovered_on") @db.Date
+  reference            String?
+  note                 String?
+  createdAt            DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById          Int              @map("created_by_id")
+  updatedAt            DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById          Int              @map("updated_by_id")
+
+  loan      EmployeeLoan        @relation(fields: [loanId], references: [id], onDelete: Restrict)
+  runPerson PayrollRunEmployee? @relation("LoanRecoveredIn", fields: [payrollRunEmployeeId], references: [id], onDelete: Restrict)
+
+  // one row per loan and run person
+  @@unique([loanId, payrollRunEmployeeId])
+  @@index([payrollRunEmployeeId])
+  @@map("loan_recoveries")
+}
+
+// A pay month whose instalment is skipped, with why and who decided (HR)
+model LoanPause {
+  id          Int      @id @default(autoincrement())
+  loanId      Int      @map("loan_id")
+  payMonth    DateTime @map("pay_month") @db.Date
+  reason      String
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById Int      @map("created_by_id")
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById Int      @map("updated_by_id")
+
+  loan EmployeeLoan @relation(fields: [loanId], references: [id], onDelete: Cascade)
+
+  @@unique([loanId, payMonth])
+  @@map("loan_pauses")
+}

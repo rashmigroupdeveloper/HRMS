@@ -3,6 +3,8 @@ import { FormerEmployeePage } from '@/pages/separations/FormerEmployeePage'
 import { AssetsPage } from '@/pages/assets/AssetsPage'
 import { OwnAssetsPage } from '@/pages/assets/OwnAssetsPage'
 import { WorkBenefitsPage } from '@/pages/work-benefits/WorkBenefitsPage'
+import { LoansPage } from '@/pages/loans/LoansPage'
+import { MyLoansPage } from '@/pages/loans/MyLoansPage'
 import { ProbationReviewsPage } from '@/pages/probation-reviews/ProbationReviewsPage'
 import { ExitsPage } from '@/pages/separations/ExitsPage'
 import { MyResignationPage } from '@/pages/separations/MyResignationPage'
@@ -126,6 +128,8 @@ export const router = createBrowserRouter([
               { path: 'probation-reviews', element: <ProbationReviewsPage /> },
               { path: 'overtime', element: <WorkBenefitsPage kind="overtime" /> },
               { path: 'leave-encashments', element: <WorkBenefitsPage kind="encashment" /> },
+              // one's own loans and advances (payroll stage 7)
+              { path: 'loans', element: <MyLoansPage /> },
               { path: 'me', element: <MyProfilePage /> },
               { path: 'attendance', element: <MyAttendancePage /> },
               { path: 'team-attendance', element: <TeamAttendancePage /> },
@@ -151,6 +155,8 @@ export const router = createBrowserRouter([
               { path: 'probation-reviews', element: <ProbationReviewsPage /> },
               { path: 'overtime', element: <WorkBenefitsPage kind="overtime" /> },
               { path: 'leave-encashments', element: <WorkBenefitsPage kind="encashment" /> },
+              // loans and advances of the companies the role covers in full with Payroll (payroll stage 7)
+              { element: <RequireAccess area="PAYROLL" />, children: [{ path: 'loans', element: <LoansPage /> }] },
               { path: 'organisation-dashboard', element: <OrganisationDashboardPage /> },
               { path: 'master-control', element: <MasterControlPage /> },
               { element: <RequireAccess area="EXIT_MANAGEMENT" />, children: [{ path: 'exits', element: <ExitsPage /> }] },

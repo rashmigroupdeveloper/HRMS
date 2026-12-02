@@ -7,6 +7,8 @@ import { prisma, createdBy, updatedBy, type ActorId, type DbClient, type PayHold
 export type LineRow = {
   payrollRunEmployeeId: number
   salaryComponentId: number
+  // stage 7: the loan a pay-out or instalment line belongs to
+  loanId?: number
   amount: number
   base: number | null
   kind: SalaryComponentKind
