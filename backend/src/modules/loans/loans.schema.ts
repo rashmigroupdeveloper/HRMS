@@ -8,6 +8,8 @@ const id = z.number().int().positive()
 const amount = z.number().gt(0, 'The amount must be more than 0').max(100_000_000).refine(hasPaiseOnly, { message: 'An amount has at most 2 decimals' })
 // the first day of a calendar month (a pay month)
 const month = z.date().refine((d) => d.getUTCDate() === 1 && d.getUTCHours() === 0 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0 && d.getUTCMilliseconds() === 0, 'Choose a pay month')
+// a calendar day (00:00 UTC) - never a time of day, which would pass or fail "not in the future" by the hour
+const day = z.date().refine((d) => d.getUTCHours() === 0 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0 && d.getUTCMilliseconds() === 0, 'Choose a day')
 const text = (max: number) => z.string().trim().min(2, 'Write at least 2 characters').max(max)
 const percent = z.number().min(0).max(100)
 
@@ -47,11 +49,11 @@ export const listInput = z
 export const idInput = z.object({ id }).strict()
 export const modeInput = z.object({ id, disbursalMode: z.enum(LoanDisbursalMode) }).strict()
 // paid out outside payroll: the day finance paid it and the bank reference
-export const disburseInput = z.object({ id, disbursedOn: z.date(), reference: text(100) }).strict()
+export const disburseInput = z.object({ id, disbursedOn: day, reference: text(100) }).strict()
 export const pauseInput = z.object({ id, payMonth: month, reason: text(300) }).strict()
 export const unpauseInput = z.object({ id, payMonth: month }).strict()
 // paid back early by the employee
-export const prepayInput = z.object({ id, amount, recoveredOn: z.date(), reference: text(100), note: z.string().trim().max(300).optional() }).strict()
+export const prepayInput = z.object({ id, amount, recoveredOn: day, reference: text(100), note: z.string().trim().max(300).optional() }).strict()
 export const writeOffInput = z.object({ id, note: text(500) }).strict()
 // a loan already running in SAP / greytHR, brought over as it stands (the cut-over)
 export const bringOverInput = z
@@ -65,7 +67,7 @@ export const bringOverInput = z
     // of the amount, how much principal is repaid already
     alreadyRepaid: z.number().min(0).max(100_000_000).refine(hasPaiseOnly, { message: 'An amount has at most 2 decimals' }),
     // the last day it was repaid up to there
-    repaidUpTo: z.date(),
+    repaidUpTo: day,
     firstRecoveryMonth: month,
     sourceReference: text(100),
     reason: text(500),

@@ -64,6 +64,8 @@ describe('Payroll stage 7: loans and advances', () => {
   }
   const approved = (id: number) => prisma.employeeLoan.update({ where: { id }, data: { status: 'APPROVED' } })
   const thisMonth = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1))
+  // a calendar day (never a time of day): today by UTC, which is never ahead of the India day the service compares with
+  const todayDay = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate()))
 
   beforeAll(async () => {
     await madeUpSettings(2113, 'ZL')
@@ -182,7 +184,7 @@ describe('Payroll stage 7: loans and advances', () => {
     const items = (await checksService.listChecks(payroll(a, preparer), { runId: july })).items.map((i) => ({ personId: i.personId, warning: i.warning }))
     if (items.length) await checksService.acknowledge(payroll(a, preparer), { runId: july, items, comment: 'Made-up check' })
     const sent = await payrollService.sendRun(payroll(a, preparer), { runId: july })
-    await expect(loansService.prepay(payroll(a), { id: loan, amount: 1000, recoveredOn: new Date(), reference: 'RCPT-0' })).rejects.toMatchObject({ code: 'CONFLICT' })
+    await expect(loansService.prepay(payroll(a), { id: loan, amount: 1000, recoveredOn: todayDay, reference: 'RCPT-0' })).rejects.toMatchObject({ code: 'CONFLICT' })
     // a write-off may be asked for, but not approved while that run waits; withdrawn, the loan carries on
     const asked = await loansService.writeOff(payroll(a), { id: loan, note: 'Made-up: too early' })
     expect(asked).toMatchObject({ status: 'ACTIVE', writeOff: { reason: 'Made-up: too early', status: 'PENDING' } })
@@ -199,11 +201,11 @@ describe('Payroll stage 7: loans and advances', () => {
     const asked = await loansService.apply(payroll(a), { loanTypeId: type, amount: 6000, instalments: 3, firstRecoveryMonth: thisMonth, reason: 'For them', employeeCode: secondCode })
     expect(asked).toMatchObject({ status: 'REQUESTED', own: false })
     await approved(asked.id)
-    await expect(loansService.disburse(payroll(a), { id: asked.id, disbursedOn: new Date(), reference: 'UTR-MADE-UP-1' })).rejects.toMatchObject({ code: 'CONFLICT' })
+    await expect(loansService.disburse(payroll(a), { id: asked.id, disbursedOn: todayDay, reference: 'UTR-MADE-UP-1' })).rejects.toMatchObject({ code: 'CONFLICT' })
     await loansService.setMode(payroll(a), { id: asked.id, disbursalMode: 'OUTSIDE_PAYROLL' })
-    expect(await loansService.disburse(payroll(a), { id: asked.id, disbursedOn: new Date(), reference: 'UTR-MADE-UP-1' })).toMatchObject({ status: 'ACTIVE', disbursementReference: 'UTR-MADE-UP-1' })
-    await expect(loansService.prepay(payroll(a), { id: asked.id, amount: 7000, recoveredOn: new Date(), reference: 'RCPT-1' })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
-    expect(await loansService.prepay(payroll(a), { id: asked.id, amount: 6000, recoveredOn: new Date(), reference: 'RCPT-1' })).toMatchObject({ status: 'CLOSED', outstanding: 0 })
+    expect(await loansService.disburse(payroll(a), { id: asked.id, disbursedOn: todayDay, reference: 'UTR-MADE-UP-1' })).toMatchObject({ status: 'ACTIVE', disbursementReference: 'UTR-MADE-UP-1' })
+    await expect(loansService.prepay(payroll(a), { id: asked.id, amount: 7000, recoveredOn: todayDay, reference: 'RCPT-1' })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    expect(await loansService.prepay(payroll(a), { id: asked.id, amount: 6000, recoveredOn: todayDay, reference: 'RCPT-1' })).toMatchObject({ status: 'CLOSED', outstanding: 0 })
   })
 
   it('a loan with interest: the run takes the interest on what is owed and the rest as principal; a cheap loan is a taxable benefit', async () => {

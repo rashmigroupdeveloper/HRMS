@@ -6513,7 +6513,7 @@ Code: `backend/src/modules/loans/`.
 - **HTTP:** `POST /api/rpc/loans/disburse` · **Code:** `backend/src/modules/loans/`
 - **Access / Scope:** as `loans.setMode`.
 - **Scope:** the borrower's company covered in full with Payroll Edit; never one's own loan.
-- **Input:** `{ id, disbursedOn: Date (not in the future), reference (2-100) }`; strict.
+- **Input:** `{ id, disbursedOn: a calendar day (00:00 UTC), not in the future, reference (2-100) }`; strict.
 - **Returns:** the loan.
 - **Does:** an APPROVED loan set to OUTSIDE_PAYROLL becomes ACTIVE with the day, the bank reference and who recorded it.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST, CONFLICT (not approved, or set to "with salary").
@@ -6549,7 +6549,7 @@ Code: `backend/src/modules/loans/`.
 - **HTTP:** `POST /api/rpc/loans/prepay` · **Code:** `backend/src/modules/loans/`
 - **Access / Scope:** as `loans.setMode`.
 - **Scope:** the borrower's company covered in full with Payroll Edit; never one's own loan.
-- **Input:** `{ id, amount (>0, at most what is owed), recoveredOn: Date (not in the future), reference (2-100), note? }`;
+- **Input:** `{ id, amount (>0, at most what is owed), recoveredOn: a calendar day (00:00 UTC), not in the future, reference (2-100), note? }`;
   strict.
 - **Returns:** the loan.
 - **Does:** a PREPAYMENT ledger row (principal); CLOSED when nothing is owed any more. A running loan only.
@@ -6575,7 +6575,7 @@ Code: `backend/src/modules/loans/`.
 - **Access:** Payroll: Edit, plus `assertWholeSlice` for the employee's company.
 - **Scope:** the employee in a company covered in full with Payroll (outside = NOT_FOUND); never one's own.
 - **Input:** `{ employeeCode, loanTypeId, amount, instalments, instalment (whole rupees), interestRatePercent (0-100),
-  alreadyRepaid (>= 0, below the amount), repaidUpTo: Date, firstRecoveryMonth, sourceReference (2-100, once per
+  alreadyRepaid (>= 0, below the amount), repaidUpTo: a calendar day (00:00 UTC), firstRecoveryMonth, sourceReference (2-100, once per
   employee), reason }`; strict.
 - **Returns:** the loan.
 - **Does:** a loan already running in SAP / greytHR at the cut-over: ACTIVE at once (no approval, no eligibility check),
