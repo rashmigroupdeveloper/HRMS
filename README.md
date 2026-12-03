@@ -506,12 +506,12 @@ notice amounts (the facts are beside them), record the notice days short and the
 attendance lock needed - check the leaver's days) and **Send for approval** (the pay-run chain). A changed leaving date:
 **Remove settlement** and make it again.
 
-**Stage 7, loans and advances (2026-12-02):** apply `payroll_stage7_loans` and `payroll_stage7_loan_write_off` with `npm run db:migrate`. Set up first: on
+**Stage 7, loans and advances (2026-12-02):** apply `payroll_stage7_loans`, `payroll_stage7_loan_write_off` and `loan_approval_chains` with `npm run db:migrate`. Set up first: on
 Organization › Salary components one earning "Loan paid out" (entered each month; not a PF or ESI wage, not taxable), one
 deduction "Loan interest" and a deduction "Loan recovery" (the **Loans** choice on each); on Payroll › Statutory settings
 the benchmark rate and exemption limit for the cheap-loan benefit, if a type is taxable; on **Loans & advances › Loan
-types** each kind the company gives with its limits; on Approval rules the chains for "Loan or advance" and "Loan
-write-off". An employee asks
+types** each kind the company gives with its limits. The approval chains for "Loan or advance" and "Loan write-off"
+start as reporting manager, then HOD (migration `loan_approval_chains`) - change them on Approval rules. An employee asks
 on **Loans & advances** in Employee self-service (HR: **Loan for an employee**). Once approved it is paid out with the
 next pay run, or - **Pay outside payroll instead** - by finance, recorded with **Record it paid out**. The pay run then
 takes the instalment each month; HR can pause a month, record an early payment, or ask to write off what is owed (that

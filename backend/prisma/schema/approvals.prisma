@@ -37,7 +37,7 @@ enum ApprovalKind {
   FAMILY_NOMINEE_CHANGE
   // an employee's loan or advance (payroll stage 7, 2026-12-02 - old HRMS workflow "loan")
   LOAN
-  // writing off what is still owed on a loan (2026-12-03 - its own chain, e.g. finance)
+  // writing off what is still owed on a loan (2026-12-03 - its own chain; starts as reporting manager, then HOD)
   LOAN_WRITE_OFF
 
   @@map("approval_kind")

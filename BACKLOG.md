@@ -1234,12 +1234,13 @@ taken (none between the pay-out and the first recovery month, in a paused month,
 settlement takes the loan balances first (within half of what it pays other than gratuity), the notice recovery after.
 
 **Still open:**
-- [ ] HR to set the chain for "Loan write-off" on Approval rules (with none, a write-off request is held).
+- The starting chains for "Loan or advance" and "Loan write-off" (the user, 2026-12-03, migration
+  `loan_approval_chains`): the borrower's reporting manager, then the HOD of their department, no time limit - HR changes
+  them on Approval rules (e.g. finance for a write-off).
 - [ ] A payment or a pause is refused, and a write-off is not approved, while a pay run waiting for approval holds the
   loan's instalment; two runs sent at once that both take a loan's last instalment make the second approval fail (withdraw it
   and work it out again).
-- [ ] HR to enter the real lending policy as loan types (nothing is seeded), set the LOAN approval chain on Approval
-  rules, and create the components: one "Loan paid out", one "Loan interest", a "Loan recovery" per register column.
+- [ ] HR to enter the real lending policy as loan types (nothing is seeded) and create the components: one "Loan paid out", one "Loan interest", a "Loan recovery" per register column.
 - [ ] The CA to confirm the cheap-loan taxable benefit (the benchmark rate and exemption limit are dated rows on
   Statutory settings; the rule used: what is owed x (benchmark - loan rate) / 12, nothing while the person's running
   loans together are within the limit; medical loans are not treated apart).

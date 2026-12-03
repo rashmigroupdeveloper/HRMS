@@ -1,6 +1,6 @@
 // Loans and advances (payroll stage 7, approved by the user 2026-12-02). HR's lending policy is data: each loan type
 // carries its own method, interest rate and eligibility settings, entered by HR (none seeded, no number in code). An
-// employee asks in self-service; the request goes through the approval service (kind LOAN, a chain HR sets). The money is
+// employee asks in self-service; the request goes through the approval service (kind LOAN; the chain starts as reporting manager, then HOD). The money is
 // paid out with salary (a pay-run line that is never wages) or outside payroll (HR records the day and bank reference);
 // instalments never start before that. Recovery: each month's instalment in the pay run (within the half-of-wages rule),
 // paused months, early payments; a leaver's balance from the final settlement, never from gratuity - the rest stays owed.

@@ -304,10 +304,12 @@ export async function list(viewer: CurrentUser, input: ListInput) {
 }
 
 // The loan as the viewer may see it: their own, one in a company they see with whole-company Payroll, or one whose
-// approval they take part in - else NOT_FOUND
+// approval they take part in (the loan asked for, or its write-off - a reporting manager or HOD of the starting chains has
+// no Payroll access, and a loan brought over has no request of its own) - else NOT_FOUND
 async function loanFor(viewer: CurrentUser, id: number, db?: DbClient) {
   const loan = await loansRepository.find(id, db)
-  const sees = loan && (loan.employeeId === viewer.employeeId || levelOver(viewer, 'PAYROLL', companySlice(loan.employee.companyId)) !== undefined || (loan.approvalRequestId !== null && (await approvalsService.canSeeRequest(viewer, loan.approvalRequestId))))
+  const inApproval = async (requestId: number | null) => requestId !== null && (await approvalsService.canSeeRequest(viewer, requestId))
+  const sees = loan && (loan.employeeId === viewer.employeeId || levelOver(viewer, 'PAYROLL', companySlice(loan.employee.companyId)) !== undefined || (await inApproval(loan.approvalRequestId)) || (await inApproval(loan.writeOffRequestId)))
   if (!loan || !sees) throw new ORPCError('NOT_FOUND', { message: 'No loan found' })
   return loan
 }

@@ -6386,7 +6386,8 @@ Approved by the user 2026-12-02 (`LoanType`, `EmployeeLoan`, `LoanRecovery`, `Lo
 `SalaryComponent.loanRole`, the statutory parameters `LOAN_BENCHMARK_RATE` / `LOAN_BENEFIT_EXEMPT_LIMIT`, approval kind
 LOAN; 2026-12-03: approval kind LOAN_WRITE_OFF and `EmployeeLoan.writeOffRequestId / writeOffReason`). Five kinds as loan types HR sets up (reducing balance, flat interest, no interest, salary advance, travel advance),
 each with its interest rate and eligibility settings - no number in code, none seeded. An employee asks in self-service (HR
-may ask for an employee); the approval service decides (kind LOAN, feature LOANS). Approved, it is paid out with salary (a
+may ask for an employee); the approval service decides (kind LOAN, feature LOANS; the starting chain, as for a
+write-off: reporting manager, then HOD - changeable on Approval rules). Approved, it is paid out with salary (a
 pay-run line on the "Loan paid out" component - never wages) or outside payroll (HR records the day and bank reference).
 Then "Work out pay" takes each month's instalment (principal on the type's recovery component, interest on the "Loan
 interest" component; both count in the half-of-wages check; a cheap loan's taxable benefit counts in the TDS) unless the
@@ -6476,7 +6477,8 @@ Code: `backend/src/modules/loans/`.
 - **HTTP:** `POST /api/rpc/loans/get` · **Code:** `backend/src/modules/loans/`
 - **Access:** any logged-in employee.
 - **Scope:** one's own loan; or the borrower's company covered in full with Payroll View; or a request the caller takes
-  part in approving (`approvalsService.canSeeRequest`) - anything else NOT_FOUND.
+  part in approving - the loan asked for, or its write-off (`approvalsService.canSeeRequest`; a reporting manager or HOD
+  has no Payroll access) - anything else NOT_FOUND.
 - **Input:** `{ id: positive int }`; strict.
 - **Returns:** `{ id, employee { employeeCode, name }, company, type { id, name, method }, amount, interestRatePercent,
   instalments, instalment, firstRecoveryMonth, status: REQUESTED | APPROVED | ACTIVE | CLOSED | REJECTED | CANCELLED |

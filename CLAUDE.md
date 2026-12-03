@@ -435,7 +435,8 @@ frontend/src/
   **loan types HR sets up** (`LoanType`: the interest rate and the eligibility settings - least service, most instalments,
   how many open at once, the instalment at most a share of the monthly gross; no number in code, none seeded; Payroll Edit
   for every company). The employee asks in Employee self-service (HR may ask for an employee in the role portal);
-  eligibility is enforced; it goes through the approval service (kind LOAN, feature LOANS - a chain HR sets). **Paid out
+  eligibility is enforced; it goes through the approval service (kind LOAN, feature LOANS; the starting chain, also for a write-off: reporting manager, then HOD - the user,
+  2026-12-03 - changeable on Approval rules). **Paid out
   per loan** (the user, after how Keka does it): with salary - the next regular run adds it on the component marked "Loan
   paid out" (`SalaryComponent.loanRole` DISBURSAL), never wages: added after the deductions, outside every wage base - or
   outside payroll - HR records the day and the bank reference; instalments never start before it is paid out. "Work out

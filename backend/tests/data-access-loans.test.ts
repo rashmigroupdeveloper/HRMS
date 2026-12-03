@@ -38,6 +38,10 @@ describe('Payroll stage 7: loans and advances', () => {
   // the people who send and approve: they work for the other company, so they are in none of these runs
   let preparer: number, approver: number, approverCode: string, role: { id: number; name: string }
   const approverViewer = () => ({ ...userWith({ id: approver, employeeCode: approverCode }, [{ access: { PAYROLL: 'READ', SALARY: 'READ' }, rows: [row(a, null, null, 'WRITE')] }]), activeRoleId: role.id })
+  // a second approver with no Payroll access at all, who never decides the loan request itself - as a reporting manager
+  // or an HOD of the starting chains is: they see a loan only because they take part in the approval asked of them
+  let second: number, secondApproverCode: string
+  const plainApprover = () => ({ ...userWith({ id: second, employeeCode: secondApproverCode }, [{ access: {}, rows: [row(a, null, null, 'WRITE')] }]), activeRoleId: role.id })
   // a run approved for real: its warnings acknowledged, sent along the pay-run chain, decided by the approver
   const sendAndApprove = async (runId: number) => {
     const items = (await checksService.listChecks(payroll(a, preparer), { runId })).items.map((i) => ({ personId: i.personId, warning: i.warning }))
@@ -113,6 +117,10 @@ describe('Payroll stage 7: loans and advances', () => {
     approverCode = appr.employeeCode
     role = await createRole({ PAYROLL: 'READ', SALARY: 'READ' })
     await giveLogin(approver, [{ roleId: role.id, companyId: a }])
+    const appr2 = await createEmployee({ companyId: b, plantId: plantB })
+    second = appr2.id
+    secondApproverCode = appr2.employeeCode
+    await giveLogin(second, [{ roleId: role.id, companyId: a }])
     for (const kind of ['LOAN', 'LOAN_WRITE_OFF', 'PAY_RUN'] as const) await chainsService.saveChain(admin, { kind, companyId: a, steps: [{ approverType: 'ROLE', roleId: role.id }] })
     type = (await loansService.saveType(admin, { name: `Festival advance ${tag}`, method: 'NO_INTEREST', interestRatePercent: 0, minServiceMonths: 6, maxInstalments: 10, maxOpen: 1, maxInstalmentPercentOfGross: 30, recoveryComponentId: recovery, taxableBenefit: false, isActive: true })).id
   })
@@ -131,6 +139,11 @@ describe('Payroll stage 7: loans and advances', () => {
     // one of the kind at a time
     await expect(loansService.apply(self(borrower), { loanTypeId: type, amount: 3000, instalments: 3, firstRecoveryMonth: thisMonth, reason: 'Again' })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
     expect((await loansService.listMine(self(borrower))).map((l) => l.id)).toEqual([loan])
+    // the starting chains shared by every company (the user, 2026-12-03): reporting manager, then HOD - for both kinds
+    for (const kind of ['LOAN', 'LOAN_WRITE_OFF'] as const) {
+      const shared = await prisma.approvalChain.findFirstOrThrow({ where: { kind, companyId: null }, select: { steps: { orderBy: { stepNo: 'asc' }, select: { approverType: true } } } })
+      expect(shared.steps.map((s) => s.approverType)).toEqual(['REPORTING_MANAGER', 'HOD'])
+    }
   })
 
   it('whole-company Payroll sees and manages it; another company sees nothing; nobody manages their own', async () => {
@@ -142,6 +155,7 @@ describe('Payroll stage 7: loans and advances', () => {
     // approved through the approval service: the role's holder sees the loan from the request and decides it
     const requestId = (await loansService.get(payroll(a), { id: loan })).approval!.requestId
     expect(await loansService.getForApproval(approverViewer(), { approvalRequestId: requestId })).toMatchObject({ id: loan, status: 'REQUESTED' })
+    expect(await loansService.getForApproval(plainApprover(), { approvalRequestId: requestId })).toMatchObject({ id: loan, canManage: false })
     await expect(loansService.getForApproval(self(stayer), { approvalRequestId: requestId })).rejects.toMatchObject({ code: 'NOT_FOUND' })
     await approvalsService.decide(approverViewer(), { id: requestId, approve: true })
     expect(await loansService.get(payroll(a), { id: loan })).toMatchObject({ status: 'APPROVED' })
@@ -255,6 +269,8 @@ describe('Payroll stage 7: loans and advances', () => {
     expect(pending).toMatchObject({ status: 'ACTIVE', outstanding: 6000 - taken, writeOff: { status: 'PENDING' } })
     await expect(loansService.writeOff(payroll(a), { id: loan, note: 'Again' })).rejects.toMatchObject({ code: 'CONFLICT' })
     expect(await loansService.getForApproval(approverViewer(), { approvalRequestId: pending.writeOff!.requestId })).toMatchObject({ id: loan })
+    // the people deciding a write-off see the loan too, without Payroll access (a manager, an HOD)
+    expect(await loansService.getForApproval(plainApprover(), { approvalRequestId: pending.writeOff!.requestId })).toMatchObject({ id: loan, canManage: false })
     await approvalsService.decide(approverViewer(), { id: pending.writeOff!.requestId, approve: true })
     const written = await loansService.get(payroll(a), { id: loan })
     expect(written).toMatchObject({ status: 'WRITTEN_OFF', outstanding: 0 })
