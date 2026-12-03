@@ -59,6 +59,8 @@ const loanSelect = {
   disbursedById: true,
   disbursedInRunEmployeeId: true,
   sourceReference: true,
+  writeOffRequestId: true,
+  writeOffReason: true,
   createdAt: true,
   createdById: true,
   updatedAt: true,
@@ -87,8 +89,11 @@ export async function find(id: number, db: DbClient = prisma) {
   const row = await db.employeeLoan.findUnique({ where: { id }, select: loanSelect })
   return row && asLoan(row)
 }
+// The loan an approval request is about - the request that asked for it, or the one asking to write it off
+// data access: one loan by its approval request (both columns are unique) - the service checks who may see it (the
+// borrower, Payroll over the whole company, or someone deciding the request) before showing or changing anything
 export async function findByRequest(approvalRequestId: number, db: DbClient = prisma) {
-  const row = await db.employeeLoan.findUnique({ where: { approvalRequestId }, select: loanSelect })
+  const row = await db.employeeLoan.findFirst({ where: { OR: [{ approvalRequestId }, { writeOffRequestId: approvalRequestId }] }, select: loanSelect })
   return row && asLoan(row)
 }
 

@@ -81,10 +81,16 @@ export function LoanDrawer({ id, close }: { id: number; close: () => void }) {
               {l.status === 'ACTIVE' && (
                 <>
                   <Button size="sm" variant="secondary" className="rounded-full" onClick={() => setAction('prepay')}>Record a payment</Button>
-                  <Button size="sm" variant="secondary" className="rounded-full" onClick={() => setAction('writeOff')}>Write off</Button>
+                  {!l.writeOff && <Button size="sm" variant="secondary" className="rounded-full" onClick={() => setAction('writeOff')}>Ask to write off</Button>}
                 </>
               )}
             </div>
+          )}
+          {l.writeOff && l.status === 'ACTIVE' && (
+            <p role="status" className="rounded-xl bg-warning/10 px-3 py-2 text-xs text-warning-ink">
+              A write-off of what is owed is waiting for approval: {l.writeOff.reason}.{' '}
+              <Link to={`${to('/approvals')}?request=${l.writeOff.requestId}`} className="underline underline-offset-4">Open the approval</Link>
+            </p>
           )}
           {l.pauses.length > 0 && (
             <section className="space-y-1">
@@ -130,7 +136,7 @@ const TITLES: Record<Action, [string, string]> = {
   disburse: ['Record the loan paid out', 'The day finance paid it and the bank reference. Instalments start from its first recovery month after this.'],
   pause: ['Pause a month', 'No instalment is taken in that pay month; the loan ends a month later.'],
   prepay: ['Record a payment', 'Money the employee paid back outside payroll - at most what is still owed.'],
-  writeOff: ['Write off what is owed', 'What is still owed is given up and the loan closed. Say why.'],
+  writeOff: ['Ask to write off what is owed', 'It goes for approval (the "Loan write-off" chain). Once approved, what is still owed then is given up and the loan closed. Say why.'],
   cancel: ['Cancel the loan', 'The approved loan will not be paid out.'],
 }
 

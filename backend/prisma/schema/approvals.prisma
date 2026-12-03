@@ -37,6 +37,8 @@ enum ApprovalKind {
   FAMILY_NOMINEE_CHANGE
   // an employee's loan or advance (payroll stage 7, 2026-12-02 - old HRMS workflow "loan")
   LOAN
+  // writing off what is still owed on a loan (2026-12-03 - its own chain, e.g. finance)
+  LOAN_WRITE_OFF
 
   @@map("approval_kind")
 }
@@ -208,8 +210,9 @@ model ApprovalRequest {
   separationCase SeparationCase? @relation("SeparationApproval")
   separationWaiver SeparationCase? @relation("SeparationWaiver")
   probationReview ProbationReview?
-  // a loan or advance (payroll stage 7)
-  employeeLoan EmployeeLoan?
+  // a loan or advance (payroll stage 7), and the write-off of one
+  employeeLoan EmployeeLoan? @relation("LoanApproval")
+  loanWriteOff EmployeeLoan? @relation("LoanWriteOff")
   id                 Int              @id @default(autoincrement())
   feature            ApprovalFeature
   kinds              ApprovalKind[]

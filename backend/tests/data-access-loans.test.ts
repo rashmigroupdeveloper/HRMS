@@ -111,7 +111,7 @@ describe('Payroll stage 7: loans and advances', () => {
     approverCode = appr.employeeCode
     role = await createRole({ PAYROLL: 'READ', SALARY: 'READ' })
     await giveLogin(approver, [{ roleId: role.id, companyId: a }])
-    for (const kind of ['LOAN', 'PAY_RUN'] as const) await chainsService.saveChain(admin, { kind, companyId: a, steps: [{ approverType: 'ROLE', roleId: role.id }] })
+    for (const kind of ['LOAN', 'LOAN_WRITE_OFF', 'PAY_RUN'] as const) await chainsService.saveChain(admin, { kind, companyId: a, steps: [{ approverType: 'ROLE', roleId: role.id }] })
     type = (await loansService.saveType(admin, { name: `Festival advance ${tag}`, method: 'NO_INTEREST', interestRatePercent: 0, minServiceMonths: 6, maxInstalments: 10, maxOpen: 1, maxInstalmentPercentOfGross: 30, recoveryComponentId: recovery, taxableBenefit: false, isActive: true })).id
   })
   afterEach(() => vi.restoreAllMocks())
@@ -183,7 +183,12 @@ describe('Payroll stage 7: loans and advances', () => {
     if (items.length) await checksService.acknowledge(payroll(a, preparer), { runId: july, items, comment: 'Made-up check' })
     const sent = await payrollService.sendRun(payroll(a, preparer), { runId: july })
     await expect(loansService.prepay(payroll(a), { id: loan, amount: 1000, recoveredOn: new Date(), reference: 'RCPT-0' })).rejects.toMatchObject({ code: 'CONFLICT' })
-    await expect(loansService.writeOff(payroll(a), { id: loan, note: 'Too early' })).rejects.toMatchObject({ code: 'CONFLICT' })
+    // a write-off may be asked for, but not approved while that run waits; withdrawn, the loan carries on
+    const asked = await loansService.writeOff(payroll(a), { id: loan, note: 'Made-up: too early' })
+    expect(asked).toMatchObject({ status: 'ACTIVE', writeOff: { reason: 'Made-up: too early', status: 'PENDING' } })
+    await expect(approvalsService.decide(approverViewer(), { id: asked.writeOff!.requestId, approve: true })).rejects.toMatchObject({ code: 'CONFLICT' })
+    await approvalsService.cancel(payroll(a), { id: asked.writeOff!.requestId, reason: 'Made-up withdrawal' })
+    expect(await loansService.get(payroll(a), { id: loan })).toMatchObject({ status: 'ACTIVE', writeOff: null })
     await approvalsService.decide(approverViewer(), { id: sent.approval!.requestId, approve: true })
     const after = await loansService.get(payroll(a), { id: loan })
     expect(after).toMatchObject({ status: 'ACTIVE', outstanding: 6000, repaid: 3000 })
@@ -241,7 +246,16 @@ describe('Payroll stage 7: loans and advances', () => {
     const after = await loansService.get(payroll(a), { id: loan })
     expect(after).toMatchObject({ status: 'ACTIVE', outstanding: 6000 - taken, employee: { employeeCode: borrowerCode } })
     expect(after.recoveries.at(-1)).toMatchObject({ kind: 'SETTLEMENT', principal: taken })
-    // HR gives up the rest, with the reason
-    expect(await loansService.writeOff(payroll(a), { id: loan, note: 'Left - not recoverable' })).toMatchObject({ status: 'WRITTEN_OFF', outstanding: 0 })
+    // HR asks to give up the rest, with the reason: it goes for approval (its own chain) - never one's own, one at a time
+    await expect(loansService.writeOff(payroll(a, borrower), { id: loan, note: 'My own' })).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await expect(loansService.writeOff(payroll(b), { id: loan, note: 'Not mine to see' })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    const pending = await loansService.writeOff(payroll(a), { id: loan, note: 'Left - not recoverable' })
+    expect(pending).toMatchObject({ status: 'ACTIVE', outstanding: 6000 - taken, writeOff: { status: 'PENDING' } })
+    await expect(loansService.writeOff(payroll(a), { id: loan, note: 'Again' })).rejects.toMatchObject({ code: 'CONFLICT' })
+    expect(await loansService.getForApproval(approverViewer(), { approvalRequestId: pending.writeOff!.requestId })).toMatchObject({ id: loan })
+    await approvalsService.decide(approverViewer(), { id: pending.writeOff!.requestId, approve: true })
+    const written = await loansService.get(payroll(a), { id: loan })
+    expect(written).toMatchObject({ status: 'WRITTEN_OFF', outstanding: 0 })
+    expect(written.recoveries.at(-1)).toMatchObject({ kind: 'WRITE_OFF', principal: 6000 - taken, note: 'Left - not recoverable' })
   })
 })

@@ -447,12 +447,14 @@ frontend/src/
   is always the amount less the ledger, never stored. Early payments and a write-off are HR's ledger rows; a leaver's
   balance is taken by the final settlement within half of what it pays other than gratuity, the rest stays owed on the
   loan. A loan running in SAP / greytHR is brought over as it stands (`loans.bringOver`). Managing a loan needs Payroll
-  over the borrower's whole company (`wholeCompanyScopeOf` / `assertWholeSlice`); nobody manages their own. **Chosen
-  while building, not yet confirmed by the user (BACKLOG, Loans):** a loan is to be paid with salary unless HR changes it;
-  recording a pay-out, an early payment, a pause and a write-off need no second person; interest is charged only in the
-  months an instalment is taken (none before the first recovery month, in a paused month, or on what a settlement takes);
-  a settlement takes the loan balances before the notice recovery; the cheap-loan benefit is what is owed x (benchmark -
-  loan rate) / 12 above the exemption limit (the CA to confirm). Next in stage 7: the tax year, the cut-over.
+  over the borrower's whole company (`wholeCompanyScopeOf` / `assertWholeSlice`); nobody manages their own. **Confirmed
+  by the user 2026-12-03:** a loan is to be paid with salary unless HR changes it; recording a pay-out, an early payment
+  and a pause is one person's (in the change history), but **a write-off goes through the approval service** (kind
+  LOAN_WRITE_OFF, its own chain; `EmployeeLoan.writeOffRequestId / writeOffReason` - the loan runs on until the last
+  approval writes off what is owed then, refused while a sent pay run takes its instalment); interest is charged only in
+  the months an instalment is taken (none before the first recovery month, in a paused month, or on what a settlement
+  takes); a settlement takes the loan balances before the notice recovery. Still to confirm (the CA): the cheap-loan
+  benefit, worked out as what is owed x (benchmark - loan rate) / 12 above the exemption limit. Next in stage 7: the tax year, the cut-over.
   **Decided for stage 2 (the user, 2026-11-26):** monthly inputs are entered and changed only by someone with Payroll
   Edit covering the whole company - a plant-level HR person sends their figures to them; salary amounts inside a run
   (the salary copy and its lines) are shown only to a viewer who also has `SALARY` View covering the whole company

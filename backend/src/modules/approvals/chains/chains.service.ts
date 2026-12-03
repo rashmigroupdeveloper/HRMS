@@ -38,6 +38,8 @@ export const KIND_INFO: Record<ApprovalKind, { label: string; confidential: stri
   FAMILY_NOMINEE_CHANGE: { label: 'Family & nominee change', confidential: null },
   // an employee's loan or advance (payroll stage 7, 2026-12-02): the amount is the request itself - nothing hidden
   LOAN: { label: 'Loan or advance', confidential: null },
+  // writing off what is still owed on a loan (the user, 2026-12-03) - its own chain, e.g. finance
+  LOAN_WRITE_OFF: { label: 'Loan write-off', confidential: null },
 }
 
 export type ChainStep = {

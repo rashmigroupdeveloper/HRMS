@@ -26,6 +26,8 @@ import type { ApplyInput, BringOverInput, DisburseInput, ListInput, ModeInput, P
 //   rule and never from gratuity - what is left stays owed (the loan stays ACTIVE, for HR to collect or write off).
 // - The ledger (LoanRecovery) is written when a run is approved, never before; the balance is always worked out from it.
 // - A cheap or free loan's taxable benefit comes from the dated benchmark rate and exemption limit on Statutory settings.
+// - Writing off what is owed goes through the approval service too (kind LOAN_WRITE_OFF, its own chain); recording a
+//   pay-out, an early payment or a pause is one person's, kept in the change history (the user, 2026-12-03).
 // - Nobody acts on their own loan in the role portal.
 // Managing loans needs Payroll over the employee's whole company (View to see, Edit to act); the types are shared by every
 // company (Payroll Edit for all companies).
@@ -108,7 +110,7 @@ const termsOf = (loan: Loan): Terms => ({ method: loan.loanType.method, amount: 
 
 async function viewOf(loans: Loan[]) {
   const person = await employeesService.lookupPeople(loans.flatMap((l) => [l.employeeId, l.createdById, l.disbursedById, ...l.recoveries.map((r) => r.createdById), ...l.pauses.map((p) => p.createdById)]))
-  const status = await approvalsService.statusOf(loans.flatMap((l) => (l.approvalRequestId ? [l.approvalRequestId] : [])))
+  const status = await approvalsService.statusOf(loans.flatMap((l) => [l.approvalRequestId, l.writeOffRequestId].filter((id): id is number => id !== null)))
   return loans.map((l) => {
     const outstanding = outstandingOf(l)
     const approval = l.approvalRequestId ? status.get(l.approvalRequestId) : undefined
@@ -132,6 +134,8 @@ async function viewOf(loans: Loan[]) {
       // paid out (or to be paid out) with this pay run
       disbursedInRun: l.disbursedInRun ? { id: l.disbursedInRun.run.id, payMonth: l.disbursedInRun.run.payMonth, approved: l.disbursedInRun.run.status === 'FINALISED' } : null,
       sourceReference: l.sourceReference,
+      // a write-off asked for and waiting for (or given) its approval
+      writeOff: l.writeOffRequestId ? { requestId: l.writeOffRequestId, reason: l.writeOffReason, status: status.get(l.writeOffRequestId)?.status ?? null } : null,
       repaid: repaidOf(l),
       interestPaid: fromPaise(l.recoveries.reduce((sum, r) => sum + toPaise(r.interest), 0)),
       outstanding,
@@ -250,9 +254,29 @@ export async function apply(viewer: CurrentUser, input: ApplyInput) {
   return get(viewer, { id: result.id })
 }
 
+// The final decision of a request of this feature: the one that asked for the loan, or the one asking to write it off (the
+// user, 2026-12-03: a write-off goes through the approval service, on its own chain). Approved, a write-off gives up what is
+// owed at that moment and closes the loan - refused while a pay run waiting for approval takes its instalment; rejected or
+// withdrawn, the loan carries on as it was.
 const move = (status: 'APPROVED' | 'REJECTED' | 'CANCELLED') => async (requestId: number, actorId: ActorId, tx: DbClient) => {
-  const loan = await loansRepository.findByRequest(requestId, tx)
-  if (loan) await loansRepository.updateIf(loan.id, ['REQUESTED'], { status }, actorId, tx)
+  const found = await loansRepository.findByRequest(requestId, tx)
+  if (!found) return
+  if (found.writeOffRequestId !== requestId) {
+    await loansRepository.updateIf(found.id, ['REQUESTED'], { status }, actorId, tx)
+    return
+  }
+  if (status !== 'APPROVED') {
+    await loansRepository.updateIf(found.id, ['ACTIVE'], { writeOffRequestId: null, writeOffReason: null }, actorId, tx)
+    return
+  }
+  await loansRepository.lock(found.id, tx)
+  const loan = (await loansRepository.find(found.id, tx))!
+  // (repaid in full meanwhile: nothing left to write off)
+  if (loan.status !== 'ACTIVE') return
+  await assertNotInSentRun(loan.id, tx)
+  const owed = outstandingOf(loan)
+  if (owed > 0) await loansRepository.addRecovery({ loanId: loan.id, kind: 'WRITE_OFF', principal: owed, recoveredOn: today(), note: loan.writeOffReason }, actorId, tx)
+  await loansRepository.updateIf(loan.id, ['ACTIVE'], { status: 'WRITTEN_OFF' }, actorId, tx)
 }
 approvalsService.registerFeature('LOANS', {
   label: 'Loan or advance',
@@ -303,16 +327,18 @@ export async function get(viewer: CurrentUser, { id }: { id: number }) {
 
 // --- Managing a loan (Payroll Edit over the employee's whole company; never one's own) ---
 
+// The loan locked for a change by the viewer: found, Payroll Edit over the borrower's whole company, never their own
+async function loanToManage(viewer: CurrentUser, id: number, what: string, tx: DbClient) {
+  await loansRepository.lock(id, tx)
+  const loan = await loanFor(viewer, id, tx)
+  if (!levelOver(viewer, 'PAYROLL', companySlice(loan.employee.companyId))) throw new ORPCError('NOT_FOUND', { message: 'No loan found' })
+  assertAccess(viewer.access, 'PAYROLL', 'WRITE')
+  assertWholeSlice(viewer, 'PAYROLL', companySlice(loan.employee.companyId), what)
+  if (loan.employeeId === viewer.employeeId) throw new ORPCError('FORBIDDEN', { message: 'Nobody manages their own loan - ask a colleague with Payroll access' })
+  return loan
+}
 async function manage<T>(viewer: CurrentUser, id: number, what: string, work: (loan: Loan, tx: DbClient) => Promise<T>) {
-  await prisma.$transaction(async (tx) => {
-    await loansRepository.lock(id, tx)
-    const loan = await loanFor(viewer, id, tx)
-    if (!levelOver(viewer, 'PAYROLL', companySlice(loan.employee.companyId))) throw new ORPCError('NOT_FOUND', { message: 'No loan found' })
-    assertAccess(viewer.access, 'PAYROLL', 'WRITE')
-    assertWholeSlice(viewer, 'PAYROLL', companySlice(loan.employee.companyId), what)
-    if (loan.employeeId === viewer.employeeId) throw new ORPCError('FORBIDDEN', { message: 'Nobody manages their own loan - ask a colleague with Payroll access' })
-    await work(loan, tx)
-  })
+  await prisma.$transaction(async (tx) => work(await loanToManage(viewer, id, what, tx), tx))
   return get(viewer, { id })
 }
 const gone = () => new ORPCError('CONFLICT', { message: 'This loan changed a moment ago - reload it' })
@@ -377,15 +403,24 @@ export function prepay(viewer: CurrentUser, input: PrepayInput) {
   })
 }
 
-// What is still owed given up, with the reason
-export function writeOff(viewer: CurrentUser, input: WriteOffInput) {
-  return manage(viewer, input.id, 'Writing off a loan', async (loan, tx) => {
+// Asks to give up what is still owed, with the reason: a request to the approval service (kind LOAN_WRITE_OFF - the user,
+// 2026-12-03); the loan keeps running until its last approval writes off what is owed then (the handler above). One at a time.
+export async function writeOff(viewer: CurrentUser, input: WriteOffInput) {
+  const request = await prisma.$transaction(async (tx) => {
+    const loan = await loanToManage(viewer, input.id, 'Writing off a loan', tx)
     if (loan.status !== 'ACTIVE') throw new ORPCError('CONFLICT', { message: 'Only a running loan can be written off' })
-    await assertNotInSentRun(loan.id, tx)
+    if (loan.writeOffRequestId) throw new ORPCError('CONFLICT', { message: 'A write-off of this loan is waiting for approval already' })
     const owed = outstandingOf(loan)
-    if (owed > 0) await loansRepository.addRecovery({ loanId: loan.id, kind: 'WRITE_OFF', principal: owed, recoveredOn: today(), note: input.note }, viewer.employeeId, tx)
-    if (!(await loansRepository.updateIf(loan.id, ['ACTIVE'], { status: 'WRITTEN_OFF' }, viewer.employeeId, tx))) throw gone()
+    if (owed <= 0) throw new ORPCError('CONFLICT', { message: 'Nothing is owed on this loan' })
+    const raised = await approvalsService.raiseRequest(
+      { feature: 'LOANS', kinds: ['LOAN_WRITE_OFF'], employeeId: loan.employeeId, requestedById: viewer.employeeId, summary: `Write off ${loan.loanType.name} · ₹${owed.toLocaleString('en-IN')} still owed` },
+      tx,
+    )
+    if (!(await loansRepository.updateIf(loan.id, ['ACTIVE'], { writeOffRequestId: raised.id, writeOffReason: input.note }, viewer.employeeId, tx))) throw gone()
+    return raised
   })
+  await approvalsService.finishAndNotify(request.id, request.outcome)
+  return get(viewer, { id: input.id })
 }
 
 // A loan already running in SAP / greytHR, brought over as it stands (the cut-over): running at once, with what was repaid

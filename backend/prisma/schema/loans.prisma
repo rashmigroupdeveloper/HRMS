@@ -36,6 +36,7 @@ enum LoanStatus {
   // withdrawn before approval (or approved and never paid out, cancelled by HR)
   CANCELLED
   // what was still owed written off by HR, with the reason
+  // (through the approval service - LOAN_WRITE_OFF)
   WRITTEN_OFF
 
   @@map("loan_status")
@@ -141,6 +142,11 @@ model EmployeeLoan {
   disbursedInRunEmployeeId Int?              @map("disbursed_in_run_employee_id")
   // a loan brought over from SAP / greytHR at the cut-over: its reference there (what was repaid there is an OPENING row)
   sourceReference          String?           @map("source_reference")
+  // writing off what is still owed goes through the approval service (the user, 2026-12-03 - kind LOAN_WRITE_OFF, its own
+  // chain): the request and the reason given, set together while it waits and kept once approved; emptied when it is
+  // rejected or withdrawn. The loan keeps running meanwhile; what is owed on the last approval is written off.
+  writeOffRequestId        Int?              @unique @map("write_off_request_id")
+  writeOffReason           String?           @map("write_off_reason")
   createdAt                DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   createdById              Int               @map("created_by_id")
   updatedAt                DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -148,7 +154,8 @@ model EmployeeLoan {
 
   employee            Employee            @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   loanType            LoanType            @relation(fields: [loanTypeId], references: [id], onDelete: Restrict)
-  approvalRequest     ApprovalRequest?    @relation(fields: [approvalRequestId], references: [id], onDelete: Restrict)
+  approvalRequest     ApprovalRequest?    @relation("LoanApproval", fields: [approvalRequestId], references: [id], onDelete: Restrict)
+  writeOffRequest     ApprovalRequest?    @relation("LoanWriteOff", fields: [writeOffRequestId], references: [id], onDelete: Restrict)
   disbursedInRun      PayrollRunEmployee? @relation("LoanDisbursedIn", fields: [disbursedInRunEmployeeId], references: [id], onDelete: SetNull)
   recoveries          LoanRecovery[]
   pauses              LoanPause[]

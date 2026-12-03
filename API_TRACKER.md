@@ -574,7 +574,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 472 | `loans.pause` | Payroll: Edit covering whole company (never one's own) | Skip a pay month's instalment |
 | 473 | `loans.unpause` | Payroll: Edit covering whole company (never one's own) | Take back a paused month |
 | 474 | `loans.prepay` | Payroll: Edit covering whole company (never one's own) | Record money paid back early |
-| 475 | `loans.writeOff` | Payroll: Edit covering whole company (never one's own) | Write off what is still owed |
+| 475 | `loans.writeOff` | Payroll: Edit covering whole company (never one's own) | Ask to write off what is still owed - goes for approval |
 | 476 | `loans.bringOver` | Payroll: Edit covering whole company (never one's own) | Bring over a loan running in SAP / greytHR |
 | 477 | `loans.forApproval` | Own, Payroll: View covering whole company, or an approver | The loan of an approval request (the Approvals page) |
 
@@ -6384,7 +6384,7 @@ required for letters. At issuance a shared template resolves the actual target c
 
 Approved by the user 2026-12-02 (`LoanType`, `EmployeeLoan`, `LoanRecovery`, `LoanPause`, `PayrollRunLine.loanId`,
 `SalaryComponent.loanRole`, the statutory parameters `LOAN_BENCHMARK_RATE` / `LOAN_BENEFIT_EXEMPT_LIMIT`, approval kind
-LOAN). Five kinds as loan types HR sets up (reducing balance, flat interest, no interest, salary advance, travel advance),
+LOAN; 2026-12-03: approval kind LOAN_WRITE_OFF and `EmployeeLoan.writeOffRequestId / writeOffReason`). Five kinds as loan types HR sets up (reducing balance, flat interest, no interest, salary advance, travel advance),
 each with its interest rate and eligibility settings - no number in code, none seeded. An employee asks in self-service (HR
 may ask for an employee); the approval service decides (kind LOAN, feature LOANS). Approved, it is paid out with salary (a
 pay-run line on the "Loan paid out" component - never wages) or outside payroll (HR records the day and bank reference).
@@ -6481,7 +6481,8 @@ Code: `backend/src/modules/loans/`.
 - **Returns:** `{ id, employee { employeeCode, name }, company, type { id, name, method }, amount, interestRatePercent,
   instalments, instalment, firstRecoveryMonth, status: REQUESTED | APPROVED | ACTIVE | CLOSED | REJECTED | CANCELLED |
   WRITTEN_OFF, reason, disbursalMode: WITH_SALARY | OUTSIDE_PAYROLL, disbursedOn, disbursementReference, disbursedBy,
-  disbursedInRun { id, payMonth, approved } | null, sourceReference, repaid, interestPaid, outstanding, approval { requestId,
+  disbursedInRun { id, payMonth, approved } | null, sourceReference, writeOff { requestId, reason, status } | null (a
+  write-off asked for), repaid, interestPaid, outstanding, approval { requestId,
   status, held, step } | null, askedOn, askedBy, recoveries [{ id, kind: OPENING | INSTALMENT | PREPAYMENT | SETTLEMENT |
   WRITE_OFF, principal, interest, payMonth | null, recoveredOn, reference, note, by, at }], pauses [{ payMonth, reason, by }],
   schedule [{ payMonth, principal, interest, balance }] (what is still to come, at most 120 rows), own, canManage }`.
@@ -6494,7 +6495,7 @@ Code: `backend/src/modules/loans/`.
   caller takes part in approving - anything else NOT_FOUND.
 - **Input:** `{ approvalRequestId: positive int }`; strict.
 - **Returns:** the loan (as `loans.get`).
-- **Does:** what an approver sees of a loan request on the Approvals page.
+- **Does:** what an approver sees of a loan request - or of a request to write a loan off - on the Approvals page.
 - **Errors:** UNAUTHORIZED, NOT_FOUND, BAD_REQUEST.
 
 ### `loans.setMode`
@@ -6534,7 +6535,7 @@ Code: `backend/src/modules/loans/`.
 - **Returns:** the loan.
 - **Does:** no instalment is taken in that pay month (an approved or running loan); the loan ends a month later.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST, CONFLICT (already paused, not approved / running, or a pay
-  run waiting for approval holds the loan's instalment - also for `loans.prepay` and `loans.writeOff`).
+  run waiting for approval holds the loan's instalment - also for `loans.prepay`).
 
 ### `loans.unpause`
 - **HTTP:** `POST /api/rpc/loans/unpause` · **Code:** `backend/src/modules/loans/`
@@ -6560,8 +6561,14 @@ Code: `backend/src/modules/loans/`.
 - **Scope:** the borrower's company covered in full with Payroll Edit; never one's own loan.
 - **Input:** `{ id, note (2-500 - why) }`; strict.
 - **Returns:** the loan.
-- **Does:** what is still owed becomes a WRITE_OFF ledger row and the loan WRITTEN_OFF. A running loan only.
-- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, CONFLICT.
+- **Does:** asks to give up what is still owed (the user, 2026-12-03: through the approval service): raises a request of
+  kind LOAN_WRITE_OFF (its own chain; summary "Write off <type> · ₹owed still owed") and keeps it with the reason on the
+  loan, which carries on running. On the last approval what is owed at that moment becomes a WRITE_OFF ledger row (the
+  reason as its note) and the loan WRITTEN_OFF - that approval is refused (CONFLICT) while a pay run waiting for approval
+  takes the loan's instalment; a loan repaid in full meanwhile is left as it is. Rejected or withdrawn: the request is
+  taken off the loan, nothing changes. A running loan only, one write-off request at a time.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, CONFLICT (not running, nothing owed, a write-off waiting already, no
+  approver - held).
 
 ### `loans.bringOver`
 - **HTTP:** `POST /api/rpc/loans/bringOver` · **Code:** `backend/src/modules/loans/`

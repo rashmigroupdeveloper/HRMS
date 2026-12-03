@@ -1226,19 +1226,17 @@ HR's settings per loan type; the employee asks in self-service through the appro
 balance from the final settlement (never gratuity, within half of the wages), the rest owed; paid out per loan - with
 salary or outside payroll (as Keka does; the old HRMS recorded no pay-out at all).
 
-**Chosen while building - to confirm with the user:**
-- [ ] An approved loan is to be paid out with salary unless HR switches it to "outside payroll" (so it goes into the next
-  regular run by itself).
-- [ ] Recording a pay-out outside payroll, an early payment, a paused month and a write-off is done by one person with
-  Payroll Edit over the whole company - no second approval (each is in the change history; never on one's own loan).
-- [ ] Interest is charged only in the months an instalment is taken: none between the pay-out and the first recovery
-  month, none in a paused month, none on what a settlement takes.
-- [ ] A settlement takes the loan balances first (within half of what it pays other than gratuity), the notice recovery
-  after them.
+**Confirmed by the user 2026-12-03:** an approved loan is paid out with salary unless HR switches it to "outside
+payroll"; recording a pay-out outside payroll, an early payment and a paused month is one person's (Payroll Edit over
+the whole company, in the change history, never on one's own loan) - **a write-off goes through the approval service**
+(kind LOAN_WRITE_OFF with its own chain, built 2026-12-03); interest is charged only in the months an instalment is
+taken (none between the pay-out and the first recovery month, in a paused month, or on what a settlement takes); a
+settlement takes the loan balances first (within half of what it pays other than gratuity), the notice recovery after.
 
 **Still open:**
-- [ ] A loan action (payment, pause, write-off) is refused while a pay run waiting for approval holds the loan's
-  instalment; two runs sent at once that both take a loan's last instalment make the second approval fail (withdraw it
+- [ ] HR to set the chain for "Loan write-off" on Approval rules (with none, a write-off request is held).
+- [ ] A payment or a pause is refused, and a write-off is not approved, while a pay run waiting for approval holds the
+  loan's instalment; two runs sent at once that both take a loan's last instalment make the second approval fail (withdraw it
   and work it out again).
 - [ ] HR to enter the real lending policy as loan types (nothing is seeded), set the LOAN approval chain on Approval
   rules, and create the components: one "Loan paid out", one "Loan interest", a "Loan recovery" per register column.
