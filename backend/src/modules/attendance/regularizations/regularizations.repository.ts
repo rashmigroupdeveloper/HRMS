@@ -2,6 +2,11 @@ import { createdBy, prisma, updatedBy, type ActorId, type DbClient, type Prisma 
 
 // Database access for regularization / on-duty requests (2026-11-22).
 
+// Shares the leave-application guard: leave, missed-punch and on-duty requests reserve the same employee halves.
+export async function lockEmployee(employeeId: number, db: DbClient) {
+  await db.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('leave-applications'), ${employeeId}::int)::text AS locked`
+}
+
 const requestSelect = {
   id: true,
   employeeId: true,

@@ -14,5 +14,5 @@ export const canteenRouter = {
   correctPrice: accessProcedure('CANTEEN', 'WRITE').input(schema.correctionInput).handler(({ input, context }) => service.correctPrice(input, context.user)),
   previewRelease: accessProcedure('CANTEEN', 'WRITE').input(schema.releasePreviewInput).handler(({ input, context }) => service.previewRelease(input.ids, context.user)),
   release: accessProcedure('CANTEEN', 'WRITE').input(schema.releaseInput).handler(({ input, context }) => service.release(input, context.user)),
-  voidCharge: accessProcedure('CANTEEN', 'WRITE').input(schema.voidInput).handler(({ input, context }) => service.voidCharge(input.id, input.reason, context.user)),
+  voidCharge: accessProcedure('CANTEEN', 'WRITE').input(schema.voidInput).handler(({ input, context }) => service.voidCharge(input.id, input.expectedChargeId, input.reason, context.user)),
 }

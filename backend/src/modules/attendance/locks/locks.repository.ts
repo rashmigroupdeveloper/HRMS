@@ -23,9 +23,11 @@ export function countOpenLocks(db: DbClient = prisma) {
   return db.attendanceMonthLock.count({ where: { unlockedAt: null } })
 }
 
-// Holds one attendance month until the transaction ends (locking it is checked and saved only while held)
-export async function holdMonth(year: number, month: number, db: DbClient) {
-  await db.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('attendance-month-lock'), ${year * 100 + month}::int)::text AS locked`
+// Shared for calculations/corrections; exclusive for lock/unlock/cycle changes. Always acquire this before
+// employee locks and read the lock state afterwards, on the same transaction connection.
+export async function holdState(db: DbClient, exclusive = false) {
+  if (exclusive) await db.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('attendance-period-state'))::text AS locked`
+  else await db.$queryRaw`SELECT pg_advisory_xact_lock_shared(hashtext('attendance-period-state'))::text AS locked`
 }
 
 export function createLock(data: { year: number; month: number; lockedAt: Date; lockedById: number }, actorId: ActorId, db: DbClient = prisma) {

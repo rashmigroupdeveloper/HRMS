@@ -179,6 +179,7 @@ export function movePayslipsToCode(employeeId: number, employeeCode: string, act
 // again and every warning must be acknowledged (the user, 2026-11-27); then it goes to the approval service as a request
 // about the whole company, and nothing in it changes until it is decided. The sender never approves it.
 export async function sendRun(viewer: CurrentUser, { runId }: SendInput) {
+  await settlementsService.syncOpenAttendanceBeforeRun(viewer, runId)
   const sent = await prisma.$transaction(
     async (tx) => {
       await canteenService.lockSources(tx)

@@ -178,7 +178,7 @@ export async function list(input: z.infer<typeof rangeInput>, viewer: CurrentUse
         }
     })
     return {
-        items: filtered.slice((input.page - 1) * 50, input.page * 50), total: filtered.length, summary: {
+        items: filtered.slice((input.page - 1) * 50, input.page * 50), total: filtered.length, readyCount: filtered.filter(b => b.canRelease).length, readyIds: filtered.filter(b => b.canRelease).slice(0, 2000).map(b => b.id), summary: {
             bookings: all.length, quantity: all.reduce((n, b) => n + b.quantity, 0), basis: sum('basis'), discount: sum('discount'), amount: sum('amount'), unknownCosts: all.filter(b => b.basis === null).length, review: all.filter(b => b.status === 'REVIEW').length, ready: all.filter(b => b.canRelease).length
         }, departments
     }
@@ -473,6 +473,7 @@ export async function correctPrice(input: z.infer<typeof correctionInput>, viewe
                 message: 'No accessible booking found'
             })
         notOwn(viewer, b.employeeId)
+        if (toPaise(input.actualUnitPrice) * b.quantity > 1_000_000_000) throw new ORPCError('BAD_REQUEST', { message: 'The verified total may not exceed ₹1,00,00,000 per booking' })
         if (b.updatedAt.getTime() !== input.expectedUpdatedAt.getTime())
             fail('The booking changed. Reload it first.')
         if (b.charges.length)
@@ -534,7 +535,7 @@ let payrollHook: ((memberId: number, viewer: CurrentUser, db: DbClient) => Promi
 export function registerPayrollHook(hook: NonNullable<typeof payrollHook>) {
     payrollHook = hook
 }
-export async function voidCharge(id: number, reason: string, viewer: CurrentUser) {
+export async function voidCharge(id: number, expectedChargeId: number, reason: string, viewer: CurrentUser) {
     return prisma.$transaction(async (tx) => {
         await repo.lock(tx)
         const b = await repo.find(id, scopeOf(viewer, 'CANTEEN', 'WRITE'), tx)
@@ -546,6 +547,7 @@ export async function voidCharge(id: number, reason: string, viewer: CurrentUser
         const c = b.charges[0]
         if (!c)
             fail('No active charge to void')
+        if (c.id !== expectedChargeId) fail('The released charge changed. Reload its details before voiding.')
         if (c.payrollRunEmployeeId) {
             assertWholeSlice(viewer, 'PAYROLL', slice(b.companyId), 'Changing a payroll-linked canteen charge')
             if (!payrollHook)

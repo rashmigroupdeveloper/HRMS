@@ -2,6 +2,11 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
+@import "@fontsource/inter/300.css";
+@import "@fontsource/inter/400.css";
+@import "@fontsource/inter/500.css";
+@import "@fontsource/inter/600.css";
+@import "@fontsource/inter/700.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -127,6 +132,21 @@
     --sidebar-accent-foreground: #1c1c1e;
     --sidebar-border: #e7e2d6;
     --sidebar-ring: #1c1c1e;
+
+    /* Crextio HR Dashboard tokens */
+    --crextio-accent: #f5c518;
+    --crextio-accent-deep: #eab308;
+    --crextio-accent-ink: #1a1a1a;
+    --crextio-surface-dark: #1c1c1e;
+    --crextio-surface-dark-border: #2c2c2e;
+    --crextio-surface-dark-ink: #ffffff;
+    --crextio-surface-dark-muted: #9ca3af;
+    --crextio-muted: #8e8e93;
+    --crextio-glass-bg: rgba(255, 255, 255, 0.55);
+    --crextio-glass-strong: rgba(255, 255, 255, 0.78);
+    --crextio-glass-border: rgba(255, 255, 255, 0.8);
+    --crextio-shadow: 0 8px 32px 0 rgba(180, 160, 100, 0.08), inset 0 0 0 1px var(--crextio-glass-border);
+    --crextio-shell-bg: linear-gradient(to bottom right, rgb(245, 240, 232), rgb(255, 248, 214));
 }
 
 .dark {
@@ -174,6 +194,21 @@
     --sidebar-accent-foreground: #f4f1e9;
     --sidebar-border: #34343a;
     --sidebar-ring: #f4cb45;
+
+    /* Crextio HR Dashboard tokens (dark) */
+    --crextio-accent: #f5c518;
+    --crextio-accent-deep: #eab308;
+    --crextio-accent-ink: #1a1a1a;
+    --crextio-surface-dark: #1c1c1e;
+    --crextio-surface-dark-border: #2c2c2e;
+    --crextio-surface-dark-ink: #ffffff;
+    --crextio-surface-dark-muted: #9ca3af;
+    --crextio-muted: #9ca3af;
+    --crextio-glass-bg: rgba(28, 28, 30, 0.72);
+    --crextio-glass-strong: rgba(28, 28, 30, 0.88);
+    --crextio-glass-border: rgba(255, 255, 255, 0.1);
+    --crextio-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.4), inset 0 0 0 1px var(--crextio-glass-border);
+    --crextio-shell-bg: linear-gradient(to bottom right, rgb(34, 32, 29), rgb(46, 40, 24));
 }
 
 /* Soft warm shadows - separation by shadow, not by 1px lines */
@@ -707,4 +742,102 @@
   .cycle-fill[data-placed] { transform: none; transition: none; }
   .cycle-mark,
   .cycle-mark[data-placed] { left: var(--at); transition: none; }
+}
+
+/* Crextio HR Dashboard surfaces, gradient shell, and motion (attendance cockpit & reports) */
+.crextio-page {
+  font-family: 'Inter', var(--font-sans);
+}
+.crextio-shell {
+  border-radius: 34px;
+  background: var(--crextio-shell-bg);
+  padding: 10px;
+  box-shadow: 0 8px 32px 0 rgba(180, 160, 100, 0.12), inset 0 0 0 1px var(--crextio-glass-border);
+}
+@media (min-width: 640px) {
+  .crextio-shell {
+    border-radius: 38px;
+    padding: 16px;
+  }
+}
+.crextio-glass {
+  background: var(--crextio-glass-bg);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-radius: 24px;
+  box-shadow: var(--crextio-shadow);
+}
+.crextio-glass-card {
+  background: var(--crextio-glass-strong);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-radius: 20px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), inset 0 0 0 1px var(--crextio-glass-border);
+  transition: transform 150ms cubic-bezier(0.4, 0, 0.2, 1), box-shadow 150ms cubic-bezier(0.4, 0, 0.2, 1), background-color 150ms ease;
+}
+.crextio-glass-card[data-interactive="true"]:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px -8px rgba(180, 160, 100, 0.22), inset 0 0 0 1px var(--crextio-glass-border);
+}
+.crextio-glass-card[data-active="true"] {
+  background: color-mix(in srgb, var(--crextio-accent) 16%, var(--crextio-glass-strong));
+  box-shadow: 0 10px 26px -8px rgba(245, 197, 24, 0.28), inset 0 0 0 1.5px var(--crextio-accent);
+}
+.crextio-dark-surface {
+  background: var(--crextio-surface-dark);
+  color: var(--crextio-surface-dark-ink);
+  border: 1px solid var(--crextio-surface-dark-border);
+  border-radius: 24px;
+  box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.45);
+}
+.crextio-accent-pill {
+  background: var(--crextio-accent);
+  color: var(--crextio-accent-ink);
+}
+.crextio-dark-pill {
+  background: var(--crextio-surface-dark);
+  color: var(--crextio-surface-dark-ink);
+}
+.crextio-display {
+  font-size: clamp(2.125rem, 3.2vw, 3rem);
+  line-height: 1;
+  font-weight: 500;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+}
+@keyframes crextio-fade-up {
+  from { opacity: 0.4; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes crextio-ring-sweep {
+  from { stroke-dashoffset: 339.292; }
+}
+@keyframes crextio-bar-grow {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+.crextio-enter {
+  animation: crextio-fade-up 300ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+.crextio-ring-progress {
+  animation: crextio-ring-sweep 700ms cubic-bezier(0.4, 0, 0.2, 1) both;
+  transition: stroke-dashoffset 700ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+.crextio-bar-fill {
+  transform-origin: left center;
+  animation: crextio-bar-grow 700ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .crextio-enter,
+  .crextio-ring-progress,
+  .crextio-bar-fill {
+    animation: none;
+    transition: none;
+  }
+  .crextio-glass-card {
+    transition: background-color 120ms ease;
+  }
+  .crextio-glass-card[data-interactive="true"]:hover {
+    transform: none;
+  }
 }

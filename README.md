@@ -97,7 +97,7 @@ HRMS_NEW/
 │     │  │                      uploads, unmatched codes) days/ (each day worked out, month, board, muster, corrections)
 │     │  │                      rosters/ shift-changes/ (employee -> manager -> HR) regularizations/ (missed punch / on
 │     │  │                      duty requests, through approval); exemptions/ ("attendance not tracked": who counts
-│     │  │                      present without punches, set on Schedules); reports/ (scoped detail/exceptions and raw-punch Excel); attendance.jobs.ts (nightly close)
+│     │  │                      present without punches, set on Schedules); reports/ (scoped detail/exceptions and raw-punch Excel); attendance.jobs.ts (04:00 IST settle + 2h refresh)
 │     │  ├─ leave/              sub-folders: types/ (leave types and their rules) balances/ (the ledger: monthly credits,
 │     │  │                      year-end lapse, HR's adjustments, the register) applications/ (apply, withdraw, cancel -
 │     │  │                      through approval; its leave on the attendance days); leave.jobs.ts (credits)
@@ -415,8 +415,8 @@ Later setting changes do not rewrite saved dates. Retired companies' existing ru
 **Stage 2:** creating a draft also copies its people - everyone the job timeline places in the company on at least one
 day of the pay period (consultants included) - with the salary and placement in force on each day; an increment or
 transfer inside the period makes two stretches. Open a run (`/manage/payroll/:id`) for its **People** (days, stretches, days without a
-salary) and **Inputs** (amounts for this month only, e.g. an incentive; managed canteen charges come from the Canteen register, with a reason). "Refresh
-from employee records" rebuilds the copy while the run is a draft; people with inputs are never dropped. Only someone
+salary) and **Inputs** (amounts for this month only, e.g. an incentive, with a reason). Managed canteen charges come
+from the Canteen register. "Refresh from employee records" rebuilds the copy while the run is a draft; people with inputs are never dropped. Only someone
 with Payroll Edit over the whole company enters inputs, never for themselves. Salary figures also need **Salary** View
 over the whole company. Items typed each month are salary components marked "Entered each month in payroll" on
 Organization › Salary components (they never appear in a salary breakup); components also get a short code there.
@@ -704,3 +704,16 @@ Super Admin and verified Master configure shared/company/department rules within
 Canteen View/Edit through Roles & access; Payroll authority remains separate. The register shows source evidence,
 price corrections, policy versions, free meals and once-only payroll reservations with matching Excel. No rates or
 real bookings are seeded. Original files are retained; only group-wide Canteen viewers can download them.
+
+Attendance punch flow (hardened 2026-12-03): a month lock atomically saves the final calculation and lock while
+excluding concurrent attendance calculations/corrections. Later imports, retries and employment-date refreshes keep
+locked day rows unchanged until Attendance setup Edit covering all companies explicitly unlocks them with a reason.
+Regularization creation and resubmission reserve the same employee halves as leave under one transaction guard.
+Night/morning hand-over respects In/Out labels before repeated taps are collapsed. The attendance Today card and home Today/week widgets show
+incomplete evidence as needing review, rather than claiming the employee is currently in or has not arrived.
+
+Canteen deductions also appear on salary slips under the configured component name, with the same saved amount used
+by the salary register and net pay. Free meals have no positive deduction. Payslip templates remain editable, but
+issuing/previewing a payroll payslip requires exactly one **Earnings and deductions** block and the **Net pay** field;
+existing downloaded PDFs are retained. The policy drawer loads the selected scope’s saved values and protects unsaved
+changes when switching company/department, with the payslip label shown beside the calculation example.

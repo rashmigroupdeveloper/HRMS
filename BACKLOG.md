@@ -459,7 +459,12 @@ the HRMS_NEW way when picked up, not copied)
   11h-rest / 48h-week warnings), the holiday calendar, reviewed punch upload (Excel / CSV, exact duplicates skipped, conflicts blocked, missing directions retained as Unknown; new unknown employee codes require correction),
   each day worked out (present / half day / absent / missed punch / weekly off / holiday, late and early minutes), HR's
   corrections, shift changes (employee -> manager -> HR), my attendance / my team (whole reporting tree) / everyone, the
-  day board, the monthly muster with Excel, the nightly close, the "Today" card on the home page.
+  day board, the monthly muster with Excel (`NS` for unsettled past working days), the 04:00 IST nightly close & backfill + 2-hour intraday refresh, the "Today" card on the home page.
+- **Punch-flow hardening done (2026-12-03):** atomic final calculation/month lock, shared period guard for every saved-day
+  calculation and HR correction, lock-safe retries/employment refreshes, transaction-serialized overlapping
+  regularization/resubmission/leave reservations, direction-aware night/morning repeated taps, and an explicit Today
+  review state. Locked rows stay frozen until an authorised unlock with a reason. Regression coverage includes both
+  lock/calculation orderings, rollback on failure and approval refused after locking.
 - **The Kent machines' automatic feed** - needs IT: how the machines give punches (push to a link, a database to read,
   or a file drop) and their codes; it adds punches through the same path as the upload.
 - **App check-in** (web / mobile, with location) for staff away from the machines - decided "later" (2026-11-16).
@@ -1726,3 +1731,8 @@ once-only payroll deductions are built. Deployment must apply the canteen migrat
 deduction component, policy/authorisation reference and role assignments before using real reports. No defaults or
 real sample imports are activated. CA confirmation of deduction authorisation/perquisite treatment remains an
 operational policy responsibility; this implementation reuses the existing payroll safeguards without inventing rates.
+
+Canteen payslip follow-through (2026-12-03): verified released charges through payroll, register, preview, stored PDF
+and employee download. Financial-content validation now prevents issuing a template that hides deductions or net pay.
+Company/department policy controls auto-load the selected rule, protect scope switches and retain optimistic versions.
+Existing policy/template/permission activation remains HR’s configurable setup; no new schema or rate was added.

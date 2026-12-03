@@ -10,18 +10,18 @@ export function HomeTodaySkeleton() {
   return (
     <section role="status" aria-label="Loading your day" className={TILE}>
       <div className="flex items-start justify-between gap-3">
-        <div><h2 className="text-xl leading-tight font-light tracking-tight">Today</h2><Skeleton className="mt-1.5 h-3 w-20 rounded" /></div>
+        <div><h2 className="text-xl leading-tight font-light tracking-tight">Today</h2><Skeleton className="mt-0.5 h-4 w-20 rounded" /></div>
         <span className="size-9 rounded-full bg-surface-2" />
       </div>
       <div className="mt-2 flex flex-1 items-center gap-4">
         <div className="grid size-32 shrink-0 place-items-center rounded-full border-2 border-dotted border-foreground/15 p-1.5"><div className="grid size-full place-items-center rounded-full border-[10px] border-foreground/[0.07]"><Skeleton className="h-7 w-16 rounded" /></div></div>
         <dl className="min-w-0 flex-1 divide-y divide-border/60">
           {[MY_DAY_TILES[1], MY_DAY_TILES[2], 'Late'].map((label) => (
-            <div key={label} className="flex items-baseline justify-between gap-3 py-1.5"><dt className="text-xs text-muted-foreground">{label}</dt><dd><Skeleton className="h-4 w-10 rounded" /></dd></div>
+            <div key={label} className="flex items-baseline justify-between gap-3 py-2"><dt className="text-xs text-muted-foreground">{label}</dt><dd><Skeleton className="h-4 w-10 rounded" /></dd></div>
           ))}
         </dl>
       </div>
-      <Skeleton className="mt-auto h-3 w-48 rounded" />
+      <div className="mt-auto pt-2"><Skeleton className="h-4 w-48 max-w-full rounded" /></div>
     </section>
   )
 }

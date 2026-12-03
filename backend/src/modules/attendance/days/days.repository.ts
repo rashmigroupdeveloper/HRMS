@@ -149,8 +149,11 @@ export async function lockEmployees(employeeIds: number[], db: DbClient) {
   await db.$queryRaw`SELECT count(pg_advisory_xact_lock(hashtext('attendance-days'), id))::int AS locked FROM unnest(${ids}::int[]) AS id`
 }
 
-export async function replaceDays(employeeId: number, from: Date, to: Date, rows: DayRow[], db: DbClient = prisma) {
-  await db.attendanceDay.deleteMany({ where: { employeeId, date: { gte: from, lte: to } } })
+// Replace computed day rows for an entire locked batch in two queries (avoids N+1 delete/insert per employee)
+// data access: system day calculation replacing rows for employees already chosen & advisory-locked by the batch
+export async function replaceBatchDays(employeeIds: number[], from: Date, to: Date, rows: DayRow[], db: DbClient = prisma) {
+  if (!employeeIds.length) return
+  await db.attendanceDay.deleteMany({ where: { employeeId: { in: employeeIds }, date: { gte: from, lte: to } } })
   if (rows.length) await db.attendanceDay.createMany({ data: rows.map((row) => ({ ...row, ...createdBy(SYSTEM_ACTOR) })) })
 }
 
@@ -173,6 +176,66 @@ const daySelect = {
 
 export function listDays(employeeIds: number[], from: Date, to: Date, db: DbClient = prisma) {
   return db.attendanceDay.findMany({ where: { employeeId: { in: employeeIds }, date: { gte: from, lte: to } }, orderBy: { date: 'asc' }, select: daySelect })
+}
+
+// Stored day snapshots in from..to so recompute skips untouched employees and before-04:00 intraday refreshes avoid touching unsettled days
+// data access: a step of the day calculation - the ids come from people already chosen by the caller
+export function listDaySnapshots(employeeIds: number[], from: Date, to: Date, db: DbClient = prisma): Promise<DayRow[]> {
+  return db.attendanceDay.findMany({
+    where: { employeeId: { in: employeeIds }, date: { gte: from, lte: to } },
+    orderBy: [{ employeeId: 'asc' }, { date: 'asc' }],
+    select: {
+      employeeId: true,
+      date: true,
+      shiftId: true,
+      status: true,
+      firstHalf: true,
+      secondHalf: true,
+      autoStatus: true,
+      firstIn: true,
+      lastOut: true,
+      punchCount: true,
+      workedMinutes: true,
+      lateMinutes: true,
+      earlyMinutes: true,
+      note: true,
+    },
+  })
+}
+
+// Employees with recent punch, correction, regularization, exemption, published roster, or joining activity in [from, to]
+// data access: system worker step choosing candidate ids for intraday refresh before full 04:00 IST close
+export async function listIntradayCandidateIds(from: Date, to: Date, db: DbClient = prisma) {
+  const punchFrom = new Date(from.getTime() - 2 * 86_400_000)
+  const punchTo = new Date(to.getTime() + 3 * 86_400_000)
+  const [punches, corrections, regs, exemptions, roster, newJoiners] = await Promise.all([
+    db.punch.findMany({ where: { employeeId: { not: null }, punchedAt: { gte: punchFrom, lte: punchTo } }, distinct: ['employeeId'], select: { employeeId: true } }),
+    db.attendanceCorrection.findMany({ where: { date: { gte: from, lte: to } }, distinct: ['employeeId'], select: { employeeId: true } }),
+    db.regularizationRequest.findMany({ where: { fromDate: { lte: to }, toDate: { gte: from }, status: 'APPROVED' }, distinct: ['employeeId'], select: { employeeId: true } }),
+    db.attendanceExemption.findMany({ where: { fromDate: { lte: to }, OR: [{ toDate: null }, { toDate: { gte: from } }] }, distinct: ['employeeId'], select: { employeeId: true } }),
+    db.rosterEntry.findMany({ where: { date: { gte: from, lte: to }, publishedAt: { not: null } }, distinct: ['employeeId'], select: { employeeId: true } }),
+    db.employee.findMany({ where: { dateOfJoining: { gte: from, lte: to } }, select: { id: true } }),
+  ])
+  return [
+    ...new Set([
+      ...punches.flatMap((p) => (p.employeeId === null ? [] : [p.employeeId])),
+      ...corrections.map((c) => c.employeeId),
+      ...regs.map((r) => r.employeeId),
+      ...exemptions.map((e) => e.employeeId),
+      ...roster.map((r) => r.employeeId),
+      ...newJoiners.map((e) => e.id),
+    ]),
+  ]
+}
+
+// Last successful run of an attendance background job (for downtime backfill across missed nights)
+export async function findLastSuccessfulJobRun(job: string, db: DbClient = prisma) {
+  const row = await db.jobRun.findFirst({
+    where: { job, status: 'OK' },
+    orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
+    select: { startedAt: true },
+  })
+  return row?.startedAt ?? null
 }
 
 // The stretches these employees' attendance is not tracked by punches ("attendance not tracked", 2026-11-27) that

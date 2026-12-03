@@ -53,7 +53,10 @@ export function totals(query: ReportQuery, db: DbClient = prisma) {
   return db.attendanceDay.aggregate({ where: where(query), _sum: { workedMinutes: true, lateMinutes: true, earlyMinutes: true, punchCount: true } })
 }
 export function peopleTotals(query: ReportQuery, db: DbClient = prisma) {
-  return db.attendanceDay.groupBy({ by: ['employeeId'], where: where(query), _count: { _all: true }, _sum: { lateMinutes: true, earlyMinutes: true } })
+  return db.attendanceDay.groupBy({ by: ['employeeId'], where: where(query), _count: { _all: true }, _sum: { workedMinutes: true, lateMinutes: true, earlyMinutes: true } })
+}
+export function statusCounts(query: ReportQuery, db: DbClient = prisma) {
+  return db.attendanceDay.groupBy({ by: ['status'], where: where(query), _count: { _all: true } })
 }
 export function exceptionCount(query: ReportQuery, kind: 'LATE' | 'EARLY' | 'ABSENT' | 'MISSED_PUNCH', db: DbClient = prisma) {
   return db.attendanceDay.count({ where: { AND: [where(query), { OR: kind === 'LATE' ? [{ lateMinutes: { gt: 0 } }] : kind === 'EARLY' ? [{ earlyMinutes: { gt: 0 } }] : [{ firstHalf: kind }, { secondHalf: kind }] }] } })

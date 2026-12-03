@@ -1,4 +1,3 @@
-import type { exportMonthInput } from './days.schema.js'
 import { reportFile, reportSheet, writeReport } from '#core/excel/report'
 import { hasLevelAt, type Placement, scopeOf, SYSTEM_SCOPE } from '#core/auth/scope'
 import { assertAccess } from '#core/auth/access'
@@ -11,7 +10,8 @@ import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
 import type { peopleFilterSchema } from '../attendance.schema.js'
 import * as daysRepository from './days.repository.js'
-import type { boardInput, correctDayInput, dayPunchesInput, employeeMonthInput, exportBoardInput, exportMusterInput, musterInput, removeCorrectionInput } from './days.schema.js'
+import * as locksRepository from '../locks/locks.repository.js'
+import type { boardInput, boardStateFilterSchema, correctDayInput, dayPunchesInput, employeeMonthInput, exportBoardInput, exportMonthInput, exportMusterInput, musterInput, removeCorrectionInput } from './days.schema.js'
 
 // Each employee's days (attendance, 2026-11-16).
 // Which shift applies on a day: a holiday of the holiday list the employee follows that day (2026-11-24 - was by company /
@@ -93,7 +93,7 @@ export type Half = 'FIRST' | 'SECOND'
 export type DayCover = { employeeId: number; date: Date; half: Half; status: 'LEAVE' | 'PRESENT' | 'ON_DUTY' | 'HOLIDAY'; code: string; label: string; paid: boolean }
 // The leave module gives its approved leave (and, when asked, the leave still waiting for approval) as covers - it
 // registers this when it loads (attendance never imports leave: leave depends on attendance)
-export type LeaveCoverSource = (employeeIds: number[], from: Date, to: Date, options: { pending: boolean; excludeLeaveId?: number }) => Promise<DayCover[]>
+export type LeaveCoverSource = (employeeIds: number[], from: Date, to: Date, options: { pending: boolean; excludeLeaveId?: number; db?: DbClient }) => Promise<DayCover[]>
 let leaveCovers: LeaveCoverSource | null = null
 export function registerLeaveCovers(source: LeaveCoverSource) {
   leaveCovers = source
@@ -142,12 +142,12 @@ const REQUEST_COVER = {
 
 // Approved leave and approved regularization / on-duty requests over from..to (`pending`: also those still waiting), per
 // employee and day ("<id>:<day>")
-export async function loadCovers(employeeIds: number[], from: Date, to: Date, { pending = false, excludeLeaveId, excludeRegularizationId }: { pending?: boolean; excludeLeaveId?: number; excludeRegularizationId?: number } = {}) {
+export async function loadCovers(employeeIds: number[], from: Date, to: Date, { pending = false, excludeLeaveId, excludeRegularizationId, db }: { pending?: boolean; excludeLeaveId?: number; excludeRegularizationId?: number; db?: DbClient } = {}) {
   const byDay = new Map<string, DayCover[]>()
   if (!employeeIds.length) return byDay
   const [leave, requests] = await Promise.all([
-    leaveSource()(employeeIds, from, to, { pending, ...(excludeLeaveId !== undefined && { excludeLeaveId }) }),
-    daysRepository.listRegularizations(employeeIds, from, to, pending, undefined, excludeRegularizationId),
+    leaveSource()(employeeIds, from, to, { pending, ...(excludeLeaveId !== undefined && { excludeLeaveId }), db }),
+    daysRepository.listRegularizations(employeeIds, from, to, pending, db, excludeRegularizationId),
   ])
   const covers = [...leave]
   for (const r of requests) {
@@ -311,6 +311,7 @@ export async function peopleInScope(viewer: CurrentUser, filter: PeopleFilter, f
     ids,
     salesGroup: filter.salesGroup,
     companyIds: filter.companyIds,
+    plantIds: filter.plantIds,
     workLocationIds: filter.workLocationIds,
     departmentIds: filter.departmentIds,
     search: filter.search,
@@ -376,46 +377,87 @@ export async function loadShifts() {
   }
 }
 
+async function loadSharedPlanData(from: Date, to: Date, db?: DbClient) {
+  const [shifts, policies, defaults, holidays] = await Promise.all([
+    daysRepository.listAllShifts(db),
+    daysRepository.listPolicies(db),
+    daysRepository.listDefaultPatterns(db),
+    daysRepository.listHolidays(from, to, db),
+  ])
+  return { shifts, policies, defaults, holidays }
+}
+type SharedPlanData = Awaited<ReturnType<typeof loadSharedPlanData>>
+
 // `roster: false` - what the days are by default, without the roster (a roster day the same as the default is not kept -
 // 2026-11-22)
-export async function loadPlans(people: Person[], from: Date, to: Date, { roster: withRoster = true }: { roster?: boolean } = {}) {
+export async function loadPlans(people: Person[], from: Date, to: Date, { roster: withRoster = true, shared, db }: { roster?: boolean; shared?: SharedPlanData; db?: DbClient } = {}) {
   const ids = people.map((p) => p.id)
-  const [shifts, policies, assignments, roster, holidays, defaults, holidayLists] = await Promise.all([
-    daysRepository.listAllShifts(),
-    daysRepository.listPolicies(),
-    daysRepository.listAssignments(ids, to),
-    withRoster ? daysRepository.listPublishedRoster(ids, from, to) : Promise.resolve([]),
-    daysRepository.listHolidays(from, to),
-    daysRepository.listDefaultPatterns(),
-    daysRepository.listEmployeeHolidayLists(ids),
+  const [baseData, assignments, roster, holidayLists] = await Promise.all([
+    shared ? Promise.resolve(shared) : loadSharedPlanData(from, to, db),
+    daysRepository.listAssignments(ids, to, db),
+    withRoster ? daysRepository.listPublishedRoster(ids, from, to, db) : Promise.resolve([]),
+    daysRepository.listEmployeeHolidayLists(ids, db),
   ])
+  const { shifts, policies, defaults, holidays } = baseData
   // no schedule is built into the code (the user, 2026-11-23): employees with none given follow the default pattern -
   // there is always one (the default cannot be retired, only moved to another pattern); which one is dated (2026-11-23):
   // a day follows the default in force on it
   if (!defaults.length) throw new ORPCError('INTERNAL_SERVER_ERROR', { message: 'No default schedule pattern is set up - star a pattern on Attendance setup > Schedule patterns' })
   const shiftById = new Map(shifts.map((s) => [s.id, s]))
+  const shiftCache = new Map<string, PlanShift>()
   const shiftAt = (id: number, day: Date) => {
+    const cacheKey = `${id}:${day.getTime()}`
+    const hit = shiftCache.get(cacheKey)
+    if (hit) return hit
     const shift = shiftById.get(id)
-    return shift ? shiftOn(shift, day) : undefined
+    if (!shift) return undefined
+    const computed = shiftOn(shift, day)
+    shiftCache.set(cacheKey, computed)
+    return computed
   }
   const policyById = new Map(policies.map((p) => [p.id, p]))
   const defaultPolicy = policies.find((p) => p.isDefault && p.isActive)
   // a policy's rules on a day: the version in force then (dated policy changes - the user, 2026-11-23)
+  const policyCache = new Map<string, PlanPolicy>()
   const rulesOn = (p: (typeof policies)[number] | undefined, day: Date): PlanPolicy => {
     if (!p) return FALLBACK_POLICY
+    const cacheKey = `${p.id}:${day.getTime()}`
+    const hit = policyCache.get(cacheKey)
+    if (hit) return hit
     const v = p.versions.filter((x) => x.effectiveFrom <= day).at(-1) ?? p.versions[0]
-    return v ? { id: p.id, name: p.name, graceMinutes: v.graceMinutes, fullDayMinutes: v.fullDayMinutes, halfDayMinutes: v.halfDayMinutes, latesPerHalfDayCut: v.latesPerHalfDayCut, veryLateMinutes: v.veryLateMinutes, veryEarlyMinutes: v.veryEarlyMinutes } : FALLBACK_POLICY
+    const res = v ? { id: p.id, name: p.name, graceMinutes: v.graceMinutes, fullDayMinutes: v.fullDayMinutes, halfDayMinutes: v.halfDayMinutes, latesPerHalfDayCut: v.latesPerHalfDayCut, veryLateMinutes: v.veryLateMinutes, veryEarlyMinutes: v.veryEarlyMinutes } : FALLBACK_POLICY
+    policyCache.set(cacheKey, res)
+    return res
+  }
+  const assignmentsByEmp = new Map<number, typeof assignments>()
+  for (const a of assignments) {
+    const list = assignmentsByEmp.get(a.employeeId)
+    if (list) list.push(a)
+    else assignmentsByEmp.set(a.employeeId, [a])
+  }
+  const rosterByEmp = new Map<number, Map<string, (typeof roster)[number]>>()
+  for (const r of roster) {
+    const map = rosterByEmp.get(r.employeeId) ?? new Map<string, (typeof roster)[number]>()
+    map.set(dayKey(r.date), r)
+    rosterByEmp.set(r.employeeId, map)
+  }
+  const listsByEmp = new Map<number, typeof holidayLists>()
+  for (const l of holidayLists) {
+    const list = listsByEmp.get(l.employeeId)
+    if (list) list.push(l)
+    else listsByEmp.set(l.employeeId, [l])
   }
   const holidaysByDay = new Map<string, typeof holidays>()
   for (const h of holidays) holidaysByDay.set(dayKey(h.date), [...(holidaysByDay.get(dayKey(h.date)) ?? []), h])
+  const allDays = eachDay(from, to)
   const plans = new Map<number, Map<string, Plan>>()
   for (const person of people) {
-    const own = assignments.filter((a) => a.employeeId === person.id)
-    const rostered = new Map(roster.filter((r) => r.employeeId === person.id).map((r) => [dayKey(r.date), r]))
+    const own = assignmentsByEmp.get(person.id) ?? []
+    const rostered = rosterByEmp.get(person.id) ?? new Map<string, (typeof roster)[number]>()
     // the holiday list they follow, from each date (no row: no list - no holidays - 2026-11-24)
-    const lists = holidayLists.filter((l) => l.employeeId === person.id)
+    const lists = listsByEmp.get(person.id) ?? []
     const days = new Map<string, Plan>()
-    for (const day of eachDay(from, to)) {
+    for (const day of allDays) {
       const key = dayKey(day)
       // the schedule in force: the latest that started by that day, else the default pattern
       const assignment = own.filter((a) => a.effectiveFrom <= day).at(-1)
@@ -476,7 +518,7 @@ function spanOf(day: Date, s: PlanShift, timeZone: string, part: Part = 'WHOLE')
 }
 
 // Each punch goes to the day whose shift it is nearest
-function punchesByDay(punches: Date[], days: Date[], plans: Map<string, Plan>, timeZone: string) {
+function punchesByDay(punches: Date[], days: Date[], plans: Map<string, Plan>, timeZone: string, directions = new Map<number, PunchDirection | null>()) {
   const spans = days.flatMap((day) => {
     const plan = plans.get(dayKey(day))
     return plan ? [{ key: dayKey(day), working: plan.kind === 'WORK', ...spanOf(day, plan.shift, timeZone, partOf(plan)) }] : []
@@ -493,8 +535,8 @@ function punchesByDay(punches: Date[], days: Date[], plans: Map<string, Plan>, t
     if (best) byDay.set(best.key, [...(byDay.get(best.key) ?? []), punch])
   }
   // a shift ending where the next working day's starts (a night shift then a morning one - 2026-11-23, the review): the
-  // punches around that moment are split at their biggest gap - the earlier close the first shift, the later open the
-  // next (nearest alone put a late out and an early in both on one day, so one day lost its out and the other its in)
+  // labelled Outs close the earlier shift and Ins open the next; timestamp-only history uses the biggest gap
+  // (nearest alone put a late out and an early in both on one day, so one day lost its out and the other its in)
   for (let i = 0; i + 1 < spans.length; i++) {
     const [a, b] = [spans[i]!, spans[i + 1]!]
     if (!a.working || !b.working || Math.abs(b.start.getTime() - a.end.getTime()) > PAIR_WINDOW) continue
@@ -502,9 +544,20 @@ function punchesByDay(punches: Date[], days: Date[], plans: Map<string, Plan>, t
     const to = Math.max(a.end.getTime(), b.start.getTime()) + PAIR_WINDOW
     const near = (key: string) => (byDay.get(key) ?? []).filter((p) => p.getTime() >= from && p.getTime() <= to)
     const zone = [...near(a.key), ...near(b.key)].sort((x, y) => x.getTime() - y.getTime())
-    if (zone.length < 2) continue
+    if (!zone.length) continue
     let cut = 1
-    for (let j = 2; j < zone.length; j++) if (zone[j]!.getTime() - zone[j - 1]!.getTime() > zone[cut]!.getTime() - zone[cut - 1]!.getTime()) cut = j
+    if (zone.some(p => directions.get(p.getTime()) != null)) {
+      // At hand-over, labelled Outs close the earlier shift and Ins open the next. Keep all repeated taps on
+      // that side before boundary calculation deduplicates them. Unknown/mixed/interleaved evidence cannot
+      // justify a time-gap guess; leave its nearest-shift assignment for missed-punch review.
+      const firstIn = zone.findIndex(p => directions.get(p.getTime()) === 'IN')
+      cut = firstIn < 0 ? zone.length : firstIn
+      if (!zone.every((p, i) => directions.get(p.getTime()) === (i < cut ? 'OUT' : 'IN'))) continue
+    } else {
+      // Timestamp-only history retains the original largest-gap rule.
+      if (zone.length < 2) continue
+      for (let j = 2; j < zone.length; j++) if (zone[j]!.getTime() - zone[j - 1]!.getTime() > zone[cut]!.getTime() - zone[cut - 1]!.getTime()) cut = j
+    }
     const inZone = new Set(zone.map((p) => p.getTime()))
     const keep = (key: string) => (byDay.get(key) ?? []).filter((p) => !inZone.has(p.getTime()))
     byDay.set(a.key, [...keep(a.key), ...zone.slice(0, cut)].sort((x, y) => x.getTime() - y.getTime()))
@@ -628,8 +681,8 @@ export async function previewPunchDays(
       const rows = [...evidence.values()]
       const directions = new Map(rows.map(r => [r.punchedAt.getTime(), r.direction]))
       const days = eachDay(from, to)
-      const byDay = punchesByDay(rows.map(r => r.punchedAt), days, plan, person.timezone)
-      const sourceDays = punchesByDay([...new Set(sourceRows.map(r => r.punchedAt.getTime()))].map(t => new Date(t)), days, plan, person.timezone)
+      const byDay = punchesByDay(rows.map(r => r.punchedAt), days, plan, person.timezone, directions)
+      const sourceDays = punchesByDay([...new Set(sourceRows.map(r => r.punchedAt.getTime()))].map(t => new Date(t)), days, plan, person.timezone, directions)
       for (const [key, sourceTimes] of sourceDays) {
         const day = new Date(`${key}T00:00:00Z`), ownPlan = plan.get(key)!
         const times = byDay.get(key) ?? []
@@ -715,24 +768,31 @@ const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ([
 // Works out again the days from..to (up to today) of these employees and keeps the results - whole attendance months,
 // as the late penalty counts the month's lates in order (a day changed early in a month can move the later ones). The
 // days of a locked month are left as they are.
-export async function recompute(employeeIds: number[], fromDay: Date, toDay: Date) {
-  const now = today()
-  const state = await loadLockState()
-  const firstCycle = cycleOf(fromDay, state.startDay)
-  const lastCycle = cycleOf(toDay, state.startDay)
-  const from = cycleRange(firstCycle.year, firstCycle.month, state.startDay).from
-  const monthEnd = cycleRange(lastCycle.year, lastCycle.month, state.startDay).to
-  const last = monthEnd < now ? monthEnd : now
-  if (!employeeIds.length || from > last) return
-  // a batch at a time, each in one transaction that first holds its employees' days: a second recompute of the same
-  // employee (the nightly close and HR's correction, two uploads) waits and then reads what the first saved - before
-  // (2026-11-23) both read, then both wrote: one failed on the duplicate days, or older results replaced newer ones
-  for (let i = 0; i < employeeIds.length; i += RECOMPUTE_BATCH) {
-    await prisma.$transaction((tx) => recomputeBatch(tx, employeeIds.slice(i, i + RECOMPUTE_BATCH), from, last, now, state), { timeout: 120_000 })
+export async function recompute(employeeIds: number[], fromDay: Date, toDay: Date, options?: { settleUntil?: Date; db?: DbClient }) {
+  // The month locker uses its exclusive transaction for the final calculation + lock. Ordinary batches share
+  // the state gate, so unrelated employees can still calculate concurrently. Never reuse a pre-lock snapshot.
+  const ids = [...new Set(employeeIds)].sort((a, b) => a - b)
+  const run = async (tx: DbClient, batch: number[]) => {
+    await locksRepository.holdState(tx)
+    const now = today()
+    const state = await loadLockState(tx)
+    const firstCycle = cycleOf(fromDay, state.startDay)
+    const lastCycle = cycleOf(toDay, state.startDay)
+    const from = cycleRange(firstCycle.year, firstCycle.month, state.startDay).from
+    const monthEnd = cycleRange(lastCycle.year, lastCycle.month, state.startDay).to
+    const last = monthEnd < now ? monthEnd : now
+    if (from > last || !openRanges(from, last, state).length) return
+    const shared = await loadSharedPlanData(addDays(from, -1), addDays(last, 1), tx)
+    await recomputeBatch(tx, batch, from, last, now, options?.settleUntil ?? addDays(now, -1), state, shared)
+  }
+  for (let i = 0; i < ids.length; i += RECOMPUTE_BATCH) {
+    const batch = ids.slice(i, i + RECOMPUTE_BATCH)
+    if (options?.db) await run(options.db, batch)
+    else await prisma.$transaction(tx => run(tx, batch), { timeout: 120_000 })
   }
 }
 
-const RECOMPUTE_BATCH = 100
+const RECOMPUTE_BATCH = 500
 
 // Works out again the attendance months of these dates (up to today) for the employees whose days of that month are
 // already worked out (`employeeIds`: only among them) - when a holiday or someone's holiday list changes (2026-11-24).
@@ -762,32 +822,56 @@ export async function reworkHolidayDates(employeeIds: number[], from: Date) {
   )
 }
 
-async function recomputeBatch(tx: DbClient, batch: number[], from: Date, last: Date, now: Date, state: LockState) {
+async function recomputeBatch(tx: DbClient, batch: number[], from: Date, last: Date, now: Date, settleUntil: Date, state: LockState, shared: SharedPlanData) {
   {
     await daysRepository.lockEmployees(batch, tx)
-    const people = await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, ids: batch, from, to: last })
+    const people = await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, ids: batch, from, to: last }, tx)
     if (!people.length) return
     const ids = people.map((p) => p.id)
-    const plans = await loadPlans(people, addDays(from, -1), addDays(last, 1))
-    const [punches, corrections, covers, exemptions] = await Promise.all([
-      daysRepository.listPunches(ids, new Date(from.getTime() - 2 * DAY_MS), new Date(last.getTime() + 3 * DAY_MS)),
-      daysRepository.listCorrections(ids, from, last),
-      loadCovers(ids, from, last),
+    const plans = await loadPlans(people, addDays(from, -1), addDays(last, 1), { shared, db: tx })
+    const yesterday = addDays(now, -1)
+    const existingWindowFrom = from > addDays(settleUntil, 1) ? from : addDays(settleUntil, 1)
+    const loadExisting = settleUntil < yesterday && existingWindowFrom <= yesterday
+    const [punches, corrections, covers, exemptions, snapshots] = await Promise.all([
+      daysRepository.listPunches(ids, new Date(from.getTime() - 2 * DAY_MS), new Date(last.getTime() + 3 * DAY_MS), tx),
+      daysRepository.listCorrections(ids, from, last, tx),
+      loadCovers(ids, from, last, { db: tx }),
       // whose attendance is not tracked on which days (2026-11-27)
-      daysRepository.listExemptions(ids, from, last),
+      daysRepository.listExemptions(ids, from, last, tx),
+      daysRepository.listDaySnapshots(ids, from, last, tx),
     ])
+    const existingSet = new Set(loadExisting ? snapshots.filter((k) => k.date >= existingWindowFrom && k.date <= yesterday).map((k) => `${k.employeeId}:${dayKey(k.date)}`) : [])
+    const punchesByEmp = new Map<number, typeof punches>()
+    for (const p of punches) {
+      if (p.employeeId === null) continue
+      const list = punchesByEmp.get(p.employeeId)
+      if (list) list.push(p)
+      else punchesByEmp.set(p.employeeId, [p])
+    }
+    const correctionsByEmp = new Map<number, Map<string, Correction>>()
+    for (const c of corrections) {
+      const map = correctionsByEmp.get(c.employeeId) ?? new Map<string, Correction>()
+      map.set(dayKey(c.date), { firstHalf: c.firstHalf, secondHalf: c.secondHalf })
+      correctionsByEmp.set(c.employeeId, map)
+    }
+    const exemptionsByEmp = new Map<number, typeof exemptions>()
+    for (const e of exemptions) {
+      const list = exemptionsByEmp.get(e.employeeId)
+      if (list) list.push(e)
+      else exemptionsByEmp.set(e.employeeId, [e])
+    }
+    const batchRows: daysRepository.DayRow[] = []
     for (const person of people) {
       const start = person.dateOfJoining > from ? person.dateOfJoining : from
       const end = person.dateOfLeaving && person.dateOfLeaving < last ? person.dateOfLeaving : last
-      const rows: daysRepository.DayRow[] = []
       if (start <= end) {
         const plan = plans.get(person.id)!
-        const ownRows = punches.filter((p) => p.employeeId === person.id)
+        const ownRows = punchesByEmp.get(person.id) ?? []
         const own = ownRows.map(p => p.punchedAt)
         const directions = new Map(ownRows.map(p => [p.punchedAt.getTime(), p.direction]))
-        const byDay = punchesByDay(own, eachDay(addDays(start, -1), addDays(end, 1)), plan, person.timezone)
-        const correctionOf = new Map(corrections.filter((c) => c.employeeId === person.id).map((c) => [dayKey(c.date), { firstHalf: c.firstHalf, secondHalf: c.secondHalf }]))
-        const untracked = exemptions.filter((e) => e.employeeId === person.id)
+        const byDay = punchesByDay(own, eachDay(addDays(start, -1), addDays(end, 1)), plan, person.timezone, directions)
+        const correctionOf = correctionsByEmp.get(person.id) ?? new Map<string, Correction>()
+        const untracked = exemptionsByEmp.get(person.id) ?? []
         const notTracked = (day: Date) => untracked.some((e) => e.fromDate <= day && (!e.toDate || e.toDate >= day))
         const computed: { date: Date; plan: Plan; computed: Computed; covers: DayCover[] }[] = []
         for (const day of eachDay(start, end)) {
@@ -796,22 +880,79 @@ async function recomputeBatch(tx: DbClient, batch: number[], from: Date, last: D
           const dayPunches = byDay.get(key) ?? []
           const dayCovers = workingCovers(dayPlan, covers.get(`${person.id}:${key}`))
           const free = notTracked(day)
-          // today: only once someone has punched (or it is not a working day, or HR set it, or leave / a request covers it,
-          // or their attendance is not tracked - they count present without a punch)
-          if (day.getTime() === now.getTime() && !dayPunches.length && dayPlan.kind === 'WORK' && !correctionOf.has(key) && !dayCovers.length && !free) continue
+          // today: only once someone has punched (or off day / holiday / correction / cover / exemption).
+          // before 04:00 IST during intraday refresh: never settle an unpunched yesterday as absent prematurely.
+          const unsettledWindow = day.getTime() === now.getTime() || (day > settleUntil && !existingSet.has(`${person.id}:${key}`))
+          if (unsettledWindow && !dayPunches.length && dayPlan.kind === 'WORK' && !correctionOf.has(key) && !dayCovers.length && !free) continue
           const result = computeDay(day, dayPlan, dayPunches, person.timezone, directions)
           if (free) countPresent(result, dayPlan)
           computed.push({ date: day, plan: dayPlan, computed: result, covers: dayCovers })
         }
         applyLatePenalty(computed, state.startDay)
-        for (const c of computed) if (!isLockedDay(c.date, state)) rows.push(finish(person.id, c.computed, correctionOf.get(dayKey(c.date)), c.covers))
+        for (const c of computed) if (!isLockedDay(c.date, state)) batchRows.push(finish(person.id, c.computed, correctionOf.get(dayKey(c.date)), c.covers))
       }
-      // only the open months' days are replaced
-      for (const range of openRanges(from, last, state)) {
-        await daysRepository.replaceDays(person.id, range.from, range.to, rows.filter((r) => r.date >= range.from && r.date <= range.to), tx)
+    }
+    const snapshotsByEmp = new Map<number, daysRepository.DayRow[]>()
+    for (const s of snapshots) {
+      const list = snapshotsByEmp.get(s.employeeId)
+      if (list) list.push(s)
+      else snapshotsByEmp.set(s.employeeId, [s])
+    }
+    const batchByEmp = new Map<number, daysRepository.DayRow[]>()
+    for (const r of batchRows) {
+      const list = batchByEmp.get(r.employeeId)
+      if (list) list.push(r)
+      else batchByEmp.set(r.employeeId, [r])
+    }
+    // only replace employees whose computed days in the open range actually changed (avoids bulk WAL/lock churn)
+    for (const range of openRanges(from, last, state)) {
+      const changedIds: number[] = []
+      const changedSet = new Set<number>()
+      for (const id of ids) {
+        const stored = (snapshotsByEmp.get(id) ?? []).filter((r) => r.date >= range.from && r.date <= range.to)
+        const next = (batchByEmp.get(id) ?? []).filter((r) => r.date >= range.from && r.date <= range.to)
+        if (!sameDayRows(stored, next)) {
+          changedIds.push(id)
+          changedSet.add(id)
+        }
+      }
+      if (changedIds.length) {
+        await daysRepository.replaceBatchDays(
+          changedIds,
+          range.from,
+          range.to,
+          batchRows.filter((r) => changedSet.has(r.employeeId) && r.date >= range.from && r.date <= range.to),
+          tx,
+        )
       }
     }
   }
+}
+
+function sameDayRows(a: daysRepository.DayRow[], b: daysRepository.DayRow[]) {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i]!
+    const y = b[i]!
+    if (
+      x.date.getTime() !== y.date.getTime() ||
+      x.shiftId !== y.shiftId ||
+      x.status !== y.status ||
+      x.firstHalf !== y.firstHalf ||
+      x.secondHalf !== y.secondHalf ||
+      x.autoStatus !== y.autoStatus ||
+      (x.firstIn?.getTime() ?? null) !== (y.firstIn?.getTime() ?? null) ||
+      (x.lastOut?.getTime() ?? null) !== (y.lastOut?.getTime() ?? null) ||
+      x.punchCount !== y.punchCount ||
+      x.workedMinutes !== y.workedMinutes ||
+      x.lateMinutes !== y.lateMinutes ||
+      x.earlyMinutes !== y.earlyMinutes ||
+      x.note !== y.note
+    ) {
+      return false
+    }
+  }
+  return true
 }
 
 // The parts of from..to outside locked months
@@ -832,6 +973,10 @@ function openRanges(from: Date, to: Date, state: LockState) {
   return ranges
 }
 
+function istHourNow(at = new Date()) {
+  return Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hourCycle: 'h23' }).format(at))
+}
+
 // The worker, every night: everyone's yesterday (an absent day is written once the day is over)
 export async function closeDay(day: Date) {
   const people = await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, from: day, to: day })
@@ -841,6 +986,95 @@ export async function closeDay(day: Date) {
     day,
   )
   return `${people.length} employees' ${dayKey(day)} worked out`
+}
+
+// At 04:00 IST (and on catch-up after worker downtime): settle yesterday plus any missed open days since the last
+// successful close (capped at 62 days so ancient pre-HRMS empty months are never backfilled).
+export async function closeOpenDays() {
+  const now = today()
+  const yesterday = addDays(now, -1)
+  const state = await loadLockState()
+  const lastOk = await daysRepository.findLastSuccessfulJobRun('attendance.closeYesterday')
+  const floor = addDays(yesterday, -62)
+  let fromDay = yesterday
+  if (lastOk) {
+    const lastClosedDay = addDays(localDay(lastOk, 'Asia/Kolkata'), -1)
+    fromDay = lastClosedDay < yesterday ? addDays(lastClosedDay, 1) : yesterday
+    if (fromDay < floor) fromDay = floor
+  }
+  const firstCycle = cycleOf(fromDay, state.startDay)
+  const cycleFrom = cycleRange(firstCycle.year, firstCycle.month, state.startDay).from
+  const people = await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, from: cycleFrom, to: yesterday })
+  await recompute(
+    people.map((p) => p.id),
+    fromDay,
+    yesterday,
+  )
+  return `${people.length} employees' ${dayKey(fromDay)}..${dayKey(yesterday)} worked out`
+}
+
+// Every 2 hours: refresh intraday punch, leave, and correction data while keeping today "Not in yet" and
+// respecting the 04:00 IST cutoff for yesterday before settling unpunched employees absent.
+export async function refreshRecentOpenDays(referenceAt = new Date()) {
+  const now = today()
+  const yesterday = addDays(now, -1)
+  const beforeCutoff = istHourNow(referenceAt) < 4
+  const settleUntil = beforeCutoff ? addDays(now, -2) : yesterday
+  let people: Person[]
+  if (beforeCutoff) {
+    const candidateIds = await daysRepository.listIntradayCandidateIds(yesterday, now)
+    people = candidateIds.length ? await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, ids: candidateIds, from: yesterday, to: now }) : []
+  } else {
+    people = await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, from: yesterday, to: now })
+  }
+  await recompute(
+    people.map((p) => p.id),
+    yesterday,
+    now,
+    { settleUntil },
+  )
+  return `${people.length} employees' open days refreshed`
+}
+
+// Sync newly added, onboarded, imported, or date-updated employees across open unlocked cycles without backfilling
+// historical pre-HRMS empty months.
+export async function syncEmployeeEmploymentBatch(entries: { id: number; dateOfJoining: Date; dateOfLeaving?: Date | null }[]) {
+  const now = today()
+  if (!entries.length) return
+  const state = await loadLockState()
+  const cur = cycleOf(now, state.startDay)
+  const curRange = cycleRange(cur.year, cur.month, state.startDay)
+  const prev = cycleOf(addDays(curRange.from, -1), state.startDay)
+  const prevRange = cycleRange(prev.year, prev.month, state.startDay)
+  const prevUnlocked = !state.locked.has(monthKey(prev.year, prev.month))
+  const prevIds = new Set<number>()
+  const curIds = new Set<number>()
+  for (const entry of entries) {
+    if (entry.dateOfJoining > now) continue
+    const touchedPrev =
+      prevUnlocked &&
+      ((entry.dateOfJoining >= prevRange.from && entry.dateOfJoining < curRange.from) ||
+        (entry.dateOfLeaving != null && entry.dateOfLeaving >= prevRange.from && entry.dateOfLeaving < curRange.from))
+    if (touchedPrev) {
+      prevIds.add(entry.id)
+    } else if (!entry.dateOfLeaving || entry.dateOfLeaving >= curRange.from) {
+      curIds.add(entry.id)
+    }
+  }
+  if (prevIds.size) await recompute([...prevIds], prevRange.from, now)
+  if (curIds.size) await recompute([...curIds], curRange.from, now)
+}
+
+export async function syncEmployeeEmployment(employeeIds: number[], fromDate: Date, toDate?: Date | null) {
+  await syncEmployeeEmploymentBatch([...new Set(employeeIds)].map((id) => ({ id, dateOfJoining: fromDate, dateOfLeaving: toDate ?? null })))
+}
+
+// Ensure open unlocked attendance days in a settlement's pay period up to min(leavingDate, yesterday) are computed.
+export async function syncSettlementDays(employeeId: number, periodFrom: Date, leavingDate: Date) {
+  const yesterday = addDays(today(), -1)
+  const targetEnd = leavingDate < yesterday ? leavingDate : yesterday
+  if (periodFrom > targetEnd) return
+  await recompute([employeeId], periodFrom, targetEnd)
 }
 
 // --- reading ---
@@ -987,10 +1221,76 @@ function pageOf<T>(all: T[], page: number | undefined, pageSize: number | undefi
   return all.slice((page - 1) * pageSize, page * pageSize)
 }
 
-// The day board. The summary always counts everyone in the scope; `items` is one page of them when `page` / `pageSize`
-// are given (`total`: everyone)
-export async function getBoard(viewer: CurrentUser, { date, page, pageSize, ...filter }: z.infer<typeof boardInput>) {
-  const people = await peopleInScope(viewer, filter, date, date)
+function optionsOf(people: Person[]) {
+  return {
+    companies: [...new Map(people.map((p) => [p.companyId, { id: p.companyId, name: p.company.code }])).values()].sort((a, b) => a.name.localeCompare(b.name)),
+    plants: [...new Map(people.map((p) => [p.plantId, { id: p.plantId, companyId: p.companyId, name: p.plant.name }])).values()].sort((a, b) => a.name.localeCompare(b.name)),
+    departments: [...new Map(people.filter((p) => p.departmentId !== null).map((p) => [p.departmentId!, { id: p.departmentId!, name: p.department?.name ?? 'Department' }])).values()].sort((a, b) => a.name.localeCompare(b.name)),
+  }
+}
+
+function hasOrgFilter(filter: Omit<PeopleFilter, 'scope'>) {
+  return Boolean(
+    filter.salesGroup ||
+      filter.companyIds?.length ||
+      filter.plantIds?.length ||
+      filter.workLocationIds?.length ||
+      filter.departmentIds?.length ||
+      filter.search?.trim(),
+  )
+}
+
+type BoardStateFilter = z.infer<typeof boardStateFilterSchema>
+
+function summarizeBoardItems<T extends { planned: string | null; punchCount: number; inAt: string | null; outAt: string | null; lateMinutes: number; state: string; firstHalf: DayStatus | null; secondHalf: DayStatus | null; status: DayStatus | null; covers: { status: string }[]; correction: unknown }>(
+  list: T[],
+  isToday: boolean,
+) {
+  const count = (fn: (i: T) => boolean) => list.filter(fn).length
+  return {
+    total: list.length,
+    in: count((i) => i.punchCount > 0 && i.planned === 'WORK'),
+    atWork: count((i) => isToday && i.planned === 'WORK' && !!i.inAt && !i.outAt),
+    late: count((i) => i.lateMinutes > 0),
+    notIn: count((i) => i.state === 'NOT_IN'),
+    absent: count((i) => i.state === 'ABSENT'),
+    missedPunch: count((i) => i.state === 'MISSED_PUNCH'),
+    halfDay: count((i) => i.state === 'HALF_DAY'),
+    off: count((i) => i.state === 'WEEKLY_OFF' || i.state === 'HOLIDAY'),
+    // on leave / on duty for a half or the whole day (2026-11-22)
+    leave: count((i) => i.firstHalf === 'LEAVE' || i.secondHalf === 'LEAVE' || (!i.status && i.covers.some((c) => c.status === 'LEAVE'))),
+    onDuty: count((i) => i.firstHalf === 'ON_DUTY' || i.secondHalf === 'ON_DUTY' || (!i.status && i.covers.some((c) => c.status === 'ON_DUTY'))),
+    corrected: count((i) => !!i.correction),
+  }
+}
+
+function matchesBoardState(
+  i: { planned: string | null; punchCount: number; inAt: string | null; outAt: string | null; lateMinutes: number; state: string; firstHalf: DayStatus | null; secondHalf: DayStatus | null; status: DayStatus | null; covers: { status: string }[]; correction: unknown },
+  state: BoardStateFilter,
+  isToday: boolean,
+) {
+  switch (state) {
+    case 'IN': return i.punchCount > 0 && i.planned === 'WORK'
+    case 'AT_WORK': return isToday && i.planned === 'WORK' && !!i.inAt && !i.outAt
+    case 'LATE': return i.lateMinutes > 0
+    case 'NOT_IN': return i.state === 'NOT_IN'
+    case 'ABSENT': return i.state === 'ABSENT'
+    case 'MISSED_PUNCH': return i.state === 'MISSED_PUNCH'
+    case 'HALF_DAY': return i.state === 'HALF_DAY'
+    case 'OFF': return i.state === 'WEEKLY_OFF' || i.state === 'HOLIDAY'
+    case 'LEAVE': return i.firstHalf === 'LEAVE' || i.secondHalf === 'LEAVE' || (!i.status && i.covers.some((c) => c.status === 'LEAVE'))
+    case 'ON_DUTY': return i.firstHalf === 'ON_DUTY' || i.secondHalf === 'ON_DUTY' || (!i.status && i.covers.some((c) => c.status === 'ON_DUTY'))
+    case 'CORRECTED': return !!i.correction
+  }
+}
+
+// The day board. The summary and breakdown always count everyone matching the org/search filters; `items` is filtered by
+// optional `state` and paged when `page` / `pageSize` are given (`total`: matching `state` if given, else everyone).
+export async function getBoard(viewer: CurrentUser, { date, page, pageSize, state, ...filter }: z.infer<typeof boardInput>) {
+  const [people, scopedPeople] = await Promise.all([
+    peopleInScope(viewer, filter, date, date),
+    hasOrgFilter(filter) ? peopleInScope(viewer, { scope: filter.scope }, date, date) : Promise.resolve(null),
+  ])
   const ids = people.map((p) => p.id)
   const [rows, corrections, plans, covers] = await Promise.all([
     daysRepository.listDays(ids, date, date),
@@ -1000,10 +1300,11 @@ export async function getBoard(viewer: CurrentUser, { date, page, pageSize, ...f
   ])
   const isToday = date.getTime() === today().getTime()
   const items = people.map((person) => {
+    const plan = plans.get(person.id)?.get(dayKey(date))
     const view = dayView(
       date,
       person,
-      plans.get(person.id)?.get(dayKey(date)),
+      plan,
       rows.find((r) => r.employeeId === person.id),
       corrections.find((c) => c.employeeId === person.id),
       covers.get(`${person.id}:${dayKey(date)}`),
@@ -1011,36 +1312,50 @@ export async function getBoard(viewer: CurrentUser, { date, page, pageSize, ...f
     // today (or a day to come - 2026-11-23: shown as absent before), a working day with no punch yet is "not in yet" -
     // unless leave / on duty covers it (2026-11-22)
     const covered = view.covers.find((c) => c.status !== 'PRESENT')?.status
-    const state = view.status ?? (view.planned === 'WORK' ? (covered ?? (date >= today() ? 'NOT_IN' : 'ABSENT')) : view.planned === 'HOLIDAY' ? 'HOLIDAY' : 'WEEKLY_OFF')
+    const dayState = view.status ?? (view.planned === 'WORK' ? (covered ?? (date >= today() ? 'NOT_IN' : 'ABSENT')) : view.planned === 'HOLIDAY' ? 'HOLIDAY' : 'WEEKLY_OFF')
     return {
       employeeCode: person.employeeCode,
       name: person.name,
       salesClassification: employeesSchemas.SALES_CLASSIFICATION_LABEL[person.salesClassification ?? 'NONE'],
+      companyId: person.companyId,
       company: person.company.code,
+      plantId: person.plantId,
+      plant: person.plant.name,
+      departmentId: person.departmentId,
       department: person.department?.name ?? null,
       designation: person.designation?.name ?? null,
-      state,
+      shiftWindow: plan?.shift ? { startMinute: plan.shift.startMinute, endMinute: plan.shift.endMinute, breakMinutes: plan.shift.breakMinutes } : null,
+      state: dayState,
       ...view,
       correction: view.correction ? { firstHalf: view.correction.firstHalf, secondHalf: view.correction.secondHalf, reason: view.correction.reason } : null,
     }
   })
-  const count = (fn: (i: (typeof items)[number]) => boolean) => items.filter(fn).length
+  const groupItems = <K extends string | number>(keyOf: (i: (typeof items)[number]) => K | null, build: (i: (typeof items)[number], list: typeof items) => Record<string, unknown>) => {
+    const buckets = new Map<K, typeof items>()
+    for (const item of items) {
+      const k = keyOf(item)
+      if (k === null) continue
+      const list = buckets.get(k)
+      if (list) list.push(item)
+      else buckets.set(k, [item])
+    }
+    return [...buckets.values()].map((list) => ({ ...build(list[0]!, list), ...summarizeBoardItems(list, isToday) })).sort((a, b) => b.total - a.total)
+  }
+  const summary = summarizeBoardItems(items, isToday)
+  const breakdown = {
+    companies: groupItems((i) => i.companyId, (first) => ({ id: first.companyId, name: first.company })) as ({ id: number; name: string } & typeof summary)[],
+    plants: groupItems((i) => i.plantId, (first) => ({ id: first.plantId, companyId: first.companyId, companyName: first.company, name: first.plant })) as ({ id: number; companyId: number; companyName: string; name: string } & typeof summary)[],
+    departments: groupItems((i) => i.departmentId ?? -1, (first) => ({ id: first.departmentId, name: first.department ?? 'No department' })) as ({ id: number | null; name: string } & typeof summary)[],
+  }
+  const filteredItems = state ? items.filter((i) => matchesBoardState(i, state, isToday)) : items
   return {
     date,
     isToday,
-    items: pageOf(items, page, pageSize),
-    total: items.length,
-    summary: {
-      total: items.length,
-      in: count((i) => i.punchCount > 0 && i.planned === 'WORK'),
-      late: count((i) => i.lateMinutes > 0),
-      notIn: count((i) => i.state === 'NOT_IN'),
-      absent: count((i) => i.state === 'ABSENT'),
-      off: count((i) => i.state === 'WEEKLY_OFF' || i.state === 'HOLIDAY'),
-      // on leave / on duty for a half or the whole day (2026-11-22)
-      leave: count((i) => i.firstHalf === 'LEAVE' || i.secondHalf === 'LEAVE' || (!i.status && i.covers.some((c) => c.status === 'LEAVE'))),
-      onDuty: count((i) => i.firstHalf === 'ON_DUTY' || i.secondHalf === 'ON_DUTY' || (!i.status && i.covers.some((c) => c.status === 'ON_DUTY'))),
-    },
+    items: pageOf(filteredItems, page, pageSize),
+    total: filteredItems.length,
+    summary,
+    breakdown,
+    options: optionsOf(scopedPeople ?? people),
   }
 }
 
@@ -1048,7 +1363,10 @@ export async function getBoard(viewer: CurrentUser, { date, page, pageSize, ...f
 // (one page of the people when `page` / `pageSize` are given - only their days are worked out; `total`: everyone)
 export async function getMuster(viewer: CurrentUser, { year, month, page, pageSize, ...filter }: z.infer<typeof musterInput>) {
   const { from, to, locked } = await monthRange(year, month)
-  const everyone = await peopleInScope(viewer, filter, from, to)
+  const [everyone, scopedPeople] = await Promise.all([
+    peopleInScope(viewer, filter, from, to),
+    hasOrgFilter(filter) ? peopleInScope(viewer, { scope: filter.scope }, from, to) : Promise.resolve(null),
+  ])
   const people = pageOf(everyone, page, pageSize)
   const ids = people.map((p) => p.id)
   const [rows, corrections, plans, covers] = await Promise.all([
@@ -1060,6 +1378,7 @@ export async function getMuster(viewer: CurrentUser, { year, month, page, pageSi
   const rowOf = new Map(rows.map((r) => [`${r.employeeId}:${dayKey(r.date)}`, r]))
   const correctionOf = new Map(corrections.map((c) => [`${c.employeeId}:${dayKey(c.date)}`, c]))
   const days = eachDay(from, to)
+  const now = today()
   return {
     year,
     month,
@@ -1068,6 +1387,7 @@ export async function getMuster(viewer: CurrentUser, { year, month, page, pageSi
     locked,
     days,
     total: everyone.length,
+    options: optionsOf(scopedPeople ?? everyone),
     rows: people.map((person) => {
       const views = days.map((day) => {
         const key = `${person.id}:${dayKey(day)}`
@@ -1078,17 +1398,20 @@ export async function getMuster(viewer: CurrentUser, { year, month, page, pageSi
         name: person.name,
         salesClassification: employeesSchemas.SALES_CLASSIFICATION_LABEL[person.salesClassification ?? 'NONE'],
         company: person.company.code,
+        plant: person.plant.name,
         department: person.department?.name ?? null,
         // one code per day: P, A, MP, WO, H, OD, a leave type's code (CL) - or the two halves when they differ ("P/WO" a
         // Saturday, "P/A" a half day, "CL/P"); '' = not worked out yet / not employed (a day to come on leave / duty shows
-        // it). `first` / `second`: each half's code
+        // it). `unsettled` marks past employed working days with no computed result or leave/OD cover.
         cells: views.map((v) => {
           const shown = v.employed && v.firstHalf && v.secondHalf
           const codeOf = (status: DayStatus, half: Half) => (status === 'LEAVE' ? (v.covers.find((c) => c.half === half && c.status === 'LEAVE')?.code ?? 'L') : STATUS_CODE[status])
           const ahead = (half: Half) => v.covers.find((c) => c.half === half && c.status !== 'PRESENT')?.code ?? ''
           const first = shown ? codeOf(v.firstHalf!, 'FIRST') : ahead('FIRST')
           const second = shown ? codeOf(v.secondHalf!, 'SECOND') : ahead('SECOND')
-          return { code: first === second ? first : `${first}/${second}`, first, second, late: v.lateMinutes > 0, corrected: !!v.correction }
+          const code = first === second ? first : `${first}/${second}`
+          const unsettled = v.employed && !shown && !code && v.date < now && v.planned === 'WORK'
+          return { code, first, second, late: v.lateMinutes > 0, corrected: !!v.correction, unsettled }
         }),
         totals: totalsOf(views.filter((v) => v.employed)),
       }
@@ -1127,7 +1450,7 @@ export async function exportMuster(viewer: CurrentUser, input: z.infer<typeof ex
         salesClassification: r.salesClassification,
         company: r.company,
         department: r.department,
-        ...Object.fromEntries(r.cells.map((c, i) => [`d${i}`, c.code + (c.late ? '*' : '')])),
+        ...Object.fromEntries(r.cells.map((c, i) => [`d${i}`, c.code ? c.code + (c.late ? '*' : '') : c.unsettled ? 'NS' : ''])),
         ...r.totals,
         hours: Math.round((r.totals.workedMinutes / 60) * 10) / 10,
       })),
@@ -1147,6 +1470,7 @@ export async function exportMuster(viewer: CurrentUser, input: z.infer<typeof ex
         { code: 'H', means: 'Holiday' },
         { code: 'OD', means: 'On duty (official work outside the office)' },
         { code: 'CL, SL, EL…', means: 'On leave - the leave type (L: a leave half whose type is not found)' },
+        { code: 'NS', means: 'Not settled yet (past working day without stored attendance)' },
         { code: '*', means: 'Late that day' },
       ],
     },
@@ -1166,6 +1490,7 @@ export async function getDayPunches(viewer: CurrentUser, { employeeCode, date }:
     [addDays(date, -1), date, addDays(date, 1)],
     plans.get(person.id)!,
     person.timezone,
+    new Map(punches.map(p => [p.punchedAt.getTime(), p.direction])),
   )
   const mine = new Set((byDay.get(dayKey(date)) ?? []).map((p) => p.getTime()))
   return punches.filter((p) => mine.has(p.punchedAt.getTime())).map((p) => ({ id: p.id, employeeCode: p.employeeCode, at: p.punchedAt, time: clockOf(p.punchedAt, person.timezone), timezone: person.timezone, device: p.device, direction: p.direction, source: p.source, uploadId: p.uploadId, uploadFile: p.upload?.fileName ?? null, storedAt: p.createdAt }))
@@ -1184,9 +1509,14 @@ export async function correctDay({ employeeCode, date, firstHalf, secondHalf, re
   assertAttendanceEdit(viewer, anyDay)
   const [person] = await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, ids: [id], from: date, to: date })
   if (!person) throw new ORPCError('BAD_REQUEST', { message: `${employeeCode} was not employed on that day` })
-  const saved = await daysRepository.upsertCorrection({ employeeId: id, date, firstHalf, secondHalf, reason }, actorId)
-  // both halves back to the punches: no correction is left
-  if (saved.firstHalf === null && saved.secondHalf === null) await daysRepository.deleteCorrection(id, date)
+  await prisma.$transaction(async tx => {
+    await locksRepository.holdState(tx)
+    await daysRepository.lockEmployees([id], tx)
+    await assertOpenDays([date], await loadLockState(tx))
+    const saved = await daysRepository.upsertCorrection({ employeeId: id, date, firstHalf, secondHalf, reason }, actorId, tx)
+    // both halves back to the punches: no correction is left
+    if (saved.firstHalf === null && saved.secondHalf === null) await daysRepository.deleteCorrection(id, date, tx)
+  })
   await recompute([id], date, date)
   return { corrected: true }
 }
@@ -1198,8 +1528,13 @@ export async function removeCorrection({ employeeCode, date }: z.infer<typeof re
   if (!person) throw new ORPCError('NOT_FOUND', { message: `No employee found with code ${employeeCode}` })
   assertAttendanceEdit(viewer, person)
   await assertOpenDays([date])
-  const removed = await daysRepository.deleteCorrection(id, date)
-  if (!removed.count) throw new ORPCError('NOT_FOUND', { message: 'That day has no correction' })
+  await prisma.$transaction(async tx => {
+    await locksRepository.holdState(tx)
+    await daysRepository.lockEmployees([id], tx)
+    await assertOpenDays([date], await loadLockState(tx))
+    const removed = await daysRepository.deleteCorrection(id, date, tx)
+    if (!removed.count) throw new ORPCError('NOT_FOUND', { message: 'That day has no correction' })
+  })
   await recompute([id], date, date)
   return { removed: true }
 }
@@ -1221,12 +1556,12 @@ export async function exportBoard(viewer: CurrentUser, input: z.infer<typeof exp
   return reportFile([reportSheet('Day board', data.items, [
     { header: 'Employee code', value: r => r.employeeCode, text: true }, { header: 'Employee', value: r => r.name, width: 30 },
     { header: 'Sales classification (current)', value: r => r.salesClassification, width: 26 },
-    { header: 'Company', value: r => r.company }, { header: 'Department', value: r => r.department, width: 25 },
+    { header: 'Company', value: r => r.company }, { header: 'Plant', value: r => r.plant, width: 22 }, { header: 'Department', value: r => r.department, width: 25 },
     { header: 'Status', value: r => r.state }, { header: 'Shift', value: r => r.shift?.code },
     { header: 'First in', value: r => r.inAt }, { header: 'Last out', value: r => r.outAt },
     { header: 'Worked minutes', value: r => r.workedMinutes }, { header: 'Late minutes', value: r => r.lateMinutes },
     { header: 'Correction reason', value: r => r.correction?.reason, width: 40 },
-  ])], { title: 'Attendance day board', preparedBy: `${viewer.name} (${viewer.employeeCode})`, coverage: 'The selected date, current Sales classification and people filters, inside the same attendance scope as the board.', filters: [{ label: 'Date', value: input.date.toISOString().slice(0, 10) }, { label: 'View', value: input.scope }, { label: 'Sales classification (current)', value: input.salesGroup ? employeesSchemas.SALES_CLASSIFICATION_LABEL[input.salesGroup] : 'All employees' }, { label: 'Search', value: input.search ?? 'None' }] }, `attendance-board-${input.date.toISOString().slice(0, 10)}`)
+  ])], { title: 'Attendance day board', preparedBy: `${viewer.name} (${viewer.employeeCode})`, coverage: 'The selected date, current Sales classification, placement and status filters, inside the same attendance scope as the board.', filters: [{ label: 'Date', value: input.date.toISOString().slice(0, 10) }, { label: 'View', value: input.scope }, { label: 'Status filter', value: input.state ?? 'All statuses' }, { label: 'Sales classification (current)', value: input.salesGroup ? employeesSchemas.SALES_CLASSIFICATION_LABEL[input.salesGroup] : 'All employees' }, { label: 'Search', value: input.search ?? 'None' }] }, `attendance-board-${input.date.toISOString().slice(0, 10)}`)
 }
 
 // Internal overtime facts: real punch calculation and the same planned shift span used by attendance.

@@ -19,12 +19,39 @@ async function queryFor(viewer: CurrentUser, filter: z.infer<typeof reportFilter
   const people = await daysService.peopleInScope(viewer, { scope: filter.scope }, filter.from, filter.to)
   return {
     query: { scope: filter.scope === 'ALL' ? scopeOf(viewer, 'ATTENDANCE', 'READ') : SYSTEM_SCOPE, employeeIds: people.map(p => p.id), filter },
+    peopleById: new Map(people.map(p => [p.id, p])),
     options: {
-      companies: [...new Map(people.map(p => [p.companyId, { id: p.companyId, name: p.company.code }])).values()],
-      plants: [...new Map(people.map(p => [p.plantId, { id: p.plantId, companyId: p.companyId, name: p.plant.name }])).values()],
-      departments: [...new Map(people.filter(p => p.departmentId !== null).map(p => [p.departmentId!, { id: p.departmentId!, name: p.department?.name ?? 'Department' }])).values()],
+      companies: [...new Map(people.map(p => [p.companyId, { id: p.companyId, name: p.company.code }])).values()].sort((a, b) => a.name.localeCompare(b.name)),
+      plants: [...new Map(people.map(p => [p.plantId, { id: p.plantId, companyId: p.companyId, name: p.plant.name }])).values()].sort((a, b) => a.name.localeCompare(b.name)),
+      departments: [...new Map(people.filter(p => p.departmentId !== null).map(p => [p.departmentId!, { id: p.departmentId!, name: p.department?.name ?? 'Department' }])).values()].sort((a, b) => a.name.localeCompare(b.name)),
     },
   }
+}
+
+type ReportPerson = Awaited<ReturnType<typeof daysService.peopleInScope>>[number]
+type GroupBucket = { id: number | null; name: string; companyId?: number; companyName?: string; days: number; people: number; workedMinutes: number; lateMinutes: number; earlyMinutes: number }
+
+function aggregateBuckets<K extends string | number>(
+  groups: Awaited<ReturnType<typeof reportsRepository.peopleTotals>>,
+  peopleById: Map<number, ReportPerson>,
+  keyOf: (p: ReportPerson) => K | null,
+  seed: (p: ReportPerson) => Omit<GroupBucket, 'days' | 'people' | 'workedMinutes' | 'lateMinutes' | 'earlyMinutes'>,
+) {
+  const buckets = new Map<K, GroupBucket>()
+  for (const g of groups) {
+    const person = peopleById.get(g.employeeId)
+    if (!person) continue
+    const key = keyOf(person)
+    if (key === null) continue
+    const row = buckets.get(key) ?? { ...seed(person), days: 0, people: 0, workedMinutes: 0, lateMinutes: 0, earlyMinutes: 0 }
+    row.days += g._count._all
+    row.people += 1
+    row.workedMinutes += g._sum.workedMinutes ?? 0
+    row.lateMinutes += g._sum.lateMinutes ?? 0
+    row.earlyMinutes += g._sum.earlyMinutes ?? 0
+    buckets.set(key, row)
+  }
+  return [...buckets.values()].sort((a, b) => b.days - a.days || a.name.localeCompare(b.name))
 }
 
 type StoredRow = Awaited<ReturnType<typeof reportsRepository.list>>[number]
@@ -41,7 +68,7 @@ function toRows(rows: StoredRow[], groups: Awaited<ReturnType<typeof reportsRepo
 }
 
 async function read(viewer: CurrentUser, input: z.infer<typeof reportInput>, exporting: boolean) {
-  const { query, options } = await queryFor(viewer, input)
+  const { query, peopleById, options } = await queryFor(viewer, input)
   const result = await prisma.$transaction(async tx => {
     const total = await reportsRepository.count(query, tx)
     if (exporting && total > MAX_EXPORT) throw new ORPCError('BAD_REQUEST', { message: 'More than 20,000 attendance days match. Narrow the dates or filters and export again.' })
@@ -49,6 +76,7 @@ async function read(viewer: CurrentUser, input: z.infer<typeof reportInput>, exp
     const rows = await reportsRepository.list(query, { skip: exporting ? 0 : (page - 1) * input.pageSize, take: exporting ? MAX_EXPORT : input.pageSize }, tx)
     const sums = await reportsRepository.totals(query, tx)
     const groups = await reportsRepository.peopleTotals(query, tx)
+    const statuses = await reportsRepository.statusCounts(query, tx)
     const late = await reportsRepository.exceptionCount(query, 'LATE', tx)
     const early = await reportsRepository.exceptionCount(query, 'EARLY', tx)
     const absent = await reportsRepository.exceptionCount(query, 'ABSENT', tx)
@@ -58,6 +86,12 @@ async function read(viewer: CurrentUser, input: z.infer<typeof reportInput>, exp
       summary: { days: total, people: groups.length, workedMinutes: sums._sum.workedMinutes ?? 0,
         punches: sums._sum.punchCount ?? 0, lateMinutes: sums._sum.lateMinutes ?? 0, earlyMinutes: sums._sum.earlyMinutes ?? 0,
         late, early, absent, missedPunch },
+      breakdown: {
+        statuses: statuses.map(s => ({ status: s.status, count: s._count._all })),
+        companies: aggregateBuckets(groups, peopleById, p => p.companyId, p => ({ id: p.companyId, name: p.company.code })),
+        plants: aggregateBuckets(groups, peopleById, p => p.plantId, p => ({ id: p.plantId, companyId: p.companyId, companyName: p.company.code, name: p.plant.name })),
+        departments: aggregateBuckets(groups, peopleById, p => p.departmentId ?? -1, p => ({ id: p.departmentId, name: p.department?.name ?? 'No department' })),
+      },
     }
   }, { isolationLevel: 'RepeatableRead' })
   return { ...result, options }

@@ -12,7 +12,21 @@ export const employeeMonthInput = monthSchema.extend({ employeeCode: employeeCod
 // without them, everyone (the home pages' boards). The exports always take everyone.
 const pageShape = { page: z.number().int().min(1).optional(), pageSize: z.number().int().min(1).max(200).optional() }
 
-export const exportBoardInput = peopleFilterSchema.extend({ date: z.date() })
+export const boardStateFilterSchema = z.enum([
+  'IN',
+  'AT_WORK',
+  'LATE',
+  'NOT_IN',
+  'ABSENT',
+  'MISSED_PUNCH',
+  'HALF_DAY',
+  'LEAVE',
+  'ON_DUTY',
+  'OFF',
+  'CORRECTED',
+])
+
+export const exportBoardInput = peopleFilterSchema.extend({ date: z.date(), state: boardStateFilterSchema.optional() })
 export const boardInput = exportBoardInput.extend(pageShape)
 
 export const exportMusterInput = peopleFilterSchema.extend(monthSchema.shape)

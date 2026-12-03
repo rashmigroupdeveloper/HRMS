@@ -68,41 +68,40 @@ export async function getChecklist(viewer: CurrentUser, { year, month }: z.infer
 // Locks a month that is over: its days are worked out once more for everyone, then nothing in it changes
 export async function lockMonth(viewer: CurrentUser, { year, month }: z.infer<typeof monthLockInput>) {
   assertGroupWide(viewer, 'ATTENDANCE_SETUP', WHAT)
-  const startDay = await locksRepository.findCycleStartDay()
-  const { from, to } = rangeOf(year, month, startDay)
-  if (to >= today()) throw new ORPCError('BAD_REQUEST', { message: `${daysService.monthName(year, month)} is not over yet (it ends on ${to.toISOString().slice(0, 10)})` })
-  if (await locksRepository.findOpenLock(year, month)) throw new ORPCError('CONFLICT', { message: `${daysService.monthName(year, month)} is already locked` })
-  // everyone employed in the month - the whole group (the lock is for every company)
-  const people = await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, from, to })
-  await daysService.recompute(
-    people.map((p) => p.id),
-    from,
-    to,
-  )
-  // checked again while holding the month: two locks at once (a double click, two HR people) make one lock - before
-  // (2026-11-23) both were saved and one "unlock" left the month locked
-  await prisma.$transaction(async (tx) => {
-    await locksRepository.holdMonth(year, month, tx)
+  await prisma.$transaction(async tx => {
+    await locksRepository.holdState(tx, true)
+    const startDay = await locksRepository.findCycleStartDay(tx)
+    const { from, to } = rangeOf(year, month, startDay)
+    if (to >= today()) throw new ORPCError('BAD_REQUEST', { message: `${daysService.monthName(year, month)} is not over yet (it ends on ${to.toISOString().slice(0, 10)})` })
     if (await locksRepository.findOpenLock(year, month, tx)) throw new ORPCError('CONFLICT', { message: `${daysService.monthName(year, month)} is already locked` })
+    // All final day rows and the lock commit together. Concurrent calculations/corrections wait at the state gate.
+    const people = await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, from, to }, tx)
+    await daysService.recompute(people.map(p => p.id), from, to, { db: tx })
     await locksRepository.createLock({ year, month, lockedAt: new Date(), lockedById: viewer.employeeId }, viewer.employeeId, tx)
-  })
+  }, { timeout: 120_000 })
   return getChecklist(viewer, { year, month })
 }
 
 // Opens a locked month again, with the reason (it can be locked again after the fix)
 export async function unlockMonth(viewer: CurrentUser, { year, month, reason }: z.infer<typeof unlockMonthInput>) {
   assertGroupWide(viewer, 'ATTENDANCE_SETUP', WHAT)
-  const open = await locksRepository.findOpenLock(year, month)
-  if (!open) throw new ORPCError('NOT_FOUND', { message: `${daysService.monthName(year, month)} is not locked` })
-  await locksRepository.unlock(open.id, { unlockedAt: new Date(), unlockedById: viewer.employeeId, unlockReason: reason }, viewer.employeeId)
+  await prisma.$transaction(async tx => {
+    await locksRepository.holdState(tx, true)
+    const open = await locksRepository.findOpenLock(year, month, tx)
+    if (!open) throw new ORPCError('NOT_FOUND', { message: `${daysService.monthName(year, month)} is not locked` })
+    await locksRepository.unlock(open.id, { unlockedAt: new Date(), unlockedById: viewer.employeeId, unlockReason: reason }, viewer.employeeId, tx)
+  })
   return getChecklist(viewer, { year, month })
 }
 
 // The day an attendance month starts - not while a month is locked (its days would move)
 export async function setCycleStart(viewer: CurrentUser, { cycleStartDay }: z.infer<typeof cycleStartInput>) {
   assertGroupWide(viewer, 'ATTENDANCE_SETUP', 'The attendance month')
-  if (await locksRepository.countOpenLocks()) throw new ORPCError('CONFLICT', { message: 'Open the locked months again first - changing the start day moves their days' })
-  return prisma.$transaction((tx) => locksRepository.setCycleStartDay(cycleStartDay, viewer.employeeId, tx))
+  return prisma.$transaction(async tx => {
+    await locksRepository.holdState(tx, true)
+    if (await locksRepository.countOpenLocks(tx)) throw new ORPCError('CONFLICT', { message: 'Open the locked months again first - changing the start day moves their days' })
+    return locksRepository.setCycleStartDay(cycleStartDay, viewer.employeeId, tx)
+  })
 }
 
 // Whether every day of from..to lies in a locked attendance month, and when the latest of those locks was made - a pay

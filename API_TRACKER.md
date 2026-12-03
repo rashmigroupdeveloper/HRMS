@@ -99,19 +99,6 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 | # | API | Access | What it does |
 |---|---|---|---|
-| `canteen.setup` | Canteen View | Companies, department/component pickers, dated policy versions, configuration and original-download capabilities. |
-| `canteen.savePolicy` | Canteen Edit | New immutable policy version. |
-| `canteen.list` | Canteen View | 50 booking rows per page; matching count, period cost/discount/charge totals and department summaries. |
-| `canteen.export` | Canteen View | Excel of every matching booking (up to50000). |
-| `canteen.previewImport` | Canteen Edit | Counts, first100 masked issues, period and reviewToken. |
-| `canteen.importFile` | Canteen Edit | Retained import id and added count. |
-| `canteen.exportImportReview` | Canteen Edit | Excel review of every source row. |
-| `canteen.importHistory` | Canteen View | Most recent50 retained upload metadata rows. |
-| `canteen.downloadOriginal` | Canteen View | Retained original XLSX file. |
-| `canteen.correctPrice` | Canteen Edit | Booking id. |
-| `canteen.previewRelease` | Canteen Edit | Count, known actual basis total, employee charge total, first50 items and reviewToken. |
-| `canteen.release` | Canteen Edit | Released count. |
-| `canteen.voidCharge` | Canteen Edit | voided:true. |
 | 1 | `health.check` | Public | Is the API up and can it reach the database |
 | 2 | `accounts.login` | Public | Log in with employee code + password |
 | 3 | `accounts.logout` | Logged in | Log out (end this session) |
@@ -593,6 +580,19 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 475 | `loans.writeOff` | Payroll: Edit covering whole company (never one's own) | Ask to write off what is still owed - goes for approval |
 | 476 | `loans.bringOver` | Payroll: Edit covering whole company (never one's own) | Bring over a loan running in SAP / greytHR |
 | 477 | `loans.forApproval` | Own, Payroll: View covering whole company, or an approver | The loan of an approval request (the Approvals page) |
+| 481 | `canteen.setup` | Canteen View | Companies, department/component pickers, dated policy versions, configuration and original-download capabilities. |
+| 482 | `canteen.savePolicy` | Canteen Edit | New immutable policy version. |
+| 483 | `canteen.list` | Canteen View | 50 booking rows per page; matching count, first 2,000 release-eligible IDs and total ready count across all matching pages, period cost/discount/charge totals and department summaries. |
+| 484 | `canteen.export` | Canteen View | Excel of every matching booking (up to50000). |
+| 485 | `canteen.previewImport` | Canteen Edit | Counts, first100 masked issues, period and reviewToken. |
+| 486 | `canteen.importFile` | Canteen Edit | Retained import id and added count. |
+| 487 | `canteen.exportImportReview` | Canteen Edit | Excel review of every source row. |
+| 488 | `canteen.importHistory` | Canteen View | Most recent50 retained upload metadata rows. |
+| 489 | `canteen.downloadOriginal` | Canteen View | Retained original XLSX file. |
+| 490 | `canteen.correctPrice` | Canteen Edit | Booking id. |
+| 491 | `canteen.previewRelease` | Canteen Edit | Count, known actual basis total, employee charge total, first50 items and reviewToken. |
+| 492 | `canteen.release` | Canteen Edit | Released count. |
+| 493 | `canteen.voidCharge` | Canteen Edit | voided:true. |
 
 ---
 
@@ -3061,7 +3061,7 @@ the text it starts on the next page. Layout: `backend/src/core/pdf/letter-pdf.ts
   signature }, ready, isActive, updatedAt, updatedBy, placeholders: [{ name, label, optional? }], blocks: [{ name,
   label, example }] }]` (without the letter), by kind and name. `images` says which letterhead images the template has
   (booleans), `imageIds` which ones (`null` = none; show one with `letterTemplates.image`); `ready` = footer and signature plus a custom header or the owner company logo (offers
-  can be sent with it) - always true for a `PAYSLIP` template, which needs no letterhead (payroll stage 6, 2026-11-27).
+  can be sent with it) - always true for a `PAYSLIP` template, which needs no letterhead (payroll stage 6, 2026-11-27). This flag describes letterhead readiness; payslip preview/release separately require an Earnings and deductions block and Net pay field.
   `example` is, for a table block (`ctc_table`; a payslip's `employee_details`, `pay_table`, `leave_table`), the example table the preview PDF prints -
   `{ kind: 'table', widths: (points | '*')[], rows: [[{ text, bold?, align?, colSpan?, shaded? }]] }` - so the editor
   can show it on the page; `null` for other blocks.
@@ -3438,9 +3438,11 @@ before the start to 8h after the end - a night shift's morning punch is the nigh
 ends within an hour of the next one's start (a night shift then a morning one), the punches around that moment are split at
 their biggest gap - the earlier close the first shift, the later open the next (2026-11-23); a working day with no punch
 = absent, one punch = missed punch (punches within 5 minutes of the first are the same tap - 2026-11-23). New direction-bearing evidence needs a complete alternating In/Out sequence; unknown/mixed/incomplete sequences are missed punches for review (2026-12-03). Timestamp-only history retains first -> last calculation. A complete pair uses first in -> last out minus the unpaid break: full day = present, half day =
-half day, less = absent; late = in after start + grace, early = out before end - grace. Worked out when punches arrive,
-when a default shift / roster / holiday changes and every night at 02:00 for yesterday (worker job
-`attendance.closeYesterday`). HR's correction wins (`days.correct`). Changing a published day: the employee asks, the
+half day, less = absent; late = in after start + grace, early = out before end - grace. Worked out when punches arrive
+(expanding to active staff in the uploaded plant(s) within the uploader's Edit access), when a default shift / roster /
+holiday changes, when employees join / are imported / change joining date or enter Final Settlement (across open unlocked cycles
+from `dateOfJoining`), every night at 04:00 IST for yesterday and any missed open days (`attendance.closeYesterday`), and
+every 2 hours for intraday open-day refreshes without marking today or pre-04:00 yesterday absent (`attendance.refreshOpenDays`). HR's correction wins (`days.correct`). Changing a published day: the employee asks, the
 manager then HR approve (`shiftChanges.*`). Access: one's own always; a manager their whole reporting tree; Attendance:
 View everyone's; Attendance: Edit the setup, corrections and HR's approval. Overtime, late penalties and closing the month
 come with payroll; leave and on-duty / missed-punch requests with their modules.
@@ -3475,18 +3477,18 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 ### `attendance.days.board`
 - **HTTP:** `POST /api/rpc/attendance/days/board` · **Code:** `backend/src/modules/attendance/days/`
 - **Access:** TEAM: any logged-in employee (their reporting tree - empty without one); DEPARTMENT (2026-11-18): any logged-in employee (the employees whose HOD they are - empty when they are no HOD); ALL: Attendance: View.
-- **Scope:** DIRECT (2026-11-27, the self-service home): only the people who report to the caller directly (the relationship, like TEAM); TEAM: the caller's reporting tree; DEPARTMENT: the employees of the places the caller heads as HOD (relationships, not data-access rows); ALL: only employees inside the caller's Attendance View data access.
-- **Input:** `scope` `DIRECT` (only direct reports), `TEAM` (default - the viewer's reporting tree, every level), `DEPARTMENT` (the employees whose HOD the viewer is) or `ALL` (Attendance: View), `salesGroup?` (`SALES` | `NON_SALES` | `NONE`), `companyIds?`, `workLocationIds?`, `departmentIds?`, `search?` (code or name), `date`, `page?` (from 1) + `pageSize?` (1-200) - both given: one page of the people, sorted by employee code (2026-11-27 - Team attendance pages 50 at a time); without them everyone (the home pages)
-- **Returns:** `{ date, isToday, total (everyone in the scope and filters), items: [{ employeeCode, name, salesClassification, company, department, designation, state, ...day (as `myMonth`, with its halves and covers) }], summary { total, in, late, notIn, absent, off, leave, onDuty } }` - the summary always counts everyone, `items` is the page - `state` the day's status, or `NOT_IN` today before the first punch (`LEAVE` / `ON_DUTY` when approved leave / on duty covers a day not worked out yet - 2026-11-22).
-- **What it does:** who is in / late / not in yet / absent / off on a day. A working day with no punch is "not in yet" today and on a day to come, absent only once it has passed (2026-11-23: a day to come showed everyone absent).
+- **Scope:** DIRECT (2026-11-27, the self-service home): only the people who report to the caller directly (the relationship, like TEAM); TEAM: the caller's reporting tree; DEPARTMENT: the employees of the places the caller heads as HOD (relationships, not data-access rows); ALL: only employees inside the caller's Attendance View data access. Options and breakdowns use the exact same scope and never expose outside-range org units.
+- **Input:** `scope` `DIRECT` (only direct reports), `TEAM` (default - the viewer's reporting tree, every level), `DEPARTMENT` (the employees whose HOD the viewer is) or `ALL` (Attendance: View), `salesGroup?` (`SALES` | `NON_SALES` | `NONE`), `companyIds?`, `plantIds?`, `workLocationIds?`, `departmentIds?`, `search?` (code or name), `state?` (`IN` | `AT_WORK` | `LATE` | `NOT_IN` | `ABSENT` | `MISSED_PUNCH` | `HALF_DAY` | `LEAVE` | `ON_DUTY` | `OFF` | `CORRECTED`), `date`, `page?` (from 1) + `pageSize?` (1-200) - both given: one page of the people matching `state`, sorted by employee code (2026-11-27 - Team attendance pages 50 at a time); without them everyone (the home pages)
+- **Returns:** `{ date, isToday, total (everyone matching `state` if given, else org/search filters), items: [{ employeeCode, name, salesClassification, companyId, company, plantId, plant, departmentId, department, designation, shiftWindow, state, ...day (as `myMonth`, with its halves and covers) }], summary { total, in, atWork, late, notIn, absent, missedPunch, halfDay, off, leave, onDuty, corrected }, breakdown { companies, plants, departments }, options { companies, plants, departments } }` - `summary` and `breakdown` always count everyone matching the org/search filters before `state` filtering and paging; `items` is the page - `state` the day's status, or `NOT_IN` today before the first punch (`LEAVE` / `ON_DUTY` when approved leave / on duty covers a day not worked out yet - 2026-11-22).
+- **What it does:** who is in / at work / late / not in yet / absent / missed punch / off on a day, with per-company, plant and department attendance counts. A working day with no punch is "not in yet" today and on a day to come, absent only once it has passed (2026-11-23: a day to come showed everyone absent).
 - **Errors:** `400` · `403`.
 
 ### `attendance.days.muster`
 - **HTTP:** `POST /api/rpc/attendance/days/muster` · **Code:** `backend/src/modules/attendance/days/`
 - **Access:** as `board`.
 - **Scope:** DIRECT (2026-11-27, the self-service home): only the people who report to the caller directly (the relationship, like TEAM); TEAM: the caller's reporting tree; DEPARTMENT: the employees of the places the caller heads as HOD (relationships, not data-access rows); ALL: only employees inside the caller's Attendance View data access.
-- **Input:** `scope` `DIRECT` (only direct reports), `TEAM` (default - the viewer's reporting tree, every level), `DEPARTMENT` (the employees whose HOD the viewer is) or `ALL` (Attendance: View), `salesGroup?` (`SALES` | `NON_SALES` | `NONE`), `companyIds?`, `workLocationIds?`, `departmentIds?`, `search?` (code or name), `year`, `month`, `page?` + `pageSize?` (1-200) - both given: one page of the people by employee code, only their days worked out (2026-11-27); without them everyone
-- **Returns:** `{ year, month, from, to, locked, days: Date[], total (everyone in the scope and filters), rows: [{ employeeCode, name, salesClassification, company, department, cells: [{ code, first, second, late, corrected }], totals }] }` - the attendance month (as `myMonth`) - `code` P / A / MP / WO / H / OD / a leave type's code (CL, SL... - 2026-11-22), or the two halves when they differ (2026-11-22): `P/WO` a Saturday half day, `P/A` a half day worked, `CL/P`; a day to come shows its approved leave / on duty; `first` / `second` each half's code; '' = not worked out yet / not employed; totals in halves (as `myMonth`).
+- **Input:** `scope` `DIRECT` (only direct reports), `TEAM` (default - the viewer's reporting tree, every level), `DEPARTMENT` (the employees whose HOD the viewer is) or `ALL` (Attendance: View), `salesGroup?` (`SALES` | `NON_SALES` | `NONE`), `companyIds?`, `plantIds?`, `workLocationIds?`, `departmentIds?`, `search?` (code or name), `year`, `month`, `page?` + `pageSize?` (1-200) - both given: one page of the people by employee code, only their days worked out (2026-11-27); without them everyone
+- **Returns:** `{ year, month, from, to, locked, days: Date[], total (everyone in the scope and filters), options { companies, plants, departments }, rows: [{ employeeCode, name, salesClassification, company, plant, department, cells: [{ code, first, second, late, corrected, unsettled }], totals }] }` - the attendance month (as `myMonth`) - `code` P / A / MP / WO / H / OD / a leave type's code (CL, SL... - 2026-11-22), or the two halves when they differ (2026-11-22): `P/WO` a Saturday half day, `P/A` a half day worked, `CL/P`; a day to come shows its approved leave / on duty; `first` / `second` each half's code; '' = not worked out yet / not employed; `unsettled` = `true` when a past employed working day has no computed result or leave/OD cover (shown as `NS` in Muster); totals in halves (as `myMonth`).
 - **What it does:** the monthly muster: everyone in the scope x every day.
 - **Errors:** `400` · `403`.
 
@@ -3494,8 +3496,8 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **HTTP:** `POST /api/rpc/attendance/days/exportMuster` · **Code:** `backend/src/modules/attendance/days/`
 - **Access:** as `board`.
 - **Scope:** DIRECT (2026-11-27, the self-service home): only the people who report to the caller directly (the relationship, like TEAM); TEAM: the caller's reporting tree; DEPARTMENT: the employees of the places the caller heads as HOD (relationships, not data-access rows); ALL: only employees inside the caller's Attendance View data access.
-- **Input:** as `muster`, without `page` / `pageSize` (always everyone).
-- **Returns:** a file `muster-YYYY-MM.xlsx` (code, name, current Sales classification, company, department, codes per day - two halves as `P/WO` -, `*` = late, totals in halves, and a sheet explaining the codes).
+- **Input:** as `muster` (including `plantIds?`), without `page` / `pageSize` (always everyone).
+- **Returns:** a file `muster-YYYY-MM.xlsx` (code, name, current Sales classification, company, department, codes per day - two halves as `P/WO`, `NS` for unsettled past working days -, `*` = late, totals in halves, and a sheet explaining the codes).
 - **What it does:** the muster as Excel.
 - **Errors:** `400` · `403`.
 
@@ -3508,6 +3510,7 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Input:** `{ employeeCode, date }`
 - **Returns:** `[{ id, employeeCode, at, time ("09:04"), timezone, device, direction (IN / OUT / UNKNOWN / null historical), source, uploadId, uploadFile, storedAt }]` (extended 2026-11-24). `employeeCode` is the stored machine code; source is UPLOAD / DEVICE; upload reference/file nullable, storedAt is database creation time, not proof of device receipt. Exact `at` timestamps and work-location time zone accompany the local clock. Only punches owned by this work date are returned, including night-shift exits; no new day is computed or stored.
 - **What it does:** the day's details.
+- **Shift hand-over (2026-12-03):** labelled Out taps, including near repeats, belong to the ending shift and subsequent In taps to the starting shift. Timestamp-only history retains the largest-gap hand-over rule; unknown/mixed evidence never uses that rule to invent a labelled sequence.
 - **Errors:** `400` · `403` · `404`.
 
 ### `attendance.days.correct`
@@ -3517,6 +3520,7 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Input:** `{ employeeCode, date (today or before), firstHalf?, secondHalf? (PRESENT | ABSENT | MISSED_PUNCH | WEEKLY_OFF | HOLIDAY | ON_DUTY, or null = back to the punches - at least one; never LEAVE: leave is taken only by an approved application, which debits the balance - 2026-11-22), reason (3-500) }`
 - **Returns:** `{ corrected: true }`.
 - **What it does:** HR sets one half or both with a reason (`attendance_corrections`, in the change history - 2026-11-22, was one status for the day); refused for a day of a locked attendance month (`409`); the day is worked out again - a set half wins over the punches, a half left out keeps its earlier correction or follows the punches (2026-11-23 - correcting one half wiped the other's); a half sent as `null` goes back to the punches (its correction removed; both null = no correction left).
+- **Concurrency (2026-12-03):** takes the shared period guard and employee attendance lock, then validates current month state and saves/removes the correction on that transaction. A month lock that wins first returns `409`; it never changes locked correction or saved attendance rows.
 - **Errors:** `400` neither half, a future day, not employed that day · `403` · `404` · `409` a locked attendance month.
 
 ### `attendance.days.removeCorrection`
@@ -3526,6 +3530,7 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Input:** `{ employeeCode, date }`
 - **Returns:** `{ removed: true }`.
 - **What it does:** takes HR's correction away; the day goes back to what the punches give.
+- **Concurrency (2026-12-03):** takes the shared period guard and employee attendance lock, then validates current month state and saves/removes the correction on that transaction. A month lock that wins first returns `409`; it never changes locked correction or saved attendance rows.
 - **Errors:** `403` · `404` no correction.
 
 ### `attendance.shifts.list`
@@ -3662,6 +3667,7 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Returns:** the checklist, `locked: true`.
 - **What it does:** works the month's days out once more for everyone employed in it, then locks it (`attendance_month_locks`): its days are not worked out again, and punches (left out of an upload), HR's corrections, roster days and shift changes (asked or approved) for its days are refused until it is opened again. Two locks of the same month at the
   same moment make one (checked and saved while the month is held - 2026-11-23).
+- **Concurrency (2026-12-03):** an exclusive attendance-period transaction guard covers the final workforce calculation and lock creation in one transaction. Failure rolls both back. In-flight calculations finish before the lock; later batches read lock state under the shared guard and cannot replace locked day rows, even when raw evidence/employment dates change. No unlock is implicit.
 - **Errors:** `400` the month is not over yet · `403` · `409` already locked.
 
 ### `attendance.locks.unlock`
@@ -3671,6 +3677,7 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Input:** `{ year, month, reason (3-500) }`
 - **Returns:** the checklist, `locked: false`.
 - **What it does:** opens a locked month again - who, when and why are kept on the lock; it can be locked again later.
+- **Concurrency (2026-12-03):** unlock validation and recording use the same exclusive period guard as locking/calculation. Only this explicit authorised action permits locked results to be recalculated.
 - **Errors:** `400` · `403` · `404` not locked.
 
 ### `attendance.locks.setCycleStart`
@@ -3680,6 +3687,7 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Input:** `{ cycleStartDay (1-28; 1 = the calendar month) }`
 - **Returns:** `{ cycleStartDay }`.
 - **What it does:** the day an attendance month starts (`attendance_settings`, seeded 26 for RML - "November" = 26 Oct - 25 Nov); the muster, the month views, the late count and the lock follow it. Payroll runs created afterwards pay the new cycle (2026-11-27); a run already created keeps the dates it captured. It does not yet check that the last and the next pay run meet without a gap or an overlap (BACKLOG item 31).
+- **Concurrency (2026-12-03):** the open-lock check and setting update run atomically under the exclusive period guard, so a concurrent month lock cannot be bypassed.
 - **Errors:** `400` · `403` · `409` a month is locked (its days would move).
 
 ### `attendance.holidays.list`
@@ -3833,6 +3841,7 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Input:** `{file: File (.xlsx / CSV / text), reviewToken?: 64-hex, page?:1..1000, search?:string≤100, onlyReview?:boolean}`; 1–10 MB, at most 50,000 rows and 62 days per file. Token is ignored for preview; page/search/onlyReview filter only the derived daily view.
 - **Returns:** counts `rowCount,ready,duplicates,skipped,conflicts,unknownDirections,unmatchedCodes,employees,deviceCount`; `from,to` (readable authorised candidate date strings or null), `directionColumn`, `reviewToken`, first 100 review notes including ready Unknown labels (`issues` with `issueCount`), first 20 ready rows (`sample`); `daily:{items,total,all,needsReview,page,pages}` (50 day summaries per page). Daily rows contain scoped employee name/code, work date, zone/shift, observed first labelled In/last labelled Out, next-day marker, worked minutes or null, complete/review state and reason, locked marker, punch count and first 100 evidence punches. Rows show source row, scoped employee code, local timestamp+zone, device, direction, result and explanation.
 - **What it does:** Read-only review; no upload or punch is saved. Recognition Logs headers Employee ID / Date / Time / Device Name / Attendance Type work directly. Blank direction becomes UNKNOWN; unrecognised values/numeric vendor codes are rejected. Strict date/time validation, quoted multiline CSV, unique headers. Exact code+instant+direction+device duplicates are skipped; conflicting evidence at one code+instant blocks every conflicting source row. Historical null-direction evidence is never overwritten. Unknown employee codes are blocked until corrected (no guessed time zone); old employee codes still resolve through employee-code history. Locked-period/future/invalid rows are blocked. Near-time taps remain evidence. Daily grouping reuses the attendance engine’s shift windows/night ownership and boundary calculation, combining eligible new rows with stored evidence without writes. Unclear, conflicting and out-of-window evidence is visible for review; worked hours are null until clear. Existing corrections/leave/pay are not simulated. Preview token binds the daily evidence as well as import row decisions.
+- **Shift hand-over (2026-12-03):** labelled Out taps, including near repeats, belong to the ending shift and subsequent In taps to the starting shift. Timestamp-only history retains the largest-gap hand-over rule; unknown/mixed evidence never uses that rule to invent a labelled sequence.
 - **Errors:** BAD_REQUEST unreadable/oversized/empty/ambiguous-header file; FORBIDDEN area; UNAUTHORIZED.
 
 ### `attendance.punches.exportReview`
@@ -3986,6 +3995,7 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
   again, days to come show it; weekly offs and holidays inside stay so; HR's correction still wins. Rules: at most 30 days
   back; a missed punch only for days already come; no day of a locked attendance month; employed on every day; at least
   one working half; no half already on leave or asked for (approved or waiting).
+- **Concurrency (2026-12-03):** validates employment, plans, current month lock and overlaps inside the creation transaction, after taking the period guard and the same employee reservation guard as leave. Concurrent overlapping requests accept only one; separate halves remain allowed. Resubmission uses the same guard, excludes only its own existing request, and checks the revised dates. Final approval rechecks the month lock transactionally and refuses a month locked meanwhile.
 - **Errors:** `400` too far back, a missed punch for a day to come, too long, not employed, only off days, half day over several days · `409` already leave / a request on a half, a locked month, the chain switched off.
 
 ### `attendance.regularizations.cancel`
@@ -4566,8 +4576,8 @@ leave year is the calendar year.
 - **HTTP:** `POST /api/rpc/attendance/days/exportBoard` · **Code:** `backend/src/modules/attendance/days/`
 - **Access:** Logged in; as board.
 - **Scope:** DIRECT (2026-11-27, the self-service home): only the people who report to the caller directly (the relationship, like TEAM); Identical to `attendance.days.board`: TEAM reporting relationship, DEPARTMENT HOD relationship, or ALL Attendance View data access.
-- **Input:** Same as `attendance.days.board` without `page` / `pageSize` (always everyone): date, scope DIRECT/TEAM/DEPARTMENT/ALL (default TEAM), optional salesGroup (`SALES` | `NON_SALES` | `NONE`), search, companyIds, workLocationIds, departmentIds.
-- **Returns:** Excel File with report data and Review notes. One row per authorized employee on the selected date, with code/name/current Sales classification/company/department, state, shift, in/out, worked/late minutes and correction reason.
+- **Input:** Same as `attendance.days.board` without `page` / `pageSize` (always everyone): date, scope DIRECT/TEAM/DEPARTMENT/ALL (default TEAM), optional salesGroup (`SALES` | `NON_SALES` | `NONE`), state, search, companyIds, plantIds, workLocationIds, departmentIds.
+- **Returns:** Excel File with report data and Review notes. One row per authorized employee matching filters on the selected date, with code/name/current Sales classification/company/plant/department, state, shift, in/out, worked/late minutes and correction reason.
 - **What it does:** generates a review/print workbook through the existing authorized service readers and shared report writer; exporting has no write or approval side effects.
 - **Errors:** `400 BAD_REQUEST` invalid input/range or documented export size limit; `401` no session; `403` insufficient access; `404` for an inaccessible employee where the underlying reader uses not-found semantics. Same additional reader errors as the corresponding list.
 
@@ -4678,7 +4688,7 @@ leave year is the calendar year.
 - **Access:** any logged-in employee, with the requested scope checked in the service.
 - **Scope:** DIRECT (2026-11-27, the self-service home): only the people who report to the caller directly (the relationship, like TEAM); TEAM = current reporting-tree ids; DEPARTMENT = current HOD employees; ALL requires Attendance View and that active role's company/plant/department DataScope. No relationship gives an empty list. Supplied company/plant/department/work-location ids and search only narrow this scope. Identical scope applies to rows, total, all summaries and employee-period totals. Picker options contain only scoped employees' current places within the employment/date range, before report filters; no private employee fields returned. No broad Reports permission.
 - **Input:** `{scope?: DIRECT|TEAM|DEPARTMENT|ALL (TEAM), salesGroup?: 'SALES'|'NON_SALES'|'NONE', from: Date, to: Date, mode?: DETAIL|EXCEPTIONS (DETAIL), companyIds?, plantIds?, departmentIds?, workLocationIds?, search?, status?, exception?: ANY|LATE|EARLY|ABSENT|MISSED_PUNCH (ANY), page?: number (1), pageSize?: number (25)}`. Dates required UTC-midnight calendar dates, years 2020–2100, inclusive ordered span at most 366 calendar days; independent of the attendance/payroll cycle. Id arrays positive integers, max 100 each. Search trimmed max 100; every word matches code/first/middle/last name. Status is a DayStatus. Exception applies only in EXCEPTIONS mode: late/early minutes >0, ABSENT/MISSED_PUNCH in either half; ANY matches their union. Other filters combine with AND. Page positive integer; size 1–100.
-- **Returns:** `{total,page,pageSize,items,summary,options}`. Rows: id, work date, employee code/name, current Sales classification, current company/plant/department, shift code/name, overall/punch-derived/half statuses, first/last punch instants, worked/late/early minutes, stored punch count, calculation note, employee matching-day/late/early totals for the same filtered period. Summary: matching days, distinct employees, worked/late/early minutes, stored punch count, late/early/absent/missed-punch day counts. Counts include either half, not fractional-day absence totals; categories can overlap. Options: authorized companies/plants/departments. Internal employee ids/contacts are not returned.
+- **Returns:** `{total,page,pageSize,items,summary,breakdown,options}`. Rows: id, work date, employee code/name, current Sales classification, current company/plant/department, shift code/name, overall/punch-derived/half statuses, first/last punch instants, worked/late/early minutes, stored punch count, calculation note, employee matching-day/late/early totals for the same filtered period. Summary: matching days, distinct employees, worked/late/early minutes, stored punch count, late/early/absent/missed-punch day counts. Breakdown: status counts and company/plant/department day/people/worked/late/early aggregations matching the active filters across every page. Counts include either half, not fractional-day absence totals; categories can overlap. Options: authorized companies/plants/departments. Internal employee ids/contacts are not returned.
 - **What it does:** read-only register of stored computed days; does not recompute or infer uncomputed/missing days as absent. Current placement/team membership governs visibility; historical placement is not claimed. Stable order date descending, employee code ascending, id ascending; pages above the end clamp to the last. Count/page/summaries share a repeatable-read transaction. UI `/attendance-reports`: scope, calendar dates, employee search, company/plant/department/status, detail/exception tabs, filter persistence in URL, compact summaries, pagination and existing days.punches drill-down. All-scoped company/group access works through ALL and the existing grants.
 - **Errors:** `400 BAD_REQUEST` invalid input/range; `401` no usable session; `403 FORBIDDEN` ALL without Attendance View. Outside-scope filters return no rows, not expanded access.
 
@@ -5351,13 +5361,9 @@ company transfer. The register can be downloaded before the run is final, marked
 - **Returns:** a PDF file `Payslip <Mon yyyy> <code> (preview).pdf` - nothing is stored.
 - **Does:** the payslip as it would be made with this active payslip template, from the run's own copy and lines, the
   days, the employee's records (designation on the period's last day, salary account and PAN in full, UAN, PF / ESIC
-  numbers) and their paid leave in the pay period (`leaveBalancesService.periodLeaveOf`).
-- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; BAD_REQUEST not an active payslip template; CONFLICT the run is not
+  numbers) and their paid leave in the pay period (`leaveBalancesService.periodLeaveOf`). Released canteen charges are ordinary saved deduction lines, using the configured component name and net employee amount after policy support.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; BAD_REQUEST not an active payslip template, not exactly one Earnings and deductions block, or missing Net pay field; CONFLICT the run is not
   final.
-- **Scope:** own record - the payslip must be the logged-in employee's, from a released run (anyone else's: NOT_FOUND).
-- **Input:** `{ id: positive int }` (the payslip); strict.
-- **Returns:** the stored PDF `Payslip <Mon yyyy> <code>.pdf`.
-- **Errors:** UNAUTHORIZED; NOT_FOUND.
 
 ### `payroll.plantReport.get`
 - **HTTP:** `POST /api/rpc/payroll/plantReport/get` · **Code:** `backend/src/modules/payroll/plant-report/`
@@ -6365,8 +6371,8 @@ Company document ownership (2026-12-01): offers, employee letters, probation and
 - **Returns:** `{ released: true }`.
 - **Does:** once, on a FINALISED run: records the template and who released them when (`PayrollRun.payslipTemplateId /
   payslipsReleasedAt / ById`). The job then makes, stores and e-mails each payslip within minutes (a template retired
-  after the release is still used for that run).
-- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; BAD_REQUEST not an active payslip template; CONFLICT not final, or
+  after the release is still used for that run). Before release, the selected layout must contain exactly one Earnings and deductions block and a Net pay field; stored PDFs and user template bodies are never automatically rewritten.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; BAD_REQUEST not an active payslip template or missing/duplicated required financial content; CONFLICT not final, or
   already released.
 - **Classification snapshots:** CONFLICT for any unverified run line; background rendering also refuses such lines. Stored PDFs and their downloads are unchanged.
 
@@ -6966,7 +6972,7 @@ Resignation/separation approval, clearance and post-clearance HR closure are dis
 - **Access:** Canteen View.
 - **Scope:** Active-role Canteen View at saved legal placement at consumption, intersected with date/company/department/search filters. Status filters rows; explicitly labelled period summaries precede the status filter.
 - **Input:** from:Date, to:Date (up to366days), companyId?:number, departmentId?:number, search?:string<=100, status:ALL|REVIEW|READY|RELEASED|IN_PAYROLL|COLLECTED|FREE=ALL, page:int=1.
-- **Returns:** 50 booking rows per page; matching count, period cost/discount/charge totals and department summaries.
+- **Returns:** 50 booking rows per page; matching count, first 2,000 release-eligible IDs and total ready count across all matching pages, period cost/discount/charge totals and department summaries.
 - **What it does:** India-clock dates; full actual cost less policy support. Unknown costs stay blank. Shows own rows but refuses self correction/release/void. Released values remain frozen.
 - **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST invalid source/input; CONFLICT stale or ineligible evidence.
 
@@ -7055,7 +7061,7 @@ Resignation/separation approval, clearance and post-clearance HR closure are dis
 - **HTTP:** `POST /api/rpc/canteen/voidCharge` · **Code:** `backend/src/modules/canteen/`
 - **Access:** Canteen Edit.
 - **Scope:** Non-self Canteen Edit at saved placement; a reserved source additionally needs whole-company Payroll Edit.
-- **Input:** id:bookingId, reason:string10..2000.
+- **Input:** id:bookingId, expectedChargeId:positive charge id, reason:string10..2000.
 - **Returns:** voided:true.
-- **What it does:** Preserves prior revision/reason/actor; releases its reservation. A linked run must remain DRAFT, with computed person lines and acknowledgements invalidated atomically. Sent/finalized sources cannot be voided.
+- **What it does:** Refuses a stale charge id. Preserves prior revision/reason/actor; releases its reservation. A linked run must remain DRAFT, with computed person lines and acknowledgements invalidated atomically. Sent/finalized sources cannot be voided.
 - **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST invalid source/input; CONFLICT stale or ineligible evidence.

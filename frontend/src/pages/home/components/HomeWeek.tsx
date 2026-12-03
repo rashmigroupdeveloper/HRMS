@@ -22,8 +22,8 @@ export function HomeWeek({ overview }: { overview: Overview }) {
     const minutes = isToday ? (today.outAt ? today.workedMinutes : 0) : (d?.workedMinutes ?? 0)
     const status = isToday ? today.status : (d?.status ?? null)
     const planned = isToday ? today.planned : (d?.planned ?? null)
-    // in today and not out yet: a short gold bar - the hours come with the out punch
-    return { date, isToday, future: date > today.date, minutes, status, planned, inNow: isToday && !!today.inAt && !today.outAt }
+    // A missing calculated Out does not prove current presence; incomplete evidence keeps its missed-punch tone.
+    return { date, isToday, future: date > today.date, minutes, status, planned }
   })
   const total = days.reduce((n, d) => n + d.minutes, 0)
   const worked = days.filter((d) => d.minutes > 0).length
@@ -43,7 +43,7 @@ export function HomeWeek({ overview }: { overview: Overview }) {
             const off = d.planned === 'WEEKLY_OFF' || d.planned === 'HOLIDAY'
             const short = d.status === 'ABSENT' || d.status === 'MISSED_PUNCH'
             // the fill inside the day's capsule; a day off or to come shows only the striped capsule
-            const height = d.minutes ? Math.max(12, Math.min(100, (d.minutes / FULL) * 100)) : d.inNow ? 14 : d.status === 'LEAVE' ? 45 : short ? 12 : 0
+            const height = d.minutes ? Math.max(12, Math.min(100, (d.minutes / FULL) * 100)) : d.status === 'LEAVE' ? 45 : short ? 12 : 0
             return (
               <div key={i} className="flex flex-col items-center gap-1.5">
                 <div className="relative flex h-24 w-full items-end justify-center">
@@ -56,7 +56,7 @@ export function HomeWeek({ overview }: { overview: Overview }) {
                       <span
                         className={cn(
                           'home-rise w-full rounded-full',
-                          d.minutes || d.inNow ? (d.isToday ? 'bg-gold' : 'bg-foreground') : d.status === 'LEAVE' ? 'bg-gold-soft' : d.status === 'ABSENT' ? 'bg-destructive/60' : 'bg-warning/70',
+                          d.minutes ? (d.isToday ? 'bg-gold' : 'bg-foreground') : d.status === 'LEAVE' ? 'bg-gold-soft' : d.status === 'ABSENT' ? 'bg-destructive/60' : 'bg-warning/70',
                         )}
                         style={{ height: `${height}%`, animationDelay: `${i * 40}ms` }}
                       />

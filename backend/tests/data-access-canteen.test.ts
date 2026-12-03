@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { prisma } from '#core/db/prisma'
-import { writeWorkbook } from '#core/excel/workbook'
+import { writeWorkbook, readFirstSheet } from '#core/excel/workbook'
 import { canteenService as canteen } from '#modules/canteen'
 import { attendanceService } from '#modules/attendance'
 import { employeesService } from '#modules/employees'
@@ -59,7 +59,7 @@ describe('Canteen evidence, legal placement, policy and payroll sources', () => 
     expect(p).toMatchObject({ ready: 2, blocked: 1, missingPrices: 1 })
     expect(p.issues.find(i => i.status === 'BLOCKED')?.code).toBeNull()
     expect(await bookingRows()).toHaveLength(0)
-    await canteen.importFile({ file, keepDuplicates: [], reviewToken: p.reviewToken }, operator)
+    const saved = await canteen.importFile({ file, keepDuplicates: [], reviewToken: p.reviewToken }, operator)
     expect(await bookingRows()).toHaveLength(2)
     expect((await canteen.list(range, outside)).items).toEqual([])
     expect((await canteen.previewImport({ file, keepDuplicates: [] }, operator)).duplicates).toBe(2)
@@ -73,6 +73,15 @@ describe('Canteen evidence, legal placement, policy and payroll sources', () => 
     expect(masked.ready).toBe(0); expect(masked.issues.every(i => i.code === null)).toBe(true)
     const exported = await canteen.exportRegister(range, operator)
     expect(exported.size).toBeGreaterThan(1000)
+    const sheet = await readFirstSheet(new Uint8Array(await exported.arrayBuffer()))
+    expect(sheet.rows).toHaveLength(2)
+    expect(sheet.rows.find(r => r.values['Full actual cost'] === 25)?.values['Employee charge']).toBe(25)
+    expect(sheet.rows.find(r => r.values['Full actual cost'] === null)?.values['Employee charge']).toBeNull()
+    const reviewFile = await canteen.exportImportReview({ file, keepDuplicates: [] }, operator)
+    expect((await readFirstSheet(new Uint8Array(await reviewFile.arrayBuffer()))).rows).toHaveLength(3)
+    await expect(canteen.downloadOriginal(saved.id, operator)).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    const original = await canteen.downloadOriginal(saved.id, admin)
+    expect(Buffer.compare(Buffer.from(await original.arrayBuffer()), Buffer.from(await file.arrayBuffer()))).toBe(0)
   })
   it('refuses self review and stale price changes, keeps original values, freezes release and permits explicit void/revision', async () => {
     const missing = (await bookingRows()).find(b => b.actualTotal === null)!
@@ -87,9 +96,11 @@ describe('Canteen evidence, legal placement, policy and payroll sources', () => 
     await canteen.savePolicy(policy({ expectedVersion: 1, mode: 'FREE', deductionComponentId: null }), admin)
     expect((await bookingRows()).map(b => b.amount).sort()).toEqual([18, 25])
     await expect(released(ready)).rejects.toMatchObject({ code: 'CONFLICT' })
-    await canteen.voidCharge(missing.id, 'Synthetic correction before payroll', operator)
+    const oldCharge = (await bookingRows()).find(b => b.id === missing.id)!.charge!
+    await canteen.voidCharge(missing.id, oldCharge.id, 'Synthetic correction before payroll', operator)
     await released([missing.id])
     expect((await bookingRows()).find(b => b.id === missing.id)).toMatchObject({ amount: 0, status: 'FREE', charge: { revision: 2 } })
+    await expect(canteen.voidCharge(missing.id, oldCharge.id, 'A stale drawer cannot void a newer charge', operator)).rejects.toMatchObject({ code: 'CONFLICT' })
   })
   it('computes a single deduction through payroll, retains it for arrears and blocks sent-run correction', async () => {
     await madeUpSettings(2091, 'ZC'); await roleComponents()
@@ -117,14 +128,40 @@ describe('Canteen evidence, legal placement, policy and payroll sources', () => 
       expect(warnings.get(member.id) ?? []).not.toContain('CANTEEN_PENDING')
       const charged = (await bookingRows()).find(b => b.amount === 25)!
       await prisma.payrollRun.update({ where: { id: run.id }, data: { status: 'IN_APPROVAL', ...by } })
-      await expect(canteen.voidCharge(charged.id, 'Cannot modify a sent charge', operator)).rejects.toMatchObject({ code: 'CONFLICT' })
+      await expect(canteen.voidCharge(charged.id, charged.charge!.id, 'Cannot modify a sent charge', operator)).rejects.toMatchObject({ code: 'CONFLICT' })
       await prisma.payrollRun.update({ where: { id: run.id }, data: { status: 'DRAFT', ...by } })
-      await canteen.voidCharge(charged.id, 'Void a draft source with evidence', operator)
+      await canteen.voidCharge(charged.id, charged.charge!.id, 'Void a draft source with evidence', operator)
       expect(await prisma.payrollRunLine.count({ where: { payrollRunEmployeeId: member.id } })).toBe(0)
       await imported(await workbook([meal(employee.employeeCode, '16:05:00')]))
       const pending = await checks.currentWarnings({ id: run.id, companyId, payMonth: saved.payMonth, attendanceFrom: saved.attendanceFrom, attendanceTo: saved.attendanceTo })
       expect(pending.get(member.id)).toContain('CANTEEN_PENDING')
       await expect(prisma.$transaction(tx => canteen.assertTransferReady(employee.id, companyId, tx))).rejects.toThrow('canteen usage')
+      await canteen.savePolicy(policy({ expectedVersion: 2 }), admin)
+      const heavy = (await bookingRows()).find(b => b.foodType === 'BREAKFAST' && b.consumedAt.getUTCHours() === 10)!
+      await canteen.correctPrice({ id: heavy.id, actualUnitPrice: 100000, reason: 'Synthetic high recovery for deduction safeguard', expectedUpdatedAt: heavy.updatedAt }, operator)
+      await released([heavy.id]); await compute()
+      expect((await prisma.payrollRunEmployee.findUniqueOrThrow({ where: { id: member.id }, select: { heldFor: true } })).heldFor).toContain('OVER_HALF')
+      const manual = await prisma.payrollInput.create({ data: { payrollRunEmployeeId: member.id, salaryComponentId: component, amount: 1, note: 'Synthetic pre-existing manual conflict', ...by }, select: { id: true } })
+      await expect(compute()).rejects.toThrow('manual input')
+      await inputs.deleteInput(operator, { runId: run.id, id: manual.id })
+      // Deleting a draft member releases its source FK, while retaining the charge/revision.
+      await prisma.payrollRunEmployee.delete({ where: { id: member.id } })
+      const source = await prisma.canteenCharge.findFirstOrThrow({ where: { bookingId: heavy.id, voidedAt: null }, select: { payrollRunEmployeeId: true } })
+      expect(source.payrollRunEmployeeId).toBeNull()
     } finally { spy.mockRestore() }
   })
+  it('selects release-ready bookings across pages without widening scope or read-only permissions', async () => {
+    const file = await workbook(Array.from({ length: 55 }, (_, i) => meal(employee.employeeCode, `10:00:${String(i).padStart(2, '0')}`)), 'Synthetic multi-page canteen.xlsx')
+    await imported(file)
+    const view = await canteen.list(range, operator)
+    expect(view.items).toHaveLength(50)
+    expect(view.readyIds.length).toBeGreaterThan(50)
+    expect(view.readyCount).toBe(view.readyIds.length)
+    expect((await canteen.previewRelease(view.readyIds, operator)).count).toBe(view.readyCount)
+    expect((await canteen.list(range, outside)).readyIds).toEqual([])
+    const readOnly = userWith({ id: 0, employeeCode: 'READER' }, [{ access: { CANTEEN: 'READ' }, rows: [row(companyId, null, null)] }])
+    expect((await canteen.list(range, readOnly)).readyIds).toEqual([])
+    expect((await canteen.list({ ...range, status: 'RELEASED' }, operator)).readyIds).toEqual([])
+  })
+
 })

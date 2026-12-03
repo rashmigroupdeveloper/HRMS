@@ -186,7 +186,16 @@ async function prepareImport({ file }: ImportInput, viewer: CurrentUser, db?: Db
   const skipped = review.filter(r => ['INVALID', 'BLOCKED', 'CONFLICT', 'UNMATCHED'].includes(r.status)).length
   const token = createHash('sha256').update(bytes).update(JSON.stringify({ viewer: viewer.accountId, role: viewer.activeRoleId, rows: rows.map(r => [r.rowNumber, r.employeeId, r.punchedAt, r.direction]), decisions: review.map(r => [r.rowNumber, r.status]), daily })).digest('hex')
   const dates = candidates.map(r => rowOf.get(r.rowNumber)!.time!.slice(0, 10)).sort()
-  return { rows, review, daily, zoneOf: new Map(people.map(p => [p.id, p.timezone])), summary: { rowCount: sheet.rows.length, ready: rows.length, duplicates, skipped, conflicts: review.filter(r => r.status === 'CONFLICT').length, unknownDirections: rows.filter(r => r.direction === 'UNKNOWN').length, unmatchedCodes: new Set(review.filter(r => r.status === 'UNMATCHED').map(r => r.employeeCode)).size, employees: new Set(candidates.filter(r => r.employeeId !== null).map(r => r.employeeId)).size, from: dates[0] ?? null, to: dates.at(-1) ?? null, deviceCount: new Set(candidates.map(r => r.device).filter(Boolean)).size, directionColumn: !!directionHeader, reviewToken: token } }
+  return { rows, review, daily, zoneOf: new Map(people.map(p => [p.id, p.timezone])), plantOf: new Map(people.map(p => [p.id, p.plantId])), summary: { rowCount: sheet.rows.length, ready: rows.length, duplicates, skipped, conflicts: review.filter(r => r.status === 'CONFLICT').length, unknownDirections: rows.filter(r => r.direction === 'UNKNOWN').length, unmatchedCodes: new Set(review.filter(r => r.status === 'UNMATCHED').map(r => r.employeeCode)).size, employees: new Set(candidates.filter(r => r.employeeId !== null).map(r => r.employeeId)).size, from: dates[0] ?? null, to: dates.at(-1) ?? null, deviceCount: new Set(candidates.map(r => r.device).filter(Boolean)).size, directionColumn: !!directionHeader, reviewToken: token } }
+}
+
+// Expand punch recomputation to all active employees in the uploaded plant(s) within the uploader's Edit scope
+// so employees with zero biometric rows in that export are marked absent/weekly-off/holiday before Month Lock.
+async function expandPlantEmployeeIds(matchedIds: number[], plantIds: number[], from: Date, to: Date, viewer: CurrentUser) {
+  if (!plantIds.length) return matchedIds
+  const scope = scopeOf(viewer, 'ATTENDANCE_SETUP', 'WRITE')
+  const plantPeople = await employeesService.listAttendancePeople({ scope, plantIds, from, to })
+  return [...new Set([...matchedIds, ...plantPeople.map(p => p.id)])]
 }
 
 export async function previewPunches(input: ImportInput, viewer: CurrentUser) {
@@ -229,10 +238,16 @@ export async function uploadPunches(input: ImportInput, viewer: CurrentUser) {
   const matched = prepared.rows.filter(r => r.employeeId !== null)
   let recalculated = true
   if (matched.length) {
+    const matchedIds = [...new Set(matched.map(r => r.employeeId!))]
     const days = matched.map(r => localDay(r.punchedAt, prepared.zoneOf.get(r.employeeId!) ?? DEFAULT_ZONE).getTime())
+    const from = addDays(new Date(Math.min(...days)), -1)
+    const to = addDays(new Date(Math.max(...days)), 1)
+    const plantIds = [...new Set(matchedIds.map(id => prepared.plantOf.get(id)).filter((id): id is number => id !== undefined))]
     // Raw import is durable. A calculation failure must not encourage importing the file a second time.
-    try { await daysService.recompute([...new Set(matched.map(r => r.employeeId!))], addDays(new Date(Math.min(...days)), -1), addDays(new Date(Math.max(...days)), 1)) }
-    catch { recalculated = false }
+    try {
+      const targetIds = await expandPlantEmployeeIds(matchedIds, plantIds, from, to, viewer)
+      await daysService.recompute(targetIds, from, to)
+    } catch { recalculated = false }
   }
   return { ...prepared.summary, uploadId: prepared.uploadId, added: prepared.added, recalculated, errors: prepared.review.filter(r => ['INVALID', 'BLOCKED', 'CONFLICT', 'UNMATCHED'].includes(r.status)).slice(0, 50).map(r => `Row ${r.rowNumber}: ${r.message}`) }
 }
@@ -248,7 +263,11 @@ export async function recalculateUpload(uploadId: number, viewer: CurrentUser) {
     const people = await employeesService.listAttendancePeople({ scope: scopeOf(viewer, 'ATTENDANCE_SETUP', 'WRITE'), ids, from: new Date(Date.UTC(1950, 0, 1)), to: new Date(Date.UTC(2200, 0, 1)) })
     const zones = new Map(people.map(p => [p.id, p.timezone]))
     const dates = rows.map(r => localDay(r.punchedAt, zones.get(r.employeeId!) ?? DEFAULT_ZONE).getTime())
-    await daysService.recompute(ids, addDays(new Date(Math.min(...dates)), -1), addDays(new Date(Math.max(...dates)), 1))
+    const from = addDays(new Date(Math.min(...dates)), -1)
+    const to = addDays(new Date(Math.max(...dates)), 1)
+    const plantIds = [...new Set(people.map(p => p.plantId))]
+    const targetIds = await expandPlantEmployeeIds(ids, plantIds, from, to, viewer)
+    await daysService.recompute(targetIds, from, to)
   }
   return { recalculated: true }
 }

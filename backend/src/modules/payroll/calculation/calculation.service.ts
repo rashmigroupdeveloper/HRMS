@@ -94,6 +94,7 @@ const SETTLEMENT_HOLD_NOTES: Partial<Record<PayHold, string>> = {
 // while the run is a draft, only from a locked attendance period, only by someone with Payroll Edit over the whole
 // company. The answer has counts only - the amounts are read with the salary rule (payroll.people.list / get).
 export async function compute(viewer: CurrentUser, { runId, expectedComputedAt }: ComputeInput) {
+  await settlementsService.syncOpenAttendanceBeforeRun(viewer, runId)
   return prisma.$transaction(
     async (tx) => {
       await canteenService.lockSources(tx)

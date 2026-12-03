@@ -191,10 +191,12 @@ export async function runFor(viewer: CurrentUser, runId: number, db?: DbClient) 
 
 // The run as the viewer may change it: found in scope, Payroll Edit over the whole company, and still a draft
 export async function draftRunFor(viewer: CurrentUser, runId: number, what: string, db?: DbClient) {
-  if (db) await payrollRepository.lockRun(runId, db)
-  const run = await runFor(viewer, runId, db)
+  const visible = await runFor(viewer, runId, db)
   assertAccess(viewer.access, 'PAYROLL', 'WRITE')
-  assertWholeSlice(viewer, 'PAYROLL', companySlice(run.company.id), what)
+  assertWholeSlice(viewer, 'PAYROLL', companySlice(visible.company.id), what)
+  // Authorize before taking a lock; re-read after waiting so a concurrent send cannot leave a stale draft.
+  if (db) await payrollRepository.lockRun(runId, db)
+  const run = db ? await runFor(viewer, runId, db) : visible
   if (run.status !== 'DRAFT') throw new ORPCError('CONFLICT', { message: 'This payroll run is no longer a draft - it cannot be changed' })
   return run
 }

@@ -17,8 +17,8 @@ const notTracked = (t: Today) => t.notTracked || !!t.note?.includes(NOT_TRACKED_
 
 function headline(t: Today): { label: string; tone: Tone } {
   if (notTracked(t)) return { label: 'Not tracked', tone: 'neutral' }
-  if (t.inAt && !t.outAt) return { label: 'In', tone: 'positive' }
   if (t.status) return { label: STATUS[t.status].label, tone: STATUS[t.status].tone }
+  if (t.inAt && !t.outAt) return { label: 'Out unconfirmed', tone: 'warning' }
   const away = awayAllDay(t)
   if (away) return away.status === 'LEAVE' ? { label: 'On leave', tone: 'gold' } : { label: 'On duty', tone: 'positive' }
   if (t.planned === 'HOLIDAY') return { label: 'Holiday', tone: 'info' }
@@ -57,7 +57,7 @@ export function HomeToday({ overview }: { overview: Overview }) {
   return (
     <section className={TILE}>
       {/* the status pill only when the ring does not already say it ("not in yet") */}
-      <CardTitle title="Today" sub={shortDay(t.date)} action={<div className="flex items-center gap-2">{(off || t.inAt) && <Pill tone={top.tone}>{top.label}</Pill>}<CornerLink to="/ess/attendance" label="Open my attendance" /></div>} />
+      <CardTitle title="Today" sub={shortDay(t.date)} action={<div className="flex items-center gap-2">{(off || t.inAt || t.status === 'MISSED_PUNCH') && <Pill tone={top.tone}>{top.label}</Pill>}<CornerLink to="/ess/attendance" label="Open my attendance" /></div>} />
       <div className="mt-2 flex flex-1 items-center gap-4">
         <div className="relative size-32 shrink-0">
           <svg viewBox="0 0 128 128" className="size-full -rotate-90" aria-hidden>
@@ -67,7 +67,7 @@ export function HomeToday({ overview }: { overview: Overview }) {
           </svg>
           <div className="absolute inset-0 grid place-content-center text-center">
             <span className="text-[30px] leading-none font-light tabular-nums">{off ? off.big : (t.inAt ?? '—')}</span>
-            <span className="mt-1 max-w-20 truncate text-[11px] text-muted-foreground">{off ? off.small : t.inAt ? MY_DAY_TILES[0] : 'not in yet'}</span>
+            <span className="mt-1 max-w-20 truncate text-[11px] text-muted-foreground">{off ? off.small : t.inAt ? MY_DAY_TILES[0] : t.status === 'MISSED_PUNCH' ? 'review punches' : 'not in yet'}</span>
           </div>
         </div>
         <dl className="min-w-0 flex-1 divide-y divide-border/60">

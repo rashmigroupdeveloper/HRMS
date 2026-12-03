@@ -8,7 +8,6 @@ const calendarDate = z.date().refine(d => d.getTime() === Date.UTC(d.getUTCFullY
 export const reportFilter = peopleFilterSchema.extend({
   from: calendarDate,
   to: calendarDate,
-  plantIds: z.array(z.number().int().positive()).max(100).optional(),
   mode: z.enum(['DETAIL', 'EXCEPTIONS']).default('DETAIL'),
   status: z.enum(DayStatus).optional(),
   exception: z.enum(['ANY', 'LATE', 'EARLY', 'ABSENT', 'MISSED_PUNCH']).default('ANY'),

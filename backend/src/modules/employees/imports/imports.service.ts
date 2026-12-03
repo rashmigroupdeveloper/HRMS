@@ -298,9 +298,10 @@ export async function uploadImport({ file, save }: z.infer<typeof uploadImportIn
   if (!save) return { saved: false, total: rows.length, withErrors, toAdd, toUpdate, sensitiveRows, rows, importId: null }
 
   // all rows or none: one transaction; the managers are set once every row exists (a manager can be a later row)
-  const record = await prisma.$transaction(
+  const { record, syncEntries } = await prisma.$transaction(
     async (tx) => {
       const idByCode = new Map<string, number>()
+      const syncEntries: { id: number; dateOfJoining: Date }[] = []
       // undefined: the row does not set it; null (update only): clear it
       const managersToSet: { id: number; managerCode: string | null | undefined; functionalCode: string | null | undefined }[] = []
       for (const row of parsed) {
@@ -310,6 +311,7 @@ export async function uploadImport({ file, save }: z.infer<typeof uploadImportIn
           const employee = await employeesService.createEmployee({ ...details, oumisPostId, status: 'ACTIVE' }, actorId, tx)
           row.result.employeeCode = employee.employeeCode
           idByCode.set(employee.employeeCode, employee.id)
+          syncEntries.push({ id: employee.id, dateOfJoining: details.dateOfJoining })
           if (reportingManagerCode || functionalManagerCode) managersToSet.push({ id: employee.id, managerCode: reportingManagerCode, functionalCode: functionalManagerCode })
           if (row.sensitive.hasSensitive) await saveSensitive(employee.id, undefined, row.sensitive, actorId, tx)
         } else if (row.update) {
@@ -339,6 +341,10 @@ export async function uploadImport({ file, save }: z.infer<typeof uploadImportIn
             // a correction: the job timeline's entry in force is fixed too
             await employeesService.correctJobRecords(row.update.id, data, actorId, tx)
           }
+          if (changes.dateOfJoining && saved && changes.dateOfJoining.getTime() !== saved.dateOfJoining.getTime()) {
+            const earliest = changes.dateOfJoining < saved.dateOfJoining ? changes.dateOfJoining : saved.dateOfJoining
+            syncEntries.push({ id: row.update.id, dateOfJoining: earliest })
+          }
           if (reportingManagerCode !== undefined || functionalManagerCode !== undefined) {
             managersToSet.push({ id: row.update.id, managerCode: reportingManagerCode, functionalCode: functionalManagerCode })
           }
@@ -366,11 +372,13 @@ export async function uploadImport({ file, save }: z.infer<typeof uploadImportIn
         if (manager?.status === 'EXITED') throw new ORPCError('BAD_REQUEST', { message: `Reporting manager ${managerCode} has left - nothing was imported` })
         await employeesService.assertNoReportingLoop(managerId, id, tx)
       }
-      return importsRepository.createImport({ fileName: file.name, status: 'DONE', rowCount: rows.length, createdCount: toAdd, updatedCount: toUpdate }, actorId, tx)
+      const created = await importsRepository.createImport({ fileName: file.name, status: 'DONE', rowCount: rows.length, createdCount: toAdd, updatedCount: toUpdate }, actorId, tx)
+      return { record: created, syncEntries }
     },
     // a big file takes longer than a normal request
     { timeout: 300_000, maxWait: 10_000 },
   )
+  await employeesService.syncAttendanceForEmployees(syncEntries)
   return { saved: true, total: rows.length, withErrors: 0, toAdd, toUpdate, sensitiveRows, rows, importId: record.id }
 }
 

@@ -23,7 +23,7 @@ export const releasePreviewInput = z.object({
     ids: z.array(id).min(1).max(2000)
 })
 export const voidInput = z.object({
-    id, reason: z.string().trim().min(10).max(2000)
+    id, expectedChargeId: id, reason: z.string().trim().min(10).max(2000)
 })
 export const idInput = z.object({
     id

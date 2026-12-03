@@ -67,7 +67,7 @@ describe('Company branding and document ownership', () => {
       expect(letter.subarray(0, 5).toString()).toBe('%PDF-')
       expect(render.mock.calls.at(-1)![0].companyIdentity).toMatchObject({ name: current.name, address: 'Test street 1, Dubai', logo: new Uint8Array(png) })
       expect(JSON.stringify(render.mock.calls.at(-1)![0].doc)).not.toContain('Untrusted')
-      const salary = await letterTemplatesService.createTemplateFor(hr, { companyId: a, kind: 'PAYSLIP', name: `Branded salary ${a}`, body: brandedBody })
+      const salary = await letterTemplatesService.createTemplateFor(hr, { companyId: a, kind: 'PAYSLIP', name: `Branded salary ${a}`, body: { type: 'doc', content: [...brandedBody.content, { type: 'letterBlock', attrs: { name: 'pay_table' } }, { type: 'paragraph', content: [{ type: 'field', attrs: { name: 'net_pay' } }] }] } })
       const day = new Date(Date.UTC(2026, 10, 1))
       const slip = await letterTemplatesService.writePayslip(salary.id, {
         companyId: a, company: current.name, companyAddress: 'Test street 1, Dubai', payMonth: day, payFrom: day, payTo: day,

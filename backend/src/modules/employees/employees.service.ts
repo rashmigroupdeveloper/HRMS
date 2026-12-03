@@ -50,6 +50,17 @@ import {
 
 // Business rules for employees. All database access goes through employees.repository.ts.
 
+// Registered by #modules/attendance on load so employee additions/imports/joining-date edits sync open attendance
+// cycles without creating a circular dependency (employees never imports attendance).
+export type AttendanceSyncFn = (entries: { id: number; dateOfJoining: Date; dateOfLeaving?: Date | null }[]) => Promise<void>
+let attendanceSync: AttendanceSyncFn | null = null
+export function registerAttendanceSync(fn: AttendanceSyncFn) {
+  attendanceSync = fn
+}
+export async function syncAttendanceForEmployees(entries: { id: number; dateOfJoining: Date; dateOfLeaving?: Date | null }[]) {
+  if (attendanceSync && entries.length) await attendanceSync(entries)
+}
+
 // The employee with this code; throws NOT_FOUND if there is none.
 // `employeeCode` must already be upper-case (employeeCodeSchema does that for API input).
 export async function getByCode(employeeCode: string, db?: DbClient) {
@@ -692,13 +703,15 @@ export async function addEmployee({ reportingManagerCode, functionalManagerCode,
   assertCanPlace(viewer, { companyId: details.companyId, plantId: details.plantId, departmentId: details.departmentId ?? null })
   checkEmploymentDates(details)
   await assertMastersInUse(details)
-  return prisma.$transaction(async (tx) => {
+  const created = await prisma.$transaction(async (tx) => {
     const reportingManagerId = reportingManagerCode ? await resolveReportingManager(reportingManagerCode, null, tx) : undefined
     const functionalManagerId = functionalManagerCode ? await resolveFunctionalManager(functionalManagerCode, null, tx) : undefined
     const oumisPostId = oumisPlantId !== undefined ? (await plantsService.assertOumisPlacement(oumisPlantId, oumisDepartmentId!, true, tx)).id : undefined
-    const created = await createEmployee({ ...details, status: 'ACTIVE', reportingManagerId, functionalManagerId, oumisPostId }, actorId, tx)
-    return { employeeCode: created.employeeCode }
+    const saved = await createEmployee({ ...details, status: 'ACTIVE', reportingManagerId, functionalManagerId, oumisPostId }, actorId, tx)
+    return { id: saved.id, employeeCode: saved.employeeCode }
   })
+  await syncAttendanceForEmployees([{ id: created.id, dateOfJoining: details.dateOfJoining, dateOfLeaving: null }])
+  return { employeeCode: created.employeeCode }
 }
 
 // "Edit details" (EMPLOYEES WRITE): the core details of an employee - only the fields sent change, null clears one.
@@ -775,7 +788,9 @@ export async function updateEmployee({ employeeCode, reportingManagerCode, funct
     gradeId: anew(changes.gradeId, current.grade?.id ?? null),
     positionId: anew(changes.positionId, current.position?.id ?? null),
   })
-  return prisma.$transaction(async (tx) => {
+  const joiningChanged = changes.dateOfJoining !== undefined && changes.dateOfJoining.getTime() !== current.dateOfJoining.getTime()
+  const earliestJoin = changes.dateOfJoining && changes.dateOfJoining < current.dateOfJoining ? changes.dateOfJoining : current.dateOfJoining
+  const result = await prisma.$transaction(async (tx) => {
     const data: Prisma.EmployeeUncheckedUpdateInput = { ...changes }
     if (resolvedOumisId !== undefined) data.oumisPostId = resolvedOumisId
     if (reportingManagerCode !== undefined) {
@@ -798,6 +813,10 @@ export async function updateEmployee({ employeeCode, reportingManagerCode, funct
     await correctJobRecords(current.id, data, actorId, tx)
     return { employeeCode }
   })
+  if (joiningChanged) {
+    await syncAttendanceForEmployees([{ id: current.id, dateOfJoining: earliestJoin, dateOfLeaving: current.dateOfLeaving }])
+  }
+  return result
 }
 
 // Bulk update Cost Centre & OUMIS working placement for ticked employees within the caller's legal EMPLOYEES + JOB_CHANGE_APPROVAL Edit access.

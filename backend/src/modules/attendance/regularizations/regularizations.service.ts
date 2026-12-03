@@ -8,6 +8,7 @@ import { addDays, dayKey, eachDay } from '#shared/utils/time'
 import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
 import * as daysService from '../days/days.service.js'
+import * as locksRepository from '../locks/locks.repository.js'
 import * as regularizationsRepository from './regularizations.repository.js'
 import { createRegularizationInput } from './regularizations.schema.js'
 
@@ -63,7 +64,8 @@ const halvesAsked = (input: { fromDate: Date; toDate: Date; portion: 'FULL_DAY' 
 async function prepareRegularization(
   employeeId: number,
   input: z.infer<typeof createRegularizationInput>,
-  existing?: { id: number; kind: 'MISSED_PUNCH' | 'ON_DUTY'; fromDate: Date; toDate: Date },
+  existing: { id: number; kind: 'MISSED_PUNCH' | 'ON_DUTY'; fromDate: Date; toDate: Date } | undefined,
+  db: DbClient,
 ) {
   const now = today()
   const datesOrKindChanged = !existing || existing.fromDate.getTime() !== input.fromDate.getTime() || existing.toDate.getTime() !== input.toDate.getTime() || existing.kind !== input.kind
@@ -72,13 +74,13 @@ async function prepareRegularization(
   }
   if (input.kind === 'MISSED_PUNCH' && input.toDate > now) throw new ORPCError('BAD_REQUEST', { message: 'A missed punch is for a day already come - for work outside the office ask for on duty' })
   if (eachDay(input.fromDate, input.toDate).length > MAX_DAYS) throw new ORPCError('BAD_REQUEST', { message: `A request is for at most ${MAX_DAYS} days` })
-  await daysService.assertOpenDays(eachDay(input.fromDate, input.toDate))
-  const [person] = await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, ids: [employeeId], ...EVER })
+  await daysService.assertOpenDays(eachDay(input.fromDate, input.toDate), await daysService.loadLockState(db))
+  const [person] = await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, ids: [employeeId], ...EVER }, db)
   if (!person || input.fromDate < person.dateOfJoining || (person.dateOfLeaving && input.toDate > person.dateOfLeaving)) {
     throw new ORPCError('BAD_REQUEST', { message: 'You are not employed on every one of those days' })
   }
   // only working halves are changed - at least one must be asked for
-  const plans = (await daysService.loadPlans([person], input.fromDate, input.toDate)).get(person.id)!
+  const plans = (await daysService.loadPlans([person], input.fromDate, input.toDate, { db })).get(person.id)!
   const halves = halvesAsked(input)
   const working = halves.filter(({ date, half }) => {
     const plan = plans.get(dayKey(date))
@@ -86,7 +88,7 @@ async function prepareRegularization(
   })
   if (!working.length) throw new ORPCError('BAD_REQUEST', { message: 'Those are weekly offs or holidays - there is nothing to regularize' })
   // nothing asked twice for the same half: leave (approved or waiting) or another request (approved or waiting)
-  const taken = await daysService.loadCovers([person.id], input.fromDate, input.toDate, { pending: true, ...(existing && { excludeRegularizationId: existing.id }) })
+  const taken = await daysService.loadCovers([person.id], input.fromDate, input.toDate, { pending: true, ...(existing && { excludeRegularizationId: existing.id }), db })
   const clash = working.find(({ date, half }) => taken.get(`${person.id}:${dayKey(date)}`)?.some((c) => c.half === half))
   if (clash) {
     const what = taken.get(`${person.id}:${dayKey(clash.date)}`)!.find((c) => c.half === clash.half)!
@@ -97,8 +99,10 @@ async function prepareRegularization(
 }
 
 export async function createRequest(viewer: CurrentUser, input: z.infer<typeof createRegularizationInput>) {
-  const prep = await prepareRegularization(viewer.employeeId, input)
   const created = await prisma.$transaction(async (tx) => {
+    await locksRepository.holdState(tx)
+    await regularizationsRepository.lockEmployee(viewer.employeeId, tx)
+    const prep = await prepareRegularization(viewer.employeeId, input, undefined, tx)
     const approval = await approvalsService.raiseRequest(
       { feature: 'REGULARIZATION', kinds: [prep.approvalKind], employeeId: viewer.employeeId, requestedById: viewer.employeeId, summary: prep.summary },
       tx,
@@ -145,10 +149,15 @@ async function recordOf(requestId: number, db?: DbClient) {
 
 approvalsService.registerFeature('REGULARIZATION', {
   label: 'Regularization / on duty',
+  lockSubject: async (employeeId, tx) => {
+    await locksRepository.holdState(tx)
+    await regularizationsRepository.lockEmployee(employeeId, tx)
+  },
   onApproved: async (requestId, actorId, tx) => {
     const request = await recordOf(requestId, tx)
     // a month locked meanwhile: the approval is refused (nothing changes)
-    await daysService.assertOpenDays(eachDay(request.fromDate, request.toDate))
+    await locksRepository.holdState(tx)
+    await daysService.assertOpenDays(eachDay(request.fromDate, request.toDate), await daysService.loadLockState(tx))
     await regularizationsRepository.update(request.id, { status: 'APPROVED' }, actorId, tx)
   },
   onRejected: async (requestId, actorId, tx) => {
@@ -177,7 +186,7 @@ approvalsService.registerFeature('REGULARIZATION', {
       if (r.employeeId !== viewer.employeeId) throw new ORPCError('FORBIDDEN')
       if (r.status !== 'PENDING') throw new ORPCError('CONFLICT', { message: 'This request is already decided' })
       const parsed = createRegularizationInput.parse(input)
-      const prep = await prepareRegularization(r.employeeId, parsed, { id: r.id, kind: r.kind, fromDate: r.fromDate, toDate: r.toDate })
+      const prep = await prepareRegularization(r.employeeId, parsed, { id: r.id, kind: r.kind, fromDate: r.fromDate, toDate: r.toDate }, tx)
       await regularizationsRepository.update(
         r.id,
         { kind: parsed.kind, fromDate: parsed.fromDate, toDate: parsed.toDate, portion: parsed.portion, reason: parsed.reason },

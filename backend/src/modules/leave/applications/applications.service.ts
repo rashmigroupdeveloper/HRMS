@@ -501,8 +501,8 @@ approvalsService.registerFeature('LEAVE', {
 // --- The leave on the attendance days (attendance asks for it - registered once, when this loads) ---
 
 // data access: attendance asks for the employees it works out / shows - it chose them
-attendanceService.registerLeaveCovers(async (employeeIds, from, to, { pending, excludeLeaveId }) => {
-  const rows = await applicationsRepository.listForEmployees(employeeIds, from, to, pending ? ['APPROVED', 'PENDING'] : ['APPROVED'])
+attendanceService.registerLeaveCovers(async (employeeIds, from, to, { pending, excludeLeaveId, db }) => {
+  const rows = await applicationsRepository.listForEmployees(employeeIds, from, to, pending ? ['APPROVED', 'PENDING'] : ['APPROVED'], db)
   return rows.filter(r => r.id !== excludeLeaveId).flatMap((r) =>
     halvesOfLeave(r)
       .filter(({ date }) => date >= from && date <= to)

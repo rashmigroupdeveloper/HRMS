@@ -778,6 +778,16 @@ daily projection, and the full Excel contains daily summaries plus all masked so
 in preview; HR corrections, leave and payroll retain their own authority. The commit fingerprint includes daily
 evidence to refuse a changed review. One file covers at most 62 days and 50,000 raw rows.
 
+Attendance punch-flow hardening (2026-12-03): calculations and HR correction writes share a transaction-level
+period guard; locking, unlocking and cycle-start changes take it exclusively. The final whole-month calculation and
+lock commit atomically. Each calculation batch reads current lock state after acquiring that guard and preserves all
+saved fields in locked days, including when later raw evidence arrives or employment dates change. Only an explicit,
+authorised unlock with a reason allows recalculation. Regularization creation/resubmission reserves employee halves
+under the same employee guard as leave applications and validates overlaps on the transaction connection; approval
+rechecks the month lock there. At night-to-morning hand-over, labelled Out taps stay with the ending shift and In taps
+with the starting shift, including repeated near taps; timestamp-only history keeps its earlier gap rule. The attendance and home Today/week
+widgets label incomplete evidence for review and never treats a missing calculated Out as proof of current presence.
+
 ### Canteen usage and payroll deductions — approved 2026-12-03
 
 `canteen/` uses the original 18-column Canteen Report XLSX. Active-role CANTEEN scope is checked at the saved legal
@@ -800,5 +810,16 @@ entered; old conflicting manual inputs stop computation. Unreleased usage raises
 warning acknowledgement. Transfers must resolve source-company usage/deductions first. No statutory rates, employee
 acceptance or taxable perquisite value is invented by this feature.
 
-Canteen list/Excel share record filters and scope. Period summaries explicitly precede the progress filter. Retained
+Canteen list/Excel share record filters and scope. Ready selection spans matching pages, up to 2,000 bookings per
+reviewed release; no repeated 50-row-only processing. Period summaries explicitly precede the progress filter. Retained
 import metadata is own-source unless group-wide View; downloading a multi-company original always needs group-wide View.
+
+Canteen payslip verification and policy controls (2026-12-03): the configured deduction component’s name is the label
+used by payroll, salary registers and payslips; only the released net employee charge is deducted. Free meals create
+no positive payroll line. The writer reads saved classified lines, not today’s policy. New payslip preview/release and
+background generation require exactly one Earnings and deductions block and a Net pay field in the selected template.
+Templates may be saved incomplete while being edited, and existing stored PDF downloads never change.
+
+Canteen policy selection automatically loads the exact company/department rule. A new scope starts clean and explains
+company/shared inheritance. Changing scope with an unsaved draft requires an explicit discard decision. The optimistic
+policy version stays the one loaded into that draft; background refresh cannot silently adopt another version.

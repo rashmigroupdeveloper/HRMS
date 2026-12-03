@@ -153,7 +153,7 @@ export function PlantReportPage() {
         {source === 'PAYROLL' && !runId && (data?.availableMonths.length ?? 0) > 0 && (
           <NativeSelect
             aria-label="Pay month"
-            className="w-44 [&_select]:h-9 [&_select]:rounded-full [&_select]:bg-card"
+            className="w-full sm:w-44 [&_select]:h-9 [&_select]:rounded-full [&_select]:bg-card"
             value={rawMonth || (data?.selectedMonth ? monthParam(data.selectedMonth) : '')}
             onChange={(e) => setParam({ month: e.target.value })}
           >
@@ -168,7 +168,7 @@ export function PlantReportPage() {
         {!runId && (data?.companies.length ?? 0) > 1 && (
           <NativeSelect
             aria-label="Billing company"
-            className="w-44 [&_select]:h-9 [&_select]:rounded-full [&_select]:bg-card"
+            className="w-full sm:w-44 [&_select]:h-9 [&_select]:rounded-full [&_select]:bg-card"
             value={companyId ? String(companyId) : ''}
             onChange={(e) => setParam({ company: e.target.value })}
           >
@@ -183,7 +183,7 @@ export function PlantReportPage() {
 
         <NativeSelect
           aria-label="Sales classification"
-          className="w-40 [&_select]:h-9 [&_select]:rounded-full [&_select]:bg-card"
+          className="w-full sm:w-40 [&_select]:h-9 [&_select]:rounded-full [&_select]:bg-card"
           value={salesGroup ?? ''}
           onChange={(e) => setParam({ sales: e.target.value })}
         >
@@ -322,7 +322,111 @@ export function PlantReportPage() {
                 </p>
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <>
+                {/* Phone card list (< 768px) — avoids sideways column clipping */}
+                <ul className="space-y-2.5 md:hidden">
+                  {data.plants.map((row) => {
+                    const hasCross = row.billingMix.some((m) => m.companyId !== row.companyId)
+                    return (
+                      <li key={row.plantId} className="rounded-2xl bg-surface-2/60 p-3.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium">
+                              <span className="mr-1.5 text-muted-foreground tabular-nums">{row.plantCode}</span>
+                              {row.plantName}
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              {row.companyCode} · {row.companyName}
+                            </p>
+                          </div>
+                          <div className="shrink-0 text-right tabular-nums">
+                            <span className="text-base font-medium">{row.headcount.toLocaleString('en-IN')}</span>
+                            <span className="block text-[11px] text-muted-foreground">
+                              {row.secondaryCount > 0 ? `${row.secondaryCount} ${isPayroll ? 'held' : 'no salary'}` : 'headcount'}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="mt-2 flex flex-wrap gap-1">
+                          {row.billingMix.map((b) => (
+                            <Pill key={b.companyId} tone={hasCross && b.companyId !== row.companyId ? 'gold' : 'neutral'}>
+                              <span className="tabular-nums">
+                                {b.companyCode} · {b.headcount}
+                              </span>
+                            </Pill>
+                          ))}
+                        </div>
+                        <dl className="mt-3 grid grid-cols-2 gap-2 border-t border-border/60 pt-2.5 text-xs">
+                          {isPayroll ? (
+                            <>
+                              <div>
+                                <dt className="text-muted-foreground">Paid days</dt>
+                                <dd className="font-medium tabular-nums">{row.paidDays === null ? '—' : row.paidDays.toLocaleString('en-IN')}</dd>
+                              </div>
+                              <div>
+                                <dt className="text-muted-foreground">Earned gross</dt>
+                                <dd className="font-medium tabular-nums">{moneyText(row.earnedGross, row.currency, row.mixedCurrency)}</dd>
+                              </div>
+                              <div>
+                                <dt className="text-muted-foreground">Net pay</dt>
+                                <dd className="font-medium tabular-nums">{moneyText(row.netPay, row.currency, row.mixedCurrency)}</dd>
+                              </div>
+                              <div>
+                                <dt className="text-muted-foreground">Total cost</dt>
+                                <dd className="font-medium tabular-nums">{moneyText(row.totalCost, row.currency, row.mixedCurrency)}</dd>
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <div>
+                                <dt className="text-muted-foreground">Monthly gross</dt>
+                                <dd className="font-medium tabular-nums">{moneyText(row.monthlyGross, row.currency, row.mixedCurrency)}</dd>
+                              </div>
+                              <div>
+                                <dt className="text-muted-foreground">Annual CTC</dt>
+                                <dd className="font-medium tabular-nums">{moneyText(row.annualCtc, row.currency, row.mixedCurrency)}</dd>
+                              </div>
+                            </>
+                          )}
+                        </dl>
+                      </li>
+                    )
+                  })}
+                  <li className="rounded-2xl bg-hero px-3.5 py-3 text-hero-foreground">
+                    <div className="flex items-center justify-between text-xs font-medium">
+                      <span>Total across {data.plants.length} plant{data.plants.length === 1 ? '' : 's'}</span>
+                      <span className="tabular-nums">
+                        {data.totals.headcount.toLocaleString('en-IN')} {data.totals.headcount === 1 ? 'person' : 'people'}
+                      </span>
+                    </div>
+                    <dl className="mt-2 grid grid-cols-2 gap-2 text-xs tabular-nums">
+                      {isPayroll ? (
+                        <>
+                          <div>
+                            <dt className="text-hero-foreground/70">Net pay</dt>
+                            <dd className="font-medium">{moneyText(data.totals.netPay, data.totals.currency, data.totals.mixedCurrency)}</dd>
+                          </div>
+                          <div>
+                            <dt className="text-hero-foreground/70">Total cost</dt>
+                            <dd className="font-medium">{moneyText(data.totals.totalCost, data.totals.currency, data.totals.mixedCurrency)}</dd>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div>
+                            <dt className="text-hero-foreground/70">Monthly gross</dt>
+                            <dd className="font-medium">{moneyText(data.totals.monthlyGross, data.totals.currency, data.totals.mixedCurrency)}</dd>
+                          </div>
+                          <div>
+                            <dt className="text-hero-foreground/70">Annual CTC</dt>
+                            <dd className="font-medium">{moneyText(data.totals.annualCtc, data.totals.currency, data.totals.mixedCurrency)}</dd>
+                          </div>
+                        </>
+                      )}
+                    </dl>
+                  </li>
+                </ul>
+
+                <div className="hidden overflow-x-auto md:block">
                 <Table>
                   <TableHeader>
                     <TableRow className="hover:bg-transparent">
@@ -422,7 +526,8 @@ export function PlantReportPage() {
                     </TableRow>
                   </TableFooter>
                 </Table>
-              </div>
+                </div>
+              </>
             )}
           </section>
 
@@ -436,7 +541,67 @@ export function PlantReportPage() {
                 </h2>
                 <span className="text-xs text-muted-foreground">Shows exact salary cost to bill per company for each working plant</span>
               </div>
-              <div className="overflow-x-auto">
+
+              {/* Phone card list (< 768px) */}
+              <ul className="space-y-2.5 md:hidden">
+                {data.matrix.map((m) => (
+                  <li
+                    key={`${m.workingPlantId}:${m.legalCompanyId}`}
+                    className={cn('rounded-2xl p-3.5', m.isCrossCompany ? 'bg-gold-soft/40' : 'bg-surface-2/60')}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium">
+                          {m.workingCompanyCode} · {m.workingPlantCode}{' '}
+                          <span className="font-normal text-muted-foreground">{m.workingPlantName}</span>
+                        </p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          Bill to <span className="font-medium text-foreground">{m.legalCompanyCode}</span> · {m.legalCompanyName}
+                        </p>
+                      </div>
+                      <span className="shrink-0 text-sm font-medium tabular-nums">
+                        {m.headcount.toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                    {m.isCrossCompany && (
+                      <div className="mt-2">
+                        <Pill tone="gold">Cross-company</Pill>
+                      </div>
+                    )}
+                    <dl className="mt-2.5 grid grid-cols-2 gap-2 border-t border-border/60 pt-2 text-xs tabular-nums">
+                      {isPayroll ? (
+                        <>
+                          <div>
+                            <dt className="text-muted-foreground">Earned gross</dt>
+                            <dd className="font-medium">{moneyText(m.earnedGross, m.currency, m.mixedCurrency)}</dd>
+                          </div>
+                          <div>
+                            <dt className="text-muted-foreground">Net pay</dt>
+                            <dd className="font-medium">{moneyText(m.netPay, m.currency, m.mixedCurrency)}</dd>
+                          </div>
+                          <div>
+                            <dt className="text-muted-foreground">Total cost</dt>
+                            <dd className="font-medium">{moneyText(m.totalCost, m.currency, m.mixedCurrency)}</dd>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div>
+                            <dt className="text-muted-foreground">Monthly gross</dt>
+                            <dd className="font-medium">{moneyText(m.monthlyGross, m.currency, m.mixedCurrency)}</dd>
+                          </div>
+                          <div>
+                            <dt className="text-muted-foreground">Annual CTC</dt>
+                            <dd className="font-medium">{moneyText(m.annualCtc, m.currency, m.mixedCurrency)}</dd>
+                          </div>
+                        </>
+                      )}
+                    </dl>
+                  </li>
+                ))}
+              </ul>
+
+              <div className="hidden overflow-x-auto md:block">
                 <Table>
                   <TableHeader>
                     <TableRow className="hover:bg-transparent">

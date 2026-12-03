@@ -55,6 +55,24 @@ export function listRunPeopleForReport(
       employeeId: true,
       employeeCode: true,
       heldFor: true,
+      employee: {
+        select: {
+          plant: { select: { id: true, plantCode: true, name: true, company: { select: { id: true, code: true, name: true } } } },
+          costCenter: {
+            select: {
+              id: true,
+              code: true,
+              company: { select: { id: true, code: true, name: true } },
+              plant: { select: { id: true, plantCode: true, name: true, company: { select: { id: true, code: true, name: true } } } },
+            },
+          },
+          oumisPost: {
+            select: {
+              plant: { select: { id: true, plantCode: true, name: true, company: { select: { id: true, code: true, name: true } } } },
+            },
+          },
+        },
+      },
       segments: {
         orderBy: { fromDate: 'desc' },
         take: 1,

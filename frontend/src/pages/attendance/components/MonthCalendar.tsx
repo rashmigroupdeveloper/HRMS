@@ -117,7 +117,8 @@ const LEGEND: [string, string, string, string?][] = [
   ['A', 'Absent', STATUS.ABSENT.cell],
   ['WO', 'Weekly off', 'u-hatch bg-surface-2 text-foreground/70'],
   ['H', 'Holiday', 'u-hatch bg-surface-2 text-foreground/70'],
-  [' ', 'No result yet', 'u-hatch bg-surface-2/60'],
+  ['NS', 'Past day not settled', 'u-hatch bg-surface-2/60 text-muted-foreground'],
+  [' ', 'Scheduled / not in yet', 'u-hatch bg-surface-2/60'],
   // (2026-11-22) a leave shows its type's code
   ['CL', 'On leave (its type)', STATUS.LEAVE.cell],
   ['OD', 'On duty', STATUS.ON_DUTY.cell],
@@ -229,16 +230,17 @@ export function MonthCalendar({ data, actions }: { data: Month; actions?: (day: 
               const kind = day.status ?? (day.employed ? day.planned : null)
               const off = kind === 'WEEKLY_OFF' || kind === 'HOLIDAY'
               // the day's mark, always in the middle of the cell: the status, or the planned off / holiday
-              // a day to come on approved leave / on duty shows it (2026-11-22)
+              // a day to come on approved leave / on duty shows it (2026-11-22); a past uncomputed working day shows NS
               const ahead = !status && !off && day.employed ? day.covers.find((c) => c.status !== 'PRESENT') : undefined
-              const mark = atWork ? 'In' : status || ahead ? dayMark(day) : kind === 'WEEKLY_OFF' ? 'WO' : kind === 'HOLIDAY' ? 'H' : null
-              const shiftCode = !status && !off && day.employed ? day.shift?.code : null
-              const times = day.inAt ? `${day.inAt}${day.outAt ? `–${day.outAt}` : ''}` : null
-              const line = times ?? day.holiday ?? shiftCode
               // halves that differ: half and half, the first half on the left (2026-11-23)
               const split = !atWork && day.firstHalf && day.secondHalf && day.firstHalf !== day.secondHalf ? splitFill(day.firstHalf, day.secondHalf) : null
               // a day with nothing worked out yet: still shows its date and shift, hatched like an off day so it is not a blank
               const noResult = day.employed && !isToday && !atWork && !split && !off && !status && !ahead
+              const unsettledPastWork = noResult && !future
+              const mark = atWork ? 'In' : status || ahead ? dayMark(day) : kind === 'WEEKLY_OFF' ? 'WO' : kind === 'HOLIDAY' ? 'H' : unsettledPastWork ? 'NS' : null
+              const shiftCode = !status && !off && day.employed ? day.shift?.code : null
+              const times = day.inAt ? `${day.inAt}${day.outAt ? `–${day.outAt}` : ''}` : null
+              const line = times ?? day.holiday ?? shiftCode
               return (
                 <button
                   key={day.date.toISOString()}
@@ -246,7 +248,7 @@ export function MonthCalendar({ data, actions }: { data: Month; actions?: (day: 
                   disabled={!day.employed}
                   aria-pressed={isOpen}
                   aria-current={isToday ? 'date' : undefined}
-                  aria-label={`${day.date.toLocaleDateString('en-IN', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}: ${!day.employed ? 'Outside employment' : atWork ? 'At work' : status?.label ?? ahead?.label ?? (off ? (kind === 'HOLIDAY' ? 'Holiday' : 'Weekly off') : future ? 'Scheduled' : isToday ? 'Not in yet' : 'Not worked out yet')}${day.firstHalf && day.secondHalf && day.firstHalf !== day.secondHalf ? `; first half ${STATUS[day.firstHalf].label}, second half ${STATUS[day.secondHalf].label}` : ''}`}
+                  aria-label={`${day.date.toLocaleDateString('en-IN', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}: ${!day.employed ? 'Outside employment' : atWork ? 'At work' : status?.label ?? ahead?.label ?? (off ? (kind === 'HOLIDAY' ? 'Holiday' : 'Weekly off') : future ? 'Scheduled' : isToday ? 'Not in yet' : 'Not settled yet')}${day.firstHalf && day.secondHalf && day.firstHalf !== day.secondHalf ? `; first half ${STATUS[day.firstHalf].label}, second half ${STATUS[day.secondHalf].label}` : ''}`}
                   onClick={() => pick(day.date)}
                   style={split ? { background: split } : undefined}
                   className={cn(
@@ -353,7 +355,7 @@ function DayDetails({ day, employeeCode, actions }: { day: MonthDay; employeeCod
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            {state ? <Pill tone={state.tone} className="bg-hero-foreground/10 text-hero-foreground">{state.label}</Pill> : <Pill tone="neutral" className="bg-hero-foreground/10 text-hero-foreground">{future ? 'Scheduled' : isToday ? 'Not in yet' : 'Not worked out yet'}</Pill>}
+            {state ? <Pill tone={state.tone} className="bg-hero-foreground/10 text-hero-foreground">{state.label}</Pill> : <Pill tone="neutral" className="bg-hero-foreground/10 text-hero-foreground">{future ? 'Scheduled' : isToday ? 'Not in yet' : 'Not settled yet'}</Pill>}
             {day.correction && (
               <Pill tone="info">
                 <Pencil className="size-3" /> Corrected

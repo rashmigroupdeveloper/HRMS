@@ -13,8 +13,11 @@ import type { CurrentUser } from '#core/rpc/procedures'
 import { employeesService, hodsService } from '#modules/employees'
 import { today } from '#shared/utils/dates'
 import { SYSTEM_SCOPE } from '#core/auth/scope'
-import { addDays, dayKey, eachDay } from '#shared/utils/time'
+import { dayKey, eachDay } from '#shared/utils/time'
 import * as daysService from './days/days.service.js'
+
+// Keep newly added / imported / joining-updated employees synced across open unlocked cycles (employees never imports attendance).
+employeesService.registerAttendanceSync((entries) => daysService.syncEmployeeEmploymentBatch(entries))
 
 // Attendance as a whole (2026-11-16): what the viewer's attendance page and the home page show first - their own today,
 // whether they have a team, what they may do - and the worker's nightly close. (What waits for their decision - shift
@@ -46,10 +49,17 @@ export async function getOverview(viewer: CurrentUser) {
   }
 }
 
-// The worker, every night: yesterday becomes final for everyone (no punch on a working day = absent)
+// At 04:00 IST (and on catch-up after worker downtime): yesterday + missed open days settle for everyone
 export function closeYesterday() {
-  return daysService.closeDay(addDays(today(), -1))
+  return daysService.closeOpenDays()
 }
+
+// Every 2 hours: refresh intraday punch/leave/correction data without marking today or pre-04:00 yesterday absent
+export function refreshOpenDays(referenceAt?: Date) {
+  return daysService.refreshRecentOpenDays(referenceAt)
+}
+
+export { syncEmployeeEmployment as syncOpenCycleForEmployees, syncSettlementDays } from './days/days.service.js'
 
 // --- For the leave module (2026-11-22 - leave depends on attendance, never the other way) ---
 

@@ -324,10 +324,10 @@ async function computeReport(viewer: CurrentUser, input: PlantReportInput) {
   const items: PersonItem[] = []
   for (const p of people) {
     const last = p.segments[0]
+    const placement = last ?? p.employee
     const run = runById.get(p.payrollRunId)!
-    if (!last) continue
-    const workingPlant = last.oumisPost?.plant ?? last.costCenter?.plant ?? last.plant
-    const groupPlant = input.basis === 'MIS' ? workingPlant : last.plant
+    const workingPlant = placement.oumisPost?.plant ?? placement.costCenter?.plant ?? placement.plant
+    const groupPlant = input.basis === 'MIS' ? workingPlant : placement.plant
     const dayTotals = daysMap.get(p.payrollRunId)?.get(p.id)
     const pTotals = totalsByPerson.get(`${p.payrollRunId}:${p.id}`)
     const held = p.heldFor.length > 0
@@ -353,7 +353,7 @@ async function computeReport(viewer: CurrentUser, input: PlantReportInput) {
       totalCost,
       monthlyGross: null,
       annualCtc: null,
-      currency: last.currency ?? 'INR',
+      currency: last?.currency ?? 'INR',
     })
   }
 

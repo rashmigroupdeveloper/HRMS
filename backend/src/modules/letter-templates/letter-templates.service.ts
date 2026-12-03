@@ -790,6 +790,15 @@ async function payslipTemplateRow(templateId: number, companyId: number, evenIfR
   const template = await getTemplateRow(templateId)
   assertTemplateCompany(template, companyId)
   if ((!template.isActive && !evenIfRetired) || template.kind !== 'PAYSLIP') badRequest(`"${template.name}" cannot be used - pick an active payslip template`)
+  // A template may be saved while being drafted, but a new slip must disclose its pay lines and numeric net pay.
+  // Never repair a user's layout silently or rewrite an already stored PDF.
+  const parts = [...nodesOf(documentOf(template.body))]
+  if (parts.filter(node => node.type === 'letterBlock' && nameOf(node) === 'pay_table').length !== 1) {
+    badRequest(`"${template.name}": add exactly one Earnings and deductions block in Letter templates before issuing payslips`)
+  }
+  if (!parts.some(node => node.type === 'field' && nameOf(node) === 'net_pay')) {
+    badRequest(`"${template.name}": add the Net pay field in Letter templates before issuing payslips`)
+  }
   return template
 }
 

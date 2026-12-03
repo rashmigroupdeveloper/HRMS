@@ -19,6 +19,7 @@ export const peopleFilterSchema = z.object({
   scope: scopeSchema.default('TEAM'),
   salesGroup: employeesSchemas.salesGroupSchema.optional(),
   companyIds: z.array(idSchema).max(100).optional(),
+  plantIds: z.array(idSchema).max(100).optional(),
   workLocationIds: z.array(idSchema).max(100).optional(),
   departmentIds: z.array(idSchema).max(100).optional(),
   search: z.string().trim().max(100).optional(),

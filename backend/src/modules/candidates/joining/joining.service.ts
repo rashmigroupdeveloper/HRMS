@@ -305,6 +305,7 @@ export async function completeJoining(input: z.infer<typeof completeJoiningInput
     throw error
   }
   await documentsService.deleteFilesAfterJoining(documents)
+  await attendanceService.syncOpenCycleForEmployees([employee.id], input.dateOfJoining)
 
   // the login goes to the employee's personal e-mail; without one (or if the e-mail fails) HR sees the temporary
   // password once and hands it over

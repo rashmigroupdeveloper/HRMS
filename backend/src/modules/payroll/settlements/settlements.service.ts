@@ -102,7 +102,7 @@ export async function listLeavers(viewer: CurrentUser, { companyId }: LeaversInp
 // draft leaves them out now (its pay is worked out again). By someone with Payroll Edit over the leaver's whole company.
 export async function createSettlement(viewer: CurrentUser, { employeeId }: CreateInput) {
   assertAccess(viewer.access, 'PAYROLL', 'WRITE')
-  const id = await prisma.$transaction(
+  const created = await prisma.$transaction(
     async (tx) => {
       const leaver = await employeesService.findLeaverFacts(employeeId, tx)
       // (outside the caller's Payroll scope: as if there were nobody)
@@ -113,16 +113,29 @@ export async function createSettlement(viewer: CurrentUser, { employeeId }: Crea
       if (!company.isActive || !company.isIndiaPayroll) throw new ORPCError('BAD_REQUEST', { message: 'The employee\'s company is not active for India payroll' })
       if (await settlementsRepository.findByLeaving(employeeId, leaver.dateOfLeaving, tx)) throw new ORPCError('CONFLICT', { message: 'This leaving is settled already - open it from Payroll runs' })
       if (await settlementsRepository.findOpen(employeeId, tx)) throw new ORPCError('CONFLICT', { message: 'A settlement of this employee for another leaving date is not approved yet - remove it first' })
-      const { payMonth, period, regularDraft } = await monthOf(company.id, employeeId, leaver.dateOfLeaving, tx)
+      const { payMonth, period, regularDraft, salaryDays } = await monthOf(company.id, employeeId, leaver.dateOfLeaving, tx)
       const run = await payrollRepository.create({ companyId: company.id, kind: 'SETTLEMENT', payMonth, attendanceFrom: period.from, attendanceTo: period.to }, viewer.employeeId, tx)
       await settlementsRepository.create({ payrollRunId: run.id, employeeId, leavingDate: leaver.dateOfLeaving }, viewer.employeeId, tx)
       await peopleService.rebuildCopy({ id: run.id, kind: 'SETTLEMENT', companyId: company.id, payMonth, attendanceFrom: period.from, attendanceTo: period.to }, viewer.employeeId, tx)
       if (regularDraft) await peopleService.rebuildCopy({ id: regularDraft.id, kind: 'REGULAR', companyId: company.id, payMonth, attendanceFrom: regularDraft.attendanceFrom, attendanceTo: regularDraft.attendanceTo }, viewer.employeeId, tx)
-      return run.id
+      return { id: run.id, periodFrom: period.from, leavingDate: leaver.dateOfLeaving, salaryDays }
     },
     { timeout: 120_000 },
   )
-  return { id }
+  if (created.salaryDays) await attendanceService.syncSettlementDays(employeeId, created.periodFrom, created.leavingDate)
+  return { id: created.id }
+}
+
+// Before computing or sending a settlement draft, ensure any open unlocked attendance days in the pay period up to
+// min(leavingDate, yesterday) are settled (never overwriting locked months or pre-joining days).
+export async function syncOpenAttendanceBeforeRun(viewer: CurrentUser, runId: number) {
+  const run = await peopleService.runFor(viewer, runId)
+  if (run.kind !== 'SETTLEMENT' || run.status !== 'DRAFT') return
+  const settlement = await settlementsRepository.findByRun(run.id)
+  if (!settlement) return
+  const period = peopleService.payPeriodOf(run)
+  const targetEnd = settlement.leavingDate < period.to ? settlement.leavingDate : period.to
+  await attendanceService.syncSettlementDays(settlement.employeeId, period.from, targetEnd)
 }
 
 // The settlement found with the run (whole-company Payroll scope), or NOT_FOUND
