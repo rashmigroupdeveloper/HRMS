@@ -1,0 +1,130 @@
+import { prisma } from '#core/db/prisma'
+import ExcelJS from 'exceljs'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import * as punches from '../src/modules/attendance/punches/punches.service.js'
+import * as days from '../src/modules/attendance/days/days.service.js'
+import * as shifts from '../src/modules/attendance/shifts/shifts.service.js'
+import * as policies from '../src/modules/attendance/policies/policies.service.js'
+import { createCompany, createEmployee, createPlant } from './helpers/organization.js'
+import { row, userWith } from './helpers/users.js'
+
+const group = userWith({ id: 0, employeeCode: 'IMPORT-GROUP' }, [{ access: { ATTENDANCE_SETUP: 'WRITE', ATTENDANCE: 'WRITE' }, rows: [row(null, null, null)] }])
+const csv = (text: string) => new File([text], 'recognition.csv', { type: 'text/csv' })
+const date = (day: number) => new Date(Date.UTC(2026, 9, day))
+
+describe('reviewed raw punch imports', () => {
+  let employee: Awaited<ReturnType<typeof createEmployee>>, outside: typeof employee
+  let scoped: typeof group
+  beforeAll(async () => {
+    const company = await createCompany(), plant = await createPlant(company.id)
+    employee = await createEmployee({ companyId: company.id, plantId: plant.id })
+    const other = await createCompany()
+    outside = await createEmployee({ companyId: other.id, plantId: (await createPlant(other.id)).id })
+    scoped = userWith(employee, [{ access: { ATTENDANCE_SETUP: 'WRITE' }, rows: [row(company.id, null, null)] }])
+    const tag = employee.employeeCode.slice(-7)
+    const shift = await shifts.createShift({ code: `IP${tag}`, name: `Import ${tag}`, start: 540, end: 1080, breakMinutes: 0, halfSplit: 780 }, group)
+    const policy = await policies.createPolicy({ name: `Import ${tag}`, graceMinutes: 10, fullDayMinutes: 480, halfDayMinutes: 240, latesPerHalfDayCut: null, veryLateMinutes: null, veryEarlyMinutes: null }, group)
+    const pattern = await shifts.createPattern({ name: `Import ${tag}`, days: Array(7).fill(shift.id), halfDays: [] }, group)
+    await shifts.assignShift({ employeeCodes: [employee.employeeCode], patternId: pattern.id, policyId: policy.id, startWeek: 1, effectiveFrom: date(1) }, group)
+  })
+  afterAll(() => prisma.$disconnect())
+
+  it('previews Recognition columns without writes; keeps unknown labels and skips exact duplicates on import', async () => {
+    const file = csv(`S.No,Employee ID,Employee Name,Company,Device Name,Date,Time,Attendance Type\n1,${employee.employeeCode},Synthetic,Ignored,Door A,26/10/2026,09:00,in\n2,${employee.employeeCode},Synthetic,Ignored,Door A,26/10/2026,09:00,in\n3,${employee.employeeCode},Synthetic,Ignored,Door A,26/10/2026,18:00,out\n4,${employee.employeeCode},Synthetic,Ignored,Door A,27/10/2026,09:00,\n5,${employee.employeeCode},Synthetic,Ignored,Door A,27/10/2026,18:00,out`)
+    const preview = await punches.previewPunches({ file }, scoped)
+    expect(preview).toMatchObject({ rowCount: 5, ready: 4, duplicates: 1, unknownDirections: 1, skipped: 0 })
+    expect(preview.daily).toMatchObject({ all: 2, needsReview: 1 })
+    expect(preview.daily.items[0]).toMatchObject({ date: '2026-10-26', inAt: '09:00', outAt: '18:00', status: 'READY', workedMinutes: 540 })
+    expect(preview.daily.items[1]).toMatchObject({ date: '2026-10-27', inAt: null, outAt: '18:00', status: 'REVIEW', workedMinutes: null })
+    expect((await punches.previewPunches({ file, onlyReview: true }, scoped)).daily.items).toHaveLength(1)
+    expect(await prisma.punch.count({ where: { employeeId: employee.id } })).toBe(0)
+    const result = await punches.uploadPunches({ file, reviewToken: preview.reviewToken }, scoped)
+    expect(result).toMatchObject({ added: 4, duplicates: 1, recalculated: true })
+    expect(await prisma.attendanceDay.findUniqueOrThrow({ where: { employeeId_date: { employeeId: employee.id, date: date(26) } }, select: { status: true } })).toMatchObject({ status: 'PRESENT' })
+    expect(await prisma.attendanceDay.findUniqueOrThrow({ where: { employeeId_date: { employeeId: employee.id, date: date(27) } }, select: { status: true, lastOut: true, workedMinutes: true, note: true } })).toMatchObject({ status: 'MISSED_PUNCH', lastOut: null, workedMinutes: 0, note: expect.stringContaining('direction') })
+    expect(await punches.previewPunches({ file }, scoped)).toMatchObject({ ready: 0, duplicates: 5 })
+    await expect(punches.uploadPunches({ file, reviewToken: preview.reviewToken }, scoped)).rejects.toThrow('changed since preview')
+  })
+
+  it('blocks conflicting evidence, invalid clocks and unknown numeric direction codes without replacing history', async () => {
+    const file = csv(`Employee ID,Date,Time,Attendance Type,Device Name\n${employee.employeeCode},26/10/2026,09:00,out,Door A\n${employee.employeeCode},28/10/2026,09:00,in,Door A\n${employee.employeeCode},28/10/2026,09:00,in,Door B\n${employee.employeeCode},28/10/2026,09:99,in,Door A\n${employee.employeeCode},28/10/2026,18:00,1,Door A`)
+    expect(await punches.previewPunches({ file }, scoped)).toMatchObject({ ready: 0, conflicts: 3, skipped: 5 })
+    expect(await prisma.punch.count({ where: { employeeId: employee.id } })).toBe(4)
+  })
+
+  it('redacts outside-scope rows in preview/export and restricts unplaced machine-code queues', async () => {
+    const file = csv(`Employee ID,Date,Time,Attendance Type,Device Name\n${outside.employeeCode},28/10/2026,09:00,in,Secret Door\nUNMATCHED-IMPORT,28/10/2026,09:00,in,Secret Door`)
+    const preview = await punches.previewPunches({ file }, scoped)
+    expect(preview).toMatchObject({ ready: 0, skipped: 2 })
+    expect(preview.issues.every(r => r.status === 'BLOCKED' && r.employeeCode === null && r.device === null && r.time === null)).toBe(true)
+    const report = await punches.exportReview({ file }, scoped)
+    const book = new ExcelJS.Workbook()
+    await book.xlsx.load(await report.arrayBuffer())
+    expect(book.getWorksheet('Punch review')?.rowCount).toBe(3)
+    expect(JSON.stringify(book.getWorksheet('Punch review')?.getSheetValues())).not.toContain(outside.employeeCode)
+    expect(await punches.listUnmatched(scoped)).toEqual([])
+    await expect(punches.linkUnmatched({ code: 'UNMATCHED-IMPORT', employeeCode: employee.employeeCode }, scoped)).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    expect(await punches.previewPunches({ file }, group)).toMatchObject({ unmatchedCodes: 1, skipped: 1, ready: 1 })
+    const otherUser = userWith(outside, [{ access: { ATTENDANCE_SETUP: 'READ' }, rows: [row(null, null, null)] }])
+    // A whole-group READ viewer sees group ingestion history; scoped reader sees only their own source files.
+    const restricted = userWith(outside, [{ access: { ATTENDANCE_SETUP: 'READ' }, rows: [row((await prisma.employee.findUniqueOrThrow({ where: { id: outside.id }, select: { companyId: true } })).companyId, null, null)] }])
+    expect((await punches.listUploads(restricted)).some(r => r.fileName === 'recognition.csv')).toBe(false)
+    expect((await punches.listUploads(otherUser)).some(r => r.fileName === 'recognition.csv')).toBe(true)
+  })
+
+  it('serializes concurrent reviewed imports and preserves an incomplete labelled sequence for regularization', async () => {
+    const file = csv(`Employee ID,Date,Time,Attendance Type\n${employee.employeeCode},28/10/2026,09:00,in\n${employee.employeeCode},28/10/2026,12:00,in\n${employee.employeeCode},28/10/2026,18:00,out`)
+    const preview = await punches.previewPunches({ file }, scoped)
+    const results = await Promise.allSettled([punches.uploadPunches({ file, reviewToken: preview.reviewToken }, scoped), punches.uploadPunches({ file, reviewToken: preview.reviewToken }, scoped)])
+    expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1)
+    expect(results.filter(r => r.status === 'rejected')).toHaveLength(1)
+    expect(await prisma.attendanceDay.findUniqueOrThrow({ where: { employeeId_date: { employeeId: employee.id, date: date(28) } }, select: { status: true, workedMinutes: true } })).toMatchObject({ status: 'MISSED_PUNCH', workedMinutes: 0 })
+    const raw = await days.getDayPunches(group, { employeeCode: employee.employeeCode, date: date(28) })
+    expect(raw.map(p => p.direction)).toEqual(['IN', 'IN', 'OUT'])
+  })
+
+  it('keeps raw rows when calculation fails, and permits a scoped retry without duplicate import', async () => {
+    const file = csv(`Employee ID,Date,Time,Attendance Type\n${employee.employeeCode},30/10/2026,09:00,in\n${employee.employeeCode},30/10/2026,18:00,out`)
+    const preview = await punches.previewPunches({ file }, scoped)
+    const failing = vi.spyOn(days, 'recompute').mockRejectedValueOnce(new Error('Synthetic calculation failure'))
+    let result: Awaited<ReturnType<typeof punches.uploadPunches>>
+    try { result = await punches.uploadPunches({ file, reviewToken: preview.reviewToken }, scoped) } finally { failing.mockRestore() }
+    expect(result!).toMatchObject({ added: 2, recalculated: false })
+    const count = await prisma.punch.count({ where: { uploadId: result!.uploadId } })
+    expect(await punches.recalculateUpload(result!.uploadId, scoped)).toEqual({ recalculated: true })
+    expect(await prisma.punch.count({ where: { uploadId: result!.uploadId } })).toBe(count)
+    const revoked = { ...scoped, grants: [] }
+    await expect(punches.recalculateUpload(result!.uploadId, revoked)).rejects.toMatchObject({ code: 'FORBIDDEN' })
+  })
+
+  it('requires preview, rejects duplicate headers, and reads quoted multiline CSV without splitting device punctuation', async () => {
+    const file = csv(`Employee ID;Date;Time;Attendance Type;Device Name\n${employee.employeeCode};29/10/2026;09:00;in;"Door, A\nGround floor"\n${employee.employeeCode};29/10/2026;18:00;out;"Door, A\nGround floor"`)
+    await expect(punches.uploadPunches({ file }, scoped)).rejects.toThrow('Preview')
+    expect(await punches.previewPunches({ file }, scoped)).toMatchObject({ ready: 2, skipped: 0 })
+    await expect(punches.previewPunches({ file: csv('Employee ID,Date,Time,Time\nA,26/10/2026,09:00,09:00') }, scoped)).rejects.toThrow('unique')
+  })
+  it('deduplicates former employee codes and refuses to silently claim unplaced historical punches', async () => {
+    const person = await prisma.employee.findUniqueOrThrow({ where: { id: employee.id }, select: { companyId: true } })
+    const former = `OLD-${employee.employeeCode}`
+    await prisma.employeeFormerCode.create({ data: { employeeId: employee.id, employeeCode: former, companyId: person.companyId, usedUntil: date(25), createdById: 0, updatedById: 0 } })
+    expect(await punches.previewPunches({ file: csv(`Employee ID,Date,Time,Attendance Type,Device Name\n${former},26/10/2026,09:00,in,Door A`) }, scoped)).toMatchObject({ ready: 0, duplicates: 1 })
+    await prisma.punch.create({ data: { employeeId: null, employeeCode: employee.employeeCode, punchedAt: new Date('2026-10-31T03:30:00Z'), source: 'UPLOAD', createdById: 0, updatedById: 0 } })
+    expect(await punches.previewPunches({ file: csv(`Employee ID,Date,Time,Attendance Type\n${employee.employeeCode},31/10/2026,09:00,in`) }, scoped)).toMatchObject({ ready: 0, conflicts: 1 })
+  })
+
+  it('shows overnight labelled Out on the owning shift day and flags punches outside every shift window', async () => {
+    const placement = await prisma.employee.findUniqueOrThrow({ where: { id: employee.id }, select: { companyId: true, plantId: true } })
+    const nightPerson = await createEmployee(placement)
+    const tag = nightPerson.employeeCode.slice(-7)
+    const shift = await shifts.createShift({ code: `NI${tag}`, name: `Night import ${tag}`, start: 1320, end: 360, breakMinutes: 0, halfSplit: null }, group)
+    const pattern = await shifts.createPattern({ name: `Night import ${tag}`, days: Array(7).fill(shift.id), halfDays: [] }, group)
+    await shifts.assignShift({ employeeCodes: [nightPerson.employeeCode], patternId: pattern.id, startWeek: 1, effectiveFrom: date(1) }, group)
+    const file = csv(`Employee ID,Date,Time,Attendance Type\n${nightPerson.employeeCode},24/10/2026,22:00,in\n${nightPerson.employeeCode},25/10/2026,06:00,out`)
+    const preview = await punches.previewPunches({ file }, scoped)
+    expect(preview.daily.items).toHaveLength(1)
+    expect(preview.daily.items[0]).toMatchObject({ date: '2026-10-24', inAt: '22:00', outAt: '06:00', outNextDay: true, workedMinutes: 480, status: 'READY' })
+    const outsideWindow = await punches.previewPunches({ file: csv(`Employee ID,Date,Time,Attendance Type\n${employee.employeeCode},31/10/2026,03:00,in`) }, scoped)
+    expect(outsideWindow.daily.items[0]).toMatchObject({ shift: 'Unassigned', status: 'REVIEW', reason: 'Outside configured shift window', workedMinutes: null })
+  })
+
+})

@@ -2,11 +2,11 @@ import type { exportMonthInput } from './days.schema.js'
 import { reportFile, reportSheet, writeReport } from '#core/excel/report'
 import { hasLevelAt, type Placement, scopeOf, SYSTEM_SCOPE } from '#core/auth/scope'
 import { assertAccess } from '#core/auth/access'
-import { prisma, type DayStatus, type DbClient } from '#core/db/prisma'
+import { prisma, type DayStatus, type DbClient, type PunchDirection } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { employeesSchemas, employeesService, hodsService } from '#modules/employees'
 import { today } from '#shared/utils/dates'
-import { addDays, clockOf, DAY_MS, dayKey, eachDay, MINUTE_MS, zonedInstant } from '#shared/utils/time'
+import { addDays, clockOf, DAY_MS, dayKey, eachDay, localDay, MINUTE_MS, zonedInstant } from '#shared/utils/time'
 import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
 import type { peopleFilterSchema } from '../attendance.schema.js'
@@ -20,7 +20,8 @@ import type { boardInput, correctDayInput, dayPunchesInput, employeeMonthInput, 
 // offs, or the day of their rotation pattern (2026-11-22) -
 // else the default shift with Sunday off. The punches are given to the day whose shift they are nearest (from 4 hours
 // before its start to 8 hours after its end - so a night shift's morning punch goes to the night before).
-// A working day: no punch = absent, one punch = missed punch, else the time from the first in to the last out decides
+// A working day: no punch = absent; new labels need a complete In/Out sequence (unknown/incomplete = missed punch).
+// Timestamp-only history retains first-to-last calculation; a complete pair's time decides
 // (the user, 2026-11-22: "coming 9:10, leave 18:10" - the whole time is stayed, the break inside it): at least the
 // full-day hours = present, at least the half-day hours = half day, less = absent; the unpaid break only comes off the
 // hours worked shown. Late = in after start + grace, early = out before end - grace. A weekly off / holiday stays so (time worked is still recorded). HR's correction wins.
@@ -177,8 +178,8 @@ function workingCovers(plan: Plan | undefined, covers: DayCover[] | undefined) {
 export type LockState = { startDay: number; locked: Set<string> }
 const monthKey = (year: number, month: number) => `${year}-${month}`
 
-export async function loadLockState(): Promise<LockState> {
-  const [startDay, locks] = await Promise.all([daysRepository.findCycleStartDay(), daysRepository.listOpenLocks()])
+export async function loadLockState(db?: DbClient): Promise<LockState> {
+  const [startDay, locks] = await Promise.all([daysRepository.findCycleStartDay(db), daysRepository.listOpenLocks(db)])
   return { startDay, locked: new Set(locks.map((l) => monthKey(l.year, l.month))) }
 }
 
@@ -517,16 +518,31 @@ function punchesByDay(punches: Date[], days: Date[], plans: Map<string, Plan>, t
 // punches this close to the first one are the same tap repeated
 const SAME_TAP_MINUTES = 5
 
-function computeDay(day: Date, plan: Plan, punches: Date[], timeZone: string) {
+function punchBoundaries(punches: Date[], directions: Map<number, PunchDirection | null>) {
+  const sorted = [...punches].sort((a, b) => a.getTime() - b.getTime())
+  const labelled = sorted.some(p => directions.get(p.getTime()) != null)
+  // Preserve timestamp-only historical calculation. New evidence never borrows an unknown tap as an In/Out.
+  const sequence: { at: Date; direction: PunchDirection | null }[] = []
+  for (const at of sorted) {
+    const direction = directions.get(at.getTime()) ?? null, previous = sequence.at(-1)
+    if (previous && previous.direction === direction && at.getTime() - previous.at.getTime() <= SAME_TAP_MINUTES * MINUTE_MS) {
+      if (direction === 'OUT') previous.at = at
+      continue
+    }
+    sequence.push({ at, direction })
+  }
+  const unclear = labelled && (sequence.length < 2 || sequence.some((p, i) => p.direction !== (i % 2 === 0 ? 'IN' : 'OUT')) || sequence.length % 2 !== 0)
+  const firstIn = labelled ? (sequence[0]?.direction === 'IN' ? sequence[0].at : null) : sorted[0] ?? null
+  const lastOut = !unclear && firstIn && sorted.length > 1 && sorted.at(-1)!.getTime() - firstIn.getTime() > SAME_TAP_MINUTES * MINUTE_MS ? sorted.at(-1)! : null
+  return { sorted, firstIn, lastOut, unclear }
+}
+
+function computeDay(day: Date, plan: Plan, punches: Date[], timeZone: string, directions = new Map<number, PunchDirection | null>()) {
   const s = plan.shift
   const policy = plan.policy
   const part = partOf(plan)
   const { start, end, split, shiftMinutes } = spanOf(day, plan.shift, timeZone, part)
-  const sorted = [...punches].sort((a, b) => a.getTime() - b.getTime())
-  const firstIn = sorted[0] ?? null
-  // an out punch only when it is more than a few minutes after the in punch: two taps at the door (09:00 and 09:01) are one
-  // punch, so a forgotten out punch is a missed punch, not a 1-minute day marked absent (2026-11-23)
-  const lastOut = firstIn && sorted.length > 1 && sorted.at(-1)!.getTime() - firstIn.getTime() > SAME_TAP_MINUTES * MINUTE_MS ? sorted.at(-1)! : null
+  const { sorted, firstIn, lastOut, unclear } = punchBoundaries(punches, directions)
   const minutes = (ms: number) => Math.max(0, Math.round(ms / MINUTE_MS))
   const span = firstIn && lastOut ? minutes(lastOut.getTime() - firstIn.getTime()) : 0
   // the hours worked shown: the time stayed less the unpaid break (none on a half day - it is the lunch of a full day);
@@ -541,10 +557,11 @@ function computeDay(day: Date, plan: Plan, punches: Date[], timeZone: string) {
   else if (part !== 'WHOLE') {
     // one half worked: present = stayed at least the half-day hours; the other half off - the weekly off of a half-day
     // weekday, or the holiday half
-    const worked = !firstIn ? 'ABSENT' : !lastOut ? 'MISSED_PUNCH' : span >= policy.halfDayMinutes ? 'PRESENT' : 'ABSENT'
+    const worked = unclear ? 'MISSED_PUNCH' : !firstIn ? 'ABSENT' : !lastOut ? 'MISSED_PUNCH' : span >= policy.halfDayMinutes ? 'PRESENT' : 'ABSENT'
     first = part === 'FIRST' ? worked : 'HOLIDAY'
     second = part === 'SECOND' ? worked : plan.halfDay ? 'WEEKLY_OFF' : 'HOLIDAY'
-  } else if (!firstIn) first = second = 'ABSENT'
+  } else if (unclear) first = second = 'MISSED_PUNCH'
+  else if (!firstIn) first = second = 'ABSENT'
   else if (!lastOut) first = second = 'MISSED_PUNCH'
   else if (span >= (policy.fullDayMinutes ?? shiftMinutes)) first = second = 'PRESENT'
   else if (span >= policy.halfDayMinutes) {
@@ -553,7 +570,7 @@ function computeDay(day: Date, plan: Plan, punches: Date[], timeZone: string) {
     second = morning ? 'ABSENT' : 'PRESENT'
   } else first = second = 'ABSENT'
   const working = plan.kind === 'WORK'
-  const notes: string[] = []
+  const notes: string[] = unclear ? ['Punch direction is missing or the In/Out sequence is incomplete. Review the raw punches and request a missed-punch regularization.'] : []
   const clock = (m: number) => `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
   // very late in: the first half is absent; very early out (a whole day): the second half
   const inLate = working && firstIn ? minutes(firstIn.getTime() - start.getTime()) : 0
@@ -582,6 +599,68 @@ function computeDay(day: Date, plan: Plan, punches: Date[], timeZone: string) {
   }
 }
 type Computed = ReturnType<typeof computeDay>
+
+// Internal import projection: callers have already applied Attendance setup Edit to these finite source employees.
+// Uses the same work-date ownership and boundary/calculation functions, without saving attendance or applying pay.
+export async function previewPunchDays(
+  people: Person[],
+  source: { employeeId: number | null; punchedAt: Date; rowNumber: number; conflict: boolean }[],
+  additions: { employeeId: number | null; punchedAt: Date; direction: PunchDirection; device: string | null }[],
+  lock: LockState,
+  db?: DbClient,
+) {
+  const results: { employeeCode: string; employee: string; date: string; timezone: string; shift: string; inAt: string | null; outAt: string | null; outNextDay: boolean; workedMinutes: number | null; punchCount: number; status: 'READY' | 'REVIEW'; reason: string | null; locked: boolean; punches: { time: string; direction: PunchDirection | null; device: string | null }[]; evidenceKey: string }[] = []
+  const wanted = new Set(source.flatMap(r => r.employeeId === null ? [] : [r.employeeId]))
+  const matched = people.filter(p => wanted.has(p.id))
+  for (let i = 0; i < matched.length; i += 50) {
+    const batch = matched.slice(i, i + 50), ids = new Set(batch.map(p => p.id))
+    const ownSource = source.filter(r => r.employeeId !== null && ids.has(r.employeeId))
+    const zones = new Map(batch.map(p => [p.id, p.timezone]))
+    const calendar = ownSource.map(r => localDay(r.punchedAt, zones.get(r.employeeId!)!).getTime())
+    const from = addDays(new Date(Math.min(...calendar)), -1), to = addDays(new Date(Math.max(...calendar)), 1)
+    const plans = await loadPlans(batch, from, to)
+    const stored = await daysRepository.listPunches([...ids], addDays(from, -1), addDays(to, 2), db)
+    for (const person of batch) {
+      const plan = plans.get(person.id)!
+      const sourceRows = ownSource.filter(r => r.employeeId === person.id)
+      const evidence = new Map(stored.filter(r => r.employeeId === person.id).map(r => [r.punchedAt.getTime(), { punchedAt: r.punchedAt, direction: r.direction, device: r.device }]))
+      for (const r of additions.filter(r => r.employeeId === person.id)) if (!evidence.has(r.punchedAt.getTime())) evidence.set(r.punchedAt.getTime(), r)
+      const rows = [...evidence.values()]
+      const directions = new Map(rows.map(r => [r.punchedAt.getTime(), r.direction]))
+      const days = eachDay(from, to)
+      const byDay = punchesByDay(rows.map(r => r.punchedAt), days, plan, person.timezone)
+      const sourceDays = punchesByDay([...new Set(sourceRows.map(r => r.punchedAt.getTime()))].map(t => new Date(t)), days, plan, person.timezone)
+      for (const [key, sourceTimes] of sourceDays) {
+        const day = new Date(`${key}T00:00:00Z`), ownPlan = plan.get(key)!
+        const times = byDay.get(key) ?? []
+        const bounds = punchBoundaries(times, directions)
+        const sorted = bounds.sorted
+        const conflict = sourceRows.some(r => r.conflict && sourceTimes.some(t => t.getTime() === r.punchedAt.getTime()))
+        const first = sorted.find(t => directions.get(t.getTime()) === 'IN')
+        const last = [...sorted].reverse().find(t => directions.get(t.getTime()) === 'OUT')
+        const uncertain = conflict || bounds.unclear || !first || !last || !bounds.lastOut
+        const reason = conflict ? 'Conflicting source rows' : sorted.some(t => directions.get(t.getTime()) === 'UNKNOWN' || directions.get(t.getTime()) == null) ? 'Missing In/Out labels' : uncertain ? 'Incomplete In/Out sequence' : null
+        const computed = computeDay(day, ownPlan, times, person.timezone, directions)
+        results.push({ employeeCode: person.employeeCode, employee: person.name, date: key, timezone: person.timezone, shift: ownPlan.shift.code, inAt: first ? clockOf(first, person.timezone) : null, outAt: last ? clockOf(last, person.timezone) : null, outNextDay: !!last && localDay(last, person.timezone).getTime() > day.getTime(), workedMinutes: uncertain ? null : computed.workedMinutes, punchCount: sorted.length, status: uncertain ? 'REVIEW' : 'READY', reason, locked: isLockedDay(day, lock), punches: sorted.slice(0, 100).map(t => ({ time: clockOf(t, person.timezone), direction: directions.get(t.getTime()) ?? null, device: evidence.get(t.getTime())?.device ?? null })), evidenceKey: sorted.map(t => `${t.getTime()}:${directions.get(t.getTime())}:${evidence.get(t.getTime())?.device ?? ''}`).join('|') })
+      }
+      // Retain a visible review row for source punches outside every configured shift window; never lose them in preview.
+      const owned = new Set([...sourceDays.values()].flat().map(t => t.getTime()))
+      const outside = new Map<string, Date[]>()
+      for (const r of sourceRows) if (!owned.has(r.punchedAt.getTime())) {
+        const key = dayKey(localDay(r.punchedAt, person.timezone)), group = outside.get(key)
+        if (group) { if (!group.some(t => t.getTime() === r.punchedAt.getTime())) group.push(r.punchedAt) } else outside.set(key, [r.punchedAt])
+      }
+      for (const [key, values] of outside) {
+        const times = values.sort((a, b) => a.getTime() - b.getTime())
+        const first = times.find(t => directions.get(t.getTime()) === 'IN'), last = [...times].reverse().find(t => directions.get(t.getTime()) === 'OUT')
+        results.push({ employeeCode: person.employeeCode, employee: person.name, date: key, timezone: person.timezone, shift: 'Unassigned', inAt: first ? clockOf(first, person.timezone) : null, outAt: last ? clockOf(last, person.timezone) : null, outNextDay: false, workedMinutes: null, punchCount: times.length, status: 'REVIEW', reason: 'Outside configured shift window', locked: isLockedDay(new Date(`${key}T00:00:00Z`), lock), punches: times.slice(0, 100).map(t => ({ time: clockOf(t, person.timezone), direction: directions.get(t.getTime()) ?? null, device: evidence.get(t.getTime())?.device ?? null })), evidenceKey: times.map(t => `${t.getTime()}:${directions.get(t.getTime())}`).join('|') })
+      }
+
+    }
+  }
+  return results.sort((a, b) => a.date.localeCompare(b.date) || a.employeeCode.localeCompare(b.employeeCode))
+}
+
 
 // "Attendance not tracked" (the user, 2026-11-27): someone who does not punch. On a day of theirs the working halves
 // count present whatever the punches say - no punch is not absent, one punch is not a missed punch, and nothing is late
@@ -703,7 +782,9 @@ async function recomputeBatch(tx: DbClient, batch: number[], from: Date, last: D
       const rows: daysRepository.DayRow[] = []
       if (start <= end) {
         const plan = plans.get(person.id)!
-        const own = punches.filter((p) => p.employeeId === person.id).map((p) => p.punchedAt)
+        const ownRows = punches.filter((p) => p.employeeId === person.id)
+        const own = ownRows.map(p => p.punchedAt)
+        const directions = new Map(ownRows.map(p => [p.punchedAt.getTime(), p.direction]))
         const byDay = punchesByDay(own, eachDay(addDays(start, -1), addDays(end, 1)), plan, person.timezone)
         const correctionOf = new Map(corrections.filter((c) => c.employeeId === person.id).map((c) => [dayKey(c.date), { firstHalf: c.firstHalf, secondHalf: c.secondHalf }]))
         const untracked = exemptions.filter((e) => e.employeeId === person.id)
@@ -718,7 +799,7 @@ async function recomputeBatch(tx: DbClient, batch: number[], from: Date, last: D
           // today: only once someone has punched (or it is not a working day, or HR set it, or leave / a request covers it,
           // or their attendance is not tracked - they count present without a punch)
           if (day.getTime() === now.getTime() && !dayPunches.length && dayPlan.kind === 'WORK' && !correctionOf.has(key) && !dayCovers.length && !free) continue
-          const result = computeDay(day, dayPlan, dayPunches, person.timezone)
+          const result = computeDay(day, dayPlan, dayPunches, person.timezone, directions)
           if (free) countPresent(result, dayPlan)
           computed.push({ date: day, plan: dayPlan, computed: result, covers: dayCovers })
         }
@@ -1087,7 +1168,7 @@ export async function getDayPunches(viewer: CurrentUser, { employeeCode, date }:
     person.timezone,
   )
   const mine = new Set((byDay.get(dayKey(date)) ?? []).map((p) => p.getTime()))
-  return punches.filter((p) => mine.has(p.punchedAt.getTime())).map((p) => ({ id: p.id, employeeCode: p.employeeCode, at: p.punchedAt, time: clockOf(p.punchedAt, person.timezone), timezone: person.timezone, device: p.device, source: p.source, uploadId: p.uploadId, uploadFile: p.upload?.fileName ?? null, storedAt: p.createdAt }))
+  return punches.filter((p) => mine.has(p.punchedAt.getTime())).map((p) => ({ id: p.id, employeeCode: p.employeeCode, at: p.punchedAt, time: clockOf(p.punchedAt, person.timezone), timezone: person.timezone, device: p.device, direction: p.direction, source: p.source, uploadId: p.uploadId, uploadFile: p.upload?.fileName ?? null, storedAt: p.createdAt }))
 }
 
 // HR sets one half or both with a reason (an empty half keeps following the punches); the day is worked out again

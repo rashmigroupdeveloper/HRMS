@@ -83,6 +83,7 @@ export const RELEASE_LABEL = 'Release payslips'
 export const RELEASE_NOTE = 'Each person’s payslip is made with this template within a few minutes, kept, and e-mailed to them as a link to Employee self-service (never attached - it shows the full bank account number and PAN). Released payslips never change. To check one first, open a person and choose Preview payslip.'
 // The warnings (backend PayWarning - change both together): what it is, and why it matters
 export const WARNING = {
+  CANTEEN_PENDING: ['Canteen usage needs review', 'Unreleased bookings are excluded from deductions; review them in Canteen or acknowledge why they wait'],
   NET_ZERO: ['Net pay is zero', 'Nothing to pay this month'],
   NO_BANK_ACCOUNT: ['No salary bank account', 'Their pay cannot go by bank transfer'],
   BANK_INCOMPLETE: ['Salary account incomplete', 'No IFSC or account holder - the transfer may fail'],

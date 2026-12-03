@@ -1,3 +1,4 @@
+import { canteenRouter } from '#modules/canteen'
 import { assetsRouter } from '#modules/assets'
 import { overtimeRouter } from '#modules/overtime'
 import { loansRouter } from '#modules/loans'
@@ -25,6 +26,7 @@ profileRequestsService.ensureFeatureRegistered()
 // The whole API. Every module's router is added here.
 // The frontend imports the *type* of this object, so it always knows every input and output.
 export const router = {
+  canteen: canteenRouter,
   assets: assetsRouter,
   masterControl: masterControlsRouter,
   health: healthRouter,

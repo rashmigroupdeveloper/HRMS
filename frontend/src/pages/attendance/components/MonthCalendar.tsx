@@ -420,6 +420,7 @@ function DayDetails({ day, employeeCode, actions }: { day: MonthDay; employeeCod
                 <li key={p.at.toISOString()} className="flex items-baseline gap-3 py-1.5 text-sm">
                   <span className="w-4 text-xs text-hero-foreground/70 tabular-nums">{i + 1}</span>
                   <span className="font-medium tabular-nums">{p.time}</span>
+                  <span className="text-xs text-hero-foreground/70">{p.direction === 'IN' ? 'In' : p.direction === 'OUT' ? 'Out' : p.direction === 'UNKNOWN' ? 'Unknown' : 'Historical'}</span>
                   <span className="min-w-0 flex-1 truncate text-right text-xs text-hero-foreground/70" title={p.device ?? undefined}>
                     {p.device ?? '—'}
                   </span>

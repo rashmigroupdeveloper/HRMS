@@ -231,6 +231,15 @@ Excel exports all matching stored rows (maximum 20,000, refusing larger files). 
 follow Attendance View data access. Raw-punch drill-down/export reuses night-shift ownership and shows only retained
 source metadata. Missing days are not inferred as absence; current placement/team membership is used.
 
+Raw punch import (2026-12-03): Attendance setup → Punches previews Excel/CSV before commit and offers a complete
+row-by-row review export. The primary review calculates daily first In/last Out from labelled punches, shows
+worked-time preview and overnight exits, and filters to days needing review. Recognition Logs headers work directly. Exact duplicates are skipped; conflicting evidence
+is blocked; blank In/Out labels are retained as Unknown. New ambiguous/incomplete sequences use missed-punch review;
+old timestamp-only calculations and locked attendance remain unchanged. A failed post-import calculation can be
+retried from the result or Earlier uploads without importing again. Imports use legal-placement Attendance setup
+Edit, not Company text in the file. Unknown employee codes must be corrected before import; no timezone is guessed.
+Scoped operators see only their own upload history; legacy unplaced-code queues/linking need group-wide authority.
+
 ## Employee submissions (documents 2026-11-25; family & nominees 2026-12-01)
 
 Employees can add a PDF/JPG/PNG up to 5 MB in **My profile → Documents**, and submit family details or nominees & Form F change requests in **My profile → Family & nominees** (`employees.profileRequests.*`, one open request per section, withdrawn/rejected history kept). Documents remain pending until another scoped HR reviewer verifies or rejects them; verified copies stay current while a replacement waits. Family/nominee change requests keep encrypted before/proposed snapshots (`beforeHash` stale guard + Aadhaar masked to last 4 digits in diffs) and route through shared Approvals (`FAMILY_NOMINEE_CHANGE` chain) where HR reviews the field-by-field before/after diff in `ApprovalDrawer`; canonical `EmployeeFamilyMember`, `EmployeeNominee` and Form F declarations only update atomically upon approval. Scheduled report emails, additional imports and biometric stages remain in BACKLOG item 32.
@@ -406,7 +415,7 @@ Later setting changes do not rewrite saved dates. Retired companies' existing ru
 **Stage 2:** creating a draft also copies its people - everyone the job timeline places in the company on at least one
 day of the pay period (consultants included) - with the salary and placement in force on each day; an increment or
 transfer inside the period makes two stretches. Open a run (`/manage/payroll/:id`) for its **People** (days, stretches, days without a
-salary) and **Inputs** (amounts for this month only, e.g. an incentive or a canteen recovery, with a reason). "Refresh
+salary) and **Inputs** (amounts for this month only, e.g. an incentive; managed canteen charges come from the Canteen register, with a reason). "Refresh
 from employee records" rebuilds the copy while the run is a draft; people with inputs are never dropped. Only someone
 with Payroll Edit over the whole company enters inputs, never for themselves. Salary figures also need **Salary** View
 over the whole company. Items typed each month are salary components marked "Entered each month in payroll" on
@@ -688,3 +697,10 @@ PDF previews use that company's actual identity with synthetic employee values; 
 whole-company Letter templates View validation. Shared templates resolve identity from the recipient/run at issuance.
 
 The header image control offers **Use company default** to clear an override; other selected parts offer **Remove image**. Assets stay in the catalogue for reuse. These controls use the existing scoped `letterTemplates.setImage` API with nullable imageId.
+
+Canteen (2026-12-03): **More → Canteen** imports the original Canteen Report workbook, reviews missing prices/possible
+duplicates, and releases full-actual-cost deductions after dated company/department discounts or explicit Free rules.
+Super Admin and verified Master configure shared/company/department rules within active-role CANTEEN scope. Grant
+Canteen View/Edit through Roles & access; Payroll authority remains separate. The register shows source evidence,
+price corrections, policy versions, free meals and once-only payroll reservations with matching Excel. No rates or
+real bookings are seeded. Original files are retained; only group-wide Canteen viewers can download them.

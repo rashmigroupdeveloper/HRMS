@@ -191,6 +191,7 @@ export async function runFor(viewer: CurrentUser, runId: number, db?: DbClient) 
 
 // The run as the viewer may change it: found in scope, Payroll Edit over the whole company, and still a draft
 export async function draftRunFor(viewer: CurrentUser, runId: number, what: string, db?: DbClient) {
+  if (db) await payrollRepository.lockRun(runId, db)
   const run = await runFor(viewer, runId, db)
   assertAccess(viewer.access, 'PAYROLL', 'WRITE')
   assertWholeSlice(viewer, 'PAYROLL', companySlice(run.company.id), what)

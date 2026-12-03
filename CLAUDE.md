@@ -748,3 +748,57 @@ Employees belong legally to `Employee.companyId` / `plantId` / `departmentId` (`
 - **Directory, Bulk MIS & read-only visibility (`directoryScopeWhere`)**: Destination `EMPLOYEES: READ` viewers covering `oumisPost` (or `costCenter` when `oumisPostId` is unset) see those employees in `employees.list`, `employees.export`, `employees.exportDirectory`, and read-only `employees.getByCode` (`legalView: false`). All writes (`EMPLOYEES: WRITE`, `employees.bulkUpdateMis` requiring both `EMPLOYEES: WRITE` + `JOB_CHANGE_APPROVAL: WRITE`, job changes, imports, lay-offs) and sensitive areas (`SALARY`, `EMPLOYEE_PERSONAL_DETAILS`, `EMPLOYEE_IDS_BANK`, `EMPLOYEE_DOCUMENTS`, `MEDICAL`, `PAYROLL`) remain strictly gated on legal placement (`scopeWhere` / `hasLevelAt`).
 - **Organisation board basis (`MIS` vs `LEGAL`)**: `employees.organisationBoard` defaults to `'MIS'` (grouping Directory viewers by working OUMIS/cost-centre placement, emitting a synthetic `NO-OUMIS` department slice if a cross-company cost centre lacks `oumisPostId`) and supports `'LEGAL'` (billing placement, always used for Payroll-only scope). Cross-company slices suppress `gender` and `ageBand` whenever any counted employee lacks legal `EMPLOYEE_PERSONAL_DETAILS` View access.
 - **Plant Headcount & Total Salary report (`payroll.plantReport.*`, `/manage/payroll/plant-report`)**: aggregates headcount and salary totals per plant (`MIS` working plant vs `LEGAL` billing plant) plus a `Working Plant × Legal Billing Company` matrix and downloadable Excel (`PAYROLL` source gated on whole-company `PAYROLL: READ` + `SALARY: READ`; `ACTIVE` source strictly intersecting legal `EMPLOYEES: READ` + `SALARY: READ`).
+
+
+### Reviewed raw punch import — approved and implemented 2026-12-03
+
+Attendance setup → Punches uses Choose file → Review → Import. Recognition Logs headers (Employee ID, Date, Time,
+Device Name, Attendance Type) are supported without renaming. One approved nullable Punch.direction holds IN / OUT /
+UNKNOWN; null is timestamp-only history and is not backfilled. New blank labels remain UNKNOWN, never inferred.
+Direction-bearing work dates require a complete alternating In/Out sequence after repeated near taps; unknown, mixed
+historical/new or incomplete evidence is MISSED_PUNCH, with no worked time or OT pair until existing regularization/HR
+correction resolves it. Old timestamp-only calculation and locked attendance are preserved.
+
+Preview/export and commit apply Attendance setup Edit at legal employee placement. Company text is informational,
+never scope. Unknown employees must be corrected before import (no guessed timezone). Conflicting code+instant
+evidence is blocked, exact repeats are skipped, existing rows are never overwritten. Commit revalidates the preview
+and serializes concurrent file imports/linking. Raw import remains saved if later recalculation fails; the response
+and UI distinguish that condition. Explicit recalculation retry uses the stored upload, requires Edit for every
+matched employee, is available immediately and in Earlier uploads, and never imports a second copy. Review Excel includes every row and masks outside-scope identity/device/time.
+Upload history is own-source only unless group-wide View; old unmatched-code queues require group-wide View and
+linking requires group-wide Edit. These rules also apply to setup exports. Real source data stays outside committed
+fixtures; tests use synthetic Recognition-format rows. No automatic Kent feed, device mapping or location authority
+is implied by reading Device Name.
+
+The import review defaults to daily In/Out (2026-12-03, user correction): first labelled In, last labelled Out,
+worked-time preview after the configured shift break, and explicit uncertainty. It reuses attendance work-date/shift
+ownership, keeps overnight Out on its shift day, and marks out-of-window evidence for review. Raw observed Out can
+be shown even when the missing In prevents worked hours. Search/review filter/pagination cover the same scoped
+daily projection, and the full Excel contains daily summaries plus all masked source diagnostics. No writes occur
+in preview; HR corrections, leave and payroll retain their own authority. The commit fingerprint includes daily
+evidence to refuse a changed review. One file covers at most 62 days and 50,000 raw rows.
+
+### Canteen usage and payroll deductions — approved 2026-12-03
+
+`canteen/` uses the original 18-column Canteen Report XLSX. Active-role CANTEEN scope is checked at the saved legal
+placement on consumption; source company/department names and OUMIS never grant authority. India-clock dates are
+explicit. Imports retain the original workbook and encrypted row snapshots; exact file rows skip, cross-file matching
+evidence requires an explicit separate-booking reason. Invalid/outside-scope rows are excluded and masked in review.
+Missing actual prices remain unknown until verified; Item Price is only a reference. Importing never releases a charge.
+
+Super Admin or verified technical Master configures immutable dated rules with whole-company/group CANTEEN Edit.
+Department rules override company rules, then shared defaults. Full cost uses Total Actual Price; a percentage discount
+or Free is explicit. Off/missing policy requires review. Free can have unknown provider cost but a zero employee charge.
+Non-self correction/release/void needs scoped CANTEEN Edit. Release freezes policy and paise amounts. Draft payroll
+voids also require whole-company Payroll Edit and atomically invalidate computed pay and warning acknowledgements.
+Sent/final charges cannot be voided; prior revisions remain retained in the audited ledger.
+
+Payroll reserves released positive charges once, bills their source legal employer and aggregates its configured
+deduction component through the existing deduction engine/half-of-wages safeguard. Recompute reuses reservations;
+draft member deletion releases them. Arrears carry frozen charges on both sides. Managed components cannot be manually
+entered; old conflicting manual inputs stop computation. Unreleased usage raises CANTEEN_PENDING with the ordinary
+warning acknowledgement. Transfers must resolve source-company usage/deductions first. No statutory rates, employee
+acceptance or taxable perquisite value is invented by this feature.
+
+Canteen list/Excel share record filters and scope. Period summaries explicitly precede the progress filter. Retained
+import metadata is own-source unless group-wide View; downloading a multi-company original always needs group-wide View.

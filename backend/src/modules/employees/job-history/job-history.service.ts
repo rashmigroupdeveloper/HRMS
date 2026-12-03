@@ -205,3 +205,8 @@ export async function benefitPlacementOn(employeeId:number,date:Date,db?:DbClien
  const record=await jobHistoryRepository.findNamedOn(employeeId,date,db)
  return record?{companyId:record.companyId,employmentType:record.employmentType,workforceCategory:record.workforceCategory}:null
 }
+
+// Internal canteen reconciliation, not an API: its service applies CANTEEN access to each effective legal placement.
+export function canteenPlacements(employeeIds: number[], to: Date, db?: DbClient) {
+  return jobHistoryRepository.listCanteenPlacements(employeeIds, to, db)
+}

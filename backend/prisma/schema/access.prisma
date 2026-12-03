@@ -206,6 +206,7 @@ model UserAccountRoleScope {
 // The parts of the system access is given for. A new module adds its area here (and its label in
 // modules/accounts/roles/roles.service.ts).
 enum AccessArea {
+  CANTEEN
   ASSETS
   EXIT_INTERVIEWS
   EXIT_TERMINATIONS

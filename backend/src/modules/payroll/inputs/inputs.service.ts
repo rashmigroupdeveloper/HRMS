@@ -1,3 +1,4 @@
+import { canteenService } from '#modules/canteen'
 import { ORPCError } from '@orpc/server'
 import { prisma } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
@@ -9,7 +10,7 @@ import { draftRunFor, runFor } from '../people/people.service.js'
 import * as inputsRepository from './inputs.repository.js'
 import type { InputsListInput } from './inputs.schema.js'
 
-// Payroll stage 2 (approved 2026-11-26): amounts typed for a person in a run - an incentive, a canteen recovery. Only
+// Payroll stage 2 (approved 2026-11-26): amounts typed for a person in a run - an incentive or another manual monthly amount. Only
 // while the run is a draft, only by someone with Payroll Edit covering the whole company (a plant-level HR person sends
 // their figures to them - the user, 2026-11-26), never for one's own record, and only with a component marked "entered
 // monthly". Every input is kept in the change history. A change to a person's inputs removes the pay worked out for them
@@ -25,6 +26,7 @@ async function monthlyComponent(id: number) {
   if (component.statutoryRole && component.statutoryRole !== 'INCOME_TAX') throw new ORPCError('BAD_REQUEST', { message: `${component.name} is worked out from the statutory rates - it is not typed` })
   // (stage 7: a loan is paid out and recovered from the loan itself, never typed)
   if (component.loanRole) throw new ORPCError('BAD_REQUEST', { message: `${component.name} belongs to loans and advances - it comes from the loan, it is not typed` })
+  if (await canteenService.isManagedComponent(id)) throw new ORPCError('BAD_REQUEST', { message: 'This component comes from reviewed canteen charges. Use Canteen to change the source.' })
   return component
 }
 

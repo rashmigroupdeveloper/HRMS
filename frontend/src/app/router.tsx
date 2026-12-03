@@ -1,3 +1,4 @@
+import { CanteenPage } from '@/pages/canteen/CanteenPage'
 import { ExitFeedbackPage } from '@/pages/separations/ExitFeedbackPage'
 import { FormerEmployeePage } from '@/pages/separations/FormerEmployeePage'
 import { AssetsPage } from '@/pages/assets/AssetsPage'
@@ -155,6 +156,7 @@ export const router = createBrowserRouter([
               { path: 'probation-reviews', element: <ProbationReviewsPage /> },
               { path: 'overtime', element: <WorkBenefitsPage kind="overtime" /> },
               { path: 'leave-encashments', element: <WorkBenefitsPage kind="encashment" /> },
+              { element: <RequireAccess area="CANTEEN" />, children: [{ path: 'canteen', element: <CanteenPage /> }] },
               // loans and advances of the companies the role covers in full with Payroll (payroll stage 7)
               { element: <RequireAccess area="PAYROLL" />, children: [{ path: 'loans', element: <LoansPage /> }] },
               { path: 'organisation-dashboard', element: <OrganisationDashboardPage /> },

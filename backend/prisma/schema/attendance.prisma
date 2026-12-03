@@ -436,6 +436,16 @@ enum PunchSource {
   @@map("punch_source")
 }
 
+// Raw direction approved 2026-12-03 from the Recognition Logs sample. UNKNOWN is an unlabelled new
+// punch; null on Punch is reserved for timestamp-only history, whose original calculation is retained.
+enum PunchDirection {
+  IN
+  OUT
+  UNKNOWN
+
+  @@map("punch_direction")
+}
+
 // One uploaded file of punches (the machines' export) and what it added
 model PunchUpload {
   id             Int      @id @default(autoincrement())
@@ -456,7 +466,7 @@ model PunchUpload {
 }
 
 // One punch on a biometric machine. The same punch (code + time) is kept once. Raw data - not in the change history
-// (the upload is). employeeId null: the code matched no employee (HR links it).
+// (the upload is). employeeId null: historical unplaced code; new imports require a known employee.
 model Punch {
   id           Int         @id @default(autoincrement())
   employeeId   Int?        @map("employee_id")
@@ -465,6 +475,7 @@ model Punch {
   punchedAt    DateTime    @map("punched_at") @db.Timestamptz(3)
   // the machine, as named in the file (optional)
   device       String?
+  direction    PunchDirection?
   source       PunchSource
   uploadId     Int?        @map("upload_id")
   createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -486,7 +497,7 @@ enum DayStatus {
   ABSENT
   WEEKLY_OFF
   HOLIDAY
-  // only one punch - the day cannot be counted (a regularization request fixes it)
+  // incomplete/unknown raw sequence or one punch - needs review (a regularization request fixes it)
   MISSED_PUNCH
   // on approved leave (leave module, 2026-11-22) - only a working half; a weekly off / holiday inside a leave stays so
   LEAVE

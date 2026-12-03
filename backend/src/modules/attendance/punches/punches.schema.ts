@@ -9,7 +9,13 @@ export const MAX_PUNCH_ROWS = 50_000
 
 export const uploadPunchesInput = z.object({
   file: z.file().min(1, 'The file is empty').max(MAX_PUNCH_FILE_BYTES, 'The file must be 10 MB or smaller'),
+  page: z.number().int().min(1).max(1000).optional(),
+  search: z.string().trim().max(100).optional(),
+  onlyReview: z.boolean().optional(),
+  reviewToken: z.string().regex(/^[a-f0-9]{64}$/).optional(),
 })
+
+export const recalculatePunchesInput = z.object({ uploadId: z.number().int().positive() })
 
 // Punches typed by hand for one employee on one day - for testing only (the user, 2026-11-22; refused in production)
 export const addManualPunchesInput = z.object({

@@ -149,7 +149,7 @@ export async function exportSetup(viewer: CurrentUser,input:z.infer<typeof expor
       {header:'Reopened',width:50,value:r=>r.reopened.map(o=>`${o.unlockedAt?.toISOString()} ${o.unlockedBy?.name}: ${o.reason}`).join('\n')},
     ])
     case 'punches':{
-      const [uploads,unmatched]=await Promise.all([punchesService.listUploads(),punchesService.listUnmatched()])
+      const [uploads,unmatched]=await Promise.all([punchesService.listUploads(viewer),punchesService.listUnmatched(viewer)])
       return reportFile([reportSheet('Uploads',uploads,[
         {header:'File',width:40,value:r=>r.fileName},{header:'Rows',value:r=>r.rowCount},
         {header:'Added',value:r=>r.addedCount},{header:'Duplicates',value:r=>r.duplicateCount},

@@ -46,6 +46,7 @@ async function paySources(payrollRunId: number, includeBenefits: boolean, db: Db
         },
       },
       inputs: { select: { salaryComponentId: true, amount: true, salaryComponent: { select: { kind: true } } } },
+      canteenCharges: { where: { voidedAt: null }, select: { amount: true, policy: { select: { deductionComponentId: true } } } },
       overtimeEntries: { select: { amount: true, policy: { select: { earningComponentId: true } } } },
       leaveEncashments: { select: { amount: true, policy: { select: { earningComponentId: true } } } },
     },
@@ -59,6 +60,7 @@ async function paySources(payrollRunId: number, includeBenefits: boolean, db: Db
     })),
     inputs: [
       ...row.inputs.map((i) => ({ salaryComponentId: i.salaryComponentId, amount: i.amount.toNumber(), kind: i.salaryComponent.kind })),
+      ...(includeBenefits ? row.canteenCharges.filter(i => i.policy.deductionComponentId !== null).map(i => ({ salaryComponentId: i.policy.deductionComponentId!, amount: i.amount.toNumber(), kind: 'DEDUCTION' as const })) : []),
       ...(includeBenefits ? [...row.overtimeEntries, ...row.leaveEncashments].map(i => ({ salaryComponentId: i.policy.earningComponentId!, amount: i.amount!.toNumber(), kind: 'EARNING' as const })) : []),
     ],
   }))
@@ -157,4 +159,9 @@ export async function hasUnclassifiedLines(filter: { runId: number } | { personI
     where: { kind: null, ...('runId' in filter ? { runEmployee: { payrollRunId: filter.runId } } : { payrollRunEmployeeId: { in: filter.personIds } }) },
     select: { id: true },
   })) !== null
+}
+
+// data access: explicit payroll member reached only from a scoped canteen charge; caller checks its whole-company run.
+export function canteenMember(id: number, db: DbClient) {
+  return db.payrollRunEmployee.findUnique({ where: { id }, select: { payrollRunId: true } })
 }

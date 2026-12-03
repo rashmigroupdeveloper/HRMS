@@ -249,6 +249,8 @@ model PayrollRunEmployee {
   @@unique([payrollRunId, employeeId])
   @@index([employeeId])
   @@map("payroll_run_employees")
+  canteenCharges CanteenCharge[]
+
 }
 
 // A stretch of days of one person in a run with one salary and one placement. A change of either inside the period
@@ -643,6 +645,7 @@ model TaxOpeningBalance {
 // Something about a person in a run that is not an error but must be looked at before the run is sent - worked out from
 // the run and the employee's records each time (payroll/checks); the texts never carry an amount
 enum PayWarning {
+  CANTEEN_PENDING
   // this month's payment
   NET_ZERO
   NO_BANK_ACCOUNT

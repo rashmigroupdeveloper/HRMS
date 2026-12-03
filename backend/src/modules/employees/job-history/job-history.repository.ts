@@ -172,3 +172,8 @@ export function update(id: number, data: Prisma.EmployeeJobRecordUncheckedUpdate
   return db.employeeJobRecord.update({ where: { id }, data: { ...data, ...updatedBy(actorId) }, select: recordSelect })
 }
 
+
+// data access: internal finite source-code resolution for canteen; the caller gates every dated legal placement before returning or storing anything.
+export function listCanteenPlacements(employeeIds: number[], to: Date, db: DbClient = prisma) {
+  return db.employeeJobRecord.findMany({ where: { employeeId: { in: employeeIds }, effectiveFrom: { lte: to } }, orderBy: { effectiveFrom: 'desc' }, select: { employeeId: true, effectiveFrom: true, companyId: true, plantId: true, departmentId: true, workLocation: { select: { timezone: true } } } })
+}

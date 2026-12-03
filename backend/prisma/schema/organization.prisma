@@ -86,6 +86,9 @@ model Company {
   approvalRequests ApprovalRequest[]
 
   @@map("companies")
+  canteenPolicies CanteenPolicy[]
+  canteenBookings CanteenBooking[]
+
 }
 
 // Where an employee / candidate is placed: a site or office (JF header "Location" and §1 "Work Location").
@@ -168,6 +171,9 @@ model Department {
   payrollSegments PayrollRunSalarySegment[]
 
   @@map("departments")
+  canteenPolicies CanteenPolicy[]
+  canteenBookings CanteenBooking[]
+
 }
 
 // JF §1 "Designation" - one group-wide list
@@ -279,6 +285,8 @@ model Plant {
   // lets an employee / candidate point to (plant, company), so their plant is always one of their own company
   @@unique([id, companyId])
   @@map("plants")
+  canteenBookings CanteenBooking[]
+
 }
 
 // A department that runs at a plant (VBMS PlantDepartment, imported 2026-11-18): company -> plant -> department.
@@ -451,6 +459,8 @@ model SalaryComponent {
   loanTypes           LoanType[]          @relation("LoanTypeRecovery")
 
   @@map("salary_components")
+  canteenPolicies CanteenPolicy[]
+
 }
 
 enum SalaryComponentKind {

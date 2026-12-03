@@ -1,3 +1,4 @@
+import { canteenService } from '#modules/canteen'
 import { overtimeService } from '#modules/overtime'
 import { leaveBenefitsService } from '#modules/leave'
 import { writeReport } from '#core/excel/report'
@@ -234,6 +235,7 @@ export async function createJobChange(input: z.infer<typeof createJobChangeInput
       tx,
     )
     if (prep.toCompany !== null) {
+      await canteenService.assertTransferReady(prep.employee.id, prep.employee.companyId, tx)
       await overtimeService.assertTransferReady(prep.employee.id, prep.employee.companyId, tx)
       if (!input.leaveAllocations) throw new ORPCError('BAD_REQUEST', { message: 'Review and confirm the company-transfer leave balances first' })
       await leaveBenefitsService.prepareTransfer(viewer, { jobChangeRequestId: record.id, employeeId: prep.employee.id, from: employeesService.placementOf(prep.employee), to: prep.target, effectiveDate: input.effectiveFrom, allocations: input.leaveAllocations }, tx)
@@ -328,7 +330,8 @@ approvalsService.registerFeature('JOB_CHANGE', {
       )
       await leaveBenefitsService.clearTransfer(record.id, tx)
       if (prep.toCompany !== null) {
-        await overtimeService.assertTransferReady(prep.employee.id, prep.employee.companyId, tx)
+        await canteenService.assertTransferReady(prep.employee.id, prep.employee.companyId, tx)
+      await overtimeService.assertTransferReady(prep.employee.id, prep.employee.companyId, tx)
         if (!parsed.leaveAllocations) throw new ORPCError('BAD_REQUEST', { message: 'Review and confirm the company-transfer leave balances first' })
         await leaveBenefitsService.prepareTransfer(
           viewer,
@@ -384,6 +387,7 @@ export async function applyNow(id: number, actorId: ActorId) {
           tx,
         )
         if (toCompany !== null) {
+          await canteenService.assertTransferReady(record.employeeId, now.companyId, tx)
           await overtimeService.assertTransferReady(record.employeeId, now.companyId, tx)
           await leaveBenefitsService.applyTransfer(record.id, actorId, tx)
         }

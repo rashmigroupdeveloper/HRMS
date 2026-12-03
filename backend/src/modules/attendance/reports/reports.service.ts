@@ -109,9 +109,10 @@ export async function exportPunches(viewer: CurrentUser, input: z.infer<typeof d
     { header: 'Local time', text: true, value: r => r.time }, { header: 'Time zone', value: r => r.timezone }, { header: 'Device', value: r => r.device },
     { header: 'Source', value: r => r.source }, { header: 'Upload reference', value: r => r.uploadId }, { header: 'Upload file', width: 35, value: r => r.uploadFile },
     { header: 'Stored at (UTC ISO)', width: 27, text: true, value: r => r.storedAt.toISOString() },
+    { header: 'Direction', value: r => r.direction ?? 'Historical timestamp' },
   ])], {
     title: 'Raw punches', preparedBy: `${viewer.name} (${viewer.employeeCode})`,
-    coverage: 'Stored punches assigned to the selected attendance work date by the existing shift calculation, including night shifts. Not the machine payload or all rejected/duplicate input rows. No card, door, GPS or direction metadata is stored in this schema.',
+    coverage: 'Stored punches assigned to the selected attendance work date by the existing shift calculation, including night shifts. Not the machine payload or all rejected/duplicate input rows. Direction is retained for new imports; historical timestamps have no direction. Card, door and GPS metadata are not stored.',
     filters: [{ label: 'Employee', value: input.employeeCode }, { label: 'Work date', value: dayKey(input.date) }],
   }, `raw-punches-${input.employeeCode}-${dayKey(input.date)}`)
 }

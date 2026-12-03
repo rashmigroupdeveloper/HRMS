@@ -65,3 +65,8 @@ export function findByRequest(approvalRequestId: number, db: DbClient = prisma) 
 export function markComputed(id: number, actorId: ActorId, db: DbClient = prisma) {
   return db.payrollRun.update({ where: { id }, data: { computedAt: new Date(), computedById: actorId, ...updatedBy(actorId) }, select: { computedAt: true } })
 }
+
+// Serialize draft writers, including canteen source correction, with send/finalization of this run.
+export function lockRun(id: number, db: DbClient) {
+  return db.$queryRaw`SELECT id FROM payroll_runs WHERE id = ${id} FOR UPDATE`
+}

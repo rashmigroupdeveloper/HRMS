@@ -1,3 +1,4 @@
+import { canteenService } from '#modules/canteen'
 import { overtimeService } from '#modules/overtime'
 import { loansService } from '#modules/loans'
 import { leaveBenefitsService } from '#modules/leave'
@@ -95,6 +96,7 @@ const SETTLEMENT_HOLD_NOTES: Partial<Record<PayHold, string>> = {
 export async function compute(viewer: CurrentUser, { runId, expectedComputedAt }: ComputeInput) {
   return prisma.$transaction(
     async (tx) => {
+      await canteenService.lockSources(tx)
       const run = await peopleService.draftRunFor(viewer, runId, 'Working out a payroll run', tx)
       if ((run.computedAt?.getTime() ?? null) !== (expectedComputedAt?.getTime() ?? null)) {
         throw new ORPCError('CONFLICT', { message: 'Someone worked out this run in the meantime - reload it to see the latest pay' })
@@ -174,6 +176,7 @@ export async function workOutRun(run: { id: number; kind: PayrollRunKind; compan
     actorId,
     tx,
   )
+  const canteenSources = await canteenService.takeDeductions(run.company.id, people, to, actorId, tx)
   const benefitSources = [...await overtimeService.takePayables(run.company.id, people, to, actorId, tx), ...await leaveBenefitsService.takePayables(run.company.id, people, to, actorId, tx)]
   const lines: calculationRepository.LineRow[] = []
   const held: { id: number; heldFor: PayHold[]; heldNote: string | null }[] = []
@@ -194,6 +197,16 @@ export async function workOutRun(run: { id: number; kind: PayrollRunKind; compan
       const existing = pay.lines.find(l => l.salaryComponentId === source.salaryComponentId)
       if (existing) existing.amount = fromPaise(toPaise(existing.amount) + toPaise(source.amount))
       else pay.lines.push({ salaryComponentId: source.salaryComponentId, amount: source.amount })
+    }
+    const canteenInputs: { salaryComponentId: number; amount: number }[] = []
+    for (const source of canteenSources.filter(s => s.personId === person.id)) {
+      const component = componentInfo.get(source.salaryComponentId)
+      if (!component || !component.isActive || component.kind !== 'DEDUCTION' || !component.enteredMonthly || component.statutoryRole || component.loanRole || component.settlementRole) throw new ORPCError('CONFLICT', { message: 'Restore the released canteen charge’s active monthly deduction component before computing payroll' })
+      if (source.currency !== last.currency) throw new ORPCError('CONFLICT', { message: 'Canteen charge and salary currencies differ' })
+      if (person.inputs.some(i => i.salaryComponentId === source.salaryComponentId)) throw new ORPCError('CONFLICT', { message: 'Remove the manual input on the canteen component to avoid charging twice' })
+      const existing = canteenInputs.find(i => i.salaryComponentId === source.salaryComponentId)
+      if (existing) existing.amount = fromPaise(toPaise(existing.amount) + toPaise(source.amount))
+      else canteenInputs.push({ salaryComponentId: source.salaryComponentId, amount: source.amount })
     }
     const fact = factsOf.get(person.employeeId)!
     const stateCode = last.workLocationId === null ? null : (stateOf.get(last.workLocationId) ?? null)
@@ -219,7 +232,7 @@ export async function workOutRun(run: { id: number; kind: PayrollRunKind; compan
     const deductions = deductionsService.workOutDeductions(
       {
         earnings: pay.lines,
-        deductionInputs: person.inputs.filter((i) => i.kind === 'DEDUCTION' && !(settlement && i.salaryComponentId === noticeRecovery)),
+        deductionInputs: [...person.inputs.filter((i) => i.kind === 'DEDUCTION' && !(settlement && i.salaryComponentId === noticeRecovery)), ...canteenInputs],
         employmentType: last.employmentType,
         stateCode: last.workLocationId === null ? undefined : (stateOf.get(last.workLocationId) ?? null),
         monthlyTaxable: last.lines.reduce((sum, l) => (componentInfo.get(l.salaryComponentId)?.kind === 'EARNING' && componentInfo.get(l.salaryComponentId)?.taxable ? sum + l.monthlyAmount : sum), 0),

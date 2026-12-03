@@ -113,6 +113,7 @@ export function AppLayout() {
           ...(can('ORGANIZATION') || can('HOD_APPOINTMENTS') ? [{ to: '/manage/organization', label: 'Organization' }] : []),
           ...(can('PAYROLL') ? [{ to: '/manage/payroll', label: 'Payroll' }, { to: '/manage/loans', label: 'Loans & advances', short: 'Loans' }] : []),
           ...(can('PROBATION_REVIEWS') ? [{ to: '/manage/probation-reviews', label: 'Probation reviews' }] : []),
+          ...(can('CANTEEN') ? [{ to: '/manage/canteen', label: 'Canteen' }] : []),
           ...(can('OVERTIME') ? [{ to: '/manage/overtime', label: 'Working-day overtime' }] : []),
           ...(can('LEAVE_ENCASHMENT') ? [{ to: '/manage/leave-encashments', label: 'Leave encashment' }] : []),
           ...(can('EXIT_INTERVIEWS') ? [{ to: '/manage/exit-feedback', label: 'Private exit feedback', short: 'Feedback' }] : []),

@@ -1,3 +1,4 @@
+import { canteenService } from '#modules/canteen'
 import { ORPCError } from '@orpc/server'
 import { levelOver } from '#core/auth/scope'
 import { prisma, type DbClient, type EmploymentType, type PayWarning } from '#core/db/prisma'
@@ -152,6 +153,8 @@ export async function currentWarnings(run: Run, db?: DbClient) {
       ),
     )
   }
+  const pending = new Set((await canteenService.pendingForPayroll(run.companyId, ids, to, db)).map(p => p.employeeId))
+  for (const source of sources) if (pending.has(source.employeeId)) out.set(source.id, [...(out.get(source.id) ?? []), 'CANTEEN_PENDING'])
   return out
 }
 

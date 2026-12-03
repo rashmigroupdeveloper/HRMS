@@ -1,6 +1,6 @@
 import { ExportButton } from '@/components/ExportButton'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CircleCheck, FileSpreadsheet, History, Keyboard, Pencil, Plus, Search, Star, TriangleAlert, Upload, X } from 'lucide-react'
+import { FileSpreadsheet, History, Keyboard, Pencil, Plus, RefreshCw, Search, Star, TriangleAlert, Upload, X } from 'lucide-react'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
@@ -33,6 +33,7 @@ import { HolidaysSetup } from './HolidaysSetup'
 import { MonthLockSetup } from './MonthLockSetup'
 import { PoliciesSetup } from './PoliciesSetup'
 import { RosterView } from './RosterView'
+import { PunchImportDrawer } from './PunchImportDrawer'
 import { SetupCard } from './SetupCard'
 import { ShiftCode, ShiftDayBar } from './ShiftChips'
 
@@ -89,14 +90,16 @@ function Punches() {
   const queryClient = useQueryClient()
   const uploads = useQuery(orpc.attendance.punches.uploads.queryOptions())
   const unmatched = useQuery(orpc.attendance.punches.unmatched.queryOptions())
-  const upload = useMutation(orpc.attendance.punches.upload.mutationOptions({ onSuccess: () => void queryClient.invalidateQueries({ queryKey: orpc.attendance.key() }) }))
+  const recalculate = useMutation(orpc.attendance.punches.recalculate.mutationOptions({ onSuccess: () => void queryClient.invalidateQueries({ queryKey: orpc.attendance.key() }) }))
+  const [file, setFile] = useState<File | null>(null)
   const link = useMutation(orpc.attendance.punches.link.mutationOptions({ onSuccess: () => void queryClient.invalidateQueries({ queryKey: orpc.attendance.key() }) }))
   const [linking, setLinking] = useState<Record<string, PickedEmployee | null>>({})
-  const r = upload.data
   // View: the earlier uploads and the unmatched codes; uploading and linking need Edit (covering the employees)
-  const canEdit = useAccess().can('ATTENDANCE_SETUP', 'WRITE')
+  const access = useAccess()
+  const canEdit = access.can('ATTENDANCE_SETUP', 'WRITE')
+  const canLink = access.coversGroup('ATTENDANCE_SETUP')
   return (
-    <div className={cn('grid items-start gap-3', canEdit && 'lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]')}>
+    <><div className={cn('grid items-start gap-3', canEdit && 'lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]')}>
       {canEdit && (
         <div className="min-w-0 space-y-3">
           <SetupCard dark icon={Upload} title={UPLOAD_TITLE} summary={UPLOAD_SUMMARY} hint={UPLOAD_HINT}>
@@ -106,56 +109,23 @@ function Punches() {
                 <FileSpreadsheet aria-hidden className="size-5" />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block font-medium">{upload.isPending ? 'Uploading and working out the days…' : 'The machines’ file'}</span>
+                <span className="block font-medium">Choose the machines’ file</span>
                 <span className="block text-xs text-hero-muted">.xlsx or .csv</span>
               </span>
-              <span className={cn('shrink-0 rounded-full px-4 py-2 text-sm font-medium', upload.isPending ? 'bg-hero-foreground/10 text-hero-muted' : 'bg-gold text-gold-foreground')}>Choose file</span>
+              <span className="shrink-0 rounded-full bg-gold px-4 py-2 text-sm font-medium text-gold-foreground">Choose file</span>
               <input
                 type="file"
                 accept=".xlsx,.csv,.txt"
                 className="sr-only"
-                disabled={upload.isPending}
+                disabled={!!file}
                 onChange={(e) => {
                   const file = e.target.files?.[0]
-                  if (file) upload.mutate({ file })
+                  if (file) setFile(file)
                   e.target.value = ''
                 }}
               />
             </label>
-            {/* the red box on a light ground - it is not readable on the dark card */}
-            {upload.error && (
-              <div className="rounded-2xl bg-card">
-                <FormError error={upload.error} />
-              </div>
-            )}
-            {r && (
-              <div className="space-y-2 rounded-2xl bg-hero-foreground/10 p-3">
-                <p className="flex items-center gap-1.5 text-xs text-hero-muted">
-                  <CircleCheck aria-hidden className="size-3.5 text-gold" /> {r.rowCount} rows read
-                </p>
-                <div className="grid grid-cols-4 gap-2">
-                  {(
-                    [
-                      ['added', r.added],
-                      ['already there', r.duplicates],
-                      ['unmatched codes', r.unmatchedCodes],
-                      ['skipped', r.skipped],
-                    ] as const
-                  ).map(([label, n]) => (
-                    <p key={label} className="min-w-0">
-                      <span className="block text-2xl leading-8 font-extralight tabular-nums">{n}</span>
-                      <span className="block text-xs leading-4 text-hero-muted">{label}</span>
-                    </p>
-                  ))}
-                </div>
-                {r.errors.length > 0 && (
-                  <p className="text-xs text-gold">
-                    {r.errors.slice(0, 5).join(' · ')}
-                    {r.errors.length > 5 ? ' …' : ''}
-                  </p>
-                )}
-              </div>
-            )}
+            <p className="mt-3 text-xs text-hero-muted">Choose → review → import. Duplicates are skipped; missing In/Out labels stay Unknown.</p>
           </SetupCard>
           {/* testing only: the dev build shows it, a production server refuses it (2026-11-22) */}
           {import.meta.env.DEV && <ManualPunches />}
@@ -169,7 +139,7 @@ function Punches() {
             title="Unmatched codes"
             count={unmatched.data.length}
             summary="Codes on the machines that are no employee"
-            hint={canEdit ? 'Pick who the code belongs to - their punches move to that employee and the days are worked out.' : 'Linking them to an employee needs Attendance setup: Edit.'}
+            hint={canLink ? 'Pick who the code belongs to - their punches move to that employee and the days are worked out.' : 'Linking unplaced machine codes needs group-wide Attendance setup Edit.'}
           >
             <FormError error={link.error} />
             <ul className="divide-y divide-border/60">
@@ -179,7 +149,7 @@ function Punches() {
                   <span className="text-xs text-muted-foreground">
                     {u.punches} punch{u.punches === 1 ? '' : 'es'} · {formatDate(u.first)} – {formatDate(u.last)}
                   </span>
-                  {canEdit && (
+                  {canLink && (
                     <div className="ml-auto flex w-full items-center gap-2 sm:w-auto sm:min-w-72">
                       <EmployeePicker value={linking[u.code]?.employeeCode ?? ''} onChange={(p) => setLinking((l) => ({ ...l, [u.code]: p }))} placeholder="Belongs to…" />
                       <Button size="sm" variant="secondary" disabled={!linking[u.code] || link.isPending} onClick={() => link.mutate({ code: u.code, employeeCode: linking[u.code]!.employeeCode })}>
@@ -196,9 +166,11 @@ function Punches() {
         <SetupCard
           icon={History}
           title="Earlier uploads"
-          summary="Who uploaded which file, and what it added"
+          summary="Your imports; group operators can review all uploads"
           action={<ExportButton disabled={uploads.isFetching || unmatched.isFetching} load={() => client.attendance.exportSetup({ section: 'punches' })} />}
         >
+          <FormError error={uploads.error ?? unmatched.error ?? recalculate.error} />
+          {recalculate.isSuccess && <p role="status" className="mb-2 text-xs text-positive-ink">Open attendance days recalculated. Locked results were preserved.</p>}
           {uploads.isPending && <UploadRowsSkeleton label="Loading the uploads" />}
           {uploads.data?.length === 0 && <EmptyState className="py-6" title="Nothing uploaded yet" hint="Each upload is listed here with who did it and what it added." />}
           {!!uploads.data?.length && (
@@ -216,6 +188,7 @@ function Punches() {
                     <Pill tone="positive">{u.addedCount} added</Pill>
                     {u.duplicateCount > 0 && <Pill tone="neutral">{u.duplicateCount} already there</Pill>}
                     {u.unmatchedCount > 0 && <Pill tone="warning">{u.unmatchedCount} unmatched</Pill>}
+                    {canEdit && <Button size="icon" variant="ghost" className="size-9" disabled={recalculate.isPending} title="Recalculate open attendance days; no punches are imported again" aria-label={`Recalculate open days from ${u.fileName}`} onClick={() => recalculate.mutate({ uploadId: u.id })}><RefreshCw aria-hidden className="size-4" /></Button>}
                   </span>
                 </li>
               ))}
@@ -223,7 +196,7 @@ function Punches() {
           )}
         </SetupCard>
       </div>
-    </div>
+    </div>{file && <PunchImportDrawer file={file} onClose={() => setFile(null)} />}</>
   )
 }
 

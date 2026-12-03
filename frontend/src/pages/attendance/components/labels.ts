@@ -195,7 +195,7 @@ export const SETUP_ICONS: Record<(typeof SETUP_PARTS)[number][0], LucideIcon> = 
 export const UPLOAD_TITLE = 'Upload punches'
 export const UPLOAD_SUMMARY = 'Excel or CSV from the biometric machines'
 export const UPLOAD_HINT =
-  "The biometric machines' export - Excel or CSV - with an employee code column and the punch time (or a Date and a Time column). The same punch is kept once; the days are worked out at once."
+  "Use the Recognition Logs export as supplied: S.No, Employee ID, Employee Name, Company, Device Name, Date, Time and Attendance Type. Dates use day/month/year; blank In/Out labels stay Unknown. Preview before saving."
 
 export type TeamView = 'team' | 'department' | 'all'
 export type TeamOverview = { teamSize: number; departmentSize: number; canSeeAll: boolean; canEdit: boolean }
@@ -240,3 +240,6 @@ export const LOCK_HINT =
   'A locked month does not change any more - its days are not worked out again, and punches, corrections, roster days and shift changes for it are refused. For payroll. One lock for every company.'
 export const CYCLE_LABEL = 'Each attendance month starts on day'
 export const CYCLE_HINT = '26: “November” is 26 Oct – 25 Nov; 1: the calendar month. The muster, the month views, the late count and the lock follow it.'
+
+// Static import guidance is shared by the loaded review and its loading placeholder.
+export const PUNCH_IMPORT_HELP = 'Recognition Logs columns are read directly—no mapping needed. Employee records determine access and time zone. Correct unmatched employee codes before importing those rows; no time zone is guessed. Company/device text does not move employees or configure devices. Near-time taps remain raw evidence; only exact duplicates are skipped.'

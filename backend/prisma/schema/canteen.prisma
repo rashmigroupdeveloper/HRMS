@@ -1,0 +1,115 @@
+// Canteen (approved 2026-12-03): source Canteen Report, full Total Actual Price less dated company/department policy.
+// Raw evidence and released payroll charges are separate. No stored balance; payment state follows the payroll member.
+enum CanteenMode {
+  FULL_COST
+  DISCOUNT_PERCENT
+  FREE
+  @@map("canteen_mode")
+}
+model CanteenPolicy {
+  id Int @id @default(autoincrement())
+  companyId Int? @map("company_id")
+  departmentId Int? @map("department_id")
+  version Int
+  effectiveFrom DateTime @map("effective_from") @db.Date
+  isEnabled Boolean @map("is_enabled")
+  mode CanteenMode
+  discountPercent Decimal? @map("discount_percent") @db.Decimal(5,2)
+  deductionComponentId Int? @map("deduction_component_id")
+  authorisationReference String @map("authorisation_reference")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById Int @map("created_by_id")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById Int @map("updated_by_id")
+  company Company? @relation(fields:[companyId],references:[id],onDelete:Restrict)
+  department Department? @relation(fields:[departmentId],references:[id],onDelete:Restrict)
+  deductionComponent SalaryComponent? @relation(fields:[deductionComponentId],references:[id],onDelete:Restrict)
+  charges CanteenCharge[]
+  @@index([companyId,departmentId,effectiveFrom,version])
+  @@map("canteen_policies")
+}
+model CanteenImport {
+  id Int @id @default(autoincrement())
+  fileName String @map("file_name")
+  fileHash String @map("file_hash") @db.Char(64)
+  fileStorageKey String @map("file_storage_key")
+  rowCount Int @map("row_count")
+  addedCount Int @map("added_count")
+  duplicateCount Int @map("duplicate_count")
+  skippedCount Int @map("skipped_count")
+  fromDate DateTime @map("from_date") @db.Date
+  toDate DateTime @map("to_date") @db.Date
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById Int @map("created_by_id")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById Int @map("updated_by_id")
+  bookings CanteenBooking[]
+  @@index([fileHash])
+  @@map("canteen_imports")
+}
+model CanteenBooking {
+  id Int @id @default(autoincrement())
+  importId Int @map("import_id")
+  sourceRowNumber Int @map("source_row_number")
+  sourceKey String @unique @map("source_key") @db.Char(64)
+  fingerprint String @db.Char(64)
+  employeeId Int @map("employee_id")
+  companyId Int @map("company_id")
+  plantId Int @map("plant_id")
+  departmentId Int @map("department_id")
+  consumedAt DateTime @map("consumed_at") @db.Timestamptz(3)
+  foodType String @map("food_type")
+  quantity Int
+  actualUnitPrice Decimal? @map("actual_unit_price") @db.Decimal(14,2)
+  actualTotal Decimal? @map("actual_total") @db.Decimal(14,2)
+  itemUnitPrice Decimal? @map("item_unit_price") @db.Decimal(14,2)
+  itemTotal Decimal? @map("item_total") @db.Decimal(14,2)
+  deviceName String? @map("device_name")
+  deviceCode String? @map("device_code")
+  transactionLocation String? @map("transaction_location")
+  sourceSnapshotEncrypted String @map("source_snapshot_encrypted")
+  duplicateReason String? @map("duplicate_reason")
+  actualUnitPriceOverride Decimal? @map("actual_unit_price_override") @db.Decimal(14,2)
+  correctionReason String? @map("correction_reason")
+  correctedAt DateTime? @map("corrected_at") @db.Timestamptz(3)
+  correctedById Int? @map("corrected_by_id")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById Int @map("created_by_id")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById Int @map("updated_by_id")
+  import CanteenImport @relation(fields:[importId],references:[id],onDelete:Restrict)
+  employee Employee @relation(fields:[employeeId],references:[id],onDelete:Restrict)
+  company Company @relation(fields:[companyId],references:[id],onDelete:Restrict)
+  plant Plant @relation(fields:[plantId],references:[id],onDelete:Restrict)
+  department Department @relation(fields:[departmentId],references:[id],onDelete:Restrict)
+  charges CanteenCharge[]
+  @@index([companyId,consumedAt])
+  @@index([employeeId,consumedAt])
+  @@index([fingerprint])
+  @@map("canteen_bookings")
+}
+model CanteenCharge {
+  id Int @id @default(autoincrement())
+  bookingId Int @map("booking_id")
+  revision Int
+  policyId Int @map("policy_id")
+  basisAmount Decimal? @map("basis_amount") @db.Decimal(14,2)
+  amount Decimal @db.Decimal(14,2)
+  currency String @db.Char(3)
+  releasedAt DateTime @map("released_at") @db.Timestamptz(3)
+  releasedById Int @map("released_by_id")
+  payrollRunEmployeeId Int? @map("payroll_run_employee_id")
+  voidedAt DateTime? @map("voided_at") @db.Timestamptz(3)
+  voidedById Int? @map("voided_by_id")
+  voidReason String? @map("void_reason")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById Int @map("created_by_id")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById Int @map("updated_by_id")
+  booking CanteenBooking @relation(fields:[bookingId],references:[id],onDelete:Restrict)
+  policy CanteenPolicy @relation(fields:[policyId],references:[id],onDelete:Restrict)
+  payrollMember PayrollRunEmployee? @relation(fields:[payrollRunEmployeeId],references:[id],onDelete:SetNull)
+  @@unique([bookingId,revision])
+  @@index([payrollRunEmployeeId])
+  @@map("canteen_charges")
+}

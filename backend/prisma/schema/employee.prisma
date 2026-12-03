@@ -219,6 +219,8 @@ model Employee {
   @@index([reportingManagerId])
   @@index([hodPostId])
   @@map("employees")
+  canteenBookings CanteenBooking[]
+
 }
 
 // One lay off of an employee: from a day until the day they are back at work (the user, 2026-11-19 - a history, so a

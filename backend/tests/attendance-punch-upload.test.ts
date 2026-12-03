@@ -11,6 +11,12 @@ import { row, userWith } from './helpers/users.js'
 // month 13 rolled over into January; a CSV without a .csv name starting with "P" was taken for Excel.
 const hr = userWith({ id: 0, employeeCode: 'HRUPLOAD' }, [{ access: { ATTENDANCE_SETUP: 'WRITE' }, rows: [row(null, null, null)] }])
 
+async function importPunches(input: Parameters<typeof punchesService.uploadPunches>[0], viewer: Parameters<typeof punchesService.uploadPunches>[1]) {
+  const preview = await punchesService.previewPunches(input, viewer)
+  if (!preview.ready) return { added: 0, skipped: preview.skipped }
+  return punchesService.uploadPunches({ ...input, reviewToken: preview.reviewToken }, viewer)
+}
+
 describe('punch files', () => {
   let employee: { id: number; employeeCode: string }
 
@@ -28,7 +34,7 @@ describe('punch files', () => {
   const csv = (name: string, text: string) => new File([text], name, { type: 'text/csv' })
 
   it('reads "Date" + "Punch Time" as text', async () => {
-    const result = await punchesService.uploadPunches(
+    const result = await importPunches(
       { file: csv('punches.csv', `Emp Code,Date,Punch Time\n${employee.employeeCode},06-01-2026,09:04\n${employee.employeeCode},06-01-2026,18:10\n`) },
       hr,
     )
@@ -49,20 +55,20 @@ describe('punch files', () => {
         rows: [{ code: employee.employeeCode, date: new Date(Date.UTC(2026, 0, 7)), time: new Date(Date.UTC(1899, 11, 30, 9, 15)) }],
       },
     ])
-    const result = await punchesService.uploadPunches({ file: new File([new Uint8Array(bytes)], 'punches.xlsx') }, hr)
+    const result = await importPunches({ file: new File([new Uint8Array(bytes)], 'punches.xlsx') }, hr)
     expect(result).toMatchObject({ added: 1, skipped: 0 })
     expect(await punchesOf()).toContain('2026-01-07 09:15')
     expect((await punchesOf()).some((p) => p.startsWith('1899'))).toBe(false)
   })
 
   it('still reads a single "Punch time" date-time column, also from a CSV without a .csv name', async () => {
-    const result = await punchesService.uploadPunches({ file: csv('export', `Punch time,Emp Code\n08-01-2026 09:30,${employee.employeeCode}\n`) }, hr)
+    const result = await importPunches({ file: csv('export', `Punch time,Emp Code\n08-01-2026 09:30,${employee.employeeCode}\n`) }, hr)
     expect(result).toMatchObject({ added: 1, skipped: 0 })
     expect(await punchesOf()).toContain('2026-01-08 09:30')
   })
 
   it('keeps a full date and time in "Punch Time" even when the "Date" column says the day before (a night shift)', async () => {
-    const result = await punchesService.uploadPunches(
+    const result = await importPunches(
       { file: csv('night.csv', `Emp Code,Date,Punch Time\n${employee.employeeCode},09-01-2026,10-01-2026 06:05\n`) },
       hr,
     )
@@ -71,7 +77,7 @@ describe('punch files', () => {
   })
 
   it('refuses a month that does not exist instead of rolling it over', async () => {
-    const result = await punchesService.uploadPunches({ file: csv('us.csv', `Emp Code,Punch time\n${employee.employeeCode},12/13/2025 09:00\n`) }, hr)
+    const result = await importPunches({ file: csv('us.csv', `Emp Code,Punch time\n${employee.employeeCode},12/13/2025 09:00\n`) }, hr)
     expect(result).toMatchObject({ added: 0, skipped: 1 })
     expect(await punchesOf()).not.toContain('2026-01-12 09:00')
   })
@@ -84,7 +90,7 @@ describe('punch files', () => {
     // the attendance month March 2023: 26 Feb - 25 Mar
     await locksService.lockMonth(lockHr, { year: 2023, month: 3 })
     try {
-      const result = await punchesService.uploadPunches(
+      const result = await importPunches(
         { file: csv('edge.csv', `Emp Code,Punch time
 ${employee.employeeCode},25-03-2023 23:50
 ${employee.employeeCode},10-03-2023 09:00

@@ -21,7 +21,8 @@ const root = resolve(env.STORAGE_DIR)
 // one folder per part, e.g. ["RML", "RML/OFFER/2026/0001"]) and what the file is (`what`, e.g. "AADHAAR_COPY").
 export type FilePlace = { area: string; owner: string[]; what: string }
 
-const EXTENSION: Record<DetectedFileType, string> = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' }
+export type StoredFileType = DetectedFileType | 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+const EXTENSION: Record<StoredFileType, string> = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx' }
 
 // Folders of letters, digits, "_" and "-", and a file name with one extension. Older keys ("<folder>/<uuid>") match
 // too, so files stored before the readable names can still be read (and renamed by scripts/rename-stored-files.ts).
@@ -49,7 +50,7 @@ function folderOf({ area, owner, what }: FilePlace): string {
 }
 
 // "2026-11-13_7f3a9c21.pdf" - the day it was stored (server's local date) and a random part, so two never clash
-function newFileName(storedOn: Date, type: DetectedFileType): string {
+function newFileName(storedOn: Date, type: StoredFileType): string {
   // India's calendar day
   const day = today(storedOn).toISOString().slice(0, 10)
   return `${day}_${randomBytes(4).toString('hex')}.${EXTENSION[type]}`
@@ -68,7 +69,7 @@ async function writeNew(storageKey: string, bytes: Uint8Array) {
 
 // Saves the bytes as a new file in `place` and returns its key. `type` is the detected file type (never the
 // uploaded name - that is kept in the database).
-export async function saveFile(place: FilePlace, type: DetectedFileType, bytes: Uint8Array): Promise<string> {
+export async function saveFile(place: FilePlace, type: StoredFileType, bytes: Uint8Array): Promise<string> {
   const storageKey = `${folderOf(place)}/${newFileName(new Date(), type)}`
   await writeNew(storageKey, bytes)
   return storageKey

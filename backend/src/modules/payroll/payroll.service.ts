@@ -1,3 +1,6 @@
+import { canteenService } from '#modules/canteen'
+import * as calculationRepository from './calculation/calculation.repository.js'
+import * as checksRepository from './checks/checks.repository.js'
 import { ORPCError } from '@orpc/server'
 import { assertAccess } from '#core/auth/access'
 import { assertWholeSlice, levelOver, wholeCompanyScopeOf } from '#core/auth/scope'
@@ -178,6 +181,7 @@ export function movePayslipsToCode(employeeId: number, employeeCode: string, act
 export async function sendRun(viewer: CurrentUser, { runId }: SendInput) {
   const sent = await prisma.$transaction(
     async (tx) => {
+      await canteenService.lockSources(tx)
       const run = await peopleService.draftRunFor(viewer, runId, 'Sending a payroll run for approval', tx)
       // stage 7: a settlement goes only once its clearance is recorded (the user, 2026-11-29); its leaving date unchanged is
       // checked when the pay is worked out just below
@@ -226,3 +230,12 @@ export async function createRun(viewer: CurrentUser, input: CreateInput) {
 
 export const registerExitLifecycle = settlementsService.registerExitLifecycle
 export const exitSettlementStatus = settlementsService.exitStatus
+
+// A released charge can change only while its reserved run is still a draft. Clear stale pay and warning acknowledgements.
+canteenService.registerPayrollHook(async (memberId, viewer, tx) => {
+  const member = await calculationRepository.canteenMember(memberId, tx)
+  if (!member) throw new ORPCError('CONFLICT', { message: 'The payroll reservation changed. Reload the canteen register.' })
+  await peopleService.draftRunFor(viewer, member.payrollRunId, 'Voiding a payroll-linked canteen charge', tx)
+  await calculationRepository.clearPersonLines(memberId, viewer.employeeId, tx)
+  await checksRepository.deleteAcksOf([memberId], tx)
+})

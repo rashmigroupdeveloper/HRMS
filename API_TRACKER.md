@@ -95,10 +95,23 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 477**
+**Total APIs: 493**
 
 | # | API | Access | What it does |
 |---|---|---|---|
+| `canteen.setup` | Canteen View | Companies, department/component pickers, dated policy versions, configuration and original-download capabilities. |
+| `canteen.savePolicy` | Canteen Edit | New immutable policy version. |
+| `canteen.list` | Canteen View | 50 booking rows per page; matching count, period cost/discount/charge totals and department summaries. |
+| `canteen.export` | Canteen View | Excel of every matching booking (up to50000). |
+| `canteen.previewImport` | Canteen Edit | Counts, first100 masked issues, period and reviewToken. |
+| `canteen.importFile` | Canteen Edit | Retained import id and added count. |
+| `canteen.exportImportReview` | Canteen Edit | Excel review of every source row. |
+| `canteen.importHistory` | Canteen View | Most recent50 retained upload metadata rows. |
+| `canteen.downloadOriginal` | Canteen View | Retained original XLSX file. |
+| `canteen.correctPrice` | Canteen Edit | Booking id. |
+| `canteen.previewRelease` | Canteen Edit | Count, known actual basis total, employee charge total, first50 items and reviewToken. |
+| `canteen.release` | Canteen Edit | Released count. |
+| `canteen.voidCharge` | Canteen Edit | voided:true. |
 | 1 | `health.check` | Public | Is the API up and can it reach the database |
 | 2 | `accounts.login` | Public | Log in with employee code + password |
 | 3 | `accounts.logout` | Logged in | Log out (end this session) |
@@ -299,6 +312,9 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 198 | `attendance.holidays.create` | Attendance setup: Edit (every list it goes in) | adds a holiday to holiday lists; a month already worked out is worked out again |
 | 199 | `attendance.holidays.update` | Attendance setup: Edit (every list it is / goes in) | changes a holiday or the lists that have it |
 | 200 | `attendance.holidays.delete` | Attendance setup: Edit (every list it is in) | removes a holiday |
+| 478 | `attendance.punches.preview` | Attendance setup: Edit, per-row scope | Read-only raw punch review |
+| 479 | `attendance.punches.exportReview` | Same as preview | Complete masked row-by-row review Excel |
+| 480 | `attendance.punches.recalculate` | Attendance setup: Edit, every employee in source | Retry open-day calculation without importing again |
 | 201 | `attendance.punches.upload` | Attendance setup: Edit | the biometric machines' export until the Kent feed is connected |
 | 202 | `attendance.punches.uploads` | Attendance setup: View | the earlier uploads |
 | 203 | `attendance.punches.unmatched` | Attendance setup: View | the codes on the machines that matched no employee |
@@ -3421,7 +3437,7 @@ weekday makes it all off) first, then a published roster day, then the default s
 before the start to 8h after the end - a night shift's morning punch is the night before's); where one working day's shift
 ends within an hour of the next one's start (a night shift then a morning one), the punches around that moment are split at
 their biggest gap - the earlier close the first shift, the later open the next (2026-11-23); a working day with no punch
-= absent, one punch = missed punch (punches within 5 minutes of the first are the same tap - 2026-11-23), else first in -> last out minus the unpaid break: full day = present, half day =
+= absent, one punch = missed punch (punches within 5 minutes of the first are the same tap - 2026-11-23). New direction-bearing evidence needs a complete alternating In/Out sequence; unknown/mixed/incomplete sequences are missed punches for review (2026-12-03). Timestamp-only history retains first -> last calculation. A complete pair uses first in -> last out minus the unpaid break: full day = present, half day =
 half day, less = absent; late = in after start + grace, early = out before end - grace. Worked out when punches arrive,
 when a default shift / roster / holiday changes and every night at 02:00 for yesterday (worker job
 `attendance.closeYesterday`). HR's correction wins (`days.correct`). Changing a published day: the employee asks, the
@@ -3490,7 +3506,7 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Access:** as `employeeMonth`.
 - **Scope:** one's own; someone in the caller's reporting tree or of a place the caller heads as HOD (relationships); anyone else: Attendance View covering the employee (else `404`).
 - **Input:** `{ employeeCode, date }`
-- **Returns:** `[{ id, employeeCode, at, time ("09:04"), timezone, device, source, uploadId, uploadFile, storedAt }]` (extended 2026-11-24). `employeeCode` is the stored machine code; source is UPLOAD / MANUAL; upload reference/file nullable, storedAt is database creation time, not proof of device receipt. Exact `at` timestamps and work-location time zone accompany the local clock. Only punches owned by this work date are returned, including night-shift exits; no new day is computed or stored.
+- **Returns:** `[{ id, employeeCode, at, time ("09:04"), timezone, device, direction (IN / OUT / UNKNOWN / null historical), source, uploadId, uploadFile, storedAt }]` (extended 2026-11-24). `employeeCode` is the stored machine code; source is UPLOAD / DEVICE; upload reference/file nullable, storedAt is database creation time, not proof of device receipt. Exact `at` timestamps and work-location time zone accompany the local clock. Only punches owned by this work date are returned, including night-shift exits; no new day is computed or stored.
 - **What it does:** the day's details.
 - **Errors:** `400` · `403` · `404`.
 
@@ -3810,35 +3826,59 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **What it does:** renames, recolours or retires a category (a retired one is offered no more).
 - **Errors:** `400` · `403` · `404` · `409` the name is taken.
 
+### `attendance.punches.preview`
+- **HTTP:** `POST /api/rpc/attendance/punches/preview` · **Code:** `backend/src/modules/attendance/punches/`
+- **Access:** Attendance setup: Edit.
+- **Scope:** Per-row Attendance setup Edit at the employee's legal placement. Outside-scope and unknown identities are indistinguishable and masked for scoped importers; group-wide operators can identify unmatched source codes. File Company text never grants scope.
+- **Input:** `{file: File (.xlsx / CSV / text), reviewToken?: 64-hex, page?:1..1000, search?:string≤100, onlyReview?:boolean}`; 1–10 MB, at most 50,000 rows and 62 days per file. Token is ignored for preview; page/search/onlyReview filter only the derived daily view.
+- **Returns:** counts `rowCount,ready,duplicates,skipped,conflicts,unknownDirections,unmatchedCodes,employees,deviceCount`; `from,to` (readable authorised candidate date strings or null), `directionColumn`, `reviewToken`, first 100 review notes including ready Unknown labels (`issues` with `issueCount`), first 20 ready rows (`sample`); `daily:{items,total,all,needsReview,page,pages}` (50 day summaries per page). Daily rows contain scoped employee name/code, work date, zone/shift, observed first labelled In/last labelled Out, next-day marker, worked minutes or null, complete/review state and reason, locked marker, punch count and first 100 evidence punches. Rows show source row, scoped employee code, local timestamp+zone, device, direction, result and explanation.
+- **What it does:** Read-only review; no upload or punch is saved. Recognition Logs headers Employee ID / Date / Time / Device Name / Attendance Type work directly. Blank direction becomes UNKNOWN; unrecognised values/numeric vendor codes are rejected. Strict date/time validation, quoted multiline CSV, unique headers. Exact code+instant+direction+device duplicates are skipped; conflicting evidence at one code+instant blocks every conflicting source row. Historical null-direction evidence is never overwritten. Unknown employee codes are blocked until corrected (no guessed time zone); old employee codes still resolve through employee-code history. Locked-period/future/invalid rows are blocked. Near-time taps remain evidence. Daily grouping reuses the attendance engine’s shift windows/night ownership and boundary calculation, combining eligible new rows with stored evidence without writes. Unclear, conflicting and out-of-window evidence is visible for review; worked hours are null until clear. Existing corrections/leave/pay are not simulated. Preview token binds the daily evidence as well as import row decisions.
+- **Errors:** BAD_REQUEST unreadable/oversized/empty/ambiguous-header file; FORBIDDEN area; UNAUTHORIZED.
+
+### `attendance.punches.exportReview`
+- **HTTP:** `POST /api/rpc/attendance/punches/exportReview` · **Code:** `backend/src/modules/attendance/punches/`
+- **Access:** Attendance setup: Edit.
+- **Scope:** Exactly preview's live per-row scope, with outside-scope identity/device/time values masked. No broader access through export.
+- **Input:** Same file input as preview.
+- **Returns:** Excel with Daily In and Out summaries plus every source row and current explanation (including blocked/duplicates). Employee names on daily summaries come from scoped employee records, not the file; source Company text is never trusted. The report covers the complete file, independent of the on-screen daily search/page/filter.
+- **What it does:** Revalidates the source and downloads a complete diagnostic without saving punches.
+- **Errors:** Same as preview.
+
 ### `attendance.punches.upload`
 - **HTTP:** `POST /api/rpc/attendance/punches/upload` · **Code:** `backend/src/modules/attendance/punches/`
 - **Access:** Attendance setup: Edit.
-- **Scope:** punches only for employees inside the uploader's Attendance **Edit** data access - other rows are left out ("employee code X cannot be used here", without saying whose it is).
-- **Input:** `{ file: File (.xlsx or .csv, up to 10 MB, 50 000 rows) }`
-- **Returns:** `{ uploadId, rowCount, added, duplicates, unmatchedCodes, skipped, errors[] (first 50) }`.
-- **What it does:** the biometric machines' export until the Kent feed is connected. Columns found by header: the employee code (Employee code / Emp Code / EmpId...), the time (Punch time / Date time... - or a Date and a Time column; when a "Punch time" / "Log time" column holds only a
-time of day next to a Date column - the usual machine export - the two are read together, and a full date and time in it
-wins over the Date column - 2026-11-23); a date is read as day-month-year (or year-month-day) and a day or month that does
-not exist is skipped, not rolled over; a file is read as Excel only when it is one (else as CSV text), the machine (Device / Door..., optional). A time without a zone is the clock of the employee's work location (else Asia/Kolkata). The same punch (code + time) is kept once; a code that is no employee waits in `unmatched` (a code an employee had before a company transfer still matches them - 2026-11-20); a future time or an unreadable row is skipped, and so is a punch whose every day it may belong to (the day before, its own day, the day after) is in a locked attendance month (2026-11-23 - was judged by its calendar day alone; a locked day is never worked out again). The days of the punches are worked out at once. Punches are not in the change history (the upload is).
-- **Errors:** `400` not readable, no code / time column, no rows, too many rows · `403`.
+- **Scope:** Same live per-row legal-placement Edit rules as preview; row scope is rechecked inside the commit transaction. Unknown codes are not imported. No grants arise from file Company/device values.
+- **Input:** `{file,reviewToken}` from preview; limits as preview. A missing token is rejected.
+- **Returns:** preview summary plus `{uploadId,added,recalculated,errors: first 50 blocked-row explanations}`.
+- **What it does:** Serializes concurrent imports, revalidates duplicates/conflicts/scope/locks and refuses a changed preview. Stores only new eligible raw punches, retaining IN / OUT / UNKNOWN and source device. Upload history is audited; raw punches retain existing non-history policy. No old punch is updated. Recalculates adjacent open work dates (including overnight shifts). If recalculation fails after durable import, returns `recalculated:false` rather than falsely suggesting raw rows were rolled back; the UI offers an explicit retry without importing again; Earlier uploads also provides the retry control. Locked attendance results remain unchanged.
+- **Errors:** BAD_REQUEST missing preview/no new eligible punches/file validation; CONFLICT stale preview; FORBIDDEN area; UNAUTHORIZED.
+
+### `attendance.punches.recalculate`
+- **HTTP:** `POST /api/rpc/attendance/punches/recalculate` · **Code:** `backend/src/modules/attendance/punches/`
+- **Access:** Attendance setup: Edit.
+- **Scope:** Own source upload or group-wide Attendance setup Edit, plus current Edit covering every matched employee in it. Refuses partial scope before any recalculation; no outside-scope punches returned.
+- **Input:** `{uploadId: positive int}`.
+- **Returns:** `{recalculated:true}` only after open-date recalculation succeeds.
+- **What it does:** Explicit retry after durable import/calculation failure; also available from Earlier uploads. Reuses stored punches, employee timezones and adjacent work-date windows. Never imports a second copy or changes locked attendance. Failure remains visible and retryable.
+- **Errors:** NOT_FOUND inaccessible source; FORBIDDEN incomplete current scope; UNAUTHORIZED; BAD_REQUEST invalid id; calculation failure propagates through the shared handler.
 
 ### `attendance.punches.uploads`
 - **HTTP:** `POST /api/rpc/attendance/punches/uploads` · **Code:** `backend/src/modules/attendance/punches/`
 - **Access:** Attendance setup: View.
-- **Scope:** not limited by data access yet (the files uploaded by anyone with Attendance setup: View).
-- **Input:** none
-- **Returns:** `[{ id, fileName, rowCount, addedCount, duplicateCount, unmatchedCount, createdAt, by }]` the latest 30.
-- **What it does:** the earlier uploads.
-- **Errors:** `403`.
+- **Scope:** Group-wide Attendance setup View sees ingestion history; other operators see only source files they supplied (createdById), never other operators' filenames/counts.
+- **Input:** none.
+- **Returns:** latest 30 `{id,fileName,rowCount,addedCount,duplicateCount,unmatchedCount,createdAt,by}`.
+- **What it does:** Earlier uploads; new rejected unmatched source codes are not retained as unplaced punches. Old unmatched counts remain historical facts.
+- **Errors:** UNAUTHORIZED, FORBIDDEN.
 
 ### `attendance.punches.unmatched`
 - **HTTP:** `POST /api/rpc/attendance/punches/unmatched` · **Code:** `backend/src/modules/attendance/punches/`
 - **Access:** Attendance setup: View.
-- **Scope:** not limited by data access yet (codes that matched no employee).
-- **Input:** none
-- **Returns:** `[{ code, punches, first, last }]`.
-- **What it does:** the codes on the machines that matched no employee.
-- **Errors:** `403`.
+- **Scope:** Old unplaced machine codes require group-wide Attendance setup View; scoped operators receive an empty list because unplaced codes have no trusted company.
+- **Input:** none.
+- **Returns:** `[{code,punches,first,last}]`.
+- **What it does:** Legacy retained unmatched-code queue; new imports require a known employee first.
+- **Errors:** UNAUTHORIZED, FORBIDDEN area.
 
 ### `attendance.punches.addManual`
 - **HTTP:** `POST /api/rpc/attendance/punches/addManual` · **Code:** `backend/src/modules/attendance/punches/`
@@ -3852,7 +3892,7 @@ not exist is skipped, not rolled over; a file is read as Excel only when it is o
 ### `attendance.punches.link`
 - **HTTP:** `POST /api/rpc/attendance/punches/link` · **Code:** `backend/src/modules/attendance/punches/`
 - **Access:** Attendance setup: Edit.
-- **Scope:** Attendance setup Edit covering the employee (outside the View data access `404`, View only `403`).
+- **Scope:** Group-wide Attendance setup Edit is required because unmatched codes have no trusted placement. Target employee must also pass Edit. Linking serializes with new file imports.
 - **Input:** `{ code, employeeCode }`
 - **Returns:** `{ linked }`.
 - **What it does:** gives every unmatched punch of a code to an employee; their days are worked out again.
@@ -6902,3 +6942,120 @@ Resignation/separation approval, clearance and post-clearance HR closure are dis
 - **Returns:** refreshed reviewer questionnaire.
 - **Behaviour:** Submitted/declined questionnaire only. Records encrypted HR note and named review; no generic audit-value exposure.
 - **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
+
+### `canteen.setup`
+- **HTTP:** `POST /api/rpc/canteen/setup` · **Code:** `backend/src/modules/canteen/`
+- **Access:** Canteen View.
+- **Scope:** Active-role Canteen scope limits visible companies/policies; non-person master pickers are shared. Configuration requires active Super Admin or verified Master and whole-company/group Canteen Edit.
+- **Input:** none.
+- **Returns:** Companies, department/component pickers, dated policy versions, configuration and original-download capabilities.
+- **What it does:** Returns configuration metadata without granting employee or salary access.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST invalid source/input; CONFLICT stale or ineligible evidence.
+
+### `canteen.savePolicy`
+- **HTTP:** `POST /api/rpc/canteen/savePolicy` · **Code:** `backend/src/modules/canteen/`
+- **Access:** Canteen Edit.
+- **Scope:** Active Super Admin or verified Master, plus whole target company/group Canteen Edit. Department rules require a company.
+- **Input:** companyId:number|null, departmentId:number|null, expectedVersion:int>=0, effectiveFrom:Date, isEnabled:boolean, mode:FULL_COST|DISCOUNT_PERCENT|FREE, discountPercent:0..100|null (paise precision), deductionComponentId:number|null, authorisationReference:string5..2000.
+- **Returns:** New immutable policy version.
+- **What it does:** Optimistic version guard; dated department override > company > shared default. Paused rules hold unreleased usage. Charged rules require an active monthly deduction without statutory/loan/settlement roles. No defaults are seeded.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST invalid source/input; CONFLICT stale or ineligible evidence.
+
+### `canteen.list`
+- **HTTP:** `POST /api/rpc/canteen/list` · **Code:** `backend/src/modules/canteen/`
+- **Access:** Canteen View.
+- **Scope:** Active-role Canteen View at saved legal placement at consumption, intersected with date/company/department/search filters. Status filters rows; explicitly labelled period summaries precede the status filter.
+- **Input:** from:Date, to:Date (up to366days), companyId?:number, departmentId?:number, search?:string<=100, status:ALL|REVIEW|READY|RELEASED|IN_PAYROLL|COLLECTED|FREE=ALL, page:int=1.
+- **Returns:** 50 booking rows per page; matching count, period cost/discount/charge totals and department summaries.
+- **What it does:** India-clock dates; full actual cost less policy support. Unknown costs stay blank. Shows own rows but refuses self correction/release/void. Released values remain frozen.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST invalid source/input; CONFLICT stale or ineligible evidence.
+
+### `canteen.export`
+- **HTTP:** `POST /api/rpc/canteen/export` · **Code:** `backend/src/modules/canteen/`
+- **Access:** Canteen View.
+- **Scope:** Identical legal-placement scope and date/company/department/search/status filters as list.
+- **Input:** same filters as canteen.list; page ignored.
+- **Returns:** Excel of every matching booking (up to50000).
+- **What it does:** Readable employee, legal company/department, meal date, portions, original item-price reference, actual basis, support, charge, policy version and review issue. Unknown amounts remain blank.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST invalid source/input; CONFLICT stale or ineligible evidence.
+
+### `canteen.previewImport`
+- **HTTP:** `POST /api/rpc/canteen/previewImport` · **Code:** `backend/src/modules/canteen/`
+- **Access:** Canteen Edit.
+- **Scope:** Every row needs active-role Canteen Edit at its recorded legal placement on the consumption date. Unknown/outside-scope identities are masked and excluded.
+- **Input:** file:File (XLSX1..10MB,1..50000rows,62day span), keepDuplicates?:[{rowNumber:int,reason:string10..1000}]<=1000.
+- **Returns:** Counts, first100 masked issues, period and reviewToken.
+- **What it does:** Exact original18-column layout; no database or file writes. Original Actual Total is charge basis; mismatched totals and missing/unknown placement need correction. Missing actual prices can be retained but not charged automatically. Exact file rows skip; matching cross-file evidence needs explicit keep reason.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST invalid source/input; CONFLICT stale or ineligible evidence.
+
+### `canteen.importFile`
+- **HTTP:** `POST /api/rpc/canteen/importFile` · **Code:** `backend/src/modules/canteen/`
+- **Access:** Canteen Edit.
+- **Scope:** Same per-row Canteen Edit and masked exclusions as preview; rechecked in the commit transaction.
+- **Input:** same file/keepDuplicates plus reviewToken:64hex.
+- **Returns:** Retained import id and added count.
+- **What it does:** Review required. Archives original encrypted-source evidence through existing storage, serializes duplicate decisions, refuses stale preview, saves only eligible new bookings. No payroll charge is released by importing.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST invalid source/input; CONFLICT stale or ineligible evidence.
+
+### `canteen.exportImportReview`
+- **HTTP:** `POST /api/rpc/canteen/exportImportReview` · **Code:** `backend/src/modules/canteen/`
+- **Access:** Canteen Edit.
+- **Scope:** Same per-row edit rules and masked identity as preview.
+- **Input:** same input as previewImport.
+- **Returns:** Excel review of every source row.
+- **What it does:** Preview only, no writes; every excluded/repeated/missing-price row is represented.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST invalid source/input; CONFLICT stale or ineligible evidence.
+
+### `canteen.importHistory`
+- **HTTP:** `POST /api/rpc/canteen/importHistory` · **Code:** `backend/src/modules/canteen/`
+- **Access:** Canteen View.
+- **Scope:** Own uploads only unless group-wide Canteen View; no employee records.
+- **Input:** none.
+- **Returns:** Most recent50 retained upload metadata rows.
+- **What it does:** File name, retained period, counts and upload date; storage keys are never returned.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST invalid source/input; CONFLICT stale or ineligible evidence.
+
+### `canteen.downloadOriginal`
+- **HTTP:** `POST /api/rpc/canteen/downloadOriginal` · **Code:** `backend/src/modules/canteen/`
+- **Access:** Canteen View.
+- **Scope:** Group-wide Canteen View only, because an original may include multiple companies and outside-scope rows.
+- **Input:** id:positive import id.
+- **Returns:** Retained original XLSX file.
+- **What it does:** Reads retained original without exposing storage path.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST invalid source/input; CONFLICT stale or ineligible evidence.
+
+### `canteen.correctPrice`
+- **HTTP:** `POST /api/rpc/canteen/correctPrice` · **Code:** `backend/src/modules/canteen/`
+- **Access:** Canteen Edit.
+- **Scope:** Non-self Canteen Edit at saved legal placement.
+- **Input:** id:bookingId, actualUnitPrice:number0..10000000 (two decimals), reason:string10..2000, expectedUpdatedAt:Date.
+- **Returns:** Booking id.
+- **What it does:** Verified per-portion override with optimistic revision and named actor; original prices remain immutable. Void any active charge first.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST invalid source/input; CONFLICT stale or ineligible evidence.
+
+### `canteen.previewRelease`
+- **HTTP:** `POST /api/rpc/canteen/previewRelease` · **Code:** `backend/src/modules/canteen/`
+- **Access:** Canteen Edit.
+- **Scope:** Non-self Canteen Edit for every selected booking; outside ids are not found.
+- **Input:** ids:positive booking ids1..2000.
+- **Returns:** Count, known actual basis total, employee charge total, first50 items and reviewToken.
+- **What it does:** Every source must have a valid applicable policy and reviewed price (or explicit Free); no writes.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST invalid source/input; CONFLICT stale or ineligible evidence.
+
+### `canteen.release`
+- **HTTP:** `POST /api/rpc/canteen/release` · **Code:** `backend/src/modules/canteen/`
+- **Access:** Canteen Edit.
+- **Scope:** Identical non-self per-booking Edit as previewRelease, rechecked transactionally.
+- **Input:** ids1..2000 plus reviewToken:64hex.
+- **Returns:** Released count.
+- **What it does:** Freezes policy/basis/charge/currency; unique active revision and stale preview guard. Released amounts remain owed if policy changes or is paused. Zero-charge meals stay visible.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST invalid source/input; CONFLICT stale or ineligible evidence.
+
+### `canteen.voidCharge`
+- **HTTP:** `POST /api/rpc/canteen/voidCharge` · **Code:** `backend/src/modules/canteen/`
+- **Access:** Canteen Edit.
+- **Scope:** Non-self Canteen Edit at saved placement; a reserved source additionally needs whole-company Payroll Edit.
+- **Input:** id:bookingId, reason:string10..2000.
+- **Returns:** voided:true.
+- **What it does:** Preserves prior revision/reason/actor; releases its reservation. A linked run must remain DRAFT, with computed person lines and acknowledgements invalidated atomically. Sent/finalized sources cannot be voided.
+- **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST invalid source/input; CONFLICT stale or ineligible evidence.

@@ -114,7 +114,7 @@ forgotten filters and grant hand-outs) on 2026-11-17. A role says WHAT (areas, V
   3 candidates / onboarding, joining tasks; 4 attendance, change history, the shared-settings rule; 5 HOD (3e).
 - **Done (2026-11-18): phases 0-4**, and phase 5 (the HODs - 3e) - every API has its `- **Scope:**` line (`check:api-tracker` requires it); tests in
   `backend/tests/data-access-*.test.ts`. **Still not limited (said so in their Scope lines):** the history of employee
-  imports and punch uploads, and the punch codes that matched no employee - **needs:** a company on those rows.
+  imports. Punch upload history is now own-source or group-wide View; legacy unplaced codes require group-wide View/Edit (2026-12-03), and new unknown codes are blocked before import.
 - **Not clicked through in the browser yet:** the "Data access" rows on Roles & access, the forms offering only what the
   user may choose, the Plant filter on the directory.
 - **One role at a time - e-mails still look at every role (2026-11-23):** `accountsService.mailRecipients` /
@@ -456,7 +456,7 @@ the HRMS_NEW way when picked up, not copied)
 ### 19. Attendance: what is still open (module built 2026-11-16)
 - **Done:** shifts (night shifts too), default shifts + weekly offs from a date, rotations (a pattern as the default shift - 2026-11-22), rosters only for rare
   one-off changes (draft -> publish, a day set back to the default is not kept,
-  11h-rest / 48h-week warnings), the holiday calendar, punch upload (Excel / CSV, duplicates kept once, unmatched codes),
+  11h-rest / 48h-week warnings), the holiday calendar, reviewed punch upload (Excel / CSV, exact duplicates skipped, conflicts blocked, missing directions retained as Unknown; new unknown employee codes require correction),
   each day worked out (present / half day / absent / missed punch / weekly off / holiday, late and early minutes), HR's
   corrections, shift changes (employee -> manager -> HR), my attendance / my team (whole reporting tree) / everyone, the
   day board, the monthly muster with Excel, the nightly close, the "Today" card on the home page.
@@ -1712,3 +1712,17 @@ Remaining extensions need explicit policy/data contracts:
   assessments never silently become wage deductions or collected money.
 - External email/VPN/ERP/device revocation requires actual IT contracts; configurable clearance checks can attest
   manual completion without claiming an automated integration.
+
+
+Raw punch import follow-up (2026-12-03): reviewed Recognition-format Excel/CSV ingestion, daily labelled In/Out review with overnight ownership and scoped filters, direction retention,
+masked full review export, duplicate/conflict handling and source-history access are built. Still deferred: vendor
+protocol/payload/device-to-plant mapping, health heartbeat and cross-plant checks (IT contract required); retained
+original-file/archive and durable per-row import diagnostics need an agreed retention/schema contract; automatic durable background retry would require an agreed job contract. Explicit scoped retry of a failed
+post-import recalculation is built (result action and Earlier uploads), without creating duplicate raw punches. No automatic feed
+was enabled and no real sample punches were committed to the app database.
+
+Canteen implementation note (2026-12-03): approved raw usage, dated policy discounts/free meals, scoped review and
+once-only payroll deductions are built. Deployment must apply the canteen migration and HR must configure the
+deduction component, policy/authorisation reference and role assignments before using real reports. No defaults or
+real sample imports are activated. CA confirmation of deduction authorisation/perquisite treatment remains an
+operational policy responsibility; this implementation reuses the existing payroll safeguards without inventing rates.
