@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 493**
+**Total APIs: 499**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -593,6 +593,12 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 491 | `canteen.previewRelease` | Canteen Edit | Count, known actual basis total, employee charge total, first50 items and reviewToken. |
 | 492 | `canteen.release` | Canteen Edit | Released count. |
 | 493 | `canteen.voidCharge` | Canteen Edit | voided:true. |
+| 494 | `candidates.recruitment.view` | Onboarding: View | Read the current approval version and history. |
+| 495 | `candidates.recruitment.people` | Onboarding: Edit | Search eligible manager or HOD and suggest the current HOD. |
+| 496 | `candidates.recruitment.submit` | Onboarding: Edit | Submit terms and route for mandatory sequential review. |
+| 497 | `candidates.recruitment.inbox` | Logged-in employee | List assigned open hiring requests. |
+| 498 | `candidates.recruitment.decide` | Assigned approval reviewer | Approve, return or reject a request at the current step. |
+| 499 | `candidates.recruitment.approveBatch` | Assigned approval reviewer | Approve selected current steps as a single transaction. |
 
 ---
 
@@ -1705,12 +1711,7 @@ DRAFT -> OFFERED (Letter of Intent) -> LOI_ACCEPTED -> OFFERED (full offer) -> A
         WITHDRAWN (company cancelled)        BACKED_OUT (accepted the LOI or the offer, then won't join)   NO_SHOW (did not turn up)
 ```
 
-**Letter of Intent (2026-11-16):** HR may first send a Letter of Intent (`candidates.send` with a `LETTER_OF_INTENT`
-template) - numbered on its own (`RML/LOI/2026/0001`, `loiNumber`), answered like an offer (online or on paper). Once it
-is accepted (`LOI_ACCEPTED`, `loiAcceptedAt` / `loiAcceptedBy`) HR sends the full offer (an `OFFER_LETTER` template),
-which is accepted as usual and opens the joining form. The terms can still change while `LOI_ACCEPTED`; changing them
-after the full offer was sent goes back to `LOI_ACCEPTED`. No LOI once a full offer was sent. The newest letter's
-`kind` (`candidates.offerLetters.list`) says what is out.
+**Mandatory hiring approval and Letter of Intent (2026-12-04):** HR submits a candidate draft; Reporting Manager → HOD → HR Head → CEO must review it. One person can record the first two checks in one decision, never HR Head or CEO. Following CEO sign-off, HR issues the LOI. Candidate online acceptance of the LOI unlocks the separate formal offer. Candidate online acceptance of that offer and their signed joining form are mandatory to join. Material changes invalidate approval; before the first formal offer they also require a revised LOI if the original was already accepted. Existing legacy letters can still be answered.
 
 **The offer letter:** `candidates.send` writes the letter from the template HR picks (`letterTemplates.*` - its wording
 and letterhead; `candidates.offerLetters.templates` lists them), gives the offer its number (`RML/OFFER/2026/0001` - company e-code prefix / year / running
@@ -1853,6 +1854,60 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
 - **Errors:** `400` invalid input, a date / location rule, a plant / department rule, or the type / end-date rules · `404 NOT_FOUND` unknown id · `409 CONFLICT` the
   candidate is closed or JOINED, a term of an accepted offer was sent, or an unknown company / master id. Â· `409` "This offer was changed a moment ago" - the status changed since it was read (a candidate's answer and HR's change at the same moment - 2026-11-23)
 
+### `candidates.recruitment.view`
+- **HTTP:** `POST /api/rpc/candidates/recruitment/view` · **Code:** `backend/src/modules/candidates/recruitment-approval.ts`
+- **Access:** Onboarding: View.
+- **Scope:** Candidate placement within Onboarding View.
+- **Input:** `{id: positive integer}`
+- **Returns:** Approval state and approval history; no letter secrets.
+- **What it does:** Read the current approval version and history.
+- **Errors:** 401, 403 or 404 for access or missing candidate.
+
+### `candidates.recruitment.people`
+- **HTTP:** `POST /api/rpc/candidates/recruitment/people` · **Code:** `backend/src/modules/candidates/recruitment-approval.ts`
+- **Access:** Onboarding: Edit.
+- **Scope:** Candidate placement within Onboarding Edit; eligible active managers are limited to the candidate company/site, and HOD is appointed to the post or has the scoped HOD role.
+- **Input:** `{id: positive integer, kind: manager | hod, q?: string (max 80)}`
+- **Returns:** Up to 35 eligible names/codes and the appointed HOD suggestion.
+- **What it does:** Search eligible manager or HOD and suggest the current HOD.
+- **Errors:** 400 invalid input; 403/404 out of access.
+
+### `candidates.recruitment.submit`
+- **HTTP:** `POST /api/rpc/candidates/recruitment/submit` · **Code:** `backend/src/modules/candidates/recruitment-approval.ts`
+- **Access:** Onboarding: Edit.
+- **Scope:** Candidate placement within Onboarding Edit. Requires the named eligible employees and separate scoped HR Head and CEO role holders.
+- **Input:** `{id, managerId, hodId, expected: approval id or null, expectedCandidate: ISO datetime}` with positive integer IDs.
+- **Returns:** New review id and revision; existing approvals retained in history.
+- **What it does:** Submit terms and route for mandatory sequential review.
+- **Errors:** 409 incomplete route, stale version, absent email, or duplicate review.
+
+### `candidates.recruitment.inbox`
+- **HTTP:** `POST /api/rpc/candidates/recruitment/inbox` · **Code:** `backend/src/modules/candidates/recruitment-approval.ts`
+- **Access:** Logged-in employee.
+- **Scope:** Current named Reporting Manager/HOD or active HR Head/CEO with Write scope for placement; Salary scope gates CTC separately.
+- **Input:** No input.
+- **Returns:** Current authorized review queue, limited candidate facts and prior decisions.
+- **What it does:** List assigned open hiring requests.
+- **Errors:** 401/403 for login/access.
+
+### `candidates.recruitment.decide`
+- **HTTP:** `POST /api/rpc/candidates/recruitment/decide` · **Code:** `backend/src/modules/candidates/recruitment-approval.ts`
+- **Access:** Assigned approval reviewer.
+- **Scope:** Matches current named manager/HOD or scoped active role, never the submitting actor; CEO independent.
+- **Input:** `{id: positive integer, stage: 0..3, action: APPROVE | RETURN | REJECT, reason?: string (max 1000)}`. Reason required for return/reject.
+- **Returns:** New approval status.
+- **What it does:** Approve, return or reject a request at the current step.
+- **Errors:** 403 wrong reviewer; 409 stale review or missing reason.
+
+### `candidates.recruitment.approveBatch`
+- **HTTP:** `POST /api/rpc/candidates/recruitment/approveBatch` · **Code:** `backend/src/modules/candidates/recruitment-approval.ts`
+- **Access:** Assigned approval reviewer.
+- **Scope:** Same per-item identity and placement as decide; any mismatch rolls back all items.
+- **Input:** `{items: [{id: positive integer, stage: 0..3}]}`, 1–25 distinct ids.
+- **Returns:** `{count}`; never sends letters.
+- **What it does:** Approve selected current steps as a single transaction.
+- **Errors:** 403 wrong reviewer; 409 stale or duplicate request.
+
 ### `candidates.send`
 - **HTTP:** `POST /api/rpc/candidates/send` · **Code:** `backend/src/modules/candidates/`
 - **Access:** Onboarding: Edit.
@@ -1865,7 +1920,7 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
   address it was e-mailed to (`null` without a personal e-mail, or when it was not sent) and a mail error message if
   sending failed or the server has no mail server set up (`SMTP_HOST` - the e-mail is then only saved in the outbox
   folder and not recorded as e-mailed). The offer is still sent - share the link or use `offerLetters.newLink`.
-- **What it does:** writes the offer letter from the picked template (its wording and its letterhead); records the
+- **What it does:** requires the current version to have mandatory CEO sign-off (and candidate online LOI acceptance for the formal offer), then writes the letter from the picked template; records the
   template and its kind on the letter; gives the offer (or the Letter of Intent) its number on the first send of that
   kind; stores the PDF as revision 0, 1, 2... (`candidates.offerLetters.list` - the LOI and the offer share the revision
   numbers; the e-mail and file names count each kind on its own)
@@ -1883,7 +1938,7 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
 - **Input:** `{ id: number }`
 - **Returns:** the candidate, status `ACCEPTED`, `acceptedAt` / `acceptedBy` set - or, when the newest letter is a
   Letter of Intent, `LOI_ACCEPTED` with `loiAcceptedAt` / `loiAcceptedBy` (then send the full offer).
-- **What it does:** records that the candidate accepted the newest letter **on paper**. Upload the signed letter first
+- **What it does:** for historical offers outside the hiring approval workflow only, records paper acceptance of the newest letter. Upload the signed letter first
   (`candidates.documents.upload` with type `SIGNED_OFFER_LETTER`, uploaded after that letter was sent - a signed LOI does
   not accept the full offer). Accepting the offer starts pre-joining; with `joiningFormOnAcceptance` it also opens the
   joining form (by this HR person - no e-mail: send its link with `offerLetters.newLink`), 2026-11-20. (Online acceptance:

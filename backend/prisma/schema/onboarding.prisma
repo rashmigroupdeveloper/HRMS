@@ -160,6 +160,8 @@ model Candidate {
   @@index([departmentId])
   @@index([designationId])
   @@index([gradeId])
+  recruitmentApprovals RecruitmentApproval[]
+
   @@map("candidates")
 }
 
@@ -474,4 +476,28 @@ model JoiningTask {
   @@index([assignedToId, doneAt])
   @@index([doneAt, dueDate])
   @@map("joining_tasks")
+}
+
+/// Versioned approvals recorded separately from the candidate's external response to an LOI or offer.
+model RecruitmentApproval {
+  id           Int       @id @default(autoincrement())
+  candidateId  Int       @map("candidate_id")
+  candidate    Candidate @relation(fields: [candidateId], references: [id], onDelete: Restrict)
+  revision     Int
+  termsHash    String    @map("terms_hash")
+  managerId    Int       @map("manager_id")
+  hodId        Int       @map("hod_id")
+  hrHeadRoleId Int       @map("hr_head_role_id")
+  ceoRoleId    Int       @map("ceo_role_id")
+  status       String
+  stage        Int       @default(0)
+  decisions    Json      @default("[]")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById  Int       @map("created_by_id")
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById  Int       @map("updated_by_id")
+
+  @@unique([candidateId, revision])
+  @@index([status])
+  @@map("recruitment_approvals")
 }

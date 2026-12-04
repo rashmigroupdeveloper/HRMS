@@ -1,4 +1,6 @@
-import { accessProcedure } from '#core/rpc/procedures'
+import { z } from 'zod'
+import * as recruitment from './recruitment-approval.js'
+import { accessProcedure, authedProcedure } from '#core/rpc/procedures'
 import {
   candidateIdInput,
   closeCandidateInput,
@@ -25,6 +27,18 @@ const viewProcedure = accessProcedure('ONBOARDING', 'READ')
 const changeProcedure = accessProcedure('ONBOARDING', 'WRITE')
 
 export const candidatesRouter = {
+  recruitment: {
+    view: viewProcedure.input(candidateIdInput).handler(({ input, context }) => recruitment.approvalView(input.id, context.user)),
+    people: changeProcedure.input(z.object({ id: z.number().int().positive(), kind: z.enum(['manager','hod']), q: z.string().trim().max(80).default('') }))
+      .handler(({ input, context }) => recruitment.approverOptions(input.id, input.kind, input.q, context.user)),
+    submit: changeProcedure.input(z.object({ id: z.number().int().positive(), managerId: z.number().int().positive(), hodId: z.number().int().positive(), expected: z.number().int().positive().nullable(), expectedCandidate: z.iso.datetime() }))
+      .handler(({ input, context }) => recruitment.submitApproval(input.id, input.managerId, input.hodId, context.user, input.expected, input.expectedCandidate)),
+    inbox: authedProcedure.handler(({ context }) => recruitment.recruitmentInbox(context.user)),
+    approveBatch: authedProcedure.input(z.object({items:z.array(z.object({ id:z.number().int().positive(), stage:z.number().int().min(0).max(3) })).min(1).max(25)}))
+      .handler(({ input, context }) => recruitment.approveHiringBatch(input.items, context.user)),
+    decide: authedProcedure.input(z.object({ id: z.number().int().positive(), stage: z.number().int().min(0).max(3), action: z.enum(['APPROVE','RETURN','REJECT']), reason: z.string().trim().max(1000).optional() }))
+      .handler(({ input, context }) => recruitment.decideApproval(input.id, input.stage, input.action, input.reason, context.user)),
+  },
   list: viewProcedure.input(listCandidatesInput).handler(({ input, context }) => candidatesService.listCandidates(input, context.user)),
   // The offers and candidates (same filters as list) as an Excel file - the "Offers & candidates" report
   export: viewProcedure.input(exportCandidatesInput).handler(({ input, context }) => candidatesService.exportCandidates(input, context.user)),

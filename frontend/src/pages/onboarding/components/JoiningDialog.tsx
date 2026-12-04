@@ -1,3 +1,4 @@
+import { useRecruitmentApproval } from '@/hooks/useRecruitmentApproval'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CircleAlert, CircleCheck, CircleX, FileText, ListChecks, UserPlus } from 'lucide-react'
 import { useState } from 'react'
@@ -43,7 +44,10 @@ function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: ()
   const [today] = useState(() => toDateInput(todayDay()))
   const proposed = toDateInput(candidate.proposedJoiningDate)
   // who the new employee reports to (their employee code)
-  const [managerCode, setManagerCode] = useState('')
+  const approved = useRecruitmentApproval(candidate.id)
+  const approvedManager = approved.data?.row?.status === 'APPROVED' ? approved.data.row.manager : null
+  const [chosenManager, setManagerCode] = useState<string | null>(null)
+  const managerCode = chosenManager ?? approvedManager?.code ?? ''
   const [salesClassification, setSalesClassification] = useState<'SALES' | 'NON_SALES' | ''>('')
   // the holiday list followed from the date of joining (the user, 2026-11-24): the plant's default, until HR picks another
   // ('' = none - no holidays until HR gives one); the lists in use of the candidate's company or of every company
@@ -275,7 +279,7 @@ function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: ()
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="join-manager">Reporting manager</Label>
-          <EmployeePicker id="join-manager" value={managerCode} onChange={(picked) => setManagerCode(picked?.employeeCode ?? '')} />
+          <EmployeePicker id="join-manager" value={managerCode} initial={approvedManager ? { employeeCode: approvedManager.code, name: approvedManager.name } : null} onChange={(picked) => setManagerCode(picked?.employeeCode ?? '')} />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="join-holidays">Holiday list</Label>

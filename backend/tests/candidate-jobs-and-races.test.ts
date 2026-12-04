@@ -1,3 +1,4 @@
+import { approvalTermsHash } from '../src/modules/candidates/recruitment-approval.js'
 import { createHash } from 'node:crypto'
 import { createdBy, prisma, SYSTEM_ACTOR } from '#core/db/prisma'
 import { readStoredFile } from '#core/storage/file-storage'
@@ -211,9 +212,15 @@ describe('candidates: jobs and changes at the same moment (2026-11-23 review)', 
     await expect(readStoredFile(saved.storageKey)).resolves.toBeInstanceOf(Buffer)
   })
 
-  it("keeps an offer letter's PDF when a step after saving it fails", async () => {
+  it("keeps a Letter of Intent PDF when a step after saving it fails", async () => {
     const candidate = await newCandidate()
-    const template = await prisma.letterTemplate.create({ data: { kind: 'OFFER_LETTER', name: `Race offer ${Date.now()}`, body: '{}', ...createdBy(SYSTEM_ACTOR) }, select: { id: true } })
+    const template = await prisma.letterTemplate.create({ data: { kind: 'LETTER_OF_INTENT', name: `Race LOI ${Date.now()}`, body: '{}', ...createdBy(SYSTEM_ACTOR) }, select: { id: true } })
+    await prisma.recruitmentApproval.create({ data: {
+      candidateId: candidate.id, revision: 1, termsHash: approvalTermsHash(await candidatesService.getCandidate(candidate.id)),
+      managerId: 1, hodId: 1, hrHeadRoleId: 1, ceoRoleId: 2, status: 'APPROVED', stage: 4,
+      decisions: [{ actorId: 2, actorName: 'Fixture CEO', stages: ['Reporting Manager','HOD','HR Head','CEO'], at: new Date().toISOString(), action: 'APPROVE', reason: null }],
+      ...createdBy(SYSTEM_ACTOR),
+    } })
     hooks.failAfterSave = true
     await expect(offerLettersService.sendOffer(candidate.id, template.id, admin)).rejects.toThrow('recording the e-mail failed')
     const saved = await prisma.offerLetter.findFirstOrThrow({ where: { candidateId: candidate.id }, select: { storageKey: true, sha256: true } })

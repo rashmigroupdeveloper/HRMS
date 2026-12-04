@@ -1,0 +1,178 @@
+import { useEffect, useId, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ArrowRight, Check, ChevronRight, Clock3, FileText, LockKeyhole, MailCheck, ShieldCheck, UserRoundCheck } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { DialogCancel, FormDialog } from '@/components/FormDialog'
+import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Skeleton } from '@/components/ui/skeleton'
+import { FormError } from '@/components/FormError'
+import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from '@/components/ui/combobox'
+import { orpc, type client } from '@/lib/orpc'
+import { cn, formatDateTime } from '@/lib/utils'
+
+type View = Awaited<ReturnType<typeof client.candidates.recruitment.view>>
+type Pick = { id: number; name: string; code: string }
+const stages = ['Reporting Manager', 'HOD', 'HR Head', 'CEO'] as const
+
+function ApproverPicker({ candidateId, kind, picked, onPick }: {
+  candidateId: number
+  kind: 'manager' | 'hod'
+  picked: Pick | null
+  onPick: (person: Pick | null) => void
+}) {
+  const id = useId()
+  const [typed, setTyped] = useState('')
+  const [q, setQ] = useState('')
+  const label = (p: Pick) => p.code ? `${p.name} · ${p.code}` : p.name
+  useEffect(() => {
+    const t = setTimeout(() => setQ(typed === (picked ? label(picked) : '') ? '' : typed.trim()), 200)
+    return () => clearTimeout(t)
+  }, [typed, picked])
+  const options = useQuery(orpc.candidates.recruitment.people.queryOptions({ input: { id: candidateId, kind, q } }))
+  const suggested = options.data?.suggested
+  const items = [...new Map([...(picked ? [picked] : []), ...(!q && suggested ? [suggested] : []), ...(options.data?.people ?? [])].map(p => [p.id,p])).values()]
+  return (
+    <div className="min-w-0 space-y-1.5">
+      <label htmlFor={id} className="block text-sm font-medium">{kind === 'manager' ? 'Reporting Manager' : 'HOD'}</label>
+      <Combobox<Pick> items={items} filter={null} value={picked} onValueChange={onPick} onInputValueChange={setTyped}
+        itemToStringLabel={label} itemToStringValue={(p) => String(p.id)} isItemEqualToValue={(a,b) => a.id === b.id} autoHighlight>
+        <ComboboxInput id={id} placeholder="Search name or employee code" className="h-11 w-full rounded-xl bg-card text-foreground" showClear={!!picked} />
+        <ComboboxContent>
+          <ComboboxEmpty>{options.isFetching ? 'Searching…' : 'No eligible employees match.'}</ComboboxEmpty>
+          <ComboboxList>{(p: Pick) => <ComboboxItem key={p.id} value={p}><span className="min-w-0 truncate">{p.name}</span><span className="ml-auto pl-2 text-xs text-muted-foreground">{p.code}</span></ComboboxItem>}</ComboboxList>
+        </ComboboxContent>
+      </Combobox>
+      <FormError error={options.error} />
+      {kind === 'hod' && suggested && !picked && <button type="button" className="block text-left text-sm font-medium underline decoration-gold underline-offset-4" onClick={() => onPick(suggested)}>Use current HOD: {suggested.name}</button>}
+      {kind === 'hod' && !suggested && !options.isPending && <p className="text-xs text-muted-foreground">No current appointment. Select an eligible HOD with access to this site and department.</p>}
+    </div>
+  )
+}
+
+const workflow = ['HR submission', ...stages] as const
+
+export function RecruitmentApprovalPanel({ id, view, error, loading, action }: {
+  id: number
+  view: View | undefined
+  error: unknown
+  loading: boolean
+  action?: { label: string; run: () => void } | undefined
+}) {
+  const [editing, setEditing] = useState(false)
+  const [manager, setManager] = useState<Pick | null>(null)
+  const [hod, setHod] = useState<Pick | null>(null)
+  const cache = useQueryClient()
+  const row = view?.row
+  const pending = row?.status === 'PENDING' && !view?.changed
+  const needsNew = !row || view?.changed || ['RETURNED','REJECTED','SUPERSEDED'].includes(row.status)
+  const doneCount = view?.ready ? 4 : needsNew ? 0 : row?.stage ?? 0
+  const combined = !!row && row.manager.id === row.hod.id
+  const heading = view?.ready ? 'Approved to send'
+    : pending ? `Waiting for ${combined && doneCount === 0 ? 'Reporting Manager + HOD' : stages[doneCount] ?? 'approval'} approval`
+    : row ? row.status === 'RETURNED' ? 'Returned for changes' : row.status === 'REJECTED' ? 'Approval rejected' : 'Ready for a new review'
+    : 'Set up hiring approval'
+  const last = row?.decisions.at(-1)
+  const open = () => {
+    setManager(row?.manager ?? null); setHod(row?.hod ?? null)
+    send.reset()
+    setEditing(true)
+  }
+  const send = useMutation(orpc.candidates.recruitment.submit.mutationOptions({
+    onSuccess: () => { setEditing(false); void cache.invalidateQueries({ queryKey: orpc.candidates.recruitment.key() }) },
+    onError: () => void cache.invalidateQueries({ queryKey: orpc.candidates.recruitment.view.key({ input: { id } }) }),
+  }))
+  const canSubmit = !!view?.canSubmit
+  const changed = (row?.manager.id ?? null) !== (manager?.id ?? null) || (row?.hod.id ?? null) !== (hod?.id ?? null)
+  if (!row && !canSubmit && !loading && !error) return null
+  const nextTitle = view?.ready
+    ? view.loiConfirmed ? 'Formal offer unlocked' : action ? 'Letter of Intent unlocked' : 'Waiting for candidate'
+    : !row || needsNew ? 'Prepare the approval route' : 'Letter sending is locked'
+  const nextText = view?.ready
+    ? view.loiConfirmed ? 'The candidate accepted the LOI online. The formal offer is next.' : action ? 'The candidate must accept the LOI before the formal offer opens.' : 'The candidate must accept the LOI online. HR can resend the link from the candidate header.'
+    : !row || needsNew ? 'Choose the manager and HOD. HR Head and CEO are always required.' : 'The CEO is the final approval. Nothing goes to the candidate automatically.'
+  const nextIcon = view?.ready ? MailCheck : LockKeyhole
+  const NextIcon = nextIcon
+  const submitted = !!row && !needsNew
+
+  return (
+    <section id="hiring-approval" aria-labelledby={loading ? undefined : `approval-heading-${id}`} className="scroll-mt-6 rounded-3xl border border-border/45 bg-card shadow-card">
+      <div className="grid min-w-0 lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_19rem]">
+        <div className="min-w-0 p-4 sm:p-5">
+          <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+            <div className="min-w-0">
+              <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><ShieldCheck className="size-4" aria-hidden /> Hiring approval</p>
+              {loading ? <Skeleton className="mt-2 h-7 w-52 max-w-full" aria-label="Checking approval status" /> :
+                <h2 id={`approval-heading-${id}`} className="mt-1 break-words text-[clamp(1.2rem,2.1vw,1.65rem)] leading-tight font-light tracking-tight">{heading}</h2>}
+            </div>
+            {row && <span className="rounded-full border border-border/60 bg-surface-2/60 px-2.5 py-1 text-xs font-medium text-muted-foreground">Review v{row.revision}</span>}
+          </header>
+          <FormError error={error} />
+          <ol aria-label="Approval steps" className="relative mt-4 grid min-w-0 gap-0.5 sm:grid-cols-5 sm:gap-2">
+            {workflow.map((label,i) => {
+              const step = i-1
+              const current = i === 0 ? !submitted : pending && (step === doneCount || combined && doneCount === 0 && step === 1)
+              const complete = i === 0 ? submitted : step < doneCount && !needsNew
+              const who = i === 0 ? row && 'HR team' : i === 1 ? row?.manager.name : i === 2 ? row?.hod.name : i === 3 ? 'HR Head role' : 'Final sign-off'
+              return (
+                <li key={label} aria-current={current && (i === 0 || step === doneCount) ? 'step' : undefined} className="relative flex min-h-11 min-w-0 items-center gap-3 sm:block">
+                  {i < workflow.length-1 && <span aria-hidden className={cn('absolute top-1/2 left-3.5 h-[calc(100%+2px)] w-px sm:top-3.5 sm:left-4 sm:h-px sm:w-[calc(100%+0.5rem)]', complete ? 'bg-positive/40' : 'bg-border')} />}
+                  <span className={cn('relative z-[1] grid size-7 shrink-0 place-items-center rounded-full text-xs font-medium',
+                    complete ? 'bg-positive/15 text-positive-ink' : current ? 'bg-foreground text-background' : 'border border-border bg-card text-muted-foreground')}>
+                    {complete ? <Check className="size-3.5" aria-label="Complete" /> : current ? <Clock3 className="size-3.5" aria-label="Current step" /> : String(i+1)}
+                  </span>
+                  <div className="min-w-0 flex-1 py-0.5 sm:mt-2 sm:py-0">
+                    <span className="block text-xs leading-snug font-semibold text-foreground">{label}</span>
+                    {loading ? <Skeleton className="mt-1 h-2.5 w-16 max-w-full" /> : <span className="mt-0.5 block break-words text-xs leading-snug text-muted-foreground">{who || (current ? 'Current step' : 'Not assigned')}</span>}
+                  </div>
+                  {complete && <span className="shrink-0 text-xs text-positive-ink sm:sr-only">Done</span>}
+                </li>
+              )
+            })}
+          </ol>
+          {combined && <p className="mt-3 flex items-start gap-2 rounded-xl bg-surface-2/65 px-3 py-2 text-xs text-muted-foreground"><UserRoundCheck className="size-4 shrink-0 text-foreground" aria-hidden /> One decision covers both Reporting Manager and HOD.</p>}
+          {needsNew && last?.reason && <p className="mt-3 break-words rounded-xl bg-gold-soft/45 px-3 py-2 text-sm"><strong>{last.actorName}:</strong> {last.reason}</p>}
+          {row && <details className="mt-3 border-t border-border/55 pt-2.5">
+            <summary className="cursor-pointer text-xs font-medium text-foreground">Approval history</summary>
+            <p className="mt-2 text-xs text-muted-foreground">This version submitted {formatDateTime(row.submittedAt)}.</p>
+            <ol className="mt-1 divide-y divide-border/55">{view?.history.flatMap(r => r.decisions.map((d,i) => (
+              <li key={`${r.revision}-${i}`} className="py-2 text-sm">
+                <span className="font-medium">{d.actorName}</span> · {d.stages.join(' + ')} · {d.action === 'APPROVE' ? 'Approved' : d.action === 'RETURN' ? 'Returned' : 'Rejected'}
+                <span className="block text-xs text-muted-foreground">Review v{r.revision} · {formatDateTime(new Date(d.at))}</span>
+                {d.reason && <span className="mt-1 block break-words text-sm">{d.reason}</span>}
+              </li>
+            )))}</ol>
+          </details>}
+        </div>
+        <aside id="hiring-approval-lock" className="flex min-w-0 flex-col justify-center gap-2 rounded-b-3xl border-t border-border/45 bg-surface-2/75 p-4 sm:p-5 lg:rounded-r-3xl lg:rounded-bl-none lg:border-t-0 lg:border-l">
+          <div className="flex items-center gap-2">
+            <span className="grid size-8 shrink-0 place-items-center rounded-full border border-border/60 bg-card"><NextIcon className="size-4" aria-hidden /></span>
+            <p className="text-xs font-medium text-muted-foreground">Next action</p>
+          </div>
+          {loading ? <><Skeleton className="h-5 w-36 max-w-full" /><Skeleton className="h-4 w-44 max-w-full" /></> :
+            <><p className="text-base leading-snug font-semibold">{nextTitle}</p><p className="text-xs leading-relaxed text-muted-foreground">{nextText}</p></>}
+          {!loading && action && view?.ready && !error && <Button className="mt-1 w-fit rounded-full" variant="gold" onClick={action.run}>{action.label}<ArrowRight aria-hidden /></Button>}
+          {!loading && canSubmit && needsNew && <Button variant="gold" className="mt-1 w-fit rounded-full" onClick={open}>{row ? 'Prepare resubmission' : 'Choose approvers'} <ChevronRight aria-hidden /></Button>}
+          {!loading && canSubmit && !needsNew && <Button variant="ghost" className="mt-0.5 w-fit rounded-full px-0 text-xs hover:bg-transparent hover:underline" onClick={open}>Change approvers</Button>}
+        </aside>
+      </div>
+      {editing && <FormDialog className="max-h-[90dvh] overflow-y-auto rounded-3xl sm:max-w-2xl" onOpenChange={open => { if (!open && !send.isPending) setEditing(false) }} dirty={changed && !send.isSuccess}>
+        <DialogHeader><DialogTitle className="text-xl font-light tracking-tight">Choose approvers</DialogTitle>
+          <DialogDescription>These two reviewers come before the HR Head and the CEO.</DialogDescription></DialogHeader>
+        <form id={`hiring-approvers-${id}`} className="space-y-4" onSubmit={(e) => {
+          e.preventDefault()
+          if (manager && hod && view && !send.isPending && (needsNew || changed)) send.mutate({ id, managerId: manager.id, hodId: hod.id, expected: row?.id ?? null, expectedCandidate: view.candidateUpdatedAt })
+        }}>
+          <div className="grid items-start gap-3 sm:grid-cols-2">
+            <div className="rounded-2xl border border-border/55 bg-surface-2/55 p-3"><ApproverPicker candidateId={id} kind="manager" picked={manager} onPick={setManager} /></div>
+            <div className="rounded-2xl border border-border/55 bg-surface-2/55 p-3"><ApproverPicker candidateId={id} kind="hod" picked={hod} onPick={setHod} /></div>
+          </div>
+          {manager && hod && manager.id === hod.id && <p className="flex items-center gap-2 rounded-xl bg-gold-soft/55 p-3 text-sm"><UserRoundCheck className="size-4 shrink-0" /> {manager.name} will approve once for both steps.</p>}
+          {row && !needsNew && <p className="text-xs text-muted-foreground">Changing approvers restarts the review and locks letter sending again.</p>}
+          <div className="flex items-start gap-2 text-xs text-muted-foreground"><FileText className="size-4 shrink-0" aria-hidden /> Submitting starts the internal review. It does not contact the candidate.</div>
+          <FormError error={send.error} />
+        </form>
+        <DialogFooter><DialogCancel disabled={send.isPending} /><Button type="submit" form={`hiring-approvers-${id}`} variant="gold" disabled={!manager || !hod || send.isPending || (!needsNew && !changed)}>{send.isPending ? 'Submitting…' : 'Submit for approval'} <ChevronRight aria-hidden /></Button></DialogFooter>
+      </FormDialog>}
+    </section>
+  )
+}

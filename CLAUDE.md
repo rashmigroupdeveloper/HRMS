@@ -24,6 +24,7 @@ HRMS_NEW/
 ├─ AGENTS.md          (added 2026-11-23) entry point for Codex / other agents: points here, plus what Claude's
 │                     .claude/ hooks and agents do automatically, and the team's working preferences
 ├─ README.md          stack, setup, commands
+├─ RECRUITMENT_APPROVAL_SETUP.md   production roles and verification for mandatory hiring approvals
 ├─ API_TRACKER.md     every API: path, access, input, output, behaviour, errors (see section 7)
 ├─ BACKLOG.md         work deferred for later + open questions for HR (see section 2)
 ├─ docs/

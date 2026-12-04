@@ -1,3 +1,5 @@
+import { serializeAuditedDecision } from '#core/audit/capture'
+import { hasOnlineLoi, requireApprovedOffer } from '../recruitment-approval.js'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { env } from '#core/config/env'
@@ -218,15 +220,21 @@ async function emailLetter(candidate: Candidate, letter: LetterRow, offerNumber:
 // e-mails the letter with the candidate's link. Returns the link once - only its hash is kept.
 export async function sendOffer(candidateId: number, templateId: number, viewer: CurrentUser) {
   const actorId = viewer.employeeId
-  const candidate = await candidatesService.getCandidateFor(viewer, candidateId, 'WRITE')
   const kind = await sentKindOf(templateId)
-  candidatesService.assertCanSend(candidate, kind)
   const token = newToken()
   let storageKey: string | undefined
   let result
   try {
     result = await prisma.$transaction(
       async (tx) => {
+        await serializeAuditedDecision(tx)
+        const candidate = await candidatesService.getCandidateFor(viewer, candidateId, 'WRITE', tx)
+        candidatesService.assertCanSend(candidate, kind)
+        await requireApprovedOffer(candidate, tx)
+        if (!candidate.personalEmail) conflict('A candidate email is required for online acceptance.')
+        if (kind === 'OFFER_LETTER' && !(await hasOnlineLoi(candidate, tx))) {
+          conflict('The candidate must accept the Letter of Intent online before HR can send the formal offer.')
+        }
         // the LOI and the full offer each have their own number, given the first time
         let offerNumber = kind === 'LETTER_OF_INTENT' ? candidate.loiNumber : candidate.offerNumber
         if (!offerNumber) {
@@ -295,18 +303,22 @@ export async function renameOldFiles(actorId: ActorId) {
 // one-time codes. While the offer is open; after acceptance (ACCEPTED) it is the link to the joining-form page.
 export async function newLink(candidateId: number, viewer: CurrentUser) {
   const actorId = viewer.employeeId
-  const candidate = await candidatesService.getCandidateFor(viewer, candidateId, 'WRITE')
-  if (candidate.status === 'ACCEPTED') return sendPortalLink(candidateId, actorId)
-  candidatesService.assertCanAnswer(candidate)
-  const letter = await offerLettersRepository.findLatest(candidateId)
-  if (!letter) conflict('This offer has no letter yet - send the offer first')
+  const initial = await candidatesService.getCandidateFor(viewer, candidateId, 'WRITE')
+  if (initial.status === 'ACCEPTED') return sendPortalLink(candidateId, actorId)
   const token = newToken()
-  const updated = await offerLettersRepository.update(
-    letter.id,
-    { linkTokenHash: sha256(token), otpHash: null, otpValidUntil: null, otpFailedAttempts: 0, otpSentCount: 0, otpSentAt: null, otpSentById: null },
-    actorId,
-  )
-  const pdf = new Uint8Array(await readStoredFile(letter.storageKey))
+  const { candidate, updated } = await prisma.$transaction(async tx => {
+    await serializeAuditedDecision(tx)
+    const candidate = await candidatesService.getCandidateFor(viewer, candidateId, 'WRITE', tx)
+    candidatesService.assertCanAnswer(candidate)
+    // Keep links for already-issued legacy offers working, but never resend an invalidated reviewed version.
+    if (await tx.recruitmentApproval.findFirst({ where: { candidateId }, select: { id: true } })) await requireApprovedOffer(candidate, tx)
+    const letter = await offerLettersRepository.findLatest(candidateId, tx)
+    if (!letter) conflict('This offer has no letter yet - send the offer first')
+    const updated = await offerLettersRepository.update(letter.id,
+      { linkTokenHash: sha256(token), otpHash: null, otpValidUntil: null, otpFailedAttempts: 0, otpSentCount: 0, otpSentAt: null, otpSentById: null }, actorId, tx)
+    return { candidate, updated }
+  })
+  const pdf = new Uint8Array(await readStoredFile(updated.storageKey))
   const email = await emailLetter(candidate, updated, numberOf(updated, candidate), token, pdf, actorId)
   return { link: linkOf(token), ...email }
 }
@@ -407,6 +419,8 @@ export async function downloadOfferLetter(id: number, viewer: CurrentUser) {
 export async function acceptOnPaper(candidateId: number, viewer: CurrentUser) {
   const actorId = viewer.employeeId
   const candidate = await candidatesService.getCandidateFor(viewer, candidateId, 'WRITE')
+  if (await prisma.recruitmentApproval.findFirst({ where: { candidateId }, select: { id: true } }))
+    conflict('The candidate must accept this letter online. HR cannot record acceptance on their behalf.')
   candidatesService.assertCanAnswer(candidate)
   // the newest letter says what was accepted: the Letter of Intent (the full offer follows) or the offer; its signed
   // copy is uploaded after it was sent (a signed Letter of Intent does not accept the full offer)

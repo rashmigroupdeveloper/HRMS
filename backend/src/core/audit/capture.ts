@@ -36,6 +36,11 @@ const SECRET_VALUE = '(secret)'
 // any number - only this app takes it
 const LOCK_KEY = 727_0011
 
+// Some decisions must read their final inputs after all preceding writes have committed.
+export async function serializeAuditedDecision(tx: Prisma.TransactionClient) {
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(${LOCK_KEY})::text AS locked`
+}
+
 type Row = Record<string, unknown> & { id: number }
 type Delegate = {
   findUnique(args: unknown): Promise<Row | null>

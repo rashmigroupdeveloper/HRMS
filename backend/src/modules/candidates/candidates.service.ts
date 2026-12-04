@@ -1,3 +1,5 @@
+import { serializeAuditedDecision } from '#core/audit/capture'
+import { approvalTermsHash, invalidateRecruitment } from './recruitment-approval.js'
 import { writeReport } from '#core/excel/report'
 import type { CurrentUser } from '#core/rpc/procedures'
 import type { AccessLevel } from '#core/db/prisma'
@@ -431,15 +433,20 @@ export async function updateCandidate({ id, salaryLines, ...changes }: z.infer<t
 
   // A sent letter no longer matches - the offer must be sent again (as a new revision of the letter). The joining-form
   // choice is not on the letter, so it alone never does.
-  const backToDraft = current.status === 'OFFERED' && changedTerms.some((field) => !OFF_LETTER_FIELDS.has(field))
+  const recipientChanged = (['salutation','firstName','middleName','lastName','personalEmail','mobile','address'] as const)
+    .some(field => changes[field] !== undefined && changes[field] !== current[field])
+  const backToDraft = current.status === 'OFFERED' && (recipientChanged || changedTerms.some((field) => !OFF_LETTER_FIELDS.has(field)))
   // A new joining date has not been confirmed by the candidate yet
   const dateMoved =
     changes.proposedJoiningDate !== undefined &&
     changes.proposedJoiningDate.getTime() !== current.proposedJoiningDate.getTime()
   const updated = await prisma.$transaction(async (tx) => {
+    await serializeAuditedDecision(tx)
+    const fresh = await getCandidateFor(viewer, id, 'WRITE', tx)
+    if (fresh.updatedAt.getTime() !== current.updatedAt.getTime()) conflict('This candidate changed. Reload the draft before saving.')
     if (linesChanged) await candidatesRepository.replaceSalaryLines(id, salaryLines, actorId, tx)
     // only while the status is the one checked above (a withdrawal at the same moment wins - nothing is changed)
-    return changeIfStatus(
+    const next = await changeIfStatus(
       id,
       current.status,
       {
@@ -452,6 +459,13 @@ export async function updateCandidate({ id, salaryLines, ...changes }: z.infer<t
       actorId,
       tx,
     )
+    // If reviewed terms change before the first full offer, get a fresh online acceptance of the revised LOI.
+    const resetLoi = !!fresh.loiAcceptedAt && !fresh.offerNumber && approvalTermsHash(fresh) !== approvalTermsHash(next)
+    const final = resetLoi ? await changeIfStatus(id, next.status, {
+      status:'DRAFT', loiAcceptedAt:null, loiAcceptedById:null, offerSentAt:null, offerSentById:null,
+    }, actorId, tx) : next
+    await invalidateRecruitment(fresh, final, tx, actorId)
+    return final
   })
   return withPeople(updated)
 }

@@ -1,8 +1,10 @@
+import { RecruitmentInbox } from './components/RecruitmentInbox'
+import { useRecruitmentInbox } from '@/hooks/useRecruitmentApproval'
 import { DelegationPanel } from './components/DelegationPanel'
 import { TeamRequests } from './components/TeamRequests'
 import { ExportButton } from '@/components/ExportButton'
 import { useQuery } from '@tanstack/react-query'
-import { CircleCheck, CircleX, X } from 'lucide-react'
+import { ArrowRight, BriefcaseBusiness, CircleCheck, CircleX, X } from 'lucide-react'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { EmptyState } from '@/components/EmptyState'
@@ -34,12 +36,14 @@ export function ApprovalsPage() {
   const [open, setOpen] = useState<number | null>(() => Number(params.get('request')) || null)
   const [decided, setDecided] = useState<Decided | null>(null)
   const canRepair = can('APPROVAL_CHAINS', 'WRITE')
+  const hiring = useRecruitmentInbox()
   const toDecide = useQuery(orpc.approvals.listToDecide.queryOptions())
   const decidedList = useQuery(orpc.approvals.listDecided.queryOptions())
   const mine = useQuery(orpc.approvals.listMine.queryOptions())
   const held = useQuery({ ...orpc.approvals.listHeld.queryOptions(), enabled: canRepair })
   const tabs: [string, string, number | undefined][] = [
     ['waiting', 'Waiting for me', toDecide.data?.length],
+    ['hiring', 'Hiring approvals', hiring.data?.length],
     ['decided', 'Decided by me', undefined],
     ['mine', portal === 'ess' ? 'My requests' : 'Raised for others', undefined],
     ['team', 'Team requests', undefined],
@@ -64,13 +68,13 @@ export function ApprovalsPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-light tracking-tight sm:text-3xl">Approvals</h1>
-          {tab !== 'team' && tab !== 'delegations' && <p className="mt-1 max-w-2xl text-sm text-muted-foreground max-sm:hidden">
+          {tab !== 'team' && tab !== 'delegations' && tab !== 'hiring' && <p className="mt-1 max-w-2xl text-sm text-muted-foreground max-sm:hidden">
             Each request goes through its approval chain one step at a time, and applies on its day once the last step approves it.
           </p>}
         </div>
         {(portal === 'ess' || can('APPROVAL_CHAINS')) && tab !== 'delegations' && <Button variant="secondary" className="rounded-full" onClick={() => go({tab:'delegations',kind:null})}>Approval delegation</Button>}
-        {tab !== 'team' && tab !== 'delegations' && <ExportButton load={() => client.approvals.export({ mode: tab as 'waiting' | 'decided' | 'mine' | 'held', feature: REQUEST_KINDS.some((k) => k.feature === kind) ? kind! : undefined })} />}
-        {tab !== 'team' && tab !== 'delegations' && late > 0 && (
+        {tab !== 'team' && tab !== 'delegations' && tab !== 'hiring' && <ExportButton load={() => client.approvals.export({ mode: tab as 'waiting' | 'decided' | 'mine' | 'held', feature: REQUEST_KINDS.some((k) => k.feature === kind) ? kind! : undefined })} />}
+        {tab !== 'team' && tab !== 'delegations' && tab !== 'hiring' && late > 0 && (
           <p className="rounded-full bg-destructive/10 px-3 py-1.5 text-sm font-medium text-negative-ink">
             {late} {late === 1 ? 'request is' : 'requests are'} past the time limit
           </p>
@@ -103,6 +107,11 @@ export function ApprovalsPage() {
         )}
         <TabsContent value="delegations" className="mt-4"><DelegationPanel/></TabsContent>
         <TabsContent value="waiting" className="mt-4">
+          {!!hiring.data?.length && <button type="button" onClick={() => go({tab:'hiring',kind:null})} className="mb-3 flex min-h-12 w-full items-center gap-3 rounded-2xl border border-border/50 bg-card px-3 text-left shadow-card hover:bg-surface-2">
+            <BriefcaseBusiness className="size-4 shrink-0" aria-hidden />
+            <span className="min-w-0 flex-1 text-sm font-medium">{hiring.data.length} hiring {hiring.data.length === 1 ? 'request' : 'requests'} waiting for you</span>
+            <ArrowRight className="size-4 shrink-0" aria-hidden />
+          </button>}
           <FormError error={toDecide.error} />
           <Requests
             rows={toDecide.data}
@@ -115,6 +124,7 @@ export function ApprovalsPage() {
             onDecided={setDecided}
           />
         </TabsContent>
+        <TabsContent value="hiring" className="mt-3"><RecruitmentInbox /></TabsContent>
         <TabsContent value="decided" className="mt-4">
           <FormError error={decidedList.error} />
           <Requests

@@ -755,3 +755,7 @@ Legal versus working allocation (confirmed 2026-12-04): cost centre/OUMIS can be
 Several working departments can use the same cost centre, with HR choosing each employee’s OUMIS post. Payroll,
 PF billing and payslip employer identity continue to use the legal company: legal RML + working RDL still prints
 RML on the payslip. The working allocation is not a company transfer and does not change the employee code.
+
+### Hiring approvals (2026-12-04)
+
+See [configuration and testing](RECRUITMENT_APPROVAL_SETUP.md). The candidate page separates internal approval from online candidate acceptance. Reviewers use **Approvals → Hiring approvals** for individual decisions and reviewed batches.

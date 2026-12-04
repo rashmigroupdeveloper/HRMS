@@ -1,3 +1,5 @@
+import { RecruitmentApprovalPanel } from './components/RecruitmentApprovalPanel'
+import { useRecruitmentApproval } from '@/hooks/useRecruitmentApproval'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft,
@@ -15,7 +17,6 @@ import {
   type LucideIcon,
   Lock,
   Pencil,
-  Send,
   ShieldCheck,
   Signature,
   UserPlus,
@@ -132,6 +133,7 @@ const back = (
 function CandidatePanel({ id }: { id: number }) {
   const queryClient = useQueryClient()
   const query = useQuery(orpc.candidates.get.queryOptions({ input: { id } }))
+  const approval = useRecruitmentApproval(id)
   const refresh = () => queryClient.invalidateQueries({ queryKey: orpc.candidates.key() })
   const [editing, setEditing] = useState(false)
   const [closing, setClosing] = useState<Outcome | null>(null)
@@ -214,12 +216,14 @@ function CandidatePanel({ id }: { id: number }) {
             : []
   // a Letter of Intent only before the full offer
   const canSendLoi = c.status === 'DRAFT' && !c.loiAcceptedAt && !c.offerNumber
+  const canSendFullOffer = (c.status === 'DRAFT' || c.status === 'LOI_ACCEPTED') && !!approval.data?.loiConfirmed
   // Action buttons: only while the candidate is still open, and only with edit access
   const showActions = closeButtons.length > 0 && canChange
 
   const progress = stageProgress(c, checklist.data?.items ?? [], checks.data ?? [])
   const journey = progressOf(c)
   const closed = CLOSED_STATUSES.includes(c.status)
+  const letterLocked = (c.status === 'DRAFT' || c.status === 'LOI_ACCEPTED') && (!approval.data?.ready || approval.isError)
 
   return (
     <Tabs value={tab} onValueChange={(value) => openTab(String(value))} className="gap-4">
@@ -261,16 +265,6 @@ function CandidatePanel({ id }: { id: number }) {
             <div className="flex flex-wrap items-center gap-1.5">
               {showActions && (
                 <>
-                  {canSendLoi && (
-                    <Button variant={c.loiNumber ? 'gold' : 'secondary'} size="sm" onClick={() => setSending('LETTER_OF_INTENT')}>
-                      <Send /> {c.loiNumber ? 'Send revised Letter of Intent' : 'Send Letter of Intent'}
-                    </Button>
-                  )}
-                  {(c.status === 'DRAFT' || c.status === 'LOI_ACCEPTED') && (
-                    <Button variant={c.loiNumber && canSendLoi ? 'secondary' : 'gold'} size="sm" onClick={() => setSending('OFFER_LETTER')}>
-                      <Send /> {c.offerNumber ? 'Send revised offer' : c.loiAcceptedAt ? 'Send full offer' : 'Send offer'}
-                    </Button>
-                  )}
                   {c.status === 'ACCEPTED' && (
                     <Button variant="gold" size="sm" onClick={() => setJoining(true)}>
                       <UserPlus /> Complete joining
@@ -278,9 +272,9 @@ function CandidatePanel({ id }: { id: number }) {
                   )}
                   {c.status === 'OFFERED' && (
                     <>
-                      <Button variant="gold" size="sm" onClick={() => setPaperAccept(true)}>
+                      {approval.isSuccess && !approval.data.row && <Button variant="gold" size="sm" onClick={() => setPaperAccept(true)}>
                         <Signature /> Accepted on paper
-                      </Button>
+                      </Button>}
                       <Button variant="secondary" size="sm" disabled={newLink.isPending} onClick={() => newLink.mutate({ id: c.id })}>
                         <Link2 /> {newLink.isPending ? 'Sending…' : 'New link'}
                       </Button>
@@ -334,7 +328,7 @@ function CandidatePanel({ id }: { id: number }) {
               )
             })}
           </ol>
-          <p className={cn('shrink-0 text-sm font-medium', closed ? 'text-hero-foreground/75' : 'text-gold')}>{journey.next}</p>
+          <p className={cn('shrink-0 text-sm font-medium', closed ? 'text-hero-foreground/75' : 'text-gold')}>{letterLocked ? <a href="#hiring-approval" className="underline decoration-gold/50 underline-offset-4">Next: complete hiring approval</a> : journey.next}</p>
         </div>
         <FormError error={newLink.error} />
         {/* employees with the same mobile or e-mail - a rehire, or an offer made twice (shown, never blocking) */}
@@ -382,6 +376,9 @@ function CandidatePanel({ id }: { id: number }) {
         </TabsList>
       </header>
 
+      <RecruitmentApprovalPanel key={approval.data?.row?.id ?? 'new'} id={id} view={approval.data} error={approval.error} loading={approval.isPending}
+        action={!canChange ? undefined : canSendLoi ? { label: c.loiNumber ? 'Send revised Letter of Intent' : 'Send Letter of Intent', run: () => setSending('LETTER_OF_INTENT') }
+          : canSendFullOffer ? { label: c.offerNumber ? 'Send revised offer' : 'Send full offer', run: () => setSending('OFFER_LETTER') } : undefined} />
       <div>
           <TabsContent value="offer" className="space-y-4">
             <OfferDetails c={c} />

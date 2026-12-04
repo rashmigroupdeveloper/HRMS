@@ -47,7 +47,7 @@ and the "Reports to" filter.
   documents. Employees submit their own documents for HR review, and (2026-12-01) submit encrypted family/nominee/Form F
   change requests (`employees.profileRequests.*`) through the `FAMILY_NOMINEE_CHANGE` approval workflow. Employees do not
   directly edit canonical family/nominee records. Worker/session cleanup/reminders remain built as before.
-- **Phase 6 - onboarding extras: done (2026-11-16) except the offer approval** (skipped by the user - item 2): the
+- **Phase 6 - onboarding extras: done (2026-11-16); mandatory offer approval added 2026-12-04** (item 2): the
   Letter of Intent before the full offer, joining tasks for other teams (each task given to one person with the
   "Joining tasks" access, My tasks page, morning reminders), and letters to employees (appointment automatically on
   the joining day; confirmation, experience, relieving by HR) - item 5.
@@ -55,17 +55,10 @@ and the "Reports to" filter.
   recruitment system - only if one is used) and item 16 (home pages per role). Both wait here; each is proposed first
   when picked up.
 
-### 2. Offer approval chain (skipped in phase 6, 2026-11-16)
-- **Now:** HR creates an offer (or a Letter of Intent - done 2026-11-16) and sends it directly - no approval step
-  (decided 2026-11-11; the approval was skipped again when phase 6 was built).
-- **Later:** an offer goes for approval before it is sent - the old HRMS: plant head -> HR head -> CEO cell, each with
-  a time limit (48 / 48 / 72 h) and escalation when it passes; a rejected offer is not sent. **The approval service exists
-  since 2026-11-20 (modules/approvals - item 24)**: an offer would be a new kind with its chain; what it needs first is a
-  request whose subject is a candidate (no login, no manager - its plant and department decide the role / HOD steps).
-- **Needs:** who approves which offer (ask HR - e.g. by CTC or grade, and whether the old chain still applies) and the
-  approvers' access (roles and access exist since 2026-11-12).
-- **Ask HR:** the wording of the Letter of Intent - there is no LOI template yet; HR adds one on the Letter templates
-  page (kind "Letter of Intent") before the first LOI can be sent.
+### 2. Hiring approval (implemented 2026-12-04)
+- HR submits a candidate version for mandatory Reporting Manager, HOD, HR Head and CEO approval. One employee can cover both manager and HOD checks in one decision. Review and bulk approval are in **Approvals → Hiring approvals**.
+- CEO sign-off unlocks the LOI, online candidate acceptance unlocks the formal offer, and the candidate must accept the formal offer and sign their joining form. Deployment requires scoped HR Head/CEO role assignments and active letter templates; see [setup](RECRUITMENT_APPROVAL_SETUP.md).
+- Pending from HR: confirm production LOI wording and assign production role holders before rollout. No automatic approval or escalation is configured.
 
 ### 3. Login and access: what is still missing
 - **Done:** employee-code + password login and sessions (2026-11-11); roles as data with View / Edit per area,

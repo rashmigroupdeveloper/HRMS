@@ -1,3 +1,5 @@
+import { serializeAuditedDecision } from '#core/audit/capture'
+import { hasOnlineLoi, hasOnlineOffer } from '../recruitment-approval.js'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { prisma, SYSTEM_ACTOR } from '#core/db/prisma'
 import { accountsService } from '#modules/accounts'
@@ -84,13 +86,19 @@ export async function getChecklist(candidateId: number) {
 
   // --- joining form ---
   items.push(...joiningFormService.checkForm(pack, draft).map((c) => ({ ...c, who: 'CANDIDATE' as const, required: true })))
-  // signed online by the candidate (needs their e-mail for the one-time code; without one only the paper signature)
-  if (candidate.personalEmail) {
+  const reviewed = await prisma.recruitmentApproval.findFirst({ where: { candidateId }, select: { id: true } })
+  if (reviewed) {
+    const loi = await hasOnlineLoi(candidate, prisma)
+    const offer = await hasOnlineOffer(candidate, prisma)
+    items.push(item('online-loi', 'Letter of Intent accepted online', loi), item('online-offer','Formal offer accepted online',offer))
+  }
+  // The new managed route always requires the candidate's online signature, even if HR edits their contact data later.
+  if (reviewed || candidate.personalEmail) {
     items.push(
       item(
         'signed',
         'Joining form: submitted and signed online by the candidate',
-        !!candidate.joiningFormSubmittedAt,
+        !!candidate.joiningFormSubmittedAt && (!reviewed || candidate.joiningFormSubmittedById === SYSTEM_ACTOR),
         candidate.joiningFormSubmittedAt ? null : candidate.joiningFormReturnedAt ? 'Sent back to the candidate for changes' : 'Not submitted yet',
       ),
     )
@@ -204,6 +212,15 @@ export async function completeJoining(input: z.infer<typeof completeJoiningInput
   let joiningTasks = 0
   try {
     employee = await prisma.$transaction(async (tx) => {
+      await serializeAuditedDecision(tx)
+      const fresh = await candidatesService.getCandidateFor(viewer, input.candidateId, 'WRITE', tx)
+      if (fresh.updatedAt.getTime() !== candidate.updatedAt.getTime())
+        throw new ORPCError('CONFLICT', { message: 'The candidate or joining form changed. Reload the checklist before continuing.' })
+      const reviewed = await tx.recruitmentApproval.findFirst({ where: { candidateId: fresh.id }, select: { id: true } })
+      if (reviewed && (!fresh.joiningFormSubmittedAt || fresh.joiningFormSubmittedById !== SYSTEM_ACTOR ||
+        !(await hasOnlineLoi(fresh, tx)) || !(await hasOnlineOffer(fresh, tx))))
+        throw new ORPCError('CONFLICT', { message: 'The candidate must accept both letters online and sign the joining form before joining.' })
+
       const reportingManagerId = input.reportingManagerCode ? await employeesService.resolveReportingManager(input.reportingManagerCode, null, tx) : undefined
       const created = await employeesService.createFromJoining(
         {
