@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import * as recruitment from './recruitment-approval.js'
+import * as recruitment from './recruitment-approvals/recruitment-approvals.service.js'
 import { accessProcedure, authedProcedure } from '#core/rpc/procedures'
 import {
   candidateIdInput,

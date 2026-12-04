@@ -84,12 +84,26 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action }: {
   const canSubmit = !!view?.canSubmit
   const changed = (row?.manager.id ?? null) !== (manager?.id ?? null) || (row?.hod.id ?? null) !== (hod?.id ?? null)
   if (!row && !canSubmit && !loading && !error) return null
-  const nextTitle = view?.ready
-    ? view.loiConfirmed ? 'Formal offer unlocked' : action ? 'Letter of Intent unlocked' : 'Waiting for candidate'
-    : !row || needsNew ? 'Prepare the approval route' : 'Letter sending is locked'
-  const nextText = view?.ready
-    ? view.loiConfirmed ? 'The candidate accepted the LOI online. The formal offer is next.' : action ? 'The candidate must accept the LOI before the formal offer opens.' : 'The candidate must accept the LOI online. HR can resend the link from the candidate header.'
-    : !row || needsNew ? 'Choose the manager and HOD. HR Head and CEO are always required.' : 'The CEO is the final approval. Nothing goes to the candidate automatically.'
+  // What happens next follows the candidate's real status, so it never says "formal offer is next" after it was sent.
+  const status = view?.candidateStatus
+  const closed = !!status && ['DECLINED', 'EXPIRED', 'WITHDRAWN', 'BACKED_OUT', 'NO_SHOW'].includes(status)
+  const next = ((): { title: string; text: string } => {
+    if (!view?.ready) return !row || needsNew
+      ? { title: 'Prepare the approval route', text: 'Choose the manager and HOD. HR Head and CEO are always required.' }
+      : { title: 'Letter sending is locked', text: 'The CEO is the final approval. Nothing goes to the candidate automatically.' }
+    if (status === 'JOINED') return { title: 'Joined', text: 'The candidate has joined. Nothing further is needed from this approval.' }
+    if (status === 'ACCEPTED') return { title: 'Offer accepted', text: 'The candidate accepted the formal offer online. Joining formalities come next.' }
+    if (closed) return { title: 'Candidate process closed', text: 'No further letters can go out for this candidate.' }
+    if (status === 'OFFERED') return view.loiConfirmed
+      ? { title: 'Formal offer sent', text: 'Waiting for the candidate to accept the formal offer online.' }
+      : { title: 'Letter of Intent sent', text: 'Waiting for the candidate to accept the LOI online. HR can resend the link from the candidate header.' }
+    if (view.loiConfirmed) return { title: 'Formal offer unlocked', text: 'The candidate accepted the LOI online. The formal offer is next.' }
+    return action
+      ? { title: 'Letter of Intent unlocked', text: 'The candidate must accept the LOI before the formal offer opens.' }
+      : { title: 'Waiting for candidate', text: 'The candidate must accept the LOI online. HR can resend the link from the candidate header.' }
+  })()
+  const nextTitle = next.title
+  const nextText = next.text
   const nextIcon = view?.ready ? MailCheck : LockKeyhole
   const NextIcon = nextIcon
   const submitted = !!row && !needsNew

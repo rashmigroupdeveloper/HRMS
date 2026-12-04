@@ -1,5 +1,5 @@
 import { serializeAuditedDecision } from '#core/audit/capture'
-import { hasOnlineLoi, hasOnlineOffer } from '../recruitment-approval.js'
+import { hasOnlineLoi, hasOnlineOffer } from '../recruitment-approvals/recruitment-approvals.service.js'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { prisma, SYSTEM_ACTOR } from '#core/db/prisma'
 import { accountsService } from '#modules/accounts'

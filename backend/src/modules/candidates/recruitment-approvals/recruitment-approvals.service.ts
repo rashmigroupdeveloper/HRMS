@@ -3,9 +3,10 @@ import { ORPCError } from '@orpc/server'
 import { z } from 'zod'
 import { serializeAuditedDecision } from '#core/audit/capture'
 import { hasLevelAt } from '#core/auth/scope'
-import { createdBy, prisma, updatedBy, type DbClient, type Prisma, type RecruitmentApproval } from '#core/db/prisma'
+import { prisma, type DbClient, type Prisma, type RecruitmentApproval } from '#core/db/prisma'
+import * as recruitmentRepository from './recruitment-approvals.repository.js'
 import type { CurrentUser } from '#core/rpc/procedures'
-import { assertCanSend, getCandidate, getCandidateFor, viewerHasAt } from './candidates.service.js'
+import { assertCanSend, getCandidate, getCandidateFor, viewerHasAt } from '../candidates.service.js'
 
 type Candidate = Awaited<ReturnType<typeof getCandidate>>
 const names = ['Reporting Manager', 'HOD', 'HR Head', 'CEO'] as const
@@ -32,8 +33,7 @@ export function approvalTermsHash(c: Candidate) {
   ])).digest('hex')
 }
 
-const current = (db: DbClient, candidateId: number) => db.recruitmentApproval.findFirst({ where: { candidateId }, orderBy: { revision: 'desc' } })
-const personSelect = { id: true, firstName: true, middleName: true, lastName: true, employeeCode: true } as const
+const current = (db: DbClient, candidateId: number) => recruitmentRepository.findCurrent(candidateId, db)
 type Person = Pick<Candidate, 'firstName' | 'middleName' | 'lastName'>
 const fullName = (p: Person) => [p.firstName, p.middleName, p.lastName].filter(Boolean).join(' ')
 const active = { status: 'ACTIVE', dateOfLeaving: null, account: { is: { disabledAt: null } } } satisfies Prisma.EmployeeWhereInput
@@ -49,12 +49,7 @@ const belongs = (c: Candidate) => ({ companyId: c.company.id, plantId: c.plant.i
 
 async function activeHod(db: DbClient, c: Candidate) {
   if (!c.department) return null
-  const at = new Date()
-  return db.hodAppointment.findFirst({
-    where: { post: { plantId: c.plant.id, departmentId: c.department.id, isActive: true },
-      startsAt: { lte: at }, OR: [{ endsAt: null }, { endsAt: { gt: at } }], employee: active },
-    select: { employee: { select: personSelect } },
-  }).then(x => x?.employee ?? null)
+  return recruitmentRepository.findCurrentHod(c.plant.id, c.department.id, active, new Date(), db)
 }
 
 function hodFallback(c: Candidate): Prisma.EmployeeWhereInput {
@@ -69,25 +64,21 @@ export async function approverOptions(id: number, kind: 'manager' | 'hod', q: st
   const suggested = kind === 'hod' ? await activeHod(prisma, c) : null
   const eligible: Prisma.EmployeeWhereInput = kind === 'manager'
     ? belongs(c)
-    : { OR: [...(suggested ? [{ id: suggested.id }] : []), hodFallback(c)] }
-  const list = await prisma.employee.findMany({
-    where: { AND: [active, eligible, { id: { not: viewer.employeeId } },
+    : suggested ? { id: suggested.id } : hodFallback(c)
+  const list = await recruitmentRepository.listEligiblePeople( { AND: [active, eligible, { id: { not: viewer.employeeId } },
       ...(q ? [{ OR: [
         { firstName: { contains: q, mode: 'insensitive' as const } },
         { lastName: { contains: q, mode: 'insensitive' as const } },
         { employeeCode: { contains: q, mode: 'insensitive' as const } },
       ] }] : [])] },
-    select: personSelect, orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }, { id: 'asc' }], take: 35,
-  })
+  )
   const view = (p: typeof list[number]) => ({ id: p.id, name: fullName(p), code: p.employeeCode })
   return { people: list.map(view), suggested: suggested && suggested.id !== viewer.employeeId ? view(suggested) : null }
 }
 
 type RoleConfiguration = { hrHead: number; ceo: number }
 async function roleConfiguration(db: DbClient): Promise<RoleConfiguration> {
-  const roles = await db.role.findMany({
-    where: { isSuperAdmin: false, name: { in: ['HR Head', 'CEO'], mode: 'insensitive' } }, select: { name: true, id: true },
-  })
+  const roles = await recruitmentRepository.listAuthorityRoles(db)
   const hr = roles.filter(r => r.name.toLowerCase() === 'hr head')
   const ceo = roles.filter(r => r.name.toLowerCase() === 'ceo')
   if (hr.length !== 1 || ceo.length !== 1) return conflict('Set up one HR Head role and one CEO role in Roles & access before submitting.')
@@ -95,11 +86,10 @@ async function roleConfiguration(db: DbClient): Promise<RoleConfiguration> {
 }
 
 async function rolePeople(db: DbClient, c: Candidate, roleId: number, excluded: number[]) {
-  return db.employee.findMany({
-    where: { AND: [active, { id: { notIn: excluded }, account: { is: { disabledAt: null, roles: { some: {
+  return recruitmentRepository.listRolePeople( { AND: [active, { id: { notIn: excluded }, account: { is: { disabledAt: null, roles: { some: {
       roleId, scopes: { some: roleScope(c) },
-    } } } } }] }, select: { id: true },
-  })
+    } } } } }] }, db,
+  )
 }
 
 function excluded(row: RecruitmentApproval) {
@@ -109,14 +99,15 @@ function excluded(row: RecruitmentApproval) {
 async function allowed(db: DbClient, c: Candidate, row: RecruitmentApproval, viewer: CurrentUser) {
   if (row.status !== 'PENDING' || row.termsHash !== approvalTermsHash(c) || !draft(c) || viewer.employeeId === row.createdById) return false
   if (row.stage === 0 || row.stage === 1) {
+    if (viewer.activeRoleId !== null) return false
     if (viewer.employeeId !== (row.stage === 0 ? row.managerId : row.hodId)) return false
     const scope: Prisma.EmployeeWhereInput[] = [active, { id: viewer.employeeId }]
     if (row.stage === 0) scope.push(belongs(c))
     if (row.stage === 1 || row.managerId === row.hodId) {
       const appointed = await activeHod(db, c)
-      scope.push({ OR: [...(appointed ? [{ id: appointed.id }] : []), hodFallback(c)] })
+      scope.push(appointed ? { id: appointed.id } : hodFallback(c))
     }
-    return !!await db.employee.findFirst({ where: { AND: scope }, select: { id: true } })
+    return !!await recruitmentRepository.findEligiblePerson({ AND: scope }, db)
   }
   if (row.stage !== 2 && row.stage !== 3) return false
   const roleId = row.stage === 2 ? row.hrHeadRoleId : row.ceoRoleId
@@ -130,10 +121,12 @@ async function allowed(db: DbClient, c: Candidate, row: RecruitmentApproval, vie
 export async function approvalView(id: number, viewer: CurrentUser) {
   const c = await getCandidateFor(viewer, id)
   const row = await current(prisma, id)
-  const resolves = row ? await prisma.employee.findMany({ where: { id: { in: [row.managerId, row.hodId] } }, select: personSelect }) : []
+  const resolves = row ? await recruitmentRepository.listPeople([row.managerId, row.hodId]) : []
   const label = (id: number) => { const p = resolves.find(x => x.id === id); return p ? fullName(p) : 'Unavailable' }
   return {
     candidateUpdatedAt: c.updatedAt.toISOString(),
+    candidateStatus: c.status,
+    offerNumber: c.offerNumber,
     loiConfirmed: await hasOnlineLoi(c, prisma),
     ready: !!row && row.status === 'APPROVED' && (row.termsHash === approvalTermsHash(c) || ['ACCEPTED','JOINED'].includes(c.status)),
     changed: !!row && draft(c) && row.termsHash !== approvalTermsHash(c),
@@ -144,7 +137,7 @@ export async function approvalView(id: number, viewer: CurrentUser) {
       hod: { id: row.hodId, name: label(row.hodId), code: resolves.find(x=>x.id===row.hodId)?.employeeCode ?? '' },
       decisions: decisions(row),
     } : null,
-    history: (await prisma.recruitmentApproval.findMany({ where: { candidateId: id }, orderBy: { revision: 'desc' }, take: 20 }))
+    history: (await recruitmentRepository.listHistory(id))
       .map(r => ({ revision: r.revision, status: r.status, decisions: decisions(r) })),
   }
 }
@@ -161,8 +154,8 @@ export async function submitApproval(id: number, managerId: number, hodId: numbe
     if ([managerId, hodId].includes(viewer.employeeId)) return conflict('The person submitting cannot approve their own request.')
     const suggested = await activeHod(tx, c)
     const [manager, hod] = await Promise.all([
-      tx.employee.findFirst({ where: { AND: [active, belongs(c), { id: managerId }] }, select: { id: true } }),
-      tx.employee.findFirst({ where: { AND: [active, { id: hodId }, { OR: [ ...(suggested ? [{ id: suggested.id }] : []), hodFallback(c)] }] }, select: { id: true } }),
+      recruitmentRepository.findEligiblePerson({ AND: [active, belongs(c), { id: managerId }] }, tx),
+      recruitmentRepository.findEligiblePerson({ AND: [active, { id: hodId }, suggested ? { id: suggested.id } : hodFallback(c)] }, tx),
     ])
     if (!manager || !hod) return conflict('Select an active Reporting Manager at this site and an eligible HOD.')
     const r = await roleConfiguration(tx)
@@ -174,14 +167,10 @@ export async function submitApproval(id: number, managerId: number, hodId: numbe
     const termsHash = approvalTermsHash(c)
     if (row && row.termsHash === termsHash && row.managerId === managerId && row.hodId === hodId && ['APPROVED','PENDING'].includes(row.status))
       return conflict('This version is already submitted or approved.')
-    if (row && (row.status === 'PENDING' || row.status === 'APPROVED')) await tx.recruitmentApproval.update({
-      where: { id: row.id }, data: { status: 'SUPERSEDED', ...updatedBy(viewer.employeeId) },
-    })
-    return tx.recruitmentApproval.create({
-      data: { candidateId: id, revision: (row?.revision ?? 0) + 1, termsHash, managerId, hodId,
-        hrHeadRoleId: r.hrHead, ceoRoleId: r.ceo, status: 'PENDING', ...createdBy(viewer.employeeId) },
-      select: { id: true, revision: true },
-    })
+    if (row && (row.status === 'PENDING' || row.status === 'APPROVED')) await recruitmentRepository.update(row.id, { status: 'SUPERSEDED' }, viewer.employeeId, tx)
+    return recruitmentRepository.create( { candidateId: id, revision: (row?.revision ?? 0) + 1, termsHash, managerId, hodId,
+        hrHeadRoleId: r.hrHead, ceoRoleId: r.ceo, status: 'PENDING' }, viewer.employeeId, tx,
+    )
   })
 }
 
@@ -194,17 +183,17 @@ export function advanceRecruitment(stage: number, managerId: number, hodId: numb
 }
 
 async function decideInTransaction(tx: DbClient, id: number, stage: number, action: Decision['action'], reason: string | undefined, viewer: CurrentUser) {
-  const row = await tx.recruitmentApproval.findUnique({ where: { id } })
+  const row = await recruitmentRepository.findById(id, tx)
   if (!row || row.stage !== stage || row.status !== 'PENDING') return conflict('An approval step changed. Refresh your inbox before trying again.')
   const c = await getCandidate(row.candidateId, tx)
   if (!await allowed(tx, c, row, viewer)) return forbidden()
   if (action !== 'APPROVE' && !reason?.trim()) return conflict('Add a reason so HR knows what to change.')
   const next = advanceRecruitment(row.stage, row.managerId, row.hodId, action)
-  await tx.recruitmentApproval.update({ where: { id }, data: {
-    stage: next.next, status: next.status, ...updatedBy(viewer.employeeId),
+  await recruitmentRepository.update(id, {
+    stage: next.next, status: next.status,
     decisions: [...decisions(row), { actorId: viewer.employeeId, actorName: viewer.name, stages: next.stages,
       at: new Date().toISOString(), action, reason: reason?.trim() || null }],
-  } })
+  }, viewer.employeeId, tx)
   return { status: next.status }
 }
 
@@ -227,13 +216,7 @@ export async function approveHiringBatch(items: { id: number; stage: number }[],
 }
 
 export async function recruitmentInbox(viewer: CurrentUser) {
-  const rows = await prisma.recruitmentApproval.findMany({
-    where: { status: 'PENDING', OR: [
-      { stage: 0, managerId: viewer.employeeId }, { stage: 1, hodId: viewer.employeeId },
-      ...(viewer.activeRoleId === null ? [] : [{ stage: 2, hrHeadRoleId: viewer.activeRoleId }, { stage: 3, ceoRoleId: viewer.activeRoleId }]),
-    ] },
-    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-  })
+  const rows = await recruitmentRepository.listAssigned(viewer.employeeId, viewer.activeRoleId)
   const output = []
   for (const row of rows) {
     const c = await getCandidate(row.candidateId)
@@ -244,7 +227,9 @@ export async function recruitmentInbox(viewer: CurrentUser) {
       stageLabel: row.stage === 0 && row.managerId === row.hodId ? 'Reporting Manager + HOD' : names[row.stage]!,
       company: c.company.name, site: c.plant.name, designation: c.designation.name, department: c.department?.name ?? null,
       joiningDate: c.proposedJoiningDate, employmentType: c.employmentType, grade: c.grade?.name ?? null,
-      pay: seesPay ? { annual: c.annualCtc, performance: c.performancePayAnnual, currency: c.ctcCurrency } : null,
+      pay: seesPay ? { annual: c.annualCtc, performance: c.performancePayAnnual, currency: c.ctcCurrency, lines: c.salaryLines.map(l => ({ name: l.salaryComponent.name, monthly: l.monthlyAmount })) } : null,
+      terms: { location: c.workLocation?.name ?? null, validUntil: c.offerValidUntil, contractEnd: c.contractEndDate, probationMonths: c.probationMonths, noticeProbation: c.noticeMonthsProbation, noticeConfirmed: c.noticeMonthsConfirmed },
+      canViewCandidate: hasLevelAt(viewer, 'ONBOARDING', place(c), 'READ'),
       decisions: decisions(row).map(({ actorName, stages, at, action }) => ({ actorName, stages, at, action })),
     })
   }
@@ -262,7 +247,7 @@ export async function invalidateRecruitment(previous: Candidate, next: Candidate
   if (['ACCEPTED','JOINED'].includes(previous.status) || approvalTermsHash(previous) === approvalTermsHash(next)) return
   const row = await current(tx, next.id)
   if (row && ['PENDING','APPROVED'].includes(row.status))
-    await tx.recruitmentApproval.update({ where: { id: row.id }, data: { status: 'SUPERSEDED', ...updatedBy(actorId) } })
+    await recruitmentRepository.update(row.id, { status: 'SUPERSEDED' }, actorId, tx)
 }
 
 export function hasOnlineLoi(c: Candidate, tx: DbClient) {
@@ -273,9 +258,10 @@ export function hasOnlineOffer(c: Candidate, tx: DbClient) {
   return !!c.acceptedAt && c.acceptedById === 0 ? hasOnlineLetter(c.id, 'OFFER_LETTER', tx) : Promise.resolve(false)
 }
 async function hasOnlineLetter(candidateId: number, kind: 'LETTER_OF_INTENT' | 'OFFER_LETTER', tx: DbClient) {
-  const latest = await tx.offerLetter.findFirst({
-    where: { candidateId, kind }, orderBy: { revision: 'desc' },
-    select: { response: true, respondedById: true, responseName: true },
-  })
+  const latest = await recruitmentRepository.findLatestResponse(candidateId, kind, tx)
   return latest?.response === 'ACCEPTED' && latest.respondedById === 0 && !!latest.responseName
+}
+
+export async function hasRecruitmentApproval(candidateId: number, db: DbClient = prisma) {
+  return !!await recruitmentRepository.findCurrent(candidateId, db)
 }

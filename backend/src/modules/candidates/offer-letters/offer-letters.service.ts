@@ -1,5 +1,5 @@
 import { serializeAuditedDecision } from '#core/audit/capture'
-import { hasOnlineLoi, requireApprovedOffer } from '../recruitment-approval.js'
+import { hasOnlineLoi, requireApprovedOffer } from '../recruitment-approvals/recruitment-approvals.service.js'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { env } from '#core/config/env'

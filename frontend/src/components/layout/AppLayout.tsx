@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowRightLeft, ChevronDown, KeyRound, LogOut, Menu, UserRound } from 'lucide-react'
@@ -33,6 +33,7 @@ export function AppLayout() {
   const { pathname } = location
   const queryClient = useQueryClient()
   const [menuOpen, setMenuOpen] = useState(false)
+  const navRef = useRef<HTMLElement>(null)
   const activeRole = me.data?.availableRoles.find((role) => role.id === me.data.activeRoleId)?.name ?? SELF_SERVICE_NAME
   // the choice being switched to: Employee self-service (SELF_SERVICE) or one of the roles given
   const switchingRole = me.data && [{ id: SELF_SERVICE, name: SELF_SERVICE_NAME }, ...me.data.availableRoles].find(
@@ -106,17 +107,17 @@ export function AppLayout() {
   // the set-up pages - under "More" on wide screens
   const moreItems: NavItem[] =
     portal === 'ess'
-      ? [{ to: '/ess/assets', label: 'My equipment' }, { to: '/ess/overtime', label: 'Overtime' }, { to: '/ess/leave-encashments', label: 'Leave encashment' }, { to: '/ess/loans', label: 'Loans & advances', short: 'Loans' }, ...(team ? [{ to: '/ess/probation-reviews', label: 'Probation reviews' }] : []), { to: '/ess/exits', label: 'My exit' }, ...(team ? [{ to: '/ess/attendance-reports', label: 'Attendance reports', short: 'Reports' }] : []), ...(me.data?.canMasterControl ? [{ to: '/ess/master-control', label: 'Master Control' }] : [])]
+      ? [{ to: '/ess/assets', label: 'My equipment', short: 'Equipment' }, { to: '/ess/overtime', label: 'Overtime' }, { to: '/ess/leave-encashments', label: 'Leave encashment', short: 'Encashment' }, { to: '/ess/loans', label: 'Loans & advances', short: 'Loans' }, ...(team ? [{ to: '/ess/probation-reviews', label: 'Probation reviews', short: 'Probation' }] : []), { to: '/ess/exits', label: 'My exit' }, ...(team ? [{ to: '/ess/attendance-reports', label: 'Attendance reports', short: 'Reports' }] : []), ...(me.data?.canMasterControl ? [{ to: '/ess/master-control', label: 'Master Control', short: 'Master' }] : [])]
       : [
           ...(can('ATTENDANCE') || team ? [{ to: '/manage/attendance-reports', label: 'Attendance reports', short: 'Reports' }] : []),
           // the tasks given to me (Joining tasks), or all of them (Onboarding)
           ...(can('JOINING_TASKS') || can('ONBOARDING') || can('JOINING_TASK_TYPES') ? [{ to: '/manage/joining-tasks', label: 'Joining checklist', short: 'Checklist' }] : []),
           ...(can('ORGANIZATION') || can('HOD_APPOINTMENTS') ? [{ to: '/manage/organization', label: 'Organization' }] : []),
           ...(can('PAYROLL') ? [{ to: '/manage/loans', label: 'Loans & advances', short: 'Loans' }] : []),
-          ...(can('PROBATION_REVIEWS') ? [{ to: '/manage/probation-reviews', label: 'Probation reviews' }] : []),
+          ...(can('PROBATION_REVIEWS') ? [{ to: '/manage/probation-reviews', label: 'Probation reviews', short: 'Probation' }] : []),
           ...(can('CANTEEN') ? [{ to: '/manage/canteen', label: 'Canteen' }] : []),
-          ...(can('OVERTIME') ? [{ to: '/manage/overtime', label: 'Working-day overtime' }] : []),
-          ...(can('LEAVE_ENCASHMENT') ? [{ to: '/manage/leave-encashments', label: 'Leave encashment' }] : []),
+          ...(can('OVERTIME') ? [{ to: '/manage/overtime', label: 'Working-day overtime', short: 'Overtime' }] : []),
+          ...(can('LEAVE_ENCASHMENT') ? [{ to: '/manage/leave-encashments', label: 'Leave encashment', short: 'Encashment' }] : []),
           ...(can('EXIT_INTERVIEWS') ? [{ to: '/manage/exit-feedback', label: 'Private exit feedback', short: 'Feedback' }] : []),
           ...(can('ASSETS') ? [{ to: '/manage/assets', label: 'Assets & custody', short: 'Assets' }] : []),
           ...(can('EXIT_MANAGEMENT') ? [{ to: '/manage/exits', label: 'Exits & handovers', short: 'Exits' }] : []),
@@ -124,12 +125,12 @@ export function AppLayout() {
           ...(can('PAYROLL_PAYMENTS') ? [{ to: '/manage/salary-payments', label: 'Salary payments', short: 'Payments' }] : []),
           // what the approved runs must deposit to PF, ESIC, professional tax and LWF (payroll stage 6 slice 3)
           ...(can('STATUTORY_DEPOSITS') ? [{ to: '/manage/statutory-deposits', label: 'Statutory deposits', short: 'Deposits' }] : []),
-          ...(can('LETTER_TEMPLATES') ? [{ to: '/manage/letter-templates', label: 'Letter templates' }] : []),
-          ...(can('ACCESS') ? [{ to: '/manage/access', label: 'Roles & access' }] : []),
+          ...(can('LETTER_TEMPLATES') ? [{ to: '/manage/letter-templates', label: 'Letter templates', short: 'Templates' }] : []),
+          ...(can('ACCESS') ? [{ to: '/manage/access', label: 'Roles & access', short: 'Access' }] : []),
           ...(can('ATTENDANCE_SETUP') ? [{ to: '/manage/attendance-setup', label: 'Attendance setup', short: 'Setup' }] : []),
-          ...(can('APPROVAL_CHAINS') ? [{ to: '/manage/approval-chains', label: 'Approval rules' }] : []),
+          ...(can('APPROVAL_CHAINS') ? [{ to: '/manage/approval-chains', label: 'Approval rules', short: 'Rules' }] : []),
           ...(can('CHANGE_HISTORY') ? [{ to: '/manage/change-history', label: 'History' }] : []),
-          ...(me.data?.canMasterControl ? [{ to: '/manage/master-control', label: 'Master Control' }] : []),
+          ...(me.data?.canMasterControl ? [{ to: '/manage/master-control', label: 'Master Control', short: 'Master' }] : []),
         ]
   // a single set-up page needs no menu
   const pillItems = moreItems.length === 1 ? [...mainItems, ...moreItems] : mainItems
@@ -138,11 +139,21 @@ export function AppLayout() {
 
   const pill = (active: boolean) =>
     cn(
-      'nav-control relative isolate flex shrink-0 items-center gap-1 rounded-full px-3 py-2 text-sm font-medium whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+      'nav-control relative isolate flex shrink-0 items-center gap-1 rounded-full px-2.5 py-2 text-sm font-medium whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring/50 2xl:px-3',
       active ? 'text-hero-foreground' : 'text-muted-foreground hover:bg-surface-2 hover:text-foreground',
     )
   const sheetLink = (active: boolean) =>
     cn('nav-control flex items-center gap-3 rounded-2xl px-4 py-3 text-[15px] font-medium transition-colors', active ? 'bg-hero text-hero-foreground' : 'hover:bg-surface-2')
+
+  // Never leave the current page's pill cut off at the edge of the (scrollable) pill bar.
+  useEffect(() => {
+    const bar = navRef.current
+    const current = bar?.querySelector('.nav-active-surface')?.parentElement
+    if (!bar || !current) return
+    const left = current.offsetLeft, right = left + current.offsetWidth
+    if (right > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = right - bar.clientWidth + 8
+    else if (left < bar.scrollLeft) bar.scrollLeft = Math.max(0, left - 8)
+  }, [pathname, menuReady])
 
   const activeSurface = <span aria-hidden className="nav-active-surface pointer-events-none absolute inset-0 -z-10 rounded-full bg-hero" />
 
@@ -157,7 +168,7 @@ export function AppLayout() {
         </div>
       )}
     <div inert={!!switchingRole} className="flex min-h-svh flex-col">
-      <header className="sticky top-0 z-30 bg-background/90 backdrop-blur-sm">
+      <header className="app-header sticky top-0 z-30 bg-background/90 backdrop-blur-sm">
         <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3 sm:px-6 lg:py-4">
           <Link to={home} aria-label="HRMS Home" className="flex shrink-0 items-center gap-2.5 rounded-full">
             <span aria-hidden className="relative grid size-9 place-items-center rounded-full bg-hero text-sm font-bold text-hero-foreground">
@@ -170,7 +181,7 @@ export function AppLayout() {
           {/* narrow screens: the brand only - the page's own title is right below */}
           <span className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-tight xl:hidden">HRMS</span>
 
-          <nav aria-label="Primary" className="mx-auto hidden min-w-0 items-center gap-0.5 overflow-x-auto rounded-full bg-card p-1.5 shadow-float [scrollbar-width:none] xl:flex [&::-webkit-scrollbar]:hidden">
+          <nav ref={navRef} aria-label="Primary" className="relative mx-auto hidden min-w-0 items-center gap-0.5 overflow-x-auto rounded-full bg-card p-1.5 shadow-float [scrollbar-width:none] xl:flex [&::-webkit-scrollbar]:hidden">
             {/* the items follow the access - bars until accounts.me answers (the page below loads at the same time) */}
             {!menuReady && <NavItemsSkeleton />}
             {menuReady && pillItems.map((item) => (
@@ -184,9 +195,9 @@ export function AppLayout() {
             ))}
             {menuReady && menuItems.length > 0 && (
               <DropdownMenu>
-                <DropdownMenuTrigger className={cn(pill(Boolean(currentMore)), 'nav-dropdown')}>
+                <DropdownMenuTrigger className={cn(pill(Boolean(currentMore)), 'nav-dropdown w-[7.5rem] justify-between')} title={currentMore?.label}>
                   {currentMore && activeSurface}
-                  {currentMore ? (currentMore.short ?? currentMore.label) : 'More'}
+                  <span className="min-w-0 truncate">{currentMore ? (currentMore.short ?? currentMore.label) : 'More'}</span>
                   <ChevronDown className="size-4 opacity-70" aria-hidden />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" sideOffset={10} className="nav-popup w-52 rounded-2xl p-1.5 shadow-float ring-0">

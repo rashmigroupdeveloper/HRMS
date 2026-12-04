@@ -1855,7 +1855,7 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
   candidate is closed or JOINED, a term of an accepted offer was sent, or an unknown company / master id. Â· `409` "This offer was changed a moment ago" - the status changed since it was read (a candidate's answer and HR's change at the same moment - 2026-11-23)
 
 ### `candidates.recruitment.view`
-- **HTTP:** `POST /api/rpc/candidates/recruitment/view` · **Code:** `backend/src/modules/candidates/recruitment-approval.ts`
+- **HTTP:** `POST /api/rpc/candidates/recruitment/view` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.service.ts`
 - **Access:** Onboarding: View.
 - **Scope:** Candidate placement within Onboarding View.
 - **Input:** `{id: positive integer}`
@@ -1864,16 +1864,16 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
 - **Errors:** 401, 403 or 404 for access or missing candidate.
 
 ### `candidates.recruitment.people`
-- **HTTP:** `POST /api/rpc/candidates/recruitment/people` · **Code:** `backend/src/modules/candidates/recruitment-approval.ts`
+- **HTTP:** `POST /api/rpc/candidates/recruitment/people` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.service.ts`
 - **Access:** Onboarding: Edit.
-- **Scope:** Candidate placement within Onboarding Edit; eligible active managers are limited to the candidate company/site, and HOD is appointed to the post or has the scoped HOD role.
+- **Scope:** Candidate placement within Onboarding Edit; eligible active managers are limited to the candidate company/site, and the HOD is the current appointment of the candidate's post; only when the post has no current appointment may a scoped role holder named HOD, Department Head or Head of Department be chosen.
 - **Input:** `{id: positive integer, kind: manager | hod, q?: string (max 80)}`
 - **Returns:** Up to 35 eligible names/codes and the appointed HOD suggestion.
 - **What it does:** Search eligible manager or HOD and suggest the current HOD.
 - **Errors:** 400 invalid input; 403/404 out of access.
 
 ### `candidates.recruitment.submit`
-- **HTTP:** `POST /api/rpc/candidates/recruitment/submit` · **Code:** `backend/src/modules/candidates/recruitment-approval.ts`
+- **HTTP:** `POST /api/rpc/candidates/recruitment/submit` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.service.ts`
 - **Access:** Onboarding: Edit.
 - **Scope:** Candidate placement within Onboarding Edit. Requires the named eligible employees and separate scoped HR Head and CEO role holders.
 - **Input:** `{id, managerId, hodId, expected: approval id or null, expectedCandidate: ISO datetime}` with positive integer IDs.
@@ -1882,16 +1882,16 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
 - **Errors:** 409 incomplete route, stale version, absent email, or duplicate review.
 
 ### `candidates.recruitment.inbox`
-- **HTTP:** `POST /api/rpc/candidates/recruitment/inbox` · **Code:** `backend/src/modules/candidates/recruitment-approval.ts`
+- **HTTP:** `POST /api/rpc/candidates/recruitment/inbox` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.service.ts`
 - **Access:** Logged-in employee.
-- **Scope:** Current named Reporting Manager/HOD or active HR Head/CEO with Write scope for placement; Salary scope gates CTC separately.
+- **Scope:** Current named Reporting Manager/HOD (decided in Employee self-service only - nothing is listed while a role is active) or the active HR Head/CEO role with Write scope for the placement; Salary View over the placement gates the CTC, performance pay and monthly breakup separately; Onboarding View over the placement gates `canViewCandidate`.
 - **Input:** No input.
-- **Returns:** Current authorized review queue, limited candidate facts and prior decisions.
+- **Returns:** Current authorized review queue: per request the candidate, company, site, department, designation, grade, proposed start, employment type, terms (work location, offer valid until, contract end, probation and notice months), `pay` (annual CTC, performance pay, currency, monthly breakup - `null` without Salary View), `canViewCandidate` (show an "Open candidate" link) and prior decisions (who and which step, never reasons).
 - **What it does:** List assigned open hiring requests.
 - **Errors:** 401/403 for login/access.
 
 ### `candidates.recruitment.decide`
-- **HTTP:** `POST /api/rpc/candidates/recruitment/decide` · **Code:** `backend/src/modules/candidates/recruitment-approval.ts`
+- **HTTP:** `POST /api/rpc/candidates/recruitment/decide` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.service.ts`
 - **Access:** Assigned approval reviewer.
 - **Scope:** Matches current named manager/HOD or scoped active role, never the submitting actor; CEO independent.
 - **Input:** `{id: positive integer, stage: 0..3, action: APPROVE | RETURN | REJECT, reason?: string (max 1000)}`. Reason required for return/reject.
@@ -1900,7 +1900,7 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
 - **Errors:** 403 wrong reviewer; 409 stale review or missing reason.
 
 ### `candidates.recruitment.approveBatch`
-- **HTTP:** `POST /api/rpc/candidates/recruitment/approveBatch` · **Code:** `backend/src/modules/candidates/recruitment-approval.ts`
+- **HTTP:** `POST /api/rpc/candidates/recruitment/approveBatch` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.service.ts`
 - **Access:** Assigned approval reviewer.
 - **Scope:** Same per-item identity and placement as decide; any mismatch rolls back all items.
 - **Input:** `{items: [{id: positive integer, stage: 0..3}]}`, 1–25 distinct ids.

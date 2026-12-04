@@ -1,5 +1,5 @@
 import { serializeAuditedDecision } from '#core/audit/capture'
-import { approvalTermsHash, invalidateRecruitment } from './recruitment-approval.js'
+import { approvalTermsHash, invalidateRecruitment } from './recruitment-approvals/recruitment-approvals.service.js'
 import { writeReport } from '#core/excel/report'
 import type { CurrentUser } from '#core/rpc/procedures'
 import type { AccessLevel } from '#core/db/prisma'

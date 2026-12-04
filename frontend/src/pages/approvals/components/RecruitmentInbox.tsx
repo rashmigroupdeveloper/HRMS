@@ -1,7 +1,8 @@
 import { useRecruitmentInbox } from '@/hooks/useRecruitmentApproval'
 import { useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, Check, ChevronRight, ClipboardCheck, Inbox, Layers3, ListChecks, Search, ShieldCheck } from 'lucide-react'
+import { Link } from 'react-router'
+import { ArrowRight, Building2, CalendarDays, Check, ChevronRight, ClipboardCheck, ExternalLink, Inbox, Layers3, ListChecks, LockKeyhole, MapPin, RotateCw, Search, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -9,7 +10,7 @@ import { DialogCancel, FormDialog } from '@/components/FormDialog'
 import { DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog'
 import { FormError } from '@/components/FormError'
 import { orpc, type client } from '@/lib/orpc'
-import { cn, formatDate } from '@/lib/utils'
+import { cn, errorMessage, formatDate } from '@/lib/utils'
 
 type Row = Awaited<ReturnType<typeof client.candidates.recruitment.inbox>>[number]
 type Action = 'APPROVE' | 'RETURN' | 'REJECT'
@@ -17,16 +18,52 @@ const actions: Record<Action, string> = { APPROVE: 'Approve', RETURN: 'Return fo
 const reviewKey = (r: Row) => `${r.id}-${r.stage}`
 const initials = (s: string) => s.trim().split(/\s+/).slice(0,2).map(x=>x[0]?.toUpperCase()).join('')
 function money(value: number, currency: string | null) {
-  try { return new Intl.NumberFormat('en-IN', {style:'currency', currency: currency || 'INR', maximumFractionDigits: 2}).format(value) }
+  try { return new Intl.NumberFormat('en-IN', {style:'currency', currency: currency || 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2}).format(value) }
   catch { return `${value.toLocaleString('en-IN')} ${currency ?? ''}` }
 }
-function facts(row: Row) {
-  return [
-    ['Proposed start', formatDate(row.joiningDate)],
-    ['Employment', row.employmentType.toLowerCase()],
-    ['Grade', row.grade ?? 'Not set'],
-    ['Annual fixed CTC', row.pay ? money(row.pay.annual, row.pay.currency) : 'Restricted'],
-  ] as const
+const STAGES = ['Reporting Manager', 'HOD', 'HR Head', 'CEO'] as const
+const words = (value: string) => { const v = value.toLowerCase().replace(/_/g, ' '); return v.charAt(0).toUpperCase() + v.slice(1) }
+const months = (n: number | null | undefined) => n == null ? 'Not set' : `${n} ${n === 1 ? 'month' : 'months'}`
+
+function Fact({ icon: Icon, label, value }: { icon?: typeof MapPin; label: string; value: string }) {
+  return (
+    <div className="min-w-0">
+      <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">{Icon && <Icon className="size-3.5 shrink-0" aria-hidden />}{label}</dt>
+      <dd className="mt-0.5 break-words text-sm font-medium">{value}</dd>
+    </div>
+  )
+}
+
+// Where the request is in the chain: Reporting Manager -> HOD -> HR Head -> CEO (one person can cover the first two).
+function Progress({ row }: { row: Row }) {
+  const combined = row.stage === 0 && row.stageLabel.includes('+')
+  return (
+    <ol aria-label="Approval progress" className="grid grid-cols-4 gap-1.5">
+      {STAGES.map((label, i) => {
+        const done = i < row.stage
+        const current = i === row.stage || (combined && i === 1)
+        return (
+          <li key={label} aria-current={current ? 'step' : undefined} className="min-w-0">
+            <span aria-hidden className={cn('block h-1.5 rounded-full', done ? 'bg-positive/70' : current ? 'bg-gold' : 'bg-border')} />
+            <span className={cn('mt-1.5 flex items-center gap-1 text-[11px] leading-tight', current ? 'font-semibold text-foreground' : 'text-muted-foreground')}>
+              {done && <Check className="size-3 shrink-0 text-positive-ink" aria-hidden />}
+              <span className="min-w-0 break-words">{label}</span>
+              <span className="sr-only">{done ? ' - approved' : current ? ' - your step' : ' - later'}</span>
+            </span>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
+function Card({ title, icon: Icon, children, className }: { title: string; icon?: typeof MapPin; children: React.ReactNode; className?: string }) {
+  return (
+    <section aria-label={title} className={cn('min-w-0 rounded-2xl border border-border/50 bg-surface-2/45 p-3.5', className)}>
+      <h4 className="mb-2.5 flex items-center gap-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">{Icon && <Icon className="size-3.5" aria-hidden />}{title}</h4>
+      {children}
+    </section>
+  )
 }
 
 function ReviewCard({ row }: { row: Row }) {
@@ -44,33 +81,76 @@ function ReviewCard({ row }: { row: Row }) {
   const close = () => { setChoice(null);setReason('');decision.reset() }
   return (
     <article className="min-w-0 overflow-hidden rounded-3xl border border-border/55 bg-card shadow-card">
-      <header className="border-b border-border/50 bg-surface-2/55 px-4 py-4 sm:px-5">
-        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-          <div className="min-w-0">
-            <p className="text-xs font-medium text-muted-foreground">Candidate review · v{row.revision}</p>
-            <h3 className="mt-1 break-words text-2xl leading-tight font-light tracking-tight">{row.name}</h3>
-            <p className="mt-1 break-words text-sm text-muted-foreground">{row.designation} · {row.company}</p>
+      <header className="space-y-4 border-b border-border/50 bg-surface-2/55 px-4 py-4 sm:px-5 sm:py-5">
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="grid size-12 shrink-0 place-items-center rounded-full bg-gold-soft text-base font-medium text-foreground ring-1 ring-gold/40" aria-hidden>{initials(row.name)}</span>
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-muted-foreground">Candidate review · v{row.revision}</p>
+              <h3 className="mt-0.5 break-words text-2xl leading-tight font-light tracking-tight">{row.name}</h3>
+              <p className="mt-0.5 break-words text-sm text-muted-foreground">{row.designation} · {row.company}</p>
+            </div>
           </div>
-          <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-xs font-medium"><ShieldCheck className="size-3.5 shrink-0" aria-hidden /> {row.stageLabel}</span>
+          <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-gold/50 bg-gold-soft/70 px-3 py-1 text-xs font-medium"><ShieldCheck className="size-3.5 shrink-0" aria-hidden /> Your step: {row.stageLabel}</span>
         </div>
+        <Progress row={row} />
       </header>
-      <div className="space-y-4 p-4 sm:p-5">
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
-          {facts(row).map(([label,value]) => <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className={cn('mt-0.5 break-words text-sm font-medium tabular-nums',label==='Employment' && 'capitalize')}>{value}</dd>
-            {label==='Annual fixed CTC' && !!row.pay?.performance && <dd className="mt-0.5 break-words text-xs text-muted-foreground">+ {money(row.pay.performance,row.pay.currency)} performance</dd>}</div>)}
-        </dl>
-        <section aria-label="Your checks" className="space-y-2 rounded-2xl bg-surface-2/75 p-3">
-          <h4 className="flex items-center gap-2 text-xs font-semibold"><ListChecks className="size-4" aria-hidden /> Your checks</h4>
-          <ul className="space-y-1 text-sm">{checkpoints.map(c => <li key={c} className="flex gap-2"><ChevronRight className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden /> {c}</li>)}</ul>
-        </section>
-        <section aria-label="Prior approvals" className="text-xs text-muted-foreground">
-          <h4 className="mb-1 font-medium text-foreground">Prior approvals</h4>
-          {row.decisions.length ? <ul className="flex flex-wrap gap-1.5">{row.decisions.map((d,i) => <li key={i} className="inline-flex items-center gap-1 rounded-full border border-border/60 px-2 py-1"><Check className="size-3 text-positive-ink" aria-hidden />{d.stages.join(' + ')} <span className="sr-only">by {d.actorName}</span></li>)}</ul> : <p>This is the first review after HR submission.</p>}
-        </section>
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/55 pt-3">
-          <Button className="rounded-full" variant="ghost" onClick={()=>setChoice('REJECT')}>Reject</Button>
-          <Button className="rounded-full" variant="secondary" onClick={()=>setChoice('RETURN')}>Return for changes</Button>
-          <Button className="rounded-full" variant="gold" onClick={()=>setChoice('APPROVE')}>Approve<ArrowRight aria-hidden /></Button>
+      <div className="space-y-3 p-4 sm:p-5">
+        <div className="grid gap-3 md:grid-cols-2">
+          <Card title="Placement" icon={Building2}>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
+              <Fact label="Site" value={row.site} />
+              <Fact label="Department" value={row.department ?? 'Not set'} />
+              <Fact label="Work location" value={row.terms.location ?? 'Not set'} />
+              <Fact label="Grade" value={row.grade ?? 'Not set'} />
+            </dl>
+          </Card>
+          <Card title="Employment terms" icon={CalendarDays}>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
+              <Fact label="Proposed start" value={formatDate(row.joiningDate)} />
+              <Fact label="Employment" value={words(row.employmentType)} />
+              <Fact label="Probation" value={months(row.terms.probationMonths)} />
+              <Fact label="Notice on probation" value={months(row.terms.noticeProbation)} />
+              <Fact label="Notice once confirmed" value={months(row.terms.noticeConfirmed)} />
+              {row.terms.contractEnd && <Fact label="Contract ends" value={formatDate(row.terms.contractEnd)} />}
+              {row.terms.validUntil && <Fact label="Offer valid until" value={formatDate(row.terms.validUntil)} />}
+            </dl>
+          </Card>
+        </div>
+        <Card title="Pay">
+          {row.pay ? <div className="space-y-3">
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
+              <Fact label="Annual fixed CTC" value={money(row.pay.annual, row.pay.currency)} />
+              {!!row.pay.performance && <Fact label="Performance pay (annual)" value={money(row.pay.performance, row.pay.currency)} />}
+            </dl>
+            {row.pay.lines.length > 0 && <div className="overflow-hidden rounded-xl border border-border/50 bg-card">
+              <table className="w-full text-sm">
+                <caption className="sr-only">Monthly salary breakup</caption>
+                <thead><tr className="border-b border-border/50 bg-surface-2/60 text-xs text-muted-foreground"><th scope="col" className="px-3 py-1.5 text-left font-medium">Component</th><th scope="col" className="px-3 py-1.5 text-right font-medium">Monthly</th></tr></thead>
+                <tbody className="divide-y divide-border/40">{row.pay.lines.map(l => <tr key={l.name}><td className="px-3 py-1.5">{l.name}</td><td className="px-3 py-1.5 text-right tabular-nums">{money(l.monthly, row.pay!.currency)}</td></tr>)}</tbody>
+              </table>
+            </div>}
+          </div> : <p className="flex items-start gap-2 text-sm text-muted-foreground"><LockKeyhole className="mt-0.5 size-4 shrink-0" aria-hidden /> Salary details are limited to roles with Salary access for this site.</p>}
+        </Card>
+        <div className="grid gap-3 md:grid-cols-2">
+          <section aria-label="Your checks" className="rounded-2xl bg-gold-soft/35 p-3.5">
+            <h4 className="mb-2 flex items-center gap-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase"><ListChecks className="size-3.5" aria-hidden /> Your checks</h4>
+            <ul className="space-y-1.5 text-sm">{checkpoints.map(c => <li key={c} className="flex gap-2"><ChevronRight className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden /> {c}</li>)}</ul>
+          </section>
+          <section aria-label="Prior approvals" className="rounded-2xl border border-border/50 p-3.5 text-sm">
+            <h4 className="mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Prior approvals</h4>
+            {row.decisions.length ? <ul className="space-y-1.5">{row.decisions.map((d,i) => <li key={i} className="flex flex-wrap items-center gap-x-1.5"><Check className="size-3.5 text-positive-ink" aria-hidden /><span className="font-medium">{d.stages.join(' + ')}</span><span className="text-muted-foreground">· {d.actorName}</span></li>)}</ul> : <p className="text-muted-foreground">This is the first review after HR submission.</p>}
+          </section>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/55 pt-3">
+          {row.canViewCandidate
+            ? <Button className="rounded-full" variant="ghost" nativeButton={false} render={<Link to={`/manage/onboarding/${row.candidateId}`} />}><ExternalLink aria-hidden /> Open candidate</Button>
+            : <span />}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button className="rounded-full" variant="ghost" onClick={()=>setChoice('REJECT')}>Reject</Button>
+            <Button className="rounded-full" variant="secondary" onClick={()=>setChoice('RETURN')}>Return for changes</Button>
+            <Button className="rounded-full" variant="gold" onClick={()=>setChoice('APPROVE')}>Approve<ArrowRight aria-hidden /></Button>
+          </div>
         </div>
       </div>
       {choice && <FormDialog dirty={!!reason.trim()} onOpenChange={open=>{if(!open&&!decision.isPending)close()}}>
@@ -95,10 +175,28 @@ function QueueSkeleton() {
       <h2 className="font-medium">Review queue</h2><Skeleton className="my-3 h-10 w-full rounded-xl" />
       {[1,2].map(i=><div key={i} className="flex items-center gap-3 border-t border-border/55 py-3"><Skeleton className="size-9 rounded-full" /><div className="space-y-2"><Skeleton className="h-3 w-24" /><Skeleton className="h-3 w-36" /></div></div>)}
     </div>
-    <div className="rounded-3xl border border-border/55 bg-card p-4 shadow-card sm:p-5">
-      <h2 className="text-xs text-muted-foreground">Candidate review</h2><Skeleton className="my-3 h-7 w-40" />
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{['Proposed start','Employment','Grade','Annual fixed CTC'].map(t=><div key={t}><p className="text-xs text-muted-foreground">{t}</p><Skeleton className="mt-1 h-3 w-16" /></div>)}</div>
-      <p className="mt-4 text-xs font-medium">Your checks</p><Skeleton className="mt-2 h-10 w-full" />
+    <div className="overflow-hidden rounded-3xl border border-border/55 bg-card shadow-card">
+      <div className="space-y-4 border-b border-border/50 bg-surface-2/55 px-4 py-4 sm:px-5 sm:py-5">
+        <div className="flex items-center gap-3"><Skeleton className="size-12 rounded-full" /><div className="space-y-2"><p className="text-xs font-medium text-muted-foreground">Candidate review</p><Skeleton className="h-6 w-44" /></div></div>
+        <div className="grid grid-cols-4 gap-1.5">{STAGES.map(t=><div key={t}><Skeleton className="h-1.5 w-full rounded-full" /><p className="mt-1.5 text-[11px] text-muted-foreground">{t}</p></div>)}</div>
+      </div>
+      <div className="space-y-3 p-4 sm:p-5">
+        <div className="grid gap-3 md:grid-cols-2">
+          {([['Placement', ['Site','Department','Work location','Grade']], ['Employment terms', ['Proposed start','Employment','Probation','Notice on probation']]] as const).map(([title, labels]) =>
+            <div key={title} className="rounded-2xl border border-border/50 bg-surface-2/45 p-3.5">
+              <h4 className="mb-2.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">{title}</h4>
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-3">{labels.map(t=><div key={t}><dt className="text-xs text-muted-foreground">{t}</dt><dd className="mt-1"><Skeleton className="h-4 w-20" /></dd></div>)}</dl>
+            </div>)}
+        </div>
+        <div className="rounded-2xl border border-border/50 bg-surface-2/45 p-3.5">
+          <h4 className="mb-2.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Pay</h4>
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-3"><div><dt className="text-xs text-muted-foreground">Annual fixed CTC</dt><dd className="mt-1"><Skeleton className="h-4 w-24" /></dd></div></dl>
+        </div>
+        <div className="grid gap-3 md:grid-cols-2">
+          <div className="rounded-2xl bg-gold-soft/35 p-3.5"><h4 className="mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Your checks</h4><Skeleton className="h-4 w-full" /></div>
+          <div className="rounded-2xl border border-border/50 p-3.5"><h4 className="mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Prior approvals</h4><Skeleton className="h-4 w-32" /></div>
+        </div>
+      </div>
     </div>
   </section>
 }
@@ -136,6 +234,13 @@ export function RecruitmentInbox() {
   }
   const stale=review?.some(r=>!rows.some(x=>reviewKey(x)===reviewKey(r)))
   if(inbox.isPending)return <QueueSkeleton />
+  // A failed load is never shown as an empty queue: say it failed and let the reviewer retry.
+  if(inbox.isError&&!inbox.data)return <div role="alert" className="rounded-3xl border border-destructive/30 bg-destructive/5 p-5 shadow-card">
+    <ShieldAlert className="mb-2 size-5 text-negative-ink" aria-hidden />
+    <h2 className="font-medium">Hiring approvals could not be loaded</h2>
+    <p className="mt-1 text-sm text-muted-foreground">Your queue may not be empty - it just did not load. {errorMessage(inbox.error)}</p>
+    <Button variant="secondary" className="mt-3 rounded-full" disabled={inbox.isFetching} onClick={()=>void inbox.refetch()}><RotateCw className={cn(inbox.isFetching&&'animate-spin')} aria-hidden /> {inbox.isFetching?'Retrying…':'Try again'}</Button>
+  </div>
   return <section aria-label="Hiring approval workspace" className="min-w-0 space-y-3">
     <FormError error={inbox.error} />
     {notice && <p role="status" className="rounded-2xl bg-positive/10 px-4 py-3 text-sm text-positive-ink">{notice}</p>}

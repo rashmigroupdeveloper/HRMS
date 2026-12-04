@@ -1,4 +1,4 @@
-import { approvalTermsHash } from '../src/modules/candidates/recruitment-approval.js'
+import { approvalTermsHash } from '../src/modules/candidates/recruitment-approvals/recruitment-approvals.service.js'
 import { createHash } from 'node:crypto'
 import { createdBy, prisma, SYSTEM_ACTOR } from '#core/db/prisma'
 import { readStoredFile } from '#core/storage/file-storage'

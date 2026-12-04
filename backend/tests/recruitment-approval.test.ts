@@ -4,7 +4,7 @@ import { createdBy, prisma, SYSTEM_ACTOR } from '#core/db/prisma'
 import { candidatesService, offerLettersService } from '#modules/candidates'
 import { designationsService, plantsService } from '#modules/organization'
 import { getChecklist } from '../src/modules/candidates/joining/joining.service.js'
-import { advanceRecruitment, approveHiringBatch, approvalView, approverOptions, decideApproval, recruitmentInbox, submitApproval } from '../src/modules/candidates/recruitment-approval.js'
+import { advanceRecruitment, approveHiringBatch, approvalView, approverOptions, decideApproval, recruitmentInbox, submitApproval } from '../src/modules/candidates/recruitment-approvals/recruitment-approvals.service.js'
 import { createRole, giveLogin } from './helpers/approvals.js'
 import { createCompany, createDepartment, createEmployee, createPlant } from './helpers/organization.js'
 import { userWith } from './helpers/users.js'
@@ -19,6 +19,8 @@ describe('hiring approval: draft to CEO sign-off', () => {
   let ceo: ReturnType<typeof userWith>
   let hrHead: ReturnType<typeof userWith>
   let outside: ReturnType<typeof userWith>
+  let managerRoleId: number
+  let place: { companyId: number; plantId: number; departmentId: number }
   let loi: number
   let offer: number
   const hr = userWith({ id: 0, employeeCode: 'SYSTEM' }, [], { isSuperAdmin: true })
@@ -30,7 +32,7 @@ describe('hiring approval: draft to CEO sign-off', () => {
     department = await createDepartment()
     designation = await designationsService.createDesignation({ name: `Hiring approval ${company.code}` }, SYSTEM_ACTOR)
     await plantsService.addPlantDepartments(plant.id, [department.id], SYSTEM_ACTOR)
-    const place = { companyId: company.id, plantId: plant.id, departmentId: department.id }
+    place = { companyId: company.id, plantId: plant.id, departmentId: department.id }
     manager = await createEmployee(place)
     hod = await createEmployee(place)
     const hrEmployee = await createEmployee(place), ceoEmployee = await createEmployee(place), other = await createEmployee(place)
@@ -38,6 +40,7 @@ describe('hiring approval: draft to CEO sign-off', () => {
       where: { name }, create: { name, ...createdBy(0) }, update: {}, select: { id: true },
     })))
     const managerRole = await createRole()
+    managerRoleId = managerRole.id
     await giveLogin(manager.id,[{roleId:managerRole.id,companyId:company.id}])
     await giveLogin(hod.id,[{roleId:managerRole.id,companyId:company.id}])
     await giveLogin(hrEmployee.id,[{roleId:roles[0]!.id,companyId:company.id}])
@@ -131,6 +134,21 @@ describe('hiring approval: draft to CEO sign-off', () => {
     await candidatesService.updateCandidate({id:c.id,annualCtc:2_500_000},hr)
     expect((await approvalView(c.id,hr)).row?.status).toBe('SUPERSEDED')
     await expect(offerLettersService.sendOffer(c.id,offer,hr)).rejects.toThrow('CEO approval')
+  })
+  it('keeps named approvals in self-service and never bypasses the appointed HOD', async () => {
+    const c = await candidate()
+    // Another HOD-named role holder with access to this site must not replace the appointed HOD.
+    const hodRole = await prisma.role.upsert({ where: { name: 'HOD' }, create: { name: 'HOD', ...createdBy(0) }, update: {}, select: { id: true } })
+    const impostor = await createEmployee(place)
+    await giveLogin(impostor.id, [{ roleId: hodRole.id, companyId: company.id }])
+    const view = await approvalView(c.id, hr)
+    await expect(submitApproval(c.id, manager.id, impostor.id, hr, null, view.candidateUpdatedAt)).rejects.toThrow('eligible HOD')
+    expect((await approverOptions(c.id, 'hod', '', hr)).people.map(p => p.id)).toEqual([hod.id])
+    const r = await submit(c.id, false)
+    // The named manager acting with a role active is refused: named steps are decided in self-service only.
+    await expect(decideApproval(r.id, 0, 'APPROVE', undefined, { ...userWith(manager, []), activeRoleId: managerRoleId })).rejects.toThrow('not assigned')
+    expect((await recruitmentInbox({ ...userWith(manager, []), activeRoleId: managerRoleId })).find(x => x.id === r.id)).toBeUndefined()
+    await decideApproval(r.id, 0, 'APPROVE', undefined, userWith(manager, []))
   })
   it('bulk approves only selected stages and rolls back all decisions when one item is stale', async () => {
     const a = await candidate(), b = await candidate()
