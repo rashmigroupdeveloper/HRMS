@@ -58,6 +58,12 @@ const SETTLEMENT_ROLE: Record<SettlementRoleKey, string> = {
   NOTICE_PAY: 'Notice pay (earning)',
   NOTICE_RECOVERY: 'Notice recovery (deduction)',
 }
+// an earning's part in the house-rent rule of income tax (payroll stage 7, the tax year - backend TaxRole, change both together)
+type TaxRoleKey = NonNullable<Awaited<ReturnType<typeof client.organization.salaryComponents.list>>[number]['taxRole']>
+const TAX_ROLE: Record<TaxRoleKey, string> = {
+  HOUSE_RENT_ALLOWANCE: 'House rent allowance',
+  HOUSE_RENT_SALARY: 'Salary for the house-rent rule',
+}
 // the part a component plays for loans and advances (payroll stage 7 - backend LoanRole, change both together)
 type LoanRoleKey = NonNullable<Awaited<ReturnType<typeof client.organization.salaryComponents.list>>[number]['loanRole']>
 const LOAN_ROLE: Record<LoanRoleKey, string> = {
@@ -775,7 +781,7 @@ export function OrganizationPage() {
               title: v.name ?? '',
               subtitle: [SALARY_KIND[v.kind as SalaryKind], v.enteredMonthly === 'yes' ? 'Entered each month' : '', v.kind === 'EARNING' && v.enteredMonthly !== 'yes' && v.cutForUnpaidDays === 'no' ? 'Paid in full for unpaid days' : '', v.code ?? ''].filter(Boolean).join(' · '),
             })}
-            item={(s) => ({ lead: <OrderBadge value={s.displayOrder} title="Order in the breakup" />, title: s.name, subtitle: [s.code, s.enteredMonthly ? 'Entered each month in payroll' : '', s.kind === 'EARNING' && !s.enteredMonthly && !s.cutForUnpaidDays ? 'Paid in full for unpaid days' : '', s.kind === 'EARNING' && s.pfWage ? 'PF wage' : '', s.statutoryRole ? STATUTORY_ROLE[s.statutoryRole] : '', s.settlementRole ? `Settlement: ${SETTLEMENT_ROLE[s.settlementRole]}` : '', s.loanRole ? LOAN_ROLE[s.loanRole] : ''].filter(Boolean).join(' · ') || undefined })}
+            item={(s) => ({ lead: <OrderBadge value={s.displayOrder} title="Order in the breakup" />, title: s.name, subtitle: [s.code, s.enteredMonthly ? 'Entered each month in payroll' : '', s.kind === 'EARNING' && !s.enteredMonthly && !s.cutForUnpaidDays ? 'Paid in full for unpaid days' : '', s.kind === 'EARNING' && s.pfWage ? 'PF wage' : '', s.statutoryRole ? STATUTORY_ROLE[s.statutoryRole] : '', s.settlementRole ? `Settlement: ${SETTLEMENT_ROLE[s.settlementRole]}` : '', s.loanRole ? LOAN_ROLE[s.loanRole] : '', s.taxRole ? TAX_ROLE[s.taxRole] : ''].filter(Boolean).join(' · ') || undefined })}
             fields={[
               { name: 'name', label: 'Name', required: true, placeholder: 'e.g. Special Allowance', hint: 'As printed in the salary breakup of the offer letter, or on the payslip' },
               {
@@ -841,8 +847,17 @@ export function OrganizationPage() {
                 hint: 'Loan paid out: an earning entered each month, not a PF or ESI wage and not taxable (one). Loan recovery: a deduction from the salary breakup setting (each loan type picks one). Loan interest: a deduction (one).',
                 showWhen: (v) => v.kind !== 'EMPLOYER_CONTRIBUTION',
               },
+              {
+                // payroll stage 7, the tax year (the user, 2026-12-04): what the house-rent exemption of income tax looks at
+                name: 'taxRole',
+                label: 'House-rent rule (income tax)',
+                clearable: true,
+                options: [{ value: '', label: 'None' }, ...Object.entries(TAX_ROLE).map(([value, label]) => ({ value, label }))],
+                hint: 'House rent allowance: the allowance whose exempt part is worked out from the rent an employee declares. Salary for the house-rent rule: what the rent is measured against (Basic, DA).',
+                showWhen: (v) => v.kind === 'EARNING',
+              },
             ]}
-            toValues={(s) => ({ name: s.name, kind: s.kind, displayOrder: String(s.displayOrder), code: s.code ?? '', enteredMonthly: s.enteredMonthly ? 'yes' : 'no', cutForUnpaidDays: s.cutForUnpaidDays ? 'yes' : 'no', pfWage: s.pfWage ? 'yes' : 'no', esiWage: s.esiWage ? 'yes' : 'no', taxable: s.taxable ? 'yes' : 'no', statutoryRole: s.statutoryRole ?? '', settlementRole: s.settlementRole ?? '', loanRole: s.loanRole ?? '' })}
+            toValues={(s) => ({ name: s.name, kind: s.kind, displayOrder: String(s.displayOrder), code: s.code ?? '', enteredMonthly: s.enteredMonthly ? 'yes' : 'no', cutForUnpaidDays: s.cutForUnpaidDays ? 'yes' : 'no', pfWage: s.pfWage ? 'yes' : 'no', esiWage: s.esiWage ? 'yes' : 'no', taxable: s.taxable ? 'yes' : 'no', statutoryRole: s.statutoryRole ?? '', settlementRole: s.settlementRole ?? '', loanRole: s.loanRole ?? '', taxRole: s.taxRole ?? '' })}
             create={(v) =>
               client.organization.salaryComponents.create({
                 name: v.name!.trim(),
@@ -857,6 +872,7 @@ export function OrganizationPage() {
                 statutoryRole: v.kind !== 'EARNING' && v.statutoryRole ? (v.statutoryRole as StatutoryRoleKey) : null,
                 settlementRole: v.enteredMonthly === 'yes' && v.settlementRole ? (v.settlementRole as SettlementRoleKey) : null,
                 loanRole: v.loanRole ? (v.loanRole as LoanRoleKey) : null,
+                taxRole: v.kind === 'EARNING' && v.taxRole ? (v.taxRole as TaxRoleKey) : null,
               })
             }
             update={(id, c, isActive) =>
@@ -874,6 +890,7 @@ export function OrganizationPage() {
                 ...(c.statutoryRole !== undefined && { statutoryRole: c.statutoryRole ? (c.statutoryRole as StatutoryRoleKey) : null }),
                 ...(c.settlementRole !== undefined && { settlementRole: c.settlementRole ? (c.settlementRole as SettlementRoleKey) : null }),
                 ...(c.loanRole !== undefined && { loanRole: c.loanRole ? (c.loanRole as LoanRoleKey) : null }),
+                ...(c.taxRole !== undefined && { taxRole: c.taxRole ? (c.taxRole as TaxRoleKey) : null }),
                 isActive,
               })
             }

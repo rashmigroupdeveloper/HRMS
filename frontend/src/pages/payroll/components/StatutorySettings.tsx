@@ -12,12 +12,14 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Textarea } from '@/components/ui/textarea'
 import { client, orpc } from '@/lib/orpc'
 import { formatDate, fromDateInput, toDateInput } from '@/lib/utils'
 import { SCHEME, SCHEMES, type Scheme } from './deposits-labels'
 import {
   GENDER, LWF_COLUMNS, LWF_WIDTHS, MONTHS, PARAMETERS, PT_COLUMNS, PT_WIDTHS, RATE_COLUMNS, RATE_WIDTHS, REGIME, TAX_COLUMNS, TAX_WIDTHS, amountText, taxYearLabel, type Parameter,
   DUE_COLUMNS, DUE_NOTE, DUE_WIDTHS, SETTING_LABELS, ordinalDay,
+  CLAIM_COLUMNS, CLAIM_KIND, CLAIM_NOTE, CLAIM_ROLE, CLAIM_WIDTHS, type ClaimRole,
 } from './statutory-labels'
 
 // The statutory settings (payroll stage 4): dated rates, professional-tax slabs per State, the labour welfare fund per
@@ -29,6 +31,7 @@ type Rate = Settings['rates'][number]
 type PtSet = Settings['ptSets'][number]
 type Lwf = Settings['lwf'][number]
 type TaxSet = Settings['taxSets'][number]
+type ClaimHead = Settings['claimHeads'][number]
 type DueDate = Settings['dueDates'][number]
 type RunSettings = Settings['settings']
 
@@ -389,16 +392,16 @@ export function TaxTab({ data, pending, canChange }: { data: Settings | undefine
       {canChange && <div className="flex justify-end"><Button className="min-h-9 gap-1.5 rounded-full" disabled={pending} onClick={() => setEditing('new')}><Plus className="size-4" aria-hidden />Add slabs</Button></div>}
       <FormError error={remove.error} />
       {pending ? <StatutoryTableSkeleton columns={TAX_COLUMNS} widths={TAX_WIDTHS} rows={2} lines={[1, 1, 3]} /> : !rows.length ? (
-        <EmptyState className="py-6" title="No income-tax slabs yet" hint="The new-regime slabs of each tax year; the standard deduction, rebate and cess are on Rates." />
+        <EmptyState className="py-6" title="No income-tax slabs yet" hint="The slabs of each regime and tax year (senior citizens' slabs from their age); the standard deductions, rebates and cess are on Rates." />
       ) : (
         <div className="overflow-x-auto">
           <Table aria-label="Income-tax slabs" className="min-w-[720px] table-fixed text-[13px]">
             <TableHeader><TableRow>{TAX_COLUMNS.map((h, i) => <TableHead key={`${h}-${i}`} style={{ width: TAX_WIDTHS[i] }} className={head}>{h}</TableHead>)}</TableRow></TableHeader>
             <TableBody>
               {rows.map((set) => (
-                <TableRow key={`${set.regime}-${set.taxYearFrom.getTime()}`}>
+                <TableRow key={`${set.regime}-${set.taxYearFrom.getTime()}-${set.ageFrom}`}>
                   <TableCell className={`${cell} font-medium tabular-nums`}>{taxYearLabel(set.taxYearFrom)}</TableCell>
-                  <TableCell className={cell}>{REGIME[set.regime]}</TableCell>
+                  <TableCell className={cell}>{REGIME[set.regime]}{set.ageFrom > 0 && <span className="block text-xs text-muted-foreground">from {set.ageFrom} years</span>}</TableCell>
                   <TableCell className={`${cell} text-xs tabular-nums`}>{set.slabs.map((s) => <p key={s.incomeFrom}>{amountText(s.incomeFrom)}{s.incomeTo === null ? '+' : `–${amountText(s.incomeTo)}`} → {amountText(s.ratePercent)}%</p>)}</TableCell>
                   <TableCell className={`${cell} break-words text-xs`}>{set.reference}</TableCell>
                   <TableCell className={cell}><Actions canChange={canChange} what={`${taxYearLabel(set.taxYearFrom)} slabs`} edit={() => setEditing(set)} remove={() => setRemoving(set)} /></TableCell>
@@ -412,10 +415,10 @@ export function TaxTab({ data, pending, canChange }: { data: Settings | undefine
       {removing && (
         <ConfirmDialog
           title={`Remove the ${taxYearLabel(removing.taxYearFrom)} slabs?`}
-          description={`${REGIME[removing.regime]} regime. TDS cannot be worked out for that tax year until slabs are entered again.`}
+          description={`${REGIME[removing.regime]} regime${removing.ageFrom > 0 ? `, from ${removing.ageFrom} years` : ''}. TDS cannot be worked out with them for that tax year until slabs are entered again.`}
           confirm={remove.isPending ? 'Removing…' : 'Remove'}
           pending={remove.isPending}
-          onConfirm={() => remove.mutate({ regime: removing.regime, taxYearFrom: removing.taxYearFrom })}
+          onConfirm={() => remove.mutate({ regime: removing.regime, taxYearFrom: removing.taxYearFrom, ageFrom: removing.ageFrom })}
           onClose={() => { if (!remove.isPending) setRemoving(null) }}
         />
       )}
@@ -428,23 +431,26 @@ type TaxRow = { from: string; to: string; rate: string }
 function TaxDrawer({ existing, close }: { existing?: TaxSet; close: () => void }) {
   const [regime, setRegime] = useState<'NEW' | 'OLD'>(existing?.regime ?? 'NEW')
   const [year, setYear] = useState(existing ? String(existing.taxYearFrom.getUTCFullYear()) : '')
+  const [age, setAge] = useState(existing ? String(existing.ageFrom) : '0')
   const [reference, setReference] = useState(existing?.reference ?? '')
   const [rows, setRows] = useState<TaxRow[]>(existing ? existing.slabs.map((s) => ({ from: String(s.incomeFrom), to: s.incomeTo === null ? '' : String(s.incomeTo), rate: String(s.ratePercent) })) : [{ from: '0', to: '', rate: '' }])
-  const [initial] = useState(() => JSON.stringify({ regime, year, reference, rows }))
+  const [initial] = useState(() => JSON.stringify({ regime, year, age, reference, rows }))
   const reload = useReload()
   const save = useMutation({ ...orpc.payroll.statutory.saveTaxSlabs.mutationOptions(), onSuccess: reload })
   const set = (i: number, patch: Partial<TaxRow>) => setRows(rows.map((r, n) => (n === i ? { ...r, ...patch } : r)))
   const taxYearFrom = /^\d{4}$/.test(year) ? new Date(Date.UTC(Number(year), 3, 1)) : null
-  const valid = !!taxYearFrom && reference.trim().length >= 3 && rows.length > 0 && rows.every((r) => wholeOrEmpty(r.from) && (r.to === '' || wholeOrEmpty(r.to)) && decimal(r.rate, 2))
-  const dirty = JSON.stringify({ regime, year, reference, rows }) !== initial
+  const ageFrom = /^\d{1,3}$/.test(age.trim()) && Number(age) <= 120 ? Number(age) : null
+  const valid = !!taxYearFrom && ageFrom !== null && reference.trim().length >= 3 && rows.length > 0 && rows.every((r) => wholeOrEmpty(r.from) && (r.to === '' || wholeOrEmpty(r.to)) && decimal(r.rate, 2))
+  const dirty = JSON.stringify({ regime, year, age, reference, rows }) !== initial
   const submit = () => {
     if (!valid || save.isPending) return
     save.mutate({
       regime,
       taxYearFrom: taxYearFrom!,
+      ageFrom: ageFrom!,
       reference: reference.trim(),
       slabs: rows.map((r) => ({ incomeFrom: Number(r.from), incomeTo: r.to === '' ? null : Number(r.to), ratePercent: Number(r.rate) })),
-      ...(existing && (existing.regime !== regime || existing.taxYearFrom.getTime() !== taxYearFrom!.getTime()) && { replaces: { regime: existing.regime, taxYearFrom: existing.taxYearFrom } }),
+      ...(existing && (existing.regime !== regime || existing.taxYearFrom.getTime() !== taxYearFrom!.getTime() || existing.ageFrom !== ageFrom) && { replaces: { regime: existing.regime, taxYearFrom: existing.taxYearFrom, ageFrom: existing.ageFrom } }),
     })
   }
   return (
@@ -461,13 +467,16 @@ function TaxDrawer({ existing, close }: { existing?: TaxSet; close: () => void }
         <fieldset disabled={save.isPending} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <Field id="tx-year" label="Tax year from 1 April" hint={taxYearFrom ? `Tax year ${taxYearLabel(taxYearFrom)}` : 'e.g. 2026'}><Input id="tx-year" className="h-9 tabular-nums" inputMode="numeric" maxLength={4} value={year} onChange={(e) => setYear(e.target.value)} /></Field>
-            <Field id="tx-regime" label="Regime" hint="Only the new regime is worked out today; the old one is typed.">
+            <Field id="tx-regime" label="Regime">
               <NativeSelect id="tx-regime" className="w-full [&_select]:h-9" value={regime} onChange={(e) => setRegime(e.target.value as 'NEW' | 'OLD')}>
                 <NativeSelectOption value="NEW">New</NativeSelectOption>
                 <NativeSelectOption value="OLD">Old</NativeSelectOption>
               </NativeSelect>
             </Field>
           </div>
+          <Field id="tx-age" label="For people from this age (years)" hint="0 = everyone. Senior citizens' slabs: the age they must reach by the end of the tax year - a person gets the set with the highest age they have reached.">
+            <Input id="tx-age" className="h-9 w-28 tabular-nums" inputMode="numeric" maxLength={3} value={age} onChange={(e) => setAge(e.target.value)} />
+          </Field>
           <Field id="tx-reference" label="Notification" hint="e.g. the Finance Act and section"><Input id="tx-reference" className="h-9" value={reference} onChange={(e) => setReference(e.target.value)} /></Field>
           <div className="space-y-2">
             <p className="text-sm font-medium">Slabs</p>
@@ -481,6 +490,142 @@ function TaxDrawer({ existing, close }: { existing?: TaxSet; close: () => void }
             ))}
             <Button type="button" variant="secondary" size="sm" className="gap-1.5" onClick={() => setRows([...rows, { from: rows.at(-1)?.to ?? '', to: '', rate: '' }])}><Plus className="size-3.5" aria-hidden />Add a slab</Button>
           </div>
+        </fieldset>
+        <FormError error={save.error} />
+      </form>
+    </FormDrawer>
+  )
+}
+
+// --- Claim heads (stage 7, the tax year): what an employee may claim against income tax ---
+
+const yearsText = (h: { fromTaxYear: Date; toTaxYear: Date | null }) => (h.toTaxYear === null ? `from ${taxYearLabel(h.fromTaxYear)}` : h.toTaxYear.getTime() === h.fromTaxYear.getTime() ? taxYearLabel(h.fromTaxYear) : `${taxYearLabel(h.fromTaxYear)} to ${taxYearLabel(h.toTaxYear)}`)
+
+export function ClaimHeadsTab({ data, pending, canChange }: { data: Settings | undefined; pending: boolean; canChange: boolean }) {
+  const [editing, setEditing] = useState<ClaimHead | 'new' | null>(null)
+  const [removing, setRemoving] = useState<ClaimHead | null>(null)
+  const reload = useReload()
+  const remove = useMutation({ ...orpc.payroll.statutory.deleteClaimHead.mutationOptions(), onSuccess: () => { setRemoving(null); reload() } })
+  const rows = data?.claimHeads ?? []
+  return (
+    <>
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <p className="max-w-3xl text-xs text-muted-foreground">{CLAIM_NOTE}</p>
+        {canChange && <Button className="min-h-9 gap-1.5 rounded-full" disabled={pending} onClick={() => setEditing('new')}><Plus className="size-4" aria-hidden />Add a head</Button>}
+      </div>
+      <FormError error={remove.error} />
+      {pending ? <StatutoryTableSkeleton columns={CLAIM_COLUMNS} widths={CLAIM_WIDTHS} rows={5} lines={[1, 2]} /> : !rows.length ? (
+        <EmptyState className="py-6" title="No claim heads yet" hint="Until heads are set up employees have nothing to declare, and the old regime counts no claims." />
+      ) : (
+        <div className="overflow-x-auto">
+          <Table aria-label="Tax claim heads" className="min-w-[820px] table-fixed text-[13px]">
+            <TableHeader><TableRow>{CLAIM_COLUMNS.map((h, i) => <TableHead key={`${h}-${i}`} style={{ width: CLAIM_WIDTHS[i] }} className={head}>{h}</TableHead>)}</TableRow></TableHeader>
+            <TableBody>
+              {rows.map((h) => (
+                <TableRow key={h.id}>
+                  <TableCell className={`${cell} break-words font-medium`}>{h.name}</TableCell>
+                  <TableCell className={`${cell} break-words`}>{CLAIM_KIND[h.kind]}{h.payrollRole && <span className="block text-xs text-muted-foreground">{h.kind === 'PAYROLL_ONLY' ? CLAIM_ROLE[h.payrollRole as ClaimRole] : `+ ${CLAIM_ROLE[h.payrollRole as ClaimRole]}, from the pay runs`}</span>}</TableCell>
+                  <TableCell className={`${cell} tabular-nums`}>{h.yearlyLimit === null ? 'No limit' : `₹${amountText(h.yearlyLimit)}`}</TableCell>
+                  <TableCell className={cell}>{h.newRegimeToo ? 'Both regimes' : 'Old regime'}</TableCell>
+                  <TableCell className={`${cell} tabular-nums`}>{yearsText(h)}</TableCell>
+                  <TableCell className={`${cell} break-words text-xs`}>{h.reference}</TableCell>
+                  <TableCell className={cell}><Actions canChange={canChange} what={h.name} edit={() => setEditing(h)} remove={() => setRemoving(h)} /></TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+      {editing && <ClaimHeadDrawer existing={editing === 'new' ? undefined : editing} close={() => setEditing(null)} />}
+      {removing && (
+        <ConfirmDialog
+          title={`Remove "${removing.name}"?`}
+          description="Only a head nobody declared under can be removed - otherwise give it a last tax year."
+          confirm={remove.isPending ? 'Removing…' : 'Remove'}
+          pending={remove.isPending}
+          onConfirm={() => remove.mutate({ id: removing.id })}
+          onClose={() => { if (!remove.isPending) setRemoving(null) }}
+        />
+      )}
+    </>
+  )
+}
+
+function ClaimHeadDrawer({ existing, close }: { existing?: ClaimHead; close: () => void }) {
+  const [name, setName] = useState(existing?.name ?? '')
+  const [kind, setKind] = useState<ClaimHead['kind']>(existing?.kind ?? 'AMOUNT')
+  const [limit, setLimit] = useState(existing?.yearlyLimit == null ? '' : String(existing.yearlyLimit))
+  const [role, setRole] = useState<ClaimRole | ''>((existing?.payrollRole as ClaimRole | null | undefined) ?? '')
+  const [both, setBoth] = useState(existing?.newRegimeToo ?? false)
+  const [reference, setReference] = useState(existing?.reference ?? '')
+  const [help, setHelp] = useState(existing?.help ?? '')
+  const [from, setFrom] = useState(existing ? String(existing.fromTaxYear.getUTCFullYear()) : '')
+  const [to, setTo] = useState(existing?.toTaxYear ? String(existing.toTaxYear.getUTCFullYear()) : '')
+  const [initial] = useState(() => JSON.stringify({ name, kind, limit, role, both, reference, help, from, to }))
+  const reload = useReload()
+  const save = useMutation({ ...orpc.payroll.statutory.saveClaimHead.mutationOptions(), onSuccess: reload })
+  const year = (text: string) => (/^\d{4}$/.test(text.trim()) ? new Date(Date.UTC(Number(text), 3, 1)) : null)
+  const fromTaxYear = year(from)
+  const toTaxYear = to.trim() === '' ? null : year(to)
+  const yearsValid = !!fromTaxYear && (to.trim() === '' || (!!toTaxYear && toTaxYear >= fromTaxYear))
+  const valid = name.trim().length >= 2 && (limit.trim() === '' || wholeOrEmpty(limit)) && reference.trim().length >= 3 && yearsValid && (kind !== 'PAYROLL_ONLY' || role !== '')
+  const dirty = JSON.stringify({ name, kind, limit, role, both, reference, help, from, to }) !== initial
+  const submit = () => {
+    if (!valid || save.isPending) return
+    save.mutate({
+      ...(existing && { id: existing.id }),
+      name: name.trim(),
+      kind,
+      yearlyLimit: limit.trim() === '' ? null : Number(limit),
+      payrollRole: kind === 'HOUSE_RENT' || role === '' ? null : role,
+      newRegimeToo: both,
+      reference: reference.trim(),
+      help: help.trim() || null,
+      fromTaxYear: fromTaxYear!,
+      toTaxYear,
+    })
+  }
+  return (
+    <FormDrawer
+      onClose={close}
+      closed={save.isSuccess}
+      dirty={dirty && !save.isSuccess}
+      width={520}
+      title={existing ? existing.name : 'Add a claim head'}
+      description="Something an employee may claim against income tax, as the law gives it. Employees see the name and the help text on their declaration."
+      footer={<><DrawerCancel /><Button disabled={!valid || save.isPending} onClick={submit}>{save.isPending ? 'Saving…' : 'Save'}</Button></>}
+    >
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); submit() }}>
+        <fieldset disabled={save.isPending} className="space-y-4">
+          <Field id="ch-name" label="Name" hint='e.g. "Investments and payments", "Medical insurance - parents", "House rent"'><Input id="ch-name" className="h-9" value={name} onChange={(e) => setName(e.target.value)} /></Field>
+          <Field id="ch-kind" label="Kind" hint={kind === 'HOUSE_RENT' ? 'The employee types the rent paid; the exempt part of the house rent allowance is worked out each month from the house-rent figures on Rates. One such head in a tax year.' : kind === 'PAYROLL_ONLY' ? 'Nothing is typed: it counts what the pay runs deducted.' : 'The employee types lines with amounts.'}>
+            <NativeSelect id="ch-kind" className="w-full [&_select]:h-9" value={kind} onChange={(e) => setKind(e.target.value as ClaimHead['kind'])}>
+              {(Object.keys(CLAIM_KIND) as ClaimHead['kind'][]).map((k) => <NativeSelectOption key={k} value={k}>{CLAIM_KIND[k]}</NativeSelectOption>)}
+            </NativeSelect>
+          </Field>
+          {kind !== 'HOUSE_RENT' && (
+            <Field id="ch-role" label="Taken from the pay runs by itself" hint="The employee's own deduction that counts under this head without being typed, inside the same limit.">
+              <NativeSelect id="ch-role" className="w-full [&_select]:h-9" value={role} onChange={(e) => setRole(e.target.value as ClaimRole | '')}>
+                <NativeSelectOption value="">{kind === 'PAYROLL_ONLY' ? 'Choose' : 'Nothing'}</NativeSelectOption>
+                {(Object.keys(CLAIM_ROLE) as ClaimRole[]).map((r) => <NativeSelectOption key={r} value={r}>{CLAIM_ROLE[r][0]!.toUpperCase() + CLAIM_ROLE[r].slice(1)}</NativeSelectOption>)}
+              </NativeSelect>
+            </Field>
+          )}
+          <div className="grid grid-cols-2 gap-3">
+            <Field id="ch-limit" label="Limit (₹ a year)" hint="Empty: no limit"><Input id="ch-limit" className="h-9 tabular-nums" inputMode="numeric" value={limit} onChange={(e) => setLimit(e.target.value)} /></Field>
+            <Field id="ch-regime" label="Counts in">
+              <NativeSelect id="ch-regime" className="w-full [&_select]:h-9" value={both ? 'BOTH' : 'OLD'} onChange={(e) => setBoth(e.target.value === 'BOTH')}>
+                <NativeSelectOption value="OLD">The old regime only</NativeSelectOption>
+                <NativeSelectOption value="BOTH">Both regimes</NativeSelectOption>
+              </NativeSelect>
+            </Field>
+            <Field id="ch-from" label="First tax year (from 1 April)" hint={fromTaxYear ? `Tax year ${taxYearLabel(fromTaxYear)}` : 'e.g. 2026'}><Input id="ch-from" className="h-9 tabular-nums" inputMode="numeric" maxLength={4} value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
+            <Field id="ch-to" label="Last tax year" hint={toTaxYear ? `Tax year ${taxYearLabel(toTaxYear)}` : 'Empty: it still applies'}><Input id="ch-to" className="h-9 tabular-nums" inputMode="numeric" maxLength={4} value={to} onChange={(e) => setTo(e.target.value)} /></Field>
+          </div>
+          <Field id="ch-reference" label="Section / rule" hint="Where it comes from - for your CA's check"><Input id="ch-reference" className="h-9" value={reference} onChange={(e) => setReference(e.target.value)} /></Field>
+          <Field id="ch-help" label="Help text for employees" hint={kind === 'HOUSE_RENT' ? 'Name the cities with the higher share here - employees tick whether their house is in one of them.' : 'What counts under it, in plain words.'}>
+            <Textarea id="ch-help" rows={3} value={help} onChange={(e) => setHelp(e.target.value)} />
+          </Field>
         </fieldset>
         <FormError error={save.error} />
       </form>

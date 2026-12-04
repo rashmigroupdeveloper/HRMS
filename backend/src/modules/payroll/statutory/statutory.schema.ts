@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { Gender, StatutoryParameter, StatutoryScheme, TaxRegime } from '#core/db/prisma'
+import { Gender, StatutoryParameter, StatutoryRole, StatutoryScheme, TaxClaimKind, TaxRegime } from '#core/db/prisma'
 import { hasPaiseOnly } from '#shared/utils/money'
 
 // Payroll stage 4 (approved 2026-11-27): the statutory settings - dated rates, professional-tax slabs, labour welfare
@@ -44,10 +44,30 @@ const taxSlab = z
   .object({ incomeFrom: rupees, incomeTo: rupees.nullable(), ratePercent: z.number().min(0).max(100).refine(hasPaiseOnly, { message: 'At most 2 decimals' }) })
   .strict()
   .refine((s) => s.incomeTo === null || s.incomeTo > s.incomeFrom, { message: 'A slab ends after it starts' })
+// the slabs of people who reach this age by the end of the tax year (senior citizens - stage 7); 0 = everyone
+const ageFrom = z.number().int().min(0).max(120)
 export const saveTaxSlabsInput = z
-  .object({ regime: z.enum(TaxRegime), taxYearFrom, slabs: z.array(taxSlab).min(1).max(20), reference, replaces: z.object({ regime: z.enum(TaxRegime), taxYearFrom }).strict().optional() })
+  .object({ regime: z.enum(TaxRegime), taxYearFrom, ageFrom, slabs: z.array(taxSlab).min(1).max(20), reference, replaces: z.object({ regime: z.enum(TaxRegime), taxYearFrom, ageFrom }).strict().optional() })
   .strict()
-export const deleteTaxSlabsInput = z.object({ regime: z.enum(TaxRegime), taxYearFrom }).strict()
+export const deleteTaxSlabsInput = z.object({ regime: z.enum(TaxRegime), taxYearFrom, ageFrom }).strict()
+
+// A claim head (stage 7, the tax year - approved 2026-12-04): what an employee may claim against income tax
+export const saveClaimHeadInput = z
+  .object({
+    id: id.optional(),
+    name: z.string().trim().min(2).max(100),
+    kind: z.enum(TaxClaimKind),
+    yearlyLimit: rupees.nullable(),
+    payrollRole: z.enum(StatutoryRole).nullable(),
+    newRegimeToo: z.boolean(),
+    reference,
+    help: z.string().trim().min(1).max(1000).nullable(),
+    fromTaxYear: taxYearFrom,
+    toTaxYear: taxYearFrom.nullable(),
+  })
+  .strict()
+  .refine((h) => h.toTaxYear === null || h.toTaxYear >= h.fromTaxYear, { message: 'The last tax year is on or after the first', path: ['toTaxYear'] })
+export const deleteClaimHeadInput = z.object({ id }).strict()
 
 // When a statutory deposit is due (stage 6 slice 3, approved 2026-11-28): the day of the month after the pay month, from a
 // date; professional tax and LWF per State, PF and ESIC without one
@@ -76,3 +96,4 @@ export const saveSettingsInput = z
 
 export type SavePtSlabsInput = z.infer<typeof savePtSlabsInput>
 export type SaveTaxSlabsInput = z.infer<typeof saveTaxSlabsInput>
+export type SaveClaimHeadInput = z.infer<typeof saveClaimHeadInput>

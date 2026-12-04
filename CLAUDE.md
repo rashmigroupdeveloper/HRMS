@@ -343,12 +343,14 @@ frontend/src/
   **Stage 4, deductions and net pay (built 2026-11-27, `payroll/deductions/`, `payroll/statutory/`,
   `payroll/tax-openings/`): rates are data** - every statutory rate, ceiling and slab is a dated row on Payroll ›
   Statutory settings (Payroll Edit for every company, `assertGroupWide`), entered from the notification, never seeded or
-  written in code; a figure not in force, a missing work location / component / birth date, the old tax regime or a
-  consultant without a typed TDS, or deductions above half of the wages HOLD the person (stored with the reason,
+  written in code; a figure not in force, a missing work location / component / birth date, a consultant without a
+  typed TDS (the old tax regime is worked out since 2026-12-04 - the tax year, below; it held the person before), or
+  deductions above half of the wages HOLD the person (stored with the reason,
   `PayrollRunEmployee.heldFor`; their earnings still show, deductions and net do not) - never a zero. Decided by the user: PF on the components marked "PF wages" up to the
   ceiling (per-person "PF on full wages"), for those whose statutory details say "PF applicable"; ESIC decided by the
   salary at the start of each ESIC period; professional tax and LWF by the work location's State; monthly TDS worked out
-  (new regime, no declarations - those come in stage 7) or typed; no ESIC / professional tax / LWF for consultants (TDS
+  (by the regime of the tax year and what the person declared - stage 7, the tax year, below; the new regime with no
+  declarations until 2026-12-04) or typed; no ESIC / professional tax / LWF for consultants (TDS
   typed), no ESIC for apprentices. Deductions and net are salary figures too (and the hold notes every Payroll viewer
   sees never carry an amount); opening tax figures follow whole-company Payroll scope by the employee's company, their
   amounts shown only with Salary View covering it as well.
@@ -464,7 +466,38 @@ frontend/src/
   approval writes off what is owed then, refused while a sent pay run takes its instalment); interest is charged only in
   the months an instalment is taken (none before the first recovery month, in a paused month, or on what a settlement
   takes); a settlement takes the loan balances before the notice recovery. Still to confirm (the CA): the cheap-loan
-  benefit, worked out as what is owed x (benchmark - loan rate) / 12 above the exemption limit. Next in stage 7: the tax year, the cut-over.
+  benefit, worked out as what is owed x (benchmark - loan rate) / 12 above the exemption limit.
+  **Stage 7, the tax year, part 1 - regime, declarations, the old regime (built 2026-12-04, `payroll/tax-declarations/`,
+  the claim heads in `payroll/statutory/`, the rule in `payroll/deductions/`; `/ess/pay-career?view=tax`,
+  `/manage/payroll/income-tax`, Statutory settings › Tax claims):** decided by the user - built in four parts (1 this;
+  2 proofs and HR's review; 3 TDS challans; 4 the quarterly and yearly data sheets - official file layouts wait for the
+  CA's samples). **The regime is kept per tax year** (`TaxRegimeChoice`; no row = the new regime, the law's default) -
+  it replaced `EmployeeStatutory.taxRegime` and the rule that an old-regime person is held until HR types the TDS (both
+  of 2026-11-27): the pay run works both regimes out. The employee chooses in the period HR opens for the tax year
+  (`TaxYearSetting`, one period for every company, Payroll Edit for all of them; a joiner of the year for some days from
+  joining), then it is locked - only HR changes it, with a reason. **What may be claimed is data:** claim heads HR / the
+  CA set up (`TaxClaimHead`: typed amounts, house rent, or taken from the pay runs alone; a yearly limit; a head may take
+  in the employee's own PF or professional tax of the pay runs by itself, inside its limit; old regime only unless marked
+  for both) - no section, limit or city in code, none seeded; the old regime's standard deduction and rebate, the
+  house-rent percentages and the rent above which the landlord's PAN is needed are dated rows on Statutory settings, and
+  `IncomeTaxSlab.ageFrom` gives senior citizens their slabs. Employees declare in Employee self-service (typed lines -
+  `TaxClaim`; the rent with the landlord, PAN encrypted - `TaxRentClaim`), for the current tax year or the next; someone
+  with Payroll Edit over the employee's whole company may enter it for them (a paper form), never their own - and HR alone
+  may still correct the tax year just ended (March's pay is worked out in April). **Never a choice that only holds the
+  pay:** the old regime is not chosen or set, and rent not declared, until that tax year's figures are entered (the old
+  regime's standard deduction, rebate and slabs; the house-rent percentages) - refused with what is missing.
+  **A declared amount counts at once** - from the next "Work out pay" - until proofs are due (part 2: then only what HR
+  accepted with proof); an approved month never changes. The exempt part of the house rent allowance is worked out month
+  by month (the least of the allowance paid, the rent above a share of the salary, a share of the salary by the city),
+  from the components marked for it (`SalaryComponent.taxRole`). Who sees: declarations with Payroll View over the
+  employee's whole company (`wholeCompanyScopeOf` / `levelOver`); the **tax sheet** - the pay run's own calculator, both
+  regimes side by side - is salary figures: one's own, or Payroll + Salary View over the whole company. An employee's
+  sheet counts only approved runs whose payslips are released, never a draft; before the year's first run it is an
+  estimate from today's salary, labelled so. In the change history the declaration values (`TaxClaim`, `TaxRentClaim`,
+  `TaxRegimeChoice`) show only with Payroll View over the employee's whole company. Chosen while building, to confirm (BACKLOG, the tax year): the marginal
+  relief of the rebate is the new regime's only; senior slabs go by the age reached by 31 March of the tax year; months
+  inside the opening figures are taken as typed; past months' rent allowance and salary follow today's component markers.
+  Next in stage 7: the tax year parts 2-4, the cut-over.
   **Decided for stage 2 (the user, 2026-11-26):** monthly inputs are entered and changed only by someone with Payroll
   Edit covering the whole company - a plant-level HR person sends their figures to them; salary amounts inside a run
   (the salary copy and its lines) are shown only to a viewer who also has `SALARY` View covering the whole company

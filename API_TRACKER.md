@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 499**
+**Total APIs: 509**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -407,15 +407,15 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 303 | `attendance.exemptions.create` | Attendance setup: Edit covering each employee | Mark employees "attendance not tracked" from a day (they count present without punches) |
 | 304 | `attendance.exemptions.update` | Attendance setup: Edit covering the employee | End a "not tracked" marker on a day (or let it run on), correct its reason |
 | 305 | `attendance.exemptions.delete` | Attendance setup: Edit covering the employee | Remove a "not tracked" marker set by mistake |
-| 306 | `payroll.statutory.list` | Payroll: View | The statutory rates, professional-tax and income-tax slabs, labour welfare fund (one group-wide list) |
+| 306 | `payroll.statutory.list` | Payroll: View | The statutory rates, professional-tax and income-tax slabs, the claim heads of income tax, labour welfare fund (one group-wide list) |
 | 307 | `payroll.statutory.saveRate` | Payroll: Edit for every company | Add or change one dated rate or limit |
 | 308 | `payroll.statutory.deleteRate` | Payroll: Edit for every company | Remove a dated rate |
 | 309 | `payroll.statutory.savePtSlabs` | Payroll: Edit for every company | Save the professional-tax slabs of a State from a date |
 | 310 | `payroll.statutory.deletePtSlabs` | Payroll: Edit for every company | Remove a State's slabs from a date |
 | 311 | `payroll.statutory.saveLwf` | Payroll: Edit for every company | Add or change a State's labour welfare fund from a date |
 | 312 | `payroll.statutory.deleteLwf` | Payroll: Edit for every company | Remove a labour welfare fund row |
-| 313 | `payroll.statutory.saveTaxSlabs` | Payroll: Edit for every company | Save the income-tax slabs of a regime and tax year |
-| 314 | `payroll.statutory.deleteTaxSlabs` | Payroll: Edit for every company | Remove the slabs of a regime and tax year |
+| 313 | `payroll.statutory.saveTaxSlabs` | Payroll: Edit for every company | Save the income-tax slabs of a regime, tax year and starting age |
+| 314 | `payroll.statutory.deleteTaxSlabs` | Payroll: Edit for every company | Remove the slabs of a regime, tax year and starting age |
 | 315 | `payroll.taxOpenings.list` | Payroll: View covering the employee's company | Opening tax figures of a tax year (earned and deducted outside this system) |
 | 316 | `payroll.taxOpenings.save` | Payroll: Edit covering the employee's company | Add or change an employee's opening tax figures |
 | 317 | `payroll.taxOpenings.delete` | Payroll: Edit covering the employee's company | Remove opening tax figures |
@@ -599,6 +599,16 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 497 | `candidates.recruitment.inbox` | Logged-in employee | List assigned open hiring requests. |
 | 498 | `candidates.recruitment.decide` | Assigned approval reviewer | Approve, return or reject a request at the current step. |
 | 499 | `candidates.recruitment.approveBatch` | Assigned approval reviewer | Approve selected current steps as a single transaction. |
+| 500 | `payroll.statutory.saveClaimHead` | Payroll: Edit for every company | Add or change a claim head of income tax (what an employee may claim) |
+| 501 | `payroll.statutory.deleteClaimHead` | Payroll: Edit for every company | Remove a claim head nobody declared under |
+| 502 | `payroll.taxDeclarations.mine` | Logged in (their own) | One's tax regime, declaration and tax sheet of a tax year |
+| 503 | `payroll.taxDeclarations.chooseRegime` | Logged in (their own), Employee self-service only | Choose one's tax regime inside the period HR opened |
+| 504 | `payroll.taxDeclarations.saveMine` | Logged in (their own), Employee self-service only | Save one's declaration: typed claims and rent |
+| 505 | `payroll.taxDeclarations.list` | Payroll: View covering whole company | The people of a company in a tax year with their regime and what they declared |
+| 506 | `payroll.taxDeclarations.get` | Payroll: View covering whole company (the tax sheet: also Salary: View) | One employee's regime, declaration and tax sheet |
+| 507 | `payroll.taxDeclarations.save` | Payroll: Edit covering whole company (never one's own) | Enter or correct an employee's declaration (a paper form) |
+| 508 | `payroll.taxDeclarations.setRegime` | Payroll: Edit covering whole company (never one's own) | Set an employee's tax regime, with the reason |
+| 509 | `payroll.taxDeclarations.saveYearSetting` | Payroll: Edit for every company | Set the period in which employees choose their regime for a tax year |
 
 ---
 
@@ -874,12 +884,12 @@ client, and completed actions retain their ordinary audit behavior.
   | `esicIpNumber` | string \| null | no | 10 digits; `null` clears it |
   | `pfOnFullWages` | boolean | no | payroll stage 4: PF above the wage ceiling (joint option) |
   | `epsMember` | boolean | no | payroll stage 4: in the pension scheme (EPS) |
-  | `taxRegime` | `'NEW' \| 'OLD'` | no | payroll stage 4: the income-tax regime for the current tax year (OLD: HR types the monthly TDS) |
 
-- **Returns:** `{ uan, pfNumber, esicIpNumber, pfOnFullWages, epsMember, taxRegime }` as saved.
+- **Returns:** `{ uan, pfNumber, esicIpNumber, pfOnFullWages, epsMember }` as saved. (The income-tax regime left this
+  API on 2026-12-04: it is kept per tax year - `payroll.taxDeclarations.setRegime` / `chooseRegime`.)
 - **What it does:** records the numbers given after joining - a first-job joiner gets a UAN and PF member number only
   once the company registers them with EPFO, and an ESIC IP number from ESIC. Only the fields sent change; the
-  employee's PF / ESIC row is created if they have none yet. Recorded as changed by this HR person. The three payroll
+  employee's PF / ESIC row is created if they have none yet. Recorded as changed by this HR person. The two payroll
   facts (2026-11-27) are never part of the joining form's statutory answers, so the candidate's own pages cannot set them.
 - **Errors:** `400` invalid input · `403` without Employees: Edit · `404 NOT_FOUND` unknown employee code · `409
   CONFLICT` "This UAN / ESIC IP number already belongs to employee X".
@@ -2979,14 +2989,16 @@ site can be used by several companies.
 - **Access:** any logged-in employee; `includeInactive: true` needs Organization: View.
 - **Scope:** not limited by data access (one list for every company).
 - **Input (optional):** `{ includeInactive?: boolean }`
-- **Returns:** `[{ id, name, code, kind, enteredMonthly, cutForUnpaidDays, pfWage, esiWage, taxable, statutoryRole, settlementRole, displayOrder, isActive }]` in breakup order
+- **Returns:** `[{ id, name, code, kind, enteredMonthly, cutForUnpaidDays, pfWage, esiWage, taxable, statutoryRole, settlementRole, loanRole, taxRole, displayOrder, isActive }]` in breakup order
   (`displayOrder`, then name). `code`: short upper-case code or null (payroll stage 2); `enteredMonthly`: typed each
   month in payroll, never a breakup line (payroll stage 2); `cutForUnpaidDays`: an earning of the breakup is cut for a
   pay run's unpaid days (true) or paid in full for every day in the company (payroll stage 3); `pfWage` / `esiWage` /
   `taxable`: an earning counts for PF wages / ESI wages / income tax, `statutoryRole`: the statutory amount a deduction or
   employer contribution carries in a pay run, one component per role (payroll stage 4); `settlementRole`: GRATUITY |
   LEAVE_ENCASHMENT | NOTICE_PAY | NOTICE_RECOVERY | null - the leaving item typed on a final settlement, one component per
-  item (payroll stage 7, 2026-11-29). `kind`:
+  item (payroll stage 7, 2026-11-29); `taxRole`: HOUSE_RENT_ALLOWANCE | HOUSE_RENT_SALARY | null - an earning's part in
+  the house-rent rule of income tax: the allowance whose exempt part is worked out, or the "salary" the rent is measured
+  against (payroll stage 7, the tax year, 2026-12-04). `kind`:
   `EARNING` (adds up to the Monthly Gross), `EMPLOYER_CONTRIBUTION` (PF / ESI / gratuity paid on top - part of the
   CTC, not of the gross) or `DEDUCTION` (taken out of the monthly pay by payroll - never a line of a salary breakup;
   2026-11-24).
@@ -3005,7 +3017,9 @@ site can be used by several companies.
   breakup), pfWage?: boolean (default false), esiWage?: boolean (default true), taxable?: boolean (default true),
   statutoryRole?: 'PF_EMPLOYEE' | 'ESIC_EMPLOYEE' | 'PROFESSIONAL_TAX' | 'LWF_EMPLOYEE' | 'INCOME_TAX' | 'PF_EMPLOYER' | 'EPS'
   | 'EDLI' | 'ESIC_EMPLOYER' | 'LWF_EMPLOYER' | null (unique), settlementRole?: 'GRATUITY' | 'LEAVE_ENCASHMENT' | 'NOTICE_PAY' |
-  'NOTICE_RECOVERY' | null (unique; payroll stage 7) }`
+  'NOTICE_RECOVERY' | null (unique; payroll stage 7), loanRole?: 'DISBURSAL' | 'RECOVERY' | 'INTEREST' | null (payroll
+  stage 7), taxRole?: 'HOUSE_RENT_ALLOWANCE' | 'HOUSE_RENT_SALARY' | null (earnings only, never the loan pay-out; payroll
+  stage 7, the tax year) }`
 - **Returns:** the new component.
 - **Errors:** `400` invalid input, `enteredMonthly` on an employer contribution, a statutory role that does not fit
   (employee roles are deductions, employer roles employer contributions; income tax is entered monthly, the others never
@@ -3018,7 +3032,7 @@ site can be used by several companies.
 - **Access:** Organization: Edit.
 - **Scope:** shared by every company - needs Organization Edit for **all companies** (`403`).
 - **Input:** `{ id: number, name?, kind?, displayOrder?, isActive?: boolean, code?: string | null, enteredMonthly?:
-  boolean, cutForUnpaidDays?: boolean, pfWage?, esiWage?, taxable?, statutoryRole?, settlementRole? }` (rules as `create`; a change counts
+  boolean, cutForUnpaidDays?: boolean, pfWage?, esiWage?, taxable?, statutoryRole?, settlementRole?, loanRole?, taxRole? }` (rules as `create`; a change counts
   in a draft pay run the next time its pay is worked out)
 - **Returns:** the component.
 - **What it does:** changes, or retires / re-activates a component. A retired one stays on the offers that use it but
@@ -3255,6 +3269,7 @@ the text it starts on the next page. Layout: `backend/src/core/pdf/letter-pdf.ts
 ## changeHistory
 
 ### `changeHistory.list`
+- **Income-tax declaration values (2026-12-04):** TaxClaim / TaxRentClaim / TaxRegimeChoice values additionally require Payroll View covering the employee's whole company (a plant-level row never counts; on the whole history: for all companies) - as the declarations themselves. The landlord's PAN is always "(secret)".
 - **Lifecycle audit values (2026-11-30):** SeparationCase/company exit policy/rule values additionally require EXIT_MANAGEMENT; clearance values require EXIT_CLEARANCE. Probation review values require PROBATION_REVIEWS, and proposed salary fields/lines require SALARY. Existing history scope checks still apply.
 - **HTTP:** `POST /api/rpc/changeHistory/list` · **Code:** `backend/src/modules/change-history/`
 - **Access:** Change history: View (checked in the service) - also for one employee's history (`employeeCode`, the profile's
@@ -5123,7 +5138,8 @@ Salary View rules. The three fields do not snapshot component labels, taxability
   - see the arrears section and `payroll.arrears.list`); the amounts are read with `payroll.people.list / get` under the salary rule. Also read for the deductions
   (stage 4): the statutory settings, the people's payroll facts (`employeesService.listPayrollFacts`), their opening tax
   figures and their earlier runs of the tax year in any company of the group (their own income tax - documented
-  `// data access:` reads) - finalised runs only, unless the payroll setting counts drafts too (stage 5).
+  `// data access:` reads) - finalised runs only, unless the payroll setting counts drafts too (stage 5); and the regime
+  and declaration of the tax year of each person (stage 7, the tax year - `payroll/tax-declarations`, a documented read).
 - **Loans and advances (stage 7, 2026-12-02):** a regular run adds each approved loan set to "with salary" as a line on
   the "Loan paid out" component (kept for this run only - never wages: after the deductions, outside every wage base) and
   each running loan's instalment (principal on the type's recovery component with the month's taxable benefit as `base`,
@@ -5154,13 +5170,16 @@ Salary View rules. The three fields do not snapshot component labels, taxability
   ceiling (full wages with the joint option) for people whose statutory details say "PF applicable" - the employer's
   share split into EPS (members under the age limit) and EPF, EDLI on the capped wages; ESIC when the ESI wages of the
   salary at the start of the ESIC period (1 April / 1 October, or the joining day) were within the ceiling, each share
-  rounded up; professional tax by the slab of the work location's State and LWF in its months; TDS new regime - the
-  year's tax on the projected taxable salary (opening figures, earlier runs, this month, the months left; standard
-  deduction, rebate with marginal relief, cess) less what was deducted, over the months left, or a typed income-tax
-  input; typed deductions as typed. No ESIC / professional tax / LWF for consultants (TDS typed), no ESIC for
+  rounded up; professional tax by the slab of the work location's State and LWF in its months; TDS by the regime the
+  person chose for the tax year (none = new; stage 7, the tax year, 2026-12-04) - the year's tax on the projected taxable
+  salary (opening figures, earlier runs, this month, the months left; less the regime's standard deduction, what the
+  person declared under the claim heads of the regime - typed amounts and the pay runs' own PF / professional tax a head
+  takes in, each head up to its limit - and the exempt part of the house rent allowance month by month; the regime's
+  slabs - senior citizens' by age -, its rebate - with marginal relief in the new regime -, cess) less what was deducted,
+  over the months left, or a typed income-tax input; typed deductions as typed. No ESIC / professional tax / LWF for consultants (TDS typed), no ESIC for
   apprentices. A person whose pay cannot be worked out (no days in the period, days without a salary, a salary in
   another currency, days missing in attendance; no work location, a rate or slab not in force, no component for a
-  statutory amount, the old regime / a consultant / income above the surcharge limit without a typed TDS, deductions
+  statutory amount, a consultant / income above the surcharge limit without a typed TDS, deductions
   above half of the wages) is held with the reasons and a note (`PayrollRunEmployee.heldFor / heldNote`), never guessed:
   no lines when the earnings cannot be worked out (the stage 3 reasons), only the earning lines when the deductions
   cannot (the user, 2026-11-27: held people still show what they earned). Records it on the run (`computedAt` / `ById` - in the
@@ -5183,8 +5202,11 @@ The deductions themselves are worked out by `payroll.calculation.compute` and re
 - **Returns:** `{ rates: [{ id, parameter, effectiveFrom, value, reference, updatedAt, updatedBy }], ptSets: [{ stateCode,
   effectiveFrom, reference, updatedAt, slabs: [{ gender, wagesFrom, wagesTo, amount, specialMonth, specialAmount }] }], lwf:
   [{ id, stateCode, effectiveFrom, employeeAmount, employerAmount, months, reference, updatedAt, updatedBy }], taxSets: [{
-  regime, taxYearFrom, reference, updatedAt, slabs: [{ incomeFrom, incomeTo, ratePercent }] }], dueDates: [{ id, scheme,
-  stateCode, effectiveFrom, day, reference, createdAt, updatedAt, updatedBy }] (stage 6 slice 3), settings: { tdsCountsDraftRuns,
+  regime, taxYearFrom, ageFrom (stage 7: the slabs of people who reach this age in the tax year; 0 = everyone), reference,
+  updatedAt, slabs: [{ incomeFrom, incomeTo, ratePercent }] }], dueDates: [{ id, scheme,
+  stateCode, effectiveFrom, day, reference, createdAt, updatedAt, updatedBy }] (stage 6 slice 3), claimHeads: [{ id, name,
+  kind: 'AMOUNT' | 'HOUSE_RENT' | 'PAYROLL_ONLY', yearlyLimit | null, payrollRole | null, newRegimeToo, reference, help,
+  fromTaxYear, toTaxYear | null, createdAt, updatedAt, updatedBy }] (stage 7, the tax year), settings: { tdsCountsDraftRuns,
   bigChangePercent, epsAgeSoonMonths, paymentDueDays (stage 6 slice 2), depositReminderDays (stage 6 slice 3), arrearsMonths
   (stage 7), saved, updatedAt, updatedBy } (stage 5 - the defaults until saved), canChange }` -
   `canChange`: Payroll Edit for every company.
@@ -5260,20 +5282,23 @@ The deductions themselves are worked out by `payroll.calculation.compute` and re
 - **HTTP:** `POST /api/rpc/payroll/statutory/saveTaxSlabs` · **Code:** `backend/src/modules/payroll/statutory/`
 - **Access:** as `payroll.statutory.saveRate`.
 - **Scope:** as `payroll.statutory.saveRate`.
-- **Input:** `{ regime: 'NEW' | 'OLD', taxYearFrom: 1 April, reference: string 3-300, slabs: 1-20 of { incomeFrom: whole
-  rupees, incomeTo: whole rupees | null, ratePercent: 0-100 (2 decimals) }, replaces?: { regime, taxYearFrom } }`; strict.
-- **Returns:** `{ regime, taxYearFrom }`.
-- **Does:** replaces the slabs of a regime for a tax year. They start at 0, each where the one before ends, the last has
-  no upper limit. Only the new regime is worked out today (the old one is typed). Recorded in the change history.
+- **Input:** `{ regime: 'NEW' | 'OLD', taxYearFrom: 1 April, ageFrom: whole years 0-120 (0 = everyone), reference: string
+  3-300, slabs: 1-20 of { incomeFrom: whole rupees, incomeTo: whole rupees | null, ratePercent: 0-100 (2 decimals) },
+  replaces?: { regime, taxYearFrom, ageFrom } }`; strict.
+- **Returns:** `{ regime, taxYearFrom, ageFrom }`.
+- **Does:** replaces the slabs of a regime for a tax year and a starting age. They start at 0, each where the one before
+  ends, the last has no upper limit. Both regimes are worked out (stage 7, the tax year, 2026-12-04): a person gets the
+  set with the highest starting age they reach by the end of the tax year (senior citizens' slabs in the old regime).
+  Recorded in the change history.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST.
 
 ### `payroll.statutory.deleteTaxSlabs`
 - **HTTP:** `POST /api/rpc/payroll/statutory/deleteTaxSlabs` · **Code:** `backend/src/modules/payroll/statutory/`
 - **Access:** as `payroll.statutory.saveRate`.
 - **Scope:** as `payroll.statutory.saveRate`.
-- **Input:** `{ regime, taxYearFrom }`; strict.
+- **Input:** `{ regime, taxYearFrom, ageFrom }`; strict.
 - **Returns:** `{ count }`.
-- **Does:** removes the slabs of a regime for a tax year.
+- **Does:** removes the slabs of a regime for a tax year and a starting age.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST; NOT_FOUND no such set.
 
 ### `payroll.taxOpenings.list`
@@ -5312,6 +5337,160 @@ The deductions themselves are worked out by `payroll.calculation.compute` and re
 - **Returns:** `{ id }`.
 - **Does:** removes opening figures (kept in the change history).
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND.
+
+## Payroll stage 7 — the tax year, part 1: regime, declarations, the old regime (2026-12-04)
+
+Approved by the user 2026-12-04 (`TaxClaimHead`, `TaxYearSetting`, `TaxRegimeChoice`, `TaxClaim`, `TaxRentClaim`,
+`IncomeTaxSlab.ageFrom`, `SalaryComponent.taxRole`, seven statutory parameters; `EmployeeStatutory.taxRegime` removed).
+The regime is kept per tax year: chosen by the employee in the period HR opens (a joiner for some days), then only HR
+changes it, with a reason. A declaration - typed lines under the claim heads HR / the CA set up, and the rent paid -
+counts in the monthly TDS from the next "Work out pay" (at once, until proofs are due: part 2). The old regime is worked
+out, no longer typed. The tax sheet is the pay run's own calculator. Code: `payroll/tax-declarations/`,
+`payroll/statutory/` (heads), `payroll/deductions/` (the rule); pages `/ess/pay-career?view=tax`,
+`/manage/payroll/income-tax`, Statutory settings › Tax claims.
+
+### `payroll.statutory.saveClaimHead`
+- **HTTP:** `POST /api/rpc/payroll/statutory/saveClaimHead` · **Code:** `backend/src/modules/payroll/statutory/`
+- **Access:** as `payroll.statutory.saveRate`.
+- **Scope:** as `payroll.statutory.saveRate` (a list shared by every company - `assertGroupWide`).
+- **Input:** `{ id? (a change), name: string 2-100, kind: 'AMOUNT' | 'HOUSE_RENT' | 'PAYROLL_ONLY', yearlyLimit: whole rupees
+  | null, payrollRole: 'PF_EMPLOYEE' | 'ESIC_EMPLOYEE' | 'PROFESSIONAL_TAX' | 'LWF_EMPLOYEE' | null, newRegimeToo: boolean,
+  reference: string 3-300, help: string up to 1000 | null, fromTaxYear: 1 April, toTaxYear: 1 April | null }`; strict.
+- **Returns:** `{ id }`.
+- **Does:** what an employee may claim against income tax, as the law gives it (nothing seeded): AMOUNT - lines the
+  employee types; HOUSE_RENT - the rent paid, the exempt part worked out (one such head in a tax year); PAYROLL_ONLY -
+  only what the pay runs deducted (`payrollRole` compulsory). `payrollRole`: the employee's own deductions of that
+  statutory role count under the head by themselves, inside its limit. A head applies from a tax year to another; once
+  someone declared under it its kind stays and its tax years go on covering theirs. Recorded in the change history.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST (a kind / pay-run deduction that does not fit); CONFLICT (a
+  second house-rent head for a tax year, a change under people's declarations, the same name from the same tax year).
+
+### `payroll.statutory.deleteClaimHead`
+- **HTTP:** `POST /api/rpc/payroll/statutory/deleteClaimHead` · **Code:** `backend/src/modules/payroll/statutory/`
+- **Access:** as `payroll.statutory.saveRate`.
+- **Scope:** as `payroll.statutory.saveRate`.
+- **Input:** `{ id: positive int }`; strict.
+- **Returns:** `{ id }`.
+- **Does:** removes a head nobody declared under (otherwise it is given a last tax year with `saveClaimHead`).
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; CONFLICT employees have declared under it.
+
+### `payroll.taxDeclarations.mine`
+- **HTTP:** `POST /api/rpc/payroll/taxDeclarations/mine` · **Code:** `backend/src/modules/payroll/tax-declarations/`
+- **Access:** any logged-in employee (both portals).
+- **Scope:** not limited by data access - one's own record only (the employee of the session, never an id from the request).
+- **Input:** `{ taxYearFrom?: 1 April (default: the tax year today is in) }`; strict.
+- **Returns:** `{ taxYearFrom, canDeclare (the current tax year or the next), regime: 'NEW' | 'OLD', regimeChoice: { by, at,
+  note, byEmployee } | null (null = nothing chosen: the new regime), choice: { open, from, to, asJoiner } (whether the
+  regime can be chosen today), heads: [{ id, name, kind, yearlyLimit, payrollRole, newRegimeToo, help }] (the claim heads
+  of the tax year), claims: [{ id, headId, description, amount }], rents: [{ id, fromMonth, toMonth, monthlyRent,
+  inListedCity, landlordName, landlordAddress, landlordPanLast4 }] (never the PAN itself), landlordPanAbove: rupees | null,
+  ready: { oldRegime, rent } (whether the old regime can be chosen and rent declared yet - only once the tax year's
+  figures are entered on Statutory settings), sheets: { NEW, OLD: { sheet: TaxSheet | null, problem: string | null } } }`. `TaxSheet`: `{ regime, taxYearFrom, months:
+  [{ month, kind: 'OPENING' | 'PAID' | 'THIS' | 'ESTIMATE' | 'NONE', taxable, tds }], opening, income, standardDeduction,
+  heads: [{ headId, name, kind, limit, declared, fromPayroll, counted }], claimed, taxableIncome, slabTax, rebate, cess,
+  yearTax, deducted, remaining, monthsLeft, monthly }`.
+- **Does:** one's own "Income tax" (Pay & career). The sheets are worked out by the pay run's calculator for both regimes:
+  the approved runs of the tax year whose payslips are released (never a draft or unreleased run), the first month without
+  figures as a full month at today's salary, the months after it the same - an estimate, the pay run decides. When it
+  cannot be worked out (settings missing, a consultant) `problem` says so without detail.
+- **Errors:** UNAUTHORIZED, FORBIDDEN (a former employee), BAD_REQUEST.
+
+### `payroll.taxDeclarations.chooseRegime`
+- **HTTP:** `POST /api/rpc/payroll/taxDeclarations/chooseRegime` · **Code:** `backend/src/modules/payroll/tax-declarations/`
+- **Access:** any logged-in employee, in Employee self-service only (refused with a role active).
+- **Scope:** not limited by data access - one's own record only.
+- **Input:** `{ taxYearFrom: 1 April, regime: 'NEW' | 'OLD' }`; strict.
+- **Returns:** as `payroll.taxDeclarations.mine`.
+- **Does:** records one's regime for the tax year (`TaxRegimeChoice`) - only inside the period HR opened for that tax
+  year (`TaxYearSetting`), or, having joined in that tax year, within the joiner's days from the joining day; changed
+  again freely inside it. For the current tax year or the next. The old regime is refused until that tax year's
+  old-regime figures (standard deduction, rebate, the slabs for everyone) are entered - otherwise the pay run would only
+  hold the person (the user, 2026-12-04). It counts from the next "Work out pay".
+- **Errors:** UNAUTHORIZED, BAD_REQUEST (another tax year; the old regime's figures not entered yet); FORBIDDEN (a role is
+  active; the period is over or not opened).
+
+### `payroll.taxDeclarations.saveMine`
+- **HTTP:** `POST /api/rpc/payroll/taxDeclarations/saveMine` · **Code:** `backend/src/modules/payroll/tax-declarations/`
+- **Access:** any logged-in employee, in Employee self-service only (refused with a role active).
+- **Scope:** not limited by data access - one's own record only.
+- **Input:** `{ taxYearFrom: 1 April, claims: up to 100 of { id? (a saved line), headId, description: string 2-120, amount:
+  whole rupees > 0 }, rents: up to 12 of { id?, fromMonth, toMonth (first days of months), monthlyRent: whole rupees > 0,
+  inListedCity: boolean, landlordName: string 2-120, landlordAddress: string 5-500, landlordPan?: PAN | null (left out =
+  the saved one stays; null removes it) } }`; strict.
+- **Returns:** as `payroll.taxDeclarations.mine`.
+- **Does:** saves the whole declaration of the tax year: lines left out are removed, changed ones updated, new ones added
+  (only what changed is written - each in the change history). Lines go under heads of kind AMOUNT that apply in the tax
+  year; the rent needs the tax year's HOUSE_RENT head, whole months inside the tax year, no month twice, and the landlord's
+  PAN when the year's rent is above the `TAX_RENT_PAN_ABOVE` setting (stored encrypted, shown as its last 4). Rent is
+  refused until the tax year's three house-rent percentages are entered (it would only hold the pay - the user,
+  2026-12-04). For the current tax year or the next. It counts from the next "Work out pay"; approved months never change.
+- **Errors:** UNAUTHORIZED, FORBIDDEN (a role is active), BAD_REQUEST (another tax year, a head that cannot be declared,
+  rent months, a missing PAN, the house-rent figures not entered yet); CONFLICT a line is not of this declaration
+  (changed meanwhile).
+
+### `payroll.taxDeclarations.list`
+- **HTTP:** `POST /api/rpc/payroll/taxDeclarations/list` · **Code:** `backend/src/modules/payroll/tax-declarations/`
+- **Access:** Payroll: View.
+- **Scope:** people's records - the company must be inside the viewer's whole-company Payroll scope (`levelOver`: a
+  plant-level row never counts; otherwise NOT_FOUND), and the query takes `wholeCompanyScopeOf` (`scopeWhere` in its AND
+  list). Declared amounts are shown with Payroll alone (the user, 2026-12-04: the people who review them see them).
+- **Input:** `{ companyId, taxYearFrom: 1 April, search? (code or name, max 100), regime?: 'NEW' | 'OLD', declared?: boolean,
+  page (default 1), pageSize (1-200, default 50) }`; strict.
+- **Returns:** `{ items: [{ employeeCode, name, regime, regimeChosen, claimLines, claimed, rent (of the year), changedAt,
+  own }], total, setting: { regimeChoiceFrom, regimeChoiceTo, joinerChoiceDays, updatedAt, updatedBy } | null (the tax
+  year's choice period, one for every company), canChangeSetting (Payroll Edit for every company), canEdit }` - everyone
+  on the company's rolls on a day of the tax year, by employee code.
+- **Does:** Payroll › Income tax (`/manage/payroll/income-tax`).
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST.
+
+### `payroll.taxDeclarations.get`
+- **HTTP:** `POST /api/rpc/payroll/taxDeclarations/get` · **Code:** `backend/src/modules/payroll/tax-declarations/`
+- **Access:** Payroll: View.
+- **Scope:** the employee's company must be inside the viewer's whole-company Payroll scope (otherwise NOT_FOUND - never
+  reveals the employee exists). The tax sheet holds salary figures: returned only with Salary View covering the
+  employee's company as well (`sheets: null`, `sheetHidden` otherwise).
+- **Input:** `{ employeeCode, taxYearFrom: 1 April }`; strict.
+- **Returns:** as `payroll.taxDeclarations.mine`, plus `{ employee: { employeeCode, name }, sheetHidden, canEdit }` -
+  `canEdit`: Payroll Edit over the whole company, not one's own record, and the current tax year, the next one or the
+  one just ended (HR may still correct that one - the user, 2026-12-04). The sheets
+  count the approved runs (drafts too when the payroll setting says so, as the next run will); `problem` gives the reason.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST.
+
+### `payroll.taxDeclarations.save`
+- **HTTP:** `POST /api/rpc/payroll/taxDeclarations/save` · **Code:** `backend/src/modules/payroll/tax-declarations/`
+- **Access:** Payroll: Edit.
+- **Scope:** the employee's company must be inside the viewer's whole-company Payroll scope (otherwise NOT_FOUND), at Edit
+  (View only: FORBIDDEN); never one's own record (FORBIDDEN - that is done in Employee self-service).
+- **Input:** `{ employeeCode, ...as payroll.taxDeclarations.saveMine }`; strict.
+- **Returns:** as `payroll.taxDeclarations.get`.
+- **Does:** HR enters or corrects an employee's declaration (a paper form) - the rules of `saveMine`, and also for the
+  tax year just ended (its March pay is worked out in April, a late settlement reads it; approved months never change);
+  recorded in the change history as done by the HR person.
+- **Errors:** as `payroll.taxDeclarations.saveMine`, and NOT_FOUND.
+
+### `payroll.taxDeclarations.setRegime`
+- **HTTP:** `POST /api/rpc/payroll/taxDeclarations/setRegime` · **Code:** `backend/src/modules/payroll/tax-declarations/`
+- **Access:** Payroll: Edit.
+- **Scope:** as `payroll.taxDeclarations.save`.
+- **Input:** `{ employeeCode, taxYearFrom: 1 April, regime: 'NEW' | 'OLD', note: string 3-500 }`; strict.
+- **Returns:** as `payroll.taxDeclarations.get`.
+- **Does:** HR sets or changes an employee's regime for the current tax year, the next one or the one just ended, on any
+  day (outside the choice period too), with the reason kept on the choice. The old regime is refused until that tax
+  year's old-regime figures are entered (the message names what is missing). It counts from the next "Work out pay".
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST (an older tax year; the old regime's figures not entered).
+
+### `payroll.taxDeclarations.saveYearSetting`
+- **HTTP:** `POST /api/rpc/payroll/taxDeclarations/saveYearSetting` · **Code:** `backend/src/modules/payroll/tax-declarations/`
+- **Access:** Payroll: Edit.
+- **Scope:** a setting shared by every company (the user chose one period for all, 2026-12-04) - Payroll Edit for every
+  company (`assertGroupWide`).
+- **Input:** `{ taxYearFrom: 1 April, regimeChoiceFrom: day, regimeChoiceTo: day (on or after it), joinerChoiceDays: 0-90 }`;
+  strict.
+- **Returns:** `{ taxYearFrom, regimeChoiceFrom, regimeChoiceTo, joinerChoiceDays }`.
+- **Does:** opens or changes the period in which employees choose their regime for a tax year (one row a tax year), and
+  the days someone who joins in that tax year gets from the joining day. The period lies between 1 January before the
+  tax year and the 31 March that ends it. No row = nobody chooses; everyone without a choice is on the new regime.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST.
 
 ### `payroll.statutory.saveSettings`
 - **HTTP:** `POST /api/rpc/payroll/statutory/saveSettings` · **Code:** `backend/src/modules/payroll/statutory/`

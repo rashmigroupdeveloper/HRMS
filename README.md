@@ -111,8 +111,9 @@ HRMS_NEW/
 │     │  ├─ payroll/            regular monthly company drafts; people/ (who is in a run + salary copy), inputs/ (the
 │     │  │                      month's amounts), days/ (paid and unpaid days from the locked attendance),
 │     │  │                      calculation/ ("Work out pay"), deductions/ (PF, ESIC, PT, LWF, TDS rules),
-│     │  │                      statutory/ (dated rates and slabs, run settings), tax-openings/ (opening tax
-│     │  │                      figures), checks/ (warnings to acknowledge before sending for approval),
+│     │  │                      statutory/ (dated rates and slabs, the claim heads of income tax, run
+│     │  │                      settings), tax-openings/ (opening tax figures), tax-declarations/ (the regime of
+│     │  │                      a tax year, what employees declare, the tax sheet), checks/ (warnings to acknowledge before sending for approval),
 │     │  │                      register/ (the salary register, Excel), payslips/ (release, make, download;
 │     │  │                      one's own) + payroll.jobs.ts (makes the released payslips, reminds of deposits),
 │     │  │                      payments/ (batches, holds, what is owed), deposits/ (PF, ESIC, PT and LWF
@@ -453,7 +454,8 @@ system). Nothing is filled in for you: enter them from the official notification
 have the CA check them. Then **Work out pay** also works out PF (on the salary components ticked "PF wages", up to the
 ceiling - or on full wages where the employee's PF details say so - for employees whose statutory details say "PF
 applicable"), ESIC (when the salary at the start of the ESIC period was within the ceiling), professional tax and LWF
-(by the State of the work location), the month's TDS (new regime; HR types it for the old regime or a consultant) and
+(by the State of the work location), the month's TDS (by the regime each person chose for the tax year and what they
+declared - stage 7, below; HR types it for a consultant) and
 the typed deductions, and shows the net. Anyone whose pay cannot be worked out - no work location, a rate not in
 force, a statutory component not set, deductions over half of the wages - is held with the reason (what they earned
 still shows; deductions and net wait). Mark the components
@@ -533,6 +535,20 @@ next pay run, or - **Pay outside payroll instead** - by finance, recorded with *
 takes the instalment each month; HR can pause a month, record an early payment, or ask to write off what is owed (that
 goes for approval). A leaver's
 balance is taken by the final settlement.
+
+**Stage 7, the tax year, part 1 (2026-12-04):** apply `payroll_stage7_tax_year` with `npm run db:migrate` (the single
+"income-tax regime" of an employee's statutory details becomes a choice per tax year; today's "Old" ones move to tax year
+2026-27). Set up first, from the law and with the CA's check - nothing is filled in: on Payroll › Statutory settings ›
+**Rates** the old regime's standard deduction and rebate and the four house-rent figures; on **Income tax** the old
+regime's slabs (and senior citizens' slabs with their starting age); on **Tax claims** each head an employee may claim
+under - amounts they type, house rent, or what the pay runs deducted (the employee's PF, professional tax) - with its
+yearly limit and whether it counts in the new regime too. On Organization › Salary components mark the house rent
+allowance and the salary the rent is measured against (**House-rent rule**). On **Payroll › Income tax** open the period
+in which employees choose their regime. Employees then choose and declare on **Pay & career › Income tax**, where they
+also see how their monthly tax is worked out for both regimes; HR can enter a paper declaration or set a regime (with
+the reason) on Payroll › Income tax - HR also for the tax year just ended. The old regime cannot be chosen, and rent
+cannot be declared, until that tax year's figures are entered. What is declared counts from the next **Work out pay**;
+the old regime is worked out, no longer typed. Proofs, TDS challans and the quarterly / yearly sheets are the next parts.
 
 **Stage 7, month-over-month variance (2026-11-30):** worked-out regular runs add a **Variance** tab comparing the run
 against the latest (or chosen) finalised earlier regular run of the same company (`payroll.variance.get / export`),

@@ -1,6 +1,6 @@
 import { accessProcedure } from '#core/rpc/procedures'
 import * as statutoryService from './statutory.service.js'
-import { deleteDueDateInput, deleteLwfInput, deletePtSlabsInput, deleteRateInput, deleteTaxSlabsInput, saveDueDateInput, saveLwfInput, savePtSlabsInput, saveRateInput, saveSettingsInput, saveTaxSlabsInput } from './statutory.schema.js'
+import { deleteClaimHeadInput, deleteDueDateInput, deleteLwfInput, deletePtSlabsInput, deleteRateInput, deleteTaxSlabsInput, saveClaimHeadInput, saveDueDateInput, saveLwfInput, savePtSlabsInput, saveRateInput, saveSettingsInput, saveTaxSlabsInput } from './statutory.schema.js'
 
 // The statutory settings (payroll stage 4): dated rates, professional-tax and income-tax slabs, labour welfare fund.
 // Also the due dates of the statutory deposits (stage 6 slice 3). One list for the group: Payroll View reads it; a change
@@ -15,6 +15,9 @@ export const statutoryRouter = {
   deleteLwf: accessProcedure('PAYROLL', 'WRITE').input(deleteLwfInput).handler(({ context, input }) => statutoryService.deleteLwf(context.user, input)),
   saveTaxSlabs: accessProcedure('PAYROLL', 'WRITE').input(saveTaxSlabsInput).handler(({ context, input }) => statutoryService.saveTaxSlabs(context.user, input)),
   deleteTaxSlabs: accessProcedure('PAYROLL', 'WRITE').input(deleteTaxSlabsInput).handler(({ context, input }) => statutoryService.deleteTaxSlabs(context.user, input)),
+  // stage 7, the tax year: what an employee may claim against income tax
+  saveClaimHead: accessProcedure('PAYROLL', 'WRITE').input(saveClaimHeadInput).handler(({ context, input }) => statutoryService.saveClaimHead(context.user, input)),
+  deleteClaimHead: accessProcedure('PAYROLL', 'WRITE').input(deleteClaimHeadInput).handler(({ context, input }) => statutoryService.deleteClaimHead(context.user, input)),
   // stage 5: the payroll settings row
   // stage 6 slice 3: when the statutory deposits are due
   saveDueDate: accessProcedure('PAYROLL', 'WRITE').input(saveDueDateInput).handler(({ context, input }) => statutoryService.saveDueDate(context.user, input)),

@@ -1,4 +1,4 @@
-import type { EmploymentType, Gender, PayHold, SalaryComponentKind, StatutoryParameter, StatutoryRole, TaxRegime } from '#core/db/prisma'
+import type { EmploymentType, Gender, PayHold, SalaryComponentKind, StatutoryParameter, StatutoryRole, TaxClaimKind, TaxRegime, TaxRole } from '#core/db/prisma'
 import { formatDate, yearsOld } from '#shared/utils/dates'
 import { toPaise } from '#shared/utils/money'
 import * as statutoryService from '../statutory/statutory.service.js'
@@ -21,9 +21,16 @@ import type { Settings } from '../statutory/statutory.service.js'
 //   Not for consultants (paid a fee) or apprentices (outside ESIC).
 // - Professional tax and LWF: by the State of the work location at the period's end; the slab by the month's earned
 //   gross. Not for consultants, nor for a final settlement whose leaver has no day in its pay period (stage 7).
-// - Income tax (TDS): worked out each month, new regime, no declarations (those come in stage 7): the year's tax on the
-//   projected taxable salary, less what was deducted, over the months left. A typed TDS replaces it; the old regime, a
-//   consultant (fee rate - the CA) and income above the surcharge limit need a typed figure (TAX_TO_TYPE).
+// - Income tax (TDS): worked out each month: the year's tax on the projected taxable salary, less what was deducted, over
+//   the months left. A typed TDS replaces it; a consultant (fee rate - the CA) and income above the surcharge limit need a
+//   typed figure (TAX_TO_TYPE).
+//   Stage 7, the tax year (the user, 2026-12-04 - replaces "the old regime is typed"): by the regime chosen for the tax
+//   year (none = new), each with its own standard deduction, rebate and slabs (senior citizens' slabs by the age reached
+//   in the tax year); less what the employee declared under the claim heads HR / the CA set up for the regime - typed
+//   amounts, the employee's own deductions the head takes from the pay runs (PF, professional tax), each head up to its
+//   yearly limit - and the exempt part of the house rent allowance, month by month the least of the allowance paid, the
+//   rent above a share of the salary and a share of the salary by the city. A declared amount counts at once (until
+//   proofs are due - part 2). The same calculator gives the tax sheet employees and HR see (`taxSheet`).
 // - All deductions together at most half of the month's earned gross (Code on Wages s.18): more holds the person.
 // The hold notes are shown to every Payroll viewer, so they never carry an amount (salary figures need Salary View).
 // Arrears (stage 7, approved by the user 2026-11-28): an earlier month is worked out again with `ctx.arrears` - its PF,
@@ -31,11 +38,54 @@ import type { Settings } from '../statutory/statutory.service.js'
 // ESIC by the coverage that month had (`esicCovered`). This month's TDS counts the arrears paid now as one-off income
 // (never projected), and the half-of-wages check counts their earnings and deductions (`person.arrears`).
 
-export type ComponentInfo = { kind: SalaryComponentKind; pfWage: boolean; esiWage: boolean; taxable: boolean; statutoryRole: StatutoryRole | null }
+export type ComponentInfo = { kind: SalaryComponentKind; pfWage: boolean; esiWage: boolean; taxable: boolean; statutoryRole: StatutoryRole | null; taxRole: TaxRole | null }
 type Amount = { salaryComponentId: number; amount: number }
 export type Line = { salaryComponentId: number; amount: number; base: number | null }
 // the months of the tax year this person was paid in, by the run's records ("2026-04")
-export type EarlierMonth = { taxable: number; tds: number; workedOut: boolean }
+// (stage 7, the tax year: also the house rent allowance paid and the "salary" of the rent rule - by today's component
+// markers, as `taxable` is - and the employee's own deductions by the statutory role each line saved; absent = nothing)
+export type EarlierMonth = { taxable: number; tds: number; workedOut: boolean; rentAllowance?: number; rentSalary?: number; byRole?: Partial<Record<StatutoryRole, number>> }
+
+// What the employee chose and declared for the tax year (stage 7): the regime (none chosen = NEW), the amounts typed
+// under each claim head (rupees a year) and the rent paid (rupees a month, for whole months)
+export type Declaration = {
+  regime: TaxRegime
+  claims: { headId: number; amount: number }[]
+  rents: { fromMonth: Date; toMonth: Date; monthlyRent: number; inListedCity: boolean }[]
+}
+export const NO_DECLARATION: Declaration = { regime: 'NEW', claims: [], rents: [] }
+
+// A line of an earlier pay run of the tax year, as the repository reads it (rupees)
+export type TaxLine = { employeeId: number; payMonth: Date; amount: number; kind: SalaryComponentKind | null; taxable: boolean; taxRole: TaxRole | null; loanBenefit: number; statutoryRole: StatutoryRole | null }
+
+// The months of the tax year each person was paid in, from the runs' lines. `unverified`: a line from before the
+// classification snapshots (its kind was not saved) - such history is never counted, the caller refuses or says so.
+export function earlierMonthsOf(lines: TaxLine[]) {
+  const earlierOf = new Map<number, Map<string, Required<EarlierMonth>>>()
+  let unverified = false
+  for (const line of lines) {
+    if (line.kind === null) {
+      unverified = true
+      continue
+    }
+    const months = earlierOf.get(line.employeeId) ?? earlierOf.set(line.employeeId, new Map()).get(line.employeeId)!
+    const key = monthKey(line.payMonth)
+    const month = months.get(key) ?? { taxable: 0, tds: 0, workedOut: false, rentAllowance: 0, rentSalary: 0, byRole: {} }
+    if (line.kind === 'EARNING') {
+      month.workedOut = true
+      if (line.taxable) month.taxable += line.amount
+      if (line.taxRole === 'HOUSE_RENT_ALLOWANCE') month.rentAllowance += line.amount
+      if (line.taxRole === 'HOUSE_RENT_SALARY') month.rentSalary += line.amount
+    }
+    if (line.statutoryRole === 'INCOME_TAX') month.tds += line.amount
+    // the employee's own statutory deductions (a claim head may take them in by itself)
+    else if (line.kind === 'DEDUCTION' && line.statutoryRole) month.byRole[line.statutoryRole] = (month.byRole[line.statutoryRole] ?? 0) + line.amount
+    // (the month's taxable benefit of a cheap or free loan was income then too)
+    month.taxable += line.loanBenefit
+    months.set(key, month)
+  }
+  return { earlierOf, unverified }
+}
 
 export type Person = {
   // stage 3's lines (the salary's earnings for the days paid, earning inputs) and the typed deduction inputs
@@ -45,14 +95,19 @@ export type Person = {
   employmentType: EmploymentType
   // its work location's State: undefined = no work location, null = a location without a State
   stateCode: string | null | undefined
-  // the full monthly taxable earnings of the salary at the period's end (projecting the rest of the tax year)
+  // the full monthly taxable earnings of the salary at the period's end (projecting the rest of the tax year) - and its
+  // house rent allowance and the "salary" of the rent rule (stage 7, the tax year)
   monthlyTaxable: number
+  monthlyRentAllowance: number
+  monthlyRentSalary: number
   dateOfBirth: Date | null
   gender: Gender | null
   isPhysicallyDisabled: boolean
   dateOfJoining: Date
   dateOfLeaving: Date | null
-  statutory: { pfApplicable: boolean; pfOnFullWages: boolean; epsMember: boolean; taxRegime: TaxRegime } | null
+  statutory: { pfApplicable: boolean; pfOnFullWages: boolean; epsMember: boolean } | null
+  // the regime and the declaration of the run's tax year (stage 7)
+  tax: Declaration
   salaries: { effectiveFrom: Date; lines: { salaryComponentId: number; monthlyAmount: number }[] }[]
   opening: { throughPayMonth: Date; taxableIncome: number; taxDeducted: number } | null
   earlier: Map<string, EarlierMonth>
@@ -133,6 +188,12 @@ const NAMES: Partial<Record<StatutoryParameter, string>> = {
   TAX_REBATE_MAX: 'the largest rebate',
   TAX_CESS_RATE: 'the cess rate',
   TAX_SURCHARGE_FROM: 'the surcharge limit',
+  TAX_OLD_STANDARD_DEDUCTION: "the old regime's standard deduction",
+  TAX_OLD_REBATE_INCOME_LIMIT: "the old regime's rebate income limit",
+  TAX_OLD_REBATE_MAX: "the old regime's largest rebate",
+  TAX_RENT_LISTED_CITY_PERCENT: "the house-rent share of salary for a listed city",
+  TAX_RENT_OTHER_CITY_PERCENT: 'the house-rent share of salary elsewhere',
+  TAX_RENT_OVER_SALARY_PERCENT: 'the share of salary the rent must be above',
 }
 const ROLE_NAMES: Record<StatutoryRole, string> = {
   PF_EMPLOYEE: 'Employee PF',
@@ -147,7 +208,7 @@ const ROLE_NAMES: Record<StatutoryRole, string> = {
   LWF_EMPLOYER: 'Employer LWF',
 }
 
-export function workOutDeductions(person: Person, ctx: Context): { heldFor: PayHold[]; notes: string[]; lines: Line[] } {
+export function workOutDeductions(person: Person, ctx: Context): { heldFor: PayHold[]; notes: string[]; lines: Line[]; taxSheet: TaxSheet | null } {
   const holds = new Set<PayHold>()
   const notes: string[] = []
   const hold = (reason: PayHold, note: string) => {
@@ -155,6 +216,7 @@ export function workOutDeductions(person: Person, ctx: Context): { heldFor: PayH
     notes.push(note)
   }
   const lines: Line[] = []
+  let taxSheet: TaxSheet | null = null
   const add = (role: StatutoryRole, amount: number, base: number | null) => {
     const componentId = ctx.roleComponent.get(role)
     if (componentId === undefined) return hold('NO_COMPONENT', `No salary component carries ${ROLE_NAMES[role]} (Organization › Salary components)`)
@@ -263,13 +325,26 @@ export function workOutDeductions(person: Person, ctx: Context): { heldFor: PayH
     add('INCOME_TAX', rupees(typedTax.reduce((sum, d) => sum + toPaise(d.amount), 0)), null)
   } else if (consultant) {
     hold('TAX_TO_TYPE', "A consultant's TDS is typed (the fee rate - your CA confirms): add an Income tax input")
-  } else if (person.statutory?.taxRegime === 'OLD') {
-    hold('TAX_TO_TYPE', 'On the old tax regime: type the month\'s TDS as an Income tax input (declarations come later)')
   } else {
     // (the arrears paid now are this month's income - one-off, not projected over the months left)
-    const tds = monthlyTds(person, ctx, sumOf('taxable') + toPaise(person.arrears?.taxable ?? 0) + toPaise(person.loans?.taxableBenefit ?? 0))
+    const taxRoleSum = (taxRole: TaxRole) => person.earnings.reduce((sum, e) => (ctx.components.get(e.salaryComponentId)?.taxRole === taxRole ? sum + toPaise(e.amount) : sum), 0)
+    // the employee's own statutory deductions of this month, as worked out above (a head may take them in by itself)
+    const byRole: Partial<Record<StatutoryRole, number>> = {}
+    for (const l of lines) {
+      const component = ctx.components.get(l.salaryComponentId)
+      if (component?.kind === 'DEDUCTION' && component.statutoryRole) byRole[component.statutoryRole] = (byRole[component.statutoryRole] ?? 0) + toPaise(l.amount)
+    }
+    const tds = yearTax(person, ctx.settings, taxYearOf(ctx.payMonth), ctx.payMonth, {
+      taxable: sumOf('taxable') + toPaise(person.arrears?.taxable ?? 0) + toPaise(person.loans?.taxableBenefit ?? 0),
+      rentAllowance: taxRoleSum('HOUSE_RENT_ALLOWANCE'),
+      rentSalary: taxRoleSum('HOUSE_RENT_SALARY'),
+      byRole,
+    })
     if ('hold' in tds) hold(tds.hold, tds.note)
-    else if (tds.amount > 0) add('INCOME_TAX', tds.amount, tds.base)
+    else {
+      taxSheet = tds.sheet
+      if (tds.sheet.monthly > 0) add('INCOME_TAX', tds.sheet.monthly, tds.sheet.taxableIncome)
+    }
   }
 
   // --- Other deductions typed for the month (canteen...) ---
@@ -285,54 +360,189 @@ export function workOutDeductions(person: Person, ctx: Context): { heldFor: PayH
     hold('OVER_HALF', person.loans?.deducted ? 'The deductions with the loan instalments are more than half of the wages (Code on Wages) - reduce an input or pause an instalment' : 'The deductions are more than half of the wages (Code on Wages) - reduce an input')
   }
 
-  return holds.size ? { heldFor: [...holds], notes, lines: [] } : { heldFor: [], notes: [], lines }
+  return holds.size ? { heldFor: [...holds], notes, lines: [], taxSheet } : { heldFor: [], notes: [], lines, taxSheet }
 }
 
-// The month's TDS, new regime, no declarations: the year's tax on the projected taxable salary - what is known of the
-// tax year (opening figures, earlier runs) + this month + the months left at the current monthly salary - less what was
-// deducted so far, spread over this month and the months left. A month of the tax year with no figures (not in the
-// opening figures, no run worked out - or, by the payroll setting's default, no finalised run) while employed is counted
-// at the current monthly salary with no tax deducted - never as nothing. The months left stop at a known leaving date. The taxable income is the base.
-export function monthlyTds(person: Person, ctx: Context, thisMonthTaxable: number): { amount: number; base: number } | { hold: PayHold; note: string } {
-  const taxYearFrom = taxYearOf(ctx.payMonth)
-  const v = (parameter: StatutoryParameter) => statutoryService.valueOn(ctx.settings.rates, parameter, taxYearFrom)
-  const params = { standard: v('TAX_STANDARD_DEDUCTION'), rebateLimit: v('TAX_REBATE_INCOME_LIMIT'), rebateMax: v('TAX_REBATE_MAX'), cess: v('TAX_CESS_RATE'), surcharge: v('TAX_SURCHARGE_FROM') }
-  const slabs = statutoryService.taxSlabsFor(ctx.settings.taxSlabs, 'NEW', taxYearFrom)
-  const absent = (Object.entries(params) as [keyof typeof params, number | null][]).filter(([, value]) => value === null).map(([key]) => ({ standard: NAMES.TAX_STANDARD_DEDUCTION, rebateLimit: NAMES.TAX_REBATE_INCOME_LIMIT, rebateMax: NAMES.TAX_REBATE_MAX, cess: NAMES.TAX_CESS_RATE, surcharge: NAMES.TAX_SURCHARGE_FROM })[key])
-  if (!slabs) absent.unshift('the new-regime slabs')
+// --- The tax of the year (stage 4; the regimes, the claims and the house rent: stage 7, the user 2026-12-04) ---
+
+// What a month gave, or is expected to give, in paise
+export type MonthFigures = { taxable: number; rentAllowance: number; rentSalary: number; byRole: Partial<Record<StatutoryRole, number>> }
+
+// How the year's tax is worked out, for the pay run and for the tax sheet employees and HR see - amounts in rupees.
+// A month is OPENING (inside the opening figures typed for the year), PAID (a pay run's own lines), THIS (the month being
+// worked out), ESTIMATE (employed, no figures yet: counted at the monthly salary) or NONE (not employed).
+export type TaxSheet = {
+  regime: TaxRegime
+  taxYearFrom: Date
+  months: { month: Date; kind: 'OPENING' | 'PAID' | 'THIS' | 'ESTIMATE' | 'NONE'; taxable: number | null; tds: number | null }[]
+  // the opening figures typed for the year, when there are any
+  opening: { throughPayMonth: Date; taxableIncome: number; taxDeducted: number } | null
+  // the year's salary income: what is known + this month + the months left at the monthly salary
+  income: number
+  standardDeduction: number
+  // each claim head of the regime: typed by the employee, taken from the pay runs, the head's limit and what counts
+  heads: { headId: number; name: string; kind: TaxClaimKind; limit: number | null; declared: number; fromPayroll: number; counted: number }[]
+  claimed: number
+  taxableIncome: number
+  slabTax: number
+  rebate: number
+  cess: number
+  yearTax: number
+  deducted: number
+  remaining: number
+  // this month and the months after it the person is employed in; 0 = no month left to deduct in
+  monthsLeft: number
+  monthly: number
+}
+
+// The year's tax of a person for one regime: the year's tax on the projected taxable salary - what is known of the tax
+// year (opening figures, the runs' lines) + the month in work + the months left at the current monthly salary - less the
+// standard deduction and the claims of the regime, and what it leaves to deduct in the month in work (`asOf`) and each
+// month after it. A month of the tax year with no figures (not in the opening figures, no run counted) while employed is
+// counted at the current monthly salary with no tax deducted - never as nothing. The months left stop at a known leaving
+// date. `asOf` null = no month in work (the year is over, or the person left): nothing is projected, nothing left to take.
+// Rules that sit here and not in a setting, for the CA to confirm (BACKLOG item 31): the rebate's marginal relief is the
+// new regime's only; the senior citizens' slabs go by the age reached by 31 March of the tax year; the months inside the
+// opening figures are taken as typed (no rent exemption or pay-run amounts for them).
+export type TaxPerson = Pick<Person, 'dateOfBirth' | 'dateOfJoining' | 'dateOfLeaving' | 'opening' | 'earlier' | 'tax' | 'monthlyTaxable' | 'monthlyRentAllowance' | 'monthlyRentSalary'>
+export function yearTax(person: TaxPerson, settings: Settings, taxYearFrom: Date, asOf: Date | null, thisMonth: MonthFigures | null, regime: TaxRegime = person.tax.regime): { sheet: TaxSheet } | { hold: PayHold; note: string } {
+  const v = (parameter: StatutoryParameter) => statutoryService.valueOn(settings.rates, parameter, taxYearFrom)
+  const old = regime === 'OLD'
+  const names = {
+    standard: old ? 'TAX_OLD_STANDARD_DEDUCTION' : 'TAX_STANDARD_DEDUCTION',
+    rebateLimit: old ? 'TAX_OLD_REBATE_INCOME_LIMIT' : 'TAX_REBATE_INCOME_LIMIT',
+    rebateMax: old ? 'TAX_OLD_REBATE_MAX' : 'TAX_REBATE_MAX',
+    cess: 'TAX_CESS_RATE',
+    surcharge: 'TAX_SURCHARGE_FROM',
+  } as const
+  const params = { standard: v(names.standard), rebateLimit: v(names.rebateLimit), rebateMax: v(names.rebateMax), cess: v(names.cess), surcharge: v(names.surcharge) }
+  const yearEnd = new Date(Date.UTC(taxYearFrom.getUTCFullYear() + 1, 2, 31))
+  const slabs = statutoryService.taxSlabsFor(settings.taxSlabs, regime, taxYearFrom, person.dateOfBirth ? yearsOld(person.dateOfBirth, yearEnd) : 0)
+  const absent = (Object.entries(params) as [keyof typeof params, number | null][]).filter(([, value]) => value === null).map(([key]) => NAMES[names[key]]!)
+  if (!slabs) absent.unshift(`the ${old ? 'old' : 'new'}-regime slabs`)
+
+  // the claim heads of the tax year that count in this regime; the rent rule only when the person declared rent
+  const heads = settings.claimHeads.filter((h) => h.fromTaxYear <= taxYearFrom && (h.toTaxYear === null || h.toTaxYear >= taxYearFrom) && (old || h.newRegimeToo))
+  const rentHead = person.tax.rents.length ? heads.find((h) => h.kind === 'HOUSE_RENT') : undefined
+  const rentRule = { listed: v('TAX_RENT_LISTED_CITY_PERCENT'), other: v('TAX_RENT_OTHER_CITY_PERCENT'), over: v('TAX_RENT_OVER_SALARY_PERCENT') }
+  if (rentHead) {
+    if (rentRule.listed === null) absent.push(NAMES.TAX_RENT_LISTED_CITY_PERCENT!)
+    if (rentRule.other === null) absent.push(NAMES.TAX_RENT_OTHER_CITY_PERCENT!)
+    if (rentRule.over === null) absent.push(NAMES.TAX_RENT_OVER_SALARY_PERCENT!)
+  }
   if (absent.length) return { hold: 'NO_RATE', note: `Not set for the tax year from ${formatDate(taxYearFrom)}: ${absent.join(', ')} (Payroll › Statutory settings)` }
 
-  const monthly = toPaise(person.monthlyTaxable)
+  const monthly: MonthFigures = { taxable: toPaise(person.monthlyTaxable), rentAllowance: toPaise(person.monthlyRentAllowance), rentSalary: toPaise(person.monthlyRentSalary), byRole: thisMonth?.byRole ?? {} }
   const employedIn = (monthStart: Date) => {
     const monthEnd = new Date(Date.UTC(monthStart.getUTCFullYear(), monthStart.getUTCMonth() + 1, 0))
     return person.dateOfJoining <= monthEnd && (person.dateOfLeaving === null || person.dateOfLeaving >= monthStart)
   }
+  const share = (paise: number, percent: number) => Math.round((paise * units(percent)) / 1_000_000)
   let income = person.opening ? person.opening.taxableIncome * 100 : 0
   let deducted = person.opening ? person.opening.taxDeducted * 100 : 0
-  let monthsLeft = 1
+  let monthsLeft = 0
+  let rentPaid = 0
+  let rentExempt = 0
+  const roleTotals: Partial<Record<StatutoryRole, number>> = {}
+  const months: TaxSheet['months'] = []
   for (let i = 0; i < 12; i++) {
     const m = new Date(Date.UTC(taxYearFrom.getUTCFullYear(), 3 + i, 1))
-    if (person.opening && m <= person.opening.throughPayMonth) continue
-    if (m < ctx.payMonth) {
-      const earlier = person.earlier.get(monthKey(m))
-      if (earlier?.workedOut) {
-        income += toPaise(earlier.taxable)
-        deducted += toPaise(earlier.tds)
-      } else if (employedIn(m)) income += monthly
-    } else if (m.getTime() === ctx.payMonth.getTime()) income += thisMonthTaxable
-    else if (employedIn(m)) {
-      income += monthly
-      monthsLeft += 1
+    if (person.opening && m <= person.opening.throughPayMonth) {
+      // (opening figures that cover the month in work replace its income - it is still a month to deduct in)
+      if (asOf && thisMonth && m.getTime() === asOf.getTime()) monthsLeft += 1
+      months.push({ month: m, kind: 'OPENING', taxable: null, tds: null })
+      continue
     }
+    const earlier = person.earlier.get(monthKey(m))
+    let figures: MonthFigures
+    let kind: TaxSheet['months'][number]['kind']
+    let tds: number | null = null
+    if (asOf && thisMonth && m.getTime() === asOf.getTime()) {
+      figures = thisMonth
+      kind = 'THIS'
+      monthsLeft += 1
+    } else if (earlier?.workedOut) {
+      figures = { taxable: toPaise(earlier.taxable), rentAllowance: toPaise(earlier.rentAllowance ?? 0), rentSalary: toPaise(earlier.rentSalary ?? 0), byRole: Object.fromEntries(Object.entries(earlier.byRole ?? {}).map(([role, amount]) => [role, toPaise(amount)])) }
+      kind = 'PAID'
+      tds = toPaise(earlier.tds)
+      deducted += tds
+    } else if (employedIn(m)) {
+      figures = monthly
+      kind = 'ESTIMATE'
+      if (asOf && m > asOf) monthsLeft += 1
+    } else {
+      months.push({ month: m, kind: 'NONE', taxable: null, tds: null })
+      continue
+    }
+    income += figures.taxable
+    for (const [role, amount] of Object.entries(figures.byRole) as [StatutoryRole, number][]) roleTotals[role] = (roleTotals[role] ?? 0) + amount
+    // the exempt part of the house rent allowance, for a month the declared rent covers
+    const rent = rentHead ? person.tax.rents.find((r) => r.fromMonth <= m && m <= r.toMonth) : undefined
+    if (rent) {
+      rentPaid += rent.monthlyRent * 100
+      rentExempt += Math.max(0, Math.min(figures.rentAllowance, rent.monthlyRent * 100 - share(figures.rentSalary, rentRule.over!), share(figures.rentSalary, rent.inListedCity ? rentRule.listed! : rentRule.other!)))
+    }
+    months.push({ month: m, kind, taxable: rupees(figures.taxable), tds: tds === null ? null : rupees(tds) })
   }
-  const taxable = Math.max(0, Math.floor(income / 100) - params.standard!)
+
+  // each head: what was typed, what the pay runs give it, and what counts within its limit
+  const capped = (paise: number, limit: number | null) => (limit === null ? paise : Math.min(paise, limit * 100))
+  const sheetHeads = heads.map((h) => {
+    const fromPayroll = h.payrollRole ? Math.max(0, roleTotals[h.payrollRole] ?? 0) : 0
+    const declared = h.kind === 'HOUSE_RENT' ? (h.id === rentHead?.id ? rentPaid : 0) : h.kind === 'AMOUNT' ? person.tax.claims.reduce((sum, c) => (c.headId === h.id ? sum + c.amount * 100 : sum), 0) : 0
+    const counted = capped(h.kind === 'HOUSE_RENT' ? (h.id === rentHead?.id ? rentExempt : 0) : declared + fromPayroll, h.yearlyLimit)
+    return { headId: h.id, name: h.name, kind: h.kind, limit: h.yearlyLimit, declared: rupees(declared), fromPayroll: rupees(fromPayroll), counted: rupees(counted), paise: counted }
+  })
+  const claimed = Math.min(Math.max(0, income), sheetHeads.reduce((sum, h) => sum + h.paise, 0))
+
+  const taxable = Math.max(0, Math.floor((income - claimed) / 100) - params.standard!)
   if (taxable > params.surcharge!) return { hold: 'TAX_TO_TYPE', note: "The projected taxable income is above the surcharge limit - type the month's TDS as an Income tax input" }
-  let tax = slabTax(slabs!, taxable)
-  // the rebate (Income-tax Act 2025 s.156) up to its limit, and the marginal relief just above it: the tax never exceeds
-  // the income above the limit
+  const onSlabs = slabTax(slabs!, taxable)
+  // the rebate (Income-tax Act 2025 s.156) up to its limit; in the new regime also the marginal relief just above it: the
+  // tax never exceeds the income above the limit
+  let tax = onSlabs
   if (taxable <= params.rebateLimit!) tax = Math.max(0, tax - params.rebateMax! * 100)
-  else tax = Math.min(tax, (taxable - params.rebateLimit!) * 100)
-  const yearTax = tax + (tax * units(params.cess!)) / 1_000_000
-  const remaining = Math.max(0, yearTax - deducted)
-  return { amount: Math.floor((2 * remaining + 100 * monthsLeft) / (200 * monthsLeft)), base: taxable }
+  else if (!old) tax = Math.min(tax, (taxable - params.rebateLimit!) * 100)
+  const cess = (tax * units(params.cess!)) / 1_000_000
+  const yearTaxPaise = tax + cess
+  const remaining = Math.max(0, yearTaxPaise - deducted)
+  return {
+    sheet: {
+      regime,
+      taxYearFrom,
+      months,
+      opening: person.opening,
+      income: rupees(income),
+      standardDeduction: params.standard!,
+      heads: sheetHeads.map(({ paise: _paise, ...h }) => h),
+      claimed: rupees(claimed),
+      taxableIncome: taxable,
+      slabTax: rupees(Math.round(onSlabs)),
+      rebate: rupees(Math.round(onSlabs - tax)),
+      cess: rupees(Math.round(cess)),
+      yearTax: rupees(Math.round(yearTaxPaise)),
+      deducted: rupees(deducted),
+      remaining: rupees(Math.round(remaining)),
+      monthsLeft,
+      monthly: monthsLeft ? Math.floor((2 * remaining + 100 * monthsLeft) / (200 * monthsLeft)) : 0,
+    },
+  }
+}
+
+// What the settings of a tax year still lack before the old regime, or the house-rent rule, can be worked out (their
+// names, for a message). A choice that would only get the person's pay held is refused instead (the user, 2026-12-04):
+// the old regime is not chosen, and rent not declared, until these figures are entered. The old regime needs its
+// standard deduction, rebate and the slabs for everyone (a set from age 0); the rent rule its three percentages.
+export function taxSettingsMissing(settings: Settings, taxYearFrom: Date) {
+  const absent = (parameters: readonly StatutoryParameter[]) => parameters.filter((p) => statutoryService.valueOn(settings.rates, p, taxYearFrom) === null).map((p) => NAMES[p] ?? p)
+  return {
+    oldRegime: [...(statutoryService.taxSlabsFor(settings.taxSlabs, 'OLD', taxYearFrom) ? [] : ['the old-regime slabs']), ...absent(['TAX_OLD_STANDARD_DEDUCTION', 'TAX_OLD_REBATE_INCOME_LIMIT', 'TAX_OLD_REBATE_MAX'])],
+    rent: absent(['TAX_RENT_LISTED_CITY_PERCENT', 'TAX_RENT_OTHER_CITY_PERCENT', 'TAX_RENT_OVER_SALARY_PERCENT']),
+  }
+}
+
+// The month's TDS on this month's taxable earnings alone (paise) - the amount and the taxable income it is worked out on
+export function monthlyTds(person: Person, ctx: Context, thisMonthTaxable: number): { amount: number; base: number } | { hold: PayHold; note: string } {
+  const result = yearTax(person, ctx.settings, taxYearOf(ctx.payMonth), ctx.payMonth, { taxable: thisMonthTaxable, rentAllowance: 0, rentSalary: 0, byRole: {} })
+  return 'hold' in result ? result : { amount: result.sheet.monthly, base: result.sheet.taxableIncome }
 }

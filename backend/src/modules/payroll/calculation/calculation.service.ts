@@ -18,6 +18,7 @@ import * as peopleService from '../people/people.service.js'
 import * as settlementsService from '../settlements/settlements.service.js'
 import * as statutoryService from '../statutory/statutory.service.js'
 import * as openingsService from '../tax-openings/tax-openings.service.js'
+import * as taxDeclarationsService from '../tax-declarations/tax-declarations.service.js'
 import * as calculationRepository from './calculation.repository.js'
 import type { PaySource } from './calculation.repository.js'
 import type { ComputeInput } from './calculation.schema.js'
@@ -130,35 +131,24 @@ export async function workOutRun(run: { id: number; kind: PayrollRunKind; compan
   // what the deductions need (stage 4): the statutory settings, the components' flags and roles, the people's facts,
   // the States of the work locations, the opening tax figures and the earlier months of the tax year
   const options = await statutoryService.runSettings(tx)
-  const [settings, components, facts, locations, openings, earlierLines] = await Promise.all([
+  const [settings, components, facts, locations, openings, earlierLines, declarations] = await Promise.all([
     statutoryService.loadSettings(tx),
     salaryComponentsService.listSalaryComponents(true),
     employeesService.listPayrollFacts(ids, to, tx),
     workLocationsService.listWorkLocations({ includeInactive: true }),
     openingsService.openingsFor(ids, taxYearFrom, tx),
     // earlier months of the tax year: finalised runs only, unless the payroll setting counts drafts too (stage 5)
-    deductionsRepository.listEarlierTaxLines(ids, taxYearFrom, run.payMonth, run.id, !options.tdsCountsDraftRuns, tx),
+    deductionsRepository.listEarlierTaxLines(ids, taxYearFrom, run.payMonth, { exceptRunId: run.id, finalisedOnly: !options.tdsCountsDraftRuns }, tx),
+    // stage 7, the tax year: the regime each person chose for the tax year and what they declared
+    taxDeclarationsService.declarationsFor(ids, taxYearFrom, tx),
   ])
   const componentInfo = new Map(components.map((c) => [c.id, c]))
   const roleComponent = new Map<StatutoryRole, number>(components.filter((c) => c.statutoryRole).map((c) => [c.statutoryRole!, c.id]))
   const factsOf = new Map(facts.map((f) => [f.id, f]))
   const stateOf = new Map(locations.map((l) => [l.id, l.stateCode]))
   const openingOf = new Map(openings.map((o) => [o.employeeId, o]))
-  const earlierOf = new Map<number, Map<string, deductionsService.EarlierMonth>>()
-  for (const line of earlierLines) {
-    if (line.kind === null) throw new ORPCError('CONFLICT', { message: peopleService.UNVERIFIED_CLASSIFICATIONS })
-    const months = earlierOf.get(line.employeeId) ?? earlierOf.set(line.employeeId, new Map()).get(line.employeeId)!
-    const key = deductionsService.monthKey(line.payMonth)
-    const month = months.get(key) ?? { taxable: 0, tds: 0, workedOut: false }
-    if (line.kind === 'EARNING') {
-      month.workedOut = true
-      if (line.taxable) month.taxable += line.amount
-    }
-    if (line.statutoryRole === 'INCOME_TAX') month.tds += line.amount
-    // (the month's taxable benefit of a cheap or free loan was income then too)
-    month.taxable += line.loanBenefit
-    months.set(key, month)
-  }
+  const { earlierOf, unverified } = deductionsService.earlierMonthsOf(earlierLines)
+  if (unverified) throw new ORPCError('CONFLICT', { message: peopleService.UNVERIFIED_CLASSIFICATIONS })
   const context: deductionsService.Context = { from, to, payMonth: run.payMonth, settings, components: componentInfo, roleComponent }
   // stage 7: the arrears of earlier approved months - worked out first, as this month's TDS and limit count them
   const arrears = await arrearsService.workOutArrears(
@@ -237,12 +227,15 @@ export async function workOutRun(run: { id: number; kind: PayrollRunKind; compan
         employmentType: last.employmentType,
         stateCode: last.workLocationId === null ? undefined : (stateOf.get(last.workLocationId) ?? null),
         monthlyTaxable: last.lines.reduce((sum, l) => (componentInfo.get(l.salaryComponentId)?.kind === 'EARNING' && componentInfo.get(l.salaryComponentId)?.taxable ? sum + l.monthlyAmount : sum), 0),
+        monthlyRentAllowance: last.lines.reduce((sum, l) => (componentInfo.get(l.salaryComponentId)?.taxRole === 'HOUSE_RENT_ALLOWANCE' ? sum + l.monthlyAmount : sum), 0),
+        monthlyRentSalary: last.lines.reduce((sum, l) => (componentInfo.get(l.salaryComponentId)?.taxRole === 'HOUSE_RENT_SALARY' ? sum + l.monthlyAmount : sum), 0),
         dateOfBirth: fact.dateOfBirth,
         gender: fact.gender,
         isPhysicallyDisabled: fact.isPhysicallyDisabled,
         dateOfJoining: fact.dateOfJoining,
         dateOfLeaving: fact.dateOfLeaving,
         statutory: fact.statutory,
+        tax: declarations.get(person.employeeId) ?? deductionsService.NO_DECLARATION,
         salaries: fact.salaries,
         opening: openingOf.get(person.employeeId) ?? null,
         earlier: earlierOf.get(person.employeeId) ?? new Map(),

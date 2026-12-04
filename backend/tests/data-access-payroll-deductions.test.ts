@@ -97,10 +97,10 @@ describe('Payroll stage 4: deductions and net pay', () => {
     const [zd, zq] = [await workLocationIn('ZD'), await workLocationIn('ZQ')]
     for (const id of [pf, oldRegime, heavy, other]) await placeAt(id, zd.id)
     await placeAt(noSlabs, zq.id)
-    // pf: a PF member (Form 11 "PF applicable"); oldRegime: on the old tax regime (HR's payroll facts)
+    // pf: a PF member (Form 11 "PF applicable"); oldRegime: chose the old tax regime for the run's tax year (stage 7 - the
+    // regime is kept per tax year) - and these made-up settings have no old-regime slabs
     await prisma.employeeStatutory.create({ data: { employeeId: pf, pfApplicable: true, ...by } })
-    const code = async (id: number) => (await prisma.employee.findUniqueOrThrow({ where: { id }, select: { employeeCode: true } })).employeeCode
-    await employeesService.updateStatutoryNumbers({ employeeCode: await code(oldRegime), taxRegime: 'OLD' }, admin)
+    await prisma.taxRegimeChoice.create({ data: { employeeId: oldRegime, taxYearFrom: new Date(Date.UTC(2097, 3, 1)), regime: 'OLD', ...by } })
 
     runA = (await payrollService.createRun(payroll(a), { companyId: a, payMonth, expectedAttendanceFrom: from, expectedAttendanceTo: setup.attendanceTo })).id
     await inputsService.createInput(payroll(a), { runId: runA, personId: (await prisma.payrollRunEmployee.findFirstOrThrow({ where: { payrollRunId: runA, employeeId: heavy }, select: { id: true } })).id, salaryComponentId: canteen, amount: 15000, note: 'Made-up recovery' })
@@ -159,7 +159,11 @@ describe('Payroll stage 4: deductions and net pay', () => {
     const noLocation = await person(noPlace)
     expect(noLocation.pay).toMatchObject({ status: 'HELD', heldFor: ['NO_WORK_LOCATION'], earnedGross: 20000, deductions: null, netPay: null, employerContributions: null })
     expect(byComponent(noLocation.pay!.lines)).toEqual({ [basic]: [15000, null], [hra]: [5000, null] })
-    expect((await person(oldRegime)).pay).toMatchObject({ status: 'HELD', heldFor: ['TAX_TO_TYPE'] })
+    // the old regime is worked out by its own slabs (stage 7): with none entered the person is held, never taxed by the
+    // new regime's
+    const old = (await person(oldRegime)).pay!
+    expect(old).toMatchObject({ status: 'HELD', heldFor: ['NO_RATE'] })
+    expect(old.heldNote).toContain('the old-regime slabs')
     const overHalf = await person(heavy)
     expect(overHalf.pay).toMatchObject({ status: 'HELD', heldFor: ['OVER_HALF'] })
     expect(overHalf.pay!.heldNote).toContain('more than half')
@@ -221,7 +225,7 @@ describe('Payroll stage 4: deductions and net pay', () => {
       expect((await person(pf)).pay).toMatchObject({ earnedGross: 20000, deductions: 1410, netPay: 18590 })
       expect((await person(pf)).pay!.lines!.find((l) => l.component.id === roles.get('PF_EMPLOYEE'))).toMatchObject({ component: { statutoryRole: 'PF_EMPLOYEE' }, stateCode: 'ZD' })
       expect(await calculationRepository.peopleWithRole(runA, 'PF_EMPLOYEE')).toContain(personId)
-      const earlier = await deductionsRepository.listEarlierTaxLines([pf], new Date(Date.UTC(2097, 3, 1)), new Date(Date.UTC(2098, 3, 1)), -1, false)
+      const earlier = await deductionsRepository.listEarlierTaxLines([pf], new Date(Date.UTC(2097, 3, 1)), new Date(Date.UTC(2098, 3, 1)), { finalisedOnly: false })
       expect(earlier.find((l) => l.amount === 1000)).toMatchObject({ kind: 'DEDUCTION', statutoryRole: 'PF_EMPLOYEE' })
       expect(earlier.find((l) => l.amount === 15000)).toMatchObject({ kind: 'EARNING' })
     } finally {

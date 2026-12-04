@@ -1,0 +1,354 @@
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { prisma, SYSTEM_ACTOR } from '#core/db/prisma'
+import { attendanceService } from '#modules/attendance'
+import { employeesService } from '#modules/employees'
+import { letterTemplatesService } from '#modules/letter-templates'
+import { companiesService, salaryComponentsService } from '#modules/organization'
+import { changeHistoryService } from '#modules/change-history'
+import { payrollService } from '#modules/payroll'
+import { today } from '#shared/utils/dates'
+import * as calculationService from '../src/modules/payroll/calculation/calculation.service.js'
+import { taxYearOf } from '../src/modules/payroll/deductions/deductions.service.js'
+import * as peopleService from '../src/modules/payroll/people/people.service.js'
+import { daysIn } from '../src/modules/payroll/people/people.service.js'
+import * as statutoryService from '../src/modules/payroll/statutory/statutory.service.js'
+import * as taxDeclarationsService from '../src/modules/payroll/tax-declarations/tax-declarations.service.js'
+import { createCompany, createEmployee, createPlant } from './helpers/organization.js'
+import { madeUpSettings, placeAt, roleComponents, workLocationIn } from './helpers/payroll.js'
+import { row, userWith } from './helpers/users.js'
+
+// The tax year, part 1 (payroll stage 7, approved by the user 2026-12-04): the regime of each tax year chosen in the
+// period HR opens, what employees declare (typed claims, rent with the landlord's PAN), HR entering it for them, and the
+// pay run and the tax sheet counting it. Whole-company Payroll scope by the employee's company; nobody handles their own
+// in the role portal. The declaration APIs work on the current tax year (claim heads kept to that one year, found or made
+// once in the never-wiped test database); the pay run is of June 2115 with made-up rates and the made-up State ZW.
+
+const by = { createdById: SYSTEM_ACTOR, updatedById: SYSTEM_ACTOR }
+const admin = userWith({ id: 0, employeeCode: 'SYSTEM' }, [], { isSuperAdmin: true })
+const day = (year: number, month: number, date = 1) => new Date(Date.UTC(year, month - 1, date))
+const addDays = (date: Date, n: number) => new Date(date.getTime() + n * 86_400_000)
+const landlord = { landlordName: 'Made-up Landlord', landlordAddress: '1 Test Street, Testpur' }
+
+describe('Payroll stage 7: the tax year - regime, declarations, the old regime', () => {
+  // the current tax year (the one today is in), the one before, and its months
+  const current = taxYearOf(today())
+  const lastYear = day(current.getUTCFullYear() - 1, 4)
+  const nextYear = day(current.getUTCFullYear() + 1, 4)
+  const monthOf = (i: number) => new Date(Date.UTC(current.getUTCFullYear(), 3 + i, 1))
+  const yearEnd = day(current.getUTCFullYear() + 1, 3, 31)
+  const y2115 = day(2115, 4)
+
+  let a: number, b: number
+  let e1: number, e2: number, joiner: number
+  let e1Code: string, e2Code: string, xCode: string
+  let investments: number, payrollOnly: number
+  // the pay run of June 2115
+  let p: number, q: number, june: number
+
+  const payroll = (companyId: number, level: 'READ' | 'WRITE' = 'WRITE', employeeId = 0) =>
+    userWith({ id: employeeId, employeeCode: 'PAYTEST' }, [{ access: { PAYROLL: level, SALARY: 'READ' }, rows: [row(companyId, null, null, level)] }])
+  // Payroll without Salary View: sees the declarations, never the tax sheet
+  const payrollAlone = (companyId: number) => userWith({ id: 0, employeeCode: 'PAYONLY' }, [{ access: { PAYROLL: 'READ' }, rows: [row(companyId, null, null, 'READ')] }])
+  const self = (employeeId: number) => userWith({ id: employeeId, employeeCode: 'SELF' }, [])
+  const codeOf = async (id: number) => (await prisma.employee.findUniqueOrThrow({ where: { id }, select: { employeeCode: true } })).employeeCode
+
+  // a claim head kept to one tax year - found or made once (the test database is never wiped)
+  const headOf = async (year: Date, name: string, data: { kind: 'AMOUNT' | 'HOUSE_RENT' | 'PAYROLL_ONLY'; yearlyLimit: number | null; payrollRole: 'PF_EMPLOYEE' | 'PROFESSIONAL_TAX' | null }) => {
+    const found =
+      data.kind === 'HOUSE_RENT'
+        ? await prisma.taxClaimHead.findFirst({ where: { kind: 'HOUSE_RENT', fromTaxYear: { lte: year }, OR: [{ toTaxYear: null }, { toTaxYear: { gte: year } }] }, select: { id: true } })
+        : await prisma.taxClaimHead.findFirst({ where: { name, fromTaxYear: year }, select: { id: true } })
+    return found?.id ?? (await statutoryService.saveClaimHead(admin, { name, ...data, newRegimeToo: false, reference: 'made up for tests', help: null, fromTaxYear: year, toTaxYear: year })).id
+  }
+
+  beforeAll(async () => {
+    const [ca, cb] = [await createCompany(), await createCompany()]
+    a = ca.id
+    b = cb.id
+    await companiesService.updateCompany({ id: a, isIndiaPayroll: true, pfEstablishmentCode: 'WBCAL0055555', esicEmployerCode: '55667788990011223' }, 0)
+    const [plantA, plantB] = [(await createPlant(a)).id, (await createPlant(b)).id]
+    ;[e1, e2, joiner] = (await Promise.all([createEmployee({ companyId: a, plantId: plantA }), createEmployee({ companyId: a, plantId: plantA }), createEmployee({ companyId: a, plantId: plantA })])).map((e) => e.id) as [number, number, number]
+    const x = await createEmployee({ companyId: b, plantId: plantB })
+    ;[e1Code, e2Code, xCode] = [await codeOf(e1), await codeOf(e2), x.employeeCode]
+    // joined today: a joiner of the current tax year
+    await prisma.employee.update({ where: { id: joiner }, data: { dateOfJoining: today() } })
+
+    investments = await headOf(current, 'Test investments', { kind: 'AMOUNT', yearlyLimit: 100000, payrollRole: 'PF_EMPLOYEE' })
+    payrollOnly = await headOf(current, 'Test professional tax paid', { kind: 'PAYROLL_ONLY', yearlyLimit: null, payrollRole: 'PROFESSIONAL_TAX' })
+    await headOf(current, 'Test house rent', { kind: 'HOUSE_RENT', yearlyLimit: null, payrollRole: null })
+    // the current tax year's figures (made up): above 1,00,000 of rent a year the landlord's PAN is needed; the house-rent
+    // percentages; the old regime's standard deduction, rebate and slabs - without them the old regime cannot be chosen
+    // and rent cannot be declared. The next tax year has no old-regime slabs.
+    const figures = { TAX_RENT_PAN_ABOVE: 100000, TAX_RENT_LISTED_CITY_PERCENT: 50, TAX_RENT_OTHER_CITY_PERCENT: 40, TAX_RENT_OVER_SALARY_PERCENT: 10, TAX_OLD_STANDARD_DEDUCTION: 30000, TAX_OLD_REBATE_INCOME_LIMIT: 250000, TAX_OLD_REBATE_MAX: 5000 } as const
+    for (const [parameter, value] of Object.entries(figures) as [keyof typeof figures, number][]) {
+      await prisma.statutoryRate.upsert({
+        where: { parameter_effectiveFrom: { parameter, effectiveFrom: current } },
+        create: { parameter, effectiveFrom: current, value, reference: 'made up for tests', ...by },
+        update: { value },
+      })
+    }
+    await prisma.incomeTaxSlab.deleteMany({ where: { regime: 'OLD', taxYearFrom: { in: [current, nextYear] } } })
+    await prisma.incomeTaxSlab.create({ data: { regime: 'OLD', taxYearFrom: current, incomeFrom: 0, ratePercent: 10, reference: 'made up for tests', ...by } })
+
+    // --- the pay run of June 2115: Basic 30,000 (PF wage, the "salary" of the rent rule) + HRA 20,000 ---
+    await madeUpSettings(2115, 'ZW', { taxRatePercent: 10 })
+    await roleComponents()
+    // made-up old-regime slabs: nothing up to 2 lakh, 10% above
+    await prisma.incomeTaxSlab.deleteMany({ where: { regime: 'OLD', taxYearFrom: y2115 } })
+    await prisma.incomeTaxSlab.createMany({
+      data: [
+        { regime: 'OLD', taxYearFrom: y2115, incomeFrom: 0, incomeTo: 200000, ratePercent: 0, reference: 'made up for tests', ...by },
+        { regime: 'OLD', taxYearFrom: y2115, incomeFrom: 200000, ratePercent: 10, reference: 'made up for tests', ...by },
+      ],
+    })
+    const investments2115 = await headOf(y2115, 'Test investments', { kind: 'AMOUNT', yearlyLimit: 100000, payrollRole: 'PF_EMPLOYEE' })
+    const rent2115 = await headOf(y2115, 'Test house rent', { kind: 'HOUSE_RENT', yearlyLimit: null, payrollRole: null })
+    const tag = Math.random().toString(36).slice(2, 7).toUpperCase()
+    const basic = (await salaryComponentsService.createSalaryComponent({ name: `Basic ${tag}`, kind: 'EARNING', displayOrder: 10, pfWage: true, taxRole: 'HOUSE_RENT_SALARY' }, SYSTEM_ACTOR)).id
+    const hra = (await salaryComponentsService.createSalaryComponent({ name: `HRA ${tag}`, kind: 'EARNING', displayOrder: 20, taxRole: 'HOUSE_RENT_ALLOWANCE' }, SYSTEM_ACTOR)).id
+    const setup = await payrollService.getSetup(admin, { payMonth: day(2115, 6) })
+    const location = await workLocationIn('ZW')
+    const make = async () => {
+      const e = await createEmployee({ companyId: a, plantId: plantA })
+      await prisma.employee.update({ where: { id: e.id }, data: { dateOfBirth: day(2080, 1), gender: 'MALE' } })
+      await prisma.$transaction((tx) =>
+        employeesService.saveSalary(
+          e.id,
+          { effectiveFrom: day(2026, 1), annualCtc: 600000, performancePayAnnual: null, currency: 'INR', reason: 'JOINING', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: [{ salaryComponentId: basic, monthlyAmount: 30000 }, { salaryComponentId: hra, monthlyAmount: 20000 }] },
+          false,
+          SYSTEM_ACTOR,
+          tx,
+        ),
+      )
+      await prisma.employeeStatutory.create({ data: { employeeId: e.id, pfApplicable: true, ...by } })
+      await placeAt(e.id, location.id)
+      await prisma.attendanceDay.createMany({
+        data: Array.from({ length: daysIn(setup.attendanceFrom, setup.attendanceTo) }, (_, i) => ({ employeeId: e.id, date: addDays(setup.attendanceFrom, i), status: 'PRESENT' as const, firstHalf: 'PRESENT' as const, secondHalf: 'PRESENT' as const, autoStatus: 'PRESENT' as const, punchCount: 0, workedMinutes: 0, lateMinutes: 0, earlyMinutes: 0, ...by })),
+      })
+      return e.id
+    }
+    p = await make()
+    q = await make()
+    // p: the old regime for 2115-16, 60,000 of investments, 20,000 of rent a month in a listed city all year
+    await prisma.taxRegimeChoice.create({ data: { employeeId: p, taxYearFrom: y2115, regime: 'OLD', ...by } })
+    await prisma.taxClaim.create({ data: { employeeId: p, taxYearFrom: y2115, headId: investments2115, description: 'Made-up premium', amount: 60000, ...by } })
+    await prisma.taxRentClaim.create({ data: { employeeId: p, taxYearFrom: y2115, headId: rent2115, fromMonth: y2115, toMonth: day(2116, 3), monthlyRent: 20000, inListedCity: true, ...landlord, ...by } })
+    june = (await payrollService.createRun(payroll(a), { companyId: a, payMonth: day(2115, 6), expectedAttendanceFrom: setup.attendanceFrom, expectedAttendanceTo: setup.attendanceTo })).id
+  })
+  afterEach(() => vi.restoreAllMocks())
+  afterAll(() => prisma.$disconnect())
+
+  it('the claim heads are for every company: set up with Payroll Edit for all of them, by the rules of their kind', async () => {
+    const head = { name: `Throwaway ${Math.random().toString(36).slice(2, 8)}`, kind: 'AMOUNT' as const, yearlyLimit: 5000, payrollRole: null, newRegimeToo: false, reference: 'made up for tests', help: null, fromTaxYear: current, toTaxYear: current }
+    await expect(statutoryService.saveClaimHead(payroll(a), head)).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await expect(statutoryService.saveClaimHead(admin, { ...head, kind: 'PAYROLL_ONLY' })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    await expect(statutoryService.saveClaimHead(admin, { ...head, payrollRole: 'INCOME_TAX' })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    await expect(statutoryService.saveClaimHead(admin, { ...head, kind: 'HOUSE_RENT', payrollRole: 'PF_EMPLOYEE' })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    // one house-rent head in a tax year
+    await expect(statutoryService.saveClaimHead(admin, { ...head, kind: 'HOUSE_RENT' })).rejects.toMatchObject({ code: 'CONFLICT' })
+    const { id } = await statutoryService.saveClaimHead(admin, head)
+    await statutoryService.saveClaimHead(admin, { ...head, id, yearlyLimit: 7500 })
+    const listed = await statutoryService.listSettings(payroll(a, 'READ'))
+    expect(listed.claimHeads.find((h) => h.id === id)).toMatchObject({ yearlyLimit: 7500, kind: 'AMOUNT' })
+    expect(listed.canChange).toBe(false)
+    await expect(statutoryService.deleteClaimHead(payroll(a), { id })).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await statutoryService.deleteClaimHead(admin, { id })
+    expect(await prisma.taxClaimHead.findUnique({ where: { id } })).toBeNull()
+  })
+
+  it('the regime is chosen in the period HR opens (a joiner for some days); HR sets it with a reason, never their own', async () => {
+    const period = (to: Date, joinerChoiceDays: number) => ({ taxYearFrom: current, regimeChoiceFrom: day(current.getUTCFullYear(), 1), regimeChoiceTo: to, joinerChoiceDays })
+    await expect(taxDeclarationsService.saveYearSetting(payroll(a), period(yearEnd, 0))).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await expect(taxDeclarationsService.saveYearSetting(admin, { ...period(yearEnd, 0), regimeChoiceTo: addDays(yearEnd, 1) })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    // the period was in January, before the tax year: closed for everyone, no days for joiners
+    await taxDeclarationsService.saveYearSetting(admin, period(day(current.getUTCFullYear(), 1, 31), 0))
+    expect(await taxDeclarationsService.mine(self(e1), {})).toMatchObject({ taxYearFrom: current, regime: 'NEW', regimeChoice: null, choice: { open: false }, canDeclare: true, ready: { oldRegime: true, rent: true } })
+    await expect(taxDeclarationsService.chooseRegime(self(e1), { taxYearFrom: current, regime: 'OLD' })).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    // ten days for someone who joins in the tax year
+    await taxDeclarationsService.saveYearSetting(admin, period(day(current.getUTCFullYear(), 1, 31), 10))
+    expect(await taxDeclarationsService.chooseRegime(self(joiner), { taxYearFrom: current, regime: 'OLD' })).toMatchObject({ regime: 'OLD', choice: { open: true, asJoiner: true }, regimeChoice: { byEmployee: true, note: null } })
+    await expect(taxDeclarationsService.chooseRegime(self(e1), { taxYearFrom: current, regime: 'OLD' })).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    // HR opens the period: chosen, and changed again inside it
+    await taxDeclarationsService.saveYearSetting(admin, period(yearEnd, 10))
+    expect(await taxDeclarationsService.chooseRegime(self(e1), { taxYearFrom: current, regime: 'OLD' })).toMatchObject({ regime: 'OLD', choice: { open: true, asJoiner: false } })
+    expect(await taxDeclarationsService.chooseRegime(self(e1), { taxYearFrom: current, regime: 'NEW' })).toMatchObject({ regime: 'NEW', regimeChoice: { byEmployee: true } })
+    await expect(taxDeclarationsService.chooseRegime(self(e1), { taxYearFrom: lastYear, regime: 'OLD' })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+
+    // HR, with a reason: Payroll Edit over the employee's whole company, never their own
+    const set = { employeeCode: e1Code, taxYearFrom: current, regime: 'OLD' as const, note: 'Paper form, made up' }
+    await expect(taxDeclarationsService.setRegime(payroll(b), set)).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    await expect(taxDeclarationsService.setRegime(payroll(a, 'READ'), set)).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await expect(taxDeclarationsService.setRegime(payroll(a, 'WRITE', e1), set)).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    expect(await taxDeclarationsService.setRegime(payroll(a), set)).toMatchObject({ regime: 'OLD', regimeChoice: { byEmployee: false, note: 'Paper form, made up' } })
+    expect((await taxDeclarationsService.mine(self(e1), {})).regime).toBe('OLD')
+
+    // never a choice that would only hold the pay: the old regime is refused while its figures of the tax year are missing
+    // (the next tax year has no old-regime slabs yet) - for the employee's view and for HR
+    expect(await taxDeclarationsService.mine(self(e1), { taxYearFrom: nextYear })).toMatchObject({ canDeclare: true, ready: { oldRegime: false } })
+    await expect(taxDeclarationsService.setRegime(payroll(a), { ...set, taxYearFrom: nextYear })).rejects.toThrow('the old-regime slabs')
+    expect(await prisma.taxRegimeChoice.findUnique({ where: { employeeId_taxYearFrom: { employeeId: e1, taxYearFrom: nextYear } } })).toBeNull()
+    expect(await taxDeclarationsService.setRegime(payroll(a), { ...set, taxYearFrom: nextYear, regime: 'NEW' })).toMatchObject({ regime: 'NEW' })
+
+    // HR may still correct the tax year just ended (its March pay is worked out in April) - the employee not, and nothing older
+    expect(await taxDeclarationsService.setRegime(payroll(a), { ...set, taxYearFrom: lastYear, regime: 'NEW' })).toMatchObject({ regime: 'NEW', canDeclare: false, canEdit: true })
+    await expect(taxDeclarationsService.setRegime(payroll(a), { ...set, taxYearFrom: day(current.getUTCFullYear() - 2, 4), regime: 'NEW' })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+  })
+
+  it("an employee declares claims and rent; the landlord's PAN is kept secret; only the lines that changed are written", async () => {
+    const rent = (toMonth: Date, monthlyRent: number) => ({ fromMonth: current, toMonth, monthlyRent, inListedCity: false, ...landlord })
+    const claims = [
+      { headId: investments, description: 'LIC premium', amount: 40000 },
+      { headId: investments, description: 'PPF', amount: 60000 },
+    ]
+    // rent is not declared while the rule's figures are missing - it would only hold the pay (claims alone are fine)
+    const over = { parameter: 'TAX_RENT_OVER_SALARY_PERCENT' as const, effectiveFrom: current }
+    await prisma.statutoryRate.delete({ where: { parameter_effectiveFrom: over } })
+    try {
+      expect((await taxDeclarationsService.mine(self(e2), {})).ready).toEqual({ oldRegime: true, rent: false })
+      await expect(taxDeclarationsService.saveMine(self(e1), { taxYearFrom: current, claims, rents: [rent(monthOf(5), 8000)] })).rejects.toThrow('house-rent figures')
+      await expect(taxDeclarationsService.save(payroll(a), { employeeCode: e1Code, taxYearFrom: current, claims: [], rents: [rent(monthOf(5), 8000)] })).rejects.toThrow('the share of salary the rent must be above')
+    } finally {
+      await prisma.statutoryRate.create({ data: { ...over, value: 10, reference: 'made up for tests', ...by } })
+    }
+    expect(await prisma.taxRentClaim.count({ where: { employeeId: e1 } })).toBe(0)
+
+    // six months at 8,000: 48,000 a year, below the PAN limit
+    const first = await taxDeclarationsService.saveMine(self(e1), { taxYearFrom: current, claims, rents: [rent(monthOf(5), 8000)] })
+    expect(first.claims.map((c) => [c.description, c.amount])).toEqual([['LIC premium', 40000], ['PPF', 60000]])
+    expect(first.rents).toMatchObject([{ monthlyRent: 8000, landlordPanLast4: null }])
+    expect(first).toMatchObject({ landlordPanAbove: 100000, canDeclare: true })
+    expect(first.heads.map((h) => h.id)).toEqual(expect.arrayContaining([investments, payrollOnly]))
+    const kept = first.claims.map((c) => ({ id: c.id, headId: c.headId, description: c.description, amount: c.amount }))
+
+    // the whole year at 12,000 = 1,44,000: the landlord's PAN is needed
+    const yearly = { id: first.rents[0]!.id, ...rent(monthOf(11), 12000) }
+    await expect(taxDeclarationsService.saveMine(self(e1), { taxYearFrom: current, claims: kept, rents: [yearly] })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    const withPan = await taxDeclarationsService.saveMine(self(e1), { taxYearFrom: current, claims: kept, rents: [{ ...yearly, landlordPan: 'ABCDE1234F' }] })
+    expect(withPan.rents).toMatchObject([{ id: yearly.id, monthlyRent: 12000, landlordPanLast4: '234F' }])
+    expect(JSON.stringify(withPan)).not.toContain('ABCDE1234F')
+    const stored = await prisma.taxRentClaim.findUniqueOrThrow({ where: { id: yearly.id }, select: { landlordPanEncrypted: true } })
+    expect(stored.landlordPanEncrypted).toBeTruthy()
+    expect(stored.landlordPanEncrypted).not.toContain('ABCDE1234F')
+
+    // saved again: the PAN left out stays; one line changed, one removed - the untouched rent row is not written again
+    const before = await prisma.taxRentClaim.findUniqueOrThrow({ where: { id: yearly.id }, select: { updatedAt: true } })
+    const again = await taxDeclarationsService.saveMine(self(e1), { taxYearFrom: current, claims: [{ ...kept[0]!, amount: 45000 }], rents: [yearly] })
+    expect(again.claims).toEqual([{ id: kept[0]!.id, headId: investments, description: 'LIC premium', amount: 45000 }])
+    expect(again.rents).toMatchObject([{ landlordPanLast4: '234F' }])
+    expect((await prisma.taxRentClaim.findUniqueOrThrow({ where: { id: yearly.id }, select: { updatedAt: true } })).updatedAt).toEqual(before.updatedAt)
+    // removing the PAN while the rent is above the limit is refused
+    await expect(taxDeclarationsService.saveMine(self(e1), { taxYearFrom: current, claims: again.claims, rents: [{ ...yearly, landlordPan: null }] })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+
+    // what cannot be declared
+    const mine = { taxYearFrom: current, claims: again.claims, rents: [yearly] }
+    await expect(taxDeclarationsService.saveMine(self(e1), { ...mine, claims: [{ headId: payrollOnly, description: 'Typed', amount: 100 }] })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    await expect(taxDeclarationsService.saveMine(self(e1), { ...mine, rents: [yearly, rent(monthOf(3), 5000)] })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    await expect(taxDeclarationsService.saveMine(self(e1), { ...mine, taxYearFrom: lastYear, rents: [] })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    // a line of someone else's declaration is never touched
+    await expect(taxDeclarationsService.saveMine(self(e2), { taxYearFrom: current, claims: again.claims, rents: [] })).rejects.toMatchObject({ code: 'CONFLICT' })
+    expect((await taxDeclarationsService.mine(self(e1), {})).claims).toEqual(again.claims)
+    expect((await taxDeclarationsService.mine(self(e2), {})).claims).toEqual([])
+  })
+
+  it('HR with Payroll over the whole company sees and enters declarations; another company sees nothing; the sheet needs Salary View', async () => {
+    const view = await taxDeclarationsService.get(payroll(a), { employeeCode: e1Code, taxYearFrom: current })
+    expect(view).toMatchObject({ employee: { employeeCode: e1Code }, regime: 'OLD', canEdit: true, sheetHidden: false })
+    expect(view.claims).toMatchObject([{ description: 'LIC premium', amount: 45000 }])
+    expect(view.sheets).not.toBeNull()
+    // Payroll alone: the declaration, never the tax sheet (salary figures)
+    const alone = await taxDeclarationsService.get(payrollAlone(a), { employeeCode: e1Code, taxYearFrom: current })
+    expect(alone).toMatchObject({ sheets: null, sheetHidden: true, canEdit: false })
+    expect(alone.claims).toHaveLength(1)
+    await expect(taxDeclarationsService.get(payroll(b), { employeeCode: e1Code, taxYearFrom: current })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    // one's own, with a role active: read, never changed there
+    expect(await taxDeclarationsService.get(payroll(a, 'WRITE', e1), { employeeCode: e1Code, taxYearFrom: current })).toMatchObject({ canEdit: false })
+
+    const all = { companyId: a, taxYearFrom: current, page: 1, pageSize: 200 }
+    const listed = await taxDeclarationsService.list(payroll(a), all)
+    expect(listed.items.find((i) => i.employeeCode === e1Code)).toMatchObject({ regime: 'OLD', regimeChosen: true, claimLines: 1, claimed: 45000, rent: 144000, own: false })
+    expect(listed.items.find((i) => i.employeeCode === e2Code)).toMatchObject({ regime: 'NEW', regimeChosen: false, claimLines: 0, claimed: 0, rent: 0, changedAt: null })
+    expect(listed).toMatchObject({ canEdit: true, canChangeSetting: false, setting: { joinerChoiceDays: 10 } })
+    expect(listed.items.map((i) => i.employeeCode)).not.toContain(xCode)
+    expect((await taxDeclarationsService.list(payroll(a), { ...all, declared: true })).items.map((i) => i.employeeCode)).toEqual([e1Code])
+    expect((await taxDeclarationsService.list(payroll(a), { ...all, regime: 'OLD' })).items.map((i) => i.employeeCode).sort()).toEqual([e1Code, await codeOf(joiner)].sort())
+    expect((await taxDeclarationsService.list(payroll(a), { ...all, regime: 'NEW', search: e2Code })).items.map((i) => i.employeeCode)).toEqual([e2Code])
+    // another company's Payroll: not this company's list, and none of its people in their own
+    await expect(taxDeclarationsService.list(payroll(b), all)).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    const theirs = (await taxDeclarationsService.list(payroll(b), { ...all, companyId: b })).items.map((i) => i.employeeCode)
+    expect(theirs).toContain(xCode)
+    expect(theirs).not.toContain(e1Code)
+
+    // a paper form entered for an employee; never one's own, never another company's
+    const form = { employeeCode: e2Code, taxYearFrom: current, claims: [{ headId: investments, description: 'From the paper form', amount: 20000 }], rents: [] }
+    await expect(taxDeclarationsService.save(payroll(b), form)).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    await expect(taxDeclarationsService.save(payroll(a, 'READ'), form)).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await expect(taxDeclarationsService.save(payroll(a, 'WRITE', e2), form)).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    expect((await taxDeclarationsService.save(payroll(a), form)).claims).toMatchObject([{ description: 'From the paper form', amount: 20000 }])
+    expect((await taxDeclarationsService.mine(self(e2), {})).claims).toMatchObject([{ amount: 20000 }])
+    // ... also for the tax year just ended, which the employee can no longer change
+    expect(await taxDeclarationsService.save(payroll(a), { employeeCode: e2Code, taxYearFrom: lastYear, claims: [], rents: [] })).toMatchObject({ canEdit: true, canDeclare: false })
+    await expect(taxDeclarationsService.saveMine(self(e2), { taxYearFrom: lastYear, claims: [], rents: [] })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+
+    // the change history shows what was declared only with Payroll over the whole company - never to someone with Change
+    // history alone, or with Payroll for one plant; the landlord's PAN is a secret for everyone
+    const plantOfE1 = (await prisma.employee.findUniqueOrThrow({ where: { id: e1 }, select: { plantId: true } })).plantId
+    const history = async (access: Record<string, 'READ'>, rows = [row(a, null, null, 'READ')]) =>
+      (await changeHistoryService.listChangeHistory(userWith({ id: 0, employeeCode: 'AUDIT' }, [{ access: { CHANGE_HISTORY: 'READ', ...access }, rows }]), { employeeCode: e1Code, page: 1, pageSize: 200 })).items.filter((i) => i.model === 'TaxClaim' || i.model === 'TaxRentClaim' || i.model === 'TaxRegimeChoice')
+    const values = (items: Awaited<ReturnType<typeof history>>) => items.flatMap((i) => i.changes.flatMap((c) => [c.before, c.after])).filter((v) => v !== null)
+    const audit = await history({})
+    expect(audit.map((i) => i.model)).toEqual(expect.arrayContaining(['TaxClaim', 'TaxRentClaim', 'TaxRegimeChoice']))
+    expect(values(audit).every((v) => v === '(hidden)')).toBe(true)
+    expect(values(await history({ PAYROLL: 'READ' }, [row(a, plantOfE1, null, 'READ')])).every((v) => v === '(hidden)')).toBe(true)
+    const withPayroll = values(await history({ PAYROLL: 'READ' }))
+    expect(withPayroll).toEqual(expect.arrayContaining(['LIC premium', 'Made-up Landlord', '(secret)']))
+    expect(withPayroll).not.toContain('(hidden)')
+    expect(JSON.stringify(withPayroll)).not.toContain('ABCDE1234F')
+
+    // a head people declared under keeps its kind and its tax years, and is ended, not deleted
+    const head = { id: investments, name: 'Test investments', kind: 'AMOUNT' as const, yearlyLimit: 100000, payrollRole: 'PF_EMPLOYEE' as const, newRegimeToo: false, reference: 'made up for tests', help: null, fromTaxYear: current, toTaxYear: current }
+    await expect(statutoryService.saveClaimHead(admin, { ...head, kind: 'PAYROLL_ONLY' })).rejects.toMatchObject({ code: 'CONFLICT' })
+    await expect(statutoryService.saveClaimHead(admin, { ...head, fromTaxYear: lastYear, toTaxYear: lastYear })).rejects.toMatchObject({ code: 'CONFLICT' })
+    await expect(statutoryService.deleteClaimHead(admin, { id: investments })).rejects.toMatchObject({ code: 'CONFLICT' })
+    await statutoryService.saveClaimHead(admin, { ...head, help: 'Made-up help text' })
+  })
+
+  it('the pay run counts the regime and the declaration; the tax sheet uses the same calculator, an employee\'s only from released runs', async () => {
+    vi.spyOn(attendanceService, 'payrollLockOf').mockResolvedValue({ locked: true, lockedAt: day(2000, 1) })
+    await calculationService.compute(payroll(a), { runId: june, expectedComputedAt: null })
+    const payOf = async (employeeId: number) => {
+      const person = await prisma.payrollRunEmployee.findFirstOrThrow({ where: { payrollRunId: june, employeeId }, select: { id: true } })
+      return (await peopleService.getPerson(payroll(a), { runId: june, personId: person.id })).pay!
+    }
+    const tds = async (employeeId: number) => (await payOf(employeeId)).lines!.filter((l) => l.component.statutoryRole === 'INCOME_TAX').map((l) => [l.amount, l.base])
+    // p, old regime: 6 lakh - investments 72,000 (60,000 typed + the year's PF 12,000) - rent 1,80,000 (15,000 a month: half
+    // of the 30,000 Basic) - 30,000 standard = 3,18,000 -> 10% above 2 lakh = 11,800, + 4% cess = 12,272 over 10 months
+    expect(await tds(p)).toEqual([[1227, 318000]])
+    // q, new regime, nothing declared: 6 lakh - 50,000 = 5.5 lakh -> 55,000, capped at the 50,000 above the rebate limit,
+    // + 4% cess = 52,000 over 10 months
+    expect(await tds(q)).toEqual([[5200, 550000]])
+
+    // the employee's own sheet: the draft run is not counted - April is the next month to pay, twelve months left
+    const draft = await taxDeclarationsService.mine(self(p), { taxYearFrom: y2115 })
+    expect(draft).toMatchObject({ regime: 'OLD', canDeclare: false })
+    expect(draft.sheets!.OLD.sheet).toMatchObject({ regime: 'OLD', income: 600000, claimed: 252000, taxableIncome: 318000, yearTax: 12272, deducted: 0, monthsLeft: 12, monthly: 1023 })
+    expect(draft.sheets!.OLD.sheet!.months.map((m) => m.kind)).toEqual(['THIS', ...Array(11).fill('ESTIMATE')])
+    // both regimes side by side: in the new one the same declaration counts for nothing
+    expect(draft.sheets!.NEW.sheet).toMatchObject({ regime: 'NEW', claimed: 0, taxableIncome: 550000, yearTax: 52000 })
+
+    // approved but its payslips not released: HR's sheet counts June, the employee's not yet
+    await prisma.payrollRun.update({ where: { id: june }, data: { status: 'FINALISED', finalisedAt: new Date(), finalisedById: SYSTEM_ACTOR } })
+    const hr = await taxDeclarationsService.get(payroll(a), { employeeCode: await codeOf(p), taxYearFrom: y2115 })
+    expect(hr.sheets!.OLD.sheet!.months[2]).toMatchObject({ kind: 'PAID', taxable: 50000, tds: 1227 })
+    expect(hr.sheets!.OLD.sheet).toMatchObject({ deducted: 1227, monthsLeft: 11 })
+    expect((await taxDeclarationsService.mine(self(p), { taxYearFrom: y2115 })).sheets!.OLD.sheet!.months[2]).toMatchObject({ kind: 'ESTIMATE' })
+    // (released: marked on the run with its template, as "Release payslips" does)
+    const template = await letterTemplatesService.createTemplate({ kind: 'PAYSLIP', name: `Payslip ${Math.random().toString(36).slice(2, 8)}`, body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Made up' }] }] } }, SYSTEM_ACTOR)
+    await prisma.payrollRun.update({ where: { id: june }, data: { payslipTemplateId: template.id, payslipsReleasedAt: new Date(), payslipsReleasedById: SYSTEM_ACTOR } })
+    const released = (await taxDeclarationsService.mine(self(p), { taxYearFrom: y2115 })).sheets!.OLD.sheet!
+    expect(released.months[2]).toMatchObject({ kind: 'PAID', tds: 1227 })
+    expect(released).toMatchObject({ deducted: 1227, remaining: 11045, monthsLeft: 11 })
+    // Payroll without Salary View never gets the sheet; another company's Payroll nothing at all
+    expect(await taxDeclarationsService.get(payrollAlone(a), { employeeCode: await codeOf(p), taxYearFrom: y2115 })).toMatchObject({ sheets: null, sheetHidden: true })
+    await expect(taxDeclarationsService.get(payroll(b), { employeeCode: await codeOf(p), taxYearFrom: y2115 })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+  })
+})
