@@ -33,7 +33,8 @@ export function CanteenPage() {
   const filters = { from: fromDateInput(from) ?? todayDay(), to: fromDateInput(to) ?? todayDay(), companyId: company ? Number(company) : undefined, departmentId: department ? Number(department) : undefined, search: search || undefined, status, page }
   const setup = useQuery({ ...orpc.canteen.setup.queryOptions(), enabled: ready && can('CANTEEN') })
   const rows = useQuery({ ...orpc.canteen.list.queryOptions({ input: filters }), enabled: ready && can('CANTEEN') && valid })
-  function refresh() { setSelected([]); void qc.invalidateQueries({ queryKey: orpc.canteen.key() }); void qc.invalidateQueries({ queryKey: orpc.payroll.key() }) }
+  function refresh() { setSelected([]); void qc.invalidateQueries({ queryKey: orpc.canteen.key(), refetchType: 'none' }); void qc.refetchQueries({ queryKey: orpc.canteen.list.key(), type: 'active' }); void qc.refetchQueries({ queryKey: orpc.canteen.setup.key(), type: 'active' }); void qc.invalidateQueries({ queryKey: orpc.payroll.key() }) }
+  function importedPeriod(period?: { from: Date; to: Date }) { if (period) { setFrom(toDateInput(period.from)); setTo(toDateInput(period.to)); setCompany(''); setDepartment(''); setSearch(''); setStatus('ALL'); setPage(1) }; refresh() }
   function changed(fn: () => void) { fn(); setPage(1); setSelected([]) }
   const data = rows.data, summary = data?.summary
   const canConfigure = setup.data?.canConfigureGroup || setup.data?.companies.some(c => c.canConfigure)
@@ -68,10 +69,10 @@ export function CanteenPage() {
       {!data.items.length && <div className="py-10 text-center"><Coffee className="mx-auto mb-3 size-8 text-muted-foreground" /><p className="font-medium">No bookings in this view</p><p className="mt-1 text-sm text-muted-foreground">Import a canteen report or change the period and filters.</p></div>}
       <footer className="mt-2 flex items-center justify-between border-t pt-3 text-xs text-muted-foreground"><span>Page {page} of {Math.max(1, Math.ceil(data.total / 50))}</span><div className="flex gap-1"><Button aria-label="Previous page" variant="ghost" size="icon" disabled={page <= 1} onClick={() => { setPage(p => p - 1); setSelected([]) }}><ChevronLeft /></Button><Button aria-label="Next page" variant="ghost" size="icon" disabled={page * 50 >= data.total} onClick={() => { setPage(p => p + 1); setSelected([]) }}><ChevronRight /></Button></div></footer></section>
     </>}
-    {drawer === 'import' && <CanteenImportDrawer onClose={() => setDrawer(null)} onSaved={refresh} />}
+    {drawer === 'import' && <CanteenImportDrawer onClose={() => setDrawer(null)} onSaved={importedPeriod} />}
     {drawer === 'policy' && setup.data && <CanteenPolicyDrawer companyId={company ? Number(company) : undefined} setup={setup.data} onClose={() => setDrawer(null)} onSaved={refresh} />}
     {drawer === 'release' && <CanteenReleaseDrawer ids={selected} onClose={() => setDrawer(null)} onSaved={refresh} />}
-    {drawer === 'history' && <CanteenHistoryDrawer onClose={() => setDrawer(null)} />}
+    {drawer === 'history' && <CanteenHistoryDrawer onClose={() => setDrawer(null)} onViewPeriod={(period) => { importedPeriod(period); setDrawer(null) }} />}
     {booking && <CanteenBookingDrawer booking={booking} onClose={() => setBooking(null)} onSaved={refresh} />}
   </div>
 }

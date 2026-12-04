@@ -11,9 +11,9 @@ import type { Account } from './labels'
 
 // Give an employee a login, or reset someone's password. Either way the backend makes a temporary password that
 // is shown HERE ONCE - hand it over safely; the employee must change it at the next sign-in.
-export function LoginDialog({ reset, onClose }: { reset: Account | null; onClose: () => void }) {
+export function LoginDialog({ reset, onClose, initialEmployeeCode = '' }: { reset: Account | null; onClose: () => void; initialEmployeeCode?: string }) {
   const queryClient = useQueryClient()
-  const [employeeCode, setEmployeeCode] = useState('')
+  const [employeeCode, setEmployeeCode] = useState(initialEmployeeCode)
   const [copied, setCopied] = useState(false)
   const done = () => void queryClient.invalidateQueries({ queryKey: orpc.accounts.key() })
   const create = useMutation(orpc.accounts.create.mutationOptions({ onSuccess: done }))
@@ -21,7 +21,7 @@ export function LoginDialog({ reset, onClose }: { reset: Account | null; onClose
   const mutation = reset ? resetPassword : create
   const result = mutation.data
   // a typed employee code not yet given a login
-  const dirty = !result && !reset && !!employeeCode.trim()
+  const dirty = !result && !reset && employeeCode !== initialEmployeeCode
 
   return (
     <FormDrawer

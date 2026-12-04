@@ -2,7 +2,7 @@ import { ExportButton } from '@/components/ExportButton'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Ellipsis, KeyRound, LockOpen, LogOut, Plus, Power, PowerOff, Search, UserCog, UserPlus } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { useBlocker } from 'react-router'
+import { useBlocker, useSearchParams } from 'react-router'
 import { FormError } from '@/components/FormError'
 import { SharedListNote } from '@/components/SharedListNote'
 import { Pill } from '@/components/Pill'
@@ -30,6 +30,7 @@ import { RoleDialog } from './components/RoleDialog'
 // Roles & access: the super admin (or anyone with Edit on "Roles & access") creates roles, chooses View / Edit per
 // area, and gives roles to employees. Nothing about access is fixed in code except the list of areas.
 export function RolesPage() {
+  const [params, setParams] = useSearchParams()
   const { can, coversGroup, me } = useAccess()
   // giving logins and roles to people: Edit (each person checked by the backend)
   const canChange = can('ACCESS', 'WRITE')
@@ -37,10 +38,10 @@ export function RolesPage() {
   const canChangeRoles = coversGroup('ACCESS')
   const roles = useQuery(orpc.accounts.roles.list.queryOptions())
   const accounts = useQuery(orpc.accounts.list.queryOptions())
-  const [tab, setTab] = useState('roles')
+  const [tab, setTab] = useState(() => params.get('tab') === 'people' ? 'people' : 'roles')
   const [editingRole, setEditingRole] = useState<Role | 'new' | null>(null)
   const [editingAccount, setEditingAccount] = useState<Account | null>(null)
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(() => params.get('newLogin') ?? '')
   const [securityDirty, setSecurityDirty] = useState(false)
   const blocker = useBlocker(securityDirty)
   useEffect(() => {
@@ -50,7 +51,7 @@ export function RolesPage() {
     return () => window.removeEventListener('beforeunload', warn)
   }, [securityDirty])
   // "give a login" (null) or "reset password" (an account)
-  const [loginDialog, setLoginDialog] = useState<{ reset: Account | null } | null>(null)
+  const [loginDialog, setLoginDialog] = useState<{ reset: Account | null } | null>(() => canChange && params.get('newLogin') ? { reset: null } : null)
   const queryClient = useQueryClient()
   const refresh = () => void queryClient.invalidateQueries({ queryKey: orpc.accounts.key() })
   const unlock = useMutation(orpc.accounts.unlock.mutationOptions({ onSuccess: refresh }))
@@ -284,7 +285,7 @@ export function RolesPage() {
       {editingAccount && (
         <PersonRolesDialog account={editingAccount} roles={roleList} areas={areas} onClose={() => setEditingAccount(null)} />
       )}
-      {loginDialog && <LoginDialog reset={loginDialog.reset} onClose={() => setLoginDialog(null)} />}
+      {loginDialog && <LoginDialog reset={loginDialog.reset} initialEmployeeCode={params.get('newLogin') ?? undefined} onClose={() => { setLoginDialog(null); setParams(previous => { const next = new URLSearchParams(previous); next.delete('newLogin'); return next }, { replace: true }) }} />}
       {disabling && <DisableLoginDialog account={disabling} onClose={() => setDisabling(null)} />}
     </div>
   )

@@ -1,6 +1,7 @@
+import { AccessDenied } from '@/components/RouteGuards'
 import { useQuery } from '@tanstack/react-query'
 import { Search } from 'lucide-react'
-import { Navigate, useSearchParams } from 'react-router'
+import { useSearchParams } from 'react-router'
 import { PillTabsList, PillTabsTrigger } from '@/components/PillTabs'
 import { TaskCardsSkeleton } from '@/components/skeletons/joining-tasks/TaskCardsSkeleton'
 import { Input } from '@/components/ui/input'
@@ -31,7 +32,7 @@ export function JoiningTasksPage() {
     ...(can('JOINING_TASK_TYPES') ? [['list', 'Task types', undefined]] : []),
   ] as [string, string, number | undefined][]
   if (!ready) return <JoiningTasksLoading />
-  if (!tabs.length) return <Navigate to="/" replace />
+  if (!tabs.length) return <AccessDenied />
   const asked = params.get('tab')
   const tab = tabs.some(([value]) => value === asked) ? asked! : tabs[0]![0]
 

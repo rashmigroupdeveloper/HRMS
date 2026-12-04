@@ -1,10 +1,11 @@
 import { cn } from "cn"
 
-function Skeleton({ className, ...props }: React.ComponentProps<"div">) {
+// A placeholder can sit inside a paragraph or label. Keep phrasing markup, with the same block geometry as before.
+function Skeleton({ className, ...props }: React.ComponentProps<"span">) {
   return (
-    <div
+    <span
       data-slot="skeleton"
-      className={cn("animate-pulse rounded-md bg-muted", className)}
+      className={cn("block animate-pulse rounded-md bg-muted", className)}
       {...props}
     />
   )

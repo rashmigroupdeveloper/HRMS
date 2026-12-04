@@ -31,6 +31,7 @@ export function FormDrawer({
   onClose,
   closed = false,
   dirty = false,
+  busy = false,
   title,
   description,
   footer,
@@ -44,6 +45,8 @@ export function FormDrawer({
   closed?: boolean
   // the form has unsaved input - closing asks first
   dirty?: boolean
+  // An irreversible submit is in progress: closing must not imply it can be discarded.
+  busy?: boolean
   title: React.ReactNode
   description?: React.ReactNode
   // the buttons (use <DrawerCancel /> for Cancel), kept visible at the bottom
@@ -66,7 +69,9 @@ export function FormDrawer({
     return () => cancelAnimationFrame(frame)
   }, [])
   const [confirming, setConfirming] = useState(false)
-  const requestClose = () => (dirty ? setConfirming(true) : setOpen(false))
+  // Reset during render when this discard decision no longer applies; do not render a stale prompt for a frame.
+  if (confirming && (!dirty || closed || busy)) setConfirming(false)
+  const requestClose = () => { if (!busy && !closed) { if (dirty) setConfirming(true); else setOpen(false) } }
 
   return (
     <Sheet
@@ -94,14 +99,14 @@ export function FormDrawer({
             <SheetTitle className="text-2xl font-light tracking-tight">{title}</SheetTitle>
             {description && <SheetDescription className="mt-1">{description}</SheetDescription>}
           </div>
-          <SheetClose render={<Button variant="ghost" size="icon" />}>
+          <SheetClose disabled={busy} render={<Button variant="ghost" size="icon" disabled={busy} />}>
             <XIcon />
             <span className="sr-only">Close</span>
           </SheetClose>
         </div>
         {/* grows with the form and scrolls when the panel is full (min-h-0 lets it shrink inside the flex column) */}
         {children ? <div className={cn('min-h-0 flex-auto space-y-4 overflow-y-auto overscroll-contain px-6 pb-6', bodyClassName)}>{children}</div> : <div className="flex-auto" />}
-        {confirming ? (
+        {confirming && dirty && !closed && !busy ? (
           <div role="alertdialog" aria-label="Discard changes" className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t bg-gold-soft px-6 py-4">
             <p className="text-sm font-medium">Discard your changes?</p>
             <div className="flex gap-2">
@@ -120,7 +125,7 @@ export function FormDrawer({
             </div>
           </div>
         ) : (
-          footer && <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t bg-surface-2/60 px-6 py-4">{footer}</div>
+          footer && <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t bg-surface-2/60 px-6 py-4">{busy && <span role="status" className="mr-auto text-xs text-muted-foreground">Saving — please wait</span>}{footer}</div>
         )}
       </SheetContent>
     </Sheet>
@@ -128,6 +133,6 @@ export function FormDrawer({
 }
 
 // Cancel button for a drawer footer: closes the drawer the same way as X (slide-out, discard check)
-export function DrawerCancel({ children = 'Cancel' }: { children?: React.ReactNode }) {
-  return <SheetClose render={<Button variant="secondary" />}>{children}</SheetClose>
+export function DrawerCancel({ children = 'Cancel', disabled = false }: { children?: React.ReactNode; disabled?: boolean }) {
+  return <SheetClose disabled={disabled} render={<Button variant="secondary" disabled={disabled} />}>{children}</SheetClose>
 }

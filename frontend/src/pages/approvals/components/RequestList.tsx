@@ -1,10 +1,11 @@
-import { useIsFetching, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useIsFetching, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, ChevronRight, X } from 'lucide-react'
 import { useState } from 'react'
 import { ApprovalStatusPill } from '@/components/ApprovalTrail'
 import { Pill } from '@/components/Pill'
 import { ReasonDialog } from '@/components/ReasonDialog'
 import { Button } from '@/components/ui/button'
+import { RequestContextSkeleton } from '@/components/skeletons/approvals/RequestContextSkeleton'
 import { orpc } from '@/lib/orpc'
 import { cn, errorMessage, formatDate, initialsOf } from '@/lib/utils'
 import { type ApprovalRow, kindOf, type ListMode, refreshAfterDecision, ROW_GRID } from './request-kinds'
@@ -64,7 +65,7 @@ function RequestRow({ r, mode, onOpen, onDecided }: { r: ApprovalRow; mode: List
       </div>
 
       {/* what is asked */}
-      <p className="col-span-2 line-clamp-2 text-sm lg:col-span-1">{r.summary}</p>
+      <div className="col-span-2 min-w-0 text-sm lg:col-span-1"><p className="break-words">{r.summary}</p>{mode === 'decide' && <RequestContext r={r} onOpen={onOpen} />}</div>
 
       {/* where it stands */}
       <div className="col-span-2 min-w-0 text-sm lg:col-span-1">
@@ -101,6 +102,22 @@ function RequestRow({ r, mode, onOpen, onDecided }: { r: ApprovalRow; mode: List
       </div>
     </li>
   )
+}
+
+// Fetch sensitive request context only when the manager asks for it; existing approval readers enforce ownership.
+function RequestContext({ r, onOpen }: { r: ApprovalRow; onOpen: () => void }) {
+  const [open, setOpen] = useState(false)
+  const leave = useQuery({ ...orpc.leave.applications.forApproval.queryOptions({ input: { approvalRequestId: r.id } }), enabled: open && r.feature === 'LEAVE' })
+  const regularization = useQuery({ ...orpc.attendance.regularizations.forApproval.queryOptions({ input: { approvalRequestId: r.id } }), enabled: open && r.feature === 'REGULARIZATION' })
+  const shift = useQuery({ ...orpc.attendance.shiftChanges.forApproval.queryOptions({ input: { approvalRequestId: r.id } }), enabled: open && r.feature === 'SHIFT_CHANGE' })
+  const compOff = useQuery({ ...orpc.leave.compOff.forApproval.queryOptions({ input: { approvalRequestId: r.id } }), enabled: open && r.feature === 'COMP_OFF' })
+  const source = r.feature === 'LEAVE' ? leave : r.feature === 'REGULARIZATION' ? regularization : r.feature === 'SHIFT_CHANGE' ? shift : compOff
+  const reason = leave.data ? leave.data.isCancelRequest ? leave.data.cancelReason : leave.data.reason : regularization.data?.reason ?? shift.data?.reason ?? compOff.data?.reason
+  const supported = ['LEAVE', 'REGULARIZATION', 'SHIFT_CHANGE', 'COMP_OFF'].includes(r.feature)
+  return <div className="mt-1" onClick={event => event.stopPropagation()}>
+    <button type="button" className="min-h-9 text-xs underline underline-offset-4" aria-expanded={supported ? open : undefined} onClick={() => supported ? setOpen(value => !value) : onOpen()}>{open ? 'Hide reason' : 'Reason & request details'}</button>
+    {open && <div className="space-y-1 border-t pt-2"><p className="text-xs font-medium">Employee’s reason</p>{source.isPending ? <RequestContextSkeleton /> : source.error ? <p className="text-xs text-negative-ink">{errorMessage(source.error)}</p> : <p className="whitespace-pre-wrap break-words text-sm">{reason || 'No reason recorded'}</p>}<button type="button" className="min-h-9 text-xs underline underline-offset-4" onClick={onOpen}>Open full request and approval history</button></div>}
+  </div>
 }
 
 // "Decided by me": what the viewer did and when (with their reason for a rejection), and where the request stands now

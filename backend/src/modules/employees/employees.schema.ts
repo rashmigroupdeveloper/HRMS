@@ -656,7 +656,7 @@ export const directoryInput = z
   })
   .optional()
 
-// The org chart around one employee (default: oneself)
+// The whole group reporting chart; an optional employee opens their reporting path.
 export const orgChartInput = z.object({ employeeCode: employeeCodeSchema.optional() }).optional()
 
 // Organisation board (2026-11-28): no company = the companies or departments this role covers; a company = its departments

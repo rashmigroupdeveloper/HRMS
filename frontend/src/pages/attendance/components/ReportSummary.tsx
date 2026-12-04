@@ -53,9 +53,9 @@ export function ReportSummary({
 
   return (
     <section className="crextio-shell crextio-enter">
-      <div className="grid gap-3 lg:grid-cols-12">
+      <div className="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-12">
         {/* Left Dark Surface */}
-        <div className="crextio-dark-surface flex flex-col justify-between gap-4 p-5 lg:col-span-4">
+        <div className="crextio-dark-surface min-w-0 flex flex-col justify-between gap-4 p-5 lg:col-span-4">
           <div className="flex items-center justify-between gap-2">
             <span className="rounded-full bg-hero-foreground/10 px-2.5 py-1 text-[11px] font-medium text-hero-foreground">
               Stored day register

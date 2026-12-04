@@ -101,16 +101,13 @@ export function ApplyLeaveDialog({ balances, initialTypeId, initialDate, onClose
         {/* half days, when the type has them */}
         {type?.leaveType.allowHalfDay && (
           <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
-            <label className="flex items-center gap-2">
-              <Checkbox checked={fromSecondHalf} onCheckedChange={(v) => setFromSecondHalf(v === true)} />
-              {oneDay ? 'Second half only' : 'First day from the second half'}
-            </label>
-            {!(oneDay && fromSecondHalf) && (
-              <label className="flex items-center gap-2">
-                <Checkbox checked={toFirstHalf} onCheckedChange={(v) => setToFirstHalf(v === true)} />
-                {oneDay ? 'First half only' : 'Last day to the first half'}
-              </label>
-            )}
+            {oneDay ? <>
+              <label className="flex items-center gap-2"><Checkbox checked={toFirstHalf} onCheckedChange={v => { setToFirstHalf(v === true); if (v) setFromSecondHalf(false) }} />First half only</label>
+              <label className="flex items-center gap-2"><Checkbox checked={fromSecondHalf} onCheckedChange={v => { setFromSecondHalf(v === true); if (v) setToFirstHalf(false) }} />Second half only</label>
+            </> : <>
+              <label className="flex items-center gap-2"><Checkbox checked={fromSecondHalf} onCheckedChange={v => setFromSecondHalf(v === true)} />First day from the second half</label>
+              <label className="flex items-center gap-2"><Checkbox checked={toFirstHalf} onCheckedChange={v => setToFirstHalf(v === true)} />Last day to the first half</label>
+            </>}
           </div>
         )}
         {/* what it takes - counted by the backend */}

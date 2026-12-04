@@ -183,15 +183,15 @@ const EMERGENCY: FieldDef[] = [
 const hasSaved = (name: string) => (v: FormValues) => !!v[name]
 const expires = (v: FormValues) => ['PASSPORT', 'DRIVING_LICENCE'].includes(v.type ?? '')
 
-const identityFields = (masked: boolean): FieldDef[] => [
+const identityFields = (masked: boolean, pack?: JoiningPack): FieldDef[] => [
   { name: 'type', label: 'Document', type: 'select', required: true, options: toOptions(IDENTITY_TYPE) },
   // the candidate's page: a saved number may be left empty to keep it; a new document needs its number
   ...(masked
     ? ([
-        { name: 'number', label: 'New number (empty keeps the saved one)', placeholder: 'Aadhaar 12 digits · PAN ABCDE1234F', showIf: hasSaved('numberLast4') },
-        { name: 'number', label: 'Number', required: true, placeholder: 'Aadhaar 12 digits · PAN ABCDE1234F', showIf: (v) => !v.numberLast4 },
+        { name: 'number', label: 'New number (empty keeps the saved one)', placeholder: pack === 'OVERSEAS' ? 'Document number as printed on your passport or tax document' : 'Aadhaar 12 digits · PAN ABCDE1234F', showIf: hasSaved('numberLast4') },
+        { name: 'number', label: 'Number', required: true, placeholder: pack === 'OVERSEAS' ? 'Document number as printed on your passport or tax document' : 'Aadhaar 12 digits · PAN ABCDE1234F', showIf: (v) => !v.numberLast4 },
       ] satisfies FieldDef[])
-    : [{ name: 'number', label: 'Number', required: true, sensitive: true, placeholder: 'Aadhaar 12 digits · PAN ABCDE1234F' } satisfies FieldDef]),
+    : [{ name: 'number', label: 'Number', required: true, sensitive: true, placeholder: pack === 'OVERSEAS' ? 'Document number as printed on your passport or tax document' : 'Aadhaar 12 digits · PAN ABCDE1234F' } satisfies FieldDef]),
   ...(masked ? [{ name: 'numberLast4', label: 'Saved number ends with', disabled: true, showIf: hasSaved('numberLast4') } satisfies FieldDef] : []),
   { name: 'nameOnDocument', label: 'Name as on document' },
   // Aadhaar, PAN and a driving licence are Indian; a passport or a foreign tax id names its country
@@ -585,10 +585,10 @@ function sectionDefs(masked: boolean, forCandidate = false, pack?: JoiningPack, 
       group: 'Identity & pay',
       icon: IdCard,
       title: 'Identity documents',
-      description: masked ? 'Aadhaar, PAN, passport, driving licence.' : 'Aadhaar / PAN are checked against existing employees when saved.',
+      description: pack === 'OVERSEAS' ? 'Passport and any applicable tax or driving identifiers from your overseas joining pack. Ask HR which local identifiers apply.' : masked ? 'Aadhaar, PAN, passport, driving licence.' : 'Aadhaar / PAN are checked against existing employees when saved.',
       itemLabel: 'Document',
       max: 5,
-      fields: identityFields(masked),
+      fields: identityFields(masked, pack),
       titleField: 'type',
     },
     { key: 'bankAccount', kind: 'one', group: 'Identity & pay', icon: Landmark, title: 'Bank account', description: 'The account the salary is paid into.', fields: bankFields(masked) },

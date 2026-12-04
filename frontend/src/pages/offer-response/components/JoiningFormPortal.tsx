@@ -195,7 +195,7 @@ function SignIn({ token, codeEmail }: { token: string; codeEmail: string | null 
 
 function Form({ portal, token }: { portal: Portal; token: string }) {
   const queryClient = useQueryClient()
-  const steps = STEPS.filter((s) => !s.only || s.only.includes(portal.candidate.joiningType))
+  const steps = STEPS.filter((s) => !s.only || s.only.includes(portal.candidate.joiningType)).map(step => step.key === 'id' && portal.candidate.joiningType === 'OVERSEAS' ? { ...step, help: 'Your passport details and the bank account your salary is paid into. Complete only the identifiers requested for your overseas joining pack.' } : step)
   const [stepIndex, setStepIndex] = useState(0)
   const step = steps[stepIndex]!
   // a new step starts at the top of the page (on a phone the content is far below)
@@ -431,7 +431,7 @@ function DocumentsStep({ portal, onChange }: { portal: Portal; onChange: (p: Por
     <div className="space-y-4">
       <p className="flex items-start gap-2.5 rounded-2xl bg-card px-4 py-3 text-xs text-muted-foreground shadow-card">
         <FileText className="mt-px size-4 shrink-0" />
-        PDF, JPG or PNG, up to 5 MB each. Several files of one kind are fine (e.g. Aadhaar front and back). HR checks every document against the original on your
+        PDF, JPG or PNG, up to 5 MB each. Several files of one kind are fine ({portal.candidate.joiningType === 'OVERSEAS' ? 'e.g. passport identity and address pages' : 'e.g. Aadhaar front and back'}). HR checks every document against the original on your
         joining day.
       </p>
       <CandidateError error={upload.error ?? remove.error ?? viewError} />
@@ -518,7 +518,7 @@ function DocumentsStep({ portal, onChange }: { portal: Portal; onChange: (p: Por
         </section>
       ))}
       <p className="px-1 text-xs text-muted-foreground">
-        HR gives you the statutory forms (EPF, ESIC, gratuity) and the printed joining form to sign on paper on your joining day.
+        {portal.candidate.joiningType === 'OVERSEAS' ? 'HR will confirm which passport, tax and bank documents apply to your overseas posting and provide the joining form for signature.' : portal.candidate.joiningType === 'REGULAR' ? 'HR gives you the statutory forms (EPF, ESIC, gratuity) and the printed joining form to sign on paper on your joining day.' : 'HR provides the joining pack and any applicable forms to sign on your joining day.'}
       </p>
     </div>
   )

@@ -13,7 +13,7 @@ export function RunOverview({ run }: { run: Run }) {
   const icons = [Users, SlidersHorizontal, Flag, Users]
   const money = (value: number | null) => run.salaryHidden ? 'Hidden' : value === null ? '—' : formatMoney(value, 'INR')
   const done = [!!run.peopleRefreshedAt, !!run.computedAt && run.classificationsVerified && run.peopleHeld === 0 && run.peopleToWorkOutAgain === 0, run.status === 'FINALISED']
-  const notes = [run.peopleRefreshedAt ? `${run.people} ${run.people === 1 ? 'person' : 'people'} in this run` : 'Copy employee records first', !run.classificationsVerified ? 'Historical review needed' : !run.computedAt ? 'Ready after attendance is locked' : (run.peopleHeld ?? 0) + (run.peopleToWorkOutAgain ?? 0) > 0 ? 'Some pay needs attention' : 'Figures worked out', run.status === 'FINALISED' ? 'Final figures are kept' : run.status === 'IN_APPROVAL' ? 'With the approvers' : 'Review checks before sending']
+  const notes = [run.peopleRefreshedAt ? `${run.people} ${run.people === 1 ? 'person' : 'people'} in this run` : 'Copy employee records first', !run.classificationsVerified ? 'Historical review needed' : !run.computedAt ? run.kind === 'SETTLEMENT' ? 'Ready to calculate — review the leaver’s attendance' : run.attendanceLocked ? 'Ready to calculate' : 'Attendance administrator must lock this period' : (run.peopleHeld ?? 0) + (run.peopleToWorkOutAgain ?? 0) > 0 ? 'Some pay needs attention' : 'Figures worked out', run.status === 'FINALISED' ? 'Final figures are kept' : run.status === 'IN_APPROVAL' ? 'With the approvers' : 'Review checks before sending']
   const amounts = [run.earnedGross, run.deductions, run.employerContributions]
 
   return <div className="space-y-5">

@@ -12,16 +12,17 @@ export function MusterSkeleton({ days, rows = 8, label = 'Loading' }: { days: Da
         <thead className="bg-surface-2/80 text-muted-foreground">
           <tr>
             <th className="sticky left-0 z-10 min-w-36 bg-surface-2 px-3 py-2 text-left font-semibold text-foreground sm:min-w-48">Employee</th>
+            {MUSTER_TOTALS.map((h) => (
+              <th key={h} className="hidden sm:table-cell bg-surface-2/60 px-2 py-2 text-center font-semibold text-foreground">
+                {h}
+              </th>
+            ))}
             {days.map((d) => (
               <th key={d.toISOString()} className={cn('w-7 px-0.5 py-2 text-center font-medium tabular-nums', [0, 6].includes(d.getUTCDay()) && 'bg-surface-2/90')}>
                 {d.getUTCDate()}
               </th>
             ))}
-            {MUSTER_TOTALS.map((h) => (
-              <th key={h} className="bg-surface-2/60 px-2 py-2 text-center font-semibold text-foreground">
-                {h}
-              </th>
-            ))}
+
           </tr>
         </thead>
         <tbody className="divide-y divide-border/60">
@@ -35,17 +36,19 @@ export function MusterSkeleton({ days, rows = 8, label = 'Loading' }: { days: Da
                     <Skeleton className="h-2.5 w-20 rounded-full" />
                   </div>
                 </div>
+                <Skeleton className="mt-1 h-7 w-32 rounded sm:hidden" />
               </td>
+              {MUSTER_TOTALS.map((h) => (
+                <td key={h} className="hidden sm:table-cell px-2 text-center">
+                  <Skeleton className="mx-auto h-3 w-3 rounded-full" />
+                </td>
+              ))}
               {days.map((d) => (
                 <td key={d.toISOString()} className="px-0.5 py-1 text-center">
                   <Skeleton className="mx-auto h-5 w-6 rounded-md" />
                 </td>
               ))}
-              {MUSTER_TOTALS.map((h) => (
-                <td key={h} className="px-2 text-center">
-                  <Skeleton className="mx-auto h-3 w-3 rounded-full" />
-                </td>
-              ))}
+
             </tr>
           ))}
         </tbody>

@@ -127,7 +127,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 26 | `employees.export` | Employees: View | The directory (same filters) as an Excel file |
 | 27 | `employees.search` | Employees: View | People pickers: employees who have not left, by code or name, across the group |
 | 28 | `employees.directory` | Any logged-in employee | The company directory: everyone working now, every company, basic fields only |
-| 29 | `employees.orgChart` | Any logged-in employee | The org chart around one employee: managers up, direct reports |
+| 29 | `employees.orgChart` | Any logged-in employee | Group-wide primary reporting forest across companies, with optional employee focus |
 | 30 | `employees.create` | Employees: Edit | Add an employee directly, without onboarding (code from the company's series) |
 | 31 | `employees.update` | Employees: Edit | Edit (correct) an employee's core details: job, placement, managers, contact |
 | 32 | `employees.getByCode` | Own record; others: Employee · Directory & job: View (each part its own area) | One employee's profile (IDs / bank as last 4 digits) |
@@ -752,12 +752,21 @@ client, and completed actions retain their ordinary audit behavior.
 ### `employees.orgChart`
 - **HTTP:** `POST /api/rpc/employees/orgChart` · **Code:** `backend/src/modules/employees/`
 - **Access:** any logged-in employee (2026-11-21).
-- **Scope:** not limited by data access - the reporting tree of the company directory (basic fields only, as `employees.directory`).
-- **Input (optional):** `{ employeeCode? }` - default: the caller.
-- **Returns:** `{ person, managers: [...] (nearest first, up to 15 - a loop stops it), reports: [...] (who reports to them now, up
-  to 200, by name) }` - each as a directory item.
-- **What it does:** the People page's Org chart tab - walk up and down the reporting tree.
-- **Errors:** `400` · `404` unknown employee or one who has left.
+- **Scope:** not limited by role data access — the group reporting forest uses only the same basic fields shared by
+  `employees.directory`; never salary, personal contacts, IDs or documents. Full-profile access remains separately scoped.
+- **Input (optional):** `{ employeeCode? }` — opens that person's path; omitted = whole group (2026-12-04).
+- **Returns:** `{ focusCode: string | null, items: [...] }` — all current (non-EXITED) directory cards, each with
+  `parentCode: string | null`, `issue: REPORTING_LOOP | MANAGER_UNAVAILABLE | null`, `directReports` and `totalReports`.
+  `reportingManager` retains the saved manager; `parentCode` is the safe display connection. No 15-level or 200-report cap.
+- **What it does:** People → Org chart shows the group across legal companies, following saved primary reporting
+  managers regardless of designation. Company badges appear on every card. Compact connected branches expand in batches
+  of 30 direct reports with Show more; a focused descendant beyond the batch is included automatically. Search opens the
+  complete ancestor path. Company highlighting preserves other companies' connections. No functional-manager edges.
+  Top-level connected lines are ordered by reporting-line size then name, without inferring CEO/business-head authority.
+  Isolated employees without a manager are in No reporting manager (open when no connected lines exist).
+  Missing/exited managers are labelled; all members of a detected loop are detached and labelled for display only,
+  keeping every current person reachable. Reading the chart never repairs or changes employee relationships.
+- **Errors:** `400` invalid input · `404` requested employee unknown or exited.
 
 ### `employees.create`
 - **Sales classification update:** Sales reporting (2026-11-30): `salesClassification: SALES | NON_SALES` is required. HR must explicitly select; no default. Existing/imported historical records are not reclassified by migration.
@@ -1293,6 +1302,9 @@ client, and completed actions retain their ordinary audit behavior.
   The HOD-only scope takes precedence over view. Unknown fields are refused.
 - **Returns:** `{ level: 'COMPANY' | 'DEPARTMENT' | 'NONE', company: { id, code, name } | null, slices: [{ companyId, plantId, departmentId, code, name, place, headcount, active, onNotice, joined, left, employmentType, workforceCategory, joiningType, salesClassification, tenure, gender, ageBand, grade, designation }], totals, period: { from, to }, breakdowns: [{ key: 'gender' | 'ageBand' | 'tenure' | 'grade' | 'designation', label, values: [{ key, label }] }] }` of the same counts. Headcount and classifications count people working now only (active and on notice); `joined` / `left` count joining / leaving dates from the first of this month to today (India), whatever the status now, by current placement - the Joiners & leavers report's rule. A department row with no one working but a joiner or leaver this month is still listed. Every employment / workforce / joining / tenure / sales key is present, including zeros. `gender`: `{ MALE, FEMALE, TRANSGENDER, NONE }` or `null`; `ageBand`: `{ UNDER_25, A25_34, A35_44, A45_54, A55_PLUS, NONE }` or `null` (not shown, see Scope); `grade` / `designation`: counts by id, `NONE` = not recorded. `breakdowns` lists the extra groups with their labels: gender & age band (only when permitted), tenure bands, grades by seniority and designations biggest first, only those someone holds, then "Not recorded". The page can group a company's department rows by plant (added up in the browser, no extra call).
 - **What it does:** the organisation board (2026-11-28, demographics updated 2026-11-30). Payroll Admin and HR Head, and a Super Admin, see a company and open its departments. An HOD sees departments. A plant or department row never becomes a company total. Payroll partial rows are not stitched into a company.
+- **QA correction (2026-12-04):** unrestricted Employee directory View alone counts all covered employees and month
+  movements in both bases; no Payroll grant is required. The export and Master Control workforce reader share this
+  coverage. Scoped directory, whole-company Payroll, HOD-only and sensitive-breakdown rules remain as stated above.
 - **Errors:** `401`; `404` when `companyId` is outside the caller's access or does not exist; `400` for a bad id.
 
 ### `employees.exportOrganisationBoard`
@@ -2607,7 +2619,7 @@ site can be used by several companies.
 - **HTTP:** `POST /api/rpc/organization/companies/uploadLogo` · **Code:** `backend/src/modules/organization/companies/`
 - **Access:** Organization Edit.
 - **Scope:** Organization Edit covering the entire company, via `assertWholeSlice`; technical Master has no bypass.
-- **Input:** `id`, `expectedUpdatedAt` (company revision from list); `file` PNG/JPEG, nonempty and at most 512 KB, detected from bytes.
+- **Input:** `id`, `expectedUpdatedAt` (company revision from list); `file` PNG/JPEG, nonempty and at most 512 KB, detected from bytes and validated with the document-image checks (16 million pixels; PNG inflated scanlines at most 64 MiB).
 - **Returns:** updated public company metadata, including `hasLogo`, `updatedAt`; never its storage key.
 - **What it does:** stores and selects a new workspace logo using an optimistic revision check. Earlier assets are retained for recovery; default document headers use company identity; custom template headers override it.
 - **Errors:** `400` invalid input/image; `403` outside whole-company Edit; `404` unknown company; `409` stale revision.
@@ -3097,10 +3109,11 @@ the text it starts on the next page. Layout: `backend/src/core/pdf/letter-pdf.ts
 - **Scope:** shared templates need group-wide Letter templates Edit; company-bound templates need Edit for the whole company. Ownership is immutable after creation to keep concurrent document issuance in the original company.
 - **Input:** `{ kind: LetterKind, joiningType?: JoiningType, name: string (1-100, unique), body: letter document
   (not empty), imageIds?: { header?: number, footer?: number, signature?: number } }` - letterhead images picked from
-  the ones uploaded before (`letterTemplates.images`); each must be of its part.
+  the ones uploaded before (`letterTemplates.images`); each must be of its part and pass the retained-artwork
+  structure/pixel-stream checks before selection.
 - **Returns:** the template (shape of `get`), active.
 - **Errors:** `400` invalid input (an unknown node / mark, an empty letter), a field / block the letter kind does not
-  have ("Unknown fields in the letter: ..."), or a picked image of another part · `404 NOT_FOUND` unknown image ·
+  have ("Unknown fields in the letter: ..."), a picked image of another part, or damaged/unsupported picked artwork · `404 NOT_FOUND` unknown image ·
   `409 CONFLICT` name already used.
 
 - **Company ownership (2026-12-01):** optional nullable `companyId`; null is shared, omitted on update preserves the current owner. Changing ownership after creation returns `409`, even before use, so concurrent document issuance cannot race a reassignment; create a separate template instead.
@@ -3127,15 +3140,19 @@ the text it starts on the next page. Layout: `backend/src/core/pdf/letter-pdf.ts
 - **What it does:** the given (possibly unsaved) wording filled with example values, on the letterhead of template
   `id` when given - the template being edited - or, for a template not created yet, on the images picked for it
   (`imageIds`). Missing images are left out; a grey note stands in for the signature. Nothing is stored.
+  Selected artwork (including retained images and default company logos) is validated before PDF rendering; damaged
+  image data returns a recoverable error instead of entering the asynchronous PNG decoder.
 - **Errors:** `400` invalid input or an unknown field / block (as `create`) · `404 NOT_FOUND` unknown template or
-  image.
+  image · `400` damaged/unsupported document image (upload valid artwork again).
 
 ### `letterTemplates.uploadImage`
 - **HTTP:** `POST /api/rpc/letterTemplates/uploadImage` (multipart) · **Code:** `backend/src/modules/letter-templates/`
 - **Access:** Letter templates: Edit.
 - **Scope:** shared templates need group-wide Letter templates Edit; company-bound templates need Edit for the whole company. Ownership is immutable after creation to keep concurrent document issuance in the original company.
 - **Input:** `{ id: number, part: 'HEADER' | 'FOOTER' | 'SIGNATURE', file: File }` - PNG or JPG (checked from the
-  content), up to 2 MB.
+  content), up to 2 MB. Image structure is checked before storage; PNG compressed pixel streams and row filters
+  are validated. Maximum 16 million pixels; PNG inflated scanlines at most 64 MiB. Interlaced PNGs under five pixels
+  wide are unsupported by the renderer; re-export without interlacing.
 - **Returns:** the template (shape of `get`).
 - **What it does:** stores one image of the template's letterhead, cut from the printed letterhead: `HEADER` (top of
   every page - logo, registered office, CIN), `FOOTER` (bottom of every page - e.g. factory address), `SIGNATURE`
@@ -3144,7 +3161,7 @@ the text it starts on the next page. Layout: `backend/src/core/pdf/letter-pdf.ts
   Each upload is a new letterhead image (`letterTemplates.images`), stored as
   `letter-templates/<template id>-<name>/<part>/<date>_<random>.<ext>`. Offers can be sent with the template once all
   three are there.
-- **Errors:** `400` invalid input, empty / too big, or not PNG / JPG · `404 NOT_FOUND` unknown template.
+- **Errors:** `400` invalid input, empty / too big, not PNG / JPG, or damaged/unsupported image data · `404 NOT_FOUND` unknown template.
 
 ### `letterTemplates.setImage`
 - **HTTP:** `POST /api/rpc/letterTemplates/setImage` · **Code:** `backend/src/modules/letter-templates/`
@@ -3153,8 +3170,9 @@ the text it starts on the next page. Layout: `backend/src/core/pdf/letter-pdf.ts
 - **Input:** `{ id: number, part: 'HEADER' | 'FOOTER' | 'SIGNATURE', imageId: number }`
 - **Returns:** the template (shape of `get`).
 - **What it does:** uses a letterhead image uploaded before (for this or another template) as the template's image of
-  that part. One image can serve several templates; the image it replaces is kept.
-- **Errors:** `400` invalid input, or the image is of another part · `404 NOT_FOUND` unknown template or image.
+  that part. One image can serve several templates; the image it replaces is kept. Retained artwork is validated
+  before selection; damaged images must be uploaded again.
+- **Errors:** `400` invalid input, wrong image part, or damaged/unsupported image data · `404 NOT_FOUND` unknown template or image.
 
 - **Revert/remove (2026-12-01):** `imageId` accepts null to clear the selected part without deleting its retained asset. Clearing HEADER restores company default branding. The same owner-company/shared edit gates apply.
 
@@ -3463,6 +3481,12 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Input:** `{ year, month }`
 - **Returns:** `{ employee {employeeCode, name, department, designation, company}, year, month, from, to, locked, days: [`{ date, employed, status, firstHalf, secondHalf, autoStatus, planned (WORK | WEEKLY_OFF | HOLIDAY), holiday, rostered, halfDay, holidayHalf (FIRST | SECOND | null - a half-day holiday's half off, 2026-11-24), policy {id, name, graceMinutes}, note, shift {id, code, name}, inAt, outAt ("09:04", the work location's clock), punchCount, workedMinutes, lateMinutes, earlyMinutes, correction, covers }`], totals { present, halfDay, absent, missedPunch, leave, onDuty, weeklyOff, holiday, late, workedMinutes } }` - `year` / `month` an **attendance month** from the settings' start day (RML: 26 - "November" = 26 Oct - 25 Nov, 2026-11-22) with its `from` / `to` days and whether it is `locked`; each day has two halves (2026-11-22): `firstHalf` / `secondHalf` each PRESENT | ABSENT | MISSED_PUNCH | WEEKLY_OFF | HOLIDAY | LEAVE | ON_DUTY (2026-11-22), `status` the day overall (both the same = that; present + absent = HALF_DAY; present / absent beside an off half = that; on duty counts as worked; leave + worked = HALF_DAY, leave + absent = ABSENT, leave beside an off half = LEAVE); `covers` (2026-11-22) `[{ half: FIRST | SECOND, status: LEAVE | PRESENT | ON_DUTY | HOLIDAY, code (CL, OD, P), label }]` - the approved leave (leave module; HOLIDAY: an on-application holiday taken - a leave type "only on its holiday dates", 2026-11-24) and missed-punch / on-duty requests on the day's working halves, also for days to come (a weekly off / holiday is never covered; HR's correction wins over them, they win over the punches); `halfDay` the day works only the first half (a half-day weekday, e.g. Saturday); `policy` the attendance policy the day is judged by; `note` why a policy rule made a half absent (e.g. "3rd late this month - first half absent", "In 2h 30m late - first half absent"); the totals count in halves (a Saturday present + off = 0.5 + 0.5), `halfDay` = days with one half present and one absent; `correction` `{ firstHalf, secondHalf (null = follows the punches), reason, at, by }` or null; a day not worked out yet (a future day, today before the first punch) has `status: null` and shows what is planned.
 - **What it does:** the employee's month calendar.
+- **Half-day metrics (2026-12-04):** on open days, approved first-half coverage moves the lateness reference to the
+  shift's half split; second-half coverage moves the early-departure reference there. The policy grace still applies;
+  both halves covered report zero. Covered halves do not acquire misleading very-late/very-early absence notes.
+  This shared computation feeds month, board, muster, detail/exception reports and their exports, inside each API's
+  existing own/team/HOD/Attendance scope. Leave and pay status precedence is preserved. Locked stored days are never
+  rewritten automatically; historical corrections require the existing authorised reopening workflow.
 - **Errors:** `400`.
 
 ### `attendance.days.employeeMonth`
@@ -5358,6 +5382,7 @@ company transfer. The register can be downloaded before the run is final, marked
 - **Scope:** run found with whole-company Payroll scope (NOT_FOUND outside); Salary View covering the whole company
   (FORBIDDEN otherwise); the person must be in the run with pay worked out.
 - **Input:** `{ runId, personId (their id in the run), templateId }`, positive ints; strict.
+- **Employer identity:** company name/logo/address come from the legal payroll-run company; a cost centre or OUMIS in another company never replaces the payslip employer.
 - **Returns:** a PDF file `Payslip <Mon yyyy> <code> (preview).pdf` - nothing is stored.
 - **Does:** the payslip as it would be made with this active payslip template, from the run's own copy and lines, the
   days, the employee's records (designation on the period's last day, salary account and PAN in full, UAN, PF / ESIC
@@ -7065,3 +7090,9 @@ Resignation/separation approval, clearance and post-clearance HR closure are dis
 - **Returns:** voided:true.
 - **What it does:** Refuses a stale charge id. Preserves prior revision/reason/actor; releases its reservation. A linked run must remain DRAFT, with computed person lines and acknowledgements invalidated atomically. Sent/finalized sources cannot be voided.
 - **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST invalid source/input; CONFLICT stale or ineligible evidence.
+
+
+Document image safety (2026-12-03): all new PDFs produced by the shared letter renderer (template previews,
+offers/LOIs, employee letters/probation and payslips) validate header/footer/signature, default-logo and image-block
+bytes before rendering. Damaged/unsupported image data raises BAD_REQUEST through the letter-template service;
+stored PDF downloads remain unchanged. Scope/access checks and document ownership remain with their existing APIs.

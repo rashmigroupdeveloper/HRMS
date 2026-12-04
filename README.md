@@ -74,8 +74,8 @@ HRMS_NEW/
 │     │  ├─ crypto/encryption.ts encrypts Aadhaar / PAN / passport / bank numbers (key: DATA_ENCRYPTION_KEY)
 │     │  ├─ storage/            uploaded files on disk under STORAGE_DIR (later: cloud storage)
 │     │  ├─ mail/               sending e-mail (SMTP); without SMTP_HOST, e-mails are saved to STORAGE_DIR/outbox/;
-│     │  │                      retry.ts: a refused e-mail is kept (encrypted) and tried again by the worker
-│     │  ├─ pdf/                letters as A4 PDFs from the editor's rich-text document, with letterhead images (pdfmake); writing onto an existing PDF form (pdf-lib)
+│     │  │                      retry.ts: queued/refused e-mails use the same delivery path; saved-to-outbox and sent counts are distinct
+│     │  ├─ pdf/                letters as A4 PDFs from the editor's rich-text document, with validated letterhead images (pdfmake); writing onto an existing PDF form (pdf-lib)
 │     │  ├─ excel/              writing .xlsx sheets (exports, templates with dropdowns) and reading one back (imports) - exceljs
 │     │  ├─ audit/              the change history: records every create / change / delete automatically (Prisma hook), hash chain
 │     │  ├─ jobs/scheduler.ts   the background worker's scheduler: every N minutes / daily / weekly, one run at a time (lock), job_runs
@@ -190,6 +190,13 @@ has the same headline numbers as `/ess`, from the role's access. Who is in today
 cycle under that header (Attendance setup's start day; on leave includes on duty, and absent stays separate). Below it,
 one regular tile grid, most urgent first: decisions waiting, a month over and not locked, open joining tasks, a pay
 month without a run; what needs nothing gets a check in the calm line; the role's pages complete the last row.
+**Group organisation chart (2026-12-04):** People → Org chart opens the whole current group, following saved primary
+reporting managers across company boundaries. Every card shows its legal-company code. Any designation can report to
+any other; there is no assumed CEO → business head → manager sequence. Expand teams, search to open a person's path,
+or highlight a company while preserving cross-company managers. Functional managers are not drawn. Missing managers
+and reporting loops are labelled for HR review; no relationships are changed by viewing the chart. Basic directory
+visibility remains available to logged-in employees; full profiles retain separate access checks.
+
 **Organisation (revised 2026-11-30):** Payroll Admin and HR Head use their active role's existing permissions,
 not a role-name check. Whole-company Payroll View or Employee directory & job View gives company cards at `/manage`
 and Workforce (`/manage/organisation-dashboard`); opening a company shows departments. Partial directory scope stays
@@ -717,3 +724,34 @@ by the salary register and net pay. Free meals have no positive deduction. Paysl
 issuing/previewing a payroll payslip requires exactly one **Earnings and deductions** block and the **Net pay** field;
 existing downloaded PDFs are retained. The policy drawer loads the selected scope’s saved values and protects unsaved
 changes when switching company/department, with the payslip label shown beside the calculation example.
+
+
+Document artwork validation (2026-12-03): uploads and retained letterhead selection reject damaged/unsupported PNG or
+JPEG structure before selection. Company-logo uploads use the same check. PNG compressed scanlines and filters are
+checked before the asynchronous PDF decoder runs (16 million pixels; 64 MiB maximum inflated PNG data). Letter rendering
+rechecks retained header/footer/signature, company-logo and image-block bytes and returns a recoverable error for
+invalid artwork. Interlaced PNGs under five pixels wide must be re-exported without interlacing because the renderer
+cannot safely decode their empty passes. Existing stored PDFs and original artwork are retained.
+
+QA follow-through (2026-12-04): unrestricted Directory HR sees Workforce counts in both reporting bases without
+needing Payroll permission. Approved half-day leave shifts reported late/early minutes to the uncovered work half,
+with the existing grace; locked stored attendance stays frozen. Upcoming onboarding counts exclude overdue dates,
+completed hires have completed instructions, and overseas joining guidance follows its passport pack.
+
+Restricted pages explain the missing active-role permission. Payroll is in the main permitted navigation and the
+account menu says **Switch workspace**. Sign-in has a visible phone heading and the Home link is named for assistive
+technology. Imports prevent dismissal during commit and offer the imported canteen period; release does not refetch
+the expired review. Assets explain the category prerequisite. Settlement readiness follows its pre-lock calculation
+rule and has no regular-run Variance tab. Employee creation links to the separate login form; Home links straight to
+Payslips. Offer forms fold optional inputs; quick approvals can expand the reason before opening the full request.
+Attendance legends start open; muster totals and both period dates are available before scrolling daily columns.
+
+Feature routes load on demand, keeping unused editors/modules off the initial JavaScript bundle. Shared loading
+placeholders use valid phrasing markup with block geometry, including when placed inside text. Local verification,
+measured bundle sizes and remaining operational verification limits are in
+`docs/test-runs/2026-12-04-qa-follow-through.md`.
+
+Legal versus working allocation (confirmed 2026-12-04): cost centre/OUMIS can belong to another group company.
+Several working departments can use the same cost centre, with HR choosing each employee’s OUMIS post. Payroll,
+PF billing and payslip employer identity continue to use the legal company: legal RML + working RDL still prints
+RML on the payslip. The working allocation is not a company transfer and does not change the employee code.

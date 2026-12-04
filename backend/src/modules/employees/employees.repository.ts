@@ -1252,13 +1252,15 @@ export type OrganisationCountFilter = {
 }
 
 function organisationCoverage(filter: OrganisationCountFilter): Prisma.EmployeeWhereInput {
+  // Prisma can drop an empty object inside OR: an unrestricted active-role scope must stay unrestricted.
+  if (filter.scope.slices === 'ALL' || filter.payrollScope?.slices === 'ALL') return {}
   const posts = filter.postIds?.length ? { hodPostId: { in: filter.postIds } } : null
   if (filter.basis === 'LEGAL') {
     const roleWhere = filter.payrollScope ? { OR: [scopeWhere(filter.scope), scopeWhere(filter.payrollScope)] } : scopeWhere(filter.scope)
-    return !posts || filter.scope.slices === 'ALL' ? roleWhere : { OR: [roleWhere, posts] }
+    return !posts ? roleWhere : { OR: [roleWhere, posts] }
   }
   const roleWhere = filter.payrollScope ? { OR: [directoryScopeWhere(filter.scope), scopeWhere(filter.payrollScope)] } : directoryScopeWhere(filter.scope)
-  return !posts || filter.scope.slices === 'ALL' ? roleWhere : { OR: [roleWhere, posts] }
+  return !posts ? roleWhere : { OR: [roleWhere, posts] }
 }
 
 function organisationWhere(filter: OrganisationCountFilter, extra?: Prisma.EmployeeWhereInput): Prisma.EmployeeWhereInput {
@@ -1320,13 +1322,12 @@ export async function countOrganisationMovements(filter: OrganisationCountFilter
   return { joined, left }
 }
 
-// Who reports to this employee now, by name
-// data access: the org chart - basic fields of anyone working now (the user, 2026-11-21)
-export function listDirectReports(managerId: number, db: DbClient = prisma) {
+// data access: the group org chart shares the directory's basic work fields with every logged-in employee.
+// Read the whole reporting graph once: company boundaries and arbitrary page/depth limits must not split it.
+export function listOrganisationChart(db: DbClient = prisma) {
   return db.employee.findMany({
-    where: { reportingManagerId: managerId, status: { not: 'EXITED' } },
-    orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
-    take: 200,
+    where: { status: { not: 'EXITED' } },
+    orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }, { employeeCode: 'asc' }],
     select: colleagueSelect,
   })
 }

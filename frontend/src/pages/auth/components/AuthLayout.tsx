@@ -9,14 +9,14 @@ export function AuthLayout({ eyebrow, title, children }: { eyebrow: string; titl
         <BrandMark onDark />
         <div className="max-w-lg">
           <p className="text-sm font-medium text-hero-muted">People · onboarding · attendance</p>
-          <h1 className="mt-5 text-5xl leading-[1.12] font-light tracking-tight">
+          <p className="mt-5 text-5xl leading-[1.12] font-light tracking-tight">
             <span className="block">From offer letter</span>
             <span className="block">to first day,</span>
             <span className="relative mt-2 inline-block pb-1">
               in one place.
               <span aria-hidden className="absolute inset-x-0 -bottom-0.5 h-0.5 rounded-full bg-gold" />
             </span>
-          </h1>
+          </p>
           <p className="mt-6 max-w-md text-sm leading-relaxed text-hero-muted">
             Sign in with your employee code to see your profile and the pages your role gives you.
           </p>
@@ -33,7 +33,7 @@ export function AuthLayout({ eyebrow, title, children }: { eyebrow: string; titl
             <BrandMark />
           </div>
           <p className="text-xs font-medium text-muted-foreground">{eyebrow}</p>
-          <h2 className="mt-1 text-2xl font-semibold tracking-tight">{title}</h2>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight">{title}</h1>
           {children}
         </div>
       </main>

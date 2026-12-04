@@ -2,6 +2,7 @@ import { ExportButton } from '@/components/ExportButton'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Calendar, ChevronLeft, ChevronRight, Lock, Pencil, RotateCcw, Search, Sparkles, X } from 'lucide-react'
 import { useDeferredValue, useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { EmptyState } from '@/components/EmptyState'
 import { FormDrawer } from '@/components/FormDrawer'
 import { FormError } from '@/components/FormError'
@@ -55,11 +56,12 @@ const STATE_FILTER_META: Record<BoardStateFilter, { label: string; dot: string }
 }
 
 export function PeopleView({ scope, canEdit }: { scope: Scope; canEdit: boolean }) {
-  const [view, setView] = useState<'board' | 'muster'>('board')
+  const [params] = useSearchParams()
+  const [view, setView] = useState<'board' | 'muster'>(() => params.get('display') === 'muster' ? 'muster' : 'board')
   const [search, setSearch] = useState('')
   const deferredSearch = useDeferredValue(search)
   const [salesGroup, setSalesGroup] = useState<Filter['salesGroup']>(undefined)
-  const [companyId, setCompanyId] = useState<number | undefined>(undefined)
+  const [companyId, setCompanyId] = useState<number | undefined>(() => { const value = Number(params.get('company')); return Number.isSafeInteger(value) && value > 0 ? value : undefined })
   const [plantId, setPlantId] = useState<number | undefined>(undefined)
   const [departmentId, setDepartmentId] = useState<number | undefined>(undefined)
   const [stateFilter, setStateFilter] = useState<BoardStateFilter | undefined>(undefined)
@@ -67,7 +69,8 @@ export function PeopleView({ scope, canEdit }: { scope: Scope; canEdit: boolean 
   const [reach, setReach] = useState<Reach>('DIRECT')
   const [person, setPerson] = useState<string | null>(null)
   const [date, setDate] = useState(toDateInput(todayDay()))
-  const [ym, setYm] = useState(useAttendanceMonth())
+  const defaultMonth = useAttendanceMonth()
+  const [ym, setYm] = useState(() => { const year = Number(params.get('year')), month = Number(params.get('month')); return year >= 2000 && year <= 2200 && month >= 1 && month <= 12 ? { year, month } : defaultMonth })
 
   const filter: Filter = {
     scope: scope === 'TEAM' ? reach : scope,
@@ -695,7 +698,8 @@ function Muster({
   }
   if (muster.isPending || !muster.data) {
     return (
-      <section className="crextio-glass p-4 sm:p-5">
+      <section className="crextio-glass space-y-3 p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-semibold">Month muster</h2><p className="text-xs text-muted-foreground">{formatDate(range.from)} – {formatDate(range.to)} · Totals before daily columns; scroll dates horizontally.</p></div>
         <MusterSkeleton
           days={Array.from({ length: Math.round((range.to.getTime() - range.from.getTime()) / 86_400_000) + 1 }, (_, i) => new Date(range.from.getTime() + i * 86_400_000))}
           label="Loading the month muster"
@@ -719,7 +723,7 @@ function Muster({
             </Pill>
           )}
         </div>
-        <p className="text-xs text-muted-foreground">Select any employee to open their full month calendar</p>
+        <p className="text-xs text-muted-foreground">{formatDate(range.from)} – {formatDate(range.to)} · Totals before daily columns; scroll dates horizontally.</p>
       </div>
 
       {data.rows.length === 0 ? (
@@ -730,6 +734,11 @@ function Muster({
             <thead className="bg-surface-2/80 text-muted-foreground">
               <tr>
                 <th className="sticky left-0 z-10 min-w-36 bg-surface-2 px-3 py-2 text-left font-semibold text-foreground sm:min-w-48">Employee</th>
+                {MUSTER_TOTALS.map((h) => (
+                  <th key={h} className="hidden sm:table-cell bg-surface-2/60 px-2 py-2 text-center font-semibold text-foreground">
+                    {h}
+                  </th>
+                ))}
                 {data.days.map((d) => {
                   const isToday = toDateInput(d) === todayStr
                   const isWeekend = [0, 6].includes(d.getUTCDay())
@@ -746,11 +755,7 @@ function Muster({
                     </th>
                   )
                 })}
-                {MUSTER_TOTALS.map((h) => (
-                  <th key={h} className="bg-surface-2/60 px-2 py-2 text-center font-semibold text-foreground">
-                    {h}
-                  </th>
-                ))}
+
               </tr>
             </thead>
             <tbody className="divide-y divide-border/60">
@@ -769,7 +774,15 @@ function Muster({
                         </span>
                       </span>
                     </button>
+                    <span className="mt-1 block max-w-40 whitespace-normal text-xs tabular-nums sm:hidden">P {r.totals.present} · HD {r.totals.halfDay} · A {r.totals.absent} · MP {r.totals.missedPunch} · L {r.totals.leave} · OD {r.totals.onDuty} · Late {r.totals.late}</span>
                   </td>
+                  <td className="hidden sm:table-cell px-2 text-center font-medium tabular-nums">{r.totals.present}</td>
+                  <td className="hidden sm:table-cell px-2 text-center tabular-nums">{r.totals.halfDay}</td>
+                  <td className={cn('hidden sm:table-cell px-2 text-center tabular-nums', r.totals.absent > 0 && 'font-semibold text-negative-ink')}>{r.totals.absent}</td>
+                  <td className={cn('hidden sm:table-cell px-2 text-center tabular-nums', r.totals.missedPunch > 0 && 'font-semibold text-warning-ink')}>{r.totals.missedPunch}</td>
+                  <td className="hidden sm:table-cell px-2 text-center tabular-nums">{r.totals.leave}</td>
+                  <td className="hidden sm:table-cell px-2 text-center tabular-nums">{r.totals.onDuty}</td>
+                  <td className={cn('hidden sm:table-cell px-2 text-center tabular-nums', r.totals.late > 0 && 'font-semibold text-warning-ink')}>{r.totals.late}</td>
                   {r.cells.map((c, i) => (
                     <td key={i} className="px-0.5 py-1 text-center">
                       {c.code ? (
@@ -795,13 +808,7 @@ function Muster({
                       ) : null}
                     </td>
                   ))}
-                  <td className="px-2 text-center font-medium tabular-nums">{r.totals.present}</td>
-                  <td className="px-2 text-center tabular-nums">{r.totals.halfDay}</td>
-                  <td className={cn('px-2 text-center tabular-nums', r.totals.absent > 0 && 'font-semibold text-negative-ink')}>{r.totals.absent}</td>
-                  <td className={cn('px-2 text-center tabular-nums', r.totals.missedPunch > 0 && 'font-semibold text-warning-ink')}>{r.totals.missedPunch}</td>
-                  <td className="px-2 text-center tabular-nums">{r.totals.leave}</td>
-                  <td className="px-2 text-center tabular-nums">{r.totals.onDuty}</td>
-                  <td className={cn('px-2 text-center tabular-nums', r.totals.late > 0 && 'font-semibold text-warning-ink')}>{r.totals.late}</td>
+
                 </tr>
               ))}
             </tbody>

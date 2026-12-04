@@ -1,4 +1,5 @@
-import { Navigate, useSearchParams } from 'react-router'
+import { AccessDenied } from '@/components/RouteGuards'
+import { useSearchParams } from 'react-router'
 import { ChangeListSkeleton } from '@/components/skeletons/pay-career/ChangeListSkeleton'
 import { PayOverviewSkeleton } from '@/components/skeletons/pay-career/PayOverviewSkeleton'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -43,7 +44,7 @@ export function PayCareerPage() {
   const view = sections.find((s) => s.key === asked)?.key ?? (!ready && (asked === 'raise' || asked === 'register') ? asked : (sections[0]?.key ?? 'mine'))
   // a new section starts without the other's filters
   const go = (key: string) => setParams(key === 'mine' ? {} : { view: key }, { replace: true })
-  if (portal === 'manage' && ready && !sections.length) return <Navigate to="/manage" replace />
+  if (portal === 'manage' && ready && !sections.length) return <AccessDenied />
 
   return (
     <div className="space-y-3">

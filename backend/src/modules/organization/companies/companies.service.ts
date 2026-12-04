@@ -1,5 +1,6 @@
 import { deleteFile, readStoredFile, saveFile } from '#core/storage/file-storage'
 import { detectFileType } from '#shared/utils/file-type'
+import { InvalidLetterImageError, validateLetterImage } from '#core/pdf/letter-images'
 import type { companyLogoInput, uploadCompanyLogoInput, removeCompanyLogoInput } from './companies.schema.js'
 import { assertGroupWide, assertWholeSlice } from '#core/auth/scope'
 import { assertAccess } from '#core/auth/access'
@@ -167,8 +168,10 @@ export async function uploadLogoFor(viewer: CurrentUser, input: z.infer<typeof u
   assertWholeSlice(viewer, 'ORGANIZATION', { companyId: input.id, plantId: null, departmentId: null }, 'Company branding')
   const company = await getCompanyRow(input.id)
   const bytes = new Uint8Array(await input.file.arrayBuffer())
-  const type = detectFileType(bytes)
-  if (type !== 'image/png' && type !== 'image/jpeg') throw new ORPCError('BAD_REQUEST', { message: 'Choose a PNG or JPEG image' })
+  const type = await validateLetterImage(bytes).catch((error: unknown) => {
+    if (error instanceof InvalidLetterImageError) throw new ORPCError('BAD_REQUEST', { message: error.message })
+    throw error
+  })
   const key = await saveFile({ area: 'companies', owner: [company.code], what: 'LOGO' }, type, bytes)
   try {
     const changed = await companiesRepository.updateLogo(input.id, input.expectedUpdatedAt, key, viewer.employeeId)

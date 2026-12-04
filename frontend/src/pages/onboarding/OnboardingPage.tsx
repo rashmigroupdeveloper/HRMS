@@ -47,7 +47,7 @@ export function OnboardingPage() {
   const shown = words
     ? inStage.filter((r) => [fullName(r), r.mobile, r.designation.name, r.offerNumber ?? ''].join(' ').toLowerCase().includes(words))
     : inStage
-  const [now] = useState(() => Date.now())
+  const [now] = useState(() => Date.parse(`${new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())}T00:00:00Z`))
   // null while the list loads (a bar where the number goes)
   const count = (fn: (r: CandidateRow) => boolean) => (candidates.data ? rows.filter(fn).length : null)
   const stageCounts = STAGES.map((s) => count((r) => s.statuses.includes(r.status)))
@@ -55,7 +55,8 @@ export function OnboardingPage() {
 
   const prejoining = (r: CandidateRow) => r.status === 'ACCEPTED'
   const actions = [
-    { label: 'Joining in 7 days', icon: CalendarClock, value: count((r) => prejoining(r) && r.proposedJoiningDate.getTime() - now <= 7 * DAY) },
+    { label: 'Joining in 7 days', icon: CalendarClock, value: count((r) => prejoining(r) && r.proposedJoiningDate.getTime() >= now && r.proposedJoiningDate.getTime() < now + 7 * DAY) },
+    { label: 'Joining overdue', icon: CalendarClock, value: count((r) => prejoining(r) && r.proposedJoiningDate.getTime() < now) },
     { label: 'Joining forms pending', icon: FileSignature, value: count((r) => prejoining(r) && !r.joiningFormSubmittedAt) },
     { label: 'Joining not confirmed', icon: PhoneCall, value: count((r) => prejoining(r) && !r.joiningConfirmedAt) },
   ]
@@ -119,7 +120,7 @@ export function OnboardingPage() {
         </div>
 
         {/* what needs action: big light numbers */}
-        <dl className="grid shrink-0 grid-cols-3 gap-4 sm:gap-8">
+        <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4 sm:gap-6">
           {actions.map(({ label, icon: Icon, value }) => (
             <div key={label} className="flex flex-col-reverse">
               <dt className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">

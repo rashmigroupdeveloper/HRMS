@@ -40,7 +40,7 @@ export const employeesRouter = {
     .handler(({ input }) => employeesService.searchPeople(input)),
   // The company directory (2026-11-21): any logged-in employee - everyone working now in every company, basic fields only.
   directory: authedProcedure.input(directoryInput).handler(({ input, context }) => employeesService.listDirectory(context.user, input)),
-  // The org chart around one employee (default: oneself): managers up, the employee, direct reports - basic fields only.
+  // The whole group reporting chart across companies; optional employee focus, basic directory fields only.
   orgChart: authedProcedure.input(orgChartInput).handler(({ input, context }) => employeesService.orgChart(context.user, input)),
   // Company cards, or one company's departments, for the active role; an HOD without that access gets their departments.
   organisationBoard: authedProcedure.input(organisationBoardInput).handler(({ input, context }) => employeesService.organisationBoard(context.user, input)),

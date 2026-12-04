@@ -127,7 +127,7 @@ const LEGEND: [string, string, string, string?][] = [
 // What the marks in the cells mean (also under the loading placeholder's calendar)
 export function MonthLegend() {
   return (
-    <details className="group text-xs text-muted-foreground">
+    <details open className="group text-xs text-muted-foreground">
       <summary className="min-h-9 cursor-pointer py-2 font-medium text-foreground focus-visible:rounded-md focus-visible:outline-2 focus-visible:outline-ring">Attendance key</summary>
       <ul className="flex flex-wrap gap-x-3 gap-y-2 pb-1">
       {LEGEND.map(([mark, label, cell, fill]) => (

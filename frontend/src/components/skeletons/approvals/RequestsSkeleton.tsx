@@ -29,6 +29,7 @@ export function RequestsSkeleton({ rows = 5, mode = 'decide', label = 'Loading' 
           </div>
           <div className="col-span-2 lg:col-span-1">
             <Skeleton className={cn('h-3.5 rounded-full', SUMMARY[i % SUMMARY.length])} />
+            {mode === 'decide' && <button type="button" disabled tabIndex={-1} className="mt-1 min-h-9 text-xs underline underline-offset-4">Reason &amp; request details</button>}
           </div>
           <div className="col-span-2 space-y-1 lg:col-span-1">
             {mode === 'held' ? (

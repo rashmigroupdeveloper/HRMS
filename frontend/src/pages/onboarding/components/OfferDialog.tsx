@@ -325,7 +325,9 @@ function OfferForm({ candidate, onDone, onCreated }: { candidate?: Candidate; on
   const goTo = (id: string) => {
     clicked.current = { id }
     setActive(id)
-    document.getElementById(`offer-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    const section = document.getElementById(`offer-${id}`)
+    if (section instanceof HTMLDetailsElement) section.open = true
+    section?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
   const currency = values.ctcCurrency || 'INR'
@@ -444,12 +446,13 @@ function OfferForm({ candidate, onDone, onCreated }: { candidate?: Candidate; on
         </p>
       )}
       {SECTIONS.map((section) => (
-        <section
+        <details
+          open={!['documents', 'after'].includes(section.id)}
           key={section.id}
           id={`offer-${section.id}`}
           className="scroll-mt-14 overflow-hidden rounded-2xl border border-border/70 bg-card shadow-card"
         >
-          <header className="flex items-center gap-3 border-b border-border/60 px-4 py-3">
+          <summary className="flex cursor-pointer list-none items-center gap-3 border-b border-border/60 px-4 py-3">
             <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-gold-soft">
               <section.icon className="size-4" />
             </span>
@@ -476,7 +479,7 @@ function OfferForm({ candidate, onDone, onCreated }: { candidate?: Candidate; on
                 </span>
               )
             )}
-          </header>
+          </summary>
           <div className="space-y-3 p-4">
             {section.id === 'documents' && (
               <div className="space-y-1.5">
@@ -496,7 +499,8 @@ function OfferForm({ candidate, onDone, onCreated }: { candidate?: Candidate; on
                 )}
               </div>
             )}
-            <FieldsGrid fields={section.fields.map(prepare)} values={values} onChange={set} />
+            <FieldsGrid fields={section.fields.map(prepare).filter(field => field.required || ['salutation', 'lastName', 'personalEmail', 'departmentId'].includes(field.name) || ['documents', 'after'].includes(section.id))} values={values} onChange={set} />
+            {!['documents', 'after'].includes(section.id) && <details className="text-sm"><summary className="min-h-9 cursor-pointer py-2 text-muted-foreground">More {section.short.toLowerCase()} options</summary><FieldsGrid fields={section.fields.map(prepare).filter(field => !field.required && !['salutation', 'lastName', 'personalEmail', 'departmentId'].includes(field.name))} values={values} onChange={set} /></details>}
             {section.id === 'pay' && ctc > 0 && (
               // what the letter will say: the fixed CTC, performance pay on top, and the Total CTC
               <dl className="grid grid-cols-3 overflow-hidden rounded-xl bg-hero text-hero-foreground">
@@ -535,7 +539,7 @@ function OfferForm({ candidate, onDone, onCreated }: { candidate?: Candidate; on
               </div>
             )}
           </div>
-        </section>
+        </details>
       ))}
       <FormError error={create.error ?? update.error} />
     </FormDrawer>

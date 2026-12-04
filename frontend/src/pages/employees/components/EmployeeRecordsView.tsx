@@ -546,7 +546,7 @@ export function EmployeeRecordsView() {
           onClose={() => setFiltersOpen(false)}
         />
       )}
-      {adding && <EmployeeDetailsDrawer onClose={() => setAdding(false)} onAdded={(code) => void navigate(`/manage/employees/${code}`)} />}
+      {adding && <EmployeeDetailsDrawer onClose={() => setAdding(false)} onAdded={(code) => void navigate(`/manage/employees/${code}?created=1`)} />}
       {importing && <ImportEmployeesDrawer onClose={() => setImporting(false)} />}
       {bulkOpen && ticked.size > 0 && <BulkMisDrawer people={[...ticked.values()]} onClose={() => setBulkOpen(false)} onDone={() => setTicked(new Map())} />}
     </div>

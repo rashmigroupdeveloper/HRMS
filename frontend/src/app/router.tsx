@@ -1,57 +1,12 @@
-import { CanteenPage } from '@/pages/canteen/CanteenPage'
-import { ExitFeedbackPage } from '@/pages/separations/ExitFeedbackPage'
-import { FormerEmployeePage } from '@/pages/separations/FormerEmployeePage'
-import { AssetsPage } from '@/pages/assets/AssetsPage'
-import { OwnAssetsPage } from '@/pages/assets/OwnAssetsPage'
-import { WorkBenefitsPage } from '@/pages/work-benefits/WorkBenefitsPage'
-import { LoansPage } from '@/pages/loans/LoansPage'
-import { MyLoansPage } from '@/pages/loans/MyLoansPage'
-import { ProbationReviewsPage } from '@/pages/probation-reviews/ProbationReviewsPage'
-import { ExitsPage } from '@/pages/separations/ExitsPage'
-import { MyResignationPage } from '@/pages/separations/MyResignationPage'
-import { MasterControlPage } from '@/pages/master-control/MasterControlPage'
-import { PayrollPage } from '@/pages/payroll/PayrollPage'
-import { PayrollRunPage } from '@/pages/payroll/PayrollRunPage'
-import { PaymentBatchPage } from '@/pages/payroll/PaymentBatchPage'
-import { PaymentsPage } from '@/pages/payroll/PaymentsPage'
-import { DepositMonthPage } from '@/pages/payroll/DepositMonthPage'
-import { PlantReportPage } from '@/pages/payroll/PlantReportPage'
-import { StatutoryDepositsPage } from '@/pages/payroll/StatutoryDepositsPage'
-import { StatutoryPage } from '@/pages/payroll/StatutoryPage'
-import { AttendanceReportsPage } from '@/pages/attendance/AttendanceReportsPage'
 import { createBrowserRouter, Navigate } from 'react-router'
 import { AppLayout } from '@/components/layout/AppLayout'
 import { MovedToPortal, PortalHome, RequireAccess, RequireLogin, RequirePortal } from '@/components/RouteGuards'
-import { RolesPage } from '@/pages/access/RolesPage'
-import { ApprovalChainsPage } from '@/pages/approval-chains/ApprovalChainsPage'
-import { ApprovalsPage } from '@/pages/approvals/ApprovalsPage'
 import { ChangePasswordPage } from '@/pages/auth/ChangePasswordPage'
 import { LoginPage } from '@/pages/auth/LoginPage'
 import { ForgotPasswordPage } from '@/pages/auth/ForgotPasswordPage'
-import { EmployeeProfilePage } from '@/pages/employees/EmployeeProfilePage'
-import { MyProfilePage } from '@/pages/employees/MyProfilePage'
-import { PeoplePage } from '@/pages/employees/PeoplePage'
 import { HomePage } from '@/pages/home/HomePage'
 import { ManageHomePage } from '@/pages/home/ManageHomePage'
-import { AttendanceSetupPage } from '@/pages/attendance/AttendanceSetupPage'
-import { MyAttendancePage } from '@/pages/attendance/MyAttendancePage'
-import { TeamAttendancePage } from '@/pages/attendance/TeamAttendancePage'
-import { LeavePage } from '@/pages/leave/LeavePage'
-import { HolidaysPage } from '@/pages/leave/HolidaysPage'
-import { TeamLeavePage } from '@/pages/leave/TeamLeavePage'
-import { PayCareerPage } from '@/pages/pay-career/PayCareerPage'
-import { JoiningTasksPage } from '@/pages/joining-tasks/JoiningTasksPage'
-import { ChangeHistoryPage } from '@/pages/change-history/ChangeHistoryPage'
-import { LetterTemplatePage } from '@/pages/letter-templates/LetterTemplatePage'
-import { LetterTemplatesPage } from '@/pages/letter-templates/LetterTemplatesPage'
 import { NotFoundPage } from '@/pages/not-found/NotFoundPage'
-import { JoiningFormPage } from '@/pages/offer-response/JoiningFormPage'
-import { OfferResponsePage } from '@/pages/offer-response/OfferResponsePage'
-import { CandidatePage } from '@/pages/onboarding/CandidatePage'
-import { OnboardingPage } from '@/pages/onboarding/OnboardingPage'
-import { OrganizationPage } from '@/pages/organization/OrganizationPage'
-import { OrganisationDashboardPage } from '@/pages/organisation/OrganisationDashboardPage'
-import { MyDepartmentPage } from '@/pages/my-department/MyDepartmentPage'
 
 // Every page of the app is registered here.
 //   /login        - public
@@ -67,7 +22,7 @@ import { MyDepartmentPage } from '@/pages/my-department/MyDepartmentPage'
 //     /ess                 - home
 //     /ess/me              - the employee's own profile
 //     /ess/attendance      - one's own attendance; /ess/team-attendance, /ess/attendance-reports - one's reporting tree
-//                            and HOD department (nobody to see: back to /ess/attendance)
+//                            and HOD department (nobody to see: an access explanation)
 //     /ess/leave           - one's own leave; /ess/holidays - one's holiday list's holidays; /ess/team-leave - one's team's
 //     /ess/pay-career      - one's own job and salary; ?view=payslips one's own payslips (payroll stage 6)
 //     /ess/employees       - the directory + org chart
@@ -106,12 +61,13 @@ import { MyDepartmentPage } from '@/pages/my-department/MyDepartmentPage'
 export const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },
   { path: '/forgot-password', element: <ForgotPasswordPage /> },
-  { path: '/offer/:token', element: <OfferResponsePage /> },
-  { path: '/joining-form/:token', element: <JoiningFormPage /> },
+  { path: '/offer/:token', lazy: async () => ({ Component: (await import('@/pages/offer-response/OfferResponsePage')).OfferResponsePage }) },
+  { path: '/joining-form/:token', lazy: async () => ({ Component: (await import('@/pages/offer-response/JoiningFormPage')).JoiningFormPage }) },
   {
     element: <RequireLogin />,
+    HydrateFallback: AppLayout,
     children: [
-      { path: '/former-employee', element: <FormerEmployeePage /> },
+      { path: '/former-employee', lazy: async () => ({ Component: (await import('@/pages/separations/FormerEmployeePage')).FormerEmployeePage }) },
       {
         path: '/',
         element: <AppLayout />,
@@ -123,26 +79,26 @@ export const router = createBrowserRouter([
             element: <RequirePortal portal="ess" />,
             children: [
               { index: true, element: <HomePage /> },
-              { path: 'master-control', element: <MasterControlPage /> },
-              { path: 'exits', element: <MyResignationPage /> },
-              { path: 'assets', element: <OwnAssetsPage /> },
-              { path: 'probation-reviews', element: <ProbationReviewsPage /> },
-              { path: 'overtime', element: <WorkBenefitsPage kind="overtime" /> },
-              { path: 'leave-encashments', element: <WorkBenefitsPage kind="encashment" /> },
+              { path: 'master-control', lazy: async () => ({ Component: (await import('@/pages/master-control/MasterControlPage')).MasterControlPage }) },
+              { path: 'exits', lazy: async () => ({ Component: (await import('@/pages/separations/MyResignationPage')).MyResignationPage }) },
+              { path: 'assets', lazy: async () => ({ Component: (await import('@/pages/assets/OwnAssetsPage')).OwnAssetsPage }) },
+              { path: 'probation-reviews', lazy: async () => ({ Component: (await import('@/pages/probation-reviews/ProbationReviewsPage')).ProbationReviewsPage }) },
+              { path: 'overtime', lazy: async () => { const { WorkBenefitsPage } = await import('@/pages/work-benefits/WorkBenefitsPage'); return { Component: () => <WorkBenefitsPage kind="overtime" /> } } },
+              { path: 'leave-encashments', lazy: async () => { const { WorkBenefitsPage } = await import('@/pages/work-benefits/WorkBenefitsPage'); return { Component: () => <WorkBenefitsPage kind="encashment" /> } } },
               // one's own loans and advances (payroll stage 7)
-              { path: 'loans', element: <MyLoansPage /> },
-              { path: 'me', element: <MyProfilePage /> },
-              { path: 'attendance', element: <MyAttendancePage /> },
-              { path: 'team-attendance', element: <TeamAttendancePage /> },
-              { path: 'attendance-reports', element: <AttendanceReportsPage /> },
-              { path: 'leave', element: <LeavePage /> },
-              { path: 'holidays', element: <HolidaysPage /> },
-              { path: 'team-leave', element: <TeamLeavePage /> },
-              { path: 'pay-career', element: <PayCareerPage /> },
-              { path: 'employees', element: <PeoplePage /> },
-              { path: 'my-department', element: <MyDepartmentPage /> },
-              { path: 'organisation-dashboard', element: <OrganisationDashboardPage /> },
-              { path: 'approvals', element: <ApprovalsPage /> },
+              { path: 'loans', lazy: async () => ({ Component: (await import('@/pages/loans/MyLoansPage')).MyLoansPage }) },
+              { path: 'me', lazy: async () => ({ Component: (await import('@/pages/employees/MyProfilePage')).MyProfilePage }) },
+              { path: 'attendance', lazy: async () => ({ Component: (await import('@/pages/attendance/MyAttendancePage')).MyAttendancePage }) },
+              { path: 'team-attendance', lazy: async () => ({ Component: (await import('@/pages/attendance/TeamAttendancePage')).TeamAttendancePage }) },
+              { path: 'attendance-reports', lazy: async () => ({ Component: (await import('@/pages/attendance/AttendanceReportsPage')).AttendanceReportsPage }) },
+              { path: 'leave', lazy: async () => ({ Component: (await import('@/pages/leave/LeavePage')).LeavePage }) },
+              { path: 'holidays', lazy: async () => ({ Component: (await import('@/pages/leave/HolidaysPage')).HolidaysPage }) },
+              { path: 'team-leave', lazy: async () => ({ Component: (await import('@/pages/leave/TeamLeavePage')).TeamLeavePage }) },
+              { path: 'pay-career', lazy: async () => ({ Component: (await import('@/pages/pay-career/PayCareerPage')).PayCareerPage }) },
+              { path: 'employees', lazy: async () => ({ Component: (await import('@/pages/employees/PeoplePage')).PeoplePage }) },
+              { path: 'my-department', lazy: async () => ({ Component: (await import('@/pages/my-department/MyDepartmentPage')).MyDepartmentPage }) },
+              { path: 'organisation-dashboard', lazy: async () => ({ Component: (await import('@/pages/organisation/OrganisationDashboardPage')).OrganisationDashboardPage }) },
+              { path: 'approvals', lazy: async () => ({ Component: (await import('@/pages/approvals/ApprovalsPage')).ApprovalsPage }) },
               { path: '*', element: <NotFoundPage /> },
             ],
           },
@@ -151,63 +107,63 @@ export const router = createBrowserRouter([
             element: <RequirePortal portal="manage" />,
             children: [
               { index: true, element: <ManageHomePage /> },
-              { element: <RequireAccess area="EXIT_INTERVIEWS" />, children: [{ path: 'exit-feedback', element: <ExitFeedbackPage /> }] },
-              { element: <RequireAccess area="ASSETS" />, children: [{ path: 'assets', element: <AssetsPage /> }] },
-              { path: 'probation-reviews', element: <ProbationReviewsPage /> },
-              { path: 'overtime', element: <WorkBenefitsPage kind="overtime" /> },
-              { path: 'leave-encashments', element: <WorkBenefitsPage kind="encashment" /> },
-              { element: <RequireAccess area="CANTEEN" />, children: [{ path: 'canteen', element: <CanteenPage /> }] },
+              { element: <RequireAccess area="EXIT_INTERVIEWS" />, children: [{ path: 'exit-feedback', lazy: async () => ({ Component: (await import('@/pages/separations/ExitFeedbackPage')).ExitFeedbackPage }) }] },
+              { element: <RequireAccess area="ASSETS" />, children: [{ path: 'assets', lazy: async () => ({ Component: (await import('@/pages/assets/AssetsPage')).AssetsPage }) }] },
+              { path: 'probation-reviews', lazy: async () => ({ Component: (await import('@/pages/probation-reviews/ProbationReviewsPage')).ProbationReviewsPage }) },
+              { path: 'overtime', lazy: async () => { const { WorkBenefitsPage } = await import('@/pages/work-benefits/WorkBenefitsPage'); return { Component: () => <WorkBenefitsPage kind="overtime" /> } } },
+              { path: 'leave-encashments', lazy: async () => { const { WorkBenefitsPage } = await import('@/pages/work-benefits/WorkBenefitsPage'); return { Component: () => <WorkBenefitsPage kind="encashment" /> } } },
+              { element: <RequireAccess area="CANTEEN" />, children: [{ path: 'canteen', lazy: async () => ({ Component: (await import('@/pages/canteen/CanteenPage')).CanteenPage }) }] },
               // loans and advances of the companies the role covers in full with Payroll (payroll stage 7)
-              { element: <RequireAccess area="PAYROLL" />, children: [{ path: 'loans', element: <LoansPage /> }] },
-              { path: 'organisation-dashboard', element: <OrganisationDashboardPage /> },
-              { path: 'master-control', element: <MasterControlPage /> },
-              { element: <RequireAccess area="EXIT_MANAGEMENT" />, children: [{ path: 'exits', element: <ExitsPage /> }] },
-              { element: <RequireAccess area={['PAYROLL', 'SALARY']} />, children: [{ path: 'payroll/plant-report', element: <PlantReportPage /> }] },
-              { element: <RequireAccess area="PAYROLL" />, children: [{ path: 'payroll', element: <PayrollPage /> }, { path: 'payroll/statutory', element: <StatutoryPage /> }, { path: 'payroll/:id', element: <PayrollRunPage /> }] },
-              { element: <RequireAccess area="PAYROLL_PAYMENTS" />, children: [{ path: 'salary-payments', element: <PaymentsPage /> }, { path: 'salary-payments/:id', element: <PaymentBatchPage /> }] },
-              { element: <RequireAccess area="STATUTORY_DEPOSITS" />, children: [{ path: 'statutory-deposits', element: <StatutoryDepositsPage /> }, { path: 'statutory-deposits/:companyId/:month', element: <DepositMonthPage /> }] },
-              { path: 'employees', element: <PeoplePage /> },
-              { path: 'employees/:employeeCode', element: <EmployeeProfilePage /> },
-              { path: 'joining-tasks', element: <JoiningTasksPage /> },
-              { path: 'team-attendance', element: <TeamAttendancePage /> },
-              { path: 'attendance-reports', element: <AttendanceReportsPage /> },
-              { path: 'team-leave', element: <TeamLeavePage /> },
-              { path: 'pay-career', element: <PayCareerPage /> },
-              { path: 'approvals', element: <ApprovalsPage /> },
+              { element: <RequireAccess area="PAYROLL" />, children: [{ path: 'loans', lazy: async () => ({ Component: (await import('@/pages/loans/LoansPage')).LoansPage }) }] },
+              { path: 'organisation-dashboard', lazy: async () => ({ Component: (await import('@/pages/organisation/OrganisationDashboardPage')).OrganisationDashboardPage }) },
+              { path: 'master-control', lazy: async () => ({ Component: (await import('@/pages/master-control/MasterControlPage')).MasterControlPage }) },
+              { element: <RequireAccess area="EXIT_MANAGEMENT" />, children: [{ path: 'exits', lazy: async () => ({ Component: (await import('@/pages/separations/ExitsPage')).ExitsPage }) }] },
+              { element: <RequireAccess area={['PAYROLL', 'SALARY']} />, children: [{ path: 'payroll/plant-report', lazy: async () => ({ Component: (await import('@/pages/payroll/PlantReportPage')).PlantReportPage }) }] },
+              { element: <RequireAccess area="PAYROLL" />, children: [{ path: 'payroll', lazy: async () => ({ Component: (await import('@/pages/payroll/PayrollPage')).PayrollPage }) }, { path: 'payroll/statutory', lazy: async () => ({ Component: (await import('@/pages/payroll/StatutoryPage')).StatutoryPage }) }, { path: 'payroll/:id', lazy: async () => ({ Component: (await import('@/pages/payroll/PayrollRunPage')).PayrollRunPage }) }] },
+              { element: <RequireAccess area="PAYROLL_PAYMENTS" />, children: [{ path: 'salary-payments', lazy: async () => ({ Component: (await import('@/pages/payroll/PaymentsPage')).PaymentsPage }) }, { path: 'salary-payments/:id', lazy: async () => ({ Component: (await import('@/pages/payroll/PaymentBatchPage')).PaymentBatchPage }) }] },
+              { element: <RequireAccess area="STATUTORY_DEPOSITS" />, children: [{ path: 'statutory-deposits', lazy: async () => ({ Component: (await import('@/pages/payroll/StatutoryDepositsPage')).StatutoryDepositsPage }) }, { path: 'statutory-deposits/:companyId/:month', lazy: async () => ({ Component: (await import('@/pages/payroll/DepositMonthPage')).DepositMonthPage }) }] },
+              { path: 'employees', lazy: async () => ({ Component: (await import('@/pages/employees/PeoplePage')).PeoplePage }) },
+              { path: 'employees/:employeeCode', lazy: async () => ({ Component: (await import('@/pages/employees/EmployeeProfilePage')).EmployeeProfilePage }) },
+              { path: 'joining-tasks', lazy: async () => ({ Component: (await import('@/pages/joining-tasks/JoiningTasksPage')).JoiningTasksPage }) },
+              { path: 'team-attendance', lazy: async () => ({ Component: (await import('@/pages/attendance/TeamAttendancePage')).TeamAttendancePage }) },
+              { path: 'attendance-reports', lazy: async () => ({ Component: (await import('@/pages/attendance/AttendanceReportsPage')).AttendanceReportsPage }) },
+              { path: 'team-leave', lazy: async () => ({ Component: (await import('@/pages/leave/TeamLeavePage')).TeamLeavePage }) },
+              { path: 'pay-career', lazy: async () => ({ Component: (await import('@/pages/pay-career/PayCareerPage')).PayCareerPage }) },
+              { path: 'approvals', lazy: async () => ({ Component: (await import('@/pages/approvals/ApprovalsPage')).ApprovalsPage }) },
               {
                 element: <RequireAccess area={['ORGANIZATION', 'HOD_APPOINTMENTS']} />,
-                children: [{ path: 'organization', element: <OrganizationPage /> }],
+                children: [{ path: 'organization', lazy: async () => ({ Component: (await import('@/pages/organization/OrganizationPage')).OrganizationPage }) }],
               },
               {
                 element: <RequireAccess area="ONBOARDING" />,
                 children: [
-                  { path: 'onboarding', element: <OnboardingPage /> },
-                  { path: 'onboarding/:id', element: <CandidatePage /> },
+                  { path: 'onboarding', lazy: async () => ({ Component: (await import('@/pages/onboarding/OnboardingPage')).OnboardingPage }) },
+                  { path: 'onboarding/:id', lazy: async () => ({ Component: (await import('@/pages/onboarding/CandidatePage')).CandidatePage }) },
                 ],
               },
               {
                 element: <RequireAccess area="LETTER_TEMPLATES" />,
                 children: [
-                  { path: 'letter-templates', element: <LetterTemplatesPage /> },
-                  { path: 'letter-templates/new', element: <LetterTemplatePage /> },
-                  { path: 'letter-templates/:id', element: <LetterTemplatePage /> },
+                  { path: 'letter-templates', lazy: async () => ({ Component: (await import('@/pages/letter-templates/LetterTemplatesPage')).LetterTemplatesPage }) },
+                  { path: 'letter-templates/new', lazy: async () => ({ Component: (await import('@/pages/letter-templates/LetterTemplatePage')).LetterTemplatePage }) },
+                  { path: 'letter-templates/:id', lazy: async () => ({ Component: (await import('@/pages/letter-templates/LetterTemplatePage')).LetterTemplatePage }) },
                 ],
               },
               {
                 element: <RequireAccess area="ACCESS" />,
-                children: [{ path: 'access', element: <RolesPage /> }],
+                children: [{ path: 'access', lazy: async () => ({ Component: (await import('@/pages/access/RolesPage')).RolesPage }) }],
               },
               {
                 element: <RequireAccess area="APPROVAL_CHAINS" />,
-                children: [{ path: 'approval-chains', element: <ApprovalChainsPage /> }],
+                children: [{ path: 'approval-chains', lazy: async () => ({ Component: (await import('@/pages/approval-chains/ApprovalChainsPage')).ApprovalChainsPage }) }],
               },
               {
                 element: <RequireAccess area="ATTENDANCE_SETUP" />,
-                children: [{ path: 'attendance-setup', element: <AttendanceSetupPage /> }],
+                children: [{ path: 'attendance-setup', lazy: async () => ({ Component: (await import('@/pages/attendance/AttendanceSetupPage')).AttendanceSetupPage }) }],
               },
               {
                 element: <RequireAccess area="CHANGE_HISTORY" />,
-                children: [{ path: 'change-history', element: <ChangeHistoryPage /> }],
+                children: [{ path: 'change-history', lazy: async () => ({ Component: (await import('@/pages/change-history/ChangeHistoryPage')).ChangeHistoryPage }) }],
               },
               { path: '*', element: <NotFoundPage /> },
             ],

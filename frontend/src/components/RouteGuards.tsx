@@ -1,4 +1,4 @@
-import { Navigate, Outlet, useLocation } from 'react-router'
+import { Link, Navigate, Outlet, useLocation } from 'react-router'
 import { useAccess, type AccessArea } from '@/hooks/useAccess'
 import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { portalOf, storedPortal, type Portal } from '@/lib/active-role'
@@ -53,11 +53,19 @@ export function PortalHome() {
 }
 
 // Pages of one area (e.g. onboarding) - or of any of several (Organization: its masters or the HOD posts): only employees
-// whose roles give at least view access to it; everyone else -> the home page. What they may change inside is decided
+// whose active role gives at least view access; otherwise explain the missing access in place. Changes are decided
 // per button with useAccess().
 export function RequireAccess({ area }: { area: AccessArea | AccessArea[] }) {
   const { ready, can } = useAccess()
   // until accounts.me answers the access is not known - the page shows its skeleton meanwhile
-  if (ready && !(Array.isArray(area) ? area : [area]).some((a) => can(a))) return <Navigate to="/" replace />
+  if (ready && !(Array.isArray(area) ? area : [area]).some((a) => can(a))) return <AccessDenied />
   return <Outlet />
+}
+
+export function AccessDenied() {
+  return <section className="mx-auto max-w-xl space-y-3 rounded-3xl bg-card p-5 shadow-card" role="status">
+    <h1 className="text-2xl font-light">This page needs different access</h1>
+    <p className="text-sm text-muted-foreground">Your active role cannot open this page. Use Switch workspace in the account menu to choose a role with access, or ask your access administrator.</p>
+    <Link to={`/${storedPortal()}`} className="inline-flex min-h-10 items-center rounded-full bg-hero px-4 text-sm text-hero-foreground">Return Home</Link>
+  </section>
 }

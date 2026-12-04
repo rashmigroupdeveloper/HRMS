@@ -147,7 +147,7 @@ export function PayrollRunPage() {
             </p>
           )}
           {r.status === 'DRAFT' && r.canChange && r.blockers.length > 0 && r.computedAt && <p className="text-xs text-muted-foreground">Before sending: {r.blockers.join(' · ')}.</p>}
-          {r.daysOutdated ? <p role="status" className="rounded-xl bg-warning/10 px-3 py-2 text-xs text-warning-ink">{OUTDATED_NOTE}</p> : r.kind === 'REGULAR' && !r.attendanceLocked && !r.computedAt && <p className="text-xs text-muted-foreground">{NOT_LOCKED_NOTE}</p>}
+          {r.daysOutdated ? <p role="status" className="rounded-xl bg-warning/10 px-3 py-2 text-xs text-warning-ink">{OUTDATED_NOTE}</p> : r.kind === 'REGULAR' && !r.attendanceLocked && !r.computedAt && <p className="text-xs text-muted-foreground">{NOT_LOCKED_NOTE} Attendance administrators can lock the pay period on <Link className="underline underline-offset-4" to={`/manage/team-attendance?view=all&display=muster&year=${r.payMonth.getUTCFullYear()}&month=${r.payMonth.getUTCMonth() + 1}&company=${r.company.id}`}>Team attendance — {monthLabel(r.payMonth)}</Link>.</p>}
           {notWorkedOut > 0 && (
             <p role="status" className="rounded-xl bg-warning/10 px-3 py-2 text-xs text-warning-ink">
               Pay not worked out for {notWorkedOut} {notWorkedOut === 1 ? 'person' : 'people'}: {[r.peopleHeld ? `${r.peopleHeld} held (no salary, days missing…)` : '', r.peopleToWorkOutAgain ? `${r.peopleToWorkOutAgain} to work out again (inputs changed)` : ''].filter(Boolean).join(', ')}. Choose “Pay not worked out” under Show to see who.

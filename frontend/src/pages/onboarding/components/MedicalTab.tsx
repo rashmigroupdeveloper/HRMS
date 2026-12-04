@@ -76,8 +76,10 @@ export function MedicalTab({ candidate }: { candidate: Candidate }) {
         <SectionTitle
           title="Joining confirmation"
           description={
-            candidate.joiningConfirmedAt
-              ? `A few days before ${formatDate(candidate.proposedJoiningDate)}, call the candidate and confirm they are still joining.`
+            candidate.status === 'JOINED'
+              ? 'Joining completed. No pre-joining call is needed.'
+              : candidate.joiningConfirmedAt
+              ? 'The pre-joining call is recorded. Confirm again only if the joining arrangements change.'
               : joiningDatePassed(candidate)
                 ? `The joining date (${formatDate(candidate.proposedJoiningDate)}) has passed. Call the candidate: if they are joining on another day, change the date with Edit - then confirm before that day.`
                 : joiningDayCome(candidate)
@@ -87,6 +89,8 @@ export function MedicalTab({ candidate }: { candidate: Candidate }) {
         />
         {candidate.joiningConfirmedAt ? (
           <Pill tone="positive">Confirmed on {formatDateTime(candidate.joiningConfirmedAt)}</Pill>
+        ) : candidate.status === 'JOINED' ? (
+          <Pill tone="positive">Joined</Pill>
         ) : (
           <Pill tone="neutral">Not confirmed yet</Pill>
         )}

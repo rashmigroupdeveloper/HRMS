@@ -140,8 +140,9 @@ describe('employees inside and outside the data access', () => {
 
     // the org chart across companies: A2 -> A1 -> B
     const chart = await employeesService.orgChart(plain, { employeeCode: inA2.employeeCode })
-    expect(chart.managers.map((m) => m.employeeCode)).toEqual([inA1.employeeCode, inB.employeeCode])
-    expect((await employeesService.orgChart(plain, undefined)).reports.map((r) => r.employeeCode)).toContain(inA1.employeeCode)
+    expect(chart.items.find((p) => p.employeeCode === inA2.employeeCode)?.parentCode).toBe(inA1.employeeCode)
+    expect(chart.items.find((p) => p.employeeCode === inA1.employeeCode)?.parentCode).toBe(inB.employeeCode)
+    expect((await employeesService.orgChart(plain, undefined)).items.find((p) => p.employeeCode === inB.employeeCode)?.directReports).toBe(1)
     await expect(employeesService.orgChart(plain, { employeeCode: left.employeeCode })).rejects.toThrow('No employee found')
   })
 })

@@ -94,6 +94,7 @@ export function AppLayout() {
           // HR's employee records and joiners & leavers (the directory and org chart are self-service's People - 2026-11-25)
           ...(can('EMPLOYEES') ? [{ to: '/manage/employees', label: 'Employees' }] : []),
           ...(can('EMPLOYEES') || can('PAYROLL') || (me.data?.hodPosts ?? 0) > 0 || me.data?.isSuperAdmin ? [{ to: '/manage/organisation-dashboard', label: 'Workforce', short: 'Workforce' }] : []),
+          ...(can('PAYROLL') ? [{ to: '/manage/payroll', label: 'Payroll' }] : []),
           ...(can('ONBOARDING') ? [{ to: '/manage/onboarding', label: 'Onboarding' }] : []),
           // the role's records plus one's own team (the user, 2026-11-25)
           ...(can('ATTENDANCE') || team ? [{ to: '/manage/team-attendance', label: 'Attendance' }] : []),
@@ -111,7 +112,7 @@ export function AppLayout() {
           // the tasks given to me (Joining tasks), or all of them (Onboarding)
           ...(can('JOINING_TASKS') || can('ONBOARDING') || can('JOINING_TASK_TYPES') ? [{ to: '/manage/joining-tasks', label: 'Joining checklist', short: 'Checklist' }] : []),
           ...(can('ORGANIZATION') || can('HOD_APPOINTMENTS') ? [{ to: '/manage/organization', label: 'Organization' }] : []),
-          ...(can('PAYROLL') ? [{ to: '/manage/payroll', label: 'Payroll' }, { to: '/manage/loans', label: 'Loans & advances', short: 'Loans' }] : []),
+          ...(can('PAYROLL') ? [{ to: '/manage/loans', label: 'Loans & advances', short: 'Loans' }] : []),
           ...(can('PROBATION_REVIEWS') ? [{ to: '/manage/probation-reviews', label: 'Probation reviews' }] : []),
           ...(can('CANTEEN') ? [{ to: '/manage/canteen', label: 'Canteen' }] : []),
           ...(can('OVERTIME') ? [{ to: '/manage/overtime', label: 'Working-day overtime' }] : []),
@@ -158,7 +159,7 @@ export function AppLayout() {
     <div inert={!!switchingRole} className="flex min-h-svh flex-col">
       <header className="sticky top-0 z-30 bg-background/90 backdrop-blur-sm">
         <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3 sm:px-6 lg:py-4">
-          <Link to={home} className="flex shrink-0 items-center gap-2.5 rounded-full">
+          <Link to={home} aria-label="HRMS Home" className="flex shrink-0 items-center gap-2.5 rounded-full">
             <span aria-hidden className="relative grid size-9 place-items-center rounded-full bg-hero text-sm font-bold text-hero-foreground">
               H
               <span className="absolute right-1.5 bottom-1.5 size-1.5 rounded-full bg-gold" />
@@ -208,13 +209,13 @@ export function AppLayout() {
             <>
               <DropdownMenu>
                 <DropdownMenuTrigger
-                  aria-label="My account"
+                  aria-label={`Switch workspace or manage account: ${activeRole}`}
                   className="nav-control nav-dropdown hidden shrink-0 items-center gap-2.5 rounded-full bg-card py-1.5 pr-3 pl-1.5 text-left shadow-card transition-colors outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring/50 xl:flex"
                 >
                   <span className="grid size-7 place-items-center rounded-full bg-gold-soft text-xs font-semibold">{me.data.name.slice(0, 1)}</span>
                   <span className="max-w-36 text-sm leading-tight">
                     <span className="block truncate font-medium">{me.data.name}</span>
-                    <span className="block truncate text-xs text-muted-foreground" title={activeRole}>{activeRole}</span>
+                    <span className="block truncate text-xs text-muted-foreground">Switch workspace</span>
                   </span>
                   <ChevronDown className="size-4 text-muted-foreground" aria-hidden />
                 </DropdownMenuTrigger>
@@ -239,8 +240,8 @@ export function AppLayout() {
 
               <div className="min-w-0 xl:hidden">
                 <DropdownMenu>
-                  <DropdownMenuTrigger aria-label={`Switch role: ${activeRole}`} className="nav-control nav-dropdown flex h-10 max-w-36 items-center gap-2 rounded-full bg-card px-3 text-sm shadow-card outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                    <span className="truncate">{activeRole}</span><ChevronDown aria-hidden className="size-4 shrink-0" />
+                  <DropdownMenuTrigger aria-label={`Switch role: ${activeRole}`} className="nav-control nav-dropdown flex h-10 max-w-44 items-center gap-1.5 rounded-full bg-card px-3 text-sm shadow-card outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    <ArrowRightLeft aria-hidden className="size-4 shrink-0" /><span className="truncate">Workspace</span><ChevronDown aria-hidden className="size-4 shrink-0" />
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" sideOffset={8} className="nav-popup w-60 max-w-[calc(100vw-2rem)] rounded-2xl p-1.5 shadow-float ring-0">
                     <RoleOptions />

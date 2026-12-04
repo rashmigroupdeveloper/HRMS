@@ -2,10 +2,11 @@ import type { CurrentUser } from '#core/rpc/procedures'
 import { assertGroupWide, assertWholeSlice, levelOver } from '#core/auth/scope'
 import { prisma, type ActorId, type JoiningType, type LetterKind, type SalaryComponentKind, type DbClient } from '#core/db/prisma'
 import { markupToDocument, renderLetterPdf, type LetterNode, type PdfBlock, type PdfCell, type PdfTable } from '#core/pdf/letter-pdf'
+import { InvalidLetterImageError, validateLetterImage } from '#core/pdf/letter-images'
 import { copyFile, deleteFile, isOldKey, namedOwner, readStoredFile, saveFile, type FilePlace } from '#core/storage/file-storage'
 import { companiesService } from '#modules/organization'
 import { employeesService } from '#modules/employees'
-import { cleanFileName, detectFileType } from '#shared/utils/file-type'
+import { cleanFileName } from '#shared/utils/file-type'
 import { today } from '#shared/utils/dates'
 import { rupeesInWords, sumMoney } from '#shared/utils/money'
 import { ORPCError } from '@orpc/server'
@@ -421,6 +422,7 @@ async function checkImageIds(imageIds: z.infer<typeof templateImageIdsSchema> | 
     if (imageId === undefined) continue
     const image = await getImageRow(imageId)
     if (image.part !== part) badRequest(`Image ${imageId} is a ${image.part.toLowerCase()} image, not a ${part.toLowerCase()} image`)
+    await checkLetterImage(await readStoredFile(image.storageKey))
     columns[IMAGE_COLUMN[part]] = imageId
   }
   return columns
@@ -428,13 +430,20 @@ async function checkImageIds(imageIds: z.infer<typeof templateImageIdsSchema> | 
 
 const PART_FIELD = { HEADER: 'header', FOOTER: 'footer', SIGNATURE: 'signature' } as const satisfies Record<ImagePart, string>
 
+async function checkLetterImage(bytes: Uint8Array) {
+  try { return await validateLetterImage(bytes) }
+  catch (error) {
+    if (error instanceof InvalidLetterImageError) badRequest(error.message)
+    throw error
+  }
+}
+
 // A new letterhead image for the template (cut from the printed letterhead), PNG or JPEG only. The image it replaces
 // is kept - it can be picked again (setImage).
 export async function uploadImage({ id, part, file }: z.infer<typeof uploadTemplateImageInput>, actorId: ActorId) {
   const current = await getTemplateRow(id)
   const bytes = new Uint8Array(await file.arrayBuffer())
-  const type = detectFileType(bytes)
-  if (type !== 'image/png' && type !== 'image/jpeg') badRequest('Upload the letterhead as a PNG or JPG image')
+  const type = await checkLetterImage(bytes)
   const storageKey = await saveFile(imagePlace(current, part), type, bytes)
   try {
     const updated = await prisma.$transaction(async (tx) => {
@@ -600,7 +609,12 @@ async function render(options: {
 
   const { doc, missing } = fillIn(kind, body, values, blocks)
   if (missing.size) badRequest(`The letter needs: ${[...missing].join(', ')}`)
-  return renderLetterPdf({ doc, blocks, header: letterhead?.header, footer: letterhead?.footer, companyIdentity: options.companyIdentity, title })
+  try {
+    return await renderLetterPdf({ doc, blocks, header: letterhead?.header, footer: letterhead?.footer, companyIdentity: options.companyIdentity, title })
+  } catch (error) {
+    if (error instanceof InvalidLetterImageError) badRequest(error.message)
+    throw error
+  }
 }
 
 // A letter of `kind` from the active template `templateId` (its wording and letterhead), filled with `values`.

@@ -1,7 +1,8 @@
+import { AccessDenied } from '@/components/RouteGuards'
 import { MovementReportView } from './components/MovementReportView'
 import { PendingDocumentsView } from './components/PendingDocumentsView'
 import { ProbationReportView } from './components/ProbationReportView'
-import { Navigate, useSearchParams } from 'react-router'
+import { useSearchParams } from 'react-router'
 import { PillTabsList, PillTabsTrigger } from '@/components/PillTabs'
 import { Tabs } from '@/components/ui/tabs'
 import { useAccess } from '@/hooks/useAccess'
@@ -34,7 +35,7 @@ export function PeoplePage() {
   const view = tabs.some(([value]) => value === asked) ? asked! : first
   // a new tab starts without the other tab's address values (records keep their own filters there)
   const go = (next: string, extra: Record<string, string> = {}) => setParams(next === first ? extra : { view: next, ...extra }, { replace: next !== 'chart' })
-  if (portal === 'manage' && ready && !hr) return <Navigate to="/manage" replace />
+  if (portal === 'manage' && ready && !hr) return <AccessDenied />
 
   return (
     <Tabs value={view} onValueChange={(value) => go(String(value))} className="gap-0 space-y-3">
@@ -45,7 +46,7 @@ export function PeoplePage() {
         </PillTabsList>
       </div>
       {view === 'directory' && <DirectoryView onChart={(code) => go('chart', { code })} />}
-      {view === 'chart' && <OrgChartView employeeCode={params.get('code')} onMove={(code) => go('chart', { code })} />}
+      {view === 'chart' && <OrgChartView employeeCode={params.get('code')} onMove={(code) => go('chart', code ? { code } : {})} />}
       {view === 'records' && <EmployeeRecordsView />}
       {view === 'movements' && <MovementReportView />}
       {view === 'probation' && <ProbationReportView />}

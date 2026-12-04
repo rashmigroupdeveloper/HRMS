@@ -1,7 +1,7 @@
+import { AccessDenied } from '@/components/RouteGuards'
 import { useQuery } from '@tanstack/react-query'
-import { Navigate, useSearchParams } from 'react-router'
+import { useSearchParams } from 'react-router'
 import { FormError } from '@/components/FormError'
-import { usePortal } from '@/hooks/usePortal'
 import { TeamLeaveSkeleton } from '@/components/skeletons/leave/TeamLeaveSkeleton'
 import { orpc } from '@/lib/orpc'
 import { cn } from '@/lib/utils'
@@ -16,11 +16,10 @@ import { TeamLeaveList } from './components/TeamLeaveList'
 // Team leave (/team-leave, 2026-11-22): others' leave - a manager's reporting tree, the employees whose HOD they are (view
 // only) and everyone (Leave View): who is on leave over a span, the balances (the leave register, HR's adjustments with
 // Leave Edit) and - with Leave View - the leave types. Deciding is on the Approvals page. The views the viewer has and the
-// part are in the address (?view=all&part=balances). Nobody to see: back to one's own leave. The backend checks every call.
+// part are in the address (?view=all&part=balances). Nobody to see: explain the missing access. The backend checks every call.
 const SCOPE: Record<TeamLeaveView, 'TEAM' | 'DEPARTMENT' | 'ALL'> = { team: 'TEAM', department: 'DEPARTMENT', all: 'ALL' }
 
 export function TeamLeavePage() {
-  const { portal } = usePortal()
   const overview = useQuery(orpc.leave.overview.queryOptions())
   const [params, setParams] = useSearchParams()
   const o = overview.data
@@ -30,7 +29,7 @@ export function TeamLeavePage() {
   const parts = TEAM_LEAVE_PARTS.filter(([value]) => (value !== 'types' && value !== 'recount') || o?.canSeeAll)
   const part: TeamLeavePart = parts.find(([value]) => value === params.get('part'))?.[0] ?? 'away'
   // nobody to see: one's own leave (self-service), or the role portal's home
-  if (o && !view) return <Navigate to={portal === 'ess' ? '/ess/leave' : '/manage'} replace />
+  if (o && !view) return <AccessDenied />
   const go = (next: { view?: string; part?: string }) => setParams({ ...(view && { view }), part, ...next }, { replace: true })
 
   return (

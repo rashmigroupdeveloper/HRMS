@@ -1311,24 +1311,65 @@ export async function listDirectory(viewer: CurrentUser, input: z.infer<typeof d
   return { items: rows.map(directoryCard), total, page, pageSize }
 }
 
-// The org chart around one employee (default: the viewer): their managers up to the top (nearest first, at most 15 -
-// a loop stops it), the employee, and who reports to them now
-export async function orgChart(viewer: CurrentUser, input: z.infer<typeof orgChartInput>) {
-  const code = input?.employeeCode ?? viewer.employeeCode
-  const person = await employeesRepository.findDirectoryEntry({ employeeCode: code })
-  if (!person) throw notFound(code)
-  const managers: employeesRepository.ColleagueRow[] = []
-  const seen = new Set([person.id])
-  let next = person.reportingManagerId
-  while (next !== null && !seen.has(next) && managers.length < 15) {
-    seen.add(next)
-    const manager = await employeesRepository.findDirectoryEntry({ id: next })
-    if (!manager) break
-    managers.push(manager)
-    next = manager.reportingManagerId
+// The group reporting forest, independent of legal company, OUMIS, designation and functional manager.
+// A missing manager is explicit; an invalid loop is detached for display only, never repaired in employee records.
+export async function orgChart(_viewer: CurrentUser, input: z.infer<typeof orgChartInput>) {
+  const rows = await employeesRepository.listOrganisationChart()
+  const byId = new Map(rows.map((r) => [r.id, r]))
+  const focusCode = input?.employeeCode ?? null
+  if (focusCode && !rows.some((r) => r.employeeCode === focusCode)) throw notFound(focusCode)
+  const cyclic = new Set<number>()
+  const visited = new Set<number>()
+  for (const row of rows) {
+    const path: number[] = []
+    const positions = new Map<number, number>()
+    let id: number | null = row.id
+    while (id !== null && byId.has(id) && !visited.has(id)) {
+      const position = positions.get(id)
+      if (position !== undefined) {
+        for (const member of path.slice(position)) cyclic.add(member)
+        break
+      }
+      positions.set(id, path.length)
+      path.push(id)
+      id = byId.get(id)!.reportingManagerId
+    }
+    for (const member of path) visited.add(member)
   }
-  const reports = await employeesRepository.listDirectReports(person.id)
-  return { person: directoryCard(person), managers: managers.map(directoryCard), reports: reports.map(directoryCard) }
+  const parents = new Map(rows.map((r) => [r.id,
+    !cyclic.has(r.id) && r.reportingManagerId !== null && byId.has(r.reportingManagerId) ? r.reportingManagerId : null,
+  ]))
+  const children = new Map<number, number>()
+  const totals = new Map<number, number>()
+  for (const row of rows) {
+    const parent = parents.get(row.id)
+    if (parent != null) children.set(parent, (children.get(parent) ?? 0) + 1)
+  }
+  // Bottom-up counts avoid recursive stack limits on long valid reporting chains.
+  const remaining = new Map(children)
+  const queue = rows.filter((r) => !children.has(r.id)).map((r) => r.id)
+  for (let index = 0; index < queue.length; index++) {
+    const id = queue[index]!
+    const parent = parents.get(id)
+    if (parent == null) continue
+    totals.set(parent, (totals.get(parent) ?? 0) + (totals.get(id) ?? 0) + 1)
+    remaining.set(parent, remaining.get(parent)! - 1)
+    if (remaining.get(parent) === 0) queue.push(parent)
+  }
+  return {
+    focusCode,
+    items: rows.map((row) => {
+      const parent = parents.get(row.id)
+      return {
+        ...directoryCard(row),
+        parentCode: parent == null ? null : byId.get(parent)!.employeeCode,
+        issue: cyclic.has(row.id) ? 'REPORTING_LOOP' as const
+          : row.reportingManagerId !== null && !byId.has(row.reportingManagerId) ? 'MANAGER_UNAVAILABLE' as const : null,
+        directReports: children.get(row.id) ?? 0,
+        totalReports: totals.get(row.id) ?? 0,
+      }
+    }),
+  }
 }
 
 // The directory as Excel - only what the viewer's access covers (the user, 2026-11-24): their team or HOD department as on

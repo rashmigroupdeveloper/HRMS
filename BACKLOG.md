@@ -390,6 +390,8 @@ sign-in lasts 7 days from signing in (now a security rule).
 **E-mail and history**
 - [x] An e-mail the mail server refused is kept (encrypted) and tried again by the worker - after 1, 5, 15 and 60
   minutes, 5 tries in all (`core/mail/retry.ts`, table `mail_retries`); HR is told it will be tried again.
+  Fixed 2026-12-03: queued mail also persists an .eml without SMTP before removing its row; worker results distinguish
+  sent from saved-to-outbox. Failed outbox writes follow the existing retry policy.
 - [x] Change history as an Excel download (`changeHistory.export`, the "Export" button on the History page).
 - [ ] Daily joiner/recorded-leaver email (report + Excel built 2026-11-25): HR Head receives it; Super Admin configures
   additional recipients. Time/coverage and recipient mapping remain to be agreed. Existing leaving dates support a
@@ -1736,3 +1738,42 @@ Canteen payslip follow-through (2026-12-03): verified released charges through p
 and employee download. Financial-content validation now prevents issuing a template that hides deductions or net pay.
 Company/department policy controls auto-load the selected rule, protect scope switches and retain optimistic versions.
 Existing policy/template/permission activation remains HR’s configurable setup; no new schema or rate was added.
+
+
+### QA review follow-through — completed locally 2026-12-04
+
+The user requested the full consolidated QA repair batch. Reminder/outbox persistence and damaged artwork safety,
+Workforce coverage, half-day reporting, onboarding counts/instructions/overseas guidance, import dismissal, settlement
+readiness/tabs and mobile accessibility are repaired. The usability follow-through covers access explanations,
+workspace/Payroll navigation, request reasons, visible legends/muster totals, asset prerequisites, imported canteen
+periods, simpler offer entry, employee-to-login handoff, direct payslips and shared loading markup. Feature routes
+load on demand. Approval-delegation regression now selects the intended step explicitly.
+
+Verification and scope limits: `docs/test-runs/2026-12-04-qa-follow-through.md`. This is local implementation and test
+evidence, not deployment or release approval. Production SMTP configuration/delivery, production artwork and the
+real rollout remain operational verification. No locked attendance or stored PDF was silently rewritten.
+
+Consolidated simulation performance evidence (reported 2026-12-03): at 200 simultaneous readers, a five-read journey
+had p95 6.08 s and zero failures in 2,525 requests; initial JS was 0.80 MB gzipped. The repaired local build's entry
+script is 194.24 kB gzipped; including preloaded shared JavaScript, a consistent local comparison is 795.35 kB eager
+versus 341.53 kB split. Route splitting reduces initial download but does not
+establish a new 200-reader p95 or production capacity. The original cloud frontend and embedded-Postgres limits are
+test-environment evidence; popup suppression alone is not a failed PDF request.
+
+
+### Group organisation chart — full-suite verification pending (2026-12-04)
+
+The group chart is implemented with actual cross-company primary reporting lines, legal-company badges, expandable
+teams/search and explicit missing-manager/loop labels. Focused chart/employee tests passed (12); final typecheck,
+build, lint, API tracker and data-access checks passed. Desktop/phone screenshots and interactions were reviewed.
+
+A clean whole-suite run still needs a stable host: one completed attempt had 568 passes and one 30-second comp-off
+timeout; the comp-off file passed all six tests alone. The next full run, without compiler jobs alongside it, was
+stopped after two further comp-off timeouts as host load exceeded 160. Rerun the normal full suite when that load is
+resolved, then remove this verification item. No comp-off code or timeout limits were changed. Evidence:
+`docs/test-runs/2026-12-04-group-organisation-chart.md`. This is local work, not a deployment.
+
+Legal payer / working allocation follow-through (2026-12-04): confirmed existing flexible cost-centre-to-OUMIS
+department selection. Added the explicit RML legal / RDL working regression to canteen payroll/payslip coverage,
+including legal-company canteen charges and denial of RDL-only payroll access to the RML payslip. No fixed department
+mapping, extra payslip OUMIS fields, schema changes or billing-rule changes were introduced.

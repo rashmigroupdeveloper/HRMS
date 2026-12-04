@@ -9,7 +9,7 @@ import { attendanceService } from '#modules/attendance'
 import { canteenService } from '#modules/canteen'
 import { employeesService } from '#modules/employees'
 import { letterTemplatesService } from '#modules/letter-templates'
-import { companiesService, plantsService, salaryComponentsService } from '#modules/organization'
+import { companiesService, costCentersService, plantsService, salaryComponentsService } from '#modules/organization'
 import { payrollService } from '#modules/payroll'
 import * as calculation from '../src/modules/payroll/calculation/calculation.service.js'
 import * as payslips from '../src/modules/payroll/payslips/payslips.service.js'
@@ -42,13 +42,26 @@ describe('Canteen deductions through payroll, register and issued payslips', () 
     await madeUpSettings(2091, 'ZC'); await roleComponents()
     const company = await createCompany(), plant = await createPlant(company.id), freeDepartment = await createDepartment()
     await plantsService.addPlantDepartments(plant.id, [freeDepartment.id], 0)
-    await companiesService.updateCompany({ id: company.id, name: `Canteen payroll example ${tag}`, address: 'Example industrial estate', region: 'Kolkata', isIndiaPayroll: true, pfEstablishmentCode: 'WBCAL0012345', esicEmployerCode: '12345678901234567' }, 0)
+    await companiesService.updateCompany({ id: company.id, name: `RML legal employer example ${tag}`, address: 'Example industrial estate', region: 'Kolkata', isIndiaPayroll: true, pfEstablishmentCode: 'WBCAL0012345', esicEmployerCode: '12345678901234567' }, 0)
     const employee = await createEmployee({ companyId: company.id, plantId: plant.id })
     const freeEmployee = await createEmployee({ companyId: company.id, plantId: plant.id, departmentId: freeDepartment.id })
+    // RML remains the legal payer even when the same RDL cost centre covers two selected OUMIS departments.
+    const workingCompany = await createCompany(), workingPlant = await createPlant(workingCompany.id)
+    await companiesService.updateCompany({ id: workingCompany.id, name: `RDL working allocation example ${tag}` }, 0)
+    const workingDepartment = await createDepartment(), anotherWorkingDepartment = await createDepartment()
+    await plantsService.addPlantDepartments(workingPlant.id, [workingDepartment.id, anotherWorkingDepartment.id], 0)
+    const costCenter = await costCentersService.createCostCenter({ companyId: workingCompany.id, plantId: workingPlant.id, code: `RDL${tag}`, name: `RDL operating cost ${tag}` }, 0)
+    await employeesService.bulkUpdateMis({ employeeCodes: [employee.employeeCode], costCenterId: costCenter.id, oumisPlantId: workingPlant.id, oumisDepartmentId: workingDepartment.id }, admin)
+    await employeesService.bulkUpdateMis({ employeeCodes: [freeEmployee.employeeCode], costCenterId: costCenter.id, oumisPlantId: workingPlant.id, oumisDepartmentId: anotherWorkingDepartment.id }, admin)
+    const placement = await employeesService.getByCode(employee.employeeCode)
+    expect(placement.company.id).toBe(company.id)
+    expect(placement.employeeCode).toBe(employee.employeeCode)
+    expect(placement.costCenter?.company.id).toBe(workingCompany.id)
+    expect(placement.oumisPost?.plant.company.id).toBe(workingCompany.id)
     const basic = await salaryComponentsService.createSalaryComponent({ name: `Basic pay ${tag}`, kind: 'EARNING', displayOrder: 1 }, 0)
     const deduction = await salaryComponentsService.createSalaryComponent({ name: `Canteen recovery ${tag}`, kind: 'DEDUCTION', enteredMonthly: true, displayOrder: 500 }, 0)
     const hr = userWith({ id: 0, employeeCode: 'HR' }, [{ access: { CANTEEN: 'WRITE', PAYROLL: 'WRITE', SALARY: 'READ' }, rows: [row(company.id, null, null)] }])
-    const outside = userWith({ id: 0, employeeCode: 'OUTSIDE' }, [{ access: { PAYROLL: 'WRITE', SALARY: 'READ' }, rows: [row((await createCompany()).id, null, null)] }])
+    const outside = userWith({ id: 0, employeeCode: 'OUTSIDE' }, [{ access: { PAYROLL: 'WRITE', SALARY: 'READ' }, rows: [row(workingCompany.id, null, null)] }])
     const policy = { companyId: company.id, departmentId: null, expectedVersion: 0, effectiveFrom, isEnabled: true, mode: 'DISCOUNT_PERCENT' as const, discountPercent: 40, deductionComponentId: deduction.id, authorisationReference: 'Synthetic approved meal support policy' }
     await canteenService.savePolicy(policy, admin)
     await canteenService.savePolicy({ ...policy, departmentId: freeDepartment.id, mode: 'FREE', discountPercent: null, deductionComponentId: null }, admin)
@@ -86,6 +99,10 @@ describe('Canteen deductions through payroll, register and issued payslips', () 
     expect(sheet.rows.find(r => r.values['Employee code'] === employee.employeeCode)?.values).toMatchObject({ [deduction.name]: 81, 'Total deductions': 81, 'Earned gross': 100000, 'Net pay': 99919 })
     const facts = { id: run.id, companyId: company.id, payMonth, attendanceFrom: period.attendanceFrom, attendanceTo: period.attendanceTo }
     const slips = await payslips.payslipsOf(facts)
+    expect(slips.get(member.id)?.data.companyId).toBe(company.id)
+    expect(slips.get(member.id)?.data.company).toBe(`RML legal employer example ${tag}`)
+    expect(slips.get(member.id)?.data.department).toBe(placement.department!.name)
+    expect(slips.get(member.id)?.data.department).not.toBe(workingDepartment.name)
     expect(slips.get(member.id)?.data.deductions).toEqual([{ name: deduction.name, amount: 81 }])
     expect(slips.get(freeMember.id)?.data.deductions).toEqual([])
 
@@ -109,6 +126,7 @@ describe('Canteen deductions through payroll, register and issued payslips', () 
       const previewFile = await payslips.preview(hr, { runId: run.id, personId: member.id, templateId: template.id })
       expect(Buffer.from(await previewFile.arrayBuffer()).subarray(0, 5).toString()).toBe('%PDF-')
       const rendered = JSON.stringify(renderer.mock.calls.at(-1)?.[0])
+      expect(rendered).toContain(`RML legal employer example ${tag}`); expect(rendered).not.toContain(`RDL working allocation example ${tag}`)
       expect(rendered).toContain(deduction.name); expect(rendered).toContain('99,919'); expect(rendered).toContain('Total deductions')
       await expect(payslips.preview(outside, { runId: run.id, personId: member.id, templateId: template.id })).rejects.toMatchObject({ code: 'NOT_FOUND' })
       const withoutSalary = userWith({ id: 0, employeeCode: 'NO-SALARY' }, [{ access: { PAYROLL: 'READ' }, rows: [row(company.id, null, null)] }])

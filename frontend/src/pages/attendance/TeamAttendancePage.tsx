@@ -1,3 +1,4 @@
+import { AccessDenied } from '@/components/RouteGuards'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowUpRight } from 'lucide-react'
 import { Link, Navigate, useSearchParams } from 'react-router'
@@ -12,7 +13,7 @@ import { PeopleView } from './components/PeopleView'
 // Team attendance (its own menu item since 2026-11-22 - the user): others' attendance - a manager's reporting tree, the
 // employees whose HOD they are (view only) and everyone (Attendance: View). (The roster is in the attendance setup.)
 // A switch between the views the viewer has (only when there are two or more); the open one is in the address
-// (?view=all). Nobody to see: back to one's own attendance. The backend checks every call.
+// (?view=all). Nobody to see: explain the missing access. The backend checks every call.
 const SUBTITLE: Record<TeamView, string> = {
   team: 'Who in your team is in today, and their month.',
   department: 'The employees whose HOD you are: who is in today, and their month.',
@@ -21,7 +22,7 @@ const SUBTITLE: Record<TeamView, string> = {
 
 export function TeamAttendancePage() {
   const overview = useQuery(orpc.attendance.overview.queryOptions())
-  const { portal, to } = usePortal()
+  const { to } = usePortal()
   const [params, setParams] = useSearchParams()
   const o = overview.data
   const views = o ? teamViews(o) : []
@@ -30,7 +31,7 @@ export function TeamAttendancePage() {
   // the roster moved to the attendance setup (2026-11-22)
   if (asked === 'roster') return <Navigate to="/manage/attendance-setup?part=roster" replace />
   // nobody to see: one's own attendance (self-service), or the role portal's home
-  if (o && !view) return <Navigate to={portal === 'ess' ? '/ess/attendance' : '/manage'} replace />
+  if (o && !view) return <AccessDenied />
   // before the views are known: the asked one's line (the first view's otherwise)
   const subtitle = SUBTITLE[(view ?? asked ?? 'team') as TeamView] ?? SUBTITLE.team
 

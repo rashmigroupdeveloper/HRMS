@@ -300,6 +300,14 @@ frontend/src/
   uses current HOD appointments only and excludes the HOD, even with a broader role active. Its export uses the same
   view. Count-to-record links require Directory View over the entire counted slice; Payroll/HOD counts alone do not
   authorize employee profiles or salary. Master Control follows these same workforce rules as selected by the user.
+  Unrestricted Directory View works without any Payroll grant in both MIS and LEGAL views; repository coverage must
+  return an unrestricted predicate directly, never put an empty predicate inside a Prisma OR (QA fix, 2026-12-04).
+- **Group organisation chart (the user, 2026-12-04):** People → Org chart follows saved primary reporting managers
+  across every company, with legal-company badges on every card. Designations never impose levels: any executive,
+  manager or business head may report directly to the CEO when that is the saved relationship. Functional managers
+  are not drawn. The whole current group loads without depth/team truncation; branches expand in visible batches.
+  Basic directory visibility remains group-wide for logged-in employees; full profiles keep their separate scope.
+  Missing managers and loops are labelled for HR review, never silently rewritten or guessed from titles/OUMIS.
 - **Sales classification (approved 2026-11-30):** HR explicitly selects Sales / Non-sales when completing joining,
   adding an employee or importing a new employee. `Employee.salesClassification` is nullable for older unreviewed
   records and internal historical imports; null is "Not classified", never Non-sales. Employee Edit may correct this
@@ -507,6 +515,8 @@ No new delegation scheduler is required: inclusive windows are evaluated against
   form opened with, false once saved) so X / Esc / Cancel ask "Discard your changes?" first; Cancel is `<DrawerCancel />`
   / `<DialogCancel />`, never a button that closes directly. A page with a form asks before leaving with unsaved
   changes (as the letter-template page does).
+  A drawer submitting an import uses `busy` to prevent X/Esc/Cancel from implying that an in-flight commit can be
+  discarded; the discard decision is cleared once it no longer applies (saved, closed or submitting).
 - **Every page shows a skeleton while it loads** (decided 2026-11-21). Whenever you create a page, or change a page or
   section that loads data, its loading state (`isPending`) is a skeleton shaped like the real content - never
   "Loading…" text, a spinner or an empty area, and never `animate-pulse` boxes drawn by hand:
@@ -536,6 +546,18 @@ No new delegation scheduler is required: inclusive windows are evaluated against
     until `me` is there, never `null`.
   - Text stays only where a skeleton cannot go: the placeholder option of a dropdown ("Loading…") and a button's own
     busy label ("Saving…").
+  - The shared Skeleton uses a block-styled `span`, so placeholders remain valid inside paragraphs and labels.
+- **QA usability follow-through (2026-12-04):** restricted pages explain the missing active-role access in place;
+  they do not silently return Home. Payroll is a primary workspace link when allowed; the account control explicitly
+  says "Switch workspace". Feature pages use React Router route-level lazy imports to keep editors and unused modules
+  off the initial bundle. The Home link has an accessible name and sign-in has a visible main heading at phone widths.
+  Onboarding's "Joining in 7 days" counts accepted candidates from today through the next six calendar dates in IST;
+  past dates appear under "Joining overdue". Completed hires do not show pre-joining call instructions. Overseas
+  joining guidance follows the passport pack; optional identity types on HR's paper form remain available.
+  Settlement progress explains that its attendance can be reviewed before lock and omits regular-run Variance;
+  regular monthly payroll still requires the attendance lock. Employee creation offers the separate scoped login step;
+  it never creates credentials or grants a role automatically. Canteen import/history actions open the imported period
+  and clear unrelated list filters; release refreshes the register without refetching its expired review token.
 
 ## 6. Before finishing any change
 
@@ -625,8 +647,10 @@ The user approved the five-feature batch and its schemas on 2026-12-01. `probati
 review schema, approval engine, salary history and employee-letter writer: manager evaluation in ESS, scoped HR
 proposal, explicit confirmation/extension dates, optional complete Salary-Edit-gated breakup, scheduled application,
 retryable unique confirmation letter, and durable 30/14/7-day reminder checkpoints. The mail queue row and reminder
-checkpoint are saved together; queued never means delivered. A changed cycle, placement or overlapping salary pauses
-application. A separation recommendation does not terminate employment; use the exit workflow. No role is auto-granted.
+checkpoint are saved together; queued never means delivered. Direct and queued mail share delivery: without SMTP,
+the complete .eml must be saved before the queue row is removed, and job results count saved-to-outbox separately
+from sent. Delivery/write failure retains the existing row under the retry policy. A changed cycle, placement or
+overlapping salary pauses application. A separation recommendation does not terminate employment; use the exit workflow. No role is auto-granted.
 
 Approval corrections support leave/cancellation, probation, working-day OT, encashment, shift change, regularization/on-duty, comp-off, resignation, family/nominee change, and job/salary changes (`JOB_CHANGE`, including `COMPANY_TRANSFER` allocations and salary proposals). SENT_BACK preserves the original proposal encrypted (with Aadhaar masked in profile-request snapshots), stops undecided steps and requires the original requester to correct it. Every resubmission validates the feature again, refreshes dynamic kinds and target placements where applicable, and restarts the entire current chain. Earlier decisions/rounds remain visible; confidential authority never carries forward. Payroll run (`PAYROLL`) send-back remains separate in `BACKLOG`.
 
@@ -738,6 +762,14 @@ existing stored PDFs never change. Company address is also an insertable field o
 PDF previews use that company's actual identity with synthetic employee values; new previews accept companyId after
 whole-company Letter templates View validation. Shared templates resolve identity from the recipient/run at issuance.
 
+Document image safety (2026-12-03): letterhead uploads, retained-image selection and company-logo uploads validate
+image structure before storage/selection. PNG validation checks bounded inflation and scanline filters before PDFKit
+can start its asynchronous decoder (16 million pixels; at most 64 MiB inflated PNG scanlines). The shared letter
+renderer repeats validation for retained artwork, default company logos and image blocks; services return a recoverable
+BAD_REQUEST asking for valid artwork. Narrow interlaced PNGs (under five pixels wide) are unsupported by
+the current renderer and must be re-exported without interlacing. No process-level exception suppression, silent image omission or rewriting of
+stored artwork/PDFs. Readiness metadata still describes configured parts; render-time validation protects retained files.
+
 The header image control offers **Use company default** to clear an override; other selected parts offer **Remove image**. Assets stay in the catalogue for reuse. These controls use the existing scoped `letterTemplates.setImage` API with nullable imageId.
 
 ### Cross-company Cost Centres & OUMIS — Stages 1–3 built 2026-12-02
@@ -823,3 +855,10 @@ Templates may be saved incomplete while being edited, and existing stored PDF do
 Canteen policy selection automatically loads the exact company/department rule. A new scope starts clean and explains
 company/shared inheritance. Changing scope with an unsaved draft requires an explicit discard decision. The optimistic
 policy version stays the one loaded into that draft; background refresh cannot silently adopt another version.
+
+Legal employer clarification (user, 2026-12-04): one cost centre may support several OUMIS departments; HR selects
+each employee’s working placement within that cost centre’s company/plant. This does not transfer legal employment.
+Salary payment, PF/payroll billing, payslip company name/logo/address and company-bound template ownership remain
+with the legal payroll-run company. For example, legal employer RML with an RDL cost centre/OUMIS still prints RML
+on the payslip. Do not replace that header with the working company or change the employee code for a MIS allocation.
+The existing payslip department layout remains unchanged; no additional OUMIS fields were introduced by this change.

@@ -30,7 +30,7 @@ it('delegates opted-in new and waiting named steps and records actual actor plus
  expect((await approvalsService.getRequest(own(),before)).canDecide).toBe(false)
  const view=await approvalsService.getRequest(delegate(),before);expect(view.canDecide).toBe(true);expect(view.steps[0]?.delegatedFrom?.employeeCode).toBe(owner.employeeCode)
  await approvalsService.decide(delegate(),{id:before,approve:true})
- const step=await prisma.approvalRequestStep.findFirstOrThrow({where:{requestId:before},select:{decidedById:true,delegatedFromId:true,delegationId:true}})
+ const step=await prisma.approvalRequestStep.findFirstOrThrow({where:{requestId:before,stepNo:1},select:{decidedById:true,delegatedFromId:true,delegationId:true}})
  expect(step).toEqual({decidedById:target.id,delegatedFromId:owner.id,delegationId:authority.id})
  await delegations.revoke(own(),authority.id)
  expect((await approvalsService.getRequest(delegate(),before)).canDecide).toBe(false)

@@ -590,7 +590,7 @@ function punchBoundaries(punches: Date[], directions: Map<number, PunchDirection
   return { sorted, firstIn, lastOut, unclear }
 }
 
-function computeDay(day: Date, plan: Plan, punches: Date[], timeZone: string, directions = new Map<number, PunchDirection | null>()) {
+function computeDay(day: Date, plan: Plan, punches: Date[], timeZone: string, directions = new Map<number, PunchDirection | null>(), covers: DayCover[] = []) {
   const s = plan.shift
   const policy = plan.policy
   const part = partOf(plan)
@@ -623,17 +623,21 @@ function computeDay(day: Date, plan: Plan, punches: Date[], timeZone: string, di
     second = morning ? 'ABSENT' : 'PRESENT'
   } else first = second = 'ABSENT'
   const working = plan.kind === 'WORK'
+  const firstCovered = covers.some(c => c.half === 'FIRST')
+  const secondCovered = covers.some(c => c.half === 'SECOND')
+  const reportStart = firstCovered ? split : start
+  const reportEnd = secondCovered ? split : end
   const notes: string[] = unclear ? ['Punch direction is missing or the In/Out sequence is incomplete. Review the raw punches and request a missed-punch regularization.'] : []
   const clock = (m: number) => `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
   // very late in: the first half is absent; very early out (a whole day): the second half
   const inLate = working && firstIn ? minutes(firstIn.getTime() - start.getTime()) : 0
   // (the note also when the half was absent anyway - it says why; the simulation of 2026-11-22)
-  if (policy.veryLateMinutes !== null && lastOut && inLate > policy.veryLateMinutes && first !== 'HOLIDAY' && first !== 'WEEKLY_OFF') {
+  if (!firstCovered && policy.veryLateMinutes !== null && lastOut && inLate > policy.veryLateMinutes && first !== 'HOLIDAY' && first !== 'WEEKLY_OFF') {
     first = 'ABSENT'
     notes.push(`In ${clock(inLate)} late - first half absent`)
   }
   const outEarly = working && lastOut && part !== 'FIRST' ? minutes(end.getTime() - lastOut.getTime()) : 0
-  if (policy.veryEarlyMinutes !== null && outEarly > policy.veryEarlyMinutes && second !== 'HOLIDAY' && second !== 'WEEKLY_OFF') {
+  if (!secondCovered && policy.veryEarlyMinutes !== null && outEarly > policy.veryEarlyMinutes && second !== 'HOLIDAY' && second !== 'WEEKLY_OFF') {
     second = 'ABSENT'
     notes.push(`Out ${clock(outEarly)} early - second half absent`)
   }
@@ -647,8 +651,8 @@ function computeDay(day: Date, plan: Plan, punches: Date[], timeZone: string, di
     punchCount: sorted.length,
     workedMinutes: Math.min(worked, 32_000),
     // only with both punches: a single punch may be the way out (the simulation of 2026-11-22: "+230m" on a missed punch)
-    lateMinutes: working && firstIn && lastOut ? minutes(firstIn.getTime() - start.getTime() - policy.graceMinutes * MINUTE_MS) : 0,
-    earlyMinutes: working && lastOut ? minutes(end.getTime() - policy.graceMinutes * MINUTE_MS - lastOut.getTime()) : 0,
+    lateMinutes: working && !(firstCovered && secondCovered) && firstIn && lastOut ? minutes(firstIn.getTime() - reportStart.getTime() - policy.graceMinutes * MINUTE_MS) : 0,
+    earlyMinutes: working && !(firstCovered && secondCovered) && lastOut ? minutes(reportEnd.getTime() - policy.graceMinutes * MINUTE_MS - lastOut.getTime()) : 0,
   }
 }
 type Computed = ReturnType<typeof computeDay>
@@ -884,7 +888,7 @@ async function recomputeBatch(tx: DbClient, batch: number[], from: Date, last: D
           // before 04:00 IST during intraday refresh: never settle an unpunched yesterday as absent prematurely.
           const unsettledWindow = day.getTime() === now.getTime() || (day > settleUntil && !existingSet.has(`${person.id}:${key}`))
           if (unsettledWindow && !dayPunches.length && dayPlan.kind === 'WORK' && !correctionOf.has(key) && !dayCovers.length && !free) continue
-          const result = computeDay(day, dayPlan, dayPunches, person.timezone, directions)
+          const result = computeDay(day, dayPlan, dayPunches, person.timezone, directions, dayCovers)
           if (free) countPresent(result, dayPlan)
           computed.push({ date: day, plan: dayPlan, computed: result, covers: dayCovers })
         }

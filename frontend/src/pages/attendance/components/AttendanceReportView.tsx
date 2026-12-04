@@ -154,7 +154,7 @@ export function AttendanceReportView({ overview, overviewFailed }: { overview?: 
   if (overviewFailed) return null
 
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 space-y-4">
       {/* Unified Crextio Glass Filter Bar */}
       <section className="crextio-glass p-3 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-2.5">

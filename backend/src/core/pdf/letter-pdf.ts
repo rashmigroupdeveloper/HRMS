@@ -2,6 +2,7 @@ import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import pdfmake from 'pdfmake'
 import type { Content } from 'pdfmake'
+import { validateLetterImage } from './letter-images.js'
 
 // Writes a letter as an A4 PDF (pdfmake) from a rich-text document - the JSON the letter editor (TipTap) produces.
 // Knows nothing about HR: the caller replaces the `field` nodes with the words and gives the `letterBlock` contents.
@@ -220,6 +221,9 @@ function nodeContent(node: LetterNode, blocks: Record<string, PdfBlock>, listNum
 
 // The PDF bytes
 export async function renderLetterPdf({ doc, blocks = {}, header, footer, companyIdentity, title }: LetterPdfInput): Promise<Buffer> {
+  // Await validation before PDFKit can start an asynchronous image decoder that throws outside getBuffer().
+  const images = [header, footer, ...(!header ? [companyIdentity?.logo] : []), ...Object.values(blocks).flatMap(block => block.kind === 'image' ? [block.data] : [])]
+  for (const image of new Set(images)) if (image) await validateLetterImage(image)
   const content: Content[] = []
   let newPage = false
   for (const node of doc.content ?? []) {

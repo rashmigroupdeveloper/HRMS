@@ -69,12 +69,13 @@ export function ImportEmployeesDrawer({ onClose }: { onClose: () => void }) {
     <FormDrawer
       onClose={onClose}
       dirty={!!file && !saved}
+      busy={save.isPending}
       width={820}
       title="Import employees from Excel"
       description="Add working employees or update existing records in bulk — including encrypted Aadhaar, PAN, UAN, PF / ESIC and salary bank details."
       footer={
         <>
-          <DrawerCancel>{saved ? 'Close' : 'Cancel'}</DrawerCancel>
+          <DrawerCancel disabled={save.isPending}>{saved ? 'Close' : 'Cancel'}</DrawerCancel>
           {!saved && (
             <Button
               variant="gold"

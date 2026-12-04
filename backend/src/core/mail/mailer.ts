@@ -12,6 +12,8 @@ import { keepForRetry, mailJobs as retryJobs, MAX_TRIES } from './retry.js'
 // server refuses an e-mail, it is kept and tried again by the worker (retry.ts, 2026-11-16); sendMail still fails, with
 // a message saying so.
 
+export type MailDelivery = 'SENT' | 'SAVED_TO_OUTBOX'
+
 export type MailAttachment = { filename: string; content: Buffer; contentType: string }
 
 export type Mail = {
@@ -43,15 +45,9 @@ async function smtpTransport(smtpHost: string) {
 
 const transport = () => (env.SMTP_HOST ? smtpTransport(env.SMTP_HOST) : Promise.resolve(outboxTransport))
 
-export async function sendMail(mail: Mail): Promise<'SENT' | 'SAVED_TO_OUTBOX'> {
-  let info: unknown
-  try {
-    info = await (await transport()).sendMail({ from: env.MAIL_FROM, ...mail })
-  } catch (error) {
-    if (!env.SMTP_HOST) throw error
-    await keepForRetry(mail, error).catch((keepError: unknown) => console.error('[mail] could not keep the e-mail for a retry:', keepError))
-    throw new Error(`${(error as Error).message} - it will be tried again automatically (up to ${MAX_TRIES} tries)`, { cause: error })
-  }
+// Both direct sends and queued retries must finish the same delivery step. A stream alone is not an outbox.
+async function deliverMail(mail: Mail): Promise<MailDelivery> {
+  const info = await (await transport()).sendMail({ from: env.MAIL_FROM, ...mail })
   if (env.SMTP_HOST) return 'SENT'
   // Not sent: keep it in the outbox folder
   await mkdir(OUTBOX, { recursive: true })
@@ -61,10 +57,17 @@ export async function sendMail(mail: Mail): Promise<'SENT' | 'SAVED_TO_OUTBOX'> 
   return 'SAVED_TO_OUTBOX'
 }
 
-// The worker's job that tries kept e-mails again (src/worker.ts)
-async function sendOnly(mail: Mail) {
-  await (await transport()).sendMail({ from: env.MAIL_FROM, ...mail })
+export async function sendMail(mail: Mail): Promise<MailDelivery> {
+  try {
+    return await deliverMail(mail)
+  } catch (error) {
+    if (!env.SMTP_HOST) throw error
+    await keepForRetry(mail, error).catch((keepError: unknown) => console.error('[mail] could not keep the e-mail for a retry:', keepError))
+    throw new Error(`${(error as Error).message} - it will be tried again automatically (up to ${MAX_TRIES} tries)`, { cause: error })
+  }
 }
-export const mailJobs = retryJobs(sendOnly)
+
+// Retries use delivery directly: failures update the existing row, never enqueue a duplicate.
+export const mailJobs = retryJobs(deliverMail)
 
 export { enqueueMail } from './retry.js'
