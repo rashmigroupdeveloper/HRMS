@@ -12,6 +12,7 @@ import { letterTemplatesService } from '#modules/letter-templates'
 import { companiesService, costCentersService, plantsService, salaryComponentsService } from '#modules/organization'
 import { payrollService } from '#modules/payroll'
 import * as calculation from '../src/modules/payroll/calculation/calculation.service.js'
+import * as people from '../src/modules/payroll/people/people.service.js'
 import * as payslips from '../src/modules/payroll/payslips/payslips.service.js'
 import * as register from '../src/modules/payroll/register/register.service.js'
 import { createCompany, createDepartment, createEmployee, createPlant } from './helpers/organization.js'
@@ -95,6 +96,14 @@ describe('Canteen deductions through payroll, register and issued payslips', () 
     const member = await prisma.payrollRunEmployee.findFirstOrThrow({ where: { payrollRunId: run.id, employeeId: employee.id }, select: { id: true } })
     const freeMember = await prisma.payrollRunEmployee.findFirstOrThrow({ where: { payrollRunId: run.id, employeeId: freeEmployee.id }, select: { id: true } })
     expect(await prisma.payrollRunLine.count({ where: { payrollRunEmployeeId: member.id, salaryComponentId: deduction.id } })).toBe(1)
+    const memberPay = await people.getPerson(hr, { runId: run.id, personId: member.id })
+    expect(memberPay.pay?.lines?.find(line => line.component.id === deduction.id)).toMatchObject({
+      amount: 81, fromCanteen: true, fromInput: false, arrears: null,
+    })
+    const freePay = await people.getPerson(hr, { runId: run.id, personId: freeMember.id })
+    expect(freePay.pay?.lines?.some(line => line.fromCanteen)).toBe(false)
+    const noSalary = userWith({ id: 0, employeeCode: 'NO-SALARY' }, [{ access: { PAYROLL: 'READ' }, rows: [row(company.id, null, null)] }])
+    expect((await people.getPerson(noSalary, { runId: run.id, personId: member.id })).pay?.lines).toBeNull()
     const sheet = await readFirstSheet(new Uint8Array(await (await register.exportRegister(hr, { runId: run.id })).arrayBuffer()))
     expect(sheet.rows.find(r => r.values['Employee code'] === employee.employeeCode)?.values).toMatchObject({ [deduction.name]: 81, 'Total deductions': 81, 'Earned gross': 100000, 'Net pay': 99919 })
     const facts = { id: run.id, companyId: company.id, payMonth, attendanceFrom: period.attendanceFrom, attendanceTo: period.attendanceTo }

@@ -33,10 +33,12 @@ export function listEligiblePeople(where: Prisma.EmployeeWhereInput, db: DbClien
   return db.employee.findMany({ where, select: personSelect, orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }, { id: 'asc' }], take: 35 })
 }
 // data access: live eligibility check of one named reviewer; the service's predicate pins the id, login, site and HOD/role rules.
+// data access: internal single-reviewer eligibility check, constrained by candidate placement or recorded identity in the service.
 export function findEligiblePerson(where: Prisma.EmployeeWhereInput, db: DbClient = prisma) {
   return db.employee.findFirst({ where, select: { id: true } })
 }
 // data access: the appointed HOD of one candidate's plant + department, found after the service has checked candidate access.
+// data access: current organizational authority for the authorized candidate post; does not expose a workforce list.
 export function findCurrentHod(plantId: number, departmentId: number, active: Prisma.EmployeeWhereInput, at: Date, db: DbClient = prisma) {
   return db.hodAppointment.findFirst({ where: {
     post: { plantId, departmentId, isActive: true }, startsAt: { lte: at },

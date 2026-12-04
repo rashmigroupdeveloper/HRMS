@@ -193,6 +193,7 @@ describe('Payroll stage 4: deductions and net pay', () => {
     const typed = await person(oldRegime)
     expect(typed.pay!.status).toBe('WORKED_OUT')
     expect(byComponent(typed.pay!.lines)[roles.get('INCOME_TAX')!]).toEqual([750, null])
+    expect(typed.pay?.lines?.find(line => line.component.id === roles.get('INCOME_TAX'))).toMatchObject({ fromCanteen: false, fromInput: true })
     // not a PF member: listed so a missing tick is seen
     expect((await peopleService.listPeople(salaryViewer(), { runId: runA, flag: 'NO_PF', page: 1, pageSize: 50 })).items.map((p) => p.id)).toEqual([oldPerson])
   })

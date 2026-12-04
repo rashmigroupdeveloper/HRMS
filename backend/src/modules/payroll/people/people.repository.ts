@@ -98,6 +98,15 @@ export async function listPeople(payrollRunId: number, db: DbClient = prisma) {
   }))
 }
 
+// data access: explicit member of a whole-company Payroll run, already checked for Salary View; return only component IDs.
+export async function canteenDeductionComponents(payrollRunEmployeeId: number, db: DbClient = prisma) {
+  const charges = await db.canteenCharge.findMany({
+    where: { payrollRunEmployeeId, voidedAt: null, amount: { gt: 0 } },
+    select: { policy: { select: { deductionComponentId: true } } },
+  })
+  return new Set(charges.map(({ policy }) => policy.deductionComponentId))
+}
+
 // One person of the run with everything copied for them
 export async function findPerson(payrollRunId: number, personId: number, db: DbClient = prisma) {
   const row = await db.payrollRunEmployee.findFirst({

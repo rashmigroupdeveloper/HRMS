@@ -53,6 +53,7 @@ type PayLine = {
   amount: number
   base: number | null
   fromInput: boolean
+  fromCanteen: boolean
   // stage 7: an arrear line - the earlier month it pays the difference of, what that month had and what it comes to
   arrears: { forRunId: number; payMonth: Date; was: number; now: number } | null
 }
@@ -154,7 +155,7 @@ export function PersonDetails({ runId, personId, canChange, close }: { runId: nu
                       total={['Earned gross', p.pay.earnedGross]}
                     />
                     <div className="space-y-2">
-                      <PayLines title={DEDUCTIONS_TITLE} lines={p.pay.lines.filter((l) => l.component.kind === 'DEDUCTION')} note={(l) => (l.fromInput ? 'input' : null)} total={['Total deducted', p.pay.deductions]} />
+                      <PayLines title={DEDUCTIONS_TITLE} lines={p.pay.lines.filter((l) => l.component.kind === 'DEDUCTION')} note={(l) => (l.fromCanteen ? 'From canteen' : l.fromInput ? 'input' : null)} total={['Total deducted', p.pay.deductions]} />
                       <PayLines title={EMPLOYER_TITLE} lines={p.pay.lines.filter((l) => l.component.kind === 'EMPLOYER_CONTRIBUTION')} note={() => null} total={['Total', p.pay.employerContributions]} muted />
                     </div>
                   </div>

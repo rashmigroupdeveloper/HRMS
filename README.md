@@ -423,7 +423,7 @@ Later setting changes do not rewrite saved dates. Retired companies' existing ru
 day of the pay period (consultants included) - with the salary and placement in force on each day; an increment or
 transfer inside the period makes two stretches. Open a run (`/manage/payroll/:id`) for its **People** (days, stretches, days without a
 salary) and **Inputs** (amounts for this month only, e.g. an incentive, with a reason). Managed canteen charges come
-from the Canteen register. "Refresh from employee records" rebuilds the copy while the run is a draft; people with inputs are never dropped. Only someone
+from the Canteen register and show as **From canteen** in the person’s pay breakdown. "Refresh from employee records" rebuilds the copy while the run is a draft; people with inputs are never dropped. Only someone
 with Payroll Edit over the whole company enters inputs, never for themselves. Salary figures also need **Salary** View
 over the whole company. Items typed each month are salary components marked "Entered each month in payroll" on
 Organization › Salary components (they never appear in a salary breakup); components also get a short code there.

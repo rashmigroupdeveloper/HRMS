@@ -400,10 +400,11 @@ export async function getPerson(viewer: CurrentUser, { runId, personId }: { runI
   const showSalary = seesSalaries(viewer, run.company.id)
   const row = await peopleRepository.findPerson(run.id, personId)
   if (!row) throw new ORPCError('NOT_FOUND', { message: 'This person is not in the payroll run' })
-  const [person, days, rawLines] = await Promise.all([
+  const [person, days, rawLines, canteenComponents] = await Promise.all([
     employeesService.lookupPeople([row.employeeId]),
     run.computedAt ? daysRepository.listPersonDays(row.id) : null,
     run.computedAt ? calculationRepository.listPersonLines(row.id) : null,
+    run.computedAt && showSalary ? peopleRepository.canteenDeductionComponents(row.id) : null,
   ])
   const lines = rawLines === null ? null : classifiedLines(rawLines)
   const dayTotals = days ? totalsOf(days.map((d) => ({ ...d, days: 1 }))) : null
@@ -417,7 +418,10 @@ export async function getPerson(viewer: CurrentUser, { runId, personId }: { runI
         heldFor: state.heldFor,
         heldNote: state.heldNote,
         periodDays: daysIn(payPeriodOf(run).from, payPeriodOf(run).to),
-        lines: showSalary ? lines!.map((l) => ({ ...l, fromInput: l.component.enteredMonthly })) : null,
+        lines: showSalary ? lines!.map((l) => {
+          const fromCanteen = l.arrears === null && l.component.kind === 'DEDUCTION' && (canteenComponents?.has(l.component.id) ?? false)
+          return { ...l, fromCanteen, fromInput: !fromCanteen && l.component.enteredMonthly }
+        }) : null,
         earnedGross: showSalary ? state.earned : null,
         deductions: showSalary ? state.deducted : null,
         netPay: showSalary ? state.net : null,

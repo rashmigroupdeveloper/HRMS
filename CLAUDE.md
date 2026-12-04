@@ -837,7 +837,8 @@ voids also require whole-company Payroll Edit and atomically invalidate computed
 Sent/final charges cannot be voided; prior revisions remain retained in the audited ledger.
 
 Payroll reserves released positive charges once, bills their source legal employer and aggregates its configured
-deduction component through the existing deduction engine/half-of-wages safeguard. Recompute reuses reservations;
+deduction component through the existing deduction engine/half-of-wages safeguard. The payroll breakdown marks
+current deductions backed by linked canteen charges as **From canteen**, separate from manual inputs. Recompute reuses reservations;
 draft member deletion releases them. Arrears carry frozen charges on both sides. Managed components cannot be manually
 entered; old conflicting manual inputs stop computation. Unreleased usage raises CANTEEN_PENDING with the ordinary
 warning acknowledgement. Transfers must resolve source-company usage/deductions first. No statutory rates, employee

@@ -5023,13 +5023,14 @@ Salary View rules. The three fields do not snapshot component labels, taxability
   null }], days: [{ date, firstHalf, secondHalf ('PAID' | 'UNPAID' | 'UNCLEAR'), firstStatus, secondStatus (what
   attendance said; null = attendance had no day), firstLeaveCode, secondLeaveCode }] | null, dayTotals: { paidDays,
   unpaidDays, unclearDays, allAbsent } | null, pay: { status: 'WORKED_OUT' | 'HELD' | 'AGAIN', heldFor, heldNote, periodDays,
-  lines: [{ component: { id, name, code, kind, enteredMonthly, cutForUnpaidDays, statutoryRole }, amount, base, fromInput, arrears:
+  lines: [{ component: { id, name, code, kind, enteredMonthly, cutForUnpaidDays, statutoryRole }, amount, base, fromInput, fromCanteen, arrears:
   { forRunId, payMonth, was, now } | null (stage 7 - an arrear line of an earlier month, after the month's own lines) }]
   | null, earnedGross | null, deductions | null, netPay | null, employerContributions | null } | null }` - `days` / `dayTotals` / `pay` null until the pay is worked out; `pay.lines` and `earnedGross` are
   salary figures (null without Salary View over the whole company), the status and reasons are shown to every viewer.
 - **Does:** shows the copy the run holds for one person: each stretch of days with its placement and salary, and
   (stage 3, 2026-11-27) each day as the run took it from the locked attendance and what they earned; (stage 4) what is
-  deducted and what the company pays on top, each with what it was worked out on (`base`), and the net pay.
+  deducted and what the company pays on top, each with what it was worked out on (`base`), and the net pay. Current
+  deductions backed by released canteen charges are flagged as `fromCanteen`, not as manual inputs.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST.
 - **Classification snapshots:** `pay.lines[].component.kind / statutoryRole` come from the result line, which also returns `stateCode: string | null`. CONFLICT for an unverified line after run/person scope checks. Salary-copy component metadata remains current.
 
