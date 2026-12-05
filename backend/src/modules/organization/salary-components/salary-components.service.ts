@@ -1,6 +1,6 @@
 import { assertGroupWide } from '#core/auth/scope'
 import { assertAccess } from '#core/auth/access'
-import type { ActorId, LoanRole, SalaryComponentKind, SettlementRole, StatutoryRole } from '#core/db/prisma'
+import type { ActorId, LoanRole, SalaryComponentKind, SettlementRole, StatutoryRole, TaxRole } from '#core/db/prisma'
 import { ORPCError } from '@orpc/server'
 import { fromPaise, monthlyOf, toPaise } from '#shared/utils/money'
 import type { CurrentUser } from '#core/rpc/procedures'
@@ -92,7 +92,16 @@ function assertLoanRoleFits(c: { kind: SalaryComponentKind; enteredMonthly: bool
   }
 }
 
+// An earning's part in the house-rent rule of income tax (payroll stage 7, the tax year - approved by the user 2026-12-04):
+// the allowance paid for rent, or a part of the "salary" the rent is measured against. Earnings only - and never the loan
+// pay-out, which is not wages.
+function assertTaxRoleFits(kind: SalaryComponentKind, role: TaxRole | null | undefined, loanRole: LoanRole | null | undefined) {
+  if (!role) return
+  if (kind !== 'EARNING' || loanRole) throw new ORPCError('BAD_REQUEST', { message: 'Only an earning of the salary counts in the house-rent rule (the rent allowance, or the salary the rent is measured against)' })
+}
+
 export async function createSalaryComponent(input: z.infer<typeof createSalaryComponentInput>, actorId: ActorId) {
+  assertTaxRoleFits(input.kind, input.taxRole, input.loanRole)
   assertEnteredMonthlyFits(input.kind, input.enteredMonthly)
   assertRoleFits(input.kind, input.enteredMonthly ?? false, input.statutoryRole)
   assertSettlementRoleFits(input.kind, input.enteredMonthly ?? false, input.settlementRole, input.statutoryRole)
@@ -121,7 +130,9 @@ export async function updateSalaryComponent({ id, ...changes }: z.infer<typeof u
       assertRoleFits(kind, enteredMonthly, statutoryRole)
       const settlementRole = changes.settlementRole === undefined ? current.settlementRole : changes.settlementRole
       assertSettlementRoleFits(kind, enteredMonthly, settlementRole, statutoryRole)
-      assertLoanRoleFits({ kind, enteredMonthly, pfWage: changes.pfWage ?? current.pfWage, esiWage: changes.esiWage ?? current.esiWage, taxable: changes.taxable ?? current.taxable }, changes.loanRole === undefined ? current.loanRole : changes.loanRole, statutoryRole, settlementRole)
+      const loanRole = changes.loanRole === undefined ? current.loanRole : changes.loanRole
+      assertLoanRoleFits({ kind, enteredMonthly, pfWage: changes.pfWage ?? current.pfWage, esiWage: changes.esiWage ?? current.esiWage, taxable: changes.taxable ?? current.taxable }, loanRole, statutoryRole, settlementRole)
+      assertTaxRoleFits(kind, changes.taxRole === undefined ? current.taxRole : changes.taxRole, loanRole)
     }
   }
   return salaryComponentsRepository.update(id, changes, actorId)

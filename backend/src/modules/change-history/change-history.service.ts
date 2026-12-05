@@ -88,6 +88,9 @@ function neededAccess(model: string | null, field: string): AccessArea | null {
   if (model === 'EmployeeDocument') return 'EMPLOYEE_DOCUMENTS'
   if (model === 'EmployeeMedicalInfo' || (/^medical/.test(field) && (model === 'Candidate' || model === 'EmployeeOnboarding'))) return 'MEDICAL'
   if (model === 'CandidateSalaryLine' || (model === 'Candidate' && /ctc|performancePay/i.test(field))) return 'ONBOARDING'
+  // what an employee chose and declared against income tax (payroll stage 7, the tax year - the user, 2026-12-04: seen with
+  // Payroll over the whole company, as the declarations themselves)
+  if (model === 'TaxClaim' || model === 'TaxRentClaim' || model === 'TaxRegimeChoice') return 'PAYROLL'
   return null
 }
 
@@ -122,7 +125,9 @@ export async function listChangeHistory(viewer: CurrentUser, input: z.infer<type
   if ((input?.employeeCode && !coversEmployee) || (input?.actorCode && !actor)) return { items: [], total: 0, page, pageSize, models: models.map(modelOption) }
   // a value of a part with its own area (salary, IDs...): with that area covering the employee - on the whole history,
   // covering every company
-  const seesArea = (area: AccessArea) => (at ? hasLevelAt(viewer, area, at, 'READ') : levelOver(viewer, area, ALL_OF_GROUP) !== undefined)
+  // (Payroll follows the whole company, never a plant-level row - as pay runs and declarations do)
+  const seesArea = (area: AccessArea) =>
+    !at ? levelOver(viewer, area, ALL_OF_GROUP) !== undefined : area === 'PAYROLL' ? levelOver(viewer, 'PAYROLL', { companyId: at.companyId, plantId: null, departmentId: null }) !== undefined : hasLevelAt(viewer, area, at, 'READ')
   const nextDay = (date: Date) => new Date(date.getTime() + 86_400_000)
   const { rows, total } = await historyRepository.list(
     {

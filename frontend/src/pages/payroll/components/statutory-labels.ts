@@ -8,6 +8,8 @@ export const STATUTORY_TABS = [
   { value: 'pt', label: 'Professional tax' },
   { value: 'lwf', label: 'Labour welfare fund' },
   { value: 'tax', label: 'Income tax' },
+  // stage 7, the tax year: what an employee may claim against income tax
+  { value: 'claims', label: 'Tax claims' },
   // stage 6 slice 3: when the statutory deposits are due
   { value: 'due', label: 'Due dates' },
   { value: 'openings', label: 'Opening tax figures' },
@@ -41,10 +43,18 @@ export const PARAMETERS = {
   ESIC_WAGE_CEILING: { label: 'ESIC wage ceiling', unit: '₹ a month', group: 'ESIC' },
   ESIC_WAGE_CEILING_DISABLED: { label: 'ESIC ceiling, persons with disabilities', unit: '₹ a month', group: 'ESIC' },
   TAX_STANDARD_DEDUCTION: { label: 'Standard deduction (new regime)', unit: '₹ a year', group: 'Income tax' },
-  TAX_REBATE_INCOME_LIMIT: { label: 'Rebate income limit', unit: '₹ a year', group: 'Income tax' },
-  TAX_REBATE_MAX: { label: 'Largest rebate', unit: '₹ a year', group: 'Income tax' },
+  TAX_REBATE_INCOME_LIMIT: { label: 'Rebate income limit (new regime)', unit: '₹ a year', group: 'Income tax' },
+  TAX_REBATE_MAX: { label: 'Largest rebate (new regime)', unit: '₹ a year', group: 'Income tax' },
   TAX_CESS_RATE: { label: 'Health and education cess', unit: '%', group: 'Income tax' },
   TAX_SURCHARGE_FROM: { label: 'Surcharge from (TDS typed above it)', unit: '₹ a year', group: 'Income tax' },
+  // the tax year (stage 7): the old regime's figures and the house-rent rule
+  TAX_OLD_STANDARD_DEDUCTION: { label: 'Standard deduction (old regime)', unit: '₹ a year', group: 'Income tax' },
+  TAX_OLD_REBATE_INCOME_LIMIT: { label: 'Rebate income limit (old regime)', unit: '₹ a year', group: 'Income tax' },
+  TAX_OLD_REBATE_MAX: { label: 'Largest rebate (old regime)', unit: '₹ a year', group: 'Income tax' },
+  TAX_RENT_LISTED_CITY_PERCENT: { label: 'House rent: share of salary, house in a listed city', unit: '%', group: 'Income tax' },
+  TAX_RENT_OTHER_CITY_PERCENT: { label: 'House rent: share of salary, house elsewhere', unit: '%', group: 'Income tax' },
+  TAX_RENT_OVER_SALARY_PERCENT: { label: 'House rent: rent counts above this share of salary', unit: '%', group: 'Income tax' },
+  TAX_RENT_PAN_ABOVE: { label: "House rent: landlord's PAN needed above", unit: '₹ of rent a year', group: 'Income tax' },
   // loans and advances (stage 7): a cheap or free loan's taxable benefit
   LOAN_BENCHMARK_RATE: { label: 'Benchmark interest rate (cheap-loan benefit)', unit: '% a year', group: 'Loans' },
   LOAN_BENEFIT_EXEMPT_LIMIT: { label: 'Loans exempt up to (in all, per person)', unit: '₹', group: 'Loans' },
@@ -58,7 +68,20 @@ export const PT_WIDTHS = ['10%', '14%', '42%', '26%', '8%'] as const
 export const LWF_COLUMNS = ['State', 'From', 'Employee', 'Employer', 'Pay months', 'Notification', ''] as const
 export const LWF_WIDTHS = ['10%', '14%', '12%', '12%', '16%', '28%', '8%'] as const
 export const TAX_COLUMNS = ['Tax year', 'Regime', 'Slabs (taxable income → rate)', 'Notification', ''] as const
-export const TAX_WIDTHS = ['14%', '10%', '42%', '26%', '8%'] as const
+export const TAX_WIDTHS = ['14%', '14%', '38%', '26%', '8%'] as const
+// What an employee may claim against income tax (stage 7, the tax year - backend TaxClaimHead; change both together)
+export const CLAIM_COLUMNS = ['Head', 'Kind', 'Limit a year', 'Counts in', 'Tax years', 'Section / rule', ''] as const
+export const CLAIM_WIDTHS = ['22%', '21%', '11%', '10%', '12%', '16%', '8%'] as const
+export const CLAIM_NOTE =
+  'What an employee may claim against income tax, set up from the law (nothing is filled in for you - have your CA check each head). A head with a limit counts at most that much a year; a changed limit is a new head from that tax year, and the old one is given a last tax year.'
+export const CLAIM_KIND = {
+  AMOUNT: 'Amounts the employee types',
+  HOUSE_RENT: 'House rent (worked out)',
+  PAYROLL_ONLY: 'From the pay runs only',
+} as const
+// the employee's own deductions a head can take from the pay runs by itself
+export const CLAIM_ROLE = { PF_EMPLOYEE: "the employee's PF", ESIC_EMPLOYEE: "the employee's ESIC", PROFESSIONAL_TAX: 'professional tax', LWF_EMPLOYEE: "the employee's LWF" } as const
+export type ClaimRole = keyof typeof CLAIM_ROLE
 // When the statutory deposits are due (stage 6 slice 3): the day of the month after the pay month, per scheme (and State)
 export const DUE_COLUMNS = ['Scheme', 'State', 'From', 'Due', 'Rule', ''] as const
 export const DUE_WIDTHS = ['18%', '10%', '14%', '24%', '26%', '8%'] as const

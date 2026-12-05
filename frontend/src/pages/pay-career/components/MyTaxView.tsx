@@ -1,0 +1,97 @@
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Pencil } from 'lucide-react'
+import { FormError } from '@/components/FormError'
+import { SegmentedControl } from '@/components/SegmentedControl'
+import { MyTaxSkeleton } from '@/components/skeletons/pay-career/MyTaxSkeleton'
+import { TaxDeclarationDrawer, TaxDeclarationSummary } from '@/components/TaxDeclaration'
+import { TaxSheet } from '@/components/TaxSheet'
+import { Button } from '@/components/ui/button'
+import { orpc } from '@/lib/orpc'
+import { formatDate, formatDoneBy, todayDay } from '@/lib/utils'
+import { DECLARATION_CARD, DECLARATION_NOTE, MY_TAX_NOTE, MY_TAX_TITLE, REGIME_CARD, REGIME_NAME, SHEET_CARD, nextTaxYear, taxYearLabel, taxYearOf } from '@/pages/payroll/components/tax-labels'
+
+// "Income tax" of Pay & career in self-service (payroll stage 7, the tax year): one's regime for the tax year - chosen
+// here while the period HR opened is running - what one declares against income tax (typed claims, rent), and how the
+// monthly tax is worked out, both regimes side by side. For the current tax year or the next one.
+export function MyTaxView() {
+  const current = taxYearOf(todayDay())
+  const [which, setWhich] = useState<'current' | 'next'>('current')
+  const taxYearFrom = which === 'current' ? current : nextTaxYear(current)
+  const [editing, setEditing] = useState(false)
+  const queryClient = useQueryClient()
+  const options = orpc.payroll.taxDeclarations.mine.queryOptions({ input: { taxYearFrom } })
+  const query = useQuery(options)
+  // (both answer with the view as it is now)
+  const choose = useMutation({ ...orpc.payroll.taxDeclarations.chooseRegime.mutationOptions(), onSuccess: (data) => queryClient.setQueryData(options.queryKey, data) })
+  const save = useMutation({ ...orpc.payroll.taxDeclarations.saveMine.mutationOptions(), onSuccess: (data) => queryClient.setQueryData(options.queryKey, data) })
+  const view = query.data
+  const other = view?.regime === 'OLD' ? 'NEW' : 'OLD'
+  return (
+    <section className="space-y-3 rounded-2xl bg-card p-3 shadow-card sm:p-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div className="min-w-0">
+          <h2 className="text-base font-medium">{MY_TAX_TITLE}</h2>
+          <p className="text-xs text-muted-foreground">{MY_TAX_NOTE}</p>
+        </div>
+        <SegmentedControl
+          label="Tax year"
+          value={which}
+          onChange={(value) => { choose.reset(); setWhich(value) }}
+          options={[{ value: 'current', label: taxYearLabel(current) }, { value: 'next', label: taxYearLabel(nextTaxYear(current)) }]}
+        />
+      </div>
+      <FormError error={query.error ?? choose.error} />
+      {query.isPending ? (
+        <MyTaxSkeleton label="Loading your income tax" />
+      ) : view ? (
+        <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+          <div className="min-w-0 space-y-3">
+            <div className="space-y-1.5 rounded-xl bg-surface-2/50 p-3">
+              <h3 className="text-xs font-medium text-muted-foreground">{REGIME_CARD}</h3>
+              <p className="text-lg leading-6">{REGIME_NAME[view.regime]}</p>
+              <p className="text-xs break-words text-muted-foreground">
+                {view.regimeChoice
+                  ? view.regimeChoice.byEmployee
+                    ? `Chosen by you, ${formatDoneBy(view.regimeChoice.at, null)}`
+                    : `Set by HR, ${formatDoneBy(view.regimeChoice.at, view.regimeChoice.by)}${view.regimeChoice.note ? ` - ${view.regimeChoice.note}` : ''}`
+                  : 'No choice made - the new regime applies, as the law says.'}
+              </p>
+              {view.canDeclare &&
+                (view.choice.open && other === 'OLD' && !view.ready.oldRegime ? (
+                  // (choosing it before its figures exist would only get the pay held)
+                  <p className="text-xs text-muted-foreground">The old regime cannot be chosen for this tax year yet - HR has to enter its figures first.</p>
+                ) : view.choice.open ? (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-1">
+                    <Button variant="secondary" size="sm" className="rounded-full" disabled={choose.isPending} onClick={() => choose.mutate({ taxYearFrom, regime: other })}>
+                      {choose.isPending ? 'Saving…' : `Switch to the ${REGIME_NAME[other].toLowerCase()}`}
+                    </Button>
+                    <p className="text-xs text-muted-foreground">You can change it until {formatDate(view.choice.to)}.</p>
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    {view.choice.from ? `The period for choosing was ${formatDate(view.choice.from)} to ${formatDate(view.choice.to)} - ask HR if it has to change.` : 'HR has not opened the period for choosing yet.'}
+                  </p>
+                ))}
+            </div>
+            <div className="space-y-2 rounded-xl bg-surface-2/50 p-3">
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="text-xs font-medium text-muted-foreground">{DECLARATION_CARD}</h3>
+                {view.canDeclare && view.heads.some((h) => h.kind !== 'PAYROLL_ONLY') && <Button variant="secondary" size="sm" className="gap-1.5 rounded-full" onClick={() => { save.reset(); setEditing(true) }}><Pencil className="size-3.5" aria-hidden />Edit</Button>}
+              </div>
+              <TaxDeclarationSummary view={view} />
+              <p className="text-xs text-muted-foreground">{DECLARATION_NOTE}</p>
+            </div>
+          </div>
+          <div className="min-w-0 space-y-2 rounded-xl bg-surface-2/50 p-3">
+            <h3 className="text-xs font-medium text-muted-foreground">{SHEET_CARD}</h3>
+            {view.sheets && <TaxSheet sheets={view.sheets} regime={view.regime} />}
+          </div>
+        </div>
+      ) : null}
+      {editing && view && (
+        <TaxDeclarationDrawer view={view} who="My declaration" pending={save.isPending} saved={save.isSuccess} error={save.error} onSave={(input) => save.mutate(input)} onClose={() => setEditing(false)} />
+      )}
+    </section>
+  )
+}

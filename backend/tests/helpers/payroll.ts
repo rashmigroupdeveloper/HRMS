@@ -28,6 +28,14 @@ export const MADE_UP: Record<StatutoryParameter, number> = {
   TAX_REBATE_MAX: 20000,
   TAX_CESS_RATE: 4,
   TAX_SURCHARGE_FROM: 5000000,
+  // the tax year (stage 7): the old regime's figures and the house-rent rule - made up as well
+  TAX_OLD_STANDARD_DEDUCTION: 30000,
+  TAX_OLD_REBATE_INCOME_LIMIT: 250000,
+  TAX_OLD_REBATE_MAX: 5000,
+  TAX_RENT_LISTED_CITY_PERCENT: 50,
+  TAX_RENT_OTHER_CITY_PERCENT: 40,
+  TAX_RENT_OVER_SALARY_PERCENT: 10,
+  TAX_RENT_PAN_ABOVE: 100000,
   // loans (stage 7): a made-up benchmark rate and exemption limit for a cheap loan's taxable benefit
   LOAN_BENCHMARK_RATE: 12,
   LOAN_BENEFIT_EXEMPT_LIMIT: 20000,

@@ -10,10 +10,11 @@ import { orpc } from '@/lib/orpc'
 
 // HR records the PF / ESIC numbers given after joining: a first-job joiner gets a UAN and a PF member number only once
 // the company registers them with EPFO, and an ESIC IP number from ESIC. With them, the payroll facts the candidate never
-// answers (payroll stage 4, approved 2026-11-27): PF on full wages, EPS membership and the income-tax regime. Only changed
-// values are sent; an emptied number is cleared.
+// answers (payroll stage 4, approved 2026-11-27): PF on full wages and EPS membership. (The income-tax regime is kept per
+// tax year since 2026-12-04 - Payroll › Income tax, and the employee's own Pay & career › Income tax.) Only changed values
+// are sent; an emptied number is cleared.
 
-type Numbers = { uan: string | null; pfNumber: string | null; esicIpNumber: string | null; pfOnFullWages?: boolean; epsMember?: boolean; taxRegime?: 'NEW' | 'OLD' }
+type Numbers = { uan: string | null; pfNumber: string | null; esicIpNumber: string | null; pfOnFullWages?: boolean; epsMember?: boolean }
 
 const FIELDS: FieldDef[] = [
   { name: 'uan', label: 'UAN (12 digits)', placeholder: 'From the EPFO portal' },
@@ -21,20 +22,12 @@ const FIELDS: FieldDef[] = [
   { name: 'esicIpNumber', label: 'ESIC IP number (10 digits)' },
   { name: 'pfOnFullWages', label: 'PF on full wages', type: 'yesno', group: 'For payroll', hint: 'PF above the wage ceiling - the joint option of employee and company' },
   { name: 'epsMember', label: 'In the pension scheme (EPS)', type: 'yesno', group: 'For payroll', hint: 'No for a member outside EPS (e.g. joined after Sep 2014 above the ceiling)' },
-  {
-    name: 'taxRegime',
-    label: 'Income-tax regime',
-    type: 'select',
-    group: 'For payroll',
-    options: [{ value: 'NEW', label: 'New (default)' }, { value: 'OLD', label: 'Old - HR types the monthly TDS' }],
-    hint: 'For the current tax year',
-  },
 ]
 
 export function StatutoryNumbersDialog({ employeeCode, current, onClose }: { employeeCode: string; current: Numbers | null; onClose: () => void }) {
   const queryClient = useQueryClient()
   // (no PF / ESIC row yet: the payroll facts show their defaults)
-  const [initial] = useState(() => toFormValues(FIELDS, { pfOnFullWages: false, epsMember: true, taxRegime: 'NEW', ...current }))
+  const [initial] = useState(() => toFormValues(FIELDS, { pfOnFullWages: false, epsMember: true, ...current }))
   const [values, setValues] = useState(initial)
   const save = useMutation(
     orpc.employees.updateStatutoryNumbers.mutationOptions({

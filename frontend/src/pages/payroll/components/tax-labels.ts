@@ -1,0 +1,53 @@
+// Texts of the income-tax pages (payroll stage 7, the tax year) shared with their skeletons - change both together.
+
+export { taxYearLabel } from './statutory-labels'
+
+export const REGIME_NAME = { NEW: 'New regime', OLD: 'Old regime' } as const
+export type Regime = keyof typeof REGIME_NAME
+
+// The tax year a day is in (from 1 April), and the one after it
+export const taxYearOf = (day: Date) => new Date(Date.UTC(day.getUTCMonth() >= 3 ? day.getUTCFullYear() : day.getUTCFullYear() - 1, 3, 1))
+export const nextTaxYear = (from: Date) => new Date(Date.UTC(from.getUTCFullYear() + 1, 3, 1))
+export const MONTH_SHORT = new Intl.DateTimeFormat('en-IN', { month: 'short', timeZone: 'UTC' })
+export const MONTH_YEAR = new Intl.DateTimeFormat('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+// "2026-04" for a month input, and back
+export const toMonthInput = (date: Date) => date.toISOString().slice(0, 7)
+export const fromMonthInput = (value: string) => (/^\d{4}-(0[1-9]|1[0-2])$/.test(value) ? new Date(`${value}-01T00:00:00Z`) : null)
+export const monthsIn = (from: Date, to: Date) => (to.getUTCFullYear() - from.getUTCFullYear()) * 12 + to.getUTCMonth() - from.getUTCMonth() + 1
+
+// --- One's own view (Pay & career › Income tax) ---
+export const MY_TAX_TITLE = 'Income tax'
+export const MY_TAX_NOTE = 'Your tax regime for the year, what you declare against income tax, and how your monthly tax is worked out.'
+export const REGIME_CARD = 'Tax regime'
+export const DECLARATION_CARD = 'My declaration'
+export const DECLARATION_NOTE = 'Counts in your monthly tax from the next pay run. Most claims count in the old regime only.'
+export const SHEET_CARD = 'How the tax is worked out'
+export const SHEET_ESTIMATE = 'An estimate from today’s salary and the pay already released - each pay run works the month out again.'
+export const SHEET_FINAL = 'The tax year as it was paid - no month is left to deduct in.'
+
+// The rows of the tax sheet, in order (the claim heads come between the standard deduction and the taxable income)
+export const SHEET_ROWS = {
+  income: 'Salary income for the year',
+  standardDeduction: 'Standard deduction',
+  taxableIncome: 'Taxable income',
+  slabTax: 'Tax on the slabs',
+  rebate: 'Rebate',
+  cess: 'Health and education cess',
+  yearTax: 'Tax for the year',
+  deducted: 'Deducted so far',
+  remaining: 'Still to deduct',
+  monthly: 'Each month from now',
+} as const
+export const MONTH_KIND = { OPENING: 'earlier figures', PAID: 'paid', THIS: 'next to pay', ESTIMATE: 'estimate', NONE: 'not employed' } as const
+
+// --- HR's page (Payroll › Income tax) ---
+export const TAX_PAGE_TITLE = 'Income tax declarations'
+export const TAX_PAGE_NOTE =
+  'Each person’s tax regime for the year and what they declared against income tax. Employees choose and declare in self-service; with Payroll Edit over the whole company you can enter a paper form for them, or set a regime with the reason. It counts from the next “Work out pay”.'
+export const TAX_PEOPLE_COLUMNS = ['Employee', 'Regime', 'Typed claims', 'Rent for the year', 'Last change'] as const
+export const TAX_PEOPLE_WIDTHS = ['34%', '18%', '18%', '15%', '15%'] as const
+export const PERIOD_TITLE = 'Period for choosing the regime'
+export const PERIOD_NONE = 'Not opened yet - nobody can choose, and everyone without a choice is on the new regime.'
+// (the person's panel: the same blocks as one's own view)
+export const PERSON_DECLARATION = 'Declaration'
+export const SHEET_HIDDEN_NOTE = 'The tax sheet shows salary figures - it needs Salary View over this company as well.'

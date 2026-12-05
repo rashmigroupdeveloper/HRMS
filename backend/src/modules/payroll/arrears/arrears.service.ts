@@ -265,6 +265,10 @@ export async function workOutArrears(run: { id: number; kind: PayrollRunKind; co
       employmentType: job.employmentType,
       stateCode,
       monthlyTaxable: 0,
+      // (an earlier month worked out again takes no income tax - nothing of the tax year is needed)
+      monthlyRentAllowance: 0,
+      monthlyRentSalary: 0,
+      tax: deductionsService.NO_DECLARATION,
       dateOfBirth: fact.dateOfBirth,
       gender: fact.gender,
       isPhysicallyDisabled: fact.isPhysicallyDisabled,
@@ -282,7 +286,7 @@ export async function workOutArrears(run: { id: number; kind: PayrollRunKind; co
     // 2026-11-28; and the PF / ESI wages they added would be counted again)
     const paidEarnings = paid.get(`${job.employeeId}:${month.run.id}`) ?? []
     const hadEarnings = [...byComponent(oldPay.lines, paidEarnings)].map(([salaryComponentId, amount]) => ({ salaryComponentId, amount }))
-    const nothing = { heldFor: [], notes: [], lines: [] }
+    const nothing = { heldFor: [], notes: [], lines: [], taxSheet: null }
     const oldDeductions = job.old || paidEarnings.length ? deductionsService.workOutDeductions(personWith(hadEarnings), ctx) : nothing
     const nextDeductions = job.next ? deductionsService.workOutDeductions(personWith(nextPay.lines), ctx) : nothing
     if (oldDeductions.heldFor.length || nextDeductions.heldFor.length) {

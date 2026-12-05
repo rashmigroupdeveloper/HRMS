@@ -107,9 +107,7 @@ model EmployeeStatutory {
   // in the pension scheme (EPS - Form 11 items 7-12): false for a member who is not (e.g. joined after 1 Sep 2014 above
   // the ceiling); the EPS age limit stops it anyway
   epsMember                Boolean     @default(true) @map("eps_member")
-  // the income-tax regime for the current tax year - NEW by default (Income-tax Act 2025 s.202); with OLD a pay run holds
-  // the person until HR types the month's TDS (declarations come in payroll stage 7)
-  taxRegime                TaxRegime   @default(NEW) @map("tax_regime")
+  // (the income-tax regime is kept per tax year since 2026-12-04: TaxRegimeChoice, payroll.prisma)
 
   // --- ESIC (Form 1) ---
   esicApplicable          Boolean @default(false) @map("esic_applicable")

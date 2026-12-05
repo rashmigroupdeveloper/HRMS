@@ -7,6 +7,7 @@ import { checksRouter } from './checks/checks.router.js'
 import { inputsRouter } from './inputs/inputs.router.js'
 import { statutoryRouter } from './statutory/statutory.router.js'
 import { taxOpeningsRouter } from './tax-openings/tax-openings.router.js'
+import { taxDeclarationsRouter } from './tax-declarations/tax-declarations.router.js'
 import { payslipsRouter } from './payslips/payslips.router.js'
 import { registerRouter } from './register/register.router.js'
 import { paymentsRouter } from './payments/payments.router.js'
@@ -31,6 +32,8 @@ export const payrollRouter = {
   // stage 4: the statutory rates and slabs, and opening tax figures
   statutory: statutoryRouter,
   taxOpenings: taxOpeningsRouter,
+  // stage 7, the tax year: the regime of each tax year, what employees declare, the tax sheet
+  taxDeclarations: taxDeclarationsRouter,
   // stage 5: the warnings to acknowledge before sending
   checks: checksRouter,
   // stage 6: payslips (released on a final run; one's own in self-service) and the salary register

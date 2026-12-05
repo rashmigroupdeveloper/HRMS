@@ -1,0 +1,76 @@
+import { z } from 'zod'
+import { TaxRegime } from '#core/db/prisma'
+
+// Payroll stage 7, the tax year, part 1 (approved by the user 2026-12-04): the regime of a tax year and what an employee
+// declares against income tax - typed amounts under the claim heads HR / the CA set up, and the rent paid.
+
+const id = z.number().int().positive()
+const midnight = (d: Date) => d.getUTCHours() === 0 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0 && d.getUTCMilliseconds() === 0
+// 1 April of a tax year
+const taxYearFrom = z.date().refine((d) => midnight(d) && d.getUTCMonth() === 3 && d.getUTCDate() === 1 && d.getUTCFullYear() >= 2000 && d.getUTCFullYear() <= 2100, 'A tax year starts on 1 April')
+// a calendar day (midnight UTC, as the date pickers send it)
+const day = z.date().refine((d) => midnight(d) && d.getUTCFullYear() >= 2000 && d.getUTCFullYear() <= 2100, 'Choose a day from 2000 to 2100')
+// a month: its first day
+const month = z.date().refine((d) => midnight(d) && d.getUTCDate() === 1, 'Choose a month')
+const rupees = z.number().int('Whole rupees').min(1, 'More than 0').max(1_000_000_000)
+const employeeCode = z.string().trim().toUpperCase().min(1).max(30)
+
+// One typed line under a claim head of kind AMOUNT (an id = a line already saved)
+const claim = z.object({ id: id.optional(), headId: id, description: z.string().trim().min(2, 'Say what it is (at least 2 characters)').max(120), amount: rupees }).strict()
+
+// The rent of some months. The landlord's PAN: a string sets it, null removes it, left out keeps the one saved (it is
+// never sent back - only its last 4 characters are shown).
+const rent = z
+  .object({
+    id: id.optional(),
+    fromMonth: month,
+    toMonth: month,
+    monthlyRent: rupees,
+    inListedCity: z.boolean(),
+    landlordName: z.string().trim().min(2).max(120),
+    landlordAddress: z.string().trim().min(5).max(500),
+    landlordPan: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z]{5}[0-9]{4}[A-Z]$/, 'A PAN looks like ABCDE1234F')
+      .nullable()
+      .optional(),
+  })
+  .strict()
+  .refine((r) => r.toMonth >= r.fromMonth, { message: 'The last month is on or after the first', path: ['toMonth'] })
+
+const declaration = { taxYearFrom, claims: z.array(claim).max(100), rents: z.array(rent).max(12) }
+
+// One's own (Employee self-service)
+export const mineInput = z.object({ taxYearFrom: taxYearFrom.optional() }).strict()
+export const chooseRegimeInput = z.object({ taxYearFrom, regime: z.enum(TaxRegime) }).strict()
+export const saveMineInput = z.object(declaration).strict()
+
+// HR, for an employee of a company covered in full with Payroll
+export const listInput = z
+  .object({
+    companyId: id,
+    taxYearFrom,
+    // employee code or name, any part
+    search: z.string().trim().max(100).optional(),
+    regime: z.enum(TaxRegime).optional(),
+    // only people who declared something (true) or nothing (false)
+    declared: z.boolean().optional(),
+    page: z.number().int().min(1).max(100000).default(1),
+    pageSize: z.number().int().min(1).max(200).default(50),
+  })
+  .strict()
+export const getInput = z.object({ employeeCode, taxYearFrom }).strict()
+export const saveInput = z.object({ employeeCode, ...declaration }).strict()
+export const setRegimeInput = z.object({ employeeCode, taxYearFrom, regime: z.enum(TaxRegime), note: z.string().trim().min(3, 'Say why (at least 3 characters)').max(500) }).strict()
+
+// The regime choice period of a tax year (one for every company)
+export const saveYearSettingInput = z
+  .object({ taxYearFrom, regimeChoiceFrom: day, regimeChoiceTo: day, joinerChoiceDays: z.number().int().min(0).max(90) })
+  .strict()
+  .refine((s) => s.regimeChoiceTo >= s.regimeChoiceFrom, { message: 'The last day is on or after the first', path: ['regimeChoiceTo'] })
+
+export type ListInput = z.infer<typeof listInput>
+export type DeclarationInput = { taxYearFrom: Date; claims: z.infer<typeof claim>[]; rents: z.infer<typeof rent>[] }
+export type SaveYearSettingInput = z.infer<typeof saveYearSettingInput>

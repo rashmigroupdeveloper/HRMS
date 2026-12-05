@@ -1,4 +1,4 @@
-import { LoanRole, SalaryComponentKind, SettlementRole, StatutoryRole } from '#core/db/prisma'
+import { LoanRole, SalaryComponentKind, SettlementRole, StatutoryRole, TaxRole } from '#core/db/prisma'
 import { idSchema, nameSchema } from '#shared/schemas/common.schema'
 import { z } from 'zod'
 
@@ -33,6 +33,9 @@ export const createSalaryComponentInput = z.object({
   settlementRole: z.enum(SettlementRole).nullable().optional(),
   // payroll stage 7 (approved 2026-12-02): the part it plays for loans - paid out / recovery / interest
   loanRole: z.enum(LoanRole).nullable().optional(),
+  // payroll stage 7, the tax year (approved 2026-12-04): an earning's part in the house-rent rule of income tax - the
+  // allowance paid for rent, or a part of the "salary" the rent is measured against (Basic, DA)
+  taxRole: z.enum(TaxRole).nullable().optional(),
 })
 
 export const updateSalaryComponentInput = z.object({
@@ -51,4 +54,7 @@ export const updateSalaryComponentInput = z.object({
   settlementRole: z.enum(SettlementRole).nullable().optional(),
   // payroll stage 7 (approved 2026-12-02): the part it plays for loans - paid out / recovery / interest
   loanRole: z.enum(LoanRole).nullable().optional(),
+  // payroll stage 7, the tax year (approved 2026-12-04): an earning's part in the house-rent rule of income tax - the
+  // allowance paid for rent, or a part of the "salary" the rent is measured against (Basic, DA)
+  taxRole: z.enum(TaxRole).nullable().optional(),
 })

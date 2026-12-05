@@ -1,14 +1,14 @@
 import { ORPCError } from '@orpc/server'
 import { assertAccess } from '#core/auth/access'
 import { ALL_OF_GROUP, assertGroupWide, levelOver } from '#core/auth/scope'
-import { prisma, type DbClient, type Gender, type StatutoryParameter, type StatutoryScheme, type TaxRegime } from '#core/db/prisma'
+import { prisma, type DbClient, type Gender, type StatutoryParameter, type StatutoryRole, type StatutoryScheme, type TaxRegime } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { employeesService } from '#modules/employees'
 import { formatDate } from '#shared/utils/dates'
 import type { z } from 'zod'
 import * as statutoryRepository from './statutory.repository.js'
 import type { PtSlabRow, TaxSlabRow } from './statutory.repository.js'
-import type { SavePtSlabsInput, SaveTaxSlabsInput, saveDueDateInput, saveLwfInput, saveRateInput, saveSettingsInput } from './statutory.schema.js'
+import type { SaveClaimHeadInput, SavePtSlabsInput, SaveTaxSlabsInput, saveDueDateInput, saveLwfInput, saveRateInput, saveSettingsInput } from './statutory.schema.js'
 
 // Payroll stage 4 (approved by the user 2026-11-27): the statutory settings - every rate, ceiling and slab payroll works
 // with is a dated row entered here from the official notification (the CA checks them); nothing is seeded or written in
@@ -18,7 +18,19 @@ import type { SavePtSlabsInput, SaveTaxSlabsInput, saveDueDateInput, saveLwfInpu
 const WHAT = 'The statutory rates and slabs'
 
 // Rates in percent (at most 100); the others are rupees (a month or a year) or years
-const PERCENT = new Set<StatutoryParameter>(['PF_EMPLOYEE_RATE', 'PF_EMPLOYER_RATE', 'EPS_RATE', 'EDLI_RATE', 'ESIC_EMPLOYEE_RATE', 'ESIC_EMPLOYER_RATE', 'TAX_CESS_RATE', 'LOAN_BENCHMARK_RATE'])
+const PERCENT = new Set<StatutoryParameter>([
+  'PF_EMPLOYEE_RATE',
+  'PF_EMPLOYER_RATE',
+  'EPS_RATE',
+  'EDLI_RATE',
+  'ESIC_EMPLOYEE_RATE',
+  'ESIC_EMPLOYER_RATE',
+  'TAX_CESS_RATE',
+  'LOAN_BENCHMARK_RATE',
+  'TAX_RENT_LISTED_CITY_PERCENT',
+  'TAX_RENT_OTHER_CITY_PERCENT',
+  'TAX_RENT_OVER_SALARY_PERCENT',
+])
 
 // --- The payroll settings (stage 5, approved by the user 2026-11-27: "nothing should be hardcoded") ---
 
@@ -51,15 +63,16 @@ export async function saveSettings(viewer: CurrentUser, input: z.infer<typeof sa
 
 export async function listSettings(viewer: CurrentUser) {
   assertAccess(viewer.access, 'PAYROLL', 'READ')
-  const [rates, ptSlabs, lwf, taxSlabs, dueDates, setting] = await Promise.all([
+  const [rates, ptSlabs, lwf, taxSlabs, dueDates, setting, claimHeads] = await Promise.all([
     statutoryRepository.listRates(),
     statutoryRepository.listPtSlabs(),
     statutoryRepository.listLwf(),
     statutoryRepository.listTaxSlabs(),
     statutoryRepository.listDueDates(),
     statutoryRepository.findPayrollSetting(),
+    statutoryRepository.listClaimHeads(),
   ])
-  const person = await employeesService.lookupPeople([...rates, ...ptSlabs, ...lwf, ...taxSlabs, ...dueDates, ...(setting ? [setting] : [])].map((r) => r.updatedById))
+  const person = await employeesService.lookupPeople([...rates, ...ptSlabs, ...lwf, ...taxSlabs, ...dueDates, ...claimHeads, ...(setting ? [setting] : [])].map((r) => r.updatedById))
   const by = <T extends { createdById: number; updatedById: number }>({ createdById: _c, updatedById, ...row }: T) => ({ ...row, updatedBy: person(updatedById) })
   // the slabs as sets: one State from one day, one regime for one tax year
   const ptSets = new Map<string, { stateCode: string; effectiveFrom: Date; reference: string; updatedAt: Date; slabs: PtSlabRow[] }>()
@@ -70,10 +83,10 @@ export async function listSettings(viewer: CurrentUser) {
     if (s.updatedAt > set.updatedAt) set.updatedAt = s.updatedAt
     ptSets.set(key, set)
   }
-  const taxSets = new Map<string, { regime: TaxRegime; taxYearFrom: Date; reference: string; updatedAt: Date; slabs: TaxSlabRow[] }>()
+  const taxSets = new Map<string, { regime: TaxRegime; taxYearFrom: Date; ageFrom: number; reference: string; updatedAt: Date; slabs: TaxSlabRow[] }>()
   for (const s of taxSlabs) {
-    const key = `${s.regime}:${s.taxYearFrom.getTime()}`
-    const set = taxSets.get(key) ?? { regime: s.regime, taxYearFrom: s.taxYearFrom, reference: s.reference, updatedAt: s.updatedAt, slabs: [] }
+    const key = `${s.regime}:${s.taxYearFrom.getTime()}:${s.ageFrom}`
+    const set = taxSets.get(key) ?? { regime: s.regime, taxYearFrom: s.taxYearFrom, ageFrom: s.ageFrom, reference: s.reference, updatedAt: s.updatedAt, slabs: [] }
     set.slabs.push({ incomeFrom: s.incomeFrom, incomeTo: s.incomeTo, ratePercent: s.ratePercent })
     if (s.updatedAt > set.updatedAt) set.updatedAt = s.updatedAt
     taxSets.set(key, set)
@@ -85,6 +98,8 @@ export async function listSettings(viewer: CurrentUser) {
     taxSets: [...taxSets.values()],
     // when the statutory deposits are due (stage 6 slice 3)
     dueDates: dueDates.map(by),
+    // what an employee may claim against income tax (stage 7, the tax year)
+    claimHeads: claimHeads.map(by),
     // the payroll settings (stage 5): saved, or the defaults
     settings: setting
       ? {
@@ -105,8 +120,19 @@ export async function listSettings(viewer: CurrentUser) {
 
 // Every setting, for working out a pay run (system read: the run was found with whole-company Payroll scope first)
 export async function loadSettings(db?: DbClient) {
-  const [rates, ptSlabs, lwf, taxSlabs] = await Promise.all([statutoryRepository.listRates(db), statutoryRepository.listPtSlabs(db), statutoryRepository.listLwf(db), statutoryRepository.listTaxSlabs(db)])
-  return { rates, ptSlabs, lwf, taxSlabs }
+  const [rates, ptSlabs, lwf, taxSlabs, claimHeads] = await Promise.all([
+    statutoryRepository.listRates(db),
+    statutoryRepository.listPtSlabs(db),
+    statutoryRepository.listLwf(db),
+    statutoryRepository.listTaxSlabs(db),
+    statutoryRepository.listClaimHeads(db),
+  ])
+  return { rates, ptSlabs, lwf, taxSlabs, claimHeads }
+}
+
+// The claim heads that apply in a tax year - for the declaration forms (a list shared by every company)
+export async function claimHeadsOf(taxYearFrom: Date, db?: DbClient) {
+  return (await statutoryRepository.listClaimHeads(db)).filter((h) => h.fromTaxYear <= taxYearFrom && (h.toTaxYear === null || h.toTaxYear >= taxYearFrom))
 }
 export type Settings = Awaited<ReturnType<typeof loadSettings>>
 
@@ -171,10 +197,13 @@ export function loadDueDates(db?: DbClient) {
   return statutoryRepository.listDueDates(db)
 }
 
-// The income-tax slabs of a regime for a tax year, or null
-export function taxSlabsFor<T extends TaxSlabRow & { regime: TaxRegime; taxYearFrom: Date }>(slabs: T[], regime: TaxRegime, taxYearFrom: Date): T[] | null {
-  const set = slabs.filter((s) => s.regime === regime && s.taxYearFrom.getTime() === taxYearFrom.getTime()).sort((a, b) => a.incomeFrom - b.incomeFrom)
-  return set.length ? set : null
+// The income-tax slabs of a regime for a tax year, or null - for someone who reaches `age` in that tax year: the set with
+// the highest starting age they have reached (senior citizens' slabs in the old regime; a set from 0 is everyone's)
+export function taxSlabsFor<T extends TaxSlabRow & { regime: TaxRegime; taxYearFrom: Date; ageFrom: number }>(slabs: T[], regime: TaxRegime, taxYearFrom: Date, age = 0): T[] | null {
+  const reached = slabs.filter((s) => s.regime === regime && s.taxYearFrom.getTime() === taxYearFrom.getTime() && s.ageFrom <= age)
+  if (!reached.length) return null
+  const ageFrom = Math.max(...reached.map((s) => s.ageFrom))
+  return reached.filter((s) => s.ageFrom === ageFrom).sort((a, b) => a.incomeFrom - b.incomeFrom)
 }
 
 // --- Checking a set of slabs ---
@@ -275,16 +304,62 @@ export async function saveTaxSlabs(viewer: CurrentUser, input: SaveTaxSlabsInput
   assertCanChange(viewer)
   checkTaxSlabs(input.slabs)
   return prisma.$transaction(async (tx) => {
-    if (input.replaces) await statutoryRepository.deleteTaxSet(input.replaces.regime, input.replaces.taxYearFrom, tx)
-    await statutoryRepository.deleteTaxSet(input.regime, input.taxYearFrom, tx)
-    await statutoryRepository.createTaxSet(input.regime, input.taxYearFrom, input.reference, input.slabs, viewer.employeeId, tx)
-    return { regime: input.regime, taxYearFrom: input.taxYearFrom }
+    if (input.replaces) await statutoryRepository.deleteTaxSet(input.replaces.regime, input.replaces.taxYearFrom, input.replaces.ageFrom, tx)
+    await statutoryRepository.deleteTaxSet(input.regime, input.taxYearFrom, input.ageFrom, tx)
+    await statutoryRepository.createTaxSet(input.regime, input.taxYearFrom, input.ageFrom, input.reference, input.slabs, viewer.employeeId, tx)
+    return { regime: input.regime, taxYearFrom: input.taxYearFrom, ageFrom: input.ageFrom }
   })
 }
 
-export async function deleteTaxSlabs(viewer: CurrentUser, { regime, taxYearFrom }: { regime: TaxRegime; taxYearFrom: Date }) {
+export async function deleteTaxSlabs(viewer: CurrentUser, { regime, taxYearFrom, ageFrom }: { regime: TaxRegime; taxYearFrom: Date; ageFrom: number }) {
   assertCanChange(viewer)
-  const { count } = await prisma.$transaction((tx) => statutoryRepository.deleteTaxSet(regime, taxYearFrom, tx))
-  if (!count) throw new ORPCError('NOT_FOUND', { message: 'No income-tax slabs for that regime and tax year' })
+  const { count } = await prisma.$transaction((tx) => statutoryRepository.deleteTaxSet(regime, taxYearFrom, ageFrom, tx))
+  if (!count) throw new ORPCError('NOT_FOUND', { message: 'No income-tax slabs for that regime, tax year and age' })
   return { count }
+}
+
+// --- Claim heads (stage 7, the tax year - approved by the user 2026-12-04) ---
+
+// What a head may take from the pay runs by itself: a deduction from the employee's own pay other than the income tax
+const HEAD_ROLES = new Set<StatutoryRole>(['PF_EMPLOYEE', 'ESIC_EMPLOYEE', 'PROFESSIONAL_TAX', 'LWF_EMPLOYEE'])
+const taxYearLabel = (from: Date) => `${from.getUTCFullYear()}-${String((from.getUTCFullYear() + 1) % 100).padStart(2, '0')}`
+
+// A head HR or the CA sets up from the law. A head takes typed amounts (AMOUNT), the rent paid (HOUSE_RENT - one in a tax
+// year, as the rent is declared once) or only what the pay runs give it (PAYROLL_ONLY). Once someone declared under it,
+// its kind stays and its tax years go on covering theirs - a changed limit is a new head from that tax year.
+export async function saveClaimHead(viewer: CurrentUser, { id, ...data }: SaveClaimHeadInput) {
+  assertCanChange(viewer)
+  if (data.kind === 'PAYROLL_ONLY' && !data.payrollRole) throw bad('Say which deduction of the pay runs this head takes (e.g. professional tax)')
+  if (data.kind === 'HOUSE_RENT' && data.payrollRole) throw bad('The house-rent head takes nothing from the pay runs by itself')
+  if (data.payrollRole && !HEAD_ROLES.has(data.payrollRole)) throw bad("A head can take in only what is deducted from the employee's own pay: PF, ESIC, professional tax or LWF")
+  return prisma.$transaction(async (tx) => {
+    if (id) {
+      const current = await statutoryRepository.findClaimHead(id, tx)
+      if (!current) throw new ORPCError('NOT_FOUND', { message: 'No claim head found' })
+      const used = await statutoryRepository.claimYearsOf(id, tx)
+      if (used) {
+        if (current.kind !== data.kind) throw new ORPCError('CONFLICT', { message: 'Employees have declared under this head - its kind stays. End it and add a new head instead' })
+        if (data.fromTaxYear > used.from || (data.toTaxYear !== null && data.toTaxYear < used.to)) {
+          throw new ORPCError('CONFLICT', { message: `Employees have declared under this head for ${taxYearLabel(used.from)}${used.to > used.from ? ` to ${taxYearLabel(used.to)}` : ''} - its tax years must go on covering them` })
+        }
+      }
+    }
+    if (data.kind === 'HOUSE_RENT') {
+      const clash = (await statutoryRepository.listClaimHeads(tx)).find(
+        (h) => h.kind === 'HOUSE_RENT' && h.id !== id && (h.toTaxYear === null || h.toTaxYear >= data.fromTaxYear) && (data.toTaxYear === null || data.toTaxYear >= h.fromTaxYear),
+      )
+      if (clash) throw new ORPCError('CONFLICT', { message: `"${clash.name}" is already the house-rent head for those tax years - end it first (one a tax year)` })
+    }
+    // (the same name twice from one tax year: CONFLICT, mapped centrally)
+    return id ? statutoryRepository.updateClaimHead(id, data, viewer.employeeId, tx) : statutoryRepository.createClaimHead(data, viewer.employeeId, tx)
+  })
+}
+
+// Only a head nobody declared under can be deleted (otherwise end it with its last tax year)
+export async function deleteClaimHead(viewer: CurrentUser, { id }: { id: number }) {
+  assertCanChange(viewer)
+  return prisma.$transaction(async (tx) => {
+    if (await statutoryRepository.claimYearsOf(id, tx)) throw new ORPCError('CONFLICT', { message: 'Employees have declared under this head - give it a last tax year instead of deleting it' })
+    return statutoryRepository.deleteClaimHead(id, tx)
+  })
 }

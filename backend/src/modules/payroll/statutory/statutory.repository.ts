@@ -1,4 +1,4 @@
-import { prisma, createdBy, updatedBy, type ActorId, type DbClient, type Gender, type StatutoryParameter, type StatutoryScheme, type TaxRegime } from '#core/db/prisma'
+import { prisma, createdBy, updatedBy, type ActorId, type DbClient, type Gender, type StatutoryParameter, type StatutoryRole, type StatutoryScheme, type TaxClaimKind, type TaxRegime } from '#core/db/prisma'
 
 // Database access for the statutory settings (payroll stage 4): one list for the whole group - not people's records.
 
@@ -113,16 +113,55 @@ export type TaxSlabRow = { incomeFrom: number; incomeTo: number | null; ratePerc
 
 export async function listTaxSlabs(db: DbClient = prisma) {
   const rows = await db.incomeTaxSlab.findMany({
-    orderBy: [{ taxYearFrom: 'desc' }, { regime: 'asc' }, { incomeFrom: 'asc' }],
-    select: { id: true, regime: true, taxYearFrom: true, incomeFrom: true, incomeTo: true, ratePercent: true, reference: true, ...audit },
+    orderBy: [{ taxYearFrom: 'desc' }, { regime: 'asc' }, { ageFrom: 'asc' }, { incomeFrom: 'asc' }],
+    select: { id: true, regime: true, taxYearFrom: true, ageFrom: true, incomeFrom: true, incomeTo: true, ratePercent: true, reference: true, ...audit },
   })
   return rows.map((r) => ({ ...r, ratePercent: num(r.ratePercent) }))
 }
 
-export function deleteTaxSet(regime: TaxRegime, taxYearFrom: Date, db: DbClient) {
-  return db.incomeTaxSlab.deleteMany({ where: { regime, taxYearFrom } })
+// (a set: one regime, one tax year, one starting age - stage 7, the tax year)
+export function deleteTaxSet(regime: TaxRegime, taxYearFrom: Date, ageFrom: number, db: DbClient) {
+  return db.incomeTaxSlab.deleteMany({ where: { regime, taxYearFrom, ageFrom } })
 }
 
-export function createTaxSet(regime: TaxRegime, taxYearFrom: Date, reference: string, slabs: TaxSlabRow[], actorId: ActorId, db: DbClient) {
-  return db.incomeTaxSlab.createMany({ data: slabs.map((s) => ({ ...s, regime, taxYearFrom, reference, ...createdBy(actorId) })) })
+export function createTaxSet(regime: TaxRegime, taxYearFrom: Date, ageFrom: number, reference: string, slabs: TaxSlabRow[], actorId: ActorId, db: DbClient) {
+  return db.incomeTaxSlab.createMany({ data: slabs.map((s) => ({ ...s, regime, taxYearFrom, ageFrom, reference, ...createdBy(actorId) })) })
+}
+
+// --- Claim heads (stage 7, the tax year - approved by the user 2026-12-04): what an employee may claim against income tax ---
+
+const claimHeadSelect = { id: true, name: true, kind: true, yearlyLimit: true, payrollRole: true, newRegimeToo: true, reference: true, help: true, fromTaxYear: true, toTaxYear: true, ...audit } as const
+export type ClaimHeadData = { name: string; kind: TaxClaimKind; yearlyLimit: number | null; payrollRole: StatutoryRole | null; newRegimeToo: boolean; reference: string; help: string | null; fromTaxYear: Date; toTaxYear: Date | null }
+
+export function listClaimHeads(db: DbClient = prisma) {
+  return db.taxClaimHead.findMany({ orderBy: [{ fromTaxYear: 'desc' }, { name: 'asc' }], select: claimHeadSelect })
+}
+
+export function findClaimHead(id: number, db: DbClient = prisma) {
+  return db.taxClaimHead.findUnique({ where: { id }, select: claimHeadSelect })
+}
+
+export function createClaimHead(data: ClaimHeadData, actorId: ActorId, db: DbClient = prisma) {
+  return db.taxClaimHead.create({ data: { ...data, ...createdBy(actorId) }, select: { id: true } })
+}
+
+export function updateClaimHead(id: number, data: ClaimHeadData, actorId: ActorId, db: DbClient = prisma) {
+  return db.taxClaimHead.update({ where: { id }, data: { ...data, ...updatedBy(actorId) }, select: { id: true } })
+}
+
+export function deleteClaimHead(id: number, db: DbClient = prisma) {
+  return db.taxClaimHead.delete({ where: { id }, select: { id: true } })
+}
+
+// The first and the last tax year a head is declared under (typed amounts and rent), or null when nobody declared under
+// it - a head with declarations keeps its kind and goes on covering their tax years
+// data access: every company on purpose - a setting shared by the group must not be changed under anyone's declaration
+export async function claimYearsOf(headId: number, db: DbClient = prisma) {
+  const [claims, rents] = await Promise.all([
+    db.taxClaim.aggregate({ where: { headId }, _min: { taxYearFrom: true }, _max: { taxYearFrom: true } }),
+    db.taxRentClaim.aggregate({ where: { headId }, _min: { taxYearFrom: true }, _max: { taxYearFrom: true } }),
+  ])
+  const days = [claims._min.taxYearFrom, claims._max.taxYearFrom, rents._min.taxYearFrom, rents._max.taxYearFrom].filter((d): d is Date => d !== null)
+  if (!days.length) return null
+  return { from: new Date(Math.min(...days.map((d) => d.getTime()))), to: new Date(Math.max(...days.map((d) => d.getTime()))) }
 }

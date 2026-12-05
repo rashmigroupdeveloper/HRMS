@@ -23,7 +23,7 @@ one at a time, each planned with the user before it is built (the old HRMS is in
    salary copy, inputs) built 2026-11-26; stages 3 (the days and the earnings), 4 (deductions and net pay) and 5
    (approval and finalising) built 2026-11-27; stage 6 slice 1 (salary register, payslips) built 2026-11-27, slice 2
    (salary payments) and slice 3 (statutory deposits) 2026-11-28; stage 7 started with arrears 2026-11-28 and the simple
-   final settlement (with run kinds) 2026-11-29, loans and advances 2026-12-02 - next the tax year, the cut-over; the bank file, SAP entry and PF /
+   final settlement (with run kinds) 2026-11-29, loans and advances 2026-12-02, the tax year part 1 (regime per tax year, declarations, the old regime) 2026-12-04 - next the tax year parts 2-4 (proofs, TDS challans, the quarterly and yearly sheets), the cut-over; the bank file, SAP entry and PF /
    ESIC upload files wait for finance's sample files**
 5. **Probation / confirmation** - intern -> probation, probation -> confirmed, with or without a salary hike
 6. **Promotion and increments** - a promotion with a hike, or a hike alone (salary revisions) - **done through job
@@ -879,7 +879,7 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
   rates are data entered from the notifications (nothing seeded - tests use made-up rows); PF on the components marked
   "PF wages", capped at the ceiling with a per-person "PF on full wages", for those whose statutory details say "PF
   applicable"; ESIC decided by the salary at the start of each ESIC period; TDS worked out now (new regime, no
-  declarations) or typed; all deductions above half of the wages hold the person; consultants: no ESIC / professional
+  declarations - since 2026-12-04 by the regime of the tax year and the declaration: the tax year, below) or typed; all deductions above half of the wages hold the person; consultants: no ESIC / professional
   tax / LWF and their TDS typed; apprentices: no ESIC; hold reasons stored on the person; a person held by the
   deductions still shows what they earned (asked the same day). Rules in
   `payroll/deductions/deductions.service.ts`.
@@ -896,8 +896,8 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
   - [ ] **CA questions**: PF wages under the Labour Codes (the 50% rule - the two Ministry FAQs differ; today only the
     ticked components count); whether ESIC tests the ceiling on gross or on Code wages; a consultant's TDS rate; the
     late-rule half (above). The answers become ticks or settings, not code.
-  - [ ] **TDS v1 limits**: new regime only (old regime and declarations - HRA, 80C, proofs - are stage 7, the old regime
-    is typed meanwhile); no surcharge (above the limit the TDS is typed); a month of the tax year with no figures is
+  - [ ] **TDS limits** (the old regime, declarations and the house-rent exemption came with stage 7, the tax year part 1,
+    2026-12-04 - see "The tax year" below; proofs are part 2): no surcharge (above the limit the TDS is typed); a month of the tax year with no figures is
     counted at the current salary with nothing deducted; the months left stop at a known leaving date; another group
     company's run in the same tax year counts as income and tax; no rounding of the year's tax to ten rupees (s.288B);
     perquisites, employer NPS and arrears spread are not handled. **Definitions used** (in `monthlyTds`, to confirm with
@@ -1114,10 +1114,10 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
 - [ ] ECR, ESIC return, PTRC and Form D outputs from a finalised run (the calculations and dated rates: stage 4, built
   2026-11-27; the deposits, challans and a plain figures sheet per person: stage 6 slice 3, 2026-11-28 - the upload files
   wait for finance's samples).
-- [ ] Income tax: employee declarations, proofs and review, the old regime worked out, challans (with the deposits of
-  stage 6 slice 3), reconciliation,
-  Form 138 (was 24Q) and Form 130 (was 16); agree tax residential status (item 11). (New-regime monthly TDS and opening
-  figures: stage 4, built 2026-11-27.)
+- [ ] Income tax: proofs and HR's review (part 2), challans (part 3, with the deposits of stage 6 slice 3),
+  reconciliation, Form 138 (was 24Q) and Form 130 (was 16) as data sheets (part 4); agree tax residential status (item
+  11). (New-regime monthly TDS and opening figures: stage 4, built 2026-11-27; the regime per tax year, employee
+  declarations and the old regime worked out: stage 7, the tax year part 1, built 2026-12-04 - below.)
 - [ ] Annual bonus true-up, bulk annual-increment simulation/application and retroactive arrears scheduling.
 - [ ] Parallel-run migration: vendor/Protiviti register parsing/import, component-level variance comparison,
   cutover acceptance and historical YTD opening data.
@@ -1256,6 +1256,74 @@ settlement takes the loan balances first (within half of what it pays other than
 - [ ] A loan whose borrower moves company: the balance stays on the loan and is recovered by the new company's runs
   (the loan follows the employee) - finance to confirm the books (catalogue: "moves to the new company's books").
 - [ ] A travel advance settles against the travel module's claims when that exists; today it is recovered like an advance.
+
+#### The tax year, part 1: regime, declarations, the old regime — built 2026-12-04 (payroll stage 7)
+
+**Built** (`backend/src/modules/payroll/tax-declarations/`, the claim heads in `payroll/statutory/`, the rule in
+`payroll/deductions/`; pages Pay & career › Income tax, Payroll › Income tax, Statutory settings › Tax claims; the user
+approved `TaxClaimHead`, `TaxYearSetting`, `TaxRegimeChoice`, `TaxClaim`, `TaxRentClaim`, `IncomeTaxSlab.ageFrom`,
+`SalaryComponent.taxRole`, seven statutory parameters, and removing `EmployeeStatutory.taxRegime`).
+**Decided by the user 2026-12-04:** four parts - (1) the regime per tax year, declarations, the old regime worked out,
+the tax sheet; (2) proofs and HR's review; (3) TDS challans on Statutory deposits; (4) the quarterly statement and the
+yearly certificate as plain data sheets (official layouts wait for the CA's samples). A declared amount lowers the tax
+at once, until proofs are due - then only what HR accepted with proof. HR's review is a payroll review list (accept in
+full / in part / reject with a reason per line), not the approval service. The regime is chosen in a period HR opens,
+then locked (HR changes it with a reason); one period for every company. Declarations are seen with Payroll over the
+whole company (the tax sheet also needs Salary View); HR may enter a declaration for an employee (a paper form), never
+their own. The single regime field and "the old regime holds the person until HR types the TDS" (both 2026-11-27) are
+replaced. Asked after the build, the same day: the old regime is not chosen (by the employee or HR) and rent is not
+declared until the CA's figures of that tax year are entered - never a choice that only gets the pay held; and HR alone
+may still correct the regime and declaration of the tax year just ended (employees: the current and the next).
+
+**Chosen while building - to confirm with the user / the CA:**
+- [ ] The rebate's marginal relief (tax never more than the income above the rebate limit) is given in the new regime
+  only; the old regime gets the rebate up to its limit and nothing above it. (The CA.)
+- [ ] Senior citizens' slabs go by the age reached by 31 March of the tax year; someone whose 60th birthday is 1 April is
+  not senior for the year ending the day before (the department's circulars may count them - the CA).
+- [ ] The months inside an employee's opening tax figures are taken as typed: no house-rent exemption and no pay-run PF
+  or professional tax is counted for them (the figure HR types is taken as already net of what was allowed).
+- [ ] A past month's house rent allowance and "rent salary" follow today's component markers (as "taxable" does - the
+  run lines save only kind, statutory role and State), and arrears of the allowance count in the month they are paid.
+- [ ] A month's own PF / professional tax of the arrears paid with it reach the head only from the next month (as that
+  month's saved lines); months still to come are projected at this month's PF and professional tax.
+- [ ] An employee may declare in either regime (heads marked for both count in the new one); the old regime counts as
+  "ready" once its standard deduction, rebate and the slabs for everyone (age 0) exist - senior slabs alone are not enough.
+- [ ] One's own tax sheet counts a month only once its payslips are released; before that it is an estimate.
+- [ ] The employee's sheet does not count a running loan's taxable benefit or typed inputs of the coming month (the pay
+  run does) - an estimate.
+- [ ] HR sets a regime on any day with a reason of at least 3 characters; a regime switched in the middle of the year
+  catches the whole year's difference up over the months left.
+
+**Still open:**
+- [ ] **Part 2 - proofs**: the proof dates on `TaxYearSetting`, a proof file per line (`core/storage`), HR's review list
+  (accept in full / in part / reject with a reason), only accepted amounts counting once proofs are due; until then a
+  declared amount counts all year.
+- [ ] **Part 3 - TDS challans** with the monthly match (Statutory deposits has no income-tax scheme yet); **part 4** -
+  the quarterly statement and yearly certificate data sheets (form numbers of the 2025 Act to verify - research 02a).
+- [ ] **The figures and heads themselves**: the CA / HR enter the old regime's standard deduction, rebate and slabs
+  (senior slabs with their age), the house-rent percentages, the landlord-PAN limit and every claim head with its limit
+  from the law - until then the old regime cannot be chosen, rent cannot be declared and there is no head to declare
+  under (someone already on the old regime whose figures are removed is held: "A rate or slab not in force").
+  HR marks the house rent allowance and the salary of the rent rule on the salary components, and writes the listed
+  cities into the house-rent head's help text (employees tick whether their house is in one).
+- [ ] Not handled: surcharge (TDS still typed above the limit, both regimes); the 20% for a missing / inoperative PAN; a
+  lower / nil deduction certificate; relief for arrears of earlier years (Form 39); leave travel and the children's
+  education / hostel allowances; employer NPS in the new regime; limits that depend on the person (a senior citizen's own
+  medical insurance, disability amounts) - one head per case meanwhile; exemptions on gratuity / leave encashment at exit
+  (the component's "taxable" tick meanwhile); rounding the year's tax to ten rupees; tax residential status (item 11).
+- [ ] The rent rule takes whole months as the pay months of the runs (26th to 25th) - a rent starting mid-month is typed
+  from the month the employee chooses; the listed-city tick is the employee's word until proofs (part 2).
+- [ ] A pay-run warning for an old-regime person with nothing declared, or a declaration above a head's limit; a register
+  / Excel of the declarations; a reminder e-mail when the choice period opens and before it closes.
+- [ ] The tax sheet is today's estimate; how a past month's TDS was worked out is not kept beyond the taxable income on
+  its line (a stored breakdown per run person, if auditors ask).
+- [ ] Not proven by a test: choosing or saving one's own with a role active is refused by the route's
+  `selfServiceProcedure` (the service tests call the service directly); the migration's move of "Old" regimes to tax
+  year 2026-27 ran on a database with none.
+- [ ] The change history shows declaration values (claims, rent, landlord, regime) only with Payroll View over the
+  employee's whole company (built 2026-12-04). The values of the other payroll tables - opening tax figures, loans and
+  their ledger, monthly inputs - are still shown to anyone with Change history View covering the employee: decide whether
+  they need Payroll / Salary View too.
 
 #### Reimbursements and payment batches — DEFERRED
 

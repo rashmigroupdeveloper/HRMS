@@ -16,7 +16,6 @@ import {
   SalesClassification,
   SocialCategory,
   Sport,
-  TaxRegime,
   WorkforceCategory,
 } from '#core/db/prisma'
 import { countryCodeSchema, emailSchema, idSchema, mobileSchema } from '#shared/schemas/common.schema'
@@ -353,7 +352,6 @@ export const updateStatutoryNumbersInput = z.object({
   esicIpNumber: digits(10, 'An ESIC IP number').nullable().optional(),
   pfOnFullWages: z.boolean().optional(),
   epsMember: z.boolean().optional(),
-  taxRegime: z.enum(TaxRegime).optional(),
 })
 
 // JF §6 educational qualification (employee_qualifications)

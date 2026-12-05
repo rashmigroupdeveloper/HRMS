@@ -13,7 +13,6 @@ import {
   type MedicalResult,
   type NewRow,
   type Prisma,
-  type TaxRegime,
   type SalesClassification,
   type WorkforceCategory,
 } from '#core/db/prisma'
@@ -173,7 +172,6 @@ const profileSelect = {
       // payroll facts set by HR (stage 4)
       pfOnFullWages: true,
       epsMember: true,
-      taxRegime: true,
       esicBranchOffice: true,
       esicDispensary: true,
       previousEsicIpNumber: true,
@@ -526,7 +524,7 @@ export async function listPayrollFacts(employeeIds: number[], to: Date, db: DbCl
       isPhysicallyDisabled: true,
       dateOfJoining: true,
       dateOfLeaving: true,
-      statutory: { select: { pfApplicable: true, pfOnFullWages: true, epsMember: true, taxRegime: true, uan: true, esicIpNumber: true } },
+      statutory: { select: { pfApplicable: true, pfOnFullWages: true, epsMember: true, uan: true, esicIpNumber: true } },
       salaries: {
         where: { effectiveFrom: { lte: to } },
         orderBy: { effectiveFrom: 'asc' },
@@ -876,7 +874,7 @@ export function findStatutoryNumberOwner(number: { uan: string } | { esicIpNumbe
 // Sets the PF / ESIC numbers of an employee (their PF / ESIC row is created if they have none yet)
 export function upsertStatutoryNumbers(
   employeeId: number,
-  numbers: { uan?: string | null; pfNumber?: string | null; esicIpNumber?: string | null; pfOnFullWages?: boolean; epsMember?: boolean; taxRegime?: TaxRegime },
+  numbers: { uan?: string | null; pfNumber?: string | null; esicIpNumber?: string | null; pfOnFullWages?: boolean; epsMember?: boolean },
   actorId: ActorId,
   db: DbClient = prisma,
 ) {
@@ -884,7 +882,7 @@ export function upsertStatutoryNumbers(
     where: { employeeId },
     create: { employeeId, ...numbers, ...createdBy(actorId) },
     update: { ...numbers, ...updatedBy(actorId) },
-    select: { uan: true, pfNumber: true, esicIpNumber: true, pfOnFullWages: true, epsMember: true, taxRegime: true },
+    select: { uan: true, pfNumber: true, esicIpNumber: true, pfOnFullWages: true, epsMember: true },
   })
 }
 

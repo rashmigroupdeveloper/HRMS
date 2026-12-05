@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils'
 import { ChangeRegisterView } from './components/ChangeRegisterView'
 import { MyDepositsView } from './components/MyDepositsView'
 import { MyPayslipsView } from './components/MyPayslipsView'
+import { MyTaxView } from './components/MyTaxView'
 import { OverviewView } from './components/OverviewView'
 import { RaiseChangeView } from './components/RaiseChangeView'
 
@@ -18,6 +19,8 @@ import { RaiseChangeView } from './components/RaiseChangeView'
 // - Payslips (?view=payslips, self-service only - payroll stage 6): one's own payslips once HR releases them
 // - Statutory deposits (?view=deposits, self-service only - payroll stage 6 slice 3): whether one's own PF, ESIC,
 //   professional tax and LWF deductions reached the scheme, month by month once the payslips are released
+// - Income tax (?view=tax, self-service only - payroll stage 7, the tax year): one's regime for the tax year, what one
+//   declares against income tax, and how the monthly tax is worked out
 // - Raise a change (?view=raise): "Request job changes" or "Request salary changes" - ask for others, follow what they asked
 // - Change register (?view=register): Employees: View - every change of the employees inside their data access
 // Two portals (2026-11-25): /ess/pay-career is the Overview alone (no role, so the others never show); /manage/pay-career
@@ -34,6 +37,8 @@ export function PayCareerPage() {
     { key: 'payslips', label: 'Payslips', show: portal === 'ess' },
     // whether one's own deductions were deposited (payroll stage 6 slice 3) - self-service only
     { key: 'deposits', label: 'Statutory deposits', show: portal === 'ess' },
+    // one's tax regime, declaration and tax sheet (payroll stage 7, the tax year) - self-service only
+    { key: 'tax', label: 'Income tax', show: portal === 'ess' },
     { key: 'raise', label: 'Raise a change', show: can('JOB_CHANGE_REQUEST', 'WRITE') || can('SALARY_CHANGE_REQUEST', 'WRITE') },
     { key: 'register', label: 'Change register', show: can('EMPLOYEES') },
   ].filter((s) => s.show)
@@ -82,6 +87,8 @@ export function PayCareerPage() {
             <MyPayslipsView />
           ) : view === 'deposits' ? (
             <MyDepositsView />
+          ) : view === 'tax' ? (
+            <MyTaxView />
           ) : view === 'register' ? (
             <ChangeRegisterView />
           ) : portal === 'manage' ? (

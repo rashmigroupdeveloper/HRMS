@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { StatutoryParameter, StatutoryRole } from '#core/db/prisma'
 import * as statutoryService from '../statutory/statutory.service.js'
-import { esicPeriodStart, monthlyTds, slabTax, taxYearOf, workOutDeductions, type ComponentInfo, type Context, type Person } from './deductions.service.js'
+import { earlierMonthsOf, esicPeriodStart, monthlyTds, slabTax, taxSettingsMissing, taxYearOf, workOutDeductions, yearTax, type ComponentInfo, type Context, type Person } from './deductions.service.js'
 
 // The deductions of payroll stage 4 (the user, 2026-11-27) - with MADE-UP rates and slabs: nothing here is a real rate.
 
@@ -15,11 +15,12 @@ const ROLES: StatutoryRole[] = ['PF_EMPLOYEE', 'ESIC_EMPLOYEE', 'PROFESSIONAL_TA
 const roleId = (role: StatutoryRole) => 100 + ROLES.indexOf(role)
 const EMPLOYEE_ROLES = new Set<StatutoryRole>(['PF_EMPLOYEE', 'ESIC_EMPLOYEE', 'PROFESSIONAL_TAX', 'LWF_EMPLOYEE', 'INCOME_TAX'])
 const components = new Map<number, ComponentInfo>([
-  [BASIC, { kind: 'EARNING', pfWage: true, esiWage: true, taxable: true, statutoryRole: null }],
-  [HRA, { kind: 'EARNING', pfWage: false, esiWage: true, taxable: true, statutoryRole: null }],
-  [BONUS, { kind: 'EARNING', pfWage: false, esiWage: false, taxable: false, statutoryRole: null }],
-  [CANTEEN, { kind: 'DEDUCTION', pfWage: false, esiWage: false, taxable: false, statutoryRole: null }],
-  ...ROLES.map((role): [number, ComponentInfo] => [roleId(role), { kind: EMPLOYEE_ROLES.has(role) ? 'DEDUCTION' : 'EMPLOYER_CONTRIBUTION', pfWage: false, esiWage: false, taxable: false, statutoryRole: role }]),
+  // (for the house-rent rule: Basic is the "salary", HRA the allowance)
+  [BASIC, { kind: 'EARNING', pfWage: true, esiWage: true, taxable: true, statutoryRole: null, taxRole: 'HOUSE_RENT_SALARY' }],
+  [HRA, { kind: 'EARNING', pfWage: false, esiWage: true, taxable: true, statutoryRole: null, taxRole: 'HOUSE_RENT_ALLOWANCE' }],
+  [BONUS, { kind: 'EARNING', pfWage: false, esiWage: false, taxable: false, statutoryRole: null, taxRole: null }],
+  [CANTEEN, { kind: 'DEDUCTION', pfWage: false, esiWage: false, taxable: false, statutoryRole: null, taxRole: null }],
+  ...ROLES.map((role): [number, ComponentInfo] => [roleId(role), { kind: EMPLOYEE_ROLES.has(role) ? 'DEDUCTION' : 'EMPLOYER_CONTRIBUTION', pfWage: false, esiWage: false, taxable: false, statutoryRole: role, taxRole: null }]),
 ])
 
 // made-up values, from 1 Jan 2089 (tax values from 1 April 2090)
@@ -40,6 +41,13 @@ const RATES = [
   rate('TAX_REBATE_MAX', 20000, '2090-04-01'),
   rate('TAX_CESS_RATE', 4, '2090-04-01'),
   rate('TAX_SURCHARGE_FROM', 5000000, '2090-04-01'),
+  // the old regime and the house-rent rule (stage 7, the tax year) - made up as well
+  rate('TAX_OLD_STANDARD_DEDUCTION', 30000, '2090-04-01'),
+  rate('TAX_OLD_REBATE_INCOME_LIMIT', 250000, '2090-04-01'),
+  rate('TAX_OLD_REBATE_MAX', 5000, '2090-04-01'),
+  rate('TAX_RENT_LISTED_CITY_PERCENT', 50, '2090-04-01'),
+  rate('TAX_RENT_OTHER_CITY_PERCENT', 40, '2090-04-01'),
+  rate('TAX_RENT_OVER_SALARY_PERCENT', 10, '2090-04-01'),
 ]
 const audit = { id: 0, reference: 'made up', createdAt: d('2090-01-01'), createdById: 0, updatedAt: d('2090-01-01'), updatedById: 0 }
 const SETTINGS: statutoryService.Settings = {
@@ -53,11 +61,40 @@ const SETTINGS: statutoryService.Settings = {
   lwf: [{ ...audit, stateCode: 'ZA', effectiveFrom: d('2089-01-01'), employeeAmount: 5, employerAmount: 15, months: [6, 12] }],
   // made-up new-regime slabs: 0 up to 3 lakh, 10% to 6 lakh, 20% above
   taxSlabs: [
-    { ...audit, regime: 'NEW', taxYearFrom: d('2090-04-01'), incomeFrom: 0, incomeTo: 300000, ratePercent: 0 },
-    { ...audit, regime: 'NEW', taxYearFrom: d('2090-04-01'), incomeFrom: 300000, incomeTo: 600000, ratePercent: 10 },
-    { ...audit, regime: 'NEW', taxYearFrom: d('2090-04-01'), incomeFrom: 600000, incomeTo: null, ratePercent: 20 },
+    { ...audit, regime: 'NEW', taxYearFrom: d('2090-04-01'), ageFrom: 0, incomeFrom: 0, incomeTo: 300000, ratePercent: 0 },
+    { ...audit, regime: 'NEW', taxYearFrom: d('2090-04-01'), ageFrom: 0, incomeFrom: 300000, incomeTo: 600000, ratePercent: 10 },
+    { ...audit, regime: 'NEW', taxYearFrom: d('2090-04-01'), ageFrom: 0, incomeFrom: 600000, incomeTo: null, ratePercent: 20 },
+    // made-up old-regime slabs: 0 up to 2 lakh, 10% to 5 lakh, 20% above - and from 60 years: 0 up to 3 lakh
+    { ...audit, regime: 'OLD', taxYearFrom: d('2090-04-01'), ageFrom: 0, incomeFrom: 0, incomeTo: 200000, ratePercent: 0 },
+    { ...audit, regime: 'OLD', taxYearFrom: d('2090-04-01'), ageFrom: 0, incomeFrom: 200000, incomeTo: 500000, ratePercent: 10 },
+    { ...audit, regime: 'OLD', taxYearFrom: d('2090-04-01'), ageFrom: 0, incomeFrom: 500000, incomeTo: null, ratePercent: 20 },
+    { ...audit, regime: 'OLD', taxYearFrom: d('2090-04-01'), ageFrom: 60, incomeFrom: 0, incomeTo: 300000, ratePercent: 0 },
+    { ...audit, regime: 'OLD', taxYearFrom: d('2090-04-01'), ageFrom: 60, incomeFrom: 300000, incomeTo: 500000, ratePercent: 10 },
+    { ...audit, regime: 'OLD', taxYearFrom: d('2090-04-01'), ageFrom: 60, incomeFrom: 500000, incomeTo: null, ratePercent: 20 },
   ],
+  // no claim heads unless a test sets them up
+  claimHeads: [],
 }
+// made-up claim heads: investments (the employee's own PF counts inside its limit), professional tax paid (from the pay
+// runs alone), house rent, and one that counts in the new regime too
+const head = (id: number, extra: Partial<statutoryService.Settings['claimHeads'][number]>): statutoryService.Settings['claimHeads'][number] => ({
+  ...audit,
+  id,
+  name: `Head ${id}`,
+  kind: 'AMOUNT',
+  yearlyLimit: null,
+  payrollRole: null,
+  newRegimeToo: false,
+  help: null,
+  fromTaxYear: d('2090-04-01'),
+  toTaxYear: null,
+  ...extra,
+})
+const INVESTMENTS = head(1, { yearlyLimit: 100000, payrollRole: 'PF_EMPLOYEE' })
+const PT_PAID = head(2, { kind: 'PAYROLL_ONLY', payrollRole: 'PROFESSIONAL_TAX' })
+const RENT = head(3, { kind: 'HOUSE_RENT' })
+const PENSION = head(4, { yearlyLimit: 50000, newRegimeToo: true })
+const withHeads = (...claimHeads: statutoryService.Settings['claimHeads']) => ({ settings: { ...SETTINGS, claimHeads } })
 
 // the June 2090 run: 26 May - 25 June (31 days)
 const ctx = (extra: Partial<Context> = {}): Context => ({
@@ -75,12 +112,15 @@ const person = (extra: Partial<Person> = {}): Person => ({
   employmentType: 'PERMANENT',
   stateCode: 'ZA',
   monthlyTaxable: 20000,
+  monthlyRentAllowance: 5000,
+  monthlyRentSalary: 15000,
+  tax: { regime: 'NEW', claims: [], rents: [] },
   dateOfBirth: d('2060-01-01'),
   gender: 'MALE',
   isPhysicallyDisabled: false,
   dateOfJoining: d('2085-01-01'),
   dateOfLeaving: null,
-  statutory: { pfApplicable: true, pfOnFullWages: false, epsMember: true, taxRegime: 'NEW' },
+  statutory: { pfApplicable: true, pfOnFullWages: false, epsMember: true },
   salaries: [{ effectiveFrom: d('2085-01-01'), lines: [{ salaryComponentId: BASIC, monthlyAmount: 15000 }, { salaryComponentId: HRA, monthlyAmount: 5000 }] }],
   opening: null,
   earlier: new Map(),
@@ -110,10 +150,10 @@ describe('PF', () => {
     expect(lines).toMatchObject({ PF_EMPLOYEE: [1000, 10000], PF_EMPLOYER: [300, 10000], EPS: [700, 10000], EDLI: [100, 10000] })
   })
   it('on full wages with the joint option; no EPS past the age limit or outside the scheme', () => {
-    expect(byRole(workOutDeductions(person({ statutory: { pfApplicable: true, pfOnFullWages: true, epsMember: true, taxRegime: 'NEW' } }), ctx()).lines)).toMatchObject({ PF_EMPLOYEE: [1500, 15000], PF_EMPLOYER: [800, 15000], EPS: [700, 10000] })
+    expect(byRole(workOutDeductions(person({ statutory: { pfApplicable: true, pfOnFullWages: true, epsMember: true } }), ctx()).lines)).toMatchObject({ PF_EMPLOYEE: [1500, 15000], PF_EMPLOYER: [800, 15000], EPS: [700, 10000] })
     // 50 by 26 May 2090
     expect(byRole(workOutDeductions(person({ dateOfBirth: d('2040-01-01') }), ctx()).lines)).toMatchObject({ PF_EMPLOYER: [1000, 10000], EPS: [0, 0] })
-    expect(byRole(workOutDeductions(person({ statutory: { pfApplicable: true, pfOnFullWages: false, epsMember: false, taxRegime: 'NEW' } }), ctx()).lines)).toMatchObject({ EPS: [0, 0] })
+    expect(byRole(workOutDeductions(person({ statutory: { pfApplicable: true, pfOnFullWages: false, epsMember: false } }), ctx()).lines)).toMatchObject({ EPS: [0, 0] })
   })
   it('none without "PF applicable"; a missing birth date or rate holds the person', () => {
     expect(byRole(workOutDeductions(person({ statutory: null }), ctx()).lines).PF_EMPLOYEE).toBeUndefined()
@@ -176,9 +216,10 @@ describe('professional tax and LWF', () => {
 
 describe('income tax (TDS)', () => {
   it('slab tax', () => {
-    expect(slabTax(SETTINGS.taxSlabs, 250000)).toBe(0)
+    const slabs = SETTINGS.taxSlabs.filter((t) => t.regime === 'NEW')
+    expect(slabTax(slabs, 250000)).toBe(0)
     // 10% of 3 lakh + 20% of 1 lakh
-    expect(slabTax(SETTINGS.taxSlabs, 700000)).toBe(5000000)
+    expect(slabTax(slabs, 700000)).toBe(5000000)
   })
   it('the year\'s tax on the projected salary over the months left; the rebate and the marginal relief', () => {
     // 50,000 a month from April: 6 lakh - 50,000 standard = 5.5 lakh taxable -> 25,000 tax; above the 5 lakh limit, so
@@ -205,12 +246,127 @@ describe('income tax (TDS)', () => {
     // leaves in August: April - August = 2.5 lakh -> below the rebate: nothing
     expect(monthlyTds(person({ monthlyTaxable: 50000, dateOfLeaving: d('2090-08-20') }), ctx(), 5_000_000)).toEqual({ amount: 0, base: 200000 })
   })
-  it('a typed TDS replaces it; the old regime and a consultant without one hold; missing slabs hold', () => {
+  it('a typed TDS replaces it; a consultant without one holds; missing slabs or old-regime figures hold', () => {
     const typed = workOutDeductions(person({ deductionInputs: [{ salaryComponentId: roleId('INCOME_TAX'), amount: 1234 }] }), ctx())
     expect(byRole(typed.lines).INCOME_TAX).toEqual([1234, null])
-    expect(workOutDeductions(person({ statutory: { pfApplicable: false, pfOnFullWages: false, epsMember: true, taxRegime: 'OLD' } }), ctx()).heldFor).toEqual(['TAX_TO_TYPE'])
+    expect(typed.taxSheet).toBeNull()
     expect(workOutDeductions(person({ employmentType: 'CONSULTANT' }), ctx()).heldFor).toEqual(['TAX_TO_TYPE'])
     expect(workOutDeductions(person(), ctx({ settings: { ...SETTINGS, taxSlabs: [] } })).heldFor).toEqual(['NO_RATE'])
+    // the old regime is worked out (stage 7) - it holds only while its own figures are missing
+    const old = person({ tax: { regime: 'OLD', claims: [], rents: [] } })
+    expect(workOutDeductions(old, ctx()).heldFor).toEqual([])
+    const noOldStandard = workOutDeductions(old, ctx({ settings: { ...SETTINGS, rates: RATES.filter((r) => r.parameter !== 'TAX_OLD_STANDARD_DEDUCTION') } }))
+    expect(noOldStandard.heldFor).toEqual(['NO_RATE'])
+    expect(noOldStandard.notes.join()).toContain("the old regime's standard deduction")
+    expect(workOutDeductions(old, ctx({ settings: { ...SETTINGS, taxSlabs: SETTINGS.taxSlabs.filter((t) => t.regime === 'NEW') } })).notes.join()).toContain('the old-regime slabs')
+  })
+})
+
+describe('the tax year: regimes, claims and house rent (stage 7)', () => {
+  // 50,000 a month (Basic 30,000 + HRA 20,000) from April, June in work: 6 lakh a year, 10 months left
+  const paid = { earnings: [{ salaryComponentId: BASIC, amount: 30000 }, { salaryComponentId: HRA, amount: 20000 }], monthlyTaxable: 50000, monthlyRentAllowance: 20000, monthlyRentSalary: 30000, salaries: [{ effectiveFrom: d('2085-01-01'), lines: [{ salaryComponentId: BASIC, monthlyAmount: 30000 }, { salaryComponentId: HRA, monthlyAmount: 20000 }] }] }
+  const old = (claims: { headId: number; amount: number }[] = [], rents: Person['tax']['rents'] = []) => ({ tax: { regime: 'OLD' as const, claims, rents } })
+
+  it('the old regime has its own standard deduction, slabs and rebate - without the marginal relief', () => {
+    // 6 lakh - 30,000 = 5.7 lakh: 10% of 3 lakh + 20% of 70,000 = 44,000, + 4% cess = 45,760 over 10 months
+    expect(monthlyTds(person({ ...paid, ...old() }), ctx(), 5_000_000)).toEqual({ amount: 4576, base: 570000 })
+    // 23,000 a month: 2.76 lakh - 30,000 = 2.46 lakh, within the rebate limit of 2.5 lakh: the 4,600 is wiped
+    expect(monthlyTds(person({ monthlyTaxable: 23000, ...old() }), ctx(), 2_300_000)).toEqual({ amount: 0, base: 246000 })
+    // 2.51 lakh taxable, just above the limit: the whole 5,100 is due (the new regime would cap it at the 1,000 above)
+    expect(monthlyTds(person({ monthlyTaxable: 23000, ...old() }), ctx(), 2_800_000)).toEqual({ amount: 530, base: 251000 })
+  })
+  it("senior citizens' slabs go by the age reached in the tax year", () => {
+    // 60 on 1 June 2090 -> the set from 60: 10% of 2 lakh + 20% of 70,000 = 34,000, + cess = 35,360
+    expect(monthlyTds(person({ ...paid, ...old(), dateOfBirth: d('2030-06-01') }), ctx(), 5_000_000)).toEqual({ amount: 3536, base: 570000 })
+    // 60 only on 1 April 2091, after the tax year: everyone's slabs
+    expect(monthlyTds(person({ ...paid, ...old(), dateOfBirth: d('2031-04-01') }), ctx(), 5_000_000)).toEqual({ amount: 4576, base: 570000 })
+    expect(statutoryService.taxSlabsFor(SETTINGS.taxSlabs, 'OLD', d('2090-04-01'), 75)?.[0]).toMatchObject({ ageFrom: 60, incomeTo: 300000 })
+    expect(statutoryService.taxSlabsFor(SETTINGS.taxSlabs, 'NEW', d('2090-04-01'), 75)?.[0]).toMatchObject({ ageFrom: 0 })
+  })
+  it("typed claims count up to the head's limit, with what the head takes from the pay runs by itself", () => {
+    const heads = withHeads(INVESTMENTS, PT_PAID, RENT, PENSION)
+    // PF 1,000 a month (10% of the 10,000 ceiling) and professional tax 150 a month, for the 12 months: 12,000 and 1,800.
+    // 60,000 typed + 12,000 PF = 72,000 under investments; 6 lakh - 73,800 - 30,000 = 4,96,200 -> 29,620 + 4% = 30,804.80
+    const first = workOutDeductions(person({ ...paid, ...old([{ headId: 1, amount: 60000 }]) }), ctx(heads))
+    expect(byRole(first.lines).INCOME_TAX).toEqual([3080, 496200])
+    expect(first.taxSheet).toMatchObject({ regime: 'OLD', income: 600000, standardDeduction: 30000, claimed: 73800, taxableIncome: 496200, monthsLeft: 10, monthly: 3080 })
+    expect(first.taxSheet!.heads).toEqual([
+      { headId: 1, name: 'Head 1', kind: 'AMOUNT', limit: 100000, declared: 60000, fromPayroll: 12000, counted: 72000 },
+      { headId: 2, name: 'Head 2', kind: 'PAYROLL_ONLY', limit: null, declared: 0, fromPayroll: 1800, counted: 1800 },
+      { headId: 3, name: 'Head 3', kind: 'HOUSE_RENT', limit: null, declared: 0, fromPayroll: 0, counted: 0 },
+      { headId: 4, name: 'Head 4', kind: 'AMOUNT', limit: 50000, declared: 0, fromPayroll: 0, counted: 0 },
+    ])
+    // 1,10,000 typed + 12,000 PF: capped at the 1 lakh limit -> 6 lakh - 1,01,800 - 30,000 = 4,68,200
+    const capped = workOutDeductions(person({ ...paid, ...old([{ headId: 1, amount: 60000 }, { headId: 1, amount: 50000 }]) }), ctx(heads))
+    expect(byRole(capped.lines).INCOME_TAX).toEqual([2789, 468200])
+    // the new regime counts only the heads marked for it: the investments are left out, the pension up to its limit
+    const inNew = workOutDeductions(person({ ...paid, tax: { regime: 'NEW', claims: [{ headId: 1, amount: 60000 }, { headId: 4, amount: 70000 }], rents: [] } }), ctx(heads))
+    expect(inNew.taxSheet).toMatchObject({ regime: 'NEW', claimed: 50000, taxableIncome: 500000, monthly: 0 })
+    expect(inNew.taxSheet!.heads.map((h) => h.headId)).toEqual([4])
+    // a head that ended before the tax year, or starts after it, does not count
+    const ended = workOutDeductions(person({ ...paid, ...old([{ headId: 1, amount: 60000 }]) }), ctx(withHeads({ ...INVESTMENTS, fromTaxYear: d('2080-04-01'), toTaxYear: d('2089-04-01') })))
+    expect(ended.taxSheet).toMatchObject({ claimed: 0, taxableIncome: 570000 })
+  })
+  it('the exempt part of the house rent allowance: month by month the least of the allowance, the rent above a share of the salary, a share of the salary by the city', () => {
+    const rent = (extra: Partial<Person['tax']['rents'][number]> = {}) => ({ fromMonth: d('2090-04-01'), toMonth: d('2091-03-01'), monthlyRent: 20000, inListedCity: true, ...extra })
+    const tds = (p: Person, c = ctx(withHeads(RENT))) => monthlyTds(p, c, 5_000_000)
+    // (monthlyTds counts this month's taxable pay alone - the allowance and salary of June come with workOutDeductions)
+    const run = (rents: Person['tax']['rents'], extra: Partial<Person> = {}) => workOutDeductions(person({ ...paid, statutory: null, ...old([], rents), ...extra }), ctx(withHeads(RENT))).taxSheet!
+    // listed city: least of 20,000 allowance, 20,000 - 10% of 30,000 = 17,000, 50% of 30,000 = 15,000 -> 15,000 x 12
+    expect(run([rent()])).toMatchObject({ claimed: 180000, taxableIncome: 390000, monthly: 1976 })
+    expect(run([rent()]).heads).toEqual([{ headId: 3, name: 'Head 3', kind: 'HOUSE_RENT', limit: null, declared: 240000, fromPayroll: 0, counted: 180000 }])
+    // elsewhere: 40% of 30,000 = 12,000 a month
+    expect(run([rent({ inListedCity: false })])).toMatchObject({ claimed: 144000 })
+    // only the months the rent was paid in: July - March
+    expect(run([rent({ fromMonth: d('2090-07-01') })])).toMatchObject({ claimed: 135000, taxableIncome: 435000, monthly: 2444 })
+    // a month already paid counts as it was paid: May with an allowance of 10,000 only -> 10,000 for May
+    const may = new Map([['2090-05', { taxable: 50000, tds: 0, workedOut: true, rentAllowance: 10000, rentSalary: 30000 }]])
+    expect(run([rent()], { earlier: may })).toMatchObject({ claimed: 175000 })
+    // a rent below the share of the salary gives nothing; the new regime never counts the rent
+    expect(run([rent({ monthlyRent: 3000 })])).toMatchObject({ claimed: 0 })
+    expect(tds(person({ ...paid, tax: { regime: 'NEW', claims: [], rents: [rent()] } }))).toEqual({ amount: 2600, base: 550000 })
+    // rent declared but the rule's figures are missing: held, never guessed - only for someone who declared rent
+    const noRule = ctx({ settings: { ...SETTINGS, claimHeads: [RENT], rates: RATES.filter((r) => r.parameter !== 'TAX_RENT_OVER_SALARY_PERCENT') } })
+    expect(tds(person({ ...paid, ...old([], [rent()]) }), noRule)).toMatchObject({ hold: 'NO_RATE' })
+    expect(tds(person({ ...paid, ...old() }), noRule)).toEqual({ amount: 4576, base: 570000 })
+  })
+  it('the tax sheet: the months, and a year with no month left to deduct in', () => {
+    const sheet = workOutDeductions(person({ ...paid, statutory: null }), ctx()).taxSheet!
+    expect(sheet.months.map((m) => m.kind)).toEqual(['ESTIMATE', 'ESTIMATE', 'THIS', ...Array(9).fill('ESTIMATE')])
+    expect(sheet).toMatchObject({ income: 600000, taxableIncome: 550000, slabTax: 25000, rebate: 0, cess: 1000, yearTax: 26000, deducted: 0, remaining: 26000, monthsLeft: 10, monthly: 2600 })
+    // the year as it was paid: every month from the runs, 2,000 deducted each - 2,000 was not taken, no month is left
+    const months = new Map(Array.from({ length: 12 }, (_, i) => [`${i < 9 ? 2090 : 2091}-${String(((i + 3) % 12) + 1).padStart(2, '0')}`, { taxable: 50000, tds: 2000, workedOut: true }]))
+    const over = yearTax(person({ earlier: months }), SETTINGS, d('2090-04-01'), null, null)
+    expect(over).toMatchObject({ sheet: { income: 600000, yearTax: 26000, deducted: 24000, remaining: 2000, monthsLeft: 0, monthly: 0 } })
+    expect('sheet' in over && over.sheet.months.every((m) => m.kind === 'PAID' && m.tds === 2000)).toBe(true)
+  })
+  it('what the settings of a tax year still lack for the old regime and for the rent rule', () => {
+    expect(taxSettingsMissing(SETTINGS, d('2090-04-01'))).toEqual({ oldRegime: [], rent: [] })
+    // the year before: nothing of income tax is entered yet
+    expect(taxSettingsMissing(SETTINGS, d('2089-04-01'))).toEqual({
+      oldRegime: ['the old-regime slabs', "the old regime's standard deduction", "the old regime's rebate income limit", "the old regime's largest rebate"],
+      rent: ['the house-rent share of salary for a listed city', 'the house-rent share of salary elsewhere', 'the share of salary the rent must be above'],
+    })
+    // only senior citizens' slabs entered: the slabs for everyone are still missing
+    const seniorOnly = { ...SETTINGS, taxSlabs: SETTINGS.taxSlabs.filter((t) => !(t.regime === 'OLD' && t.ageFrom === 0)) }
+    expect(taxSettingsMissing(seniorOnly, d('2090-04-01')).oldRegime).toEqual(['the old-regime slabs'])
+    expect(taxSettingsMissing({ ...SETTINGS, rates: RATES.filter((r) => r.parameter !== 'TAX_RENT_OTHER_CITY_PERCENT') }, d('2090-04-01')).rent).toEqual(['the house-rent share of salary elsewhere'])
+  })
+  it("the earlier months from the runs' lines: the rent allowance and salary, the employee's own deductions by role", () => {
+    const line = (extra: Partial<Parameters<typeof earlierMonthsOf>[0][number]>) => ({ employeeId: 7, payMonth: d('2090-05-01'), amount: 0, kind: 'EARNING' as const, taxable: true, taxRole: null, loanBenefit: 0, statutoryRole: null, ...extra })
+    const { earlierOf, unverified } = earlierMonthsOf([
+      line({ amount: 30000, taxRole: 'HOUSE_RENT_SALARY' }),
+      line({ amount: 20000, taxRole: 'HOUSE_RENT_ALLOWANCE' }),
+      line({ amount: 4000, taxable: false }),
+      line({ amount: 1000, kind: 'DEDUCTION', statutoryRole: 'PF_EMPLOYEE' }),
+      line({ amount: 150, kind: 'DEDUCTION', statutoryRole: 'PROFESSIONAL_TAX' }),
+      line({ amount: 2600, kind: 'DEDUCTION', statutoryRole: 'INCOME_TAX' }),
+      line({ amount: 1000, kind: 'EMPLOYER_CONTRIBUTION', statutoryRole: 'PF_EMPLOYER' }),
+    ])
+    expect(unverified).toBe(false)
+    expect(earlierOf.get(7)!.get('2090-05')).toEqual({ taxable: 50000, tds: 2600, workedOut: true, rentAllowance: 20000, rentSalary: 30000, byRole: { PF_EMPLOYEE: 1000, PROFESSIONAL_TAX: 150 } })
+    // a line from before the classification snapshots is never counted - the caller is told
+    expect(earlierMonthsOf([line({ kind: null, amount: 100 })])).toMatchObject({ unverified: true })
   })
 })
 

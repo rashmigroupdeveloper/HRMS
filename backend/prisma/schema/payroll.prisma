@@ -481,7 +481,8 @@ enum PayHold {
   NO_COMPONENT
   // all deductions together above half of the wages (Code on Wages s.18)
   OVER_HALF
-  // income tax needs a typed figure: old regime, a consultant, or income above the surcharge limit
+  // income tax needs a typed figure: a consultant, or income above the surcharge limit (the old regime too until
+  // 2026-12-04 - it is worked out since the tax year, stage 7)
   TAX_TO_TYPE
 
   @@map("pay_hold")
@@ -526,12 +527,25 @@ enum StatutoryParameter {
   ESIC_EMPLOYER_RATE
   ESIC_WAGE_CEILING
   ESIC_WAGE_CEILING_DISABLED
-  // income tax, new regime, by tax year: rupees a year; the cess in percent; above the surcharge limit TDS is typed
+  // income tax, by tax year: rupees a year; the cess in percent; above the surcharge limit TDS is typed. The standard
+  // deduction and the rebate are the new regime's; the cess and the surcharge limit are for both regimes
   TAX_STANDARD_DEDUCTION
   TAX_REBATE_INCOME_LIMIT
   TAX_REBATE_MAX
   TAX_CESS_RATE
   TAX_SURCHARGE_FROM
+  // the old regime's standard deduction and rebate (stage 7, the tax year - approved by the user 2026-12-04)
+  TAX_OLD_STANDARD_DEDUCTION
+  TAX_OLD_REBATE_INCOME_LIMIT
+  TAX_OLD_REBATE_MAX
+  // the exempt part of the house rent allowance (same approval), month by month the least of: the allowance paid; the
+  // rent paid above TAX_RENT_OVER_SALARY_PERCENT of the salary; TAX_RENT_LISTED_CITY_PERCENT of the salary for a house in
+  // a city the rules list, TAX_RENT_OTHER_CITY_PERCENT elsewhere. Above TAX_RENT_PAN_ABOVE rupees of rent a year the
+  // landlord's PAN is needed.
+  TAX_RENT_LISTED_CITY_PERCENT
+  TAX_RENT_OTHER_CITY_PERCENT
+  TAX_RENT_OVER_SALARY_PERCENT
+  TAX_RENT_PAN_ABOVE
   // a cheap or free loan's taxable benefit (stage 7, 2026-12-02): the benchmark interest rate in percent a year, and the
   // limit in rupees up to which the loans of a person are exempt
   LOAN_BENCHMARK_RATE
@@ -592,6 +606,10 @@ model IncomeTaxSlab {
   id          Int       @id @default(autoincrement())
   regime      TaxRegime
   taxYearFrom DateTime  @map("tax_year_from") @db.Date
+  // the slabs of people who reach this age (whole years) by the end of the tax year - senior citizens' slabs in the old
+  // regime; 0 = everyone. A person gets the set with the highest age they have reached (stage 7, the tax year - approved
+  // by the user 2026-12-04).
+  ageFrom     Int       @default(0) @map("age_from") @db.SmallInt
   // whole rupees a year; to empty = no upper limit
   incomeFrom  Int       @map("income_from")
   incomeTo    Int?      @map("income_to")
@@ -602,7 +620,7 @@ model IncomeTaxSlab {
   updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
   updatedById Int       @map("updated_by_id")
 
-  @@unique([regime, taxYearFrom, incomeFrom])
+  @@unique([regime, taxYearFrom, ageFrom, incomeFrom])
   @@map("income_tax_slabs")
 }
 
@@ -638,6 +656,157 @@ model TaxOpeningBalance {
 
   @@unique([employeeId, taxYearFrom])
   @@map("tax_opening_balances")
+}
+
+// --- Stage 7, the tax year, part 1 (approved by the user 2026-12-04): the regime of each tax year, what employees
+// declare, the old regime worked out. Proofs and HR's review come with part 2. ---
+
+// How a claim head is filled: AMOUNT - the employee types lines with amounts; HOUSE_RENT - the employee types the rent
+// paid and the exempt part of the house rent allowance is worked out month by month; PAYROLL_ONLY - nothing is typed, it
+// is taken from the pay runs alone (its payrollRole)
+enum TaxClaimKind {
+  AMOUNT
+  HOUSE_RENT
+  PAYROLL_ONLY
+
+  @@map("tax_claim_kind")
+}
+
+// What an employee may claim against income tax - set up by HR or the CA from the law on Payroll › Statutory settings
+// (Payroll Edit for every company): nothing is seeded, and no section, limit or city is written in code. A head applies
+// from a tax year to (and with) another; a changed limit is a new head from that tax year, the old one ended.
+model TaxClaimHead {
+  id           Int            @id @default(autoincrement())
+  // "Investments and payments", "Medical insurance - parents", "House rent"
+  name         String
+  kind         TaxClaimKind
+  // whole rupees a tax year the head counts at most - the typed lines and the payroll amounts together; empty = no limit
+  yearlyLimit  Int?           @map("yearly_limit")
+  // the employee's own deductions with this statutory role in the tax year's pay runs count under this head by
+  // themselves, inside the same limit (the employee's PF with the investments; professional tax paid) - by the role each
+  // pay-run line saved. Compulsory for PAYROLL_ONLY, never for HOUSE_RENT; only a deduction from the employee's pay.
+  payrollRole  StatutoryRole? @map("payroll_role")
+  // false = counts in the old regime only; true = in the new regime as well
+  newRegimeToo Boolean        @default(false) @map("new_regime_too")
+  // the section / rule it comes from - for the CA's check
+  reference    String
+  // shown to employees: what counts under it (for HOUSE_RENT: the cities with the higher rate)
+  help         String?
+  // 1 April of the first and of the last tax year it applies to (to empty = it still applies)
+  fromTaxYear  DateTime       @map("from_tax_year") @db.Date
+  toTaxYear    DateTime?      @map("to_tax_year") @db.Date
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById  Int            @map("created_by_id")
+  updatedAt    DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById  Int            @map("updated_by_id")
+
+  claims     TaxClaim[]
+  rentClaims TaxRentClaim[]
+
+  @@unique([name, fromTaxYear])
+  @@map("tax_claim_heads")
+}
+
+// The regime choice period of a tax year (the user, 2026-12-04: employees choose in a period HR opens, then the choice
+// is locked - only HR changes it, with a reason). One row a tax year for the whole group, like every statutory setting
+// (the user chose one period for every company). No row = the period is not open: nobody chooses, and everyone without a
+// choice is on the new regime - the law's default. Part 2 adds the proof dates.
+model TaxYearSetting {
+  id               Int      @id @default(autoincrement())
+  // 1 April of the tax year
+  taxYearFrom      DateTime @unique @map("tax_year_from") @db.Date
+  // the first and the last day employees may choose their regime for this tax year
+  regimeChoiceFrom DateTime @map("regime_choice_from") @db.Date
+  regimeChoiceTo   DateTime @map("regime_choice_to") @db.Date
+  // someone who joins in the tax year may choose for this many days from the joining day, even after the period
+  joinerChoiceDays Int      @map("joiner_choice_days") @db.SmallInt
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById      Int      @map("created_by_id")
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById      Int      @map("updated_by_id")
+
+  @@map("tax_year_settings")
+}
+
+// An employee's income-tax regime for one tax year (Income-tax Act 2025 s.202: NEW unless the employee chooses OLD).
+// No row = no choice made = the new regime. Chosen by the employee in the choice period (created / updated by them), or
+// set by HR with a reason (`note`). Replaces EmployeeStatutory.taxRegime, which was one value for every year (the user,
+// 2026-12-04; its OLD values became rows of tax year 2026-27 in the migration).
+model TaxRegimeChoice {
+  id          Int       @id @default(autoincrement())
+  employeeId  Int       @map("employee_id")
+  // 1 April of the tax year
+  taxYearFrom DateTime  @map("tax_year_from") @db.Date
+  regime      TaxRegime
+  // HR's reason, when HR set or changed it
+  note        String?
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById Int       @map("created_by_id")
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById Int       @map("updated_by_id")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, taxYearFrom])
+  @@map("tax_regime_choices")
+}
+
+// One line of what an employee declares under a claim head of kind AMOUNT for a tax year (the declaration form of the
+// Income-tax Rules): typed by the employee in self-service, or by HR for them (Payroll Edit over their whole company).
+// Several lines a head; the head's yearly limit caps their total. It counts in the monthly TDS from the next "Work out
+// pay" (the user, 2026-12-04: at once, until proofs are due - part 2 adds the proof and HR's accepted amount).
+model TaxClaim {
+  id          Int      @id @default(autoincrement())
+  employeeId  Int      @map("employee_id")
+  // 1 April of the tax year
+  taxYearFrom DateTime @map("tax_year_from") @db.Date
+  headId      Int      @map("head_id")
+  // what it is, in the employee's words: "LIC premium", "PPF"
+  description String
+  // whole rupees for the whole tax year
+  amount      Int
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById Int      @map("created_by_id")
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById Int      @map("updated_by_id")
+
+  employee Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  head     TaxClaimHead @relation(fields: [headId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, taxYearFrom])
+  @@map("tax_claims")
+}
+
+// The rent an employee pays, for the exempt part of the house rent allowance (the HOUSE_RENT head): the months it was
+// paid in (first days of the months, inside the tax year; an employee's rows never overlap - service), the monthly rent,
+// whether the house is in a city the rules list (the higher share of salary) and the landlord as the declaration form
+// asks - the PAN compulsory when the year's rent is above the limit in the settings, stored encrypted. The exempt amount
+// is never stored: it is worked out month by month from the rent, the allowance paid and the salary.
+model TaxRentClaim {
+  id                   Int      @id @default(autoincrement())
+  employeeId           Int      @map("employee_id")
+  // 1 April of the tax year
+  taxYearFrom          DateTime @map("tax_year_from") @db.Date
+  headId               Int      @map("head_id")
+  fromMonth            DateTime @map("from_month") @db.Date
+  toMonth              DateTime @map("to_month") @db.Date
+  // whole rupees a month
+  monthlyRent          Int      @map("monthly_rent")
+  inListedCity         Boolean  @map("in_listed_city")
+  landlordName         String   @map("landlord_name")
+  landlordAddress      String   @map("landlord_address")
+  landlordPanEncrypted String?  @map("landlord_pan_encrypted")
+  landlordPanLast4     String?  @map("landlord_pan_last4") @db.Char(4)
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById          Int      @map("created_by_id")
+  updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById          Int      @map("updated_by_id")
+
+  employee Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  head     TaxClaimHead @relation(fields: [headId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, taxYearFrom])
+  @@map("tax_rent_claims")
 }
 
 // --- Stage 5 (approved by the user 2026-11-27): review, approval and finalising ---
