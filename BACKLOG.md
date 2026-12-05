@@ -55,11 +55,11 @@ and the "Reports to" filter.
   recruitment system - only if one is used) and item 16 (home pages per role). Both wait here; each is proposed first
   when picked up.
 
-### 2. Hiring approval (implemented 2026-12-04)
+### 2. Hiring approval (shared engine and UI completed 2026-12-04)
 - HR submits a candidate version for mandatory Reporting Manager, HOD, HR Head and CEO approval. One employee can cover both manager and HOD checks in one decision. Review and bulk approval are in **Approvals → Hiring approvals**.
 - CEO sign-off unlocks the LOI, online candidate acceptance unlocks the formal offer, and the candidate must accept the formal offer and sign their joining form. Deployment requires scoped HR Head/CEO role assignments and active letter templates; see [setup](RECRUITMENT_APPROVAL_SETUP.md).
 - **Still open (review of 2026-12-04):** (a) hiring approval runs its own four-step engine (`candidates/recruitment-approvals/`) instead of the shared approval service, so it is missing from "Waiting for me" / "Decided by me" counts and the shared reminders - moving it onto `approvalsService` (new `ApprovalKind`) needs the user's approval because it changes the table and the chain rules; (b) questions for HR: candidates with no e-mail (blue-collar) cannot do online LOI/offer acceptance - is an assisted process needed; may a reporting manager come from another company/site (group or HQ managers); should a Reject close the proposal instead of letting HR resubmit it unchanged; does the CEO approve the structured terms only or the exact LOI wording/PDF (the template is chosen after approval).
-- Pending from HR: confirm production LOI wording and assign production role holders before rollout. No automatic approval or escalation is configured.
+- Pending from HR: confirm production LOI wording, configure the four-step Hiring / LOI chain and assign production role holders before rollout. No automatic approval or escalation is configured.
 
 ### 3. Login and access: what is still missing
 - **Done:** employee-code + password login and sessions (2026-11-11); roles as data with View / Edit per area,
@@ -1771,3 +1771,8 @@ Legal payer / working allocation follow-through (2026-12-04): confirmed existing
 department selection. Added the explicit RML legal / RDL working regression to canteen payroll/payslip coverage,
 including legal-company canteen charges and denial of RDL-only payroll access to the RML payslip. No fixed department
 mapping, extra payslip OUMIS fields, schema changes or billing-rule changes were introduced.
+
+
+Hiring follow-up decisions (2026-12-04): current managed hiring requires candidate email/online acceptance, uses a manager from the same company/plant, permits a fresh review after rejection and approves structured terms rather than frozen PDF wording. HR must explicitly decide whether to add assisted no-email acceptance, cross-site manager selection, terminal rejection, or exact-template/PDF approval. These wait for business agreement; do not bypass current gates. Production deployment still needs approved LOI wording, active templates and scoped role holders/chain setup.
+
+Biometric rollout prerequisite (2026-12-04): verify one actual device export against employee codes, configured time zones, shift ownership and expected worked minutes before the first payroll. The supplied Recognition workbook uses supported headers but contains blank In/Out labels; raw import acceptance is not proof of payable attendance. User decision on 2026-12-05: retain Unknown taps but ignore them in explicit In/Out calculation and shift hand-over. Valid labelled sequences calculate normally; if no valid sequence remains, the existing missed-punch rule applies. HR/IT must resolve remaining incomplete sequences without inferring directions. Open days need recalculation to apply the policy; locked results and final payroll are not automatically rewritten. Read-only aggregate findings are retained under ignored private/comp-off-verification/. No real workbook rows were imported.

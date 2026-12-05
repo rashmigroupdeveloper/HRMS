@@ -42,7 +42,7 @@ export function ApprovalsPage() {
   const mine = useQuery(orpc.approvals.listMine.queryOptions())
   const held = useQuery({ ...orpc.approvals.listHeld.queryOptions(), enabled: canRepair })
   const tabs: [string, string, number | undefined][] = [
-    ['waiting', 'Waiting for me', toDecide.data?.length],
+    ['waiting', 'Waiting for me', toDecide.data?.filter(r=>r.feature!=='HIRING').length],
     ['hiring', 'Hiring approvals', hiring.data?.length],
     ['decided', 'Decided by me', undefined],
     ['mine', portal === 'ess' ? 'My requests' : 'Raised for others', undefined],
@@ -114,7 +114,7 @@ export function ApprovalsPage() {
           </button>}
           <FormError error={toDecide.error} />
           <Requests
-            rows={toDecide.data}
+            rows={toDecide.data?.filter(r=>r.feature!=='HIRING')}
             loading={toDecide.isPending}
             mode="decide"
             kind={kind}

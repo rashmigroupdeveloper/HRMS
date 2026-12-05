@@ -67,7 +67,21 @@ export function RunChecks({ runId, mayChange }: { runId: number; mayChange: bool
       {query.isPending ? <RunChecksSkeleton /> : data && (shown.length === 0 ? (
         <EmptyState className="py-6" title={data.total ? 'Nothing left to acknowledge' : 'No warnings'} hint={data.total ? 'Untick “Not acknowledged only” to see what was acknowledged.' : 'Nothing about this run’s people needs a look.'} />
       ) : (
-        <div className="overflow-x-auto">
+        <>
+        <div className="space-y-2 sm:hidden">
+          {pickable.length > 0 && <label className="flex min-h-11 items-center gap-3 text-sm"><Checkbox checked={allPicked} onCheckedChange={(on) => setPicked(on === true ? new Set(pickable.map(keyOf)) : new Set())} />Pick every warning shown</label>}
+          <ul aria-label="Warnings" className="divide-y divide-border/60">
+            {shown.map(item => <li key={keyOf(item)} className="space-y-2 py-3 first:pt-0">
+              <div className="flex min-h-11 items-center gap-3">
+                {pickable.includes(item) && <label className="flex min-h-11 min-w-11 items-center justify-center"><Checkbox aria-label={`Pick ${WARNING[item.warning][0]} - ${item.name}`} checked={picked.has(keyOf(item))} onCheckedChange={(on) => toggle(keyOf(item), on === true)} /></label>}
+                <div className="min-w-0"><p className="break-words text-sm font-medium">{item.name || item.employeeCode}</p><p className="break-words text-xs text-muted-foreground">{item.employeeCode}</p></div>
+              </div>
+              <div><h3 className="text-sm font-medium">{WARNING[item.warning][0]}</h3><p className="mt-1 text-sm text-muted-foreground">{WARNING[item.warning][1]}</p></div>
+              <div className="text-sm"><p className="mb-1 text-xs text-muted-foreground">Acknowledgement</p><Acknowledgement item={item} canAcknowledge={data.canAcknowledge} /></div>
+            </li>)}
+          </ul>
+        </div>
+        <div className="hidden overflow-x-auto sm:block">
           <Table aria-label="Warnings" className="min-w-[720px] table-fixed text-[13px]">
             <TableHeader>
               <TableRow>
@@ -87,22 +101,25 @@ export function RunChecks({ runId, mayChange }: { runId: number; mayChange: bool
                   <TableCell className="px-2 py-1.5 align-top"><p className="font-medium">{item.name || item.employeeCode}</p><p className="text-xs text-muted-foreground">{item.employeeCode}</p></TableCell>
                   <TableCell className="px-2 py-1.5 align-top"><p>{WARNING[item.warning][0]}</p><p className="text-xs text-muted-foreground">{WARNING[item.warning][1]}</p></TableCell>
                   <TableCell className="px-2 py-1.5 align-top text-xs">
-                    {item.acknowledgement ? (
-                      <>
-                        <p className="break-words">{item.acknowledgement.comment}</p>
-                        <p className="text-muted-foreground">{item.acknowledgement.by?.name ?? ''} · {formatDateTime(item.acknowledgement.at)}</p>
-                      </>
-                    ) : <span className="text-warning-ink">{item.own && data.canAcknowledge ? 'Not yet · your own pay - a colleague acknowledges it' : 'Not yet'}</span>}
+                    <Acknowledgement item={item} canAcknowledge={data.canAcknowledge} />
                   </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
         </div>
+        </>
       ))}
       {acknowledging && <AcknowledgeDialog runId={runId} items={(data?.items ?? []).filter((i) => picked.has(keyOf(i)))} close={(done) => { setAcknowledging(false); if (done) setPicked(new Set()) }} />}
     </section>
   )
+}
+
+function Acknowledgement({ item, canAcknowledge }: { item: Item; canAcknowledge: boolean }) {
+  return item.acknowledgement ? <>
+    <p className="break-words">{item.acknowledgement.comment}</p>
+    <p className="break-words text-muted-foreground">{item.acknowledgement.by?.name ?? ''} · {formatDateTime(item.acknowledgement.at)}</p>
+  </> : <span className="text-warning-ink">{item.own && canAcknowledge ? 'Not yet · your own pay - a colleague acknowledges it' : 'Not yet'}</span>
 }
 
 function AcknowledgeDialog({ runId, items, close }: { runId: number; items: Item[]; close: (done: boolean) => void }) {

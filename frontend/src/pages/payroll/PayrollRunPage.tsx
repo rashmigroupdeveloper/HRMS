@@ -1,14 +1,13 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { ArrowLeft, CalendarCheck, RefreshCw, Send, Trash2, Undo2 } from 'lucide-react'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { FormError } from '@/components/FormError'
 import { Pill } from '@/components/Pill'
-import { PillTabsList, PillTabsTrigger } from '@/components/PillTabs'
 import { PayrollRunHeaderSkeleton } from '@/components/skeletons/payroll/PayrollRunHeaderSkeleton'
 import { Button } from '@/components/ui/button'
-import { Tabs, TabsContent } from '@/components/ui/tabs'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useAccess } from '@/hooks/useAccess'
 import { orpc } from '@/lib/orpc'
 import { formatDate, formatDateTime, formatDoneBy } from '@/lib/utils'
@@ -35,6 +34,7 @@ export function PayrollRunPage() {
   const id = Number(rawId)
   const valid = Number.isSafeInteger(id) && id > 0
   const [params, setParams] = useSearchParams()
+  const checksTab = useRef<HTMLButtonElement>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [removing, setRemoving] = useState(false)
   const navigate = useNavigate()
@@ -87,9 +87,19 @@ export function PayrollRunPage() {
                   <Button variant="gold" className="min-h-10 gap-1.5 rounded-full" disabled={(r.kind === 'REGULAR' && !r.attendanceLocked) || compute.isPending} onClick={() => compute.mutate({ runId: id, expectedComputedAt: r.computedAt })}>
                     <CalendarCheck className="size-4" aria-hidden />{compute.isPending ? 'Working out…' : COMPUTE_LABEL}
                   </Button>
-                  <Button variant="secondary" className="min-h-9 gap-1.5 rounded-full" disabled={!r.canSend} title={r.blockers.join(' · ') || undefined} onClick={() => setSending(true)}>
-                    <Send className="size-4" aria-hidden />{SEND_LABEL}
-                  </Button>
+                  <div className="flex max-w-full flex-wrap items-start gap-2">
+                    {r.openWarnings > 0 && (
+                      <Button variant="outline" className="min-h-10 rounded-full" nativeButton={false} render={<Link to="?tab=checks" />} onClick={() => requestAnimationFrame(() => {
+                        checksTab.current?.focus({ preventScroll: true })
+                        checksTab.current?.scrollIntoView({ block: 'start' })
+                      })}>
+                        Review {r.openWarnings} {r.openWarnings === 1 ? 'warning' : 'warnings'}
+                      </Button>
+                    )}
+                    <Button variant="secondary" className="min-h-10 gap-1.5 rounded-full" disabled={!r.canSend} title={r.blockers.join(' · ') || undefined} onClick={() => setSending(true)}>
+                      <Send className="size-4" aria-hidden />{SEND_LABEL}
+                    </Button>
+                  </div>
                   <Button variant="secondary" className="min-h-9 gap-1.5 rounded-full" onClick={() => setRefreshing(true)}>
                     <RefreshCw className="size-4" aria-hidden />{REFRESH_LABEL}
                   </Button>
@@ -174,9 +184,9 @@ export function PayrollRunPage() {
       <FormError error={compute.error} />
       {valid && !run.error && (
         <Tabs value={tab} onValueChange={(value) => setParams((old) => { const next = new URLSearchParams(old); next.set('tab', String(value)); return next }, { replace: true })}>
-          <PillTabsList aria-label="Payroll run sections">
-            {(r ? tabs : tab === 'settlement' ? SETTLEMENT_RUN_TABS : RUN_TABS).map((t) => <PillTabsTrigger key={t.value} value={t.value}>{t.label}</PillTabsTrigger>)}
-          </PillTabsList>
+          <TabsList aria-label="Payroll run sections" className="grid h-auto group-data-horizontal/tabs:h-auto w-full grid-cols-3 gap-1 rounded-2xl bg-card p-1 shadow-card sm:flex sm:justify-start sm:rounded-full">
+            {(r ? tabs : tab === 'settlement' ? SETTLEMENT_RUN_TABS : RUN_TABS).map((t) => <TabsTrigger key={t.value} value={t.value} ref={t.value === 'checks' ? checksTab : undefined} className="min-h-11 scroll-mt-24 flex-none rounded-full px-3 py-2 data-active:bg-hero data-active:text-hero-foreground sm:min-h-9 sm:px-4">{t.label}</TabsTrigger>)}
+          </TabsList>
           <TabsContent value="settlement" className="mt-3"><RunSettlement runId={id} /></TabsContent>
           <TabsContent value="people" className="mt-3">{r?.classificationsVerified !== false && <RunPeople runId={id} canChange={r ? r.canChange : ready && can('PAYROLL', 'WRITE')} />}</TabsContent>
           <TabsContent value="inputs" className="mt-3"><RunInputs runId={id} canChange={r ? r.canChange : ready && can('PAYROLL', 'WRITE')} /></TabsContent>

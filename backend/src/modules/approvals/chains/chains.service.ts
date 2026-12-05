@@ -17,6 +17,7 @@ import type { removeChainInput, saveChainInput } from './chains.schema.js'
 
 // What each kind is, and what its confidential part is (shown only to steps set to see it)
 export const KIND_INFO: Record<ApprovalKind, { label: string; confidential: string | null }> = {
+  HIRING: { label: 'Hiring / LOI', confidential: 'salary figures, only with Salary access' },
   TERMINATION: { label: 'HR-initiated termination', confidential: null },
   EXIT_CLEARANCE: { label: 'Exit clearance', confidential: null },
   PROBATION_REVIEW: { label: 'Probation review', confidential: 'the proposed salary figures' },
@@ -157,6 +158,7 @@ function assertMayChange(viewer: CurrentUser, companyId: number | null) {
 // (the input as sent: the defaults - no time limit, wait - are filled in here too)
 export async function saveChain(viewer: CurrentUser, { kind, companyId, isActive = true, steps }: z.input<typeof saveChainInput>) {
   assertMayChange(viewer, companyId)
+  if (kind === 'HIRING') assertHiringChain(steps)
   if (companyId !== null) await companiesService.getCompany(companyId)
   const roles = await accountsService.roleNames()
   const holders = steps.some((s) => s.approverId) ? await accountsService.listChainApproverChoices() : null
@@ -251,4 +253,9 @@ export async function exportChains(viewer:CurrentUser){
     {header:'Updated by',value:r=>r.chain?.updatedBy?.name},{header:'Updated at',dateTime:true,value:r=>r.chain?.updatedAt},
   ])],{title:'Approval chains',preparedBy:`${viewer.name} (${viewer.employeeCode})`,
     coverage:'Shared and company approval-chain settings visible on this page; one row per configured step, with explicit rows for empty or unconfigured chains. Exporting does not decide requests.'},'approval-chains')
+}
+
+export function assertHiringChain(steps: { approverType: ApproverType; roleId?: number | null; approverId?: number | null; onBreach?: string; allowDelegation?: boolean }[]): asserts steps is typeof steps {
+  if (steps.length !== 4 || steps[0]?.approverType !== 'REPORTING_MANAGER' || steps[1]?.approverType !== 'HOD' || steps[2]?.approverType !== 'ROLE' || steps[3]?.approverType !== 'ROLE' || !steps[2].roleId || !steps[3].roleId || steps[2].roleId === steps[3].roleId || steps.some(s => s.onBreach && s.onBreach !== 'WAIT' || s.allowDelegation))
+    throw new ORPCError('BAD_REQUEST', { message: 'Configure Hiring / LOI as Reporting Manager → HOD → HR Head role → CEO role. Use separate final roles, Wait only and no delegation.' })
 }

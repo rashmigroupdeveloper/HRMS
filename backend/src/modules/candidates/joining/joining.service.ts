@@ -1,5 +1,5 @@
 import { serializeAuditedDecision } from '#core/audit/capture'
-import { hasOnlineLoi, hasOnlineOffer } from '../recruitment-approvals/recruitment-approvals.service.js'
+import { hasRecruitmentApproval, hasOnlineLoi, hasOnlineOffer } from '../recruitment-approvals/recruitment-approvals.service.js'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { prisma, SYSTEM_ACTOR } from '#core/db/prisma'
 import { accountsService } from '#modules/accounts'
@@ -86,7 +86,7 @@ export async function getChecklist(candidateId: number) {
 
   // --- joining form ---
   items.push(...joiningFormService.checkForm(pack, draft).map((c) => ({ ...c, who: 'CANDIDATE' as const, required: true })))
-  const reviewed = await prisma.recruitmentApproval.findFirst({ where: { candidateId }, select: { id: true } })
+  const reviewed = await hasRecruitmentApproval(candidateId)
   if (reviewed) {
     const loi = await hasOnlineLoi(candidate, prisma)
     const offer = await hasOnlineOffer(candidate, prisma)
@@ -216,7 +216,7 @@ export async function completeJoining(input: z.infer<typeof completeJoiningInput
       const fresh = await candidatesService.getCandidateFor(viewer, input.candidateId, 'WRITE', tx)
       if (fresh.updatedAt.getTime() !== candidate.updatedAt.getTime())
         throw new ORPCError('CONFLICT', { message: 'The candidate or joining form changed. Reload the checklist before continuing.' })
-      const reviewed = await tx.recruitmentApproval.findFirst({ where: { candidateId: fresh.id }, select: { id: true } })
+      const reviewed = await hasRecruitmentApproval(fresh.id, tx)
       if (reviewed && (!fresh.joiningFormSubmittedAt || fresh.joiningFormSubmittedById !== SYSTEM_ACTOR ||
         !(await hasOnlineLoi(fresh, tx)) || !(await hasOnlineOffer(fresh, tx))))
         throw new ORPCError('CONFLICT', { message: 'The candidate must accept both letters online and sign the joining form before joining.' })

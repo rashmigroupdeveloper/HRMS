@@ -376,7 +376,7 @@ function CandidatePanel({ id }: { id: number }) {
         </TabsList>
       </header>
 
-      <RecruitmentApprovalPanel key={approval.data?.row?.id ?? 'new'} id={id} view={approval.data} error={approval.error} loading={approval.isPending}
+      <RecruitmentApprovalPanel key={approval.data?.row?.id ?? 'new'} id={id} view={approval.data} error={approval.error} loading={approval.isPending} onRetry={()=>void approval.refetch()}
         action={!canChange ? undefined : canSendLoi ? { label: c.loiNumber ? 'Send revised Letter of Intent' : 'Send Letter of Intent', run: () => setSending('LETTER_OF_INTENT') }
           : canSendFullOffer ? { label: c.offerNumber ? 'Send revised offer' : 'Send full offer', run: () => setSending('OFFER_LETTER') } : undefined} />
       <div>

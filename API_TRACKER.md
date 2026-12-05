@@ -1855,16 +1855,16 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
   candidate is closed or JOINED, a term of an accepted offer was sent, or an unknown company / master id. Â· `409` "This offer was changed a moment ago" - the status changed since it was read (a candidate's answer and HR's change at the same moment - 2026-11-23)
 
 ### `candidates.recruitment.view`
-- **HTTP:** `POST /api/rpc/candidates/recruitment/view` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.service.ts`
+- **HTTP:** `POST /api/rpc/candidates/recruitment/view` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.router.ts`
 - **Access:** Onboarding: View.
 - **Scope:** Candidate placement within Onboarding View.
 - **Input:** `{id: positive integer}`
-- **Returns:** Approval state and approval history; no letter secrets.
+- **Returns:** Shared approval state, requestId, revision history, candidateStatus/offerNumber, heldReason, ready/changed/canSubmit flags, candidateUpdatedAt and online LOI confirmation; no letter secrets.
 - **What it does:** Read the current approval version and history.
 - **Errors:** 401, 403 or 404 for access or missing candidate.
 
 ### `candidates.recruitment.people`
-- **HTTP:** `POST /api/rpc/candidates/recruitment/people` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.service.ts`
+- **HTTP:** `POST /api/rpc/candidates/recruitment/people` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.router.ts`
 - **Access:** Onboarding: Edit.
 - **Scope:** Candidate placement within Onboarding Edit; eligible active managers are limited to the candidate company/site, and the HOD is the current appointment of the candidate's post; only when the post has no current appointment may a scoped role holder named HOD, Department Head or Head of Department be chosen.
 - **Input:** `{id: positive integer, kind: manager | hod, q?: string (max 80)}`
@@ -1873,16 +1873,16 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
 - **Errors:** 400 invalid input; 403/404 out of access.
 
 ### `candidates.recruitment.submit`
-- **HTTP:** `POST /api/rpc/candidates/recruitment/submit` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.service.ts`
+- **HTTP:** `POST /api/rpc/candidates/recruitment/submit` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.router.ts`
 - **Access:** Onboarding: Edit.
 - **Scope:** Candidate placement within Onboarding Edit. Requires the named eligible employees and separate scoped HR Head and CEO role holders.
 - **Input:** `{id, managerId, hodId, expected: approval id or null, expectedCandidate: ISO datetime}` with positive integer IDs.
 - **Returns:** New review id and revision; existing approvals retained in history.
-- **What it does:** Submit terms and route for mandatory sequential review.
+- **What it does:** Save encrypted terms in the shared ApprovalSubmission, link review metadata to a candidate-subject ApprovalRequest, and route via configured Hiring / LOI chain. Mandatory checks never skip, delegate, auto-decide or use fallback. Changes supersede the prior shared request; history remains retained.
 - **Errors:** 409 incomplete route, stale version, absent email, or duplicate review.
 
 ### `candidates.recruitment.inbox`
-- **HTTP:** `POST /api/rpc/candidates/recruitment/inbox` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.service.ts`
+- **HTTP:** `POST /api/rpc/candidates/recruitment/inbox` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.router.ts`
 - **Access:** Logged-in employee.
 - **Scope:** Current named Reporting Manager/HOD (decided in Employee self-service only - nothing is listed while a role is active) or the active HR Head/CEO role with Write scope for the placement; Salary View over the placement gates the CTC, performance pay and monthly breakup separately; Onboarding View over the placement gates `canViewCandidate`.
 - **Input:** No input.
@@ -1891,7 +1891,7 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
 - **Errors:** 401/403 for login/access.
 
 ### `candidates.recruitment.decide`
-- **HTTP:** `POST /api/rpc/candidates/recruitment/decide` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.service.ts`
+- **HTTP:** `POST /api/rpc/candidates/recruitment/decide` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.router.ts`
 - **Access:** Assigned approval reviewer.
 - **Scope:** Matches current named manager/HOD or scoped active role, never the submitting actor; CEO independent.
 - **Input:** `{id: positive integer, stage: 0..3, action: APPROVE | RETURN | REJECT, reason?: string (max 1000)}`. Reason required for return/reject.
@@ -1900,7 +1900,7 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
 - **Errors:** 403 wrong reviewer; 409 stale review or missing reason.
 
 ### `candidates.recruitment.approveBatch`
-- **HTTP:** `POST /api/rpc/candidates/recruitment/approveBatch` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.service.ts`
+- **HTTP:** `POST /api/rpc/candidates/recruitment/approveBatch` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.router.ts`
 - **Access:** Assigned approval reviewer.
 - **Scope:** Same per-item identity and placement as decide; any mismatch rolls back all items.
 - **Input:** `{items: [{id: positive integer, stage: 0..3}]}`, 1–25 distinct ids.
@@ -3508,9 +3508,9 @@ Sunday off); rotating employees get a roster built by their manager (reporting t
 whole day; or one half off, the other worked - present for the policy's half-day hours; a first-half holiday on a half-day
 weekday makes it all off) first, then a published roster day, then the default shift. **A day:** the punches go to the day whose shift they are nearest (4h
 before the start to 8h after the end - a night shift's morning punch is the night before's); where one working day's shift
-ends within an hour of the next one's start (a night shift then a morning one), the punches around that moment are split at
-their biggest gap - the earlier close the first shift, the later open the next (2026-11-23); a working day with no punch
-= absent, one punch = missed punch (punches within 5 minutes of the first are the same tap - 2026-11-23). New direction-bearing evidence needs a complete alternating In/Out sequence; unknown/mixed/incomplete sequences are missed punches for review (2026-12-03). Timestamp-only history retains first -> last calculation. A complete pair uses first in -> last out minus the unpaid break: full day = present, half day =
+ends within an hour of the next one's start (a night shift then a morning one), labelled Outs close the earlier shift and
+labelled Ins open the next; only timestamp-only history uses the biggest-gap split; a working day with no punch
+= absent, one punch = missed punch (punches within 5 minutes of the first are the same tap - 2026-11-23). User update 2026-12-05: Unknown taps stay in raw history/counts but are ignored in pairing, worked time and labelled hand-over. A complete alternating explicit In/Out sequence calculates normally; if none remains, including Unknown-only working days, the existing missed-punch rule applies. Historical null directions do not complete a new labelled sequence. Timestamp-only history retains first -> last calculation. A complete pair uses first in -> last out minus the unpaid break: full day = present, half day =
 half day, less = absent; late = in after start + grace, early = out before end - grace. Worked out when punches arrive
 (expanding to active staff in the uploaded plant(s) within the uploader's Edit access), when a default shift / roster /
 holiday changes, when employees join / are imported / change joining date or enter Final Settlement (across open unlocked cycles
@@ -3589,7 +3589,7 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Input:** `{ employeeCode, date }`
 - **Returns:** `[{ id, employeeCode, at, time ("09:04"), timezone, device, direction (IN / OUT / UNKNOWN / null historical), source, uploadId, uploadFile, storedAt }]` (extended 2026-11-24). `employeeCode` is the stored machine code; source is UPLOAD / DEVICE; upload reference/file nullable, storedAt is database creation time, not proof of device receipt. Exact `at` timestamps and work-location time zone accompany the local clock. Only punches owned by this work date are returned, including night-shift exits; no new day is computed or stored.
 - **What it does:** the day's details.
-- **Shift hand-over (2026-12-03):** labelled Out taps, including near repeats, belong to the ending shift and subsequent In taps to the starting shift. Timestamp-only history retains the largest-gap hand-over rule; unknown/mixed evidence never uses that rule to invent a labelled sequence.
+- **Shift hand-over (2026-12-03):** labelled Out taps, including near repeats, belong to the ending shift and subsequent In taps to the starting shift. Timestamp-only history retains the largest-gap hand-over rule; Unknown taps keep their nearest-shift raw ownership and do not interfere with explicit Out/In hand-over (2026-12-05); interleaved explicit labels still require review.
 - **Errors:** `400` · `403` · `404`.
 
 ### `attendance.days.correct`
@@ -3920,7 +3920,8 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Input:** `{file: File (.xlsx / CSV / text), reviewToken?: 64-hex, page?:1..1000, search?:string≤100, onlyReview?:boolean}`; 1–10 MB, at most 50,000 rows and 62 days per file. Token is ignored for preview; page/search/onlyReview filter only the derived daily view.
 - **Returns:** counts `rowCount,ready,duplicates,skipped,conflicts,unknownDirections,unmatchedCodes,employees,deviceCount`; `from,to` (readable authorised candidate date strings or null), `directionColumn`, `reviewToken`, first 100 review notes including ready Unknown labels (`issues` with `issueCount`), first 20 ready rows (`sample`); `daily:{items,total,all,needsReview,page,pages}` (50 day summaries per page). Daily rows contain scoped employee name/code, work date, zone/shift, observed first labelled In/last labelled Out, next-day marker, worked minutes or null, complete/review state and reason, locked marker, punch count and first 100 evidence punches. Rows show source row, scoped employee code, local timestamp+zone, device, direction, result and explanation.
 - **What it does:** Read-only review; no upload or punch is saved. Recognition Logs headers Employee ID / Date / Time / Device Name / Attendance Type work directly. Blank direction becomes UNKNOWN; unrecognised values/numeric vendor codes are rejected. Strict date/time validation, quoted multiline CSV, unique headers. Exact code+instant+direction+device duplicates are skipped; conflicting evidence at one code+instant blocks every conflicting source row. Historical null-direction evidence is never overwritten. Unknown employee codes are blocked until corrected (no guessed time zone); old employee codes still resolve through employee-code history. Locked-period/future/invalid rows are blocked. Near-time taps remain evidence. Daily grouping reuses the attendance engine’s shift windows/night ownership and boundary calculation, combining eligible new rows with stored evidence without writes. Unclear, conflicting and out-of-window evidence is visible for review; worked hours are null until clear. Existing corrections/leave/pay are not simulated. Preview token binds the daily evidence as well as import row decisions.
-- **Shift hand-over (2026-12-03):** labelled Out taps, including near repeats, belong to the ending shift and subsequent In taps to the starting shift. Timestamp-only history retains the largest-gap hand-over rule; unknown/mixed evidence never uses that rule to invent a labelled sequence.
+- **Shift hand-over (2026-12-03):** labelled Out taps, including near repeats, belong to the ending shift and subsequent In taps to the starting shift. Timestamp-only history retains the largest-gap hand-over rule; Unknown taps keep their nearest-shift raw ownership and do not interfere with explicit Out/In hand-over (2026-12-05); interleaved explicit labels still require review.
+- **Unknown policy (user, 2026-12-05):** Raw Unknown taps remain visible and counted, but are ignored in explicit In/Out pairing, worked time and labelled hand-over. Valid explicit sequences calculate normally; no valid sequence follows the existing missed-punch rule. Locked saved attendance is never rewritten.
 - **Errors:** BAD_REQUEST unreadable/oversized/empty/ambiguous-header file; FORBIDDEN area; UNAUTHORIZED.
 
 ### `attendance.punches.exportReview`
@@ -3930,6 +3931,7 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Input:** Same file input as preview.
 - **Returns:** Excel with Daily In and Out summaries plus every source row and current explanation (including blocked/duplicates). Employee names on daily summaries come from scoped employee records, not the file; source Company text is never trusted. The report covers the complete file, independent of the on-screen daily search/page/filter.
 - **What it does:** Revalidates the source and downloads a complete diagnostic without saving punches.
+- **Unknown policy (user, 2026-12-05):** Raw Unknown taps remain visible and counted, but are ignored in explicit In/Out pairing, worked time and labelled hand-over. Valid explicit sequences calculate normally; no valid sequence follows the existing missed-punch rule. Locked saved attendance is never rewritten.
 - **Errors:** Same as preview.
 
 ### `attendance.punches.upload`
@@ -3939,6 +3941,7 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Input:** `{file,reviewToken}` from preview; limits as preview. A missing token is rejected.
 - **Returns:** preview summary plus `{uploadId,added,recalculated,errors: first 50 blocked-row explanations}`.
 - **What it does:** Serializes concurrent imports, revalidates duplicates/conflicts/scope/locks and refuses a changed preview. Stores only new eligible raw punches, retaining IN / OUT / UNKNOWN and source device. Upload history is audited; raw punches retain existing non-history policy. No old punch is updated. Recalculates adjacent open work dates (including overnight shifts). If recalculation fails after durable import, returns `recalculated:false` rather than falsely suggesting raw rows were rolled back; the UI offers an explicit retry without importing again; Earlier uploads also provides the retry control. Locked attendance results remain unchanged.
+- **Unknown policy (user, 2026-12-05):** Raw Unknown taps remain visible and counted, but are ignored in explicit In/Out pairing, worked time and labelled hand-over. Valid explicit sequences calculate normally; no valid sequence follows the existing missed-punch rule. Locked saved attendance is never rewritten.
 - **Errors:** BAD_REQUEST missing preview/no new eligible punches/file validation; CONFLICT stale preview; FORBIDDEN area; UNAUTHORIZED.
 
 ### `attendance.punches.recalculate`
@@ -3948,6 +3951,7 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Input:** `{uploadId: positive int}`.
 - **Returns:** `{recalculated:true}` only after open-date recalculation succeeds.
 - **What it does:** Explicit retry after durable import/calculation failure; also available from Earlier uploads. Reuses stored punches, employee timezones and adjacent work-date windows. Never imports a second copy or changes locked attendance. Failure remains visible and retryable.
+- **Unknown policy (user, 2026-12-05):** Raw Unknown taps remain visible and counted, but are ignored in explicit In/Out pairing, worked time and labelled hand-over. Valid explicit sequences calculate normally; no valid sequence follows the existing missed-punch rule. Locked saved attendance is never rewritten.
 - **Errors:** NOT_FOUND inaccessible source; FORBIDDEN incomplete current scope; UNAUTHORIZED; BAD_REQUEST invalid id; calculation failure propagates through the shared handler.
 
 ### `attendance.punches.uploads`
@@ -4146,6 +4150,8 @@ already raised go on.
 - **What it does:** the Approvals page's "Waiting for me".
 - **Errors:** `401`.
 
+- **Hiring / LOI (2026-12-04):** Includes candidate-subject shared requests under current named ESS/configured active-role authority and placement checks. Generic rows expose nullable `candidate: {id,name}` alongside employee/company subjects, never salary. The count includes hiring; shared history and exports retain its decisions.
+
 ### `approvals.countToDecide`
 - **HTTP:** `POST /api/rpc/approvals/countToDecide` · **Code:** `backend/src/modules/approvals/`
 - **Access:** any logged-in employee. Per portal, as `listToDecide` (2026-11-25).
@@ -4154,6 +4160,8 @@ already raised go on.
 - **Returns:** a number.
 - **What it does:** how many requests wait for the viewer's decision (the count next to Approvals in the menu).
 - **Errors:** `401`.
+
+- **Hiring / LOI (2026-12-04):** Count includes authorized candidate hiring requests through the same shared engine; named steps require ESS and role steps require the configured active role.
 
 ### `approvals.listMine`
 - **HTTP:** `POST /api/rpc/approvals/listMine` · **Code:** `backend/src/modules/approvals/`
@@ -4164,6 +4172,8 @@ already raised go on.
 - **What it does:** the Approvals page's "Raised by me".
 - **Errors:** `401`.
 
+- **Hiring / LOI (2026-12-04):** Includes candidate-subject shared requests under current named ESS/configured active-role authority and placement checks. Generic rows expose nullable `candidate: {id,name}` alongside employee/company subjects, never salary. The count includes hiring; shared history and exports retain its decisions.
+
 ### `approvals.listDecided`
 - **HTTP:** `POST /api/rpc/approvals/listDecided` · **Code:** `backend/src/modules/approvals/`
 - **Access:** any logged-in employee. Per portal (2026-11-25): in Employee self-service the decisions on named steps (manager, HOD, escalation); in the role portal those on role / access / fallback steps.
@@ -4172,6 +4182,8 @@ already raised go on.
 - **Returns:** the latest 200 (by when raised), as in `listToDecide`, each with `decision: { status (APPROVED | REJECTED), decidedAt, comment }` - the viewer's own (the last, if they decided several steps); the latest decision first.
 - **What it does:** the Approvals page's "Decided by me" (the user, 2026-11-22): what the viewer approved or rejected and where each request stands now.
 - **Errors:** `401`.
+
+- **Hiring / LOI (2026-12-04):** Includes candidate-subject shared requests under current named ESS/configured active-role authority and placement checks. Generic rows expose nullable `candidate: {id,name}` alongside employee/company subjects, never salary. The count includes hiring; shared history and exports retain its decisions.
 
 ### `approvals.get`
 - **HTTP:** `POST /api/rpc/approvals/get` · **Code:** `backend/src/modules/approvals/`
@@ -4189,11 +4201,13 @@ already raised go on.
 - **Errors:** `400` invalid input · `404 NOT_FOUND`.
 - **2026-12-02:** Exit-clearance has its own feature/kind; separation/waiver/clearance decision capabilities require the owning feature’s live role/scope and readiness checks. Send-back/resubmit remains supported for resignation, not termination/waiver/clearance.
 
+- **Hiring / LOI (2026-12-04):** Includes candidate-subject shared requests under current named ESS/configured active-role authority and placement checks. Generic rows expose nullable `candidate: {id,name}` alongside employee/company subjects, never salary. The count includes hiring; shared history and exports retain its decisions.
+
 ### `approvals.decide`
 - **HTTP:** `POST /api/rpc/approvals/decide` · **Code:** `backend/src/modules/approvals/`
 - **Access:** the open step's approver (checked in the service). A named step only in Employee self-service (no active role); a role / access / fallback step only with that role active (2026-11-25) - otherwise `403`.
 - **Scope:** A named step in Employee self-service only, a role / access / fallback step with that role active only (2026-11-25). a named step (manager / HOD, or an escalation to the late approver's manager): the person it is named to; a role / access / fallback step: someone holding it whose data access covers the employee (and a move's new place); never the employee themselves nor the requester (`403`); not visible to the viewer `404`.
-- **Input:** `{ id: number, approve: boolean, comment?: string (1-500 - required to reject) }`
+- **Input:** `{ id: number, approve: boolean, comment?: string (1-500 - required to reject), expectedStepId?: positive integer }`
 - **Returns:** the request (as `get`).
 - **What it does:** approves or rejects the step that waits. Approved: the next step someone can decide opens (vacant
   manager / HOD steps skipped); after the last, the request is approved and the feature acts on it (a job change applies
@@ -4632,6 +4646,8 @@ leave year is the calendar year.
 - **Errors:** `400 BAD_REQUEST` invalid input/range or documented export size limit; `401` no session; `403` insufficient access; `404` for an inaccessible employee where the underlying reader uses not-found semantics. Same additional reader errors as the corresponding list.
 
 - **Team report mode (2026-11-24):** `mode: 'team'` accepts the filters of `approvals.report` without page/pageSize. Uses that report's identity/area scopes and exports all matches in a repeatable-read snapshot, max 20,000. Above the cap returns `400 BAD_REQUEST`, never a partial file. Workbook: Team requests (full messages, dates/portion/days where stored, overall status/current step, remarks, provenance and withdrawal/hold reasons), Approval history (one row per recorded step outcome/comment with person/time/automatic flag), Review notes. Job/salary requests excluded. No approval or record changes. Existing waiting/decided/mine/held modes are unchanged.
+
+- **Hiring / LOI (2026-12-04):** Includes candidate-subject shared requests under current named ESS/configured active-role authority and placement checks. Generic rows expose nullable `candidate: {id,name}` alongside employee/company subjects, never salary. The count includes hiring; shared history and exports retain its decisions.
 
 ### `approvals.chains.export`
 - **HTTP:** `POST /api/rpc/approvals/chains/export` · **Code:** `backend/src/modules/approvals/chains/`
@@ -6211,7 +6227,7 @@ permission is implied. The movement export adds the readable current classificat
 - **HTTP:** `POST /api/rpc/approvals/sendBack` · **Code:** `backend/src/modules/approvals/`
 - **Access:** Logged in; current approver.
 - **Scope:** Current actionable step only, with current delegation and feature-specific authority rechecked; cannot return own request.
-- **Input:** { id, reason: string (10..2000) }.
+- **Input:** `{ id: positive integer, reason: string (3..500), expectedStepId?: positive integer }`.
 - **Returns:** Updated request with SENT_BACK status and immutable submission/round history. Undecided steps stop; canonical leave stays reserved.
 - **What it does:** Updated request with SENT_BACK status and immutable submission/round history. Undecided steps stop; canonical leave stays reserved.
 - **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
@@ -7152,3 +7168,8 @@ Document image safety (2026-12-03): all new PDFs produced by the shared letter r
 offers/LOIs, employee letters/probation and payslips) validate header/footer/signature, default-logo and image-block
 bytes before rendering. Damaged/unsupported image data raises BAD_REQUEST through the letter-template service;
 stored PDF downloads remain unchanged. Scope/access checks and document ownership remain with their existing APIs.
+
+
+Hiring approval integration (2026-12-04): approvals.listToDecide/countToDecide/listMine/listDecided/get/export now include HIRING candidate requests under the same identity/placement rules as the dedicated hiring queue; responses add nullable `candidate: {id,name}` alongside employee/company subjects. No salary enters these generic rows. approvals.decide and approvals.sendBack accept optional `expectedStepId` to reject a stale decision screen, including callers using the shared APIs directly. Hiring send-back retains encrypted terms; correction/resubmission happens through the scoped candidate-page submit API and creates a fresh reviewed revision. Generic resubmit refuses HIRING to avoid bypassing candidate validation. Shared notices and held-route maintenance apply; mandatory hiring signatures never use fallback or automatic decisions.
+
+Closing a candidate through candidates.close (including expiry jobs) atomically cancels its unfinished shared hiring review; completed signatures remain retained. A concurrent candidate answer/decision is serialized with closing and cannot be overwritten.

@@ -7,6 +7,7 @@ import { zonedInstant } from '#shared/utils/time'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import * as chainsService from '../src/modules/approvals/chains/chains.service.js'
 import * as daysService from '../src/modules/attendance/days/days.service.js'
+import * as locksRepository from '../src/modules/attendance/locks/locks.repository.js'
 import * as balancesRepository from '../src/modules/leave/balances/balances.repository.js'
 import * as balancesService from '../src/modules/leave/balances/balances.service.js'
 import * as compOffService from '../src/modules/leave/comp-off/comp-off.service.js'
@@ -66,13 +67,25 @@ describe('comp-off claims', () => {
   })
   afterAll(() => prisma.$disconnect())
 
-  it('a Sunday worked 09:00-18:30 earns a day once approved, expiring 90 days later; claimed once', async () => {
+  it('a locked Sunday earns a day once approved without changing attendance; claimed once, expires 90 days later', async () => {
     const sun = sunday(1)
     await punch(sun, '09:00', '18:30')
-    const claim = await compOffService.claim(self, { workDate: sun, reason: 'Month-end stock count' })
-    expect(claim).toMatchObject({ status: 'PENDING', days: 1 })
-    await expect(compOffService.claim(self, { workDate: sun, reason: 'Again' })).rejects.toThrow('already claimed')
-    await approvalsService.decide(approver, { id: claim.approvalRequestId, approve: true })
+    const savedDay = () => prisma.attendanceDay.findFirstOrThrow({ where: { employeeId: employee.id, date: sun } })
+    const before = await savedDay()
+    const state = await daysService.loadLockState()
+    const month = daysService.cycleOf(sun, state.startDay)
+    const existing = await locksRepository.findOpenLock(month.year, month.month)
+    const lock = existing ?? await locksRepository.createLock({ ...month, lockedAt: new Date(), lockedById: 0 }, 0)
+    try {
+      const claim = await compOffService.claim(self, { workDate: sun, reason: 'Month-end stock count' })
+      expect(claim).toMatchObject({ status: 'PENDING', days: 1 })
+      await expect(compOffService.claim(self, { workDate: sun, reason: 'Again' })).rejects.toThrow('already claimed')
+      await approvalsService.decide(approver, { id: claim.approvalRequestId, approve: true })
+      expect(await savedDay()).toEqual(before)
+      expect(await locksRepository.findOpenLock(month.year, month.month)).toMatchObject({ id: lock.id })
+    } finally {
+      if (!existing) await locksRepository.unlock(lock.id, { unlockedAt: new Date(), unlockedById: 0, unlockReason: 'Synthetic comp-off regression complete' }, 0)
+    }
     const [approved] = await compOffService.listMine(self)
     expect(approved).toMatchObject({ status: 'APPROVED', days: 1 })
     expect(approved!.expiresOn?.getTime()).toBe(sun.getTime() + 90 * DAY)

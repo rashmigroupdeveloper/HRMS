@@ -238,11 +238,13 @@ Excel exports all matching stored rows (maximum 20,000, refusing larger files). 
 follow Attendance View data access. Raw-punch drill-down/export reuses night-shift ownership and shows only retained
 source metadata. Missing days are not inferred as absence; current placement/team membership is used.
 
+Comp-off claims (2026-12-04): My attendance keeps **Claim comp-off** available for eligible weekly-off/holiday work within the existing 30-day window, including locked attendance months. Approval credits leave without changing the locked attendance day. Attendance corrections and shift changes for locked days stay blocked.
+
 Raw punch import (2026-12-03): Attendance setup → Punches previews Excel/CSV before commit and offers a complete
 row-by-row review export. The primary review calculates daily first In/last Out from labelled punches, shows
 worked-time preview and overnight exits, and filters to days needing review. Recognition Logs headers work directly. Exact duplicates are skipped; conflicting evidence
-is blocked; blank In/Out labels are retained as Unknown. New ambiguous/incomplete sequences use missed-punch review;
-old timestamp-only calculations and locked attendance remain unchanged. A failed post-import calculation can be
+is blocked; blank In/Out labels are retained as Unknown. As decided on 2026-12-05, Unknown taps are ignored for pairing, worked time and labelled shift hand-over while remaining visible in raw evidence and counts. A complete explicit In/Out sequence calculates normally even with Unknown taps around it. If no valid sequence remains, the existing missed-punch rule applies;
+old timestamp-only calculations and locked attendance remain unchanged. Before first payroll, verify a real device export: valid In/Out labels, employee-code matches, the configured time zone, overnight ownership and expected worked minutes. Blank labels remain Unknown even when two timestamps exist; Unknown-only working days remain missed punches, and imported rows alone do not prove payable attendance. Resolve review days before locking and calculating pay. A failed post-import calculation can be
 retried from the result or Earlier uploads without importing again. Imports use legal-placement Attendance setup
 Edit, not Company text in the file. Unknown employee codes must be corrected before import; no timezone is guessed.
 Scoped operators see only their own upload history; legacy unplaced-code queues/linking need group-wide authority.
@@ -459,6 +461,8 @@ force, a statutory component not set, deductions over half of the wages - is hel
 still shows; deductions and net wait). Mark the components
 on Organization › Salary components (PF wages, ESI wages, taxable; the statutory amount a deduction carries) and the PF
 facts and tax regime on the employee's "PF, ESIC and payroll" details.
+
+**Payroll review navigation (2026-12-04):** the run summary labels its employee count “People to review”; this is separate from unacknowledged warnings. Drafts with open warnings show “Review N warnings” beside “Send for approval”. All run sections remain visible on phones, where warnings use compact cards with full explanations and the same selection/acknowledgement controls. The dashboard shortcut says “Open next run”.
 
 **Stage 5, approval and finalising (2026-11-27):** the run's **Checks** tab lists warnings about its people (no salary
 account, no PAN, a big change from last month, a PF member without UAN, leaving, a duplicate input...); each must be
@@ -759,3 +763,6 @@ RML on the payslip. The working allocation is not a company transfer and does no
 ### Hiring approvals (2026-12-04)
 
 See [configuration and testing](RECRUITMENT_APPROVAL_SETUP.md). The candidate page separates internal approval from online candidate acceptance. Reviewers use **Approvals → Hiring approvals** for individual decisions and reviewed batches.
+
+
+Hiring / LOI uses the shared candidate-subject approval engine (2026-12-04). Configure its four-step chain in Approval rules; named manager/HOD reviews use ESS and HR Head/CEO steps require the configured active roles. The shared count/history/notices and the dedicated Hiring approvals queue use the same requests. Salary scope separately controls compensation. See [configuration and rollout](RECRUITMENT_APPROVAL_SETUP.md).

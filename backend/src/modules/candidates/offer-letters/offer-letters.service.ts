@@ -1,5 +1,5 @@
 import { serializeAuditedDecision } from '#core/audit/capture'
-import { hasOnlineLoi, requireApprovedOffer } from '../recruitment-approvals/recruitment-approvals.service.js'
+import { hasRecruitmentApproval, hasOnlineLoi, requireApprovedOffer } from '../recruitment-approvals/recruitment-approvals.service.js'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { env } from '#core/config/env'
@@ -311,7 +311,7 @@ export async function newLink(candidateId: number, viewer: CurrentUser) {
     const candidate = await candidatesService.getCandidateFor(viewer, candidateId, 'WRITE', tx)
     candidatesService.assertCanAnswer(candidate)
     // Keep links for already-issued legacy offers working, but never resend an invalidated reviewed version.
-    if (await tx.recruitmentApproval.findFirst({ where: { candidateId }, select: { id: true } })) await requireApprovedOffer(candidate, tx)
+    if (await hasRecruitmentApproval(candidateId, tx)) await requireApprovedOffer(candidate, tx)
     const letter = await offerLettersRepository.findLatest(candidateId, tx)
     if (!letter) conflict('This offer has no letter yet - send the offer first')
     const updated = await offerLettersRepository.update(letter.id,
@@ -419,7 +419,7 @@ export async function downloadOfferLetter(id: number, viewer: CurrentUser) {
 export async function acceptOnPaper(candidateId: number, viewer: CurrentUser) {
   const actorId = viewer.employeeId
   const candidate = await candidatesService.getCandidateFor(viewer, candidateId, 'WRITE')
-  if (await prisma.recruitmentApproval.findFirst({ where: { candidateId }, select: { id: true } }))
+  if (await hasRecruitmentApproval(candidateId))
     conflict('The candidate must accept this letter online. HR cannot record acceptance on their behalf.')
   candidatesService.assertCanAnswer(candidate)
   // the newest letter says what was accepted: the Letter of Intent (the full offer follows) or the offer; its signed

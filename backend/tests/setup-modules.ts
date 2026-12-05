@@ -1,5 +1,8 @@
 // Register resignation and family/nominee change handlers for approval retries/time limits in this process.
 import '#modules/approvals'
+import { beforeAll } from 'vitest'
+// Load after each test module's hoisted mocks are installed, so fault-injection tests retain their boundaries.
+beforeAll(async () => { await import('#modules/candidates') })
 import '#modules/attendance'
 import '#modules/job-changes'
 import '#modules/separations'

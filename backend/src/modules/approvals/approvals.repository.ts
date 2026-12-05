@@ -50,6 +50,8 @@ const requestSelect = {
   feature: true,
   kinds: true,
   employeeId: true,
+  candidateId: true,
+  candidate: { select: { id: true, firstName: true, middleName: true, lastName: true, companyId: true, plantId: true, departmentId: true } },
   companyId: true,
   requestedById: true,
   status: true,
@@ -96,6 +98,7 @@ export function createRequest(
   data: {
     feature: ApprovalFeature
     kinds: ApprovalKind[]
+    candidateId?: number | null
     employeeId: number | null
     companyId: number | null
     requestedById: number
@@ -282,3 +285,7 @@ export async function restartReview(id: number, roundNo: number, summary: string
 // data access: role definition metadata, not holders. Explicit clearance routing is controlled by the owning service.
 export function roleDefinition(id: number, db: DbClient = prisma) { return db.role.findUnique({ where: { id }, select: { id: true, name: true, isSuperAdmin: true, permissions: { select: { area: true, level: true } } } }) }
 export function submission(requestId: number, db: DbClient = prisma) { return db.approvalSubmission.findFirst({ where: { requestId }, orderBy: { roundNo: 'desc' }, select: { snapshotEncrypted: true } }) }
+
+export function findCandidateSubject(id: number, db: DbClient = prisma) {
+  return db.candidate.findUnique({where:{id},select:{companyId:true}})
+}

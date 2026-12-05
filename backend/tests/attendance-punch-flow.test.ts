@@ -52,22 +52,22 @@ async function cleanupMonth(month: { year: number; month: number }) {
 afterAll(() => prisma.$disconnect())
 
 describe('direction-labelled shift hand-over', () => {
-  it.each(['OUT', 'IN'] as const)('keeps repeated %s taps on their owning shift in preview, import, calculation and raw detail', async repeated => {
+  it.each(['OUT', 'IN'] as const)('keeps repeated %s taps on their owning shift while ignoring Unknown at hand-over', async repeated => {
     const f = await fixture(true), code = f.employee.employeeCode
     const middle = repeated === 'OUT' ? '17/11/2026,06:04,out' : '17/11/2026,06:01,in'
-    const file = new File([`Employee ID,Date,Time,Attendance Type\n${code},16/11/2026,22:00,in\n${code},17/11/2026,06:00,out\n${code},${middle}\n${code},17/11/2026,06:05,in\n${code},17/11/2026,14:05,out`], 'synthetic-recognition.csv')
+    const file = new File([`Employee ID,Date,Time,Attendance Type\n${code},16/11/2026,22:00,in\n${code},17/11/2026,06:00,out\n${code},${middle}\n${code},17/11/2026,06:02,UNKNOWN\n${code},17/11/2026,06:05,in\n${code},17/11/2026,14:05,out`], 'synthetic-recognition.csv')
     const preview = await punches.previewPunches({ file }, hr)
     expect(preview.daily.items).toHaveLength(2)
     expect(preview.daily.items.every(r => r.status === 'READY')).toBe(true)
     expect(preview.daily.items[0]).toMatchObject({ date: '2026-11-16', inAt: '22:00', outAt: repeated === 'OUT' ? '06:04' : '06:00', outNextDay: true })
     expect(preview.daily.items[1]).toMatchObject({ date: '2026-11-17', inAt: repeated === 'IN' ? '06:01' : '06:05', outAt: '14:05' })
-    expect(await punches.uploadPunches({ file, reviewToken: preview.reviewToken }, hr)).toMatchObject({ added: 5, recalculated: true })
+    expect(await punches.uploadPunches({ file, reviewToken: preview.reviewToken }, hr)).toMatchObject({ added: 6, recalculated: true })
     expect((await readDay(f.employee.id)).status).toBe('PRESENT')
     expect((await readDay(f.employee.id, addDays(monday, 1))).status).toBe('PRESENT')
     const raw = await days.getDayPunches(hr, { employeeCode: code, date: monday })
     expect(raw.map(p => p.direction)).toEqual(repeated === 'OUT' ? ['IN', 'OUT', 'OUT'] : ['IN', 'OUT'])
     const next = await days.getDayPunches(hr, { employeeCode: code, date: addDays(monday, 1) })
-    expect(next.map(p => p.direction)).toEqual(repeated === 'IN' ? ['IN', 'IN', 'OUT'] : ['IN', 'OUT'])
+    expect(next.map(p => p.direction)).toEqual(repeated === 'IN' ? ['IN', 'UNKNOWN', 'IN', 'OUT'] : ['UNKNOWN', 'IN', 'OUT'])
   })
 })
 
@@ -85,6 +85,24 @@ it.each(['OUT', 'IN'] as const)('assigns a single labelled %s at hand-over witho
 })
 
 describe('month lock versus attendance writes', () => {
+  it('preserves a pre-policy locked missed-punch snapshot until the test month is explicitly reopened', async () => {
+    const f = await fixture(), at = await seedPair(f)
+    await prisma.punch.create({ data: { employeeId: f.employee.id, employeeCode: f.employee.employeeCode, punchedAt: at(720), direction: 'UNKNOWN', source: 'UPLOAD', ...by } })
+    // A saved result from before Unknown taps were ignored. Do not recalculate it when adding the test lock.
+    await prisma.attendanceDay.update({ where: { employeeId_date: { employeeId: f.employee.id, date: monday } }, data: { status: 'MISSED_PUNCH', firstHalf: 'MISSED_PUNCH', secondHalf: 'MISSED_PUNCH', workedMinutes: 0, lastOut: null, punchCount: 3 } })
+    const before = await readDay(f.employee.id)
+    const state = await days.loadLockState(), month = days.cycleOf(monday, state.startDay)
+    expect(await locksRepository.findOpenLock(month.year, month.month)).toBeNull()
+    await locksRepository.createLock({ ...month, lockedAt: new Date(), lockedById: 0 }, 0)
+    try {
+      await days.recompute([f.employee.id], monday, monday)
+      expect(await readDay(f.employee.id)).toEqual(before)
+    } finally { await cleanupMonth(month) }
+    await days.recompute([f.employee.id], monday, monday)
+    expect(await readDay(f.employee.id)).toMatchObject({ status: 'PRESENT', workedMinutes: 540, punchCount: 3 })
+    expect((await days.getDayPunches(hr, { employeeCode: f.employee.employeeCode, date: monday })).map(p => p.direction)).toEqual(['IN', 'UNKNOWN', 'OUT'])
+  })
+
   it('rereads state after a lock wins; preserves every saved day field until explicit unlock', async () => {
     const f = await fixture(), at = await seedPair(f)
     const role = await createRole({ ATTENDANCE: 'READ' })

@@ -3,8 +3,10 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { createdBy, prisma, SYSTEM_ACTOR } from '#core/db/prisma'
 import { candidatesService, offerLettersService } from '#modules/candidates'
 import { designationsService, plantsService } from '#modules/organization'
+import { approvalsService } from '#modules/approvals'
+import { saveChain } from '../src/modules/approvals/chains/chains.service.js'
 import { getChecklist } from '../src/modules/candidates/joining/joining.service.js'
-import { advanceRecruitment, approveHiringBatch, approvalView, approverOptions, decideApproval, recruitmentInbox, submitApproval } from '../src/modules/candidates/recruitment-approvals/recruitment-approvals.service.js'
+import { approveHiringBatch, approvalView, approverOptions, decideApproval, recruitmentInbox, submitApproval } from '../src/modules/candidates/recruitment-approvals/recruitment-approvals.service.js'
 import { createRole, giveLogin } from './helpers/approvals.js'
 import { createCompany, createDepartment, createEmployee, createPlant } from './helpers/organization.js'
 import { userWith } from './helpers/users.js'
@@ -51,6 +53,7 @@ describe('hiring approval: draft to CEO sign-off', () => {
       postId: (await prisma.plantDepartment.findUniqueOrThrow({ where: { plantId_departmentId: { plantId:plant.id,departmentId:department.id } } })).id,
       employeeId:hod.id, startsAt:new Date('2026-01-01'), ...createdBy(0),
     } })
+    await saveChain(hr,{kind:'HIRING',companyId:company.id,steps:[{approverType:'REPORTING_MANAGER'},{approverType:'HOD'},{approverType:'ROLE',roleId:roles[0]!.id},{approverType:'ROLE',roleId:roles[1]!.id}]})
     hrHead = { ...userWith(hrEmployee, []), activeRoleId: roles[0]!.id }
     ceo = { ...userWith(ceoEmployee, []), activeRoleId: roles[1]!.id }
     outside = { ...userWith(other, []), activeRoleId: roles[1]!.id }
@@ -68,11 +71,8 @@ describe('hiring approval: draft to CEO sign-off', () => {
     const view = await approvalView(id,hr)
     return submitApproval(id,same ? hod.id : manager.id,hod.id,hr,expected,view.candidateUpdatedAt)
   }
-  it('combines only manager and HOD; never skips HR Head or CEO', () => {
-    expect(advanceRecruitment(0,3,3,'APPROVE')).toEqual({stages:['Reporting Manager','HOD'],next:2,status:'PENDING'})
-    expect(advanceRecruitment(0,2,3,'APPROVE')).toEqual({stages:['Reporting Manager'],next:1,status:'PENDING'})
-    expect(advanceRecruitment(2,3,3,'APPROVE')).toMatchObject({next:3,status:'PENDING'})
-    expect(advanceRecruitment(3,3,3,'APPROVE')).toMatchObject({next:4,status:'APPROVED'})
+  it('requires all four configured human checks and refuses an automatic or shortened chain', async () => {
+    await expect(saveChain(hr,{kind:'HIRING',companyId:company.id,steps:[{approverType:'HOD'}]})).rejects.toThrow('Configure Hiring')
   })
   it('blocks both letter types, then requires CEO before LOI and reuses approval for unchanged full offer', async () => {
     const c = await candidate()
@@ -91,6 +91,7 @@ describe('hiring approval: draft to CEO sign-off', () => {
     await expect(decideApproval(r.id,3,'APPROVE',undefined,outside)).rejects.toThrow('not assigned')
     await decideApproval(r.id,3,'APPROVE',undefined,ceo)
     expect((await approvalView(c.id,hr)).ready).toBe(true)
+    expect((await approvalsService.listDecided(ceo)).some(r=>r.feature==='HIRING'&&r.candidate?.id===c.id)).toBe(true)
     await expect(offerLettersService.sendOffer(c.id,offer,hr)).rejects.toThrow('accept the Letter of Intent online')
     const sent = await offerLettersService.sendOffer(c.id,loi,hr)
     expect(sent.candidate.loiNumber).toBeTruthy()
@@ -121,7 +122,7 @@ describe('hiring approval: draft to CEO sign-off', () => {
     await decideApproval(r.id,0,'APPROVE',undefined,userWith(manager,[]))
     await expect(decideApproval(r.id,1,'RETURN',' ',userWith(hod,[]))).rejects.toThrow('Add a reason')
     await decideApproval(r.id,1,'RETURN','Confirm the hiring budget.',userWith(hod,[]))
-    expect((await approvalView(c.id,hr)).row).toMatchObject({status:'RETURNED'})
+    expect((await approvalView(c.id,hr)).row).toMatchObject({status:'SENT_BACK'})
     r = await submit(c.id,true,r.id)
     await decideApproval(r.id,0,'APPROVE',undefined,userWith(hod,[]))
     await decideApproval(r.id,2,'APPROVE',undefined,hrHead)
@@ -132,7 +133,7 @@ describe('hiring approval: draft to CEO sign-off', () => {
     await decideApproval(r.id,2,'APPROVE',undefined,hrHead)
     await decideApproval(r.id,3,'APPROVE',undefined,ceo)
     await candidatesService.updateCandidate({id:c.id,annualCtc:2_500_000},hr)
-    expect((await approvalView(c.id,hr)).row?.status).toBe('SUPERSEDED')
+    expect((await approvalView(c.id,hr)).row?.status).toBe('CANCELLED')
     await expect(offerLettersService.sendOffer(c.id,offer,hr)).rejects.toThrow('CEO approval')
   })
   it('keeps named approvals in self-service and never bypasses the appointed HOD', async () => {
@@ -142,7 +143,7 @@ describe('hiring approval: draft to CEO sign-off', () => {
     const impostor = await createEmployee(place)
     await giveLogin(impostor.id, [{ roleId: hodRole.id, companyId: company.id }])
     const view = await approvalView(c.id, hr)
-    await expect(submitApproval(c.id, manager.id, impostor.id, hr, null, view.candidateUpdatedAt)).rejects.toThrow('eligible HOD')
+    await expect(submitApproval(c.id, manager.id, impostor.id, hr, null, view.candidateUpdatedAt)).rejects.toThrow('current appointed HOD')
     expect((await approverOptions(c.id, 'hod', '', hr)).people.map(p => p.id)).toEqual([hod.id])
     const r = await submit(c.id, false)
     // The named manager acting with a role active is refused: named steps are decided in self-service only.
@@ -162,6 +163,41 @@ describe('hiring approval: draft to CEO sign-off', () => {
     expect(await approveHiringBatch([{id:one.id,stage:0},{id:two.id,stage:0}],holder)).toEqual({count:2})
     expect((await approvalView(a.id,hr)).row?.stage).toBe(2)
     expect((await approvalView(b.id,hr)).ready).toBe(false)
+  })
+
+  it('keeps named decisions in ESS even through generic shared approval APIs', async () => {
+    const c=await candidate(), r=await submit(c.id,false)
+    const roleViewer={...userWith(manager,[]),activeRoleId:managerRoleId}
+    const view=await approvalView(c.id,hr)
+    expect((await recruitmentInbox(roleViewer)).some(x=>x.id===r.id)).toBe(false)
+    await expect(approvalsService.decide(roleViewer,{id:view.row!.requestId,approve:true})).rejects.toThrow()
+    expect((await approvalsService.listToDecide(userWith(manager,[]))).some(x=>x.id===view.row!.requestId)).toBe(true)
+    await decideApproval(r.id,0,'APPROVE',undefined,userWith(manager,[]))
+    expect((await approvalsService.listDecided(userWith(manager,[]))).some(x=>x.id===view.row!.requestId)).toBe(true)
+  })
+  it('requires the appointed HOD, masks compensation and rejects stale decisions on either API', async () => {
+    const c=await candidate(), r=await submit(c.id,true)
+    expect((await approverOptions(c.id,'hod','',hr)).people.map(p=>p.id)).toEqual([hod.id])
+    const view=await approvalView(c.id,hr)
+    const row=(await recruitmentInbox(userWith(hod,[]))).find(x=>x.id===r.id)!
+    expect(row.pay).toBeNull()
+    expect(row.site).toBe(plant.name)
+    expect(row.terms).toHaveProperty('noticeConfirmed')
+    const before=await approvalsService.getRequest(userWith(hod,[]),view.row!.requestId)
+    const sharedStep=(await prisma.approvalRequestStep.findFirstOrThrow({where:{requestId:view.row!.requestId,status:'OPEN'}})).id
+    await decideApproval(r.id,0,'APPROVE',undefined,userWith(hod,[]))
+    await expect(approvalsService.decide(hrHead,{id:before.id,approve:true,expectedStepId:sharedStep})).rejects.toThrow('step changed')
+    await candidatesService.updateCandidate({id:c.id,annualCtc:2_600_000},hr)
+    expect((await recruitmentInbox(hrHead)).some(x=>x.id===r.id)).toBe(false)
+    await expect(approvalsService.decide(hrHead,{id:before.id,approve:true})).rejects.toThrow()
+  })
+
+  it('closes an unfinished shared review when HR withdraws the candidate', async () => {
+    const c = await candidate()
+    const review = await submit(c.id, false)
+    await candidatesService.closeCandidateFor({id:c.id,outcome:'WITHDRAWN',reason:'Hiring position closed.'},hr)
+    expect((await approvalView(c.id,hr)).row?.status).toBe('CANCELLED')
+    expect((await recruitmentInbox(userWith(manager,[]))).some(r=>r.id===review.id)).toBe(false)
   })
 
 })

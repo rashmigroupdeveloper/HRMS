@@ -11,7 +11,7 @@ import { cn, errorMessage, formatDate, initialsOf } from '@/lib/utils'
 import { type ApprovalRow, kindOf, type ListMode, refreshAfterDecision, ROW_GRID } from './request-kinds'
 
 // who a request is about: the employee - or, for a pay run, its company (payroll stage 5)
-const subjectOf = (r: { employee: { employeeCode: string; name: string } | null; company: { code: string; name: string } | null }) => r.employee ?? { employeeCode: r.company?.code ?? '', name: r.company?.name ?? '' }
+const subjectOf = (r: ApprovalRow) => r.candidate ? {employeeCode:'Candidate',name:r.candidate.name} : r.employee ?? { employeeCode: r.company?.code ?? '', name: r.company?.name ?? '' }
 
 // The requests of one Approvals tab (redesigned with the user 2026-11-22 - was a plain table): one row per request with
 // its kind, what is asked, where its steps stand and how long it waits; "Waiting for me" rows have Approve / Reject

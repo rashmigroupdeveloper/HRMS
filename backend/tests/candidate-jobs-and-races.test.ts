@@ -215,12 +215,9 @@ describe('candidates: jobs and changes at the same moment (2026-11-23 review)', 
   it("keeps a Letter of Intent PDF when a step after saving it fails", async () => {
     const candidate = await newCandidate()
     const template = await prisma.letterTemplate.create({ data: { kind: 'LETTER_OF_INTENT', name: `Race LOI ${Date.now()}`, body: '{}', ...createdBy(SYSTEM_ACTOR) }, select: { id: true } })
-    await prisma.recruitmentApproval.create({ data: {
-      candidateId: candidate.id, revision: 1, termsHash: approvalTermsHash(await candidatesService.getCandidate(candidate.id)),
-      managerId: 1, hodId: 1, hrHeadRoleId: 1, ceoRoleId: 2, status: 'APPROVED', stage: 4,
-      decisions: [{ actorId: 2, actorName: 'Fixture CEO', stages: ['Reporting Manager','HOD','HR Head','CEO'], at: new Date().toISOString(), action: 'APPROVE', reason: null }],
-      ...createdBy(SYSTEM_ACTOR),
-    } })
+    const approval = await prisma.approvalRequest.create({data:{feature:'HIRING',kinds:['HIRING'],candidateId:candidate.id,requestedById:0,status:'APPROVED',summary:'Synthetic retention fixture',...createdBy(0),steps:{create:[1,2,3,4].map(stepNo=>({stepNo,approverType:stepNo===1?'REPORTING_MANAGER':stepNo===2?'HOD':'ROLE',status:'APPROVED',decidedAt:new Date(),decidedById:stepNo, ...createdBy(0)}))}}})
+    await prisma.recruitmentApproval.create({data:{candidateId:candidate.id,revision:1,termsHash:approvalTermsHash(await candidatesService.getCandidate(candidate.id)),managerId:1,hodId:1,requestId:approval.id,...createdBy(0)}})
+
     hooks.failAfterSave = true
     await expect(offerLettersService.sendOffer(candidate.id, template.id, admin)).rejects.toThrow('recording the e-mail failed')
     const saved = await prisma.offerLetter.findFirstOrThrow({ where: { candidateId: candidate.id }, select: { storageKey: true, sha256: true } })

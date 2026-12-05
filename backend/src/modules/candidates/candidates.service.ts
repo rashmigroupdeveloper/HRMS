@@ -1,5 +1,5 @@
 import { serializeAuditedDecision } from '#core/audit/capture'
-import { approvalTermsHash, invalidateRecruitment } from './recruitment-approvals/recruitment-approvals.service.js'
+import { approvalTermsHash, cancelOpenRecruitment, invalidateRecruitment } from './recruitment-approvals/recruitment-approvals.service.js'
 import { writeReport } from '#core/excel/report'
 import type { CurrentUser } from '#core/rpc/procedures'
 import type { AccessLevel } from '#core/db/prisma'
@@ -586,7 +586,12 @@ export async function closeCandidate({ id, outcome, reason }: z.infer<typeof clo
     conflict(`The joining date (${formatDate(candidate.proposedJoiningDate)}) has not come yet`)
   }
   if (outcome === 'WITHDRAWN' && !reason) badRequest('Give the reason for withdrawing the offer')
-  const updated = await changeIfStatus(id, candidate.status, { status: outcome, closedAt: new Date(), closedById: actorId, closeReason: reason ?? null }, actorId)
+  const updated = await prisma.$transaction(async tx => {
+    await serializeAuditedDecision(tx)
+    const changed = await changeIfStatus(id, candidate.status, { status: outcome, closedAt: new Date(), closedById: actorId, closeReason: reason ?? null }, actorId, tx)
+    await cancelOpenRecruitment(id, actorId, tx)
+    return changed
+  })
   return withPeople(updated)
 }
 

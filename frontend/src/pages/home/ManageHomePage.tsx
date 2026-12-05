@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Building2, CalendarCog, CircleAlert, FileText, Fingerprint, HandCoins, History, Inbox, Landmark, ListChecks, ShieldCheck, UserPlus, Users, Workflow } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
-import { Link } from 'react-router'
 import { FormError } from '@/components/FormError'
 import { OrganisationBoardSkeleton } from '@/components/skeletons/organisation/OrganisationBoardSkeleton'
 import { OrganisationBoard } from '@/pages/organisation/components/OrganisationBoard'
@@ -35,7 +34,7 @@ import { usePayrollRuns } from './components/usePayrollRuns'
 // from Attendance setup) as the one reading of who is in today. Under that, ONE regular grid of tiles of one height
 // (one or two columns wide, four to a row), most urgent first - decisions waiting, a month over and not locked, a pay
 // month without a run, open joining tasks - and a calm line of checks for what needs nothing; the role's pages complete
-// the last row. The people tile is the names worth a look.
+// a full-width row that grows to fit every link. The people tile is the names worth a look.
 export function ManageHomePage() {
   const { me, can, coversGroup, ready } = useAccess()
   const [now] = useState(() => new Date())
@@ -112,10 +111,6 @@ export function ManageHomePage() {
     ...(can('EMPLOYEES') ? [{ key: 'movements', score: 4, span: 1 as const, node: <HomeMovements /> }] : []),
     ...(can('LEAVE') ? [{ key: 'away', score: 3, span: 2 as const, node: <HomeAwayWeek /> }] : []),
   ].sort((x, y) => y.score - x.score)
-  // the role's pages complete the last row (four columns wide, two from md), so the grid ends square
-  const used = tiles.reduce((n, t) => n + t.span, 0)
-  const pagesSpan = (4 - (used % 4)) as 1 | 2 | 3 | 4
-  const pagesSpanMd = used % 2 === 0 ? 2 : 1
   // what needs nothing: a check in the calm line instead of a tile
   const clear = [
     ...(toDecide.data && !decisionsWaiting ? [{ label: 'No decisions waiting', to: '/manage/approvals' }] : []),
@@ -146,8 +141,8 @@ export function ManageHomePage() {
       {!ready ? <ManageWorkspaceSkeleton label="Loading your role's pages" /> : (
         <div className="grid min-w-0 grid-flow-row-dense gap-4 md:grid-cols-2 xl:grid-cols-4">
           {tiles.map((t) => <div key={t.key} className={cn('home-tile min-w-0', t.span === 2 && 'md:col-span-2')}>{t.node}</div>)}
-          <div className={cn('min-w-0', pagesSpan < 4 && 'home-tile', MD_SPAN[pagesSpanMd], XL_SPAN[pagesSpan])}>
-            <RolePages work={work} span={pagesSpan} />
+          <div className="min-w-0 md:col-span-2 xl:col-span-4">
+            <RolePages work={work} />
           </div>
         </div>
       )}
@@ -156,20 +151,16 @@ export function ManageHomePage() {
   )
 }
 
-// (literal class names, so the stylesheet keeps them)
-const MD_SPAN: Record<1 | 2, string> = { 1: 'md:col-span-1', 2: 'md:col-span-2' }
-const XL_SPAN: Record<1 | 2 | 3 | 4, string> = { 1: 'xl:col-span-1', 2: 'xl:col-span-2', 3: 'xl:col-span-3', 4: 'xl:col-span-4' }
-const PAGE_COLUMNS: Record<1 | 2 | 3 | 4, string> = { 1: 'grid-cols-1', 2: 'grid-cols-2', 3: 'grid-cols-2 sm:grid-cols-3', 4: 'grid-cols-2 md:grid-cols-3 xl:grid-cols-5' }
-
-// the role's set-up pages: a plain list in one column, shortcuts with a line each when wider
-function RolePages({ work, span }: { work: Shortcut[]; span: 1 | 2 | 3 | 4 }) {
+// Workspace navigation grows with the role's links; it must never inherit the fixed height of summary widgets.
+function RolePages({ work }: { work: Shortcut[] }) {
   return (
-    <section className={TILE}>
+    <section className="home-panel min-w-0 p-5">
       <CardTitle title="Your role's pages" />
-      {work.length === 0 && <p className="mt-2 text-sm text-muted-foreground">This role gives no set-up pages - its approvals and people are above.</p>}
-      {span === 1
-        ? <ul className="mt-2 divide-y divide-border/60 overflow-y-auto">{work.map(({ to, icon: Icon, title }) => <li key={to}><Link to={to} className="flex min-h-10 items-center gap-2.5 rounded-lg text-sm outline-none hover:bg-surface-2/60 focus-visible:ring-2 focus-visible:ring-ring"><Icon aria-hidden className="size-4 text-muted-foreground" />{title}</Link></li>)}</ul>
-        : <div className={cn('mt-1 grid gap-x-4', PAGE_COLUMNS[span])}>{work.map((item) => <QuickLink key={item.to} {...item} />)}</div>}
+      {work.length === 0 ? <p className="mt-2 text-sm text-muted-foreground">This role gives no set-up pages - its approvals and people are above.</p> : (
+        <nav aria-label="Your role's pages" className="mt-2 grid min-w-0 gap-x-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {work.map(item => <QuickLink key={item.to} {...item} />)}
+        </nav>
+      )}
     </section>
   )
 }

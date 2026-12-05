@@ -146,7 +146,7 @@ frontend/src/
 | Write a database query | `modules/<feature>/<feature>.repository.ts` |
 | Validate input | zod schema in `modules/<feature>/<feature>.schema.ts` |
 | Use another module's logic or data | call its service: `import { employeesService } from '#modules/employees'` (never its repository) |
-| Get something approved (a job change, leave, an offer...) | the approval service (decided 2026-11-20): `approvalsService.raiseRequest` + `registerFeature` from `#modules/approvals` - never an approval built into the feature; a new kind in `ApprovalKind` (`approvals.prisma`) + `KIND_INFO` (`modules/approvals/chains/chains.service.ts`). A request is about an employee, or about a whole company (`companyId` + the handler's `company` part - a pay run, 2026-11-27) |
+| Get something approved (a job change, leave, an offer...) | the approval service (decided 2026-11-20): `approvalsService.raiseRequest` + `registerFeature` from `#modules/approvals` - never an approval built into the feature; a new kind in `ApprovalKind` (`approvals.prisma`) + `KIND_INFO` (`modules/approvals/chains/chains.service.ts`). A request is about an employee, a candidate (Hiring / LOI, 2026-12-04), or a whole company (`companyId` + the handler's `company` part - a pay run, 2026-11-27) |
 | Validate data with another module's rules | use its exported schemas: `import { employeesSchemas } from '#modules/employees'` - never copy the rules |
 | Infrastructure (JWT, email, PDF writing, Excel files, file storage, logger, job queue, audit log) | `backend/src/core/<area>/` |
 | Decide who may call an API / see a page | `accessProcedure(<area>, 'READ' \| 'WRITE')` in the router; a new area in `AccessArea` (`access.prisma`) + `AREA_INFO` (`modules/accounts/roles/roles.service.ts`); frontend `useAccess().can(...)` |
@@ -788,9 +788,12 @@ Employees belong legally to `Employee.companyId` / `plantId` / `departmentId` (`
 Attendance setup → Punches uses Choose file → Review → Import. Recognition Logs headers (Employee ID, Date, Time,
 Device Name, Attendance Type) are supported without renaming. One approved nullable Punch.direction holds IN / OUT /
 UNKNOWN; null is timestamp-only history and is not backfilled. New blank labels remain UNKNOWN, never inferred.
-Direction-bearing work dates require a complete alternating In/Out sequence after repeated near taps; unknown, mixed
-historical/new or incomplete evidence is MISSED_PUNCH, with no worked time or OT pair until existing regularization/HR
-correction resolves it. Old timestamp-only calculation and locked attendance are preserved.
+Updated by the user, 2026-12-05: Unknown taps remain in raw history/counts but are ignored for In/Out pairing,
+worked time and labelled shift hand-over. Direction-bearing work dates use only explicit IN / OUT and still need a
+complete alternating sequence after near-repeat handling. If no valid sequence remains (including Unknown-only
+working days), the existing MISSED_PUNCH rule applies with no worked time or OT pair. Historical null directions
+never fill a new labelled sequence. Old timestamp-only calculation and locked attendance are preserved; this rule
+applies when open days are recalculated, never as a silent locked-day backfill.
 
 Preview/export and commit apply Attendance setup Edit at legal employee placement. Company text is informational,
 never scope. Unknown employees must be corrected before import (no guessed timezone). Conflicting code+instant
@@ -864,3 +867,8 @@ Salary payment, PF/payroll billing, payslip company name/logo/address and compan
 with the legal payroll-run company. For example, legal employer RML with an RDL cost centre/OUMIS still prints RML
 on the payslip. Do not replace that header with the working company or change the employee code for a MIS allocation.
 The existing payslip department layout remains unchanged; no additional OUMIS fields were introduced by this change.
+
+
+Hiring / LOI (completed 2026-12-04): use the shared approval engine with a candidate subject, never an independent decision store. RecruitmentApproval is revision/terms-hash/named-reviewer metadata linked to its ApprovalRequest. Approval rules configures mandatory Reporting Manager → appointed HOD → HR Head role → CEO role; final role IDs define authority, never role names. The manager/HOD use ESS, final role holders use their active role, the requester never signs, and the final role decisions remain independent. One manager/HOD signature can cover both duties and records both shared steps. No skipped mandatory check, fallback, automatic approval or delegation. Missing eligibility holds for HR repair. New review snapshots are encrypted; history retains prior decisions. Compensation stays Salary-scope gated even for approvers. Internal approval never sends a letter: HR sends the LOI, online candidate acceptance unlocks the formal offer, and separate online offer acceptance plus the candidate-signed joining form gates joining. Material edits supersede the shared request. Before the first formal offer they also clear LOI acceptance and require a revised LOI. Existing historical response links remain available.
+
+Role home workspace links (2026-12-04): ‘Your role’s pages’ is a content-height, full-width navigation grid. It never inherits the fixed 316px summary-tile height or overflow clipping; every authorized link remains reachable at phone, tablet and desktop widths.

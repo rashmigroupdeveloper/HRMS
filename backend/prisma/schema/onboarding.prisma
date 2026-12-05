@@ -2,12 +2,14 @@
 // A Candidate is kept apart from Employee - the employee row is created only on the joining day, so queries on
 // working employees never have to filter out people who have not joined (or never will).
 //
+// Internal HIRING approval precedes LOI issuance; online LOI acceptance precedes the full offer.
 // Flow (status):
 //   DRAFT -> OFFERED -> ACCEPTED -> JOINED (on the joining day the employee is created and linked: employeeId)
 //   ends: DECLINED (refused the offer), EXPIRED (no answer in time), WITHDRAWN (company cancelled, before or after
 //         acceptance), BACKED_OUT (accepted, then said they won't join), NO_SHOW (did not turn up on the joining date)
 
 model Candidate {
+  approvalRequests ApprovalRequest[]
   id Int @id @default(autoincrement())
 
   // --- Person: who the offer letter is addressed to and where it is sent; copied to the employee ---
@@ -478,26 +480,22 @@ model JoiningTask {
   @@map("joining_tasks")
 }
 
-/// Versioned approvals recorded separately from the candidate's external response to an LOI or offer.
+/// Hiring review metadata. Shared ApprovalRequest/steps own every status and signature; one record per reviewed revision.
 model RecruitmentApproval {
-  id           Int       @id @default(autoincrement())
-  candidateId  Int       @map("candidate_id")
-  candidate    Candidate @relation(fields: [candidateId], references: [id], onDelete: Restrict)
-  revision     Int
-  termsHash    String    @map("terms_hash")
-  managerId    Int       @map("manager_id")
-  hodId        Int       @map("hod_id")
-  hrHeadRoleId Int       @map("hr_head_role_id")
-  ceoRoleId    Int       @map("ceo_role_id")
-  status       String
-  stage        Int       @default(0)
-  decisions    Json      @default("[]")
-  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  createdById  Int       @map("created_by_id")
-  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
-  updatedById  Int       @map("updated_by_id")
-
+  id Int @id @default(autoincrement())
+  candidateId Int @map("candidate_id")
+  candidate Candidate @relation(fields: [candidateId], references: [id], onDelete: Restrict)
+  revision Int
+  termsHash String @map("terms_hash")
+  managerId Int @map("manager_id")
+  hodId Int @map("hod_id")
+  // Shared approval engine request; no duplicate decision or status store.
+  requestId Int @unique @map("request_id")
+  request ApprovalRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById Int @map("created_by_id")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById Int @map("updated_by_id")
   @@unique([candidateId, revision])
-  @@index([status])
   @@map("recruitment_approvals")
 }

@@ -52,6 +52,28 @@ describe('reviewed raw punch imports', () => {
     expect(await prisma.punch.count({ where: { employeeId: employee.id } })).toBe(4)
   })
 
+  it.each([
+    { label: 'ignores Unknown before, between and after a valid pair', day: 2, taps: [['06:00', ''], ['09:00', 'IN'], ['12:00', 'UNKNOWN'], ['18:00', 'OUT'], ['20:00', '']], status: 'PRESENT', minutes: 540, inAt: '09:00', outAt: '18:00' },
+    { label: 'keeps Unknown-only evidence as missed punch', day: 3, taps: [['09:00', ''], ['18:00', 'UNKNOWN']], status: 'MISSED_PUNCH', minutes: 0, inAt: null, outAt: null },
+    { label: 'does not use an Unknown as the missing Out', day: 4, taps: [['09:00', 'IN'], ['18:00', '']], status: 'MISSED_PUNCH', minutes: 0, inAt: '09:00', outAt: null },
+    { label: 'does not use an Unknown as the missing In', day: 5, taps: [['09:00', ''], ['18:00', 'OUT']], status: 'MISSED_PUNCH', minutes: 0, inAt: null, outAt: '18:00' },
+    { label: 'still rejects an incomplete explicit sequence after filtering Unknown', day: 6, taps: [['09:00', 'IN'], ['10:00', ''], ['12:00', 'IN'], ['18:00', 'OUT']], status: 'MISSED_PUNCH', minutes: 0, inAt: '09:00', outAt: '18:00' },
+    { label: 'collapses repeated labelled taps with Unknown between them', day: 7, taps: [['09:00', 'IN'], ['09:01', ''], ['09:03', 'IN'], ['18:00', 'OUT'], ['18:02', 'UNKNOWN'], ['18:04', 'OUT']], status: 'PRESENT', minutes: 544, inAt: '09:00', outAt: '18:04' },
+  ])('$label in preview, saved attendance and raw history', async ({ day, taps, status, minutes, inAt, outAt }) => {
+    const workDate = new Date(Date.UTC(2026, 10, day))
+    const file = csv(`Employee ID,Date,Time,Attendance Type\n${taps.map(([time, direction]) => `${employee.employeeCode},${day}/11/2026,${time},${direction}`).join('\n')}`)
+    const preview = await punches.previewPunches({ file }, scoped)
+    expect(preview.daily.items).toHaveLength(1)
+    expect(preview.daily.items[0]).toMatchObject({ status: status === 'PRESENT' ? 'READY' : 'REVIEW', workedMinutes: status === 'PRESENT' ? minutes : null, inAt, outAt, punchCount: taps.length })
+    if (status === 'PRESENT') expect(preview.daily.items[0]!.reason).toBeNull()
+    expect(await punches.uploadPunches({ file, reviewToken: preview.reviewToken }, scoped)).toMatchObject({ added: taps.length, recalculated: true })
+    const saved = await prisma.attendanceDay.findUniqueOrThrow({ where: { employeeId_date: { employeeId: employee.id, date: workDate } }, select: { status: true, workedMinutes: true, punchCount: true, lateMinutes: true, earlyMinutes: true } })
+    expect(saved).toMatchObject({ status, workedMinutes: minutes, punchCount: taps.length })
+    if (status === 'PRESENT') expect(saved).toMatchObject({ lateMinutes: 0, earlyMinutes: 0 })
+    const raw = await days.getDayPunches(group, { employeeCode: employee.employeeCode, date: workDate })
+    expect(raw.map(p => p.direction)).toEqual(taps.map(([, direction]) => direction || 'UNKNOWN'))
+  })
+
   it('redacts outside-scope rows in preview/export and restricts unplaced machine-code queues', async () => {
     const file = csv(`Employee ID,Date,Time,Attendance Type,Device Name\n${outside.employeeCode},28/10/2026,09:00,in,Secret Door\nUNMATCHED-IMPORT,28/10/2026,09:00,in,Secret Door`)
     const preview = await punches.previewPunches({ file }, scoped)

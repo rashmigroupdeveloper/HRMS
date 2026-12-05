@@ -20,7 +20,8 @@ import type { boardInput, boardStateFilterSchema, correctDayInput, dayPunchesInp
 // offs, or the day of their rotation pattern (2026-11-22) -
 // else the default shift with Sunday off. The punches are given to the day whose shift they are nearest (from 4 hours
 // before its start to 8 hours after its end - so a night shift's morning punch goes to the night before).
-// A working day: no punch = absent; new labels need a complete In/Out sequence (unknown/incomplete = missed punch).
+// A working day: no punch = absent; Unknown taps are retained but ignored when pairing explicit In/Out taps.
+// If no complete labelled sequence remains, use missed punch (user decision, 2026-12-05).
 // Timestamp-only history retains first-to-last calculation; a complete pair's time decides
 // (the user, 2026-11-22: "coming 9:10, leave 18:10" - the whole time is stayed, the break inside it): at least the
 // full-day hours = present, at least the half-day hours = half day, less = absent; the unpaid break only comes off the
@@ -543,13 +544,16 @@ function punchesByDay(punches: Date[], days: Date[], plans: Map<string, Plan>, t
     const from = Math.min(a.end.getTime(), b.start.getTime()) - PAIR_WINDOW
     const to = Math.max(a.end.getTime(), b.start.getTime()) + PAIR_WINDOW
     const near = (key: string) => (byDay.get(key) ?? []).filter((p) => p.getTime() >= from && p.getTime() <= to)
-    const zone = [...near(a.key), ...near(b.key)].sort((x, y) => x.getTime() - y.getTime())
+    const rawZone = [...near(a.key), ...near(b.key)].sort((x, y) => x.getTime() - y.getTime())
+    const labelled = rawZone.some(p => directions.get(p.getTime()) != null)
+    // Unknown taps keep their nearest-shift ownership as raw evidence; they cannot change the labelled hand-over.
+    const zone = labelled ? rawZone.filter(p => directions.get(p.getTime()) === 'IN' || directions.get(p.getTime()) === 'OUT') : rawZone
     if (!zone.length) continue
     let cut = 1
-    if (zone.some(p => directions.get(p.getTime()) != null)) {
+    if (labelled) {
       // At hand-over, labelled Outs close the earlier shift and Ins open the next. Keep all repeated taps on
-      // that side before boundary calculation deduplicates them. Unknown/mixed/interleaved evidence cannot
-      // justify a time-gap guess; leave its nearest-shift assignment for missed-punch review.
+      // that side before boundary calculation deduplicates them. Interleaved explicit labels cannot justify
+      // a time-gap guess; leave their nearest-shift assignment for missed-punch review.
       const firstIn = zone.findIndex(p => directions.get(p.getTime()) === 'IN')
       cut = firstIn < 0 ? zone.length : firstIn
       if (!zone.every((p, i) => directions.get(p.getTime()) === (i < cut ? 'OUT' : 'IN'))) continue
@@ -574,9 +578,11 @@ const SAME_TAP_MINUTES = 5
 function punchBoundaries(punches: Date[], directions: Map<number, PunchDirection | null>) {
   const sorted = [...punches].sort((a, b) => a.getTime() - b.getTime())
   const labelled = sorted.some(p => directions.get(p.getTime()) != null)
-  // Preserve timestamp-only historical calculation. New evidence never borrows an unknown tap as an In/Out.
+  // Keep all raw taps for history/counts. Only explicit In/Out participates in a direction-bearing sequence.
+  // Entirely timestamp-only history retains its existing calculation; null never fills a labelled sequence.
+  const usable = labelled ? sorted.filter(p => directions.get(p.getTime()) === 'IN' || directions.get(p.getTime()) === 'OUT') : sorted
   const sequence: { at: Date; direction: PunchDirection | null }[] = []
-  for (const at of sorted) {
+  for (const at of usable) {
     const direction = directions.get(at.getTime()) ?? null, previous = sequence.at(-1)
     if (previous && previous.direction === direction && at.getTime() - previous.at.getTime() <= SAME_TAP_MINUTES * MINUTE_MS) {
       if (direction === 'OUT') previous.at = at
@@ -586,7 +592,8 @@ function punchBoundaries(punches: Date[], directions: Map<number, PunchDirection
   }
   const unclear = labelled && (sequence.length < 2 || sequence.some((p, i) => p.direction !== (i % 2 === 0 ? 'IN' : 'OUT')) || sequence.length % 2 !== 0)
   const firstIn = labelled ? (sequence[0]?.direction === 'IN' ? sequence[0].at : null) : sorted[0] ?? null
-  const lastOut = !unclear && firstIn && sorted.length > 1 && sorted.at(-1)!.getTime() - firstIn.getTime() > SAME_TAP_MINUTES * MINUTE_MS ? sorted.at(-1)! : null
+  const end = labelled ? sequence.at(-1)?.at : sorted.at(-1)
+  const lastOut = !unclear && firstIn && end && end.getTime() - firstIn.getTime() > SAME_TAP_MINUTES * MINUTE_MS ? end : null
   return { sorted, firstIn, lastOut, unclear }
 }
 
@@ -627,7 +634,7 @@ function computeDay(day: Date, plan: Plan, punches: Date[], timeZone: string, di
   const secondCovered = covers.some(c => c.half === 'SECOND')
   const reportStart = firstCovered ? split : start
   const reportEnd = secondCovered ? split : end
-  const notes: string[] = unclear ? ['Punch direction is missing or the In/Out sequence is incomplete. Review the raw punches and request a missed-punch regularization.'] : []
+  const notes: string[] = unclear ? ['No complete In/Out sequence remains. Unknown direction taps are ignored; review the raw punches and request a missed-punch regularization.'] : []
   const clock = (m: number) => `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
   // very late in: the first half is absent; very early out (a whole day): the second half
   const inLate = working && firstIn ? minutes(firstIn.getTime() - start.getTime()) : 0
@@ -696,7 +703,7 @@ export async function previewPunchDays(
         const first = sorted.find(t => directions.get(t.getTime()) === 'IN')
         const last = [...sorted].reverse().find(t => directions.get(t.getTime()) === 'OUT')
         const uncertain = conflict || bounds.unclear || !first || !last || !bounds.lastOut
-        const reason = conflict ? 'Conflicting source rows' : sorted.some(t => directions.get(t.getTime()) === 'UNKNOWN' || directions.get(t.getTime()) == null) ? 'Missing In/Out labels' : uncertain ? 'Incomplete In/Out sequence' : null
+        const reason = conflict ? 'Conflicting source rows' : !uncertain ? null : sorted.some(t => directions.get(t.getTime()) === 'UNKNOWN') ? 'No complete In/Out sequence after ignoring Unknown taps' : 'Incomplete In/Out sequence'
         const computed = computeDay(day, ownPlan, times, person.timezone, directions)
         results.push({ employeeCode: person.employeeCode, employee: person.name, date: key, timezone: person.timezone, shift: ownPlan.shift.code, inAt: first ? clockOf(first, person.timezone) : null, outAt: last ? clockOf(last, person.timezone) : null, outNextDay: !!last && localDay(last, person.timezone).getTime() > day.getTime(), workedMinutes: uncertain ? null : computed.workedMinutes, punchCount: sorted.length, status: uncertain ? 'REVIEW' : 'READY', reason, locked: isLockedDay(day, lock), punches: sorted.slice(0, 100).map(t => ({ time: clockOf(t, person.timezone), direction: directions.get(t.getTime()) ?? null, device: evidence.get(t.getTime())?.device ?? null })), evidenceKey: sorted.map(t => `${t.getTime()}:${directions.get(t.getTime())}:${evidence.get(t.getTime())?.device ?? ''}`).join('|') })
       }

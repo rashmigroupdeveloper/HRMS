@@ -119,13 +119,16 @@ export function MyAttendance() {
             <MonthCalendar
                 data={month.data}
                 actions={(day) => {
-                if (month.data.locked) return <p className="text-xs text-hero-foreground/70">This attendance month is locked. Contact HR about a correction.</p>
-                const change = day.date >= now && day.planned !== 'HOLIDAY'
-                const regularize = regularizable(day)
+                // A comp-off claim credits leave; it does not correct the saved attendance day.
+                const locked = month.data.locked
+                const change = !locked && day.date >= now && day.planned !== 'HOLIDAY'
+                const regularize = !locked && regularizable(day)
                 const compOff = claimable(day)
-                if (!change && !regularize && !compOff) return null
+                if (!change && !regularize && !compOff && !locked) return null
                 return (
-                  <div className="flex flex-wrap gap-2 [&>button]:min-h-9">
+                  <div className="space-y-2">
+                    {locked && <p className="text-xs text-hero-foreground/70">This attendance month is locked. Contact HR about a correction.{compOff && ' You can still claim comp-off for eligible work; this does not change attendance.'}</p>}
+                    {(compOff || regularize || change) && <div className="flex flex-wrap gap-2 [&>button]:min-h-9">
                     {compOff && (
                       <Button variant="secondary" size="sm" onClick={() => setClaiming(day)}>
                         <CalendarPlus /> Claim comp-off
@@ -141,6 +144,7 @@ export function MyAttendance() {
                         <Repeat /> Ask to change this day
                       </Button>
                     )}
+                  </div>}
                   </div>
                 )
               }}

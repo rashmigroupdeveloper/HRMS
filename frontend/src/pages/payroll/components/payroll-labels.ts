@@ -6,7 +6,7 @@ export const PAYROLL_STATE_LABELS = ['Final', 'In approval', 'Draft'] as const
 // The run page's header facts and tiles
 // 'Pay period': the attendance cycle of the pay month, captured on the run (26th to 25th with a start day of 26)
 export const RUN_FACT_LABELS = ['Pay period', 'People copied', 'Pay worked out'] as const
-export const RUN_OVERVIEW_METRICS = ['People', 'Monthly inputs', 'To check'] as const
+export const RUN_OVERVIEW_METRICS = ['People', 'Monthly inputs', 'People to review'] as const
 export const RUN_MONEY_LABELS = ['Earned gross', 'Deductions', 'Employer contributions'] as const
 export const RUN_PREPARATION_STEPS = ['People copied', 'Pay worked out', 'Approval'] as const
 export const RUN_TABS = [{ value: 'people', label: 'People' }, { value: 'inputs', label: 'Inputs' }, { value: 'arrears', label: 'Arrears' }, { value: 'variance', label: 'Variance' }, { value: 'checks', label: 'Checks' }] as const

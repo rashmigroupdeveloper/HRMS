@@ -1,10 +1,10 @@
 import { useEffect, useId, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, Check, ChevronRight, Clock3, FileText, LockKeyhole, MailCheck, ShieldCheck, UserRoundCheck } from 'lucide-react'
+import { ArrowRight, Check, ChevronRight, Clock3, FileText, LockKeyhole, MailCheck, UserRoundCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DialogCancel, FormDialog } from '@/components/FormDialog'
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Skeleton } from '@/components/ui/skeleton'
+import { HiringApprovalSkeleton } from '@/components/skeletons/onboarding/HiringApprovalSkeleton'
 import { FormError } from '@/components/FormError'
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from '@/components/ui/combobox'
 import { orpc, type client } from '@/lib/orpc'
@@ -44,18 +44,19 @@ function ApproverPicker({ candidateId, kind, picked, onPick }: {
       </Combobox>
       <FormError error={options.error} />
       {kind === 'hod' && suggested && !picked && <button type="button" className="block text-left text-sm font-medium underline decoration-gold underline-offset-4" onClick={() => onPick(suggested)}>Use current HOD: {suggested.name}</button>}
-      {kind === 'hod' && !suggested && !options.isPending && <p className="text-xs text-muted-foreground">No current appointment. Select an eligible HOD with access to this site and department.</p>}
+      {kind === 'hod' && !suggested && !options.isPending && <p className="text-xs text-muted-foreground">Appoint the HOD for this plant and department in Organization before submitting.</p>}
     </div>
   )
 }
 
 const workflow = ['HR submission', ...stages] as const
 
-export function RecruitmentApprovalPanel({ id, view, error, loading, action }: {
+export function RecruitmentApprovalPanel({ id, view, error, loading, action, onRetry }: {
   id: number
   view: View | undefined
   error: unknown
   loading: boolean
+  onRetry: () => void
   action?: { label: string; run: () => void } | undefined
 }) {
   const [editing, setEditing] = useState(false)
@@ -64,12 +65,13 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action }: {
   const cache = useQueryClient()
   const row = view?.row
   const pending = row?.status === 'PENDING' && !view?.changed
-  const needsNew = !row || view?.changed || ['RETURNED','REJECTED','SUPERSEDED'].includes(row.status)
+  const needsNew = !row || !!row.heldReason || view?.changed || ['SENT_BACK','REJECTED','CANCELLED'].includes(row.status)
   const doneCount = view?.ready ? 4 : needsNew ? 0 : row?.stage ?? 0
   const combined = !!row && row.manager.id === row.hod.id
   const heading = view?.ready ? 'Approved to send'
     : pending ? `Waiting for ${combined && doneCount === 0 ? 'Reporting Manager + HOD' : stages[doneCount] ?? 'approval'} approval`
-    : row ? row.status === 'RETURNED' ? 'Returned for changes' : row.status === 'REJECTED' ? 'Approval rejected' : 'Ready for a new review'
+    : error ? 'Approval status unavailable'
+    : row ? row.status === 'SENT_BACK' ? 'Returned for changes' : row.status === 'REJECTED' ? 'Approval rejected' : 'Ready for a new review'
     : 'Set up hiring approval'
   const last = row?.decisions.at(-1)
   const open = () => {
@@ -83,11 +85,14 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action }: {
   }))
   const canSubmit = !!view?.canSubmit
   const changed = (row?.manager.id ?? null) !== (manager?.id ?? null) || (row?.hod.id ?? null) !== (hod?.id ?? null)
-  if (!row && !canSubmit && !loading && !error) return null
+  if (loading) return <HiringApprovalSkeleton />
+  if (error) return <section id="hiring-approval" role="alert" className="rounded-3xl bg-card p-5 shadow-card"><h2 className="text-base font-semibold">Hiring approval couldn’t load</h2><FormError error={error} /><Button variant="secondary" className="mt-2 rounded-full" onClick={onRetry}>Try again</Button></section>
+  if (!row && !canSubmit) return null
   // What happens next follows the candidate's real status, so it never says "formal offer is next" after it was sent.
   const status = view?.candidateStatus
   const closed = !!status && ['DECLINED', 'EXPIRED', 'WITHDRAWN', 'BACKED_OUT', 'NO_SHOW'].includes(status)
   const next = ((): { title: string; text: string } => {
+    if (closed) return { title: 'Candidate process closed', text: 'No further letters can go out for this candidate.' }
     if (!view?.ready) return !row || needsNew
       ? { title: 'Prepare the approval route', text: 'Choose the manager and HOD. HR Head and CEO are always required.' }
       : { title: 'Letter sending is locked', text: 'The CEO is the final approval. Nothing goes to the candidate automatically.' }
@@ -114,9 +119,8 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action }: {
         <div className="min-w-0 p-4 sm:p-5">
           <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
             <div className="min-w-0">
-              <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><ShieldCheck className="size-4" aria-hidden /> Hiring approval</p>
-              {loading ? <Skeleton className="mt-2 h-7 w-52 max-w-full" aria-label="Checking approval status" /> :
-                <h2 id={`approval-heading-${id}`} className="mt-1 break-words text-[clamp(1.2rem,2.1vw,1.65rem)] leading-tight font-light tracking-tight">{heading}</h2>}
+              <span className="sr-only">Hiring approval</span>
+              {<h2 id={`approval-heading-${id}`} className="mt-1 break-words text-[clamp(1.2rem,2.1vw,1.65rem)] leading-tight font-light tracking-tight">{heading}</h2>}
             </div>
             {row && <span className="rounded-full border border-border/60 bg-surface-2/60 px-2.5 py-1 text-xs font-medium text-muted-foreground">Review v{row.revision}</span>}
           </header>
@@ -136,7 +140,7 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action }: {
                   </span>
                   <div className="min-w-0 flex-1 py-0.5 sm:mt-2 sm:py-0">
                     <span className="block text-xs leading-snug font-semibold text-foreground">{label}</span>
-                    {loading ? <Skeleton className="mt-1 h-2.5 w-16 max-w-full" /> : <span className="mt-0.5 block break-words text-xs leading-snug text-muted-foreground">{who || (current ? 'Current step' : 'Not assigned')}</span>}
+                    {<span className="mt-0.5 block break-words text-xs leading-snug text-muted-foreground">{who || (current ? 'Current step' : 'Not assigned')}</span>}
                   </div>
                   {complete && <span className="shrink-0 text-xs text-positive-ink sm:sr-only">Done</span>}
                 </li>
@@ -144,6 +148,7 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action }: {
             })}
           </ol>
           {combined && <p className="mt-3 flex items-start gap-2 rounded-xl bg-surface-2/65 px-3 py-2 text-xs text-muted-foreground"><UserRoundCheck className="size-4 shrink-0 text-foreground" aria-hidden /> One decision covers both Reporting Manager and HOD.</p>}
+          {row?.heldReason && <p role="alert" className="mt-3 text-sm text-negative-ink">{row.heldReason}</p>}
           {needsNew && last?.reason && <p className="mt-3 break-words rounded-xl bg-gold-soft/45 px-3 py-2 text-sm"><strong>{last.actorName}:</strong> {last.reason}</p>}
           {row && <details className="mt-3 border-t border-border/55 pt-2.5">
             <summary className="cursor-pointer text-xs font-medium text-foreground">Approval history</summary>
@@ -162,8 +167,7 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action }: {
             <span className="grid size-8 shrink-0 place-items-center rounded-full border border-border/60 bg-card"><NextIcon className="size-4" aria-hidden /></span>
             <p className="text-xs font-medium text-muted-foreground">Next action</p>
           </div>
-          {loading ? <><Skeleton className="h-5 w-36 max-w-full" /><Skeleton className="h-4 w-44 max-w-full" /></> :
-            <><p className="text-base leading-snug font-semibold">{nextTitle}</p><p className="text-xs leading-relaxed text-muted-foreground">{nextText}</p></>}
+          {<><p className="text-base leading-snug font-semibold">{nextTitle}</p><p className="text-xs leading-relaxed text-muted-foreground">{nextText}</p></>}
           {!loading && action && view?.ready && !error && <Button className="mt-1 w-fit rounded-full" variant="gold" onClick={action.run}>{action.label}<ArrowRight aria-hidden /></Button>}
           {!loading && canSubmit && needsNew && <Button variant="gold" className="mt-1 w-fit rounded-full" onClick={open}>{row ? 'Prepare resubmission' : 'Choose approvers'} <ChevronRight aria-hidden /></Button>}
           {!loading && canSubmit && !needsNew && <Button variant="ghost" className="mt-0.5 w-fit rounded-full px-0 text-xs hover:bg-transparent hover:underline" onClick={open}>Change approvers</Button>}

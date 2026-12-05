@@ -1,3 +1,4 @@
+import { serializeAuditedDecision } from '#core/audit/capture'
 import { encrypt, decrypt } from '#core/crypto/encryption'
 import * as delegationsService from './delegations/delegations.service.js'
 import * as reportsService from './reports/reports.service.js'
@@ -37,6 +38,12 @@ export type ClosedStatus = 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'EXPIRED'
 export type FeatureHandler = {
   // how a request of this feature is called ("Job change")
   label: string
+  candidate?: {
+    canView: (viewer: CurrentUser, placement: Placement) => boolean
+    canCancel: (viewer: CurrentUser, placement: Placement) => boolean
+    link: (candidateId: number) => string
+    namedApprover: (candidateId: number, type: ApproverType, id: number | null, db?: DbClient) => Promise<{id:number}|{vacant:string}>
+  }
   poolArea?: (kinds: ApprovalKind[]) => AccessArea
   lockSubject?: (employeeId: number, tx: DbClient) => Promise<unknown>
   canDecide?: (viewer: CurrentUser, requestId: number, db?: DbClient) => Promise<boolean>
@@ -128,6 +135,7 @@ const fullName = employeesService.fullName
 // Where the request's employee is - and the second place a move touches: ROLE / ACCESS / FALLBACK approvers cover both.
 // None for a request about a whole company (coverOf checks it as the whole company).
 function placementsOf(request: RequestRow): Placement[] {
+  if (request.candidate) return [{ companyId: request.candidate.companyId, plantId: request.candidate.plantId, departmentId: request.candidate.departmentId }]
   if (!request.employee) return []
   const here = { companyId: request.employee.companyId, plantId: request.employee.plantId, departmentId: request.employee.departmentId }
   if (request.targetCompanyId === null || request.targetPlantId === null) return [here]
@@ -144,25 +152,28 @@ function covers(viewer: CurrentUser, area: AccessArea, level: 'READ' | 'WRITE', 
   return placementsOf(request).every((where) => hasLevelAt(viewer, area, where, level))
 }
 // Who the request is about, in words: "Neha Das (RML035384)", or the company "RML · Rashmi Metaliks Limited"
-const whoOf = (request: RequestRow) => (request.employee ? `${fullName(request.employee)} (${request.employee.employeeCode})` : `${request.company?.code ?? ''} · ${request.company?.name ?? ''}`)
+const whoOf = (request: RequestRow) => (request.candidate ? fullName(request.candidate) : request.employee ? `${fullName(request.employee)} (${request.employee.employeeCode})` : `${request.company?.code ?? ''} · ${request.company?.name ?? ''}`)
 // The feature lets the viewer see / cancel the request
 function featureAllows(viewer: CurrentUser, request: RequestRow, what: 'canView' | 'canCancel') {
   const handler = handlerOf(request.feature)
+  if (request.candidate) return !!handler.candidate?.[what](viewer, placementsOf(request)[0]!)
   if (request.companyId !== null) return !!handler.company?.[what](viewer, request.companyId)
   return handler[what](viewer, placementsOf(request)[0]!)
 }
 // Where the request is seen in the app
 async function linkOf(request: RequestRow) {
   const handler = handlerOf(request.feature)
+  if (request.candidate) return handler.candidate?.link(request.candidate.id) ?? ''
   if (request.companyId !== null) return handler.company ? handler.company.link(request.id) : ''
   return handler.link(request.employee!.employeeCode)
 }
 // A company request has no fallback approver (the user, 2026-11-27: a payroll is never approved by whoever happens to be
 // the fallback) - with nobody to decide a step it is held
-const hasFallback = (request: RequestRow) => request.companyId === null && !['SEPARATION', 'EXIT_CLEARANCE'].includes(request.feature)
+const hasFallback = (request: RequestRow) => request.companyId === null && !['SEPARATION', 'EXIT_CLEARANCE', 'HIRING'].includes(request.feature)
 
 // The person a manager / functional manager / HOD step is named to now - or why there is nobody
-async function namedApprover(step: StepRow, request: RequestRow): Promise<{ id: number } | { vacant: string }> {
+async function namedApprover(step: StepRow, request: RequestRow, db?: DbClient): Promise<{ id: number } | { vacant: string }> {
+  if (request.candidate) return handlerOf(request.feature).candidate!.namedApprover(request.candidate.id, step.approverType, step.approverId, db)
   if (request.employeeId === null) return { vacant: 'A request about a whole company has no manager or HOD' }
   const subject = await employeesService.findApprovalSubject(request.employeeId)
   const label = NAMED[step.approverType]!
@@ -204,7 +215,9 @@ async function poolsOf(items: { step: Pick<StepRow, 'approverType' | 'roleId' | 
       if (!role || !role.isSuperAdmin && !role.permissions.some(p => p.area === area && p.level === 'WRITE')) return []
     }
     const named = !(step.approverType === 'FALLBACK' || step.byFallback) && step.approverId ? step.approverId : null
-    return ids.filter((id) => id !== request.employeeId && id !== request.requestedById && (named === null || id === named))
+    const prior = request.feature === 'HIRING' ? request.steps.filter(s => s.status === 'APPROVED').map(s => s.decidedById) : []
+    const namedReviewers = request.feature === 'HIRING' ? request.steps.filter(s => isNamed(s)).map(s => s.approverId) : []
+    return ids.filter((id) => id !== request.employeeId && id !== request.requestedById && !prior.includes(id) && !namedReviewers.includes(id) && (named === null || id === named))
   })
 }
 
@@ -212,7 +225,7 @@ async function poolsOf(items: { step: Pick<StepRow, 'approverType' | 'roleId' | 
 // owner; a changed manager/HOD must be refreshed by normal routing first. No chained delegation or role-pool transfer.
 async function routeOf(request: RequestRow, step: StepRow, db?: DbClient) {
   if (step.status !== 'OPEN' || !step.allowDelegation || step.seesConfidential || !['REPORTING_MANAGER', 'FUNCTIONAL_MANAGER', 'HOD'].includes(step.approverType) || request.employeeId === null || !step.approverId) return { approverId: step.approverId, delegation: null }
-  const current = await namedApprover(step, request)
+  const current = await namedApprover(step, request, db)
   if (!('id' in current) || current.id !== step.approverId) return { approverId: null, delegation: null }
   const delegation = await delegationsService.routeFor(step.approverId, request.employee!.companyId, request.employeeId, request.requestedById, db)
   return { approverId: delegation?.toEmployeeId ?? step.approverId, delegation }
@@ -246,7 +259,7 @@ async function openPoolStep(request: RequestRow, step: StepRow, actorId: ActorId
   let note = why ?? step.note
   let [pool] = await poolsOf([{ step: { ...step, byFallback }, request }])
   if (!pool!.length && !byFallback && !hasFallback(request)) {
-    const reason = `Nobody holds "${stepLabel(step)}" over the whole company - give the role to someone who does (a pay run has no fallback approver)`
+    const reason = `Nobody holds "${stepLabel(step)}" over this request’s placement - configure an eligible role holder; this request has no fallback approver`
     await approvalsRepository.updateRequest(request.id, { heldAt: now, heldById: actorId, heldReason: reason }, actorId, tx)
     return { held: reason }
   }
@@ -294,9 +307,9 @@ async function advance(requestId: number, actorId: ActorId, tx: DbClient): Promi
       return toFallback(request, step, actorId, tx)
     }
     if (!isNamed(step)) return openPoolStep(request, step, actorId, tx)
-    const found = await namedApprover(step, request)
+    const found = await namedApprover(step, request, tx)
     if ('vacant' in found) {
-      if (request.feature === 'SEPARATION') { await approvalsRepository.updateRequest(request.id, { heldAt: now, heldById: actorId, heldReason: found.vacant }, actorId, tx); return { held: found.vacant } }
+      if (['SEPARATION', 'HIRING'].includes(request.feature)) { await approvalsRepository.updateRequest(request.id, { heldAt: now, heldById: actorId, heldReason: found.vacant }, actorId, tx); return { held: found.vacant } }
       await approvalsRepository.updateStep(step.id, { status: 'SKIPPED', note: found.vacant }, actorId, tx)
       continue
     }
@@ -350,18 +363,23 @@ async function assertExitAuthority(feature: ApprovalFeature, kinds: ApprovalKind
 // Raises a request inside the feature's transaction (the feature saves its own record with the id). Steps: per kind the
 // company's own chain or the shared one, merged. Send the notices after the transaction (sendNotices).
 export async function raiseRequest(
-  input: { feature: ApprovalFeature; kinds: ApprovalKind[]; requestedById: number; summary: string; timeLimit?: {hours:number;onBreach:'WAIT'|'EXPIRE'|'AUTO_REJECT'}; roleId?: number; submissionSnapshot?: unknown; target?: Placement | null } & ({ employeeId: number; companyId?: never } | { companyId: number; employeeId?: never }),
+  input: { feature: ApprovalFeature; kinds: ApprovalKind[]; requestedById: number; summary: string; timeLimit?: {hours:number;onBreach:'WAIT'|'EXPIRE'|'AUTO_REJECT'}; roleId?: number; submissionSnapshot?: unknown; target?: Placement | null ; namedApprovers?: { managerId: number; hodId: number } } & ({ employeeId: number; companyId?: never; candidateId?: never } | { companyId: number; employeeId?: never; candidateId?: never } | { candidateId: number; employeeId?: never; companyId?: never }),
   tx: DbClient,
 ) {
+  if (input.candidateId !== undefined && input.feature !== 'HIRING' || input.feature === 'HIRING' && (input.candidateId === undefined || !input.namedApprovers)) throw new ORPCError('BAD_REQUEST', {message:'Hiring requires a candidate and its validated named reviewers.'})
   let companyId: number
-  if (input.employeeId !== undefined) {
+  if (input.candidateId !== undefined) {
+    const subject = await approvalsRepository.findCandidateSubject(input.candidateId, tx)
+    if (!subject) throw new ORPCError('NOT_FOUND', { message: 'Candidate not found' })
+    companyId = subject.companyId
+  } else if (input.employeeId !== undefined) {
     const subject = await employeesService.findApprovalSubject(input.employeeId, tx)
     if (!subject) throw new ORPCError('NOT_FOUND', { message: `No employee found with id ${input.employeeId}` })
     companyId = subject.companyId
   } else companyId = input.companyId
   const steps = input.roleId !== undefined
     ? input.feature === 'EXIT_CLEARANCE' ? await clearanceRoleSteps(input.roleId, tx) : []
-    : await chainsService.stepsFor(input.kinds, companyId)
+    : input.feature === 'HIRING' ? await hiringChain(companyId) : await chainsService.stepsFor(input.kinds, companyId)
   validateExitChain(input.feature, input.kinds, steps)
   await assertExitAuthority(input.feature, input.kinds, steps, tx)
   // a request about a whole company needs its chain: it has no fallback approver (the user, 2026-11-27)
@@ -372,14 +390,15 @@ export async function raiseRequest(
     {
       feature: input.feature,
       kinds: input.kinds,
+      candidateId: input.candidateId ?? null,
       employeeId: input.employeeId ?? null,
-      companyId: input.employeeId === undefined ? input.companyId : null,
+      companyId: input.companyId ?? null,
       requestedById: input.requestedById,
       summary: input.summary,
       targetCompanyId: input.target?.companyId ?? null,
       targetPlantId: input.target?.plantId ?? null,
       targetDepartmentId: input.target?.departmentId ?? null,
-      steps: steps.map((step, index) => ({ ...step, stepNo: index + 1, ...(input.timeLimit && {slaHours:input.timeLimit.hours,onBreach:input.timeLimit.onBreach}) })),
+      steps: steps.map((step, index) => ({ ...step, stepNo: index + 1, ...(input.namedApprovers && { approverId: index === 0 ? input.namedApprovers.managerId : index === 1 ? input.namedApprovers.hodId : step.approverId }), ...(input.timeLimit && {slaHours:input.timeLimit.hours,onBreach:input.timeLimit.onBreach}) })),
     },
     input.requestedById,
     tx,
@@ -565,6 +584,7 @@ export async function getRequest(viewer: CurrentUser, id: number) {
     kinds: request.kinds.map((kind) => ({ kind, label: chainsService.KIND_INFO[kind].label })),
     status: request.status,
     summary: request.summary,
+    candidate: request.candidate ? { id: request.candidate.id, name: fullName(request.candidate) } : null,
     employee: request.employee ? { employeeCode: request.employee.employeeCode, name: fullName(request.employee) } : null,
     // a request about a whole company (a pay run - payroll stage 5)
     company: request.company ? { code: request.company.code, name: request.company.name } : null,
@@ -602,7 +622,7 @@ export async function getRequest(viewer: CurrentUser, id: number) {
     })),
     canDecide: request.status === 'PENDING' && !!open && (await mayDecide(viewer, request, open)),
     canSendBack: request.status === 'PENDING' && !!handlerOf(request.feature).revision && (!handlerOf(request.feature).revision?.kinds || request.kinds.every(k => handlerOf(request.feature).revision!.kinds!.includes(k))) && !!open && (await mayDecide(viewer, request, open)),
-    canResubmit: request.status === 'SENT_BACK' && request.requestedById === viewer.employeeId && !!handlerOf(request.feature).revision && (!handlerOf(request.feature).revision?.kinds || request.kinds.every(k => handlerOf(request.feature).revision!.kinds!.includes(k))),
+    canResubmit: request.feature !== 'HIRING' && request.status === 'SENT_BACK' && request.requestedById === viewer.employeeId && !!handlerOf(request.feature).revision && (!handlerOf(request.feature).revision?.kinds || request.kinds.every(k => handlerOf(request.feature).revision!.kinds!.includes(k))),
     canCancel: ['PENDING', 'SENT_BACK'].includes(request.status) && (request.requestedById === viewer.employeeId || featureAllows(viewer, request, 'canCancel')),
     canRetry: request.status === 'PENDING' && !!request.heldAt && covers(viewer, 'APPROVAL_CHAINS', 'WRITE', request),
     seesConfidential: await confidentialFor(viewer, request),
@@ -623,6 +643,7 @@ async function toRows(requests: RequestRow[]) {
       label: labelOf(r),
       status: r.status,
       summary: r.summary,
+      candidate: r.candidate ? { id: r.candidate.id, name: fullName(r.candidate) } : null,
       employee: r.employee ? { employeeCode: r.employee.employeeCode, name: fullName(r.employee) } : null,
       company: r.company ? { code: r.company.code, name: r.company.name } : null,
       requestedBy: person(r.requestedById),
@@ -653,7 +674,8 @@ async function waitingFor(viewer: CurrentUser) {
   const named = candidates.filter((_, index) => permitted[index])
   const pooled = open.filter(({ request, step }) => !isNamed(step) && activeRoleCoversStep(viewer, request, step))
   const pools = await poolsOf(pooled)
-  return [...named, ...pooled.filter((_, n) => pools[n]!.includes(viewer.employeeId))]
+  const poolAllowed = await Promise.all(pooled.map(({request}) => request.feature === 'HIRING' ? handlerOf(request.feature).canDecide!(viewer, request.id) : true))
+  return [...named, ...pooled.filter((_, n) => pools[n]!.includes(viewer.employeeId) && poolAllowed[n])]
     .sort((a, b) => (a.step.openedAt?.getTime() ?? 0) - (b.step.openedAt?.getTime() ?? 0))
     .map(({ request }) => request)
 }
@@ -694,14 +716,18 @@ export async function listHeld(viewer: CurrentUser) {
   return toRows(held)
 }
 
-export async function decide(viewer: CurrentUser, { id, approve, comment }: z.infer<typeof decideApprovalInput>) {
+export function decide(viewer: CurrentUser, input: z.infer<typeof decideApprovalInput>): Promise<Awaited<ReturnType<typeof getRequest>>>
+export function decide(viewer: CurrentUser, input: z.infer<typeof decideApprovalInput>, db: DbClient): Promise<{outcome: Outcome}>
+export async function decide(viewer: CurrentUser, { id, approve, comment, expectedStepId }: z.infer<typeof decideApprovalInput>, db?: DbClient) {
   if (!approve && !comment) throw new ORPCError('BAD_REQUEST', { message: 'Give the reason for rejecting it' })
-  const outcome = await prisma.$transaction(async (tx): Promise<Outcome> => {
+  const execute = async (tx: DbClient): Promise<Outcome> => {
     const peek = await getVisible(viewer, id, tx)
+    if (peek.candidateId !== null) await serializeAuditedDecision(tx)
     if (peek.employeeId !== null) await handlerOf(peek.feature).lockSubject?.(peek.employeeId, tx)
     const request = await getVisible(viewer, id, tx)
     if (request.status !== 'PENDING') throw new ORPCError('CONFLICT', { message: 'This request is already decided' })
     const step = request.steps.find((s) => s.status === 'OPEN')
+    if (expectedStepId !== undefined && step?.id !== expectedStepId) throw new ORPCError('CONFLICT', {message:'The approval step changed. Reload before deciding.'})
     if (!step) throw new ORPCError('CONFLICT', { message: 'This request is held - nobody can decide it until its approval routing is repaired' })
     // a step named to the viewer, opened in the role portal: theirs, but decided in Employee self-service
     if (isNamed(step) && step.approverId === viewer.employeeId) assertSelfService(viewer)
@@ -716,12 +742,18 @@ export async function decide(viewer: CurrentUser, { id, approve, comment }: z.in
       tx,
     )
     if (!decided) throw new ORPCError('CONFLICT', { message: 'Someone decided this step a moment ago - reload' })
+    if (approve && request.feature === 'HIRING' && step.stepNo === 1) {
+      const hod = request.steps.find(s => s.stepNo === 2 && s.status === 'WAITING' && s.approverId === viewer.employeeId)
+      if (hod) await approvalsRepository.updateStep(hod.id, { status: 'APPROVED', openedAt: new Date(), openedById: viewer.employeeId, decidedAt: new Date(), decidedById: viewer.employeeId, comment: comment ?? null, note: 'One decision covers Reporting Manager and HOD.' }, viewer.employeeId, tx)
+    }
     if (approve) return advance(id, viewer.employeeId, tx)
     await approvalsRepository.cancelOpenSteps(id, viewer.employeeId, tx)
     await approvalsRepository.updateRequest(id, { status: 'REJECTED', closedAt: new Date(), closedById: viewer.employeeId }, viewer.employeeId, tx)
     await handlerOf(request.feature).onRejected(id, viewer.employeeId, tx)
     return { closed: 'REJECTED' }
-  })
+  }
+  const outcome = db ? await execute(db) : await prisma.$transaction(execute)
+  if (db) return { outcome }
   await finishAndNotify(id, outcome)
   return getRequest(viewer, id)
 }
@@ -818,6 +850,9 @@ async function daily(only?: JobFilter) {
       if (step.approverType in NAMED) {
         const found = await namedApprover(step, request)
         if ('vacant' in found) {
+          if (request.feature === 'HIRING') {
+            await prisma.$transaction(async tx => { await serializeAuditedDecision(tx); const fresh = await approvalsRepository.findRequest(request.id, tx); if (fresh?.status === 'PENDING') await approvalsRepository.updateRequest(request.id, { heldAt: new Date(), heldById: SYSTEM_ACTOR, heldReason: found.vacant }, SYSTEM_ACTOR, tx) }); continue
+          }
           const outcome = await prisma.$transaction(async (tx) => {
             const skipped = await approvalsRepository.updateStepIfAsRead(step.id, { status: 'OPEN', approverId: step.approverId }, { status: 'SKIPPED', note: found.vacant, approverId: null }, SYSTEM_ACTOR, tx)
             return skipped ? advance(request.id, SYSTEM_ACTOR, tx) : null
@@ -1017,7 +1052,7 @@ export async function exportApprovals(viewer: CurrentUser, input: z.infer<typeof
   const rows = (input.feature ? base.filter((r) => r.feature === input.feature) : base).map(r=>({...r,decision:'decision' in r ? r.decision as {status:string;decidedAt:Date|null;comment:string|null} : null}))
   const sheet = reportSheet(title, rows, [
     { header: 'Request number', value: r => String(r.id), text: true }, { header: 'Employee code', value: r => r.employee?.employeeCode ?? r.company?.code, text: true },
-    { header: 'Employee', value: r => r.employee?.name ?? r.company?.name, width: 30 }, { header: 'Request', value: r => r.label, width: 25 },
+    { header: 'Employee', value: r => r.candidate?.name ?? r.employee?.name ?? r.company?.name, width: 30 }, { header: 'Request', value: r => r.label, width: 25 },
     { header: 'Summary', value: r => r.summary, width: 48 }, { header: 'Status', value: r => r.status },
     { header: 'Raised by', value: r => r.requestedBy?.name, width: 28 }, { header: 'Raised at', value: r => r.raisedAt, dateTime: true, width: 22 },
     { header: 'Current step', value: r => r.step ? `${r.step.stepNo} of ${r.step.of} · ${r.step.who}` : '', width: 32 },
@@ -1031,9 +1066,10 @@ export async function exportApprovals(viewer: CurrentUser, input: z.infer<typeof
 }
 
 // Return is a decision by the CURRENT approver, with the same live delegation and portal checks as Approve.
-export async function sendBack(viewer: CurrentUser, input: { id: number; reason: string }) {
+export async function sendBack(viewer: CurrentUser, input: { id: number; reason: string; expectedStepId?: number }) {
   await prisma.$transaction(async tx => {
     const peek = await approvalsRepository.findRequest(input.id, tx)
+    if (peek?.candidateId) await serializeAuditedDecision(tx)
     if (peek?.employeeId) await handlerOf(peek.feature).lockSubject?.(peek.employeeId, tx)
     await approvalsRepository.lockRequest(input.id, tx)
     const request = await getVisible(viewer, input.id, tx)
@@ -1041,6 +1077,7 @@ export async function sendBack(viewer: CurrentUser, input: { id: number; reason:
     if (!revision || revision.kinds && !request.kinds.every(k => revision.kinds!.includes(k))) throw new ORPCError('BAD_REQUEST', { message: 'This request does not support corrections yet' })
     if (request.status !== 'PENDING') throw new ORPCError('CONFLICT', { message: 'This request is no longer waiting' })
     const step = request.steps.find(s => s.status === 'OPEN')
+    if (input.expectedStepId !== undefined && step?.id !== input.expectedStepId) throw new ORPCError('CONFLICT', {message:'The approval step changed. Reload before deciding.'})
     if (!step || !await mayDecide(viewer, request, step, tx)) throw new ORPCError('FORBIDDEN', { message: 'This step is not yours to return' })
     if (isNamed(step)) assertSelfService(viewer)
     const route = isNamed(step) ? await routeOf(request, step, tx) : null
@@ -1053,13 +1090,14 @@ export async function sendBack(viewer: CurrentUser, input: { id: number; reason:
   })
   const request = await approvalsRepository.findRequest(input.id)
   const contact = request ? await employeesService.findMailContact(request.requestedById) : null
-  if (contact?.email) await sendMail({ to: contact.email, subject: 'Your request needs a correction', text: `${request!.summary}\n\n${input.reason}\n\nOpen Approvals → Raised by me to correct and resubmit. ${env.APP_URL}/ess/approvals` }).catch(error => console.error('[mail] returned approval:', error))
+  if (contact?.email) await sendMail({ to: contact.email, subject: 'Your request needs a correction', text: `${request!.summary}\n\n${input.reason}\n\n${request?.feature === 'HIRING' ? 'Review and resubmit from the candidate page.' : 'Open Approvals → Raised by me to correct and resubmit.'} ${env.APP_URL}/${request?.feature === 'HIRING' ? 'manage' : 'ess'}/approvals?tab=mine` }).catch(error => console.error('[mail] returned approval:', error))
   return getRequest(viewer, input.id)
 }
 
 export async function resubmit(viewer: CurrentUser, input: { id: number; correction: Record<string, unknown> }) {
   const outcome = await prisma.$transaction(async tx => {
     const peek = await approvalsRepository.findRequest(input.id, tx)
+    if (peek?.candidateId) await serializeAuditedDecision(tx)
     if (peek?.employeeId) await handlerOf(peek.feature).lockSubject?.(peek.employeeId, tx)
     await approvalsRepository.lockRequest(input.id, tx)
     const request = await getVisible(viewer, input.id, tx)
@@ -1068,6 +1106,7 @@ export async function resubmit(viewer: CurrentUser, input: { id: number; correct
     if (request.status !== 'SENT_BACK') throw new ORPCError('CONFLICT', { message: 'This request is not waiting for a correction' })
     const revision = handlerOf(request.feature).revision
     if (!revision || revision.kinds && !request.kinds.every(k => revision.kinds!.includes(k))) throw new ORPCError('BAD_REQUEST', { message: 'This feature does not support corrections' })
+    if (request.feature === 'HIRING') throw new ORPCError('BAD_REQUEST', { message: 'Review and resubmit from the candidate page.' })
     const companyId = request.companyId ?? (await employeesService.findApprovalSubject(request.employeeId!, tx))?.companyId
     if (!companyId) throw new ORPCError('CONFLICT', { message: 'The subject is no longer available' })
     const stepsFor=(kinds:ApprovalKind[])=>chainsService.stepsFor(kinds,companyId)
@@ -1112,3 +1151,18 @@ export async function restartClearance(requestId: number, roleId: number, summar
   return advance(requestId, actorId, tx)
 }
 export async function featureSnapshot(requestId: number, tx: DbClient) { const row = await approvalsRepository.submission(requestId, tx); return row ? JSON.parse(decrypt(row.snapshotEncrypted)) as unknown : null }
+
+// Hiring uses the ordinary engine with four mandatory human checks. Role IDs come from configuration, never names.
+export async function hiringChain(companyId: number) {
+  const steps = await chainsService.stepsFor(['HIRING'], companyId)
+  chainsService.assertHiringChain(steps)
+  return steps
+}
+// Internal feature access: its service owns candidate scope/eligibility; this does not expose an unguarded API.
+export function requestForFeature(requestId: number, db: DbClient = prisma) { return approvalsRepository.findRequest(requestId, db) }
+export async function supersedeRequest(requestId: number, actorId: ActorId, tx: DbClient) {
+  const row = await approvalsRepository.findRequest(requestId, tx)
+  if (!row || !['PENDING','SENT_BACK','APPROVED'].includes(row.status)) return
+  await approvalsRepository.cancelOpenSteps(requestId, actorId, tx)
+  await approvalsRepository.updateRequest(requestId, {status:'CANCELLED',cancelReason:'Superseded by revised hiring terms or routing.',closedAt:new Date(),closedById:actorId}, actorId, tx)
+}

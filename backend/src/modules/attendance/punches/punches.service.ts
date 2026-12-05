@@ -158,7 +158,7 @@ async function prepareImport({ file }: ImportInput, viewer: CurrentUser, db?: Db
     let clock = clocks.get(zone)
     if (!clock) { clock = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }); clocks.set(zone, clock) }
     candidates.push({ rowNumber, employeeId, employeeCode: code, punchedAt, device, direction })
-    review.push({ ...base, time: `${calendarDay.toISOString().slice(0, 10)} ${clock.format(punchedAt)} · ${zone}`, device, direction, status: 'READY', message: direction === 'UNKNOWN' ? 'Label missing; retained as Unknown. Attendance may need missed-punch review.' : 'Ready to import' })
+    review.push({ ...base, time: `${calendarDay.toISOString().slice(0, 10)} ${clock.format(punchedAt)} · ${zone}`, device, direction, status: 'READY', message: direction === 'UNKNOWN' ? 'Unknown tap retained in history and ignored when calculating In/Out pairs.' : 'Ready to import' })
   }
   const groups = new Map<string, ImportRow[]>()
   for (const r of candidates) { const key = punchKey(r); const group = groups.get(key); if (group) group.push(r); else groups.set(key, [r]) }
