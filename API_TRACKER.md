@@ -5596,8 +5596,10 @@ out, no longer typed. The tax sheet is the pay run's own calculator. Code: `payr
 - **HTTP:** `POST /api/rpc/payroll/statutory/saveDueDate` · **Code:** `backend/src/modules/payroll/statutory/`
 - **Access:** as `payroll.statutory.saveRate`.
 - **Scope:** as `payroll.statutory.saveRate` (one list for the group).
-- **Input:** `{ id?: positive int (a change), scheme: 'PF' | 'ESIC' | 'PROFESSIONAL_TAX' | 'LWF', stateCode: 2 letters (professional
-  tax and LWF) | null (PF and ESIC), effectiveFrom: a day, day: 1-31, reference: string 3-300 }`; strict.
+- **Input:** `{ id?: positive int (a change), scheme: 'PF' | 'ESIC' | 'PROFESSIONAL_TAX' | 'LWF' | 'INCOME_TAX' |
+  'INCOME_TAX_FEES', stateCode: 2 letters (professional tax and LWF) | null (the others), effectiveFrom: a day, day: 1-31,
+  specialMonth?: 1-12 | null, specialDay?: 1-31 | null (a pay month with a due day of its own - both or neither; stage 7,
+  the tax year part 3: March's income tax), reference: string 3-300 }`; strict.
 - **Returns:** `{ id }`.
 - **Does:** stage 6 slice 3 (approved 2026-11-28): when a scheme's deposit of a pay month is due - on `day` of the month after
   the pay month (a day past that month's end = its last day), from `effectiveFrom` (the row in force on the pay month's first
@@ -5884,7 +5886,13 @@ not paid or short - from `depositReminderDays` before the due date (never a pers
 challans are paid are not e-mailed - the user, 2026-11-28). Every API: the month / deposit / person is found through its
 company with whole-company Statutory deposits scope (`wholeCompanyScopeOf`) - outside it NOT_FOUND or an empty list; changes
 need Edit over that whole company; company totals with the area alone, each person's amounts only with Salary View over the
-whole company as well (the user's choice); nobody marks their own PF or ESIC. Income tax (TDS) challans come with stage 7.
+whole company as well (the user's choice); nobody marks their own PF or ESIC.
+**Income tax (stage 7, the tax year part 3, built 2026-12-07 - the user approved the schemes `INCOME_TAX` /
+`INCOME_TAX_FEES`, `StatutoryDeposit.bankCode`, `StatutoryDueDate.specialMonth / specialDay`):** two more lines a month -
+the employees' salary TDS and the consultants' TDS on fees (another challan, another quarterly statement), split by the
+employment type the run copied for each person. A TDS challan is recorded only once paid - bank code, serial number
+(`reference`), deposit day - and the same three never twice; nobody is "left out" of it; employees see their own month
+once the payslips are released. The same APIs, scope and reminders as the other schemes.
 
 Where a scheme's month stands (`state`): `DEPOSITED` (deposited = due), `PEOPLE_LEFT_OUT` (deposited = due less the people
 left out, not taken in yet), `FILED_NOT_PAID` (a return / challan filed and not paid, less than due deposited),
@@ -5904,7 +5912,8 @@ left out, not taken in yet), `FILED_NOT_PAID` (a return / challan filed and not 
   unverifiedMonths: [{ company, payMonth }] (approved before the classification snapshots - not added up), companies: [{
   id, code, name, canRecord }] }` - company totals only. OPEN: the most overdue first, then by due date; ALL: newest month first.
   Stage 7 (2026-11-29): a month's line adds up all its approved runs - the regular run and any final settlements;
-  `payslipsReleased` once every one of them has its payslips released.
+  `payslipsReleased` once every one of them has its payslips released. `scheme`: also `INCOME_TAX` (salary TDS) and
+  `INCOME_TAX_FEES` (the consultants' TDS) since 2026-12-07.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST.
 
 ### `payroll.deposits.month`
@@ -5914,8 +5923,9 @@ left out, not taken in yet), `FILED_NOT_PAID` (a return / challan filed and not 
 - **Input:** `{ companyId, payMonth: the first day of the month }`; strict.
 - **Returns:** `{ company, payMonth, runs: [{ id, payslipsReleased }], lines: [{ ...as a list item, roles: { <statutory role>:
   { amount, base, people } }, noNumber (PF / ESIC: people with no UAN / ESIC number not marked left out), deposits: [{ id,
-  scheme, stateCode, payMonth, reference, filedOn, contributions, otherCharges, paidOn, paymentReference, paidAt, note,
-  createdAt, updatedAt, takesIn, recordedBy, paidBy }] }], canRecord, seesAmounts }` - totals per statutory role (company
+  scheme, stateCode, payMonth, reference, bankCode (an income-tax challan's bank code, else null), filedOn, contributions,
+  otherCharges, paidOn, paymentReference, paidAt, note, createdAt, updatedAt, takesIn, recordedBy, paidBy }] }], canRecord,
+  seesAmounts }` - totals per statutory role (company
   figures); `seesAmounts`: Salary View over the whole company too.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; CONFLICT an approved run of the month from before the classification snapshots.
 
@@ -5949,27 +5959,33 @@ left out, not taken in yet), `FILED_NOT_PAID` (a return / challan filed and not 
 - **Scope:** Edit over the company in full (not seen: NOT_FOUND; View only: FORBIDDEN); an approved run of the month.
 - **Input:** `{ companyId, payMonth, scheme, stateCode: 2 letters (professional tax, LWF) | null (PF, ESIC), reference: 1-100,
   filedOn: a day (not in the future), contributions: >= 0 (2 decimals), otherCharges: >= 0 (default 0) - together above 0,
-  paid?: { paidOn (not in the future, not before filedOn), paymentReference: 1-100 }, note? (max 500), takeIn?: 1-1000 ids of
-  people left out (PF / ESIC only) }`; strict.
+  paid?: { paidOn (not in the future, not before filedOn), paymentReference: 1-100 }, challan?: { bankCode: 3-12 letters
+  / digits, paidOn } (an income-tax challan - compulsory for `INCOME_TAX` / `INCOME_TAX_FEES`, instead of `paid`), note?
+  (max 500), takeIn?: 1-1000 ids of people left out (PF / ESIC only) }`; strict.
 - **Returns:** `{ id }`.
 - **Does:** records a return / challan filed (paid at once when `paid` is given - who and when recorded). The month's run must
   have an amount of the scheme (in that State). `takeIn`: a supplementary return takes in these people left out of the same
   company's month and scheme in the same step (so the month never shows more deposited than due in between) - each still
-  left out, never the viewer. Recorded in the change history.
+  left out, never the viewer. Recorded in the change history. An income-tax challan (2026-12-07) is recorded only once
+  paid: `reference` is its serial number, `challan` its bank code and deposit day (the day it was "filed" too) - the same
+  three are never recorded twice, on either income-tax line or in another company.
 - **Errors:** UNAUTHORIZED, FORBIDDEN (also one's own mark in `takeIn`), NOT_FOUND (also a `takeIn` person not left out of
   this month's return); BAD_REQUEST no such amount in the run, nothing deposited, a day in the future, paid before filed,
-  `takeIn` for professional tax / LWF; CONFLICT someone in `takeIn` already taken in.
+  `takeIn` for professional tax / LWF, an income-tax challan without `challan` (or with `paid`), `challan` for another
+  scheme; CONFLICT someone in `takeIn` already taken in, or the same challan recorded already.
 
 ### `payroll.deposits.update`
 - **HTTP:** `POST /api/rpc/payroll/deposits/update` · **Code:** `backend/src/modules/payroll/deposits/`
 - **Access:** Statutory deposits: Edit.
 - **Scope:** as `record`, by the deposit's company.
 - **Input:** `{ id, reference, filedOn, contributions, otherCharges, note? (empty clears it), paid?: { paidOn, paymentReference }
-  (only for one already paid) }`; strict.
+  (only for one already paid), challan?: { bankCode, paidOn } (an income-tax challan - compulsory for one, never with
+  `paid`) }`; strict.
 - **Returns:** `{ id }`.
 - **Does:** corrects a typing mistake; the change history keeps the old values.
-- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; BAD_REQUEST (paid details for one not paid - mark it paid instead; days);
-  CONFLICT changed meanwhile.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; BAD_REQUEST (paid details for one not paid - mark it paid instead; days;
+  `challan` missing for an income-tax challan or given for another scheme); CONFLICT changed meanwhile, or the same
+  income-tax challan recorded already.
 
 ### `payroll.deposits.markPaid`
 - **HTTP:** `POST /api/rpc/payroll/deposits/markPaid` · **Code:** `backend/src/modules/payroll/deposits/`
@@ -5977,7 +5993,8 @@ left out, not taken in yet), `FILED_NOT_PAID` (a return / challan filed and not 
 - **Scope:** as `update`.
 - **Input:** `{ id, paidOn: a day (not in the future, not before it was filed), paymentReference: 1-100 }`; strict.
 - **Returns:** `{ id }`.
-- **Does:** a filed return / challan paid - the day, the payment's reference, who recorded it when.
+- **Does:** a filed return / challan paid - the day, the payment's reference, who recorded it when. (An income-tax
+  challan is always recorded paid: CONFLICT.)
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST; CONFLICT already paid.
 
 ### `payroll.deposits.remove`
@@ -6031,7 +6048,8 @@ left out, not taken in yet), `FILED_NOT_PAID` (a return / challan filed and not 
 - **Does:** "deposited" only when the month's deposit of the scheme is complete and they are not left out (or a later deposit
   took them in and is paid) - otherwise pending (Pay & career › Statutory deposits). Stage 7 (2026-11-29): the month's
   standing is worked out over every approved run of it (the regular run and any final settlements - a documented
-  `// data access:` read of company totals), not only one's own run.
+  `// data access:` read of company totals), not only one's own run. Since 2026-12-07 (the user's choice) also one's
+  income tax: `INCOME_TAX`, or `INCOME_TAX_FEES` for someone the run had as a consultant.
 - **Errors:** UNAUTHORIZED.
 
 ## Payroll stage 7 — arrears (2026-11-28)

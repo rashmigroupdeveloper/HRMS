@@ -1124,6 +1124,11 @@ enum StatutoryScheme {
   // per State: the State each pay-run line saved (PayrollRunLine.stateCode - the one the run charged it by)
   PROFESSIONAL_TAX
   LWF
+  // income tax deducted at source (stage 7, the tax year part 3 - approved by the user 2026-12-07): two challans a month,
+  // as the law has them - INCOME_TAX the employees' salary TDS, INCOME_TAX_FEES the consultants' (on their fees). Which
+  // one a person's tax goes to follows the employment type the run copied for them (their last stretch of the period).
+  INCOME_TAX
+  INCOME_TAX_FEES
 
   @@map("statutory_scheme")
 }
@@ -1140,6 +1145,10 @@ model StatutoryDueDate {
   effectiveFrom DateTime        @map("effective_from") @db.Date
   // 1-31 of the month after the pay month; a day past that month's end means its last day
   day           Int             @db.SmallInt
+  // a pay month (1-12) with a due day of its own, in the month after it as well - March's income tax is due later than
+  // the other months' (part 3, approved by the user 2026-12-07). Both or neither.
+  specialMonth  Int?            @map("special_month") @db.SmallInt
+  specialDay    Int?            @map("special_day") @db.SmallInt
   // the rule or notification it comes from - for the CA's check
   reference     String
   createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -1164,8 +1173,13 @@ model StatutoryDeposit {
   stateCode        String?         @map("state_code") @db.Char(2)
   // the first day of the pay month whose deductions it deposits
   payMonth         DateTime        @map("pay_month") @db.Date
-  // the return / challan's reference on the portal: PF's TRRN, ESIC's challan number, a State's GRN
+  // the return / challan's reference on the portal: PF's TRRN, ESIC's challan number, a State's GRN; an income-tax
+  // challan's serial number
   reference        String
+  // an income-tax challan's bank branch code (BSR code) - with the serial number and the day it was deposited it names
+  // the challan (the same three never twice - a unique index in the migration); empty for the other schemes. An
+  // income-tax challan is recorded only once paid (part 3, approved by the user 2026-12-07).
+  bankCode         String?         @map("bank_code")
   // the day it was filed (made on the portal)
   filedOn          DateTime        @map("filed_on") @db.Date
   // the employees' and the employer's shares it carries, to the paisa - compared with the runs

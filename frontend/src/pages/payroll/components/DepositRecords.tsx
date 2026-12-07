@@ -16,7 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Textarea } from '@/components/ui/textarea'
 import { client, orpc } from '@/lib/orpc'
 import { formatDate, formatMoney, fromDateInput, toDateInput, todayDay } from '@/lib/utils'
-import { CHARGES_NOTE, DEPOSIT_COLUMNS, DEPOSIT_WIDTHS, GAP_REASON, MONTH_LABEL, REFERENCE_HINT, schemeName } from './deposits-labels'
+import { CHARGES_NOTE, DEPOSIT_COLUMNS, DEPOSIT_WIDTHS, GAP_REASON, MONTH_LABEL, REFERENCE_HINT, TAX_CHARGES_NOTE, isTax, schemeName } from './deposits-labels'
 
 export type Month = Awaited<ReturnType<typeof client.payroll.deposits.month>>
 export type Line = Month['lines'][number]
@@ -42,11 +42,11 @@ export function DepositRecords({ line, payMonth, canRecord }: { line: Line; payM
     <section className="space-y-2 rounded-2xl bg-card p-3 shadow-card sm:p-4">
       <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-medium">Returns and challans</h2>
-        {canRecord && <Button className="min-h-9 gap-1.5 rounded-full" onClick={() => setEditing('new')}><Plus className="size-4" aria-hidden />Record a return / challan</Button>}
+        {canRecord && <Button className="min-h-9 gap-1.5 rounded-full" onClick={() => setEditing('new')}><Plus className="size-4" aria-hidden />{isTax(line.scheme) ? 'Record a challan' : 'Record a return / challan'}</Button>}
       </div>
       <FormError error={remove.error} />
       {line.deposits.length === 0 ? (
-        <EmptyState className="py-5" title="None recorded yet" hint={`Record the ${schemeName(line.scheme, line.stateCode)} return or challan once it is made on the portal, then mark it paid.`} />
+        <EmptyState className="py-5" title="None recorded yet" hint={isTax(line.scheme) ? 'Record the challan once it is paid at the bank: its bank code, serial number, the day and the amount.' : `Record the ${schemeName(line.scheme, line.stateCode)} return or challan once it is made on the portal, then mark it paid.`} />
       ) : (
         <div className="overflow-x-auto">
           <Table aria-label="Returns and challans" className="min-w-[760px] table-fixed text-[13px]">
@@ -58,7 +58,7 @@ export function DepositRecords({ line, payMonth, canRecord }: { line: Line; payM
                 <TableRow key={d.id}>
                   <TableCell className="px-2 py-1.5">
                     <p className="truncate font-medium" title={d.note ?? undefined}>{d.reference}</p>
-                    <p className="truncate text-xs text-muted-foreground">{d.takesIn ? `Takes in ${d.takesIn} left out · ` : ''}{d.recordedBy?.name ?? '—'}</p>
+                    <p className="truncate text-xs text-muted-foreground">{d.bankCode ? `Bank ${d.bankCode} · ` : ''}{d.takesIn ? `Takes in ${d.takesIn} left out · ` : ''}{d.recordedBy?.name ?? '—'}</p>
                   </TableCell>
                   <TableCell className="px-2 py-1.5 tabular-nums">{formatDate(d.filedOn)}</TableCell>
                   <TableCell className="px-2 py-1.5 tabular-nums">{inr(d.contributions)}</TableCell>
@@ -119,21 +119,28 @@ function DepositDrawer({ line, payMonth, existing, close }: { line: Line; payMon
   const [paidOn, setPaidOn] = useState(toDateInput(existing?.paidOn ?? todayDay()))
   const [paymentReference, setPaymentReference] = useState(existing?.paymentReference ?? '')
   const [note, setNote] = useState(existing?.note ?? '')
-  const [initial] = useState(() => JSON.stringify({ reference, filedOn, contributions, charges, paid, paidOn, paymentReference, note }))
+  // an income-tax challan: its bank code and the day it was deposited (it exists once paid - no "filed, not paid")
+  const tax = isTax(line.scheme)
+  const [bankCode, setBankCode] = useState(existing?.bankCode ?? '')
+  const [initial] = useState(() => JSON.stringify({ reference, filedOn, contributions, charges, paid, paidOn, paymentReference, note, bankCode }))
   const reload = useReload()
   const record = useMutation({ ...orpc.payroll.deposits.record.mutationOptions(), onSuccess: reload })
   const update = useMutation({ ...orpc.payroll.deposits.update.mutationOptions(), onSuccess: reload })
   const save = existing ? update : record
   const filed = fromDateInput(filedOn)
   const paidDay = fromDateInput(paidOn)
-  const valid =
-    reference.trim().length > 0 && !!filed && money(contributions) && money(charges) && Number(contributions) + Number(charges) > 0 && (!paid || (!!paidDay && paymentReference.trim().length > 0))
-  const dirty = JSON.stringify({ reference, filedOn, contributions, charges, paid, paidOn, paymentReference, note }) !== initial || takeIn.length > 0
+  const amounts = money(contributions) && money(charges) && Number(contributions) + Number(charges) > 0
+  const valid = tax
+    ? reference.trim().length > 0 && /^[A-Za-z0-9]{3,12}$/.test(bankCode.trim()) && !!paidDay && amounts
+    : reference.trim().length > 0 && !!filed && amounts && (!paid || (!!paidDay && paymentReference.trim().length > 0))
+  const dirty = JSON.stringify({ reference, filedOn, contributions, charges, paid, paidOn, paymentReference, note, bankCode }) !== initial || takeIn.length > 0
   const paidPart = paid ? { paid: { paidOn: paidDay!, paymentReference: paymentReference.trim() } } : {}
   const submit = () => {
     if (!valid || save.isPending) return
-    const details = { reference: reference.trim(), filedOn: filed!, contributions: Number(contributions), otherCharges: Number(charges), note: note.trim() || undefined }
-    if (existing) update.mutate({ id: existing.id, ...details, ...(existing.paidOn ? paidPart : {}) })
+    const details = { reference: reference.trim(), filedOn: tax ? paidDay! : filed!, contributions: Number(contributions), otherCharges: Number(charges), note: note.trim() || undefined }
+    const challan = { challan: { bankCode: bankCode.trim().toUpperCase(), paidOn: paidDay! } }
+    if (existing) update.mutate({ id: existing.id, ...details, ...(tax ? challan : existing.paidOn ? paidPart : {}) })
+    else if (tax) record.mutate({ companyId: line.company.id, payMonth, scheme: line.scheme, stateCode: null, ...details, ...challan })
     else record.mutate({ companyId: line.company.id, payMonth, scheme: line.scheme, stateCode: line.stateCode, ...details, ...paidPart, ...(takeIn.length && { takeIn }) })
   }
   return (
@@ -141,25 +148,45 @@ function DepositDrawer({ line, payMonth, existing, close }: { line: Line; payMon
       onClose={close}
       closed={save.isSuccess}
       dirty={dirty && !save.isSuccess}
-      title={existing ? `Correct ${existing.reference}` : `Record a ${schemeName(line.scheme, line.stateCode)} return / challan`}
-      description={`${line.company.code} · ${MONTH_LABEL(payMonth)}. The contributions are compared with what the approved run worked out, to the paisa.`}
+      title={existing ? `Correct ${existing.reference}` : tax ? `Record an ${schemeName(line.scheme, null).toLowerCase()} challan` : `Record a ${schemeName(line.scheme, line.stateCode)} return / challan`}
+      description={`${line.company.code} · ${MONTH_LABEL(payMonth)}. ${tax ? 'The tax on the challan is' : 'The contributions are'} compared with what the approved run worked out, to the paisa.`}
       footer={<><DrawerCancel /><Button disabled={!valid || save.isPending} onClick={submit}>{save.isPending ? 'Saving…' : 'Save'}</Button></>}
     >
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); submit() }}>
         <fieldset disabled={save.isPending} className="space-y-4">
+          {tax ? (
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="dr-bank">Bank code (BSR)</Label>
+                <Input id="dr-bank" className="h-9 uppercase tabular-nums" maxLength={12} value={bankCode} onChange={(e) => setBankCode(e.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="dr-reference">Challan serial no.</Label>
+                <Input id="dr-reference" className="h-9 tabular-nums" value={reference} onChange={(e) => setReference(e.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="dr-paid">Deposited on</Label>
+                <Input id="dr-paid" type="date" className="h-9" max={toDateInput(todayDay())} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} />
+              </div>
+              <p className="text-xs text-muted-foreground sm:col-span-3">As printed on the challan - the three together name it, and the same challan cannot be entered twice.</p>
+            </div>
+          ) : (
+            <>
+              <div className="space-y-1.5">
+                <Label htmlFor="dr-reference">Reference</Label>
+                <Input id="dr-reference" className="h-9" placeholder={REFERENCE_HINT[line.scheme]} value={reference} onChange={(e) => setReference(e.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="dr-filed">Filed on</Label>
+                <Input id="dr-filed" type="date" className="h-9" max={toDateInput(todayDay())} value={filedOn} onChange={(e) => setFiledOn(e.target.value)} />
+              </div>
+            </>
+          )}
           <div className="space-y-1.5">
-            <Label htmlFor="dr-reference">Reference</Label>
-            <Input id="dr-reference" className="h-9" placeholder={REFERENCE_HINT[line.scheme]} value={reference} onChange={(e) => setReference(e.target.value)} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="dr-filed">Filed on</Label>
-            <Input id="dr-filed" type="date" className="h-9" max={toDateInput(todayDay())} value={filedOn} onChange={(e) => setFiledOn(e.target.value)} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="dr-contributions">Contributions (₹)</Label>
+            <Label htmlFor="dr-contributions">{tax ? 'Tax deposited (₹)' : 'Contributions (₹)'}</Label>
             <Input id="dr-contributions" className="h-9 tabular-nums" inputMode="decimal" value={contributions} onChange={(e) => setContributions(e.target.value)} />
             <p className="text-xs text-muted-foreground">
-              The employees’ and the employer’s shares it carries. Due {inr(line.due)}{line.leftOut.count ? ` (${inr(line.due - line.leftOut.amount)} without the people left out)` : ''}.
+              {tax ? 'The tax deducted that this challan deposits.' : 'The employees’ and the employer’s shares it carries.'} Due {inr(line.due)}{line.leftOut.count ? ` (${inr(line.due - line.leftOut.amount)} without the people left out)` : ''}.
               {!existing && toDeposit > 0 && <> Still to deposit: <button type="button" className="underline underline-offset-4" onClick={() => setContributions(String(toDeposit))}>{inr(toDeposit)}</button>.</>}
             </p>
           </div>
@@ -185,9 +212,9 @@ function DepositDrawer({ line, payMonth, existing, close }: { line: Line; payMon
           <div className="space-y-1.5">
             <Label htmlFor="dr-charges">Other charges (₹)</Label>
             <Input id="dr-charges" className="h-9 tabular-nums" inputMode="decimal" value={charges} onChange={(e) => setCharges(e.target.value)} />
-            <p className="text-xs text-muted-foreground">{CHARGES_NOTE}</p>
+            <p className="text-xs text-muted-foreground">{tax ? TAX_CHARGES_NOTE : CHARGES_NOTE}</p>
           </div>
-          {(!existing || existing.paidOn) && (
+          {!tax && (!existing || existing.paidOn) && (
             <div className="space-y-3 rounded-xl bg-surface-2/40 p-3">
               {!existing && (
                 <label className="flex items-center gap-2 text-sm">
@@ -210,7 +237,7 @@ function DepositDrawer({ line, payMonth, existing, close }: { line: Line; payMon
           )}
           <div className="space-y-1.5">
             <Label htmlFor="dr-note">Note (optional)</Label>
-            <Textarea id="dr-note" rows={2} placeholder="e.g. Supplementary return for the joiners" value={note} onChange={(e) => setNote(e.target.value)} />
+            <Textarea id="dr-note" rows={2} placeholder={tax ? 'e.g. Paid with two days’ interest' : 'e.g. Supplementary return for the joiners'} value={note} onChange={(e) => setNote(e.target.value)} />
           </div>
         </fieldset>
         <FormError error={save.error} />

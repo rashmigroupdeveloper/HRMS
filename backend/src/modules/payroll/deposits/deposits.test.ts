@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { dueOn } from '../statutory/statutory.service.js'
-import { standingOf } from './deposits.service.js'
+import { schemeOf, standingOf } from './deposits.service.js'
 
 // Payroll stage 6 slice 3: where a scheme's month stands, and when it is due - pure rules, made-up figures
 
@@ -27,6 +27,24 @@ describe('standingOf', () => {
     expect(standingOf({ ...base, deposited: 800, leftOut }, d('2030-04-20'))).toMatchObject({ state: 'PEOPLE_LEFT_OUT', difference: 0, daysOverdue: 5 })
     // no due date set: never overdue
     expect(standingOf({ ...base, dueOn: null }, d('2031-01-01'))).toMatchObject({ state: 'NOT_DEPOSITED', daysOverdue: 0 })
+  })
+})
+
+describe('income tax (stage 7, the tax year part 3)', () => {
+  it("a consultant's tax goes to the fees challan, everyone else's to the salary challan; the other amounts to their scheme", () => {
+    expect(schemeOf('INCOME_TAX', false)).toBe('INCOME_TAX')
+    expect(schemeOf('INCOME_TAX', true)).toBe('INCOME_TAX_FEES')
+    expect([schemeOf('PF_EMPLOYEE', false), schemeOf('EPS', true), schemeOf('ESIC_EMPLOYER', false), schemeOf('PROFESSIONAL_TAX', false), schemeOf('LWF_EMPLOYEE', true)]).toEqual(['PF', 'PF', 'ESIC', 'PROFESSIONAL_TAX', 'LWF'])
+  })
+  it('a pay month with a due day of its own: March later than the other months', () => {
+    const rows = [{ scheme: 'INCOME_TAX' as const, stateCode: null, effectiveFrom: d('2030-01-01'), day: 7, specialMonth: 3, specialDay: 30 }]
+    expect(dueOn(rows, 'INCOME_TAX', null, d('2030-02-01'))).toEqual(d('2030-03-07'))
+    expect(dueOn(rows, 'INCOME_TAX', null, d('2030-03-01'))).toEqual(d('2030-04-30'))
+    expect(dueOn(rows, 'INCOME_TAX', null, d('2030-04-01'))).toEqual(d('2030-05-07'))
+    // the consultants' challan has its own row - none here
+    expect(dueOn(rows, 'INCOME_TAX_FEES', null, d('2030-03-01'))).toBeNull()
+    // a special day past the next month's end means its last day (January's on the "31st" of February)
+    expect(dueOn([{ ...rows[0]!, specialMonth: 1, specialDay: 31 }], 'INCOME_TAX', null, d('2030-01-01'))).toEqual(d('2030-02-28'))
   })
 })
 

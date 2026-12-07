@@ -23,7 +23,7 @@ one at a time, each planned with the user before it is built (the old HRMS is in
    salary copy, inputs) built 2026-11-26; stages 3 (the days and the earnings), 4 (deductions and net pay) and 5
    (approval and finalising) built 2026-11-27; stage 6 slice 1 (salary register, payslips) built 2026-11-27, slice 2
    (salary payments) and slice 3 (statutory deposits) 2026-11-28; stage 7 started with arrears 2026-11-28 and the simple
-   final settlement (with run kinds) 2026-11-29, loans and advances 2026-12-02, the tax year part 1 (regime per tax year, declarations, the old regime) 2026-12-04 and part 2 (proofs, HR's review) 2026-12-07 - next the tax year parts 3-4 (TDS challans, the quarterly and yearly sheets), the cut-over; the bank file, SAP entry and PF /
+   final settlement (with run kinds) 2026-11-29, loans and advances 2026-12-02, the tax year part 1 (regime per tax year, declarations, the old regime) 2026-12-04 , part 2 (proofs, HR's review) and part 3 (TDS challans on Statutory deposits) 2026-12-07 - next the tax year part 4 (the quarterly and yearly sheets), the cut-over; the bank file, SAP entry and PF /
    ESIC upload files wait for finance's sample files**
 5. **Probation / confirmation** - intern -> probation, probation -> confirmed, with or without a salary hike
 6. **Promotion and increments** - a promotion with a hike, or a hike alone (salary revisions) - **done through job
@@ -1009,8 +1009,8 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
   - [ ] **Due dates**: nobody has entered them yet (PF and ESIC the 15th, WB professional tax the 21st, LWF per State - to
     enter from the rules and check with the CA). They count from the pay month (November's pay, 26 Oct-25 Nov: due in
     December) - **the CA to confirm** for the 26th-25th cycle, as wages are paid in the following month.
-  - [ ] Income tax (TDS) challans, linked to the quarterly statement (stage 7) - salary TDS and consultants' TDS go under
-    different sections (the CA).
+  - Income tax (TDS) challans: built 2026-12-07 (stage 7, the tax year part 3 - below), salary TDS and consultants'
+    TDS as two lines; linking them to the quarterly statement is part 4.
   - [ ] Interest, damages and late fees worked out (they are typed as other charges today); the "cost of late compliance"
     report; a screenshot when a portal is down on the last day.
   - [ ] The PF ECR / ESIC upload files and loading the portal's results (who went in) - when finance gives a file the
@@ -1308,8 +1308,21 @@ may still correct the regime and declaration of the tax year just ended (employe
     the period counts accepted amounts only.
   - [ ] No e-mail yet when the proof period opens, a line is not accepted, or the period is about to end; no Excel of the
     review; the landlord's PAN is not checked against the proof.
-- [ ] **Part 3 - TDS challans** with the monthly match (Statutory deposits has no income-tax scheme yet); **part 4** -
-  the quarterly statement and yearly certificate data sheets (form numbers of the 2025 Act to verify - research 02a).
+- **Part 3 - TDS challans, built 2026-12-07** (the user approved the schemes `INCOME_TAX` / `INCOME_TAX_FEES`,
+  `StatutoryDeposit.bankCode`, `StatutoryDueDate.specialMonth / specialDay`). Decided by the user: two lines a month -
+  salary TDS and the consultants' TDS on fees; employees see their own income tax among their statutory deposits; a TDS
+  challan is recorded only once paid, the same challan never twice. Chosen while building - to confirm:
+  - [ ] Whose tax is "fees": the people the run had as CONSULTANT in their last stretch of the pay period (the run's own
+    copy); a settlement without days in its period has no stretch and counts as salary.
+  - [ ] A challan belongs to the pay month the salary is for, due on a day of the month after it - as the other schemes
+    (the CA: by law TDS follows the day of payment; the 26th-25th cycle paid early next month may shift a month).
+  - [ ] The bank code is 3-12 letters / digits and the serial number free text - their exact forms are the CA's to give
+    (the old HRMS used 7 and 5 digits); the payment reference kept is "<bank code>-<serial number>".
+  - [ ] One challan deposits one pay month of one line; a challan covering several months is entered once per month
+    only by splitting it - not possible with the same serial number (to solve if finance pays that way).
+- [ ] **Part 4** - the quarterly statement and yearly certificate data sheets (form numbers of the 2025 Act to verify -
+  research 02a): the per-person TDS list with PAN, the challans of each quarter, interest and late fee apart from the
+  tax (today one "other charges" amount), surcharge and cess apart.
 - [ ] **The figures and heads themselves**: the CA / HR enter the old regime's standard deduction, rebate and slabs
   (senior slabs with their age), the house-rent percentages, the landlord-PAN limit and every claim head with its limit
   from the law - until then the old regime cannot be chosen, rent cannot be declared and there is no head to declare

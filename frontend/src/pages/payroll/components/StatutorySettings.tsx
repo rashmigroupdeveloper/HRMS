@@ -652,7 +652,7 @@ export function DueDatesTab({ data, pending, canChange }: { data: Settings | und
       </div>
       <FormError error={remove.error} />
       {pending ? <StatutoryTableSkeleton columns={DUE_COLUMNS} widths={DUE_WIDTHS} rows={4} /> : !rows.length ? (
-        <EmptyState className="py-6" title="No due dates yet" hint="Add PF and ESIC, and professional tax and LWF for each State - each from its rule." />
+        <EmptyState className="py-6" title="No due dates yet" hint="Add PF, ESIC and the two income-tax challans, and professional tax and LWF for each State - each from its rule." />
       ) : (
         <div className="overflow-x-auto">
           <Table aria-label="Due dates" className="min-w-[720px] table-fixed text-[13px]">
@@ -663,7 +663,7 @@ export function DueDatesTab({ data, pending, canChange }: { data: Settings | und
                   <TableCell className={`${cell} font-medium`}>{SCHEME[r.scheme]}</TableCell>
                   <TableCell className={cell}>{r.stateCode ?? <span className="text-muted-foreground">Group</span>}</TableCell>
                   <TableCell className={`${cell} tabular-nums`}>{formatDate(r.effectiveFrom)}</TableCell>
-                  <TableCell className={cell}>{dueText(r.day)}</TableCell>
+                  <TableCell className={cell}>{dueText(r.day)}{r.specialMonth && r.specialDay ? <span className="block text-xs text-muted-foreground">{MONTHS[r.specialMonth - 1]}’s pay: the {ordinalDay(r.specialDay)}</span> : null}</TableCell>
                   <TableCell className={`${cell} break-words text-xs`}>{r.reference}</TableCell>
                   <TableCell className={cell}><Actions canChange={canChange} what={`${SCHEME[r.scheme]}${r.stateCode ? ` ${r.stateCode}` : ''} due date`} edit={() => setEditing(r)} remove={() => setRemoving(r)} /></TableCell>
                 </TableRow>
@@ -693,15 +693,20 @@ function DueDateDrawer({ existing, close }: { existing?: DueDate; close: () => v
   const [from, setFrom] = useState(toDateInput(existing?.effectiveFrom))
   const [day, setDay] = useState(existing ? String(existing.day) : '')
   const [reference, setReference] = useState(existing?.reference ?? '')
-  const [initial] = useState(() => JSON.stringify({ scheme, state, from, day, reference }))
+  // a pay month with a due day of its own (March's income tax)
+  const [specialMonth, setSpecialMonth] = useState(existing?.specialMonth ? String(existing.specialMonth) : '')
+  const [specialDay, setSpecialDay] = useState(existing?.specialDay ? String(existing.specialDay) : '')
+  const [initial] = useState(() => JSON.stringify({ scheme, state, from, day, reference, specialMonth, specialDay }))
   const reload = useReload()
   const save = useMutation({ ...orpc.payroll.statutory.saveDueDate.mutationOptions(), onSuccess: reload })
   const perState = byState(scheme)
-  const valid = (!perState || /^[A-Za-z]{2}$/.test(state.trim())) && !!fromDateInput(from) && /^\d{1,2}$/.test(day) && Number(day) >= 1 && Number(day) <= 31 && reference.trim().length >= 3
-  const dirty = JSON.stringify({ scheme, state, from, day, reference }) !== initial
+  const dayOk = (text: string) => /^\d{1,2}$/.test(text) && Number(text) >= 1 && Number(text) <= 31
+  const specialOk = (!specialMonth && !specialDay.trim()) || (!!specialMonth && dayOk(specialDay.trim()))
+  const valid = (!perState || /^[A-Za-z]{2}$/.test(state.trim())) && !!fromDateInput(from) && dayOk(day) && reference.trim().length >= 3 && specialOk
+  const dirty = JSON.stringify({ scheme, state, from, day, reference, specialMonth, specialDay }) !== initial
   const submit = () => {
     if (!valid || save.isPending) return
-    save.mutate({ ...(existing && { id: existing.id }), scheme, stateCode: perState ? state.trim().toUpperCase() : null, effectiveFrom: fromDateInput(from)!, day: Number(day), reference: reference.trim() })
+    save.mutate({ ...(existing && { id: existing.id }), scheme, stateCode: perState ? state.trim().toUpperCase() : null, effectiveFrom: fromDateInput(from)!, day: Number(day), specialMonth: specialMonth ? Number(specialMonth) : null, specialDay: specialMonth ? Number(specialDay) : null, reference: reference.trim() })
   }
   return (
     <FormDrawer
@@ -728,6 +733,17 @@ function DueDateDrawer({ existing, close }: { existing?: DueDate; close: () => v
             <Field id="dd-from" label="From"><Input id="dd-from" type="date" className="h-9" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
             <Field id="dd-day" label="Day of the next month" hint={/^\d{1,2}$/.test(day) && Number(day) >= 1 && Number(day) <= 31 ? dueText(Number(day)) : 'e.g. 15'}>
               <Input id="dd-day" className="h-9 tabular-nums" inputMode="numeric" maxLength={2} value={day} onChange={(e) => setDay(e.target.value)} />
+            </Field>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Field id="dd-special-month" label="A pay month with its own day" hint="e.g. March’s income tax, due later than the other months">
+              <NativeSelect id="dd-special-month" className="w-full [&_select]:h-9" value={specialMonth} onChange={(e) => setSpecialMonth(e.target.value)}>
+                <NativeSelectOption value="">None</NativeSelectOption>
+                {MONTHS.map((m, i) => <NativeSelectOption key={m} value={String(i + 1)}>{m}</NativeSelectOption>)}
+              </NativeSelect>
+            </Field>
+            <Field id="dd-special-day" label="Its day of the next month" hint={specialMonth && dayOk(specialDay.trim()) ? dueText(Number(specialDay)) : ' '}>
+              <Input id="dd-special-day" className="h-9 tabular-nums" inputMode="numeric" maxLength={2} disabled={!specialMonth} value={specialDay} onChange={(e) => setSpecialDay(e.target.value)} />
             </Field>
           </div>
           <Field id="dd-reference" label="Rule" hint="The rule or notification it comes from, e.g. the scheme's paragraph"><Input id="dd-reference" className="h-9" value={reference} onChange={(e) => setReference(e.target.value)} /></Field>

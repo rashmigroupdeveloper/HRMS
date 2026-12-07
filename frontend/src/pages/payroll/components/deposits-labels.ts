@@ -5,9 +5,11 @@ import type { Tone } from '@/components/Pill'
 // DEPOSIT_STATES, DepositGapReason) - change both together.
 export const DEPOSITS_TITLE = 'Statutory deposits'
 export const DEPOSITS_NOTE =
-  'What each approved pay run must deposit to PF, ESIC, professional tax and LWF - worked out from the run - and the returns and challans recorded against it. Income tax (TDS) challans come later.'
+  'What each approved pay run must deposit to PF, ESIC, professional tax, LWF and income tax (TDS: the employees’ salary challan and the consultants’ apart) - worked out from the run - and the returns and challans recorded against it.'
 
-export const SCHEME = { PF: 'PF', ESIC: 'ESIC', PROFESSIONAL_TAX: 'Professional tax', LWF: 'LWF' } as const
+export const SCHEME = { PF: 'PF', ESIC: 'ESIC', PROFESSIONAL_TAX: 'Professional tax', LWF: 'LWF', INCOME_TAX: 'Income tax (salary)', INCOME_TAX_FEES: 'Income tax (consultants)' } as const
+// income tax (stage 7, the tax year part 3): a challan exists once paid - bank code, serial number, deposit day
+export const isTax = (scheme: keyof typeof SCHEME) => scheme === 'INCOME_TAX' || scheme === 'INCOME_TAX_FEES'
 export type Scheme = keyof typeof SCHEME
 export const SCHEMES = Object.keys(SCHEME) as Scheme[]
 // what a return / challan's reference is called for each scheme
@@ -16,7 +18,10 @@ export const REFERENCE_HINT: Record<Scheme, string> = {
   ESIC: 'The challan number',
   PROFESSIONAL_TAX: 'The challan / GRN number',
   LWF: 'The challan / GRN number',
+  INCOME_TAX: 'The challan serial number',
+  INCOME_TAX_FEES: 'The challan serial number',
 }
+export const TAX_CHARGES_NOTE = 'Interest or a late fee paid on the same challan - the company’s own cost, never the employee’s.'
 
 export type DepositStateKey = 'NOT_DEPOSITED' | 'FILED_NOT_PAID' | 'SHORT' | 'MORE_THAN_DUE' | 'PEOPLE_LEFT_OUT' | 'DEPOSITED'
 export const DEPOSIT_STATE: Record<DepositStateKey, readonly [string, Tone]> = {
@@ -65,6 +70,7 @@ export const ROLE_LABEL = {
   PROFESSIONAL_TAX: 'Professional tax',
   LWF_EMPLOYEE: 'Employees’ share',
   LWF_EMPLOYER: 'Employer’s share',
+  INCOME_TAX: 'Tax deducted',
 } as const
 export type Role = keyof typeof ROLE_LABEL
 export const ROLES_OF: Record<Scheme, Role[]> = {
@@ -72,6 +78,8 @@ export const ROLES_OF: Record<Scheme, Role[]> = {
   ESIC: ['ESIC_EMPLOYEE', 'ESIC_EMPLOYER'],
   PROFESSIONAL_TAX: ['PROFESSIONAL_TAX'],
   LWF: ['LWF_EMPLOYEE', 'LWF_EMPLOYER'],
+  INCOME_TAX: ['INCOME_TAX'],
+  INCOME_TAX_FEES: ['INCOME_TAX'],
 }
 
 export const schemeName = (scheme: Scheme, stateCode: string | null) => `${SCHEME[scheme]}${stateCode ? ` · ${stateCode}` : ''}`

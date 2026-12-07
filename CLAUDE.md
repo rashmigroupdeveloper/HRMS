@@ -408,7 +408,7 @@ frontend/src/
   amounts (the people list, the figures sheet) only with `SALARY` View over the whole company as well; nobody marks their own
   PF or ESIC; employees see their own months in self-service (Pay & career › Statutory deposits) once the payslips are
   released - "deposited" only when the month's deposit is complete and they are not left out, otherwise pending with why.
-  Income tax (TDS) challans come with stage 7.
+  Income tax (TDS) challans came with stage 7 (the tax year part 3, below).
   **Stage 7, arrears (built 2026-11-28, `payroll/arrears/`, the run's Arrears tab):** decided by the user - when an approved
   month changes later, "Work out pay" of the next draft run pays the difference as arrear lines
   (`PayrollRunLine.arrearsOfRunId / arrearsWas / arrearsNow`, marked with their month - "Basic - arrears Oct 2026"); the
@@ -506,7 +506,18 @@ frontend/src/
   whole company, never one's own), not the approval service. **Until the period's last day a declared amount counts as
   typed; after it only what HR accepted counts** - in "Work out pay" and on the tax sheet (`countedOf`). A line changed
   after its review, or given another proof by the employee, is reviewed again. A proof is opened by its owner or with
-  Payroll View over the owner's whole company. Next in stage 7: the tax year parts 3-4, the cut-over.
+  Payroll View over the owner's whole company.
+  **Stage 7, the tax year, part 3 - TDS challans (built 2026-12-07, `payroll/deposits/`):** decided by the user - income
+  tax is on Statutory deposits like the other schemes (the same area, whole-company scope, due dates and reminders),
+  as **two lines a month**: `INCOME_TAX`, the employees' salary TDS, and `INCOME_TAX_FEES`, the consultants' TDS on fees
+  (another challan and another quarterly statement) - split by the employment type the run copied for each person
+  (`schemeOf`; never from today's records). **A TDS challan is recorded only once paid**: its bank code
+  (`StatutoryDeposit.bankCode`), serial number (`reference`) and deposit day - the same three never twice (a unique
+  index); no "filed, not paid", nobody "left out". A due date may give one pay month a day of its own
+  (`StatutoryDueDate.specialMonth / specialDay` - March's income tax), entered by HR, never in code. Employees see their
+  own income tax among their statutory deposits once the payslips are released. The bank code's exact form and which
+  month a challan belongs to (the salary month, as for the other schemes) are for the CA to confirm (BACKLOG).
+  Next in stage 7: the tax year part 4 (the quarterly and yearly data sheets), the cut-over.
   **Decided for stage 2 (the user, 2026-11-26):** monthly inputs are entered and changed only by someone with Payroll
   Edit covering the whole company - a plant-level HR person sends their figures to them; salary amounts inside a run
   (the salary copy and its lines) are shown only to a viewer who also has `SALARY` View covering the whole company

@@ -8,6 +8,8 @@ import { changeHistoryService } from '#modules/change-history'
 import { payrollService } from '#modules/payroll'
 import { today } from '#shared/utils/dates'
 import * as calculationService from '../src/modules/payroll/calculation/calculation.service.js'
+import * as depositsService from '../src/modules/payroll/deposits/deposits.service.js'
+import * as inputsService from '../src/modules/payroll/inputs/inputs.service.js'
 import { taxYearOf } from '../src/modules/payroll/deductions/deductions.service.js'
 import * as peopleService from '../src/modules/payroll/people/people.service.js'
 import { daysIn } from '../src/modules/payroll/people/people.service.js'
@@ -44,6 +46,8 @@ describe('Payroll stage 7: the tax year - regime, declarations, the old regime',
   let investments: number, payrollOnly: number
   // the pay run of June 2115
   let p: number, q: number, june: number
+  // a consultant in the same run: their TDS is typed, and deposited with another challan (part 3)
+  let consultant: number
 
   const payroll = (companyId: number, level: 'READ' | 'WRITE' = 'WRITE', employeeId = 0) =>
     userWith({ id: employeeId, employeeCode: 'PAYTEST' }, [{ access: { PAYROLL: level, SALARY: 'READ' }, rows: [row(companyId, null, null, level)] }])
@@ -93,7 +97,7 @@ describe('Payroll stage 7: the tax year - regime, declarations, the old regime',
 
     // --- the pay run of June 2115: Basic 30,000 (PF wage, the "salary" of the rent rule) + HRA 20,000 ---
     await madeUpSettings(2115, 'ZW', { taxRatePercent: 10 })
-    await roleComponents()
+    const roles = await roleComponents()
     // made-up old-regime slabs: nothing up to 2 lakh, 10% above
     await prisma.incomeTaxSlab.deleteMany({ where: { regime: 'OLD', taxYearFrom: y2115 } })
     await prisma.incomeTaxSlab.createMany({
@@ -134,7 +138,13 @@ describe('Payroll stage 7: the tax year - regime, declarations, the old regime',
     await prisma.taxRegimeChoice.create({ data: { employeeId: p, taxYearFrom: y2115, regime: 'OLD', ...by } })
     await prisma.taxClaim.create({ data: { employeeId: p, taxYearFrom: y2115, headId: investments2115, description: 'Made-up premium', amount: 60000, ...by } })
     await prisma.taxRentClaim.create({ data: { employeeId: p, taxYearFrom: y2115, headId: rent2115, fromMonth: y2115, toMonth: day(2116, 3), monthlyRent: 20000, inListedCity: true, ...landlord, ...by } })
+    consultant = await make()
+    await prisma.employeeStatutory.delete({ where: { employeeId: consultant } })
+    await prisma.employeeJobRecord.updateMany({ where: { employeeId: consultant }, data: { employmentType: 'CONSULTANT' } })
+    await prisma.employee.update({ where: { id: consultant }, data: { employmentType: 'CONSULTANT' } })
     june = (await payrollService.createRun(payroll(a), { companyId: a, payMonth: day(2115, 6), expectedAttendanceFrom: setup.attendanceFrom, expectedAttendanceTo: setup.attendanceTo })).id
+    const consultantInRun = await prisma.payrollRunEmployee.findFirstOrThrow({ where: { payrollRunId: june, employeeId: consultant }, select: { id: true } })
+    await inputsService.createInput(payroll(a), { runId: june, personId: consultantInRun.id, salaryComponentId: roles.get('INCOME_TAX')!, amount: 2500, note: 'Made-up TDS on fees' })
   })
   afterEach(() => vi.restoreAllMocks())
   afterAll(() => prisma.$disconnect())
@@ -442,5 +452,52 @@ describe('Payroll stage 7: the tax year - regime, declarations, the old regime',
     // Payroll without Salary View never gets the sheet; another company's Payroll nothing at all
     expect(await taxDeclarationsService.get(payrollAlone(a), { employeeCode: await codeOf(p), taxYearFrom: y2115 })).toMatchObject({ sheets: null, sheetHidden: true })
     await expect(taxDeclarationsService.get(payroll(b), { employeeCode: await codeOf(p), taxYearFrom: y2115 })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+  })
+
+  it("TDS on Statutory deposits: the salary challan and the consultants' apart, recorded once paid with the bank code, each challan once", async () => {
+    // (June 2115 is approved and its payslips released by the test above)
+    const deposits = (companyId: number, level: 'READ' | 'WRITE' = 'WRITE') => userWith({ id: 0, employeeCode: 'DEPTEST' }, [{ access: { STATUTORY_DEPOSITS: level }, rows: [row(companyId, null, null, level)] }])
+    const month = { companyId: a, payMonth: day(2115, 6) }
+    // when it is due - one row for the group, kept for later runs of this test: the 7th of the next month, March's on the 30th
+    for (const scheme of ['INCOME_TAX', 'INCOME_TAX_FEES'] as const) {
+      const row = { scheme, stateCode: null, effectiveFrom: day(2115, 1), day: 7, specialMonth: 3, specialDay: 30, reference: 'made up for tests' }
+      if (!(await prisma.statutoryDueDate.findFirst({ where: { scheme, effectiveFrom: row.effectiveFrom }, select: { id: true } }))) await statutoryService.saveDueDate(admin, row)
+    }
+    await expect(statutoryService.saveDueDate(admin, { scheme: 'INCOME_TAX', stateCode: null, effectiveFrom: day(2116, 1), day: 7, specialMonth: 3, reference: 'made up' })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+
+    const line = async (scheme: 'INCOME_TAX' | 'INCOME_TAX_FEES', viewer = deposits(a)) => (await depositsService.getMonth(viewer, month)).lines.find((l) => l.scheme === scheme)
+    // the employees' TDS (1,227 + 5,200) and the consultant's typed 2,500, each on its own line - due on 7 July
+    expect(await line('INCOME_TAX')).toMatchObject({ due: 6427, people: 2, stateCode: null, state: 'NOT_DEPOSITED', dueOn: day(2115, 7, 7), leftOut: { count: 0 } })
+    expect(await line('INCOME_TAX_FEES')).toMatchObject({ due: 2500, people: 1, state: 'NOT_DEPOSITED', dueOn: day(2115, 7, 7) })
+    await expect(depositsService.getMonth(deposits(b), month)).rejects.toMatchObject({ code: 'NOT_FOUND' })
+
+    // a challan: only once paid, with its bank code - never for another scheme, never by another company's people
+    const tag = Math.random().toString(36).slice(2, 7).toUpperCase()
+    const paidOn = addDays(today(), -1)
+    const challan = { ...month, scheme: 'INCOME_TAX' as const, stateCode: null, reference: `S${tag}`, filedOn: paidOn, contributions: 6427, otherCharges: 0, challan: { bankCode: `B${tag}`, paidOn } }
+    await expect(depositsService.record(deposits(b), challan)).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    await expect(depositsService.record(deposits(a, 'READ'), challan)).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    const { challan: _none, ...noBank } = challan
+    await expect(depositsService.record(deposits(a), noBank)).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    await expect(depositsService.record(deposits(a), { ...challan, paid: { paidOn, paymentReference: 'X' } })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    await expect(depositsService.record(deposits(a), { ...challan, scheme: 'PF' })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    const { id } = await depositsService.record(deposits(a), { ...challan, contributions: 6000 })
+    expect(await line('INCOME_TAX')).toMatchObject({ state: 'SHORT', deposited: 6000, difference: 427, deposits: [{ reference: `S${tag}`, bankCode: `B${tag}`, paidOn, filedOn: paidOn }] })
+    // the same challan (bank code, serial number, day) is never entered twice - on either line
+    await expect(depositsService.record(deposits(a), { ...challan, contributions: 427 })).rejects.toMatchObject({ code: 'CONFLICT' })
+    await expect(depositsService.record(deposits(a), { ...challan, scheme: 'INCOME_TAX_FEES', contributions: 2500 })).rejects.toMatchObject({ code: 'CONFLICT' })
+    // corrected with its bank code and day; it is never "marked paid" - it always is
+    await expect(depositsService.update(deposits(a), { id, reference: `S${tag}`, filedOn: paidOn, contributions: 6427, otherCharges: 150 })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    await depositsService.update(deposits(a), { id, reference: `S${tag}`, filedOn: paidOn, contributions: 6427, otherCharges: 150, challan: { bankCode: `B${tag}`, paidOn } })
+    await expect(depositsService.markPaid(deposits(a), { id, paidOn, paymentReference: 'X' })).rejects.toMatchObject({ code: 'CONFLICT' })
+    expect(await line('INCOME_TAX')).toMatchObject({ state: 'DEPOSITED', deposited: 6427, otherCharges: 150, difference: 0 })
+    expect(await line('INCOME_TAX_FEES')).toMatchObject({ state: 'NOT_DEPOSITED', deposited: 0 })
+
+    // each person sees their own month: the employee's tax deposited, the consultant's - on the other challan - pending
+    const own = async (employeeId: number) => (await depositsService.listMine(self(employeeId))).find((m) => m.payMonth.getTime() === month.payMonth.getTime())?.schemes.filter((x) => x.scheme.startsWith('INCOME_TAX'))
+    expect(await own(p)).toMatchObject([{ scheme: 'INCOME_TAX', amount: 1227, deposited: true, depositedOn: paidOn }])
+    expect(await own(consultant)).toMatchObject([{ scheme: 'INCOME_TAX_FEES', amount: 2500, deposited: false, dueOn: day(2115, 7, 7) }])
+    await depositsService.record(deposits(a), { ...challan, scheme: 'INCOME_TAX_FEES', reference: `F${tag}`, contributions: 2500 })
+    expect(await own(consultant)).toMatchObject([{ scheme: 'INCOME_TAX_FEES', deposited: true }])
   })
 })

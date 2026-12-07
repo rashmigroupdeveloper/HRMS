@@ -181,15 +181,17 @@ export function lwfOn<T extends { stateCode: string; effectiveFrom: Date }>(rows
 
 // The due date of a scheme's deposit for a pay month (the first day of the month): the day of the following month in the
 // row in force on the pay month's first day (professional tax and LWF: the State's row) - a day past that month's end is
-// its last day. Null when no row is in force ("no due date set" - never guessed).
-export function dueOn<T extends { scheme: StatutoryScheme; stateCode: string | null; effectiveFrom: Date; day: number }>(rows: T[], scheme: StatutoryScheme, stateCode: string | null, payMonth: Date): Date | null {
+// its last day. A pay month the row gives a day of its own (March's income tax) takes that day. Null when no row is in
+// force ("no due date set" - never guessed).
+export function dueOn<T extends { scheme: StatutoryScheme; stateCode: string | null; effectiveFrom: Date; day: number; specialMonth?: number | null; specialDay?: number | null }>(rows: T[], scheme: StatutoryScheme, stateCode: string | null, payMonth: Date): Date | null {
   let found: T | undefined
   for (const r of rows) if (r.scheme === scheme && r.stateCode === stateCode && r.effectiveFrom <= payMonth && (!found || r.effectiveFrom > found.effectiveFrom)) found = r
   if (!found) return null
   const year = payMonth.getUTCFullYear()
   const month = payMonth.getUTCMonth() + 1
   const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
-  return new Date(Date.UTC(year, month, Math.min(found.day, lastDay)))
+  const day = found.specialMonth === month && found.specialDay ? found.specialDay : found.day
+  return new Date(Date.UTC(year, month, Math.min(day, lastDay)))
 }
 
 // Every due date, for the deposits (system read: a list shared by every company)
@@ -289,8 +291,11 @@ export async function deleteLwf(viewer: CurrentUser, { id }: { id: number }) {
   return statutoryRepository.deleteLwf(id)
 }
 
-export async function saveDueDate(viewer: CurrentUser, { id, ...data }: z.infer<typeof saveDueDateInput>) {
+export async function saveDueDate(viewer: CurrentUser, { id, ...input }: z.infer<typeof saveDueDateInput>) {
   assertCanChange(viewer)
+  // (no special pay month given = none)
+  const data = { ...input, specialMonth: input.specialMonth ?? null, specialDay: input.specialDay ?? null }
+  if ((data.specialMonth === null) !== (data.specialDay === null)) throw bad('Give both the special pay month and its due day, or neither')
   // (the same scheme and State twice from one day: CONFLICT, mapped centrally)
   return prisma.$transaction((tx) => (id ? statutoryRepository.updateDueDate(id, data, viewer.employeeId, tx) : statutoryRepository.createDueDate(data, viewer.employeeId, tx)))
 }

@@ -9,7 +9,7 @@ import { GAP_REASON, SCHEME } from '@/pages/payroll/components/deposits-labels'
 
 // the section's heading and note - the skeleton draws the list only (they stay real while it loads)
 const DEPOSITS_TITLE = 'Statutory deposits'
-const DEPOSITS_NOTE = 'Whether what was deducted from your pay reached PF, ESIC, professional tax and LWF - each month once its payslip is released.'
+const DEPOSITS_NOTE = 'Whether what was deducted from your pay reached PF, ESIC, professional tax, LWF and income tax - each month once its payslip is released.'
 const MONTH = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 
 // "Statutory deposits" of Pay & career in self-service (payroll stage 6 slice 3): one's own deductions of each approved
@@ -29,7 +29,7 @@ export function MyDepositsView() {
       {query.isPending ? (
         <DepositStatusSkeleton label="Loading your deposits" />
       ) : items.length === 0 ? (
-        !query.error && <EmptyState className="py-6" title="Nothing yet" hint="A month shows here once its payslip is released and something was deducted for PF, ESIC, professional tax or LWF." />
+        !query.error && <EmptyState className="py-6" title="Nothing yet" hint="A month shows here once its payslip is released and something was deducted for PF, ESIC, professional tax, LWF or income tax." />
       ) : (
         <ul className="divide-y">
           {items.map((m) => (

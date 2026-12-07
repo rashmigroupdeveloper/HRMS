@@ -14,7 +14,7 @@ import { fromPaise, toPaise } from '#shared/utils/money'
 import * as peopleService from '../people/people.service.js'
 import * as statutoryService from '../statutory/statutory.service.js'
 import * as depositsRepository from './deposits.repository.js'
-import { byState, type DepositState, type LeaveOutInput, type ListInput, type MarkPaidInput, type MonthInput, type PeopleInput, type PersonScheme, type RecordInput, type RemoveGapsInput, type TakeInInput, type UpdateInput } from './deposits.schema.js'
+import { byState, isTax, type DepositState, type LeaveOutInput, type ListInput, type MarkPaidInput, type MonthInput, type PeopleInput, type PersonScheme, type RecordInput, type RemoveGapsInput, type TakeInInput, type UpdateInput } from './deposits.schema.js'
 
 // Payroll stage 6 slice 3 (approved by the user 2026-11-28): statutory deposits. What each FINALISED run deducted from its
 // people and owes on top for PF (EPF, EPS, EDLI), ESIC, professional tax and LWF must reach the scheme - per company,
@@ -27,7 +27,11 @@ import { byState, type DepositState, type LeaveOutInput, type ListInput, type Ma
 // takes them in (the Code on Wages s.18(5): the employee is not responsible for a deduction not deposited). Due dates are
 // dated rows on Statutory settings; a daily e-mail reminds the people who record deposits until the challan is paid. Access: the "Statutory deposits"
 // area over the whole company - company totals; each person's amounts also need Salary View over it (the user, 2026-11-28);
-// nobody marks themselves. Employees see their own months once the payslips are released. Income tax comes in stage 7.
+// nobody marks themselves. Employees see their own months once the payslips are released.
+// Income tax (stage 7, the tax year part 3 - the user, 2026-12-07): two more lines a month - INCOME_TAX, the employees'
+// salary TDS, and INCOME_TAX_FEES, the consultants' TDS on fees (another challan and another quarterly statement) - split
+// by the employment type the run copied for each person. A TDS challan is recorded only once paid, with its bank code,
+// serial number and deposit day (the same three never twice); nobody is "left out" of it.
 
 const DAY = 86_400_000
 const companySlice = (companyId: number) => ({ companyId, plantId: null, departmentId: null })
@@ -35,19 +39,25 @@ const MONTH = new Intl.DateTimeFormat('en-GB', { month: 'short', year: 'numeric'
 const sum = (amounts: number[]) => fromPaise(amounts.reduce((total, a) => total + toPaise(a), 0))
 const daysBetween = (from: Date, to: Date) => Math.round((to.getTime() - from.getTime()) / DAY)
 
-export const SCHEMES: StatutoryScheme[] = ['PF', 'ESIC', 'PROFESSIONAL_TAX', 'LWF']
+export const SCHEMES: StatutoryScheme[] = ['PF', 'ESIC', 'PROFESSIONAL_TAX', 'LWF', 'INCOME_TAX', 'INCOME_TAX_FEES']
+// the schemes whose people are listed on the figures sheet (the income-tax list comes with the quarterly statement)
+const FIGURE_SCHEMES = SCHEMES.slice(0, 4)
 // The statutory roles each scheme's deposit carries - the employee's share first
 export const ROLES: Record<StatutoryScheme, StatutoryRole[]> = {
   PF: ['PF_EMPLOYEE', 'PF_EMPLOYER', 'EPS', 'EDLI'],
   ESIC: ['ESIC_EMPLOYEE', 'ESIC_EMPLOYER'],
   PROFESSIONAL_TAX: ['PROFESSIONAL_TAX'],
   LWF: ['LWF_EMPLOYEE', 'LWF_EMPLOYER'],
+  // (one role, two challans: whose tax it is decides - `schemeOf`)
+  INCOME_TAX: ['INCOME_TAX'],
+  INCOME_TAX_FEES: ['INCOME_TAX'],
 }
-const EMPLOYEE_SHARE: Record<StatutoryScheme, StatutoryRole> = { PF: 'PF_EMPLOYEE', ESIC: 'ESIC_EMPLOYEE', PROFESSIONAL_TAX: 'PROFESSIONAL_TAX', LWF: 'LWF_EMPLOYEE' }
-const ALL_ROLES = SCHEMES.flatMap((s) => ROLES[s])
+const EMPLOYEE_SHARE: Record<StatutoryScheme, StatutoryRole> = { PF: 'PF_EMPLOYEE', ESIC: 'ESIC_EMPLOYEE', PROFESSIONAL_TAX: 'PROFESSIONAL_TAX', LWF: 'LWF_EMPLOYEE', INCOME_TAX: 'INCOME_TAX', INCOME_TAX_FEES: 'INCOME_TAX' }
+const ALL_ROLES = [...new Set(SCHEMES.flatMap((s) => ROLES[s]))]
 const PERSON_ROLES = [...ROLES.PF, ...ROLES.ESIC]
-const schemeOf = (role: StatutoryRole) => SCHEMES.find((s) => ROLES[s].includes(role))
-const SCHEME_NAME: Record<StatutoryScheme, string> = { PF: 'PF', ESIC: 'ESIC', PROFESSIONAL_TAX: 'Professional tax', LWF: 'LWF' }
+// The scheme a statutory amount is deposited to; income tax: the consultants' (`fees`) goes to its own challan
+export const schemeOf = (role: StatutoryRole, fees: boolean): StatutoryScheme | undefined => (role === 'INCOME_TAX' ? (fees ? 'INCOME_TAX_FEES' : 'INCOME_TAX') : FIGURE_SCHEMES.find((s) => ROLES[s].includes(role)))
+const SCHEME_NAME: Record<StatutoryScheme, string> = { PF: 'PF', ESIC: 'ESIC', PROFESSIONAL_TAX: 'Professional tax', LWF: 'LWF', INCOME_TAX: 'Income tax (salary)', INCOME_TAX_FEES: "Income tax (consultants' fees)" }
 const STATE_TEXT: Record<DepositState, string> = {
   NOT_DEPOSITED: 'not deposited',
   FILED_NOT_PAID: 'filed, not paid',
@@ -112,7 +122,7 @@ async function linesOf(runs: Run[], deposits: Deposit[], now: Date) {
     return line
   }
   for (const s of sums) {
-    const scheme = schemeOf(s.role)
+    const scheme = schemeOf(s.role, s.fees)
     const run = runOf.get(s.runId)
     if (!scheme || !run) continue
     const line = lineFor(run, scheme, byState(scheme) ? s.stateCode : null)
@@ -340,13 +350,20 @@ export async function record(viewer: CurrentUser, input: RecordInput) {
   assertMayRecord(viewer, input.companyId)
   const runs = await monthRunsFor(viewer, input)
   const sums = await depositsRepository.sumStatutory(runs.map((r) => r.id))
-  if (!sums.some((s) => schemeOf(s.role) === input.scheme && (!byState(input.scheme) || s.stateCode === input.stateCode))) {
+  if (!sums.some((s) => schemeOf(s.role, s.fees) === input.scheme && (!byState(input.scheme) || s.stateCode === input.stateCode))) {
     throw bad(`The month's approved run has no ${SCHEME_NAME[input.scheme]}${input.stateCode ? ` in ${input.stateCode}` : ''}`)
   }
   if (input.contributions + input.otherCharges <= 0) throw bad('Give the amount deposited')
   if (input.takeIn && input.scheme !== 'PF' && input.scheme !== 'ESIC') throw bad('Only a PF or ESIC return takes in people left out')
-  checkDays(input.filedOn, input.paid)
+  // an income-tax challan: its bank code and deposit day, never "filed, not paid"; the other schemes have no bank code
+  if (isTax(input.scheme) !== !!input.challan) throw bad(isTax(input.scheme) ? 'An income-tax challan needs its bank code and the day it was deposited' : 'Only an income-tax challan has a bank code')
+  if (input.challan && input.paid) throw bad('An income-tax challan is recorded once paid, with its bank code')
+  // an income-tax challan exists once it is paid: its deposit day is the day it was made too
+  const paid = input.challan ? { paidOn: input.challan.paidOn, paymentReference: `${input.challan.bankCode}-${input.reference}` } : input.paid
+  const filedOn = input.challan ? input.challan.paidOn : input.filedOn
+  checkDays(filedOn, paid)
   const takeIn = [...new Set(input.takeIn ?? [])]
+  if (input.challan && (await depositsRepository.challanExists({ bankCode: input.challan.bankCode, reference: input.reference, paidOn: input.challan.paidOn }, null))) throw challanTwice()
   return prisma.$transaction(async (tx) => {
     const created = await depositsRepository.createDeposit(
       {
@@ -355,14 +372,15 @@ export async function record(viewer: CurrentUser, input: RecordInput) {
         stateCode: input.stateCode,
         payMonth: input.payMonth,
         reference: input.reference,
-        filedOn: input.filedOn,
+        bankCode: input.challan?.bankCode ?? null,
+        filedOn,
         contributions: input.contributions,
         otherCharges: input.otherCharges,
         note: input.note || null,
-        paidOn: input.paid?.paidOn ?? null,
-        paymentReference: input.paid?.paymentReference ?? null,
-        paidAt: input.paid ? new Date() : null,
-        paidById: input.paid ? viewer.employeeId : null,
+        paidOn: paid?.paidOn ?? null,
+        paymentReference: paid?.paymentReference ?? null,
+        paidAt: paid ? new Date() : null,
+        paidById: paid ? viewer.employeeId : null,
       },
       viewer.employeeId,
       tx,
@@ -387,22 +405,30 @@ async function depositFor(viewer: CurrentUser, id: number) {
   return deposit
 }
 
+// (the database's unique index is the guard when two people enter it at the same moment)
+const challanTwice = () => new ORPCError('CONFLICT', { message: 'This challan - the same bank code, serial number and day - is already recorded' })
 const changedRefused = () => new ORPCError('CONFLICT', { message: 'This return or challan changed a moment ago - reload the page' })
 
 // Corrects a recorded return / challan (a typing mistake); the day and reference it was paid with only when it is paid
 export async function update(viewer: CurrentUser, input: UpdateInput) {
   assertAccess(viewer.access, 'STATUTORY_DEPOSITS', 'WRITE')
   const deposit = await depositFor(viewer, input.id)
-  if (input.paid && !deposit.paidOn) throw bad('It is not paid yet - mark it paid instead')
-  checkDays(input.filedOn, input.paid ?? (deposit.paidOn ? { paidOn: deposit.paidOn } : undefined))
+  // an income-tax challan keeps its bank code and deposit day (corrected together); the other schemes have none
+  if (isTax(deposit.scheme) !== !!input.challan) throw bad(isTax(deposit.scheme) ? 'An income-tax challan needs its bank code and the day it was deposited' : 'Only an income-tax challan has a bank code')
+  const paid = input.challan ? { paidOn: input.challan.paidOn, paymentReference: `${input.challan.bankCode}-${input.reference}` } : input.paid
+  const filedOn = input.challan ? input.challan.paidOn : input.filedOn
+  if (input.challan && (await depositsRepository.challanExists({ bankCode: input.challan.bankCode, reference: input.reference, paidOn: input.challan.paidOn }, deposit.id))) throw challanTwice()
+  if (paid && !deposit.paidOn) throw bad('It is not paid yet - mark it paid instead')
+  checkDays(filedOn, paid ?? (deposit.paidOn ? { paidOn: deposit.paidOn } : undefined))
   if (input.contributions + input.otherCharges <= 0) throw bad('Give the amount deposited')
   const data = {
     reference: input.reference,
-    filedOn: input.filedOn,
+    filedOn,
     contributions: input.contributions,
     otherCharges: input.otherCharges,
     note: input.note || null,
-    ...(input.paid && { paidOn: input.paid.paidOn, paymentReference: input.paid.paymentReference, paidAt: new Date(), paidById: viewer.employeeId }),
+    ...(input.challan && { bankCode: input.challan.bankCode }),
+    ...(paid && { paidOn: paid.paidOn, paymentReference: paid.paymentReference, paidAt: new Date(), paidById: viewer.employeeId }),
   }
   if (!(await depositsRepository.updateDepositIf(deposit.id, !!deposit.paidOn, data, viewer.employeeId))) throw changedRefused()
   return { id: deposit.id }
@@ -523,7 +549,7 @@ export async function figures(viewer: CurrentUser, input: MonthInput) {
   const runIds = runs.map((r) => r.id)
   const [lines, ...perScheme] = await Promise.all([
     linesOf(runs, await depositsRepository.listDeposits(wholeCompanyScopeOf(viewer, 'STATUTORY_DEPOSITS'), input), today()),
-    ...SCHEMES.map((s) => depositsRepository.listSchemePeople(runIds, ROLES[s], s)),
+    ...FIGURE_SCHEMES.map((s) => depositsRepository.listSchemePeople(runIds, ROLES[s], s)),
   ])
   const everyone = perScheme.flat()
   const [numbers, halves, person] = await Promise.all([
@@ -632,6 +658,8 @@ export async function listMine(viewer: CurrentUser) {
     company: { code: r.run.company.code, name: r.run.company.name },
     employeeCode: r.employeeCode,
     schemes: SCHEMES.flatMap((scheme) => {
+      // (one's income tax is on one of the two challans: the consultants' or the employees')
+      if (isTax(scheme) && scheme !== schemeOf('INCOME_TAX', r.consultant)) return []
       const own = r.lines.filter((l) => l.role === EMPLOYEE_SHARE[scheme])
       const amount = own.length ? sum(own.map((l) => l.amount)) : undefined
       if (!amount) return []
@@ -694,7 +722,7 @@ export async function remindDue(only?: { companyIds: number[] }, now: Date = tod
       text: [
         `Dear ${person.name},`,
         '',
-        'These PF, ESIC, professional tax and LWF deposits of approved pay runs are due or overdue:',
+        'These PF, ESIC, professional tax, LWF and income-tax deposits of approved pay runs are due or overdue:',
         '',
         ...lines,
         '',

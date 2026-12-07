@@ -89,11 +89,11 @@ export function deleteLwf(id: number, db: DbClient = prisma) {
 export function listDueDates(db: DbClient = prisma) {
   return db.statutoryDueDate.findMany({
     orderBy: [{ scheme: 'asc' }, { stateCode: 'asc' }, { effectiveFrom: 'desc' }],
-    select: { id: true, scheme: true, stateCode: true, effectiveFrom: true, day: true, reference: true, ...audit },
+    select: { id: true, scheme: true, stateCode: true, effectiveFrom: true, day: true, specialMonth: true, specialDay: true, reference: true, ...audit },
   })
 }
 
-type DueDateData = { scheme: StatutoryScheme; stateCode: string | null; effectiveFrom: Date; day: number; reference: string }
+type DueDateData = { scheme: StatutoryScheme; stateCode: string | null; effectiveFrom: Date; day: number; specialMonth: number | null; specialDay: number | null; reference: string }
 
 export function createDueDate(data: DueDateData, actorId: ActorId, db: DbClient = prisma) {
   return db.statutoryDueDate.create({ data: { ...data, ...createdBy(actorId) }, select: { id: true } })

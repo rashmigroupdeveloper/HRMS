@@ -72,8 +72,19 @@ export const deleteClaimHeadInput = z.object({ id }).strict()
 // When a statutory deposit is due (stage 6 slice 3, approved 2026-11-28): the day of the month after the pay month, from a
 // date; professional tax and LWF per State, PF and ESIC without one
 export const saveDueDateInput = z
-  .object({ id: id.optional(), scheme: z.enum(StatutoryScheme), stateCode: stateCode.nullable(), effectiveFrom: day, day: z.number().int().min(1).max(31), reference })
+  .object({
+    id: id.optional(),
+    scheme: z.enum(StatutoryScheme),
+    stateCode: stateCode.nullable(),
+    effectiveFrom: day,
+    day: z.number().int().min(1).max(31),
+    // a pay month with a due day of its own (March's income tax - stage 7, the tax year part 3): both or neither
+    specialMonth: month.nullable().optional(),
+    specialDay: z.number().int().min(1).max(31).nullable().optional(),
+    reference,
+  })
   .strict()
+  .refine((d) => (d.specialMonth == null) === (d.specialDay == null), { message: 'Give both the special pay month and its due day, or neither', path: ['specialDay'] })
   .refine((d) => (d.scheme === 'PROFESSIONAL_TAX' || d.scheme === 'LWF') === (d.stateCode !== null), {
     message: 'Professional tax and LWF go by State (give it); PF and ESIC have one due date for the group (no State)',
     path: ['stateCode'],

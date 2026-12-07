@@ -46,13 +46,19 @@ export async function listUnverifiedRuns(runIds: number[], db: DbClient = prisma
 // data access: runs the service found with whole-company Statutory deposits scope (or the reminder job's own read)
 export async function sumStatutory(runIds: number[], db: DbClient = prisma) {
   if (!runIds.length) return []
-  const rows = await db.$queryRaw<{ runId: number; role: StatutoryRole; stateCode: string | null; people: number; amount: string; base: string | null }[]>`
+  // `fees` (stage 7, the tax year part 3): the person is a consultant by the run's own copy - the employment type of
+  // their last stretch of the period, as "Work out pay" took it - so their income tax is TDS on fees, not on salary
+  const rows = await db.$queryRaw<{ runId: number; role: StatutoryRole; stateCode: string | null; fees: boolean; people: number; amount: string; base: string | null }[]>`
     SELECT e.payroll_run_id AS "runId", l.statutory_role::text AS "role", l.state_code AS "stateCode",
+           COALESCE(seg.employment_type::text = 'CONSULTANT', false) AS "fees",
            COUNT(DISTINCT e.id)::int AS "people", SUM(l.amount)::text AS "amount", SUM(l.base)::text AS "base"
     FROM payroll_run_lines l
     JOIN payroll_run_employees e ON e.id = l.payroll_run_employee_id
+    LEFT JOIN LATERAL (
+      SELECT s.employment_type FROM payroll_run_salary_segments s WHERE s.payroll_run_employee_id = e.id ORDER BY s.to_date DESC LIMIT 1
+    ) seg ON true
     WHERE e.payroll_run_id = ANY(${runIds}::int[]) AND l.statutory_role IS NOT NULL AND l.amount <> 0
-    GROUP BY e.payroll_run_id, l.statutory_role, l.state_code`
+    GROUP BY e.payroll_run_id, l.statutory_role, l.state_code, COALESCE(seg.employment_type::text = 'CONSULTANT', false)`
   return rows.map((r) => ({ ...r, amount: Number(r.amount), base: r.base === null ? null : Number(r.base) }))
 }
 
@@ -105,6 +111,7 @@ const depositSelect = {
   stateCode: true,
   payMonth: true,
   reference: true,
+  bankCode: true,
   filedOn: true,
   contributions: true,
   otherCharges: true,
@@ -151,12 +158,20 @@ export async function findDeposit(id: number, scope: DataScope, db: DbClient = p
   return row ? asNumbers(row) : null
 }
 
+// Whether this income-tax challan (bank code, serial number, deposit day) is recorded already - other than `exceptId`
+// data access: every company on purpose - a challan is one payment at one bank and must not be entered twice anywhere
+export async function challanExists(challan: { bankCode: string; reference: string; paidOn: Date }, exceptId: number | null, db: DbClient = prisma) {
+  return !!(await db.statutoryDeposit.findFirst({ where: { ...challan, ...(exceptId !== null && { id: { not: exceptId } }) }, select: { id: true } }))
+}
+
 export type NewDeposit = {
   companyId: number
   scheme: StatutoryScheme
   stateCode: string | null
   payMonth: Date
   reference: string
+  // an income-tax challan's bank code (the other schemes: null)
+  bankCode: string | null
   filedOn: Date
   contributions: number
   otherCharges: number
@@ -283,10 +298,13 @@ export async function listOwn(employeeId: number, roles: StatutoryRole[], db: Db
       run: { select: { id: true, payMonth: true, company: { select: { id: true, code: true, name: true } } } },
       lines: { where: { statutoryRole: { in: roles } }, select: { amount: true, statutoryRole: true, stateCode: true } },
       depositGaps: { select: gapSelect },
+      // (a consultant's income tax is TDS on fees - by the employment type of the run's last stretch for them)
+      segments: { orderBy: { toDate: 'desc' }, take: 1, select: { employmentType: true } },
     },
   })
-  return rows.map(({ lines, ...row }) => ({
+  return rows.map(({ lines, segments, ...row }) => ({
     ...row,
+    consultant: segments[0]?.employmentType === 'CONSULTANT',
     lines: lines.map((l) => ({ role: l.statutoryRole!, amount: l.amount.toNumber() })),
     stateCode: lines.find((l) => l.stateCode)?.stateCode ?? null,
   }))

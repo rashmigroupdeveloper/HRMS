@@ -14,7 +14,7 @@ import { cn, downloadFile, formatDate, formatMoney } from '@/lib/utils'
 import { standingDetail } from './components/deposit-standing'
 import { DepositPeople, PEOPLE_PAGE_SIZE } from './components/DepositPeople'
 import { DepositRecords, type Line } from './components/DepositRecords'
-import { DEPOSIT_STATE, MONTH_LABEL, MONTH_TILE_LABELS, ROLE_LABEL, ROLES_OF, SCHEME, days, schemeName, type Scheme } from './components/deposits-labels'
+import { DEPOSIT_STATE, MONTH_LABEL, MONTH_TILE_LABELS, ROLE_LABEL, ROLES_OF, SCHEME, days, isTax, schemeName, type Scheme } from './components/deposits-labels'
 
 const inr = (amount: number) => formatMoney(amount, 'INR')
 const keyOf = (l: { scheme: string; stateCode: string | null }) => (l.stateCode ? `${l.scheme}-${l.stateCode}` : l.scheme)
@@ -68,7 +68,7 @@ export function DepositMonthPage() {
             {figuresError && <p role="alert" className="text-xs text-negative-ink">{figuresError}</p>}
           </header>
           {m.lines.length === 0 ? (
-            <p className="text-sm text-muted-foreground">The approved run deducted nothing for PF, ESIC, professional tax or LWF.</p>
+            <p className="text-sm text-muted-foreground">The approved run deducted nothing for PF, ESIC, professional tax, LWF or income tax.</p>
           ) : (
             <>
               <Tabs value={line ? keyOf(line) : ''} onValueChange={(value) => setSearch(String(value) === 'PF' ? {} : { scheme: String(value) }, { replace: true })}>
@@ -123,7 +123,8 @@ function LineView({ line, payMonth, canRecord }: { line: Line; payMonth: Date; c
       </dl>
       <DepositRecords line={line} payMonth={payMonth} canRecord={canRecord} />
       {(line.scheme === 'PF' || line.scheme === 'ESIC') && <DepositPeople line={line} payMonth={payMonth} />}
-      {line.scheme !== 'PF' && line.scheme !== 'ESIC' && <p className="text-xs text-muted-foreground">{SCHEME[line.scheme]} is deposited for {line.stateCode} as one amount - nobody is followed person by person.</p>}
+      {isTax(line.scheme) && <p className="text-xs text-muted-foreground">{line.scheme === 'INCOME_TAX' ? 'The tax deducted from the employees’ salaries' : 'The tax deducted from the consultants’ fees - its own challan'}, deposited as one amount. The list person by person comes with the quarterly statement.</p>}
+      {line.scheme !== 'PF' && line.scheme !== 'ESIC' && !isTax(line.scheme) && <p className="text-xs text-muted-foreground">{SCHEME[line.scheme]} is deposited for {line.stateCode} as one amount - nobody is followed person by person.</p>}
     </>
   )
 }

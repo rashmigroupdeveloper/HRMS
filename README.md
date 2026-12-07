@@ -559,8 +559,16 @@ Payroll › Income tax set the **proof period** of the tax year (with the regime
 no longer change their declaration: on Pay & career › Income tax they attach a proof (PDF, JPG or PNG) to each line. HR
 opens a person on Payroll › Income tax and **Review**s each line - accepted, accepted in part (with the amount and the
 reason) or not accepted - and can attach a paper proof or correct a line. Until the period's last day what was declared
-still counts; after it only what HR accepted counts in the monthly tax. TDS challans and the quarterly / yearly sheets
-are the next parts.
+still counts; after it only what HR accepted counts in the monthly tax.
+
+**Stage 7, the tax year, part 3 - TDS challans (2026-12-07):** apply `payroll_stage7_tds_challans` with
+`npm run db:migrate`. On Payroll › Statutory settings › **Due dates** add a row for "Income tax (salary)" and one for
+"Income tax (consultants)" - the day of the next month, and the pay month with its own day (March) - from the rule, with
+the CA's check. Each approved month then shows both lines on **Statutory deposits**: what the runs deducted, compared to
+the paisa with the challans recorded. Record a challan once it is paid at the bank - bank code, serial number, the day
+and the amount (interest or a late fee as other charges); the same challan cannot be entered twice. Employees see their
+own income tax under Pay & career › Statutory deposits once the payslips are released. The quarterly and yearly sheets
+are the next part.
 
 **Stage 7, month-over-month variance (2026-11-30):** worked-out regular runs add a **Variance** tab comparing the run
 against the latest (or chosen) finalised earlier regular run of the same company (`payroll.variance.get / export`),

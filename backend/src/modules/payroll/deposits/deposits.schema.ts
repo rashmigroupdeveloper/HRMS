@@ -50,6 +50,12 @@ export const peopleInput = z
   .strict()
 
 const paid = z.object({ paidOn: day, paymentReference: reference }).strict()
+// Income tax (stage 7, the tax year part 3): the two challans of a month - salary TDS and the consultants' TDS on fees
+export const TAX_SCHEMES = ['INCOME_TAX', 'INCOME_TAX_FEES'] as const
+export const isTax = (scheme: StatutoryScheme) => scheme === 'INCOME_TAX' || scheme === 'INCOME_TAX_FEES'
+// An income-tax challan: the bank branch's code on it (BSR code) and the day it was deposited - with the serial number
+// (the `reference`) they name the challan. The code's exact form is the CA's to confirm: letters and digits here.
+const challan = z.object({ bankCode: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{3,12}$/, 'The bank code printed on the challan (letters and digits)'), paidOn: day }).strict()
 
 // A return / challan filed (and maybe paid at once): professional tax and LWF of one State, PF and ESIC without one. `takeIn`:
 // people left out of an earlier PF / ESIC return of the month this one takes in (a supplementary return) - in the same step,
@@ -65,16 +71,21 @@ export const recordInput = z
     contributions: money,
     otherCharges: money.default(0),
     paid: paid.optional(),
+    // an income-tax challan (recorded only once paid): instead of `paid`
+    challan: challan.optional(),
     note: note.optional(),
     takeIn: z.array(id).min(1).max(1000).optional(),
   })
   .strict()
+  .refine((d) => isTax(d.scheme) === (d.challan !== undefined), { message: 'An income-tax challan needs its bank code and the day it was deposited - the other schemes have none', path: ['challan'] })
+  .refine((d) => !isTax(d.scheme) || (d.paid === undefined && d.takeIn === undefined), { message: 'An income-tax challan is recorded once paid, with its bank code', path: ['paid'] })
   .refine((d) => byState(d.scheme) === (d.stateCode !== null), { message: 'Professional tax and LWF are deposited per State (give it); PF and ESIC without one', path: ['stateCode'] })
 
 // Corrections of a recorded return / challan; `paid` only for one already paid (its day and reference)
 export const updateInput = z
-  .object({ id, reference, filedOn: day, contributions: money, otherCharges: money, note: note.optional(), paid: paid.optional() })
+  .object({ id, reference, filedOn: day, contributions: money, otherCharges: money, note: note.optional(), paid: paid.optional(), challan: challan.optional() })
   .strict()
+  .refine((d) => !(d.paid && d.challan), { message: 'Give the payment or the income-tax challan, not both', path: ['challan'] })
 
 export const markPaidInput = z.object({ id, paidOn: day, paymentReference: reference }).strict()
 
