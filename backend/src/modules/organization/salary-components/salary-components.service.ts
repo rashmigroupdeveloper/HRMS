@@ -26,25 +26,26 @@ export function listSalaryComponentsFor(viewer: CurrentUser, includeInactive = f
 // annual fixed CTC / 12 to the paisa (2026-11-24: 5,84,000 -> 48,666.67 a month; compared in whole paise). Throws
 // BAD_REQUEST. An empty breakup is allowed (no lines given).
 export async function checkBreakup(lines: { salaryComponentId: number; monthlyAmount: number }[], annualCtc: number) {
-  if (lines.length === 0) return
-  const components = new Map((await listSalaryComponents()).map((c) => [c.id, c]))
-  if (lines.some((line) => !components.has(line.salaryComponentId))) {
-    throw new ORPCError('BAD_REQUEST', { message: 'The salary breakup uses a salary component that is not active' })
-  }
-  if (lines.some((line) => components.get(line.salaryComponentId)!.kind === 'DEDUCTION')) {
-    throw new ORPCError('BAD_REQUEST', { message: 'A deduction is not part of a salary breakup - payroll takes it out of the monthly pay' })
-  }
+  const problem = breakupProblem(lines, annualCtc, new Map((await listSalaryComponents()).map((c) => [c.id, c])))
+  if (problem) throw new ORPCError('BAD_REQUEST', { message: problem })
+}
+
+// ... the same rules without the database - what is wrong with the breakup, or null - for a caller that checks many
+// breakups at once (the opening salaries import, 2026-12-08). `components`: the ACTIVE components by id.
+export function breakupProblem(
+  lines: { salaryComponentId: number; monthlyAmount: number }[],
+  annualCtc: number,
+  components: Map<number, { name: string; kind: SalaryComponentKind; enteredMonthly: boolean }>,
+): string | null {
+  if (lines.length === 0) return null
+  if (lines.some((line) => !components.has(line.salaryComponentId))) return 'The salary breakup uses a salary component that is not active'
+  if (lines.some((line) => components.get(line.salaryComponentId)!.kind === 'DEDUCTION')) return 'A deduction is not part of a salary breakup - payroll takes it out of the monthly pay'
   const monthly = lines.map((line) => components.get(line.salaryComponentId)!).find((c) => c.enteredMonthly)
-  if (monthly) {
-    throw new ORPCError('BAD_REQUEST', { message: `${monthly.name} is entered each month in payroll - it is not part of a salary breakup` })
-  }
+  if (monthly) return `${monthly.name} is entered each month in payroll - it is not part of a salary breakup`
   const total = lines.reduce((sum, line) => sum + toPaise(line.monthlyAmount), 0)
   const expected = toPaise(monthlyOf(annualCtc))
-  if (total !== expected) {
-    throw new ORPCError('BAD_REQUEST', {
-      message: `The salary breakup adds up to ${fromPaise(total).toFixed(2)} a month, but the annual CTC ${annualCtc} / 12 is ${fromPaise(expected).toFixed(2)}`,
-    })
-  }
+  if (total !== expected) return `The salary breakup adds up to ${fromPaise(total).toFixed(2)} a month, but the annual CTC ${annualCtc} / 12 is ${fromPaise(expected).toFixed(2)}`
+  return null
 }
 
 // An employer contribution is never typed in payroll - it is worked out from the wages (payroll stage 2)

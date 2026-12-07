@@ -34,7 +34,7 @@ one at a time, each planned with the user before it is built (the old HRMS is in
    salary copy, inputs) built 2026-11-26; stages 3 (the days and the earnings), 4 (deductions and net pay) and 5
    (approval and finalising) built 2026-11-27; stage 6 slice 1 (salary register, payslips) built 2026-11-27, slice 2
    (salary payments) and slice 3 (statutory deposits) 2026-11-28; stage 7 started with arrears 2026-11-28 and the simple
-   final settlement (with run kinds) 2026-11-29, loans and advances 2026-12-02, the tax year part 1 (regime per tax year, declarations, the old regime) 2026-12-04 , part 2 (proofs, HR's review) and part 3 (TDS challans on Statutory deposits) 2026-12-07, part 4 (the quarterly and yearly sheets as plain Excel) 2026-12-08 - next the cut-over; the bank file, SAP entry and PF /
+   final settlement (with run kinds) 2026-11-29, loans and advances 2026-12-02, the tax year part 1 (regime per tax year, declarations, the old regime) 2026-12-04 , part 2 (proofs, HR's review) and part 3 (TDS challans on Statutory deposits) 2026-12-07, part 4 (the quarterly and yearly sheets as plain Excel) 2026-12-08; the cut-over started 2026-12-08 with the opening salaries import - next the register comparison; the bank file, SAP entry and PF /
    ESIC upload files wait for finance's sample files**
 5. **Probation / confirmation** - intern -> probation, probation -> confirmed, with or without a salary hike
 6. **Promotion and increments** - a promotion with a hike, or a hike alone (salary revisions) - **done through job
@@ -1130,8 +1130,48 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
   (part 2) and the challans (part 3) are built. (New-regime monthly TDS and opening figures: stage 4, built 2026-11-27; the regime per tax year, employee
   declarations and the old regime worked out: stage 7, the tax year part 1, built 2026-12-04 - below.)
 - [ ] Annual bonus true-up, bulk annual-increment simulation/application and retroactive arrears scheduling.
-- [ ] Parallel-run migration: vendor/Protiviti register parsing/import, component-level variance comparison,
-  cutover acceptance and historical YTD opening data.
+- [ ] **The cut-over (stage 7, started 2026-12-08).** Decided by the user: opening salaries are loaded once from
+  HR's sheet with no approval per person; a practice (parallel) month stays a draft and is never approved.
+  - **Opening salaries: built 2026-12-08** (`employees/opening-salaries/`, three APIs, no schema change). Chosen while
+    building - to confirm:
+    - [ ] While any row is to correct, nothing is saved (the employee import's way); rows that cannot be loaded for a
+      reason outside the sheet (not found, no access, a leaver, already has a salary) are left out, listed, and do not
+      block.
+    - [ ] An employee number matches with its leading zeros apart when exactly one employee has those letters and that
+      number AND the name in the sheet agrees with the name on record (the same words, a middle name or initials left
+      out, or the first and last words) - otherwise the row is to correct and HR writes the full code. Checked against
+      HR's sheet 2026-12-08: no number matches as written, more than half match this way, none ambiguously; most of
+      those agree by name and some dozens do not. The rest of the sheet's numbers are not in the system at all: leavers,
+      or the sheet is older than the employee master.
+    - [ ] The sheet's own total (monthly total or annual fixed CTC) is compulsory and each row must equal it - to the
+      paisa for the monthly total; the annual figure either as 12 x the monthly amounts or as the whole-rupee CTC.
+    - [ ] Amounts are never rounded: a cell with more than 2 decimals is to correct in the sheet (a handful of rows of
+      HR's sheet have formula results like that).
+    - [ ] A salary counts from the day HR types, or the day of joining when later; INR only - people of an
+      overseas-payroll company are left out; a leaver is left out.
+    - [ ] A second upload replaces an opening salary an earlier upload loaded (a draft pay run's copy does not stop
+      it; a run sent for approval or approved does). Anyone with a salary from an offer or a job change is never touched.
+    - [ ] The uploaded file is not kept - each salary is in the change history. The full row list is an Excel
+      download with no amounts.
+    - [ ] **To approve (schema):** a value of its own in `SalaryReason` for an opening salary (today `OTHER` with no
+      job change request and no approval tells it apart, and the salary history shows "Other").
+  - [ ] **Before any practice month, HR / the CA must fill in** (checked on the dev database 2026-12-08: almost
+    nobody has a salary, a work location, PF / ESIC details, a PAN or a salary bank account yet, and no statutory rate,
+    tax slab or due date is entered): the work location of everyone (the State for professional tax and
+    LWF), PF / ESIC details, PANs and bank accounts (the employee import has the columns), every dated rate and slab
+    on Statutory settings, and six salary components HR's sheet has and the system has not (Telephone Reimbursement,
+    Personal Development, City Compensatory, Internet, Telephone and Other allowance). The salary sheet on this machine
+    may be old (a sibling workbook carries a 2022 export stamp): HR to confirm which sheet is current.
+  - [ ] **The register comparison (next).** Upload the old system's monthly salary register (one row per employee:
+    paid days, each earning, gross, each deduction, net - the old HRMS read the vendor's "Report 4" export), say what
+    each column is as for the opening salaries, and compare it with the DRAFT run's own lines per person and component;
+    every difference listed and explained by HR; nothing hard-coded from the old project (its column names, its
+    2-rupee tolerance, its cause labels). New tables are proposed to the user first. Who makes the register today, and
+    which month, are for the user / HR to say - the month is whichever has the register, the punches and the salaries.
+  - [ ] **Opening figures in bulk:** the tax so far (`TaxOpeningBalance` exists - typed one by one today), loans running
+    elsewhere (`loans.bringOver` one by one), payments and statutory deposits made by the old system for the months
+    before (the notes under salary payments, statutory deposits and arrears in this file).
+  - [ ] Cut-over acceptance: who signs the comparison off, and the first real month.
 **Payroll build order approved 2026-11-26:** (1) draft foundation above; (2) employee population, effective salary
 snapshots and monthly inputs; (3) locked attendance, payable days/LOP and gross earnings; (4) statutory/other deductions,
 net and rounding; (5) review/approval/reconciliation/finalization; (6) registers/payslips/bank/payment; (7) arrears, loans,
@@ -1581,8 +1621,10 @@ is proposed before its migration per CLAUDE.md section 2.
    Only when the first two staged adapters need persistence, propose ImportJob + ImportJobRow (actor/domain/file
    key/hash/state/times; row number/validated encrypted payload/errors/target revision), with commit/discard audit,
    revalidation and scope checks at commit, concurrency protection and file retention. Share UX; keep each adapter
-   in its owning module and one authoritative domain writer. Initial salary imports must not bypass approvals or
-   silently overwrite effective-dated salaries; define opening assignment vs revision with HR first.
+   in its owning module and one authoritative domain writer. **Opening salaries (ruled by the user 2026-12-08):** an
+   opening assignment is a one-time import with no approval per person (`employees/opening-salaries/`, built) - it
+   never overwrites an effective-dated salary made by an offer or a job change; a REVISION still goes through a job
+   change request and its approval, and a bulk revision import stays unbuilt.
 6. **Biometric ingestion — first verify IT's source contract, then propose models.** Current punches module reads
    CSV/XLSX, normalizes work-location timezones, deduplicates code+instant, preserves uploads/unmatched codes, links
    unmatched punches and reworks attendance. It does not have a device registry, durable source cursor, enrollment

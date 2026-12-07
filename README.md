@@ -579,6 +579,15 @@ worked out again today, the claims, and (with Statutory deposits access too) the
 Both need Salary View over the whole company, count approved runs only, and are plain sheets for preparing the returns
 - **not the official files or certificates**, which wait for the CA's sample layouts.
 
+**Stage 7, the cut-over - opening salaries (2026-12-08):** no migration. Before the first practice month everyone needs
+a salary in the system. With Salary Edit and Employees View: **Employees › Opening salaries** - choose HR's salary sheet
+as it is (one row per employee with the monthly breakup) and the day the salaries count from; say what each column is
+(employee number, employee name, a salary component, the sheet's own monthly total or annual fixed CTC, annual variable
+pay, not used) - a number the sheet writes without its leading zeros is accepted only when the name agrees too; **Check the sheet** lists every row that is left out (and why) or to correct; **Save** loads all the rest
+together. A salary component the sheet has and the system has not is added first on Organization › Salary components.
+Someone who already has a salary is never changed - later changes go through a job change request. A practice month is
+then worked out as a **draft** and compared with the old system's salary register; it is never approved.
+
 **Stage 7, month-over-month variance (2026-11-30):** worked-out regular runs add a **Variance** tab comparing the run
 against the latest (or chosen) finalised earlier regular run of the same company (`payroll.variance.get / export`),
 highlighting additions, exits/settlement exclusions, held pay, paid-day changes and net pay deltas with reason cues,

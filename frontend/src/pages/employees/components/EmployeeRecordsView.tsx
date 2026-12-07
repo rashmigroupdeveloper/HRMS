@@ -1,7 +1,7 @@
 import { SALES_CLASSIFICATION } from '@/lib/choices'
 import { ExportButton } from '@/components/ExportButton'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Columns3, Layers, Plus, Search, SlidersHorizontal, Upload, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Columns3, IndianRupee, Layers, Plus, Search, SlidersHorizontal, Upload, X } from 'lucide-react'
 import { useDeferredValue, useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { EmployeePicker, type PickedEmployee } from '@/components/EmployeePicker'
@@ -21,6 +21,7 @@ import { cn, errorMessage, formatDate, toDateInput } from '@/lib/utils'
 import { BulkMisDrawer, type BulkPerson } from './BulkMisDrawer'
 import { EmployeeDetailsDrawer } from './EmployeeDetailsDrawer'
 import { ImportEmployeesDrawer } from './ImportEmployeesDrawer'
+import { OpeningSalariesDrawer } from './OpeningSalariesDrawer'
 import { EMPLOYMENT_TYPE, type EmployeeRow, type EmployeeStatus, JOINING_TYPE, STATUS_LABEL, STATUS_TONE, WORKFORCE } from './labels'
 import { SavedViews } from './SavedViews'
 
@@ -97,6 +98,9 @@ export function EmployeeRecordsView() {
   const [columnsOpen, setColumnsOpen] = useState(false)
   const [adding, setAdding] = useState(false)
   const [importing, setImporting] = useState(false)
+  // opening salaries at the cut-over: Salary Edit with Employee View (the server checks both for every row's person)
+  const [loadingSalaries, setLoadingSalaries] = useState(false)
+  const maySalaries = can('SALARY', 'WRITE') && can('EMPLOYEES', 'READ')
   const [ticked, setTicked] = useState<Map<string, BulkPerson>>(() => new Map())
   const [bulkOpen, setBulkOpen] = useState(false)
 
@@ -290,14 +294,23 @@ export function EmployeeRecordsView() {
               : 'Everyone employed - search by name or employee code, filter by where they work, open a profile.'}
           </p>
         </div>
-        {can('EMPLOYEES', 'WRITE') && (
-          <div className="flex gap-2 max-sm:w-full">
-            <Button variant="secondary" className="max-sm:flex-1" onClick={() => setImporting(true)}>
-              <Upload /> Import from Excel
-            </Button>
-            <Button variant="gold" className="max-sm:flex-1" onClick={() => setAdding(true)}>
-              <Plus /> Add employee
-            </Button>
+        {(can('EMPLOYEES', 'WRITE') || maySalaries) && (
+          <div className="flex flex-wrap gap-2 max-sm:w-full">
+            {maySalaries && (
+              <Button variant="secondary" className="max-sm:flex-1" title="Load everyone’s current salary once from HR’s salary sheet" onClick={() => setLoadingSalaries(true)}>
+                <IndianRupee /> Opening salaries
+              </Button>
+            )}
+            {can('EMPLOYEES', 'WRITE') && (
+              <>
+                <Button variant="secondary" className="max-sm:flex-1" onClick={() => setImporting(true)}>
+                  <Upload /> Import from Excel
+                </Button>
+                <Button variant="gold" className="max-sm:flex-1" onClick={() => setAdding(true)}>
+                  <Plus /> Add employee
+                </Button>
+              </>
+            )}
           </div>
         )}
       </header>
@@ -548,6 +561,7 @@ export function EmployeeRecordsView() {
       )}
       {adding && <EmployeeDetailsDrawer onClose={() => setAdding(false)} onAdded={(code) => void navigate(`/manage/employees/${code}?created=1`)} />}
       {importing && <ImportEmployeesDrawer onClose={() => setImporting(false)} />}
+      {loadingSalaries && <OpeningSalariesDrawer onClose={() => setLoadingSalaries(false)} />}
       {bulkOpen && ticked.size > 0 && <BulkMisDrawer people={[...ticked.values()]} onClose={() => setBulkOpen(false)} onDone={() => setTicked(new Map())} />}
     </div>
   )

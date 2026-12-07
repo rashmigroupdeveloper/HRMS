@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 515**
+**Total APIs: 518**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -615,6 +615,9 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 513 | `payroll.taxDeclarations.review` | Payroll: Edit covering whole company (never one's own) | Accept in full / in part or reject the lines of an employee's declaration |
 | 514 | `payroll.deposits.taxQuarter` | Statutory deposits + Salary: View covering whole company | A quarter's income tax (salary or consultants' fees) person by person with PAN, its challans, as Excel (not the official file) |
 | 515 | `payroll.taxDeclarations.yearSheet` | Payroll + Salary: View covering whole company | The tax year of a company's approved runs person by person with PAN, as Excel (not an official certificate) |
+| 516 | `employees.openingSalaries.read` | Salary: Edit + Employees: View | The columns of an uploaded salary sheet, with what each probably is |
+| 517 | `employees.openingSalaries.check` | Salary: Edit + Employees: View, covering each row's person | Check every row of HR's salary sheet; with `save`, load the opening salaries (all loadable rows, or none) |
+| 518 | `employees.openingSalaries.report` | Salary: Edit + Employees: View, covering each row's person | Every row of the sheet with what loading it would do, as Excel (no amounts) |
 
 ---
 
@@ -1167,6 +1170,68 @@ client, and completed actions retain their ordinary audit behavior.
 - **Returns:** a file `<file name> - rows to fix.xlsx` - one row per wrong row: row number, employee code, name, and
   every problem (messages never repeat ID or bank numbers).
 - **Errors:** `400` · `403` · `404 NOT_FOUND`.
+
+### `employees.openingSalaries.read`
+- **HTTP:** `POST /api/rpc/employees/openingSalaries/read` · **Code:** `backend/src/modules/employees/opening-salaries/`
+- **Access:** Salary: Edit and Employees: View (`accessAllProcedure`).
+- **Scope:** not limited by data access: it reads only the uploaded file - its sheets, column headings and how many
+  rows have a value in each. Nobody is looked up.
+- **Input:** `{ file: .xlsx up to 5 MB, sheet?: a visible sheet's name (default: the first) }`; strict.
+- **Returns:** `{ sheets: string[], sheet, headingRow, rows, columns: [{ index (0 = first column), heading, filled,
+  numeric, suggested: { use, salaryComponentId? } | null }], components: [{ id, name, kind }], maxRows }`.
+- **Does:** the cut-over's opening salaries (decided by the user 2026-12-08). Reads HR's own salary sheet as it is, by
+  column position (the heading row is the first row with at least 3 filled cells). `suggested`: the employee number by
+  its heading, the employee name by its heading, a salary component only when the heading is exactly its name
+  ("- Monthly" endings apart), "not used" for a column of text or an empty one; a column of numbers is otherwise left for HR to say. `components`: the active
+  earnings and employer contributions a salary breakup can have.
+- **Errors:** UNAUTHORIZED, FORBIDDEN; BAD_REQUEST not an Excel workbook, no such sheet, no heading row.
+
+### `employees.openingSalaries.check`
+- **HTTP:** `POST /api/rpc/employees/openingSalaries/check` · **Code:** `backend/src/modules/employees/opening-salaries/`
+- **Access:** Salary: Edit and Employees: View (`accessAllProcedure`).
+- **Scope:** row by row: the row's person must be inside the uploader's Salary Edit AND Employees View (`seesPart` at
+  their placement); a number of someone outside reads exactly like a number nobody has ("No employee with this number
+  (or outside your Salary access)") and nothing of them is returned. Nobody loads their own salary. Every employee's
+  code is read to match the sheet's numbers (a documented `// data access:` read).
+- **Input:** `{ file, sheet?, effectiveFrom: a day, columns: [{ index, use: 'EMPLOYEE_CODE' | 'EMPLOYEE_NAME' |
+  'COMPONENT' | 'MONTHLY_TOTAL' | 'ANNUAL_FIXED_CTC' | 'ANNUAL_VARIABLE' | 'IGNORE', salaryComponentId?: only with
+  COMPONENT }] (1-500), save?: boolean }`; strict.
+- **Returns:** `{ sheet, rows, fileProblems: string[], counts: { ready, replaces, same, skipped, problems },
+  matchedByNumber, monthlyTotal, items: up to 2,000 rows that are not simply loaded [{ rowNumber, typed, employee:
+  { employeeCode, name } | null, outcome: 'REPLACES' | 'SAME' | 'SKIPPED' | 'PROBLEM', notes }], itemsLeftOut, saved:
+  number | null }`.
+- **Does:** checks every row; with `save: true` also saves, in one transaction: all the rows that can be loaded - or
+  nothing while the columns or any row are still to correct. The columns: exactly one employee number, at least one
+  salary component (each once; never a deduction, a component entered monthly or a retired one), and the sheet's OWN
+  total - its monthly total of the breakup or its annual fixed CTC - which every row is compared with; every column
+  with values needs a use, or "not used". A number is matched as written, by a code retired by a company transfer, or
+  by the same letters and number with the leading zeros apart when exactly one employee has it (`matchedByNumber`) -
+  and such a match loads only when the name in the sheet agrees with the name on record (the same words, a middle name
+  or initials left out, or the first and last words): the sheet's name column must then be marked, and a row whose
+  name differs is to correct - HR writes the full employee code. A salary never lands on someone on the number alone.
+  Left out and listed: no number, not found / outside access, the uploader's own row, someone who has left, an
+  overseas-payroll company, someone who already has a salary from an offer or an approved change (never overwritten),
+  an opening salary a pay run sent or approved has copied. To correct: an amount that is not a number, is below zero
+  or has more than 2 decimals (never rounded here), a breakup failing the rule of every salary, a difference from the
+  sheet's own total, the same employee twice, a number found with the zeros apart under another name. Saved as the
+  person's salary from `effectiveFrom` - or their day of
+  joining when later - with annual fixed CTC = 12 x the monthly breakup, in INR, reason `OTHER` with no job change
+  request and no approval (how an opening salary is told apart until it has a reason of its own). A second upload
+  replaces what an earlier one loaded (unless a sent or approved pay run has it) and leaves the same figures alone.
+  The file is not kept; each salary saved is in the change history.
+- **Errors:** UNAUTHORIZED, FORBIDDEN; BAD_REQUEST unreadable file, no rows, more than 5,000 rows.
+
+### `employees.openingSalaries.report`
+- **HTTP:** `POST /api/rpc/employees/openingSalaries/report` · **Code:** `backend/src/modules/employees/opening-salaries/`
+- **Access:** Salary: Edit and Employees: View (`accessAllProcedure`).
+- **Scope:** as `employees.openingSalaries.check`: a row about someone outside the uploader's access shows only the
+  number as typed, with the same words as a number nobody has.
+- **Input:** as `employees.openingSalaries.check` without `save`.
+- **Returns:** an Excel file `opening-salaries-check.xlsx`: every row of the sheet - row, the number as typed, the
+  employee's code and name (inside the uploader's access only), how the number was found (as written, or with the
+  zeros apart), what happens, why. No amounts.
+- **Does:** the full list behind the check (which returns at most 2,000 rows), to correct the sheet from.
+- **Errors:** UNAUTHORIZED, FORBIDDEN; BAD_REQUEST unreadable file, or the columns are still to say.
 ### `employees.form.get`
 - **HTTP:** `POST /api/rpc/employees/form/get` · **Code:** `backend/src/modules/employees/form/`
 - **Access:** Employee · Directory & job: View; the answer has only the sections whose area the caller may view

@@ -544,7 +544,23 @@ frontend/src/
   never worked out. **Confirmed by the user 2026-12-08:** the yearly sheet's Quarters sheet (the challans) shows only
   with Statutory deposits over the whole company as well - stricter than the first approval, which had it under
   Payroll + Salary; the rest of the sheet still downloads without it.
-  Next in stage 7: the cut-over.
+  **Stage 7, the cut-over (started 2026-12-08).** Decided by the user: **a practice (parallel) month stays a DRAFT** -
+  it is worked out here and compared with the old system's salary register, never approved (approving starts deposit
+  reminders, marks pay as owed, writes loan ledgers and counts for arrears); the first approved month is the first real
+  one. **Opening salaries** (built 2026-12-08, `employees/opening-salaries/`, Employees › "Opening salaries"): decided by
+  the user - everyone's current salary is loaded ONCE from HR's own salary sheet, with no approval per person; every
+  later change goes through a job change request. Chosen while building, to confirm (BACKLOG, the cut-over): the sheet
+  is read as it is and HR says what each column is (nothing of its layout in code; every column with values needs a
+  use; the sheet's own total is compulsory and compared row by row); employee numbers match with their leading zeros
+  apart (HR writes RML12345 for RML012345) when exactly one employee fits **and the name in the sheet agrees with the
+  name on record** - a salary never lands on someone on the number alone; rows are loaded, left out and listed (not
+  found or outside access - the two read the same; one's own; a leaver; an overseas-payroll company; **anyone who
+  already has a salary - never overwritten**), or to correct - and while any is to correct nothing is saved (all the
+  loadable rows or none); amounts are never rounded here; a salary counts from the day HR gives or the day of joining
+  when later; a second upload replaces what an earlier one loaded unless a sent or approved pay run has it; Salary
+  Edit with Employees View covering each row's person, nobody their own; the file is not kept. An opening salary is
+  saved with reason `OTHER`, no job change request and no approval - a reason of its own in `SalaryReason` is a schema
+  change waiting for the user's approval. Next: the register comparison, then the opening tax and loan figures.
   **Decided for stage 2 (the user, 2026-11-26):** monthly inputs are entered and changed only by someone with Payroll
   Edit covering the whole company - a plant-level HR person sends their figures to them; salary amounts inside a run
   (the salary copy and its lines) are shown only to a viewer who also has `SALARY` View covering the whole company

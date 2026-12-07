@@ -23,6 +23,7 @@ import { hodsRouter } from './hods/hods.router.js'
 import { jobHistoryRouter } from './job-history/job-history.router.js'
 import { layoffsRouter } from './layoffs/layoffs.router.js'
 import { employeeImportsRouter } from './imports/imports.router.js'
+import { openingSalariesRouter } from './opening-salaries/opening-salaries.router.js'
 import { profileRequestsRouter } from './profile-requests/profile-requests.router.js'
 import * as employeesService from './employees.service.js'
 
@@ -81,6 +82,7 @@ export const employeesRouter = {
   layoffs: layoffsRouter,
   jobHistory: jobHistoryRouter,
   imports: employeeImportsRouter,
+  openingSalaries: openingSalariesRouter,
   movements: movementsRouter,
   probation: probationRouter,
   // HR edits the employee's records (the joining form's sections) after joining

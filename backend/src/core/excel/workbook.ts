@@ -110,6 +110,41 @@ export async function readFirstSheet(bytes: Uint8Array): Promise<{ headers: stri
   return { headers: headers.filter(Boolean), rows }
 }
 
+// A sheet of an .xlsx file as it is, by column POSITION - for a sheet HR or another system made, never our template: its
+// headings can repeat and title rows can sit above them (2026-12-08, the opening salaries). `sheetName`: which visible
+// sheet (default: the first). The heading row is the first row, within the first 20, with at least 3 filled cells; every
+// non-empty row below it follows, each cell read like `readFirstSheet` reads it. Throws an Error with a readable message.
+export async function readSheetGrid(bytes: Uint8Array, sheetName?: string): Promise<{ sheets: string[]; sheet: string; headingRow: number; headings: string[]; rows: { rowNumber: number; cells: CellValue[] }[] }> {
+  const workbook = new ExcelJS.Workbook()
+  try {
+    await workbook.xlsx.load(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer)
+  } catch {
+    throw new Error('The file is not an Excel workbook (.xlsx)')
+  }
+  const visible = workbook.worksheets.filter((sheet) => sheet.state !== 'hidden')
+  const ws = sheetName === undefined ? visible[0] : visible.find((sheet) => sheet.name === sheetName)
+  if (!ws) throw new Error(sheetName === undefined ? 'The file has no sheet' : `The file has no sheet called "${sheetName}"`)
+  const read = (rowNumber: number) => {
+    const row = ws.getRow(rowNumber)
+    const cells: CellValue[] = []
+    row.eachCell({ includeEmpty: true }, (cell, col) => (cells[col - 1] = cellValue(cell.value, cell.numFmt)))
+    // (a row's holes read as empty)
+    return Array.from(cells, (cell) => cell ?? null)
+  }
+  let headingRow = 0
+  for (let n = 1; n <= Math.min(20, ws.rowCount) && !headingRow; n++) if (read(n).filter((cell) => cell !== null).length >= 3) headingRow = n
+  if (!headingRow) throw new Error(`The sheet "${ws.name}" has no row of column headings in its first 20 rows`)
+  const headings = read(headingRow).map((cell) => (cell === null ? '' : cell instanceof Date ? cell.toISOString().slice(0, 10) : String(cell).replace(/\s+/g, ' ').trim()))
+  const rows: { rowNumber: number; cells: CellValue[] }[] = []
+  ws.eachRow({ includeEmpty: false }, (_row, rowNumber) => {
+    if (rowNumber <= headingRow) return
+    const cells = read(rowNumber)
+    while (cells.length < headings.length) cells.push(null)
+    if (cells.some((cell) => cell !== null)) rows.push({ rowNumber, cells })
+  })
+  return { sheets: visible.map((sheet) => sheet.name), sheet: ws.name, headingRow, headings, rows }
+}
+
 // A cell's value without Excel's wrappers: rich text, hyperlinks (e-mails often become links - their text can be rich text
 // too), formula results; anything else Excel can hold reads as empty, never as "[object Object]" (2026-11-23, the review).
 // `format`: the cell's number format - a whole number it shows with leading zeros is read as the text shown.

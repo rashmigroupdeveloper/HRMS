@@ -444,6 +444,53 @@ export function replaceSalary(id: number, data: Omit<SalaryInput, 'effectiveFrom
   })
 }
 
+// --- Opening salaries at the cut-over (2026-12-08) ---
+
+// Every employee's code and name with where they are and their dates, and the codes retired by a company transfer -
+// plain columns, one query each, the whole group on purpose
+// data access: matching the employee numbers of an uploaded salary sheet, which writes them differently (without the
+// leading zeros) - the service then keeps only the people inside the uploader's Salary Edit and Employee View, and
+// says nothing about anyone else (a number of someone outside reads as "no such employee")
+export async function listCodesForMatching(db: DbClient = prisma) {
+  // (one after the other: this also runs inside the saving transaction, on its one connection)
+  const employees = await db.employee.findMany({ select: { id: true, employeeCode: true, firstName: true, middleName: true, lastName: true, status: true, companyId: true, plantId: true, departmentId: true, dateOfJoining: true, dateOfLeaving: true } })
+  const formerCodes = await db.employeeFormerCode.findMany({ select: { employeeCode: true, employeeId: true } })
+  return { employees, formerCodes }
+}
+
+// These employees' salary rows, the earliest first, with their figures and whether a pay run that is sent for approval
+// or approved has copied each - the opening salaries import decides from them whom it may load and which of its own
+// earlier rows it may replace
+// data access: the people of an uploaded salary sheet - the service checked Salary Edit and Employee View for each first
+export async function listSalariesForOpening(employeeIds: number[], db: DbClient = prisma) {
+  const rows = await readInBatches(employeeIds, (some) =>
+    db.employeeSalary.findMany({
+      where: { employeeId: { in: some } },
+      select: {
+        id: true,
+        employeeId: true,
+        effectiveFrom: true,
+        annualCtc: true,
+        performancePayAnnual: true,
+        reason: true,
+        jobChangeRequestId: true,
+        approvedAt: true,
+        lines: { select: { salaryComponentId: true, monthlyAmount: true } },
+        _count: { select: { payrollSegments: { where: { runEmployee: { run: { status: { not: 'DRAFT' } } } } } } },
+      },
+    }),
+  )
+  return rows
+    .map(({ _count, ...row }) => ({ ...row, lines: linesAsNumbers(row.lines), inSentRun: _count.payrollSegments > 0 }))
+    .sort((a, b) => a.employeeId - b.employeeId || a.effectiveFrom.getTime() - b.effectiveFrom.getTime())
+}
+
+// Takes a salary row away with its breakup - only the opening salaries import does, for a row it loaded itself that no
+// sent or approved pay run has copied (a draft's copy loses its link and is made again when the draft is refreshed)
+export function deleteSalary(id: number, db: DbClient = prisma) {
+  return db.employeeSalary.delete({ where: { id }, select: { id: true } })
+}
+
 // --- For a pay run (payroll stage 2, 2026-11-26) ---
 
 // One leaver's facts for their final settlement (payroll stage 7): company, joining and leaving, confirmation, notice
