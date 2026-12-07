@@ -87,6 +87,7 @@ describe('Payroll stage 7: the tax year - regime, declarations, the old regime',
         update: { value },
       })
     }
+    await prisma.taxYearSetting.updateMany({ where: { taxYearFrom: current }, data: { proofFrom: null, proofTo: null } })
     await prisma.incomeTaxSlab.deleteMany({ where: { regime: 'OLD', taxYearFrom: { in: [current, nextYear] } } })
     await prisma.incomeTaxSlab.create({ data: { regime: 'OLD', taxYearFrom: current, incomeFrom: 0, ratePercent: 10, reference: 'made up for tests', ...by } })
 
@@ -233,19 +234,21 @@ describe('Payroll stage 7: the tax year - regime, declarations, the old regime',
     // saved again: the PAN left out stays; one line changed, one removed - the untouched rent row is not written again
     const before = await prisma.taxRentClaim.findUniqueOrThrow({ where: { id: yearly.id }, select: { updatedAt: true } })
     const again = await taxDeclarationsService.saveMine(self(e1), { taxYearFrom: current, claims: [{ ...kept[0]!, amount: 45000 }], rents: [yearly] })
-    expect(again.claims).toEqual([{ id: kept[0]!.id, headId: investments, description: 'LIC premium', amount: 45000 }])
+    expect(again.claims).toMatchObject([{ id: kept[0]!.id, headId: investments, description: 'LIC premium', amount: 45000 }])
+    expect(again.claims).toHaveLength(1)
+    const lines = again.claims.map((c) => ({ id: c.id, headId: c.headId, description: c.description, amount: c.amount }))
     expect(again.rents).toMatchObject([{ landlordPanLast4: '234F' }])
     expect((await prisma.taxRentClaim.findUniqueOrThrow({ where: { id: yearly.id }, select: { updatedAt: true } })).updatedAt).toEqual(before.updatedAt)
     // removing the PAN while the rent is above the limit is refused
-    await expect(taxDeclarationsService.saveMine(self(e1), { taxYearFrom: current, claims: again.claims, rents: [{ ...yearly, landlordPan: null }] })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    await expect(taxDeclarationsService.saveMine(self(e1), { taxYearFrom: current, claims: lines, rents: [{ ...yearly, landlordPan: null }] })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
 
     // what cannot be declared
-    const mine = { taxYearFrom: current, claims: again.claims, rents: [yearly] }
+    const mine = { taxYearFrom: current, claims: lines, rents: [yearly] }
     await expect(taxDeclarationsService.saveMine(self(e1), { ...mine, claims: [{ headId: payrollOnly, description: 'Typed', amount: 100 }] })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
     await expect(taxDeclarationsService.saveMine(self(e1), { ...mine, rents: [yearly, rent(monthOf(3), 5000)] })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
     await expect(taxDeclarationsService.saveMine(self(e1), { ...mine, taxYearFrom: lastYear, rents: [] })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
     // a line of someone else's declaration is never touched
-    await expect(taxDeclarationsService.saveMine(self(e2), { taxYearFrom: current, claims: again.claims, rents: [] })).rejects.toMatchObject({ code: 'CONFLICT' })
+    await expect(taxDeclarationsService.saveMine(self(e2), { taxYearFrom: current, claims: lines, rents: [] })).rejects.toMatchObject({ code: 'CONFLICT' })
     expect((await taxDeclarationsService.mine(self(e1), {})).claims).toEqual(again.claims)
     expect((await taxDeclarationsService.mine(self(e2), {})).claims).toEqual([])
   })
@@ -310,6 +313,95 @@ describe('Payroll stage 7: the tax year - regime, declarations, the old regime',
     await expect(statutoryService.saveClaimHead(admin, { ...head, fromTaxYear: lastYear, toTaxYear: lastYear })).rejects.toMatchObject({ code: 'CONFLICT' })
     await expect(statutoryService.deleteClaimHead(admin, { id: investments })).rejects.toMatchObject({ code: 'CONFLICT' })
     await statutoryService.saveClaimHead(admin, { ...head, help: 'Made-up help text' })
+  })
+
+  it('proofs: attached in the proof period (the declaration is locked), reviewed by HR line by line - after the period only what was accepted counts', async () => {
+    const pdf = (name: string) => new File([Buffer.from('%PDF-1.4 made up for tests')], name, { type: 'application/pdf' })
+    const mine = () => taxDeclarationsService.mine(self(e1), {})
+    const counts = async (employeeId: number) => (await taxDeclarationsService.declarationsFor([employeeId], current)).get(employeeId)
+    const before = await mine()
+    const [claim, rent] = [before.claims[0]!, before.rents[0]!]
+    expect(before).toMatchObject({ proof: { from: null, locked: false, open: false, due: false }, claims: [{ amount: 45000, review: { status: 'PENDING', acceptedAmount: null }, proofs: [] }] })
+    // no proof period yet: nothing is attached by the employee
+    await expect(taxDeclarationsService.uploadProof(self(e1), { claimId: claim.id, file: pdf('lic.pdf') })).rejects.toMatchObject({ code: 'FORBIDDEN' })
+
+    // HR opens the proof period (with Payroll Edit for every company): the employee's declaration is locked, HR's is not
+    const period = { taxYearFrom: current, regimeChoiceFrom: day(current.getUTCFullYear(), 1), regimeChoiceTo: yearEnd, joinerChoiceDays: 10 }
+    await expect(taxDeclarationsService.saveYearSetting(payroll(a), { ...period, proofFrom: current, proofTo: yearEnd })).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await expect(taxDeclarationsService.saveYearSetting(admin, { ...period, proofFrom: lastYear, proofTo: yearEnd })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    expect(await taxDeclarationsService.saveYearSetting(admin, { ...period, proofFrom: current, proofTo: yearEnd })).toMatchObject({ proofFrom: current, proofTo: yearEnd })
+    try {
+      expect((await mine()).proof).toMatchObject({ locked: true, open: true, due: false })
+      const same = { taxYearFrom: current, claims: [{ id: claim.id, headId: claim.headId, description: claim.description, amount: claim.amount }], rents: [{ id: rent.id, fromMonth: rent.fromMonth, toMonth: rent.toMonth, monthlyRent: rent.monthlyRent, inListedCity: rent.inListedCity, landlordName: rent.landlordName, landlordAddress: rent.landlordAddress }] }
+      await expect(taxDeclarationsService.saveMine(self(e1), same)).rejects.toMatchObject({ code: 'FORBIDDEN' })
+      await taxDeclarationsService.save(payroll(a), { employeeCode: e1Code, ...same })
+
+      // the employee attaches a proof to their own line - a real PDF / JPG / PNG, never someone else's line
+      const withProof = await taxDeclarationsService.uploadProof(self(e1), { claimId: claim.id, file: pdf('lic receipt.pdf') })
+      expect(withProof.claims[0]!.proofs).toMatchObject([{ fileName: 'lic receipt.pdf', mimeType: 'application/pdf' }])
+      const proofId = withProof.claims[0]!.proofs[0]!.id
+      expect((await prisma.taxProof.findUniqueOrThrow({ where: { id: proofId }, select: { storageKey: true } })).storageKey).toMatch(new RegExp(`^employees/${e1Code.toLowerCase()}/tax_proof-\\d{4}-\\d{2}/`, 'i'))
+      await expect(taxDeclarationsService.uploadProof(self(e1), { claimId: claim.id, file: new File([Buffer.from('just text')], 'note.pdf') })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+      await expect(taxDeclarationsService.uploadProof(self(e2), { claimId: claim.id, file: pdf('x.pdf') })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+      // HR for an employee (a paper proof): Payroll Edit over the whole company, never their own
+      await expect(taxDeclarationsService.uploadProof(payroll(b), { employeeCode: e1Code, rentClaimId: rent.id, file: pdf('x.pdf') })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+      await expect(taxDeclarationsService.uploadProof(payroll(a, 'READ'), { employeeCode: e1Code, rentClaimId: rent.id, file: pdf('x.pdf') })).rejects.toMatchObject({ code: 'FORBIDDEN' })
+      await expect(taxDeclarationsService.uploadProof(payroll(a, 'WRITE', e1), { employeeCode: e1Code, rentClaimId: rent.id, file: pdf('x.pdf') })).rejects.toMatchObject({ code: 'FORBIDDEN' })
+      const byHr = await taxDeclarationsService.uploadProof(payroll(a), { employeeCode: e1Code, rentClaimId: rent.id, file: pdf('rent receipts.pdf') })
+      expect(byHr.rents[0]!.proofs).toMatchObject([{ fileName: 'rent receipts.pdf' }])
+
+      // the file: its owner, or Payroll over the owner's whole company - nobody else
+      expect((await taxDeclarationsService.downloadProof(self(e1), { id: proofId })).name).toBe('lic receipt.pdf')
+      expect((await taxDeclarationsService.downloadProof(payroll(a, 'READ'), { id: proofId })).size).toBeGreaterThan(0)
+      await expect(taxDeclarationsService.downloadProof(payroll(b), { id: proofId })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+      await expect(taxDeclarationsService.downloadProof(self(e2), { id: proofId })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+
+      // HR reviews line by line: in full, in part (less than declared, with the reason) or rejected (with the reason)
+      const partly = { employeeCode: e1Code, taxYearFrom: current, claims: [{ id: claim.id, status: 'PARTLY' as const, acceptedAmount: 30000, note: 'Receipt shows 30,000 (made up)' }], rents: [{ id: rent.id, status: 'ACCEPTED' as const }] }
+      await expect(taxDeclarationsService.review(payroll(b), partly)).rejects.toMatchObject({ code: 'NOT_FOUND' })
+      await expect(taxDeclarationsService.review(payroll(a, 'READ'), partly)).rejects.toMatchObject({ code: 'FORBIDDEN' })
+      await expect(taxDeclarationsService.review(payroll(a, 'WRITE', e1), partly)).rejects.toMatchObject({ code: 'FORBIDDEN' })
+      await expect(taxDeclarationsService.review(payroll(a), { ...partly, claims: [{ ...partly.claims[0]!, acceptedAmount: 45000 }] })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+      const reviewed = await taxDeclarationsService.review(payroll(a), partly)
+      expect(reviewed.claims[0]!.review).toMatchObject({ status: 'PARTLY', acceptedAmount: 30000, note: 'Receipt shows 30,000 (made up)' })
+      expect(reviewed.rents[0]!.review).toMatchObject({ status: 'ACCEPTED', acceptedAmount: 12000, note: null })
+      const all = { companyId: a, taxYearFrom: current, page: 1, pageSize: 200 }
+      const people = await taxDeclarationsService.list(payroll(a), all)
+      expect(people.items.find((i) => i.employeeCode === e1Code)).toMatchObject({ toReview: 0 })
+      expect(people.items.find((i) => i.employeeCode === e2Code)).toMatchObject({ toReview: 1 })
+      expect(people.proof).toMatchObject({ open: true, due: false })
+      expect((await taxDeclarationsService.list(payroll(a), { ...all, toReview: true })).items.map((i) => i.employeeCode)).toEqual([e2Code])
+
+      // a reviewed line keeps its proofs from the employee; another proof from them sends it back for review
+      await expect(taxDeclarationsService.deleteProof(self(e1), { id: proofId })).rejects.toMatchObject({ code: 'CONFLICT' })
+      await expect(taxDeclarationsService.deleteProof(payroll(b), { id: proofId })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+      const again = await taxDeclarationsService.uploadProof(self(e1), { claimId: claim.id, file: pdf('second receipt.pdf') })
+      expect(again.claims[0]).toMatchObject({ review: { status: 'PENDING', acceptedAmount: null, note: null } })
+      expect(again.claims[0]!.proofs).toHaveLength(2)
+      await taxDeclarationsService.deleteProof(self(e1), { id: again.claims[0]!.proofs[1]!.id })
+      await taxDeclarationsService.review(payroll(a), partly)
+
+      // until the period's last day what was declared still counts as typed
+      expect(await counts(e1)).toMatchObject({ regime: 'OLD', claims: [{ headId: investments, amount: 45000 }], rents: [{ monthlyRent: 12000 }] })
+      // ... after it only what HR accepted: 30,000 of the claim; nothing of e2's line nobody reviewed
+      await prisma.taxYearSetting.update({ where: { taxYearFrom: current }, data: { proofFrom: lastYear, proofTo: addDays(today(), -1) } })
+      expect((await mine()).proof).toMatchObject({ locked: true, open: false, due: true })
+      expect(await counts(e1)).toMatchObject({ claims: [{ headId: investments, amount: 30000 }], rents: [{ monthlyRent: 12000 }] })
+      expect((await counts(e2))?.claims ?? []).toEqual([])
+      await expect(taxDeclarationsService.uploadProof(self(e1), { claimId: claim.id, file: pdf('late.pdf') })).rejects.toMatchObject({ code: 'FORBIDDEN' })
+      // HR corrects the amount afterwards: the line is to be reviewed again, and counts for nothing until it is
+      await taxDeclarationsService.save(payroll(a), { employeeCode: e1Code, ...same, claims: [{ ...same.claims[0]!, amount: 50000 }] })
+      expect((await taxDeclarationsService.get(payroll(a), { employeeCode: e1Code, taxYearFrom: current })).claims[0]).toMatchObject({ amount: 50000, review: { status: 'PENDING' } })
+      expect((await counts(e1))?.claims).toEqual([])
+      await taxDeclarationsService.review(payroll(a), { employeeCode: e1Code, taxYearFrom: current, claims: [{ id: claim.id, status: 'REJECTED', note: 'No receipt (made up)' }], rents: [] })
+      expect((await counts(e1))?.claims).toEqual([])
+      // HR removes a proof; a line that goes takes its proof rows with it
+      await taxDeclarationsService.deleteProof(payroll(a), { id: proofId })
+      await taxDeclarationsService.save(payroll(a), { employeeCode: e1Code, taxYearFrom: current, claims: [], rents: [] })
+      expect(await prisma.taxProof.count({ where: { employeeId: e1 } })).toBe(0)
+    } finally {
+      await prisma.taxYearSetting.update({ where: { taxYearFrom: current }, data: { proofFrom: null, proofTo: null } })
+    }
   })
 
   it('the pay run counts the regime and the declaration; the tax sheet uses the same calculator, an employee\'s only from released runs', async () => {

@@ -1,22 +1,28 @@
-import { useState } from 'react'
-import { Plus, X } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { Paperclip, Plus, X } from 'lucide-react'
 import { FormError } from '@/components/FormError'
+import { Pill } from '@/components/Pill'
 import { DrawerCancel, FormDrawer } from '@/components/FormDrawer'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import type { client } from '@/lib/orpc'
-import { formatMoney } from '@/lib/utils'
-import { MONTH_YEAR, fromMonthInput, monthsIn, nextTaxYear, taxYearLabel, toMonthInput } from '@/pages/payroll/components/tax-labels'
+import { client } from '@/lib/orpc'
+import { downloadFile, formatMoney } from '@/lib/utils'
+import { MONTH_YEAR, REVIEW, fromMonthInput, monthsIn, nextTaxYear, taxYearLabel, toMonthInput } from '@/pages/payroll/components/tax-labels'
 
 // What an employee declares against income tax for a tax year (payroll stage 7, the tax year): lines with amounts under
 // the claim heads HR set up, and the rent paid with the landlord's details. Shown read-only (the summary) and edited in a
 // drawer - by the employee in self-service, or by HR for them (Payroll › Income tax).
 
 type View = Awaited<ReturnType<typeof client.payroll.taxDeclarations.mine>>
-export type DeclarationView = Pick<View, 'taxYearFrom' | 'heads' | 'claims' | 'rents' | 'landlordPanAbove' | 'ready'>
+export type DeclarationView = Pick<View, 'taxYearFrom' | 'heads' | 'claims' | 'rents' | 'landlordPanAbove' | 'ready' | 'proof'>
+type Line = View['claims'][number] | View['rents'][number]
+// which line a proof belongs to
+export type ProofLine = { claimId: number } | { rentClaimId: number }
+// what the viewer may do with the proofs of the lines (none given = only open them)
+export type ProofActions = { attach?: (line: ProofLine, file: File) => void; remove?: (proofId: number) => void; removable?: (line: Line) => boolean; busy?: boolean }
 export type DeclarationInput = Parameters<typeof client.payroll.taxDeclarations.saveMine>[0]
 
 const inr = (amount: number) => formatMoney(amount, 'INR')
@@ -25,7 +31,43 @@ const PAN = /^[A-Za-z]{5}[0-9]{4}[A-Za-z]$/
 
 // --- Read-only ---
 
-export function TaxDeclarationSummary({ view }: { view: DeclarationView }) {
+// A line's review and proofs (part 2): what HR decided, the files attached (opened by a click), and - when the viewer may -
+// attaching another or removing one
+function LineProofs({ line, target, declared, show, actions }: { line: Line; target: ProofLine; declared: number; show: boolean; actions?: ProofActions | undefined }) {
+  const input = useRef<HTMLInputElement>(null)
+  const [error, setError] = useState<string | null>(null)
+  const { status, acceptedAmount, note } = line.review
+  if (!show && status === 'PENDING' && !line.proofs.length && !actions?.attach) return null
+  const canRemove = !!actions?.remove && (actions.removable?.(line) ?? true)
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-0.5 text-xs">
+      {(show || status !== 'PENDING') && (
+        <Pill tone={REVIEW[status][1]} className="py-0">
+          {REVIEW[status][0]}
+          {status === 'PARTLY' && acceptedAmount !== null && `: ${inr(acceptedAmount)} of ${inr(declared)}`}
+        </Pill>
+      )}
+      {note && <span className="break-words text-muted-foreground">{note}</span>}
+      {line.proofs.map((proof) => (
+        <span key={proof.id} className="inline-flex max-w-full items-center gap-0.5 rounded-full bg-card px-2 py-0.5">
+          <button type="button" className="truncate underline underline-offset-2" onClick={() => void downloadFile(() => client.payroll.taxDeclarations.downloadProof({ id: proof.id }), setError)}>{proof.fileName}</button>
+          {canRemove && <button type="button" aria-label={`Remove ${proof.fileName}`} className="text-muted-foreground hover:text-foreground" disabled={actions?.busy} onClick={() => actions!.remove!(proof.id)}><X className="size-3" aria-hidden /></button>}
+        </span>
+      ))}
+      {actions?.attach && (
+        <>
+          <input ref={input} type="file" accept="application/pdf,image/jpeg,image/png" className="sr-only" tabIndex={-1} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) actions.attach!(target, file) }} />
+          <Button type="button" variant="secondary" size="sm" className="h-6 gap-1 rounded-full px-2 text-xs" disabled={actions.busy} onClick={() => input.current?.click()}><Paperclip className="size-3" aria-hidden />Attach proof</Button>
+        </>
+      )}
+      {error && <span role="alert" className="text-negative-ink">{error}</span>}
+    </div>
+  )
+}
+
+export function TaxDeclarationSummary({ view, actions }: { view: DeclarationView; actions?: ProofActions }) {
+  // once the proof period has started every line shows where its review stands
+  const show = view.proof.locked
   const typed = view.heads.filter((h) => h.kind === 'AMOUNT')
   const rentHead = view.heads.find((h) => h.kind === 'HOUSE_RENT')
   const fromPay = view.heads.filter((h) => h.payrollRole)
@@ -43,7 +85,12 @@ export function TaxDeclarationSummary({ view }: { view: DeclarationView }) {
             </div>
             {lines.length > 0 && (
               <ul className="divide-y rounded-xl bg-surface-2/40 px-3">
-                {lines.map((c) => <li key={c.id} className="flex items-baseline justify-between gap-3 py-1.5"><span className="min-w-0 break-words">{c.description}</span><span className="shrink-0 tabular-nums">{inr(c.amount)}</span></li>)}
+                {lines.map((c) => (
+                  <li key={c.id} className="py-1.5">
+                    <p className="flex items-baseline justify-between gap-3"><span className="min-w-0 break-words">{c.description}</span><span className="shrink-0 tabular-nums">{inr(c.amount)}</span></p>
+                    <LineProofs line={c} target={{ claimId: c.id }} declared={c.amount} show={show} actions={actions} />
+                  </li>
+                ))}
               </ul>
             )}
           </div>
@@ -61,6 +108,7 @@ export function TaxDeclarationSummary({ view }: { view: DeclarationView }) {
                 <li key={r.id} className="space-y-0.5 py-1.5">
                   <p className="flex items-baseline justify-between gap-3"><span>{MONTH_YEAR.format(r.fromMonth)} – {MONTH_YEAR.format(r.toMonth)}{r.inListedCity && ' · listed city'}</span><span className="shrink-0 tabular-nums">{inr(r.monthlyRent)} a month</span></p>
                   <p className="text-xs break-words text-muted-foreground">{r.landlordName}, {r.landlordAddress}{r.landlordPanLast4 && ` · PAN ••••••${r.landlordPanLast4}`}</p>
+                  <LineProofs line={r} target={{ rentClaimId: r.id }} declared={r.monthlyRent} show={show} actions={actions} />
                 </li>
               ))}
             </ul>

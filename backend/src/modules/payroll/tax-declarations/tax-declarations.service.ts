@@ -3,6 +3,9 @@ import { assertAccess } from '#core/auth/access'
 import { ALL_OF_GROUP, assertGroupWide, levelOver, wholeCompanyScopeOf } from '#core/auth/scope'
 import { encrypt, last4 } from '#core/crypto/encryption'
 import { prisma, type DbClient, type StatutoryRole, type TaxRegime } from '#core/db/prisma'
+import { assertSelfService } from '#core/auth/access'
+import { deleteFile, readStoredFile, saveFile } from '#core/storage/file-storage'
+import { cleanFileName, detectFileType } from '#shared/utils/file-type'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { attendanceService } from '#modules/attendance'
 import { employeesService } from '#modules/employees'
@@ -14,7 +17,7 @@ import * as peopleService from '../people/people.service.js'
 import * as statutoryService from '../statutory/statutory.service.js'
 import * as openingsService from '../tax-openings/tax-openings.service.js'
 import * as taxDeclarationsRepository from './tax-declarations.repository.js'
-import type { DeclarationInput, ListInput, SaveYearSettingInput } from './tax-declarations.schema.js'
+import type { DeclarationInput, ListInput, ReviewInput, SaveYearSettingInput, UploadProofInput } from './tax-declarations.schema.js'
 
 // Payroll stage 7, the tax year, part 1 (approved by the user 2026-12-04): the regime of each tax year, what employees
 // declare, and the tax sheet.
@@ -28,6 +31,11 @@ import type { DeclarationInput, ListInput, SaveYearSettingInput } from './tax-de
 // - Never a choice that would only hold the person's pay (the user, 2026-12-04): the old regime is not chosen or set, and
 //   rent is not declared, until the CA's figures for that tax year are entered (the old regime's standard deduction,
 //   rebate and slabs; the house-rent percentages) - refused with what is missing.
+// - Proofs and review (part 2, the user 2026-12-07): HR sets a proof period for the tax year. From its first day the
+//   employee's declaration is locked and they attach proof files to its lines (PDF / JPG / PNG); HR reviews each line -
+//   accepted in full, in part (a rent row: the rent a month the receipts prove) or rejected, with the reason. Until the
+//   period's last day a declared amount still counts as typed; after it only what HR accepted counts, in the pay run and
+//   on the tax sheet. A line changed after its review, or given another proof by the employee, is reviewed again.
 // - Who: the employee, in Employee self-service; or someone with Payroll Edit covering the employee's whole company, for
 //   them (a paper form) - never their own. Reading someone's declaration: Payroll View over their whole company (the
 //   user: the people who will review it see it); the tax sheet shows salary figures, so it needs Salary View over the
@@ -86,17 +94,37 @@ export function correctable(taxYearFrom: Date, day: Date) {
   return declarable(taxYearFrom, day) || taxYearFrom.getTime() === Date.UTC(current.getUTCFullYear() - 1, 3, 1)
 }
 
+// Where a tax year stands with its proofs on a day (part 2): `locked` - the employee no longer changes the declaration
+// (from the proof period's first day on); `open` - proofs can be attached (inside the period); `due` - the period is
+// over: only what HR accepted counts. No proof period = none of them.
+export function proofStage(setting: { proofFrom: Date | null; proofTo: Date | null } | null, day: Date) {
+  const [from, to] = [setting?.proofFrom ?? null, setting?.proofTo ?? null]
+  if (!from || !to) return { from: null, to: null, locked: false, open: false, due: false }
+  return { from, to, locked: day >= from, open: day >= from && day <= to, due: day > to }
+}
+
+// What counts of a declaration: as typed - or, once proofs are due, what HR accepted of each line (nothing of a line
+// not reviewed or rejected; a rent row at the accepted rent a month)
+export function countedOf<C extends { headId: number; amount: number; acceptedAmount: number | null }, R extends { fromMonth: Date; toMonth: Date; monthlyRent: number; inListedCity: boolean; acceptedAmount: number | null }>(claims: C[], rents: R[], due: boolean) {
+  return {
+    claims: claims.map((c) => ({ headId: c.headId, amount: due ? (c.acceptedAmount ?? 0) : c.amount })).filter((c) => c.amount > 0),
+    rents: rents.map((r) => ({ fromMonth: r.fromMonth, toMonth: r.toMonth, monthlyRent: due ? (r.acceptedAmount ?? 0) : r.monthlyRent, inListedCity: r.inListedCity })).filter((r) => r.monthlyRent > 0),
+  }
+}
+
 // --- For a pay run ---
 
 // The regime and the declaration of a tax year of a run's people (no viewer check: the payroll service found the run
 // with whole-company Payroll scope first). Someone with nothing chosen or declared is not in the map.
 export async function declarationsFor(employeeIds: number[], taxYearFrom: Date, db?: DbClient) {
-  const { regimes, claims, rents } = await taxDeclarationsRepository.listForEmployees(employeeIds, taxYearFrom, db)
+  const [{ regimes, claims, rents }, setting] = await Promise.all([taxDeclarationsRepository.listForEmployees(employeeIds, taxYearFrom, db), taxDeclarationsRepository.findSetting(taxYearFrom, db)])
+  // (after the proof period only what HR accepted counts - part 2)
+  const due = proofStage(setting, today()).due
   const map = new Map<number, deductionsService.Declaration>()
   const of = (employeeId: number) => map.get(employeeId) ?? map.set(employeeId, { regime: 'NEW', claims: [], rents: [] }).get(employeeId)!
   for (const r of regimes) of(r.employeeId).regime = r.regime
-  for (const c of claims) of(c.employeeId).claims.push({ headId: c.headId, amount: c.amount })
-  for (const r of rents) of(r.employeeId).rents.push({ fromMonth: r.fromMonth, toMonth: r.toMonth, monthlyRent: r.monthlyRent, inListedCity: r.inListedCity })
+  for (const c of claims) of(c.employeeId).claims.push(...countedOf([c], [], due).claims)
+  for (const r of rents) of(r.employeeId).rents.push(...countedOf([], [r], due).rents)
   return map
 }
 
@@ -190,9 +218,18 @@ async function viewOf(employee: { id: number; companyId: number }, taxYearFrom: 
     statutoryService.loadSettings(db),
     employeesService.listPayrollFacts([employee.id], yearEndOf(taxYearFrom), db),
   ])
-  const person = await employeesService.lookupPeople([regime?.updatedById], db)
+  const person = await employeesService.lookupPeople([regime?.updatedById, ...claims.map((c) => c.reviewedById), ...rents.map((r) => r.reviewedById)], db)
   const day = today()
   const missing = deductionsService.taxSettingsMissing(rates, taxYearFrom)
+  const stage = proofStage(setting, day)
+  const counted = countedOf(claims, rents, stage.due)
+  const reviewOf = (line: { reviewStatus: taxDeclarationsRepository.Review['reviewStatus']; acceptedAmount: number | null; reviewNote: string | null; reviewedAt: Date | null; reviewedById: number | null }) => ({
+    status: line.reviewStatus,
+    acceptedAmount: line.acceptedAmount,
+    note: line.reviewNote,
+    at: line.reviewedAt,
+    by: person(line.reviewedById),
+  })
   return {
     taxYearFrom,
     // the current tax year and the next one can be declared for
@@ -202,14 +239,17 @@ async function viewOf(employee: { id: number; companyId: number }, taxYearFrom: 
     regimeChoice: regime ? { by: person(regime.updatedById), at: regime.updatedAt, note: regime.note, byEmployee: regime.updatedById === employee.id } : null,
     choice: facts[0] ? choiceOf(setting, taxYearFrom, facts[0].dateOfJoining, day) : choiceOf(null, taxYearFrom, day, day),
     heads: heads.map((h) => ({ id: h.id, name: h.name, kind: h.kind, yearlyLimit: h.yearlyLimit, payrollRole: h.payrollRole, newRegimeToo: h.newRegimeToo, help: h.help })),
-    claims,
-    rents: rents.map(({ headId: _headId, ...r }) => r),
+    // the proof period of the tax year (part 2): the employee's declaration is locked from its first day, proofs are
+    // attached inside it, and after it only what HR accepted counts
+    proof: stage,
+    claims: claims.map(({ reviewStatus, acceptedAmount, reviewNote, reviewedAt, reviewedById, ...c }) => ({ ...c, review: reviewOf({ reviewStatus, acceptedAmount, reviewNote, reviewedAt, reviewedById }) })),
+    rents: rents.map(({ headId: _headId, reviewStatus, acceptedAmount, reviewNote, reviewedAt, reviewedById, ...r }) => ({ ...r, review: reviewOf({ reviewStatus, acceptedAmount, reviewNote, reviewedAt, reviewedById }) })),
     // whether the old regime can be chosen and rent declared yet: only once the CA's figures of the tax year are entered
     ready: { oldRegime: !missing.oldRegime.length, rent: !missing.rent.length },
     // above this much rent a year the landlord's PAN is needed (none set = never asked for)
     landlordPanAbove: statutoryService.valueOn(rates.rates, 'TAX_RENT_PAN_ABOVE', taxYearFrom),
     sheets: withSheets
-      ? await sheetsOf(employee, taxYearFrom, { claims: claims.map((c) => ({ headId: c.headId, amount: c.amount })), rents: rents.map((r) => ({ fromMonth: r.fromMonth, toMonth: r.toMonth, monthlyRent: r.monthlyRent, inListedCity: r.inListedCity })) }, audience)
+      ? await sheetsOf(employee, taxYearFrom, counted, audience)
       : null,
   }
 }
@@ -221,12 +261,15 @@ async function applyDeclaration(employeeId: number, input: DeclarationInput, act
   if (byHr ? !correctable(taxYearFrom, today()) : !declarable(taxYearFrom, today())) {
     throw bad(byHr ? 'A declaration can be entered for the current tax year, the next one or the one just ended' : 'A declaration can be entered only for the current tax year or the next one')
   }
-  const [heads, settings, savedClaims, savedRents] = await Promise.all([
+  const [heads, settings, savedClaims, savedRents, setting] = await Promise.all([
     statutoryService.claimHeadsOf(taxYearFrom, tx),
     statutoryService.loadSettings(tx),
     taxDeclarationsRepository.listClaims(employeeId, taxYearFrom, tx),
     taxDeclarationsRepository.listRents(employeeId, taxYearFrom, tx),
+    taxDeclarationsRepository.findSetting(taxYearFrom, tx),
   ])
+  // from the proof period's first day the employee's declaration is locked - they attach proofs; HR can still correct it
+  if (!byHr && proofStage(setting, today()).locked) throw new ORPCError('FORBIDDEN', { message: 'The proof period has started - the declaration can no longer be changed here. Attach your proofs, or ask HR to correct a line' })
   const gone = () => new ORPCError('CONFLICT', { message: 'The declaration was changed meanwhile - reload and try again' })
 
   // --- the typed lines ---
@@ -237,11 +280,16 @@ async function applyDeclaration(employeeId: number, input: DeclarationInput, act
     if (c.id && !claimOf.has(c.id)) throw gone()
   }
   const keptClaims = new Set(input.claims.flatMap((c) => (c.id ? [c.id] : [])))
-  for (const saved of savedClaims) if (!keptClaims.has(saved.id)) await taxDeclarationsRepository.deleteClaim(saved.id, tx)
+  const goneClaims = savedClaims.filter((saved) => !keptClaims.has(saved.id)).map((saved) => saved.id)
+  const goneRents = savedRents.filter((saved) => !input.rents.some((r) => r.id === saved.id)).map((saved) => saved.id)
+  // the proof files of the lines that go: taken from file storage once the change is saved
+  const orphans = goneClaims.length || goneRents.length ? await taxDeclarationsRepository.proofKeysOf({ claimIds: goneClaims, rentClaimIds: goneRents }, tx) : []
+  for (const id of goneClaims) await taxDeclarationsRepository.deleteClaim(id, tx)
   for (const { id, ...c } of input.claims) {
     const saved = id ? claimOf.get(id) : undefined
     if (!id) await taxDeclarationsRepository.createClaim({ employeeId, taxYearFrom, ...c }, actorId, tx)
-    else if (saved!.headId !== c.headId || saved!.description !== c.description || saved!.amount !== c.amount) await taxDeclarationsRepository.updateClaim(id, c, actorId, tx)
+    // (a changed amount or head is reviewed again; a reworded description keeps its review)
+    else if (saved!.headId !== c.headId || saved!.description !== c.description || saved!.amount !== c.amount) await taxDeclarationsRepository.updateClaim(id, c, saved!.headId !== c.headId || saved!.amount !== c.amount, actorId, tx)
   }
 
   // --- the rent ---
@@ -259,8 +307,7 @@ async function applyDeclaration(employeeId: number, input: DeclarationInput, act
     const hasPan = r.landlordPan ? true : r.landlordPan === null ? false : !!saved?.landlordPanLast4
     if (panAbove !== null && yearRent > panAbove && !hasPan) throw bad(`The landlord's PAN is needed when the year's rent is above ${rupeesText(panAbove)}`)
   }
-  const keptRents = new Set(input.rents.flatMap((r) => (r.id ? [r.id] : [])))
-  for (const saved of savedRents) if (!keptRents.has(saved.id)) await taxDeclarationsRepository.deleteRent(saved.id, tx)
+  for (const id of goneRents) await taxDeclarationsRepository.deleteRent(id, tx)
   for (const { id, landlordPan, ...r } of input.rents) {
     const pan = landlordPan === undefined ? undefined : landlordPan === null ? { landlordPanEncrypted: null, landlordPanLast4: null } : { landlordPanEncrypted: encrypt(landlordPan), landlordPanLast4: last4(landlordPan) }
     const saved = id ? rentOf.get(id) : undefined
@@ -275,9 +322,17 @@ async function applyDeclaration(employeeId: number, input: DeclarationInput, act
       saved!.landlordName !== r.landlordName ||
       saved!.landlordAddress !== r.landlordAddress
     ) {
-      await taxDeclarationsRepository.updateRent(id, { ...r, headId: rentHead!.id }, pan, actorId, tx)
+      // (the months, the rent or the city changed: reviewed again)
+      const again = saved!.fromMonth.getTime() !== r.fromMonth.getTime() || saved!.toMonth.getTime() !== r.toMonth.getTime() || saved!.monthlyRent !== r.monthlyRent || saved!.inListedCity !== r.inListedCity
+      await taxDeclarationsRepository.updateRent(id, { ...r, headId: rentHead!.id }, pan, again, actorId, tx)
     }
   }
+  return orphans
+}
+
+// Files whose rows are gone leave file storage too (after the change is saved - a failure is logged, never undoes it)
+async function removeFiles(storageKeys: string[]) {
+  for (const key of storageKeys) await deleteFile(key).catch((error: unknown) => console.error(`Could not delete ${key}:`, error))
 }
 
 // The old regime is chosen or set only once its figures of the tax year are entered - otherwise the next pay run would
@@ -293,7 +348,7 @@ async function assertRegimeReady(regime: TaxRegime, taxYearFrom: Date, byHr: boo
 async function me(viewer: CurrentUser) {
   const employee = await employeesService.findSummaryById(viewer.employeeId)
   if (!employee) throw new ORPCError('NOT_FOUND', { message: 'No employee record found' })
-  return { id: employee.id, companyId: employee.companyId }
+  return { id: employee.id, companyId: employee.companyId, employeeCode: employee.employeeCode }
 }
 
 // One's own regime, declaration and tax sheet of a tax year (the current one when none is given) - both portals
@@ -317,7 +372,7 @@ export async function chooseRegime(viewer: CurrentUser, { taxYearFrom, regime }:
 
 export async function saveMine(viewer: CurrentUser, input: DeclarationInput) {
   const employee = await me(viewer)
-  await prisma.$transaction((tx) => applyDeclaration(employee.id, input, viewer.employeeId, false, tx))
+  await removeFiles(await prisma.$transaction((tx) => applyDeclaration(employee.id, input, viewer.employeeId, false, tx)))
   return viewOf(employee, input.taxYearFrom, 'EMPLOYEE', true)
 }
 
@@ -360,13 +415,17 @@ export async function list(viewer: CurrentUser, input: ListInput) {
         claimLines: e.taxClaims.length,
         claimed: e.taxClaims.reduce((sum, c) => sum + c.amount, 0),
         rent: e.taxRentClaims.reduce((sum, r) => sum + r.monthlyRent * monthsIn(r.fromMonth, r.toMonth), 0),
+        // lines HR has not reviewed yet (part 2)
+        toReview: [...e.taxClaims, ...e.taxRentClaims].filter((line) => line.reviewStatus === 'PENDING').length,
         changedAt: changed.length ? new Date(Math.max(...changed)) : null,
         own: e.id === viewer.employeeId,
       }
     }),
     total,
     // the regime choice period of the tax year (one for every company), or none
-    setting: setting ? { regimeChoiceFrom: setting.regimeChoiceFrom, regimeChoiceTo: setting.regimeChoiceTo, joinerChoiceDays: setting.joinerChoiceDays, updatedAt: setting.updatedAt, updatedBy: person(setting.updatedById) } : null,
+    setting: setting ? { regimeChoiceFrom: setting.regimeChoiceFrom, regimeChoiceTo: setting.regimeChoiceTo, joinerChoiceDays: setting.joinerChoiceDays, proofFrom: setting.proofFrom, proofTo: setting.proofTo, updatedAt: setting.updatedAt, updatedBy: person(setting.updatedById) } : null,
+    // where the tax year stands with its proofs today
+    proof: proofStage(setting, today()),
     canChangeSetting: levelOver(viewer, 'PAYROLL', ALL_OF_GROUP) === 'WRITE',
     canEdit: level === 'WRITE' && correctable(input.taxYearFrom, today()),
   }
@@ -390,10 +449,11 @@ export async function get(viewer: CurrentUser, { employeeCode, taxYearFrom }: { 
 // HR enters or corrects an employee's declaration (a paper form) - also for the tax year just ended
 export async function save(viewer: CurrentUser, { employeeCode, ...input }: DeclarationInput & { employeeCode: string }) {
   assertAccess(viewer.access, 'PAYROLL', 'WRITE')
-  await prisma.$transaction(async (tx) => {
+  const orphans = await prisma.$transaction(async (tx) => {
     const employee = await employeeToChange(viewer, employeeCode, tx)
-    await applyDeclaration(employee.id, input, viewer.employeeId, true, tx)
+    return applyDeclaration(employee.id, input, viewer.employeeId, true, tx)
   })
+  await removeFiles(orphans)
   return get(viewer, { employeeCode, taxYearFrom: input.taxYearFrom })
 }
 
@@ -417,6 +477,116 @@ export async function saveYearSetting(viewer: CurrentUser, { taxYearFrom, ...dat
   if (data.regimeChoiceFrom < new Date(Date.UTC(taxYearFrom.getUTCFullYear(), 0, 1)) || data.regimeChoiceTo > yearEndOf(taxYearFrom)) {
     throw bad('The period lies between 1 January before the tax year and the 31 March that ends it')
   }
+  // (the proof period lies inside the tax year)
+  if (data.proofFrom && data.proofTo && (data.proofFrom < taxYearFrom || data.proofTo > yearEndOf(taxYearFrom))) throw bad('The proof period lies inside the tax year (1 April to 31 March)')
   const setting = await prisma.$transaction((tx) => taxDeclarationsRepository.saveSetting(taxYearFrom, data, viewer.employeeId, tx))
-  return { taxYearFrom: setting.taxYearFrom, regimeChoiceFrom: setting.regimeChoiceFrom, regimeChoiceTo: setting.regimeChoiceTo, joinerChoiceDays: setting.joinerChoiceDays }
+  return { taxYearFrom: setting.taxYearFrom, regimeChoiceFrom: setting.regimeChoiceFrom, regimeChoiceTo: setting.regimeChoiceTo, joinerChoiceDays: setting.joinerChoiceDays, proofFrom: setting.proofFrom, proofTo: setting.proofTo }
+}
+
+// --- Proofs and their review (part 2, approved by the user 2026-12-07) ---
+
+const MAX_PROOFS_A_LINE = 10
+const taxYearLabel = (from: Date) => `${from.getUTCFullYear()}-${String((from.getUTCFullYear() + 1) % 100).padStart(2, '0')}`
+
+// The line a proof is for, with whose it is - or NOT_FOUND
+async function lineOf(line: { claimId?: number | undefined; rentClaimId?: number | undefined }, employeeId: number, db?: DbClient) {
+  const found = line.claimId ? await taxDeclarationsRepository.findClaim(line.claimId, db) : line.rentClaimId ? await taxDeclarationsRepository.findRent(line.rentClaimId, db) : null
+  if (!found || found.employeeId !== employeeId) throw new ORPCError('NOT_FOUND', { message: 'No such line of the declaration' })
+  return found
+}
+
+// Attaches a proof file to a line (PDF / JPG / PNG, checked from the file's content) - stored as
+// employees/<code>/TAX_PROOF-<tax year>/<date>_<random>.<ext>. One's own: in Employee self-service, inside the proof
+// period - a line already reviewed is then reviewed again. HR for an employee (a paper proof): any day the tax year can
+// be corrected.
+export async function uploadProof(viewer: CurrentUser, { employeeCode, file, ...line }: UploadProofInput) {
+  const own = employeeCode === undefined
+  if (own) assertSelfService(viewer)
+  else assertAccess(viewer.access, 'PAYROLL', 'WRITE')
+  const employee = own ? await me(viewer) : await employeeToChange(viewer, employeeCode)
+  const found = await lineOf(line, employee.id)
+  const day = today()
+  if (own && !proofStage(await taxDeclarationsRepository.findSetting(found.taxYearFrom), day).open) throw new ORPCError('FORBIDDEN', { message: 'Proofs are attached inside the proof period HR sets for the tax year - ask HR' })
+  if (!own && !correctable(found.taxYearFrom, day)) throw bad('Proofs can be added for the current tax year, the next one or the one just ended')
+  if (found.proofs >= MAX_PROOFS_A_LINE) throw bad(`A line has at most ${MAX_PROOFS_A_LINE} proof files - remove one first`)
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  const mimeType = detectFileType(bytes)
+  if (!mimeType) throw bad('Only PDF, JPG or PNG files can be attached')
+  const storageKey = await saveFile({ area: 'employees', owner: [employee.employeeCode], what: `TAX_PROOF-${taxYearLabel(found.taxYearFrom)}` }, mimeType, bytes)
+  try {
+    await prisma.$transaction(async (tx) => {
+      const placed = { claimId: line.claimId ?? null, rentClaimId: line.rentClaimId ?? null }
+      await taxDeclarationsRepository.createProof({ employeeId: employee.id, taxYearFrom: found.taxYearFrom, ...placed, storageKey, fileName: cleanFileName(file.name, 'proof'), mimeType, sizeBytes: bytes.byteLength }, viewer.employeeId, tx)
+      // (the employee adds a proof to a line HR already looked at: it is looked at again)
+      if (own && found.reviewStatus !== 'PENDING') await taxDeclarationsRepository.reviewAgain(placed, viewer.employeeId, tx)
+    })
+  } catch (error) {
+    await deleteFile(storageKey) // no row -> no orphan file
+    throw error
+  }
+  return own ? viewOf(employee, found.taxYearFrom, 'EMPLOYEE', true) : get(viewer, { employeeCode, taxYearFrom: found.taxYearFrom })
+}
+
+// The proof, for its owner or for Payroll over the owner's whole company - else NOT_FOUND
+async function proofFor(viewer: CurrentUser, id: number) {
+  const proof = await taxDeclarationsRepository.findProof(id)
+  if (!proof) throw new ORPCError('NOT_FOUND', { message: 'No such proof' })
+  const own = proof.employeeId === viewer.employeeId
+  const employee = await employeesService.findSummaryById(proof.employeeId)
+  const level = employee && levelOver(viewer, 'PAYROLL', companySlice(employee.companyId))
+  if (!employee || (!own && !level)) throw new ORPCError('NOT_FOUND', { message: 'No such proof' })
+  return { proof, own, level, employee }
+}
+
+// Opens a proof file: one's own (both portals), or with Payroll View over the employee's whole company
+export async function downloadProof(viewer: CurrentUser, { id }: { id: number }) {
+  const { proof } = await proofFor(viewer, id)
+  const bytes = await readStoredFile(proof.storageKey)
+  return new File([new Uint8Array(bytes)], proof.fileName, { type: proof.mimeType })
+}
+
+// Removes a proof: one's own in Employee self-service, inside the proof period, while its line is not reviewed; or HR
+// with Payroll Edit over the whole company (never their own there)
+export async function deleteProof(viewer: CurrentUser, { id }: { id: number }) {
+  const { proof, own, level } = await proofFor(viewer, id)
+  if (own) {
+    assertSelfService(viewer)
+    if (!proofStage(await taxDeclarationsRepository.findSetting(proof.taxYearFrom), today()).open) throw new ORPCError('FORBIDDEN', { message: 'The proof period is over - ask HR' })
+    if ((proof.claim ?? proof.rentClaim)?.reviewStatus !== 'PENDING') throw new ORPCError('CONFLICT', { message: 'HR has reviewed this line - its proofs stay' })
+  } else {
+    assertAccess(viewer.access, 'PAYROLL', 'WRITE')
+    if (level !== 'WRITE') throw new ORPCError('FORBIDDEN', { message: "Removing someone's proof needs Payroll Edit for their whole company" })
+  }
+  const { storageKey } = await prisma.$transaction((tx) => taxDeclarationsRepository.deleteProof(id, tx))
+  await removeFiles([storageKey])
+  return { id }
+}
+
+// HR's review of the lines of an employee's declaration: accepted in full, in part (the amount that counts - a rent row:
+// the rent a month - with the reason), rejected (with the reason), or back to "to be reviewed". Payroll Edit over the
+// employee's whole company, never one's own.
+export async function review(viewer: CurrentUser, { employeeCode, taxYearFrom, claims, rents }: ReviewInput) {
+  assertAccess(viewer.access, 'PAYROLL', 'WRITE')
+  if (!correctable(taxYearFrom, today())) throw bad('A declaration is reviewed for the current tax year, the next one or the one just ended')
+  await prisma.$transaction(async (tx) => {
+    const employee = await employeeToChange(viewer, employeeCode, tx)
+    const [savedClaims, savedRents] = await Promise.all([taxDeclarationsRepository.listClaims(employee.id, taxYearFrom, tx), taxDeclarationsRepository.listRents(employee.id, taxYearFrom, tx)])
+    const now = new Date()
+    const decided = (declared: number, d: ReviewInput['claims'][number]): taxDeclarationsRepository.Review => {
+      if (d.status === 'PENDING') return { reviewStatus: 'PENDING', acceptedAmount: null, reviewNote: null, reviewedAt: null, reviewedById: null }
+      if (d.status === 'PARTLY' && d.acceptedAmount! >= declared) throw bad('Accepted in part means less than what was declared - accept the line in full instead')
+      return { reviewStatus: d.status, acceptedAmount: d.status === 'ACCEPTED' ? declared : d.status === 'PARTLY' ? d.acceptedAmount! : 0, reviewNote: d.note ?? null, reviewedAt: now, reviewedById: viewer.employeeId }
+    }
+    for (const d of claims) {
+      const line = savedClaims.find((c) => c.id === d.id)
+      if (!line) throw new ORPCError('CONFLICT', { message: 'The declaration was changed meanwhile - reload and try again' })
+      await taxDeclarationsRepository.reviewClaim(d.id, decided(line.amount, d), viewer.employeeId, tx)
+    }
+    for (const d of rents) {
+      const line = savedRents.find((r) => r.id === d.id)
+      if (!line) throw new ORPCError('CONFLICT', { message: 'The declaration was changed meanwhile - reload and try again' })
+      await taxDeclarationsRepository.reviewRent(d.id, decided(line.monthlyRent, d), viewer.employeeId, tx)
+    }
+  })
+  return get(viewer, { employeeCode, taxYearFrom })
 }

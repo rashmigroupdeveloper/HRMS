@@ -552,7 +552,15 @@ in which employees choose their regime. Employees then choose and declare on **P
 also see how their monthly tax is worked out for both regimes; HR can enter a paper declaration or set a regime (with
 the reason) on Payroll › Income tax - HR also for the tax year just ended. The old regime cannot be chosen, and rent
 cannot be declared, until that tax year's figures are entered. What is declared counts from the next **Work out pay**;
-the old regime is worked out, no longer typed. Proofs, TDS challans and the quarterly / yearly sheets are the next parts.
+the old regime is worked out, no longer typed.
+
+**Stage 7, the tax year, part 2 - proofs (2026-12-07):** apply `payroll_stage7_tax_proofs` with `npm run db:migrate`. On
+Payroll › Income tax set the **proof period** of the tax year (with the regime period). From its first day employees can
+no longer change their declaration: on Pay & career › Income tax they attach a proof (PDF, JPG or PNG) to each line. HR
+opens a person on Payroll › Income tax and **Review**s each line - accepted, accepted in part (with the amount and the
+reason) or not accepted - and can attach a paper proof or correct a line. Until the period's last day what was declared
+still counts; after it only what HR accepted counts in the monthly tax. TDS challans and the quarterly / yearly sheets
+are the next parts.
 
 **Stage 7, month-over-month variance (2026-11-30):** worked-out regular runs add a **Variance** tab comparing the run
 against the latest (or chosen) finalised earlier regular run of the same company (`payroll.variance.get / export`),

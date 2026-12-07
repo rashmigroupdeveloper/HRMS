@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 509**
+**Total APIs: 513**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -608,7 +608,11 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 506 | `payroll.taxDeclarations.get` | Payroll: View covering whole company (the tax sheet: also Salary: View) | One employee's regime, declaration and tax sheet |
 | 507 | `payroll.taxDeclarations.save` | Payroll: Edit covering whole company (never one's own) | Enter or correct an employee's declaration (a paper form) |
 | 508 | `payroll.taxDeclarations.setRegime` | Payroll: Edit covering whole company (never one's own) | Set an employee's tax regime, with the reason |
-| 509 | `payroll.taxDeclarations.saveYearSetting` | Payroll: Edit for every company | Set the period in which employees choose their regime for a tax year |
+| 509 | `payroll.taxDeclarations.saveYearSetting` | Payroll: Edit for every company | Set the regime choice period and the proof period of a tax year |
+| 510 | `payroll.taxDeclarations.uploadProof` | Logged in: one's own in Employee self-service; an employee's with Payroll: Edit covering whole company | Attach a proof file to a line of a declaration |
+| 511 | `payroll.taxDeclarations.deleteProof` | As uploadProof | Remove a proof file |
+| 512 | `payroll.taxDeclarations.downloadProof` | Logged in: one's own; an employee's with Payroll: View covering whole company | Open a proof file |
+| 513 | `payroll.taxDeclarations.review` | Payroll: Edit covering whole company (never one's own) | Accept in full / in part or reject the lines of an employee's declaration |
 
 ---
 
@@ -3269,7 +3273,7 @@ the text it starts on the next page. Layout: `backend/src/core/pdf/letter-pdf.ts
 ## changeHistory
 
 ### `changeHistory.list`
-- **Income-tax declaration values (2026-12-04):** TaxClaim / TaxRentClaim / TaxRegimeChoice values additionally require Payroll View covering the employee's whole company (a plant-level row never counts; on the whole history: for all companies) - as the declarations themselves. The landlord's PAN is always "(secret)".
+- **Income-tax declaration values (2026-12-04):** TaxClaim / TaxRentClaim / TaxRegimeChoice / TaxProof values additionally require Payroll View covering the employee's whole company (a plant-level row never counts; on the whole history: for all companies) - as the declarations themselves. The landlord's PAN is always "(secret)".
 - **Lifecycle audit values (2026-11-30):** SeparationCase/company exit policy/rule values additionally require EXIT_MANAGEMENT; clearance values require EXIT_CLEARANCE. Probation review values require PROBATION_REVIEWS, and proposed salary fields/lines require SALARY. Existing history scope checks still apply.
 - **HTTP:** `POST /api/rpc/changeHistory/list` · **Code:** `backend/src/modules/change-history/`
 - **Access:** Change history: View (checked in the service) - also for one employee's history (`employeeCode`, the profile's
@@ -5401,14 +5405,18 @@ out, no longer typed. The tax sheet is the pay run's own calculator. Code: `payr
   of the tax year), claims: [{ id, headId, description, amount }], rents: [{ id, fromMonth, toMonth, monthlyRent,
   inListedCity, landlordName, landlordAddress, landlordPanLast4 }] (never the PAN itself), landlordPanAbove: rupees | null,
   ready: { oldRegime, rent } (whether the old regime can be chosen and rent declared yet - only once the tax year's
-  figures are entered on Statutory settings), sheets: { NEW, OLD: { sheet: TaxSheet | null, problem: string | null } } }`. `TaxSheet`: `{ regime, taxYearFrom, months:
+  figures are entered on Statutory settings), proof: { from, to, locked, open, due } (part 2: the tax year's proof
+  period - the employee's declaration is locked from its first day, proofs are attached inside it, after it only what HR
+  accepted counts); each claim and rent row also carries `review: { status: 'PENDING' | 'ACCEPTED' | 'PARTLY' |
+  'REJECTED', acceptedAmount, note, at, by }` and `proofs: [{ id, fileName, mimeType, sizeBytes }]`; sheets: { NEW, OLD: { sheet: TaxSheet | null, problem: string | null } } }`. `TaxSheet`: `{ regime, taxYearFrom, months:
   [{ month, kind: 'OPENING' | 'PAID' | 'THIS' | 'ESTIMATE' | 'NONE', taxable, tds }], opening, income, standardDeduction,
   heads: [{ headId, name, kind, limit, declared, fromPayroll, counted }], claimed, taxableIncome, slabTax, rebate, cess,
   yearTax, deducted, remaining, monthsLeft, monthly }`.
 - **Does:** one's own "Income tax" (Pay & career). The sheets are worked out by the pay run's calculator for both regimes:
   the approved runs of the tax year whose payslips are released (never a draft or unreleased run), the first month without
   figures as a full month at today's salary, the months after it the same - an estimate, the pay run decides. When it
-  cannot be worked out (settings missing, a consultant) `problem` says so without detail.
+  cannot be worked out (settings missing, a consultant) `problem` says so without detail. Once the proof period is over
+  the sheets count only what HR accepted of each line (part 2, 2026-12-07).
 - **Errors:** UNAUTHORIZED, FORBIDDEN (a former employee), BAD_REQUEST.
 
 ### `payroll.taxDeclarations.chooseRegime`
@@ -5439,7 +5447,8 @@ out, no longer typed. The tax sheet is the pay run's own calculator. Code: `payr
   year; the rent needs the tax year's HOUSE_RENT head, whole months inside the tax year, no month twice, and the landlord's
   PAN when the year's rent is above the `TAX_RENT_PAN_ABOVE` setting (stored encrypted, shown as its last 4). Rent is
   refused until the tax year's three house-rent percentages are entered (it would only hold the pay - the user,
-  2026-12-04). For the current tax year or the next. It counts from the next "Work out pay"; approved months never change.
+  2026-12-04). Refused (FORBIDDEN) from the first day of the tax year's proof period: the declaration is locked, the
+  employee attaches proofs and HR corrects a line (part 2, 2026-12-07). For the current tax year or the next. It counts from the next "Work out pay"; approved months never change.
 - **Errors:** UNAUTHORIZED, FORBIDDEN (a role is active), BAD_REQUEST (another tax year, a head that cannot be declared,
   rent months, a missing PAN, the house-rent figures not entered yet); CONFLICT a line is not of this declaration
   (changed meanwhile).
@@ -5451,10 +5460,12 @@ out, no longer typed. The tax sheet is the pay run's own calculator. Code: `payr
   plant-level row never counts; otherwise NOT_FOUND), and the query takes `wholeCompanyScopeOf` (`scopeWhere` in its AND
   list). Declared amounts are shown with Payroll alone (the user, 2026-12-04: the people who review them see them).
 - **Input:** `{ companyId, taxYearFrom: 1 April, search? (code or name, max 100), regime?: 'NEW' | 'OLD', declared?: boolean,
-  page (default 1), pageSize (1-200, default 50) }`; strict.
-- **Returns:** `{ items: [{ employeeCode, name, regime, regimeChosen, claimLines, claimed, rent (of the year), changedAt,
-  own }], total, setting: { regimeChoiceFrom, regimeChoiceTo, joinerChoiceDays, updatedAt, updatedBy } | null (the tax
-  year's choice period, one for every company), canChangeSetting (Payroll Edit for every company), canEdit }` - everyone
+  toReview?: boolean (only people with a line not reviewed yet - part 2), page (default 1), pageSize (1-200, default 50) }`;
+  strict.
+- **Returns:** `{ items: [{ employeeCode, name, regime, regimeChosen, claimLines, claimed, rent (of the year), toReview
+  (lines not reviewed yet), changedAt, own }], total, setting: { regimeChoiceFrom, regimeChoiceTo, joinerChoiceDays,
+  proofFrom, proofTo, updatedAt, updatedBy } | null (the tax year's periods, one for every company), proof: { from, to,
+  locked, open, due }, canChangeSetting (Payroll Edit for every company), canEdit }` - everyone
   on the company's rolls on a day of the tax year, by employee code.
 - **Does:** Payroll › Income tax (`/manage/payroll/income-tax`).
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST.
@@ -5479,7 +5490,9 @@ out, no longer typed. The tax sheet is the pay run's own calculator. Code: `payr
   (View only: FORBIDDEN); never one's own record (FORBIDDEN - that is done in Employee self-service).
 - **Input:** `{ employeeCode, ...as payroll.taxDeclarations.saveMine }`; strict.
 - **Returns:** as `payroll.taxDeclarations.get`.
-- **Does:** HR enters or corrects an employee's declaration (a paper form) - the rules of `saveMine`, and also for the
+- **Does:** HR enters or corrects an employee's declaration (a paper form) - the rules of `saveMine` without the
+  proof-period lock (a line whose amount, head, months, rent or city changes is to be reviewed again; a removed line
+  takes its proof files with it), and also for the
   tax year just ended (its March pay is worked out in April, a late settlement reads it; approved months never change);
   recorded in the change history as done by the HR person.
 - **Errors:** as `payroll.taxDeclarations.saveMine`, and NOT_FOUND.
@@ -5500,13 +5513,68 @@ out, no longer typed. The tax sheet is the pay run's own calculator. Code: `payr
 - **Access:** Payroll: Edit.
 - **Scope:** a setting shared by every company (the user chose one period for all, 2026-12-04) - Payroll Edit for every
   company (`assertGroupWide`).
-- **Input:** `{ taxYearFrom: 1 April, regimeChoiceFrom: day, regimeChoiceTo: day (on or after it), joinerChoiceDays: 0-90 }`;
+- **Input:** `{ taxYearFrom: 1 April, regimeChoiceFrom: day, regimeChoiceTo: day (on or after it), joinerChoiceDays: 0-90,
+  proofFrom?: day | null, proofTo?: day | null (both or neither; null removes the proof period; left out = it stays) }`;
   strict.
-- **Returns:** `{ taxYearFrom, regimeChoiceFrom, regimeChoiceTo, joinerChoiceDays }`.
+- **Returns:** `{ taxYearFrom, regimeChoiceFrom, regimeChoiceTo, joinerChoiceDays, proofFrom, proofTo }`.
 - **Does:** opens or changes the period in which employees choose their regime for a tax year (one row a tax year), and
   the days someone who joins in that tax year gets from the joining day. The period lies between 1 January before the
   tax year and the 31 March that ends it. No row = nobody chooses; everyone without a choice is on the new regime.
+  Part 2 (2026-12-07): also the proof period, inside the tax year - from its first day employees' declarations are
+  locked and they attach proofs; after its last day only what HR accepted counts in the monthly TDS.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST.
+
+### `payroll.taxDeclarations.uploadProof`
+- **HTTP:** `POST /api/rpc/payroll/taxDeclarations/uploadProof` · **Code:** `backend/src/modules/payroll/tax-declarations/`
+- **Access:** any logged-in employee for their own line (Employee self-service only); for an employee's line (`employeeCode`):
+  Payroll: Edit.
+- **Scope:** one's own line only (the employee of the session), or - with `employeeCode` - the employee's company inside
+  the viewer's whole-company Payroll scope (otherwise NOT_FOUND) at Edit, never one's own record there (FORBIDDEN). A
+  line of someone else's declaration: NOT_FOUND.
+- **Input:** `{ employeeCode?, claimId? | rentClaimId? (exactly one), file: PDF / JPG / PNG up to 5 MB (the type is read
+  from the file's content) }`; strict.
+- **Returns:** as `payroll.taxDeclarations.mine` (one's own) or `payroll.taxDeclarations.get` (HR).
+- **Does:** attaches a proof to a line (at most 10 a line), stored as
+  `employees/<code>/TAX_PROOF-<tax year>/<date>_<random>.<ext>`. One's own: only inside the tax year's proof period; a
+  line HR already reviewed goes back to "to review". HR (a paper proof): for the current tax year, the next or the one
+  just ended.
+- **Errors:** UNAUTHORIZED, FORBIDDEN (a role is active; outside the proof period), NOT_FOUND, BAD_REQUEST (not a PDF /
+  JPG / PNG, too many files).
+
+### `payroll.taxDeclarations.deleteProof`
+- **HTTP:** `POST /api/rpc/payroll/taxDeclarations/deleteProof` · **Code:** `backend/src/modules/payroll/tax-declarations/`
+- **Access:** as `payroll.taxDeclarations.uploadProof`.
+- **Scope:** one's own proof (Employee self-service), or the proof of an employee whose company is inside the viewer's
+  whole-company Payroll scope at Edit (otherwise NOT_FOUND / FORBIDDEN).
+- **Input:** `{ id: positive int }`; strict.
+- **Returns:** `{ id }`.
+- **Does:** removes the proof and its stored file. One's own: only inside the proof period and while its line is not
+  reviewed.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; CONFLICT HR has reviewed the line.
+
+### `payroll.taxDeclarations.downloadProof`
+- **HTTP:** `POST /api/rpc/payroll/taxDeclarations/downloadProof` · **Code:** `backend/src/modules/payroll/tax-declarations/`
+- **Access:** any logged-in employee (both portals).
+- **Scope:** one's own proof, or the proof of an employee whose company is inside the viewer's whole-company Payroll scope
+  (View) - anything else NOT_FOUND.
+- **Input:** `{ id: positive int }`; strict.
+- **Returns:** the file (its uploaded name and type).
+- **Errors:** UNAUTHORIZED, NOT_FOUND.
+
+### `payroll.taxDeclarations.review`
+- **HTTP:** `POST /api/rpc/payroll/taxDeclarations/review` · **Code:** `backend/src/modules/payroll/tax-declarations/`
+- **Access:** Payroll: Edit.
+- **Scope:** as `payroll.taxDeclarations.save`: the employee's company inside the viewer's whole-company Payroll scope at
+  Edit, never one's own record.
+- **Input:** `{ employeeCode, taxYearFrom: 1 April, claims: [{ id, status: 'PENDING' | 'ACCEPTED' | 'PARTLY' | 'REJECTED',
+  acceptedAmount?: whole rupees (PARTLY only), note?: string 3-500 (compulsory for PARTLY / REJECTED) }], rents: the
+  same (acceptedAmount: the rent a month) }` - at least one line; strict.
+- **Returns:** as `payroll.taxDeclarations.get`.
+- **Does:** HR's decision on each line against its proofs (the user, 2026-12-07: a payroll review list, not the approval
+  service): accepted in full, in part (more than 0 and less than declared), rejected, or back to "to review". Recorded
+  with who and when on the line (in the change history). After the proof period only the accepted amounts count in the
+  monthly TDS and on the tax sheet. For the current tax year, the next or the one just ended.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST; CONFLICT a line is not of this declaration.
 
 ### `payroll.statutory.saveSettings`
 - **HTTP:** `POST /api/rpc/payroll/statutory/saveSettings` · **Code:** `backend/src/modules/payroll/statutory/`

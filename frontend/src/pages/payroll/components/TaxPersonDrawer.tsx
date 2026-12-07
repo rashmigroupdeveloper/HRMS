@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Pencil } from 'lucide-react'
+import { ClipboardCheck, Pencil } from 'lucide-react'
 import { DialogCancel, FormDialog } from '@/components/FormDialog'
 import { FormDrawer } from '@/components/FormDrawer'
 import { FormError } from '@/components/FormError'
@@ -13,7 +13,8 @@ import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
 import { type client, orpc } from '@/lib/orpc'
-import { formatDoneBy } from '@/lib/utils'
+import { formatDate, formatDoneBy } from '@/lib/utils'
+import { TaxReviewDrawer } from './TaxReviewDrawer'
 import { PERSON_DECLARATION, REGIME_CARD, REGIME_NAME, SHEET_CARD, SHEET_HIDDEN_NOTE, taxYearLabel, type Regime } from './tax-labels'
 
 type PersonView = Awaited<ReturnType<typeof client.payroll.taxDeclarations.get>>
@@ -22,7 +23,7 @@ type PersonView = Awaited<ReturnType<typeof client.payroll.taxDeclarations.get>>
 // with Salary View over the company - the tax sheet. With Payroll Edit over the whole company (never one's own): set the
 // regime with a reason, or enter a paper declaration for them.
 export function TaxPersonDrawer({ employeeCode, taxYearFrom, close }: { employeeCode: string; taxYearFrom: Date; close: () => void }) {
-  const [mode, setMode] = useState<'view' | 'edit' | 'regime'>('view')
+  const [mode, setMode] = useState<'view' | 'edit' | 'regime' | 'review'>('view')
   const queryClient = useQueryClient()
   const options = orpc.payroll.taxDeclarations.get.queryOptions({ input: { employeeCode, taxYearFrom } })
   const query = useQuery(options)
@@ -31,6 +32,9 @@ export function TaxPersonDrawer({ employeeCode, taxYearFrom, close }: { employee
     void queryClient.invalidateQueries({ queryKey: orpc.payroll.taxDeclarations.list.key() })
   }
   const save = useMutation({ ...orpc.payroll.taxDeclarations.save.mutationOptions(), onSuccess: done })
+  // proofs (part 2): HR attaches a paper proof for the employee, or removes one
+  const attach = useMutation({ ...orpc.payroll.taxDeclarations.uploadProof.mutationOptions(), onSuccess: (data) => done(data as PersonView) })
+  const detach = useMutation({ ...orpc.payroll.taxDeclarations.deleteProof.mutationOptions(), onSuccess: () => queryClient.invalidateQueries({ queryKey: orpc.payroll.taxDeclarations.key() }) })
   const view = query.data
   if (mode === 'edit' && view) {
     return (
@@ -45,9 +49,11 @@ export function TaxPersonDrawer({ employeeCode, taxYearFrom, close }: { employee
       />
     )
   }
+  if (mode === 'review' && view) return <TaxReviewDrawer view={view} saved={done} close={() => setMode('view')} />
+  const lines = view ? view.claims.length + view.rents.length : 0
   return (
     <FormDrawer onClose={close} width={640} title={view ? `${view.employee.name} · ${view.employee.employeeCode}` : employeeCode} description={`Income tax, ${taxYearLabel(taxYearFrom)}`}>
-      <FormError error={query.error} />
+      <FormError error={query.error ?? attach.error ?? detach.error} />
       {query.isPending ? (
         <TaxPersonSkeleton label="Loading the declaration" />
       ) : view && (
@@ -67,9 +73,13 @@ export function TaxPersonDrawer({ employeeCode, taxYearFrom, close }: { employee
           <section className="space-y-2">
             <div className="flex h-8 items-center justify-between gap-3">
               <h3 className="text-xs font-medium text-muted-foreground">{PERSON_DECLARATION}</h3>
-              {view.canEdit && view.heads.some((h) => h.kind !== 'PAYROLL_ONLY') && <Button variant="secondary" size="sm" className="gap-1.5 rounded-full" onClick={() => { save.reset(); setMode('edit') }}><Pencil className="size-3.5" aria-hidden />Edit</Button>}
+              <div className="flex gap-1.5">
+                {view.canEdit && lines > 0 && <Button variant="secondary" size="sm" className="gap-1.5 rounded-full" onClick={() => setMode('review')}><ClipboardCheck className="size-3.5" aria-hidden />Review</Button>}
+                {view.canEdit && view.heads.some((h) => h.kind !== 'PAYROLL_ONLY') && <Button variant="secondary" size="sm" className="gap-1.5 rounded-full" onClick={() => { save.reset(); setMode('edit') }}><Pencil className="size-3.5" aria-hidden />Edit</Button>}
+              </div>
             </div>
-            <TaxDeclarationSummary view={view} />
+            <TaxDeclarationSummary view={view} actions={view.canEdit ? { attach: (line, file) => attach.mutate({ employeeCode, ...line, file }), remove: (id) => detach.mutate({ id }), busy: attach.isPending || detach.isPending } : {}} />
+            {view.proof.from && <p className="text-xs text-muted-foreground">Proof period {formatDate(view.proof.from)} to {formatDate(view.proof.to)}{view.proof.due ? ' - over: only what is accepted counts now.' : view.proof.open ? ' - running: what is declared still counts until its last day.' : '.'}</p>}
           </section>
           <section className="space-y-2">
             <h3 className="text-xs font-medium text-muted-foreground">{SHEET_CARD}</h3>

@@ -497,7 +497,16 @@ frontend/src/
   `TaxRegimeChoice`) show only with Payroll View over the employee's whole company. Chosen while building, to confirm (BACKLOG, the tax year): the marginal
   relief of the rebate is the new regime's only; senior slabs go by the age reached by 31 March of the tax year; months
   inside the opening figures are taken as typed; past months' rent allowance and salary follow today's component markers.
-  Next in stage 7: the tax year parts 2-4, the cut-over.
+  **Stage 7, the tax year, part 2 - proofs and HR's review (built 2026-12-07, same folders):** decided by the user - HR
+  sets a **proof period** for the tax year (`TaxYearSetting.proofFrom / proofTo`, with the choice period). From its first
+  day the employee's declaration is locked: they attach proof files to its lines (`TaxProof` - PDF / JPG / PNG, stored
+  `employees/<code>/TAX_PROOF-<tax year>/...`), HR can still correct a line or attach a paper proof. HR reviews each line
+  (`reviewStatus / acceptedAmount / reviewNote` on `TaxClaim` and `TaxRentClaim`): accepted in full, in part - a rent row
+  at the rent a month the receipts prove - or rejected, with the reason; a payroll review list (Payroll Edit over the
+  whole company, never one's own), not the approval service. **Until the period's last day a declared amount counts as
+  typed; after it only what HR accepted counts** - in "Work out pay" and on the tax sheet (`countedOf`). A line changed
+  after its review, or given another proof by the employee, is reviewed again. A proof is opened by its owner or with
+  Payroll View over the owner's whole company. Next in stage 7: the tax year parts 3-4, the cut-over.
   **Decided for stage 2 (the user, 2026-11-26):** monthly inputs are entered and changed only by someone with Payroll
   Edit covering the whole company - a plant-level HR person sends their figures to them; salary amounts inside a run
   (the salary copy and its lines) are shown only to a viewer who also has `SALARY` View covering the whole company

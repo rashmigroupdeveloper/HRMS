@@ -40,6 +40,17 @@ export const SHEET_ROWS = {
 } as const
 export const MONTH_KIND = { OPENING: 'earlier figures', PAID: 'paid', THIS: 'next to pay', ESTIMATE: 'estimate', NONE: 'not employed' } as const
 
+// HR's review of a line (part 2 - backend TaxReviewStatus; change both together)
+export const REVIEW = {
+  PENDING: ['To review', 'neutral'],
+  ACCEPTED: ['Accepted', 'positive'],
+  PARTLY: ['Accepted in part', 'warning'],
+  REJECTED: ['Not accepted', 'negative'],
+} as const
+export type ReviewStatus = keyof typeof REVIEW
+export const PROOF_TITLE = 'Proof period'
+export const PROOF_NONE = 'No proof period yet - what is declared counts as typed.'
+
 // --- HR's page (Payroll › Income tax) ---
 export const TAX_PAGE_TITLE = 'Income tax declarations'
 export const TAX_PAGE_NOTE =

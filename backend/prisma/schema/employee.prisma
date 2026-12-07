@@ -167,6 +167,7 @@ model Employee {
   taxRegimeChoices   TaxRegimeChoice[]
   taxClaims          TaxClaim[]
   taxRentClaims      TaxRentClaim[]
+  taxProofs          TaxProof[]
   // arrears of earlier months not paid in a run, and why (payroll stage 7)
   payrollArrearNotes PayrollArrearNote[]
   // their final settlements, one for each leaving (payroll stage 7)

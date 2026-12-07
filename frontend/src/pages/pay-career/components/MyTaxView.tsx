@@ -25,6 +25,9 @@ export function MyTaxView() {
   // (both answer with the view as it is now)
   const choose = useMutation({ ...orpc.payroll.taxDeclarations.chooseRegime.mutationOptions(), onSuccess: (data) => queryClient.setQueryData(options.queryKey, data) })
   const save = useMutation({ ...orpc.payroll.taxDeclarations.saveMine.mutationOptions(), onSuccess: (data) => queryClient.setQueryData(options.queryKey, data) })
+  // proofs (part 2): attached and removed inside the proof period
+  const attach = useMutation({ ...orpc.payroll.taxDeclarations.uploadProof.mutationOptions(), onSuccess: (data) => queryClient.setQueryData(options.queryKey, data as typeof query.data) })
+  const detach = useMutation({ ...orpc.payroll.taxDeclarations.deleteProof.mutationOptions(), onSuccess: () => queryClient.invalidateQueries({ queryKey: options.queryKey }) })
   const view = query.data
   const other = view?.regime === 'OLD' ? 'NEW' : 'OLD'
   return (
@@ -41,7 +44,7 @@ export function MyTaxView() {
           options={[{ value: 'current', label: taxYearLabel(current) }, { value: 'next', label: taxYearLabel(nextTaxYear(current)) }]}
         />
       </div>
-      <FormError error={query.error ?? choose.error} />
+      <FormError error={query.error ?? choose.error ?? attach.error ?? detach.error} />
       {query.isPending ? (
         <MyTaxSkeleton label="Loading your income tax" />
       ) : view ? (
@@ -77,10 +80,21 @@ export function MyTaxView() {
             <div className="space-y-2 rounded-xl bg-surface-2/50 p-3">
               <div className="flex items-center justify-between gap-3">
                 <h3 className="text-xs font-medium text-muted-foreground">{DECLARATION_CARD}</h3>
-                {view.canDeclare && view.heads.some((h) => h.kind !== 'PAYROLL_ONLY') && <Button variant="secondary" size="sm" className="gap-1.5 rounded-full" onClick={() => { save.reset(); setEditing(true) }}><Pencil className="size-3.5" aria-hidden />Edit</Button>}
+                {view.canDeclare && !view.proof.locked && view.heads.some((h) => h.kind !== 'PAYROLL_ONLY') && <Button variant="secondary" size="sm" className="gap-1.5 rounded-full" onClick={() => { save.reset(); setEditing(true) }}><Pencil className="size-3.5" aria-hidden />Edit</Button>}
               </div>
-              <TaxDeclarationSummary view={view} />
-              <p className="text-xs text-muted-foreground">{DECLARATION_NOTE}</p>
+              <TaxDeclarationSummary
+                view={view}
+                actions={view.proof.open ? { attach: (line, file) => attach.mutate({ ...line, file }), remove: (id) => detach.mutate({ id }), removable: (line) => line.review.status === 'PENDING', busy: attach.isPending || detach.isPending } : {}}
+              />
+              <p className="text-xs text-muted-foreground">
+                {view.proof.due
+                  ? `The proof period ended on ${formatDate(view.proof.to)} - only what HR accepted counts in your tax now.`
+                  : view.proof.open
+                    ? `Proof period until ${formatDate(view.proof.to)}: attach a proof (PDF, JPG or PNG) to each line. Your declaration is locked - ask HR to correct a line. After that day only what HR accepted counts.`
+                    : view.proof.from
+                      ? `${DECLARATION_NOTE} Proofs are attached from ${formatDate(view.proof.from)} to ${formatDate(view.proof.to)}.`
+                      : DECLARATION_NOTE}
+              </p>
             </div>
           </div>
           <div className="min-w-0 space-y-2 rounded-xl bg-surface-2/50 p-3">

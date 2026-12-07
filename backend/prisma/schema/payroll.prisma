@@ -720,6 +720,11 @@ model TaxYearSetting {
   regimeChoiceTo   DateTime @map("regime_choice_to") @db.Date
   // someone who joins in the tax year may choose for this many days from the joining day, even after the period
   joinerChoiceDays Int      @map("joiner_choice_days") @db.SmallInt
+  // The proof period (part 2, approved by the user 2026-12-07): from its first day the employee's declaration is locked
+  // and they attach proofs to its lines; after its last day only what HR accepted counts in the monthly TDS. Both or
+  // neither; empty = no proof period yet (a declared amount counts as typed).
+  proofFrom        DateTime? @map("proof_from") @db.Date
+  proofTo          DateTime? @map("proof_to") @db.Date
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   createdById      Int      @map("created_by_id")
   updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -765,6 +770,14 @@ model TaxClaim {
   description String
   // whole rupees for the whole tax year
   amount      Int
+  // HR's review of the line against its proof (part 2, approved by the user 2026-12-07): PENDING until reviewed; ACCEPTED
+  // in full, PARTLY (acceptedAmount, with the reason) or REJECTED (0, with the reason). A changed line is PENDING again.
+  // After the proof period only the accepted amount counts.
+  reviewStatus   TaxReviewStatus @default(PENDING) @map("review_status")
+  acceptedAmount Int?            @map("accepted_amount")
+  reviewNote     String?         @map("review_note")
+  reviewedAt     DateTime?       @map("reviewed_at") @db.Timestamptz(3)
+  reviewedById   Int?            @map("reviewed_by_id")
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   createdById Int      @map("created_by_id")
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -772,9 +785,50 @@ model TaxClaim {
 
   employee Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   head     TaxClaimHead @relation(fields: [headId], references: [id], onDelete: Restrict)
+  proofs   TaxProof[]
 
   @@index([employeeId, taxYearFrom])
   @@map("tax_claims")
+}
+
+enum TaxReviewStatus {
+  PENDING
+  ACCEPTED
+  PARTLY
+  REJECTED
+
+  @@map("tax_review_status")
+}
+
+// A proof file of one line of a declaration (part 2, approved by the user 2026-12-07): a PDF / JPG / PNG the employee
+// attaches in the proof period (or HR for them), several a line. Stored as employees/<code>/TAX_PROOF-<tax year>/
+// <date>_<random>.<ext>; removed with its line.
+model TaxProof {
+  id          Int      @id @default(autoincrement())
+  employeeId  Int      @map("employee_id")
+  // 1 April of the tax year
+  taxYearFrom DateTime @map("tax_year_from") @db.Date
+  // the line it proves: a typed claim or a rent row - exactly one
+  claimId     Int?     @map("claim_id")
+  rentClaimId Int?     @map("rent_claim_id")
+  storageKey  String   @unique @map("storage_key")
+  // the name it was uploaded with (shown; the stored name comes from the detected type)
+  fileName    String   @map("file_name")
+  mimeType    String   @map("mime_type")
+  sizeBytes   Int      @map("size_bytes")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById Int      @map("created_by_id")
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById Int      @map("updated_by_id")
+
+  employee  Employee      @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  claim     TaxClaim?     @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  rentClaim TaxRentClaim? @relation(fields: [rentClaimId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, taxYearFrom])
+  @@index([claimId])
+  @@index([rentClaimId])
+  @@map("tax_proofs")
 }
 
 // The rent an employee pays, for the exempt part of the house rent allowance (the HOUSE_RENT head): the months it was
@@ -797,6 +851,14 @@ model TaxRentClaim {
   landlordAddress      String   @map("landlord_address")
   landlordPanEncrypted String?  @map("landlord_pan_encrypted")
   landlordPanLast4     String?  @map("landlord_pan_last4") @db.Char(4)
+  // HR's review of the line against its proof (part 2, approved by the user 2026-12-07): PENDING until reviewed; ACCEPTED
+  // in full, PARTLY (acceptedAmount - the rent a month the receipts prove - with the reason) or REJECTED (0, with the reason). A changed line is PENDING again.
+  // After the proof period only the accepted amount counts.
+  reviewStatus   TaxReviewStatus @default(PENDING) @map("review_status")
+  acceptedAmount Int?            @map("accepted_amount")
+  reviewNote     String?         @map("review_note")
+  reviewedAt     DateTime?       @map("reviewed_at") @db.Timestamptz(3)
+  reviewedById   Int?            @map("reviewed_by_id")
   createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   createdById          Int      @map("created_by_id")
   updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -804,6 +866,7 @@ model TaxRentClaim {
 
   employee Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   head     TaxClaimHead @relation(fields: [headId], references: [id], onDelete: Restrict)
+  proofs   TaxProof[]
 
   @@index([employeeId, taxYearFrom])
   @@map("tax_rent_claims")

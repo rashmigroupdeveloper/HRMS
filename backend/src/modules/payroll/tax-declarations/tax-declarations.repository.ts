@@ -1,4 +1,4 @@
-import { prisma, createdBy, updatedBy, type ActorId, type DbClient, type TaxRegime } from '#core/db/prisma'
+import { prisma, createdBy, updatedBy, type ActorId, type DbClient, type TaxRegime, type TaxReviewStatus } from '#core/db/prisma'
 import { scopeWhere, type DataScope } from '#core/auth/scope'
 
 // Database access for the tax year (payroll stage 7, part 1): the regime choice period of a tax year (a setting of the
@@ -6,22 +6,28 @@ import { scopeWhere, type DataScope } from '#core/auth/scope'
 
 // --- The regime choice period (one row a tax year, for the whole group) ---
 
-const settingSelect = { taxYearFrom: true, regimeChoiceFrom: true, regimeChoiceTo: true, joinerChoiceDays: true, updatedAt: true, updatedById: true } as const
+const settingSelect = { taxYearFrom: true, regimeChoiceFrom: true, regimeChoiceTo: true, joinerChoiceDays: true, proofFrom: true, proofTo: true, updatedAt: true, updatedById: true } as const
 
 export function findSetting(taxYearFrom: Date, db: DbClient = prisma) {
   return db.taxYearSetting.findUnique({ where: { taxYearFrom }, select: settingSelect })
 }
 
-export function saveSetting(taxYearFrom: Date, data: { regimeChoiceFrom: Date; regimeChoiceTo: Date; joinerChoiceDays: number }, actorId: ActorId, db: DbClient = prisma) {
+// (the proof period left out = it stays as it is)
+export function saveSetting(taxYearFrom: Date, data: { regimeChoiceFrom: Date; regimeChoiceTo: Date; joinerChoiceDays: number; proofFrom?: Date | null; proofTo?: Date | null }, actorId: ActorId, db: DbClient = prisma) {
   return db.taxYearSetting.upsert({ where: { taxYearFrom }, create: { taxYearFrom, ...data, ...createdBy(actorId) }, update: { ...data, ...updatedBy(actorId) }, select: settingSelect })
 }
 
 // --- One employee's regime and declaration of a tax year (the service checked whose it is first) ---
 
 const regimeSelect = { regime: true, note: true, createdById: true, updatedAt: true, updatedById: true } as const
-const claimSelect = { id: true, headId: true, description: true, amount: true } as const
+// HR's review of a line and the proof files attached to it (part 2)
+const reviewSelect = { reviewStatus: true, acceptedAmount: true, reviewNote: true, reviewedAt: true, reviewedById: true, proofs: { orderBy: { id: 'asc' }, select: { id: true, fileName: true, mimeType: true, sizeBytes: true } } } as const
+const claimSelect = { id: true, headId: true, description: true, amount: true, ...reviewSelect } as const
 // (never the encrypted PAN - only its last 4 characters)
-const rentSelect = { id: true, headId: true, fromMonth: true, toMonth: true, monthlyRent: true, inListedCity: true, landlordName: true, landlordAddress: true, landlordPanLast4: true } as const
+const rentSelect = { id: true, headId: true, fromMonth: true, toMonth: true, monthlyRent: true, inListedCity: true, landlordName: true, landlordAddress: true, landlordPanLast4: true, ...reviewSelect } as const
+// a line changed after its review is to be reviewed again
+const NOT_REVIEWED = { reviewStatus: 'PENDING' as const, acceptedAmount: null, reviewNote: null, reviewedAt: null, reviewedById: null }
+export type Review = { reviewStatus: TaxReviewStatus; acceptedAmount: number | null; reviewNote: string | null; reviewedAt: Date | null; reviewedById: number | null }
 
 export function findRegime(employeeId: number, taxYearFrom: Date, db: DbClient = prisma) {
   return db.taxRegimeChoice.findUnique({ where: { employeeId_taxYearFrom: { employeeId, taxYearFrom } }, select: regimeSelect })
@@ -44,8 +50,13 @@ export function createClaim(data: { employeeId: number; taxYearFrom: Date; headI
   return db.taxClaim.create({ data: { ...data, ...createdBy(actorId) }, select: { id: true } })
 }
 
-export function updateClaim(id: number, data: { headId: number; description: string; amount: number }, actorId: ActorId, db: DbClient = prisma) {
-  return db.taxClaim.update({ where: { id }, data: { ...data, ...updatedBy(actorId) }, select: { id: true } })
+// (`again`: what the review looked at changed - the line is to be reviewed again)
+export function updateClaim(id: number, data: { headId: number; description: string; amount: number }, again: boolean, actorId: ActorId, db: DbClient = prisma) {
+  return db.taxClaim.update({ where: { id }, data: { ...data, ...(again && NOT_REVIEWED), ...updatedBy(actorId) }, select: { id: true } })
+}
+
+export function reviewClaim(id: number, review: Review, actorId: ActorId, db: DbClient = prisma) {
+  return db.taxClaim.update({ where: { id }, data: { ...review, ...updatedBy(actorId) }, select: { id: true } })
 }
 
 export function deleteClaim(id: number, db: DbClient = prisma) {
@@ -63,9 +74,53 @@ export function createRent(data: RentData & PanData & { employeeId: number; taxY
   return db.taxRentClaim.create({ data: { ...data, ...createdBy(actorId) }, select: { id: true } })
 }
 
-// (`pan` left out = the saved PAN stays)
-export function updateRent(id: number, data: RentData & { headId: number }, pan: PanData | undefined, actorId: ActorId, db: DbClient = prisma) {
-  return db.taxRentClaim.update({ where: { id }, data: { ...data, ...pan, ...updatedBy(actorId) }, select: { id: true } })
+// (`pan` left out = the saved PAN stays; `again`: what the review looked at changed)
+export function updateRent(id: number, data: RentData & { headId: number }, pan: PanData | undefined, again: boolean, actorId: ActorId, db: DbClient = prisma) {
+  return db.taxRentClaim.update({ where: { id }, data: { ...data, ...pan, ...(again && NOT_REVIEWED), ...updatedBy(actorId) }, select: { id: true } })
+}
+
+export function reviewRent(id: number, review: Review, actorId: ActorId, db: DbClient = prisma) {
+  return db.taxRentClaim.update({ where: { id }, data: { ...review, ...updatedBy(actorId) }, select: { id: true } })
+}
+
+// --- Proof files (part 2) - the service checked whose line it is first ---
+
+// One line with whose it is, its review and how many proofs it has (to attach a proof to it)
+export async function findClaim(id: number, db: DbClient = prisma) {
+  const row = await db.taxClaim.findUnique({ where: { id }, select: { employeeId: true, taxYearFrom: true, reviewStatus: true, _count: { select: { proofs: true } } } })
+  return row && { employeeId: row.employeeId, taxYearFrom: row.taxYearFrom, reviewStatus: row.reviewStatus, proofs: row._count.proofs }
+}
+export async function findRent(id: number, db: DbClient = prisma) {
+  const row = await db.taxRentClaim.findUnique({ where: { id }, select: { employeeId: true, taxYearFrom: true, reviewStatus: true, _count: { select: { proofs: true } } } })
+  return row && { employeeId: row.employeeId, taxYearFrom: row.taxYearFrom, reviewStatus: row.reviewStatus, proofs: row._count.proofs }
+}
+
+const proofSelect = { id: true, employeeId: true, taxYearFrom: true, claimId: true, rentClaimId: true, storageKey: true, fileName: true, mimeType: true, sizeBytes: true, claim: { select: { reviewStatus: true } }, rentClaim: { select: { reviewStatus: true } } } as const
+
+export function createProof(data: { employeeId: number; taxYearFrom: Date; claimId: number | null; rentClaimId: number | null; storageKey: string; fileName: string; mimeType: string; sizeBytes: number }, actorId: ActorId, db: DbClient = prisma) {
+  return db.taxProof.create({ data: { ...data, ...createdBy(actorId) }, select: { id: true } })
+}
+
+export function findProof(id: number, db: DbClient = prisma) {
+  return db.taxProof.findUnique({ where: { id }, select: proofSelect })
+}
+
+export function deleteProof(id: number, db: DbClient = prisma) {
+  return db.taxProof.delete({ where: { id }, select: { storageKey: true } })
+}
+
+// The stored files of these lines - to remove them from file storage when the lines go
+// data access: the lines of one employee's declaration - the service checked whose it is (their own, or Payroll Edit over
+// their whole company) before removing them
+export async function proofKeysOf(lines: { claimIds: number[]; rentClaimIds: number[] }, db: DbClient = prisma) {
+  const rows = await db.taxProof.findMany({ where: { OR: [{ claimId: { in: lines.claimIds } }, { rentClaimId: { in: lines.rentClaimIds } }] }, select: { storageKey: true } })
+  return rows.map((r) => r.storageKey)
+}
+
+// A line back to "to be reviewed" (the employee attached another proof after it was reviewed)
+export async function reviewAgain(line: { claimId: number | null; rentClaimId: number | null }, actorId: ActorId, db: DbClient = prisma) {
+  if (line.claimId) await db.taxClaim.update({ where: { id: line.claimId }, data: { ...NOT_REVIEWED, ...updatedBy(actorId) }, select: { id: true } })
+  if (line.rentClaimId) await db.taxRentClaim.update({ where: { id: line.rentClaimId }, data: { ...NOT_REVIEWED, ...updatedBy(actorId) }, select: { id: true } })
 }
 
 export function deleteRent(id: number, db: DbClient = prisma) {
@@ -80,8 +135,8 @@ export function deleteRent(id: number, db: DbClient = prisma) {
 export async function listForEmployees(employeeIds: number[], taxYearFrom: Date, db: DbClient = prisma) {
   const [regimes, claims, rents] = await Promise.all([
     db.taxRegimeChoice.findMany({ where: { employeeId: { in: employeeIds }, taxYearFrom }, select: { employeeId: true, regime: true } }),
-    db.taxClaim.findMany({ where: { employeeId: { in: employeeIds }, taxYearFrom }, select: { employeeId: true, headId: true, amount: true } }),
-    db.taxRentClaim.findMany({ where: { employeeId: { in: employeeIds }, taxYearFrom }, select: { employeeId: true, fromMonth: true, toMonth: true, monthlyRent: true, inListedCity: true } }),
+    db.taxClaim.findMany({ where: { employeeId: { in: employeeIds }, taxYearFrom }, select: { employeeId: true, headId: true, amount: true, acceptedAmount: true } }),
+    db.taxRentClaim.findMany({ where: { employeeId: { in: employeeIds }, taxYearFrom }, select: { employeeId: true, fromMonth: true, toMonth: true, monthlyRent: true, inListedCity: true, acceptedAmount: true } }),
   ])
   return { regimes, claims, rents }
 }
@@ -92,7 +147,7 @@ export async function listForEmployees(employeeIds: number[], taxYearFrom: Date,
 // Payroll scope), with their regime and what they declared - by code, paged here
 export async function listPeople(
   scope: DataScope,
-  filter: { companyId: number; taxYearFrom: Date; yearEnd: Date; search?: string | undefined; regime?: TaxRegime | undefined; declared?: boolean | undefined; page: number; pageSize: number },
+  filter: { companyId: number; taxYearFrom: Date; yearEnd: Date; search?: string | undefined; regime?: TaxRegime | undefined; declared?: boolean | undefined; toReview?: boolean | undefined; page: number; pageSize: number },
   db: DbClient = prisma,
 ) {
   const { taxYearFrom } = filter
@@ -108,6 +163,8 @@ export async function listPeople(
       ...(filter.regime === 'NEW' ? [{ taxRegimeChoices: { none: { taxYearFrom, regime: 'OLD' as const } } }] : []),
       ...(filter.declared === true ? [declared] : []),
       ...(filter.declared === false ? [{ NOT: declared }] : []),
+      // someone with a line HR has not reviewed yet (part 2)
+      ...(filter.toReview ? [{ OR: [{ taxClaims: { some: { taxYearFrom, reviewStatus: 'PENDING' as const } } }, { taxRentClaims: { some: { taxYearFrom, reviewStatus: 'PENDING' as const } } }] }] : []),
     ],
   }
   const [items, total] = await Promise.all([
@@ -123,8 +180,8 @@ export async function listPeople(
         middleName: true,
         lastName: true,
         taxRegimeChoices: { where: { taxYearFrom }, select: { regime: true, updatedAt: true } },
-        taxClaims: { where: { taxYearFrom }, select: { amount: true, updatedAt: true } },
-        taxRentClaims: { where: { taxYearFrom }, select: { fromMonth: true, toMonth: true, monthlyRent: true, updatedAt: true } },
+        taxClaims: { where: { taxYearFrom }, select: { amount: true, reviewStatus: true, updatedAt: true } },
+        taxRentClaims: { where: { taxYearFrom }, select: { fromMonth: true, toMonth: true, monthlyRent: true, reviewStatus: true, updatedAt: true } },
       },
     }),
     db.employee.count({ where }),

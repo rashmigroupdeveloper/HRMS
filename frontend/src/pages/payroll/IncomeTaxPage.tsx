@@ -19,7 +19,7 @@ import { useAccess } from '@/hooks/useAccess'
 import { type client, orpc } from '@/lib/orpc'
 import { formatDate, formatDateTime, formatMoney, fromDateInput, toDateInput, todayDay } from '@/lib/utils'
 import { TaxPersonDrawer } from './components/TaxPersonDrawer'
-import { PERIOD_NONE, PERIOD_TITLE, REGIME_NAME, TAX_PAGE_NOTE, TAX_PAGE_TITLE, TAX_PEOPLE_COLUMNS, TAX_PEOPLE_WIDTHS, nextTaxYear, taxYearLabel, taxYearOf, type Regime } from './components/tax-labels'
+import { PROOF_NONE, PROOF_TITLE, PERIOD_NONE, PERIOD_TITLE, REGIME_NAME, TAX_PAGE_NOTE, TAX_PAGE_TITLE, TAX_PEOPLE_COLUMNS, TAX_PEOPLE_WIDTHS, nextTaxYear, taxYearLabel, taxYearOf, type Regime } from './components/tax-labels'
 
 const PAGE_SIZE = 50
 const inr = (amount: number) => formatMoney(amount, 'INR')
@@ -37,7 +37,7 @@ export function IncomeTaxPage() {
   const [year, setYear] = useState(String(current.getUTCFullYear()))
   const [company, setCompany] = useState('')
   const [regime, setRegime] = useState<Regime | ''>('')
-  const [declared, setDeclared] = useState<'yes' | 'no' | ''>('')
+  const [declared, setDeclared] = useState<'yes' | 'no' | 'review' | ''>('')
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [open, setOpen] = useState<string | null>(null)
@@ -49,7 +49,7 @@ export function IncomeTaxPage() {
   const companies = setup.data?.companies ?? []
   const companyId = company ? Number(company) : companies[0]?.id
   const list = useQuery({
-    ...orpc.payroll.taxDeclarations.list.queryOptions({ input: { companyId: companyId ?? 0, taxYearFrom, page, pageSize: PAGE_SIZE, ...(regime && { regime }), ...(declared && { declared: declared === 'yes' }), ...(deferred && { search: deferred }) } }),
+    ...orpc.payroll.taxDeclarations.list.queryOptions({ input: { companyId: companyId ?? 0, taxYearFrom, page, pageSize: PAGE_SIZE, ...(regime && { regime }), ...(declared === 'review' ? { toReview: true } : declared ? { declared: declared === 'yes' } : {}), ...(deferred && { search: deferred }) } }),
     enabled: companyId !== undefined,
     placeholderData: keepPreviousData,
   })
@@ -88,10 +88,11 @@ export function IncomeTaxPage() {
           </div>
           <div className="space-y-1">
             <Label htmlFor="tax-declared">Declaration</Label>
-            <NativeSelect id="tax-declared" className="w-full [&_select]:h-9" value={declared} onChange={(e) => change(setDeclared)(e.target.value as 'yes' | 'no' | '')}>
+            <NativeSelect id="tax-declared" className="w-full [&_select]:h-9" value={declared} onChange={(e) => change(setDeclared)(e.target.value as 'yes' | 'no' | 'review' | '')}>
               <NativeSelectOption value="">Everyone</NativeSelectOption>
               <NativeSelectOption value="yes">Declared something</NativeSelectOption>
               <NativeSelectOption value="no">Declared nothing</NativeSelectOption>
+              <NativeSelectOption value="review">Lines to review</NativeSelectOption>
             </NativeSelect>
           </div>
           <div className="space-y-1">
@@ -113,6 +114,13 @@ export function IncomeTaxPage() {
               <span>{formatDate(data.setting.regimeChoiceFrom)} to {formatDate(data.setting.regimeChoiceTo)}{data.setting.joinerChoiceDays > 0 && ` · joiners for ${data.setting.joinerChoiceDays} days from joining`}</span>
             ) : (
               <span className="text-muted-foreground">{PERIOD_NONE}</span>
+            )}
+            {/* the proof period (part 2): the declaration locks at its start; after it only accepted amounts count */}
+            {data && (
+              <span className="block">
+                <span className="font-medium">{PROOF_TITLE}:</span>{' '}
+                {data.proof.from ? <span>{formatDate(data.proof.from)} to {formatDate(data.proof.to)}{data.proof.due ? ' - over: only accepted amounts count' : data.proof.open ? ' - running' : ''}</span> : <span className="text-muted-foreground">{PROOF_NONE}</span>}
+              </span>
             )}
           </p>
           {data?.canChangeSetting && <Button variant="secondary" size="sm" className="gap-1.5 rounded-full" onClick={() => setPeriod(true)}><Pencil className="size-3.5" aria-hidden />{data.setting ? 'Change' : 'Open the period'}</Button>}
@@ -137,7 +145,7 @@ export function IncomeTaxPage() {
                     <TableRow key={p.employeeCode} className="cursor-pointer" tabIndex={0} onClick={() => setOpen(p.employeeCode)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(p.employeeCode) } }}>
                       <TableCell className="px-2 py-1.5"><p className="truncate leading-5 font-medium">{p.name}{p.own && <span className="ml-1.5 text-xs font-normal text-muted-foreground">you</span>}</p><p className="text-xs leading-4 text-muted-foreground tabular-nums">{p.employeeCode}</p></TableCell>
                       <TableCell className="px-2 py-1.5"><Pill tone={p.regime === 'OLD' ? 'gold' : 'neutral'} className="py-0.5">{REGIME_NAME[p.regime]}{!p.regimeChosen && ' (no choice)'}</Pill></TableCell>
-                      <TableCell className="px-2 py-1.5 tabular-nums">{p.claimLines ? `${inr(p.claimed)} · ${p.claimLines} ${p.claimLines === 1 ? 'line' : 'lines'}` : <span className="text-muted-foreground">—</span>}</TableCell>
+                      <TableCell className="px-2 py-1.5 tabular-nums">{p.claimLines ? `${inr(p.claimed)} · ${p.claimLines} ${p.claimLines === 1 ? 'line' : 'lines'}` : <span className="text-muted-foreground">—</span>}{p.toReview > 0 && <span className="block text-xs text-warning-ink">{p.toReview} to review</span>}</TableCell>
                       <TableCell className="px-2 py-1.5 tabular-nums">{p.rent ? inr(p.rent) : <span className="text-muted-foreground">—</span>}</TableCell>
                       <TableCell className="px-2 py-1.5 text-xs text-muted-foreground">{p.changedAt ? formatDateTime(p.changedAt) : '—'}</TableCell>
                     </TableRow>
@@ -163,22 +171,27 @@ function PeriodDialog({ taxYearFrom, current, close }: { taxYearFrom: Date; curr
   const [from, setFrom] = useState(toDateInput(current?.regimeChoiceFrom ?? taxYearFrom))
   const [to, setTo] = useState(toDateInput(current?.regimeChoiceTo))
   const [days, setDays] = useState(String(current?.joinerChoiceDays ?? ''))
-  const [initial] = useState(() => JSON.stringify({ from, to, days }))
+  const [proofFrom, setProofFrom] = useState(toDateInput(current?.proofFrom))
+  const [proofTo, setProofTo] = useState(toDateInput(current?.proofTo))
+  const [initial] = useState(() => JSON.stringify({ from, to, days, proofFrom, proofTo }))
   const queryClient = useQueryClient()
   const save = useMutation({
     ...orpc.payroll.taxDeclarations.saveYearSetting.mutationOptions(),
     onSuccess: () => { void queryClient.invalidateQueries({ queryKey: orpc.payroll.taxDeclarations.key() }); close() },
   })
   const [first, last] = [fromDateInput(from), fromDateInput(to)]
-  const valid = !!first && !!last && last >= first && /^\d{1,2}$/.test(days.trim()) && Number(days) <= 90
-  const dirty = JSON.stringify({ from, to, days }) !== initial
+  const [proofFirst, proofLast] = [fromDateInput(proofFrom), fromDateInput(proofTo)]
+  // the proof period: both days or neither
+  const proofValid = (!proofFrom && !proofTo) || (!!proofFirst && !!proofLast && proofLast >= proofFirst)
+  const valid = !!first && !!last && last >= first && /^\d{1,2}$/.test(days.trim()) && Number(days) <= 90 && proofValid
+  const dirty = JSON.stringify({ from, to, days, proofFrom, proofTo }) !== initial
   return (
     <FormDialog onOpenChange={() => { if (!save.isPending) close() }} dirty={dirty && !save.isSuccess} className="rounded-3xl sm:max-w-md">
       <DialogHeader>
-        <DialogTitle>{PERIOD_TITLE}</DialogTitle>
+        <DialogTitle>Periods of the tax year</DialogTitle>
         <DialogDescription>Tax year {taxYearLabel(taxYearFrom)}, for every company. Inside it employees choose and change their regime in self-service; after it only HR changes it, with a reason.</DialogDescription>
       </DialogHeader>
-      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (valid && !save.isPending) save.mutate({ taxYearFrom, regimeChoiceFrom: first!, regimeChoiceTo: last!, joinerChoiceDays: Number(days) }) }}>
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (valid && !save.isPending) save.mutate({ taxYearFrom, regimeChoiceFrom: first!, regimeChoiceTo: last!, joinerChoiceDays: Number(days), proofFrom: proofFirst ?? null, proofTo: proofLast ?? null }) }}>
         <fieldset disabled={save.isPending} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5"><Label htmlFor="period-from">First day</Label><Input id="period-from" type="date" className="h-9" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
@@ -189,6 +202,14 @@ function PeriodDialog({ taxYearFrom, current, close }: { taxYearFrom: Date; curr
             <Input id="period-days" className="h-9 w-28 tabular-nums" inputMode="numeric" maxLength={2} value={days} onChange={(e) => setDays(e.target.value)} />
             <p className="text-xs text-muted-foreground">From their joining day, even after the period is over. 0 = joiners follow the period only.</p>
           </div>
+          <fieldset className="space-y-1.5">
+            <legend className="text-sm font-medium">{PROOF_TITLE}</legend>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5"><Label htmlFor="proof-from">First day</Label><Input id="proof-from" type="date" className="h-9" value={proofFrom} onChange={(e) => setProofFrom(e.target.value)} /></div>
+              <div className="space-y-1.5"><Label htmlFor="proof-to">Last day</Label><Input id="proof-to" type="date" className="h-9" value={proofTo} onChange={(e) => setProofTo(e.target.value)} /></div>
+            </div>
+            <p className="text-xs text-muted-foreground">Inside the tax year, e.g. January and February. From the first day employees can no longer change their declaration and attach proofs instead; after the last day only what HR accepted counts in the monthly tax. Leave both empty for no proof period yet.</p>
+          </fieldset>
         </fieldset>
         <FormError error={save.error} />
         <DialogFooter><DialogCancel disabled={save.isPending} /><Button type="submit" disabled={!valid || !dirty || save.isPending}>{save.isPending ? 'Saving…' : 'Save'}</Button></DialogFooter>

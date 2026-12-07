@@ -90,7 +90,7 @@ function neededAccess(model: string | null, field: string): AccessArea | null {
   if (model === 'CandidateSalaryLine' || (model === 'Candidate' && /ctc|performancePay/i.test(field))) return 'ONBOARDING'
   // what an employee chose and declared against income tax (payroll stage 7, the tax year - the user, 2026-12-04: seen with
   // Payroll over the whole company, as the declarations themselves)
-  if (model === 'TaxClaim' || model === 'TaxRentClaim' || model === 'TaxRegimeChoice') return 'PAYROLL'
+  if (model === 'TaxClaim' || model === 'TaxRentClaim' || model === 'TaxRegimeChoice' || model === 'TaxProof') return 'PAYROLL'
   return null
 }
 

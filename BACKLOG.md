@@ -23,7 +23,7 @@ one at a time, each planned with the user before it is built (the old HRMS is in
    salary copy, inputs) built 2026-11-26; stages 3 (the days and the earnings), 4 (deductions and net pay) and 5
    (approval and finalising) built 2026-11-27; stage 6 slice 1 (salary register, payslips) built 2026-11-27, slice 2
    (salary payments) and slice 3 (statutory deposits) 2026-11-28; stage 7 started with arrears 2026-11-28 and the simple
-   final settlement (with run kinds) 2026-11-29, loans and advances 2026-12-02, the tax year part 1 (regime per tax year, declarations, the old regime) 2026-12-04 - next the tax year parts 2-4 (proofs, TDS challans, the quarterly and yearly sheets), the cut-over; the bank file, SAP entry and PF /
+   final settlement (with run kinds) 2026-11-29, loans and advances 2026-12-02, the tax year part 1 (regime per tax year, declarations, the old regime) 2026-12-04 and part 2 (proofs, HR's review) 2026-12-07 - next the tax year parts 3-4 (TDS challans, the quarterly and yearly sheets), the cut-over; the bank file, SAP entry and PF /
    ESIC upload files wait for finance's sample files**
 5. **Probation / confirmation** - intern -> probation, probation -> confirmed, with or without a salary hike
 6. **Promotion and increments** - a promotion with a hike, or a hike alone (salary revisions) - **done through job
@@ -1295,9 +1295,19 @@ may still correct the regime and declaration of the tax year just ended (employe
   catches the whole year's difference up over the months left.
 
 **Still open:**
-- [ ] **Part 2 - proofs**: the proof dates on `TaxYearSetting`, a proof file per line (`core/storage`), HR's review list
-  (accept in full / in part / reject with a reason), only accepted amounts counting once proofs are due; until then a
-  declared amount counts all year.
+- **Part 2 - proofs and HR's review, built 2026-12-07** (the user approved `TaxYearSetting.proofFrom / proofTo`, the
+  review fields on `TaxClaim` / `TaxRentClaim`, `TaxProof`). Decided by the user: only accepted amounts count from the day
+  after the proof period (until then as typed); the employee's declaration is locked from the period's first day - they
+  attach proofs, HR corrects; rent is reviewed as the rent a month the receipts prove, per row. Chosen while building - to
+  confirm:
+  - [ ] HR may accept a line without a proof file (a paper proof seen at the desk); at most 10 files a line, 5 MB each.
+  - [ ] A line whose amount, head, months, rent or city changes goes back to "to review" (a reworded description or a
+    changed landlord does not); the employee adding another proof to a reviewed line sends it back too.
+  - [ ] The employee removes their own proof only inside the period and before the line is reviewed; HR any time.
+  - [ ] "After the period" is by today's date when pay is worked out - a run of an earlier month worked out again after
+    the period counts accepted amounts only.
+  - [ ] No e-mail yet when the proof period opens, a line is not accepted, or the period is about to end; no Excel of the
+    review; the landlord's PAN is not checked against the proof.
 - [ ] **Part 3 - TDS challans** with the monthly match (Statutory deposits has no income-tax scheme yet); **part 4** -
   the quarterly statement and yearly certificate data sheets (form numbers of the 2025 Act to verify - research 02a).
 - [ ] **The figures and heads themselves**: the CA / HR enter the old regime's standard deduction, rebate and slabs

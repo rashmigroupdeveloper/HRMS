@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkRents, choiceOf, correctable, declarable } from './tax-declarations.service.js'
+import { checkRents, choiceOf, correctable, countedOf, declarable, proofStage } from './tax-declarations.service.js'
 
 // The pure rules of the tax year, part 1 (the user, 2026-12-04): when the regime may be chosen, which tax years can be
 // declared for, and the rent rows of a year. Made-up dates.
@@ -44,6 +44,31 @@ describe('what can be declared', () => {
     expect(correctable(d('2092-04-01'), d('2091-04-05'))).toBe(true)
     expect(correctable(d('2089-04-01'), d('2091-04-05'))).toBe(false)
     expect(correctable(d('2093-04-01'), d('2091-04-05'))).toBe(false)
+  })
+  it('the proof period: locked from its first day, proofs inside it, only accepted amounts after it', () => {
+    const period = { proofFrom: d('2091-01-10'), proofTo: d('2091-02-20') }
+    expect(proofStage(null, d('2091-01-15'))).toEqual({ from: null, to: null, locked: false, open: false, due: false })
+    expect(proofStage({ proofFrom: null, proofTo: null }, d('2091-01-15'))).toMatchObject({ locked: false, open: false, due: false })
+    expect(proofStage(period, d('2091-01-09'))).toMatchObject({ locked: false, open: false, due: false })
+    expect(proofStage(period, d('2091-01-10'))).toMatchObject({ locked: true, open: true, due: false })
+    expect(proofStage(period, d('2091-02-20'))).toMatchObject({ locked: true, open: true, due: false })
+    expect(proofStage(period, d('2091-02-21'))).toMatchObject({ locked: true, open: false, due: true })
+  })
+  it('what counts: as typed until proofs are due - then what HR accepted of each line', () => {
+    const claims = [
+      { headId: 1, amount: 40000, acceptedAmount: 40000 },
+      { headId: 1, amount: 60000, acceptedAmount: 25000 },
+      { headId: 2, amount: 18000, acceptedAmount: 0 },
+      { headId: 2, amount: 9000, acceptedAmount: null },
+    ]
+    const rent = { fromMonth: d('2090-04-01'), toMonth: d('2091-03-01'), inListedCity: true }
+    const rents = [{ ...rent, monthlyRent: 14000, acceptedAmount: 12000 }, { ...rent, monthlyRent: 9000, acceptedAmount: null }]
+    expect(countedOf(claims, rents, false)).toEqual({
+      claims: [{ headId: 1, amount: 40000 }, { headId: 1, amount: 60000 }, { headId: 2, amount: 18000 }, { headId: 2, amount: 9000 }],
+      rents: [{ ...rent, monthlyRent: 14000 }, { ...rent, monthlyRent: 9000 }],
+    })
+    // due: the rejected and the unreviewed lines count for nothing
+    expect(countedOf(claims, rents, true)).toEqual({ claims: [{ headId: 1, amount: 40000 }, { headId: 1, amount: 25000 }], rents: [{ ...rent, monthlyRent: 12000 }] })
   })
   it('rent: whole months inside the tax year, one rent a month - and the rent of the year', () => {
     const row = (fromMonth: string, toMonth: string, monthlyRent: number) => ({ fromMonth: d(fromMonth), toMonth: d(toMonth), monthlyRent })
