@@ -8,6 +8,17 @@ Work we decided **not** to do yet, so nothing is forgotten. Each item says why i
 
 ## To build later
 
+- [ ] **The test database keeps growing (found 2026-12-08).** It is never wiped, every test run adds made-up
+  companies and people, and it now holds about 34,000 employees and 15,000 companies. Above 32,767 people five
+  "everyone in the group" reads broke (one query carries at most 32,767 values): the attendance people, the group org
+  chart, the holiday lists' employee rows and leave's applications of a list of employees - now read some ids at a time
+  (`readInBatches` in `#core/db/prisma`) - and the attendance report for a group-wide role, which now says "everyone" as
+  a condition. The user chose to fix the reads and
+  delete nothing. Still open: the whole-group tests get slower with every run (the org chart and directory tests were
+  at their 30-second limit before they broke) - old test data needs a decision (a script that clears old made-up
+  records from the TEST database only would change the "never wiped" rule: the user's call), and any other read of
+  everyone will meet the same limit as the pile grows.
+
 The module-by-module inventory from `main`, its intentional exclusions and the method for bringing work into
 `hrms-new` are in **item 31** below. Existing numbered items retain the detailed decisions; item 31 links to them.
 
@@ -23,7 +34,7 @@ one at a time, each planned with the user before it is built (the old HRMS is in
    salary copy, inputs) built 2026-11-26; stages 3 (the days and the earnings), 4 (deductions and net pay) and 5
    (approval and finalising) built 2026-11-27; stage 6 slice 1 (salary register, payslips) built 2026-11-27, slice 2
    (salary payments) and slice 3 (statutory deposits) 2026-11-28; stage 7 started with arrears 2026-11-28 and the simple
-   final settlement (with run kinds) 2026-11-29, loans and advances 2026-12-02, the tax year part 1 (regime per tax year, declarations, the old regime) 2026-12-04 , part 2 (proofs, HR's review) and part 3 (TDS challans on Statutory deposits) 2026-12-07 - next the tax year part 4 (the quarterly and yearly sheets), the cut-over; the bank file, SAP entry and PF /
+   final settlement (with run kinds) 2026-11-29, loans and advances 2026-12-02, the tax year part 1 (regime per tax year, declarations, the old regime) 2026-12-04 , part 2 (proofs, HR's review) and part 3 (TDS challans on Statutory deposits) 2026-12-07, part 4 (the quarterly and yearly sheets as plain Excel) 2026-12-08 - next the cut-over; the bank file, SAP entry and PF /
    ESIC upload files wait for finance's sample files**
 5. **Probation / confirmation** - intern -> probation, probation -> confirmed, with or without a salary hike
 6. **Promotion and increments** - a promotion with a hike, or a hike alone (salary revisions) - **done through job
@@ -1010,7 +1021,7 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     enter from the rules and check with the CA). They count from the pay month (November's pay, 26 Oct-25 Nov: due in
     December) - **the CA to confirm** for the 26th-25th cycle, as wages are paid in the following month.
   - Income tax (TDS) challans: built 2026-12-07 (stage 7, the tax year part 3 - below), salary TDS and consultants'
-    TDS as two lines; linking them to the quarterly statement is part 4.
+    TDS as two lines; the quarter's people and challans together: the quarterly TDS sheet (part 4, built 2026-12-08).
   - [ ] Interest, damages and late fees worked out (they are typed as other charges today); the "cost of late compliance"
     report; a screenshot when a portal is down on the last day.
   - [ ] The PF ECR / ESIC upload files and loading the portal's results (who went in) - when finance gives a file the
@@ -1114,9 +1125,9 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
 - [ ] ECR, ESIC return, PTRC and Form D outputs from a finalised run (the calculations and dated rates: stage 4, built
   2026-11-27; the deposits, challans and a plain figures sheet per person: stage 6 slice 3, 2026-11-28 - the upload files
   wait for finance's samples).
-- [ ] Income tax: proofs and HR's review (part 2), challans (part 3, with the deposits of stage 6 slice 3),
-  reconciliation, Form 138 (was 24Q) and Form 130 (was 16) as data sheets (part 4); agree tax residential status (item
-  11). (New-regime monthly TDS and opening figures: stage 4, built 2026-11-27; the regime per tax year, employee
+- [ ] Income tax: the official quarterly statement and yearly certificate files (the CA's sample layouts - the plain
+  data sheets are built: part 4, 2026-12-08, below); agree tax residential status (item 11). Proofs and HR's review
+  (part 2) and the challans (part 3) are built. (New-regime monthly TDS and opening figures: stage 4, built 2026-11-27; the regime per tax year, employee
   declarations and the old regime worked out: stage 7, the tax year part 1, built 2026-12-04 - below.)
 - [ ] Annual bonus true-up, bulk annual-increment simulation/application and retroactive arrears scheduling.
 - [ ] Parallel-run migration: vendor/Protiviti register parsing/import, component-level variance comparison,
@@ -1320,9 +1331,28 @@ may still correct the regime and declaration of the tax year just ended (employe
     (the old HRMS used 7 and 5 digits); the payment reference kept is "<bank code>-<serial number>".
   - [ ] One challan deposits one pay month of one line; a challan covering several months is entered once per month
     only by splitting it - not possible with the same serial number (to solve if finance pays that way).
-- [ ] **Part 4** - the quarterly statement and yearly certificate data sheets (form numbers of the 2025 Act to verify -
-  research 02a): the per-person TDS list with PAN, the challans of each quarter, interest and late fee apart from the
-  tax (today one "other charges" amount), surcharge and cess apart.
+- **Part 4 - the quarterly and yearly sheets, built 2026-12-08** (`payroll.deposits.taxQuarter`,
+  `payroll.taxDeclarations.yearSheet`; no new tables). Decided by the user: both sheets carry the full PAN, with Salary
+  View over the whole company (the quarter with Statutory deposits, the year with Payroll); employees get no yearly
+  document from the system yet; plain Excel sheets, never the official file. Chosen while building - to confirm:
+  - [ ] A quarter is its three PAY months (the month the salary is for), as the deposits are - the CA to confirm for
+    the 26th-25th cycle paid in the following month (the same question as the challan's month, part 3).
+  - [ ] Everyone paid in the quarter is listed on their line, also with no tax deducted (HR filters as the return asks).
+  - [ ] "Taxable pay" is by today's component markers (as the pay run's own tax rule reads an earlier month) - the
+    lines save kind, statutory role and State, not the taxable marker.
+  - [ ] The yearly sheet's tax is worked out on the approved months alone, with nothing projected: before the year's
+    last run it is not the year's tax (the sheet says so). The figure each run deducted ON is not saved per month.
+  - [ ] Someone who was a consultant in every month has no tax worked out; someone who was one in some months is
+    worked out with every month as salary and flagged "check by hand" (as the pay run itself counts them).
+  - The yearly sheet's Quarters (deducted against deposited) show only with Statutory deposits over the whole company
+    as well - Payroll + Salary alone leaves that sheet out (the challans belong to that area): stricter than the first
+    approval, **confirmed by the user 2026-12-08**.
+  - [ ] A draft run never counts on either sheet, whatever the payroll setting "TDS counts draft runs" says.
+  - [ ] Pay by another group company in the same tax year shows as one total apart (one company is one deductor).
+- [ ] **The official files** - the quarterly TDS statement and the yearly certificate in the government's layouts (form
+  numbers of the 2025 Act to verify - research 02a): wait for the CA's samples. Still missing for them: interest and
+  late fee apart from the tax (today one "other charges" amount), surcharge and cess apart per person, each
+  consultant's section and rate, the deductor's responsible person and address; a yearly statement for employees.
 - [ ] **The figures and heads themselves**: the CA / HR enter the old regime's standard deduction, rebate and slabs
   (senior slabs with their age), the house-rent percentages, the landlord-PAN limit and every claim head with its limit
   from the law - until then the old regime cannot be chosen, rent cannot be declared and there is no head to declare

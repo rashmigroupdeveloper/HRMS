@@ -15,10 +15,12 @@ const MAX_EXPORT = 20_000
 const scopes = { DIRECT: 'Current direct reports', TEAM: 'Current reporting team', DEPARTMENT: 'Current HOD department', ALL: 'Attendance View data access' }
 
 async function queryFor(viewer: CurrentUser, filter: z.infer<typeof reportFilter>) {
-  // Relationship reads use explicit authorized ids; ALL additionally keeps its row scope inside every repository query.
+  // Relationship reads use explicit authorized ids; ALL keeps its row scope inside every repository query - and is
+  // limited there to the same people (employed at some point of the period) by a condition, never by a list of
+  // everyone's id: that list can be longer than one query can carry.
   const people = await daysService.peopleInScope(viewer, { scope: filter.scope }, filter.from, filter.to)
   return {
-    query: { scope: filter.scope === 'ALL' ? scopeOf(viewer, 'ATTENDANCE', 'READ') : SYSTEM_SCOPE, employeeIds: people.map(p => p.id), filter },
+    query: { scope: filter.scope === 'ALL' ? scopeOf(viewer, 'ATTENDANCE', 'READ') : SYSTEM_SCOPE, employeeIds: filter.scope === 'ALL' ? null : people.map(p => p.id), filter },
     peopleById: new Map(people.map(p => [p.id, p])),
     options: {
       companies: [...new Map(people.map(p => [p.companyId, { id: p.companyId, name: p.company.code }])).values()].sort((a, b) => a.name.localeCompare(b.name)),

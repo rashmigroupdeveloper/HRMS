@@ -1,4 +1,4 @@
-import { createdBy, prisma, updatedBy, type ActorId, type DbClient, type NewRow, type Prisma } from '#core/db/prisma'
+import { createdBy, IDS_AT_ONCE, prisma, readInBatches, updatedBy, type ActorId, type DbClient, type NewRow, type Prisma } from '#core/db/prisma'
 
 // Database access for the holiday lists and the plants' default lists (2026-11-24).
 
@@ -57,8 +57,11 @@ const employeeListSelect = {
 export type EmployeeListRow = Prisma.EmployeeHolidayListGetPayload<{ select: typeof employeeListSelect }>
 
 // data access: the ids come from the service, already limited to the people the viewer may see (or system steps)
-export function listEmployeeRows(employeeIds: number[], db: DbClient = prisma) {
-  return db.employeeHolidayList.findMany({ where: { employeeId: { in: employeeIds } }, orderBy: [{ employeeId: 'asc' }, { effectiveFrom: 'asc' }], select: employeeListSelect })
+export async function listEmployeeRows(employeeIds: number[], db: DbClient = prisma) {
+  const read = (some: number[]) => db.employeeHolidayList.findMany({ where: { employeeId: { in: some } }, orderBy: [{ employeeId: 'asc' }, { effectiveFrom: 'asc' }], select: employeeListSelect })
+  if (employeeIds.length <= IDS_AT_ONCE) return read(employeeIds)
+  // everyone at once is more than one query can carry (32,767 values): some at a time, then in the same order again
+  return (await readInBatches(employeeIds, read)).sort((a, b) => a.employeeId - b.employeeId || a.effectiveFrom.getTime() - b.effectiveFrom.getTime())
 }
 
 // data access: a check on the list itself (retiring it, moving it to another company) - only the people's companies are

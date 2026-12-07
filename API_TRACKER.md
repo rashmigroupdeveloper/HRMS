@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 513**
+**Total APIs: 515**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -613,6 +613,8 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 511 | `payroll.taxDeclarations.deleteProof` | As uploadProof | Remove a proof file |
 | 512 | `payroll.taxDeclarations.downloadProof` | Logged in: one's own; an employee's with Payroll: View covering whole company | Open a proof file |
 | 513 | `payroll.taxDeclarations.review` | Payroll: Edit covering whole company (never one's own) | Accept in full / in part or reject the lines of an employee's declaration |
+| 514 | `payroll.deposits.taxQuarter` | Statutory deposits + Salary: View covering whole company | A quarter's income tax (salary or consultants' fees) person by person with PAN, its challans, as Excel (not the official file) |
+| 515 | `payroll.taxDeclarations.yearSheet` | Payroll + Salary: View covering whole company | The tax year of a company's approved runs person by person with PAN, as Excel (not an official certificate) |
 
 ---
 
@@ -5576,6 +5578,32 @@ out, no longer typed. The tax sheet is the pay run's own calculator. Code: `payr
   monthly TDS and on the tax sheet. For the current tax year, the next or the one just ended.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST; CONFLICT a line is not of this declaration.
 
+### `payroll.taxDeclarations.yearSheet`
+- **HTTP:** `POST /api/rpc/payroll/taxDeclarations/yearSheet` · **Code:** `backend/src/modules/payroll/tax-declarations/`
+- **Access:** Payroll: View, and Salary View over the whole company (checked in the service).
+- **Scope:** the company inside the viewer's whole-company Payroll scope, else NOT_FOUND; without Salary View over the
+  whole company FORBIDDEN. The people are those the company's approved runs of the tax year paid (leavers and
+  consultants too); their pay by OTHER companies of the group in the tax year is read as well, because one year's tax
+  counts it (a documented `// data access:` read, as in a pay run) - shown as a total apart, never month by month. The
+  Quarters sheet (challans) only when the viewer also has Statutory deposits over the whole company.
+- **Input:** `{ companyId, taxYearFrom: 1 April }`; strict.
+- **Returns:** an Excel file `tax-year-sheet-<company>-<tax year>.xlsx`: sheets People (code, name, PAN in full, paid
+  as, joined, left, pay months, this company's earnings / taxable pay / tax deducted, other group companies' taxable pay
+  and tax, the opening figures, notes), Tax worked out (regime, income so far, standard deduction, claims counted,
+  taxable income, tax on the slabs, rebate, cess, tax on the income so far, tax deducted so far, balance, notes), Months
+  (each person's pay month: paid as, earnings, taxable pay, tax), Claims (each person's claim head: declared, accepted
+  by HR, lines not reviewed, from the pay runs, limit, counted, in their regime) and Quarters (line, months, challans,
+  deducted, deposited, still to deposit).
+- **Does:** stage 7, the tax year part 4 (approved by the user 2026-12-08). People and Months are read from the
+  APPROVED runs' own lines (never a draft, whatever the payroll setting says). Tax worked out and Claims are worked out
+  again today by the pay run's calculator on those runs alone - with today's settings and what counts of each
+  declaration today (after the proof period only what HR accepted), nothing projected for months not approved yet - and
+  each such column says so; a consultant's TDS is typed and never worked out. Our own plain layout for preparing and
+  checking the yearly statements and certificates - not an official certificate or file (every sheet's own name ends
+  "(not official)"); employees get nothing from it.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND (also no approved run of the company in that tax year); CONFLICT a line
+  of the people's year from before the classification snapshots.
+
 ### `payroll.statutory.saveSettings`
 - **HTTP:** `POST /api/rpc/payroll/statutory/saveSettings` · **Code:** `backend/src/modules/payroll/statutory/`
 - **Access:** as `payroll.statutory.saveRate`.
@@ -5952,6 +5980,27 @@ left out, not taken in yet), `FILED_NOT_PAID` (a return / challan filed and not 
 - **Does:** our own plain layout for preparing and checking the returns - not the ECR / ESIC upload file (that waits for a
   sample from finance).
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; CONFLICT an approved run of the month from before the classification snapshots.
+
+### `payroll.deposits.taxQuarter`
+- **HTTP:** `POST /api/rpc/payroll/deposits/taxQuarter` · **Code:** `backend/src/modules/payroll/deposits/`
+- **Access:** Statutory deposits: View, and Salary View over the whole company (checked in the service).
+- **Scope:** the company inside the viewer's whole-company Statutory deposits scope (`wholeCompanyScopeOf`), else NOT_FOUND;
+  without Salary View over the whole company FORBIDDEN. The people are those of the company's approved runs of the quarter -
+  each person's full PAN is read only after both checks (the user, 2026-12-08: the full PAN, as on a payslip).
+- **Input:** `{ companyId, taxYearFrom: 1 April, quarter: 1-4 (pay months April-June, July-September, October-December,
+  January-March), scheme: 'INCOME_TAX' (salary) | 'INCOME_TAX_FEES' (the consultants' fees) }`; strict.
+- **Returns:** an Excel file `tds-quarter-<company>-<tax year>-Q<n>-<salary|fees>.xlsx`: sheets People (pay month, code,
+  name, PAN in full, earnings / fees paid, taxable pay, tax deducted, the month's challans), Challans (pay month, bank
+  code, serial no., deposited on, tax deposited, other charges, note), Months (people with tax, tax deducted, deposited,
+  still to deposit, other charges, due on, standing), Deductor (company code, name, PAN, TAN).
+- **Does:** stage 7, the tax year part 4 (approved by the user 2026-12-08). Read from the APPROVED runs' own lines; who
+  is on which line follows the employment type each run copied (as the deposits do), so each month's people add up to
+  the paisa to what its line must deposit. Taxable pay: the earnings on the components marked taxable today, with the
+  taxable benefit of a cheap loan - as the pay run counts an earlier month. Quarters go by the pay month. Our own plain
+  layout for preparing and checking the quarterly TDS statement - not the official file (its layout waits for the CA's
+  sample): every sheet's own name ends "(not official)".
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND (also no approved run of the company in that quarter); CONFLICT an
+  approved run of the quarter from before the classification snapshots.
 
 ### `payroll.deposits.record`
 - **HTTP:** `POST /api/rpc/payroll/deposits/record` · **Code:** `backend/src/modules/payroll/deposits/`

@@ -213,6 +213,14 @@ frontend/src/
   `createdBy(actorId)` / `updatedBy(actorId)` from `#core/db/prisma`; responses show people with
   `employeesService.lookupPeople` as `{ employeeCode, name }`, never raw ids.
 - Business logic goes in TypeScript services, not in database triggers.
+- **A read of the whole group never passes everyone's id in one query** (found 2026-12-08 while fixing the reads the
+  user asked to be fixed; the wording of this rule is still to be accepted by the user): one query carries at most
+  32,767 values, and Prisma reads a list's relations with "id IN (every row's id)". Five reads that can cover the whole
+  group now take the ids first and then the rows some at a time with `readInBatches` / `inOrderOf` from
+  `#core/db/prisma` (`employeesRepository.listAttendancePeople`, `listOrganisationChart`, the holiday lists'
+  `listEmployeeRows`, leave's `listForEmployees`), or say "everyone" as a condition instead of a list (the attendance
+  report). A new read meant for everyone does the same. The real group is far smaller than the limit; the never-wiped
+  test database is not (BACKLOG).
 - **Change history is automatic** (decided 2026-11-16): every create / change / delete through `prisma` (and every
   transaction opened with `prisma.$transaction`) is recorded in `audit_logs` by `core/audit` - never write audit rows
   by hand, and never change data with raw SQL (`$executeRaw`), which would not be recorded. A new table is recorded
@@ -517,7 +525,26 @@ frontend/src/
   (`StatutoryDueDate.specialMonth / specialDay` - March's income tax), entered by HR, never in code. Employees see their
   own income tax among their statutory deposits once the payslips are released. The bank code's exact form and which
   month a challan belongs to (the salary month, as for the other schemes) are for the CA to confirm (BACKLOG).
-  Next in stage 7: the tax year part 4 (the quarterly and yearly data sheets), the cut-over.
+  **Stage 7, the tax year, part 4 - the quarterly and yearly sheets (built 2026-12-08, `payroll.deposits.taxQuarter`,
+  `payroll.taxDeclarations.yearSheet`):** decided by the user - two plain Excel sheets for HR / the CA to prepare the
+  returns from, no new tables, approved pay runs only, **never the official file or certificate** (their layouts wait
+  for the CA's samples; every sheet's own name ends "(not official)", and no form number is written in code or labels);
+  **the full PAN** on both, with Salary View over the whole company (as on a payslip - `employeesService.listPans`, read
+  only after the checks); employees get nothing from the system yet - they have their tax sheet. The quarterly TDS sheet
+  (Statutory deposits; Statutory deposits + Salary View over the whole company): one company, tax year, quarter and
+  line - each person of each pay month, the challans, each month's deducted against deposited. The yearly sheet
+  (Payroll › Income tax; Payroll + Salary View over the whole company): everyone the company's approved runs paid, the
+  months, the claims, the quarters' TDS deducted and deposited.
+  Chosen while building, to confirm (BACKLOG, the tax year part 4): a draft never counts, whatever `tdsCountsDraftRuns`
+  says, and lines from before the classification snapshots are refused; who is on which line follows the run's own
+  copy, so a month's people add up to the paisa to what its line must deposit; quarters go by the pay month, as the
+  deposits do; this company's pay and tax (one company is one deductor) show apart from what the tax counted from other
+  group companies and the opening figures; the tax columns are worked out again today by the pay run's calculator on
+  the approved runs alone - nothing projected - on a sheet of their own that says so; a consultant's TDS is typed,
+  never worked out. **Confirmed by the user 2026-12-08:** the yearly sheet's Quarters sheet (the challans) shows only
+  with Statutory deposits over the whole company as well - stricter than the first approval, which had it under
+  Payroll + Salary; the rest of the sheet still downloads without it.
+  Next in stage 7: the cut-over.
   **Decided for stage 2 (the user, 2026-11-26):** monthly inputs are entered and changed only by someone with Payroll
   Edit covering the whole company - a plant-level HR person sends their figures to them; salary amounts inside a run
   (the salary copy and its lines) are shown only to a viewer who also has `SALARY` View covering the whole company

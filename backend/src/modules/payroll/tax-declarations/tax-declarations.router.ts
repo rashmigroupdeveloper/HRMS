@@ -1,6 +1,6 @@
 import { accessProcedure, authedProcedure, selfServiceProcedure } from '#core/rpc/procedures'
 import * as taxDeclarationsService from './tax-declarations.service.js'
-import { chooseRegimeInput, getInput, listInput, mineInput, proofInput, reviewInput, saveInput, saveMineInput, saveYearSettingInput, setRegimeInput, uploadProofInput } from './tax-declarations.schema.js'
+import { chooseRegimeInput, getInput, listInput, mineInput, proofInput, reviewInput, saveInput, saveMineInput, saveYearSettingInput, setRegimeInput, uploadProofInput, yearSheetInput } from './tax-declarations.schema.js'
 
 // The tax year, part 1 (payroll stage 7): the regime of each tax year, what employees declare, the tax sheet. One's own
 // is read in both portals and changed in Employee self-service only; HR's side follows whole-company Payroll scope by the
@@ -20,4 +20,6 @@ export const taxDeclarationsRouter = {
   downloadProof: authedProcedure.input(proofInput).handler(({ context, input }) => taxDeclarationsService.downloadProof(context.user, input)),
   review: accessProcedure('PAYROLL', 'WRITE').input(reviewInput).handler(({ context, input }) => taxDeclarationsService.review(context.user, input)),
   saveYearSetting: accessProcedure('PAYROLL', 'WRITE').input(saveYearSettingInput).handler(({ context, input }) => taxDeclarationsService.saveYearSetting(context.user, input)),
+  // part 4: the yearly tax sheet of a company as Excel (also needs Salary View over the whole company - in the service)
+  yearSheet: accessProcedure('PAYROLL', 'READ').input(yearSheetInput).handler(({ context, input }) => taxDeclarationsService.yearSheet(context.user, input)),
 }

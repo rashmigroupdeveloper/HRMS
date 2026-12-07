@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { dueOn } from '../statutory/statutory.service.js'
-import { schemeOf, standingOf } from './deposits.service.js'
+import { quarterOf, schemeOf, standingOf } from './deposits.service.js'
 
 // Payroll stage 6 slice 3: where a scheme's month stands, and when it is due - pure rules, made-up figures
 
@@ -45,6 +45,14 @@ describe('income tax (stage 7, the tax year part 3)', () => {
     expect(dueOn(rows, 'INCOME_TAX_FEES', null, d('2030-03-01'))).toBeNull()
     // a special day past the next month's end means its last day (January's on the "31st" of February)
     expect(dueOn([{ ...rows[0]!, specialMonth: 1, specialDay: 31 }], 'INCOME_TAX', null, d('2030-01-01'))).toEqual(d('2030-02-28'))
+  })
+})
+
+describe('quarterOf', () => {
+  it('the pay months of a quarter of a tax year: April-June first, January-March of the next calendar year last', () => {
+    expect(quarterOf(d('2030-04-01'), 1)).toEqual([d('2030-04-01'), d('2030-07-01')])
+    expect(quarterOf(d('2030-04-01'), 3)).toEqual([d('2030-10-01'), d('2031-01-01')])
+    expect(quarterOf(d('2030-04-01'), 4)).toEqual([d('2031-01-01'), d('2031-04-01')])
   })
 })
 

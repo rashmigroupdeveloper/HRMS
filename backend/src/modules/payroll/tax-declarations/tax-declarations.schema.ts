@@ -64,6 +64,8 @@ export const listInput = z
   })
   .strict()
 export const getInput = z.object({ employeeCode, taxYearFrom }).strict()
+// The yearly tax sheet of one company (part 4): everyone its approved pay runs of the tax year paid
+export const yearSheetInput = z.object({ companyId: id, taxYearFrom }).strict()
 export const saveInput = z.object({ employeeCode, ...declaration }).strict()
 export const setRegimeInput = z.object({ employeeCode, taxYearFrom, regime: z.enum(TaxRegime), note: z.string().trim().min(3, 'Say why (at least 3 characters)').max(500) }).strict()
 
@@ -100,6 +102,7 @@ export const reviewInput = z
   .refine((r) => r.claims.length + r.rents.length > 0, { message: 'Nothing to review' })
 
 export type ListInput = z.infer<typeof listInput>
+export type YearSheetInput = z.infer<typeof yearSheetInput>
 export type DeclarationInput = { taxYearFrom: Date; claims: z.infer<typeof claim>[]; rents: z.infer<typeof rent>[] }
 export type SaveYearSettingInput = z.infer<typeof saveYearSettingInput>
 export type UploadProofInput = z.infer<typeof uploadProofInput>

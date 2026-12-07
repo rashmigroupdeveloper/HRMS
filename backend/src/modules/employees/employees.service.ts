@@ -1212,6 +1212,13 @@ export async function listStatutoryNumbers(employeeIds: number[], db?: DbClient)
   return new Map((await employeesRepository.listStatutoryNumbers(employeeIds, db)).map(({ employeeId, ...numbers }) => [employeeId, numbers]))
 }
 
+// Each person's PAN IN FULL (payroll stage 7, the tax year part 4 - the user chose the full PAN on the quarterly and
+// yearly TDS sheets, 2026-12-08); someone without one is not in the map. No viewer check: the payroll service checked
+// Salary View over the people's whole company first (with Statutory deposits or Payroll View over it).
+export async function listPans(employeeIds: number[], db?: DbClient) {
+  return new Map((await employeesRepository.listPans(employeeIds, db)).map((row) => [row.employeeId, decrypt(row.numberEncrypted)]))
+}
+
 // What each person's payslip prints (payroll stage 6, approved by the user 2026-11-27), with the salary account number and
 // the PAN decrypted IN FULL - the user chose full numbers on the payslip. No viewer check: the payroll service found the
 // run with Payroll and Salary View covering the whole company (or makes the payslips as System after the release).

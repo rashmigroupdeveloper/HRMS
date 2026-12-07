@@ -1,4 +1,4 @@
-import { createdBy, prisma, updatedBy, type ActorId, type DbClient, type LeaveStatus, type Prisma } from '#core/db/prisma'
+import { createdBy, IDS_AT_ONCE, prisma, readInBatches, updatedBy, type ActorId, type DbClient, type LeaveStatus, type Prisma } from '#core/db/prisma'
 
 // Database access for leave applications (2026-11-22).
 
@@ -46,14 +46,19 @@ export function listByEmployee(employeeId: number, take: number, db: DbClient = 
 }
 
 // These employees' applications overlapping from..to, of these statuses (the service chose the employees)
-export function listForEmployees(employeeIds: number[], from: Date, to: Date, statuses: LeaveStatus[], db: DbClient = prisma) {
-  if (!employeeIds.length) return Promise.resolve([])
-  return db.leaveApplication.findMany({
-    where: { employeeId: { in: employeeIds }, fromDate: { lte: to }, toDate: { gte: from }, status: { in: statuses } },
-    orderBy: [{ fromDate: 'asc' }, { id: 'asc' }],
-    take: 2000,
-    select: applicationSelect,
-  })
+export async function listForEmployees(employeeIds: number[], from: Date, to: Date, statuses: LeaveStatus[], db: DbClient = prisma) {
+  if (!employeeIds.length) return []
+  const read = (some: number[]) =>
+    db.leaveApplication.findMany({
+      where: { employeeId: { in: some }, fromDate: { lte: to }, toDate: { gte: from }, status: { in: statuses } },
+      orderBy: [{ fromDate: 'asc' }, { id: 'asc' }],
+      take: 2000,
+      select: applicationSelect,
+    })
+  if (employeeIds.length <= IDS_AT_ONCE) return read(employeeIds)
+  // everyone at once is more than one query can carry (32,767 values): some at a time - each part's first 2,000 - and
+  // then the first 2,000 of them all, in the same order
+  return (await readInBatches(employeeIds, read)).sort((a, b) => a.fromDate.getTime() - b.fromDate.getTime() || a.id - b.id).slice(0, 2000)
 }
 
 // The leave of types taken only on their holiday dates, waiting or approved, overlapping from..to (only these employees',

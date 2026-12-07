@@ -14,7 +14,7 @@ import { fromPaise, toPaise } from '#shared/utils/money'
 import * as peopleService from '../people/people.service.js'
 import * as statutoryService from '../statutory/statutory.service.js'
 import * as depositsRepository from './deposits.repository.js'
-import { byState, isTax, type DepositState, type LeaveOutInput, type ListInput, type MarkPaidInput, type MonthInput, type PeopleInput, type PersonScheme, type RecordInput, type RemoveGapsInput, type TakeInInput, type UpdateInput } from './deposits.schema.js'
+import { byState, isTax, TAX_SCHEMES, type DepositState, type LeaveOutInput, type ListInput, type MarkPaidInput, type MonthInput, type PeopleInput, type PersonScheme, type RecordInput, type RemoveGapsInput, type TakeInInput, type TaxQuarterInput, type UpdateInput } from './deposits.schema.js'
 
 // Payroll stage 6 slice 3 (approved by the user 2026-11-28): statutory deposits. What each FINALISED run deducted from its
 // people and owes on top for PF (EPF, EPS, EDLI), ESIC, professional tax and LWF must reach the scheme - per company,
@@ -40,7 +40,7 @@ const sum = (amounts: number[]) => fromPaise(amounts.reduce((total, a) => total 
 const daysBetween = (from: Date, to: Date) => Math.round((to.getTime() - from.getTime()) / DAY)
 
 export const SCHEMES: StatutoryScheme[] = ['PF', 'ESIC', 'PROFESSIONAL_TAX', 'LWF', 'INCOME_TAX', 'INCOME_TAX_FEES']
-// the schemes whose people are listed on the figures sheet (the income-tax list comes with the quarterly statement)
+// the schemes whose people are listed on the figures sheet (the income-tax list is the quarterly TDS sheet - `taxQuarter`)
 const FIGURE_SCHEMES = SCHEMES.slice(0, 4)
 // The statutory roles each scheme's deposit carries - the employee's share first
 export const ROLES: Record<StatutoryScheme, StatutoryRole[]> = {
@@ -636,6 +636,129 @@ export async function figures(viewer: CurrentUser, input: MonthInput) {
     },
     `statutory-figures-${company.code}-${input.payMonth.toISOString().slice(0, 7)}`,
   )
+}
+
+// --- The quarterly TDS sheet (stage 7, the tax year part 4 - approved by the user 2026-12-08) ---
+
+const QUARTER_NAME = ['April - June', 'July - September', 'October - December', 'January - March']
+const taxYearLabel = (from: Date) => `${from.getUTCFullYear()}-${String((from.getUTCFullYear() + 1) % 100).padStart(2, '0')}`
+// The pay months of a quarter of a tax year (1 = April-June ... 4 = January-March): from its first month to before the
+// next quarter's first. By the pay month - the month the salary is for - as the deposits are (the CA to confirm, BACKLOG).
+export const quarterOf = (taxYearFrom: Date, quarter: number) => [new Date(Date.UTC(taxYearFrom.getUTCFullYear(), 3 * quarter, 1)), new Date(Date.UTC(taxYearFrom.getUTCFullYear(), 3 * quarter + 3, 1))] as const
+// every sheet of the TDS sheets says so in its own name (as the salary register marks a draft) - never mistaken for the file to upload
+export const notOfficial = (sheet: string) => `${sheet} (not official)`
+const TAXABLE_NOTE = 'The earnings on the components marked taxable today, with the taxable benefit of a cheap or free loan - as the pay run counts a month for the tax of the year'
+
+// The income tax of one quarter of a company as Excel, for one of the two lines (salary, or the consultants' fees): each
+// person of each pay month - PAN in full (the user's choice, 2026-12-08: the statement is filed with it), what was paid,
+// the taxable part and the tax deducted - the challans recorded, and each month's deducted against deposited. Read from
+// the approved runs' own lines; each month's people add up to the paisa to what its line must deposit. Our own plain
+// layout for preparing and checking the quarterly TDS statement - not the official file (its layout waits for the CA's
+// sample) - each sheet's name says "not official". Each person's amounts and PAN: Salary View over the whole company as
+// well, as on the figures sheet.
+export async function taxQuarter(viewer: CurrentUser, input: TaxQuarterInput) {
+  assertAccess(viewer.access, 'STATUTORY_DEPOSITS', 'READ')
+  const scope = wholeCompanyScopeOf(viewer, 'STATUTORY_DEPOSITS')
+  const [from, before] = quarterOf(input.taxYearFrom, input.quarter)
+  const period = { companyId: input.companyId, from, before }
+  const runs = await depositsRepository.listFinalRuns(scope, period)
+  if (!runs.length) throw new ORPCError('NOT_FOUND', { message: 'No approved pay run of this company in that quarter' })
+  const runIds = runs.map((r) => r.id)
+  if ((await depositsRepository.listUnverifiedRuns(runIds)).size) throw new ORPCError('CONFLICT', { message: peopleService.UNVERIFIED_CLASSIFICATIONS })
+  if (!peopleService.seesSalaries(viewer, input.companyId)) throw new ORPCError('FORBIDDEN', { message: "Each person's pay and tax also need Salary View over the whole company" })
+  const fees = input.scheme === 'INCOME_TAX_FEES'
+  const runOf = new Map(runs.map((r) => [r.id, r]))
+  const [lines, people, company] = await Promise.all([
+    linesOf(runs, await depositsRepository.listDeposits(scope, period), today()),
+    depositsRepository.listTaxPeople(runIds),
+    companiesService.getCompany(input.companyId),
+  ])
+  const months = lines.filter((l) => l.scheme === input.scheme).sort((x, y) => x.payMonth.getTime() - y.payMonth.getTime())
+  // the people of the line: employees on the salary sheet, consultants on the fees sheet - by the run's own copy
+  const rows = people
+    .filter((p) => p.fees === fees && (p.earnings !== 0 || p.tax !== 0))
+    .map((p) => ({ ...p, payMonth: runOf.get(p.runId)!.payMonth }))
+    .sort((x, y) => x.payMonth.getTime() - y.payMonth.getTime() || x.employeeCode.localeCompare(y.employeeCode))
+  const ids = [...new Set(rows.map((p) => p.employeeId))]
+  const [pans, person] = await Promise.all([employeesService.listPans(ids), employeesService.lookupPeople(ids)])
+  const challanText = (d: Deposit) => `${d.bankCode ?? ''} / ${d.reference}${d.paidOn ? ` (${formatDate(d.paidOn)})` : ''}`
+  const challansOf = new Map(months.map((l) => [l.payMonth.getTime(), l.deposits.map(challanText).join('\n')]))
+  const line = fees ? "consultants' fees" : 'salary'
+  const year = taxYearLabel(input.taxYearFrom)
+  return reportFile(
+    [
+      reportSheet(notOfficial('People'), rows, [
+        { header: 'Pay month', width: 11, value: (p) => MONTH.format(p.payMonth) },
+        { header: 'Employee code', text: true, width: 14, value: (p) => p.employeeCode },
+        { header: 'Name', width: 26, value: (p) => person(p.employeeId)?.name ?? '' },
+        { header: 'PAN', text: true, width: 13, value: (p) => pans.get(p.employeeId) ?? '' },
+        { header: fees ? 'Fees paid' : 'Earnings paid', width: 13, value: (p) => p.earnings },
+        { header: 'Taxable pay', width: 13, note: TAXABLE_NOTE, value: (p) => p.taxable },
+        { header: 'Tax deducted', width: 13, value: (p) => p.tax },
+        { header: "The month's challans", width: 34, value: (p) => challansOf.get(p.payMonth.getTime()) ?? '' },
+      ]),
+      reportSheet(notOfficial('Challans'), months.flatMap((l) => l.deposits), [
+        { header: 'Pay month', width: 11, value: (d) => MONTH.format(d.payMonth) },
+        { header: 'Bank code', text: true, width: 13, value: (d) => d.bankCode },
+        { header: 'Serial no.', text: true, width: 13, value: (d) => d.reference },
+        { header: 'Deposited on', date: true, width: 13, value: (d) => d.paidOn },
+        { header: 'Tax deposited', width: 14, value: (d) => d.contributions },
+        { header: 'Other charges', width: 13, value: (d) => d.otherCharges },
+        { header: 'Note', width: 34, value: (d) => d.note },
+      ]),
+      reportSheet(notOfficial('Months'), months, [
+        { header: 'Pay month', width: 11, value: (l) => MONTH.format(l.payMonth) },
+        { header: 'People with tax', width: 10, value: (l) => l.people },
+        { header: 'Tax deducted', width: 14, value: (l) => l.due },
+        { header: 'Deposited', width: 14, value: (l) => l.deposited },
+        { header: 'Still to deposit', width: 14, value: (l) => l.difference },
+        { header: 'Other charges', width: 13, value: (l) => l.otherCharges },
+        { header: 'Due on', date: true, width: 12, value: (l) => l.dueOn },
+        { header: 'Standing', width: 30, value: (l) => STATE_TEXT[l.state] },
+      ]),
+      reportSheet(notOfficial('Deductor'), [company], [
+        { header: 'Company code', text: true, width: 13, value: (c) => c.code },
+        { header: 'Company', width: 40, value: (c) => c.name },
+        { header: 'PAN', text: true, width: 13, value: (c) => c.pan ?? '' },
+        { header: 'TAN', text: true, width: 13, value: (c) => c.tan ?? '' },
+      ]),
+    ],
+    {
+      title: `TDS quarter sheet (not the official file) · ${company.code} · ${year} Q${input.quarter} · ${line}`,
+      preparedBy: `${viewer.name} (${viewer.employeeCode})`,
+      coverage: `The income tax the approved pay runs of the quarter deducted on ${line} - person by person for each pay month - and the challans recorded for it. The months are pay months (the month the salary is for). Taxable pay: the earnings on the components marked taxable today, with the taxable benefit of a cheap or free loan. A plain sheet made by the HRMS for preparing and checking the quarterly TDS statement - not the official file, and not in its layout.`,
+      filters: [
+        { label: 'Company', value: `${company.code} · ${company.name}` },
+        { label: 'Company PAN', value: company.pan ?? 'not entered (Organization › Companies)' },
+        { label: 'Company TAN', value: company.tan ?? 'not entered (Organization › Companies)' },
+        { label: 'Tax year', value: year },
+        { label: 'Quarter', value: `Q${input.quarter} · pay months ${QUARTER_NAME[input.quarter - 1]}` },
+        { label: 'Line', value: SCHEME_NAME[input.scheme] },
+      ],
+    },
+    `tds-quarter-${company.code}-${year}-Q${input.quarter}-${fees ? 'fees' : 'salary'}`,
+  )
+}
+
+// The income tax of a company's tax year, quarter by quarter and line by line: what the approved runs deducted and what
+// the challans deposited (for the yearly tax sheet of Payroll › Income tax). The challans belong to the "Statutory
+// deposits" area: null when the viewer does not have it over the whole company. A run from before the classification
+// snapshots stays out, as everywhere here.
+export async function taxYearQuarters(viewer: CurrentUser, companyId: number, taxYearFrom: Date) {
+  if (levelOver(viewer, 'STATUTORY_DEPOSITS', companySlice(companyId)) === undefined) return null
+  const scope = wholeCompanyScopeOf(viewer, 'STATUTORY_DEPOSITS')
+  const period = { companyId, from: taxYearFrom, before: new Date(Date.UTC(taxYearFrom.getUTCFullYear() + 1, 3, 1)) }
+  const runs = await depositsRepository.listFinalRuns(scope, period)
+  const unverified = await depositsRepository.listUnverifiedRuns(runs.map((r) => r.id))
+  const lines = (await linesOf(runs.filter((r) => !unverified.has(r.id)), await depositsRepository.listDeposits(scope, period), today())).filter((l) => isTax(l.scheme))
+  return [1, 2, 3, 4].flatMap((quarter) => {
+    const [from, before] = quarterOf(taxYearFrom, quarter)
+    return TAX_SCHEMES.map((scheme) => {
+      const of = lines.filter((l) => l.scheme === scheme && l.payMonth >= from && l.payMonth < before)
+      const [deducted, deposited] = [sum(of.map((l) => l.due)), sum(of.map((l) => l.deposited))]
+      return { quarter, months: QUARTER_NAME[quarter - 1]!, line: SCHEME_NAME[scheme], payMonths: of.length, challans: of.reduce((n, l) => n + l.deposits.length, 0), deducted, deposited, difference: sum([deducted, -deposited]) }
+    }).filter((q) => q.payMonths > 0)
+  })
 }
 
 // --- One's own ---

@@ -1,17 +1,21 @@
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
+import { Download } from 'lucide-react'
 import { EmptyState } from '@/components/EmptyState'
 import { FormError } from '@/components/FormError'
 import { Pager } from '@/components/Pager'
 import { Pill } from '@/components/Pill'
 import { DepositListSkeleton } from '@/components/skeletons/payroll/DepositListSkeleton'
+import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { orpc } from '@/lib/orpc'
 import { cn, formatDate, formatMoney } from '@/lib/utils'
 import { standingDetail } from './components/deposit-standing'
-import { DEPOSITS_NOTE, DEPOSITS_TITLE, DEPOSIT_STATE, LIST_COLUMNS, LIST_TILES, LIST_WIDTHS, MONTH_LABEL, SHOW, monthPath, schemeName } from './components/deposits-labels'
+import { DEPOSITS_NOTE, DEPOSITS_TITLE, DEPOSIT_STATE, LIST_COLUMNS, LIST_TILES, LIST_WIDTHS, MONTH_LABEL, SHOW, TAX_QUARTER_BUTTON, monthPath, schemeName } from './components/deposits-labels'
+import { TaxQuarterDialog } from './components/TaxQuarterDialog'
 
 const PAGE_SIZE = 50
 const positive = (text: string | null) => (text && /^\d+$/.test(text) && Number(text) > 0 && Number.isSafeInteger(Number(text)) ? Number(text) : undefined)
@@ -21,9 +25,11 @@ const inr = (amount: number) => formatMoney(amount, 'INR')
 // pay month and scheme of the approved runs - PF, ESIC, professional tax and LWF per State - with what is due, what is
 // deposited, the due date and where it stands; the open ones (anything not fully deposited) first, the most overdue on top.
 // Open a row for the month: the returns and challans, the people left out. The "Statutory deposits" area over the whole
-// company (RequireAccess); the filters live in the address (company, show, page).
+// company (RequireAccess); the filters live in the address (company, show, page). "TDS quarter sheet" (stage 7, the tax
+// year part 4): a quarter's income tax person by person as Excel.
 export function StatutoryDepositsPage() {
   const [params, setParams] = useSearchParams()
+  const [quarterSheet, setQuarterSheet] = useState(false)
   const filters = { companyId: positive(params.get('company')), show: params.get('show') === 'ALL' ? ('ALL' as const) : ('OPEN' as const), page: positive(params.get('page')) ?? 1 }
   const query = useQuery(orpc.payroll.deposits.list.queryOptions({ input: { ...filters, pageSize: PAGE_SIZE } }))
   const data = query.data
@@ -59,6 +65,10 @@ export function StatutoryDepositsPage() {
             {(Object.keys(SHOW) as (keyof typeof SHOW)[]).map((s) => <NativeSelectOption key={s} value={s}>{SHOW[s]}</NativeSelectOption>)}
           </NativeSelect>
         </div>
+        {/* (waits for the companies the role sees - the list's own answer) */}
+        <Button variant="secondary" className="min-h-9 gap-1.5 rounded-full sm:ml-auto" disabled={!data?.companies.length} title="A quarter’s income tax person by person, with the challans - a plain sheet for preparing the quarterly statement" onClick={() => setQuarterSheet(true)}>
+          <Download className="size-4" aria-hidden />{TAX_QUARTER_BUTTON}
+        </Button>
       </div>
       <FormError error={query.error} />
       {query.isPending ? (
@@ -120,6 +130,7 @@ export function StatutoryDepositsPage() {
           </p>
         </>
       )}
+      {quarterSheet && data && <TaxQuarterDialog companies={data.companies} companyId={filters.companyId} close={() => setQuarterSheet(false)} />}
     </div>
   )
 }

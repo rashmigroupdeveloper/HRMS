@@ -36,6 +36,9 @@ export const listInput = z.object({ companyId: id.optional(), show: z.enum(['OPE
 // One company's pay month
 export const monthInput = z.object({ companyId: id, payMonth }).strict()
 
+// 1 April of a tax year
+const taxYearFrom = day.refine((d) => d.getUTCMonth() === 3 && d.getUTCDate() === 1 && d.getUTCFullYear() >= 2000 && d.getUTCFullYear() <= 2100, 'A tax year starts on 1 April')
+
 // The people of a month's PF or ESIC: all, the ones left out, the ones with no UAN / ESIC number not left out yet
 export const peopleInput = z
   .object({
@@ -103,7 +106,12 @@ export const takeInInput = z.object({ gapIds: z.array(id).min(1).max(1000), depo
 // Marks of people left out taken away (marked by mistake) - only while not taken in
 export const removeGapsInput = z.object({ gapIds: z.array(id).min(1).max(1000) }).strict()
 
+// The quarterly TDS sheet (stage 7, the tax year part 4): one company's income tax of a quarter of a tax year - the pay
+// months April-June (1), July-September (2), October-December (3), January-March (4) - of one of the two lines
+export const taxQuarterInput = z.object({ companyId: id, taxYearFrom, quarter: z.number().int().min(1).max(4), scheme: z.enum(TAX_SCHEMES) }).strict()
+
 export type ListInput = z.infer<typeof listInput>
+export type TaxQuarterInput = z.infer<typeof taxQuarterInput>
 export type MonthInput = z.infer<typeof monthInput>
 export type PeopleInput = z.infer<typeof peopleInput>
 export type RecordInput = z.infer<typeof recordInput>

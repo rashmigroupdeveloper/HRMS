@@ -1,7 +1,7 @@
 import { useDeferredValue, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { ArrowLeft, Pencil, Search } from 'lucide-react'
+import { ArrowLeft, Download, Pencil, Search } from 'lucide-react'
 import { EmptyState } from '@/components/EmptyState'
 import { DialogCancel, FormDialog } from '@/components/FormDialog'
 import { FormError } from '@/components/FormError'
@@ -16,10 +16,10 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useAccess } from '@/hooks/useAccess'
-import { type client, orpc } from '@/lib/orpc'
-import { formatDate, formatDateTime, formatMoney, fromDateInput, toDateInput, todayDay } from '@/lib/utils'
+import { client, orpc } from '@/lib/orpc'
+import { downloadFile, formatDate, formatDateTime, formatMoney, fromDateInput, toDateInput, todayDay } from '@/lib/utils'
 import { TaxPersonDrawer } from './components/TaxPersonDrawer'
-import { PROOF_NONE, PROOF_TITLE, PERIOD_NONE, PERIOD_TITLE, REGIME_NAME, TAX_PAGE_NOTE, TAX_PAGE_TITLE, TAX_PEOPLE_COLUMNS, TAX_PEOPLE_WIDTHS, nextTaxYear, taxYearLabel, taxYearOf, type Regime } from './components/tax-labels'
+import { PROOF_NONE, PROOF_TITLE, PERIOD_NONE, PERIOD_TITLE, REGIME_NAME, TAX_PAGE_NOTE, TAX_PAGE_TITLE, TAX_PEOPLE_COLUMNS, TAX_PEOPLE_WIDTHS, YEAR_SHEET_BUTTON, YEAR_SHEET_HINT, YEAR_SHEET_NEEDS, nextTaxYear, taxYearLabel, taxYearOf, type Regime } from './components/tax-labels'
 
 const PAGE_SIZE = 50
 const inr = (amount: number) => formatMoney(amount, 'INR')
@@ -28,9 +28,10 @@ type Setting = NonNullable<Awaited<ReturnType<typeof client.payroll.taxDeclarati
 // Payroll › Income tax (payroll stage 7, the tax year): the people of one company in a tax year with their regime and what
 // they declared (Payroll View over the whole company), and the period in which employees choose their regime - one for
 // every company, set with Payroll Edit for all of them. A row opens the person: the declaration, the tax sheet (Salary
-// View), and - with Payroll Edit over the whole company - the regime and a paper declaration entered for them.
+// View), and - with Payroll Edit over the whole company - the regime and a paper declaration entered for them. "Yearly
+// sheet" (part 4): the tax year of the company's approved runs as Excel - with Salary View over the whole company.
 export function IncomeTaxPage() {
-  const { ready, can } = useAccess()
+  const { ready, can, coversWhole } = useAccess()
   const today = todayDay()
   const current = taxYearOf(today)
   const years = [new Date(Date.UTC(current.getUTCFullYear() - 1, 3, 1)), current, nextTaxYear(current)]
@@ -42,6 +43,7 @@ export function IncomeTaxPage() {
   const [page, setPage] = useState(1)
   const [open, setOpen] = useState<string | null>(null)
   const [period, setPeriod] = useState(false)
+  const [sheet, setSheet] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null })
   const deferred = useDeferredValue(search.trim())
   const taxYearFrom = new Date(Date.UTC(Number(year), 3, 1))
   // the companies the role covers in full with Payroll (as the payroll runs list them)
@@ -54,16 +56,35 @@ export function IncomeTaxPage() {
     placeholderData: keepPreviousData,
   })
   const data = list.data
-  const change = <T,>(set: (value: T) => void) => (value: T) => { set(value); setPage(1) }
+  const change = <T,>(set: (value: T) => void) => (value: T) => { set(value); setPage(1); setSheet((s) => ({ ...s, error: null })) }
+  // the yearly sheet shows everyone's pay: Salary View over the whole company as well (the server checks it too)
+  const seesPay = companyId !== undefined && coversWhole('SALARY', 'READ', { companyId })
+  const downloadSheet = async () => {
+    if (companyId === undefined) return
+    setSheet({ busy: true, error: null })
+    let failed: string | null = null
+    await downloadFile(() => client.payroll.taxDeclarations.yearSheet({ companyId, taxYearFrom }), (message) => { failed = message })
+    setSheet({ busy: false, error: failed })
+  }
   return (
     <div className="space-y-4">
       <Link to="/manage/payroll" className="inline-flex min-h-9 items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
         <ArrowLeft className="size-4" aria-hidden />Payroll runs
       </Link>
-      <header className="space-y-1">
-        <h1 className="text-2xl font-light tracking-tight">{TAX_PAGE_TITLE}</h1>
-        <p className="max-w-3xl text-sm text-muted-foreground">{TAX_PAGE_NOTE}</p>
-      </header>
+      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+        <header className="min-w-0 space-y-1">
+          <h1 className="text-2xl font-light tracking-tight">{TAX_PAGE_TITLE}</h1>
+          <p className="max-w-3xl text-sm text-muted-foreground">{TAX_PAGE_NOTE}</p>
+        </header>
+        {/* always in its place (the page does not jump when the companies arrive): usable once the company is known and
+            the role has Salary View over all of it */}
+        <div className="space-y-1 sm:text-right">
+          <Button variant="secondary" className="min-h-9 gap-1.5 rounded-full" title={companyId === undefined ? undefined : seesPay ? YEAR_SHEET_HINT : YEAR_SHEET_NEEDS} disabled={!seesPay || sheet.busy} onClick={() => void downloadSheet()}>
+            <Download className="size-4" aria-hidden />{sheet.busy ? 'Preparing…' : `${YEAR_SHEET_BUTTON} · ${taxYearLabel(taxYearFrom)}`}
+          </Button>
+          {sheet.error && <p role="alert" className="max-w-xs text-xs text-negative-ink">{sheet.error}</p>}
+        </div>
+      </div>
       <section className="min-w-0 space-y-3 rounded-2xl bg-card p-3 shadow-card sm:p-4">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,14rem)_8rem_10rem_11rem_minmax(0,1fr)]">
           <div className="space-y-1">

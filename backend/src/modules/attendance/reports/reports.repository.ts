@@ -5,7 +5,11 @@ import type { reportFilter } from './reports.schema.js'
 
 export type ReportQuery = {
   scope: DataScope
-  employeeIds: number[]
+  // the people of a relationship (direct reports, the reporting team, the HOD department); null = everyone inside the
+  // row scope who was employed at some point of the period - the same people `employeesRepository.listAttendancePeople`
+  // gives for them (change both together), written as a condition: a list of every id would be more than one query can
+  // carry (32,767 values - found 2026-12-08)
+  employeeIds: number[] | null
   filter: z.infer<typeof reportFilter>
 }
 
@@ -18,11 +22,12 @@ function where({ scope, employeeIds, filter: f }: ReportQuery): Prisma.Attendanc
     ...(f.exception === 'ANY' || f.exception === 'MISSED_PUNCH' ? [{ OR: [{ firstHalf: 'MISSED_PUNCH' as const }, { secondHalf: 'MISSED_PUNCH' as const }] }] : []),
   ]
   return {
-    employeeId: { in: employeeIds }, date: { gte: f.from, lte: f.to },
+    ...(employeeIds && { employeeId: { in: employeeIds } }), date: { gte: f.from, lte: f.to },
     ...(f.status && { status: f.status }),
     AND: [
       { employee: { AND: [
         scopeWhere(scope),
+        ...(employeeIds ? [] : [{ dateOfJoining: { lte: f.to } }, { OR: [{ dateOfLeaving: null }, { dateOfLeaving: { gte: f.from } }] }]),
         ...(f.salesGroup ? [{ salesClassification: f.salesGroup === 'NONE' ? null : f.salesGroup }] : []),
         ...(f.companyIds?.length ? [{ companyId: { in: f.companyIds } }] : []),
         ...(f.plantIds?.length ? [{ plantId: { in: f.plantIds } }] : []),

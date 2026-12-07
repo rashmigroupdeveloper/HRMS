@@ -22,6 +22,12 @@ export const REFERENCE_HINT: Record<Scheme, string> = {
   INCOME_TAX_FEES: 'The challan serial number',
 }
 export const TAX_CHARGES_NOTE = 'Interest or a late fee paid on the same challan - the company’s own cost, never the employee’s.'
+// the quarterly TDS sheet (stage 7, the tax year part 4): the quarters of a tax year, by pay month
+export const QUARTERS = ['Q1 · Apr - Jun', 'Q2 · Jul - Sep', 'Q3 · Oct - Dec', 'Q4 · Jan - Mar'] as const
+export const TAX_QUARTER_BUTTON = 'TDS quarter sheet'
+export const TAX_QUARTER_TITLE = 'Quarterly TDS sheet'
+export const TAX_QUARTER_NOTE =
+  'Each person of the quarter’s approved pay runs with their PAN, pay and tax deducted, the challans recorded and each month’s deducted against deposited - as Excel. A plain sheet for preparing the quarterly statement, not the official file.'
 
 export type DepositStateKey = 'NOT_DEPOSITED' | 'FILED_NOT_PAID' | 'SHORT' | 'MORE_THAN_DUE' | 'PEOPLE_LEFT_OUT' | 'DEPOSITED'
 export const DEPOSIT_STATE: Record<DepositStateKey, readonly [string, Tone]> = {

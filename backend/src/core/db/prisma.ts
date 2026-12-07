@@ -42,5 +42,22 @@ export function linesAsNumbers<L extends { monthlyAmount: { toNumber(): number }
   return lines.map((line) => ({ ...line, monthlyAmount: line.monthlyAmount.toNumber() }))
 }
 
+// One query can carry at most 32,767 values, and Prisma reads a list's relations with "id IN (every row's id)" - so a
+// read of everyone, or of a very long list of ids, must go some ids at a time (found 2026-12-08: the never-wiped test
+// database holds more people than that; the real group far fewer). `read` is called for the ids some at a time and
+// the rows are put together - in no promised order: the caller sorts them again.
+export const IDS_AT_ONCE = 10_000
+export async function readInBatches<T>(ids: number[], read: (some: number[]) => PromiseLike<T[]>): Promise<T[]> {
+  if (ids.length <= IDS_AT_ONCE) return read(ids)
+  const rows: T[] = []
+  for (let i = 0; i < ids.length; i += IDS_AT_ONCE) rows.push(...(await read(ids.slice(i, i + IDS_AT_ONCE))))
+  return rows
+}
+// ... the rows put back in the order of the ids (the order the first query gave)
+export function inOrderOf<T extends { id: number }>(ids: number[], rows: T[]): T[] {
+  const byId = new Map(rows.map((row) => [row.id, row]))
+  return ids.flatMap((id) => byId.get(id) ?? [])
+}
+
 // Re-export generated types and enums so modules import everything database-related from '#core/db/prisma'.
 export * from '../../generated/prisma/client.js'

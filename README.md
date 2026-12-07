@@ -567,8 +567,17 @@ still counts; after it only what HR accepted counts in the monthly tax.
 the CA's check. Each approved month then shows both lines on **Statutory deposits**: what the runs deducted, compared to
 the paisa with the challans recorded. Record a challan once it is paid at the bank - bank code, serial number, the day
 and the amount (interest or a late fee as other charges); the same challan cannot be entered twice. Employees see their
-own income tax under Pay & career › Statutory deposits once the payslips are released. The quarterly and yearly sheets
-are the next part.
+own income tax under Pay & career › Statutory deposits once the payslips are released.
+
+**Stage 7, the tax year, part 4 - the quarterly and yearly sheets (2026-12-08):** no migration. Enter each company's PAN
+and TAN on Organization › Companies and each person's PAN on their profile - the sheets print what is on record and
+leave the rest empty. **Statutory deposits › TDS quarter sheet**: choose the company, tax year, quarter and whose tax
+(salary or consultants) - an Excel file with each person of each pay month (PAN, pay, tax deducted), the challans
+recorded and each month's deducted against deposited. **Payroll › Income tax › Yearly sheet**: everyone the company's
+approved pay runs of the tax year paid - what this company paid and deducted, what was counted from elsewhere, the tax
+worked out again today, the claims, and (with Statutory deposits access too) the quarters' TDS against the challans.
+Both need Salary View over the whole company, count approved runs only, and are plain sheets for preparing the returns
+- **not the official files or certificates**, which wait for the CA's sample layouts.
 
 **Stage 7, month-over-month variance (2026-11-30):** worked-out regular runs add a **Variance** tab comparing the run
 against the latest (or chosen) finalised earlier regular run of the same company (`payroll.variance.get / export`),

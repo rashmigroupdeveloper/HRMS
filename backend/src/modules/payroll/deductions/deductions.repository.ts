@@ -7,8 +7,9 @@ import { prisma, type DbClient } from '#core/db/prisma'
 // group: a transfer keeps one year's tax), other than the run being worked out, with what the TDS needs of each component.
 // `finalisedOnly` (the payroll setting tdsCountsDraftRuns off - the default, stage 5): only finalised runs count;
 // `releasedOnly` (an employee's own tax sheet, stage 7): only finalised runs whose payslips are released
-// data access: the people of one pay run (found with whole-company Payroll scope) - or one employee's tax sheet; their
-// own earlier pay in the tax year is needed for their income tax whichever company paid it
+// data access: the people of one pay run (found with whole-company Payroll scope) - or one employee's tax sheet, or the
+// people of a company's yearly tax sheet (Payroll and Salary View over the whole company); their own earlier pay in the
+// tax year is needed for their income tax whichever company paid it
 export async function listEarlierTaxLines(employeeIds: number[], taxYearFrom: Date, beforePayMonth: Date, which: { exceptRunId?: number; finalisedOnly: boolean; releasedOnly?: boolean }, db: DbClient = prisma) {
   const rows = await db.payrollRunLine.findMany({
     where: {
@@ -31,11 +32,13 @@ export async function listEarlierTaxLines(employeeIds: number[], taxYearFrom: Da
       loanId: true,
       // (today's markers of the component, as `taxable` - the lines save only kind, statutory role and State)
       salaryComponent: { select: { taxable: true, taxRole: true } },
-      runEmployee: { select: { employeeId: true, run: { select: { payMonth: true } } } },
+      runEmployee: { select: { employeeId: true, run: { select: { payMonth: true, companyId: true } } } },
     },
   })
   return rows.map((r) => ({
     employeeId: r.runEmployee.employeeId,
+    // (the company that paid it - the yearly tax sheet shows this company's pay apart from the rest, stage 7 part 4)
+    companyId: r.runEmployee.run.companyId,
     payMonth: r.runEmployee.run.payMonth,
     amount: r.amount.toNumber(),
     kind: r.kind,

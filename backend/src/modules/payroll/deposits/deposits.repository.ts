@@ -10,10 +10,14 @@ import { prisma, createdBy, updatedBy, type ActorId, type DbClient, type Deposit
 
 // --- The approved runs and what they worked out ---
 
-// The FINALISED runs in the scope - of one company / one pay month, or all
-export function listFinalRuns(scope: DataScope, filter: { companyId?: number | undefined; payMonth?: Date | undefined }, db: DbClient = prisma) {
+// One company / one pay month / the pay months from..before (a quarter, a tax year) - each left out = all
+type Which = { companyId?: number | undefined; payMonth?: Date | undefined; from?: Date | undefined; before?: Date | undefined }
+const monthsOf = (filter: Which) => [...(filter.payMonth ? [{ payMonth: filter.payMonth }] : []), ...(filter.from && filter.before ? [{ payMonth: { gte: filter.from, lt: filter.before } }] : [])]
+
+// The FINALISED runs in the scope - of one company / one pay month / some pay months, or all
+export function listFinalRuns(scope: DataScope, filter: Which, db: DbClient = prisma) {
   return db.payrollRun.findMany({
-    where: { AND: [scopeWhere(scope), { status: 'FINALISED' }, ...(filter.companyId ? [{ companyId: filter.companyId }] : []), ...(filter.payMonth ? [{ payMonth: filter.payMonth }] : [])] },
+    where: { AND: [scopeWhere(scope), { status: 'FINALISED' }, ...(filter.companyId ? [{ companyId: filter.companyId }] : []), ...monthsOf(filter)] },
     orderBy: [{ payMonth: 'desc' }, { companyId: 'asc' }],
     select: { id: true, payMonth: true, payslipsReleasedAt: true, company: { select: { id: true, code: true, name: true } } },
   })
@@ -60,6 +64,33 @@ export async function sumStatutory(runIds: number[], db: DbClient = prisma) {
     WHERE e.payroll_run_id = ANY(${runIds}::int[]) AND l.statutory_role IS NOT NULL AND l.amount <> 0
     GROUP BY e.payroll_run_id, l.statutory_role, l.state_code, COALESCE(seg.employment_type::text = 'CONSULTANT', false)`
   return rows.map((r) => ({ ...r, amount: Number(r.amount), base: r.base === null ? null : Number(r.base) }))
+}
+
+// The people of these runs with what their income tax is on (stage 7, the tax year part 4 - the quarterly and yearly TDS
+// sheets), one row a person of a run: the earnings paid, the taxable part of them - the components marked taxable today
+// and the taxable benefit of a cheap loan, exactly as the pay run's own tax rule reads an earlier month
+// (`deductionsService.earlierMonthsOf`) - and the income tax deducted. `fees` as in `sumStatutory`, so the people of
+// each income-tax line add up to what the line must deposit.
+// data access: people of runs the service found with whole-company scope (Statutory deposits; Payroll for the yearly sheet)
+export async function listTaxPeople(runIds: number[], db: DbClient = prisma) {
+  if (!runIds.length) return []
+  const rows = await db.$queryRaw<{ runId: number; employeeId: number; employeeCode: string; fees: boolean; earnings: string; taxable: string; tax: string }[]>`
+    SELECT e.payroll_run_id AS "runId", e.employee_id AS "employeeId", e.employee_code AS "employeeCode",
+           COALESCE(seg.employment_type::text = 'CONSULTANT', false) AS "fees",
+           COALESCE(SUM(l.amount) FILTER (WHERE l.kind::text = 'EARNING'), 0)::text AS "earnings",
+           (COALESCE(SUM(l.amount) FILTER (WHERE l.kind::text = 'EARNING' AND c.taxable), 0)
+             + COALESCE(SUM(l.base) FILTER (WHERE l.kind::text = 'DEDUCTION' AND l.loan_id IS NOT NULL), 0))::text AS "taxable",
+           COALESCE(SUM(l.amount) FILTER (WHERE l.statutory_role::text = 'INCOME_TAX'), 0)::text AS "tax"
+    FROM payroll_run_employees e
+    JOIN payroll_run_lines l ON l.payroll_run_employee_id = e.id
+    JOIN salary_components c ON c.id = l.salary_component_id
+    LEFT JOIN LATERAL (
+      SELECT s.employment_type FROM payroll_run_salary_segments s WHERE s.payroll_run_employee_id = e.id ORDER BY s.to_date DESC LIMIT 1
+    ) seg ON true
+    WHERE e.payroll_run_id = ANY(${runIds}::int[])
+    GROUP BY e.id, e.payroll_run_id, e.employee_id, e.employee_code, seg.employment_type
+    ORDER BY e.employee_code, e.id`
+  return rows.map((r) => ({ ...r, earnings: Number(r.earnings), taxable: Number(r.taxable), tax: Number(r.tax) }))
 }
 
 // The people of these runs with an amount of these (saved) statutory roles: their lines of them, the State those lines saved
@@ -135,10 +166,10 @@ const asNumbers = <T extends { contributions: Prisma.Decimal; otherCharges: Pris
   takesIn: _count.gapsCovered,
 })
 
-// The deposits in the scope - of one company / one pay month, or all
-export async function listDeposits(scope: DataScope, filter: { companyId?: number | undefined; payMonth?: Date | undefined }, db: DbClient = prisma) {
+// The deposits in the scope - of one company / one pay month / some pay months, or all
+export async function listDeposits(scope: DataScope, filter: Which, db: DbClient = prisma) {
   const rows = await db.statutoryDeposit.findMany({
-    where: { AND: [scopeWhere(scope), ...(filter.companyId ? [{ companyId: filter.companyId }] : []), ...(filter.payMonth ? [{ payMonth: filter.payMonth }] : [])] },
+    where: { AND: [scopeWhere(scope), ...(filter.companyId ? [{ companyId: filter.companyId }] : []), ...monthsOf(filter)] },
     orderBy: [{ payMonth: 'desc' }, { filedOn: 'asc' }, { id: 'asc' }],
     select: depositSelect,
   })

@@ -1,6 +1,6 @@
 import { accessProcedure, authedProcedure } from '#core/rpc/procedures'
 import * as depositsService from './deposits.service.js'
-import { depositInput, leaveOutInput, listInput, markPaidInput, monthInput, peopleInput, recordInput, removeGapsInput, takeInInput, updateInput } from './deposits.schema.js'
+import { depositInput, leaveOutInput, listInput, markPaidInput, monthInput, peopleInput, recordInput, removeGapsInput, takeInInput, taxQuarterInput, updateInput } from './deposits.schema.js'
 
 // Statutory deposits (payroll stage 6 slice 3): the "Statutory deposits" area over the whole company; each month, deposit
 // and person is reached through its company (checked in the service), never marking oneself. Each person's amounts also
@@ -10,6 +10,7 @@ export const depositsRouter = {
   month: accessProcedure('STATUTORY_DEPOSITS', 'READ').input(monthInput).handler(({ context, input }) => depositsService.getMonth(context.user, input)),
   people: accessProcedure('STATUTORY_DEPOSITS', 'READ').input(peopleInput).handler(({ context, input }) => depositsService.listPeople(context.user, input)),
   figures: accessProcedure('STATUTORY_DEPOSITS', 'READ').input(monthInput).handler(({ context, input }) => depositsService.figures(context.user, input)),
+  taxQuarter: accessProcedure('STATUTORY_DEPOSITS', 'READ').input(taxQuarterInput).handler(({ context, input }) => depositsService.taxQuarter(context.user, input)),
   record: accessProcedure('STATUTORY_DEPOSITS', 'WRITE').input(recordInput).handler(({ context, input }) => depositsService.record(context.user, input)),
   update: accessProcedure('STATUTORY_DEPOSITS', 'WRITE').input(updateInput).handler(({ context, input }) => depositsService.update(context.user, input)),
   markPaid: accessProcedure('STATUTORY_DEPOSITS', 'WRITE').input(markPaidInput).handler(({ context, input }) => depositsService.markPaid(context.user, input)),

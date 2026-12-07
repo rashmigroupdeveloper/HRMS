@@ -1,4 +1,6 @@
+import ExcelJS from 'exceljs'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { encrypt, fingerprint } from '#core/crypto/encryption'
 import { prisma, SYSTEM_ACTOR } from '#core/db/prisma'
 import { attendanceService } from '#modules/attendance'
 import { employeesService } from '#modules/employees'
@@ -30,6 +32,24 @@ const admin = userWith({ id: 0, employeeCode: 'SYSTEM' }, [], { isSuperAdmin: tr
 const day = (year: number, month: number, date = 1) => new Date(Date.UTC(year, month - 1, date))
 const addDays = (date: Date, n: number) => new Date(date.getTime() + n * 86_400_000)
 const landlord = { landlordName: 'Made-up Landlord', landlordAddress: '1 Test Street, Testpur' }
+// The rows of a sheet of a TDS export by its column headings (null: no such sheet) - each sheet's own name must say that
+// it is not the official file
+async function sheetsOf(file: File) {
+  const book = new ExcelJS.Workbook()
+  await book.xlsx.load(await file.arrayBuffer())
+  expect(book.worksheets.map((sheet) => sheet.name).filter((name) => !name.startsWith('Review notes') && !name.endsWith('(not official)'))).toEqual([])
+  return (name: string) => {
+    const sheet = book.getWorksheet(`${name} (not official)`)
+    if (!sheet) return null
+    const headings = (sheet.getRow(1).values as unknown[]).slice(1).map(String)
+    const rows: Record<string, unknown>[] = []
+    sheet.eachRow((row, n) => void (n > 1 && rows.push(Object.fromEntries(headings.map((heading, i) => [heading, row.getCell(i + 1).value])))))
+    return rows
+  }
+}
+// a made-up PAN, different each run (one number belongs to one person in the never-wiped test database)
+const letters = (n: number) => Array.from({ length: n }, () => String.fromCharCode(65 + Math.floor(Math.random() * 26))).join('')
+const madeUpPan = () => `${letters(3)}P${letters(1)}${String(Math.floor(Math.random() * 10000)).padStart(4, '0')}${letters(1)}`
 
 describe('Payroll stage 7: the tax year - regime, declarations, the old regime', () => {
   // the current tax year (the one today is in), the one before, and its months
@@ -499,5 +519,98 @@ describe('Payroll stage 7: the tax year - regime, declarations, the old regime',
     expect(await own(consultant)).toMatchObject([{ scheme: 'INCOME_TAX_FEES', amount: 2500, deposited: false, dueOn: day(2115, 7, 7) }])
     await depositsService.record(deposits(a), { ...challan, scheme: 'INCOME_TAX_FEES', reference: `F${tag}`, contributions: 2500 })
     expect(await own(consultant)).toMatchObject([{ scheme: 'INCOME_TAX_FEES', deposited: true }])
+  })
+
+  it('the quarterly TDS sheet and the yearly tax sheet: from the approved runs with the full PAN - the whole company, with Salary View as well', async () => {
+    // (June 2115 is approved and both its challans recorded by the tests above)
+    const [panP, panConsultant] = [madeUpPan(), madeUpPan()]
+    for (const [employeeId, pan] of [[p, panP], [consultant, panConsultant]] as const) {
+      await prisma.employeeIdentityDocument.create({ data: { employeeId, type: 'PAN', numberEncrypted: encrypt(pan), numberLast4: pan.slice(-4), numberHash: fingerprint(pan), ...by } })
+    }
+    const [pCode, qCode, consultantCode, aCode] = [await codeOf(p), await codeOf(q), await codeOf(consultant), (await prisma.company.findUniqueOrThrow({ where: { id: a }, select: { code: true } })).code]
+    const viewer = (companyId: number, access: Record<string, 'READ'>) => userWith({ id: 0, employeeCode: 'TDSTEST' }, [{ access, rows: [row(companyId, null, null, 'READ')] }])
+    const deposits = (companyId: number) => viewer(companyId, { STATUTORY_DEPOSITS: 'READ', SALARY: 'READ' })
+    const of = (rows: Record<string, unknown>[] | null, code: string) => rows!.find((r) => r['Employee code'] === code)
+
+    // --- the quarter: another company's people see nothing; each person's pay needs Salary View; a quarter with no approved run ---
+    const quarter = { companyId: a, taxYearFrom: y2115, quarter: 1, scheme: 'INCOME_TAX' as const }
+    await expect(depositsService.taxQuarter(deposits(b), quarter)).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    await expect(depositsService.taxQuarter(viewer(a, { STATUTORY_DEPOSITS: 'READ' }), quarter)).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await expect(depositsService.taxQuarter(deposits(a), { ...quarter, quarter: 2 })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    const salary = await sheetsOf(await depositsService.taxQuarter(deposits(a), quarter))
+    // the employees only, and their tax adds up to what the month's line must deposit - to the paisa
+    expect(salary('People')!.map((r) => r['Employee code']).sort()).toEqual([pCode, qCode].sort())
+    const line = (await depositsService.getMonth(deposits(a), { companyId: a, payMonth: day(2115, 6) })).lines.find((l) => l.scheme === 'INCOME_TAX')!
+    expect(Math.round(salary('People')!.reduce((sum, r) => sum + Number(r['Tax deducted']) * 100, 0))).toBe(Math.round(line.due * 100))
+    expect(of(salary('People'), pCode)).toMatchObject({ 'Pay month': 'Jun 2115', PAN: panP, 'Earnings paid': 50000, 'Taxable pay': 50000, 'Tax deducted': 1227 })
+    // (no PAN on record: left empty, never made up)
+    expect(of(salary('People'), qCode)).toMatchObject({ PAN: '', 'Tax deducted': 5200 })
+    expect(salary('Challans')).toMatchObject([{ 'Pay month': 'Jun 2115', 'Tax deposited': 6427, 'Other charges': 150 }])
+    expect(salary('Months')).toMatchObject([{ 'Pay month': 'Jun 2115', 'Tax deducted': 6427, Deposited: 6427, 'Still to deposit': 0, Standing: 'deposited' }])
+    expect(salary('Deductor')).toMatchObject([{ 'Company code': aCode }])
+    // the consultants' fees: the other line, the other sheet
+    const fees = await sheetsOf(await depositsService.taxQuarter(deposits(a), { ...quarter, scheme: 'INCOME_TAX_FEES' }))
+    expect(fees('People')).toMatchObject([{ 'Employee code': consultantCode, PAN: panConsultant, 'Fees paid': 50000, 'Tax deducted': 2500 }])
+    expect(fees('Months')).toMatchObject([{ 'Tax deducted': 2500, Deposited: 2500 }])
+
+    // --- the year: Payroll over the whole company, and Salary View; a tax year with no approved run ---
+    const year = { companyId: a, taxYearFrom: y2115 }
+    await expect(taxDeclarationsService.yearSheet(payroll(b), year)).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    await expect(taxDeclarationsService.yearSheet(payrollAlone(a), year)).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await expect(taxDeclarationsService.yearSheet(payroll(a), { companyId: a, taxYearFrom: day(2116, 4) })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    const sheet = await sheetsOf(await taxDeclarationsService.yearSheet(payroll(a), year))
+    // read from the run: this company's pay and tax, nothing from elsewhere
+    expect(of(sheet('People'), pCode)).toMatchObject({ PAN: panP, 'Paid as': 'Employee', 'Pay months': 1, [`${aCode}: taxable pay`]: 50000, [`${aCode}: tax deducted`]: 1227, 'Other group companies: taxable pay': 0, 'Opening figures: taxable income': null })
+    expect(of(sheet('People'), consultantCode)).toMatchObject({ PAN: panConsultant, 'Paid as': 'Consultant', [`${aCode}: tax deducted`]: 2500 })
+    expect(of(sheet('Months'), qCode)).toMatchObject({ 'Pay month': 'Jun 2115', 'Paid as': 'Employee', 'Taxable pay': 50000, 'Tax deducted': 5200 })
+    // worked out today on the approved month alone (nothing projected): p's claims take June's 50,000 down to nothing,
+    // so the 1,227 deducted in June is all above it; the consultant's tax is never worked out
+    expect(of(sheet('Tax worked out'), pCode)).toMatchObject({ Regime: 'Old', 'Income so far': 50000, 'Taxable income': 0, 'Tax on the income so far': 0, 'Tax deducted so far': 1227, 'Balance (tax less deducted)': -1227 })
+    expect(of(sheet('Tax worked out'), qCode)).toMatchObject({ Regime: 'New', 'Income so far': 50000, 'Tax deducted so far': 5200 })
+    expect(of(sheet('Tax worked out'), consultantCode)).toMatchObject({ Regime: '', 'Income so far': null, 'Tax on the income so far': null })
+    // what p declared, and what counts of it: the rent of the year, exempt for the one month paid
+    const claims = sheet('Claims')!.filter((r) => r['Employee code'] === pCode)
+    expect(claims.find((r) => r['Claim head'] === 'Test investments')).toMatchObject({ Declared: 60000, 'Accepted by HR': null, 'Lines not reviewed': 1, 'In their regime': 'Yes' })
+    expect(claims.find((r) => r['Declared'] === 240000)).toMatchObject({ 'Counted in the tax': 15000 })
+    // the challans belong to Statutory deposits: the quarters only with that area over the whole company too
+    expect(sheet('Quarters')).toBeNull()
+    const withDeposits = await sheetsOf(await taxDeclarationsService.yearSheet(viewer(a, { PAYROLL: 'READ', SALARY: 'READ', STATUTORY_DEPOSITS: 'READ' }), year))
+    expect(withDeposits('Quarters')).toMatchObject([
+      { Quarter: 'Q1', Line: 'Income tax (salary)', 'Months with tax': 1, Challans: 1, 'Tax deducted': 6427, 'Tax deposited': 6427, 'Still to deposit': 0 },
+      { Quarter: 'Q1', Line: "Income tax (consultants' fees)", 'Tax deducted': 2500, 'Tax deposited': 2500, 'Still to deposit': 0 },
+    ])
+
+    // one company is one deductor: May's pay of p by ANOTHER company of the group (40,000, tax 1,000 - an approved run made
+    // up here) counts in p's tax of the year, and shows apart from what this company paid and deducted
+    const juneLine = (where: object) => prisma.payrollRunLine.findFirstOrThrow({ where: { runEmployee: { payrollRunId: june, employeeId: p }, ...where }, select: { salaryComponentId: true } })
+    const [earning, tax] = await Promise.all([juneLine({ kind: 'EARNING' }), juneLine({ statutoryRole: 'INCOME_TAX' })])
+    await prisma.payrollRun.create({
+      data: {
+        companyId: b,
+        payMonth: day(2115, 5),
+        attendanceFrom: day(2115, 4, 26),
+        attendanceTo: day(2115, 5, 25),
+        status: 'FINALISED',
+        finalisedAt: new Date(),
+        finalisedById: SYSTEM_ACTOR,
+        ...by,
+        employees: {
+          create: {
+            employeeId: p,
+            employeeCode: pCode,
+            ...by,
+            lines: { create: [{ salaryComponentId: earning.salaryComponentId, kind: 'EARNING', amount: 40000, ...by }, { salaryComponentId: tax.salaryComponentId, kind: 'DEDUCTION', statutoryRole: 'INCOME_TAX', amount: 1000, ...by }] },
+          },
+        },
+      },
+    })
+    const after = await sheetsOf(await taxDeclarationsService.yearSheet(payroll(a), year))
+    expect(of(after('People'), pCode)).toMatchObject({ 'Pay months': 1, [`${aCode}: taxable pay`]: 50000, [`${aCode}: tax deducted`]: 1227, 'Other group companies: taxable pay': 40000, 'Other group companies: tax deducted': 1000 })
+    expect(of(after('Tax worked out'), pCode)).toMatchObject({ 'Income so far': 90000, 'Tax deducted so far': 2227 })
+    expect(after('Months')!.filter((r) => r['Employee code'] === pCode)).toHaveLength(1)
+    // and this company's quarter still holds only its own tax
+    const own = await sheetsOf(await depositsService.taxQuarter(deposits(a), quarter))
+    expect(of(own('People'), pCode)).toMatchObject({ 'Tax deducted': 1227 })
+    expect(own('People')).toHaveLength(2)
   })
 })

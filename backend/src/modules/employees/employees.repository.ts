@@ -1,7 +1,10 @@
 import { type DataScope, directoryScopeWhere, scopeWhere } from '#core/auth/scope'
 import {
   createdBy,
+  IDS_AT_ONCE,
+  inOrderOf,
   linesAsNumbers,
+  readInBatches,
   updatedBy,
   prisma,
   type ActorId,
@@ -595,6 +598,14 @@ export function listStatutoryNumbers(employeeIds: number[], db: DbClient = prism
   return db.employeeStatutory.findMany({ where: { employeeId: { in: employeeIds } }, select: { employeeId: true, uan: true, esicIpNumber: true } })
 }
 
+// Each of these employees' PAN, ENCRYPTED - selected only here and for the payslip (payroll stage 7, the tax year part 4:
+// the user chose the full PAN on the TDS sheets HR prepares the returns from, 2026-12-08)
+// data access: the people of approved pay runs - the payroll service checked Salary View over their whole company first
+// (with Statutory deposits or Payroll View over it)
+export function listPans(employeeIds: number[], db: DbClient = prisma) {
+  return db.employeeIdentityDocument.findMany({ where: { employeeId: { in: employeeIds }, type: 'PAN' }, select: { employeeId: true, numberEncrypted: true } })
+}
+
 // The salary that applies today (the newest one already in effect), with its monthly breakup in the components'
 // order, or null - confidential: only for the employee and SALARY READ (checked in the service)
 export async function findCurrentSalary(employeeId: number, db: DbClient = prisma) {
@@ -1005,7 +1016,7 @@ export function findByContact(contact: { mobileDigits: string | null; email: str
 // placements / matching a search; with what the day's calculation needs (work location's time zone, joining / leaving)
 // `scope`: whose attendance may be listed (data access - required; the reporting tree and system steps pass SYSTEM_SCOPE
 // with the ids)
-export function listAttendancePeople(
+export async function listAttendancePeople(
   filter: {
     scope: DataScope
     ids?: number[]
@@ -1023,9 +1034,9 @@ export function listAttendancePeople(
   db: DbClient = prisma,
 ) {
   const words = (filter.search ?? '').split(/\s+/).filter(Boolean)
-  return db.employee.findMany({
-    where: {
-      ...(filter.ids && { id: { in: filter.ids } }),
+  // everyone the filter asks for, or only these of them
+  const where = (ids: number[] | undefined) => ({
+      ...(ids && { id: { in: ids } }),
       ...(filter.companyIds?.length && { companyId: { in: filter.companyIds } }),
       ...(filter.workLocationIds?.length && { workLocationId: { in: filter.workLocationIds } }),
       ...(filter.departmentIds?.length && { departmentId: { in: filter.departmentIds } }),
@@ -1045,7 +1056,9 @@ export function listAttendancePeople(
           ],
         })),
       ],
-    },
+  })
+  const read = (ids: number[] | undefined) => db.employee.findMany({
+    where: where(ids),
     orderBy: { employeeCode: 'asc' },
     select: {
       id: true,
@@ -1073,6 +1086,13 @@ export function listAttendancePeople(
       costCenter: { select: { code: true } },
     },
   })
+  // the usual call - a person, a team, a batch of people: one query
+  if (filter.ids && filter.ids.length <= IDS_AT_ONCE) return read(filter.ids)
+  // everyone, or a very long list: their ids in the same order first, then the rows some at a time (`readInBatches` -
+  // one query cannot carry more than 32,767 values, and each row's relations are read by its id)
+  const asked = filter.ids && new Set(filter.ids)
+  const ids = (await db.employee.findMany({ where: where(undefined), orderBy: { employeeCode: 'asc' }, select: { id: true } })).map((row) => row.id).filter((id) => !asked || asked.has(id))
+  return inOrderOf(ids, await readInBatches(ids, read))
 }
 
 // --- for leave (2026-11-22) ---
@@ -1322,12 +1342,11 @@ export async function countOrganisationMovements(filter: OrganisationCountFilter
 
 // data access: the group org chart shares the directory's basic work fields with every logged-in employee.
 // Read the whole reporting graph once: company boundaries and arbitrary page/depth limits must not split it.
-export function listOrganisationChart(db: DbClient = prisma) {
-  return db.employee.findMany({
-    where: { status: { not: 'EXITED' } },
-    orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }, { employeeCode: 'asc' }],
-    select: colleagueSelect,
-  })
+export async function listOrganisationChart(db: DbClient = prisma) {
+  // the ids in the chart's order first, then the rows some at a time (`readInBatches`): the whole group must come, and
+  // one query cannot carry more than 32,767 values - each row's relations and report count are read by its id
+  const ids = (await db.employee.findMany({ where: { status: { not: 'EXITED' } }, orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }, { employeeCode: 'asc' }], select: { id: true } })).map((row) => row.id)
+  return inOrderOf(ids, await readInBatches(ids, (some) => db.employee.findMany({ where: { id: { in: some } }, select: colleagueSelect })))
 }
 
 // Internal approved probation application: explicit employee identity supplied by the review workflow.
