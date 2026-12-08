@@ -1,32 +1,9 @@
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { COLUMN_HEADS, COLUMN_WIDTHS, ITEM_HEADS, ITEM_WIDTHS, RESULT_TILES } from '@/pages/employees/components/opening-salaries-labels'
+import { ITEM_HEADS, ITEM_WIDTHS, RESULT_TILES } from '@/pages/employees/components/opening-salaries-labels'
 
-// The opening salaries drawer while it reads a sheet's columns, and while it checks the rows: the real headings and tile
-// labels (shared with the drawer), only the values as bars.
-
-// The sheet's columns, each with what it is
-export function OpeningColumnsSkeleton({ label }: { label: string }) {
-  return (
-    <div role="status" aria-label={label} className="overflow-x-auto rounded-2xl border border-border/80 bg-card">
-      {/* (the same least width as the real table - on a phone it scrolls sideways, the headings never overlap) */}
-      <Table className="min-w-[520px] table-fixed text-[13px]">
-        <TableHeader className="bg-surface-2/50">
-          <TableRow>{COLUMN_HEADS.map((h, i) => <TableHead key={h} style={{ width: COLUMN_WIDTHS[i] }} className="h-8 px-3 text-xs">{h}</TableHead>)}</TableRow>
-        </TableHeader>
-        <TableBody>
-          {Array.from({ length: 8 }, (_, i) => (
-            <TableRow key={i} className="h-11">
-              <TableCell className="px-3 py-1.5"><Skeleton className="h-4 rounded" style={{ width: `${48 + ((i * 17) % 40)}%` }} /></TableCell>
-              <TableCell className="px-3 py-1.5"><Skeleton className="h-4 w-10 rounded" /></TableCell>
-              <TableCell className="px-3 py-1.5"><Skeleton className="h-8 w-full rounded-lg" /></TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
-  )
-}
+// The opening salaries drawer while it checks the rows: the real headings and tile labels (shared with the drawer), only
+// the values as bars. (While it reads the sheet's columns: skeletons/common/SheetColumnsSkeleton.)
 
 // The result of a check: the four figures and the rows to look at
 export function OpeningCheckSkeleton({ label }: { label: string }) {

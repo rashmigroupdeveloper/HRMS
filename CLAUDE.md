@@ -35,7 +35,8 @@ HRMS_NEW/
 │                     joining-form-regular.pdf is also the print template (candidates.printedForms): replacing it
 │                     means re-measuring the positions in modules/candidates/printed-forms/printed-forms.service.ts
 ├─ private/           (added 2026-11-24) git-ignored - real company data files from HR kept on this machine for
-│                     reference (the CTC / salary sheet, the employee master, Kent punches); never committed, never
+│                     reference (the CTC / salary sheet, the employee master, Kent punches) and, in `backups/`, a
+│                     database backup taken before test data is cut down (2026-12-08); never committed, never
 │                     copied into docs/ or tests - use made-up numbers there
 ├─ backend/
 └─ frontend/
@@ -119,7 +120,8 @@ frontend/src/
 ├─ index.css                     Tailwind + theme tokens
 ├─ app/                          router.tsx (every page registered here), query-client.ts
 ├─ lib/                          orpc.ts (typed API client), utils.ts, form-values.ts (field-list forms),
-│                                choices.ts (dropdown lists used by several pages: countries, states, banks...)
+│                                choices.ts (dropdown lists used by several pages: countries, states, banks...),
+│                                sheet-columns.ts (the choices of the shared "what is each column" table)
 ├─ hooks/                        (when needed) hooks used by several features
 ├─ components/
 │  ├─ ui/                        shadcn components - added via the shadcn CLI only
@@ -560,7 +562,18 @@ frontend/src/
   when later; a second upload replaces what an earlier one loaded unless a sent or approved pay run has it; Salary
   Edit with Employees View covering each row's person, nobody their own; the file is not kept. An opening salary is
   saved with reason `OTHER`, no job change request and no approval - a reason of its own in `SalaryReason` is a schema
-  change waiting for the user's approval. Next: the register comparison, then the opening tax and loan figures.
+  change waiting for the user's approval.
+  **The register comparison** (built 2026-12-08 at the user's word, `payroll/comparison/`, the pay run's Compare tab;
+  no table): the old payroll's monthly salary register - read as it is, HR says what each column is - against what a
+  run worked out, person by person and figure by figure (each component, gross, total deductions, net, paid and unpaid
+  days); nothing is stored. Chosen while building, to confirm (BACKLOG, the cut-over): a row matches only a person of
+  the run, by the same number-and-name rule as the opening salaries (ONE copy: `shared/utils/sheets.ts`); money differs
+  beyond a tolerance HR types for the comparison (0 = to the paisa), days at all; a figure the run has not worked out
+  (pay held) is a difference of its own, never a zero; a deduction written with a minus sign is read without it; rows
+  to correct, people on one side only and components the register has no column for are listed, never dropped;
+  Payroll and Salary View over the whole company. **Nothing of the old project is carried over** - not its column
+  names, its tolerance or its list of causes. Explaining each difference and signing the comparison off need tables,
+  proposed to the user first. Next: those, then the opening tax and loan figures in bulk.
   **Decided for stage 2 (the user, 2026-11-26):** monthly inputs are entered and changed only by someone with Payroll
   Edit covering the whole company - a plant-level HR person sends their figures to them; salary amounts inside a run
   (the salary copy and its lines) are shown only to a viewer who also has `SALARY` View covering the whole company

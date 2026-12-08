@@ -330,6 +330,7 @@ In development the frontend calls `/api/...` and Vite forwards it to the backend
 | `npm run backfill-job-records -w backend` | Gives employees added before the job timeline (2026-11-19) their first entry - their details now, from the date of joining (safe to run again; once per database that has employees) |
 | `npm run import:vbms -- <path to vbms backend/.env> [--dry-run]` | Imports companies, plants and departments from the VBMS database (safe to run again) |
 | `npm run import:employee-master -w backend -- "../private/Employee Master Report.xlsx" [--top <code>] [--dry-run]` | **Test data only - never on the live database.** Imports every employee of HR's Employee Master Excel and makes up what it lacks (gender, birth date, plant from the cost centre, employment type, reporting manager = someone more senior in the same company); adds missing departments, designations and grades; every login gets the password `test@12345`, not to be changed at sign-in. `--top <code>`: each company's most senior people report to that employee, so the org chart is one tree. Safe to run again |
+| `npm run keep:test-employees -w backend [-- --database <name> --delete] [--keep <n>]` | **Test data only - never on the live database.** Cuts a development database down to a small set of test employees (default 100) in one reporting tree: everyone somebody signs in as or has records for stays, with the managers above them, then a mix of contract staff, consultants, trainees, overseas staff and white / blue collar; everyone else is deleted with their login, attendance and job timeline. Then gives everyone without a salary one by the rule an offer follows (the matching salary structure works out the breakup from a made-up CTC, from the day of joining). Without `--delete` it is a rehearsal that rolls everything back; `--delete` needs `--database` naming the database the environment points at. Take a backup first (`pg_dump`). Prints codes and counts only. |
 
 ## API
 
@@ -587,6 +588,14 @@ pay, not used) - a number the sheet writes without its leading zeros is accepted
 together. A salary component the sheet has and the system has not is added first on Organization › Salary components.
 Someone who already has a salary is never changed - later changes go through a job change request. A practice month is
 then worked out as a **draft** and compared with the old system's salary register; it is never approved.
+
+**Stage 7, the cut-over - the register comparison (2026-12-08):** no migration. On a pay run whose pay is worked out,
+the **Compare** tab (Payroll and Salary View over the whole company): choose the old payroll's salary register of the
+month as it is, say what each column is (employee number and name, paid and unpaid days, each salary component, the
+register's gross, total deductions and net), type how much money difference to ignore (0 = to the paisa) and press
+**Compare**. It shows how many people are the same or differ, each figure's totals on both sides, the people to look at
+with what differs, who is only in the register or only in the run, and what the run paid that the register has no
+column for; **Everything (Excel)** downloads it all. Nothing is saved.
 
 **Stage 7, month-over-month variance (2026-11-30):** worked-out regular runs add a **Variance** tab comparing the run
 against the latest (or chosen) finalised earlier regular run of the same company (`payroll.variance.get / export`),

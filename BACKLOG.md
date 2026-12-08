@@ -1155,19 +1155,39 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
       download with no amounts.
     - [ ] **To approve (schema):** a value of its own in `SalaryReason` for an opening salary (today `OTHER` with no
       job change request and no approval tells it apart, and the salary history shows "Other").
+  - **The dev database is 100 test employees since 2026-12-08** (the user's request, this once, with a backup in
+    `private/backups/`: `npm run keep:test-employees` - one reporting tree under SUPERADMIN, the role logins and
+    everyone with records kept, permanent / trainee / consultant / contract staff - 94 of them in three India-payroll
+    companies (65, 28 and 1) and 6 in overseas ones; each with a salary by the rule an offer follows - a salary structure's breakup from a made-up CTC,
+    or, where no structure matches (consultants, overseas staff), the whole amount typed on one line). No apprentice
+    exists among them. As everyone there now has a salary from "an offer", the opening-salaries import leaves all of
+    them out on that database - to try it there, use people added afterwards.
   - [ ] **Before any practice month, HR / the CA must fill in** (checked on the dev database 2026-12-08: almost
-    nobody has a salary, a work location, PF / ESIC details, a PAN or a salary bank account yet, and no statutory rate,
+    nobody has a work location, PF / ESIC details, a PAN or a salary bank account yet, and no statutory rate,
     tax slab or due date is entered): the work location of everyone (the State for professional tax and
     LWF), PF / ESIC details, PANs and bank accounts (the employee import has the columns), every dated rate and slab
     on Statutory settings, and six salary components HR's sheet has and the system has not (Telephone Reimbursement,
     Personal Development, City Compensatory, Internet, Telephone and Other allowance). The salary sheet on this machine
     may be old (a sibling workbook carries a 2022 export stamp): HR to confirm which sheet is current.
-  - [ ] **The register comparison (next).** Upload the old system's monthly salary register (one row per employee:
-    paid days, each earning, gross, each deduction, net - the old HRMS read the vendor's "Report 4" export), say what
-    each column is as for the opening salaries, and compare it with the DRAFT run's own lines per person and component;
-    every difference listed and explained by HR; nothing hard-coded from the old project (its column names, its
-    2-rupee tolerance, its cause labels). New tables are proposed to the user first. Who makes the register today, and
-    which month, are for the user / HR to say - the month is whichever has the register, the punches and the salaries.
+  - **The register comparison: built 2026-12-08** (`payroll/comparison/`, three APIs, the pay run's Compare tab; no
+    table - nothing is stored). Chosen while building - to confirm:
+    - [ ] A register row is matched only to a person of the run (the run's copy of the code, the code today, or with
+      the leading zeros apart when the name agrees); anyone else reads "not in this pay run".
+    - [ ] Money differs beyond a tolerance HR types for each comparison (0 = to the paisa); days differ at all. The
+      difference shown is the run less the register.
+    - [ ] A figure the run has not worked out (someone whose pay is held) is a difference of its own, never a zero.
+    - [ ] A component's figure in the run adds the arrears of earlier months to the month's own line.
+    - [ ] A deduction the register writes with a minus sign is read without it (counted and said on the result).
+    - [ ] The suggestions for the days, gross, total deductions and net go by plain English headings ("Paid days",
+      "LOP", "Gross", "Net pay"...) - only suggestions, HR confirms each column.
+    - [ ] It works on a draft and on an approved run alike; the Excel of a draft says DRAFT on every sheet.
+  - [ ] **Explaining and signing off the comparison** - each difference given its cause by HR, the comparison kept and
+    signed off before the first real month: needs tables (the register file, its rows, the explanations, the sign-off),
+    to propose to the user first. Who makes the register today, and which month, are for the user / HR to say - the
+    month is whichever has the register, the punches and the salaries.
+  - [ ] **It cannot be tried on real figures yet:** a draft must be worked out first, which needs everyone's work
+    location and statutory details, a locked attendance month and the dated rates on Statutory settings (none entered -
+    they are the CA's / HR's to enter, never seeded).
   - [ ] **Opening figures in bulk:** the tax so far (`TaxOpeningBalance` exists - typed one by one today), loans running
     elsewhere (`loans.bringOver` one by one), payments and statutory deposits made by the old system for the months
     before (the notes under salary payments, statutory deposits and arrears in this file).

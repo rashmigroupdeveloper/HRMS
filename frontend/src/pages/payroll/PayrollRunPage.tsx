@@ -18,6 +18,7 @@ import { monthPath } from './components/deposits-labels'
 import { RunInputs } from './components/RunInputs'
 import { RunPeople } from './components/RunPeople'
 import { RunSettlement } from './components/RunSettlement'
+import { RunCompare } from './components/RunCompare'
 import { RunVariance } from './components/RunVariance'
 import { PayslipsLine, RegisterButton } from './components/RunPayslips'
 import { COMPUTE_LABEL, FINAL_NOTE, NOT_LOCKED_NOTE, NO_PF_NOTE, OUTDATED_NOTE, PAY_RULE_NOTE, REFRESH_LABEL, RUN_FACT_LABELS, RUN_STATUS, RUN_TABS, SALARY_HIDDEN_NOTE, SEND_LABEL, SEND_NOTE, SETTLEMENT_RUN_TABS, SETTLEMENT_TITLE, monthLabel } from './components/payroll-labels'
@@ -61,7 +62,9 @@ export function PayrollRunPage() {
   // run's People loads with the header, never after it
   const tabs = r?.kind === 'SETTLEMENT' ? SETTLEMENT_RUN_TABS : RUN_TABS
   const asked = params.get('tab')
-  const tab = asked && (r ? tabs : SETTLEMENT_RUN_TABS).some((t) => t.value === asked) ? asked : r?.kind === 'SETTLEMENT' ? 'settlement' : 'people'
+  // (while the run loads, any tab of either kind of run is taken as asked - Variance and Compare are a regular run's
+  // only - so the page opens on the tab the address names, never on People first)
+  const tab = asked && (r ? tabs : [...SETTLEMENT_RUN_TABS, ...RUN_TABS]).some((t) => t.value === asked) ? asked : r?.kind === 'SETTLEMENT' ? 'settlement' : 'people'
   const remove = useMutation({ ...orpc.payroll.settlements.remove.mutationOptions(), onSuccess: () => { void queryClient.invalidateQueries({ queryKey: orpc.payroll.key() }); navigate('/manage/payroll') } })
   const facts = r ? [`${formatDate(r.payFrom)} – ${formatDate(r.payTo)}`, formatDoneBy(r.peopleRefreshedAt, r.peopleRefreshedBy), r.computedAt ? formatDoneBy(r.computedAt, r.computedBy) : 'Not yet'] : []
   const notWorkedOut = r ? (r.peopleHeld ?? 0) + (r.peopleToWorkOutAgain ?? 0) : 0
@@ -192,6 +195,8 @@ export function PayrollRunPage() {
           <TabsContent value="inputs" className="mt-3"><RunInputs runId={id} canChange={r ? r.canChange : ready && can('PAYROLL', 'WRITE')} /></TabsContent>
           <TabsContent value="arrears" className="mt-3"><RunArrears runId={id} /></TabsContent>
           <TabsContent value="variance" className="mt-3">{r?.kind !== 'SETTLEMENT' && <RunVariance runId={id} computed={!!r?.computedAt} />}</TabsContent>
+          {/* the cut-over: the old payroll's salary register against what this run worked out */}
+          <TabsContent value="compare" className="mt-3">{r?.kind !== 'SETTLEMENT' && <RunCompare runId={id} computed={r ? !!r.computedAt : null} />}</TabsContent>
           <TabsContent value="checks" className="mt-3"><RunChecks runId={id} mayChange={r ? r.canChange : ready && can('PAYROLL', 'WRITE')} /></TabsContent>
         </Tabs>
       )}

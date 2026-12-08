@@ -5,18 +5,19 @@ import { DrawerCancel, FormDrawer } from '@/components/FormDrawer'
 import { FormError } from '@/components/FormError'
 import { Pill } from '@/components/Pill'
 import { SegmentedControl } from '@/components/SegmentedControl'
-import { OpeningCheckSkeleton, OpeningColumnsSkeleton } from '@/components/skeletons/employees/OpeningSalariesSkeleton'
+import { SheetColumns } from '@/components/SheetColumns'
+import { SheetColumnsSkeleton } from '@/components/skeletons/common/SheetColumnsSkeleton'
+import { OpeningCheckSkeleton } from '@/components/skeletons/employees/OpeningSalariesSkeleton'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { client, orpc } from '@/lib/orpc'
+import { columnOf, componentChoice, type SheetChoice } from '@/lib/sheet-columns'
 import { cn, downloadFile, formatMoney, fromDateInput } from '@/lib/utils'
-import { COLUMN_HEADS, COLUMN_WIDTHS, ITEM_HEADS, ITEM_WIDTHS, OPENING_NOTE, OPENING_TITLE, OUTCOME, RESULT_TILES, USE, USE_HELP, type PlainUse } from './opening-salaries-labels'
+import { ITEM_HEADS, ITEM_WIDTHS, OPENING_NOTE, OPENING_TITLE, OUTCOME, RESULT_TILES, USE, USE_HELP, type PlainUse } from './opening-salaries-labels'
 
-// What a column is: one of the plain uses, or a salary component ("c:<id>"); '' = not said yet
-type Choice = PlainUse | `c:${number}` | ''
 type ItemFilter = 'PROBLEM' | 'SKIPPED' | 'ALL'
 const formatFileSize = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.ceil(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`)
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString('en-IN')} ${n === 1 ? one : many}`
@@ -31,13 +32,13 @@ export function OpeningSalariesDrawer({ onClose }: { onClose: () => void }) {
   const [file, setFile] = useState<File | null>(null)
   const [sheet, setSheet] = useState<string | undefined>(undefined)
   const [from, setFrom] = useState('')
-  const [choices, setChoices] = useState<Record<number, Choice>>({})
+  const [choices, setChoices] = useState<Record<number, SheetChoice>>({})
   const [filter, setFilter] = useState<ItemFilter>('ALL')
   const [reportError, setReportError] = useState<string | null>(null)
   const read = useMutation(
     orpc.employees.openingSalaries.read.mutationOptions({
       // what each column probably is, for HR to confirm or change
-      onSuccess: (data) => setChoices(Object.fromEntries(data.columns.map((c) => [c.index, c.suggested ? (c.suggested.use === 'COMPONENT' ? (`c:${c.suggested.salaryComponentId!}` as const) : c.suggested.use) : '']))),
+      onSuccess: (data) => setChoices(Object.fromEntries(data.columns.map((c) => [c.index, c.suggested ? (c.suggested.use === 'COMPONENT' ? componentChoice(c.suggested.salaryComponentId!) : c.suggested.use) : '']))),
     }),
   )
   const check = useMutation(orpc.employees.openingSalaries.check.mutationOptions())
@@ -68,10 +69,7 @@ export function OpeningSalariesDrawer({ onClose }: { onClose: () => void }) {
     file: file!,
     ...(sheet && { sheet }),
     effectiveFrom: day!,
-    columns: shown.map((c) => {
-      const choice = choices[c.index]!
-      return choice.startsWith('c:') ? { index: c.index, use: 'COMPONENT' as const, salaryComponentId: Number(choice.slice(2)) } : { index: c.index, use: choice as PlainUse }
-    }),
+    columns: shown.map((c) => columnOf<PlainUse | 'COMPONENT'>(c.index, choices[c.index]!)),
   })
   const ready = !!file && !!read.data && !!day && unsaid === 0 && shown.length > 0
   const toLoad = result ? result.counts.ready + result.counts.replaces : 0
@@ -144,37 +142,21 @@ export function OpeningSalariesDrawer({ onClose }: { onClose: () => void }) {
                   <p className="text-xs leading-relaxed text-muted-foreground">{USE_HELP}</p>
                 </div>
                 {read.isPending ? (
-                  <OpeningColumnsSkeleton label="Reading the sheet" />
+                  <SheetColumnsSkeleton label="Reading the sheet" />
                 ) : read.data && (
                   <>
                     <p className="text-xs text-muted-foreground tabular-nums">
                       Sheet “{read.data.sheet}” · headings in row {read.data.headingRow} · {plural(read.data.rows, 'row', 'rows')}
                       {unsaid > 0 && <span className="text-warning-ink"> · {plural(unsaid, 'column', 'columns')} still to say</span>}
                     </p>
-                    <div className="overflow-x-auto rounded-2xl border border-border/80 bg-card">
-                      <Table aria-label="Columns of the sheet" className="min-w-[520px] table-fixed text-[13px]">
-                        <TableHeader className="bg-surface-2/50">
-                          <TableRow>{COLUMN_HEADS.map((h, i) => <TableHead key={h} style={{ width: COLUMN_WIDTHS[i] }} className="h-8 px-3 text-xs">{h}</TableHead>)}</TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {shown.map((c) => (
-                            <TableRow key={c.index} className="h-11">
-                              <TableCell className="px-3 py-1.5"><p className="truncate font-medium" title={c.heading}>{c.heading}</p></TableCell>
-                              <TableCell className="px-3 py-1.5 text-muted-foreground tabular-nums">{c.filled.toLocaleString('en-IN')}{c.numeric === 0 && <span className="text-xs"> · text</span>}</TableCell>
-                              <TableCell className="px-3 py-1.5">
-                                <NativeSelect aria-label={`What "${c.heading}" is`} className={cn('w-full [&_select]:h-8 [&_select]:truncate', !choices[c.index] && '[&_select]:border-warning/60')} value={choices[c.index] ?? ''} disabled={busy || saved} onChange={(e) => { setChoices((old) => ({ ...old, [c.index]: e.target.value as Choice })); again() }}>
-                                  <NativeSelectOption value="">Choose…</NativeSelectOption>
-                                  {(Object.keys(USE) as PlainUse[]).map((use) => <NativeSelectOption key={use} value={use}>{USE[use]}</NativeSelectOption>)}
-                                  <optgroup label="Salary component (monthly amount)">
-                                    {read.data.components.map((component) => <NativeSelectOption key={component.id} value={`c:${component.id}`}>{component.name}</NativeSelectOption>)}
-                                  </optgroup>
-                                </NativeSelect>
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </div>
+                    <SheetColumns
+                      columns={shown}
+                      choices={choices}
+                      uses={USE}
+                      groups={[{ label: 'Salary component (monthly amount)', components: read.data.components }]}
+                      disabled={busy || saved}
+                      onChoose={(index, choice) => { setChoices((old) => ({ ...old, [index]: choice })); again() }}
+                    />
                     <p className="text-xs text-muted-foreground">A column with no salary component yet? Add the component on Organization › Salary components, then choose the file again.</p>
                   </>
                 )}

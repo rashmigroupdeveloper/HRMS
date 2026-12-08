@@ -9,7 +9,7 @@ export const RUN_FACT_LABELS = ['Pay period', 'People copied', 'Pay worked out']
 export const RUN_OVERVIEW_METRICS = ['People', 'Monthly inputs', 'People to review'] as const
 export const RUN_MONEY_LABELS = ['Earned gross', 'Deductions', 'Employer contributions'] as const
 export const RUN_PREPARATION_STEPS = ['People copied', 'Pay worked out', 'Approval'] as const
-export const RUN_TABS = [{ value: 'people', label: 'People' }, { value: 'inputs', label: 'Inputs' }, { value: 'arrears', label: 'Arrears' }, { value: 'variance', label: 'Variance' }, { value: 'checks', label: 'Checks' }] as const
+export const RUN_TABS = [{ value: 'people', label: 'People' }, { value: 'inputs', label: 'Inputs' }, { value: 'arrears', label: 'Arrears' }, { value: 'variance', label: 'Variance' }, { value: 'compare', label: 'Compare' }, { value: 'checks', label: 'Checks' }] as const
 
 // Month-over-month variance vs the previous finalised regular run
 export const VARIANCE_TITLE = 'Month-over-month variance'
@@ -27,7 +27,7 @@ export const VARIANCE_KINDS = [
 ] as const
 
 // Stage 7, the final settlement (approved by the user 2026-11-29) - a run of its own with a Settlement tab first
-export const SETTLEMENT_RUN_TABS = [{ value: 'settlement', label: 'Settlement' }, ...RUN_TABS.filter(tab => tab.value !== 'variance')] as const
+export const SETTLEMENT_RUN_TABS = [{ value: 'settlement', label: 'Settlement' }, ...RUN_TABS.filter(tab => tab.value !== 'variance' && tab.value !== 'compare')] as const
 export const SETTLEMENT_TITLE = 'Final settlement'
 export const NEW_SETTLEMENT_LABEL = 'New settlement'
 export const SETTLEMENT_NOTE = 'Pays the salary up to the leaving date with its PF, ESIC, professional tax and LWF - from the leaver’s days as attendance has them now (check them) - with the leaving items typed below. That month’s regular run leaves the leaver out. Sent for approval once the clearance is recorded.'

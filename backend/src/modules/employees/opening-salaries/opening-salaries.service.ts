@@ -2,11 +2,12 @@ import { ORPCError } from '@orpc/server'
 import { assertAccess } from '#core/auth/access'
 import { prisma, type DbClient } from '#core/db/prisma'
 import { reportFile, reportSheet } from '#core/excel/report'
-import { readSheetGrid, type CellValue } from '#core/excel/workbook'
+import { readSheetGrid } from '#core/excel/workbook'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { companiesService, salaryComponentsService } from '#modules/organization'
 import { formatDate } from '#shared/utils/dates'
-import { fromPaise, hasPaiseOnly } from '#shared/utils/money'
+import { fromPaise } from '#shared/utils/money'
+import { amountOf, cellText, isNameHeading, isNumberHeading, numberMatcher, plainHeading, sameName } from '#shared/utils/sheets'
 import * as employeesRepository from '../employees.repository.js'
 import * as employeesService from '../employees.service.js'
 import { MAX_OPENING_ROWS, type CheckInput, type ColumnUse, type ReadInput, type ReportInput } from './opening-salaries.schema.js'
@@ -46,52 +47,14 @@ const NOT_FOUND = 'No employee with this number (or outside your Salary access)'
 export const OUTCOME_NAME = { READY: 'Will be loaded', REPLACES: 'Will replace the one loaded earlier', SAME: 'Already loaded', SKIPPED: 'Left out', PROBLEM: 'To correct' } as const
 export type Outcome = keyof typeof OUTCOME_NAME
 
-// --- Pure rules (unit tested) ---
-
-// An employee number as letters + number with the leading zeros apart: "rml-012345" and "RML12345" give the same key
-export function codeKey(code: string) {
-  const match = /^([A-Z]+)0*(\d+)$/.exec(code.toUpperCase().replace(/[^A-Z0-9]/g, ''))
-  return match ? `${match[1]}:${match[2]}` : null
-}
-
-// Whether a name in the sheet is the name on record: the words of one are all among the words of the other (a middle
-// name left out, initials), or the sheet's first and last words are both on record - case, dots and single letters apart
-const nameWords = (name: string) => name.toUpperCase().replace(/[^A-Z ]/g, ' ').split(/\s+/).filter((word) => word.length > 1)
-export function sameName(inSheet: string, onRecord: string) {
-  const [sheet, record] = [nameWords(inSheet), nameWords(onRecord)]
-  if (!sheet.length || !record.length) return false
-  const within = (some: string[], all: string[]) => some.every((word) => all.includes(word))
-  return within(sheet, record) || within(record, sheet) || (sheet.length > 1 && record.includes(sheet[0]!) && record.includes(sheet.at(-1)!))
-}
-
-// A heading without its "- Monthly" / "- Annually" ending, case and punctuation: "MEDICAL ALLOWANCE - Monthly" -> "medical allowance"
-export const plainHeading = (heading: string) =>
-  heading
-    .toLowerCase()
-    .replace(/\s*-\s*(monthly|annually|yearly|annual|id|name)\s*$/, '')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim()
-
-// A cell as an amount in paise: empty = 0; a number, or text like "12,500.50" - anything else, a negative amount or more
-// than 2 decimals is a problem (never rounded here)
-export function amountOf(cell: CellValue): { paise: number } | { problem: string } {
-  if (cell === null) return { paise: 0 }
-  if (cell instanceof Date) return { problem: 'is a date, not an amount' }
-  const text = typeof cell === 'number' ? '' : cell.replace(/[,\s₹]/g, '')
-  if (typeof cell !== 'number' && (text === '' || text === '-')) return { paise: 0 }
-  const value = typeof cell === 'number' ? cell : /^\d+(\.\d+)?$/.test(text) ? Number(text) : NaN
-  if (!Number.isFinite(value)) return { problem: `"${String(cell).slice(0, 30)}" is not an amount` }
-  if (value < 0) return { problem: 'is below zero' }
-  if (!hasPaiseOnly(value)) return { problem: 'has more than 2 decimals - round it in the sheet' }
-  return { paise: Math.round(value * 100) }
-}
+// --- Pure rules (unit tested; whom a number means and what a cell holds: shared/utils/sheets.ts) ---
 
 // What a column probably is, from its heading and what is in it: the employee number, a salary component of exactly
 // that name, or - a column of text, or an empty one - not used. Anything else is for HR to say.
 export function suggestUse(heading: string, column: { filled: number; numeric: number }, components: { id: number; name: string }[]): { use: ColumnUse; salaryComponentId?: number } | null {
   const plain = plainHeading(heading)
-  if (/^(employee|emp) (no|number|code|id)$/.test(plain) || /^(employee|emp) (no|number|code|id) /.test(plain) || plain === 'ecode') return { use: 'EMPLOYEE_CODE' }
-  if (/^((employee|emp) )?name$/.test(plain) && column.filled > 0 && column.numeric === 0) return { use: 'EMPLOYEE_NAME' }
+  if (isNumberHeading(heading)) return { use: 'EMPLOYEE_CODE' }
+  if (isNameHeading(heading) && column.filled > 0 && column.numeric === 0) return { use: 'EMPLOYEE_NAME' }
   const component = components.filter((c) => plainHeading(c.name) === plain)
   if (component.length === 1 && column.numeric > 0) return { use: 'COMPONENT', salaryComponentId: component[0]!.id }
   if (column.filled === 0 || column.numeric === 0) return { use: 'IGNORE' }
@@ -162,8 +125,6 @@ type Plan = {
   replaces: { id: number; sameDay: boolean } | null
 }
 
-const textOf = (cell: CellValue | undefined) => (cell === null || cell === undefined || cell instanceof Date ? '' : String(cell).trim())
-
 // What is wrong with the choice of columns - while anything is, no row is checked
 function columnProblems(grid: Grid, columns: CheckInput['columns'], components: Map<number, { name: string }>, known: Map<number, { name: string; kind: string; enteredMonthly: boolean; isActive?: boolean }>) {
   const problems: string[] = []
@@ -207,32 +168,20 @@ async function work(viewer: CurrentUser, input: Omit<CheckInput, 'save'>, db: Db
   // everyone's code, to find whom each number means
   const { employees, formerCodes } = await employeesRepository.listCodesForMatching(db)
   const byId = new Map(employees.map((e) => [e.id, e]))
-  const exact = new Map(employees.map((e) => [e.employeeCode.toUpperCase(), e]))
-  const former = new Map(formerCodes.flatMap((f) => (byId.has(f.employeeId) ? [[f.employeeCode.toUpperCase(), byId.get(f.employeeId)!] as const] : [])))
-  const byKey = new Map<string, Candidate[]>()
-  for (const e of employees) {
-    const key = codeKey(e.employeeCode)
-    if (key) byKey.set(key, [...(byKey.get(key) ?? []), e])
-  }
+  const whom = numberMatcher(employees, formerCodes.flatMap((f) => (byId.has(f.employeeId) ? [{ employeeCode: f.employeeCode, person: byId.get(f.employeeId)! }] : [])))
   const indiaPayroll = new Map((await companiesService.listCompanies(true)).map((c) => [c.id, c.isIndiaPayroll]))
 
   // 1. whom each row is about, and whether the uploader may load them
   const plans: Plan[] = grid.rows.map((row) => {
-    const typed = textOf(row.cells[codeAt])
+    const typed = cellText(row.cells[codeAt])
     const plan: Plan = { rowNumber: row.rowNumber, typed, employee: null, byNumber: false, outcome: 'SKIPPED', notes: [], figures: null, replaces: null }
     if (!typed) return { ...plan, notes: ['No employee number in this row'] }
-    let found = exact.get(typed.toUpperCase()) ?? former.get(typed.toUpperCase()) ?? null
-    let byNumber = false
-    if (!found) {
-      const same = byKey.get(codeKey(typed) ?? '') ?? []
-      if (same.length > 1) return { ...plan, outcome: 'PROBLEM', notes: ['More than one employee has this number with its zeros apart - write the full employee code'] }
-      found = same[0] ?? null
-      byNumber = found !== null
-    }
-    if (!found) return { ...plan, notes: [NOT_FOUND] }
+    const match = whom(typed)
+    if (!match.found) return match.several ? { ...plan, outcome: 'PROBLEM', notes: ['More than one employee has this number with its zeros apart - write the full employee code'] } : { ...plan, notes: [NOT_FOUND] }
+    const found = match.found
     if (found.id === viewer.employeeId) return { ...plan, notes: ['Your own salary - a colleague with Salary access loads it'] }
     if (!employeesService.seesPart(viewer, found, 'SALARY', 'WRITE')) return { ...plan, notes: [NOT_FOUND] }
-    return { ...plan, employee: found, byNumber, outcome: 'READY' }
+    return { ...plan, employee: found, byNumber: match.byNumber, outcome: 'READY' }
   })
 
   // a number found only with its zeros apart is confirmed by the name - so the sheet's name column must be marked
@@ -279,7 +228,7 @@ async function work(viewer: CurrentUser, input: Omit<CheckInput, 'save'>, db: Db
     }
     // (the plans are in the rows' order)
     const row = grid.rows[index]!
-    if (plan.byNumber && !sameName(textOf(row.cells[nameAt!]), employeesService.fullName(employee))) {
+    if (plan.byNumber && !sameName(cellText(row.cells[nameAt!]), employeesService.fullName(employee))) {
       toCorrect(`Found as ${employee.employeeCode} only with the zeros apart, and the name in the sheet is not the name on record - write the full employee code if this is the same person`)
       continue
     }

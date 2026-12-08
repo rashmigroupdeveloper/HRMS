@@ -19,9 +19,6 @@ export type PlainUse = keyof typeof USE
 export const USE_HELP =
   'Say what each column with values is. A salary component column is that component’s monthly amount. Point at the sheet’s own total (monthly, or the annual fixed CTC) - each row is compared with it, so a column left out by mistake shows. The name confirms a number the sheet writes without its leading zeros.'
 
-export const COLUMN_HEADS = ['Column in the sheet', 'Rows with a value', 'What it is'] as const
-export const COLUMN_WIDTHS = ['42%', '18%', '40%'] as const
-
 export const RESULT_TILES = ['Rows', 'To load', 'Left out', 'To correct'] as const
 export const ITEM_HEADS = ['Row', 'Employee', 'What happens', 'Why'] as const
 export const ITEM_WIDTHS = ['9%', '26%', '20%', '45%'] as const

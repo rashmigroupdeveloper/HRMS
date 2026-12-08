@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 518**
+**Total APIs: 521**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -618,6 +618,9 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 516 | `employees.openingSalaries.read` | Salary: Edit + Employees: View | The columns of an uploaded salary sheet, with what each probably is |
 | 517 | `employees.openingSalaries.check` | Salary: Edit + Employees: View, covering each row's person | Check every row of HR's salary sheet; with `save`, load the opening salaries (all loadable rows, or none) |
 | 518 | `employees.openingSalaries.report` | Salary: Edit + Employees: View, covering each row's person | Every row of the sheet with what loading it would do, as Excel (no amounts) |
+| 519 | `payroll.comparison.read` | Payroll + Salary: View covering whole company | The columns of an uploaded salary register, with what each probably is |
+| 520 | `payroll.comparison.compare` | Payroll + Salary: View covering whole company | Compare the old payroll's salary register with what a pay run worked out, person by person and figure by figure |
+| 521 | `payroll.comparison.report` | Payroll + Salary: View covering whole company | Every difference of that comparison as Excel |
 
 ---
 
@@ -6404,6 +6407,63 @@ permission is implied. The movement export adds the readable current classificat
 ---
 
 ## Payroll variance (2026-11-30)
+
+### `payroll.comparison.read`
+- **HTTP:** `POST /api/rpc/payroll/comparison/read` · **Code:** `backend/src/modules/payroll/comparison/`
+- **Access:** Payroll: View, and Salary View over the whole company (checked in the service).
+- **Scope:** the pay run inside the viewer's whole-company Payroll scope (`peopleService.runFor`), else NOT_FOUND;
+  without Salary View over the whole company FORBIDDEN. It reads only the uploaded file's headings and counts - nobody
+  is looked up.
+- **Input:** `{ runId, file: .xlsx up to 5 MB, sheet?: a visible sheet's name (default: the first) }`; strict.
+- **Returns:** `{ run: { id, payMonth, company, status }, sheets, sheet, headingRow, rows, columns: [{ index, heading,
+  filled, numeric, suggested: { use, salaryComponentId? } | null }], components: [{ id, name, kind, isActive }], maxRows }`.
+- **Does:** the cut-over's register comparison (the user, 2026-12-08). Reads the old payroll's monthly salary register
+  as it is, by column position (the heading row is the first with at least 3 filled cells - title rows above it are
+  passed over). `suggested`: the employee number and name by their headings, a salary component only by exactly its
+  name, the days / gross / total deductions / net by the plain words registers use, "not used" for text or empty
+  columns - for HR to confirm or change. `components`: every salary component, deductions and employer's share too.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; BAD_REQUEST the pay is not worked out yet, or the file cannot be read.
+
+### `payroll.comparison.compare`
+- **HTTP:** `POST /api/rpc/payroll/comparison/compare` · **Code:** `backend/src/modules/payroll/comparison/`
+- **Access:** Payroll: View, and Salary View over the whole company (checked in the service).
+- **Scope:** as `payroll.comparison.read`. A register row is matched only to a person OF THE RUN; a number that matches
+  nobody of the run reads "not in this pay run" - nobody outside the run (another company's people) is looked up.
+- **Input:** `{ runId, file, sheet?, columns: [{ index, use: 'EMPLOYEE_CODE' | 'EMPLOYEE_NAME' | 'PAID_DAYS' |
+  'UNPAID_DAYS' | 'COMPONENT' | 'GROSS' | 'TOTAL_DEDUCTIONS' | 'NET_PAY' | 'IGNORE', salaryComponentId?: only with
+  COMPONENT }] (1-500), tolerance: rupees 0-1,00,000 (default 0) }`; strict.
+- **Returns:** `{ run, sheet, rows, fileProblems: string[], tolerance, people: { inRegister, inRun, compared, same,
+  different, notInRun, notInRegister, toCorrect }, matchedByNumber, signRead, measures: [{ key, label, unit: 'MONEY' |
+  'DAYS', register, run, difference, people }], runOnly: [{ component, kind, people, total }], items: up to 500 people
+  who are not simply the same [{ rowNumber | null, typed, employee: { employeeCode, name } | null, status: 'DIFFERENT' |
+  'NOT_IN_RUN' | 'NOT_IN_REGISTER' | 'TO_CORRECT', notes, differences: [{ label, unit, register, run, difference }] }],
+  itemsLeftOut }`.
+- **Does:** sets every figure the register gives for a person against the run's own lines: each mapped component (the
+  arrears of earlier months added in), the gross (the earnings), the total deductions, the net, the paid and unpaid
+  days. `difference` = the run less the register; money differs beyond `tolerance` (typed by HR for this comparison -
+  0 = to the paisa - never a figure in code), days at all. A figure the run has not worked out - someone whose pay is
+  held has no deductions and no net - is a difference of its own (`run` and `difference` null), never a zero. A number
+  is matched as written (the run's copy of the code, or the code today), else with the leading zeros apart when exactly
+  one person of the run fits and the name agrees - the same rule as the opening salaries (`shared/utils/sheets.ts`); a
+  deduction written with a minus sign is read without it (`signRead`). Never silently: rows to correct (no number, the
+  same person twice, an unreadable amount, a name that differs), people only in the register, people only in the run,
+  and `runOnly` - the components the run paid that the register has no column for. Every column with values needs a
+  use; while the columns are incomplete nothing is compared (`fileProblems`). Works on a draft (a practice month is
+  never approved - the user, 2026-12-08) and on an approved run alike. Nothing is stored.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; BAD_REQUEST the pay is not worked out yet, an unreadable file, no
+  rows, more than 5,000 rows; CONFLICT lines of the run from before the classification snapshots.
+
+### `payroll.comparison.report`
+- **HTTP:** `POST /api/rpc/payroll/comparison/report` · **Code:** `backend/src/modules/payroll/comparison/`
+- **Access:** Payroll: View, and Salary View over the whole company (checked in the service).
+- **Scope:** as `payroll.comparison.compare`.
+- **Input:** as `payroll.comparison.compare`.
+- **Returns:** an Excel file `register-comparison-<company>-<yyyy-mm>[-DRAFT].xlsx`: sheets Differences (a row per person
+  and figure that differs), People (everyone of the register and of the run with where they stand), Totals (each figure
+  on both sides) and In the run only (components with no column in the register) - each named "DRAFT ..." while the run
+  is not approved.
+- **Does:** the whole comparison (the API returns at most 500 people).
+- **Errors:** as `payroll.comparison.compare`; BAD_REQUEST also while the columns are still to say.
 
 ### `payroll.variance.get`
 - **HTTP:** `POST /api/rpc/payroll/variance/get` · **Code:** `backend/src/modules/payroll/variance/`
