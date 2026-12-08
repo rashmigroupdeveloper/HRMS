@@ -55,7 +55,7 @@ export function PrintFormsCard({ candidate }: { candidate: Candidate }) {
   if (candidate.status !== 'ACCEPTED') return null
   const forms = (checklist.data?.items ?? []).filter((i) => i.who === 'HR' && i.key.startsWith('document:'))
   return (
-    <section className="space-y-3 rounded-3xl bg-card p-5 shadow-card">
+    <section className="space-y-3 surface-card p-5 shadow-card">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <h3 className="text-[15px] font-medium tracking-tight">Forms to sign on paper</h3>

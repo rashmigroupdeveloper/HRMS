@@ -16,7 +16,7 @@ export function TeamLeaveSkeleton({ label }: { label: string }) {
           </span>
         ))}
       </div>
-      <section className="space-y-3 rounded-3xl bg-card p-4 shadow-card sm:p-5">
+      <section className="space-y-3 surface-card p-4 shadow-card sm:p-5">
         {/* the list's real filters (usable once the page knows the views - they need no data) */}
         <div className="flex flex-wrap items-end gap-3">
           {['From', 'To'].map((label) => (

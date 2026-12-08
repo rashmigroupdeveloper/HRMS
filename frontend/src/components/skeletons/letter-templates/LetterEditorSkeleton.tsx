@@ -65,7 +65,7 @@ export function LetterEditorSkeleton({
           <div className="flex flex-wrap items-center gap-2.5">
             {heading ? (
               <>
-                <h1 className="text-2xl font-light tracking-tight sm:text-3xl">{heading.title}</h1>
+                <h1 className="page-title">{heading.title}</h1>
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-info/15 px-2.5 py-1 text-xs font-medium text-info-ink">
                   <span aria-hidden className="size-1.5 rounded-full bg-current opacity-70" />
                   {heading.kind}
@@ -160,7 +160,7 @@ export function LetterEditorSkeleton({
             </div>
           </div>
 
-          <aside className="space-y-4 rounded-3xl bg-card p-5 shadow-card">
+          <aside className="space-y-4 surface-card p-5 shadow-card">
             <div className="space-y-1.5"><Label>Company</Label><Skeleton className="h-9 w-full rounded-lg" /><p className="text-xs text-muted-foreground">Ownership is set when created. Create a separate template for another company.</p><p className="text-xs text-muted-foreground">Logo and address: Organization → Companies.</p></div>
             <div className="space-y-1.5">
               <Label>

@@ -21,7 +21,7 @@ export function BatchList({ filters, setFilter }: { filters: BatchFilters; setFi
   const query = useQuery(orpc.payroll.payments.batches.queryOptions({ input: { ...filters, pageSize: PAGE_SIZE } }))
   const data = query.data
   return (
-    <section className="space-y-3 rounded-2xl bg-card p-3 shadow-card sm:p-4">
+    <section className="space-y-3 surface-card p-3 shadow-card sm:p-4">
       <div className="flex flex-wrap items-end gap-2">
         <div className="w-full space-y-1 sm:w-64">
           <Label htmlFor="bl-company" className="text-xs text-muted-foreground">Company</Label>

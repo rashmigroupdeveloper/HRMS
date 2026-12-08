@@ -39,7 +39,7 @@ export function DepositRecords({ line, payMonth, canRecord }: { line: Line; payM
   const reload = useReload()
   const remove = useMutation({ ...orpc.payroll.deposits.remove.mutationOptions(), onSuccess: () => { setRemoving(null); reload() } })
   return (
-    <section className="space-y-2 rounded-2xl bg-card p-3 shadow-card sm:p-4">
+    <section className="space-y-2 surface-card p-3 shadow-card sm:p-4">
       <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-medium">Returns and challans</h2>
         {canRecord && <Button className="min-h-9 gap-1.5 rounded-full" onClick={() => setEditing('new')}><Plus className="size-4" aria-hidden />{isTax(line.scheme) ? 'Record a challan' : 'Record a return / challan'}</Button>}

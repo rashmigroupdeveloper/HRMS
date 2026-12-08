@@ -23,7 +23,7 @@ export function MyLoansPage() {
     <div className="space-y-4">
       <header className="space-y-2">
         <div className="flex min-h-12 flex-wrap items-end justify-between gap-x-3 gap-y-2">
-        <h1 className="text-[28px] font-light tracking-[-0.03em] sm:text-[40px]">{LOANS_TITLE}</h1>
+        <h1 className="page-title">{LOANS_TITLE}</h1>
         <Button variant="gold" className="min-h-10 rounded-full" onClick={() => setAsking(true)}><Plus aria-hidden />Ask for a loan</Button>
         </div>
         <p className="max-w-3xl text-sm text-muted-foreground">{MY_LOANS_NOTE}</p>
@@ -38,7 +38,7 @@ export function MyLoansPage() {
           {loans.data.map((l) => {
             const facts = [inr(l.amount), `${inr(l.instalment)} × ${l.instalments}`, inr(l.repaid), inr(l.outstanding)]
             return (
-              <section key={l.id} className="space-y-3 rounded-2xl bg-card p-4 shadow-card">
+              <section key={l.id} className="space-y-3 surface-card p-4 shadow-card">
                 <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-medium">{l.type.name}</h2><Pill tone={STATUS[l.status][1]}>{STATUS[l.status][0]}</Pill></div>
                 <p className="text-xs text-muted-foreground">First instalment {MONTH.format(l.firstRecoveryMonth)}{l.interestRatePercent ? ` · ${l.interestRatePercent}% a year` : ''} · {l.reason}</p>
                 <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-4">

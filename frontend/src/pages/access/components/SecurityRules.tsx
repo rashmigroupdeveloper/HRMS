@@ -86,7 +86,7 @@ export function SecurityRules({ canChange, onDirtyChange }: { canChange: boolean
   }
 
   return (
-    <section className="space-y-5 rounded-3xl bg-card p-5 shadow-card sm:p-6">
+    <section className="space-y-5 surface-card p-5 shadow-card sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="flex items-center gap-2 text-lg font-light tracking-tight">

@@ -60,7 +60,7 @@ export function DepartmentHeadsTab() {
   const g = gaps.data
 
   return (
-    <section className="space-y-3 rounded-3xl bg-card p-4 shadow-card sm:p-5">
+    <section className="space-y-3 surface-card p-4 shadow-card sm:p-5">
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <ExportButton className="order-last" disabled={!places.data?.length} title="Export authorized department-head coverage with current search and gap filters" load={() => client.employees.hods.export({ view: 'heads', search: search.trim() || undefined, onlyGaps: view === 'places' && onlyGaps })} />

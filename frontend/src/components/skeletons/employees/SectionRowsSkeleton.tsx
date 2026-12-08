@@ -26,7 +26,7 @@ const TITLE = joiningSectionTitles()
 // saved answers (label / value pairs, or an item card for a list) are bars
 export function SectionRowsSkeleton({ sections, label = 'Loading', className }: { sections: JoiningFormSection[]; label?: string; className?: string }) {
   return (
-    <div role="status" aria-label={label} className={cn('divide-y divide-border/70 overflow-hidden rounded-3xl bg-card shadow-card', className)}>
+    <div role="status" aria-label={label} className={cn('divide-y divide-border/70 overflow-hidden surface-card shadow-card', className)}>
       {sections.map((key) => {
         const { icon: Icon, list } = SECTION[key] ?? { icon: UserRound }
         return (

@@ -50,7 +50,7 @@ export function ChangePasswordPage() {
       </header>
 
       <form
-        className="space-y-4 rounded-3xl bg-card p-6 shadow-card"
+        className="space-y-4 surface-card p-6 shadow-card"
         noValidate
         onSubmit={(event) => {
           event.preventDefault()
@@ -82,7 +82,7 @@ export function ChangePasswordPage() {
       </form>
 
       {!forced && (
-        <section className="space-y-2 rounded-3xl bg-card p-6 shadow-card">
+        <section className="space-y-2 surface-card p-6 shadow-card">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="text-lg font-light tracking-tight">Where you are signed in</h2>
             {others > 0 && me.data && (

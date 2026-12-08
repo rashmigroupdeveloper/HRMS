@@ -9,7 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 export function OfferCardSkeleton({ label = 'Loading' }: { label?: string }) {
   return (
     <div role="status" aria-label={label} className="space-y-6">
-      <section className="rounded-3xl bg-card p-6 shadow-float sm:p-8">
+      <section className="surface-card p-6 shadow-float sm:p-8">
         <div className="flex h-4 items-center">
           <Skeleton className="h-3 w-48 rounded-full" />
         </div>
@@ -35,7 +35,7 @@ export function OfferCardSkeleton({ label = 'Loading' }: { label?: string }) {
           <FileText /> <Skeleton className="h-3.5 w-44 rounded-full bg-foreground/15" />
         </Button>
       </section>
-      <section className="rounded-3xl bg-card p-6 shadow-float sm:p-8">
+      <section className="surface-card p-6 shadow-float sm:p-8">
         <div className="flex h-7 items-center">
           <Skeleton className="h-5 w-32 rounded-lg" />
         </div>

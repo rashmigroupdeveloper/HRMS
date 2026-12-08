@@ -21,7 +21,7 @@ export function MyPayslipsView() {
   const [error, setError] = useState<string | null>(null)
   const items = query.data ?? []
   return (
-    <section className="space-y-3 rounded-2xl bg-card p-3 shadow-card sm:p-4">
+    <section className="space-y-3 surface-card p-3 shadow-card sm:p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <h2 className="text-base font-medium">{PAYSLIPS_TITLE}</h2>
         <p className="text-xs text-muted-foreground">{PAYSLIPS_NOTE}</p>

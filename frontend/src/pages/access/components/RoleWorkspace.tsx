@@ -20,7 +20,7 @@ export function RoleWorkspace({ roles, areas, canChange, onEdit }: {
   const [group, setGroup] = useState('all')
   const selected = roles.find((role) => role.id === selectedId) ?? roles[0]
   const listedRoles = roles.filter((role) => `${role.name} ${role.description ?? ''}`.toLowerCase().includes(roleSearch.trim().toLowerCase()))
-  if (!selected) return <div className="rounded-3xl bg-card p-6 text-sm shadow-card">No roles yet. Create a role to define its permissions.</div>
+  if (!selected) return <div className="surface-card p-6 text-sm shadow-card">No roles yet. Create a role to define its permissions.</div>
 
   const counts = {
     edit: areas.filter((a) => selected.access[a.area] === 'WRITE').length,
@@ -37,7 +37,7 @@ export function RoleWorkspace({ roles, areas, canChange, onEdit }: {
 
   return (
     <div className="grid items-start gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
-      <aside aria-label="Choose a role to inspect" className="min-w-0 rounded-3xl bg-card p-4 shadow-card lg:sticky lg:top-28">
+      <aside aria-label="Choose a role to inspect" className="min-w-0 surface-card p-4 shadow-card lg:sticky lg:top-28">
         <div className="mb-3 hidden items-center justify-between lg:flex">
           <h2 className="text-base font-medium">Roles</h2><span className="text-2xl font-light tabular-nums">{roles.length}</span>
         </div>
@@ -66,7 +66,7 @@ export function RoleWorkspace({ roles, areas, canChange, onEdit }: {
         </div>
       </aside>
 
-      <section id="role-permissions" aria-label="Role permissions" className="min-w-0 overflow-hidden rounded-3xl bg-card shadow-card">
+      <section id="role-permissions" aria-label="Role permissions" className="min-w-0 overflow-hidden surface-card shadow-card">
         <div key={selected.id} className="access-role-panel">
           <div className="bg-hero p-4 text-hero-foreground sm:p-5">
             <div className="flex items-start justify-between gap-3">

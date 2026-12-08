@@ -22,7 +22,7 @@ export function HomeLeave() {
       const parts = [{ key: 'taken', value: Math.max(0, b.taken), tone: 'bg-hero' }, { key: 'waiting', value: b.pending, tone: 'bg-gold' }, { key: 'left', value: left, tone: 'home-hatch' }].filter(p => p.value > 0)
       return <div key={b.leaveType.id}>
         <div className="flex items-baseline justify-between gap-3">
-          <dt className="min-w-0 truncate text-sm" title={b.leaveType.name}>{b.leaveType.name}{b.pending > 0 && <span className="text-[11px] text-muted-foreground"> · {b.pending} waiting</span>}</dt>
+          <dt className="min-w-0 truncate text-sm" title={b.leaveType.name}>{b.leaveType.name}{b.pending > 0 && <span className="text-xs text-muted-foreground"> · {b.pending} waiting</span>}</dt>
           <dd className="shrink-0 text-2xl leading-none font-light tabular-nums">{b.available}</dd>
         </div>
         <div role="img" aria-label={`${b.leaveType.name}: ${b.taken} taken, ${b.pending} waiting, ${left} left`} className="mt-1.5 flex h-1.5 gap-0.5">

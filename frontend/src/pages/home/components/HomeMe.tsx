@@ -20,7 +20,7 @@ export function HomeMe({ name, employeeCode, job, joined }: { name: string; empl
       <div className={cn('flex items-start justify-between gap-2 p-4', !photo.url && 'home-me-ink')}>
         {!photo.url
           ? <Link to="/ess/me?tab=documents" className="home-me-glass inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"><Camera aria-hidden className="size-3.5" />Add your photo</Link>
-          : photo.waitingForHr ? <span className="home-me-glass inline-flex min-h-8 items-center rounded-full px-3 text-[11px]">Waiting for HR check</span> : <span />}
+          : photo.waitingForHr ? <span className="home-me-glass inline-flex min-h-8 items-center rounded-full px-3 text-xs">Waiting for HR check</span> : <span />}
         <CornerLink to="/ess/me" label="Open my profile" dark />
       </div>
       <div className="mt-auto min-w-0 px-5 pb-5">

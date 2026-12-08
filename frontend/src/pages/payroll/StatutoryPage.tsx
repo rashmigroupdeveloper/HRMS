@@ -29,7 +29,7 @@ export function StatutoryPage() {
         <ArrowLeft className="size-4" aria-hidden />Payroll runs
       </Link>
       <header className="space-y-1">
-        <h1 className="text-2xl font-light tracking-tight">{STATUTORY_TITLE}</h1>
+        <h1 className="page-title">{STATUTORY_TITLE}</h1>
         <p className="max-w-3xl text-sm text-muted-foreground">{STATUTORY_NOTE}</p>
         {settings.data && !canChange && tab !== 'openings' && <p className="text-xs text-muted-foreground">{CHANGE_NOTE}</p>}
       </header>
@@ -38,14 +38,14 @@ export function StatutoryPage() {
           {STATUTORY_TABS.map((t) => <PillTabsTrigger key={t.value} value={t.value}>{t.label}</PillTabsTrigger>)}
         </PillTabsList>
         {tab !== 'openings' && <FormError error={settings.error} />}
-        <TabsContent value="rates" className="mt-3"><section className="min-w-0 space-y-3 rounded-2xl bg-card p-3 shadow-card sm:p-4"><RatesTab {...tabProps} /></section></TabsContent>
-        <TabsContent value="pt" className="mt-3"><section className="min-w-0 space-y-3 rounded-2xl bg-card p-3 shadow-card sm:p-4"><PtTab {...tabProps} /></section></TabsContent>
-        <TabsContent value="lwf" className="mt-3"><section className="min-w-0 space-y-3 rounded-2xl bg-card p-3 shadow-card sm:p-4"><LwfTab {...tabProps} /></section></TabsContent>
-        <TabsContent value="tax" className="mt-3"><section className="min-w-0 space-y-3 rounded-2xl bg-card p-3 shadow-card sm:p-4"><TaxTab {...tabProps} /></section></TabsContent>
-        <TabsContent value="claims" className="mt-3"><section className="min-w-0 space-y-3 rounded-2xl bg-card p-3 shadow-card sm:p-4"><ClaimHeadsTab {...tabProps} /></section></TabsContent>
-        <TabsContent value="due" className="mt-3"><section className="min-w-0 space-y-3 rounded-2xl bg-card p-3 shadow-card sm:p-4"><DueDatesTab {...tabProps} /></section></TabsContent>
-        <TabsContent value="settings" className="mt-3"><section className="min-w-0 space-y-3 rounded-2xl bg-card p-3 shadow-card sm:p-4"><RunSettingsTab {...tabProps} /></section></TabsContent>
-        <TabsContent value="openings" className="mt-3"><section className="min-w-0 space-y-3 rounded-2xl bg-card p-3 shadow-card sm:p-4"><OpeningsTab canAdd={ready && can('PAYROLL', 'WRITE')} /></section></TabsContent>
+        <TabsContent value="rates" className="mt-3"><section className="min-w-0 space-y-3 surface-card p-3 shadow-card sm:p-4"><RatesTab {...tabProps} /></section></TabsContent>
+        <TabsContent value="pt" className="mt-3"><section className="min-w-0 space-y-3 surface-card p-3 shadow-card sm:p-4"><PtTab {...tabProps} /></section></TabsContent>
+        <TabsContent value="lwf" className="mt-3"><section className="min-w-0 space-y-3 surface-card p-3 shadow-card sm:p-4"><LwfTab {...tabProps} /></section></TabsContent>
+        <TabsContent value="tax" className="mt-3"><section className="min-w-0 space-y-3 surface-card p-3 shadow-card sm:p-4"><TaxTab {...tabProps} /></section></TabsContent>
+        <TabsContent value="claims" className="mt-3"><section className="min-w-0 space-y-3 surface-card p-3 shadow-card sm:p-4"><ClaimHeadsTab {...tabProps} /></section></TabsContent>
+        <TabsContent value="due" className="mt-3"><section className="min-w-0 space-y-3 surface-card p-3 shadow-card sm:p-4"><DueDatesTab {...tabProps} /></section></TabsContent>
+        <TabsContent value="settings" className="mt-3"><section className="min-w-0 space-y-3 surface-card p-3 shadow-card sm:p-4"><RunSettingsTab {...tabProps} /></section></TabsContent>
+        <TabsContent value="openings" className="mt-3"><section className="min-w-0 space-y-3 surface-card p-3 shadow-card sm:p-4"><OpeningsTab canAdd={ready && can('PAYROLL', 'WRITE')} /></section></TabsContent>
       </Tabs>
     </div>
   )

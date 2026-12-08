@@ -80,12 +80,12 @@ export function HomeStripSkeleton({ parts = MONTH_STRIP }: { parts?: readonly st
   )
 }
 
-// "Needs your attention": two day rows (an icon chip, the day, the hint)
+// "Needs your attention": three day rows (an icon chip, the day, the hint)
 export function HomeToFixSkeleton() {
   return (
     <div role="status" aria-label="Loading the days to fix" className="mt-2 space-y-0.5">
       {Array.from({ length: 3 }, (_, i) => (
-        <div key={i} className="flex min-h-12 items-center gap-3 py-1">
+        <div key={i} className="flex min-h-14 items-center gap-3 py-1">
           <Skeleton className="size-9 shrink-0 rounded-full" />
           <div className="flex-1 space-y-1.5"><Skeleton className="h-3.5 w-36 rounded" /><Skeleton className="h-3 w-44 rounded" /></div>
         </div>

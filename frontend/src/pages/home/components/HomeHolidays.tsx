@@ -1,31 +1,23 @@
-import { useQuery } from '@tanstack/react-query'
 import { FormError } from '@/components/FormError'
 import { Pill } from '@/components/Pill'
 import { HomeHolidaysSkeleton } from '@/components/skeletons/home/HomeWidgetsSkeleton'
-import { orpc } from '@/lib/orpc'
 import { todayDay } from '@/lib/utils'
 import { HOLIDAY_PORTION, toneOf } from '@/pages/attendance/components/labels'
 import { CardTitle, CornerLink, TILE } from './HomeParts'
 import { HOLIDAYS_TITLE, daysBetween, inDays, shortDay } from './home-labels'
+import type { useHomeHolidays } from './useHomeHolidays'
 
 // The next holidays of the list the employee follows (2026-11-27): the next one large - a soft gold card with its date
 // big, as Crextio's birthday card (2026-11-28) - how many days away, and the two after it. An on-application holiday is a working day unless they apply for it, so it says so. Near the year end the
 // next year's list is read too.
-export function HomeHolidays() {
+export function HomeHolidays({ holidays }: { holidays: ReturnType<typeof useHomeHolidays> }) {
   const today = todayDay()
-  const year = today.getUTCFullYear()
-  const thisYear = useQuery(orpc.attendance.holidays.mine.queryOptions({ input: { year } }))
-  const left = thisYear.data?.holidays.filter((h) => h.date >= today) ?? []
-  const needNext = !!thisYear.data && left.length < 3
-  const nextYear = useQuery({ ...orpc.attendance.holidays.mine.queryOptions({ input: { year: year + 1 } }), enabled: needNext })
-  const pending = thisYear.isPending || (needNext && nextYear.isPending)
-  const coming = [...left, ...(needNext ? (nextYear.data?.holidays ?? []) : [])].slice(0, 3)
+  const { coming, pending, noList, error } = holidays
   const [next, ...after] = coming
-  const noList = thisYear.data && !thisYear.data.holidayList && !nextYear.data?.holidayList
   return (
     <section className={TILE}>
       <CardTitle title={HOLIDAYS_TITLE} sub="From the holiday list you follow" action={<CornerLink to="/ess/holidays" label="Open all holidays" />} />
-      <FormError error={thisYear.error ?? nextYear.error} />
+      <FormError error={error} />
       {pending && <HomeHolidaysSkeleton />}
       {!pending && noList && <p className="py-3 text-sm text-muted-foreground">You follow no holiday list yet - HR gives one with your plant.</p>}
       {!pending && !noList && !next && <p className="py-3 text-sm text-muted-foreground">No more holidays on your list this year.</p>}
@@ -33,7 +25,7 @@ export function HomeHolidays() {
         <div className="mt-2.5 flex gap-3 rounded-2xl bg-gold-soft px-3 py-2.5 text-gold-foreground">
           <div className="w-12 shrink-0 text-center">
             <p className="text-[34px] leading-none font-light tabular-nums">{next.date.getUTCDate()}</p>
-            <p className="mt-0.5 text-[11px]">{next.date.toLocaleDateString('en-IN', { timeZone: 'UTC', month: 'short', weekday: 'short' })}</p>
+            <p className="mt-0.5 text-xs">{next.date.toLocaleDateString('en-IN', { timeZone: 'UTC', month: 'short', weekday: 'short' })}</p>
           </div>
           <div className="min-w-0 flex-1">
             <p className="truncate text-base leading-snug">{next.name}</p>

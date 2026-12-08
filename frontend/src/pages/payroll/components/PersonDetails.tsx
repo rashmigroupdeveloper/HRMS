@@ -35,11 +35,11 @@ export function DayStrip({ days }: { days: Day[] }) {
             key={day.date.getTime()}
             title={`${formatDate(day.date)}: first half ${CLASS_WORD[day.firstHalf]}, second half ${CLASS_WORD[day.secondHalf]}`}
             className={cn(
-              'flex h-10 min-w-10 flex-col items-center justify-center rounded-lg px-1 text-[11px] leading-tight tabular-nums',
+              'flex h-10 min-w-10 flex-col items-center justify-center rounded-lg px-1 text-xs leading-tight tabular-nums',
               classes.includes('UNCLEAR') ? 'bg-warning/15 text-warning-ink' : classes.includes('UNPAID') ? 'bg-destructive/10 text-negative-ink' : 'bg-surface-2/50',
             )}
           >
-            <span className="text-[10px] opacity-70">{day.date.getUTCDate()}</span>
+            <span className="text-xs opacity-70">{day.date.getUTCDate()}</span>
             <span className="font-medium">{first === second ? first : `${first}/${second}`}</span>
           </li>
         )
@@ -75,12 +75,12 @@ function PayLines({ title, lines, note, total, muted = false }: { title: string;
                   <td className="py-0.5">
                     {l.component.name}
                     {l.arrears && (
-                      <span className="text-[11px] text-muted-foreground" title={`It had ${formatMoney(l.arrears.was, 'INR')}; it comes to ${formatMoney(l.arrears.now, 'INR')}`}>
+                      <span className="text-xs text-muted-foreground" title={`It had ${formatMoney(l.arrears.was, 'INR')}; it comes to ${formatMoney(l.arrears.now, 'INR')}`}>
                         {' '}- arrears {ARREAR_MONTH.format(l.arrears.payMonth)}
                       </span>
                     )}
-                    {hint && <span className="text-[11px] text-muted-foreground"> ({hint})</span>}
-                    {l.base !== null && <span className="text-[11px] text-muted-foreground"> on {formatMoney(l.base, 'INR')}</span>}
+                    {hint && <span className="text-xs text-muted-foreground"> ({hint})</span>}
+                    {l.base !== null && <span className="text-xs text-muted-foreground"> on {formatMoney(l.base, 'INR')}</span>}
                   </td>
                   <td className="py-0.5 text-right">{formatMoney(l.amount, 'INR')}</td>
                 </tr>
@@ -201,7 +201,7 @@ export function PersonDetails({ runId, personId, canChange, close }: { runId: nu
                           ))}
                           <tr className="border-t font-medium"><td className="py-1">Monthly gross</td><td className="py-1 text-right">{formatMoney(s.salary.monthlyGross, s.salary.currency ?? 'INR')}</td></tr>
                           {s.salary.lines.filter((l) => l.component.kind !== 'EARNING').map((l) => (
-                            <tr key={l.component.id} className="text-muted-foreground"><td className="py-0.5">{l.component.name} <span className="text-[11px]">(paid by the company)</span></td><td className="py-0.5 text-right">{formatMoney(l.monthlyAmount, s.salary!.currency ?? 'INR')}</td></tr>
+                            <tr key={l.component.id} className="text-muted-foreground"><td className="py-0.5">{l.component.name} <span className="text-xs">(paid by the company)</span></td><td className="py-0.5 text-right">{formatMoney(l.monthlyAmount, s.salary!.currency ?? 'INR')}</td></tr>
                           ))}
                         </tbody>
                       </table>
@@ -209,7 +209,7 @@ export function PersonDetails({ runId, personId, canChange, close }: { runId: nu
                   ) : null}
                 </div>
               ))}
-              {p.days && p.days.length > 0 && <p className="text-[11px] text-muted-foreground">{DAYS_LEGEND}</p>}
+              {p.days && p.days.length > 0 && <p className="text-xs text-muted-foreground">{DAYS_LEGEND}</p>}
             </>
           ) : <FormError error={query.error} />}
         </div>

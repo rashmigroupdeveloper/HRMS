@@ -86,7 +86,7 @@ export function DocumentsTab({ candidate }: { candidate: Candidate }) {
     <div className="space-y-4">
       <PrintFormsCard candidate={candidate} />
       {editable && (
-        <section className="space-y-4 rounded-3xl bg-card p-5 shadow-card">
+        <section className="space-y-4 surface-card p-5 shadow-card">
           <SectionTitle title="Upload a document" description="PDF, JPG or PNG up to 5 MB. Several files of one type are fine (e.g. Aadhaar front and back)." />
           <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
             <NativeSelect className="w-full [&_select]:h-10 [&_select]:rounded-xl" value={type} onChange={(e) => setType(e.target.value as DocumentType | '')}>
@@ -107,7 +107,7 @@ export function DocumentsTab({ candidate }: { candidate: Candidate }) {
         </section>
       )}
 
-      <section className="space-y-3 rounded-3xl bg-card p-5 shadow-card">
+      <section className="space-y-3 surface-card p-5 shadow-card">
         <SectionTitle title="Documents" description={editable ? 'Check each one against the original, then verify or reject it.' : canChange ? 'History - nothing can change now.' : 'View only.'} />
         <FormError error={review.error ?? restore.error} />
         {downloadError && <p className="text-sm text-negative-ink">{downloadError}</p>}
@@ -173,7 +173,7 @@ export function DocumentsTab({ candidate }: { candidate: Candidate }) {
       </section>
 
       {deleted.length > 0 && (
-        <section className="space-y-3 rounded-3xl bg-card p-5 shadow-card">
+        <section className="space-y-3 surface-card p-5 shadow-card">
           <SectionTitle title="Deleted" description="Kept with who deleted them and why - they do not count for joining. Restore one if it was deleted by mistake." />
           <Table>
             <TableHeader>

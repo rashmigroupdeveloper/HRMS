@@ -47,7 +47,7 @@ export function HomeWeek({ overview }: { overview: Overview }) {
             return (
               <div key={i} className="flex flex-col items-center gap-1.5">
                 <div className="relative flex h-24 w-full items-end justify-center">
-                  {d.isToday && d.minutes > 0 && <span className="absolute left-1/2 z-10 -translate-x-1/2 rounded-full bg-gold px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap text-gold-foreground tabular-nums" style={{ bottom: `calc(${height}% + 6px)` }}>{hours(d.minutes)}</span>}
+                  {d.isToday && d.minutes > 0 && <span className="absolute left-1/2 z-10 -translate-x-1/2 rounded-full bg-gold px-1.5 py-0.5 text-xs font-medium whitespace-nowrap text-gold-foreground tabular-nums" style={{ bottom: `calc(${height}% + 6px)` }}>{hours(d.minutes)}</span>}
                   <span
                     title={`${WEEKDAY_SHORT[i]}: ${d.future ? 'to come' : d.minutes ? hours(d.minutes) : d.status ? STATUS[d.status].label : off ? 'off' : 'not worked out yet'}`}
                     className={cn('relative flex h-full w-3 items-end overflow-hidden rounded-full', d.future || off ? 'home-hatch opacity-60' : 'home-hatch')}

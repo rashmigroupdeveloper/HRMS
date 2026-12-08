@@ -87,7 +87,7 @@ export function JoiningFormSkeleton({
 
   return (
     <div role="status" aria-label={label} className="flex items-start gap-6">
-      <div className="hidden w-64 shrink-0 overflow-hidden rounded-3xl bg-card shadow-card lg:block">
+      <div className="hidden w-64 shrink-0 overflow-hidden surface-card shadow-card lg:block">
         <div className="space-y-2.5 border-b bg-surface-2/40 px-4 py-3.5">
           <div className="flex items-baseline justify-between">
             <p className="text-sm font-medium">Sections</p>
@@ -121,7 +121,7 @@ export function JoiningFormSkeleton({
 
       <div className="min-w-0 flex-1 space-y-5">
         {groups.map((group, g) => (
-          <div key={group.name} className="overflow-hidden rounded-3xl bg-card shadow-card">
+          <div key={group.name} className="overflow-hidden surface-card shadow-card">
             <div className="flex items-center gap-3 border-b bg-surface-2/40 px-5 py-2.5">
               <group.icon className="size-4 text-muted-foreground" />
               <h2 className="text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase">{group.name}</h2>

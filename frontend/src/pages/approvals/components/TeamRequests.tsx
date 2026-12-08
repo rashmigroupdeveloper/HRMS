@@ -56,7 +56,7 @@ export function TeamRequests() {
   },{replace:true})
   const reset = () => setParams({tab:'team'},{replace:true})
   const extraCount = Number(scope !== 'TEAM') + Number(dateBy !== 'WORK_DATES')
-  return <section className="min-w-0 space-y-3 rounded-2xl bg-card p-3 shadow-card sm:p-4">
+  return <section className="min-w-0 space-y-3 surface-card p-3 shadow-card sm:p-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex items-baseline gap-2"><h2 className="text-sm font-semibold">Team requests</h2><span className="text-xs text-muted-foreground tabular-nums" aria-live="polite">{report.isPending || !valid || report.error ? '' : `${total} ${total === 1 ? 'match' : 'matches'}`}</span></div>
       <ExportButton disabled={!valid || !total || stale || !!report.error} title="Export every matching request, full messages and approval history" load={() => client.approvals.export({...filter,mode:'team'})} />

@@ -26,12 +26,13 @@ import { TeamOffNote } from '@/components/TeamOffNote'
 import { ReasonDialog } from '@/components/ReasonDialog'
 import { Button } from '@/components/ui/button'
 import { useAccess } from '@/hooks/useAccess'
+import { usePortal } from '@/hooks/usePortal'
 import { orpc } from '@/lib/orpc'
 import { errorMessage, formatDate, formatMoney } from '@/lib/utils'
 import { refreshAfterDecision } from './request-kinds'
 
 // who a request is about: the employee - or, for a pay run, its company (payroll stage 5)
-const subjectOf = (r: { employee: { employeeCode: string; name: string } | null; company: { code: string; name: string } | null }) => r.employee ?? { employeeCode: r.company?.code ?? '', name: r.company?.name ?? '' }
+const subjectOf = (r: { candidate?: { name: string } | null; employee: { employeeCode: string; name: string } | null; company: { code: string; name: string } | null }) => r.candidate ? { employeeCode: 'Candidate', name: r.candidate.name } : r.employee ?? { employeeCode: r.company?.code ?? '', name: r.company?.name ?? '' }
 
 // One approval request in a side panel (the user, 2026-11-20): what it is about (the feature's own detail - a job change
 // with the salary if this step may see it), its steps, and - for whoever may - Approve / Reject (a reason needed),
@@ -41,10 +42,11 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
   const request = useQuery(orpc.approvals.get.queryOptions({ input: { id } }))
   const r = request.data
   const { me, can } = useAccess()
+  const { to } = usePortal()
   // the employee's profile - only for whoever may open it (the backend's `link` is the requester's own page for leave and
   // attendance, and a profile without Employees View bounced to the home page)
   // (a pay run: its page, which checks Payroll access itself)
-  const profile = !r ? null : !r.employee ? r.link : me?.employeeCode === subjectOf(r).employeeCode ? '/ess/me' : can('EMPLOYEES') ? `/manage/employees/${subjectOf(r).employeeCode}` : null
+  const profile = !r ? null : r.candidate ? r.candidate.canView ? `/manage/onboarding/${r.candidate.id}` : null : !r.employee ? r.link : me?.employeeCode === subjectOf(r).employeeCode ? '/ess/me' : can('EMPLOYEES') ? `/manage/employees/${subjectOf(r).employeeCode}` : null
   // after a decision the request loads again: no second click on what it showed before (it would be refused)
   const settling = request.isFetching
   const jobChange = useQuery({ ...orpc.jobChanges.get.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'JOB_CHANGE' })
@@ -102,13 +104,13 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
               </Button>
             )}
             {r.canResubmit && <Button variant="gold" disabled={settling} onClick={() => setAsking('resubmit')}><RotateCcw /> Correct & resubmit</Button>}
-            {r.canSendBack && <Button variant="secondary" disabled={settling || sendBack.isPending} onClick={() => setAsking('return')}><RotateCcw /> Send back</Button>}
-            {r.canRetry && (
+            {r.canSendBack && r.feature !== 'HIRING' && <Button variant="secondary" disabled={settling || sendBack.isPending} onClick={() => setAsking('return')}><RotateCcw /> Send back</Button>}
+            {r.canRetry && r.feature !== 'HIRING' && (
               <Button variant="secondary" onClick={() => retry.mutate({ id })} disabled={retry.isPending || settling}>
                 <RotateCcw /> Send through again
               </Button>
             )}
-            {r.canDecide && (
+            {r.canDecide && r.feature !== 'HIRING' && (
               <>
                 <Button variant="destructive" onClick={() => setAsking('reject')} disabled={decide.isPending || settling}>
                   <X /> Reject
@@ -127,6 +129,11 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
       {r && (
         <>
           <p className="text-sm">{r.summary}</p>
+          {r.feature === 'HIRING' && r.candidate && <div className="space-y-2 rounded-xl bg-surface-2 px-3 py-3 text-sm">
+            <p>{r.canDecide ? 'Review the candidate’s employment terms and prior sign-offs before recording your decision.' : 'This is the recorded approval history. HR manages corrections and letter sending from the candidate page.'}</p>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">{r.canDecide && <Button nativeButton={false} render={<Link to={to(`/approvals?tab=hiring&candidate=${r.candidate.id}`)} onClick={onClose} />} variant="gold">Review hiring request</Button>}
+            {r.candidate.canView && <Link className="inline-flex min-h-9 items-center font-medium underline underline-offset-4" to={`/manage/onboarding/${r.candidate.id}`} onClick={onClose}>Open candidate and approval route</Link>}</div>
+          </div>}
           {r.status === 'SENT_BACK' && <p className="rounded-xl bg-warning/10 px-3 py-2 text-sm text-warning-ink">The requester must correct and resubmit. Every approval step will restart.</p>}
           {r.feature === 'PROBATION_REVIEW' && <><FormError error={probation.error}/>{probation.isPending ? <ProbationDetailSkeleton/> : probation.data && <ProbationFacts record={probation.data}/>}</>}
           {(r.feature === 'OVERTIME' || r.feature === 'LEAVE_ENCASHMENT') && <><FormError error={overtime.error ?? encashment.error}/>{(r.feature === 'OVERTIME' ? overtime.isPending : encashment.isPending) && <BenefitFactsSkeleton/>}{(overtime.data ?? encashment.data) && <div className="rounded-xl bg-surface-2 p-3 text-sm"><p>{(overtime.data ?? encashment.data)?.reason}</p><p className="mt-2 text-xs text-muted-foreground">Policy version {(overtime.data ?? encashment.data)?.policyVersion} · valued on final approval</p></div>}</>}

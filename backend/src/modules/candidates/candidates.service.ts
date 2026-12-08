@@ -186,8 +186,15 @@ export function viewerHasAt(viewer: CurrentUser, candidate: Parameters<typeof pl
 }
 
 // Only the candidates inside the viewer's Onboarding View data access
-export function listCandidates(input: z.infer<typeof listCandidatesInput>, viewer: CurrentUser) {
-  return candidatesRepository.list({ scope: scopeOf(viewer, 'ONBOARDING', 'READ'), status: input?.status, companyId: input?.companyId })
+export async function listCandidates(input: z.infer<typeof listCandidatesInput>, viewer: CurrentUser) {
+  const rows = await candidatesRepository.list({ scope: scopeOf(viewer, 'ONBOARDING', 'READ'), status: input?.status, companyId: input?.companyId })
+  return rows.map(({ recruitmentApprovals, ...candidate }) => {
+    const request = recruitmentApprovals[0]?.request
+    const step = request?.steps.find(s => s.status === 'OPEN' || s.status === 'WAITING')
+    return { ...candidate, hiringApproval: request ? {
+      status: request.status, heldReason: request.heldReason, stage: step ? step.stepNo - 1 : null,
+    } : null }
+  })
 }
 
 const STATUS_NAME: Record<CandidateStatus, string> = {
@@ -214,8 +221,9 @@ function loiStatus(c: { loiNumber: string | null; loiAcceptedAt: Date | null; of
 // The "Offers & candidates" report (2026-11-16, inspired by the old HRMS's R21): every candidate matching the filters,
 // with the Letter of Intent and offer steps, as an Excel file
 export async function exportCandidates(input: z.infer<typeof exportCandidatesInput>, viewer: CurrentUser) {
-  const authorized = await candidatesRepository.list({ scope: scopeOf(viewer, 'ONBOARDING', 'READ'), status: input?.status, companyId: input?.companyId })
-  const rows = input?.statuses ? authorized.filter(r=>input.statuses!.includes(r.status)) : authorized
+  const authorized = await listCandidates(input, viewer)
+  const selected = input?.ids ? new Set(input.ids) : null
+  const rows = authorized.filter(r => (!input?.statuses || input.statuses.includes(r.status)) && (!selected || selected.has(r.id)))
   const name = (c: { firstName: string; middleName: string | null; lastName: string | null }) => [c.firstName, c.middleName, c.lastName].filter(Boolean).join(' ')
   const bytes = await writeReport([
     {
@@ -229,6 +237,8 @@ export async function exportCandidates(input: z.infer<typeof exportCandidatesInp
         { header: 'Department', key: 'department', width: 20 },
         { header: 'Joining type', key: 'joiningType', width: 18 },
         { header: 'Status', key: 'status', width: 24 },
+        { header: 'Internal approval', key: 'hiringApproval', width: 24 },
+        { header: 'Approval step', key: 'hiringStep', width: 24 },
         { header: 'Letter of Intent', key: 'loiNumber', width: 20 },
         { header: 'LOI status', key: 'loiStatus', width: 18 },
         { header: 'Offer number', key: 'offerNumber', width: 22 },
@@ -250,6 +260,8 @@ export async function exportCandidates(input: z.infer<typeof exportCandidatesInp
         department: c.department?.name,
         joiningType: JOINING_TYPE_NAME[c.joiningType],
         status: STATUS_NAME[c.status],
+        hiringApproval: c.hiringApproval?.heldReason ? 'Paused - route needs attention' : c.hiringApproval ? ({PENDING:'In review',APPROVED:'Approved',SENT_BACK:'Returned for changes',REJECTED:'Rejected',CANCELLED:'New review needed',EXPIRED:'Expired'}[c.hiringApproval.status]) : 'Not submitted',
+        hiringStep: c.hiringApproval?.stage != null ? ['Reporting Manager','HOD','HR Head','CEO'][c.hiringApproval.stage] : null,
         loiNumber: c.loiNumber,
         loiStatus: loiStatus(c),
         offerNumber: c.offerNumber,
@@ -263,7 +275,7 @@ export async function exportCandidates(input: z.infer<typeof exportCandidatesInp
         closeReason: c.closeReason,
       })),
     },
-  ], { filters: [{ label: 'Company', value: input?.companyId ? rows[0]?.company.code ?? 'Selected company — no matching candidates' : 'All within Onboarding scope' }, { label: 'Status', value: input?.statuses ? input.statuses.map(k => STATUS_NAME[k]).join(', ') || 'No statuses selected' : input?.status ? STATUS_NAME[input.status] : 'All' }], title: 'Offers and candidates', preparedBy: `${viewer.name} (${viewer.employeeCode})`, coverage: 'Candidates matching the supplied report filters, within the active role data scope.' })
+  ], { filters: [{ label: 'Company', value: input?.companyId ? rows[0]?.company.code ?? 'Selected company — no matching candidates' : 'All within Onboarding scope' }, { label: 'Status', value: input?.statuses ? input.statuses.map(k => STATUS_NAME[k]).join(', ') || 'No statuses selected' : input?.status ? STATUS_NAME[input.status] : 'All' }, { label: 'Candidate selection', value: input?.ids ? `${input.ids.length} displayed candidates, intersected with Onboarding scope` : 'All matching candidates' }], title: 'Offers and candidates', preparedBy: `${viewer.name} (${viewer.employeeCode})`, coverage: 'Candidates matching the supplied report filters, within the active role data scope.' })
   return new File([new Uint8Array(bytes)], `offers-and-candidates-${today().toISOString().slice(0, 10)}.xlsx`, {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   })

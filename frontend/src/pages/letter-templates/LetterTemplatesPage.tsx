@@ -33,7 +33,7 @@ export function LetterTemplatesPage() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="mt-1 text-3xl font-light tracking-tight sm:text-4xl">Letter templates</h1>
+        <h1 className="page-title mt-1">Letter templates</h1>
         <p className="mt-1 max-w-2xl text-sm text-muted-foreground max-sm:hidden">
           The wording of the letters to candidates and employees, filled in with the person's details on the company's letterhead. Changes
           apply to letters written from now on - letters already sent never change.
@@ -91,7 +91,7 @@ export function LetterTemplatesPage() {
                   </div>
                 )}
                 {ofKind.map((t) => { const canEdit = t.companyId === null ? access.coversGroup('LETTER_TEMPLATES') : access.coversWhole('LETTER_TEMPLATES', 'WRITE', { companyId: t.companyId }); return (
-                  <article key={t.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-2xl bg-card px-4 py-3 shadow-card">
+                  <article key={t.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 surface-card px-4 py-3 shadow-card">
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <h3 className="text-base font-medium">{t.name}</h3><Pill tone="neutral">{t.company?.code ?? 'Shared'}</Pill>

@@ -87,7 +87,7 @@ export function ProbationReportView() {
   }
 
   return (
-    <section className="min-w-0 space-y-3 rounded-3xl bg-card p-4 shadow-card sm:p-5">
+    <section className="min-w-0 space-y-3 surface-card p-4 shadow-card sm:p-5">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 className="text-lg font-medium tracking-tight">Probation &amp; confirmation</h2>

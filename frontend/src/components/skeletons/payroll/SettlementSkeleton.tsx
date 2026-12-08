@@ -9,7 +9,7 @@ const VALUE = ['w-24', 'w-20', 'w-28', 'w-24', 'w-10', 'w-20']
 export function SettlementSkeleton({ label = 'Loading' }: { label?: string }) {
   return (
     <div role="status" aria-label={label} className="space-y-3">
-      <section className="min-w-0 space-y-3 rounded-2xl bg-card p-3 shadow-card sm:p-4">
+      <section className="min-w-0 space-y-3 surface-card p-3 shadow-card sm:p-4">
         <div className="space-y-1">
           <h2 className="text-base font-medium">{SETTLEMENT_TITLE}</h2>
           <p className="flex h-5 items-center"><Skeleton className="h-3.5 w-48" /></p>
@@ -28,7 +28,7 @@ export function SettlementSkeleton({ label = 'Loading' }: { label?: string }) {
           <div className="flex h-5 items-center gap-3"><Skeleton className="h-3.5 w-16" /><Skeleton className="h-3.5 w-16" /><Skeleton className="h-3.5 w-16" /></div>
         </div>
       </section>
-      <section className="min-w-0 space-y-2 rounded-2xl bg-card p-3 shadow-card sm:p-4">
+      <section className="min-w-0 space-y-2 surface-card p-3 shadow-card sm:p-4">
         <h2 className="text-base font-medium">{SETTLEMENT_ITEMS_TITLE}</h2>
         <div className="overflow-x-auto">
           <Table aria-label={SETTLEMENT_ITEMS_TITLE} className="min-w-[640px] table-fixed text-[13px]">
@@ -49,7 +49,7 @@ export function SettlementSkeleton({ label = 'Loading' }: { label?: string }) {
           </Table>
         </div>
       </section>
-      <section className="min-w-0 space-y-2 rounded-2xl bg-card p-3 shadow-card sm:p-4">
+      <section className="min-w-0 space-y-2 surface-card p-3 shadow-card sm:p-4">
         <div className="flex min-h-8 items-center"><h2 className="text-base font-medium">{CLEARANCE_TITLE}</h2></div>
         <p className="flex h-5 items-center gap-1 text-sm">Notice not served: <Skeleton className="h-3.5 w-14" /></p>
         <p className="flex h-6 items-center gap-2"><Skeleton className="h-5 w-24 rounded-full" /><Skeleton className="h-3 w-72" /></p>

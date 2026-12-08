@@ -28,7 +28,7 @@ export function LoanTypes() {
   const [editing, setEditing] = useState<LoanType | 'new' | null>(null)
   const canEdit = !!setup.data?.canEdit
   return (
-    <section className="min-w-0 space-y-3 rounded-2xl bg-card p-3 shadow-card sm:p-4">
+    <section className="min-w-0 space-y-3 surface-card p-3 shadow-card sm:p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1"><h2 className="text-base font-medium">Loan types</h2><p className="max-w-3xl text-xs text-muted-foreground">{TYPES_NOTE}</p></div>
         {canEdit && <Button variant="secondary" className="min-h-9 rounded-full" onClick={() => setEditing('new')}><Plus aria-hidden />Add a loan type</Button>}

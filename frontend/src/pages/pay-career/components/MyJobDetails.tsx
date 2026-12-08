@@ -56,7 +56,7 @@ export function MyJobDetails({ e }: { e: EmployeeProfile }) {
       <div className="grid gap-x-6 gap-y-3 lg:grid-cols-[5fr_6fr_4fr]">
         {groups.map(([title, cells], i) => (
           <section key={title} className={cn('min-w-0', i > 0 && 'lg:border-l lg:border-dashed lg:pl-6')}>
-            <h4 className="mb-1 text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">{title}</h4>
+            <h4 className="mb-1 text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase">{title}</h4>
             <dl className={cn('grid grid-cols-2 gap-x-4 gap-y-1.5', title === 'People' && 'lg:grid-cols-1')}>
               {cells.map(([label, value, sub]) => (
                 <div key={label} className="min-w-0">

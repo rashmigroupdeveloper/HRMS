@@ -284,15 +284,15 @@ export function EmployeeProfile({ employeeCode, self }: { employeeCode: string; 
           </span>
           <div className="min-w-48 flex-1">
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-              <h1 className="text-2xl font-light tracking-tight sm:text-[28px] sm:leading-9">{fullName(e)}</h1>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-hero-foreground/10 px-2 py-0.5 text-[11px] font-medium">
+              <h1 className="page-title sm:leading-9">{fullName(e)}</h1>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-hero-foreground/10 px-2 py-0.5 text-xs font-medium">
                 <span aria-hidden className={cn('size-1.5 rounded-full', STATUS_DOT[e.status])} />
                 {STATUS_LABEL[e.status]}
               </span>
-              <span className="rounded-full border border-hero-foreground/15 px-2 py-0.5 text-[11px] font-medium text-hero-foreground/80 tabular-nums">{e.employeeCode}</span>
-              {self && <span className="rounded-full bg-gold/20 px-2 py-0.5 text-[11px] font-medium text-gold">My profile</span>}
+              <span className="rounded-full border border-hero-foreground/15 px-2 py-0.5 text-xs font-medium text-hero-foreground/80 tabular-nums">{e.employeeCode}</span>
+              {self && <span className="rounded-full bg-gold/20 px-2 py-0.5 text-xs font-medium text-gold">My profile</span>}
               {!self && !e.legalView && (
-                <span className="rounded-full bg-hero-foreground/15 px-2 py-0.5 text-[11px] font-medium text-hero-foreground/85">Read-only MIS · legal {e.company.code}</span>
+                <span className="rounded-full bg-hero-foreground/15 px-2 py-0.5 text-xs font-medium text-hero-foreground/85">Read-only MIS · legal {e.company.code}</span>
               )}
             </div>
             <p className="mt-0.5 text-sm text-hero-foreground/70">
@@ -353,7 +353,7 @@ export function EmployeeProfile({ employeeCode, self }: { employeeCode: string; 
             </PillTabsTrigger>
           ))}
         </PillTabsList>
-        <nav aria-label="Profile sections" className="sticky top-4 col-start-1 row-start-1 space-y-2 rounded-3xl bg-card p-2 shadow-card max-xl:hidden">
+        <nav aria-label="Profile sections" className="sticky top-4 col-start-1 row-start-1 space-y-2 surface-card p-2 shadow-card max-xl:hidden">
           {TAB_GROUPS.map((group) => {
             const items = tabs.filter((t) => t.group === group)
             return (
@@ -922,7 +922,7 @@ function BankCard({ b }: { b: EmployeeProfile['bankAccounts'][number] }) {
           <p className="truncate text-sm font-medium">{b.bankName}</p>
           {b.branch && <p className="truncate text-xs text-hero-foreground/60">{b.branch}</p>}
         </div>
-        {b.isSalaryAccount && <span className="shrink-0 rounded-full bg-gold px-2 py-0.5 text-[11px] font-semibold text-gold-foreground">Salary account</span>}
+        {b.isSalaryAccount && <span className="shrink-0 rounded-full bg-gold px-2 py-0.5 text-xs font-semibold text-gold-foreground">Salary account</span>}
       </div>
       <p className="relative mt-4 font-mono text-lg tracking-[0.18em] tabular-nums">•••• •••• {b.accountNumberLast4}</p>
       <div className="relative mt-2 flex flex-wrap items-end justify-between gap-x-4 gap-y-1 text-xs text-hero-foreground/70">
@@ -942,7 +942,7 @@ function Nominees({ nominees }: { nominees: EmployeeProfile['nominees'] }) {
     <div className="space-y-3">
       {schemes.map((scheme) => (
         <div key={scheme}>
-          <p className="mb-0.5 text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">{NOMINATION_SCHEME[scheme]}</p>
+          <p className="mb-0.5 text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase">{NOMINATION_SCHEME[scheme]}</p>
           <ItemList>
             {nominees
               .filter((n) => n.scheme === scheme)

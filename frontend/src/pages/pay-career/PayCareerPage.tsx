@@ -53,7 +53,7 @@ export function PayCareerPage() {
 
   return (
     <div className="space-y-3">
-      <h1 className="text-2xl font-light tracking-tight">Pay &amp; career</h1>
+      <h1 className="page-title">Pay &amp; career</h1>
       <div className="grid items-start gap-3 lg:grid-cols-[11.5rem_minmax(0,1fr)]">
         <nav aria-label="Pay & career" className="flex gap-1 overflow-x-auto [scrollbar-width:none] lg:sticky lg:top-4 lg:flex-col lg:gap-0.5 lg:rounded-2xl lg:bg-card lg:p-1.5 lg:shadow-card">
           {sections.map((s) => (

@@ -7,7 +7,7 @@ export function MyLoansSkeleton({ cards = 2, label = 'Loading' }: { cards?: numb
   return (
     <div role="status" aria-label={label} className="grid gap-3 lg:grid-cols-2">
       {Array.from({ length: cards }, (_, i) => (
-        <section key={i} className="space-y-3 rounded-2xl bg-card p-4 shadow-card">
+        <section key={i} className="space-y-3 surface-card p-4 shadow-card">
           <div className="flex items-center justify-between gap-2"><Skeleton className="h-5 w-40" /><Skeleton className="h-6 w-28 rounded-full" /></div>
           <p className="flex h-4 items-center"><Skeleton className="h-3 w-56" /></p>
           <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-4">

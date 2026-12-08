@@ -94,7 +94,7 @@ export function EmployeeProfileSkeleton({
               </div>
               <Skeleton className={cn('h-5 w-16 rounded-full', DARK)} />
               <Skeleton className={cn('h-5 w-24 rounded-full', DARK)} />
-              {self && <span className="rounded-full bg-gold/20 px-2 py-0.5 text-[11px] font-medium text-gold">My profile</span>}
+              {self && <span className="rounded-full bg-gold/20 px-2 py-0.5 text-xs font-medium text-gold">My profile</span>}
             </div>
             <div className="mt-0.5 flex h-5 items-center">
               <Skeleton className={cn('h-3.5 w-52 max-w-full rounded-full', DARK)} />
@@ -124,7 +124,7 @@ export function EmployeeProfileSkeleton({
             </PillTabsTrigger>
           ))}
         </PillTabsList>
-        <nav aria-label="Profile sections" className="sticky top-4 col-start-1 row-start-1 space-y-2 rounded-3xl bg-card p-2 shadow-card max-xl:hidden">
+        <nav aria-label="Profile sections" className="sticky top-4 col-start-1 row-start-1 space-y-2 surface-card p-2 shadow-card max-xl:hidden">
           {groups.map((group) => {
             const items = tabs.filter((t) => t.group === group)
             return (
@@ -416,7 +416,7 @@ function OtherTab({ tab, hr, manageDocuments, uploadDocuments }: { tab: string; 
     )
   if (tab === 'letters')
     return (
-      <section className="space-y-3 rounded-3xl bg-card p-4 shadow-card sm:p-5">
+      <section className="space-y-3 surface-card p-4 shadow-card sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <CardTitle icon={FileText}>Letters</CardTitle>
@@ -433,7 +433,7 @@ function OtherTab({ tab, hr, manageDocuments, uploadDocuments }: { tab: string; 
     )
   if (tab === 'history')
     return (
-      <section className="rounded-3xl bg-card p-4 shadow-card sm:p-5">
+      <section className="surface-card p-4 shadow-card sm:p-5">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <CardTitle icon={History}>Change history</CardTitle>
           <span className="text-xs font-medium text-muted-foreground">Open in Change history</span>
@@ -500,7 +500,7 @@ const SALARY_TILES = ['Fixed CTC / year', 'Performance pay / year', 'Total CTC /
 function SalaryTab() {
   return (
     <div className="space-y-4">
-      <section className="grid grid-cols-2 gap-2 rounded-3xl bg-card p-3 shadow-card lg:grid-cols-4">
+      <section className="grid grid-cols-2 gap-2 surface-card p-3 shadow-card lg:grid-cols-4">
         {SALARY_TILES.map((tile, i) => (
           <div key={tile} className={cn('rounded-2xl px-3.5 py-3', i === 2 ? 'bg-gold/25' : 'bg-surface-2/70')}>
             <p className="text-xs text-muted-foreground">{tile}</p>
@@ -521,7 +521,7 @@ function SalaryTab() {
           </thead>
           <tbody>
             <tr>
-              <td colSpan={3} className="pt-3 pb-1 text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+              <td colSpan={3} className="pt-3 pb-1 text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase">
                 Earnings
               </td>
             </tr>

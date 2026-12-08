@@ -73,7 +73,7 @@ export function IncomeTaxPage() {
       </Link>
       <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
         <header className="min-w-0 space-y-1">
-          <h1 className="text-2xl font-light tracking-tight">{TAX_PAGE_TITLE}</h1>
+          <h1 className="page-title">{TAX_PAGE_TITLE}</h1>
           <p className="max-w-3xl text-sm text-muted-foreground">{TAX_PAGE_NOTE}</p>
         </header>
         {/* always in its place (the page does not jump when the companies arrive): usable once the company is known and
@@ -85,7 +85,7 @@ export function IncomeTaxPage() {
           {sheet.error && <p role="alert" className="max-w-xs text-xs text-negative-ink">{sheet.error}</p>}
         </div>
       </div>
-      <section className="min-w-0 space-y-3 rounded-2xl bg-card p-3 shadow-card sm:p-4">
+      <section className="min-w-0 space-y-3 surface-card p-3 shadow-card sm:p-4">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,14rem)_8rem_10rem_11rem_minmax(0,1fr)]">
           <div className="space-y-1">
             <Label htmlFor="tax-company">Company</Label>

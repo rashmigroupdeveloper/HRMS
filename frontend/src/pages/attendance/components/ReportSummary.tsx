@@ -57,7 +57,7 @@ export function ReportSummary({
         {/* Left Dark Surface */}
         <div className="crextio-dark-surface min-w-0 flex flex-col justify-between gap-4 p-5 lg:col-span-4">
           <div className="flex items-center justify-between gap-2">
-            <span className="rounded-full bg-hero-foreground/10 px-2.5 py-1 text-[11px] font-medium text-hero-foreground">
+            <span className="rounded-full bg-hero-foreground/10 px-2.5 py-1 text-xs font-medium text-hero-foreground">
               Stored day register
             </span>
             {loading ? (
@@ -176,7 +176,7 @@ export function ReportSummary({
                     ))
                   )}
                 </div>
-                <ul className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+                <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                   {distribution.map((d) => (
                     <li key={d.label} className="inline-flex items-center gap-1.5">
                       <span className={cn('size-2 rounded-full', d.cls)} aria-hidden />

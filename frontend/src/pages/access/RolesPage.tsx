@@ -101,7 +101,7 @@ export function RolesPage() {
     <div className="access-workspace space-y-4">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-3xl font-light tracking-tight sm:text-[2rem]">Roles &amp; access</h1>
+          <h1 className="page-title">Roles &amp; access</h1>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">Define permissions, assign roles and manage sign-ins.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -146,7 +146,7 @@ export function RolesPage() {
         </TabsContent>
 
         <TabsContent value="people" className="access-tab-panel mt-4">
-          <section className="space-y-3 rounded-3xl bg-card p-4 shadow-card sm:p-5">
+          <section className="space-y-3 surface-card p-4 shadow-card sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-lg font-light tracking-tight">Employees with a login</h2>
@@ -251,7 +251,7 @@ export function RolesPage() {
         </TabsContent>
 
         <TabsContent value="sessions" className="access-tab-panel mt-4">
-          <section className="space-y-3 rounded-3xl bg-card p-4 shadow-card sm:p-5">
+          <section className="space-y-3 surface-card p-4 shadow-card sm:p-5">
             <div>
               <h2 className="text-lg font-light tracking-tight">Signed in now</h2>
               <p className="text-xs text-muted-foreground">Everyone with a session that has not ended - a session ends at log out, when its time is up (Security rules), or here.</p>

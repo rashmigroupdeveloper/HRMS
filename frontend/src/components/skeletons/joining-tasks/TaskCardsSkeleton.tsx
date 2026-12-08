@@ -25,7 +25,7 @@ export function TaskCardsSkeleton({
   return (
     <div role="status" aria-label={label} className="space-y-3">
       {Array.from({ length: groups }, (_, g) => (
-        <section key={g} className="overflow-hidden rounded-2xl bg-card shadow-card">
+        <section key={g} className="overflow-hidden surface-card shadow-card">
           <header className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-4 py-2.5">
             <Skeleton className="size-9 shrink-0 rounded-full bg-gold-soft" />
             <div className="min-w-0 flex-1">

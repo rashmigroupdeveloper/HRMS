@@ -9,7 +9,7 @@ type Group = { title: string; rules: { label: string; unit: string; hint: string
 // bars. `canChange`: the Standard rules / Save rules buttons, disabled until the rules arrive.
 export function SecurityRulesSkeleton({ groups, canChange = false, label = 'Loading' }: { groups: Group[]; canChange?: boolean; label?: string }) {
   return (
-    <section role="status" aria-label={label} className="space-y-5 rounded-3xl bg-card p-5 shadow-card sm:p-6">
+    <section role="status" aria-label={label} className="space-y-5 surface-card p-5 shadow-card sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="flex items-center gap-2 text-lg font-light tracking-tight">

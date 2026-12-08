@@ -67,7 +67,7 @@ export function PayrollRunPage() {
   const notWorkedOut = r ? (r.peopleHeld ?? 0) + (r.peopleToWorkOutAgain ?? 0) : 0
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3">
       <Link to="/manage/payroll" className="inline-flex min-h-9 items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
         <ArrowLeft className="size-4" aria-hidden />Payroll runs
       </Link>
@@ -75,10 +75,10 @@ export function PayrollRunPage() {
       <FormError error={run.error} />
       {valid && run.isPending && <PayrollRunHeaderSkeleton actions={ready && can('PAYROLL', 'WRITE')} />}
       {r && (
-        <header className="space-y-5">
+        <header className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h1 className="text-[28px] font-light tracking-[-0.03em] sm:text-[40px]">{r.settlement ? `${SETTLEMENT_TITLE} · ${r.settlement.employee?.name ?? '—'}` : `${monthLabel(r.payMonth)} · ${r.company.code}`}</h1>
+              <h1 className="page-title">{r.settlement ? `${SETTLEMENT_TITLE} · ${r.settlement.employee?.name ?? '—'}` : `${monthLabel(r.payMonth)} · ${r.company.code}`}</h1>
               <Pill tone={r.status === 'FINALISED' ? 'positive' : r.status === 'IN_APPROVAL' ? 'gold' : 'neutral'}>{RUN_STATUS[r.status]}</Pill>
             </div>
             <div className="flex flex-wrap items-start gap-2">
@@ -184,7 +184,7 @@ export function PayrollRunPage() {
       <FormError error={compute.error} />
       {valid && !run.error && (
         <Tabs value={tab} onValueChange={(value) => setParams((old) => { const next = new URLSearchParams(old); next.set('tab', String(value)); return next }, { replace: true })}>
-          <TabsList aria-label="Payroll run sections" className="grid h-auto group-data-horizontal/tabs:h-auto w-full grid-cols-3 gap-1 rounded-2xl bg-card p-1 shadow-card sm:flex sm:justify-start sm:rounded-full">
+          <TabsList aria-label="Payroll run sections" className="grid h-auto group-data-horizontal/tabs:h-auto w-full grid-cols-3 gap-1 surface-card p-1 shadow-card sm:flex sm:justify-start sm:rounded-full">
             {(r ? tabs : tab === 'settlement' ? SETTLEMENT_RUN_TABS : RUN_TABS).map((t) => <TabsTrigger key={t.value} value={t.value} ref={t.value === 'checks' ? checksTab : undefined} className="min-h-11 scroll-mt-24 flex-none rounded-full px-3 py-2 data-active:bg-hero data-active:text-hero-foreground sm:min-h-9 sm:px-4">{t.label}</TabsTrigger>)}
           </TabsList>
           <TabsContent value="settlement" className="mt-3"><RunSettlement runId={id} /></TabsContent>

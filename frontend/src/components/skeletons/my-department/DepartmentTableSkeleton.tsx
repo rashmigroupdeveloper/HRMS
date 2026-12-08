@@ -10,7 +10,7 @@ const VALUE = ['w-24', 'w-20', 'w-28', 'w-16']
 // designation, the department over the company · plant, the joining day, the manager and the e-mail go
 export function DepartmentTableSkeleton({ headings, search, rows = 8, label = 'Loading', className }: { headings: string[]; search: React.ReactNode; rows?: number; label?: string; className?: string }) {
   return (
-    <section role="status" aria-label={label} className={cn('space-y-3 rounded-3xl bg-card p-4 shadow-card sm:p-5', className)}>
+    <section role="status" aria-label={label} className={cn('space-y-3 surface-card p-4 shadow-card sm:p-5', className)}>
       <div className="flex flex-wrap items-center gap-2">
         <Skeleton className="h-7 w-64 max-w-full rounded-full" />
         {search}

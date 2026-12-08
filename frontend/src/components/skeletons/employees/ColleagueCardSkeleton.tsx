@@ -15,7 +15,7 @@ const ROWS: [typeof Mail, string, string][] = [
 // real labels, icons and the Org chart button (disabled); the name, designation, code and values are bars
 export function ColleagueCardSkeleton({ chart = true, label = 'Loading', className }: { chart?: boolean; label?: string; className?: string }) {
   return (
-    <article role="status" aria-label={label} className={cn('rounded-2xl bg-card p-4 shadow-card', className)}>
+    <article role="status" aria-label={label} className={cn('surface-card p-4 shadow-card', className)}>
       <header className="flex items-center gap-3">
         <Skeleton className="size-14 shrink-0 rounded-2xl" />
         <div className="min-w-0 flex-1">

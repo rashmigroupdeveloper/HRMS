@@ -120,23 +120,23 @@ export function CandidatePageSkeleton({
       {tab === 'joining' ? (
         <JoiningFormSkeleton medical={medical} />
       ) : tab === 'documents' ? (
-        <section className="space-y-3 rounded-3xl bg-card p-5 shadow-card">
+        <section className="space-y-3 surface-card p-5 shadow-card">
           <Title title="Documents" detail />
           <DocumentsTableSkeleton />
         </section>
       ) : tab === 'medical' ? (
         <div className="space-y-4">
-          <section className="space-y-4 rounded-3xl bg-card p-5 shadow-card">
+          <section className="space-y-4 surface-card p-5 shadow-card">
             <Title title="Pre-employment medical" detail />
             <Skeleton className="h-12 rounded-2xl" />
           </section>
-          <section className="space-y-4 rounded-3xl bg-card p-5 shadow-card">
+          <section className="space-y-4 surface-card p-5 shadow-card">
             <Title title="Joining confirmation" detail />
             <Skeleton className="h-6 w-36 rounded-full" />
           </section>
         </div>
       ) : tab === 'bgv' ? (
-        <section className="space-y-3 rounded-3xl bg-card p-5 shadow-card">
+        <section className="space-y-3 surface-card p-5 shadow-card">
           <Title title="Background checks" />
           <BackgroundChecksTableSkeleton />
         </section>

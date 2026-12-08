@@ -57,7 +57,7 @@ export function LeavePage() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-sm text-muted-foreground">Time off</p>
-          <h1 className="mt-1 text-3xl font-light tracking-tight sm:text-4xl">My leave</h1>
+          <h1 className="page-title mt-1">My leave</h1>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground max-sm:hidden">Your leave balances, your applications and every credit and debit of the year.</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -69,14 +69,14 @@ export function LeavePage() {
         </div>
       </header>
 
-      <section className="space-y-3 rounded-3xl bg-card p-4 shadow-card sm:p-5">
+      <section className="space-y-3 surface-card p-4 shadow-card sm:p-5">
         <h2 className="text-lg font-light tracking-tight">Balances {b?.year ?? todayDay().getUTCFullYear()}</h2>
         <FormError error={balances.error} />
         {balances.isPending && <BalanceTilesSkeleton label="Loading your leave balances" />}
         {b && (b.balances.length ? <BalanceTiles balances={b.balances} year={b.year} onPick={(typeId) => setApplying({ typeId })} /> : <EmptyState title="No leave types apply to you yet" />)}
       </section>
 
-      <section className="space-y-2 rounded-3xl bg-card p-4 shadow-card sm:p-5">
+      <section className="space-y-2 surface-card p-4 shadow-card sm:p-5">
         <h2 className="text-lg font-light tracking-tight">My applications</h2>
         <FormError error={mine.error ?? cancel.error} />
         {mine.isPending && <LeaveRowsSkeleton label="Loading your applications" />}
@@ -104,7 +104,7 @@ export function LeavePage() {
       </section>
 
       {!!claims.data?.length && (
-        <section className="space-y-2 rounded-3xl bg-card p-4 shadow-card sm:p-5">
+        <section className="space-y-2 surface-card p-4 shadow-card sm:p-5">
           <h2 className="text-lg font-light tracking-tight">Comp-off claims</h2>
           <FormError error={withdrawClaim.error} />
           <ul className="divide-y">
@@ -143,7 +143,7 @@ export function LeavePage() {
         </section>
       )}
 
-      <section className="space-y-2 rounded-3xl bg-card p-4 shadow-card sm:p-5">
+      <section className="space-y-2 surface-card p-4 shadow-card sm:p-5">
         <h2 className="text-lg font-light tracking-tight">Balance history</h2>
         {balances.isPending && <LeaveRowsSkeleton rows={4} label="Loading the balance history" />}
         {b &&

@@ -85,7 +85,7 @@ export function PayOverviewSkeleton({ label = 'Loading' }: { label?: string }) {
         <div className="grid gap-x-6 gap-y-3 lg:grid-cols-[5fr_6fr_4fr]">
           {GROUPS.map(([title, labels], g) => (
             <section key={title} className={cn('min-w-0', g > 0 && 'lg:border-l lg:border-dashed lg:pl-6')}>
-              <h4 className="mb-1 text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">{title}</h4>
+              <h4 className="mb-1 text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase">{title}</h4>
               <dl className={cn('grid grid-cols-2 gap-x-4 gap-y-1.5', title === 'People' && 'lg:grid-cols-1')}>
                 {labels.map((text, i) => (
                   <div key={text} className="min-w-0">
@@ -173,7 +173,7 @@ function BreakupGroup({ title, names }: { title: string; names: string[] }) {
   return (
     <>
       <tr>
-        <td colSpan={3} className="pt-3 pb-1 text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+        <td colSpan={3} className="pt-3 pb-1 text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase">
           {title}
         </td>
       </tr>

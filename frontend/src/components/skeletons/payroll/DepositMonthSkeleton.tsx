@@ -15,7 +15,7 @@ export function DepositMonthSkeleton({ month, people, canRecord, pieces, label =
     <div role="status" aria-label={label} className="space-y-4">
       <header className="space-y-1">
         <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
-          <h1 className="flex items-center gap-2 text-2xl font-light tracking-tight"><Skeleton className="h-6 w-14" /><span>· {month}</span></h1>
+          <h1 className="page-title flex items-center gap-2"><Skeleton className="h-6 w-14" /><span>· {month}</span></h1>
         </div>
         <p className="flex h-5 items-center"><Skeleton className="h-3.5 w-56" /></p>
       </header>
@@ -25,7 +25,7 @@ export function DepositMonthSkeleton({ month, people, canRecord, pieces, label =
       </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
         {MONTH_TILE_LABELS.map((title, i) => (
-          <div key={title} className={`min-w-0 rounded-2xl bg-card px-3 py-2 shadow-card ${i === 0 ? 'col-span-2 sm:col-span-1' : ''}`}>
+          <div key={title} className={`min-w-0 surface-card px-3 py-2 shadow-card ${i === 0 ? 'col-span-2 sm:col-span-1' : ''}`}>
             <p className="text-xs text-muted-foreground">{title}</p>
             <p className="flex h-7 items-center"><Skeleton className="h-5 w-24" /></p>
             <p className="flex h-4 items-center"><Skeleton className="h-3 w-16" /></p>
@@ -45,7 +45,7 @@ export function DepositMonthSkeleton({ month, people, canRecord, pieces, label =
           </div>
         ))}
       </div>
-      <section className="space-y-2 rounded-2xl bg-card p-3 shadow-card sm:p-4">
+      <section className="space-y-2 surface-card p-3 shadow-card sm:p-4">
         <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-medium">Returns and challans</h2>
           {canRecord && <Skeleton className="h-9 w-[215px] rounded-full" />}
@@ -71,7 +71,7 @@ export function DepositMonthSkeleton({ month, people, canRecord, pieces, label =
         </div>
       </section>
       {people && (
-        <section className="space-y-2 rounded-2xl bg-card p-3 shadow-card sm:p-4">
+        <section className="space-y-2 surface-card p-3 shadow-card sm:p-4">
           <div className="flex min-h-9 items-center justify-between gap-2"><h2 className="text-base font-medium">People</h2></div>
           {/* the filters' labels are real, the controls wait for the counts */}
           <div className="flex flex-wrap items-end gap-2">

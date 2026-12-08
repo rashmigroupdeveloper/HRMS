@@ -20,7 +20,7 @@ export function RunArrears({ runId }: { runId: number }) {
   const data = query.data
   return (
     <div className="space-y-3">
-      <section className="min-w-0 space-y-2 rounded-2xl bg-card p-3 shadow-card sm:p-4">
+      <section className="min-w-0 space-y-2 surface-card p-3 shadow-card sm:p-4">
         <div className="space-y-1">
           <h2 className="text-base font-medium">{ARREARS_TITLE}</h2>
           {/* (the look-back comes with the data; the default 6 until it arrives) */}
@@ -66,7 +66,7 @@ export function RunArrears({ runId }: { runId: number }) {
         {data && !data.seesAmounts && <p className="text-xs text-muted-foreground">The amounts need Salary View over the whole company as well.</p>}
       </section>
       {data && data.notes.length > 0 && (
-        <section className="min-w-0 space-y-2 rounded-2xl bg-card p-3 shadow-card sm:p-4">
+        <section className="min-w-0 space-y-2 surface-card p-3 shadow-card sm:p-4">
           <h2 className="text-base font-medium">{NOTES_TITLE}</h2>
           <ul className="divide-y">
             {data.notes.map((n, i) => (

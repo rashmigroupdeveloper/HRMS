@@ -63,7 +63,7 @@ export function RunVariance({ runId, computed }: { runId: number; computed: bool
 
   if (!computed) {
     return (
-      <section className="rounded-2xl bg-card p-4 shadow-card sm:p-5">
+      <section className="surface-card p-4 shadow-card sm:p-5">
         <EmptyState
           className="py-6"
           title="Work out the pay first"
@@ -76,7 +76,7 @@ export function RunVariance({ runId, computed }: { runId: number; computed: bool
   const s = data?.summary
 
   return (
-    <section className="min-w-0 space-y-3 rounded-2xl bg-card p-3 shadow-card sm:p-4">
+    <section className="min-w-0 space-y-3 surface-card p-3 shadow-card sm:p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 className="text-base font-medium">{VARIANCE_TITLE}</h2>

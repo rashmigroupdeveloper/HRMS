@@ -41,7 +41,7 @@ export function TeamLeaveList({ scope }: { scope: Scope }) {
     placeholderData: keepPreviousData,
   })
   return (
-    <section className="space-y-3 rounded-3xl bg-card p-4 shadow-card sm:p-5">
+    <section className="space-y-3 surface-card p-4 shadow-card sm:p-5">
       <div className="flex flex-wrap items-end gap-3">
         <ExportButton className="order-last ml-auto" disabled={!valid || !list.data?.length || list.isFetching} load={() => client.leave.applications.export(filter)} />
         <div className="space-y-1">

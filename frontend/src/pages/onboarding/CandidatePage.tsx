@@ -221,7 +221,7 @@ function CandidatePanel({ id }: { id: number }) {
   const showActions = closeButtons.length > 0 && canChange
 
   const progress = stageProgress(c, checklist.data?.items ?? [], checks.data ?? [])
-  const journey = progressOf(c)
+  const journey = progressOf({ ...c, hiringApproval: approval.data?.row ?? null })
   const closed = CLOSED_STATUSES.includes(c.status)
   const letterLocked = (c.status === 'DRAFT' || c.status === 'LOI_ACCEPTED') && (!approval.data?.ready || approval.isError)
 
@@ -236,7 +236,7 @@ function CandidatePanel({ id }: { id: number }) {
           </span>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="truncate text-2xl font-light tracking-tight">{fullName(c)}</h1>
+              <h1 className="page-title truncate">{fullName(c)}</h1>
               <Pill tone={STATUS_TONE[c.status]} className="bg-hero-foreground/10 text-hero-foreground">
                 {statusLabel(c)}
               </Pill>

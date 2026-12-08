@@ -39,8 +39,7 @@ export function TeamAttendancePage() {
     <div className="crextio-page space-y-4">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-xs font-medium text-muted-foreground">Time &amp; shifts</p>
-          <h1 className="mt-0.5 text-2xl font-medium tracking-tight sm:text-3xl">Team attendance</h1>
+          <h1 className="page-title">Team attendance</h1>
           <p className="mt-0.5 max-w-2xl text-sm text-muted-foreground max-sm:hidden">{subtitle}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

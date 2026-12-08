@@ -169,7 +169,7 @@ export function AppLayout() {
       )}
     <div inert={!!switchingRole} className="flex min-h-svh flex-col">
       <header className="app-header sticky top-0 z-30 bg-background/90 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3 sm:px-6 lg:py-4">
+        <div className="flex w-full items-center gap-3 px-4 py-3 sm:px-6 lg:px-8 lg:py-4">
           <Link to={home} aria-label="HRMS Home" className="flex shrink-0 items-center gap-2.5 rounded-full">
             <span aria-hidden className="relative grid size-9 place-items-center rounded-full bg-hero text-sm font-bold text-hero-foreground">
               H
@@ -189,7 +189,7 @@ export function AppLayout() {
                 {({ isActive }) => <>
                   {isActive && activeSurface}
                   {item.label}
-                  {!!item.count && <span className="rounded-full bg-gold px-1.5 text-[11px] font-semibold text-gold-foreground tabular-nums">{item.count}</span>}
+                  {!!item.count && <span className="rounded-full bg-gold px-1.5 text-xs font-semibold text-gold-foreground tabular-nums">{item.count}</span>}
                 </>}
               </NavLink>
             ))}
@@ -309,7 +309,7 @@ export function AppLayout() {
         </Sheet>
       )}
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 pt-4 pb-16 sm:px-6 lg:pt-6">
+      <main className="w-full min-w-0 flex-1 px-4 pt-4 pb-12 sm:px-6 lg:px-8 lg:pt-5">
         <Outlet />
       </main>
     </div>

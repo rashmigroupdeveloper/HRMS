@@ -28,12 +28,12 @@ export function AuthLayout({ eyebrow, title, children }: { eyebrow: string; titl
       </aside>
 
       <main className="flex items-center justify-center px-6 py-12">
-        <div className="w-full max-w-md rounded-3xl bg-card p-8 shadow-float sm:p-10">
+        <div className="w-full max-w-md surface-card p-8 shadow-float sm:p-10">
           <div className="mb-8 lg:hidden">
             <BrandMark />
           </div>
           <p className="text-xs font-medium text-muted-foreground">{eyebrow}</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">{title}</h1>
+          <h1 className="page-title mt-1">{title}</h1>
           {children}
         </div>
       </main>

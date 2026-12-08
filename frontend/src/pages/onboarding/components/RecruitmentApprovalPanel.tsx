@@ -64,11 +64,12 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, onR
   const [hod, setHod] = useState<Pick | null>(null)
   const cache = useQueryClient()
   const row = view?.row
-  const pending = row?.status === 'PENDING' && !view?.changed
+  const held = !!row?.heldReason
+  const pending = row?.status === 'PENDING' && !view?.changed && !held
   const needsNew = !row || !!row.heldReason || view?.changed || ['SENT_BACK','REJECTED','CANCELLED'].includes(row.status)
   const doneCount = view?.ready ? 4 : needsNew ? 0 : row?.stage ?? 0
   const combined = !!row && row.manager.id === row.hod.id
-  const heading = view?.ready ? 'Approved to send'
+  const heading = held ? 'Approval paused — route needs attention' : view?.ready ? 'Approved to send'
     : pending ? `Waiting for ${combined && doneCount === 0 ? 'Reporting Manager + HOD' : stages[doneCount] ?? 'approval'} approval`
     : error ? 'Approval status unavailable'
     : row ? row.status === 'SENT_BACK' ? 'Returned for changes' : row.status === 'REJECTED' ? 'Approval rejected' : 'Ready for a new review'
@@ -86,7 +87,7 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, onR
   const canSubmit = !!view?.canSubmit
   const changed = (row?.manager.id ?? null) !== (manager?.id ?? null) || (row?.hod.id ?? null) !== (hod?.id ?? null)
   if (loading) return <HiringApprovalSkeleton />
-  if (error) return <section id="hiring-approval" role="alert" className="rounded-3xl bg-card p-5 shadow-card"><h2 className="text-base font-semibold">Hiring approval couldn’t load</h2><FormError error={error} /><Button variant="secondary" className="mt-2 rounded-full" onClick={onRetry}>Try again</Button></section>
+  if (error) return <section id="hiring-approval" role="alert" className="surface-card p-5 shadow-card"><h2 className="text-base font-semibold">Hiring approval couldn’t load</h2><FormError error={error} /><Button variant="secondary" className="mt-2 rounded-full" onClick={onRetry}>Try again</Button></section>
   if (!row && !canSubmit) return null
   // What happens next follows the candidate's real status, so it never says "formal offer is next" after it was sent.
   const status = view?.candidateStatus

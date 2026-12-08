@@ -15,6 +15,23 @@ export const candidatePlace = (c: { company: { id: number }; plant: { id: number
   departmentId: c.department?.id ?? null,
 })
 export type CandidateRow = Awaited<ReturnType<typeof client.candidates.list>>[number]
+export const HIRING_STAGES = ['Reporting Manager', 'HOD', 'HR Head', 'CEO'] as const
+export function hiringState(c: Pick<CandidateRow, 'status' | 'hiringApproval'>): 'review' | 'attention' | 'ready' | null {
+  if (c.status !== 'DRAFT' && c.status !== 'LOI_ACCEPTED') return null
+  if (!c.hiringApproval || c.hiringApproval.heldReason) return 'attention'
+  if (c.hiringApproval.status === 'PENDING') return 'review'
+  return c.hiringApproval.status === 'APPROVED' ? 'ready' : 'attention'
+}
+export function hiringStatus(c: Pick<CandidateRow, 'status' | 'hiringApproval'>) {
+  const a = c.hiringApproval
+  if (a?.heldReason) return 'Approval paused'
+  if (!a) return 'Approval not submitted'
+  if (a.status === 'PENDING') return `Awaiting ${HIRING_STAGES[a.stage ?? 0] ?? 'approval'}`
+  if (a.status === 'APPROVED') return 'Approved to send'
+  if (a.status === 'SENT_BACK') return 'Returned for changes'
+  if (a.status === 'REJECTED') return 'Approval rejected'
+  return 'New review needed'
+}
 export type CandidateStatus = Candidate['status']
 export type JoiningForm = Awaited<ReturnType<typeof client.candidates.joiningForm.get>>
 export type CandidateDocument = Awaited<ReturnType<typeof client.candidates.documents.list>>[number]
@@ -54,13 +71,19 @@ export const PROGRESS_STEPS = ['Offer sent', 'Accepted', 'Joining form signed', 
 type ProgressOf = Pick<
   CandidateRow,
   'status' | 'offerNumber' | 'offerSentAt' | 'acceptedAt' | 'joiningFormSubmittedAt' | 'joiningFormReturnedAt' | 'joiningConfirmedAt' | 'closedAt' | 'employee'
->
+> & { hiringApproval?: CandidateRow['hiringApproval'] }
 export function progressOf(r: ProgressOf): { done: number; next: string } {
   if (r.status === 'JOINED') return { done: PROGRESS_STEPS.length, next: r.employee ? `Employee ${r.employee.employeeCode}` : 'Joined' }
   const reached = [!!r.offerSentAt, !!r.acceptedAt, !!r.joiningFormSubmittedAt, !!r.joiningConfirmedAt]
   const done = reached.indexOf(false) === -1 ? reached.length : reached.indexOf(false)
   if (CLOSED_STATUSES.includes(r.status)) return { done, next: `Closed ${r.closedAt ? formatDate(r.closedAt) : ''}`.trim() }
-  if (r.status === 'DRAFT') return { done, next: 'Next: send the offer' }
+  if ((r.status === 'DRAFT' || r.status === 'LOI_ACCEPTED') && 'hiringApproval' in r) {
+    const state = hiringState({ status: r.status, hiringApproval: r.hiringApproval ?? null })
+    return { done, next: state === 'ready' ? r.status === 'LOI_ACCEPTED' ? 'Next: send formal offer' : 'Next: send Letter of Intent'
+      : state === 'review' ? hiringStatus({ status: r.status, hiringApproval: r.hiringApproval ?? null })
+      : r.hiringApproval?.heldReason ? 'Next: repair approval route' : r.hiringApproval ? 'Next: review and resubmit' : 'Next: choose approvers' }
+  }
+  if (r.status === 'DRAFT') return { done, next: 'Next: complete hiring approval' }
   if (r.status === 'OFFERED') return { done, next: loiOut(r) ? 'Waiting for the LOI answer' : 'Waiting for the answer' }
   if (r.status === 'LOI_ACCEPTED') return { done, next: 'Next: send the full offer' }
   if (!r.joiningFormSubmittedAt) return { done, next: r.joiningFormReturnedAt ? 'Joining form sent back' : 'Next: joining form' }

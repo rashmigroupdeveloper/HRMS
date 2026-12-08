@@ -483,7 +483,7 @@ export function RequestChangeDrawer({ employee, returned, onClose }: { employee:
             .filter((g) => g.choices.length > 0)
             .map((g) => (
               <div key={g.title} className="space-y-1">
-                <p className="flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+                <p className="flex items-center gap-1.5 text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase">
                   {g.salary ? <Wallet aria-hidden className="size-3.5" /> : <BriefcaseBusiness aria-hidden className="size-3.5" />}
                   {g.title}
                   <span className="font-normal tracking-normal normal-case">- {g.note}</span>

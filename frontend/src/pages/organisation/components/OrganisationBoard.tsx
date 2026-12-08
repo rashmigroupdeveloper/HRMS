@@ -173,7 +173,7 @@ const LIGHT = { band: 'bg-card', muted: 'text-muted-foreground', track: 'bg-surf
 // page that already has a dark block above it.
 // Department boards group by department or by plant (the departments added up). Joined / left: the board's period
 // (this month), each count opening the joiners & leavers report (`movementHref`).
-export function OrganisationBoard({ board, companyHref, peopleHref, movementHref, onBack, onSelect, onExport, heading = 'h2', limit, moreHref, light = false }: {
+export function OrganisationBoard({ board, companyHref, peopleHref, movementHref, onBack, onSelect, onExport, heading = 'h2', limit, moreHref, light = false, compact = false }: {
   board: Board
   companyHref?: (companyId: number) => string
   peopleHref?: PeopleHref
@@ -185,6 +185,7 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
   limit?: number
   moreHref?: string
   light?: boolean
+  compact?: boolean
 }) {
   const [lens, setLens] = useState<Group>('employmentType')
   const [view, setView] = useState<BoardView>('overview')
@@ -220,7 +221,7 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
               <span className="truncate text-foreground">{board.company.code}</span>
             </nav>
           )}
-          <Title id="organisation-board-title" className={cn('leading-tight font-light tracking-tight', heading === 'h1' ? 'text-[26px] sm:text-[30px]' : 'text-xl')}>
+          <Title id="organisation-board-title" className={heading === 'h1' ? 'page-title' : 'text-xl font-medium tracking-tight'}>
             <span className="flex items-center gap-3">{board.company && <CompanyLogo companyId={board.company.id} code={board.company.code} className="h-12 w-16 bg-card" />}<span>{board.company?.name ?? BOARD_TITLE}</span></span>
           </Title>
           <p className="mt-1 text-sm text-muted-foreground">{caption}</p>
@@ -236,7 +237,7 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
       </header>
 
       {/* the summary: everyone covered, and each classification as one bar */}
-      <div className={cn('grid gap-5 rounded-3xl p-5 shadow-card sm:p-6 lg:grid-cols-[minmax(0,13rem)_minmax(0,1fr)] lg:gap-8', tone.band)}>
+      <div className={cn('grid gap-4 rounded-[24px] p-4 shadow-card lg:grid-cols-[minmax(0,13rem)_minmax(0,1fr)]', tone.band, light && 'surface-card')}>
         <div>
           <p className={cn('text-xs', tone.muted)}>{SUMMARY_LABEL}</p>
           <p className="mt-1 text-[44px] leading-none font-light tracking-tight tabular-nums">{count(totals.headcount)}</p>
@@ -253,7 +254,7 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
         {groups.map((group, index) => {
           const parts = partsOf(group, totals)
           return (
-            <div key={group.key} className={cn('min-w-0', !expanded && index > 0 && 'max-sm:hidden')}>
+            <div key={group.key} className={cn('min-w-0', !expanded && index > 0 && 'max-sm:hidden', compact && !expanded && index > 2 && 'hidden')}>
               <p className={cn('text-xs', tone.muted)}>{group.label}</p>
               {parts === null ? <p className={cn('mt-3 text-sm', tone.muted)}>{NOT_SHOWN}</p> : parts.length === 0 ? <p className={cn('mt-3 text-sm', tone.muted)}>Nobody yet</p> : (
                 <>
@@ -285,10 +286,10 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
           )
         })}
         </div>
-        <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)} className="min-h-9 justify-self-start rounded-full bg-current/10 px-3 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring sm:hidden">{expanded ? 'Show fewer classifications' : 'Show all classifications'}</button>
+        <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)} className={cn('min-h-9 justify-self-start rounded-full bg-current/10 px-3 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring', !compact && 'sm:hidden')}>{expanded ? 'Show fewer classifications' : 'Show all classifications'}</button>
       </div>
 
-      <div className="rounded-3xl bg-card shadow-card">
+      <div className="surface-card shadow-card">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 pt-4 pb-3 sm:px-6">
           <h3 className="text-base font-normal">
             {rowsLabel} <span className="text-muted-foreground tabular-nums">{count(sorted.length)}</span>

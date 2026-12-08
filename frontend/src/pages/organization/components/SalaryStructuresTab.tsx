@@ -77,16 +77,16 @@ export function SalaryStructuresTab({ canChange }: { canChange: boolean }) {
       {structures.isPending ? (
         <SalaryStructuresSkeleton canEdit={mayChange} label="Loading salary structures" />
       ) : rows.length === 0 ? (
-        <p className="rounded-2xl bg-card p-4 text-sm text-muted-foreground shadow-card">No salary structures yet - every offer's breakup is typed by hand.</p>
+        <p className="surface-card p-4 text-sm text-muted-foreground shadow-card">No salary structures yet - every offer's breakup is typed by hand.</p>
       ) : (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-2">
           {rows.map((s) => (
-            <article key={s.id} className={cn('rounded-2xl bg-card p-4 shadow-card', !s.isActive && 'opacity-60')}>
+            <article key={s.id} className={cn('surface-card p-4 shadow-card', !s.isActive && 'opacity-60')}>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <h3 className="flex items-center gap-2 font-medium">
                     {s.name}
-                    {!s.isActive && <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[11px] font-normal text-muted-foreground">Retired</span>}
+                    {!s.isActive && <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs font-normal text-muted-foreground">Retired</span>}
                   </h3>
                   <p className="text-xs text-muted-foreground">For: {forText(s)}</p>
                 </div>
@@ -102,7 +102,7 @@ export function SalaryStructuresTab({ canChange }: { canChange: boolean }) {
                     <tr key={l.salaryComponentId} className="border-t border-dashed border-border/80">
                       <td className="py-1 pr-3">
                         {l.salaryComponent.name}
-                        {l.salaryComponentId === s.basicComponentId && <span className="ml-1.5 text-[11px] text-muted-foreground">(Basic)</span>}
+                        {l.salaryComponentId === s.basicComponentId && <span className="ml-1.5 text-xs text-muted-foreground">(Basic)</span>}
                       </td>
                       <td className="py-1 text-right text-muted-foreground">{ruleText(l)}</td>
                     </tr>
@@ -288,7 +288,7 @@ function StructureDrawer({ structure, onDone }: { structure?: Structure; onDone:
               ))}
             </NativeSelect>
             <label className="space-y-0.5">
-            <span className="text-[11px] text-muted-foreground sm:hidden">Value</span>
+            <span className="text-xs text-muted-foreground sm:hidden">Value</span>
             <Input
               aria-label={l.method === 'FIXED' ? 'Amount a month' : 'Percentage'}
               inputMode="decimal"
@@ -300,7 +300,7 @@ function StructureDrawer({ structure, onDone }: { structure?: Structure; onDone:
             />
             </label>
             <label className="space-y-0.5">
-            <span className="text-[11px] text-muted-foreground sm:hidden">Min. base</span>
+            <span className="text-xs text-muted-foreground sm:hidden">Min. base</span>
             <Input
               aria-label="Minimum base"
               inputMode="numeric"
@@ -312,7 +312,7 @@ function StructureDrawer({ structure, onDone }: { structure?: Structure; onDone:
             />
             </label>
             <label className="space-y-0.5">
-            <span className="text-[11px] text-muted-foreground sm:hidden">If gross ≤</span>
+            <span className="text-xs text-muted-foreground sm:hidden">If gross ≤</span>
             <Input
               aria-label="Only if the gross is at most"
               inputMode="numeric"

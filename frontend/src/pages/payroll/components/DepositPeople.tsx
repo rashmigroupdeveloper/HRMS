@@ -55,7 +55,7 @@ export function DepositPeople({ line, payMonth }: { line: Pick<Line, 'company' |
   const toggle = (p: Person, on: boolean) => setPicked((old) => { const next = new Map(old); if (on) next.set(p.personId, p); else next.delete(p.personId); return next })
   const numberLabel = scheme === 'PF' ? 'UAN' : 'ESIC number'
   return (
-    <section className="space-y-2 rounded-2xl bg-card p-3 shadow-card sm:p-4">
+    <section className="space-y-2 surface-card p-3 shadow-card sm:p-4">
       <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-medium">People</h2>
         {line.noNumber > 0 && <p className="text-xs text-warning-ink">{line.noNumber} with no {numberLabel} yet, not marked left out - they cannot go in the return.</p>}

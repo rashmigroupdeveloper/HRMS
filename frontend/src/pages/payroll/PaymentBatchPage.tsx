@@ -48,7 +48,7 @@ export function PaymentBatchPage() {
           <header className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <h1 className="text-2xl font-light tracking-tight">Batch #{b.id} · {b.company.code}</h1>
+                <h1 className="page-title">Batch #{b.id} · {b.company.code}</h1>
                 <Pill tone={BATCH_STATUS[b.status][1]}>{BATCH_STATUS[b.status][0]}</Pill>
                 <Pill tone="neutral">{METHOD[b.method]}</Pill>
               </div>
@@ -77,7 +77,7 @@ export function PaymentBatchPage() {
             </dl>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
               {BATCH_TILE_LABELS.map((label, i) => (
-                <div key={label} className={`min-w-0 rounded-2xl bg-card px-3 py-2 shadow-card ${i === 0 ? 'col-span-2 sm:col-span-1' : ''}`}>
+                <div key={label} className={`min-w-0 surface-card px-3 py-2 shadow-card ${i === 0 ? 'col-span-2 sm:col-span-1' : ''}`}>
                   <p className="text-xs text-muted-foreground">{label}</p>
                   <p className={`truncate text-lg font-medium leading-7 tabular-nums ${i === 4 && b.totals.returnedCount > 0 ? 'text-negative-ink' : ''}`}>{tiles[i]}</p>
                 </div>
@@ -86,7 +86,7 @@ export function PaymentBatchPage() {
             {open && <p className="text-xs text-muted-foreground">{b.method === 'BANK' ? 'Download the payment list, pay it through the bank, then mark the batch sent.' : 'Hand over the cheques or cash, then mark the batch sent.'}</p>}
             {sent && <p className="text-xs text-muted-foreground">{b.method === 'CHEQUE' ? 'Mark each cheque paid with its number once it is cleared; a cheque that bounced is returned.' : 'Once the bank confirms, mark the batch paid with the day and the bank’s reference; anyone the bank sent back is returned with its reason.'}</p>}
           </header>
-          <section className="overflow-x-auto rounded-2xl bg-card p-3 shadow-card sm:p-4">
+          <section className="overflow-x-auto surface-card p-3 shadow-card sm:p-4">
             <Table aria-label="Payments" className="min-w-[760px] table-fixed text-[13px]">
               <TableHeader>
                 <TableRow>{BATCH_PAYMENT_COLUMNS.map((h, i) => <TableHead key={`${h}-${i}`} style={{ width: BATCH_PAYMENT_WIDTHS[i] }} className="h-8 px-2 text-xs">{h}</TableHead>)}</TableRow>

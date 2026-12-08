@@ -80,7 +80,7 @@ export function HomeAttendance({ overview, date, dark = false, direct = false, f
             {review?.slice(0, 2).map((r) => (
               <li key={r.employeeCode}>
                 <Link to={to(`/team-attendance?view=${view}`)} className={cn('flex min-h-10 items-center gap-2.5 rounded-xl py-1 outline-none focus-visible:ring-2', dark ? 'hover:bg-hero-foreground/5 focus-visible:ring-gold' : 'hover:bg-surface-2/60 focus-visible:ring-ring')}>
-                  <span className={cn('grid size-8 shrink-0 place-items-center rounded-full text-[11px] font-medium', dark ? 'bg-hero-foreground text-hero' : 'bg-surface-2')}>{initialsOf(r.name)}</span>
+                  <span className={cn('grid size-8 shrink-0 place-items-center rounded-full text-xs font-medium', dark ? 'bg-hero-foreground text-hero' : 'bg-surface-2')}>{initialsOf(r.name)}</span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{r.name}</span>
                     <span className={cn('block truncate text-xs', muted)}>{r.department ?? r.employeeCode}{r.inAt ? ` · in ${r.inAt}` : ''}</span>

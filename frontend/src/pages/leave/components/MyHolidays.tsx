@@ -24,7 +24,7 @@ export function MyHolidays({ balances, applications, onApply }: { balances: Bala
     applications?.find((a) => a.leaveType.id === typeId && a.fromDate <= date && a.toDate >= date && (a.status === 'PENDING' || a.status === 'APPROVED'))
   const left = (typeId: number) => balances?.find((b) => b.leaveType.id === typeId)?.available ?? 0
   return (
-    <section className="space-y-3 rounded-3xl bg-card p-4 shadow-card sm:p-5">
+    <section className="space-y-3 surface-card p-4 shadow-card sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 className="text-lg font-light tracking-tight">Holidays</h2>

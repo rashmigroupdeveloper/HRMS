@@ -30,7 +30,7 @@ export function LeaveRecounts() {
   const list = useQuery({ ...orpc.leave.applications.recounts.queryOptions({ input: { from: span.from!, to: span.to! } }), enabled: !!span.from && !!span.to })
   const recount = useMutation(orpc.leave.applications.recount.mutationOptions({ onSuccess: () => void queryClient.invalidateQueries({ queryKey: orpc.leave.key() }) }))
   return (
-    <section className="space-y-3 rounded-3xl bg-card p-4 shadow-card sm:p-5">
+    <section className="space-y-3 surface-card p-4 shadow-card sm:p-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <p className="max-w-2xl text-xs text-muted-foreground">
           Approved leave whose days the calendar now counts otherwise - a holiday added or removed on it, a weekly off changed. It keeps the days it was approved with until you put it right; the employee is e-mailed.

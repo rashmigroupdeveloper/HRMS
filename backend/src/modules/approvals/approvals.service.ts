@@ -584,7 +584,7 @@ export async function getRequest(viewer: CurrentUser, id: number) {
     kinds: request.kinds.map((kind) => ({ kind, label: chainsService.KIND_INFO[kind].label })),
     status: request.status,
     summary: request.summary,
-    candidate: request.candidate ? { id: request.candidate.id, name: fullName(request.candidate) } : null,
+    candidate: request.candidate ? { id: request.candidate.id, name: fullName(request.candidate), canView: featureAllows(viewer, request, 'canView') } : null,
     employee: request.employee ? { employeeCode: request.employee.employeeCode, name: fullName(request.employee) } : null,
     // a request about a whole company (a pay run - payroll stage 5)
     company: request.company ? { code: request.company.code, name: request.company.name } : null,
