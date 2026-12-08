@@ -1,3 +1,4 @@
+import { createApprovedCandidate } from './helpers/candidates.js'
 import { prisma, SYSTEM_ACTOR } from '#core/db/prisma'
 import { candidateDocumentsService, candidatesService } from '#modules/candidates'
 import { designationsService } from '#modules/organization'
@@ -28,7 +29,7 @@ describe('joining form release', () => {
   })
   // a sent offer (the letter itself is not needed here)
   const sentOffer = async (joiningFormOnAcceptance?: boolean) => {
-    const candidate = await candidatesService.createCandidate(offer(joiningFormOnAcceptance), admin)
+    const candidate = await createApprovedCandidate(offer(joiningFormOnAcceptance), admin)
     await candidatesService.recordOfferSent(candidate.id, `TEST/OFFER/${candidate.id}`, SYSTEM_ACTOR)
     return candidate.id
   }

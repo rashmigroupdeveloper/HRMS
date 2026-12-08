@@ -1,3 +1,4 @@
+import { createApprovedCandidate } from './helpers/candidates.js'
 import { createHash } from 'node:crypto'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { createdBy, prisma, SYSTEM_ACTOR } from '#core/db/prisma'
@@ -60,12 +61,12 @@ describe('hiring approval: draft to CEO sign-off', () => {
     loi = (await prisma.letterTemplate.create({ data: { kind:'LETTER_OF_INTENT',name:`LOI ${company.code}`,body:'{}',...createdBy(0) } })).id
     offer = (await prisma.letterTemplate.create({ data: { kind:'OFFER_LETTER',name:`Offer ${company.code}`,body:'{}',...createdBy(0) } })).id
   })
-  async function candidate() {
-    return candidatesService.createCandidate({
+  async function candidate(same = false) {
+    return createApprovedCandidate({
       firstName:'QA candidate',lastName:company.code,mobile:'9000000500',personalEmail:'candidate-loi@demo.example',companyId:company.id,plantId:plant.id,departmentId:department.id,designationId:designation.id,
       joiningType:'OVERSEAS',employmentType:'PERMANENT',workforceCategory:'WHITE_COLLAR',annualCtc:2_400_000,
       proposedJoiningDate:new Date('2099-01-15'),offerValidUntil:new Date('2099-01-10'),
-    },hr)
+    },hr,{managerId:same?hod.id:manager.id,hodId:hod.id})
   }
   async function submit(id: number, same: boolean, expected: number | null = null) {
     const view = await approvalView(id,hr)
@@ -75,7 +76,7 @@ describe('hiring approval: draft to CEO sign-off', () => {
     await expect(saveChain(hr,{kind:'HIRING',companyId:company.id,steps:[{approverType:'HOD'}]})).rejects.toThrow('Configure Hiring')
   })
   it('blocks both letter types, then requires CEO before LOI and reuses approval for unchanged full offer', async () => {
-    const c = await candidate()
+    const c = await candidate(true)
     expect((await approverOptions(c.id,'hod','',hr)).suggested?.id).toBe(hod.id)
     await expect(offerLettersService.sendOffer(c.id,loi,hr)).rejects.toThrow('CEO approval')
     await expect(offerLettersService.sendOffer(c.id,offer,hr)).rejects.toThrow('CEO approval')
@@ -127,13 +128,15 @@ describe('hiring approval: draft to CEO sign-off', () => {
     await expect(decideApproval(r.id,1,'RETURN',' ',userWith(hod,[]))).rejects.toThrow('Add a reason')
     await decideApproval(r.id,1,'RETURN','Confirm the hiring budget.',userWith(hod,[]))
     expect((await approvalView(c.id,hr)).row).toMatchObject({status:'SENT_BACK'})
-    r = await submit(c.id,true,r.id)
-    await decideApproval(r.id,0,'APPROVE',undefined,userWith(hod,[]))
+    r = await submit(c.id,false,r.id)
+    await decideApproval(r.id,0,'APPROVE',undefined,userWith(manager,[]))
+    await decideApproval(r.id,1,'APPROVE',undefined,userWith(hod,[]))
     await decideApproval(r.id,2,'APPROVE',undefined,hrHead)
     await decideApproval(r.id,3,'REJECT','Role level is not approved.',ceo)
     expect((await approvalView(c.id,hr)).row?.status).toBe('REJECTED')
-    r = await submit(c.id,true,r.id)
-    await decideApproval(r.id,0,'APPROVE',undefined,userWith(hod,[]))
+    r = await submit(c.id,false,r.id)
+    await decideApproval(r.id,0,'APPROVE',undefined,userWith(manager,[]))
+    await decideApproval(r.id,1,'APPROVE',undefined,userWith(hod,[]))
     await decideApproval(r.id,2,'APPROVE',undefined,hrHead)
     await decideApproval(r.id,3,'APPROVE',undefined,ceo)
     await candidatesService.updateCandidate({id:c.id,annualCtc:2_500_000},hr)
@@ -156,7 +159,7 @@ describe('hiring approval: draft to CEO sign-off', () => {
     await decideApproval(r.id, 0, 'APPROVE', undefined, userWith(manager, []))
   })
   it('bulk approves only selected stages and rolls back all decisions when one item is stale', async () => {
-    const a = await candidate(), b = await candidate()
+    const a = await candidate(true), b = await candidate(true)
     const one = await submit(a.id,true), two = await submit(b.id,true)
     const holder = userWith(hod,[])
     await expect(approveHiringBatch([{id:one.id,stage:0},{id:two.id,stage:3}],holder)).rejects.toThrow('step changed')
@@ -180,7 +183,7 @@ describe('hiring approval: draft to CEO sign-off', () => {
     expect((await approvalsService.listDecided(userWith(manager,[]))).some(x=>x.id===view.row!.requestId)).toBe(true)
   })
   it('requires the appointed HOD, masks compensation and rejects stale decisions on either API', async () => {
-    const c=await candidate(), r=await submit(c.id,true)
+    const c=await candidate(true), r=await submit(c.id,true)
     expect((await approverOptions(c.id,'hod','',hr)).people.map(p=>p.id)).toEqual([hod.id])
     const view=await approvalView(c.id,hr)
     const row=(await recruitmentInbox(userWith(hod,[]))).find(x=>x.id===r.id)!

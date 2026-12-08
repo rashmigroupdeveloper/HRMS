@@ -15,6 +15,7 @@ import { toPaise } from '#shared/utils/money'
 import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
 import * as candidatesRepository from './candidates.repository.js'
+import * as approvedPositionsService from './approved-positions/approved-positions.service.js'
 import type {
   closeCandidateInput,
   createCandidateInput,
@@ -351,7 +352,7 @@ export async function getCandidateDetails(id: number, viewer: CurrentUser) {
 }
 
 // A new offer, as a DRAFT.
-export async function createCandidate({ salaryLines = [], ...input }: z.infer<typeof createCandidateInput>, viewer: CurrentUser) {
+export async function createCandidate({ salaryLines = [], replacementEmployeeCode, ...input }: z.infer<typeof createCandidateInput>, viewer: CurrentUser) {
   const actorId = viewer.employeeId
   assertCanPlace(viewer, { companyId: input.companyId, plantId: input.plantId, departmentId: input.departmentId ?? null })
   await checkTerms(input, { checkLocation: true, accepted: false })
@@ -359,7 +360,9 @@ export async function createCandidate({ salaryLines = [], ...input }: z.infer<ty
   await checkSalaryLines(salaryLines, input.annualCtc)
   if (input.extraRequiredDocuments) input.extraRequiredDocuments = [...new Set(input.extraRequiredDocuments)]
   const created = await prisma.$transaction(async (tx) => {
-    const candidate = await candidatesRepository.create(input, actorId, tx)
+    await serializeAuditedDecision(tx)
+    const approved = await approvedPositionsService.validateCandidate(viewer, { ...input, replacementEmployeeCode }, tx)
+    const candidate = await candidatesRepository.create({ ...input, replacementEmployeeId: approved.replacementEmployeeId }, actorId, tx)
     if (salaryLines.length === 0) return candidate
     await candidatesRepository.replaceSalaryLines(candidate.id, salaryLines, actorId, tx)
     return getCandidate(candidate.id, tx)
@@ -369,7 +372,7 @@ export async function createCandidate({ salaryLines = [], ...input }: z.infer<ty
 
 // DRAFT: anything can change. OFFERED: changing any offer term moves it back to DRAFT (it must be sent again).
 // ACCEPTED: only the joining date and the person's details can change. Closed: nothing.
-export async function updateCandidate({ id, salaryLines, ...changes }: z.infer<typeof updateCandidateInput>, viewer: CurrentUser) {
+export async function updateCandidate({ id, salaryLines, replacementEmployeeCode, ...changes }: z.infer<typeof updateCandidateInput>, viewer: CurrentUser) {
   const actorId = viewer.employeeId
   const current = await getCandidateFor(viewer, id, 'WRITE')
   // a move (company / plant / department) needs Edit where the offer goes as well
@@ -387,6 +390,7 @@ export async function updateCandidate({ id, salaryLines, ...changes }: z.infer<t
       .filter(([, value]) => value !== undefined)
       .map(([field]) => field),
     ...(linesChanged ? ['salaryLines'] : []),
+    ...(replacementEmployeeCode !== undefined ? ['replacementEmployeeId'] : []),
   ]
   const changedTerms = changed.filter((field) => !PERSON_FIELDS.has(field))
 
@@ -456,6 +460,18 @@ export async function updateCandidate({ id, salaryLines, ...changes }: z.infer<t
     await serializeAuditedDecision(tx)
     const fresh = await getCandidateFor(viewer, id, 'WRITE', tx)
     if (fresh.updatedAt.getTime() !== current.updatedAt.getTime()) conflict('This candidate changed. Reload the draft before saving.')
+    if (changes.approvedPositionId && changes.approvedPositionId !== fresh.approvedPositionId && fresh.loiNumber) conflict('An issued letter reserves its approved position. Withdraw this candidate and create a new candidate for a different position.')
+    const vacancyTermsChanged = ['approvedPositionId', 'companyId', 'plantId', 'departmentId', 'designationId', 'gradeId', 'workLocationId', 'annualCtc', 'ctcCurrency', 'hiringReason'].some(k => k in changes) || replacementEmployeeCode !== undefined
+    const approved = vacancyTermsChanged && (changes.approvedPositionId || fresh.approvedPositionId) ? await approvedPositionsService.validateCandidate(viewer, {
+      approvedPositionId: changes.approvedPositionId ?? fresh.approvedPositionId,
+      companyId: changes.companyId ?? fresh.company.id, plantId: changes.plantId ?? fresh.plant.id,
+      departmentId: changes.departmentId === undefined ? fresh.department?.id : changes.departmentId,
+      designationId: changes.designationId ?? fresh.designation.id, gradeId: changes.gradeId === undefined ? fresh.grade?.id : changes.gradeId,
+      workLocationId: changes.workLocationId === undefined ? fresh.workLocation?.id : changes.workLocationId,
+      annualCtc: changes.annualCtc ?? fresh.annualCtc, ctcCurrency: changes.ctcCurrency ?? fresh.ctcCurrency,
+      hiringReason: changes.hiringReason ?? fresh.hiringReason,
+      replacementEmployeeCode: changes.hiringReason === 'NEW_POSITION' ? null : replacementEmployeeCode === undefined ? fresh.replacementEmployee?.employeeCode : replacementEmployeeCode,
+    }, tx) : null
     if (linesChanged) await candidatesRepository.replaceSalaryLines(id, salaryLines, actorId, tx)
     // only while the status is the one checked above (a withdrawal at the same moment wins - nothing is changed)
     const next = await changeIfStatus(
@@ -463,6 +479,7 @@ export async function updateCandidate({ id, salaryLines, ...changes }: z.infer<t
       current.status,
       {
         ...changes,
+        ...(approved && { replacementEmployeeId: approved.replacementEmployeeId }),
         ...(staleContractEnd && { contractEndDate: null }),
         // after an accepted Letter of Intent, back to LOI_ACCEPTED (the full offer is sent again)
         ...(backToDraft && { status: current.loiAcceptedAt ? 'LOI_ACCEPTED' : 'DRAFT', offerSentAt: null, offerSentById: null }),

@@ -1,3 +1,4 @@
+import { createApprovedCandidate } from './helpers/candidates.js'
 import { createHash, randomBytes } from 'node:crypto'
 import { createdBy, prisma, SYSTEM_ACTOR } from '#core/db/prisma'
 import { candidatesService, offerLettersService } from '#modules/candidates'
@@ -18,7 +19,7 @@ describe('one-time codes on the offer link', () => {
 
   // a sent offer with a known link token (the letter PDF itself is not needed here)
   async function sentOffer() {
-    const candidate = await candidatesService.createCandidate(
+    const candidate = await createApprovedCandidate(
       {
         firstName: 'Code',
         lastName: 'Test',
@@ -111,7 +112,7 @@ describe('wrong codes sent at the same moment', () => {
     const templateId = (
       await prisma.letterTemplate.create({ data: { kind: 'OFFER_LETTER', name: `Guess template ${Date.now()}`, body: '{}', ...createdBy(SYSTEM_ACTOR) }, select: { id: true } })
     ).id
-    const candidate = await candidatesService.createCandidate(
+    const candidate = await createApprovedCandidate(
       {
         firstName: 'Guess',
         mobile: '9876543210',
@@ -160,7 +161,7 @@ describe('only the newest link opens the joining form', () => {
     const templateId = (
       await prisma.letterTemplate.create({ data: { kind: 'OFFER_LETTER', name: `Link template ${Date.now()}`, body: '{}', ...createdBy(SYSTEM_ACTOR) }, select: { id: true } })
     ).id
-    const candidate = await candidatesService.createCandidate(
+    const candidate = await createApprovedCandidate(
       {
         firstName: 'Link',
         mobile: '9876543210',

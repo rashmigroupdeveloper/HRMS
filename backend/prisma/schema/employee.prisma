@@ -4,6 +4,9 @@
 // Rule: every field must have a real purpose (a form, a statutory need, or an HR process) - no "nice to have" columns.
 
 model Employee {
+  approvedPositionManagers ApprovedPosition[] @relation("ApprovedPositionManager")
+  approvedPositionHods ApprovedPosition[] @relation("ApprovedPositionHod")
+  replacementHiringCandidates Candidate[] @relation("HiringReplacement")
   assetAssignments AssetAssignment[]
   overtimeEntries OvertimeEntry[]
   leaveEncashments LeaveEncashment[]

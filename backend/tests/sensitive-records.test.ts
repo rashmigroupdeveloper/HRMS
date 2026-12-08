@@ -1,3 +1,4 @@
+import { createApprovedCandidate } from './helpers/candidates.js'
 import { prisma, SYSTEM_ACTOR } from '#core/db/prisma'
 import { candidateDocumentsService, candidatesService } from '#modules/candidates'
 import { employeesService } from '#modules/employees'
@@ -38,7 +39,7 @@ describe('sensitive parts of a record', () => {
   it("opens a candidate's ID copy only with IDs, bank & statutory too - an ordinary document with Onboarding View", async () => {
     const admin = userWith({ id: 0, employeeCode: 'SYSTEM' }, [], { isSuperAdmin: true })
     const designationId = (await designationsService.createDesignation({ name: `Sensitive test ${companyId}-${Date.now()}` }, SYSTEM_ACTOR)).id
-    const candidate = await candidatesService.createCandidate(
+    const candidate = await createApprovedCandidate(
       {
         firstName: 'Asha',
         mobile: '9876543210',

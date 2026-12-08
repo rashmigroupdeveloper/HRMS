@@ -1,4 +1,5 @@
 import { recruitmentApprovalsRouter } from './recruitment-approvals/recruitment-approvals.router.js'
+import { approvedPositionsRouter } from './approved-positions/approved-positions.router.js'
 import { accessProcedure } from '#core/rpc/procedures'
 import {
   candidateIdInput,
@@ -26,6 +27,7 @@ const viewProcedure = accessProcedure('ONBOARDING', 'READ')
 const changeProcedure = accessProcedure('ONBOARDING', 'WRITE')
 
 export const candidatesRouter = {
+  approvedPositions: approvedPositionsRouter,
   recruitment: recruitmentApprovalsRouter,
   list: viewProcedure.input(listCandidatesInput).handler(({ input, context }) => candidatesService.listCandidates(input, context.user)),
   // The offers and candidates (same filters as list) as an Excel file - the "Offers & candidates" report

@@ -1,3 +1,4 @@
+import { createApprovedCandidate } from './helpers/candidates.js'
 import { approvalTermsHash } from '../src/modules/candidates/recruitment-approvals/recruitment-approvals.service.js'
 import { createHash } from 'node:crypto'
 import { createdBy, prisma, SYSTEM_ACTOR } from '#core/db/prisma'
@@ -80,7 +81,7 @@ describe('candidates: jobs and changes at the same moment (2026-11-23 review)', 
   let designationId: number
 
   const newCandidate = (terms: { proposedJoiningDate?: Date; offerValidUntil?: Date } = {}) =>
-    candidatesService.createCandidate(
+    createApprovedCandidate(
       {
         firstName: 'Race',
         lastName: `Test ${Date.now()}`,
@@ -130,7 +131,7 @@ describe('candidates: jobs and changes at the same moment (2026-11-23 review)', 
   it('saves an offer whose CTC does not divide by 12 with its breakup to the paisa (2026-11-24)', async () => {
     const offer = { joiningType: 'REGULAR', employmentType: 'PERMANENT', workforceCategory: 'WHITE_COLLAR' } as const
     const { lines } = await salaryStructuresService.calculateBreakup({ annualCtc: 584_000, ...offer })
-    const created = await candidatesService.createCandidate(
+    const created = await createApprovedCandidate(
       {
         firstName: 'Paise',
         lastName: `Test ${Date.now()}`,

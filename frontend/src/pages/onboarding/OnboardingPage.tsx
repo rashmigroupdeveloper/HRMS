@@ -2,7 +2,7 @@ import { ExportButton } from '@/components/ExportButton'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowUpRight, CalendarClock, FileSignature, PhoneCall, Plus, Search, X } from 'lucide-react'
 import { useState } from 'react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { CandidatesTableSkeleton } from '@/components/skeletons/onboarding/CandidatesTableSkeleton'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -35,7 +35,9 @@ export function OnboardingPage() {
   const [filter, setFilter] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [approvalFilter, setApprovalFilter] = useState<'review' | 'attention' | 'ready' | null>(null)
-  const [creating, setCreating] = useState(false)
+  const [params, setParams] = useSearchParams()
+  const initialPositionId = Number(params.get('approvedPosition')) || undefined
+  const [creating, setCreating] = useState(!!initialPositionId)
   const navigate = useNavigate()
   const open = (id: number) => void navigate(`/manage/onboarding/${id}`)
   const canChange = useAccess().can('ONBOARDING', 'WRITE')
@@ -69,6 +71,7 @@ export function OnboardingPage() {
           <h1 className="page-title">Onboarding</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Button variant="secondary" nativeButton={false} render={<Link to="/manage/approved-positions" />}>Approved positions</Button>
           {/* The report follows the selected stage. */}
           <ExportButton
             load={() => client.candidates.export({ statuses: statuses ?? undefined, ids: shown.map(r => r.id) })}
@@ -271,7 +274,7 @@ export function OnboardingPage() {
         )}
       </section>
 
-      <OfferDialog open={creating} onOpenChange={setCreating} onCreated={open} />
+      <OfferDialog open={creating} onOpenChange={value=>{setCreating(value);if(!value&&initialPositionId)setParams({}, {replace:true})}} initialPositionId={initialPositionId} onCreated={open} />
     </div>
   )
 }

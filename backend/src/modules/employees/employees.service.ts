@@ -1146,6 +1146,23 @@ export async function ensureFirstJobRecord(employeeId: number, actorId: ActorId,
 
 // --- Salary history (2026-11-20) ---
 
+// Internal hiring-case reader (user, 2026-12-08). The caller supplies the recruiter's Onboarding scope; money is
+// consumed only for an encrypted hiring-review snapshot, or masked behind Salary View in a recruiter preview.
+export async function findHiringReplacement(employeeCode: string, scope: import('#core/auth/scope').DataScope, db?: DbClient) {
+  const employee = await employeesRepository.findHiringReplacement(employeeCode.trim(), scope, db)
+  if (!employee) return null
+  const asOf = employee.dateOfLeaving && employee.dateOfLeaving < today() ? employee.dateOfLeaving : today()
+  const salary = (await employeesRepository.listSalaries(employee.id, db)).find(s => s.effectiveFrom <= asOf)
+  return {
+    id: employee.id, employeeCode: employee.employeeCode, name: fullName(employee), company: employee.company,
+    department: employee.department.name, designation: employee.designation?.name ?? null, grade: employee.grade?.name ?? null,
+    status: employee.status, leavingDate: employee.dateOfLeaving, salaryAsOf: asOf,
+    placement: { companyId: employee.companyId, plantId: employee.plantId, departmentId: employee.departmentId },
+    salary: salary ? { asOf, effectiveFrom: salary.effectiveFrom, annualCtc: salary.annualCtc, performancePayAnnual: salary.performancePayAnnual,
+      currency: salary.currency, lines: salary.lines.map(l => ({ name: l.salaryComponent.name, monthlyAmount: l.monthlyAmount })) } : null,
+  }
+}
+
 // The employee's salaries, the latest first, each with what changed from the one before (%), why, and who approved it.
 // Own record, or Employee · Salary View (with Employees View) covering them.
 export async function salaryHistory(viewer: CurrentUser, employeeCode: string) {

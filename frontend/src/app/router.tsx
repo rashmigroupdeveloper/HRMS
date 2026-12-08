@@ -140,6 +140,7 @@ export const router = createBrowserRouter([
               {
                 element: <RequireAccess area="ONBOARDING" />,
                 children: [
+                  { path: 'approved-positions', lazy: async () => ({ Component: (await import('@/pages/onboarding/ApprovedPositionsPage')).ApprovedPositionsPage }) },
                   { path: 'onboarding', lazy: async () => ({ Component: (await import('@/pages/onboarding/OnboardingPage')).OnboardingPage }) },
                   { path: 'onboarding/:id', lazy: async () => ({ Component: (await import('@/pages/onboarding/CandidatePage')).CandidatePage }) },
                 ],

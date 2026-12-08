@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "createdAt": "2026-12-08T09:54:47.572Z",
+        "reason": "Agent: the user requested following the supplied Crextio-HR-Dashboard-DESIGN.md, which explicitly specifies Inter for display, body and labels; the user subsequently verified the implementation."
+      }
+    ]
+  }
+}

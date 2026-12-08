@@ -989,8 +989,32 @@ on the payslip. Do not replace that header with the working company or change th
 The existing payslip department layout remains unchanged; no additional OUMIS fields were introduced by this change.
 
 
-Hiring / LOI (completed 2026-12-04): use the shared approval engine with a candidate subject, never an independent decision store. RecruitmentApproval is revision/terms-hash/named-reviewer metadata linked to its ApprovalRequest. Approval rules configures mandatory Reporting Manager → appointed HOD → HR Head role → CEO role; final role IDs define authority, never role names. The manager/HOD use ESS, final role holders use their active role, the requester never signs, and the final role decisions remain independent. One manager/HOD signature can cover both duties and records both shared steps. No skipped mandatory check, fallback, automatic approval or delegation. Missing eligibility holds for HR repair. New review snapshots are encrypted; history retains prior decisions. Compensation stays Salary-scope gated even for approvers. Internal approval never sends a letter: HR sends the LOI, online candidate acceptance unlocks the formal offer, and separate online offer acceptance plus the candidate-signed joining form gates joining. Material edits supersede the shared request. Before the first formal offer they also clear LOI acceptance and require a revised LOI. Existing historical response links remain available.
+Hiring / LOI (completed 2026-12-04): use the shared approval engine with a candidate subject, never an independent decision store. RecruitmentApproval is revision/terms-hash/named-reviewer metadata linked to its ApprovalRequest. Approval rules configures mandatory Reporting Manager → appointed HOD → HR Head role → CEO role; final role IDs define authority, never role names. The manager/HOD use ESS, final role holders use their active role, the requester never signs, and the final role decisions remain independent. One manager/HOD signature can cover both duties and records both shared steps. No skipped mandatory check, fallback, automatic approval or delegation. Missing eligibility holds for HR repair. New review snapshots are encrypted; history retains prior decisions. Compensation normally requires Salary scope. For replacement hiring (user, 2026-12-08), the assigned HOD, HR Head and CEO can see the frozen old/new salary comparison for their current review only; this grants no employee salary/profile access. A manager sees it only with Salary scope over both placements, or when also the assigned HOD. Internal approval never sends a letter: HR sends the LOI, online candidate acceptance unlocks the formal offer, and separate online offer acceptance plus the candidate-signed joining form gates joining. Material edits supersede the shared request. Before the first formal offer they also clear LOI acceptance and require a revised LOI. Existing historical response links remain available.
 
 Role home workspace links (2026-12-04): ‘Your role’s pages’ is a content-height, full-width navigation grid. It never inherits the fixed 316px summary-tile height or overflow clipping; every authorized link remains reachable at phone, tablet and desktop widths.
 
 Hiring workspace (2026-12-08): candidate names are first-class subjects in Home and approval history. Pending hiring decisions always open the dedicated hiring terms/sign-off workspace; candidate deep links select the intended request and never silently substitute another absent candidate. Onboarding's latest-review summary uses the same scoped candidate list for counts and rows; Excel ID selection only narrows that scope. A failed background queue refresh preserves the current review/note and blocks confirmation until recovery; a moved request keeps the open draft until explicitly closed. Authentication/access loss still hides protected content. Individual and batch decisions explicitly report that no letters were sent. Batch review uses the same permission-filtered employment terms and compensation as individual review.
+
+
+Approved positions (user, 2026-12-08): HR records an already-approved vacancy on `/manage/approved-positions`,
+linked from Onboarding, using existing HRMS masters. This is manual intake until ATS integration; there is no second
+vacancy approval flow. Each entry records title/reference/date, legal company/plant/department, optional group cost
+centre and matching OUMIS working post, work location, optional position master and grade, named reporting manager,
+current appointed working-post HOD, allowed designations, annual fixed CTC min/max/currency and approved headcount.
+Designations are explicit title choices; grade is a separate classification. Grade masters currently have no salary
+amounts, so the approved vacancy range is entered explicitly rather than inferred from grade/rank.
+New candidate creation requires the approved position and New position/Replacement reason. Replacement requires an
+exact HRMS employee code inside the recruiter's Onboarding Edit scope and the same legal company. Legal placement,
+allowed designation, specified grade/location and annual fixed CTC/currency must match the approval. Performance pay
+is separate. Used approved terms are immutable: close and record a revised approval rather than altering history.
+Closing requires issued-letter candidates to complete or withdraw first. Closing/reopening has optimistic version
+checks; ordinary candidate contact/date edits do not revalidate vacancy intake. An issued letter cannot be reassigned
+to another position. Serialized LOI issuance reserves an opening; joined hires fill it; closed outcomes release it.
+Joining rechecks capacity and copies the approved manager, position, cost centre and OUMIS while keeping legal employer.
+Salary evidence uses the old employee's salary effective on their leaving date if past, otherwise today, and is frozen
+with the candidate proposal in the shared encrypted ApprovalSubmission. Returning a review preserves that snapshot;
+resubmitting captures a new revision. Missing pay stays unknown; differences are calculated only for matching
+currencies, percentages only for a positive old fixed CTC. Recruiter lookup requires normal Salary View for figures.
+Historical candidates retain nullable links and original approval hashes; existing factual history is not backfilled.
+Approved-position APIs use Onboarding scope at legal placement; group master choices and basic reviewer pickers never
+grant profile/salary access. Change history masks ApprovedPosition values without whole-group Onboarding View.

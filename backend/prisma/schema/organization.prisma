@@ -5,6 +5,7 @@
 
 // Legal entity of the group (JF header "Company Name")
 model Company {
+  approvedPositions ApprovedPosition[]
   assets Asset[]
   assetCategories AssetCategory[]
   assetAssignments AssetAssignment[]
@@ -95,6 +96,7 @@ model Company {
 // One group-wide list - a site can be used by several companies; the employee / offer has its own company.
 // Only for placing people - not linked to plants (decided 2026-11-12).
 model WorkLocation {
+  approvedPositions ApprovedPosition[]
   id          Int      @id @default(autoincrement())
   name        String   @unique
   // ISO 3166-1 alpha-2, e.g. "IN" - a non-IN location means an overseas posting
@@ -147,6 +149,7 @@ model Region {
 
 // JF §1 "Department" - one group-wide list
 model Department {
+  approvedPositions ApprovedPosition[]
   id          Int      @id @default(autoincrement())
   // Short code as used in SAP / VBMS, e.g. ELEC.MAINT
   code        String   @unique
@@ -198,6 +201,7 @@ model Designation {
 
 // JF §1 "Grade / Level" - one group-wide list
 model Grade {
+  approvedPositions ApprovedPosition[]
   id          Int      @id @default(autoincrement())
   // Short code, e.g. M1 (old HRMS)
   code        String   @unique
@@ -223,6 +227,7 @@ model Grade {
 // The post an employee fills, e.g. "Plant Maintenance Engineer" - separate from the designation (the title). One
 // group-wide list (the user, 2026-11-19)
 model Position {
+  approvedPositions ApprovedPosition[]
   id          Int      @id @default(autoincrement())
   name        String   @unique
   isActive    Boolean  @default(true) @map("is_active")
@@ -243,6 +248,7 @@ model Position {
 // A plant of a company, by its SAP plant code (old HRMS core.plants; list from VBMS / SAP): salary costs are posted
 // to the GL by plant. Not linked to Location - a location is where employees are placed (decided 2026-11-12).
 model Plant {
+  approvedPositions ApprovedPosition[]
   assets Asset[]
   assetAssignments AssetAssignment[]
   id          Int      @id @default(autoincrement())
@@ -294,6 +300,8 @@ model Plant {
 // It is also the HOD POST of that department at that plant (BACKLOG 3e, changed with the user 2026-11-19): it exists as
 // soon as the department is ticked at the plant - nothing else to create or keep in step; HodAppointment says who heads it.
 model PlantDepartment {
+  approvedPositionLegalPosts ApprovedPosition[] @relation("ApprovedPositionLegalPost")
+  approvedPositionOumisPosts ApprovedPosition[] @relation("ApprovedPositionOumisPost")
   id           Int      @id @default(autoincrement())
   plantId      Int      @map("plant_id")
   departmentId Int      @map("department_id")
@@ -362,6 +370,7 @@ model HodAppointment {
 // A SAP cost centre of a company, e.g. 1701 (old HRMS core.cost_centers): which cost centre an employee's salary
 // is booked to.
 model CostCenter {
+  approvedPositions ApprovedPosition[]
   id          Int      @id @default(autoincrement())
   companyId   Int      @map("company_id")
   // SAP cost centre code, unique within the company

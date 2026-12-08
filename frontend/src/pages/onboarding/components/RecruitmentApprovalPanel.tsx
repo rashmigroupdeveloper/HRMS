@@ -1,3 +1,4 @@
+import { ReplacementComparison } from './ReplacementComparison'
 import { useEffect, useId, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, Check, ChevronRight, Clock3, FileText, LockKeyhole, MailCheck, UserRoundCheck } from 'lucide-react'
@@ -43,7 +44,8 @@ function ApproverPicker({ candidateId, kind, picked, onPick }: {
         </ComboboxContent>
       </Combobox>
       <FormError error={options.error} />
-      {kind === 'hod' && suggested && !picked && <button type="button" className="block text-left text-sm font-medium underline decoration-gold underline-offset-4" onClick={() => onPick(suggested)}>Use current HOD: {suggested.name}</button>}
+      {suggested && !picked && <button type="button" className="block text-left text-sm font-medium underline decoration-gold underline-offset-4" onClick={() => onPick(suggested)}>{kind==='hod'?'Use current HOD':'Use approved manager'}: {suggested.name}</button>}
+      {kind==='manager'&&!suggested&&!options.isPending&&<p className="text-xs text-muted-foreground">Review the approved position’s reporting manager before submitting.</p>}
       {kind === 'hod' && !suggested && !options.isPending && <p className="text-xs text-muted-foreground">Appoint the HOD for this plant and department in Organization before submitting.</p>}
     </div>
   )
@@ -151,6 +153,7 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, onR
           {combined && <p className="mt-3 flex items-start gap-2 rounded-xl bg-surface-2/65 px-3 py-2 text-xs text-muted-foreground"><UserRoundCheck className="size-4 shrink-0 text-foreground" aria-hidden /> One decision covers both Reporting Manager and HOD.</p>}
           {row?.heldReason && <p role="alert" className="mt-3 text-sm text-negative-ink">{row.heldReason}</p>}
           {needsNew && last?.reason && <p className="mt-3 break-words rounded-xl bg-gold-soft/45 px-3 py-2 text-sm"><strong>{last.actorName}:</strong> {last.reason}</p>}
+          {row?.replacementComparison&&<div className="mt-4 border-t border-border/55 pt-4"><ReplacementComparison comparison={row.replacementComparison}/></div>}
           {row && <details className="mt-3 border-t border-border/55 pt-2.5">
             <summary className="cursor-pointer text-xs font-medium text-foreground">Approval history</summary>
             <p className="mt-2 text-xs text-muted-foreground">This version submitted {formatDateTime(row.submittedAt)}.</p>
@@ -176,7 +179,7 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, onR
       </div>
       {editing && <FormDialog className="max-h-[90dvh] overflow-y-auto rounded-3xl sm:max-w-2xl" onOpenChange={open => { if (!open && !send.isPending) setEditing(false) }} dirty={changed && !send.isSuccess}>
         <DialogHeader><DialogTitle className="text-xl font-light tracking-tight">Choose approvers</DialogTitle>
-          <DialogDescription>These two reviewers come before the HR Head and the CEO.</DialogDescription></DialogHeader>
+          <DialogDescription>Confirm the approved reporting manager and the current appointed HOD before HR Head and CEO review.</DialogDescription></DialogHeader>
         <form id={`hiring-approvers-${id}`} className="space-y-4" onSubmit={(e) => {
           e.preventDefault()
           if (manager && hod && view && !send.isPending && (needsNew || changed)) send.mutate({ id, managerId: manager.id, hodId: hod.id, expected: row?.id ?? null, expectedCandidate: view.candidateUpdatedAt })

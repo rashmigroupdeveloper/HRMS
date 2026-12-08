@@ -1,3 +1,4 @@
+import { createApprovedCandidate } from './helpers/candidates.js'
 import { createHash, randomBytes } from 'node:crypto'
 import { createdBy, prisma, SYSTEM_ACTOR } from '#core/db/prisma'
 import { candidateDocumentsService, candidatePortalService, candidatesService, offerLettersService } from '#modules/candidates'
@@ -20,7 +21,7 @@ describe('the candidate portal (2026-11-23 review)', () => {
 
   // an accepted offer whose joining form is open, with its (accepted) letter and a known link token
   async function acceptedCandidate() {
-    const candidate = await candidatesService.createCandidate(
+    const candidate = await createApprovedCandidate(
       {
         firstName: 'Portal',
         lastName: 'Test',

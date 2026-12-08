@@ -17,6 +17,7 @@ import * as documentsService from '../documents/documents.service.js'
 import * as joiningFormService from '../joining-form/joining-form.service.js'
 import * as joiningRepository from './joining.repository.js'
 import type { completeJoiningInput } from './joining.schema.js'
+import { assertCapacity } from '../approved-positions/approved-positions.service.js'
 
 // The joining day: an ACCEPTED candidate becomes an employee (status JOINED).
 // - The checklist must be complete: joining form, medical result, required documents verified (decided
@@ -216,17 +217,24 @@ export async function completeJoining(input: z.infer<typeof completeJoiningInput
       const fresh = await candidatesService.getCandidateFor(viewer, input.candidateId, 'WRITE', tx)
       if (fresh.updatedAt.getTime() !== candidate.updatedAt.getTime())
         throw new ORPCError('CONFLICT', { message: 'The candidate or joining form changed. Reload the checklist before continuing.' })
+      if (fresh.approvedPositionId) await assertCapacity(fresh.approvedPositionId, fresh.id, tx)
       const reviewed = await hasRecruitmentApproval(fresh.id, tx)
       if (reviewed && (!fresh.joiningFormSubmittedAt || fresh.joiningFormSubmittedById !== SYSTEM_ACTOR ||
         !(await hasOnlineLoi(fresh, tx)) || !(await hasOnlineOffer(fresh, tx))))
         throw new ORPCError('CONFLICT', { message: 'The candidate must accept both letters online and sign the joining form before joining.' })
 
-      const reportingManagerId = input.reportingManagerCode ? await employeesService.resolveReportingManager(input.reportingManagerCode, null, tx) : undefined
+      const approvedManagerCode = fresh.approvedPosition?.manager.employeeCode ?? input.reportingManagerCode
+      const reportingManagerId = approvedManagerCode ? await employeesService.resolveReportingManager(approvedManagerCode, null, tx) : undefined
+      if (fresh.approvedPosition && input.reportingManagerCode && input.reportingManagerCode !== fresh.approvedPosition.manager.employeeCode)
+        throw new ORPCError('CONFLICT', { message: 'Reporting manager must match the approved position' })
       const created = await employeesService.createFromJoining(
         {
           employee: {
             // (no code: the next of the company's series)
             reportingManagerId,
+            positionId: fresh.approvedPosition?.positionId ?? undefined,
+            costCenterId: fresh.approvedPosition?.costCenterId ?? undefined,
+            oumisPostId: fresh.approvedPosition?.oumisPostId ?? undefined,
             joiningType: candidate.joiningType,
             employmentType: candidate.employmentType,
             workforceCategory: candidate.workforceCategory,

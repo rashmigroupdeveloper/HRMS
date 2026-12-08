@@ -836,6 +836,15 @@ RML on the payslip. The working allocation is not a company transfer and does no
 See [configuration and testing](RECRUITMENT_APPROVAL_SETUP.md). The candidate page separates internal approval from online candidate acceptance. Reviewers use **Approvals → Hiring approvals** for individual decisions and reviewed batches.
 
 
-Hiring / LOI uses the shared candidate-subject approval engine (2026-12-04). Configure its four-step chain in Approval rules; named manager/HOD reviews use ESS and HR Head/CEO steps require the configured active roles. The shared count/history/notices and the dedicated Hiring approvals queue use the same requests. Salary scope separately controls compensation. See [configuration and rollout](RECRUITMENT_APPROVAL_SETUP.md).
+Hiring / LOI uses the shared candidate-subject approval engine (2026-12-04). Configure its four-step chain in Approval rules; named manager/HOD reviews use ESS and HR Head/CEO steps require the configured active roles. The shared count/history/notices and the dedicated Hiring approvals queue use the same requests. Salary scope normally controls compensation; assigned HOD/HR Head/CEO reviewers additionally see the frozen old/new comparison for their current replacement case, without broader salary/profile access. See [configuration and rollout](RECRUITMENT_APPROVAL_SETUP.md).
 
 Hiring workspace improvements (2026-12-08): Home opens pending hiring reviews in the dedicated terms/sign-off workspace, selecting the linked candidate. Shared history drawers name candidate subjects and route decisions into that workspace. Onboarding shows the latest internal review stage with Needs attention / In review / Ready to send filters; Excel follows the displayed IDs and existing Onboarding scope. Phone lifecycle stages retain readable labels. Individual decisions announce their outcome; batch confirmation includes start, grade, fixed CTC and expandable terms/sign-offs. Background refresh failures preserve an open review and unsaved note and disable confirmation until refreshed; a request leaving the queue preserves its open draft for explicit discard. Access loss still hides protected data.
+
+
+Approved positions and onboarding (2026-12-08): open **Onboarding → Approved positions** to record an already-approved
+vacancy with its reference, HRMS placement/reviewers, allowed designations, separate grade, annual fixed CTC range and
+headcount. No vacancy reapproval is created. Start onboarding from that record; placement and approved bounds carry
+through, and HR chooses New position or Replacement. Replacement uses an HRMS employee ID and freezes old/new salary
+at hiring submission for the assigned HOD, HR Head and CEO. Missing salary is shown as unavailable. The LOI reserves
+an opening, joining fills it and withdrawal releases it. Used approved terms remain immutable; ATS connection remains
+future work. Legal employer is preserved when a working cost centre/OUMIS belongs to another group company.

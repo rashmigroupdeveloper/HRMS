@@ -61,6 +61,8 @@ export function listDepartmentLinks(plantId: number, db: DbClient = prisma) {
           oumisJobRecords: true,
           oumisJobChanges: true,
           oumisPayrollSegments: true,
+          approvedPositionLegalPosts: true,
+          approvedPositionOumisPosts: true,
         },
       },
     },

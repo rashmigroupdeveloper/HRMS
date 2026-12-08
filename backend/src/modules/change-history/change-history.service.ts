@@ -69,6 +69,7 @@ const IDS_MODELS = new Set(['EmployeeIdentityDocument', 'EmployeeBankAccount', '
 
 // Which access a model's values (or one field's) need, besides Change history (the employee areas split 2026-11-16)
 function neededAccess(model: string | null, field: string): AccessArea | null {
+  if (model === 'ApprovedPosition') return 'ONBOARDING'
   if ((model === 'OvertimeEntry' || model === 'LeaveEncashment') && (field === 'amount' || field === 'currency')) return 'SALARY'
   if (model === 'OvertimeEntry' || model === 'OvertimePolicy') return 'OVERTIME'
   if (model === 'LeaveEncashment' || model === 'LeaveEncashmentPolicy') return 'LEAVE_ENCASHMENT'

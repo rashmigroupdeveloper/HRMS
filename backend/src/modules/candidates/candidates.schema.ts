@@ -39,6 +39,9 @@ export const exportCandidatesInput = listCandidatesInput.unwrap().extend({
 }).optional()
 
 export const createCandidateInput = z.object({
+  approvedPositionId: idSchema,
+  hiringReason: z.enum(['NEW_POSITION', 'REPLACEMENT']),
+  replacementEmployeeCode: z.string().trim().min(1).max(30).optional(),
   // person
   salutation: z.enum(Salutation).optional(),
   firstName: nameSchema,
@@ -78,6 +81,9 @@ export const createCandidateInput = z.object({
 // Only the fields sent are changed; `null` clears an optional field.
 export const updateCandidateInput = z.object({
   id: idSchema,
+  approvedPositionId: idSchema.optional(),
+  hiringReason: z.enum(['NEW_POSITION', 'REPLACEMENT']).optional(),
+  replacementEmployeeCode: z.string().trim().min(1).max(30).nullable().optional(),
   // person
   salutation: z.enum(Salutation).nullable().optional(),
   firstName: nameSchema.optional(),

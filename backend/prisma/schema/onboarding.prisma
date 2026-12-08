@@ -4,13 +4,21 @@
 //
 // Internal HIRING approval precedes LOI issuance; online LOI acceptance precedes the full offer.
 // Flow (status):
-//   DRAFT -> OFFERED -> ACCEPTED -> JOINED (on the joining day the employee is created and linked: employeeId)
+//   DRAFT -> OFFERED (LOI) -> LOI_ACCEPTED -> OFFERED (formal offer) -> ACCEPTED -> JOINED
+//   On the joining day the employee is created and linked by employeeId.
 //   ends: DECLINED (refused the offer), EXPIRED (no answer in time), WITHDRAWN (company cancelled, before or after
 //         acceptance), BACKED_OUT (accepted, then said they won't join), NO_SHOW (did not turn up on the joining date)
 
 model Candidate {
   approvalRequests ApprovalRequest[]
   id Int @id @default(autoincrement())
+
+  // Approved opening recorded by HR (user, 2026-12-08); null only on historical candidates.
+  approvedPositionId Int? @map("approved_position_id")
+  approvedPosition ApprovedPosition? @relation(fields: [approvedPositionId], references: [id], onDelete: Restrict)
+  hiringReason HiringReason? @map("hiring_reason")
+  replacementEmployeeId Int? @map("replacement_employee_id")
+  replacementEmployee Employee? @relation("HiringReplacement", fields: [replacementEmployeeId], references: [id], onDelete: Restrict)
 
   // --- Person: who the offer letter is addressed to and where it is sent; copied to the employee ---
   // "Mr. Prateek Kumar Singh" on the offer letter. Empty only on offers made before letters existed; needed to send
@@ -162,9 +170,61 @@ model Candidate {
   @@index([departmentId])
   @@index([designationId])
   @@index([gradeId])
+  @@index([approvedPositionId])
+  @@index([replacementEmployeeId])
   recruitmentApprovals RecruitmentApproval[]
 
   @@map("candidates")
+}
+
+enum HiringReason {
+  NEW_POSITION
+  REPLACEMENT
+}
+
+// User, 2026-12-08: manually record an opening already approved outside HRMS; this is not another ATS approval engine.
+// Designation choices are explicit titles, never an inferred grade/seniority range. Annual amounts are fixed CTC.
+model ApprovedPosition {
+  id Int @id @default(autoincrement())
+  title String
+  approvalReference String @map("approval_reference")
+  approvedOn DateTime @map("approved_on") @db.Date
+  companyId Int @map("company_id")
+  plantId Int @map("plant_id")
+  departmentId Int @map("department_id")
+  costCenterId Int? @map("cost_center_id")
+  oumisPostId Int? @map("oumis_post_id")
+  workLocationId Int? @map("work_location_id")
+  positionId Int? @map("position_id")
+  gradeId Int? @map("grade_id")
+  managerId Int @map("manager_id")
+  hodId Int @map("hod_id")
+  designationIds Int[] @map("designation_ids")
+  annualCtcMin Int @map("annual_ctc_min")
+  annualCtcMax Int @map("annual_ctc_max")
+  currency String @default("INR") @db.Char(3)
+  openings Int @default(1)
+  closedAt DateTime? @map("closed_at") @db.Timestamptz(3)
+  closedById Int? @map("closed_by_id")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById Int @map("created_by_id")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById Int @map("updated_by_id")
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  plant Plant @relation(fields: [plantId, companyId], references: [id, companyId], onDelete: Restrict)
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  legalPost PlantDepartment @relation("ApprovedPositionLegalPost", fields: [plantId, departmentId], references: [plantId, departmentId], onDelete: Restrict)
+  costCenter CostCenter? @relation(fields: [costCenterId], references: [id], onDelete: Restrict)
+  oumisPost PlantDepartment? @relation("ApprovedPositionOumisPost", fields: [oumisPostId], references: [id], onDelete: Restrict)
+  workLocation WorkLocation? @relation(fields: [workLocationId], references: [id], onDelete: Restrict)
+  position Position? @relation(fields: [positionId], references: [id], onDelete: Restrict)
+  grade Grade? @relation(fields: [gradeId], references: [id], onDelete: Restrict)
+  manager Employee @relation("ApprovedPositionManager", fields: [managerId], references: [id], onDelete: Restrict)
+  hod Employee @relation("ApprovedPositionHod", fields: [hodId], references: [id], onDelete: Restrict)
+  candidates Candidate[]
+  @@index([companyId, plantId, departmentId])
+  @@map("approved_positions")
 }
 
 // The candidate signed in to their pre-joining page (the offer link + a one-time code) to fill the joining form and

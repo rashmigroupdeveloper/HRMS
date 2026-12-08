@@ -1,3 +1,4 @@
+import { createApprovedCandidate } from './helpers/candidates.js'
 import ExcelJS from 'exceljs'
 import { prisma, SYSTEM_ACTOR } from '#core/db/prisma'
 import { candidatesService } from '#modules/candidates'
@@ -39,8 +40,8 @@ describe('candidates inside and outside the data access', () => {
     plantA = (await createPlant(companyA)).id
     plantB = (await createPlant(companyB)).id
     designationId = (await designationsService.createDesignation({ name: `Test Designation ${companyA}-${Date.now()}` }, SYSTEM_ACTOR)).id
-    inA = (await candidatesService.createCandidate(offer(companyA, plantA), admin)).id
-    inB = (await candidatesService.createCandidate(offer(companyB, plantB), admin)).id
+    inA = (await createApprovedCandidate(offer(companyA, plantA), admin)).id
+    inB = (await createApprovedCandidate(offer(companyB, plantB), admin)).id
     hrForA = userWith({ id: 0, employeeCode: 'HRA' }, [{ access: { ONBOARDING: 'WRITE' }, rows: [row(companyA, null, null)] }])
     viewerOfA = userWith({ id: 0, employeeCode: 'VIEWA' }, [{ access: { ONBOARDING: 'WRITE' }, rows: [row(companyA, null, null, 'READ')] }])
   })
@@ -83,7 +84,7 @@ describe('candidates inside and outside the data access', () => {
   })
 
   it('creates, changes and moves offers only inside the Edit data access', async () => {
-    await expect(candidatesService.createCandidate(offer(companyB, plantB), hrForA)).rejects.toThrow('inside your data access')
+    await expect(createApprovedCandidate(offer(companyB, plantB), hrForA)).rejects.toThrow('inside your data access')
     await expect(candidatesService.updateCandidate({ id: inA, firstName: 'Changed' }, hrForA)).resolves.toMatchObject({ firstName: 'Changed' })
     await expect(candidatesService.updateCandidate({ id: inA, companyId: companyB, plantId: plantB }, hrForA)).rejects.toThrow('inside your data access')
     // View only: no change

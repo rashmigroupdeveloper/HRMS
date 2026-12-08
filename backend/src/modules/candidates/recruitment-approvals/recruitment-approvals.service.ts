@@ -2,6 +2,9 @@ import { createHash } from 'node:crypto'
 import { ORPCError } from '@orpc/server'
 import { serializeAuditedDecision } from '#core/audit/capture'
 import { hasLevelAt } from '#core/auth/scope'
+import { plantsService } from '#modules/organization'
+import { validateCandidate } from '../approved-positions/approved-positions.service.js'
+import * as replacementComparison from './replacement-comparison.service.js'
 import { prisma, type DbClient, type Prisma } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { approvalsService } from '#modules/approvals'
@@ -25,11 +28,16 @@ export function approvalTermsHash(c: Candidate) {
     c.joiningType, c.employmentType, c.workforceCategory, c.proposedJoiningDate, c.offerValidUntil,
     c.contractEndDate, c.probationMonths, c.noticeMonthsProbation, c.noticeMonthsConfirmed,
     c.annualCtc, c.performancePayAnnual, c.ctcCurrency,
+    ...(c.approvedPositionId ? [c.approvedPositionId, c.hiringReason, c.replacementEmployeeId] : []),
     c.salaryLines.map(l => [l.salaryComponent.id, l.monthlyAmount]).sort((a, b) => a[0]! - b[0]!),
   ])).digest('hex')
 }
 
 async function activeHod(db:DbClient,c:Candidate) {
+  if (c.approvedPosition?.oumisPostId) {
+    const post = await plantsService.findPlantDepartmentById(c.approvedPosition.oumisPostId, db)
+    return post ? recruitmentRepository.findCurrentHod(post.plant.id, post.department.id, active, new Date(), db) : null
+  }
   return c.department ? recruitmentRepository.findCurrentHod(c.plant.id,c.department.id,active,new Date(),db) : null
 }
 const belongs = (c:Candidate) => ({companyId:c.company.id,plantId:c.plant.id})
@@ -38,8 +46,8 @@ async function rolePeople(db:DbClient,c:Candidate,roleId:number,excluded:number[
 }
 export async function approverOptions(id:number,kind:'manager'|'hod',q:string,viewer:CurrentUser) {
   const c=await getCandidateFor(viewer,id,'WRITE')
-  const suggested=kind==='hod'?await activeHod(prisma,c):null
-  const people=await recruitmentRepository.listEligiblePeople({AND:[active,kind==='manager'?belongs(c):{id:suggested?.id??-1},{id:{not:viewer.employeeId}},...(q?[{OR:[{firstName:{contains:q,mode:'insensitive' as const}},{lastName:{contains:q,mode:'insensitive' as const}},{employeeCode:{contains:q,mode:'insensitive' as const}}]}]:[])]})
+  const suggested=kind==='hod'?await activeHod(prisma,c):c.approvedPosition ? (await recruitmentRepository.listEligiblePeople({AND:[active,belongs(c),{id:c.approvedPosition.managerId}]}))[0] ?? null : null
+  const people=await recruitmentRepository.listEligiblePeople({AND:[active,kind==='manager'?{...belongs(c),...(c.approvedPosition&&{id:c.approvedPosition.managerId})}:{id:suggested?.id??-1},{id:{not:viewer.employeeId}},...(q?[{OR:[{firstName:{contains:q,mode:'insensitive' as const}},{lastName:{contains:q,mode:'insensitive' as const}},{employeeCode:{contains:q,mode:'insensitive' as const}}]}]:[])]})
   const view=(p:typeof people[number])=>({id:p.id,name:fullName(p),code:p.employeeCode})
   return {people:people.map(view),suggested:suggested&&suggested.id!==viewer.employeeId?view(suggested):null}
 }
@@ -80,7 +88,7 @@ export async function approvalView(id:number,viewer:CurrentUser) {
     candidateUpdatedAt:c.updatedAt.toISOString(),candidateStatus:c.status,offerNumber:c.offerNumber,
     loiConfirmed:await hasOnlineLoi(c,prisma),ready:!!r&&r.request.status==='APPROVED'&&(r.termsHash===approvalTermsHash(c)||['ACCEPTED','JOINED'].includes(c.status)),
     changed:!!r&&draft(c)&&r.termsHash!==approvalTermsHash(c),canSubmit:draft(c)&&hasLevelAt(viewer,'ONBOARDING',place(c),'WRITE'),
-    row:r?{id:r.id,requestId:r.requestId,revision:r.revision,status:statusOf(r),stage:stageOf(r),submittedAt:r.createdAt,heldReason:r.request.heldReason,manager:person(r.managerId),hod:person(r.hodId),decisions:await decisionView(r)}:null,
+    row:r?{id:r.id,requestId:r.requestId,revision:r.revision,status:statusOf(r),stage:stageOf(r),submittedAt:r.createdAt,heldReason:r.request.heldReason,manager:person(r.managerId),hod:person(r.hodId),decisions:await decisionView(r),replacementComparison:replacementComparison.canSeeBySalary(viewer,c)?await replacementComparison.read(r.requestId):null}:null,
     history:await Promise.all((await recruitmentRepository.listHistory(id)).map(async r=>({revision:r.revision,status:statusOf(r),decisions:await decisionView(r)}))),
   }
 }
@@ -90,6 +98,11 @@ export async function submitApproval(id:number,managerId:number,hodId:number,vie
     const c=await getCandidateFor(viewer,id,'WRITE',tx)
     if(c.updatedAt.toISOString()!==expectedCandidate)conflict('The candidate changed. Reload and review the updated terms before submitting.')
     if(!draft(c))conflict('Only a draft or LOI-accepted candidate can be submitted.')
+    const approved = await validateCandidate(viewer, { approvedPositionId:c.approvedPositionId, companyId:c.company.id, plantId:c.plant.id,
+      departmentId:c.department?.id, designationId:c.designation.id, gradeId:c.grade?.id, workLocationId:c.workLocation?.id, annualCtc:c.annualCtc, ctcCurrency:c.ctcCurrency,
+      hiringReason:c.hiringReason, replacementEmployeeCode:c.replacementEmployee?.employeeCode }, tx)
+    if (managerId !== approved.position.managerId) conflict('The reporting manager must match the approved position')
+    const comparison = await replacementComparison.capture(c, viewer, tx)
     if(!c.personalEmail)conflict('Enter the candidate’s personal email so they can confirm the LOI and offer online.')
     if(!c.department)conflict('Set the candidate’s department before submitting.')
     assertCanSend(c)
@@ -105,7 +118,7 @@ export async function submitApproval(id:number,managerId:number,hodId:number,vie
     const termsHash=approvalTermsHash(c)
     if(row&&row.termsHash===termsHash&&row.managerId===managerId&&row.hodId===hodId&&['APPROVED','PENDING'].includes(row.request.status)&&!row.request.heldReason)conflict('This version is already submitted or approved.')
     if(row)await approvalsService.supersedeRequest(row.requestId,viewer.employeeId,tx)
-    const raised=await approvalsService.raiseRequest({feature:'HIRING',kinds:['HIRING'],candidateId:id,requestedById:viewer.employeeId,summary:`Hiring review for ${fullName(c)} · ${c.designation.name}`,namedApprovers:{managerId,hodId},submissionSnapshot:c},tx)
+    const raised=await approvalsService.raiseRequest({feature:'HIRING',kinds:['HIRING'],candidateId:id,requestedById:viewer.employeeId,summary:`Hiring review for ${fullName(c)} · ${c.designation.name}`,namedApprovers:{managerId,hodId},submissionSnapshot:{...c,replacementComparison:comparison}},tx)
     const review=await recruitmentRepository.create({candidateId:id,revision:(row?.revision??0)+1,termsHash,managerId,hodId,requestId:raised.id},viewer.employeeId,tx)
     return {...review,requestId:raised.id,outcome:raised.outcome}
   })
@@ -145,8 +158,10 @@ export async function recruitmentInbox(viewer:CurrentUser) {
   for(const r of await recruitmentRepository.listForRequests(authorized)) {
     const c=await getCandidate(r.candidateId)
     if(!await allowed(prisma,c,r,viewer))continue
-    const stage=stageOf(r),seesPay=viewerHasAt(viewer,c,'SALARY','READ')
-    output.push({id:r.id,requestId:r.requestId,stage,createdAt:r.createdAt,revision:r.revision,candidateId:c.id,name:fullName(c),stageLabel:stage===0&&r.managerId===r.hodId?'Reporting Manager + HOD':names[stage]!,company:c.company.name,site:c.plant.name,designation:c.designation.name,department:c.department?.name??null,joiningDate:c.proposedJoiningDate,employmentType:c.employmentType,grade:c.grade?.name??null,
+    const stage=stageOf(r)
+    const caseComparison = c.hiringReason === 'REPLACEMENT' && (stage >= 1 || r.managerId === r.hodId || replacementComparison.canSeeBySalary(viewer,c)) ? await replacementComparison.read(r.requestId) : null
+    const seesPay=viewerHasAt(viewer,c,'SALARY','READ') || caseComparison !== null
+    output.push({id:r.id,requestId:r.requestId,stage,createdAt:r.createdAt,revision:r.revision,candidateId:c.id,name:fullName(c),stageLabel:stage===0&&r.managerId===r.hodId?'Reporting Manager + HOD':names[stage]!,approvedPosition:c.approvedPosition?{id:c.approvedPosition.id,title:c.approvedPosition.title,reference:c.approvedPosition.approvalReference}:null,hiringReason:c.hiringReason,replacementComparison:caseComparison,company:c.company.name,site:c.plant.name,designation:c.designation.name,department:c.department?.name??null,joiningDate:c.proposedJoiningDate,employmentType:c.employmentType,grade:c.grade?.name??null,
       pay:seesPay?{annual:c.annualCtc,performance:c.performancePayAnnual,currency:c.ctcCurrency,lines:c.salaryLines.map(l=>({name:l.salaryComponent.name,monthly:l.monthlyAmount}))}:null,
       terms:{location:c.workLocation?.name??null,validUntil:c.offerValidUntil,contractEnd:c.contractEndDate,probationMonths:c.probationMonths,noticeProbation:c.noticeMonthsProbation,noticeConfirmed:c.noticeMonthsConfirmed},
       canViewCandidate:hasLevelAt(viewer,'ONBOARDING',place(c),'READ'),decisions:(await decisionView(r)).map(({actorName,stages,at,action})=>({actorName,stages,at,action})),
@@ -182,7 +197,7 @@ approvalsService.registerFeature('HIRING',{
   canDecide:async(viewer,requestId,db=prisma)=>{const row=await recruitmentRepository.findByRequest(requestId,db);return !!row&&allowed(db,await getCandidate(row.candidateId,db),row,viewer)},
   onApproved:async(requestId,_actor,tx)=>{const row=await recruitmentRepository.findByRequest(requestId,tx);if(!row||row.termsHash!==approvalTermsHash(await getCandidate(row.candidateId,tx)))conflict('The hiring terms changed. HR must submit a new review.')},
   onRejected:noop,onCancelled:noop,
-  revision:{snapshot:async(id,tx)=>{const row=await recruitmentRepository.findByRequest(id,tx);return row?getCandidate(row.candidateId,tx):null},correct:async()=>conflict('Review and resubmit from the candidate page.')},
+  revision:{snapshot:async(id,tx)=>approvalsService.featureSnapshot(id,tx),correct:async()=>conflict('Review and resubmit from the candidate page.')},
 })
 
 // Closing a candidate ends unfinished review atomically; already-recorded sign-offs stay in history.

@@ -47,7 +47,7 @@ function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: ()
   const approved = useRecruitmentApproval(candidate.id)
   const approvedManager = approved.data?.row?.status === 'APPROVED' ? approved.data.row.manager : null
   const [chosenManager, setManagerCode] = useState<string | null>(null)
-  const managerCode = chosenManager ?? approvedManager?.code ?? ''
+  const managerCode = candidate.approvedPosition?.manager.employeeCode ?? chosenManager ?? approvedManager?.code ?? ''
   const [salesClassification, setSalesClassification] = useState<'SALES' | 'NON_SALES' | ''>('')
   // the holiday list followed from the date of joining (the user, 2026-11-24): the plant's default, until HR picks another
   // ('' = none - no holidays until HR gives one); the lists in use of the candidate's company or of every company
@@ -279,7 +279,7 @@ function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: ()
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="join-manager">Reporting manager</Label>
-          <EmployeePicker id="join-manager" value={managerCode} initial={approvedManager ? { employeeCode: approvedManager.code, name: approvedManager.name } : null} onChange={(picked) => setManagerCode(picked?.employeeCode ?? '')} />
+          {candidate.approvedPosition ? <Input id="join-manager" readOnly value={`${approvedManager?.name ?? 'Approved manager'} · ${managerCode}`} className="bg-surface-2/80" /> : <EmployeePicker id="join-manager" value={managerCode} initial={approvedManager ? { employeeCode: approvedManager.code, name: approvedManager.name } : null} onChange={(picked) => setManagerCode(picked?.employeeCode ?? '')} />}
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="join-holidays">Holiday list</Label>

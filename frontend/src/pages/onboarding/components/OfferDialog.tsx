@@ -1,5 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BriefcaseBusiness, CalendarRange, Check, FileCheck2, Lock, type LucideIcon, PenLine, Send, TriangleAlert, UserRound, Wallet } from 'lucide-react'
+import { Link } from 'react-router'
+import { OfferDialogSkeleton } from '@/components/skeletons/onboarding/OfferDialogSkeleton'
+import { Skeleton } from '@/components/ui/skeleton'
+import type { ApprovedPosition } from '../ApprovedPositionsPage'
 import { Pill } from '@/components/Pill'
 import { useCallback, useRef, useState } from 'react'
 import { DrawerCancel, FormDrawer } from '@/components/FormDrawer'
@@ -22,11 +26,16 @@ type UpdateInput = Parameters<typeof client.candidates.update>[0]
 const PERSON = ['salutation', 'firstName', 'middleName', 'lastName', 'mobile', 'personalEmail', 'address']
 // Still changeable once the offer is accepted
 const CHANGEABLE_WHEN_ACCEPTED = ['proposedJoiningDate', 'extraRequiredDocuments']
-const ID_FIELDS = ['companyId', 'plantId', 'workLocationId', 'departmentId', 'designationId', 'gradeId']
+const ID_FIELDS = ['approvedPositionId', 'companyId', 'plantId', 'workLocationId', 'departmentId', 'designationId', 'gradeId']
 
 // The form in sections; every field is printed on the offer letter or decides which letter / joining pack is used
 // (`short` names the step in the bar on top; the section's element id is `offer-<id>`)
 const SECTIONS: { id: string; title: string; short: string; icon: LucideIcon; hint?: string; fields: FieldDef[] }[] = [
+  {id:'approved',title:'Approved vacancy',short:'Vacancy',icon:BriefcaseBusiness,hint:'Choose the approved position before entering candidate terms.',fields:[
+    {name:'approvedPositionId',label:'Approved position',type:'search',required:true,wide:true},
+    {name:'hiringReason',label:'Hiring reason',type:'select',required:true,options:[{value:'NEW_POSITION',label:'New position'},{value:'REPLACEMENT',label:'Replacement'}]},
+    {name:'replacementEmployeeCode',label:'Replaced employee ID',required:true,showIf:v=>v.hiringReason==='REPLACEMENT',hint:'Enter the employee ID from HRMS. Salary is compared during hiring review.'},
+  ]},
   {
     id: 'candidate',
     title: 'Candidate',
@@ -128,17 +137,21 @@ export function OfferDialog({
   onOpenChange,
   candidate,
   onCreated,
+  initialPositionId,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   candidate?: Candidate
+  initialPositionId?: number
   onCreated?: (id: number) => void
 }) {
+  const position = useQuery({...orpc.candidates.approvedPositions.get.queryOptions({input:{id:initialPositionId??0}}),enabled:open&&!!initialPositionId})
   if (!open) return null
-  return <OfferForm candidate={candidate} onDone={() => onOpenChange(false)} onCreated={onCreated} />
+  if(initialPositionId && !position.data) return <FormDrawer onClose={()=>onOpenChange(false)} width={800} bodyClassName="border-t bg-surface-2/50" title="New offer" description="Saved as a draft. Submit the candidate for hiring review before issuing the LOI." footer={<DrawerCancel/>}><FormError error={position.error}/>{position.isPending&&<OfferDialogSkeleton/>}</FormDrawer>
+  return <OfferForm initialPosition={position.data} candidate={candidate} onDone={() => onOpenChange(false)} onCreated={onCreated} />
 }
 
-function OfferForm({ candidate, onDone, onCreated }: { candidate?: Candidate; onDone: () => void; onCreated?: (id: number) => void }) {
+function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidate?: Candidate; initialPosition?: ApprovedPosition; onDone: () => void; onCreated?: (id: number) => void }) {
   const queryClient = useQueryClient()
   const [initial] = useState<FormValues>(() =>
     toFormValues(
@@ -146,6 +159,7 @@ function OfferForm({ candidate, onDone, onCreated }: { candidate?: Candidate; on
       candidate
         ? {
             ...candidate,
+            replacementEmployeeCode:candidate.replacementEmployee?.employeeCode,
             companyId: candidate.company.id,
             plantId: candidate.plant.id,
             workLocationId: candidate.workLocation?.id,
@@ -153,12 +167,15 @@ function OfferForm({ candidate, onDone, onCreated }: { candidate?: Candidate; on
             designationId: candidate.designation.id,
             gradeId: candidate.grade?.id,
           }
-        : { salutation: 'MR', probationMonths: 6, noticeMonthsProbation: 1, noticeMonthsConfirmed: 1 },
+        : { salutation: 'MR', probationMonths: 6, noticeMonthsProbation: 1, noticeMonthsConfirmed: 1,hiringReason:'NEW_POSITION',...(initialPosition&&{approvedPositionId:initialPosition.id,companyId:initialPosition.companyId,plantId:initialPosition.plantId,departmentId:initialPosition.departmentId,workLocationId:initialPosition.workLocationId,gradeId:initialPosition.gradeId,designationId:initialPosition.designationIds[0],annualCtc:initialPosition.annualCtcMin,ctcCurrency:initialPosition.currency}) },
     ),
   )
   const [values, setValues] = useState(initial)
   const [initialBreakup] = useState(() => breakupOf(candidate))
 
+  const approvedPositions = useQuery(orpc.candidates.approvedPositions.list.queryOptions({input:{includeClosed:!!candidate}}))
+  const selectedPosition = approvedPositions.data?.find(p=>String(p.id)===values.approvedPositionId) ?? (initialPosition && String(initialPosition.id)===values.approvedPositionId ? initialPosition : undefined)
+  const replacement = useQuery({...orpc.candidates.approvedPositions.replacement.queryOptions({input:{positionId:Number(values.approvedPositionId)||0,employeeCode:values.replacementEmployeeCode??''}}),enabled:!!values.approvedPositionId&&values.hiringReason==='REPLACEMENT'&&!!values.replacementEmployeeCode?.trim()})
   const companies = useQuery(orpc.organization.companies.list.queryOptions())
   // the plants of the chosen company, and the departments of the chosen plant
   const companyId = Number(values.companyId) || 0
@@ -177,12 +194,13 @@ function OfferForm({ candidate, onDone, onCreated }: { candidate?: Candidate; on
   const { covers } = useAccess()
   const placeable = (where: Where) => covers('ONBOARDING', 'WRITE', where)
   const masterOptions: Record<string, Option[]> = {
+    approvedPositionId:(approvedPositions.data??[]).filter(p=>!p.closedAt || p.id===candidate?.approvedPositionId).map(p=>({value:String(p.id),label:`${p.title} · ${p.company.code} · ${p.approvalReference}`})),
     companyId: (companies.data ?? []).filter((c) => placeable({ companyId: c.id })).map((c) => ({ value: String(c.id), label: `${c.code} · ${c.name}` })),
     plantId: companyId
       ? (plants.data ?? []).filter((p) => placeable({ companyId, plantId: p.id })).map((p) => ({ value: String(p.id), label: `${p.plantCode} · ${p.name}` }))
       : [],
     workLocationId: (locations.data ?? []).map((l) => ({ value: String(l.id), label: `${l.name} (${l.countryCode})` })),
-    designationId: (designations.data ?? []).map((d) => ({ value: String(d.id), label: d.name })),
+    designationId: (designations.data ?? []).filter(d=>!selectedPosition||selectedPosition.designationIds.includes(d.id)).map((d) => ({ value: String(d.id), label: d.name })),
     departmentId: plantId
       ? (departments.data ?? []).filter((d) => placeable({ companyId, plantId, departmentId: d.id })).map((d) => ({ value: String(d.id), label: d.name }))
       : [],
@@ -214,12 +232,13 @@ function OfferForm({ candidate, onDone, onCreated }: { candidate?: Candidate; on
   const employmentOptions = joiningType ? EMPLOYMENT_TYPES_FOR[joiningType].map((t) => ({ value: t, label: EMPLOYMENT_TYPE[t] })) : undefined
   const prepare = (field: FieldDef): FieldDef => ({
     ...field,
+    ...(accepted&&!candidate?.approvedPositionId&&['approvedPositionId','hiringReason'].includes(field.name)&&{required:false}),
     options: masterOptions[field.name] ?? (field.name === 'employmentType' ? employmentOptions : undefined) ?? field.options,
     ...(field.name === 'contractEndDate' && { required: FIXED_PERIOD.includes(values.employmentType as Candidate['employmentType']) }),
     ...(field.name === 'plantId' && !companyId && { placeholder: 'Choose the company first' }),
     ...(field.name === 'departmentId' && !plantId && { placeholder: 'Choose the plant first' }),
     // Accepted offer: the terms are locked (except the joining date and the documents asked for)
-    disabled: accepted && !PERSON.includes(field.name) && !CHANGEABLE_WHEN_ACCEPTED.includes(field.name),
+    disabled: (accepted && !PERSON.includes(field.name) && !CHANGEABLE_WHEN_ACCEPTED.includes(field.name)) || (!!selectedPosition && (['companyId','plantId','departmentId','ctcCurrency'].includes(field.name) || (field.name==='workLocationId'&&!!selectedPosition.workLocationId) || (field.name==='gradeId'&&!!selectedPosition.gradeId))),
   })
   const fields = ALL_FIELDS.map(prepare)
 
@@ -278,6 +297,11 @@ function OfferForm({ candidate, onDone, onCreated }: { candidate?: Candidate; on
   const set = (name: string, v: string) =>
     setValues((s) => {
       const next = { ...s, [name]: v }
+      if(name==='approvedPositionId') {
+        const p=approvedPositions.data?.find(p=>String(p.id)===v)
+        if(p) Object.assign(next,{companyId:String(p.companyId),plantId:String(p.plantId),departmentId:String(p.departmentId),workLocationId:p.workLocationId?String(p.workLocationId):'',gradeId:p.gradeId?String(p.gradeId):'',designationId:String(p.designationIds[0]??''),ctcCurrency:p.currency,annualCtc:String(p.annualCtcMin)})
+      }
+      if(name==='hiringReason'&&v==='NEW_POSITION') next.replacementEmployeeCode=''
       // another company has other plants, another plant other departments: pick them again
       if (name === 'companyId' && v !== s.companyId) next.plantId = ''
       if ((name === 'companyId' || name === 'plantId') && v !== s[name]) next.departmentId = ''
@@ -356,7 +380,7 @@ function OfferForm({ candidate, onDone, onCreated }: { candidate?: Candidate; on
       }
       description={
         <>
-          {!candidate && 'Saved as a draft. Sending it writes the offer letter and e-mails it to the candidate.'}
+          {!candidate && 'Saved as a draft. Submit the candidate for hiring review before issuing the LOI.'}
           {candidate?.status === 'DRAFT' && 'Draft: everything can change.'}
           {candidate?.status === 'OFFERED' &&
             (candidate.loiAcceptedAt
@@ -499,8 +523,9 @@ function OfferForm({ candidate, onDone, onCreated }: { candidate?: Candidate; on
                 )}
               </div>
             )}
+            {section.id==='approved'&&<div className="space-y-2 text-xs"><Link className="inline-flex min-h-9 items-center underline underline-offset-4" to="/manage/approved-positions" target="_blank" rel="noopener noreferrer">Manage approved positions (new tab)</Link>{selectedPosition&&<p className="rounded-xl bg-surface-2 px-3 py-2">{selectedPosition.manager.name} · reporting manager<br/>{formatMoney(selectedPosition.annualCtcMin,selectedPosition.currency)} – {formatMoney(selectedPosition.annualCtcMax,selectedPosition.currency)} annual fixed CTC<br/>{selectedPosition.costCenter ? `Cost centre: ${selectedPosition.costCenter.code} · ${selectedPosition.costCenter.name}` : 'Working allocation follows legal placement'}</p>}{values.hiringReason==='REPLACEMENT'&&values.replacementEmployeeCode&&<div>{replacement.isFetching?<Skeleton className="h-4 w-48"/>:replacement.data?<p>{replacement.data.employeeCode} · {replacement.data.name} · {replacement.data.company.name}{replacement.data.salary&&<> · {formatMoney(replacement.data.salary.annualCtc,replacement.data.salary.currency)} annual fixed CTC</>}</p>:null}<FormError error={replacement.error}/></div>}<FormError error={approvedPositions.error}/></div>}
             <FieldsGrid fields={section.fields.map(prepare).filter(field => field.required || ['salutation', 'lastName', 'personalEmail', 'departmentId'].includes(field.name) || ['documents', 'after'].includes(section.id))} values={values} onChange={set} />
-            {!['documents', 'after'].includes(section.id) && <details className="text-sm"><summary className="min-h-9 cursor-pointer py-2 text-muted-foreground">More {section.short.toLowerCase()} options</summary><FieldsGrid fields={section.fields.map(prepare).filter(field => !field.required && !['salutation', 'lastName', 'personalEmail', 'departmentId'].includes(field.name))} values={values} onChange={set} /></details>}
+            {!['approved','documents', 'after'].includes(section.id) && <details className="text-sm"><summary className="min-h-9 cursor-pointer py-2 text-muted-foreground">More {section.short.toLowerCase()} options</summary><FieldsGrid fields={section.fields.map(prepare).filter(field => !field.required && !['salutation', 'lastName', 'personalEmail', 'departmentId'].includes(field.name))} values={values} onChange={set} /></details>}
             {section.id === 'pay' && ctc > 0 && (
               // what the letter will say: the fixed CTC, performance pay on top, and the Total CTC
               <dl className="grid grid-cols-3 overflow-hidden rounded-xl bg-hero text-hero-foreground">

@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 521**
+**Total APIs: 528**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -594,7 +594,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 492 | `canteen.release` | Canteen Edit | Released count. |
 | 493 | `canteen.voidCharge` | Canteen Edit | voided:true. |
 | 494 | `candidates.recruitment.view` | Onboarding: View | Read the current approval version and history. |
-| 495 | `candidates.recruitment.people` | Onboarding: Edit | Search eligible manager or HOD and suggest the current HOD. |
+| 495 | `candidates.recruitment.people` | Onboarding: Edit | Confirm the approved manager and current appointed HOD. |
 | 496 | `candidates.recruitment.submit` | Onboarding: Edit | Submit terms and route for mandatory sequential review. |
 | 497 | `candidates.recruitment.inbox` | Logged-in employee | List assigned open hiring requests. |
 | 498 | `candidates.recruitment.decide` | Assigned approval reviewer | Approve, return or reject a request at the current step. |
@@ -621,6 +621,13 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 519 | `payroll.comparison.read` | Payroll + Salary: View covering whole company | The columns of an uploaded salary register, with what each probably is |
 | 520 | `payroll.comparison.compare` | Payroll + Salary: View covering whole company | Compare the old payroll's salary register with what a pay run worked out, person by person and figure by figure |
 | 521 | `payroll.comparison.report` | Payroll + Salary: View covering whole company | Every difference of that comparison as Excel |
+| 522 | `candidates.approvedPositions.list` | Onboarding: View | Scoped approved vacancies with available/reserved/filled openings |
+| 523 | `candidates.approvedPositions.get` | Onboarding: View | One approved vacancy and its approved terms |
+| 524 | `candidates.approvedPositions.create` | Onboarding: Edit | Record an already-approved vacancy using HRMS masters |
+| 525 | `candidates.approvedPositions.update` | Onboarding: Edit | Correct unused approved terms with a version check |
+| 526 | `candidates.approvedPositions.close` | Onboarding: Edit | Close or reopen an approved position |
+| 527 | `candidates.approvedPositions.people` | Onboarding: Edit | Scoped intake reviewer picker and compatible working posts |
+| 528 | `candidates.approvedPositions.replacement` | Onboarding: Edit | Resolve a replacement employee ID; salary separately restricted |
 
 ---
 
@@ -1864,6 +1871,71 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
 - **What it does:** looks up one candidate. The duplicates are only shown to HR - they never stop anything.
 - **Errors:** `400` invalid input · `404 NOT_FOUND` "No candidate found with id X".
 
+## Approved positions (2026-12-08)
+
+### `candidates.approvedPositions.list`
+- **HTTP:** `POST /api/rpc/candidates/approvedPositions/list` · **Code:** `backend/src/modules/candidates/approved-positions/`
+- **Access:** Onboarding: View.
+- **Scope:** Onboarding View at each vacancy's legal company/plant/department, applied inside the repository; counts use the same scoped records.
+- **Input:** Optional `{includeClosed?: boolean}` (default false).
+- **Returns:** Approved positions with identity/reference/date, legal and working master IDs/names, manager/HOD basic identity, allowed designation IDs and resolved names (including retired titles used by that approval), separate grade, annual fixed CTC range/currency, openings, closedAt, createdAt/updatedAt, filled/reserved/available and editable flags. Candidate IDs and details are not returned.
+- **What it does:** Lists manually recorded approved vacancies. LOI-issued open candidates reserve headcount; joined candidates fill it; closed outcomes release it. Draft pipeline candidates do not reserve an opening.
+- **Errors:** 401/403 for login/access; 400 invalid input.
+
+### `candidates.approvedPositions.get`
+- **HTTP:** `POST /api/rpc/candidates/approvedPositions/get` · **Code:** `backend/src/modules/candidates/approved-positions/`
+- **Access:** Onboarding: View.
+- **Scope:** Onboarding View at the approved position's legal placement; outside View returns 404.
+- **Input:** `{id: positive integer}`.
+- **Returns:** The same single-position projection as list.
+- **What it does:** Opens approved terms for candidate creation or recruiter review.
+- **Errors:** 401/403 access; 404 missing/outside scope.
+
+### `candidates.approvedPositions.create`
+- **HTTP:** `POST /api/rpc/candidates/approvedPositions/create` · **Code:** `backend/src/modules/candidates/approved-positions/`
+- **Access:** Onboarding: Edit.
+- **Scope:** Onboarding Edit at the legal company/plant/department. Group masters are choices, never a grant to employee profiles or salary.
+- **Input:** `title` trimmed 1–100 chars; `approvalReference` trimmed 1–150; `approvedOn` Date, not future; required positive IDs `companyId`, `plantId`, `departmentId`, `managerId`, `hodId`; optional nullable positive IDs `costCenterId`, `oumisPostId`, `workLocationId`, `positionId`, `gradeId`; `designationIds` 1–100 unique active designation IDs; `annualCtcMin`/`annualCtcMax` positive whole amounts up to 2,000,000,000, maximum at least minimum; `currency` three letters, uppercase, default INR; `openings` integer 1–1000, default 1.
+- **Returns:** Saved single-position projection.
+- **What it does:** Records an already-approved vacancy; no requisition/ATS approval flow. Validates active HRMS masters, legal placement, cost centre/OUMIS matching, active reporting manager with login at legal site and current working-post HOD with login. Designations are title choices, independent of grade; pay limits are explicit annual fixed CTC and exclude performance pay. Actor fields are set from the logged-in employee and writes audited.
+- **Errors:** 400 invalid placement/master/reviewer/date/pay bounds; 403 outside Edit; 409 stale master references.
+
+### `candidates.approvedPositions.update`
+- **HTTP:** `POST /api/rpc/candidates/approvedPositions/update` · **Code:** `backend/src/modules/candidates/approved-positions/`
+- **Access:** Onboarding: Edit.
+- **Scope:** Onboarding View/Edit at existing legal placement, plus Edit at new placement; same master rules as create.
+- **Input:** Full create fields plus required `id` and `expectedUpdatedAt: Date`.
+- **Returns:** Updated single-position projection.
+- **What it does:** Corrects unused approval terms only. Any linked candidate makes terms immutable, preserving the approval basis; record a revised vacancy instead. Serialized optimistic version check prevents lost updates.
+- **Errors:** 404 missing/outside View; 403 no Edit; 409 stale version or linked candidate; 400 create validation rules.
+
+### `candidates.approvedPositions.close`
+- **HTTP:** `POST /api/rpc/candidates/approvedPositions/close` · **Code:** `backend/src/modules/candidates/approved-positions/`
+- **Access:** Onboarding: Edit.
+- **Scope:** Onboarding Edit at existing legal placement; outside View 404, View-only 403.
+- **Input:** `{id: positive integer, closed: boolean, expectedUpdatedAt: Date}`.
+- **Returns:** Updated single-position projection.
+- **What it does:** Closes/reopens without deleting history. Issued-letter candidates must complete or withdraw before closure; closing stops new candidates and review submissions. Contact/date-only candidate edits remain possible. Closure timestamp and actor are written/cleared together.
+- **Errors:** 404 missing/outside View; 403 no Edit; 409 stale version or reserved openings.
+
+### `candidates.approvedPositions.people`
+- **HTTP:** `POST /api/rpc/candidates/approvedPositions/people` · **Code:** `backend/src/modules/candidates/approved-positions/`
+- **Access:** Onboarding: Edit.
+- **Scope:** Edit must cover the selected legal company/plant/department. Picker reveals basic active manager identities only at that legal site and the currently appointed HOD of the selected legal/compatible working post. No profile or salary access.
+- **Input:** Required positive `companyId`, `plantId`, `departmentId`; optional positive `costCenterId`, `oumisPostId`; `search` trimmed max 100, default empty.
+- **Returns:** `people` (up to 40 `{id, employeeCode, name}`), nullable current `hod`, and active group-master `workingPosts` matching cost-centre company/plant (or legal company).
+- **What it does:** Finds eligible manager choices and resolves the actual current HOD; does not infer authority from role/title. Invalid working post is refused.
+- **Errors:** 404 outside legal Edit; 400 incompatible working post or invalid master/input; 401/403 access.
+
+### `candidates.approvedPositions.replacement`
+- **HTTP:** `POST /api/rpc/candidates/approvedPositions/replacement` · **Code:** `backend/src/modules/candidates/approved-positions/`
+- **Access:** Onboarding: Edit.
+- **Scope:** Edit on vacancy and replacement employee legal placement, same legal company. Salary figures additionally require Salary View over the employee's placement. Missing/outside-scope employees return the same 404.
+- **Input:** `{positionId: positive integer, employeeCode: trimmed string 1–30}` (exact code, case insensitive).
+- **Returns:** Minimal employee identity/company/department/designation/grade/status/leaving date/placement and salaryAsOf date, plus nullable salary effective on past leaving date or today: asOf/effectiveFrom, annual fixed CTC, performance pay, currency and monthly component name/amount. No contacts, bank or identity documents.
+- **What it does:** Validates the replacement ID without candidate profile access. Missing salary stays null. This preview never grants the case-specific approver exception; that projection comes only from the authorized current review.
+- **Errors:** 404 vacancy/employee missing or outside scope/company; 403 vacancy View-only; 400 invalid input.
+
 ### `candidates.create`
 - **HTTP:** `POST /api/rpc/candidates/create` · **Code:** `backend/src/modules/candidates/`
 - **Access:** Onboarding: Edit.
@@ -1872,6 +1944,9 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
 
   | Field | Type | Required | Rules |
   |---|---|---|---|
+  | `approvedPositionId` | positive integer | yes | open approved vacancy within Onboarding Edit; legal placement, allowed designation, specified grade/location and annual fixed CTC/currency must match |
+  | `hiringReason` | `NEW_POSITION` / `REPLACEMENT` | yes | replacement requires `replacementEmployeeCode` |
+  | `replacementEmployeeCode` | string | for replacement | exact HRMS employee ID, trimmed 1–30, same legal company and within Onboarding Edit; forbidden for new position |
   | `firstName` | string | yes | 1-100 chars, trimmed |
   | `middleName`, `lastName` | string | no | 1-100 chars, trimmed |
   | `mobile` | string | yes | 6-20 chars |
@@ -1879,7 +1954,7 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
   | `companyId` | number | yes | an existing company |
   | `plantId` | number | yes | an **active plant of the company** (2026-11-18); copied to the employee on the joining day |
   | `workLocationId` | number | no | an **active work location** (group-wide - any company can use any work location) |
-  | `departmentId` | number | no | **one of the plant's departments** |
+  | `departmentId` | number | yes | active department matching the approved position |
   | `gradeId` | number | no | existing grade |
   | `designationId` | number | yes | an existing designation |
   | `joiningType` | `REGULAR` / `CONSULTANT_INTERN` / `OVERSEAS` | yes | |
@@ -1917,7 +1992,8 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
   `departmentId`, `gradeId`, `contractEndDate`, `offerValidUntil`, `performancePayAnnual`, `probationMonths`,
   `noticeMonths...`). `salaryLines` replaces the whole breakup (`[]` removes it). The breakup must still add up to the
   (new) CTC.
-- **Returns:** the updated candidate.
+- **Returns:** the updated candidate, approved position link and nullable hiring reason/replacement identity.
+- **Approved position rules (2026-12-08):** changed vacancy terms are revalidated against the linked approval; issued letters cannot switch to another vacancy. Contact/date-only edits preserve existing history without re-resolving the replacement employee. Historical unlinked rows remain nullable until explicitly linked for a new review. New position clears replacement identity; replacements require an exact scoped HRMS code.
 - **What it does** (depends on the status):
   - `DRAFT`: anything can change.
   - `OFFERED`: person details (salutation, names, mobile, email, address), `joiningFormOnAcceptance` and
@@ -1944,16 +2020,16 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
 - **Scope:** Candidate placement within Onboarding View.
 - **Input:** `{id: positive integer}`
 - **Returns:** Shared approval state, requestId, revision history, candidateStatus/offerNumber, heldReason, ready/changed/canSubmit flags, candidateUpdatedAt and online LOI confirmation; no letter secrets.
-- **What it does:** Read the current approval version and history.
+- **What it does:** Read the current approval version and history; current row includes replacementComparison only when normal Salary View covers both candidate and replaced employee placements. The reviewer-specific exception belongs to inbox, not this recruiter projection.
 - **Errors:** 401, 403 or 404 for access or missing candidate.
 
 ### `candidates.recruitment.people`
 - **HTTP:** `POST /api/rpc/candidates/recruitment/people` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.router.ts`
 - **Access:** Onboarding: Edit.
-- **Scope:** Candidate placement within Onboarding Edit; eligible active managers are limited to the candidate company/site, and the HOD is the current appointment of the candidate's post; only when the post has no current appointment may a scoped role holder named HOD, Department Head or Head of Department be chosen.
+- **Scope:** Candidate placement within Onboarding Edit; eligible active managers are limited to the candidate company/site, and the HOD is the current appointment of the approved working post (legal post when no OUMIS). Missing appointments hold the request; no role-name fallback.
 - **Input:** `{id: positive integer, kind: manager | hod, q?: string (max 80)}`
-- **Returns:** Up to 35 eligible names/codes and the appointed HOD suggestion.
-- **What it does:** Search eligible manager or HOD and suggest the current HOD.
+- **Returns:** Eligible names/codes and the approved manager or appointed HOD suggestion; linked candidates offer only their fixed approved manager.
+- **What it does:** Suggests the approved vacancy’s named manager and the current appointed working/department HOD. The submitted manager must match the vacancy.
 - **Errors:** 400 invalid input; 403/404 out of access.
 
 ### `candidates.recruitment.submit`
@@ -1962,16 +2038,16 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
 - **Scope:** Candidate placement within Onboarding Edit. Requires the named eligible employees and separate scoped HR Head and CEO role holders.
 - **Input:** `{id, managerId, hodId, expected: approval id or null, expectedCandidate: ISO datetime}` with positive integer IDs.
 - **Returns:** New review id and revision; existing approvals retained in history.
-- **What it does:** Save encrypted terms in the shared ApprovalSubmission, link review metadata to a candidate-subject ApprovalRequest, and route via configured Hiring / LOI chain. Mandatory checks never skip, delegate, auto-decide or use fallback. Changes supersede the prior shared request; history remains retained.
+- **What it does:** Revalidate approved-position linkage, approved terms and fixed manager. For replacement, freeze old salary as of past leaving date/today and proposed salary, separate performance pay and monthly lines in the encrypted submission; matching-currency fixed difference and percent (only positive old CTC) are calculated. Return preserves the captured evidence; resubmit captures a new revision. Save encrypted terms in the shared ApprovalSubmission, link review metadata to a candidate-subject ApprovalRequest, and route via configured Hiring / LOI chain. Mandatory checks never skip, delegate, auto-decide or use fallback. Changes supersede the prior shared request; history remains retained.
 - **Errors:** 409 incomplete route, stale version, absent email, or duplicate review.
 
 ### `candidates.recruitment.inbox`
 - **HTTP:** `POST /api/rpc/candidates/recruitment/inbox` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.router.ts`
 - **Access:** Logged-in employee.
-- **Scope:** Current named Reporting Manager/HOD (decided in Employee self-service only - nothing is listed while a role is active) or the active HR Head/CEO role with Write scope for the placement; Salary View over the placement gates the CTC, performance pay and monthly breakup separately; Onboarding View over the placement gates `canViewCandidate`.
+- **Scope:** Current named Reporting Manager/HOD (decided in Employee self-service only - nothing is listed while a role is active) or the active HR Head/CEO role with Write scope for the placement; Salary View over the placement normally gates compensation. For REPLACEMENT only, assigned HOD/HR Head/CEO reviewers receive the frozen case comparison and proposed pay for their current step; a manager requires Salary View at both legal placements unless also the assigned HOD. This grants no broader employee salary/profile permission; Onboarding View over the placement gates `canViewCandidate`.
 - **Input:** No input.
 - **Returns:** Current authorized review queue: per request the candidate, company, site, department, designation, grade, proposed start, employment type, terms (work location, offer valid until, contract end, probation and notice months), `pay` (annual CTC, performance pay, currency, monthly breakup - `null` without Salary View), `canViewCandidate` (show an "Open candidate" link) and prior decisions (who and which step, never reasons).
-- **What it does:** List assigned open hiring requests.
+- **What it does:** List assigned open hiring requests, including approved position title/reference, hiring reason and nullable `replacementComparison` with captured/asOf/effective dates, old identity, old/new annual fixed CTC/performance/monthly lines and nullable same-currency difference/percentage. Unassigned users never receive comparison evidence.
 - **Errors:** 401/403 for login/access.
 
 ### `candidates.recruitment.decide`
@@ -2004,6 +2080,7 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
   address it was e-mailed to (`null` without a personal e-mail, or when it was not sent) and a mail error message if
   sending failed or the server has no mail server set up (`SMTP_HOST` - the e-mail is then only saved in the outbox
   folder and not recorded as e-mailed). The offer is still sent - share the link or use `offerLetters.newLink`.
+- **Approved position rules (2026-12-08):** Serialized letter issuance rechecks available approved headcount and reserves one opening at LOI. A current candidate’s own reservation is excluded when reissuing/formalizing. Closed positions and full headcount fail with 409.
 - **What it does:** requires the current version to have mandatory CEO sign-off (and candidate online LOI acceptance for the formal offer), then writes the letter from the picked template; records the
   template and its kind on the letter; gives the offer (or the Letter of Intent) its number on the first send of that
   kind; stores the PDF as revision 0, 1, 2... (`candidates.offerLetters.list` - the LOI and the offer share the revision
@@ -2590,6 +2667,7 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
 - **Returns:** `{ employeeCode, candidate, login, appointmentLetter, joiningTasks }` (candidate shape, now `JOINED`;
   `login` below; `appointmentLetter` `{ issued: true, letterNumber, emailedTo }` or `{ issued: false, reason }`;
   `joiningTasks` how many were made).
+- **Approved position rules (2026-12-08):** Joining rechecks approved position capacity under the same transaction guard, copies approved manager/position/cost-centre/OUMIS into the employee, preserves legal employer, and converts its reservation to filled. A supplied manager code must match the approved position. Historical unlinked hires retain their factual existing flow.
 - **What it does:** the joining day, in one transaction: creates the employee (status `ACTIVE`, the code the next of the
   company's series - no longer typed by HR, 2026-11-16 - the reporting manager, and the HOD post: their plant + department, 2026-11-19; the holiday list chosen, from the date of joining - 2026-11-24) from the offer terms
   and the joining-form draft (a permanent employee gets no contract end date) - the name and mobile as in the form (else the offer's), the alternate mobile, addresses, emergency contacts, identity documents and bank account (numbers

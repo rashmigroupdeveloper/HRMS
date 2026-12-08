@@ -69,6 +69,9 @@ Screenshots were inspected in the tool session. No durable screenshot files were
   Fast Refresh warning in `HodDialogs.tsx`; build retains the existing large-chunk warning.
 - Initial full suite: 599 passed, 2 timed out (org-chart and joining-task data-access tests), 111 files total.
   Both affected files then passed in isolation: 10/10 tests.
-- Final full-suite rerun: pending at note creation; final result will replace this line before reporting.
+- Final full-suite rerun: **601/601 tests passed, 111/111 files passed** (354.35 seconds).
+- The user confirmed visual verification on 2026-12-08. Final review restored an opaque `--card` for drawers and
+  sticky cells, with a dedicated translucent `--panel` for glass panels. The empty role-home away tile now uses
+  the calm line through the same scoped reader; a user-selected scope retains its selector even when empty.
 
 Rule/setup docs updated in the same change: `CLAUDE.md`, `README.md`, `BACKLOG.md`.

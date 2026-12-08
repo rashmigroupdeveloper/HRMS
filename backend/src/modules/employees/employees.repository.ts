@@ -413,6 +413,18 @@ export async function listSalaries(employeeId: number, db: DbClient = prisma) {
   return rows.map((row) => ({ ...row, lines: linesAsNumbers(row.lines) }))
 }
 
+// A single named replacement, within the recruiter's legal Onboarding scope; no contacts, IDs or bank data.
+export function findHiringReplacement(employeeCode: string, scope: DataScope, db: DbClient = prisma) {
+  return db.employee.findFirst({
+    where: { employeeCode: { equals: employeeCode, mode: 'insensitive' }, AND: [scopeWhere(scope)] },
+    select: { id: true, employeeCode: true, firstName: true, middleName: true, lastName: true, status: true,
+      companyId: true, plantId: true, departmentId: true, dateOfLeaving: true,
+      company: { select: { id: true, code: true, name: true } }, department: { select: { name: true } },
+      designation: { select: { name: true } }, grade: { select: { name: true } },
+    },
+  })
+}
+
 export type SalaryInput = {
   effectiveFrom: Date
   annualCtc: number

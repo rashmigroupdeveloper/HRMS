@@ -1,3 +1,4 @@
+import { createApprovedCandidate } from './helpers/candidates.js'
 import { prisma, SYSTEM_ACTOR } from '#core/db/prisma'
 import { candidateDocumentsService, candidatesService } from '#modules/candidates'
 import { designationsService } from '#modules/organization'
@@ -18,7 +19,7 @@ describe('document rejection e-mail', () => {
 
   // an accepted candidate whose joining form is open (or not)
   const acceptedCandidate = async (formOpen: boolean) => {
-    const candidate = await candidatesService.createCandidate(
+    const candidate = await createApprovedCandidate(
       {
         firstName: 'Neha',
         mobile: '9876543210',

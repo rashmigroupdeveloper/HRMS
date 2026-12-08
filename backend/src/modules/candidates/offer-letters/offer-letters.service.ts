@@ -1,4 +1,5 @@
 import { serializeAuditedDecision } from '#core/audit/capture'
+import { assertCapacity } from '../approved-positions/approved-positions.service.js'
 import { hasRecruitmentApproval, hasOnlineLoi, requireApprovedOffer } from '../recruitment-approvals/recruitment-approvals.service.js'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
@@ -231,6 +232,7 @@ export async function sendOffer(candidateId: number, templateId: number, viewer:
         const candidate = await candidatesService.getCandidateFor(viewer, candidateId, 'WRITE', tx)
         candidatesService.assertCanSend(candidate, kind)
         await requireApprovedOffer(candidate, tx)
+        await assertCapacity(candidate.approvedPositionId, candidate.id, tx)
         if (!candidate.personalEmail) conflict('A candidate email is required for online acceptance.')
         if (kind === 'OFFER_LETTER' && !(await hasOnlineLoi(candidate, tx))) {
           conflict('The candidate must accept the Letter of Intent online before HR can send the formal offer.')

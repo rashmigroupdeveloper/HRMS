@@ -56,7 +56,9 @@ export async function setPlantDepartments({ id, departmentIds }: z.infer<typeof 
       link._count.oumisEmployees +
       link._count.oumisJobRecords +
       link._count.oumisJobChanges +
-      link._count.oumisPayrollSegments >
+      link._count.oumisPayrollSegments +
+      link._count.approvedPositionLegalPosts +
+      link._count.approvedPositionOumisPosts >
     0
   const toRetire = leftOut.filter(used).map((link) => link.departmentId)
   const toDelete = leftOut.filter((link) => !used(link)).map((link) => link.departmentId)
