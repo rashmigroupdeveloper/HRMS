@@ -58,7 +58,7 @@ export function BackgroundChecksTab({ candidate }: { candidate: Candidate }) {
   return (
     <div className="space-y-4">
       {editable && (
-        <section className="space-y-4 rounded-3xl bg-card p-5 shadow-card">
+        <section className="space-y-4 surface-card p-5 shadow-card">
           <SectionTitle
             title="Start a check"
             description="Hand the case to the BGV agency, then record each result here. The candidate may join while checks are still running."
@@ -81,7 +81,7 @@ export function BackgroundChecksTab({ candidate }: { candidate: Candidate }) {
         </section>
       )}
 
-      <section className="space-y-3 rounded-3xl bg-card p-5 shadow-card">
+      <section className="space-y-3 surface-card p-5 shadow-card">
         <SectionTitle title="Background checks" />
         <FormError error={remove.error} />
         {checks.isPending ? (

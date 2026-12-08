@@ -101,7 +101,14 @@ export function list(
       ...(filter.companyId !== undefined && { companyId: filter.companyId }),
     },
     orderBy: { createdAt: 'desc' },
-    select: candidateSelect,
+    select: {
+      ...candidateSelect,
+      recruitmentApprovals: { take: 1, orderBy: { revision: 'desc' }, select: {
+        request: { select: { status: true, heldReason: true, steps: {
+          orderBy: { stepNo: 'asc' }, select: { stepNo: true, status: true },
+        } } },
+      } },
+    },
   })
 }
 

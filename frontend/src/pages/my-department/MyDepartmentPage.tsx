@@ -45,7 +45,7 @@ export function MyDepartmentPage() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-sm text-muted-foreground">Head of department</p>
-          <h1 className="mt-1 text-3xl font-light tracking-tight sm:text-4xl">My department</h1>
+          <h1 className="page-title mt-1">My department</h1>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground max-sm:hidden">The employees whose HOD you are. View only - HR keeps their records.</p>
         </div>
         <ExportButton disabled={!rows.length || department.isPending} load={() => client.employees.hods.export({ view: 'department', postId: postId ?? undefined, search: search.trim() || undefined })} />
@@ -77,7 +77,7 @@ export function MyDepartmentPage() {
             }}
           />
         )}
-        <section className="space-y-3 rounded-3xl bg-card p-4 shadow-card sm:p-5">
+        <section className="space-y-3 surface-card p-4 shadow-card sm:p-5">
           <div className="flex flex-wrap items-center gap-2">
             {/* the posts the viewer holds - a filter when there are several */}
             {data.posts.map((post) => (

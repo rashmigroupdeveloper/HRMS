@@ -48,7 +48,7 @@ export function StatutoryDepositsPage() {
   return (
     <div className="space-y-4">
       <header className="space-y-1">
-        <h1 className="text-2xl font-light tracking-tight">{DEPOSITS_TITLE}</h1>
+        <h1 className="page-title">{DEPOSITS_TITLE}</h1>
         <p className="max-w-3xl text-sm text-muted-foreground">{DEPOSITS_NOTE}</p>
       </header>
       <div className="flex flex-wrap items-end gap-2">
@@ -77,7 +77,7 @@ export function StatutoryDepositsPage() {
         <>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
             {LIST_TILES.map((label, i) => (
-              <div key={label} className={cn('min-w-0 rounded-2xl bg-card px-3 py-2 shadow-card', i === 0 && 'col-span-2 sm:col-span-1')}>
+              <div key={label} className={cn('min-w-0 surface-card px-3 py-2 shadow-card', i === 0 && 'col-span-2 sm:col-span-1')}>
                 <p className="text-xs text-muted-foreground">{label}</p>
                 <p className={cn('truncate text-lg font-medium leading-7 tabular-nums', tiles[i]! > 0 && i === 1 && 'text-negative-ink', tiles[i]! > 0 && i === 4 && 'text-warning-ink')}>{tiles[i]}</p>
               </div>
@@ -89,7 +89,7 @@ export function StatutoryDepositsPage() {
               statutory role and State, so their deposits cannot be worked out until they are reconciled.
             </p>
           )}
-          <section className="space-y-2 rounded-2xl bg-card p-3 shadow-card sm:p-4">
+          <section className="space-y-2 surface-card p-3 shadow-card sm:p-4">
             {data.items.length === 0 ? (
               <EmptyState
                 className="py-6"

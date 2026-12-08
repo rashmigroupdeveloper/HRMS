@@ -53,7 +53,7 @@ export function ColleagueCard({ c, onPick, onChart }: { c: Colleague; onPick: (e
     ['Blood group', c.bloodGroup ? BLOOD[c.bloodGroup] : '—'],
   ]
   return (
-    <article className="rounded-2xl bg-card p-4 shadow-card">
+    <article className="surface-card p-4 shadow-card">
       <header className="flex items-center gap-3">
         <span aria-hidden className="grid size-14 shrink-0 place-items-center rounded-2xl bg-gold text-lg font-semibold text-gold-foreground">
           {initialsOf(c.name)}

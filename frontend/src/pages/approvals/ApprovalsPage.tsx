@@ -67,7 +67,7 @@ export function ApprovalsPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-light tracking-tight sm:text-3xl">Approvals</h1>
+          <h1 className="page-title">Approvals</h1>
           {tab !== 'team' && tab !== 'delegations' && tab !== 'hiring' && <p className="mt-1 max-w-2xl text-sm text-muted-foreground max-sm:hidden">
             Each request goes through its approval chain one step at a time, and applies on its day once the last step approves it.
           </p>}

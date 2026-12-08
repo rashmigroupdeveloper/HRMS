@@ -34,7 +34,7 @@ export function RunPeople({ runId, canChange }: { runId: number; canChange: bool
   const data = query.data
   const stale = query.isFetching || search.trim() !== deferred
   return (
-    <section className="min-w-0 space-y-3 rounded-2xl bg-card p-3 shadow-card sm:p-4">
+    <section className="min-w-0 space-y-3 surface-card p-3 shadow-card sm:p-4">
       <div className="flex flex-wrap items-end gap-2">
         <div className="min-w-40 flex-1 space-y-1 sm:max-w-64">
           <Label htmlFor="pp-search" className="text-xs text-muted-foreground">Employee</Label>

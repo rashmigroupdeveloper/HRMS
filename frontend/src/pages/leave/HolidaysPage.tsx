@@ -17,7 +17,7 @@ export function HolidaysPage() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-sm text-muted-foreground">Time off</p>
-          <h1 className="mt-1 text-3xl font-light tracking-tight sm:text-4xl">Holidays</h1>
+          <h1 className="page-title mt-1">Holidays</h1>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground max-sm:hidden">The holidays of your holiday list - and the optional ones you may apply for.</p>
         </div>
         <LeavePages />

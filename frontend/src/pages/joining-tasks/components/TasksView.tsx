@@ -78,7 +78,7 @@ export function TasksView({ scope }: { scope: Scope }) {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-card p-2 shadow-card">
+      <div className="flex flex-wrap items-center gap-2 surface-card p-2 shadow-card">
         <ExportButton className="order-last ml-auto" disabled={!shown.length || tasks.isFetching} load={() => client.joiningTasks.export({ ...input, ids: shown.map((t) => t.id) })} />
         <div className="flex gap-1 rounded-full bg-surface-2 p-1">
           {(['OPEN', 'DONE'] as const).map((value) => (
@@ -158,7 +158,7 @@ export function TasksView({ scope }: { scope: Scope }) {
         const late = list.filter((t) => t.overdue).length
         const joins = daysFromToday(e.dateOfJoining) > 0
         return (
-          <section key={e.employeeCode} className={cn('overflow-hidden rounded-2xl bg-card shadow-card', tasks.isPlaceholderData && 'opacity-60')}>
+          <section key={e.employeeCode} className={cn('overflow-hidden surface-card shadow-card', tasks.isPlaceholderData && 'opacity-60')}>
             <header className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-4 py-2.5">
               <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-full bg-gold-soft text-xs font-semibold">
                 {initialsOf(e.name)}

@@ -63,7 +63,7 @@ export function AttendanceRingGauge({
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
         <span className="text-[30px] leading-none font-medium tracking-tight text-hero-foreground tabular-nums">{valueLabel}</span>
-        <span className="mt-1 max-w-24 text-[11px] leading-tight text-hero-muted">{subLabel}</span>
+        <span className="mt-1 max-w-24 text-xs leading-tight text-hero-muted">{subLabel}</span>
       </div>
     </div>
   )
@@ -131,13 +131,13 @@ export function PunchTimelineBar({
 
   return (
     <div className="min-w-36 space-y-1">
-      <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums">
+      <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
         <span className="font-medium text-foreground">
           {inAt ?? '—'}
           <span className="mx-1 text-muted-foreground">→</span>
           {outAt ?? (atWork ? 'Active' : '—')}
         </span>
-        {shiftCode && <span className="rounded-full bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">{shiftCode}</span>}
+        {shiftCode && <span className="rounded-full bg-surface-2 px-1.5 py-0.5 text-xs font-medium text-muted-foreground">{shiftCode}</span>}
       </div>
       <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-surface-2" aria-hidden>
         {lateWidth > 0 && (
@@ -304,12 +304,12 @@ export function OrgPulseBreakdown({
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="truncate text-xs font-semibold text-foreground">{item.name}</p>
-                      <p className="truncate text-[11px] text-muted-foreground">
+                      <p className="truncate text-xs text-muted-foreground">
                         {item.companyName ? `${item.companyName} · ` : ''}
                         <span className="tabular-nums">{item.in}/{expected || item.total}</span> in
                       </p>
                     </div>
-                    <span className="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-[11px] font-semibold tabular-nums">
+                    <span className="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-xs font-semibold tabular-nums">
                       {pct}%
                     </span>
                   </div>
@@ -319,7 +319,7 @@ export function OrgPulseBreakdown({
                     {item.notIn > 0 && <span className="crextio-bar-fill h-full bg-muted-foreground/30" style={{ flex: `${item.notIn} 1 0%` }} />}
                     {item.absent + item.missedPunch > 0 && <span className="crextio-bar-fill h-full bg-destructive" style={{ flex: `${item.absent + item.missedPunch} 1 0%` }} />}
                   </div>
-                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-muted-foreground tabular-nums">
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
                     {item.notIn > 0 && <span>{item.notIn} not in</span>}
                     {item.late > 0 && <span className="text-warning-ink">{item.late} late</span>}
                     {item.absent + item.missedPunch > 0 && <span className="text-negative-ink">{item.absent + item.missedPunch} absent/MP</span>}
@@ -346,19 +346,19 @@ export function OrgPulseBreakdown({
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="truncate text-xs font-semibold text-foreground">{item.name}</p>
-                      <p className="truncate text-[11px] text-muted-foreground">
+                      <p className="truncate text-xs text-muted-foreground">
                         {item.companyName ? `${item.companyName} · ` : ''}
                         <span className="tabular-nums">{item.people}</span> {item.people === 1 ? 'person' : 'people'} · <span className="tabular-nums">{item.days}</span> days
                       </p>
                     </div>
-                    <span className="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-[11px] font-semibold tabular-nums">
+                    <span className="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-xs font-semibold tabular-nums">
                       {hours(item.workedMinutes)}
                     </span>
                   </div>
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
                     <div className="crextio-bar-fill h-full rounded-full bg-[var(--crextio-accent)]" style={{ width: `${widthPct}%` }} />
                   </div>
-                  <div className="flex items-center justify-between text-[11px] text-muted-foreground tabular-nums">
+                  <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
                     <span className={item.lateMinutes > 0 ? 'text-warning-ink' : undefined}>Late {item.lateMinutes}m</span>
                     <span className={item.earlyMinutes > 0 ? 'text-negative-ink' : undefined}>Early {item.earlyMinutes}m</span>
                   </div>

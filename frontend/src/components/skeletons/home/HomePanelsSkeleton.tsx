@@ -24,15 +24,13 @@ export function HomeAttendanceSkeleton({ dark = false, figures = true }: { dark?
 
 export function CycleDeskSkeleton() {
   return (
-    <section role="status" aria-label="Loading the attendance cycle" className="home-panel home-panel-dark u-grain min-w-0 p-4 text-hero-foreground sm:p-5">
-      <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
-        <div>
-          <Skeleton className="h-9 w-48 rounded bg-hero-foreground/10" />
-          <Skeleton className="mt-2 h-4 w-56 rounded bg-hero-foreground/10" />
-        </div>
+    <section role="status" aria-label="Loading the attendance cycle" className="home-panel home-panel-dark min-w-0 p-4 text-hero-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3">
+        <div><Skeleton className="h-7 w-48 rounded bg-hero-foreground/10" /><Skeleton className="mt-1 h-4 w-56 rounded bg-hero-foreground/10" /></div>
         <CycleDeskFiguresSkeleton />
       </div>
-      <Skeleton className="mt-5 h-1.5 w-full rounded-full bg-hero-foreground/10" />
+      <div className="mt-2 px-1"><div className="flex h-6 items-center"><Skeleton className="h-1.5 w-full rounded-full bg-hero-foreground/10" /></div><div className="mt-1 flex justify-between"><Skeleton className="h-4 w-12 bg-hero-foreground/10" /><Skeleton className="h-4 w-20 bg-hero-foreground/10" /><Skeleton className="h-4 w-12 bg-hero-foreground/10" /></div></div>
+      <div className="mt-1 flex min-h-9 items-center"><Skeleton className="h-4 w-40 bg-hero-foreground/10" /></div>
     </section>
   )
 }
@@ -41,10 +39,7 @@ export function CycleDeskFiguresSkeleton() {
   return (
     <div role="status" aria-label="Loading who is in today" className="grid grid-cols-3 gap-x-5 sm:gap-x-8">
       {CYCLE_COUNTS.map((label) => (
-        <div key={label}>
-          <p className="text-xs text-hero-foreground/80">{label}</p>
-          <Skeleton className="mt-2 h-9 w-12 rounded bg-hero-foreground/10" />
-        </div>
+        <div key={label}><p className="text-xs text-hero-foreground/80">{label}</p><Skeleton className="mt-1 h-8 w-12 rounded bg-hero-foreground/10" /></div>
       ))}
     </div>
   )

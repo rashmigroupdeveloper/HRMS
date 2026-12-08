@@ -86,7 +86,7 @@ export function OrgChartView({ employeeCode, onMove }: { employeeCode: string | 
   const move = (code: string | null) => { setPicked(null); onMove(code) }
 
   return (
-    <div ref={frame} className={cn('flex min-w-0 flex-col rounded-2xl bg-card shadow-card', full && 'h-full rounded-none')}>
+    <div ref={frame} className={cn('flex min-w-0 flex-col surface-card shadow-card', full && 'h-full rounded-none')}>
       <div className="flex flex-wrap items-start justify-between gap-3 border-b p-3 sm:p-4">
         <div>
           <h2 className="text-base font-medium">Group organisation</h2>

@@ -13,7 +13,7 @@ export function ApprovalChainsPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
         <p className="text-sm text-muted-foreground">Administration</p>
-        <h1 className="mt-1 text-3xl font-light tracking-tight sm:text-4xl">Approval rules</h1>
+        <h1 className="page-title mt-1">Approval rules</h1>
         <p className="mt-1 max-w-2xl text-sm text-muted-foreground max-sm:hidden">
           Who approves each kind of request, step by step.
         </p>

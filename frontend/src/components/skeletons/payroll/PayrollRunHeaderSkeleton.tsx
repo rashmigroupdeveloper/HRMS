@@ -8,10 +8,10 @@ import { COMPUTE_LABEL, REFRESH_LABEL, SEND_LABEL } from '@/pages/payroll/compon
 // `actions`: the viewer has Payroll Edit, so the page will most likely show its three buttons - keep their place.
 export function PayrollRunHeaderSkeleton({ label = 'Loading payroll run', actions = false }: { label?: string; actions?: boolean }) {
   return (
-    <div role="status" aria-label={label} className="space-y-5">
+    <div role="status" aria-label={label} className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Skeleton className="h-[34px] w-64 max-w-full sm:h-12" />
+          <Skeleton className="h-8 w-64 max-w-full sm:h-10" />
           <Skeleton className="h-6 w-14 rounded-full" />
         </div>
         {actions && (

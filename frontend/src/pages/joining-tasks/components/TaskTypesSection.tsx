@@ -43,7 +43,7 @@ export function TaskTypesSection() {
 
   return (
     <section className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-2xl bg-card py-2 pr-2 pl-4 shadow-card">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 surface-card py-2 pr-2 pl-4 shadow-card">
         <p className="text-sm text-muted-foreground">
           {active.length ? (
             <>
@@ -72,7 +72,7 @@ export function TaskTypesSection() {
         <EmptyState className="py-8" title="No tasks on the list yet" hint={canChange ? 'Add the first one - e.g. "Create the e-mail ID" for IT.' : undefined} />
       )}
       {active.length > 0 && (
-        <div className="overflow-hidden rounded-2xl bg-card shadow-card">
+        <div className="overflow-hidden surface-card shadow-card">
           {days.map((day) => {
             const list = active.filter((t) => t.dueDays === day)
             return (
@@ -101,7 +101,7 @@ export function TaskTypesSection() {
             <ChevronDown className={cn('size-3.5 transition-transform', !showRetired && '-rotate-90')} />
             Retired ({retired.length})
           </button>
-          {showRetired && <ul className="mt-1 divide-y overflow-hidden rounded-2xl bg-card opacity-75 shadow-card">{retired.map(row)}</ul>}
+          {showRetired && <ul className="mt-1 divide-y overflow-hidden surface-card opacity-75 shadow-card">{retired.map(row)}</ul>}
         </div>
       )}
       {editing && <TaskTypeDialog type={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}

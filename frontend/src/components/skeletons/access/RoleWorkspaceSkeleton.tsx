@@ -5,7 +5,7 @@ import { ACCESS_GROUPS } from '@/pages/access/components/labels'
 // Match RoleWorkspace's sidebar, dark role summary, filters and single-column permission list.
 export function RoleWorkspaceSkeleton({ areas = ACCESS_GROUPS.reduce((n, group) => n + group.areas.length, 0), label = 'Loading roles' }: { areas?: number; label?: string }) {
   return <div role="status" aria-label={label} className="grid items-start gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
-    <aside className="min-w-0 rounded-3xl bg-card p-4 shadow-card">
+    <aside className="min-w-0 surface-card p-4 shadow-card">
       <div className="mb-3 hidden items-center justify-between lg:flex"><h2 className="text-base font-medium">Roles</h2><Skeleton className="h-8 w-5 rounded-full" /></div>
       <div className="flex h-9 items-center justify-between rounded-lg border border-input px-3 lg:hidden"><Skeleton className="h-4 w-28 rounded-full" /><ChevronDown aria-hidden className="size-4 text-muted-foreground" /></div>
       <div className="hidden lg:block">
@@ -14,7 +14,7 @@ export function RoleWorkspaceSkeleton({ areas = ACCESS_GROUPS.reduce((n, group) 
         <p className="mt-4 px-2 text-xs leading-relaxed text-muted-foreground">Inspecting a role here does not change your active role.</p>
       </div>
     </aside>
-    <section className="min-w-0 overflow-hidden rounded-3xl bg-card shadow-card">
+    <section className="min-w-0 overflow-hidden surface-card shadow-card">
       <div className="bg-hero p-4 text-hero-foreground sm:p-5">
         <Skeleton className="h-8 w-36 rounded-full bg-hero-foreground/10" />
         <div className="mt-2 flex h-8 flex-col justify-center gap-1"><Skeleton className="h-3 w-full max-w-96 rounded-full bg-hero-foreground/10" /><Skeleton className="h-3 w-2/3 max-w-72 rounded-full bg-hero-foreground/10" /></div>

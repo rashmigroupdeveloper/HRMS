@@ -78,7 +78,7 @@ export function PlantReportPage() {
           <Link to={backTo} className="inline-flex min-h-9 items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
             <ArrowLeft className="size-4" aria-hidden /> {backLabel}
           </Link>
-          <h1 className="mt-1 text-[26px] font-light tracking-[-0.03em] sm:text-[36px]">Plant headcount &amp; salary</h1>
+          <h1 className="page-title mt-1">Plant headcount &amp; salary</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Headcount and salary totals by plant — compare working MIS / OUMIS plants against legal billing companies.
           </p>
@@ -251,7 +251,7 @@ export function PlantReportPage() {
               </p>
             </div>
 
-            <div className="rounded-3xl bg-card p-4 shadow-card sm:p-5">
+            <div className="surface-card p-4 shadow-card sm:p-5">
               <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                 <span>Total headcount</span>
                 <Users className="size-3.5" aria-hidden />
@@ -266,7 +266,7 @@ export function PlantReportPage() {
               </p>
             </div>
 
-            <div className="rounded-3xl bg-card p-4 shadow-card sm:p-5">
+            <div className="surface-card p-4 shadow-card sm:p-5">
               <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                 <span>{isPayroll ? 'Total payroll cost' : 'Total annual CTC'}</span>
                 <Building2 className="size-3.5" aria-hidden />
@@ -285,7 +285,7 @@ export function PlantReportPage() {
               </p>
             </div>
 
-            <div className="rounded-3xl bg-card p-4 shadow-card sm:p-5">
+            <div className="surface-card p-4 shadow-card sm:p-5">
               <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                 <span>Plants covered</span>
                 <Factory className="size-3.5" aria-hidden />
@@ -302,7 +302,7 @@ export function PlantReportPage() {
           </div>
 
           {/* Primary plant summary table */}
-          <section className="space-y-3 rounded-3xl bg-card p-4 shadow-card sm:p-5">
+          <section className="space-y-3 surface-card p-4 shadow-card sm:p-5">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2 className="text-base font-medium">
                 {basis === 'MIS' ? 'By working plant (MIS / OUMIS)' : 'By legal billing plant'}
@@ -341,7 +341,7 @@ export function PlantReportPage() {
                           </div>
                           <div className="shrink-0 text-right tabular-nums">
                             <span className="text-base font-medium">{row.headcount.toLocaleString('en-IN')}</span>
-                            <span className="block text-[11px] text-muted-foreground">
+                            <span className="block text-xs text-muted-foreground">
                               {row.secondaryCount > 0 ? `${row.secondaryCount} ${isPayroll ? 'held' : 'no salary'}` : 'headcount'}
                             </span>
                           </div>
@@ -478,7 +478,7 @@ export function PlantReportPage() {
                           <TableCell className="text-right font-medium tabular-nums">
                             {row.headcount.toLocaleString('en-IN')}
                             {row.secondaryCount > 0 && (
-                              <span className="block text-[11px] font-normal text-warning-ink">
+                              <span className="block text-xs font-normal text-warning-ink">
                                 {row.secondaryCount} {isPayroll ? 'held' : 'no salary'}
                               </span>
                             )}
@@ -533,7 +533,7 @@ export function PlantReportPage() {
 
           {/* Working plant vs Billing company matrix */}
           {data.matrix.length > 0 && (
-            <section className="space-y-3 rounded-3xl bg-card p-4 shadow-card sm:p-5">
+            <section className="space-y-3 surface-card p-4 shadow-card sm:p-5">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h2 className="inline-flex items-center gap-2 text-base font-medium">
                   <ArrowLeftRight className="size-4 text-muted-foreground" aria-hidden />

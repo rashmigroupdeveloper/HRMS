@@ -17,7 +17,7 @@ export function AttendanceSetupPage() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-sm text-muted-foreground">Time &amp; shifts</p>
-          <h1 className="mt-1 text-3xl font-light tracking-tight sm:text-4xl">Attendance setup</h1>
+          <h1 className="page-title mt-1">Attendance setup</h1>
         </div>
         <SetupStats />
       </header>

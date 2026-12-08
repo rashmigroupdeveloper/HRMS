@@ -8,11 +8,12 @@ import { BOARD_CAPTION, BOARD_TITLE, BREAKDOWN_LABELS, CLASS_GROUPS, COLUMNS, CO
 // names and splits go. `kind` matches the board this role will get. Change it with OrganisationBoard.
 // `people` / `exports`: the header's "View people" link and Export button, as the loaded board will have them.
 // `breakdowns`: the groups allowed by the active role, including inside Master Control.
-export function OrganisationBoardSkeleton({ kind, heading = 'h2', label = 'Loading the organisation', light = false, rows, people = false, exports = false, breakdowns = [] }: {
+export function OrganisationBoardSkeleton({ kind, heading = 'h2', label = 'Loading the organisation', light = false, rows, people = false, exports = false, breakdowns = [], compact = false }: {
   kind: 'companies' | 'departments' | 'drill'
   heading?: 'h1' | 'h2'
   label?: string
   light?: boolean
+  compact?: boolean
   rows?: number
   people?: boolean
   exports?: boolean
@@ -35,7 +36,7 @@ export function OrganisationBoardSkeleton({ kind, heading = 'h2', label = 'Loadi
           )}
           {kind === 'drill'
             ? <div className="flex items-center gap-3"><Skeleton className="h-12 w-16 shrink-0 rounded-xl" /><Skeleton className={cn('rounded', heading === 'h1' ? 'h-8 w-56' : 'h-6 w-44', 'max-w-full')} /></div>
-            : <Title className={cn('leading-tight font-light tracking-tight', heading === 'h1' ? 'text-[26px] sm:text-[30px]' : 'text-xl')}>{BOARD_TITLE}</Title>}
+            : <Title className={heading === 'h1' ? 'page-title' : 'text-xl font-medium tracking-tight'}>{BOARD_TITLE}</Title>}
           <p className="mt-1 text-sm text-muted-foreground">{caption}</p>
         </div>
         {(people || exports) && (
@@ -46,7 +47,7 @@ export function OrganisationBoardSkeleton({ kind, heading = 'h2', label = 'Loadi
         )}
       </header>
 
-      <div className={cn('grid gap-5 rounded-3xl p-5 shadow-card sm:p-6 lg:grid-cols-[minmax(0,13rem)_minmax(0,1fr)] lg:gap-8', light ? 'bg-card' : 'bg-hero text-hero-foreground')}>
+      <div className={cn('grid gap-4 rounded-[24px] p-4 shadow-card lg:grid-cols-[minmax(0,13rem)_minmax(0,1fr)]', light ? 'surface-card' : 'bg-hero text-hero-foreground')}>
         <div>
           <p className={cn('text-xs', muted)}>{SUMMARY_LABEL}</p>
           <Skeleton className={cn('mt-1 h-11 w-24 rounded-lg', bar)} />
@@ -59,7 +60,7 @@ export function OrganisationBoardSkeleton({ kind, heading = 'h2', label = 'Loadi
         </div>
         <div className={groupGridClass(groups.length)}>
         {groups.map((group, index) => (
-          <div key={group.key} className={cn('min-w-0', index > 0 && 'max-sm:hidden')}>
+          <div key={group.key} className={cn('min-w-0', index > 0 && 'max-sm:hidden', compact && index > 2 && 'hidden')}>
             <p className={cn('text-xs', muted)}>{group.label}</p>
             <Skeleton className={cn('mt-3 h-2 w-full rounded-full', bar)} />
             <div className="mt-3 space-y-1.5">
@@ -74,10 +75,10 @@ export function OrganisationBoardSkeleton({ kind, heading = 'h2', label = 'Loadi
           </div>
         ))}
         </div>
-        <button type="button" disabled className="min-h-9 justify-self-start rounded-full bg-current/10 px-3 text-xs sm:hidden">Show all classifications</button>
+        <button type="button" disabled className={cn('min-h-9 justify-self-start rounded-full bg-current/10 px-3 text-xs', !compact && 'sm:hidden')}>Show all classifications</button>
       </div>
 
-      <div className="rounded-3xl bg-card shadow-card">
+      <div className="surface-card shadow-card">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 pt-4 pb-3 sm:px-6">
           <h3 className="flex items-center gap-1.5 text-base font-normal">{kind === 'companies' ? 'Companies' : 'Departments'} <Skeleton className="h-4 w-5 rounded" /></h3>
           <div className="flex flex-wrap items-center gap-2">

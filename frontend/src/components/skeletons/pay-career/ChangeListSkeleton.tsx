@@ -12,7 +12,7 @@ const CHANGED = ['w-36', 'w-24', 'w-44', 'w-28']
 export function ChangeListSkeleton({ rows = 8, label = 'Loading' }: { rows?: number; label?: string }) {
   return (
     <div role="status" aria-label={label}>
-      <div className="hidden overflow-hidden rounded-2xl bg-card shadow-card sm:block">
+      <div className="hidden overflow-hidden surface-card shadow-card sm:block">
         <Table>
           <TableHeader>
             <TableRow>
@@ -52,7 +52,7 @@ export function ChangeListSkeleton({ rows = 8, label = 'Loading' }: { rows?: num
           </TableBody>
         </Table>
       </div>
-      <ul className="divide-y divide-border/70 overflow-hidden rounded-2xl bg-card shadow-card sm:hidden">
+      <ul className="divide-y divide-border/70 overflow-hidden surface-card shadow-card sm:hidden">
         {Array.from({ length: Math.min(rows, 6) }, (_, r) => (
           <li key={r} className="flex items-start gap-3 px-3 py-3">
             <span className="size-8 shrink-0 rounded-xl bg-surface-2" />

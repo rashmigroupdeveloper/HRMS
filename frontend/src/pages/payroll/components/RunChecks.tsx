@@ -39,7 +39,7 @@ export function RunChecks({ runId, mayChange }: { runId: number; mayChange: bool
   const allPicked = pickable.length > 0 && pickable.every((i) => picked.has(keyOf(i)))
   const toggle = (key: string, on: boolean) => setPicked((old) => { const next = new Set(old); if (on) next.add(key); else next.delete(key); return next })
   return (
-    <section className="min-w-0 space-y-3 rounded-2xl bg-card p-3 shadow-card sm:p-4">
+    <section className="min-w-0 space-y-3 surface-card p-3 shadow-card sm:p-4">
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div className="flex flex-wrap items-end gap-2">
           <div className="min-w-48 space-y-1">

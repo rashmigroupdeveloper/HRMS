@@ -79,7 +79,7 @@ export function OwedList({ filters, setFilter }: { filters: OwedFilters; setFilt
                 type="button"
                 aria-pressed={filters.state === s}
                 onClick={() => change('state', filters.state === s ? '' : s)}
-                className={cn('min-w-0 rounded-2xl bg-card px-3 py-2 text-left shadow-card outline-none transition-colors hover:bg-surface-2/70 focus-visible:ring-2 focus-visible:ring-ring/50', filters.state === s && 'ring-2 ring-foreground/70')}
+                className={cn('min-w-0 surface-card px-3 py-2 text-left shadow-card outline-none transition-colors hover:bg-surface-2/70 focus-visible:ring-2 focus-visible:ring-ring/50', filters.state === s && 'ring-2 ring-foreground/70')}
               >
                 <p className="text-xs text-muted-foreground">{OWED_STATE[s][0]}</p>
                 <p className={cn('truncate text-lg font-medium leading-7 tabular-nums', data.counts[s].count > 0 && (s === 'NO_ACCOUNT' || s === 'HELD') && 'text-warning-ink', data.counts[s].count > 0 && s === 'RETURNED' && 'text-negative-ink')}>{inr(data.counts[s].amount)}</p>
@@ -92,7 +92,7 @@ export function OwedList({ filters, setFilter }: { filters: OwedFilters; setFilt
               <p className="text-xs leading-4 opacity-75 tabular-nums">{data.owed.count} {data.owed.count === 1 ? 'person' : 'people'}</p>
             </div>
           </div>
-          <div className="space-y-2 rounded-2xl bg-card p-3 shadow-card sm:p-4">
+          <div className="space-y-2 surface-card p-3 shadow-card sm:p-4">
             {picked.size > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-gold-soft px-3 py-2 text-sm">
                 <span className="tabular-nums">{picked.size} picked · {inr(pickedList.reduce((sum, i) => sum + i.amount, 0))}{companies.size > 1 && <span className="text-warning-ink"> - pick people of one company for a batch</span>}</span>

@@ -1832,7 +1832,7 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
 - **Access:** Onboarding: View.
 - **Scope:** only candidates inside the caller's Onboarding View data access.
 - **Input (optional):** `{ status?: CandidateStatus, companyId?: number }`
-- **Returns:** `[candidate]`, newest first.
+- **Returns:** `[candidate]`, newest first. Each row includes `hiringApproval: { status, heldReason, stage } | null` from its latest review; `stage` is zero-based (Reporting Manager → HOD → HR Head → CEO), null when no step remains. No reviewer identities, decision notes or compensation are added by this summary.
 - **What it does:** lists candidates, optionally only one status (e.g. `ACCEPTED` = joining soon) or one company.
 - **Errors:** `400` invalid input.
 
@@ -1842,16 +1842,16 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
 - **HTTP:** `POST /api/rpc/candidates/export` · **Code:** `backend/src/modules/candidates/`
 - **Access:** Onboarding: View.
 - **Scope:** only candidates inside the caller's Onboarding View data access.
-- **Input (optional):** `{ status?, companyId? }` (as `list`).
+- **Input (optional):** `{ status?, companyId?, statuses?, ids? }` (`status`/`companyId` as `list`). `ids` is at most 10,000 positive candidate IDs, intersected with the authorized rows and other filters; an empty list exports no candidates.
 - **Returns:** a file `offers-and-candidates-YYYY-MM-DD.xlsx` - one row per candidate: number, name, mobile, company,
   designation, department, joining type, status, Letter of Intent number and its status (Accepted / Yet to accept / Not
   accepted / Replaced by the offer), offer number, sent, accepted, valid until, joining date, fixed CTC and currency,
-  joined as, close reason.
+  joined as, close reason. Also includes the latest internal approval status and current approval step.
 - **What it does:** the "Offers & candidates" report (2026-11-16, inspired by the old HRMS's R21).
 - **Errors:** `400` · `403`.
 - **Review format (2026-11-24):** shared Excel review-report formatting and separate Review notes sheet described above; existing data columns and authorization retained.
 
-- **Lifecycle groups (2026-11-24):** optional `statuses` array, up to 20 valid CandidateStatus values, narrows the authorized rows after existing status/company filters. Omitted = every status; empty = none. Onboarding sends the current lifecycle group, so the report matches its table.
+- **Lifecycle groups (2026-11-24):** optional `statuses` array, up to 20 valid CandidateStatus values, narrows the authorized rows after existing status/company filters. Omitted = every status; empty = none. Onboarding sends the current lifecycle group and the IDs matching its approval filter/search, so the report matches its displayed table.
 
 ### `candidates.get`
 - **HTTP:** `POST /api/rpc/candidates/get` · **Code:** `backend/src/modules/candidates/`
@@ -4291,6 +4291,8 @@ already raised go on.
 - **2026-12-02:** Exit-clearance has its own feature/kind; separation/waiver/clearance decision capabilities require the owning feature’s live role/scope and readiness checks. Send-back/resubmit remains supported for resignation, not termination/waiver/clearance.
 
 - **Hiring / LOI (2026-12-04):** Includes candidate-subject shared requests under current named ESS/configured active-role authority and placement checks. Generic rows expose nullable `candidate: {id,name}` alongside employee/company subjects, never salary. The count includes hiring; shared history and exports retain its decisions.
+
+- **Hiring subject navigation (2026-12-08):** `candidate` includes `canView`, evaluated with existing Onboarding View over the candidate placement. Request participation alone never enables the candidate-record link. Hiring decisions open the dedicated terms/sign-off workspace.
 
 ### `approvals.decide`
 - **HTTP:** `POST /api/rpc/approvals/decide` · **Code:** `backend/src/modules/approvals/`

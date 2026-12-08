@@ -13,7 +13,8 @@ import { orpc } from '@/lib/orpc'
 import { cn, todayDay } from '@/lib/utils'
 import { HomeAttendance } from './components/HomeAttendance'
 import { CycleDesk } from './components/CycleDesk'
-import { HomeAwayWeek } from './components/HomeAwayWeek'
+import { HomeAwayWeekContent } from './components/HomeAwayWeek'
+import { useHomeAwayWeek } from './components/useHomeAwayWeek'
 import { HomeMonthClose } from './components/HomeMonthClose'
 import { HomeMovements } from './components/HomeMovements'
 import { HomePayroll } from './components/HomePayroll'
@@ -31,7 +32,7 @@ import { usePayrollRuns } from './components/usePayrollRuns'
 // with the access its reader needs (a role switch reloads the page with the new role's). One's own attendance, leave and
 // details are on Employee self-service's home (/ess), never here.
 // 2026-11-27 (the user), as /ess: big headline numbers from the role's access, then the attendance cycle (the start day
-// from Attendance setup) as the one reading of who is in today. Under that, ONE regular grid of tiles of one height
+// from Attendance setup) as the one reading of who is in today. Under that, a content-height grid prioritises tasks before organisation details
 // (one or two columns wide, four to a row), most urgent first - decisions waiting, a month over and not locked, a pay
 // month without a run, open joining tasks - and a calm line of checks for what needs nothing; the role's pages complete
 // a full-width row that grows to fit every link. The people tile is the names worth a look.
@@ -50,6 +51,8 @@ export function ManageHomePage() {
   const maySeeOrg = can('EMPLOYEES') || canPayroll || (me?.hodPosts ?? 0) > 0 || !!me?.isSuperAdmin
   const org = useQuery({ ...orpc.employees.organisationBoard.queryOptions({ input: {} }), enabled: ready && maySeeOrg })
   const orgLinks = useOrganisationLinks(org.isError ? undefined : org.data)
+  const away = useHomeAwayWeek({ enabled: ready && can('LEAVE') })
+  const showAway = away.pending || !!away.error || away.rows.length > 0 || away.selected !== null
   // the readers behind the numbers and the order - the same queries the tiles read (shared, so nothing loads twice)
   const toDecide = useQuery({ ...orpc.approvals.listToDecide.queryOptions(), enabled: ready })
   const raised = useQuery({ ...orpc.approvals.listMine.queryOptions(), enabled: ready })
@@ -109,23 +112,24 @@ export function ManageHomePage() {
     ...(isHR && anyOffers ? [{ key: 'offers', score: 7, span: 1 as const, node: <HomePreJoining /> }] : []),
     ...(anyRaised ? [{ key: 'raised', score: 5, span: 1 as const, node: <HomeMyRequests /> }] : []),
     ...(can('EMPLOYEES') ? [{ key: 'movements', score: 4, span: 1 as const, node: <HomeMovements /> }] : []),
-    ...(can('LEAVE') ? [{ key: 'away', score: 3, span: 2 as const, node: <HomeAwayWeek /> }] : []),
+    ...(can('LEAVE') && showAway ? [{ key: 'away', score: 3, span: 2 as const, node: <HomeAwayWeekContent state={away} /> }] : []),
   ].sort((x, y) => y.score - x.score)
   // what needs nothing: a check in the calm line instead of a tile
   const clear = [
+    ...(can('LEAVE') && !showAway && !away.noScope ? [{ label: 'No leave waiting or approved in this week’s view', to: `/manage/team-leave?view=${away.view}` }] : []),
     ...(toDecide.data && !decisionsWaiting ? [{ label: 'No decisions waiting', to: '/manage/approvals' }] : []),
     ...(joining && openTasks === 0 ? [{ label: 'No open joining tasks', to: '/manage/joining-tasks?tab=all' }] : []),
     ...(isHR && offers.data && !anyOffers ? [{ label: 'No accepted offers waiting to join', to: '/manage/onboarding' }] : []),
     ...(raised.data && !anyRaised ? [{ label: 'Nothing raised for others', to: '/manage/approvals?tab=mine' }] : []),
   ]
   return (
-    <div className="home-dashboard space-y-5">
+    <div className="home-dashboard home-role-dashboard space-y-4">
       {/* one compact band, as /ess: greeting and numbers on one row; who is in today is the cycle under this */}
       <header className="home-arrive space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
           <div className="min-w-0">
             <p className="text-xs text-muted-foreground">{now.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long' })}{role ? ` · ${role}` : ''}</p>
-            <h1 className="text-[26px] leading-tight font-light tracking-tight sm:text-[30px]">{greeting(now)}{me ? `, ${me.name.split(' ')[0]}` : ''}</h1>
+            <h1 className="page-title">{greeting(now)}{me ? `, ${me.name.split(' ')[0]}` : ''}</h1>
           </div>
           {ready && <HeadlineStats stats={headlines.map((h) => ({ ...h, value: h.value ?? '—' }))} loading={headlines.some((h) => h.value === null)} />}
         </div>
@@ -134,10 +138,6 @@ export function ManageHomePage() {
       {can('ATTENDANCE') && hasPeople && o && <CycleDesk overview={o} date={date} />}
       <FormError error={overview.error} />
       <FormError error={org.error} />
-      {maySeeOrg && org.isPending && <OrganisationBoardSkeleton light={can('ATTENDANCE')} breakdowns={breakdownsFor(can('EMPLOYEE_PERSONAL_DETAILS'))} kind={can('EMPLOYEES') || canPayroll || me?.isSuperAdmin ? 'companies' : 'departments'} />}
-      {!org.isError && org.data && org.data.level !== 'NONE' && (
-        <OrganisationBoard light={can('ATTENDANCE')} board={org.data} limit={5} {...orgLinks} moreHref="/manage/organisation-dashboard" companyHref={org.data.level === 'COMPANY' ? (id) => `/manage/organisation-dashboard?company=${id}` : undefined} />
-      )}
       {!ready ? <ManageWorkspaceSkeleton label="Loading your role's pages" /> : (
         <div className="grid min-w-0 grid-flow-row-dense gap-4 md:grid-cols-2 xl:grid-cols-4">
           {tiles.map((t) => <div key={t.key} className={cn('home-tile min-w-0', t.span === 2 && 'md:col-span-2')}>{t.node}</div>)}
@@ -145,6 +145,10 @@ export function ManageHomePage() {
             <RolePages work={work} />
           </div>
         </div>
+      )}
+      {maySeeOrg && org.isPending && <OrganisationBoardSkeleton compact light={can('ATTENDANCE')} breakdowns={breakdownsFor(can('EMPLOYEE_PERSONAL_DETAILS'))} kind={can('EMPLOYEES') || canPayroll || me?.isSuperAdmin ? 'companies' : 'departments'} />}
+      {!org.isError && org.data && org.data.level !== 'NONE' && (
+        <OrganisationBoard compact light={can('ATTENDANCE')} board={org.data} limit={5} {...orgLinks} moreHref="/manage/organisation-dashboard" companyHref={org.data.level === 'COMPANY' ? (id) => `/manage/organisation-dashboard?company=${id}` : undefined} />
       )}
       {ready && <AllClear items={clear} />}
     </div>

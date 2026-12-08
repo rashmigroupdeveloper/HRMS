@@ -136,7 +136,7 @@ export function OrganizationPage() {
     <div className="space-y-6">
       <header>
         <p className="text-sm text-muted-foreground">Administration</p>
-        <h1 className="mt-1 text-3xl font-light tracking-tight sm:text-4xl">Organization</h1>
+        <h1 className="page-title mt-1">Organization</h1>
       </header>
 
       <FormError

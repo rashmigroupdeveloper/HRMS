@@ -170,7 +170,7 @@ export function ApprovalChains({ canChange }: { canChange: boolean }) {
             return next
           })
         return (
-          <section key={kind.kind} className="rounded-3xl bg-card px-4 pt-3 pb-1 shadow-card sm:px-5">
+          <section key={kind.kind} className="surface-card px-4 pt-3 pb-1 shadow-card sm:px-5">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pb-2">
               <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-surface-2">
                 <KindIcon className="size-4" />

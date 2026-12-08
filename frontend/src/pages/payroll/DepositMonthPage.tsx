@@ -57,7 +57,7 @@ export function DepositMonthPage() {
         <>
           <header className="space-y-1">
             <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
-              <h1 className="text-2xl font-light tracking-tight">{m.company.code} · {MONTH_LABEL(payMonth)}</h1>
+              <h1 className="page-title">{m.company.code} · {MONTH_LABEL(payMonth)}</h1>
               {m.seesAmounts && (
                 <Button variant="secondary" className="min-h-9 gap-1.5 rounded-full" title="Each person’s PF, ESIC, professional tax and LWF - a plain sheet for preparing and checking the returns, not the upload file" onClick={() => void downloadFile(() => client.payroll.deposits.figures({ companyId, payMonth }), setFiguresError)}>
                   <Download className="size-4" aria-hidden />Figures
@@ -99,7 +99,7 @@ function LineView({ line, payMonth, canRecord }: { line: Line; payMonth: Date; c
     <>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
         {MONTH_TILE_LABELS.map((label, i) => (
-          <div key={label} className={cn('min-w-0 rounded-2xl bg-card px-3 py-2 shadow-card', i === 0 && 'col-span-2 sm:col-span-1')}>
+          <div key={label} className={cn('min-w-0 surface-card px-3 py-2 shadow-card', i === 0 && 'col-span-2 sm:col-span-1')}>
             <p className="text-xs text-muted-foreground">{label}</p>
             <p className={cn('truncate text-lg font-medium leading-7 tabular-nums', i === 3 && line.leftOut.count > 0 && 'text-warning-ink', i === 4 && !line.dueOn && 'text-warning-ink', i === 4 && line.daysOverdue > 0 && 'text-negative-ink')}>{tiles[i][0]}</p>
             <p className="truncate text-xs leading-4 text-muted-foreground tabular-nums">{tiles[i][1]}</p>

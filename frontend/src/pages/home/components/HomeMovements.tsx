@@ -50,7 +50,7 @@ export function HomeMovements() {
               </li>
             ))}
           </ul>
-          <p className="mt-auto truncate pt-2 text-[11px] text-muted-foreground" title={MOVEMENTS_NOTE}>{MOVEMENTS_NOTE}</p>
+          <p className="mt-auto truncate pt-2 text-xs text-muted-foreground" title={MOVEMENTS_NOTE}>{MOVEMENTS_NOTE}</p>
         </>
       )}
     </section>

@@ -46,7 +46,7 @@ export function LoansPage() {
     <div className="space-y-4">
       <header className="space-y-2">
         <div className="flex min-h-12 flex-wrap items-end justify-between gap-x-3 gap-y-2">
-        <h1 className="text-[28px] font-light tracking-[-0.03em] sm:text-[40px]">{LOANS_TITLE}</h1>
+        <h1 className="page-title">{LOANS_TITLE}</h1>
         {canEdit && <Button variant="gold" className="min-h-10 rounded-full" onClick={() => setAsking(true)}><Plus aria-hidden />Loan for an employee</Button>}
         </div>
         <p className="max-w-3xl text-sm text-muted-foreground">{LOANS_NOTE}</p>
@@ -54,7 +54,7 @@ export function LoansPage() {
       <Tabs value={tab} onValueChange={(value) => setParams((old) => { const next = new URLSearchParams(old); next.set('tab', String(value)); return next }, { replace: true })}>
         <PillTabsList aria-label="Loans sections">{LOAN_TABS.map((t) => <PillTabsTrigger key={t.value} value={t.value}>{t.label}</PillTabsTrigger>)}</PillTabsList>
         <TabsContent value="loans" className="mt-3">
-          <section className="min-w-0 space-y-3 rounded-2xl bg-card p-3 shadow-card sm:p-4">
+          <section className="min-w-0 space-y-3 surface-card p-3 shadow-card sm:p-4">
             <div className="grid gap-3 sm:grid-cols-[minmax(0,16rem)_14rem_minmax(0,14rem)]">
               <div className="space-y-1">
                 <Label htmlFor="loans-search">Employee</Label>

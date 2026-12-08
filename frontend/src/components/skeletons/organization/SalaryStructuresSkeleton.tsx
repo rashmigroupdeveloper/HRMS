@@ -15,7 +15,7 @@ export function SalaryStructuresSkeleton({ canEdit = false, label = 'Loading' }:
   return (
     <div role="status" aria-label={label} className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-2">
       {CARDS.map((rows, c) => (
-        <div key={c} className="rounded-2xl bg-card p-4 shadow-card">
+        <div key={c} className="surface-card p-4 shadow-card">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <Skeleton className="mt-1 h-4 w-44 rounded-full" />

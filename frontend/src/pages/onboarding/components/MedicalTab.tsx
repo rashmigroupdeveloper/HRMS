@@ -41,7 +41,7 @@ export function MedicalTab({ candidate }: { candidate: Candidate }) {
 
   return (
     <div className="space-y-4">
-      <section className="space-y-4 rounded-3xl bg-card p-5 shadow-card">
+      <section className="space-y-4 surface-card p-5 shadow-card">
         <SectionTitle
           title="Pre-employment medical"
           description={noMedical ? 'Not needed for the Overseas joining pack.' : 'Needed to join (Regular, Consultant & Intern). If the doctor gives a certificate, upload it on the Documents tab as "Medical fitness certificate" (optional).'}
@@ -72,7 +72,7 @@ export function MedicalTab({ candidate }: { candidate: Candidate }) {
         )}
       </section>
 
-      <section className="space-y-4 rounded-3xl bg-card p-5 shadow-card">
+      <section className="space-y-4 surface-card p-5 shadow-card">
         <SectionTitle
           title="Joining confirmation"
           description={

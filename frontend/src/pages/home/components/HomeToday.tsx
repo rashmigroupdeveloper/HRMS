@@ -67,7 +67,7 @@ export function HomeToday({ overview }: { overview: Overview }) {
           </svg>
           <div className="absolute inset-0 grid place-content-center text-center">
             <span className="text-[30px] leading-none font-light tabular-nums">{off ? off.big : (t.inAt ?? '—')}</span>
-            <span className="mt-1 max-w-20 truncate text-[11px] text-muted-foreground">{off ? off.small : t.inAt ? MY_DAY_TILES[0] : t.status === 'MISSED_PUNCH' ? 'review punches' : 'not in yet'}</span>
+            <span className="mt-1 max-w-20 truncate text-xs text-muted-foreground">{off ? off.small : t.inAt ? MY_DAY_TILES[0] : t.status === 'MISSED_PUNCH' ? 'review punches' : 'not in yet'}</span>
           </div>
         </div>
         <dl className="min-w-0 flex-1 divide-y divide-border/60">

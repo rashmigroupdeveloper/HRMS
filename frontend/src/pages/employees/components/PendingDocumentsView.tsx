@@ -110,7 +110,7 @@ export function PendingDocumentsView() {
   const typeOptions = (Object.entries(DOCUMENT_TYPE) as [DocType, string][]).sort((a, b) => a[1].localeCompare(b[1]))
 
   return (
-    <section className="min-w-0 space-y-3 rounded-3xl bg-card p-4 shadow-card sm:p-5">
+    <section className="min-w-0 space-y-3 surface-card p-4 shadow-card sm:p-5">
       <div>
         <h2 className="text-lg font-medium tracking-tight">Pending documents queue</h2>
         <p className="text-xs text-muted-foreground">{DOCUMENT_UPLOAD_NOTE}</p>

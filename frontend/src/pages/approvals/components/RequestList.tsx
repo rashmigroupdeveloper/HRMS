@@ -29,7 +29,7 @@ const waited = (since: Date) => {
 
 export function RequestList({ rows, mode, onOpen, onDecided }: { rows: ApprovalRow[]; mode: ListMode; onOpen: (id: number) => void; onDecided?: (d: Decided) => void }) {
   return (
-    <ul className="divide-y divide-border/70 overflow-hidden rounded-2xl bg-card shadow-card">
+    <ul className="divide-y divide-border/70 overflow-hidden surface-card shadow-card">
       {rows.map((r) => (
         <RequestRow key={r.id} r={r} mode={mode} onOpen={() => onOpen(r.id)} onDecided={onDecided} />
       ))}

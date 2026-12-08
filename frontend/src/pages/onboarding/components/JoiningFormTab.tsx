@@ -193,7 +193,7 @@ function Overview({ candidate, checks, canChange }: { candidate: Candidate; chec
         : { title: 'Filled by HR', text: 'No personal e-mail on this offer - fill the form here and get it signed on paper.', tone: 'neutral', pill: 'Paper only' }
 
   return (
-    <section className="overflow-hidden rounded-3xl bg-card shadow-card">
+    <section className="overflow-hidden surface-card shadow-card">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-3.5">
         {checks.length > 0 && <ProgressRing done={done} total={checks.length} />}
         <div className="min-w-0 flex-1">

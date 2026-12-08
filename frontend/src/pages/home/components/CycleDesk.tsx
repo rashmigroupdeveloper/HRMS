@@ -41,11 +41,11 @@ export function CycleDesk({ overview, date }: { overview: Overview; date: Date }
     : []
   const weight = parts.reduce((sum, part) => sum + part.value, 0) || 1
   return (
-    <section className="home-panel home-panel-dark u-grain min-w-0 overflow-hidden p-4 text-hero-foreground sm:p-5">
-      <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+    <section className="home-panel home-panel-dark min-w-0 p-4 text-hero-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3">
         <div className="min-w-0">
-          <h2 className="text-[28px] font-light tracking-[-0.03em] sm:text-[36px]">{monthName}</h2>
-          <p className="mt-1 max-w-md text-sm text-hero-foreground/80">
+          <h2 className="text-xl font-medium tracking-tight sm:text-2xl">{monthName}</h2>
+          <p className="mt-1 max-w-md text-xs text-hero-foreground/80">
             {SCOPE_LABEL[scope]}
             {summary ? (finding ? ` · ${finding}` : summary.total === 0 ? ' · nobody in this scope today' : ' · everyone expected in has a punch') : ''}
           </p>
@@ -55,14 +55,14 @@ export function CycleDesk({ overview, date }: { overview: Overview; date: Date }
             {CYCLE_COUNTS.map((label, i) => (
               <div key={label}>
                 <dt className="text-xs text-hero-foreground/80">{label}</dt>
-                <dd className="mt-1 text-3xl font-light tabular-nums sm:text-4xl"><LiveCount value={counts[i] ?? 0} /></dd>
+                <dd className="mt-1 text-2xl font-medium tabular-nums"><LiveCount value={counts[i] ?? 0} /></dd>
               </div>
             ))}
           </dl>
         )}
       </div>
       <FormError error={board.error} />
-      <CycleRuler from={from} to={end} today={date} />
+      <CycleRuler from={from} to={end} today={date} compact />
       {board.isPending && <Skeleton className="mt-4 h-2.5 w-full rounded-full bg-hero-foreground/10" />}
       {parts.length > 1 && (
         <div
@@ -75,7 +75,7 @@ export function CycleDesk({ overview, date }: { overview: Overview; date: Date }
           ))}
         </div>
       )}
-      <Link to={to(`/team-attendance?view=${VIEW[scope]}`)} className="home-cta mt-4 inline-flex min-h-10 items-center gap-2 text-sm font-medium">
+      <Link to={to(`/team-attendance?view=${VIEW[scope]}`)} className="home-cta mt-1 inline-flex min-h-9 items-center gap-2 text-sm font-medium">
         {summary && summary.notIn > 0 ? 'See who is not in yet' : 'Open attendance'} <ArrowRight aria-hidden className="size-4" />
       </Link>
     </section>

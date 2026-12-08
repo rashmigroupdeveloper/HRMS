@@ -1,0 +1,19 @@
+import { Check, LockKeyhole } from 'lucide-react'
+import { formatDate, formatDateTime } from '@/lib/utils'
+import { hiringMoney, type HiringReview } from './hiring-review'
+
+const months = (value: number | null) => value === null ? 'Not set' : `${value} ${value === 1 ? 'month' : 'months'}`
+
+// The same permission-filtered terms are reviewed individually and in a selected batch.
+export function HiringTerms({ row }: { row: HiringReview }) {
+  const terms = [
+    ['Work location', row.terms.location ?? 'Not set'], ['Offer valid until', formatDate(row.terms.validUntil)],
+    ['Probation', months(row.terms.probationMonths)], ['Contract ends', formatDate(row.terms.contractEnd)],
+    ['Notice · probation', months(row.terms.noticeProbation)], ['Notice · confirmed', months(row.terms.noticeConfirmed)],
+  ]
+  return <>
+    <section><h3 className="mb-3 text-sm font-semibold">Employment terms</h3><dl className="grid grid-cols-2 gap-x-5 gap-y-3 sm:grid-cols-3">{terms.map(([label, value]) => <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-0.5 break-words text-sm">{value}</dd></div>)}</dl></section>
+    <details className="border-y border-border/60 py-3"><summary className="min-h-9 cursor-pointer content-center text-sm font-medium">Compensation breakdown</summary>{row.pay ? row.pay.lines.length ? <dl className="mt-3 space-y-2">{row.pay.lines.map(l => <div key={l.name} className="flex justify-between gap-4 text-sm"><dt className="min-w-0 break-words">{l.name}<span className="ml-1 text-xs text-muted-foreground">/ month</span></dt><dd className="shrink-0 tabular-nums">{hiringMoney(l.monthly, row.pay!.currency)}</dd></div>)}</dl> : <p className="mt-2 text-xs text-muted-foreground">Only annual CTC is recorded for this proposal.</p> : <p className="mt-2 flex items-start gap-2 text-xs text-muted-foreground"><LockKeyhole className="size-3.5 shrink-0" aria-hidden />Salary access is required to view compensation figures.</p>}</details>
+    <section><h3 className="text-sm font-semibold">Prior sign-offs</h3>{row.decisions.length ? <ol className="mt-2 space-y-2">{row.decisions.map((d, i) => <li key={i} className="flex gap-2 text-xs"><Check className="mt-0.5 size-3.5 shrink-0 text-positive-ink" aria-hidden /><div><p className="font-medium">{d.stages.join(' + ')} · {d.actorName}</p><p className="mt-0.5 text-muted-foreground">{formatDateTime(new Date(d.at))}</p></div></li>)}</ol> : <p className="mt-1 text-xs text-muted-foreground">You are the first reviewer after HR submission.</p>}</section>
+  </>
+}

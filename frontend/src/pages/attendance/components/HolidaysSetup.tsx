@@ -100,7 +100,7 @@ export function HolidaysSetup() {
           {holidays.data.map((h) => (
             <li key={h.id} className="flex items-center gap-3 border-b border-border/60 py-2">
               <span className="grid w-12 shrink-0 justify-items-center rounded-xl bg-surface-2 py-1 leading-none">
-                <span className="text-[11px] text-muted-foreground">{h.date.toLocaleDateString('en-IN', { timeZone: 'UTC', month: 'short' })}</span>
+                <span className="text-xs text-muted-foreground">{h.date.toLocaleDateString('en-IN', { timeZone: 'UTC', month: 'short' })}</span>
                 <span className="text-xl font-light tabular-nums">{h.date.getUTCDate()}</span>
               </span>
               <span className="min-w-0 flex-1">

@@ -22,7 +22,7 @@ export function MyJobHero({ e }: { e: EmployeeProfile }) {
           <div className="min-w-0">
             <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
               <span className="text-base leading-tight font-medium">{name}</span>
-              <span className="rounded-full border border-hero-foreground/15 px-2 py-0.5 text-[11px] font-medium text-hero-foreground/80 tabular-nums">{e.employeeCode}</span>
+              <span className="rounded-full border border-hero-foreground/15 px-2 py-0.5 text-xs font-medium text-hero-foreground/80 tabular-nums">{e.employeeCode}</span>
             </p>
             <p className="mt-0.5 truncate text-sm text-hero-foreground/80">{role || 'No designation yet'}</p>
             <p className="truncate text-xs text-hero-foreground/60">{place}</p>

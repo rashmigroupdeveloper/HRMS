@@ -12,7 +12,7 @@ const REASON = ['w-64', 'w-52', 'w-72']
 // skeleton) it is not a status of its own.
 export function ShiftChangesSkeleton({ rows = 3, label }: { rows?: number; label?: string }) {
   return (
-    <section role={label ? 'status' : undefined} aria-label={label} className="space-y-2 rounded-3xl bg-card p-4 shadow-card sm:p-5">
+    <section role={label ? 'status' : undefined} aria-label={label} className="space-y-2 surface-card p-4 shadow-card sm:p-5">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <Skeleton className="my-1.5 h-4 w-44 rounded-full" />
         <Skeleton className="h-3.5 w-56 max-w-full rounded-full" />

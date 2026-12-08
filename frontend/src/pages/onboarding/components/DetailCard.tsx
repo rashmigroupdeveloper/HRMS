@@ -17,7 +17,7 @@ export function DetailCard({
   children: React.ReactNode
 }) {
   return (
-    <section className={cn('rounded-3xl bg-card p-5 shadow-card', className)}>
+    <section className={cn('surface-card p-5 shadow-card', className)}>
       <header className="mb-3.5 flex items-center gap-2.5">
         <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-gold-soft">
           <Icon className="size-4" />

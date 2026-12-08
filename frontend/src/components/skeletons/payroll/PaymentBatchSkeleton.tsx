@@ -26,7 +26,7 @@ export function PaymentBatchSkeleton({ rows = 8, label = 'Loading' }: { rows?: n
         </dl>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
           {BATCH_TILE_LABELS.map((l, i) => (
-            <div key={l} className={`min-w-0 rounded-2xl bg-card px-3 py-2 shadow-card ${i === 0 ? 'col-span-2 sm:col-span-1' : ''}`}>
+            <div key={l} className={`min-w-0 surface-card px-3 py-2 shadow-card ${i === 0 ? 'col-span-2 sm:col-span-1' : ''}`}>
               <p className="text-xs text-muted-foreground">{l}</p>
               <p className="flex h-7 items-center"><Skeleton className="h-5 w-20" /></p>
             </div>
@@ -35,7 +35,7 @@ export function PaymentBatchSkeleton({ rows = 8, label = 'Loading' }: { rows?: n
         {/* the line of what to do next (open and sent batches) */}
         <p className="flex h-4 items-center"><Skeleton className="h-3 w-96 max-w-full" /></p>
       </div>
-      <div className="overflow-x-auto rounded-2xl bg-card p-3 shadow-card sm:p-4">
+      <div className="overflow-x-auto surface-card p-3 shadow-card sm:p-4">
         <Table aria-label="Payments" className="min-w-[760px] table-fixed text-[13px]">
           <TableHeader>
             <TableRow>{BATCH_PAYMENT_COLUMNS.map((h, i) => <TableHead key={`${h}-${i}`} style={{ width: BATCH_PAYMENT_WIDTHS[i] }} className="h-8 px-2 text-xs">{h}</TableHead>)}</TableRow>

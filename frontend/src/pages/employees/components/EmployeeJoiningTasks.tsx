@@ -32,7 +32,7 @@ export function EmployeeJoiningTasks({ employeeCode }: { employeeCode: string })
   if (tasks.isPending || (tasks.data?.length === 0 && !access.can('ONBOARDING', 'WRITE'))) return null
   const done = tasks.data?.filter((t) => t.doneAt).length ?? 0
   return (
-    <section className="space-y-3 rounded-3xl bg-card p-4 shadow-card sm:p-5">
+    <section className="space-y-3 surface-card p-4 shadow-card sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <CardTitle icon={ListChecks}>Joining tasks</CardTitle>

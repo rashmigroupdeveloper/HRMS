@@ -26,6 +26,7 @@ import { weekOf } from './components/home-labels'
 import { QuickLink, type Shortcut } from './components/QuickLink'
 import { useMyDays } from './components/useMyDays'
 import { useToFix } from './components/useToFix'
+import { useHomeHolidays } from './components/useHomeHolidays'
 
 // Employee self-service's home (/ess) - after Crextio's composition (crextio-ref/NOTES.md), rebuilt 2026-11-27 as one
 // regular grid (the user: "irregular - keep it compact and subtle"): the greeting with the attendance month as a strip
@@ -40,6 +41,7 @@ export function HomePage() {
   const { me, ready } = useAccess()
   const [now] = useState(() => new Date())
   const [date] = useState(todayDay)
+  const holidays = useHomeHolidays(date)
   const profile = useQuery({ ...orpc.employees.getByCode.queryOptions({ input: { employeeCode: me?.employeeCode ?? '' } }), enabled: !!me })
   const overview = useQuery(orpc.attendance.overview.queryOptions())
   // Start the decision reader alongside overview: choosing a layout must not create a second loading sequence.
@@ -91,7 +93,7 @@ export function HomePage() {
     { key: 'week', score: 19, span: 1 as const, node: o ? <HomeWeek overview={o} /> : <HomeWeekSkeleton /> },
     ...(hasPeople && someoneAway ? [{ key: 'away', score: 12, span: 2 as const, node: <HomeAwayWeek directReports={o?.directReports ?? 0} /> }] : []),
     { key: 'leave', score: 10, span: 1 as const, node: <HomeLeave /> },
-    { key: 'holidays', score: 9, span: 1 as const, node: <HomeHolidays /> },
+    ...(holidays.pending || holidays.error || holidays.coming.length > 0 ? [{ key: 'holidays', score: 9, span: 1 as const, node: <HomeHolidays holidays={holidays} /> }] : []),
     ...(anyRequests ? [{ key: 'requests', score: 8, span: 1 as const, node: <HomeMyRequests dark={!hasPeople && !fixWaiting} /> }] : []),
   ].sort((x, y) => y.score - x.score)
   // the details tile completes the last row (four columns wide, two from md), so the grid ends square
@@ -100,6 +102,7 @@ export function HomePage() {
   const detailsSpanMd = used % 2 === 0 ? 2 : 1
   // what needs nothing: a check in the calm line instead of a tile
   const clear = [
+    ...(!holidays.pending && !holidays.error && holidays.coming.length === 0 ? [{ label: holidays.noList ? 'No holiday list assigned yet' : 'No upcoming holidays', to: '/ess/holidays' }] : []),
     ...(hasPeople && toDecide.data && !decisionsWaiting ? [{ label: 'No decisions waiting', to: '/ess/approvals' }] : []),
     ...(!fix.pending && !fixWaiting ? [{ label: 'Every working day of the last 30 in order', to: '/ess/attendance' }] : []),
     ...(hasPeople && away.data && !someoneAway ? [{ label: 'Nobody away this week', to: '/ess/team-leave' }] : []),
@@ -112,7 +115,7 @@ export function HomePage() {
       <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
         <div className="min-w-0">
           <p className="text-xs text-muted-foreground">{now.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long' })} · {SELF_SERVICE_NAME}</p>
-          <h1 className="text-[26px] leading-tight font-light tracking-tight sm:text-[30px]">{greeting(now)}{me ? `, ${me.name.split(' ')[0]}` : ''}</h1>
+          <h1 className="page-title">{greeting(now)}{me ? `, ${me.name.split(' ')[0]}` : ''}</h1>
         </div>
         <HeadlineStats stats={headlines.map((h) => ({ ...h, value: h.value ?? '—' }))} loading={loadingHeadlines} />
       </div>

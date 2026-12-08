@@ -11,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
 import { cn, errorMessage, formatDate, initialsOf, relativeDay } from '@/lib/utils'
-import { type CandidateRow, type CandidateStatus, CLOSED_STATUSES, fullName, JOINING_TYPE, progressOf, PROGRESS_STEPS, statusLabel, STATUS_TONE } from './components/labels'
+import { type CandidateRow, type CandidateStatus, CLOSED_STATUSES, fullName, hiringState, hiringStatus, JOINING_TYPE, progressOf, PROGRESS_STEPS, statusLabel, STATUS_TONE } from './components/labels'
 import { OfferDialog } from './components/OfferDialog'
 import { EmptyState } from '@/components/EmptyState'
 import { Pill } from '@/components/Pill'
@@ -34,6 +34,7 @@ export function OnboardingPage() {
   const candidates = useQuery(orpc.candidates.list.queryOptions())
   const [filter, setFilter] = useState<string | null>(null)
   const [search, setSearch] = useState('')
+  const [approvalFilter, setApprovalFilter] = useState<'review' | 'attention' | 'ready' | null>(null)
   const [creating, setCreating] = useState(false)
   const navigate = useNavigate()
   const open = (id: number) => void navigate(`/manage/onboarding/${id}`)
@@ -44,14 +45,14 @@ export function OnboardingPage() {
   const statuses = stage?.statuses
   const inStage = statuses ? rows.filter((r) => statuses.includes(r.status)) : rows
   const words = search.trim().toLowerCase()
+  const approvalRows = approvalFilter ? inStage.filter(r => hiringState(r) === approvalFilter) : inStage
   const shown = words
-    ? inStage.filter((r) => [fullName(r), r.mobile, r.designation.name, r.offerNumber ?? ''].join(' ').toLowerCase().includes(words))
-    : inStage
+    ? approvalRows.filter((r) => [fullName(r), r.mobile, r.designation.name, r.company.name, r.plant.name, r.loiNumber ?? '', r.offerNumber ?? '', hiringStatus(r)].join(' ').toLowerCase().includes(words))
+    : approvalRows
   const [now] = useState(() => Date.parse(`${new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())}T00:00:00Z`))
   // null while the list loads (a bar where the number goes)
   const count = (fn: (r: CandidateRow) => boolean) => (candidates.data ? rows.filter(fn).length : null)
   const stageCounts = STAGES.map((s) => count((r) => s.statuses.includes(r.status)))
-  const total = rows.length
 
   const prejoining = (r: CandidateRow) => r.status === 'ACCEPTED'
   const actions = [
@@ -65,19 +66,18 @@ export function OnboardingPage() {
     <div className="space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-sm text-muted-foreground">Lifecycle</p>
-          <h1 className="mt-1 text-3xl font-light tracking-tight sm:text-4xl">Onboarding</h1>
+          <h1 className="page-title">Onboarding</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {/* The report follows the selected stage. */}
           <ExportButton
-            load={() => client.candidates.export({ statuses: statuses ?? undefined })}
-            disabled={!inStage.length || candidates.isFetching}
-            title="Export the candidates of the selected stage"
+            load={() => client.candidates.export({ statuses: statuses ?? undefined, ids: shown.map(r => r.id) })}
+            disabled={!shown.length || shown.length > 10_000 || candidates.isFetching}
+            title={shown.length > 10_000 ? 'Narrow the filters to 10,000 candidates or fewer' : 'Export candidates matching the current filters and search'}
           />
           {canChange ? (
             <Button variant="gold" onClick={() => setCreating(true)}>
-              <Plus /> New offer
+              <Plus /> New candidate
             </Button>
           ) : (
             <span className="rounded-full bg-card px-4 py-2 text-sm text-muted-foreground shadow-card">View only</span>
@@ -86,8 +86,8 @@ export function OnboardingPage() {
       </header>
 
       <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:gap-10">
-        {/* the stages: each bar as wide as its share of the candidates (an empty one keeps a small bar); a click filters */}
-        <div role="group" aria-label="Candidates by stage" className="flex min-w-0 flex-1 gap-1.5">
+        {/* Equal-width stages keep every label readable, including stages with no candidates. */}
+        <div role="group" aria-label="Candidates by stage" className="grid min-w-0 flex-1 grid-cols-3 gap-2 sm:grid-cols-5 sm:gap-1.5">
           {STAGES.map((s, index) => {
             const n = stageCounts[index]
             const selected = filter === s.key
@@ -98,10 +98,9 @@ export function OnboardingPage() {
                 aria-pressed={selected}
                 title={selected ? 'Show every stage' : `Show only: ${s.label}`}
                 onClick={() => setFilter(selected ? null : s.key)}
-                className="group min-w-0 basis-0 text-left"
-                style={{ flexGrow: (n ?? 0) + (total ? total * 0.12 : 1) }}
+                className="group min-w-0 text-left"
               >
-                <span className={cn('block truncate px-1 pb-1.5 text-xs', selected ? 'font-medium text-foreground' : 'text-muted-foreground group-hover:text-foreground')}>
+                <span className={cn('block px-1 pb-1.5 text-xs', selected ? 'font-medium text-foreground' : 'text-muted-foreground group-hover:text-foreground')}>
                   {s.label}
                 </span>
                 <span
@@ -120,22 +119,32 @@ export function OnboardingPage() {
         </div>
 
         {/* what needs action: big light numbers */}
-        <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4 sm:gap-6">
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4 sm:gap-6">
           {actions.map(({ label, icon: Icon, value }) => (
             <div key={label} className="flex flex-col-reverse">
               <dt className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
                 <Icon className="size-3.5 shrink-0" />
                 {label}
               </dt>
-              <dd className="flex h-12 items-end text-5xl leading-none font-light tracking-tight tabular-nums">
-                {value === null ? <Skeleton className="mb-1 h-9 w-10 rounded-lg" /> : value}
+              <dd className="flex h-8 items-end text-2xl sm:h-10 sm:text-3xl leading-none font-light tracking-tight tabular-nums">
+                {value === null ? <Skeleton className="mb-1 h-6 w-8 sm:h-8 rounded-lg" /> : value}
               </dd>
             </div>
           ))}
         </dl>
       </div>
 
-      <section className="space-y-3 rounded-3xl bg-card p-4 shadow-card sm:p-5">
+      <div role="group" aria-label="Internal hiring approval" className="flex flex-wrap items-center gap-2">
+        <span className="mr-1 text-xs font-medium text-muted-foreground">Internal approval</span>
+        {([['attention', 'Needs attention'], ['review', 'In review'], ['ready', 'Ready to send']] as const).map(([value, label]) => (
+          <Button key={value} variant={approvalFilter === value ? 'default' : 'secondary'} size="sm" className="rounded-full" aria-pressed={approvalFilter === value} onClick={() => setApprovalFilter(approvalFilter === value ? null : value)}>
+            {label} {candidates.isPending ? <Skeleton className="h-3 w-4" /> : <span className="tabular-nums">{inStage.filter(r => hiringState(r) === value).length}</span>}
+          </Button>
+        ))}
+        {approvalFilter && <Button variant="ghost" size="sm" className="rounded-full" onClick={() => setApprovalFilter(null)}>Clear approval filter <X aria-hidden /></Button>}
+      </div>
+
+      <section className="space-y-3 surface-card p-4 shadow-card sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2.5">
             <h2 className="text-lg font-light tracking-tight">Candidates</h2>
@@ -156,7 +165,7 @@ export function OnboardingPage() {
             <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               aria-label="Find a candidate"
-              placeholder="Name, mobile, position, offer no."
+              placeholder="Name, company or stage"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="h-9 rounded-full pl-9"
@@ -172,7 +181,7 @@ export function OnboardingPage() {
           <EmptyState
             className="py-8"
             title={words ? 'No candidate matches' : 'No candidates here yet'}
-            hint={words ? 'Check the spelling, or clear the search.' : stage ? 'No candidate is at this stage - click it again to see everyone.' : 'Start with “New offer”.'}
+            hint={words ? 'Check the spelling, or clear the search.' : approvalFilter ? 'Clear the approval filter or choose another lifecycle stage.' : stage ? 'No candidate is at this stage - click it again to see everyone.' : 'Start with “New candidate”.'}
           />
         ) : (
           <Table>
@@ -207,7 +216,7 @@ export function OnboardingPage() {
                           {initialsOf(name)}
                         </span>
                         <div className="min-w-0">
-                          <p className="font-medium">{name}</p>
+                          <button type="button" className="min-h-9 text-left font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring" onClick={e => { e.stopPropagation(); open(r.id) }}>{name}</button>
                           <p className="text-xs text-muted-foreground">{r.mobile}</p>
                           {/* narrow screens: the columns that are hidden */}
                           <p className="text-xs text-muted-foreground md:hidden">
@@ -242,7 +251,7 @@ export function OnboardingPage() {
                       </div>
                     </TableCell>
                     <TableCell className="max-sm:whitespace-normal">
-                      <Pill tone={STATUS_TONE[r.status]}>{statusLabel(r)}</Pill>
+                      <Pill tone={hiringState(r) === 'attention' ? 'warning' : hiringState(r) === 'ready' ? 'positive' : STATUS_TONE[r.status]}>{hiringState(r) === 'review' ? 'In review' : hiringState(r) ? hiringStatus(r) : statusLabel(r)}</Pill>
                       {/* below lg the progress column is hidden: its next step under the status */}
                       <p className="mt-1 text-xs text-muted-foreground lg:hidden">{progress.next}</p>
                     </TableCell>

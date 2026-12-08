@@ -232,7 +232,7 @@ export function OfferLettersCard({ candidate }: { candidate: Candidate }) {
   const revisionOf = (letter: OfferLetter) => letters.data.filter((l) => l.kind === letter.kind && l.revision < letter.revision).length
   const numbers = [candidate.loiNumber && `Letter of Intent ${candidate.loiNumber}`, `offer number ${candidate.offerNumber ?? '—'}`].filter(Boolean).join(' · ')
   return (
-    <section className="space-y-3 rounded-3xl bg-card p-5 shadow-card">
+    <section className="space-y-3 surface-card p-5 shadow-card">
       <SectionTitle title="Letters sent" description={`${numbers.charAt(0).toUpperCase()}${numbers.slice(1)}. A changed offer is sent again as a new revision.`} />
       {error && <p className="text-sm text-negative-ink">{error}</p>}
       <ul className="divide-y">

@@ -64,7 +64,7 @@ export function RunCompare({ runId, computed }: { runId: number; computed: boole
   }
   if (computed === false) {
     return (
-      <section className="rounded-2xl bg-card p-4 shadow-card sm:p-5">
+      <section className="surface-card p-4 shadow-card sm:p-5">
         <EmptyState className="py-6" title="Work out the pay first" hint="The old payroll’s salary register is compared with what this run worked out - person by person, figure by figure." />
       </section>
     )
@@ -81,7 +81,7 @@ export function RunCompare({ runId, computed }: { runId: number; computed: boole
   const tiles = result ? [result.people.compared, result.people.same, result.people.different, result.people.notInRun, result.people.notInRegister, result.people.toCorrect] : []
 
   return (
-    <section className="min-w-0 space-y-4 rounded-2xl bg-card p-3 shadow-card sm:p-4">
+    <section className="min-w-0 space-y-4 surface-card p-3 shadow-card sm:p-4">
       <div className="min-w-0">
         <h2 className="text-base font-medium">{COMPARE_TITLE}</h2>
         <p className="max-w-3xl text-xs text-muted-foreground">{COMPARE_NOTE}</p>

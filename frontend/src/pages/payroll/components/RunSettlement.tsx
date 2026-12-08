@@ -60,7 +60,7 @@ export function RunSettlement({ runId }: { runId: number }) {
   ]
   return (
     <div className="space-y-3">
-      <section className="min-w-0 space-y-3 rounded-2xl bg-card p-3 shadow-card sm:p-4">
+      <section className="min-w-0 space-y-3 surface-card p-3 shadow-card sm:p-4">
         <div className="space-y-1">
           <h2 className="text-base font-medium">{SETTLEMENT_TITLE}</h2>
           <p className="text-sm">{s.employee ? `${s.employee.name} · ${s.employee.employeeCode}` : '—'}</p>
@@ -86,7 +86,7 @@ export function RunSettlement({ runId }: { runId: number }) {
         </div>
       </section>
 
-      <section className="min-w-0 space-y-2 rounded-2xl bg-card p-3 shadow-card sm:p-4">
+      <section className="min-w-0 space-y-2 surface-card p-3 shadow-card sm:p-4">
         <h2 className="text-base font-medium">{SETTLEMENT_ITEMS_TITLE}</h2>
         <div className="overflow-x-auto">
           <Table aria-label={SETTLEMENT_ITEMS_TITLE} className="min-w-[640px] table-fixed text-[13px]">
@@ -130,7 +130,7 @@ export function RunSettlement({ runId }: { runId: number }) {
         <FormError error={remove.error} />
       </section>
 
-      <section className="min-w-0 space-y-2 rounded-2xl bg-card p-3 shadow-card sm:p-4">
+      <section className="min-w-0 space-y-2 surface-card p-3 shadow-card sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-medium">{CLEARANCE_TITLE}</h2>
           {s.canChange && (

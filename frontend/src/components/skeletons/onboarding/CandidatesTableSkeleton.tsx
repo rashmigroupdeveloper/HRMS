@@ -33,7 +33,7 @@ export function CandidatesTableSkeleton({ rows = 6, label = 'Loading' }: { rows?
                 <div className="flex items-center gap-3">
                   <Skeleton className="size-9 shrink-0 rounded-full" />
                   <div>
-                    <div className="flex h-5 items-center">
+                    <div className="flex h-9 items-center">
                       <Skeleton className={cn('h-3.5 rounded-full', NAME[r % NAME.length])} />
                     </div>
                     <div className="flex h-4 items-center">

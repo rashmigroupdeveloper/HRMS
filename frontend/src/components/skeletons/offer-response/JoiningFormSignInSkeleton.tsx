@@ -11,7 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 export function JoiningFormSignInSkeleton({ known = true, label = 'Loading' }: { known?: boolean; label?: string }) {
   if (!known) {
     return (
-      <section role="status" aria-label={label} className="rounded-3xl bg-card p-6 shadow-float sm:p-8">
+      <section role="status" aria-label={label} className="surface-card p-6 shadow-float sm:p-8">
         <div className="flex h-8 items-center">
           <Skeleton className="h-6 w-48 rounded-lg" />
         </div>
@@ -24,8 +24,8 @@ export function JoiningFormSignInSkeleton({ known = true, label = 'Loading' }: {
     )
   }
   return (
-    <section role="status" aria-label={label} className="rounded-3xl bg-card p-6 shadow-float sm:p-8">
-      <h1 className="text-2xl font-light tracking-tight">Your joining form</h1>
+    <section role="status" aria-label={label} className="surface-card p-6 shadow-float sm:p-8">
+      <h1 className="page-title">Your joining form</h1>
       <div className="mt-1 space-y-1.5 py-1">
         <Skeleton className="h-3.5 w-full rounded-full" />
         <Skeleton className="h-3.5 w-3/4 rounded-full" />

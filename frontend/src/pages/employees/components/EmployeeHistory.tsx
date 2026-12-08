@@ -20,7 +20,7 @@ export function EmployeeHistory({ employeeCode }: { employeeCode: string }) {
     placeholderData: keepPreviousData,
   })
   return (
-    <section className="rounded-3xl bg-card p-4 shadow-card sm:p-5">
+    <section className="surface-card p-4 shadow-card sm:p-5">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <CardTitle icon={History}>Change history</CardTitle>
         {can('CHANGE_HISTORY') && (

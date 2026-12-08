@@ -14,7 +14,7 @@ const WHO = ['w-24', 'w-32', 'w-20', 'w-28']
 // Approve buttons (not usable yet). `mode` as RequestList.
 export function RequestsSkeleton({ rows = 5, mode = 'decide', label = 'Loading' }: { rows?: number; mode?: ListMode; label?: string }) {
   return (
-    <ul role="status" aria-label={label} className="divide-y divide-border/70 overflow-hidden rounded-2xl bg-card shadow-card">
+    <ul role="status" aria-label={label} className="divide-y divide-border/70 overflow-hidden surface-card shadow-card">
       {Array.from({ length: rows }, (_, i) => (
         <li key={i} className={cn('grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-3 lg:gap-x-5', ROW_GRID)}>
           <div className="col-span-2 flex min-w-0 items-center gap-3 lg:col-span-1">

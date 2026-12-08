@@ -610,6 +610,17 @@ No new delegation scheduler is required: inclusive windows are evaluated against
 
 ## 5. Frontend code
 
+- **Shared Crextio styles (the user, 2026-12-07):** Inter is the application font. `index.css` owns the shared
+  cream canvas, charcoal focus, gold accent, translucent card material and heading scale. Use `surface-card` for
+  work panels (24px radius, 20px blur, one warm shadow) and `page-title` for route headings (26–32px, weight 500).
+  Home panels and the existing attendance Crextio classes use the same tokens; do not add a separate palette per
+  module. Popovers remain opaque for readability; semantic success/warning/error colours retain their meanings.
+  Metadata stays at least 12px and small shared buttons have at least 36px phone touch targets. The page frame uses
+  the available width with 16/24/32px responsive gutters. Keep the real layout and its skeleton in sync.
+  The role home puts its compact attendance cycle and task grid before the organisation breakdown; role tiles grow
+  with content. Its organisation summary initially shows three classifications on desktop, one on phone, with an
+  explicit expansion. Self-service keeps its regular tile grid. Payroll uses compact summaries and a Payroll tools
+  menu for setup/report links and settlement creation; New payroll run stays visible.
 - Call the backend only through `@/lib/orpc`: `useQuery(orpc.x.y.queryOptions(...))`,
   `useMutation(orpc.x.y.mutationOptions())`. Never hand-write API request/response types.
 - `@backend/*` may only be used with `import type`.
@@ -981,3 +992,5 @@ The existing payslip department layout remains unchanged; no additional OUMIS fi
 Hiring / LOI (completed 2026-12-04): use the shared approval engine with a candidate subject, never an independent decision store. RecruitmentApproval is revision/terms-hash/named-reviewer metadata linked to its ApprovalRequest. Approval rules configures mandatory Reporting Manager → appointed HOD → HR Head role → CEO role; final role IDs define authority, never role names. The manager/HOD use ESS, final role holders use their active role, the requester never signs, and the final role decisions remain independent. One manager/HOD signature can cover both duties and records both shared steps. No skipped mandatory check, fallback, automatic approval or delegation. Missing eligibility holds for HR repair. New review snapshots are encrypted; history retains prior decisions. Compensation stays Salary-scope gated even for approvers. Internal approval never sends a letter: HR sends the LOI, online candidate acceptance unlocks the formal offer, and separate online offer acceptance plus the candidate-signed joining form gates joining. Material edits supersede the shared request. Before the first formal offer they also clear LOI acceptance and require a revised LOI. Existing historical response links remain available.
 
 Role home workspace links (2026-12-04): ‘Your role’s pages’ is a content-height, full-width navigation grid. It never inherits the fixed 316px summary-tile height or overflow clipping; every authorized link remains reachable at phone, tablet and desktop widths.
+
+Hiring workspace (2026-12-08): candidate names are first-class subjects in Home and approval history. Pending hiring decisions always open the dedicated hiring terms/sign-off workspace; candidate deep links select the intended request and never silently substitute another absent candidate. Onboarding's latest-review summary uses the same scoped candidate list for counts and rows; Excel ID selection only narrows that scope. A failed background queue refresh preserves the current review/note and blocks confirmation until recovery; a moved request keeps the open draft until explicitly closed. Authentication/access loss still hides protected content. Individual and batch decisions explicitly report that no letters were sent. Batch review uses the same permission-filtered employment terms and compensation as individual review.

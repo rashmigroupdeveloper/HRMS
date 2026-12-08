@@ -11,7 +11,7 @@ const DETAIL = ['w-96', 'w-80', 'w-72', 'w-64']
 // (`canChange`) the Edit and Retire buttons, disabled until the row is there.
 export function TaskTypesSkeleton({ canChange = false, groups = 3, rows = 1, label = 'Loading' }: { canChange?: boolean; groups?: number; rows?: number; label?: string }) {
   return (
-    <div role="status" aria-label={label} className="overflow-hidden rounded-2xl bg-card shadow-card">
+    <div role="status" aria-label={label} className="overflow-hidden surface-card shadow-card">
       {Array.from({ length: groups }, (_, g) => (
         <div key={g}>
           <div className="flex items-center gap-2 border-b bg-surface-2/60 px-4 py-1.5">

@@ -338,7 +338,7 @@ export function EmployeeRecordsView() {
         <StatTile pending={list.isPending} tone="hatched" label="Left" value={summary?.exited} hint="exited employees" selected={status === 'EXITED' && !numbersPending && !joinedThisMonth} onClick={tile({ status: 'EXITED' })} />
       </div>
 
-      <section className="space-y-3 rounded-3xl bg-card p-4 shadow-card sm:p-5">
+      <section className="space-y-3 surface-card p-4 shadow-card sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-light tracking-tight">
             Directory {list.data && <span className="text-sm text-muted-foreground tabular-nums">· {total.toLocaleString('en-IN')}</span>}

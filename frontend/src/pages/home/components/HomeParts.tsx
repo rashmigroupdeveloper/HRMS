@@ -34,7 +34,7 @@ export function CardTitle({ title, sub, action }: { title: string; sub?: ReactNo
     <div className="flex items-start justify-between gap-3">
       <div className="min-w-0">
         <h2 className="text-xl leading-tight font-light tracking-tight">{title}</h2>
-        {sub && <div className="mt-0.5 truncate text-xs text-muted-foreground">{sub}</div>}
+        {sub && <div className="mt-0.5 text-xs text-muted-foreground">{sub}</div>}
       </div>
       {action}
     </div>
@@ -53,7 +53,7 @@ export function HeadlineStats({ stats, loading }: { stats: Headline[]; loading?:
             <span aria-hidden className="hidden size-8 place-items-center rounded-full bg-card text-muted-foreground shadow-card transition-colors group-hover:text-foreground sm:grid"><Icon className="size-3.5" /></span>
             <span>
               <span className="block text-[26px] leading-none font-light tracking-tight tabular-nums">{loading ? <Skeleton className="h-6 w-8 rounded" /> : value}</span>
-              <span className="mt-0.5 block text-[11px] text-muted-foreground">{label}</span>
+              <span className="mt-0.5 block text-xs text-muted-foreground">{label}</span>
             </span>
           </Link>
         </li>

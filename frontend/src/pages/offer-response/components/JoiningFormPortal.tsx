@@ -178,7 +178,7 @@ function SignIn({ token, codeEmail }: { token: string; codeEmail: string | null 
   }
   return (
     <Card>
-      <h1 className="text-2xl font-light tracking-tight">Your joining form</h1>
+      <h1 className="page-title">Your joining form</h1>
       <p className="mt-1 text-sm text-muted-foreground">
         Fill in your details and upload your documents before you join. To open the form we e-mail a one-time code to {codeEmail}.
       </p>
@@ -234,7 +234,7 @@ function Form({ portal, token }: { portal: Portal; token: string }) {
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs font-semibold tracking-[0.12em] text-gold uppercase">Joining form</p>
-            <h1 className="mt-1 text-3xl font-light tracking-tight">Welcome, {c.name.split(' ')[0]}</h1>
+            <h1 className="page-title mt-1">Welcome, {c.name.split(' ')[0]}</h1>
             <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-hero-muted">
               <span className="flex items-center gap-1.5">
                 <BriefcaseBusiness className="size-4" /> {c.designation}
@@ -429,14 +429,14 @@ function DocumentsStep({ portal, onChange }: { portal: Portal; onChange: (p: Por
 
   return (
     <div className="space-y-4">
-      <p className="flex items-start gap-2.5 rounded-2xl bg-card px-4 py-3 text-xs text-muted-foreground shadow-card">
+      <p className="flex items-start gap-2.5 surface-card px-4 py-3 text-xs text-muted-foreground shadow-card">
         <FileText className="mt-px size-4 shrink-0" />
         PDF, JPG or PNG, up to 5 MB each. Several files of one kind are fine ({portal.candidate.joiningType === 'OVERSEAS' ? 'e.g. passport identity and address pages' : 'e.g. Aadhaar front and back'}). HR checks every document against the original on your
         joining day.
       </p>
       <CandidateError error={upload.error ?? remove.error ?? viewError} />
       {groups.map((group) => (
-        <section key={group.title} className="overflow-hidden rounded-3xl bg-card shadow-card">
+        <section key={group.title} className="overflow-hidden surface-card shadow-card">
           <h3 className="border-b border-border/70 bg-surface-2/40 px-5 py-3 text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase sm:px-6">
             {group.title}
           </h3>
@@ -573,7 +573,7 @@ function SignStep({
   return (
     <div className="space-y-4">
       {/* what is still missing - each with a way to get there */}
-      <section className="overflow-hidden rounded-3xl bg-card shadow-card">
+      <section className="overflow-hidden surface-card shadow-card">
         <div className="flex items-center justify-between gap-3 border-b border-border/70 px-5 py-4 sm:px-6">
           <h3 className="text-base font-medium tracking-tight">Before you sign</h3>
           {missing ? (
@@ -602,7 +602,7 @@ function SignStep({
         </ul>
       </section>
 
-      <section className="space-y-5 rounded-3xl bg-card p-5 shadow-card sm:p-6">
+      <section className="space-y-5 surface-card p-5 shadow-card sm:p-6">
         <div>
           <h3 className="text-base font-medium tracking-tight">Your declaration</h3>
           <p className="mt-0.5 text-xs text-muted-foreground">After signing, the form can only be changed if HR sends it back to you.</p>

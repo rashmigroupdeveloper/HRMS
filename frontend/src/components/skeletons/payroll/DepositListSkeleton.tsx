@@ -12,13 +12,13 @@ export function DepositListSkeleton({ rows = 8, label = 'Loading' }: { rows?: nu
     <div role="status" aria-label={label} className="space-y-4">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
         {LIST_TILES.map((title, i) => (
-          <div key={title} className={`min-w-0 rounded-2xl bg-card px-3 py-2 shadow-card ${i === 0 ? 'col-span-2 sm:col-span-1' : ''}`}>
+          <div key={title} className={`min-w-0 surface-card px-3 py-2 shadow-card ${i === 0 ? 'col-span-2 sm:col-span-1' : ''}`}>
             <p className="text-xs text-muted-foreground">{title}</p>
             <p className="flex h-7 items-center"><Skeleton className="h-5 w-10" /></p>
           </div>
         ))}
       </div>
-      <div className="overflow-x-auto rounded-2xl bg-card p-3 shadow-card sm:p-4">
+      <div className="overflow-x-auto surface-card p-3 shadow-card sm:p-4">
         <Table aria-label="Deposits" className="min-w-[760px] table-fixed text-[13px]">
           <TableHeader>
             <TableRow>{LIST_COLUMNS.map((h, i) => <TableHead key={h} style={{ width: LIST_WIDTHS[i] }} className="h-8 px-2 text-xs">{h}</TableHead>)}</TableRow>

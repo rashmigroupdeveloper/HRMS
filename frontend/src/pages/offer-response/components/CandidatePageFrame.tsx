@@ -25,5 +25,5 @@ export function CandidatePageFrame({ title, wide, children }: { title: string; w
 }
 
 export function CandidateCard({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <section className={cn('rounded-3xl bg-card p-6 shadow-float sm:p-8', className)}>{children}</section>
+  return <section className={cn('surface-card p-6 shadow-float sm:p-8', className)}>{children}</section>
 }

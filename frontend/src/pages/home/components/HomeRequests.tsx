@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { ArrowRight, Check, CircleCheck, Clock3, Minus, Pause, X } from 'lucide-react'
 import { useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { FormError } from '@/components/FormError'
 import { HomeRequestRowsSkeleton } from '@/components/skeletons/home/HomePanelsSkeleton'
 import { Button } from '@/components/ui/button'
@@ -13,7 +13,7 @@ import { ApprovalDrawer } from '@/pages/approvals/components/ApprovalDrawer'
 import { CornerLink, TILE } from './HomeParts'
 
 // who a request is about: the employee - or, for a pay run, its company (payroll stage 5)
-const subjectOf = (r: { employee: { employeeCode: string; name: string } | null; company: { code: string; name: string } | null }) => r.employee ?? { employeeCode: r.company?.code ?? '', name: r.company?.name ?? '' }
+const subjectOf = (r: { candidate?: { name: string } | null; employee: { employeeCode: string; name: string } | null; company: { code: string; name: string } | null }) => r.candidate ? { employeeCode: 'Candidate', name: r.candidate.name } : r.employee ?? { employeeCode: r.company?.code ?? '', name: r.company?.name ?? '' }
 
 // "2 past due · the oldest waiting 5 days" - how urgent the list is, before reading it (2026-11-27, from main's "On your desk")
 function waitingLine(rows: { raisedAt: Date; step: { late: boolean } | null }[]) {
@@ -23,6 +23,7 @@ function waitingLine(rows: { raisedAt: Date; step: { late: boolean } | null }[])
 }
 
 export function HomeDecisions({ light = false, compact = false }: { light?: boolean; compact?: boolean }) {
+  const navigate = useNavigate()
   const { ready } = useAccess()
   const { to, portal } = usePortal()
   const requests = useQuery({ ...orpc.approvals.listToDecide.queryOptions(), enabled: ready, refetchInterval: 120_000 })
@@ -42,14 +43,14 @@ export function HomeDecisions({ light = false, compact = false }: { light?: bool
     {requests.isPending && <HomeRequestRowsSkeleton dark={!light} />}
     {requests.error && <p role="alert" className="py-5 text-sm text-hero-foreground">Your decision list could not load. Open Approvals to try again.</p>}
     {rows?.length === 0 && <div className="flex items-center gap-3 py-5"><CircleCheck aria-hidden className="size-7 shrink-0 text-hero-foreground/70" /><div><p className="text-sm font-medium">Nothing is waiting for your decision.</p>{!compact && <p className="mt-1 text-sm text-hero-foreground/75">{portal === 'ess' ? 'Open your own requests or attendance whenever you need.' : 'Steps for your role appear here as requests reach them.'}</p>}</div></div>}
-    {!!rows?.length && <ul className="mt-2 divide-y divide-hero-foreground/15">{rows.slice(0, compact ? 1 : 3).map(r => <li key={r.id}><button type="button" onClick={() => setOpen(r.id)} className="group flex min-h-14 w-full items-center gap-3 rounded-xl py-2 text-left outline-none transition-colors hover:bg-hero-foreground/5 focus-visible:ring-2 focus-visible:ring-gold"><span className="grid size-8 shrink-0 place-items-center rounded-full bg-hero-foreground/10 text-[11px] font-medium">{initialsOf(subjectOf(r).name)}</span><div className="min-w-0 flex-1"><p className="flex min-w-0 items-center gap-x-2 text-sm font-medium"><span className="truncate">{subjectOf(r).name}</span><span className="shrink-0 text-xs font-normal text-hero-foreground/65">{r.label}</span>{r.step?.late && <span className={`inline-flex shrink-0 items-center gap-1 text-xs font-normal ${light ? 'text-warning-ink' : 'text-gold'}`}><Clock3 aria-hidden className="size-3" />Past due</span>}</p><p className="truncate text-xs text-hero-foreground/75">{r.summary} · raised {formatDate(r.raisedAt)}</p></div><ArrowRight aria-hidden className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5 motion-reduce:transform-none" /></button></li>)}</ul>}
+    {!!rows?.length && <ul className="mt-2 divide-y divide-hero-foreground/15">{rows.slice(0, compact ? 1 : 3).map(r => <li key={r.id}><button type="button" onClick={() => r.feature === 'HIRING' && r.candidate && r.status === 'PENDING' ? void navigate(to(`/approvals?tab=hiring&candidate=${r.candidate.id}`)) : setOpen(r.id)} className="group flex min-h-14 w-full items-center gap-3 rounded-xl py-2 text-left outline-none transition-colors hover:bg-hero-foreground/5 focus-visible:ring-2 focus-visible:ring-gold"><span className="grid size-8 shrink-0 place-items-center rounded-full bg-hero-foreground/10 text-xs font-medium">{initialsOf(subjectOf(r).name)}</span><div className="min-w-0 flex-1"><p className="flex min-w-0 items-center gap-x-2 text-sm font-medium"><span className="truncate">{subjectOf(r).name}</span><span className="shrink-0 text-xs font-normal text-hero-foreground/65">{r.label}</span>{r.step?.late && <span className={`inline-flex shrink-0 items-center gap-1 text-xs font-normal ${light ? 'text-warning-ink' : 'text-gold'}`}><Clock3 aria-hidden className="size-3" />Past due</span>}</p><p className="truncate text-xs text-hero-foreground/75">{r.summary} · raised {formatDate(r.raisedAt)}</p></div><ArrowRight aria-hidden className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5 motion-reduce:transform-none" /></button></li>)}</ul>}
     <div className="mt-auto flex flex-wrap items-center gap-3 pt-2"><Button size="sm" variant={compact ? "secondary" : "gold"} nativeButton={false} render={<Link to={to('/approvals')} />}>Review approvals <ArrowRight aria-hidden /></Button><Link className="flex min-h-8 items-center text-xs text-hero-foreground/85 underline underline-offset-4" to={to('/approvals?tab=mine')}>Requests I raised</Link></div>
     {open !== null && <ApprovalDrawer id={open} onClose={() => setOpen(null)} />}
   </section>
 }
 
 type MyRequest = { status: string; held: object | null }
-const statusOf = (r: MyRequest) => (r.held ? 'Held' : r.status === 'PENDING' ? 'Waiting' : r.status === 'APPROVED' ? 'Approved' : r.status === 'REJECTED' ? 'Rejected' : r.status === 'CANCELLED' ? 'Withdrawn' : 'Expired')
+const statusOf = (r: MyRequest) => (r.held ? 'Held' : r.status === 'PENDING' ? 'Waiting' : r.status === 'APPROVED' ? 'Approved' : r.status === 'REJECTED' ? 'Rejected' : r.status === 'CANCELLED' ? 'Withdrawn' : r.status === 'SENT_BACK' ? 'Returned for changes' : 'Expired')
 // each row's round status chip, as the ticks of Crextio's onboarding task list: approved a gold tick, waiting a clock
 // on an outlined ring, held a pause, rejected a cross, withdrawn / expired a dash
 function StatusChip({ r, dark }: { r: MyRequest; dark: boolean }) {
@@ -86,7 +87,7 @@ export function HomeMyRequests({ dark = false }: { dark?: boolean }) {
       <StatusChip r={r} dark={dark} />
       <div className="min-w-0 flex-1">
         <p className="truncate text-[13px] leading-snug">{r.label}</p>
-        <p className="mt-0.5 truncate text-[11px] text-muted-foreground"><span className={cn(r.status === 'PENDING' && !r.held && (dark ? 'text-gold' : 'font-medium text-foreground'))}>{statusOf(r)}</span> · {r.summary}</p>
+        <p className="mt-0.5 truncate text-xs text-muted-foreground"><span className={cn(r.status === 'PENDING' && !r.held && (dark ? 'text-gold' : 'font-medium text-foreground'))}>{statusOf(r)}</span> · {r.summary}</p>
       </div>
     </button></li>)}</ul>}
     {!!requests.data?.length && <Link to={to('/approvals?tab=mine')} className={cn('home-cta mt-auto flex min-h-8 items-center gap-1.5 border-t pt-2 text-xs font-medium', dark ? 'border-hero-foreground/15' : 'border-border/60')}>{requests.data.length > 3 ? `All ${requests.data.length} requests` : portal === 'ess' ? 'Open my requests' : 'Open what I raised'} <ArrowRight aria-hidden className="size-4" /></Link>}

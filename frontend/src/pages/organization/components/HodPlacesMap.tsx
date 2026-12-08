@@ -245,7 +245,7 @@ function PlantRow({
               onConfigurePlant(gapIds.length ? gapIds : changeable.map((p) => p.id))
             }}
             title="Appoint anyone across the group for this plant's departments"
-            className="ml-0.5 rounded-full border border-border px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
+            className="ml-0.5 rounded-full border border-border px-2 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
           >
             Configure plant
           </button>

@@ -68,7 +68,7 @@ export function DirectoryView({ onChart }: { onChart: (employeeCode: string) => 
   return (
     <div className="grid items-start gap-3 lg:grid-cols-[24rem_minmax(0,1fr)]">
 
-      <section className={cn('space-y-2 rounded-2xl bg-card p-2 shadow-card', picked && 'max-lg:hidden')}>
+      <section className={cn('space-y-2 surface-card p-2 shadow-card', picked && 'max-lg:hidden')}>
         <div role="tablist" aria-label="Whose list" className="flex gap-0.5 rounded-xl bg-surface-2/70 p-0.5">
           {groups.map(([value, label]) => (
             <button

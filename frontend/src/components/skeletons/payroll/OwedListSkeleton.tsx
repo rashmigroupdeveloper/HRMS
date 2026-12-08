@@ -12,7 +12,7 @@ export function OwedListSkeleton({ rows = 8, label = 'Loading' }: { rows?: numbe
     <div role="status" aria-label={label} className="space-y-3">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
         {OWED_STATES.map((s) => OWED_STATE[s][0]).map((title) => (
-          <div key={title} className="min-w-0 rounded-2xl bg-card px-3 py-2 text-left shadow-card">
+          <div key={title} className="min-w-0 surface-card px-3 py-2 text-left shadow-card">
             <p className="text-xs text-muted-foreground">{title}</p>
             <p className="flex h-7 items-center"><Skeleton className="h-5 w-24" /></p>
             <p className="flex h-4 items-center"><Skeleton className="h-3 w-12" /></p>
@@ -25,7 +25,7 @@ export function OwedListSkeleton({ rows = 8, label = 'Loading' }: { rows?: numbe
           <p className="flex h-4 items-center"><Skeleton className="h-3 w-12 bg-hero-foreground/10" /></p>
         </div>
       </div>
-      <div className="overflow-x-auto rounded-2xl bg-card p-3 shadow-card sm:p-4">
+      <div className="overflow-x-auto surface-card p-3 shadow-card sm:p-4">
         <Table aria-label="Owed" className="min-w-[860px] table-fixed text-[13px]">
           <TableHeader>
             <TableRow>

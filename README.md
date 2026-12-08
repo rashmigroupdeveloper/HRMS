@@ -15,6 +15,12 @@ The database schema is added **one model at a time**; every feature is built on 
 | Letters / e-mail | TipTap 3 (letter template editor), pdfmake 0.3 (offer letter PDFs), pdf-lib 1.17 (HR's paper forms printed filled in), Fontsource (Roboto - the PDF's default font, so the editor's pages break where the PDF's do - and the WordCraft open fonts for letters: Carlito, Caladea, Arimo, Tinos, Cousine, Inter, Source Sans 3, Source Serif 4, JetBrains Mono), nodemailer 10 (offer e-mails, one-time codes) |
 | Frontend | React 19, Vite 8, TypeScript 7 |
 | UI | Tailwind CSS 4 + shadcn/ui (Base UI) + lucide icons |
+
+Shared Crextio styles (2026-12-07): the application uses Inter, a warm canvas, charcoal focus and gold accent.
+`frontend/src/index.css` owns `page-title` (26–32px, weight 500) and `surface-card` (24px radius, translucent fill,
+20px blur and a warm shadow). Work panels and their loading placeholders share this recipe across modules;
+popovers stay opaque, semantic statuses keep their colours, and metadata stays at least 12px. The app uses the
+available width with responsive 16/24/32px gutters. Small shared buttons keep 36px phone touch targets.
 | Data fetching | TanStack Query 5 (through oRPC's query helpers) |
 | Routing | React Router 8 |
 
@@ -229,7 +235,10 @@ never changes a finalised run. A new nullable-field migration is required on oth
 
 Motion on the homes
 only tells something (a changed number glows once, bars grow to their value, the "now" marker slides) and stops under
-reduced motion. The cream/charcoal/gold tiles follow Crextio's composition, in one grid of equal height.
+reduced motion. The cream/charcoal/gold tiles follow Crextio's composition. Self-service keeps its regular-height
+grid; the role portal uses content-height tiles, with its compact attendance cycle and operational work before the
+organisation breakdown (2026-12-07). Home organisation summaries start with three classifications on desktop and
+one on phone; Show all classifications reveals the rest.
 Business priorities come from main. Both reuse existing typed APIs, without schema changes, role-name
 checks or invented payroll/KPI values. Switching reloads once at the new portal.
 
@@ -646,6 +655,9 @@ excluded. Business administration shortcuts retain the active role's ordinary ac
 
 The payroll overview shows the latest month's on-page company/headcount totals, captured pay-period dates and a
 segmented Final / In approval / Draft distribution. These are the returned page's figures, not group-wide totals.
+Since 2026-12-07, these are compact paired panels; the captured pay dates replace the redundant progress ruler.
+Payroll tools holds setup/report links and New settlement, while New payroll run remains visible. Register rows,
+pay summaries and run progress use compact spacing with matching loading layouts.
 The run page groups net/gross/deductions/employer contributions with its recorded preparation steps; **Run details**
 expands audit timestamps and the calculation notes. The progress link opens Checks. The visual refinement uses the
 Crextio reference's open numerals, warm surfaces, charcoal focus and round navigation, with no reference photographs
@@ -825,3 +837,5 @@ See [configuration and testing](RECRUITMENT_APPROVAL_SETUP.md). The candidate pa
 
 
 Hiring / LOI uses the shared candidate-subject approval engine (2026-12-04). Configure its four-step chain in Approval rules; named manager/HOD reviews use ESS and HR Head/CEO steps require the configured active roles. The shared count/history/notices and the dedicated Hiring approvals queue use the same requests. Salary scope separately controls compensation. See [configuration and rollout](RECRUITMENT_APPROVAL_SETUP.md).
+
+Hiring workspace improvements (2026-12-08): Home opens pending hiring reviews in the dedicated terms/sign-off workspace, selecting the linked candidate. Shared history drawers name candidate subjects and route decisions into that workspace. Onboarding shows the latest internal review stage with Needs attention / In review / Ready to send filters; Excel follows the displayed IDs and existing Onboarding scope. Phone lifecycle stages retain readable labels. Individual decisions announce their outcome; batch confirmation includes start, grade, fixed CTC and expandable terms/sign-offs. Background refresh failures preserve an open review and unsaved note and disable confirmation until refreshed; a request leaving the queue preserves its open draft for explicit discard. Access loss still hides protected data.

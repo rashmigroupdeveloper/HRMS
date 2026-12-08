@@ -16,7 +16,7 @@ export function ChangeList({ items, onOpen, linkEmployee = true }: { items: Chan
   return (
     <>
       {/* a wide screen: the table */}
-      <div className="hidden overflow-hidden rounded-2xl bg-card shadow-card sm:block">
+      <div className="hidden overflow-hidden surface-card shadow-card sm:block">
         <Table>
           <TableHeader>
             <TableRow>
@@ -77,7 +77,7 @@ export function ChangeList({ items, onOpen, linkEmployee = true }: { items: Chan
         </Table>
       </div>
       {/* a phone: one card per change, nothing hidden off the side */}
-      <ul className="divide-y divide-border/70 overflow-hidden rounded-2xl bg-card shadow-card sm:hidden">
+      <ul className="divide-y divide-border/70 overflow-hidden surface-card shadow-card sm:hidden">
         {items.map((c) => (
           <li key={c.id}>
             <button type="button" onClick={() => onOpen(c.id)} className="flex w-full items-start gap-3 px-3 py-3 text-left">

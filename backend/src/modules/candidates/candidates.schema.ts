@@ -33,7 +33,10 @@ export const listCandidatesInput = z
   .optional()
 
 // Export accepts grouped lifecycle filters used by the board, while retaining the list's company/single-status filters.
-export const exportCandidatesInput = listCandidatesInput.unwrap().extend({statuses:z.array(z.enum(CandidateStatus)).max(20).optional()}).optional()
+export const exportCandidatesInput = listCandidatesInput.unwrap().extend({
+  statuses: z.array(z.enum(CandidateStatus)).max(20).optional(),
+  ids: z.array(idSchema).max(10_000).optional(),
+}).optional()
 
 export const createCandidateInput = z.object({
   // person

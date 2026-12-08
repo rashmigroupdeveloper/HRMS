@@ -50,6 +50,7 @@ describe('candidates inside and outside the data access', () => {
     const ids = (await candidatesService.listCandidates(undefined, hrForA)).map((c) => c.id)
     expect(ids).toContain(inA)
     expect(ids).not.toContain(inB)
+    expect((await candidatesService.listCandidates(undefined, hrForA)).find(c=>c.id===inA)?.hiringApproval).toBeNull()
     await expect(candidatesService.getCandidateDetails(inA, hrForA)).resolves.toMatchObject({ id: inA })
     await expect(candidatesService.getCandidateDetails(inB, hrForA)).rejects.toThrow(`No candidate found with id ${inB}`)
   })
@@ -64,6 +65,20 @@ describe('candidates inside and outside the data access', () => {
     expect(await read(['DRAFT'])).toContain(inA)
     expect(await read(['DRAFT'])).not.toContain(inB)
     expect(await read(['ACCEPTED'])).not.toContain(inA)
+    expect(await read([])).toEqual([])
+  })
+
+  it('narrows an export to displayed IDs while retaining scope, including an empty selection', async () => {
+    const read = async (ids: number[]) => {
+      const file = await candidatesService.exportCandidates({ids}, hrForA)
+      const workbook = new ExcelJS.Workbook()
+      await workbook.xlsx.load(await file.arrayBuffer())
+      const result: number[] = []
+      workbook.worksheets[0]!.eachRow((row,n)=>{if(n>1)result.push(Number(row.getCell(1).value))})
+      return result
+    }
+    expect(await read([inA,inB])).toEqual([inA])
+    expect(await read([inB])).toEqual([])
     expect(await read([])).toEqual([])
   })
 

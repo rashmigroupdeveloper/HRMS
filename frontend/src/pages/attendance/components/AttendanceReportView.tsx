@@ -346,7 +346,7 @@ export function AttendanceReportView({ overview, overviewFailed }: { overview?: 
           )}
         </div>
 
-        <p className="mt-2 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+        <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
           <Info className="size-3.5 shrink-0" aria-hidden />
           Calendar work dates · current placement &amp; Sales classification · stored attendance only · punch times in IST. Missing days are not counted as absent.
         </p>
@@ -490,7 +490,7 @@ function AttendanceRow({
     <TableRow className="transition-colors hover:bg-card/80">
       <TableCell className="py-3 pl-4 whitespace-normal break-words sm:pl-5">
         <div className="flex items-start gap-3">
-          <span className="mt-0.5 hidden size-8 shrink-0 place-items-center rounded-full bg-surface-2 text-[11px] font-semibold sm:grid">
+          <span className="mt-0.5 hidden size-8 shrink-0 place-items-center rounded-full bg-surface-2 text-xs font-semibold sm:grid">
             {initialsOf(r.employee)}
           </span>
           <div className="min-w-0 flex-1">
@@ -508,7 +508,7 @@ function AttendanceRow({
               {r.employeeCode} · {r.company} · {r.plant}
               {r.department ? ` · ${r.department}` : ''} · {r.salesClassification}
             </p>
-            {r.note && <p className="mt-1 text-[11px] text-warning-ink">{r.note}</p>}
+            {r.note && <p className="mt-1 text-xs text-warning-ink">{r.note}</p>}
           </div>
         </div>
       </TableCell>
@@ -517,12 +517,12 @@ function AttendanceRow({
         <div className="flex flex-wrap items-center gap-1.5">
           <Pill tone={STATUS[r.status].tone}>{STATUS[r.status].label}</Pill>
           {r.firstHalf !== r.secondHalf && (
-            <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-foreground">
+            <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs font-medium text-foreground">
               {STATUS[r.firstHalf].short} / {STATUS[r.secondHalf].short}
             </span>
           )}
           {corrected && (
-            <span className="text-[11px] text-muted-foreground" title={`Punch-derived: ${STATUS[r.autoStatus].label}`}>
+            <span className="text-xs text-muted-foreground" title={`Punch-derived: ${STATUS[r.autoStatus].label}`}>
               was {STATUS[r.autoStatus].short}
             </span>
           )}
@@ -550,7 +550,7 @@ function AttendanceRow({
 
       <TableCell className="hidden py-3 text-right sm:table-cell">
         <p className="font-medium tabular-nums">{hours(r.workedMinutes)}</p>
-        <p className="text-[11px] text-muted-foreground tabular-nums">{r.employeePeriodRows}d in period</p>
+        <p className="text-xs text-muted-foreground tabular-nums">{r.employeePeriodRows}d in period</p>
       </TableCell>
 
       <TableCell className="hidden py-3 text-right text-xs tabular-nums lg:table-cell">
@@ -565,7 +565,7 @@ function AttendanceRow({
             <span className="text-muted-foreground">—</span>
           )}
         </p>
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           Period {r.employeeLateMinutes}m / {r.employeeEarlyMinutes}m
         </p>
       </TableCell>

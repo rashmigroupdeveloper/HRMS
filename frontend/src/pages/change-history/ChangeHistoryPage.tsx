@@ -84,7 +84,7 @@ export function ChangeHistoryPage() {
     <div className="space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-light tracking-tight sm:text-4xl">Change history</h1>
+          <h1 className="page-title">Change history</h1>
           <p className="mt-1 max-w-xl text-sm text-muted-foreground">
             Who changed what, and whether the record still holds.
           </p>
@@ -120,7 +120,7 @@ export function ChangeHistoryPage() {
         </Button>
       </section>
 
-      <section className="space-y-3 rounded-3xl bg-card p-4 shadow-card sm:p-5">
+      <section className="space-y-3 surface-card p-4 shadow-card sm:p-5">
         <div className="grid grid-cols-2 gap-x-3 gap-y-2 lg:grid-cols-[9.5rem_9.5rem_minmax(0,3fr)_minmax(0,3fr)_minmax(0,2fr)_minmax(0,2fr)]">
           <div className="space-y-1">
             <Label htmlFor="h-from" className="text-xs text-muted-foreground">

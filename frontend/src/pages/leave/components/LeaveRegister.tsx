@@ -41,7 +41,7 @@ export function LeaveRegister({ scope }: { scope: Scope }) {
   const register = useQuery({ ...orpc.leave.balances.register.queryOptions({ input }), placeholderData: keepPreviousData })
   const r = register.data
   return (
-    <section className="space-y-3 rounded-3xl bg-card p-4 shadow-card sm:p-5">
+    <section className="space-y-3 surface-card p-4 shadow-card sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           <div className="relative min-w-44 flex-1 sm:max-w-56">

@@ -44,7 +44,7 @@ export function PaymentsPage() {
   return (
     <div className="space-y-4">
       <header className="space-y-1">
-        <h1 className="text-2xl font-light tracking-tight">{PAYMENTS_TITLE}</h1>
+        <h1 className="page-title">{PAYMENTS_TITLE}</h1>
         <p className="max-w-3xl text-sm text-muted-foreground">{PAYMENTS_NOTE}</p>
       </header>
       <Tabs value={tab} onValueChange={(value) => setParams((old) => { const next = new URLSearchParams(old); next.set('tab', String(value)); next.delete('page'); next.delete('state'); next.delete('status'); return next }, { replace: true })}>

@@ -218,7 +218,7 @@ function TemplateForm({ template, kind, lists, companies, back }: { template: Te
         <div className="min-w-0 space-y-1">
           {back}
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-2xl font-light tracking-tight sm:text-3xl">
+            <h1 className="page-title">
               {isNew ? `New ${KIND[kind].toLowerCase()} template` : values.name || template.name}
             </h1>
             <Pill tone="info">{KIND[kind]}</Pill>
@@ -290,7 +290,7 @@ function TemplateForm({ template, kind, lists, companies, back }: { template: Te
         signature={signatureImage}
         // the template's settings, level with the paper (stays in view, below the toolbar, while scrolling the letter)
         aside={
-          <aside className="space-y-4 rounded-3xl bg-card p-5 shadow-card lg:sticky lg:top-[8.5rem]">
+          <aside className="space-y-4 surface-card p-5 shadow-card lg:sticky lg:top-[8.5rem]">
             <div className="space-y-1.5">
               <Label htmlFor="tpl-company">Company</Label>
               <NativeSelect id="tpl-company" value={values.companyId} disabled={!isNew} onChange={event => setValues(v => ({ ...v, companyId: event.target.value }))}>

@@ -82,7 +82,7 @@ export function MyAttendance() {
 
   return (
     <div className="space-y-6">
-      <section aria-label="My attendance month" className="space-y-4 rounded-3xl bg-card p-3 shadow-card sm:p-5">
+      <section aria-label="My attendance month" className="space-y-4 surface-card p-3 shadow-card sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:gap-4">
             <h2 className="text-lg font-light tracking-tight">My month</h2>
@@ -155,7 +155,7 @@ export function MyAttendance() {
       </section>
 
       <div className="grid items-start gap-3 lg:grid-cols-2">
-        <section className="space-y-2 rounded-3xl bg-card p-4 shadow-card sm:p-5">
+        <section className="space-y-2 surface-card p-4 shadow-card sm:p-5">
           <h2 className="text-lg font-light tracking-tight">My shift-change requests</h2>
           <FormError error={requests.error} />
           {requests.isError && <Button variant="secondary" size="sm" onClick={() => void requests.refetch()}>Retry shift requests</Button>}
@@ -198,7 +198,7 @@ export function MyAttendance() {
             })}
           </ul>
         </section>
-        <section className="space-y-2 rounded-3xl bg-card p-4 shadow-card sm:p-5">
+        <section className="space-y-2 surface-card p-4 shadow-card sm:p-5">
           <h2 className="text-lg font-light tracking-tight">My regularization &amp; on-duty requests</h2>
           <FormError error={regularizations.error} />
           {regularizations.isError && <Button variant="secondary" size="sm" onClick={() => void regularizations.refetch()}>Retry attendance requests</Button>}

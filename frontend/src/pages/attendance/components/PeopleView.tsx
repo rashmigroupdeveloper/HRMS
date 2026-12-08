@@ -169,7 +169,7 @@ export function PeopleView({ scope, canEdit }: { scope: Scope; canEdit: boolean 
                   <button
                     type="button"
                     onClick={() => setDate(todayStr)}
-                    className="crextio-accent-pill rounded-full px-2.5 py-1 text-[11px] font-semibold transition-opacity hover:opacity-90"
+                    className="crextio-accent-pill rounded-full px-2.5 py-1 text-xs font-semibold transition-opacity hover:opacity-90"
                   >
                     Today
                   </button>
@@ -421,7 +421,7 @@ function DayBoard({
           {/* Dark Hero Card */}
           <div className="crextio-dark-surface flex flex-col justify-between gap-4 p-5 lg:col-span-4">
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-hero-foreground/10 px-2.5 py-1 text-[11px] font-medium text-hero-foreground">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-hero-foreground/10 px-2.5 py-1 text-xs font-medium text-hero-foreground">
                 {data.isToday && <span className="home-live size-1.5 rounded-full bg-positive" aria-hidden />}
                 {data.isToday ? 'Live today · IST' : formatDate(dateObj)}
               </span>
@@ -530,7 +530,7 @@ function DayBoard({
                   <span key={p.label} className={cn('crextio-bar-fill h-full rounded-full', p.cls)} style={{ flex: `${p.value} 1 0%` }} />
                 ))}
               </div>
-              <ul className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+              <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                 {barParts.map((p) => (
                   <li key={p.label} className="inline-flex items-center gap-1.5">
                     <span className={cn('size-2 rounded-full', p.cls)} aria-hidden />
@@ -763,12 +763,12 @@ function Muster({
                 <tr key={r.employeeCode} className="group hover:bg-surface-2/50">
                   <td className="sticky left-0 z-10 bg-card/95 px-3 py-1.5 backdrop-blur-xs">
                     <button type="button" className="flex w-full items-center gap-2 text-left" onClick={() => onOpen(r.employeeCode)}>
-                      <span className="hidden size-6 shrink-0 place-items-center rounded-full bg-surface-2 text-[10px] font-semibold sm:grid">
+                      <span className="hidden size-6 shrink-0 place-items-center rounded-full bg-surface-2 text-xs font-semibold sm:grid">
                         {initialsOf(r.name)}
                       </span>
                       <span className="min-w-0">
                         <span className="block truncate font-medium text-foreground group-hover:underline">{r.name}</span>
-                        <span className="block truncate text-[11px] text-muted-foreground">
+                        <span className="block truncate text-xs text-muted-foreground">
                           {r.employeeCode}
                           {r.department ? ` · ${r.department}` : ''}
                         </span>
@@ -927,7 +927,7 @@ function CorrectDay({ employeeCode, day, onDirty }: { employeeCode: string; day:
   return (
     // a light card inside the dark day panel: its own text colour, or the heading, dropdowns and buttons inherit the
     // panel's light text and vanish
-    <div className="space-y-2 rounded-2xl bg-card p-3 text-card-foreground">
+    <div className="space-y-2 surface-card p-3 text-card-foreground">
       <p className="text-xs font-medium">Correct this day (HR)</p>
       <div className="flex flex-wrap items-center gap-2">
         {halfSelect('First half', first, setFirst)}

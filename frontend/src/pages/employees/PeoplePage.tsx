@@ -40,7 +40,7 @@ export function PeoplePage() {
   return (
     <Tabs value={view} onValueChange={(value) => go(String(value))} className="gap-0 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-light tracking-tight">{portal === 'ess' ? 'People' : 'Employees'}</h1>
+        <h1 className="page-title">{portal === 'ess' ? 'People' : 'Employees'}</h1>
         <PillTabsList>
           {tabs.map(([value, label]) => <PillTabsTrigger key={value} value={value}>{label}</PillTabsTrigger>)}
         </PillTabsList>

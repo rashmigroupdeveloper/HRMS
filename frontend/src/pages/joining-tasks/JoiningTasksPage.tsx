@@ -66,7 +66,7 @@ function Intro() {
   return (
     <div>
       <p className="text-sm text-muted-foreground">New employees</p>
-      <h1 className="mt-1 text-3xl font-light tracking-tight sm:text-4xl">Joining checklist</h1>
+      <h1 className="page-title mt-1">Joining checklist</h1>
       <p className="mt-1 max-w-2xl text-sm text-muted-foreground max-sm:hidden">
         What other teams do when someone joins - e-mail ID, laptop, ID card... Each task is given to one person; you are reminded each morning of yours that
         are due.
@@ -91,7 +91,7 @@ function JoiningTasksLoading() {
           ))}
         </div>
         <div className="mt-4 space-y-3">
-          <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-card p-2 shadow-card">
+          <div className="flex flex-wrap items-center gap-2 surface-card p-2 shadow-card">
             <div className="flex gap-1 rounded-full bg-surface-2 p-1">
               <span className="rounded-full bg-card px-3.5 py-1.5 text-xs font-medium text-foreground shadow-card">To do</span>
               <span className="rounded-full px-3.5 py-1.5 text-xs font-medium text-muted-foreground">Done</span>

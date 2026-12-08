@@ -67,10 +67,10 @@ const SECTIONS: { id: string; title: string; short: string; icon: LucideIcon; hi
     title: 'Dates, probation and notice',
     short: 'Dates',
     icon: CalendarRange,
-    hint: 'When the person joins, and the probation and notice periods printed on the letter.',
+    hint: 'When the person joins, and the last day the offer can be accepted. The letter cannot be sent without it.',
     fields: [
       { name: 'proposedJoiningDate', label: 'Joining date', type: 'date', required: true },
-      { name: 'offerValidUntil', label: 'Offer valid until', type: 'date' },
+      { name: 'offerValidUntil', label: 'Offer valid until', type: 'date', required: true },
       // shown for every employment type but permanent; required for the fixed-period ones (see prepare)
       { name: 'contractEndDate', label: 'Contract / engagement end', type: 'date', showIf: (v) => !!v.employmentType && v.employmentType !== 'PERMANENT' },
       { name: 'probationMonths', label: 'Probation (months)', type: 'number', placeholder: 'e.g. 6' },

@@ -46,7 +46,7 @@ export function MovementReportView() {
   function change(key: string, value: string) {
     setParams(old => { const p = new URLSearchParams(old); if (value) p.set(key, value); else p.delete(key); if (key !== 'page') p.delete('page'); if (key === 'company') { p.delete('plant'); p.delete('department') } if (key === 'plant') p.delete('department'); return p }, { replace: true })
   }
-  return <section className="min-w-0 space-y-3 rounded-3xl bg-card p-4 shadow-card sm:p-5">
+  return <section className="min-w-0 space-y-3 surface-card p-4 shadow-card sm:p-5">
     <div className="flex flex-wrap items-start justify-between gap-2"><h2 className="text-lg font-medium tracking-tight">Recorded joiners &amp; leavers</h2><div className="flex flex-wrap items-center gap-2">{me?.isSuperAdmin && <Button variant="secondary" className="min-h-9 rounded-full" onClick={() => setSettingsOpen(true)}>Email settings</Button>}<ExportButton disabled={!data?.total || !valid || stale} load={() => client.employees.movements.export(filter)} /></div></div>
     {settingsOpen && me?.isSuperAdmin && <MovementReportSettings close={() => setSettingsOpen(false)} />}
     <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-4">

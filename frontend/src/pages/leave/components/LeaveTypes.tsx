@@ -53,7 +53,7 @@ export function LeaveTypes() {
   const [editing, setEditing] = useState<LeaveType | 'new' | null>(null)
   const run = useMutation(orpc.leave.balances.runCredits.mutationOptions({ onSuccess: () => void queryClient.invalidateQueries({ queryKey: orpc.leave.key() }) }))
   return (
-    <section className="space-y-3 rounded-3xl bg-card p-4 shadow-card sm:p-5">
+    <section className="space-y-3 surface-card p-4 shadow-card sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <ExportButton disabled={!types.data?.length || types.isFetching} load={() => client.leave.types.export({includeInactive:true})} />
         <p className="text-xs text-muted-foreground">Leave is credited on the 1st of each month by the nightly job; at the year end the balance above the carry-forward limit lapses.</p>
