@@ -54,21 +54,24 @@ function isDue(schedule: JobSchedule, lastStart: Date | undefined, now: Date) {
   return 'everyMinutes' in schedule ? lastStart <= lastDueAt(schedule, now) : lastStart < lastDueAt(schedule, now)
 }
 
-async function lastStartOf(job: string) {
-  return (await prisma.jobRun.findFirst({ where: { job }, orderBy: { startedAt: 'desc' }, select: { startedAt: true } }))?.startedAt
+// The latest start at or before now - a start after now (the pretend date of development moved the clock back,
+// core/clock/pretend-clock.ts) would keep the job from ever being due until the clock passes it again
+async function lastStartOf(job: string, now: Date) {
+  return (await prisma.jobRun.findFirst({ where: { job, startedAt: { lte: now } }, orderBy: { startedAt: 'desc' }, select: { startedAt: true } }))?.startedAt
 }
 
 // Runs the job once if it is due and no other worker is running it
 async function runIfDue(job: Job) {
   const now = new Date()
-  if (!isDue(job.schedule, await lastStartOf(job.name), now)) return
+  if (!isDue(job.schedule, await lastStartOf(job.name, now), now)) return
   try {
     await prisma.$transaction(
       async (tx) => {
         const rows = await tx.$queryRaw<{ locked: boolean }[]>`SELECT pg_try_advisory_xact_lock(hashtext(${`job:${job.name}`})) AS locked`
         const locked = rows[0]?.locked === true
         // another worker has it - or ran it a moment ago
-        if (!locked || !isDue(job.schedule, await lastStartOf(job.name), new Date())) return
+        const nowAgain = new Date()
+        if (!locked || !isDue(job.schedule, await lastStartOf(job.name, nowAgain), nowAgain)) return
         await outsideTransaction(() => runOnce(job))
       },
       { timeout: MAX_RUN_MS, maxWait: 10_000 },

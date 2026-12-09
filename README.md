@@ -78,6 +78,7 @@ HRMS_NEW/
 │     │  ├─ rpc/handler.ts      serves the router at /api/rpc
 │     │  ├─ rpc/errors.ts       turns validation / Prisma errors into clean API errors
 │     │  ├─ crypto/encryption.ts encrypts Aadhaar / PAN / passport / bank numbers (key: DATA_ENCRYPTION_KEY)
+│     │  ├─ clock/pretend-clock.ts development only: the pretend date (PRETEND_NOW), loaded first by `npm run dev` / the worker
 │     │  ├─ storage/            uploaded files on disk under STORAGE_DIR (later: cloud storage)
 │     │  ├─ mail/               sending e-mail (SMTP); without SMTP_HOST, e-mails are saved to STORAGE_DIR/outbox/;
 │     │  │                      retry.ts: queued/refused e-mails use the same delivery path; saved-to-outbox and sent counts are distinct
@@ -149,7 +150,7 @@ HRMS_NEW/
    └─ src/
       ├─ main.tsx          providers (TanStack Query, Router)
       ├─ app/              page router + query client
-      ├─ lib/orpc.ts       typed API client (`orpc` for queries, `client` for direct calls); lib/form-values.ts field-list forms; lib/choices.ts shared dropdown lists
+      ├─ lib/orpc.ts       typed API client (`orpc` for queries, `client` for direct calls); lib/form-values.ts field-list forms; lib/choices.ts shared dropdown lists; lib/pretend-clock.ts the pretend date in development
       ├─ components/ui/    shadcn components (add with `npx shadcn@latest add <name>`)
       ├─ components/layout/ app shell (pill navigation, logged-in user, logout)
       ├─ components/skeletons/ loading placeholders that look like the real page with the data missing: <feature>/ (one per
@@ -344,6 +345,7 @@ In development the frontend calls `/api/...` and Vite forwards it to the backend
 | `npm run keep:test-employees -w backend [-- --database <name> --delete] [--keep <n>]` | **Test data only - never on the live database.** Cuts a development database down to a small set of test employees (default 100) in one reporting tree: everyone somebody signs in as or has records for stays, with the managers above them, then a mix of contract staff, consultants, trainees, overseas staff and white / blue collar; everyone else is deleted with their login, attendance and job timeline. Then gives everyone without a salary one by the rule an offer follows (the matching salary structure works out the breakup from a made-up CTC, from the day of joining). Without `--delete` it is a rehearsal that rolls everything back; `--delete` needs `--database` naming the database the environment points at. Take a backup first (`pg_dump`). Prints codes and counts only. |
 | `npm run fill:test-payroll -w backend [-- --database <name> --fill] [--month <yyyy-mm> --attendance --pay]` | **Test data only - never on the live database.** Makes a development database ready for a practice pay month, with MADE-UP values only, through the same APIs the pages call (the work location alone is written directly, on the employee and the job timeline rows that have none), and only where something is empty: `--fill` marks the statutory salary components ("PF wages" on Basic, each statutory amount's component), enters made-up rates, slabs and limits (each marked "MADE UP for testing"), and gives the people of the India-payroll companies a work location, PF / ESIC answers, a PAN and a salary bank account (plainly made-up numbers); `--attendance` imports made-up punches for that attendance month and LOCKS it; `--pay` makes each company's draft run of the month and works the pay out. Without `--database` it only says what it would do. Take a backup first. Prints codes and counts only. |
 | `npm run set:test-passwords -w backend [-- --database <name> --password <password>]` | **Test data only - never on the live database.** Gives every enabled login of an active or on-notice employee the same password (not temporary, unlocked; everyone's sessions end) and writes the list into `frontend/.env.development.local` (`VITE_TEST_PASSWORD`, `VITE_TEST_EMPLOYEES`, `VITE_TEST_ACCOUNTS` = the Super Admin role holders), so the login page's employee picker can sign in as anyone. Without `--database` it only lists how many logins it would change. Restart the frontend dev server afterwards. Prints codes and counts only. |
+| `npm run pretend:date -w backend [-- 2026-11-26 [22:00] | off]` | **Development only.** Sets the pretend date: the API, the worker and the browser treat that moment (India time) as "now" and the clock runs on from it - to try a month day by day. Without a time it keeps the current time of day; `off` goes back to the real clock; no argument shows what is set. Writes `PRETEND_NOW` / `PRETEND_SET_AT` to `backend/.env` and the same to `frontend/.env.local` (both git-ignored); `npm run dev` restarts the API and worker by itself - reload the page. A badge in the corner shows the pretend date. Saved timestamps (`createdAt`, `updatedAt`) follow it too. Never set in production (the API refuses to start). |
 
 ## API
 

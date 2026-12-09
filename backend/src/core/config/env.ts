@@ -41,7 +41,11 @@ const envSchema = z.object({
   SMTP_PASSWORD: z.string().min(1).optional(),
   // Sender shown to candidates, e.g. "Rashmi Group HR <hr@rashmigroup.com>"
   MAIL_FROM: z.string().min(1).default('HRMS <no-reply@localhost>'),
-})
+  // The pretend date - development only, read by core/clock/pretend-clock.ts before the app starts and set with
+  // `npm run pretend:date -w backend`. Unset = the real clock.
+  PRETEND_NOW: z.string().min(1).optional(),
+  PRETEND_SET_AT: z.string().min(1).optional(),
+}).refine((e) => e.NODE_ENV !== 'production' || !e.PRETEND_NOW, { message: 'PRETEND_NOW is for development only', path: ['PRETEND_NOW'] })
 
 const parsed = envSchema.safeParse(process.env)
 

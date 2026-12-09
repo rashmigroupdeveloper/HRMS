@@ -1,3 +1,5 @@
+// first: the development pretend date must be in place before any other module reads the clock
+import '@/lib/pretend-clock'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'

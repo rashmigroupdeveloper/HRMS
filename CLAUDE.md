@@ -66,6 +66,8 @@ backend/
    │  ├─ rpc/                    procedures.ts (builders), handler.ts (mount), errors.ts (error mapping)
    │  ├─ http/                   Express middleware (request logger, 404, fallback errors)
    │  ├─ crypto/encryption.ts    field encryption for Aadhaar / PAN / passport / bank numbers (encrypt, decrypt, fingerprint)
+   │  ├─ clock/pretend-clock.ts  (added 2026-12-09) development only: the pretend date - loaded first by the dev / worker
+   │  │                          scripts, set with `npm run pretend:date -w backend`; never in production
    │  └─ <area>/                 (when needed) auth/, jobs/, storage/, mail/, pdf/, excel/, logger/, audit/
    ├─ shared/                    (when needed) pure helpers, no DB / no I/O: schemas/ (zod pieces), utils/
    ├─ modules/
@@ -121,7 +123,8 @@ frontend/src/
 ├─ app/                          router.tsx (every page registered here), query-client.ts
 ├─ lib/                          orpc.ts (typed API client), utils.ts, form-values.ts (field-list forms),
 │                                choices.ts (dropdown lists used by several pages: countries, states, banks...),
-│                                sheet-columns.ts (the choices of the shared "what is each column" table)
+│                                sheet-columns.ts (the choices of the shared "what is each column" table),
+│                                pretend-clock.ts (development only, 2026-12-09: the browser follows the pretend date)
 ├─ hooks/                        (when needed) hooks used by several features
 ├─ components/
 │  ├─ ui/                        shadcn components - added via the shadcn CLI only
