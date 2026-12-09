@@ -177,7 +177,9 @@ describe('hiring approval: draft to CEO sign-off', () => {
     const roleViewer={...userWith(manager,[]),activeRoleId:managerRoleId}
     const view=await approvalView(c.id,hr)
     expect((await recruitmentInbox(roleViewer)).some(x=>x.id===r.id)).toBe(false)
-    await expect(approvalsService.decide(roleViewer,{id:view.row!.requestId,approve:true})).rejects.toThrow()
+    await expect(approvalsService.decide(roleViewer,{id:view.row!.requestId,approve:true})).rejects.toMatchObject({code:'FORBIDDEN',data:{selfServiceOnly:true}})
+    // listed with the role active too, with the switch to self-service (the user, 2026-12-09)
+    expect((await approvalsService.listToDecide(roleViewer)).find(x=>x.id===view.row!.requestId)?.switchToSelfService).toBe(true)
     expect((await approvalsService.listToDecide(userWith(manager,[]))).some(x=>x.id===view.row!.requestId)).toBe(true)
     await decideApproval(r.id,0,'APPROVE',undefined,userWith(manager,[]))
     expect((await approvalsService.listDecided(userWith(manager,[]))).some(x=>x.id===view.row!.requestId)).toBe(true)

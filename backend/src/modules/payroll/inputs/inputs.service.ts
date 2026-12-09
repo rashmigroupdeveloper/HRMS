@@ -11,6 +11,7 @@ import { amountOf, cellText, columnsOf, columnUseProblems, isNameHeading, isNumb
 import * as calculationRepository from '../calculation/calculation.repository.js'
 import * as checksRepository from '../checks/checks.repository.js'
 import { draftRunFor, runFor } from '../people/people.service.js'
+import * as payrollRepository from '../payroll.repository.js'
 import * as registerRepository from '../register/register.repository.js'
 import * as inputsRepository from './inputs.repository.js'
 import { MAX_INPUT_PAISE, MAX_SHEET_ROWS, type InputsListInput, type SheetCheckInput, type SheetReadInput, type SheetUse } from './inputs.schema.js'
@@ -44,6 +45,13 @@ async function monthlyComponent(id: number) {
   return component
 }
 
+// The run as the viewer may change its inputs: a draft (draftRunFor) whose inputs are not closed (the user, 2026-12-09)
+async function openRunFor(viewer: CurrentUser, runId: number, db: DbClient) {
+  const run = await draftRunFor(viewer, runId, 'Payroll inputs', db)
+  if (run.inputsClosedAt) throw new ORPCError('CONFLICT', { message: 'The inputs of this run are closed - reopen them first (with the reason)' })
+  return run
+}
+
 function assertNotOwn(viewer: CurrentUser, employeeId: number) {
   if (viewer.employeeId === employeeId) throw new ORPCError('FORBIDDEN', { message: 'Nobody enters payroll inputs for themselves - ask a colleague with Payroll access' })
 }
@@ -65,7 +73,7 @@ export async function listInputs(viewer: CurrentUser, input: InputsListInput) {
 
 export async function createInput(viewer: CurrentUser, input: { runId: number; personId: number; salaryComponentId: number; amount: number; note: string }) {
   return prisma.$transaction(async (tx) => {
-    const run = await draftRunFor(viewer, input.runId, 'Payroll inputs', tx)
+    const run = await openRunFor(viewer, input.runId, tx)
     const member = await inputsRepository.findPerson(run.id, input.personId, tx)
     if (!member) throw new ORPCError('NOT_FOUND', { message: 'This person is not in the payroll run' })
     assertNotOwn(viewer, member.employeeId)
@@ -80,7 +88,7 @@ export async function createInput(viewer: CurrentUser, input: { runId: number; p
 
 export async function updateInput(viewer: CurrentUser, { runId, id, ...changes }: { runId: number; id: number; salaryComponentId?: number; amount?: number; note?: string }) {
   return prisma.$transaction(async (tx) => {
-    const run = await draftRunFor(viewer, runId, 'Payroll inputs', tx)
+    const run = await openRunFor(viewer, runId, tx)
     const current = await inputsRepository.find(run.id, id, tx)
     if (!current) throw new ORPCError('NOT_FOUND', { message: 'No such input in this payroll run' })
     assertNotOwn(viewer, current.runEmployee.employeeId)
@@ -100,7 +108,7 @@ export async function updateInput(viewer: CurrentUser, { runId, id, ...changes }
 
 export async function deleteInput(viewer: CurrentUser, { runId, id }: { runId: number; id: number }) {
   return prisma.$transaction(async (tx) => {
-    const run = await draftRunFor(viewer, runId, 'Payroll inputs', tx)
+    const run = await openRunFor(viewer, runId, tx)
     const current = await inputsRepository.find(run.id, id, tx)
     if (!current) throw new ORPCError('NOT_FOUND', { message: 'No such input in this payroll run' })
     assertNotOwn(viewer, current.runEmployee.employeeId)
@@ -321,6 +329,7 @@ export async function sheetCheck(viewer: CurrentUser, { save, ...input }: SheetC
   if (!save) return sheetPresent(await sheetWork(viewer, input, prisma), null)
   return prisma.$transaction(
     async (tx) => {
+      await openRunFor(viewer, input.runId, tx)
       const done = await sheetWork(viewer, input, tx)
       const loading = done.plans.filter((p) => p.outcome === 'READY' || p.outcome === 'REPLACES')
       if (done.fileProblems.length || done.plans.some((p) => p.outcome === 'PROBLEM') || !loading.length) return sheetPresent(done, null, tx)
@@ -370,4 +379,27 @@ export async function sheetReport(viewer: CurrentUser, input: Omit<SheetCheckInp
     },
     'monthly-inputs-check',
   )
+}
+
+// --- Closing the month's inputs (the user, 2026-12-09) ---
+// Once HR has collected them, someone with Payroll Edit over the whole company closes the run's inputs: nothing typed can
+// then be added, changed, removed or loaded from a sheet, and the run can be sent for approval (payroll.send needs it).
+// Reopening needs the reason. Both are in the change history. The pay can still be worked out while they are closed.
+
+export async function closeInputs(viewer: CurrentUser, { runId }: { runId: number }) {
+  return prisma.$transaction(async (tx) => {
+    const run = await draftRunFor(viewer, runId, 'Closing the inputs', tx)
+    if (run.inputsClosedAt) throw new ORPCError('CONFLICT', { message: 'The inputs are closed already' })
+    if (!(await payrollRepository.setInputsClosed(run.id, { at: new Date(), byId: viewer.employeeId }, viewer.employeeId, tx))) throw new ORPCError('CONFLICT', { message: 'This run changed a moment ago - reload it' })
+    return { runId: run.id, closed: true }
+  })
+}
+
+export async function reopenInputs(viewer: CurrentUser, { runId, reason }: { runId: number; reason: string }) {
+  return prisma.$transaction(async (tx) => {
+    const run = await draftRunFor(viewer, runId, 'Reopening the inputs', tx)
+    if (!run.inputsClosedAt) throw new ORPCError('CONFLICT', { message: 'The inputs are not closed' })
+    if (!(await payrollRepository.setInputsClosed(run.id, { reopenReason: reason }, viewer.employeeId, tx))) throw new ORPCError('CONFLICT', { message: 'This run changed a moment ago - reload it' })
+    return { runId: run.id, closed: false }
+  })
 }

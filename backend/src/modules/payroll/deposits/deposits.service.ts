@@ -57,7 +57,7 @@ const ALL_ROLES = [...new Set(SCHEMES.flatMap((s) => ROLES[s]))]
 const PERSON_ROLES = [...ROLES.PF, ...ROLES.ESIC]
 // The scheme a statutory amount is deposited to; income tax: the consultants' (`fees`) goes to its own challan
 export const schemeOf = (role: StatutoryRole, fees: boolean): StatutoryScheme | undefined => (role === 'INCOME_TAX' ? (fees ? 'INCOME_TAX_FEES' : 'INCOME_TAX') : FIGURE_SCHEMES.find((s) => ROLES[s].includes(role)))
-const SCHEME_NAME: Record<StatutoryScheme, string> = { PF: 'PF', ESIC: 'ESIC', PROFESSIONAL_TAX: 'Professional tax', LWF: 'LWF', INCOME_TAX: 'Income tax (salary)', INCOME_TAX_FEES: "Income tax (consultants' fees)" }
+export const SCHEME_NAME: Record<StatutoryScheme, string> = { PF: 'PF', ESIC: 'ESIC', PROFESSIONAL_TAX: 'Professional tax', LWF: 'LWF', INCOME_TAX: 'Income tax (salary)', INCOME_TAX_FEES: "Income tax (consultants' fees)" }
 const STATE_TEXT: Record<DepositState, string> = {
   NOT_DEPOSITED: 'not deposited',
   FILED_NOT_PAID: 'filed, not paid',
@@ -856,4 +856,20 @@ export async function remindDue(only?: { companyIds: number[] }, now: Date = tod
     }).catch((error: unknown) => console.error(`[mail] statutory deposit reminder to ${person.employeeCode} failed:`, error))
   }
   return `${due.length} deposit(s) to look at, reminded ${recipients.length} person(s)`
+}
+
+// --- The books of a month (closing it - the user, 2026-12-09) ---
+// Each statutory scheme of one company's month: deducted (what the runs worked out), deposited, the people left out and
+// where it stands - the same lines as the month's deposits page. The caller checked Statutory deposits over the whole
+// company; `unverified` - a run from before the classification snapshots (the month cannot be added up yet).
+export async function monthBooks(companyId: number, payMonth: Date) {
+  const runs = await depositsRepository.listFinalRunsOfMonths([{ companyId, payMonth }])
+  if (!runs.length) return { unverified: false, lines: [] }
+  if ((await depositsRepository.listUnverifiedRuns(runs.map((r) => r.id))).size) return { unverified: true, lines: [] }
+  const deposits = await depositsRepository.listDepositsOfMonths([{ companyId, payMonth }])
+  const lines = (await linesOf(runs, deposits, today())).sort(ORDER)
+  return {
+    unverified: false,
+    lines: lines.map((l) => ({ scheme: l.scheme, stateCode: l.stateCode, due: l.due, deposited: l.deposited, filedUnpaid: l.filedUnpaid, leftOut: l.leftOut, state: l.state, difference: l.difference })),
+  }
 }

@@ -9,7 +9,7 @@ export const RUN_FACT_LABELS = ['Pay period', 'People copied', 'Pay worked out']
 export const RUN_OVERVIEW_METRICS = ['People', 'Monthly inputs', 'People to review'] as const
 export const RUN_MONEY_LABELS = ['Earned gross', 'Deductions', 'Employer contributions'] as const
 export const RUN_PREPARATION_STEPS = ['People copied', 'Pay worked out', 'Approval'] as const
-export const RUN_TABS = [{ value: 'people', label: 'People' }, { value: 'inputs', label: 'Inputs' }, { value: 'arrears', label: 'Arrears' }, { value: 'variance', label: 'Variance' }, { value: 'compare', label: 'Compare' }, { value: 'checks', label: 'Checks' }] as const
+export const RUN_TABS = [{ value: 'people', label: 'People' }, { value: 'inputs', label: 'Inputs' }, { value: 'arrears', label: 'Arrears' }, { value: 'variance', label: 'Variance' }, { value: 'compare', label: 'Compare' }, { value: 'checks', label: 'Checks' }, { value: 'close', label: 'Month close' }] as const
 
 // Month-over-month variance vs the previous finalised regular run
 export const VARIANCE_TITLE = 'Month-over-month variance'

@@ -644,6 +644,13 @@ on a run's **Arrears** tab has **Recover**: choose a loan type without interest 
 recovery"), the amount and the monthly instalment - it goes for approval (set up its chain on Approval rules, "Overpayment
 recovery") and runs as a loan from the last approval.
 
+**Payroll - closing a month (2026-12-09):** run `npm run db:migrate` (three columns on a pay run and the table
+`payroll_month_closes`). On a draft run's **Inputs** tab, **Close inputs** once HR has collected them (sending for
+approval needs it; **Reopen** with a reason). After the run is approved and paid, the run page's **Month close** tab
+shows the month's books - net pay against paid, in a batch, held and still owed, and each statutory scheme deducted
+against deposited - and what still stops closing it; **Close the month** when nothing does (Payroll, Payroll payments and
+Statutory deposits - each at Edit for the whole company). A closed month can be reopened with a reason.
+
 **Stage 7, month-over-month variance (2026-11-30):** worked-out regular runs add a **Variance** tab comparing the run
 against the latest (or chosen) finalised earlier regular run of the same company (`payroll.variance.get / export`),
 highlighting additions, exits/settlement exclusions, held pay, paid-day changes and net pay deltas with reason cues,

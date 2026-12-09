@@ -101,6 +101,13 @@ model PayrollRun {
   // saw. The day and result rows are not in the change history; this column is, so every time is recorded on the run.
   computedAt          DateTime? @map("computed_at") @db.Timestamptz(3)
   computedById        Int?      @map("computed_by_id")
+  // The month's inputs closed (the user, 2026-12-09): once HR has collected them, someone with Payroll Edit over the whole
+  // company closes them - no input can then be added, changed, removed or loaded from a sheet; sending for approval needs
+  // them closed. Reopened with the reason (`inputsReopenReason` keeps the last one; every close and reopen is in the
+  // change history).
+  inputsClosedAt      DateTime? @map("inputs_closed_at") @db.Timestamptz(3)
+  inputsClosedById    Int?      @map("inputs_closed_by_id")
+  inputsReopenReason  String?   @map("inputs_reopen_reason")
   // Stage 5 (approved by the user 2026-11-27): the approval request it was last sent with (the approval service keeps
   // who sent it, when, and every decision); emptied never - a rejected or withdrawn run keeps it until it is sent again
   approvalRequestId   Int?      @unique @map("approval_request_id")
@@ -1423,4 +1430,36 @@ model PayrollComparisonItem {
   @@index([employeeId])
   @@index([salaryComponentId])
   @@map("payroll_comparison_items")
+}
+
+// A company's pay month closed (approved by the user 2026-12-09): its regular run and any settlements, once the books
+// match - net pay = paid + in a batch + held + still owed, to the rupee, with nothing in a batch or still owed, and every
+// statutory scheme deposited (pay held on purpose and people left out of a return are allowed, each listed with its
+// reason). Closed by one person with Payroll, Payroll payments and Statutory deposits - each at Edit over the whole
+// company. A record only: held pay can still be released and paid, a late deposit recorded. Reopened with the reason -
+// the row stays (`reopenedAt`), and a later close adds a new one; at most one close of a company's month is not reopened
+// (the partial unique index payroll_month_closes_one_open, in the migration).
+model PayrollMonthClose {
+  id           Int       @id @default(autoincrement())
+  companyId    Int       @map("company_id")
+  // the pay month (its first day)
+  payMonth     DateTime  @map("pay_month") @db.Date
+  closedAt     DateTime  @map("closed_at") @db.Timestamptz(3)
+  closedById   Int       @map("closed_by_id")
+  note         String?
+  // the books at the close: the payments (net, paid, in a batch, held, owed - people and amounts) and each scheme's
+  // deducted / deposited / people left out - company totals, as the close page showed them
+  figures      Json
+  reopenedAt   DateTime? @map("reopened_at") @db.Timestamptz(3)
+  reopenedById Int?      @map("reopened_by_id")
+  reopenReason String?   @map("reopen_reason")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById  Int       @map("created_by_id")
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById  Int       @map("updated_by_id")
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@index([companyId, payMonth])
+  @@map("payroll_month_closes")
 }

@@ -996,8 +996,8 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
   - [ ] The bank's own upload file and loading its result file (each payment marked paid / returned from it) - when
     finance gives the formats; the payment list then carries the account holder's name from the account (it uses the
     employee's name now).
-  - [ ] Books checks before a month counts as paid: net pay = paid + in batches + held + owed, to the rupee (the owed list
-    shows the figures; no "month paid" step yet); the late-payment report (days late of each paid payment).
+  - [ ] The late-payment report (days late of each paid payment). (The books check - net pay = paid + in a batch + held +
+    owed - is part of closing a month since 2026-12-09.)
   - [ ] Part payments (wages paid in parts) and an approved write-off of an owed amount (death, unclaimed after three
     years in West Bengal) - need the user's and counsel's rules (plan, decisions 1 and 38).
   - [ ] A salary account changed shortly before a batch, the first payment to a new account, the same account on two
@@ -1034,8 +1034,7 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     report; a screenshot when a portal is down on the last day.
   - [ ] The PF ECR / ESIC upload files and loading the portal's results (who went in) - when finance gives a file the
     company uploaded before; until then the figures sheet (our own layout) and people left out are marked by hand.
-  - [ ] Books checks (deducted = filed = paid as one step that closes a month) - the deposits page shows the difference but
-    there is no "month closed" step yet.
+  - Books checks (deducted = deposited) close a month together with the payments since 2026-12-09 (`payroll.monthClose`).
   - [ ] What is due is added up by the statutory role and State each pay-run line saved when its pay was worked out (the
     classification snapshots merged the same day), so later master changes never re-split an approved month. Approved runs
     worked out before the snapshots are left out of the deposits (the list names them; their month's pages refuse) until the
@@ -1125,8 +1124,21 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
   - [ ] Deposits with a settlement in a month: the month's due is added up over all its approved runs (the regular run and
     its settlements), so a settlement approved before the regular run shows a part of the month until the regular run is
     approved; "payslips released" holds once every run of the month has them.
-- [ ] Remaining pay-run lifecycle: lock inputs before the month's cut-off; the books checks that close a month (net pay =
-  paid + owed; deducted = filed = paid - the statutory part is shown on Statutory deposits, stage 6 slice 3, 2026-11-28).
+- **Closing a month - built 2026-12-09** (`payroll.inputs.close / reopen`, `payroll.monthClose.get / close / reopen`; the
+  user approved `PayrollRun.inputsClosedAt / ById / inputsReopenReason` and `PayrollMonthClose`, and decided: a "Close
+  inputs" button, close when the books match, a record only, one person with the three areas at Edit). Chosen while
+  building - to confirm:
+  - [ ] The month is the company's pay month as a whole - its regular run and every settlement of it; any run of it not
+    approved stops the close.
+  - [ ] "Paid" counts what the payments paid; someone paid other than their net pay stops the close (listed). A payment
+    returned by the bank counts as still owed.
+  - [ ] A scheme "more deposited than due" stops the close (to check), as one not deposited does; people left out of a
+    PF / ESIC return are allowed.
+  - [ ] The figures kept with a close are company totals and the held people - shown to the three areas, as Payroll
+    payments shows them.
+  - [ ] Closing inputs freezes only what is typed: approved overtime, leave encashment, canteen charges and loans still
+    feed the pay when it is worked out again.
+  - [ ] Not built: a list of every month and where it stands (open / closed) - each month is closed from its run page.
 - [ ] Employee run inputs: calculated items and backdated salary arrears (typed one-off earnings / deductions and
   component codes: stage 2; payable and unpaid days, component proration and the earned gross: stage 3, built
   2026-11-27 - to be checked against a register; **uploads built 2026-12-09** - `payroll.inputs.sheetRead / sheetCheck /

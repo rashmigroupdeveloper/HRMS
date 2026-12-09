@@ -60,7 +60,8 @@ it('enforces company scope, own ESS actions, colleague eligibility and one live 
 it('does not forward again, widen confidential steps or allow self-approval; expiry and unavailable login restore owner',async()=>{
  const authority=await schedule(),next=await delegations.save(delegate(),{companyId,toEmployeeCode:third.employeeCode,fromDate:day(0),toDate:day(2)}),request=await pending()
  await expect(approvalsService.getRequest(userWith(third,[]),request)).rejects.toMatchObject({code:'NOT_FOUND'})
- await expect(approvalsService.getRequest({...delegate(),activeRoleId:123},request)).rejects.toMatchObject({code:'NOT_FOUND'})
+ // with a role active the delegated named step shows, but is decided in Employee self-service only (the user, 2026-12-09)
+ expect(await approvalsService.getRequest({...delegate(),activeRoleId:123},request)).toMatchObject({canDecide:false,decideInSelfService:true})
  const subject=await approvalsService.getRequest(own(),request)
  await prisma.employee.update({where:{employeeCode:subject.employee!.employeeCode},data:{reportingManagerId:third.id,...by}})
  await expect(approvalsService.getRequest(delegate(),request)).rejects.toMatchObject({code:'NOT_FOUND'})

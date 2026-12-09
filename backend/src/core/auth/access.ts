@@ -28,8 +28,9 @@ export function fullAccess(): AccessMap {
 }
 
 // Employee self-service vs the role portal (the user, 2026-11-25): no active role = the employee portal. One's own
-// actions - applying for leave, comp-off, regularizations, shift changes, uploading one's own documents, withdrawing
-// one's own requests - are done there only, never while a role is active.
+// actions - applying for leave, comp-off, regularizations, shift changes, uploading one's own documents, correcting one's
+// own sent-back request - are done there only, never while a role is active (withdrawing one's own request works in both
+// portals since 2026-12-09; deciding a step named to one as a person stays in self-service).
 export function inSelfService(user: { activeRoleId: number | null }) {
   return user.activeRoleId === null
 }

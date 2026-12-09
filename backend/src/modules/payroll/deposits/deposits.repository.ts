@@ -26,7 +26,8 @@ export function listFinalRuns(scope: DataScope, filter: Which, db: DbClient = pr
 // The FINALISED runs of these companies' pay months - every run of each month (stage 7: a month can have its regular run
 // and leavers' settlements; a month's deposit is due on all of them)
 // data access: the months one's own deductions are in (Pay & career › Statutory deposits) - the company totals tell whether
-// the month's deposit is complete; never another person's amount
+// the month's deposit is complete; never another person's amount - or one company's month being closed (the month-close
+// service checked Statutory deposits over the whole company first)
 export function listFinalRunsOfMonths(months: { companyId: number; payMonth: Date }[], db: DbClient = prisma) {
   if (!months.length) return Promise.resolve([])
   return db.payrollRun.findMany({

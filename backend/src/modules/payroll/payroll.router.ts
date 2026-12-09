@@ -16,6 +16,7 @@ import { arrearsRouter } from './arrears/arrears.router.js'
 import { settlementsRouter } from './settlements/settlements.router.js'
 import { varianceRouter } from './variance/variance.router.js'
 import { comparisonRouter } from './comparison/comparison.router.js'
+import { monthCloseRouter } from './month-close/month-close.router.js'
 import { plantReportRouter } from './plant-report/plant-report.router.js'
 
 export const payrollRouter = {
@@ -50,6 +51,8 @@ export const payrollRouter = {
   variance: varianceRouter,
   // the cut-over: the old payroll's salary register against what a run worked out
   comparison: comparisonRouter,
+  // closing a company's pay month once its books match (2026-12-09)
+  monthClose: monthCloseRouter,
   // Stage 3: plant-based headcount & total salary summary + Excel download
   plantReport: plantReportRouter,
   // stage 7: a leaver's final settlement - a run of its own

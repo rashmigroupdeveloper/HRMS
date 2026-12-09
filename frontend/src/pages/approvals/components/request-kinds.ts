@@ -5,8 +5,12 @@ import { type client, orpc } from '@/lib/orpc'
 // The Approvals page's kind tabs and the look of each kind of request (the user, 2026-11-22: "add tabs for different
 // approvals") - one per approval feature, in the order HR meets them. Shared with the page's skeleton.
 
-// a request of any of the page's lists - "Decided by me" adds the viewer's own decision
-export type ApprovalRow = Awaited<ReturnType<typeof client.approvals.listToDecide>>[number] & {
+// a request of any of the page's lists - "Decided by me" adds the viewer's own decision; "Waiting for me" where to switch
+// to for deciding it (2026-12-09): Employee self-service for one's named step, or the roles for a role step
+type WaitingRow = Awaited<ReturnType<typeof client.approvals.listToDecide>>[number]
+export type ApprovalRow = Omit<WaitingRow, 'switchTo' | 'switchToSelfService'> & {
+  switchTo?: WaitingRow['switchTo']
+  switchToSelfService?: boolean
   decision?: Awaited<ReturnType<typeof client.approvals.listDecided>>[number]['decision']
 }
 export type ApprovalFeature = ApprovalRow['feature']

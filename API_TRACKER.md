@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 544**
+**Total APIs: 549**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -317,13 +317,13 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 213 | `attendance.regularizations.create` | any logged-in employee (their own), Employee self-service only | asks for a missed punch to count as present, or for on duty - goes for approval |
 | 214 | `attendance.regularizations.cancel` | the employee (their own request), Employee self-service only | withdraws a request still waiting |
 | 215 | `attendance.regularizations.mine` | any logged-in employee | the employee's regularization / on-duty requests and where they stand |
-| 216 | `approvals.listToDecide` | Logged in, per portal | What waits for my decision, of every kind |
-| 217 | `approvals.countToDecide` | Logged in, per portal | How many requests wait for my decision (the menu) |
-| 218 | `approvals.listMine` | Logged in, per portal | The requests I raised |
-| 219 | `approvals.listDecided` | Logged in, per portal | The requests I approved or rejected, and where they stand now |
+| 216 | `approvals.listToDecide` | Logged in, same in both portals | What waits for my decision, of every kind |
+| 217 | `approvals.countToDecide` | Logged in, same in both portals | How many requests wait for my decision (the menu) |
+| 218 | `approvals.listMine` | Logged in, same in both portals | The requests I raised |
+| 219 | `approvals.listDecided` | Logged in, same in both portals | The requests I approved or rejected, and where they stand now |
 | 220 | `approvals.get` | The request's people (or as the feature allows) | One request with its steps |
-| 221 | `approvals.decide` | The step's approver, in its portal | Approve, or reject with a reason |
-| 222 | `approvals.cancel` | The requester (or as the feature allows); one's own in self-service | Take back a request still waiting |
+| 221 | `approvals.decide` | The step's approver (a named step in self-service, a role step with that role active) | Approve, or reject with a reason |
+| 222 | `approvals.cancel` | The requester (or as the feature allows), in either portal | Take back a request still waiting |
 | 223 | `approvals.listHeld` | Approval chains: Edit | Requests nobody can decide - routing to repair |
 | 224 | `approvals.retryRouting` | Approval chains: Edit | Send a held request through its chain again |
 | 225 | `approvals.chains.list` | Approval chains: View | The approval chains of every kind |
@@ -644,6 +644,11 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 542 | `payroll.inputs.sheetCheck` | Payroll: Edit covering whole company (a draft run) | Check every row of the sheet of the month's inputs; with save: load them, all the rows that can be loaded or none |
 | 543 | `payroll.inputs.sheetReport` | Payroll: Edit covering whole company (a draft run) | Every row of that sheet with what loading it would do, as Excel |
 | 544 | `payroll.arrears.recover` | Payroll: Edit + Salary: View covering whole company | Recover a month listed as overpaid as instalments - asked for through the approval service |
+| 545 | `payroll.inputs.close` | Payroll: Edit covering whole company (a draft run) | Close a run's monthly inputs - nothing typed changes after it; sending needs it |
+| 546 | `payroll.inputs.reopen` | Payroll: Edit covering whole company (a draft run) | Reopen a run's monthly inputs, with the reason |
+| 547 | `payroll.monthClose.get` | Payroll + Payroll payments + Statutory deposits: View covering whole company | A company's pay month: its runs, its books (payments and deposits), what stops closing it, its closes |
+| 548 | `payroll.monthClose.close` | Payroll + Payroll payments + Statutory deposits: Edit covering whole company | Close the month once its books match |
+| 549 | `payroll.monthClose.reopen` | Payroll + Payroll payments + Statutory deposits: Edit covering whole company | Reopen a closed month, with the reason |
 
 ---
 
@@ -2060,7 +2065,7 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
 ### `candidates.recruitment.inbox`
 - **HTTP:** `POST /api/rpc/candidates/recruitment/inbox` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.router.ts`
 - **Access:** Logged-in employee.
-- **Scope:** Current named Reporting Manager/HOD (decided in Employee self-service only - nothing is listed while a role is active) or the active HR Head/CEO role with Write scope for the placement; Salary View over the placement normally gates compensation. For REPLACEMENT only, assigned HOD/HR Head/CEO reviewers receive the frozen case comparison and proposed pay for their current step; a manager requires Salary View at both legal placements unless also the assigned HOD. This grants no broader employee salary/profile permission; Onboarding View over the placement gates `canViewCandidate`.
+- **Scope:** Current named Reporting Manager/HOD (decided in Employee self-service only - nothing is listed while a role is active; `approvals.listToDecide` lists it there with the switch, 2026-12-09) or the active HR Head/CEO role with Write scope for the placement; Salary View over the placement normally gates compensation. For REPLACEMENT only, assigned HOD/HR Head/CEO reviewers receive the frozen case comparison and proposed pay for their current step; a manager requires Salary View at both legal placements unless also the assigned HOD. This grants no broader employee salary/profile permission; Onboarding View over the placement gates `canViewCandidate`.
 - **Input:** No input.
 - **Returns:** Current authorized review queue: per request the candidate, company, site, department, designation, grade, proposed start, employment type, terms (work location, offer valid until, contract end, probation and notice months), `pay` (annual CTC, performance pay, currency, monthly breakup - `null` without Salary View), `canViewCandidate` (show an "Open candidate" link) and prior decisions (who and which step, never reasons).
 - **What it does:** List assigned open hiring requests, including approved position title/reference, hiring reason and nullable `replacementComparison` with captured/asOf/effective dates, old identity, old/new annual fixed CTC/performance/monthly lines and nullable same-currency difference/percentage. Unassigned users never receive comparison evidence.
@@ -4323,11 +4328,14 @@ already raised go on.
 
 ### `approvals.listToDecide`
 - **HTTP:** `POST /api/rpc/approvals/listToDecide` · **Code:** `backend/src/modules/approvals/`
-- **Access:** any logged-in employee. Per portal (2026-11-25): in Employee self-service (no active role) only the steps named to the viewer (manager, HOD, escalation); in the role portal only the role / access / fallback steps of the active role.
-- **Scope:** In Employee self-service (no active role) the steps named to the viewer; in the role portal the active role's role / access / fallback steps (2026-11-25). steps named to the viewer (as reporting / functional manager or HOD, or - a late step escalated - as the late approver's reporting manager: the relationship, CLAUDE.md section 8 rule 7) and role / access / fallback steps whose holders' data access covers the employee (and a move's new place) - never one about the viewer or raised by them.
+- **Access:** any logged-in employee. Shown the same in both portals (the user, 2026-12-09 - replaces the per-portal split of 2026-11-25): the steps named to the viewer (manager, HOD, escalation, delegated to them - decided in Employee self-service only), and the role / access / fallback steps of any role they hold (decided with that role active only), each role judged on its own (never combined).
+- **Scope:** The same in both portals (2026-12-09): steps named to the viewer (as reporting / functional manager or HOD, or - a late step escalated - as the late approver's reporting manager: the relationship, CLAUDE.md section 8 rule 7) and role / access / fallback steps whose holders' data access covers the employee (and a move's new place) - never one about the viewer or raised by them.
 - **Input:** none.
 - **Returns:** `[{ id, feature, label (its kinds in words - "Salary revision", "Job / position change + Salary revision"), status, summary, employee {employeeCode, name} | null, company {code, name} | null (exactly one: a pay run is about its company - stage 5), requestedBy, raisedAt, closedAt, held, step
-  {stepNo, of, who, approver, byFallback, note, openedAt, dueAt, late}, link }]`, the oldest-waiting first. `status` also
+  {stepNo, of, who, approver, byFallback, note, openedAt, dueAt, late}, link, switchToSelfService, switchTo [{ id, name }] }]`, the
+  oldest-waiting first. Where to switch to for deciding it (2026-12-09): `switchToSelfService` - a named step listed with a
+  role active; `switchTo` - the roles the viewer holds with which they may decide a role step; neither when it is decided
+  here as they are now. `status` also
   `EXPIRED` (not decided in time, its chain said so). A company request's step is the active role's when one of its
   data-access rows covers the whole company.
 - **What it does:** the Approvals page's "Waiting for me".
@@ -4337,30 +4345,30 @@ already raised go on.
 
 ### `approvals.countToDecide`
 - **HTTP:** `POST /api/rpc/approvals/countToDecide` · **Code:** `backend/src/modules/approvals/`
-- **Access:** any logged-in employee. Per portal, as `listToDecide` (2026-11-25).
+- **Access:** any logged-in employee. The same in both portals, as `listToDecide` (2026-12-09).
 - **Scope:** as `listToDecide`.
 - **Input:** none.
-- **Returns:** a number.
+- **Returns:** a number - the rows of `listToDecide`, those needing a role switch included.
 - **What it does:** how many requests wait for the viewer's decision (the count next to Approvals in the menu).
 - **Errors:** `401`.
 
-- **Hiring / LOI (2026-12-04):** Count includes authorized candidate hiring requests through the same shared engine; named steps require ESS and role steps require the configured active role.
+- **Hiring / LOI (2026-12-04):** Count includes authorized candidate hiring requests through the same shared engine; named steps are decided in ESS and role steps require the configured active role - each listed in the other portal with the switch (2026-12-09).
 
 ### `approvals.listMine`
 - **HTTP:** `POST /api/rpc/approvals/listMine` · **Code:** `backend/src/modules/approvals/`
-- **Access:** any logged-in employee. Per portal (2026-11-25): in Employee self-service the requests about the viewer; in the role portal the ones they raised about others.
-- **Scope:** In Employee self-service the requests about the viewer, in the role portal the ones they raised about others (2026-11-25) - pay runs they sent included. the viewer's own requests (they raised them).
+- **Access:** any logged-in employee. The same in both portals (the user, 2026-12-09 - was per portal since 2026-11-25): every request the viewer raised, about themselves and about others.
+- **Scope:** every request the viewer raised (about themselves, another employee, a candidate, a whole company - pay runs they sent included), in both portals. the viewer's own requests (they raised them).
 - **Input:** none.
-- **Returns:** the latest 100, as in `listToDecide`.
-- **What it does:** the Approvals page's "Raised by me".
+- **Returns:** the latest 100, as in `listToDecide` (without `switchTo`).
+- **What it does:** the Approvals page's "My requests".
 - **Errors:** `401`.
 
 - **Hiring / LOI (2026-12-04):** Includes candidate-subject shared requests under current named ESS/configured active-role authority and placement checks. Generic rows expose nullable `candidate: {id,name}` alongside employee/company subjects, never salary. The count includes hiring; shared history and exports retain its decisions.
 
 ### `approvals.listDecided`
 - **HTTP:** `POST /api/rpc/approvals/listDecided` · **Code:** `backend/src/modules/approvals/`
-- **Access:** any logged-in employee. Per portal (2026-11-25): in Employee self-service the decisions on named steps (manager, HOD, escalation); in the role portal those on role / access / fallback steps.
-- **Scope:** Per portal: decisions on named steps in Employee self-service, on role / access / fallback steps in the role portal (2026-11-25). the viewer's own decisions - requests in which they approved or rejected a step (they could see each when deciding); not limited by data access otherwise.
+- **Access:** any logged-in employee. The same in both portals (the user, 2026-12-09 - was per portal since 2026-11-25): every decision of the viewer, on named and role steps.
+- **Scope:** Every decision of the viewer, in both portals (2026-12-09). the viewer's own decisions - requests in which they approved or rejected a step (they could see each when deciding); not limited by data access otherwise.
 - **Input:** none.
 - **Returns:** the latest 200 (by when raised), as in `listToDecide`, each with `decision: { status (APPROVED | REJECTED), decidedAt, comment }` - the viewer's own (the last, if they decided several steps); the latest decision first.
 - **What it does:** the Approvals page's "Decided by me" (the user, 2026-11-22): what the viewer approved or rejected and where each request stands now.
@@ -4371,12 +4379,16 @@ already raised go on.
 ### `approvals.get`
 - **HTTP:** `POST /api/rpc/approvals/get` · **Code:** `backend/src/modules/approvals/`
 - **Access:** any logged-in employee who may see it (checked in the service).
-- **Scope:** the requester, someone who decided or is named to a step, someone who may decide the open step, someone who may repair it while held (Approval chains Edit covering the employee - a company request: the whole company), or as the feature allows (job changes: Employees View covering the employee; pay runs: Payroll View covering the whole company) - else `404`.
+- **Scope:** the requester, someone who decided or is named to a step, someone who may decide the open step, someone who may repair it while held (Approval chains Edit covering the employee - a company request: the whole company), or as the feature allows (job changes: Employees View covering the employee; pay runs: Payroll View covering the whole company) - else `404`. Also (2026-12-09) whoever decides the open step in the other portal - their named step opened with a role active, or a role step they may decide with another of their roles - read here only (never through `canSeeRequest`, which the features' own reads use), with no confidential part until opened where it is decided.
 - **Input:** `{ id: number }`
 - **Returns:** `{ id, feature, label (as in listToDecide), kinds [{kind, label}], status, summary, employee | null, company | null, requestedBy, raisedAt, closedAt, closedBy,
   cancelReason, held {at, reason} | null, steps [{ stepNo, who, approverType, status, byFallback, note, seesConfidential, approver,
   openedAt, decidedAt, decidedBy, comment, slaHours, onBreach, escalateRoleName, dueAt, breachedAt, autoDecided, late }],
-  canDecide, canCancel, canRetry, seesConfidential, link }`. A step's `status`: `WAITING` (not reached) | `OPEN` | `APPROVED` |
+  canDecide, decideInSelfService, decideWith [{ id, name }], canSendBack, canResubmit, resubmitInSelfService, canCancel, canRetry, seesConfidential, link }`.
+  `decideInSelfService` (2026-12-09): one's named step opened with a role active - decided after switching to Employee
+  self-service; `decideWith`: the roles to switch to for deciding the open role step (empty when `canDecide` or not theirs);
+  `resubmitInSelfService`: one's own sent-back request opened with a role active - corrected after switching to Employee
+  self-service (`canResubmit` is false there). A step's `status`: `WAITING` (not reached) | `OPEN` | `APPROVED` |
   `REJECTED` | `SKIPPED` | `CANCELLED` | `ESCALATED` (not decided in time, passed to the step after it); `approverType` also
   `FALLBACK` and `ESCALATION` (the late approver's manager). `autoDecided`: approved / rejected by its time limit, not a person.
   `link`: a pay run's page while the request is the run's current one (an older one: the runs list).
@@ -4390,8 +4402,8 @@ already raised go on.
 
 ### `approvals.decide`
 - **HTTP:** `POST /api/rpc/approvals/decide` · **Code:** `backend/src/modules/approvals/`
-- **Access:** the open step's approver (checked in the service). A named step only in Employee self-service (no active role); a role / access / fallback step only with that role active (2026-11-25) - otherwise `403`.
-- **Scope:** A named step in Employee self-service only, a role / access / fallback step with that role active only (2026-11-25). a named step (manager / HOD, or an escalation to the late approver's manager): the person it is named to; a role / access / fallback step: someone holding it whose data access covers the employee (and a move's new place); never the employee themselves nor the requester (`403`); not visible to the viewer `404`.
+- **Access:** the open step's approver (checked in the service). A named step by its person in Employee self-service only (`403` with `data.selfServiceOnly` and "Switch to Employee self-service to decide this step" while a role is active); a role / access / fallback step only with that role active - otherwise `403`, with `data.switchTo [{id, name}]` and "Switch to <role> to decide this step" when another of the viewer's roles decides it (2026-12-09).
+- **Scope:** A named step in Employee self-service only, a role / access / fallback step with that role active only (2026-11-25, the refusals say where since 2026-12-09). a named step (manager / HOD, or an escalation to the late approver's manager): the person it is named to; a role / access / fallback step: someone holding it whose data access covers the employee (and a move's new place); never the employee themselves nor the requester (`403`); not visible to the viewer `404`.
 - **Input:** `{ id: number, approve: boolean, comment?: string (1-500 - required to reject), expectedStepId?: positive integer }`
 - **Returns:** the request (as `get`).
 - **What it does:** approves or rejects the step that waits. Approved: the next step someone can decide opens (vacant
@@ -4404,7 +4416,7 @@ already raised go on.
 
 ### `approvals.cancel`
 - **HTTP:** `POST /api/rpc/approvals/cancel` · **Code:** `backend/src/modules/approvals/`
-- **Access:** the requester, or as the feature allows (job changes: Employees Edit covering the employee; pay runs: Payroll Edit covering the whole company - the run is a draft again). Withdrawing one's own request (raised by the viewer about themselves) only in Employee self-service (`403` while a role is active - 2026-11-25).
+- **Access:** the requester, or as the feature allows (job changes: Employees Edit covering the employee; pay runs: Payroll Edit covering the whole company - the run is a draft again). Withdrawing one's own request works in both portals (the user, 2026-12-09 - was Employee self-service only since 2026-11-25).
 - **Scope:** as above; not visible to the viewer `404`.
 - **Input:** `{ id: number, reason?: string (1-500) }`
 - **Returns:** the request.
@@ -4822,8 +4834,8 @@ leave year is the calendar year.
 
 ### `approvals.export`
 - **HTTP:** `POST /api/rpc/approvals/export` · **Code:** `backend/src/modules/approvals/`
-- **Access:** Logged in; held mode additionally Approval chains: Edit. The waiting / decided / mine lists are per portal, as
-  `listToDecide` / `listDecided` / `listMine` (2026-11-25).
+- **Access:** Logged in; held mode additionally Approval chains: Edit. The waiting / decided / mine lists are as
+  `listToDecide` / `listDecided` / `listMine` - the same in both portals (2026-12-09).
 - **Scope:** Same readers as the corresponding inbox tab: named relationships, selected-role approver pools, own requests or held requests within Approval chains Edit data access.
 - **Input:** `{ mode, feature? }`: mode waiting/decided/mine/held; feature optional string up to 50 characters.
 - **Returns:** Excel File with report data and Review notes. Request identifiers, employee, kind, summary, status, raised-by/time, open step, due date, hold and close details, plus your decision status/time/comment where present. Mine is latest 100; decided latest 200, then narrowed by feature, matching the page. Other modes export their complete authorized list.
@@ -5129,7 +5141,8 @@ Salary View rules. The three fields do not snapshot component labels, taxability
 - **Input:** `{ id: positive integer }`, strict object.
 - **Returns:** list header fields plus `payFrom` / `payTo` (the days the run pays: the attendance cycle of its pay
   month as captured on the run - 26th to 25th with the start day of 26; the user, 2026-11-27. Equal to attendanceFrom /
-  attendanceTo today, kept as their own fields because the rule lives in one function, `payPeriodOf`), `people`,
+  attendanceTo today, kept as their own fields because the rule lives in one function, `payPeriodOf`), `inputsClosedAt`,
+  `inputsClosedById`, `inputsReopenReason` (the month's inputs closed - 2026-12-09), `people`,
   `peopleWithoutSalary` (people with days that have no salary in force),
   `inputs`, `peopleRefreshedAt`, `canChange` (a draft and Payroll Edit over the whole company), `salaryHidden` (no Salary
   View over the whole company), and createdBy / updatedBy / peopleRefreshedBy / computedBy resolved through lookupPeople
@@ -5353,6 +5366,27 @@ Salary View rules. The three fields do not snapshot component labels, taxability
   do and why.
 - **Does:** the whole check. No amounts on it.
 - **Errors:** as `payroll.inputs.sheetCheck`; BAD_REQUEST also while the columns are still to say.
+
+### `payroll.inputs.close`
+- **HTTP:** `POST /api/rpc/payroll/inputs/close` · **Code:** `backend/src/modules/payroll/inputs/`
+- **Access:** Payroll: Edit over the run's whole company, a draft run (`draftRunFor`).
+- **Scope:** the run in whole-company Payroll scope (outside = NOT_FOUND); View only FORBIDDEN.
+- **Input:** `{ runId }`; strict.
+- **Returns:** `{ runId, closed: true }`.
+- **Does:** the user, 2026-12-09: once HR has collected the month's inputs they are closed - `payroll.inputs.create /
+  update / delete` and a sheet's save are then refused (CONFLICT), and `payroll.send` needs it. The pay can still be
+  worked out. Kept on the run (`inputsClosedAt / ById`) and in the change history.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; CONFLICT not a draft, closed already.
+
+### `payroll.inputs.reopen`
+- **HTTP:** `POST /api/rpc/payroll/inputs/reopen` · **Code:** `backend/src/modules/payroll/inputs/`
+- **Access:** as `payroll.inputs.close`.
+- **Scope:** as `payroll.inputs.close`.
+- **Input:** `{ runId, reason: 2-500 }`; strict.
+- **Returns:** `{ runId, closed: false }`.
+- **Does:** reopens the inputs with the reason (`inputsReopenReason` keeps the last one; each reopen is in the change
+  history).
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; CONFLICT not a draft, not closed.
 
 ### `payroll.calculation.compute`
 - **HTTP:** `POST /api/rpc/payroll/calculation/compute` · **Code:** `backend/src/modules/payroll/calculation/` (the days:
@@ -5916,7 +5950,8 @@ changes); rejected, withdrawn or expired = `DRAFT` again.
   the whole company - never the sender.
 - **Input:** `{ runId: positive int }`; strict.
 - **Returns:** the run (as `payroll.get`).
-- **Does:** in one transaction, while the run is DRAFT: works its pay out once more (as `payroll.calculation.compute`, from
+- **Does:** in one transaction, while the run is DRAFT: refuses while its inputs are not closed (`payroll.inputs.close` -
+  the user, 2026-12-09); works its pay out once more (as `payroll.calculation.compute`, from
   the locked attendance); refuses while anyone is held or to work out again, or any warning is not acknowledged (the
   user, 2026-11-27); raises the approval request (summary "Pay run <month> · <company> · N people" - no amounts) and marks
   the run IN_APPROVAL - only if it is still a draft (a double click sends once). With no pay-run chain for the company it
@@ -6677,6 +6712,48 @@ permission is implied. The movement export adds the readable current classificat
 - **Does:** the whole comparison (the API returns at most 500 people).
 - **Errors:** as `payroll.comparison.compare`; BAD_REQUEST also while the columns are still to say.
 
+### `payroll.monthClose.get`
+- **HTTP:** `POST /api/rpc/payroll/monthClose/get` · **Code:** `backend/src/modules/payroll/month-close/`
+- **Access:** Payroll, Payroll payments and Statutory deposits - each at View (`accessAllProcedure`), over the whole
+  company (checked in the service).
+- **Scope:** one company's pay month: each of the three areas must cover the whole company, else NOT_FOUND (a
+  plant-level row never counts). Company totals and the held people (code, name, amount, reason) - as Payroll payments
+  shows them.
+- **Input:** `{ companyId, payMonth: the first day of the month }`; strict.
+- **Returns:** `{ company, payMonth, runs: [{ id, kind, status }], payments: { amounts: { net, paid, inBatch, held, owed },
+  count: { people, paid, inBatch, held, owed }, matches, held: [{ employeeCode, name, amount, reason }], mismatches:
+  [{ employeeCode, name, net, paid }] } | null, deposits: { unverified, lines: [{ scheme, stateCode, due, deposited,
+  filedUnpaid, leftOut, state, difference }] }, blockers: string[], closed, canClose, canReopen, closes: [{ id, closedAt,
+  closedBy, note, figures, reopenedAt, reopenedBy, reopenReason }] (newest first) }`.
+- **Does:** the user, 2026-12-09: the books of the company's month (its regular run and any settlements): net pay = paid +
+  in a batch + held + still owed, to the paisa (paid = what the payments paid; someone paid other than their net is
+  listed), and each scheme's deducted / deposited as on Statutory deposits. `blockers` (in words): a run not approved,
+  the payments not adding up, someone paid other than their net, anything in a batch or still owed, a run from before
+  the classifications, a scheme not deposited (or more than due) - pay held on purpose and people left out of a return
+  are allowed, listed.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND.
+
+### `payroll.monthClose.close`
+- **HTTP:** `POST /api/rpc/payroll/monthClose/close` · **Code:** `backend/src/modules/payroll/month-close/`
+- **Access:** the three areas at Edit over the whole company (the user, 2026-12-09: one person, no approval chain).
+- **Scope:** as `payroll.monthClose.get`; View only FORBIDDEN.
+- **Input:** `{ companyId, payMonth, note?: up to 500 }`; strict.
+- **Returns:** as `payroll.monthClose.get`.
+- **Does:** closes the month when nothing blocks it - worked out again inside the transaction - keeping the figures of
+  the moment (`PayrollMonthClose.figures`). A record only (the user): held pay can still be released and paid, a late
+  deposit recorded. One open close per company and month (a partial unique index).
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; CONFLICT closed already, the books do not match (the blockers named).
+
+### `payroll.monthClose.reopen`
+- **HTTP:** `POST /api/rpc/payroll/monthClose/reopen` · **Code:** `backend/src/modules/payroll/month-close/`
+- **Access:** as `payroll.monthClose.close`.
+- **Scope:** as `payroll.monthClose.close`.
+- **Input:** `{ companyId, payMonth, reason: 2-500 }`; strict.
+- **Returns:** as `payroll.monthClose.get`.
+- **Does:** reopens the month with the reason - the close stays as a record (`reopenedAt / ById / reopenReason`); a later
+  close adds a new one.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; CONFLICT not closed.
+
 ### `payroll.comparison.save`
 - **HTTP:** `POST /api/rpc/payroll/comparison/save` · **Code:** `backend/src/modules/payroll/comparison/`
 - **Access:** Payroll: Edit, over the whole company, and Salary View over the whole company (checked in the service).
@@ -6954,7 +7031,7 @@ permission is implied. The movement export adds the readable current classificat
 
 ### `approvals.sendBack`
 - **HTTP:** `POST /api/rpc/approvals/sendBack` · **Code:** `backend/src/modules/approvals/`
-- **Access:** Logged in; current approver.
+- **Access:** Logged in; current approver - a named step in Employee self-service only, a role step with that role active (refused saying where, as `decide` - 2026-12-09).
 - **Scope:** Current actionable step only, with current delegation and feature-specific authority rechecked; cannot return own request.
 - **Input:** `{ id: positive integer, reason: string (3..500), expectedStepId?: positive integer }`.
 - **Returns:** Updated request with SENT_BACK status and immutable submission/round history. Undecided steps stop; canonical leave stays reserved.
@@ -6963,7 +7040,7 @@ permission is implied. The movement export adds the readable current classificat
 
 ### `approvals.resubmit`
 - **HTTP:** `POST /api/rpc/approvals/resubmit` · **Code:** `backend/src/modules/approvals/`
-- **Access:** Logged in; original requester.
+- **Access:** Logged in; original requester. One's own request (about oneself) is corrected in Employee self-service only (`403` with a role active - kept 2026-12-09, when withdrawing became possible in both portals).
 - **Scope:** Only the original requester of a SENT_BACK supported request. Feature correction validates own/scoped edit and placement access again.
 - **Input:** { id, correction: feature-specific corrected proposal }.
 - **Returns:** Updated request with a fresh full approval round; previous proposals stay encrypted and decisions remain in history.

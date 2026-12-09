@@ -2,7 +2,7 @@ import { prisma, createdBy, updatedBy, type ActorId, type DbClient, type Payroll
 import { scopeWhere, type DataScope } from '#core/auth/scope'
 import type { ListInput } from './payroll.schema.js'
 
-const select = { id: true, kind: true, company: { select: { id: true, code: true, name: true } }, settlement: { select: { employeeId: true, leavingDate: true, clearedAt: true } }, payMonth: true, attendanceFrom: true, attendanceTo: true, status: true, peopleRefreshedAt: true, peopleRefreshedById: true, computedAt: true, computedById: true, approvalRequestId: true, finalisedAt: true, finalisedById: true, payslipsReleasedAt: true, payslipsReleasedById: true, payslipTemplate: { select: { id: true, name: true } }, createdAt: true, createdById: true, updatedAt: true, updatedById: true } as const
+const select = { id: true, kind: true, company: { select: { id: true, code: true, name: true } }, settlement: { select: { employeeId: true, leavingDate: true, clearedAt: true } }, payMonth: true, attendanceFrom: true, attendanceTo: true, status: true, peopleRefreshedAt: true, peopleRefreshedById: true, computedAt: true, computedById: true, inputsClosedAt: true, inputsClosedById: true, inputsReopenReason: true, approvalRequestId: true, finalisedAt: true, finalisedById: true, payslipsReleasedAt: true, payslipsReleasedById: true, payslipTemplate: { select: { id: true, name: true } }, createdAt: true, createdById: true, updatedAt: true, updatedById: true } as const
 
 // The service supplies wholeCompanyScopeOf: narrower plant/department rows never authorize a whole-company run.
 export async function list(scope: DataScope, input: ListInput, db: DbClient = prisma) {
@@ -69,4 +69,11 @@ export function markComputed(id: number, actorId: ActorId, db: DbClient = prisma
 // Serialize draft writers, including canteen source correction, with send/finalization of this run.
 export function lockRun(id: number, db: DbClient) {
   return db.$queryRaw`SELECT id FROM payroll_runs WHERE id = ${id} FOR UPDATE`
+}
+
+// Closes or reopens a draft run's inputs (2026-12-09) - false when it is no longer a draft, or already so
+export async function setInputsClosed(id: number, closed: { at: Date; byId: number } | { reopenReason: string }, actorId: ActorId, db: DbClient) {
+  const data = 'at' in closed ? { inputsClosedAt: closed.at, inputsClosedById: closed.byId } : { inputsClosedAt: null, inputsClosedById: null, inputsReopenReason: closed.reopenReason }
+  const { count } = await db.payrollRun.updateMany({ where: { id, status: 'DRAFT', inputsClosedAt: 'at' in closed ? null : { not: null } }, data: { ...data, ...updatedBy(actorId) } })
+  return count > 0
 }

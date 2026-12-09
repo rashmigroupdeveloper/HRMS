@@ -27,7 +27,8 @@ import { NotFoundPage } from '@/pages/not-found/NotFoundPage'
 //     /ess/pay-career      - one's own job and salary; ?view=payslips one's own payslips (payroll stage 6)
 //     /ess/employees       - the directory + org chart
 //     /ess/my-department   - the employees whose HOD they are (none: an empty page)
-//     /ess/approvals       - the steps named to them (manager, HOD) and their own requests
+//     /ess/approvals       - the same page as /manage/approvals (the user, 2026-12-09): steps named to them, their
+//                            roles' steps (decided after switching to the role), every request they raised
 //   /manage/...   the role portal - a role active; each page also needs its area (RequireAccess or in the page). Its
 //                 lists show the role's records plus one's own team (the user, 2026-11-25)
 //     /manage                      - home
@@ -53,7 +54,7 @@ import { NotFoundPage } from '@/pages/not-found/NotFoundPage'
 //                                    and LWF, one company's month (Statutory deposits: View; changes Edit - over the whole
 //                                    company; payroll stage 6 slice 3)
 //     /manage/pay-career           - raising job / salary changes, the change register
-//     /manage/approvals            - the role's steps and the requests raised for others
+//     /manage/approvals            - the same page as /ess/approvals (2026-12-09)
 //     /manage/organization         - Organization: View, or HOD appointments: View (the Department heads tab only)
 //     /manage/letter-templates[/new|/:id] - Letter templates: View (changing needs Letter templates: Edit)
 //     /manage/access               - Roles & access: View

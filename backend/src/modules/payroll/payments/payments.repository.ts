@@ -233,3 +233,19 @@ export async function releaseHold(id: number, note: string | null, actorId: Acto
   const { count } = await db.payrollPaymentHold.updateMany({ where: { id, releasedAt: null }, data: { releasedAt: new Date(), releasedById: actorId, releaseNote: note, ...updatedBy(actorId) } })
   return count > 0
 }
+
+// The people of these runs with pay worked out (closing a month - 2026-12-09): their latest payment that counts (paid, in a
+// batch, returned - with its amount) and their open hold (with its reason)
+// data access: the runs of one company's month the month-close service found with whole-company Payroll payments scope
+export function listBooks(payrollRunIds: number[], db: DbClient = prisma) {
+  return db.payrollRunEmployee.findMany({
+    where: { payrollRunId: { in: payrollRunIds }, ...workedOut },
+    select: {
+      id: true,
+      employeeId: true,
+      employeeCode: true,
+      payments: { where: { status: { in: ['IN_BATCH', 'PAID', 'RETURNED'] } }, orderBy: { id: 'desc' }, take: 1, select: { status: true, amount: true } },
+      paymentHolds: { where: { releasedAt: null }, select: { reason: true } },
+    },
+  })
+}

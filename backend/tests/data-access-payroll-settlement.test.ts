@@ -177,7 +177,8 @@ describe('Payroll stage 7: the final settlement', () => {
     expect(recovery.worked).toBeGreaterThan(0)
     expect(facts).toMatchObject({ employee: { employeeCode: leaverCode }, salaryDays, service: { years: 6 }, leavingDateChanged: false, clearance: null })
 
-    // not sent before clearance; recorded, the blocker goes
+    // not sent before clearance; recorded, the blocker goes (the inputs closed first - sending needs it, 2026-12-09)
+    await inputsService.closeInputs(payroll(a), { runId: settlement })
     expect((await payrollService.getRun(admin, { id: settlement })).blockers).toEqual(expect.arrayContaining([expect.stringContaining('clearance')]))
     await expect(payrollService.sendRun(payroll(a), { runId: settlement })).rejects.toMatchObject({ code: 'CONFLICT', message: expect.stringContaining('clearance') })
     const saved = await settlementsService.updateSettlement(payroll(a), { runId: settlement, noticeDaysShort: 60, clearance: { note: 'Laptop and ID card returned' }, expectedUpdatedAt: facts.updatedAt })

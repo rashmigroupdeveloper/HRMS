@@ -117,6 +117,16 @@ function selectActiveRole(account: AccountRoles, selection?: string) {
   }
 }
 
+// The logged-in employee once per role they hold, each exactly as picking that role would make them - never combined.
+// For telling which role an approval step needs before the user switches to it (the user, 2026-12-09: the Approvals page
+// is the same in both portals; a role's step is decided with that role active).
+export async function asEachRole(user: CurrentUser): Promise<CurrentUser[]> {
+  if (!user.availableRoles.length || user.isFormerEmployee) return []
+  const account = await accountsRepository.findByEmployeeId(user.employeeId)
+  if (!account) return []
+  return user.availableRoles.map((role) => ({ ...user, ...selectActiveRole(account, String(role.id)) }))
+}
+
 // What the frontend gets about the logged-in employee. Pages and menus are shown from `access`.
 async function toMe(
   user: Pick<CurrentUser, 'accountId' | 'employeeId' | 'employeeCode' | 'name' | 'roles' | 'isSuperAdmin' | 'access' | 'grants' | 'mustChangePassword' | 'passwordConfirmedUntil' | 'availableRoles' | 'activeRoleId' | 'isFormerEmployee'>,

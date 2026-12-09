@@ -25,8 +25,9 @@ import { type Decided, RequestList } from './components/RequestList'
 // decision, of every kind (job changes, salary revisions, shift changes, leave and its cancelling, regularization and on
 // duty, comp off), what they approved or rejected before (Decided by me), the requests they raised, and - for those who can repair approval routing (Approval chains: Edit) -
 // the requests held because nobody can decide them. Each list has a tab per kind (?kind=LEAVE), with its count.
-// Per portal (2026-11-25 - the backend lists them so): in Employee self-service the steps named to them (manager, HOD) and
-// their own requests; in the role portal the role's steps and the requests they raised for others.
+// The same in both portals (the user, 2026-12-09 - replaces the split of 2026-11-25): the steps named to them (manager,
+// HOD) decided in Employee self-service; the steps of any role they hold, decided with that role active (a row offers the switch); all
+// the requests they raised, their own and for others. Held and the company delegation register follow the active role.
 
 export function ApprovalsPage() {
   const { can, ready } = useAccess()
@@ -42,10 +43,10 @@ export function ApprovalsPage() {
   const mine = useQuery(orpc.approvals.listMine.queryOptions())
   const held = useQuery({ ...orpc.approvals.listHeld.queryOptions(), enabled: canRepair })
   const tabs: [string, string, number | undefined][] = [
-    ['waiting', 'Waiting for me', toDecide.data?.filter(r=>r.feature!=='HIRING').length],
+    ['waiting', 'Waiting for me', toDecide.data?.filter(r=>r.feature!=='HIRING'||r.switchToSelfService||!!r.switchTo.length).length],
     ['hiring', 'Hiring approvals', hiring.data?.length],
     ['decided', 'Decided by me', undefined],
-    ['mine', portal === 'ess' ? 'My requests' : 'Raised for others', undefined],
+    ['mine', 'My requests', undefined],
     ['team', 'Team requests', undefined],
     ...(portal === 'ess' || can('APPROVAL_CHAINS') ? [['delegations', 'Delegation', undefined] as [string, string, undefined]] : []),
     ...(canRepair ? ([['held', 'Held', held.data?.length]] as [string, string, number | undefined][]) : []),
@@ -114,7 +115,7 @@ export function ApprovalsPage() {
           </button>}
           <FormError error={toDecide.error} />
           <Requests
-            rows={toDecide.data?.filter(r=>r.feature!=='HIRING')}
+            rows={toDecide.data?.filter(r=>r.feature!=='HIRING'||r.switchToSelfService||!!r.switchTo.length)}
             loading={toDecide.isPending}
             mode="decide"
             kind={kind}

@@ -100,8 +100,10 @@ function handlerOf(feature: ApprovalFeature) {
 
 const NAMED: Partial<Record<ApproverType, string>> = { REPORTING_MANAGER: 'reporting manager', FUNCTIONAL_MANAGER: 'functional manager', HOD: 'HOD' }
 // named to one person: a manager / functional manager / HOD step, or an escalation to the late approver's manager.
-// These are decided in Employee self-service; role / access / fallback steps in the role portal, with that role active
-// (the user, 2026-11-25).
+// The Approvals page shows the same in both portals (the user, 2026-12-09 - replaces the split of 2026-11-25), but each
+// step is decided where it belongs: a named step - not a role's - by its person in Employee self-service only (the role
+// portal lists it with a switch to self-service); a role / access / fallback step with that role active only (self-service
+// lists it with the switch to the role).
 const NAMED_TYPES: ApproverType[] = ['REPORTING_MANAGER', 'FUNCTIONAL_MANAGER', 'HOD', 'ESCALATION']
 const isNamed = (step: Pick<StepRow, 'approverType'>) => NAMED_TYPES.includes(step.approverType)
 const HOUR_MS = 60 * 60 * 1000
@@ -231,7 +233,10 @@ async function routeOf(request: RequestRow, step: StepRow, db?: DbClient) {
   return { approverId: delegation?.toEmployeeId ?? step.approverId, delegation }
 }
 
-// The viewer may decide this open step
+// The viewer in Employee self-service - no role - to tell whether a named step waits for them there (2026-12-09)
+const asPerson = (viewer: CurrentUser): CurrentUser => ({ ...viewer, activeRoleId: null, activeRoleIsFallback: false, isSuperAdmin: false, roles: [], access: {}, grants: [] })
+
+// The viewer may decide this open step - here, as they are now (a named step only in Employee self-service)
 async function mayDecide(viewer: CurrentUser, request: RequestRow, step: StepRow, db?: DbClient) {
   if (viewer.employeeId === request.employeeId || viewer.employeeId === request.requestedById) return false
   if (handlerOf(request.feature).canDecide && !await handlerOf(request.feature).canDecide!(viewer, request.id, db)) return false
@@ -246,6 +251,48 @@ function activeRoleCoversStep(viewer: CurrentUser, request: RequestRow, step: St
   if (step.approverType === 'FALLBACK' || step.byFallback) return !!viewer.activeRoleIsFallback
   if (step.approverType === 'ROLE') return step.roleId === viewer.activeRoleId
   return !!step.accessArea && covers(viewer, step.accessArea, 'WRITE', request)
+}
+
+// The roles with which the viewer could decide this open role / access / fallback step (the active one too, if it fits) -
+// each held role on its own (`asRoles`: accountsService.asEachRole), never combined. Empty for a named step. `inPool`: the
+// viewer is in the step's pool (poolsOf - which already leaves out the employee, the requester and earlier deciders).
+async function switchRolesFor(asRoles: CurrentUser[], request: RequestRow, step: StepRow, inPool: boolean, db?: DbClient) {
+  if (isNamed(step) || !inPool) return []
+  const canDecide = handlerOf(request.feature).canDecide
+  const fits = await Promise.all(asRoles.map(async (asRole) =>
+    asRole.activeRoleId !== null && activeRoleCoversStep(asRole, request, step) && (!canDecide || (await canDecide(asRole, request.id, db)))))
+  return asRoles.filter((_, n) => fits[n]).map((asRole) => asRole.availableRoles.find((r) => r.id === asRole.activeRoleId)!)
+}
+
+// Where else the viewer decides this open step (2026-12-09): `selfService` - a named step of theirs, opened with a role
+// active; `roles` - a role step, with these of their other roles. Both empty / false when it is decided here or not theirs.
+async function decideElsewhere(viewer: CurrentUser, request: RequestRow, step: StepRow, db?: DbClient) {
+  const none = { selfService: false, roles: [] as { id: number; name: string }[] }
+  if (request.status !== 'PENDING' || request.heldAt || (await mayDecide(viewer, request, step, db))) return none
+  if (isNamed(step)) return { ...none, selfService: !inSelfService(viewer) && (await mayDecide(asPerson(viewer), request, step, db)) }
+  if (!viewer.availableRoles.length) return none
+  const [pool] = await poolsOf([{ step, request }])
+  const roles = await switchRolesFor(await accountsService.asEachRole(viewer), request, step, pool!.includes(viewer.employeeId), db)
+  return { ...none, roles: roles.filter((r) => r.id !== viewer.activeRoleId) }
+}
+
+// Refuses deciding (or returning) a step that is not the viewer's here - saying where it is theirs (2026-12-09): their
+// named step with a role active -> "Switch to Employee self-service" (selfServiceOnly); a role step another of their
+// roles decides -> "Switch to <role>" with data.switchTo
+async function refuseHere(viewer: CurrentUser, request: RequestRow, step: StepRow, message: string, db?: DbClient): Promise<never> {
+  const where = await decideElsewhere(viewer, request, step, db)
+  if (where.selfService) throw new ORPCError('FORBIDDEN', { message: 'Switch to Employee self-service to decide this step - it is yours as a person, not a role', data: { selfServiceOnly: true } })
+  if (where.roles.length) throw new ORPCError('FORBIDDEN', { message: `Switch to ${where.roles.map((r) => r.name).join(' or ')} to decide this step`, data: { switchTo: where.roles } })
+  throw new ORPCError('FORBIDDEN', { message })
+}
+
+// The open step waits for the viewer in the other portal: they may read it here too, to know it waits for them - never its
+// confidential part, which needs it opened where it is decided
+async function waitsElsewhere(viewer: CurrentUser, request: RequestRow, db?: DbClient) {
+  const step = request.steps.find((s) => s.status === 'OPEN')
+  if (!step) return false
+  const where = await decideElsewhere(viewer, request, step, db)
+  return where.selfService || where.roles.length > 0
 }
 
 // --- Moving a request along ---
@@ -567,7 +614,9 @@ export async function canSeeRequest(viewer: CurrentUser, requestId: number) {
 
 async function getVisible(viewer: CurrentUser, id: number, db?: DbClient) {
   const request = await approvalsRepository.findRequest(id, db)
-  if (!request || !(await canSee(viewer, request))) throw new ORPCError('NOT_FOUND', { message: `No approval request found with id ${id}` })
+  // the Approvals page also opens a step to whoever decides it in the other portal (2026-12-09) - only here, never through
+  // canSeeRequest, which features use to show their own records
+  if (!request || !((await canSee(viewer, request)) || (await waitsElsewhere(viewer, request, db)))) throw new ORPCError('NOT_FOUND', { message: `No approval request found with id ${id}` })
   return request
 }
 
@@ -576,6 +625,12 @@ export async function getRequest(viewer: CurrentUser, id: number) {
   const request = await getVisible(viewer, id)
   const open = request.steps.find((s) => s.status === 'OPEN')
   const route = open ? await routeOf(request, open) : null
+  const canDecide = request.status === 'PENDING' && !!open && (await mayDecide(viewer, request, open))
+  // where else the viewer decides it (2026-12-09): Employee self-service for their named step, or another of their roles
+  const elsewhere = open ? await decideElsewhere(viewer, request, open) : { selfService: false, roles: [] }
+  const correctable = request.feature !== 'HIRING' && request.status === 'SENT_BACK' && request.requestedById === viewer.employeeId && !!handlerOf(request.feature).revision && (!handlerOf(request.feature).revision?.kinds || request.kinds.every(k => handlerOf(request.feature).revision!.kinds!.includes(k)))
+  // correcting one's own request is one's own action - Employee self-service (withdrawing it works in both portals)
+  const ownCorrection = request.employeeId === viewer.employeeId
   const person = await employeesService.lookupPeople([request.requestedById, request.closedById, route?.approverId, route?.delegation?.fromEmployeeId, ...[...request.historySteps, ...request.steps].flatMap((s) => [s.approverId, s.decidedById, s.delegatedFromId])])
   return {
     id: request.id,
@@ -620,9 +675,15 @@ export async function getRequest(viewer: CurrentUser, id: number) {
       autoDecided: s.autoDecided,
       late: isLate(s),
     })),
-    canDecide: request.status === 'PENDING' && !!open && (await mayDecide(viewer, request, open)),
-    canSendBack: request.status === 'PENDING' && !!handlerOf(request.feature).revision && (!handlerOf(request.feature).revision?.kinds || request.kinds.every(k => handlerOf(request.feature).revision!.kinds!.includes(k))) && !!open && (await mayDecide(viewer, request, open)),
-    canResubmit: request.feature !== 'HIRING' && request.status === 'SENT_BACK' && request.requestedById === viewer.employeeId && !!handlerOf(request.feature).revision && (!handlerOf(request.feature).revision?.kinds || request.kinds.every(k => handlerOf(request.feature).revision!.kinds!.includes(k))),
+    canDecide,
+    // where to switch to for deciding it (none when it is decided here or is not the viewer's): Employee self-service for
+    // their named step opened with a role active, or the roles for a role step
+    decideInSelfService: elsewhere.selfService,
+    decideWith: elsewhere.roles,
+    canSendBack: canDecide && !!handlerOf(request.feature).revision && (!handlerOf(request.feature).revision?.kinds || request.kinds.every(k => handlerOf(request.feature).revision!.kinds!.includes(k))),
+    canResubmit: correctable && (!ownCorrection || inSelfService(viewer)),
+    // one's own request sent back, opened with a role active: corrected after switching to Employee self-service
+    resubmitInSelfService: correctable && ownCorrection && !inSelfService(viewer),
     canCancel: ['PENDING', 'SENT_BACK'].includes(request.status) && (request.requestedById === viewer.employeeId || featureAllows(viewer, request, 'canCancel')),
     canRetry: request.status === 'PENDING' && !!request.heldAt && covers(viewer, 'APPROVAL_CHAINS', 'WRITE', request),
     seesConfidential: await confidentialFor(viewer, request),
@@ -658,9 +719,11 @@ async function toRows(requests: RequestRow[]) {
   })
 }
 
-// What waits for the viewer's decision - oldest first: in Employee self-service the steps named to them (manager, HOD,
-// escalation); in the role portal the role / access / fallback steps the active role holds for the employee (with no
-// role active there is no role, access or fallback to match)
+// What waits for the viewer's decision - oldest first - shown the same in both portals (the user, 2026-12-09 - replaces
+// the split of 2026-11-25): the steps named to them (manager, HOD, escalation, or delegated to them), decided in Employee
+// self-service only (`switchToSelfService` when listed with a role active); and the role / access / fallback steps they
+// may decide with one of their roles - `switchTo` empty when the active role decides it here, otherwise the roles to
+// switch to (each role on its own, never combined)
 async function waitingFor(viewer: CurrentUser) {
   const open = (await approvalsRepository.listPending())
     .filter((r) => !r.heldAt && r.employeeId !== viewer.employeeId && r.requestedById !== viewer.employeeId)
@@ -668,43 +731,52 @@ async function waitingFor(viewer: CurrentUser) {
       const step = request.steps.find((s) => s.status === 'OPEN')
       return step ? [{ request, step }] : []
     })
-  const origins = inSelfService(viewer) ? await delegationsService.originsFor(viewer.employeeId) : []
-  const candidates = inSelfService(viewer) ? open.filter(({ request, step }) => isNamed(step) && (step.approverId === viewer.employeeId || origins.some(d => d.fromEmployeeId === step.approverId && d.companyId === request.employee?.companyId))) : []
-  const permitted = await Promise.all(candidates.map(({ request, step }) => mayDecide(viewer, request, step)))
-  const named = candidates.filter((_, index) => permitted[index])
-  const pooled = open.filter(({ request, step }) => !isNamed(step) && activeRoleCoversStep(viewer, request, step))
-  const pools = await poolsOf(pooled)
-  const poolAllowed = await Promise.all(pooled.map(({request}) => request.feature === 'HIRING' ? handlerOf(request.feature).canDecide!(viewer, request.id) : true))
-  return [...named, ...pooled.filter((_, n) => pools[n]!.includes(viewer.employeeId) && poolAllowed[n])]
+  const origins = await delegationsService.originsFor(viewer.employeeId)
+  const candidates = open.filter(({ request, step }) => isNamed(step) && (step.approverId === viewer.employeeId || origins.some(d => d.fromEmployeeId === step.approverId && d.companyId === request.employee?.companyId)))
+  // judged as in Employee self-service, where they are decided
+  const permitted = await Promise.all(candidates.map(({ request, step }) => mayDecide(asPerson(viewer), request, step)))
+  const named = candidates.filter((_, index) => permitted[index]).map((item) => ({ ...item, switchToSelfService: !inSelfService(viewer), switchTo: [] as { id: number; name: string }[] }))
+  // role steps: the active role as it is now, and each other role held on its own - only the steps one of them covers
+  const asRoles = (await accountsService.asEachRole(viewer)).filter((asRole) => asRole.activeRoleId !== viewer.activeRoleId)
+  const pooled = open.filter(({ request, step }) => !isNamed(step) && ((viewer.activeRoleId !== null && activeRoleCoversStep(viewer, request, step)) || asRoles.some((asRole) => activeRoleCoversStep(asRole, request, step))))
+  const pools = pooled.length ? await poolsOf(pooled) : []
+  const canDecide = (request: RequestRow) => handlerOf(request.feature).canDecide
+  const roleSteps = await Promise.all(pooled.map(async ({ request, step }, n) => {
+    const inPool = pools[n]!.includes(viewer.employeeId)
+    const decideHere = inPool && viewer.activeRoleId !== null && activeRoleCoversStep(viewer, request, step) && (!canDecide(request) || (await canDecide(request)!(viewer, request.id)))
+    return { request, step, decideHere, switchTo: decideHere ? [] : await switchRolesFor(asRoles, request, step, inPool) }
+  }))
+  return [...named, ...roleSteps.filter((s) => s.decideHere || s.switchTo.length).map(({ request, step, switchTo }) => ({ request, step, switchToSelfService: false, switchTo }))]
     .sort((a, b) => (a.step.openedAt?.getTime() ?? 0) - (b.step.openedAt?.getTime() ?? 0))
-    .map(({ request }) => request)
 }
 
 export async function listToDecide(viewer: CurrentUser) {
-  return toRows(await waitingFor(viewer))
+  const waiting = await waitingFor(viewer)
+  const rows = await toRows(waiting.map(({ request }) => request))
+  // where to switch to for deciding it (2026-12-09): switchToSelfService - a named step listed with a role active;
+  // switchTo - the roles for a role step; neither when it is decided here
+  return rows.map((row, n) => ({ ...row, switchToSelfService: waiting[n]!.switchToSelfService, switchTo: waiting[n]!.switchTo }))
 }
 
 export async function countToDecide(viewer: CurrentUser) {
   return (await waitingFor(viewer)).length
 }
 
-// The requests the viewer raised, the latest first: in Employee self-service their own (leave, regularizations...); in
-// the role portal the ones they raised for others (job and salary changes)
+// The requests the viewer raised, the latest first - their own (leave, regularizations...) and those raised for others
+// (job and salary changes, a pay run), in both portals (the user, 2026-12-09)
 export async function listMine(viewer: CurrentUser) {
-  return toRows(await approvalsRepository.listRaisedBy(viewer.employeeId, inSelfService(viewer) ? 'SELF' : 'OTHERS', 100))
+  return toRows(await approvalsRepository.listRaisedBy(viewer.employeeId, 100))
 }
 
 // The requests in which the viewer decided a step - with their own decision (the last, if they decided more than one
-// step) and where the request stands now - the latest decision first (the user, 2026-11-22: "Decided by me"). Each
-// portal shows the decisions made there: named steps in Employee self-service, role / access / fallback steps in the
-// role portal (2026-11-25).
+// step) and where the request stands now - the latest decision first (the user, 2026-11-22: "Decided by me"). Every
+// decision, named or with a role, in both portals (the user, 2026-12-09).
 export async function listDecided(viewer: CurrentUser) {
-  const named = inSelfService(viewer)
-  const requests = await approvalsRepository.listDecidedBy(viewer.employeeId, NAMED_TYPES, named, 200)
+  const requests = await approvalsRepository.listDecidedBy(viewer.employeeId, 200)
   const rows = await toRows(requests)
   return rows
     .map((row, n) => {
-      const mine = [...requests[n]!.historySteps, ...requests[n]!.steps].filter((s) => s.decidedById === viewer.employeeId && isNamed(s) === named).at(-1)!
+      const mine = [...requests[n]!.historySteps, ...requests[n]!.steps].filter((s) => s.decidedById === viewer.employeeId).at(-1)!
       return { ...row, decision: { status: mine.status, decidedAt: mine.decidedAt, comment: mine.comment } }
     })
     .sort((a, b) => (b.decision.decidedAt?.getTime() ?? 0) - (a.decision.decidedAt?.getTime() ?? 0))
@@ -729,9 +801,7 @@ export async function decide(viewer: CurrentUser, { id, approve, comment, expect
     const step = request.steps.find((s) => s.status === 'OPEN')
     if (expectedStepId !== undefined && step?.id !== expectedStepId) throw new ORPCError('CONFLICT', {message:'The approval step changed. Reload before deciding.'})
     if (!step) throw new ORPCError('CONFLICT', { message: 'This request is held - nobody can decide it until its approval routing is repaired' })
-    // a step named to the viewer, opened in the role portal: theirs, but decided in Employee self-service
-    if (isNamed(step) && step.approverId === viewer.employeeId) assertSelfService(viewer)
-    if (!(await mayDecide(viewer, request, step, tx))) throw new ORPCError('FORBIDDEN', { message: 'This step is not yours to decide' })
+    if (!(await mayDecide(viewer, request, step, tx))) await refuseHere(viewer, request, step, 'This step is not yours to decide', tx)
     const route = isNamed(step) ? await routeOf(request, step, tx) : null
     if (isNamed(step) && route?.approverId !== viewer.employeeId) throw new ORPCError('FORBIDDEN', { message: 'Approval ownership changed. Reload the request.' })
     if (route?.delegation && !await delegationsService.claim(route.delegation.id, viewer.employeeId, tx)) throw new ORPCError('CONFLICT', { message: 'This delegation ended while you were deciding. Reload the request.' })
@@ -761,8 +831,7 @@ export async function decide(viewer: CurrentUser, { id, approve, comment, expect
 export async function cancel(viewer: CurrentUser, { id, reason }: z.infer<typeof cancelApprovalInput>) {
   await prisma.$transaction(async (tx) => {
     const request = await getVisible(viewer, id, tx)
-    // withdrawing one's own request (raised by them about themselves) is self-service (2026-11-25)
-    if (request.employeeId === viewer.employeeId && request.requestedById === viewer.employeeId) assertSelfService(viewer)
+    // withdrawing one's own request works in both portals (the user, 2026-12-09 - was self-service only since 2026-11-25)
     if (!['PENDING', 'SENT_BACK'].includes(request.status)) throw new ORPCError('CONFLICT', { message: 'This request is already decided' })
     if (request.requestedById !== viewer.employeeId && !featureAllows(viewer, request, 'canCancel')) {
       throw new ORPCError('FORBIDDEN', { message: 'Only the person who raised it (or HR for the employee) can cancel it' })
@@ -1078,8 +1147,8 @@ export async function sendBack(viewer: CurrentUser, input: { id: number; reason:
     if (request.status !== 'PENDING') throw new ORPCError('CONFLICT', { message: 'This request is no longer waiting' })
     const step = request.steps.find(s => s.status === 'OPEN')
     if (input.expectedStepId !== undefined && step?.id !== input.expectedStepId) throw new ORPCError('CONFLICT', {message:'The approval step changed. Reload before deciding.'})
-    if (!step || !await mayDecide(viewer, request, step, tx)) throw new ORPCError('FORBIDDEN', { message: 'This step is not yours to return' })
-    if (isNamed(step)) assertSelfService(viewer)
+    if (!step) throw new ORPCError('FORBIDDEN', { message: 'This step is not yours to return' })
+    if (!await mayDecide(viewer, request, step, tx)) await refuseHere(viewer, request, step, 'This step is not yours to return', tx)
     const route = isNamed(step) ? await routeOf(request, step, tx) : null
     if (route?.delegation && !await delegationsService.claim(route.delegation.id, viewer.employeeId, tx)) throw new ORPCError('CONFLICT', { message: 'The delegation ended. Reload.' })
     if (!await approvalsRepository.decideStepIfOpen(step.id, { status: 'SENT_BACK', comment: input.reason, decidedAt: new Date(), decidedById: viewer.employeeId,
@@ -1102,6 +1171,7 @@ export async function resubmit(viewer: CurrentUser, input: { id: number; correct
     await approvalsRepository.lockRequest(input.id, tx)
     const request = await getVisible(viewer, input.id, tx)
     if (request.requestedById !== viewer.employeeId) throw new ORPCError('FORBIDDEN', { message: 'Only the requester can correct and resubmit' })
+    // correcting one's own request is one's own action: Employee self-service (withdrawing it works in both - 2026-12-09)
     if (request.employeeId === viewer.employeeId) assertSelfService(viewer)
     if (request.status !== 'SENT_BACK') throw new ORPCError('CONFLICT', { message: 'This request is not waiting for a correction' })
     const revision = handlerOf(request.feature).revision
