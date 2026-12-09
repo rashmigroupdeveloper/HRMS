@@ -21,7 +21,8 @@ export const OWED_STATE: Record<OwedStateKey, readonly [string, Tone]> = {
 }
 export const OWED_STATES = Object.keys(OWED_STATE) as OwedStateKey[]
 export const OWED_TOTAL_LABEL = 'Owed in all'
-export const OWED_COLUMNS = ['', 'Employee', 'Month', 'Amount', 'Where it stands', 'Salary account', 'Overdue', ''] as const
+export const OWED_COLUMNS = ['', 'Employee', 'Month', 'Amount', 'Where it stands', 'Salary account', 'Due date', ''] as const
+export const FINAL_WAGE_ROW = 'grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 py-2 text-sm sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]'
 export const OWED_WIDTHS = ['4%', '20%', '11%', '11%', '22%', '14%', '9%', '9%'] as const
 
 export const METHOD = { BANK: 'Bank transfer', CHEQUE: 'Cheques', CASH: 'Cash' } as const

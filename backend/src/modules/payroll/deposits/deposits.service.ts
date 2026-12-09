@@ -1,6 +1,6 @@
 import { ORPCError } from '@orpc/server'
 import { assertAccess } from '#core/auth/access'
-import { assertWholeSlice, levelOver, SYSTEM_SCOPE, wholeCompanyScopeOf } from '#core/auth/scope'
+import { assertWholeSlice, levelOver, SYSTEM_SCOPE, wholeCompanyScopeOf, type DataScope } from '#core/auth/scope'
 import { env } from '#core/config/env'
 import { prisma, type StatutoryRole, type StatutoryScheme } from '#core/db/prisma'
 import { reportFile, reportSheet } from '#core/excel/report'
@@ -31,7 +31,8 @@ import { byState, isTax, TAX_SCHEMES, type DepositState, type LeaveOutInput, typ
 // Income tax (stage 7, the tax year part 3 - the user, 2026-12-07): two more lines a month - INCOME_TAX, the employees'
 // salary TDS, and INCOME_TAX_FEES, the consultants' TDS on fees (another challan and another quarterly statement) - split
 // by the employment type the run copied for each person. A TDS challan is recorded only once paid, with its bank code,
-// serial number and deposit day (the same three never twice); nobody is "left out" of it.
+// serial number and deposit day (the same three never twice); nobody is "left out" of it. Salary tax becomes due
+// in the calendar month of the completed payment, including when it differs from the run's payroll month.
 
 const DAY = 86_400_000
 const companySlice = (companyId: number) => ({ companyId, plantId: null, departmentId: null })
@@ -104,40 +105,69 @@ type Run = { id: number; payMonth: Date; payslipsReleasedAt: Date | null; compan
 type Deposit = Awaited<ReturnType<typeof depositsRepository.listDeposits>>[number]
 type RoleSum = { amount: number; base: number; people: number }
 
-const keyOf = (companyId: number, payMonth: Date, scheme: StatutoryScheme, stateCode: string | null) => `${companyId}:${payMonth.getTime()}:${scheme}:${stateCode ?? ''}`
+const monthOf = (day: Date) => new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), 1))
+const nextMonth = (month: Date) => new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 1))
 
-// Each company's pay month and scheme (and State) of these approved runs: what is due (per statutory role), the deposits
-// recorded, the people left out, the due date and where it stands
-async function linesOf(runs: Run[], deposits: Deposit[], now: Date) {
+async function salaryPaymentsOf(runs: Run[], period: depositsRepository.PaymentPeriod = {}) {
+  const runOf = new Map(runs.map((run) => [run.id, run]))
+  return (await depositsRepository.listPaidSalaryTaxPeople([...runOf.keys()], period)).map((row) => ({
+    ...row,
+    run: runOf.get(row.runId)!,
+    periodMonth: monthOf(row.paidOn),
+  }))
+}
+type SalaryPayment = Awaited<ReturnType<typeof salaryPaymentsOf>>[number]
+
+export async function companySalaryPayments(scope: DataScope, companyId: number, period: depositsRepository.PaymentPeriod) {
+  // A salary paid in this period can belong to an approved run outside it.
+  return salaryPaymentsOf(await depositsRepository.listFinalRuns(scope, { companyId }), period)
+}
+
+const keyOf = (companyId: number, payMonth: Date, scheme: StatutoryScheme, stateCode: string | null) => `${companyId}:${payMonth.getTime()}:${scheme}:${stateCode ?? ''}`
+const salaryKey = (row: SalaryPayment) => keyOf(row.run.company.id, row.periodMonth, 'INCOME_TAX', null)
+
+// The company, reporting month and scheme (and State): due by statutory role, recorded deposits, people left out and
+// standing. Use completed payment months for salary tax and approved payroll months for other schemes.
+async function linesOf(runs: Run[], deposits: Deposit[], now: Date, salary: SalaryPayment[] = []) {
   const runIds = runs.map((r) => r.id)
   const [sums, gaps, dueDates] = await Promise.all([depositsRepository.sumStatutory(runIds), depositsRepository.listGaps(runIds, PERSON_ROLES), statutoryService.loadDueDates()])
   const runOf = new Map(runs.map((r) => [r.id, r]))
   const monthRun = new Map(runs.map((r) => [`${r.company.id}:${r.payMonth.getTime()}`, r]))
-  type Building = { run: Run; scheme: StatutoryScheme; stateCode: string | null; runIds: Set<number>; roles: Partial<Record<StatutoryRole, RoleSum>>; deposits: Deposit[]; leftOut: { count: number; amount: number }; takenIn: number }
+  type Building = { paidEmployees: Set<number>; company: Run['company']; payMonth: Date; scheme: StatutoryScheme; stateCode: string | null; runs: Map<number, Run>; roles: Partial<Record<StatutoryRole, RoleSum>>; deposits: Deposit[]; leftOut: { count: number; amount: number }; takenIn: number }
   const lines = new Map<string, Building>()
-  const lineFor = (run: Run, scheme: StatutoryScheme, stateCode: string | null) => {
-    const key = keyOf(run.company.id, run.payMonth, scheme, stateCode)
+  const lineFor = (company: Run['company'], payMonth: Date, scheme: StatutoryScheme, stateCode: string | null) => {
+    const key = keyOf(company.id, payMonth, scheme, stateCode)
     let line = lines.get(key)
-    if (!line) lines.set(key, (line = { run, scheme, stateCode, runIds: new Set(), roles: {}, deposits: [], leftOut: { count: 0, amount: 0 }, takenIn: 0 }))
+    if (!line) lines.set(key, (line = { paidEmployees: new Set(), company, payMonth, scheme, stateCode, runs: new Map(), roles: {}, deposits: [], leftOut: { count: 0, amount: 0 }, takenIn: 0 }))
     return line
+  }
+  const addRole = (line: Building, run: Run, role: StatutoryRole, amount: number, base: number, people: number) => {
+    line.runs.set(run.id, run)
+    const previous = line.roles[role] ?? { amount: 0, base: 0, people: 0 }
+    line.roles[role] = { amount: sum([previous.amount, amount]), base: sum([previous.base, base]), people: previous.people + people }
   }
   for (const s of sums) {
     const scheme = schemeOf(s.role, s.fees)
     const run = runOf.get(s.runId)
-    if (!scheme || !run) continue
-    const line = lineFor(run, scheme, byState(scheme) ? s.stateCode : null)
-    line.runIds.add(run.id)
-    const role = line.roles[s.role] ?? { amount: 0, base: 0, people: 0 }
-    line.roles[s.role] = { amount: sum([role.amount, s.amount]), base: sum([role.base, s.base ?? 0]), people: role.people + s.people }
+    if (!scheme || !run || scheme === 'INCOME_TAX') continue
+    addRole(lineFor(run.company, run.payMonth, scheme, byState(scheme) ? s.stateCode : null), run, s.role, s.amount, s.base ?? 0, s.people)
+  }
+  const unverifiedSalaryMonths = new Set(salary.filter((row) => row.unverified).map(salaryKey))
+  for (const row of salary) {
+    if (!row.tax || unverifiedSalaryMonths.has(salaryKey(row))) continue
+    const line = lineFor(row.run.company, row.periodMonth, 'INCOME_TAX', null)
+    addRole(line, row.run, 'INCOME_TAX', row.tax, row.taxBase, line.paidEmployees.has(row.employeeId) ? 0 : 1)
+    line.paidEmployees.add(row.employeeId)
   }
   for (const d of deposits) {
     const run = monthRun.get(`${d.companyId}:${d.payMonth.getTime()}`)
-    if (run) lineFor(run, d.scheme, d.stateCode).deposits.push(d)
+    if (unverifiedSalaryMonths.has(keyOf(d.companyId, d.payMonth, d.scheme, d.stateCode))) continue
+    if (run || d.scheme === 'INCOME_TAX') lineFor(d.company, d.payMonth, d.scheme, d.stateCode).deposits.push(d)
   }
   for (const g of gaps) {
     const run = runOf.get(g.person.payrollRunId)
     if (!run) continue
-    const line = lineFor(run, g.scheme, null)
+    const line = lineFor(run.company, run.payMonth, g.scheme, null)
     if (g.depositId) line.takenIn++
     else line.leftOut = { count: line.leftOut.count + 1, amount: sum([line.leftOut.amount, ...g.lines.filter((l) => ROLES[g.scheme].includes(l.role)).map((l) => l.amount)]) }
   }
@@ -148,15 +178,14 @@ async function linesOf(runs: Run[], deposits: Deposit[], now: Date) {
     const deposited = sum(paid.map((d) => d.contributions))
     const filedUnpaid = sum(l.deposits.filter((d) => !d.paidOn).map((d) => d.contributions))
     const lastPaidOn = paid.reduce<Date | null>((last, d) => (!last || d.paidOn! > last ? d.paidOn : last), null)
-    const dueOn = statutoryService.dueOn(dueDates, l.scheme, l.stateCode, l.run.payMonth)
+    const dueOn = statutoryService.dueOn(dueDates, l.scheme, l.stateCode, l.payMonth)
     return {
-      company: l.run.company,
-      payMonth: l.run.payMonth,
+      company: l.company,
+      payMonth: l.payMonth,
       scheme: l.scheme,
       stateCode: l.stateCode,
-      runIds: [...l.runIds],
-      // (every run of the month - its regular run and any settlements, stage 7)
-      payslipsReleased: l.runIds.size ? [...l.runIds].every((id) => !!runOf.get(id)?.payslipsReleasedAt) : !!l.run.payslipsReleasedAt,
+      runIds: [...l.runs.keys()],
+      payslipsReleased: l.runs.size ? [...l.runs.values()].every((run) => !!run.payslipsReleasedAt) : !!monthRun.get(`${l.company.id}:${l.payMonth.getTime()}`)?.payslipsReleasedAt,
       // the people with an amount of the scheme (the most of any of its roles)
       people: Math.max(0, ...roleSums.map((r) => r.people)),
       due,
@@ -210,7 +239,8 @@ export async function listDeposits(viewer: CurrentUser, input: ListInput) {
   ])
   const now = today()
   const unverified = await depositsRepository.listUnverifiedRuns(runs.map((r) => r.id))
-  const lines = await linesOf(runs.filter((r) => !unverified.has(r.id)), deposits, now)
+  const salary = await salaryPaymentsOf(runs)
+  const lines = await linesOf(runs.filter((r) => !unverified.has(r.id)), deposits, now, salary)
   const open = lines.filter((l) => l.state !== 'DEPOSITED')
   const shown = input.show === 'OPEN' ? [...open].sort(URGENT) : [...lines].sort(ORDER)
   const soon = now.getTime() + settings.depositReminderDays * DAY
@@ -227,7 +257,10 @@ export async function listDeposits(viewer: CurrentUser, input: ListInput) {
     },
     reminderDays: settings.depositReminderDays,
     // approved months worked out before the classification snapshots - left out until reconciled
-    unverifiedMonths: runs.filter((r) => unverified.has(r.id)).map((r) => ({ company: r.company, payMonth: r.payMonth })),
+    unverifiedMonths: [...new Map([
+      ...runs.filter((r) => unverified.has(r.id)).map((r) => ({ company: r.company, payMonth: r.payMonth })),
+      ...salary.filter((r) => r.unverified).map((r) => ({ company: r.run.company, payMonth: r.periodMonth })),
+    ].map((m) => [`${m.company.id}:${m.payMonth.getTime()}`, m])).values()],
     companies,
   }
 }
@@ -245,10 +278,17 @@ async function monthRunsFor(viewer: CurrentUser, { companyId, payMonth }: MonthI
 // the people left out and the ones with no UAN / ESIC number yet
 export async function getMonth(viewer: CurrentUser, input: MonthInput) {
   assertAccess(viewer.access, 'STATUTORY_DEPOSITS', 'READ')
-  const runs = await monthRunsFor(viewer, input)
-  const deposits = await depositsRepository.listDeposits(wholeCompanyScopeOf(viewer, 'STATUTORY_DEPOSITS'), input)
-  const lines = (await linesOf(runs, deposits, today())).sort(ORDER)
+  const scope = wholeCompanyScopeOf(viewer, 'STATUTORY_DEPOSITS')
+  const [runs, deposits, salary] = await Promise.all([
+    depositsRepository.listFinalRuns(scope, input),
+    depositsRepository.listDeposits(scope, input),
+    companySalaryPayments(scope, input.companyId, { from: input.payMonth, before: nextMonth(input.payMonth) }),
+  ])
   const runIds = runs.map((r) => r.id)
+  const company = runs[0]?.company ?? salary.find((row) => row.tax)?.run.company ?? deposits.find((d) => d.scheme === 'INCOME_TAX')?.company
+  if (!company) throw new ORPCError('NOT_FOUND', { message: 'No approved payroll, salary TDS or salary challan for that month' })
+  if (salary.some((row) => row.unverified) || (await depositsRepository.listUnverifiedRuns(runIds)).size) throw new ORPCError('CONFLICT', { message: peopleService.UNVERIFIED_CLASSIFICATIONS })
+  const lines = (await linesOf(runs, deposits, today(), salary)).sort(ORDER)
   // who has no UAN / ESIC number and is not left out yet - to look at before filing
   const [pf, esic] = await Promise.all([depositsRepository.listSchemePeople(runIds, ROLES.PF, 'PF'), depositsRepository.listSchemePeople(runIds, ROLES.ESIC, 'ESIC')])
   const numbers = await employeesService.listStatutoryNumbers([...new Set([...pf, ...esic].map((p) => p.employeeId))])
@@ -259,13 +299,13 @@ export async function getMonth(viewer: CurrentUser, input: MonthInput) {
   const person = await employeesService.lookupPeople(deposits.flatMap((d) => [d.createdById, d.paidById]))
   const level = levelOver(viewer, 'STATUTORY_DEPOSITS', companySlice(input.companyId))
   return {
-    company: runs[0]!.company,
+    company,
     payMonth: input.payMonth,
     runs: runs.map((r) => ({ id: r.id, payslipsReleased: !!r.payslipsReleasedAt })),
     lines: lines.map(({ runIds: _i, deposits: ds, ...line }) => ({
       ...line,
       noNumber: line.scheme === 'PF' || line.scheme === 'ESIC' ? noNumber[line.scheme] : 0,
-      deposits: ds.map(({ createdById, paidById, updatedById: _u, ...d }) => ({ ...d, recordedBy: person(createdById), paidBy: person(paidById) })),
+      deposits: ds.map(({ createdById, paidById, updatedById: _u, company: _c, ...d }) => ({ ...d, recordedBy: person(createdById), paidBy: person(paidById) })),
     })),
     canRecord: level === 'WRITE',
     // each person's amounts (the people list, the figures sheet) also need Salary View over the whole company
@@ -348,10 +388,16 @@ function checkDays(filedOn: Date, paid: { paidOn: Date } | undefined) {
 export async function record(viewer: CurrentUser, input: RecordInput) {
   assertAccess(viewer.access, 'STATUTORY_DEPOSITS', 'WRITE')
   assertMayRecord(viewer, input.companyId)
-  const runs = await monthRunsFor(viewer, input)
-  const sums = await depositsRepository.sumStatutory(runs.map((r) => r.id))
-  if (!sums.some((s) => schemeOf(s.role, s.fees) === input.scheme && (!byState(input.scheme) || s.stateCode === input.stateCode))) {
-    throw bad(`The month's approved run has no ${SCHEME_NAME[input.scheme]}${input.stateCode ? ` in ${input.stateCode}` : ''}`)
+  if (input.scheme === 'INCOME_TAX') {
+    const salary = await companySalaryPayments(wholeCompanyScopeOf(viewer, 'STATUTORY_DEPOSITS'), input.companyId, { from: input.payMonth, before: nextMonth(input.payMonth) })
+    if (salary.some((row) => row.unverified)) throw new ORPCError('CONFLICT', { message: peopleService.UNVERIFIED_CLASSIFICATIONS })
+    if (!salary.some((row) => row.tax)) throw bad('There is no salary TDS on payments recorded for this month')
+  } else {
+    const runs = await monthRunsFor(viewer, input)
+    const sums = await depositsRepository.sumStatutory(runs.map((r) => r.id))
+    if (!sums.some((s) => schemeOf(s.role, s.fees) === input.scheme && (!byState(input.scheme) || s.stateCode === input.stateCode))) {
+      throw bad(`The month's approved run has no ${SCHEME_NAME[input.scheme]}${input.stateCode ? ` in ${input.stateCode}` : ''}`)
+    }
   }
   if (input.contributions + input.otherCharges <= 0) throw bad('Give the amount deposited')
   if (input.takeIn && input.scheme !== 'PF' && input.scheme !== 'ESIC') throw bad('Only a PF or ESIC return takes in people left out')
@@ -643,62 +689,72 @@ export async function figures(viewer: CurrentUser, input: MonthInput) {
 const QUARTER_NAME = ['April - June', 'July - September', 'October - December', 'January - March']
 const taxYearLabel = (from: Date) => `${from.getUTCFullYear()}-${String((from.getUTCFullYear() + 1) % 100).padStart(2, '0')}`
 // The pay months of a quarter of a tax year (1 = April-June ... 4 = January-March): from its first month to before the
-// next quarter's first. By the pay month - the month the salary is for - as the deposits are (the CA to confirm, BACKLOG).
+// The first day of the quarter and the first day of the next one.
 export const quarterOf = (taxYearFrom: Date, quarter: number) => [new Date(Date.UTC(taxYearFrom.getUTCFullYear(), 3 * quarter, 1)), new Date(Date.UTC(taxYearFrom.getUTCFullYear(), 3 * quarter + 3, 1))] as const
 // every sheet of the TDS sheets says so in its own name (as the salary register marks a draft) - never mistaken for the file to upload
 export const notOfficial = (sheet: string) => `${sheet} (not official)`
-const TAXABLE_NOTE = 'The earnings on the components marked taxable today, with the taxable benefit of a cheap or free loan - as the pay run counts a month for the tax of the year'
+export const TAXABLE_NOTE = 'Uses saved taxable classifications and loan benefit. Blank means this run did not capture the taxable classification.'
 
-// The income tax of one quarter of a company as Excel, for one of the two lines (salary, or the consultants' fees): each
-// person of each pay month - PAN in full (the user's choice, 2026-12-08: the statement is filed with it), what was paid,
-// the taxable part and the tax deducted - the challans recorded, and each month's deducted against deposited. Read from
-// the approved runs' own lines; each month's people add up to the paisa to what its line must deposit. Our own plain
-// layout for preparing and checking the quarterly TDS statement - not the official file (its layout waits for the CA's
-// sample) - each sheet's name says "not official". Each person's amounts and PAN: Salary View over the whole company as
-// well, as on the figures sheet.
+// One of the company's TDS lines for a quarter. Salary uses completed payment dates; consultant fees use payroll months.
+// Include the original pay month, full PAN and matching challan month for reconciliation. Both company-wide permissions
+// are required before the report reads personal figures or PAN.
 export async function taxQuarter(viewer: CurrentUser, input: TaxQuarterInput) {
   assertAccess(viewer.access, 'STATUTORY_DEPOSITS', 'READ')
   const scope = wholeCompanyScopeOf(viewer, 'STATUTORY_DEPOSITS')
   const [from, before] = quarterOf(input.taxYearFrom, input.quarter)
   const period = { companyId: input.companyId, from, before }
-  const runs = await depositsRepository.listFinalRuns(scope, period)
-  if (!runs.length) throw new ORPCError('NOT_FOUND', { message: 'No approved pay run of this company in that quarter' })
-  const runIds = runs.map((r) => r.id)
-  if ((await depositsRepository.listUnverifiedRuns(runIds)).size) throw new ORPCError('CONFLICT', { message: peopleService.UNVERIFIED_CLASSIFICATIONS })
+  if (levelOver(viewer, 'STATUTORY_DEPOSITS', companySlice(input.companyId)) === undefined) {
+    throw new ORPCError('NOT_FOUND', { message: 'No company in Statutory deposits' })
+  }
   if (!peopleService.seesSalaries(viewer, input.companyId)) throw new ORPCError('FORBIDDEN', { message: "Each person's pay and tax also need Salary View over the whole company" })
   const fees = input.scheme === 'INCOME_TAX_FEES'
+  const [runs, salary, deposits] = await Promise.all([
+    fees ? depositsRepository.listFinalRuns(scope, period) : [],
+    fees ? [] : companySalaryPayments(scope, input.companyId, period),
+    depositsRepository.listDeposits(scope, period),
+  ])
+  const challans = deposits.filter((d) => d.scheme === input.scheme)
+  if (fees ? !runs.length : !salary.length && !challans.length) {
+    throw new ORPCError('NOT_FOUND', { message: fees ? 'No approved pay run of this company in that quarter' : 'No recorded salary payments or salary challans in that quarter' })
+  }
   const runOf = new Map(runs.map((r) => [r.id, r]))
+  const runIds = [...runOf.keys()]
+  if (salary.some((row) => row.unverified) || (await depositsRepository.listUnverifiedRuns(runIds)).size) {
+    throw new ORPCError('CONFLICT', { message: peopleService.UNVERIFIED_CLASSIFICATIONS })
+  }
   const [lines, people, company] = await Promise.all([
-    linesOf(runs, await depositsRepository.listDeposits(scope, period), today()),
-    depositsRepository.listTaxPeople(runIds),
+    linesOf(runs, challans, today(), salary),
+    fees ? depositsRepository.listTaxPeople(runIds) : [],
     companiesService.getCompany(input.companyId),
   ])
   const months = lines.filter((l) => l.scheme === input.scheme).sort((x, y) => x.payMonth.getTime() - y.payMonth.getTime())
-  // the people of the line: employees on the salary sheet, consultants on the fees sheet - by the run's own copy
-  const rows = people
-    .filter((p) => p.fees === fees && (p.earnings !== 0 || p.tax !== 0))
-    .map((p) => ({ ...p, payMonth: runOf.get(p.runId)!.payMonth }))
-    .sort((x, y) => x.payMonth.getTime() - y.payMonth.getTime() || x.employeeCode.localeCompare(y.employeeCode))
+  const rows = (fees
+    ? people.filter((p) => p.fees).map((p) => ({ ...p, payMonth: runOf.get(p.runId)!.payMonth, periodMonth: runOf.get(p.runId)!.payMonth }))
+    : salary.map((p) => ({ ...p, payMonth: p.run.payMonth })))
+    .filter((p) => p.earnings !== 0 || p.tax !== 0)
+    .sort((x, y) => x.periodMonth.getTime() - y.periodMonth.getTime() || (x.paidOn?.getTime() ?? 0) - (y.paidOn?.getTime() ?? 0) || x.employeeCode.localeCompare(y.employeeCode))
   const ids = [...new Set(rows.map((p) => p.employeeId))]
   const [pans, person] = await Promise.all([employeesService.listPans(ids), employeesService.lookupPeople(ids)])
   const challanText = (d: Deposit) => `${d.bankCode ?? ''} / ${d.reference}${d.paidOn ? ` (${formatDate(d.paidOn)})` : ''}`
   const challansOf = new Map(months.map((l) => [l.payMonth.getTime(), l.deposits.map(challanText).join('\n')]))
   const line = fees ? "consultants' fees" : 'salary'
+  const monthHeader = fees ? 'Pay month' : 'Payment month'
   const year = taxYearLabel(input.taxYearFrom)
   return reportFile(
     [
       reportSheet(notOfficial('People'), rows, [
         { header: 'Pay month', width: 11, value: (p) => MONTH.format(p.payMonth) },
+        ...(!fees ? [{ header: 'Salary paid on', date: true, width: 13, value: (p: (typeof rows)[number]) => p.paidOn }] : []),
         { header: 'Employee code', text: true, width: 14, value: (p) => p.employeeCode },
         { header: 'Name', width: 26, value: (p) => person(p.employeeId)?.name ?? '' },
         { header: 'PAN', text: true, width: 13, value: (p) => pans.get(p.employeeId) ?? '' },
         { header: fees ? 'Fees paid' : 'Earnings paid', width: 13, value: (p) => p.earnings },
         { header: 'Taxable pay', width: 13, note: TAXABLE_NOTE, value: (p) => p.taxable },
         { header: 'Tax deducted', width: 13, value: (p) => p.tax },
-        { header: "The month's challans", width: 34, value: (p) => challansOf.get(p.payMonth.getTime()) ?? '' },
+        { header: "The month's challans", width: 34, value: (p) => challansOf.get(p.periodMonth.getTime()) ?? '' },
       ]),
       reportSheet(notOfficial('Challans'), months.flatMap((l) => l.deposits), [
-        { header: 'Pay month', width: 11, value: (d) => MONTH.format(d.payMonth) },
+        { header: monthHeader, width: 13, value: (d) => MONTH.format(d.payMonth) },
         { header: 'Bank code', text: true, width: 13, value: (d) => d.bankCode },
         { header: 'Serial no.', text: true, width: 13, value: (d) => d.reference },
         { header: 'Deposited on', date: true, width: 13, value: (d) => d.paidOn },
@@ -707,7 +763,7 @@ export async function taxQuarter(viewer: CurrentUser, input: TaxQuarterInput) {
         { header: 'Note', width: 34, value: (d) => d.note },
       ]),
       reportSheet(notOfficial('Months'), months, [
-        { header: 'Pay month', width: 11, value: (l) => MONTH.format(l.payMonth) },
+        { header: monthHeader, width: 13, value: (l) => MONTH.format(l.payMonth) },
         { header: 'People with tax', width: 10, value: (l) => l.people },
         { header: 'Tax deducted', width: 14, value: (l) => l.due },
         { header: 'Deposited', width: 14, value: (l) => l.deposited },
@@ -726,13 +782,13 @@ export async function taxQuarter(viewer: CurrentUser, input: TaxQuarterInput) {
     {
       title: `TDS quarter sheet (not the official file) · ${company.code} · ${year} Q${input.quarter} · ${line}`,
       preparedBy: `${viewer.name} (${viewer.employeeCode})`,
-      coverage: `The income tax the approved pay runs of the quarter deducted on ${line} - person by person for each pay month - and the challans recorded for it. The months are pay months (the month the salary is for). Taxable pay: the earnings on the components marked taxable today, with the taxable benefit of a cheap or free loan. A plain sheet made by the HRMS for preparing and checking the quarterly TDS statement - not the official file, and not in its layout.`,
+      coverage: `${fees ? "Consultant fees are grouped by payroll month. Verify the earlier of credit and payment in the books before filing." : "Salary TDS follows the recorded date of a completed salary payment. Unpaid, in-transit and returned payments are excluded. The payroll month is shown for reconciliation. Challans are grouped by the payment month assigned when recorded."} Taxable pay uses the classifications saved on the run and the saved taxable loan benefit. A blank taxable figure needs historical reconciliation. Use this Excel workpaper to prepare and check the quarterly statement.`,
       filters: [
         { label: 'Company', value: `${company.code} · ${company.name}` },
         { label: 'Company PAN', value: company.pan ?? 'not entered (Organization › Companies)' },
         { label: 'Company TAN', value: company.tan ?? 'not entered (Organization › Companies)' },
         { label: 'Tax year', value: year },
-        { label: 'Quarter', value: `Q${input.quarter} · pay months ${QUARTER_NAME[input.quarter - 1]}` },
+        { label: 'Quarter', value: `Q${input.quarter} · ${monthHeader.toLowerCase()}s ${QUARTER_NAME[input.quarter - 1]}` },
         { label: 'Line', value: SCHEME_NAME[input.scheme] },
       ],
     },
@@ -742,21 +798,24 @@ export async function taxQuarter(viewer: CurrentUser, input: TaxQuarterInput) {
 
 // The income tax of a company's tax year, quarter by quarter and line by line: what the approved runs deducted and what
 // the challans deposited (for the yearly tax sheet of Payroll › Income tax). The challans belong to the "Statutory
-// deposits" area: null when the viewer does not have it over the whole company. A run from before the classification
-// snapshots stays out, as everywhere here.
-export async function taxYearQuarters(viewer: CurrentUser, companyId: number, taxYearFrom: Date) {
+// deposits" area: null when the viewer does not have it over the whole company. Use the same completed-payment rows
+// as the annual workbook's Salary payments sheet so a payment changed during export cannot make the sheets disagree.
+export async function taxYearQuarters(viewer: CurrentUser, companyId: number, taxYearFrom: Date, salary: SalaryPayment[]) {
   if (levelOver(viewer, 'STATUTORY_DEPOSITS', companySlice(companyId)) === undefined) return null
   const scope = wholeCompanyScopeOf(viewer, 'STATUTORY_DEPOSITS')
   const period = { companyId, from: taxYearFrom, before: new Date(Date.UTC(taxYearFrom.getUTCFullYear() + 1, 3, 1)) }
-  const runs = await depositsRepository.listFinalRuns(scope, period)
+  const [runs, deposits] = await Promise.all([
+    depositsRepository.listFinalRuns(scope, period),
+    depositsRepository.listDeposits(scope, period),
+  ])
   const unverified = await depositsRepository.listUnverifiedRuns(runs.map((r) => r.id))
-  const lines = (await linesOf(runs.filter((r) => !unverified.has(r.id)), await depositsRepository.listDeposits(scope, period), today())).filter((l) => isTax(l.scheme))
+  const lines = (await linesOf(runs.filter((r) => !unverified.has(r.id)), deposits, today(), salary)).filter((l) => isTax(l.scheme))
   return [1, 2, 3, 4].flatMap((quarter) => {
     const [from, before] = quarterOf(taxYearFrom, quarter)
     return TAX_SCHEMES.map((scheme) => {
       const of = lines.filter((l) => l.scheme === scheme && l.payMonth >= from && l.payMonth < before)
       const [deducted, deposited] = [sum(of.map((l) => l.due)), sum(of.map((l) => l.deposited))]
-      return { quarter, months: QUARTER_NAME[quarter - 1]!, line: SCHEME_NAME[scheme], payMonths: of.length, challans: of.reduce((n, l) => n + l.deposits.length, 0), deducted, deposited, difference: sum([deducted, -deposited]) }
+      return { quarter, months: QUARTER_NAME[quarter - 1]!, basis: scheme === 'INCOME_TAX' ? 'Salary payment date' : 'Consultant payroll month', line: SCHEME_NAME[scheme], payMonths: of.length, challans: of.reduce((n, l) => n + l.deposits.length, 0), deducted, deposited, difference: sum([deducted, -deposited]) }
     }).filter((q) => q.payMonths > 0)
   })
 }
@@ -772,9 +831,20 @@ export async function listMine(viewer: CurrentUser) {
   const months = [...new Map(rows.map((r) => [`${r.run.company.id}:${r.run.payMonth.getTime()}`, { companyId: r.run.company.id, payMonth: r.run.payMonth }])).values()]
   // every approved run of those months, not only one's own (stage 7: a month's regular run and its settlements are deposited
   // together - one's month is deposited only when the whole month is)
-  const [allRuns, deposits] = await Promise.all([depositsRepository.listFinalRunsOfMonths(months), depositsRepository.listDepositsOfMonths(months)])
+  const salaryMonths = rows.flatMap((r) => !r.consultant && r.paidOn && r.lines.some((l) => l.role === 'INCOME_TAX')
+    ? [{ companyId: r.run.company.id, payMonth: monthOf(r.paidOn) }]
+    : [])
+  const [allRuns, deposits, salaryByCompany] = await Promise.all([
+    depositsRepository.listFinalRunsOfMonths(months),
+    depositsRepository.listDepositsOfMonths([...months, ...salaryMonths]),
+    Promise.all([...new Set(salaryMonths.map((m) => m.companyId))].map((companyId) => {
+      const dates = salaryMonths.filter((m) => m.companyId === companyId).map((m) => m.payMonth)
+      return companySalaryPayments(SYSTEM_SCOPE, companyId, { months: dates })
+    })),
+  ])
+  const salary = salaryByCompany.flat()
   const unverified = await depositsRepository.listUnverifiedRuns(allRuns.map((r) => r.id))
-  const lines = await linesOf(allRuns.filter((r) => !unverified.has(r.id)), deposits, today())
+  const lines = await linesOf(allRuns.filter((r) => !unverified.has(r.id)), deposits, today(), salary)
   const lineOf = new Map(lines.map((l) => [keyOf(l.company.id, l.payMonth, l.scheme, l.stateCode), l]))
   return rows.map((r) => ({
     payMonth: r.run.payMonth,
@@ -786,7 +856,8 @@ export async function listMine(viewer: CurrentUser) {
       const own = r.lines.filter((l) => l.role === EMPLOYEE_SHARE[scheme])
       const amount = own.length ? sum(own.map((l) => l.amount)) : undefined
       if (!amount) return []
-      const line = lineOf.get(keyOf(r.run.company.id, r.run.payMonth, scheme, byState(scheme) ? r.stateCode : null))
+      const periodMonth = scheme === 'INCOME_TAX' ? (r.paidOn ? monthOf(r.paidOn) : null) : r.run.payMonth
+      const line = periodMonth ? lineOf.get(keyOf(r.run.company.id, periodMonth, scheme, byState(scheme) ? r.stateCode : null)) : undefined
       const gap = r.depositGaps.find((g) => g.scheme === scheme)
       const complete = line?.state === 'DEPOSITED' || line?.state === 'PEOPLE_LEFT_OUT'
       // the day the month's deposit was complete: its last payment that took nobody in
@@ -806,6 +877,7 @@ export async function listMine(viewer: CurrentUser) {
           // left out of the return: why (taken in by a later deposit not paid yet: still pending, no reason)
           leftOut: gap && !gap.depositId ? gap.reason : null,
           dueOn: line?.dueOn ?? null,
+          periodMonth,
         },
       ]
     }),
@@ -827,7 +899,8 @@ export async function remindDue(only?: { companyIds: number[] }, now: Date = tod
   const unverified = await depositsRepository.listUnverifiedRuns(all.map((r) => r.id))
   const runs = all.filter((r) => !unverified.has(r.id))
   const deposits = of(await depositsRepository.listDeposits(SYSTEM_SCOPE, {}))
-  const due = (await linesOf(runs, deposits, now)).filter(
+  const salary = await salaryPaymentsOf(all)
+  const due = (await linesOf(runs, deposits, now, salary)).filter(
     (l) => (l.state === 'NOT_DEPOSITED' || l.state === 'FILED_NOT_PAID' || l.state === 'SHORT') && l.dueOn && now.getTime() >= l.dueOn.getTime() - settings.depositReminderDays * DAY,
   )
   if (!due.length) return 'nothing to remind'
@@ -845,7 +918,7 @@ export async function remindDue(only?: { companyIds: number[] }, now: Date = tod
       text: [
         `Dear ${person.name},`,
         '',
-        'These PF, ESIC, professional tax, LWF and income-tax deposits of approved pay runs are due or overdue:',
+        'These statutory deposits are due or overdue:',
         '',
         ...lines,
         '',

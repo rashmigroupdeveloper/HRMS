@@ -1,4 +1,4 @@
-import { LoanRole, SalaryComponentKind, SettlementRole, StatutoryRole, TaxRole } from '#core/db/prisma'
+import { LoanRole, SalaryComponentKind, SettlementRole, StatutoryRole, TaxRole, WageClassification } from '#core/db/prisma'
 import { idSchema, nameSchema } from '#shared/schemas/common.schema'
 import { z } from 'zod'
 
@@ -36,6 +36,7 @@ export const createSalaryComponentInput = z.object({
   // payroll stage 7, the tax year (approved 2026-12-04): an earning's part in the house-rent rule of income tax - the
   // allowance paid for rent, or a part of the "salary" the rent is measured against (Basic, DA)
   taxRole: z.enum(TaxRole).nullable().optional(),
+  wageClassification: z.enum(WageClassification).nullable().optional(),
 })
 
 export const updateSalaryComponentInput = z.object({
@@ -57,4 +58,5 @@ export const updateSalaryComponentInput = z.object({
   // payroll stage 7, the tax year (approved 2026-12-04): an earning's part in the house-rent rule of income tax - the
   // allowance paid for rent, or a part of the "salary" the rent is measured against (Basic, DA)
   taxRole: z.enum(TaxRole).nullable().optional(),
+  wageClassification: z.enum(WageClassification).nullable().optional(),
 })

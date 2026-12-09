@@ -86,8 +86,8 @@ describe('Payroll variance report (month-over-month comparison)', () => {
     await companiesService.updateCompany({ id: b, isIndiaPayroll: true, pfEstablishmentCode: 'WBCAL0099999', esicEmployerCode: '12345678901239999' }, 0)
     plantA = (await createPlant(a)).id
     plantB = (await createPlant(b)).id
-    basic = (await salaryComponentsService.createSalaryComponent({ name: `Var Basic ${tag}`, kind: 'EARNING', displayOrder: 10 }, SYSTEM_ACTOR)).id
-    bonus = (await salaryComponentsService.createSalaryComponent({ name: `Var Bonus ${tag}`, kind: 'EARNING', displayOrder: 11, enteredMonthly: true }, SYSTEM_ACTOR)).id
+    basic = (await salaryComponentsService.createSalaryComponent({ name: `Var Basic ${tag}`, kind: 'EARNING', wageClassification: 'WAGE', displayOrder: 10 }, SYSTEM_ACTOR)).id
+    bonus = (await salaryComponentsService.createSalaryComponent({ name: `Var Bonus ${tag}`, kind: 'EARNING', wageClassification: 'ADD_BACK', displayOrder: 11, enteredMonthly: true }, SYSTEM_ACTOR)).id
     const location = await workLocationIn('ZV')
 
     const janFrom = periods.get('2113-07')!.from

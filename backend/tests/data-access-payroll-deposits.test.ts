@@ -89,7 +89,7 @@ describe('Payroll stage 6: statutory deposits', () => {
     for (const id of [a, b]) await companiesService.updateCompany({ id, isIndiaPayroll: true, pfEstablishmentCode: 'WBCAL0012345', esicEmployerCode: '12345678901234567' }, 0)
     plantA = (await createPlant(a)).id
     const plantC = (await createPlant(cc.id)).id
-    const basic = (await salaryComponentsService.createSalaryComponent({ name: `Basic ${tag}`, kind: 'EARNING', displayOrder: 10, pfWage: true }, SYSTEM_ACTOR)).id
+    const basic = (await salaryComponentsService.createSalaryComponent({ name: `Basic ${tag}`, kind: 'EARNING', wageClassification: 'WAGE', displayOrder: 10, pfWage: true }, SYSTEM_ACTOR)).id
     const make = async (monthly: number) => {
       const { id, employeeCode } = await createEmployee({ companyId: a, plantId: plantA })
       await prisma.employee.update({ where: { id }, data: { dateOfBirth: new Date(Date.UTC(2075, 0, 1)), gender: 'MALE' } })

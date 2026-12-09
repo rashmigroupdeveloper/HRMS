@@ -99,6 +99,17 @@ function neededAccess(model: string | null, field: string): AccessArea | null {
   return null
 }
 
+const PAYROLL_HISTORY_ACCESS = new Map<string, AccessArea[]>([
+  ['TaxOpeningBalance', ['PAYROLL', 'SALARY']],
+  ['PayrollInput', ['PAYROLL']],
+  ['EmployeeLoan', ['PAYROLL']],
+  ['LoanRecovery', ['PAYROLL']],
+  ['LoanPause', ['PAYROLL']],
+  ['PayrollPayment', ['PAYROLL_PAYMENTS']],
+  ['PayrollPaymentBatch', ['PAYROLL_PAYMENTS']],
+  ['PayrollPaymentHold', ['PAYROLL_PAYMENTS']],
+])
+
 // The candidate's own pages make their changes as System - shown as the candidate
 const BY_CANDIDATE = /^candidates\.(portal|offerResponse)\./
 
@@ -154,10 +165,19 @@ export async function listChangeHistory(viewer: CurrentUser, input: z.infer<type
     row.employeeId,
     ...Object.entries(changesOf(row)).flatMap(([field, values]) => (isPersonField(field) ? values : [])),
   ])
-  const [person, names] = await Promise.all([employeesService.lookupPeople(personIds.filter((id): id is number => typeof id === 'number')), loadNames(rows.map(changesOf))])
+  const [person, names, payrollCompanies] = await Promise.all([
+    employeesService.lookupPeople(personIds.filter((id): id is number => typeof id === 'number')),
+    loadNames(rows.map(changesOf)),
+    historyRepository.payrollOwnerCompanies(rows.filter((row) => row.model !== null && (PAYROLL_HISTORY_ACCESS.has(row.model) || row.model === 'ApprovalRequest'))),
+  ])
 
   return {
     items: rows.map((row) => {
+      const companyId = payrollCompanies.get(`${row.model}:${row.recordId}`)
+      const loanApproval = row.model === 'ApprovalRequest' && (companyId !== undefined || changesOf(row).feature?.includes('LOANS'))
+      const payrollAccess = loanApproval ? ['PAYROLL' as const] : row.model ? PAYROLL_HISTORY_ACCESS.get(row.model) : undefined
+      const payrollScope = companyId === undefined ? ALL_OF_GROUP : { companyId, plantId: null, departmentId: null }
+      const hidePayroll = payrollAccess?.some((area) => levelOver(viewer, area, payrollScope) === undefined) ?? false
       const by =
         row.createdById === SYSTEM_ACTOR && row.source && BY_CANDIDATE.test(row.source)
           ? { employeeCode: null, name: 'Candidate (online)' }
@@ -179,11 +199,11 @@ export async function listChangeHistory(viewer: CurrentUser, input: z.infer<type
           .map(([field, [before, after]]) => {
           const access = neededAccess(row.model, field)
           const ownerArea = row.model === 'OvertimeEntry' ? 'OVERTIME' : row.model === 'LeaveEncashment' ? 'LEAVE_ENCASHMENT' : row.model === 'ProbationReview' || row.model === 'ProbationReviewSalaryLine' ? 'PROBATION_REVIEWS' : null
-          const hide = row.model === 'ExitInterview' || row.model === 'ExitAssetResolution' || (access !== null && !seesArea(access)) || (ownerArea !== null && !seesArea(ownerArea))
+          const hide = hidePayroll || row.model === 'ExitInterview' || row.model === 'ExitAssetResolution' || (access !== null && !seesArea(access)) || (ownerArea !== null && !seesArea(ownerArea))
           const show = (value: unknown) => (hide && value !== null ? HIDDEN : named(field, value, names, person))
           return { field, label: fieldLabel(field), before: show(before), after: show(after) }
         }),
-        details: row.details as Record<string, unknown> | null,
+        details: hidePayroll ? null : row.details as Record<string, unknown> | null,
         ip: row.ip,
       }
     }),

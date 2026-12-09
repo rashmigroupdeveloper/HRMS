@@ -205,7 +205,7 @@ async function sheetsOf(employee: { id: number; companyId: number }, taxYearFrom
     statutory: fact.statutory,
     salaries: fact.salaries,
   }
-  const ctx: deductionsService.Context = { from: period.from, to: period.to, payMonth: asOf, settings, components: componentInfo, roleComponent }
+  const ctx: deductionsService.Context = { from: period.from, to: period.to, payMonth: asOf, settings, components: componentInfo, roleComponent, taxForecast: true }
   const of = (regime: TaxRegime): SheetView => {
     const result = deductionsService.workOutDeductions({ ...person, tax: { ...declaration, regime } }, ctx)
     if (result.taxSheet && !result.heldFor.length) return { sheet: result.taxSheet, problem: null }
@@ -608,8 +608,9 @@ const MONTH = new Intl.DateTimeFormat('en-GB', { month: 'short', year: 'numeric'
 const total = (amounts: number[]) => fromPaise(amounts.reduce((sum, a) => sum + toPaise(a), 0))
 const WORKED_OUT = "Worked out by the HRMS today - with today's settings and what counts of the declaration today - on what the approved pay runs have paid so far. Not a figure a pay run saved."
 
-// The tax year of one company as Excel: everyone its APPROVED pay runs of the tax year paid - leavers and consultants too.
-// - People, Months: read from the runs' own lines - what this company paid and deducted (one company is one deductor),
+// One company's Excel workpapers for the tax year.
+// - Salary payments: the approved run's earnings and tax for completed salary payments in the payment-date tax year.
+// - People, Months: approved payroll-month amounts (including amounts awaiting payment) for this deductor,
 //   and apart from it what the tax counted from other companies of the group and from the opening figures.
 // - Tax worked out, Claims: worked out again today by the pay run's calculator (`yearTax`) on the approved runs alone
 //   (never a draft, whatever the payroll setting says; nothing projected for months not approved yet) - so the sheet
@@ -625,18 +626,22 @@ export async function yearSheet(viewer: CurrentUser, { companyId, taxYearFrom }:
   if (!levelOver(viewer, 'PAYROLL', companySlice(companyId))) throw new ORPCError('NOT_FOUND', { message: 'No payroll company found' })
   if (!peopleService.seesSalaries(viewer, companyId)) throw new ORPCError('FORBIDDEN', { message: "The yearly tax sheet shows each person's pay and tax - it also needs Salary View over the whole company" })
   const next = nextYearOf(taxYearFrom)
-  const runs = await depositsRepository.listFinalRuns(wholeCompanyScopeOf(viewer, 'PAYROLL'), { companyId, from: taxYearFrom, before: next })
-  if (!runs.length) throw new ORPCError('NOT_FOUND', { message: 'No approved pay run of this company in that tax year' })
+  const scope = wholeCompanyScopeOf(viewer, 'PAYROLL')
+  const [runs, salaryPayments] = await Promise.all([
+    depositsRepository.listFinalRuns(scope, { companyId, from: taxYearFrom, before: next }),
+    depositsService.companySalaryPayments(scope, companyId, { from: taxYearFrom, before: next }),
+  ])
+  if (!runs.length && !salaryPayments.length) throw new ORPCError('NOT_FOUND', { message: 'No approved payroll or recorded salary payments of this company in that tax year' })
   const runIds = runs.map((r) => r.id)
   const unverified = () => new ORPCError('CONFLICT', { message: peopleService.UNVERIFIED_CLASSIFICATIONS })
-  if ((await depositsRepository.listUnverifiedRuns(runIds)).size) throw unverified()
+  if (salaryPayments.some((row) => row.unverified) || (await depositsRepository.listUnverifiedRuns(runIds)).size) throw unverified()
   const payMonthOf = new Map(runs.map((r) => [r.id, r.payMonth]))
   const [paid, settings, setting, company, quarters] = await Promise.all([
     depositsRepository.listTaxPeople(runIds),
     statutoryService.loadSettings(),
     taxDeclarationsRepository.findSetting(taxYearFrom),
     companiesService.getCompany(companyId),
-    depositsService.taxYearQuarters(viewer, companyId, taxYearFrom),
+    depositsService.taxYearQuarters(viewer, companyId, taxYearFrom, salaryPayments),
   ])
   const due = proofStage(setting, today()).due
   // this company's pay months of each person, from the runs' own lines
@@ -647,7 +652,8 @@ export async function yearSheet(viewer: CurrentUser, { companyId, taxYearFrom }:
   const monthsOf = new Map<number, typeof months>()
   for (const m of months) (monthsOf.get(m.employeeId) ?? monthsOf.set(m.employeeId, []).get(m.employeeId)!).push(m)
   const ids = [...monthsOf.keys()]
-  const [pans, person] = await Promise.all([employeesService.listPans(ids), employeesService.lookupPeople(ids)])
+  const reportIds = [...new Set([...ids, ...salaryPayments.map((p) => p.employeeId)])]
+  const [pans, person] = await Promise.all([employeesService.listPans(reportIds), employeesService.lookupPeople(reportIds)])
   const heads = settings.claimHeads.filter((h) => h.fromTaxYear <= taxYearFrom && (h.toTaxYear === null || h.toTaxYear >= taxYearFrom))
   const yearEnd = yearEndOf(taxYearFrom)
 
@@ -659,8 +665,8 @@ export async function yearSheet(viewer: CurrentUser, { companyId, taxYearFrom }:
     joined: Date | null
     left: Date | null
     months: number
-    here: { earnings: number; taxable: number; tax: number }
-    elsewhere: { taxable: number; tax: number }
+    here: { earnings: number; taxable: number | null; tax: number }
+    elsewhere: { taxable: number | null; tax: number }
     opening: { throughPayMonth: Date; taxableIncome: number; taxDeducted: number } | null
     sheet: deductionsService.TaxSheet | null
     notes: string[]
@@ -689,6 +695,9 @@ export async function yearSheet(viewer: CurrentUser, { companyId, taxYearFrom }:
       const elsewhere = [...(elsewhereOf.get(id)?.values() ?? [])]
       const asConsultant = mine.filter((m) => m.fees).length
       const notes: string[] = []
+      if (mine.some((m) => m.taxable === null) || elsewhere.some((m) => m.taxableUnverified)) {
+        notes.push('Earlier payroll lacks saved taxable classifications. Unverified taxable pay is blank.')
+      }
       let sheet: deductionsService.TaxSheet | null = null
       if (!fact) notes.push('No employee record found')
       else if (asConsultant === mine.length) notes.push('A consultant: the TDS on fees is typed by HR, never worked out')
@@ -710,8 +719,8 @@ export async function yearSheet(viewer: CurrentUser, { companyId, taxYearFrom }:
         joined: fact?.dateOfJoining ?? null,
         left: fact?.dateOfLeaving ?? null,
         months: mine.length,
-        here: { earnings: total(mine.map((m) => m.earnings)), taxable: total(mine.map((m) => m.taxable)), tax: total(mine.map((m) => m.tax)) },
-        elsewhere: { taxable: total(elsewhere.map((m) => m.taxable)), tax: total(elsewhere.map((m) => m.tds)) },
+        here: { earnings: total(mine.map((m) => m.earnings)), taxable: mine.some((m) => m.taxable === null) ? null : total(mine.map((m) => m.taxable ?? 0)), tax: total(mine.map((m) => m.tax)) },
+        elsewhere: { taxable: elsewhere.some((m) => m.taxableUnverified) ? null : total(elsewhere.map((m) => m.taxable)), tax: total(elsewhere.map((m) => m.tds)) },
         opening,
         sheet,
         notes,
@@ -745,9 +754,20 @@ export async function yearSheet(viewer: CurrentUser, { companyId, taxYearFrom }:
   const nameOf = (employeeId: number) => person(employeeId)?.name ?? ''
   const year = taxYearLabel(taxYearFrom)
   const approved = [...new Set(runs.map((r) => r.payMonth.getTime()))].sort((x, y) => x - y)
+  salaryPayments.sort((a, b) => a.paidOn.getTime() - b.paidOn.getTime() || a.employeeCode.localeCompare(b.employeeCode))
   const worked = <T,>(header: string, width: number, value: (row: T) => number | null) => ({ header, width, note: WORKED_OUT, value })
   return reportFile(
     [
+      reportSheet(depositsService.notOfficial('Salary payments'), salaryPayments, [
+        { header: 'Salary paid on', date: true, width: 13, value: (p) => p.paidOn },
+        { header: 'Pay month', width: 11, value: (p) => MONTH.format(p.run.payMonth) },
+        { header: 'Employee code', text: true, width: 14, value: (p) => p.employeeCode },
+        { header: 'Name', width: 26, value: (p) => nameOf(p.employeeId) },
+        { header: 'PAN', text: true, width: 13, value: (p) => pans.get(p.employeeId) ?? '' },
+        { header: 'Earnings paid', width: 13, value: (p) => p.earnings },
+        { header: 'Taxable pay', width: 13, note: depositsService.TAXABLE_NOTE, value: (p) => p.taxable },
+        { header: 'Tax deducted', width: 13, value: (p) => p.tax },
+      ]),
       reportSheet(depositsService.notOfficial('People'), people, [
         { header: 'Employee code', text: true, width: 14, value: (p) => p.employeeCode },
         { header: 'Name', width: 26, value: (p) => nameOf(p.employeeId) },
@@ -789,7 +809,7 @@ export async function yearSheet(viewer: CurrentUser, { companyId, taxYearFrom }:
         { header: 'Pay month', width: 11, value: (m) => MONTH.format(m.payMonth) },
         { header: 'Paid as', width: 11, value: (m) => (m.fees ? 'Consultant' : 'Employee') },
         { header: 'Earnings paid', width: 13, value: (m) => m.earnings },
-        { header: 'Taxable pay', width: 13, value: (m) => m.taxable },
+        { header: 'Taxable pay', width: 13, note: depositsService.TAXABLE_NOTE, value: (m) => m.taxable },
         { header: 'Tax deducted', width: 13, value: (m) => m.tax },
       ]),
       reportSheet(depositsService.notOfficial('Claims'), claims, [
@@ -808,7 +828,8 @@ export async function yearSheet(viewer: CurrentUser, { companyId, taxYearFrom }:
         ? [
             reportSheet(depositsService.notOfficial('Quarters'), quarters, [
               { header: 'Quarter', width: 9, value: (q) => `Q${q.quarter}` },
-              { header: 'Pay months', width: 20, value: (q) => q.months },
+              { header: 'Months', width: 20, value: (q) => q.months },
+              { header: 'Reporting basis', width: 24, value: (q) => q.basis },
               { header: 'Line', width: 28, value: (q) => q.line },
               { header: 'Months with tax', width: 10, value: (q) => q.payMonths },
               { header: 'Challans', width: 10, value: (q) => q.challans },
@@ -822,13 +843,13 @@ export async function yearSheet(viewer: CurrentUser, { companyId, taxYearFrom }:
     {
       title: `Yearly tax sheet (not the official file) · ${company.code} · ${year}`,
       preparedBy: `${viewer.name} (${viewer.employeeCode})`,
-      coverage: `Everyone the approved pay runs of the tax year paid in ${company.code} - leavers and consultants too. People and Months are read from the runs' own lines: what this company paid and deducted, and apart from it what the tax counted from other companies of the group and from the opening figures. Tax worked out and Claims are worked out again by the HRMS today - with today's settings and what counts of each declaration today - on the approved runs only: nothing is projected for months not approved yet, so before the year's last run it is not the year's tax. Taxable pay: the earnings on the components marked taxable today, with the taxable benefit of a cheap or free loan. A plain sheet made by the HRMS for preparing and checking the yearly tax statements and certificates - not an official certificate or file, and not in its layout.`,
+      coverage: `Use Salary payments for salary TDS in ${company.code} by actual payment date in the selected tax year. Quarters reconciles the same salary payment months to challans when Statutory deposits access is available. Consultant figures use payroll months and need verification against the books. People, Months, Tax worked out and Claims are payroll-month calculation workpapers and can include approved pay awaiting payment. They use current tax settings and declarations with no projection. Taxable pay uses the classifications saved on the run and the saved taxable loan benefit. A blank taxable figure needs historical reconciliation. This workbook is for checking figures for the yearly statements and certificates.`,
       filters: [
         { label: 'Company', value: `${company.code} · ${company.name}` },
         { label: 'Company PAN', value: company.pan ?? 'not entered (Organization › Companies)' },
         { label: 'Company TAN', value: company.tan ?? 'not entered (Organization › Companies)' },
         { label: 'Tax year', value: year },
-        { label: 'Approved pay months', value: `${approved.length}: ${MONTH.format(approved[0]!)} to ${MONTH.format(approved.at(-1)!)}` },
+        { label: 'Approved pay months', value: approved.length ? `${approved.length}: ${MONTH.format(approved[0]!)} to ${MONTH.format(approved.at(-1)!)}` : '0' },
         { label: 'Declarations', value: due ? 'The proof period is over: only what HR accepted counts' : 'Counted as typed (the proof period is not over, or none is set)' },
         ...(quarters ? [] : [{ label: 'Quarters', value: 'Left out: the challans need Statutory deposits View over the whole company' }]),
       ],

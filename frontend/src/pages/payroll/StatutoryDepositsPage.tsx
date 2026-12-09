@@ -93,8 +93,8 @@ export function StatutoryDepositsPage() {
             {data.items.length === 0 ? (
               <EmptyState
                 className="py-6"
-                title={filters.show === 'OPEN' ? 'Nothing open' : 'No approved pay runs yet'}
-                hint={filters.show === 'OPEN' ? 'Everything the approved pay runs you see must deposit is deposited.' : 'A month shows here once its pay run is approved.'}
+                title={filters.show === 'OPEN' ? 'Nothing open' : 'No deposits to show'}
+                hint={filters.show === 'OPEN' ? 'No outstanding deposits for these companies.' : 'Salary TDS appears once payment is recorded. Other deductions appear after payroll approval.'}
               />
             ) : (
               <div className="overflow-x-auto">
@@ -106,7 +106,7 @@ export function StatutoryDepositsPage() {
                     {data.items.map((l) => (
                       <TableRow key={`${l.company.id}-${l.payMonth.getTime()}-${l.scheme}-${l.stateCode ?? ''}`} className="relative hover:bg-surface-2/60">
                         <TableCell className="px-2 py-1.5">
-                          <Link to={monthPath(l.company.id, l.payMonth)} className="font-medium after:absolute after:inset-0">{MONTH_LABEL(l.payMonth)}</Link>
+                          <Link to={l.scheme === 'INCOME_TAX' ? `${monthPath(l.company.id, l.payMonth)}?scheme=INCOME_TAX` : monthPath(l.company.id, l.payMonth)} className="font-medium after:absolute after:inset-0">{MONTH_LABEL(l.payMonth)}</Link>
                           <p className="text-xs text-muted-foreground">{l.company.code}</p>
                         </TableCell>
                         <TableCell className="px-2 py-1.5"><p className="truncate">{schemeName(l.scheme, l.stateCode)}</p><p className="text-xs text-muted-foreground tabular-nums">{l.people} {l.people === 1 ? 'person' : 'people'}</p></TableCell>

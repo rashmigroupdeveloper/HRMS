@@ -423,6 +423,10 @@ model PayrollRunLine {
   // A draft captures them on recalculation; an approved run is never backfilled or changed.
   kind                 SalaryComponentKind?
   statutoryRole        StatutoryRole? @map("statutory_role")
+  // Income-tax classification used in the calculation (approved 2026-12-09).
+  // Null taxable denotes legacy earnings without a snapshot. Once captured, null taxRole means no HRA role.
+  taxable              Boolean?
+  taxRole              TaxRole? @map("tax_role")
   // The State used by deductions: the work location at the pay period's end, copied even if the location later changes.
   // Null is valid when no State was available (e.g. earnings retained for someone held for missing location).
   stateCode            String? @map("state_code") @db.Char(2)
@@ -948,8 +952,8 @@ model PayrollSetting {
   bigChangePercent   Int      @default(20) @map("big_change_percent") @db.SmallInt
   // the EPS_AGE_SOON warning: reaches the EPS age limit within this many months
   epsAgeSoonMonths   Int      @default(2) @map("eps_age_soon_months") @db.SmallInt
-  // stage 6 slice 2 (approved by the user 2026-11-28): wages are due within this many days of the pay period's end - for
-  // the days overdue on the owed list (the Code on Wages' limit as researched - to verify with counsel)
+  // Regular pay deadline: days after the pay period ends, as displayed on the owed list.
+  // Final wages follow the working-day deadline from the exit date (2026-12-09).
   paymentDueDays     Int      @default(7) @map("payment_due_days") @db.SmallInt
   // stage 6 slice 3 (approved by the user 2026-11-28): the daily reminder of a statutory deposit starts this many days
   // before its due date, and goes on until its challan is paid in full (people still left out are not e-mailed)
@@ -1138,7 +1142,7 @@ enum StatutoryScheme {
 }
 
 // When a scheme's deposit is due: on this day of the month after the pay month (November's pay - 26 Oct to 25 Nov - PF
-// by 15 December), from a date; the row in force on the pay month's first day counts. Professional tax and LWF have rows
+// by 15 December), from a date; the row in force on the reporting month's first day counts (payment month for salary TDS). Professional tax and LWF have rows
 // per State (WB professional tax: the 21st), PF and ESIC one for the group. No row = "no due date set" - never guessed.
 // One row per scheme, State and date (a unique index in the migration, as the State may be empty).
 model StatutoryDueDate {
@@ -1175,7 +1179,7 @@ model StatutoryDeposit {
   scheme           StatutoryScheme
   // professional tax and LWF: the State; PF and ESIC: empty (a migration CHECK)
   stateCode        String?         @map("state_code") @db.Char(2)
-  // the first day of the pay month whose deductions it deposits
+  // the first day of the reporting month: payment month for salary TDS, payroll month for other schemes
   payMonth         DateTime        @map("pay_month") @db.Date
   // the return / challan's reference on the portal: PF's TRRN, ESIC's challan number, a State's GRN; an income-tax
   // challan's serial number

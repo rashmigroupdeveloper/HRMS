@@ -25,7 +25,7 @@ import type { CreateInput, LeaversInput, RunInput, UpdateInput } from './settlem
 //   is in the next pay month, without salary days.
 // - The leaving items are the run's inputs on the components marked with a settlement role, typed by HR (gratuity, leave
 //   encashment, notice pay - until HR's rules are agreed); the facts are shown beside them. The notice recovery is set
-//   against what the settlement pays other than gratuity; what it cannot cover is shown as owed by the former employee.
+//   against the statutory deduction allowance left after other deductions; the unpaid balance is shown as owed.
 // - Arrears still owed to the leaver come with it ("Work out pay"); it is approved like a pay run (the pay-run chain, the
 //   preparer never approves) and sent only once clearance is recorded; then paid, put on a payslip and deposited like any
 //   approved run.
@@ -51,14 +51,6 @@ export function serviceLength(joined: Date, left: Date) {
   let months = (end.getUTCFullYear() - joined.getUTCFullYear()) * 12 + end.getUTCMonth() - joined.getUTCMonth()
   if (after(months) > end) months -= 1
   return { years: Math.floor(months / 12), months: months % 12, days: Math.round((end.getTime() - after(months).getTime()) / DAY) }
-}
-
-// The notice recovery a settlement takes (rupees): what HR typed, up to what the settlement pays other than gratuity
-// (earnings less gratuity and the other deductions) - never below nothing; the rest is owed by the former employee
-export function noticeRecoveryOf(typed: number, earned: number, gratuity: number, deducted: number) {
-  const available = Math.max(0, toPaise(earned) - toPaise(gratuity) - toPaise(deducted))
-  const taken = Math.min(toPaise(typed), available)
-  return { taken: fromPaise(taken), owed: fromPaise(toPaise(typed) - taken) }
 }
 
 // --- Where a leaver is settled ---
@@ -184,8 +176,7 @@ export async function getSettlement(viewer: CurrentUser, { runId }: RunInput) {
       component: component && { id: component.id, name: component.name, isActive: component.isActive },
       inputs: typed.map((i) => ({ id: i.id, amount: amount(i.amount), note: i.note })),
       typed: amount(typedTotal),
-      // what the worked-out settlement pays or takes for it - null until the pay is worked out (the notice recovery: up to
-      // what the settlement pays other than gratuity)
+      // What the worked-out settlement pays or takes for this item, or null before calculation.
       worked: lines ? amount(line?.amount ?? 0) : null,
       owed: role === 'NOTICE_RECOVERY' && lines ? amount(fromPaise(toPaise(typedTotal) - toPaise(line?.amount ?? 0))) : null,
     }

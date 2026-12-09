@@ -1,16 +1,19 @@
+import { createRouterClient } from '@orpc/server'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import type { Context } from '#core/rpc/procedures'
 import { prisma, SYSTEM_ACTOR } from '#core/db/prisma'
 import { attendanceService } from '#modules/attendance'
 import { employeesService } from '#modules/employees'
 import { letterTemplatesService } from '#modules/letter-templates'
 import { companiesService, salaryComponentsService } from '#modules/organization'
 import { payrollService } from '#modules/payroll'
-import { toPaise } from '#shared/utils/money'
+import { fromPaise, toPaise } from '#shared/utils/money'
 import * as arrearsService from '../src/modules/payroll/arrears/arrears.service.js'
 import * as calculationService from '../src/modules/payroll/calculation/calculation.service.js'
 import * as depositsService from '../src/modules/payroll/deposits/deposits.service.js'
 import { nearestRupee } from '../src/modules/payroll/calculation/calculation.service.js'
 import * as inputsService from '../src/modules/payroll/inputs/inputs.service.js'
+import { paymentsRouter } from '../src/modules/payroll/payments/payments.router.js'
 import * as peopleService from '../src/modules/payroll/people/people.service.js'
 import { daysIn } from '../src/modules/payroll/people/people.service.js'
 import * as settlementsService from '../src/modules/payroll/settlements/settlements.service.js'
@@ -20,7 +23,7 @@ import { row, userWith } from './helpers/users.js'
 
 // Payroll stage 7, the final settlement (approved by the user 2026-11-29): a leaver's own run pays their last salary up to
 // the leaving date - from their days before the month is locked - and the leaving items HR types; the month's regular run
-// leaves them out; the notice recovery is taken from what is paid other than gratuity, the rest shown as owed; it waits for
+// leaves them out; the notice recovery uses what remains of the statutory deduction cap, the rest shown as owed; it waits for
 // clearance; approved, it counts for its leaver alone in later arrears; a leaver whose regular month was already approved is
 // settled in the next month without salary days. Made-up rates from 2111, made-up State ZT, runs of June - August 2111.
 
@@ -34,9 +37,16 @@ describe('Payroll stage 7: the final settlement', () => {
   let leaver: number, stayer: number, mover: number, early: number
   let leaverCode: string
   let june: number, july: number, settlement: number
-  let items: Map<string, number>
+  let items: Map<string, number>, employeePfId: number, employeeEsiId: number
   const periods = new Map<string, { from: Date; to: Date }>()
   const payroll = (companyId: number) => userWith({ id: 0, employeeCode: 'PAYTEST' }, [{ access: { PAYROLL: 'WRITE', SALARY: 'READ' }, rows: [row(companyId, null, null, 'WRITE')] }])
+  const desk = (companyId: number, plantId: number | null = null) => {
+    const viewer = userWith({ id: 0, employeeCode: 'PAYDESK' }, [{ access: { PAYROLL_PAYMENTS: 'WRITE' }, rows: [row(companyId, plantId, null)] }])
+    return createRouterClient(paymentsRouter, {
+      context: (): Context => ({ headers: {}, clientIp: null, getCurrentUser: async () => viewer, getCurrentCandidate: async () => null }),
+    })
+  }
+  const owed = { page: 1, pageSize: 50 }
   // the attendance lock: every period locked long ago, or one left open
   const lockedExcept = (open?: string) =>
     vi.spyOn(attendanceService, 'payrollLockOf').mockImplementation(async (from: Date) => ({ locked: !open || from.getTime() !== periods.get(open)!.from.getTime(), lockedAt: new Date(Date.UTC(2000, 0, 1)) }))
@@ -52,7 +62,9 @@ describe('Payroll stage 7: the final settlement', () => {
 
   beforeAll(async () => {
     await madeUpSettings(2111, 'ZT')
-    await roleComponents()
+    const roles = await roleComponents()
+    employeePfId = roles.get('PF_EMPLOYEE')!
+    employeeEsiId = roles.get('ESIC_EMPLOYEE')!
     items = new Map([...(await settlementComponents())].map(([role, id]) => [role as string, id]))
     for (const key of ['2111-06', '2111-07', '2111-08']) {
       const setup = await payrollService.getSetup(admin, { payMonth: month(key) })
@@ -64,7 +76,7 @@ describe('Payroll stage 7: the final settlement', () => {
     await companiesService.updateCompany({ id: a, isIndiaPayroll: true, pfEstablishmentCode: 'WBCAL0054321', esicEmployerCode: '76543210987654321' }, 0)
     plantA = (await createPlant(a)).id
     const tag = Math.random().toString(36).slice(2, 7).toUpperCase()
-    basic = (await salaryComponentsService.createSalaryComponent({ name: `Basic ${tag}`, kind: 'EARNING', displayOrder: 10, pfWage: true }, SYSTEM_ACTOR)).id
+    basic = (await salaryComponentsService.createSalaryComponent({ name: `Basic ${tag}`, kind: 'EARNING', displayOrder: 10, pfWage: true, wageClassification: 'WAGE' }, SYSTEM_ACTOR)).id
     const location = await workLocationIn('ZT')
     const make = async () => {
       const e = await createEmployee({ companyId: a, plantId: plantA })
@@ -115,6 +127,13 @@ describe('Payroll stage 7: the final settlement', () => {
     // only the encashment - no salary, no PF on it (made-up: not PF or ESI wages, not taxable)
     expect(view.pay).toMatchObject({ status: 'WORKED_OUT', earnedGross: 3000, netPay: 3000 })
     expect((await settlementsService.getSettlement(payroll(a), { runId: run })).salaryDays).toBe(0)
+    const tracker = await desk(a).owed({ ...owed, runId: run })
+    expect(tracker.pendingSettlements.items[0]).toMatchObject({ leavingDate: addDays(periods.get('2111-06')!.from, 5), status: 'CLEARANCE_PENDING' })
+    expect(tracker.pendingSettlements.items[0]!.dueOn!.getTime()).toBeLessThan(periods.get('2111-07')!.from.getTime())
+    expect(tracker.items).toEqual([])
+    const earlyPersonId = await personIn(june, early)
+    const junePay = (await desk(a).owed({ ...owed, runId: june })).items.find((p) => p.personId === earlyPersonId)
+    expect(junePay).toMatchObject({ leavingDate: tracker.pendingSettlements.items[0]!.leavingDate, dueOn: tracker.pendingSettlements.items[0]!.dueOn })
   })
 
   it('lists the leaver, settles them in the leaving month and takes them out of its regular draft; another company sees nothing', async () => {
@@ -141,11 +160,44 @@ describe('Payroll stage 7: the final settlement', () => {
     await expect(settlementsService.getSettlement(payroll(a), { runId: july })).rejects.toMatchObject({ code: 'NOT_FOUND' })
   })
 
+  it('shows final wages during clearance and counts the employee’s actual working days after exit', async () => {
+    const leftOn = addDays(periods.get('2111-07')!.from, 9)
+    const tag = Math.random().toString(36).slice(2, 7)
+    const shift = await prisma.shift.findFirstOrThrow()
+    const pattern = await prisma.rosterPattern.create({
+      data: { name: `Final wage test ${tag}`, ...by, versions: { create: { effectiveFrom: leftOn, days: [shift.id, shift.id, shift.id, shift.id, shift.id, 0, 0], ...by } } },
+    })
+    // The leaving day is day five. The next two days are weekly offs, then a full holiday and a published off day.
+    await prisma.shiftAssignment.create({ data: { employeeId: leaver, patternId: pattern.id, effectiveFrom: leftOn, patternDay: 5, ...by } })
+    const list = await prisma.holidayList.create({ data: { name: `Final wage list ${tag}`, companyId: a, ...by } })
+    const category = await prisma.holidayCategory.create({ data: { name: `Final wage category ${tag}`, ...by } })
+    await prisma.employeeHolidayList.create({ data: { employeeId: leaver, holidayListId: list.id, effectiveFrom: leftOn, ...by } })
+    for (const holiday of [{ offset: 3, portion: 'FULL_DAY' }, { offset: 5, portion: 'SECOND_HALF' }] as const) {
+      await prisma.holiday.create({ data: { date: addDays(leftOn, holiday.offset), name: 'Synthetic holiday', categoryId: category.id, portion: holiday.portion, lists: { create: { holidayListId: list.id, ...by } }, ...by } })
+    }
+    await prisma.rosterEntry.create({ data: { employeeId: leaver, date: addDays(leftOn, 4), shiftId: null, publishedAt: new Date(), publishedById: SYSTEM_ACTOR, ...by } })
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(addDays(leftOn, 8))
+      const list = await desk(a).owed({ ...owed, runId: settlement, search: leaverCode })
+      const [pending] = list.pendingSettlements.items
+      expect(pending).toMatchObject({ leavingDate: leftOn, dueOn: addDays(leftOn, 6), daysOverdue: 2, status: 'CLEARANCE_PENDING' })
+      expect(pending).not.toHaveProperty('amount')
+      expect(list.owed).toEqual({ count: 0, amount: 0 })
+    } finally { vi.useRealTimers() }
+    const personId = await personIn(settlement, leaver)
+    await expect(desk(a).createBatch({ companyId: a, method: 'CASH', personIds: [personId] })).rejects.toMatchObject({ code: 'CONFLICT' })
+    expect((await desk(b).owed({ ...owed, runId: settlement })).pendingSettlements.total).toBe(0)
+    expect((await desk(a, plantA).owed({ ...owed, runId: settlement })).pendingSettlements.total).toBe(0)
+  })
+
   it('a changed leaving date is settled again: worked out it is refused; removed, the regular draft takes the leaver back', async () => {
     lockedExcept('2111-07')
     const run = (await settlementsService.createSettlement(payroll(a), { employeeId: mover })).id
     expect(await membersOf(july)).not.toContain(mover)
-    await leaves(mover, addDays(periods.get('2111-07')!.from, 14))
+    const corrected = addDays(periods.get('2111-07')!.from, 14)
+    await leaves(mover, corrected)
+    expect((await desk(a).owed({ ...owed, runId: run })).pendingSettlements.items[0]).toMatchObject({ leavingDate: corrected, status: 'NOT_PREPARED' })
     await expect(workOut(run)).rejects.toMatchObject({ code: 'CONFLICT' })
     expect((await payrollService.getRun(admin, { id: run })).blockers).toEqual(expect.arrayContaining([expect.stringContaining('leaving date changed')]))
     await expect(settlementsService.removeSettlement(payroll(b), { runId: run })).rejects.toMatchObject({ code: 'NOT_FOUND' })
@@ -154,7 +206,7 @@ describe('Payroll stage 7: the final settlement', () => {
     expect(await membersOf(july)).toContain(mover)
   })
 
-  it('works out the last salary before the month is locked, takes the notice recovery from what is paid other than gratuity, and waits for clearance', async () => {
+  it('works out the last salary before the month is locked, caps notice recovery after statutory deductions, protects gratuity, and waits for clearance', async () => {
     lockedExcept('2111-07')
     // the regular run still needs the lock
     await expect(workOut(july)).rejects.toMatchObject({ code: 'CONFLICT' })
@@ -168,13 +220,16 @@ describe('Payroll stage 7: the final settlement', () => {
     const view = await peopleService.getPerson(payroll(a), { runId: settlement, personId: person })
     expect(view.pay!.status).toBe('WORKED_OUT')
     expect(view.pay!.lines!.find((l) => l.component.id === basic)!.amount).toBe(nearestRupee(toPaise(8000) * 2 * salaryDays, 2 * daysIn(period.from, period.to)))
-    // the recovery takes everything but the gratuity: the leaver is paid the gratuity, the rest of the recovery is owed
-    expect(view.pay!.netPay).toBe(20000)
+    const wages = view.pay!.lines!.find((line) => line.component.id === basic)!.amount
+    const allowed = fromPaise(Math.floor(toPaise(wages) / 2))
+    expect(view.pay).toMatchObject({ deductions: allowed, netPay: 20000 + wages - allowed })
     const facts = await settlementsService.getSettlement(payroll(a), { runId: settlement })
     const recovery = facts.items.find((i) => i.role === 'NOTICE_RECOVERY')!
     expect(recovery.typed).toBe(50000)
     expect(recovery.worked! + recovery.owed!).toBe(50000)
-    expect(recovery.worked).toBeGreaterThan(0)
+    const employeePf = view.pay!.lines!.find((line) => line.component.id === employeePfId)!.amount
+    const employeeEsi = view.pay!.lines!.find((line) => line.component.id === employeeEsiId)!.amount
+    expect(recovery.worked).toBe(allowed - employeePf - employeeEsi)
     expect(facts).toMatchObject({ employee: { employeeCode: leaverCode }, salaryDays, service: { years: 6 }, leavingDateChanged: false, clearance: null })
 
     // not sent before clearance; recorded, the blocker goes
@@ -184,6 +239,9 @@ describe('Payroll stage 7: the final settlement', () => {
     expect(saved).toMatchObject({ notice: { daysShort: 60 }, clearance: { note: 'Laptop and ID card returned' } })
     await expect(settlementsService.updateSettlement(payroll(a), { runId: settlement, noticeDaysShort: 30, clearance: null, expectedUpdatedAt: facts.updatedAt })).rejects.toMatchObject({ code: 'CONFLICT' })
     expect((await payrollService.getRun(admin, { id: settlement })).blockers.some((b) => b.includes('clearance'))).toBe(false)
+    expect((await desk(a).owed({ ...owed, runId: settlement })).pendingSettlements.items[0]).toMatchObject({
+      status: 'APPROVAL_PENDING', dueOn: addDays(periods.get('2111-07')!.from, 15),
+    })
   })
 
   it('approved with the regular run of its month, the month is deposited as one: the due adds both, the leaver waits for the whole month', async () => {
@@ -231,4 +289,33 @@ describe('Payroll stage 7: the final settlement', () => {
     expect(listed.people).toEqual([])
     expect(listed.notes.map((n) => [n.employee?.employeeCode, n.reason, n.forMonth])).toEqual([[leaverCode, 'OVERPAID', month('2111-07')]])
   })
+  it('retains the same deadline after approval, then removes it once the final wages are paid', async () => {
+    const deskA = desk(a)
+    const leftOn = addDays(periods.get('2111-07')!.from, 9)
+    const report = () => deskA.owed({ ...owed, runId: settlement })
+    const approved = await report()
+    expect(approved.pendingSettlements.total).toBe(0)
+    expect(approved.items).toEqual([expect.objectContaining({ employeeCode: leaverCode, leavingDate: leftOn, dueOn: addDays(leftOn, 6) })])
+    const { personId } = approved.items[0]!
+    const batch = await deskA.createBatch({ companyId: a, method: 'CASH', personIds: [personId] })
+    await deskA.sendBatch(batch)
+    expect((await report()).items[0]).toMatchObject({ state: 'IN_BATCH', dueOn: addDays(leftOn, 6) })
+    await deskA.markPaid({ batchId: batch.id, paidOn: new Date(), reference: 'Synthetic final wage payment' })
+    expect(await report()).toMatchObject({ items: [], pendingSettlements: { total: 0 } })
+  })
+
+  it('tracks an approved exit before Payroll makes its settlement', async () => {
+    const exitDate = addDays(periods.get('2111-08')!.from, 3)
+    const employee = await createEmployee({ companyId: a, plantId: plantA })
+    const exit = await prisma.separationCase.create({
+      data: { employeeId: employee.id, companyId: a, kind: 'RESIGNATION', state: 'APPROVED', reason: 'Private synthetic reason',
+        filedOn: addDays(exitDate, -30), requestedLwd: exitDate, approvedLwd: exitDate, ...by },
+    })
+    const report = () => desk(a).owed({ ...owed, companyId: a, search: employee.employeeCode })
+    expect((await report()).pendingSettlements.items).toEqual([expect.objectContaining({ leavingDate: exitDate, dueOn: expect.any(Date), status: 'CLEARANCE_PENDING' })])
+    expect(JSON.stringify(await report())).not.toContain('Private synthetic reason')
+    await prisma.separationCase.update({ where: { id: exit.id }, data: { state: 'EXITED', finalisedAt: new Date(), finalisedById: SYSTEM_ACTOR } })
+    expect((await report()).pendingSettlements.items[0]!.status).toBe('NOT_PREPARED')
+  })
+
 })

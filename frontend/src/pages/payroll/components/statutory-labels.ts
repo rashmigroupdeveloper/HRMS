@@ -21,7 +21,7 @@ export const SETTING_LABELS = {
   bigChangePercent: ['Big change from last month', 'Net pay more than this % above or below last month is a warning'],
   epsAgeSoonMonths: ['EPS age limit soon', 'Warn this many months before a member reaches the EPS age limit'],
   // stage 6 slice 2: the owed list's days overdue
-  paymentDueDays: ['Wages due', 'Wages are due this many days after the pay period ends - the owed list counts days overdue from then (to verify with counsel)'],
+  paymentDueDays: ['Wages due', 'Regular pay is due this many days after the pay period ends'],
   // stage 6 slice 3: the daily reminder of the statutory deposits
   depositReminderDays: ['Deposit reminders', 'The people who record statutory deposits get a daily e-mail from this many days before a due date until its challan is paid'],
   // stage 7: how far back "Work out pay" looks for arrears

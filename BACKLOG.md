@@ -896,7 +896,7 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
   rates are data entered from the notifications (nothing seeded - tests use made-up rows); PF on the components marked
   "PF wages", capped at the ceiling with a per-person "PF on full wages", for those whose statutory details say "PF
   applicable"; ESIC decided by the salary at the start of each ESIC period; TDS worked out now (new regime, no
-  declarations - since 2026-12-04 by the regime of the tax year and the declaration: the tax year, below) or typed; all deductions above half of the wages hold the person; consultants: no ESIC / professional
+  declarations - since 2026-12-04 by the regime of the tax year and the declaration: the tax year, below) or typed; regular payroll holds deductions above half of statutory wages; consultants: no ESIC / professional
   tax / LWF and their TDS typed; apprentices: no ESIC; hold reasons stored on the person; a person held by the
   deductions still shows what they earned (asked the same day). Rules in
   `payroll/deductions/deductions.service.ts`.
@@ -973,9 +973,8 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     classified outputs refused, drafts can recalculate, finalised rows never backfilled from today's masters. Stored
     payslips/existing payments stay readable. A separately reviewed historical reconciliation is still needed for old
     finalised lines, including their use in later TDS / previous-net comparisons; no historical writer is approved.
-    Only these three fields are frozen: taxable/PF-wage flags, component labels and employer registrations remain live
-    and need their own purpose/design before more historical snapshots are proposed. (Statutory deposits - slice 3,
-    built the same day - group by the saved role and State; a month with unverified lines stays out of them.)
+    Taxable and HRA classifications were added 2026-12-09. PF-wage flags, labels and registrations need their own
+    historical requirements. Statutory deposits group by the saved role and State, and reject unverified kinds.
   - [ ] Waiting for finance's real sample files (never a layout from memory): the bank's salary upload and result file,
     the SAP upload layout and the account per component, which SAP field uses cost centre vs OUMIS (2026-12-02: `oumisPostId`
     and cross-company `costCenterId` are now stored per employee and exported on the payroll register); the PF ECR and ESIC
@@ -992,6 +991,8 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
   returned with the bank's reason, take out / give up while open); a payments line on the run page. **Decided by the user
   2026-11-28:** the flow above; a plain Excel payment list with full account numbers until the bank's format comes;
   paying is its own access area (finance, HR or both); the tables as approved.
+  Sending, removal and cancellation of an open batch share a transaction lock (2026-12-09). Final-wage deadlines are
+  visible during clearance and approval and follow the employee's working calendar from their exit date (2026-12-09).
   **Still open:**
   - [ ] The bank's own upload file and loading its result file (each payment marked paid / returned from it) - when
     finance gives the formats; the payment list then carries the account holder's name from the account (it uses the
@@ -1004,8 +1005,8 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     employees - flags on the batch (the last needs a hash column - propose).
   - [ ] Payslips are released apart from payment (the plan had "released after payment") - HR decides when; a check
     could warn when payslips are released before the money is sent.
-  - [ ] `paymentDueDays` (default 7 days after the pay period ends) is the researched reading of the Code on Wages -
-    counsel to confirm for the 26th-25th cycle.
+  - [ ] Counsel to confirm the regular monthly deadline for the 26th-25th cycle. The regular setting
+    `paymentDueDays` defaults to 7 days after the pay period ends.
   - [ ] Chosen while building, for the user to confirm: a batch-wide step (sent, paid, given up) covers the actor's own
     payment too (only individual steps on one's own payment are refused); a payment taken out of an open batch is kept
     as REMOVED with who and when (`removedAt / ById`, beyond the approved preview); a hold's "held at / by" are its
@@ -1109,9 +1110,9 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     notice days per category; a gratuity fund or insurer (finance).
   - [ ] Tax on the leaving items: gratuity and leave encashment are exempt only up to the law's limits (the lifetime limit
     for encashment) - today the component's taxable tick decides; above a limit, type the TDS (the CA).
-  - [ ] The notice recovery is deducted from the settlement outside the half-of-wages hold (both the user's decisions,
-    2026-11-29 / 2026-11-30) - the research notes say the courts disagree on deducting it from wages; the CA to confirm. What it cannot cover is shown as owed, not yet a
-    recovery plan (comes with loans and advances).
+  - [ ] Confirm when the employer is permitted to deduct notice recovery from wages (CA). Since 2026-12-09, any notice
+    recovery entered on a settlement uses only the statutory deduction allowance left after other deductions and loan
+    recovery. The unpaid amount is shown as owed. Collection of this balance remains open.
   - [ ] Automatically value exit encashment under agreed finance/exit rules. Current-policy approved leave encashments now debit the leave ledger and feed payroll once (2026-12-01); amounts manually typed as settlement inputs still do not imply a leave deduction. Do not enter an approved encashment source again manually.
   - [ ] The settlement statement PDF (catalogue L24 - with the letters module), the experience and relieving letters.
   - [ ] Waiving the notice recovery by a named approver with the reason (L5); per-department clearance (the exit module).
@@ -1120,8 +1121,8 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     statutory bonus in proportion (L11) - each when its part is built.
   - [ ] A settlement in the month after the leaving month (no day in its pay period) has no professional tax or LWF
     (confirmed by the user 2026-11-30; the CA to confirm the law). Professional tax is worked out on the month's
-    whole gross, so gratuity and encashment typed in it count towards the slab - and towards the half-of-wages limit - the
-    CA to confirm which earnings count (the same holds for such an input in a regular run).
+    whole gross, so gratuity and encashment typed in it count towards the slab. The CA should confirm the earnings
+    included in the applicable professional tax slab. The deduction cap uses the separate statutory wage classification.
   - [ ] Deposits with a settlement in a month: the month's due is added up over all its approved runs (the regular run and
     its settlements), so a settlement approved before the regular run shows a part of the month until the regular run is
     approved; "payslips released" holds once every run of the month has them.
@@ -1387,7 +1388,7 @@ payroll"; recording a pay-out outside payroll, an early payment and a paused mon
 the whole company, in the change history, never on one's own loan) - **a write-off goes through the approval service**
 (kind LOAN_WRITE_OFF with its own chain, built 2026-12-03); interest is charged only in the months an instalment is
 taken (none between the pay-out and the first recovery month, in a paused month, or on what a settlement takes); a
-settlement takes the loan balances first (within half of what it pays other than gratuity), the notice recovery after.
+settlement applies its remaining statutory deduction allowance to loan recovery first, then to notice recovery.
 
 **Still open:**
 - The starting chains for "Loan or advance" and "Loan write-off" (the user, 2026-12-03, migration
@@ -1438,8 +1439,11 @@ may still correct the regime and declaration of the tax year just ended (employe
   not senior for the year ending the day before (the department's circulars may count them - the CA).
 - [ ] The months inside an employee's opening tax figures are taken as typed: no house-rent exemption and no pay-run PF
   or professional tax is counted for them (the figure HR types is taken as already net of what was allowed).
-- [ ] A past month's house rent allowance and "rent salary" follow today's component markers (as "taxable" does - the
-  run lines save only kind, statutory role and State), and arrears of the allowance count in the month they are paid.
+- **Updated 2026-12-09:** approved earnings use their saved taxable and HRA classifications. Arrears carry those
+  classifications into the month that pays them. Older runs without the snapshots retain their recorded TDS and
+  have unknown taxable pay. Historical reconstruction awaits verified source evidence and an agreed reconciliation
+  process. Automatic TDS can use verified opening figures covering the missing months; Finance can also enter a
+  reviewed manual TDS amount.
 - [ ] A month's own PF / professional tax of the arrears paid with it reach the head only from the next month (as that
   month's saved lines); months still to come are projected at this month's PF and professional tax.
 - [ ] An employee may declare in either regime (heads marked for both count in the new one); the old regime counts as
@@ -1470,8 +1474,14 @@ may still correct the regime and declaration of the tax year just ended (employe
   challan is recorded only once paid, the same challan never twice. Chosen while building - to confirm:
   - [ ] Whose tax is "fees": the people the run had as CONSULTANT in their last stretch of the pay period (the run's own
     copy); a settlement without days in its period has no stretch and counts as salary.
-  - [ ] A challan belongs to the pay month the salary is for, due on a day of the month after it - as the other schemes
-    (the CA: by law TDS follows the day of payment; the 26th-25th cycle paid early next month may shift a month).
+  - **Updated 2026-12-09:** salary TDS uses the completed salary payment date for the reporting month, due date,
+    challan allocation, reminders and employee deposit status. Return and retry follow the current completed payment.
+  - [ ] **Cutover reconciliation:** compare any existing salary challans entered under payroll months with payment
+    evidence and Finance's filings. Existing allocations remain visible and are never moved automatically. Record salary
+    paid outside HRMS through Salary payments with its actual date. Nil-net salary has no payment event in the current
+    payment workflow and needs separate CA reconciliation if there is TDS to account for.
+  - [ ] Capture consultant fees' book-credit date for reporting on the earlier of credit or payment. The fees workpaper
+    and deposit tracker currently use the payroll month. Finance verifies the filing dates against the books.
   - [ ] The bank code is 3-12 letters / digits and the serial number free text - their exact forms are the CA's to give
     (the old HRMS used 7 and 5 digits); the payment reference kept is "<bank code>-<serial number>".
   - [ ] One challan deposits one pay month of one line; a challan covering several months is entered once per month
@@ -1480,13 +1490,13 @@ may still correct the regime and declaration of the tax year just ended (employe
   `payroll.taxDeclarations.yearSheet`; no new tables). Decided by the user: both sheets carry the full PAN, with Salary
   View over the whole company (the quarter with Statutory deposits, the year with Payroll); employees get no yearly
   document from the system yet; plain Excel sheets, never the official file. Chosen while building - to confirm:
-  - [ ] A quarter is its three PAY months (the month the salary is for), as the deposits are - the CA to confirm for
-    the 26th-25th cycle paid in the following month (the same question as the challan's month, part 3).
+  - **Updated 2026-12-09:** salary quarters and the annual Salary payments sheet use actual payment dates, including the
+    April boundary. The annual calculation workpapers still follow the payroll month and are labelled accordingly.
   - [ ] Everyone paid in the quarter is listed on their line, also with no tax deducted (HR filters as the return asks).
-  - [ ] "Taxable pay" is by today's component markers (as the pay run's own tax rule reads an earlier month) - the
-    lines save kind, statutory role and State, not the taxable marker.
+  - **Updated 2026-12-09:** the quarterly and annual taxable-pay fields use the run's saved tax classification. The
+    fields stay blank where nonzero legacy earnings have no snapshot. Recorded withholding and deposits remain available.
   - [ ] The yearly sheet's tax is worked out on the approved months alone, with nothing projected: before the year's
-    last run it is not the year's tax (the sheet says so). The figure each run deducted ON is not saved per month.
+    last run it is not the year's tax (the sheet says so). The full per-run tax worksheet is not stored; an automatic TDS line saves its projected taxable income as its base when a deduction is posted.
   - [ ] Someone who was a consultant in every month has no tax worked out; someone who was one in some months is
     worked out with every month as salary and flagged "check by hand" (as the pay run itself counts them).
   - The yearly sheet's Quarters (deducted against deposited) show only with Statutory deposits over the whole company
@@ -1519,9 +1529,8 @@ may still correct the regime and declaration of the tax year just ended (employe
   `selfServiceProcedure` (the service tests call the service directly); the migration's move of "Old" regimes to tax
   year 2026-27 ran on a database with none.
 - [ ] The change history shows declaration values (claims, rent, landlord, regime) only with Payroll View over the
-  employee's whole company (built 2026-12-04). The values of the other payroll tables - opening tax figures, loans and
-  their ledger, monthly inputs - are still shown to anyone with Change history View covering the employee: decide whether
-  they need Payroll / Salary View too.
+  employee's whole company (built 2026-12-04). Since 2026-12-09, opening tax balances, monthly inputs, loans,
+  loan approval summaries and payment records follow their owning permissions in Change history and its Excel export.
 
 #### Reimbursements and payment batches — DEFERRED
 

@@ -43,7 +43,7 @@ export function MyDepositsView() {
                   <li key={s.scheme} className="max-w-full">
                     <Pill tone={s.deposited ? 'positive' : s.leftOut ? 'warning' : 'neutral'} className="max-w-full truncate py-0.5">
                       {SCHEME[s.scheme]} {formatMoney(s.amount, 'INR')} ·{' '}
-                      {s.deposited ? `deposited ${formatDate(s.depositedOn)}` : s.leftOut ? `pending - ${GAP_REASON[s.leftOut].toLowerCase()}` : `pending${s.dueOn ? `, due ${formatDate(s.dueOn)}` : ''}`}
+                      {s.scheme === 'INCOME_TAX' && !s.periodMonth ? 'awaiting salary payment' : s.deposited ? `deposited ${formatDate(s.depositedOn)}` : s.leftOut ? `pending - ${GAP_REASON[s.leftOut].toLowerCase()}` : `pending${s.dueOn ? `, due ${formatDate(s.dueOn)}` : ''}`}
                     </Pill>
                   </li>
                 ))}

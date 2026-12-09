@@ -402,6 +402,12 @@ model CostCenter {
 
 // A line of the salary breakup: Basic, HRA, Employer PF... (Annexure-I of the offer letter). One group-wide list,
 // so every offer uses the same names; payroll reuses it later (decided 2026-11-12).
+enum WageClassification {
+  WAGE
+  ADD_BACK
+  EXCLUDED
+}
+
 model SalaryComponent {
   overtimeBasis OvertimePolicy[] @relation("OvertimeBasis")
   overtimeEarning OvertimePolicy[] @relation("OvertimeEarning")
@@ -450,6 +456,9 @@ model SalaryComponent {
   // 2026-12-04): the allowance whose exempt part is worked out, or a part of the "salary" the rule measures the rent
   // against (Basic, DA). Earnings only; empty = neither.
   taxRole      TaxRole?            @map("tax_role")
+  // Code on Wages, payment of wages: count directly, count towards the add-back, or exclude from remuneration.
+  // Unset earnings require classification before taking deductions. Gratuity and loan payouts are always excluded.
+  wageClassification WageClassification? @map("wage_classification")
   isActive     Boolean             @default(true) @map("is_active")
   createdAt    DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   createdById  Int                 @map("created_by_id")

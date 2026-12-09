@@ -14,7 +14,7 @@ import { taxYearLabel, taxYearOf } from './tax-labels'
 type Line = 'INCOME_TAX' | 'INCOME_TAX_FEES'
 
 // The quarterly TDS sheet (payroll stage 7, the tax year part 4 - approved by the user 2026-12-08): one company's income
-// tax of a quarter of a tax year, for the salary line or the consultants' - each person of each pay month with the PAN,
+// tax of a quarter of a tax year, for the salary line or the consultants' - each person in the reporting quarter with their PAN,
 // the challans recorded, each month's deducted against deposited - as Excel; a plain sheet for preparing the quarterly
 // statement, not the official file. Each person's pay needs Salary View over the whole company as well (the server
 // checks it too); nothing is typed here that could be lost, so closing never asks.
@@ -60,7 +60,7 @@ export function TaxQuarterDialog({ companies, companyId: asked, close }: { compa
               </NativeSelect>
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="tq-quarter">Quarter (pay months)</Label>
+              <Label htmlFor="tq-quarter">Quarter</Label>
               <NativeSelect id="tq-quarter" className="w-full [&_select]:h-9" value={quarter} onChange={(e) => { setQuarter(e.target.value); setError(null) }}>
                 {QUARTERS.map((q, i) => <NativeSelectOption key={q} value={String(i + 1)}>{q}</NativeSelectOption>)}
               </NativeSelect>
@@ -72,6 +72,9 @@ export function TaxQuarterDialog({ companies, companyId: asked, close }: { compa
               <NativeSelectOption value="INCOME_TAX">{SCHEME.INCOME_TAX}</NativeSelectOption>
               <NativeSelectOption value="INCOME_TAX_FEES">{SCHEME.INCOME_TAX_FEES}</NativeSelectOption>
             </NativeSelect>
+            <p className="text-xs text-muted-foreground">
+              {line === 'INCOME_TAX' ? 'The quarter follows the recorded salary payment date.' : 'This sheet follows payroll months. Check credit and payment dates in the books before filing.'}
+            </p>
           </div>
         </fieldset>
         {!seesPay && <p className="text-xs text-warning-ink">Each person’s pay and tax also need Salary View over this whole company.</p>}

@@ -92,8 +92,8 @@ describe('Payroll stage 7: arrears', () => {
     b = cb.id
     await companiesService.updateCompany({ id: a, isIndiaPayroll: true, pfEstablishmentCode: 'WBCAL0012345', esicEmployerCode: '12345678901234567' }, 0)
     plantA = (await createPlant(a)).id
-    basic = (await salaryComponentsService.createSalaryComponent({ name: `Basic ${tag}`, kind: 'EARNING', displayOrder: 10, pfWage: true }, SYSTEM_ACTOR)).id
-    special = (await salaryComponentsService.createSalaryComponent({ name: `Special ${tag}`, kind: 'EARNING', displayOrder: 11 }, SYSTEM_ACTOR)).id
+    basic = (await salaryComponentsService.createSalaryComponent({ name: `Basic ${tag}`, kind: 'EARNING', wageClassification: 'WAGE', displayOrder: 10, pfWage: true }, SYSTEM_ACTOR)).id
+    special = (await salaryComponentsService.createSalaryComponent({ name: `Special ${tag}`, kind: 'EARNING', wageClassification: 'WAGE', displayOrder: 11 }, SYSTEM_ACTOR)).id
     const location = await workLocationIn('ZN')
     const make = async (monthly: number, pf: boolean) => {
       const e = await createEmployee({ companyId: a, plantId: plantA })

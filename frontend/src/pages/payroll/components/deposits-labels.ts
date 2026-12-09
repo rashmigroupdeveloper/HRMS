@@ -5,7 +5,7 @@ import type { Tone } from '@/components/Pill'
 // DEPOSIT_STATES, DepositGapReason) - change both together.
 export const DEPOSITS_TITLE = 'Statutory deposits'
 export const DEPOSITS_NOTE =
-  'What each approved pay run must deposit to PF, ESIC, professional tax, LWF and income tax (TDS: the employees’ salary challan and the consultants’ apart) - worked out from the run - and the returns and challans recorded against it.'
+  'Track returns and challans for PF, ESIC, professional tax, LWF and TDS. Salary TDS follows the recorded payment date.'
 
 export const SCHEME = { PF: 'PF', ESIC: 'ESIC', PROFESSIONAL_TAX: 'Professional tax', LWF: 'LWF', INCOME_TAX: 'Income tax (salary)', INCOME_TAX_FEES: 'Income tax (consultants)' } as const
 // income tax (stage 7, the tax year part 3): a challan exists once paid - bank code, serial number, deposit day
@@ -22,12 +22,12 @@ export const REFERENCE_HINT: Record<Scheme, string> = {
   INCOME_TAX_FEES: 'The challan serial number',
 }
 export const TAX_CHARGES_NOTE = 'Interest or a late fee paid on the same challan - the company’s own cost, never the employee’s.'
-// the quarterly TDS sheet (stage 7, the tax year part 4): the quarters of a tax year, by pay month
+// the quarterly TDS sheet (stage 7, the tax year part 4): the quarters of a tax year
 export const QUARTERS = ['Q1 · Apr - Jun', 'Q2 · Jul - Sep', 'Q3 · Oct - Dec', 'Q4 · Jan - Mar'] as const
 export const TAX_QUARTER_BUTTON = 'TDS quarter sheet'
 export const TAX_QUARTER_TITLE = 'Quarterly TDS sheet'
 export const TAX_QUARTER_NOTE =
-  'Each person of the quarter’s approved pay runs with their PAN, pay and tax deducted, the challans recorded and each month’s deducted against deposited - as Excel. A plain sheet for preparing the quarterly statement, not the official file.'
+  'Download an Excel workpaper with employees’ PAN, tax deducted and recorded challans.'
 
 export type DepositStateKey = 'NOT_DEPOSITED' | 'FILED_NOT_PAID' | 'SHORT' | 'MORE_THAN_DUE' | 'PEOPLE_LEFT_OUT' | 'DEPOSITED'
 export const DEPOSIT_STATE: Record<DepositStateKey, readonly [string, Tone]> = {

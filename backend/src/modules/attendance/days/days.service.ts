@@ -391,7 +391,7 @@ type SharedPlanData = Awaited<ReturnType<typeof loadSharedPlanData>>
 
 // `roster: false` - what the days are by default, without the roster (a roster day the same as the default is not kept -
 // 2026-11-22)
-export async function loadPlans(people: Person[], from: Date, to: Date, { roster: withRoster = true, shared, db }: { roster?: boolean; shared?: SharedPlanData; db?: DbClient } = {}) {
+export async function loadPlans(people: Pick<Person, 'id'>[], from: Date, to: Date, { roster: withRoster = true, shared, db }: { roster?: boolean; shared?: SharedPlanData; db?: DbClient } = {}) {
   const ids = people.map((p) => p.id)
   const [baseData, assignments, roster, holidayLists] = await Promise.all([
     shared ? Promise.resolve(shared) : loadSharedPlanData(from, to, db),

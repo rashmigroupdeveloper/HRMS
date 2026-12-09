@@ -40,7 +40,7 @@ export const SETTLEMENT_ROLE = {
   GRATUITY: ['Gratuity', 'Typed by HR from the service and the last wages - never reduced by a recovery'],
   LEAVE_ENCASHMENT: ['Leave encashment', 'Typed by HR from the balance of the leave that can be encashed'],
   NOTICE_PAY: ['Notice pay', 'For notice the company did not ask the leaver to work'],
-  NOTICE_RECOVERY: ['Notice recovery', 'For notice not served - taken from what the settlement pays other than gratuity; the rest is owed'],
+  NOTICE_RECOVERY: ['Notice recovery', 'Uses the statutory deduction allowance left after other deductions. Any unpaid balance is shown as owed.'],
 } as const
 export const SETTLEMENT_ROLE_MISSING = 'No salary component carries this item yet - set one up on Organization › Salary components (entered monthly, with this settlement item).'
 export const CLEARANCE_TITLE = 'Notice and clearance'
@@ -117,7 +117,7 @@ export const HOLD_REASON = {
   NO_WORK_LOCATION: 'No work location',
   NO_RATE: 'A rate or slab not in force',
   NO_COMPONENT: 'A statutory component not set',
-  OVER_HALF: 'Deductions over half of the wages',
+  OVER_HALF: 'Deductions over half of statutory wages',
   TAX_TO_TYPE: 'Income tax to type',
 } as const
 export const AGAIN_NOTE = 'Their inputs changed after the pay was worked out. Work out pay again.'

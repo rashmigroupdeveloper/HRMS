@@ -1,12 +1,15 @@
+import { createRouterClient } from '@orpc/server'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { encrypt } from '#core/crypto/encryption'
 import { prisma, SYSTEM_ACTOR } from '#core/db/prisma'
+import type { Context, CurrentUser } from '#core/rpc/procedures'
 import { readFirstSheet } from '#core/excel/workbook'
 import { attendanceService } from '#modules/attendance'
 import { employeesService } from '#modules/employees'
 import { companiesService, salaryComponentsService } from '#modules/organization'
 import { payrollService } from '#modules/payroll'
 import * as calculationService from '../src/modules/payroll/calculation/calculation.service.js'
+import { paymentsRouter } from '../src/modules/payroll/payments/payments.router.js'
 import * as paymentsService from '../src/modules/payroll/payments/payments.service.js'
 import { daysIn } from '../src/modules/payroll/people/people.service.js'
 import { createCompany, createEmployee, createPlant } from './helpers/organization.js'
@@ -212,6 +215,72 @@ describe('Payroll stage 6: salary payments', () => {
       expect((await prisma.payrollRunLine.findUniqueOrThrow({ where: { id: line.id } })).kind).toBeNull()
     } finally {
       await prisma.payrollRunLine.update({ where: { id: line.id }, data: { kind: line.kind, statutoryRole: line.statutoryRole, stateCode: line.stateCode } })
+    }
+  })
+
+  it.each(['send', 'remove', 'cancel'] as const)('serializes open-batch updates when %s acquires the lock first', async (first) => {
+    const rpc = (viewer: CurrentUser) => createRouterClient(paymentsRouter, {
+      context: (): Context => ({ headers: {}, clientIp: null, getCurrentUser: async () => viewer, getCurrentCandidate: async () => null }),
+    })
+    const desk = rpc(pay(a))
+    const colleague = rpc(pay(a, 'WRITE', e1, e1Code))
+    const batch = await desk.createBatch({ companyId: a, method: 'CASH', personIds: [p2] })
+    const paymentId = (await desk.batch(batch)).payments[0]!.id
+    await expect(rpc(pay(b)).sendBatch(batch)).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    await expect(rpc(pay(a, 'READ')).removePayment({ paymentId })).rejects.toMatchObject({ code: 'FORBIDDEN' })
+
+    // Queue both real RPC transactions behind a held row, in a known order. Waiting for PostgreSQL
+    // to report each blocked query ensures the operations actually overlap.
+    const pending = await prisma.$transaction(async (tx) => {
+      const [blocker] = await tx.$queryRaw<{ pid: number }[]>`
+        SELECT pg_backend_pid() AS pid FROM payroll_payment_batches WHERE id = ${batch.id} FOR UPDATE
+      `
+      const waitForQueued = (expected: number) => vi.waitFor(async () => {
+        // The second request may wait behind the first waiter as well as behind the original holder.
+        const [queue] = await prisma.$queryRaw<{ count: number }[]>`
+          WITH RECURSIVE blocked(pid) AS (
+            SELECT ${blocker!.pid}::int
+            UNION
+            SELECT activity.pid
+            FROM pg_stat_activity activity JOIN blocked ON blocked.pid = ANY(pg_blocking_pids(activity.pid))
+            WHERE activity.datname = current_database() AND activity.wait_event_type = 'Lock'
+          )
+          SELECT (count(*) - 1)::int AS count FROM blocked
+        `
+        expect(queue?.count).toBe(expected)
+      }, { timeout: 5000 })
+      const actions = {
+        send: () => desk.sendBatch(batch),
+        remove: () => colleague.removePayment({ paymentId }),
+        cancel: () => colleague.cancelBatch(batch),
+      }
+      const winning = Promise.allSettled([actions[first]()])
+      await waitForQueued(1)
+      const losing = Promise.allSettled([actions[first === 'send' ? 'remove' : 'send']()])
+      await waitForQueued(2)
+      return { winning, losing }
+    }, { timeout: 15000 })
+    const [winner] = await pending.winning
+    const [loser] = await pending.losing
+    const saved = await desk.batch(batch)
+    const owed = { companyId: a, runId: runA, page: 1, pageSize: 50 }
+    const owedRow = async () => (await desk.owed(owed)).items.find((item) => item.personId === p2)
+
+    if (first === 'send') {
+      expect(winner).toEqual({ status: 'fulfilled', value: { sent: true } })
+      expect(loser).toMatchObject({ status: 'rejected', reason: { code: 'CONFLICT' } })
+      expect(saved).toMatchObject({ status: 'SENT', totals: { inBatchCount: 1 }, payments: [{ id: paymentId, status: 'IN_BATCH', removedAt: null }] })
+      expect(await owedRow()).toMatchObject({ state: 'IN_BATCH', batchId: batch.id })
+      await expect(desk.createBatch({ companyId: a, method: 'CASH', personIds: [p2] })).rejects.toMatchObject({ code: 'CONFLICT' })
+      await desk.markReturned({ paymentId, reason: 'Synthetic bank return' })
+      expect(await owedRow()).toMatchObject({ state: 'RETURNED', batchId: null })
+    } else {
+      expect(winner).toEqual({ status: 'fulfilled', value: first === 'remove' ? { removed: true } : { cancelled: true } })
+      expect(loser).toMatchObject({ status: 'rejected', reason: { code: first === 'remove' ? 'BAD_REQUEST' : 'CONFLICT' } })
+      expect(saved).toMatchObject({ status: first === 'remove' ? 'OPEN' : 'CLOSED', sentAt: null, totals: { inBatchCount: 0 }, payments: [{ id: paymentId, status: 'REMOVED' }] })
+      expect(await owedRow()).toMatchObject({ batchId: null })
+      const replacement = await desk.createBatch({ companyId: a, method: 'CASH', personIds: [p2] })
+      await desk.cancelBatch(replacement)
     }
   })
 

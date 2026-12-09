@@ -58,8 +58,8 @@ describe('The cut-over: the register comparison', () => {
     await madeUpSettings(2118, 'ZV')
     const roles = await roleComponents()
     pf = roles.get('PF_EMPLOYEE')!
-    basic = (await salaryComponentsService.createSalaryComponent({ name: `Basic ${tag}`, kind: 'EARNING', displayOrder: 10, pfWage: true }, SYSTEM_ACTOR)).id
-    hra = (await salaryComponentsService.createSalaryComponent({ name: `HRA ${tag}`, kind: 'EARNING', displayOrder: 20 }, SYSTEM_ACTOR)).id
+    basic = (await salaryComponentsService.createSalaryComponent({ name: `Basic ${tag}`, kind: 'EARNING', wageClassification: 'WAGE', displayOrder: 10, pfWage: true }, SYSTEM_ACTOR)).id
+    hra = (await salaryComponentsService.createSalaryComponent({ name: `HRA ${tag}`, kind: 'EARNING', wageClassification: 'WAGE', displayOrder: 20 }, SYSTEM_ACTOR)).id
     const setup = await payrollService.getSetup(payroll(a), { payMonth: day(2118, 6) })
     const location = await workLocationIn('ZV')
     const make = async (absentDays = 0) => {

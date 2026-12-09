@@ -67,8 +67,8 @@ describe('Payroll stage 4: deductions and net pay', () => {
     a = companies[0].id; b = companies[1].id
     for (const id of [a, b]) await companiesService.updateCompany({ id, isIndiaPayroll: true, pfEstablishmentCode: 'WBCAL0012345', esicEmployerCode: '12345678901234567' }, 0)
     const [plantA, plantB] = [(await createPlant(a)).id, (await createPlant(b)).id]
-    basic = (await salaryComponentsService.createSalaryComponent({ name: `Basic ${tag}`, kind: 'EARNING', displayOrder: 10, pfWage: true }, SYSTEM_ACTOR)).id
-    hra = (await salaryComponentsService.createSalaryComponent({ name: `HRA ${tag}`, kind: 'EARNING', displayOrder: 20 }, SYSTEM_ACTOR)).id
+    basic = (await salaryComponentsService.createSalaryComponent({ name: `Basic ${tag}`, kind: 'EARNING', displayOrder: 10, pfWage: true, wageClassification: 'WAGE' }, SYSTEM_ACTOR)).id
+    hra = (await salaryComponentsService.createSalaryComponent({ name: `HRA ${tag}`, kind: 'EARNING', displayOrder: 20, wageClassification: 'WAGE' }, SYSTEM_ACTOR)).id
     canteen = (await salaryComponentsService.createSalaryComponent({ name: `Canteen ${tag}`, kind: 'DEDUCTION', displayOrder: 230, enteredMonthly: true }, SYSTEM_ACTOR)).id
 
     const make = async (companyId: number, plantId: number) => {
@@ -103,7 +103,7 @@ describe('Payroll stage 4: deductions and net pay', () => {
     await prisma.taxRegimeChoice.create({ data: { employeeId: oldRegime, taxYearFrom: new Date(Date.UTC(2097, 3, 1)), regime: 'OLD', ...by } })
 
     runA = (await payrollService.createRun(payroll(a), { companyId: a, payMonth, expectedAttendanceFrom: from, expectedAttendanceTo: setup.attendanceTo })).id
-    await inputsService.createInput(payroll(a), { runId: runA, personId: (await prisma.payrollRunEmployee.findFirstOrThrow({ where: { payrollRunId: runA, employeeId: heavy }, select: { id: true } })).id, salaryComponentId: canteen, amount: 15000, note: 'Made-up recovery' })
+    await inputsService.createInput(payroll(a), { runId: runA, personId: (await prisma.payrollRunEmployee.findFirstOrThrow({ where: { payrollRunId: runA, employeeId: heavy }, select: { id: true } })).id, salaryComponentId: canteen, amount: 9850, note: 'Made-up recovery' })
     const members = await prisma.payrollRunEmployee.findMany({ where: { payrollRunId: runA }, select: { id: true, employeeId: true } })
     personOf = new Map(members.map((m) => [m.employeeId, m.id]))
   })
@@ -186,6 +186,32 @@ describe('Payroll stage 4: deductions and net pay', () => {
     expect(await payrollService.getRun(viewer, { id: runA })).toMatchObject({ netPay: null, deductions: null, peopleHeld: 4 })
   })
 
+  it('holds an unclassified earning, then applies the 50% statutory-wage boundary on recompute', async () => {
+    locked()
+    const heavyId = personOf.get(heavy)!
+    const viewer = payroll(a)
+    const heavyPay = async () => (await person(heavy)).pay!
+    const recovery = (await inputsService.listInputs(salaryViewer(), { runId: runA, personId: heavyId, salaryComponentId: canteen, page: 1, pageSize: 10 })).items[0]!
+    try {
+      await salaryComponentsService.updateSalaryComponent({ id: hra, wageClassification: null }, SYSTEM_ACTOR)
+      await workOut()
+      expect(await heavyPay()).toMatchObject({ heldFor: ['NO_RATE'], heldNote: expect.stringContaining('statutory wage classification') })
+      // A synthetic excluded allowance keeps gross at ₹20,000 but leaves only ₹15,000 in statutory wages.
+      await salaryComponentsService.updateSalaryComponent({ id: hra, wageClassification: 'EXCLUDED' }, SYSTEM_ACTOR)
+      await workOut()
+      expect(await heavyPay()).toMatchObject({ heldFor: ['OVER_HALF'], earnedGross: 20000 })
+      await inputsService.updateInput(viewer, { runId: runA, id: recovery.id, amount: 7090, note: 'At the statutory limit' })
+      await workOut()
+      expect(await heavyPay()).toMatchObject({ status: 'WORKED_OUT', deductions: 7500, netPay: 12500 })
+      await inputsService.updateInput(viewer, { runId: runA, id: recovery.id, amount: 7090.01, note: 'One paisa above the statutory limit' })
+      await workOut()
+      expect(await heavyPay()).toMatchObject({ heldFor: ['OVER_HALF'] })
+    } finally {
+      await inputsService.updateInput(viewer, { runId: runA, id: recovery.id, amount: 9850, note: 'Made-up recovery' })
+      await salaryComponentsService.updateSalaryComponent({ id: hra, wageClassification: 'WAGE' }, SYSTEM_ACTOR)
+    }
+  })
+
   it('a typed TDS replaces the worked-out one; a changed input clears the hold until worked out again', async () => {
     const oldPerson = personOf.get(oldRegime)!
     await inputsService.createInput(payroll(a), { runId: runA, personId: oldPerson, salaryComponentId: roles.get('INCOME_TAX')!, amount: 750, note: 'Made-up TDS, old regime' })
@@ -219,7 +245,7 @@ describe('Payroll stage 4: deductions and net pay', () => {
     expect(await prisma.payrollRunLine.findFirst({ where: { payrollRunEmployeeId: personOf.get(noPlace) } })).toMatchObject({ kind: 'EARNING', stateCode: null })
     const location = await prisma.employeeJobRecord.findFirstOrThrow({ where: { employeeId: pf }, select: { workLocationId: true } })
     try {
-      await salaryComponentsService.updateSalaryComponent({ id: basic, kind: 'EMPLOYER_CONTRIBUTION' }, SYSTEM_ACTOR)
+      await salaryComponentsService.updateSalaryComponent({ id: basic, kind: 'EMPLOYER_CONTRIBUTION', wageClassification: null }, SYSTEM_ACTOR)
       await salaryComponentsService.updateSalaryComponent({ id: roles.get('PF_EMPLOYEE')!, statutoryRole: null }, SYSTEM_ACTOR)
       await prisma.workLocation.update({ where: { id: location.workLocationId! }, data: { stateCode: 'ZX' } })
       expect((await person(pf)).pay).toMatchObject({ earnedGross: 20000, deductions: 1410, netPay: 18590 })
@@ -229,7 +255,7 @@ describe('Payroll stage 4: deductions and net pay', () => {
       expect(earlier.find((l) => l.amount === 1000)).toMatchObject({ kind: 'DEDUCTION', statutoryRole: 'PF_EMPLOYEE' })
       expect(earlier.find((l) => l.amount === 15000)).toMatchObject({ kind: 'EARNING' })
     } finally {
-      await salaryComponentsService.updateSalaryComponent({ id: basic, kind: 'EARNING' }, SYSTEM_ACTOR)
+      await salaryComponentsService.updateSalaryComponent({ id: basic, kind: 'EARNING', wageClassification: 'WAGE' }, SYSTEM_ACTOR)
       await salaryComponentsService.updateSalaryComponent({ id: roles.get('PF_EMPLOYEE')!, statutoryRole: 'PF_EMPLOYEE' }, SYSTEM_ACTOR)
       await prisma.workLocation.update({ where: { id: location.workLocationId! }, data: { stateCode: 'ZD' } })
     }

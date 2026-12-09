@@ -475,10 +475,14 @@ applicable"), ESIC (when the salary at the start of the ESIC period was within t
 (by the State of the work location), the month's TDS (by the regime each person chose for the tax year and what they
 declared - stage 7, below; HR types it for a consultant) and
 the typed deductions, and shows the net. Anyone whose pay cannot be worked out - no work location, a rate not in
-force, a statutory component not set, deductions over half of the wages - is held with the reason (what they earned
-still shows; deductions and net wait). Mark the components
+force, a statutory component not set, or deductions over half of statutory wages - is held with the reason and their
+earnings stay visible. Before processing deductions, assign **Statutory wages for deductions** to each earnings component
+in use. The cap uses the classified pay including arrears and the statutory add-back. Gratuity and loan payouts are
+excluded automatically. Mark the other component settings
 on Organization › Salary components (PF wages, ESI wages, taxable; the statutory amount a deduction carries) and the PF
-facts and tax regime on the employee's "PF, ESIC and payroll" details.
+facts and tax regime on the employee's "PF, ESIC and payroll" details. Run the wage-classification migration
+and complete the component setup before the first payroll using the new cap. Withdraw and recalculate runs still awaiting
+approval if they were submitted using the previous cap.
 
 **Payroll review navigation (2026-12-04):** the run summary labels its employee count “People to review”; this is separate from unacknowledged warnings. Drafts with open warnings show “Review N warnings” beside “Send for approval”. All run sections remain visible on phones, where warnings use compact cards with full explanations and the same selection/acknowledgement controls. The dashboard shortcut says “Open next run”.
 
@@ -507,8 +511,12 @@ not paid yet (to pay, no salary account, returned, held, in a batch) with the da
 **Make a batch** (bank transfer, cheques or cash). In the batch: download the plain **Payment list** (full account numbers -
 until finance gives the bank's own format), pay it at the bank, **Mark sent**, then **Mark paid** with the day and the bank's
 reference (each cheque with its number); a payment the bank sends back is **Returned** with its reason and paid again in a
-later batch. Pay can be held with a reason and released. "Wages due" on Run settings (default 7 days after the pay
-period) sets the days overdue. Nobody pays themselves.
+later batch. When two operators act on an open batch together, the first action to acquire the batch lock takes effect first.
+After sending, a payment remains in the batch until marked paid or returned. Pay can be held with a reason and released.
+Run settings sets the regular payment deadline (default 7 days after the pay period). **Pending final wages** shows
+the second working day after exit using the employee's attendance schedule and holidays. The deadline stays visible
+during clearance and payroll approval. If the last salary is already in a regular run, that payment uses the final-wage
+deadline too. Only approved pay can be batched. Nobody pays themselves.
 
 **Stage 6, statutory deposits (2026-11-28):** give the new **Statutory deposits** area (Roles & access) to whoever files PF,
 ESIC, professional tax and LWF; each person's amounts also need Salary View. First enter the due dates on **Payroll ›
@@ -541,7 +549,9 @@ the leaving items on Organization › Salary components: one component each for 
 leaver's leaving date on the employee, then **New settlement** on Payroll: it makes the leaver's own run in the pay month of
 the leaving date (that month's regular run leaves them out). On its **Settlement** tab type the gratuity, encashment and
 notice amounts (the facts are beside them), record the notice days short and the clearance, then **Work out pay** (no
-attendance lock needed - check the leaver's days) and **Send for approval** (the pay-run chain). A changed leaving date:
+attendance lock needed - check the leaver's days) and **Send for approval** (the pay-run chain). Other deductions and loan
+recovery use the statutory deduction allowance first. Notice recovery uses any room left, and its unpaid balance appears
+in the settlement. A changed leaving date:
 **Remove settlement** and make it again.
 
 **Stage 7, loans and advances (2026-12-02):** apply `payroll_stage7_loans`, `payroll_stage7_loan_write_off` and `loan_approval_chains` with `npm run db:migrate`. Set up first: on
@@ -577,21 +587,27 @@ opens a person on Payroll › Income tax and **Review**s each line - accepted, a
 reason) or not accepted - and can attach a paper proof or correct a line. Until the period's last day what was declared
 still counts; after it only what HR accepted counts in the monthly tax.
 
+**Payroll Change history (2026-12-09).** Payroll values in Change history and its Excel export require whole-company View in the owning area. Opening tax
+balances require Payroll and Salary, monthly inputs and loan records require Payroll, and payment batches, amounts and
+holds require Payroll payments. Loan approval summaries follow Payroll scope. When the owner company cannot be resolved,
+the applicable permissions must cover the whole group. Restricted values are masked and private details omitted.
+
 **Stage 7, the tax year, part 3 - TDS challans (2026-12-07):** apply `payroll_stage7_tds_challans` with
 `npm run db:migrate`. On Payroll › Statutory settings › **Due dates** add a row for "Income tax (salary)" and one for
 "Income tax (consultants)" - the day of the next month, and the pay month with its own day (March) - from the rule, with
-the CA's check. Each approved month then shows both lines on **Statutory deposits**: what the runs deducted, compared to
-the paisa with the challans recorded. Record a challan once it is paid at the bank - bank code, serial number, the day
+the CA's check. **Statutory deposits** compares the tax due with the challans recorded. Allocate salary challans to
+the calendar month of the completed salary payment recorded in Salary payments, including when it differs from the
+payroll month. The consultant line uses payroll months for tracking and needs credit/payment dates checked in the books. Record a challan once it is paid at the bank - bank code, serial number, the day
 and the amount (interest or a late fee as other charges); the same challan cannot be entered twice. Employees see their
 own income tax under Pay & career › Statutory deposits once the payslips are released.
 
 **Stage 7, the tax year, part 4 - the quarterly and yearly sheets (2026-12-08):** no migration. Enter each company's PAN
 and TAN on Organization › Companies and each person's PAN on their profile - the sheets print what is on record and
 leave the rest empty. **Statutory deposits › TDS quarter sheet**: choose the company, tax year, quarter and whose tax
-(salary or consultants) - an Excel file with each person of each pay month (PAN, pay, tax deducted), the challans
-recorded and each month's deducted against deposited. **Payroll › Income tax › Yearly sheet**: everyone the company's
-approved pay runs of the tax year paid - what this company paid and deducted, what was counted from elsewhere, the tax
-worked out again today, the claims, and (with Statutory deposits access too) the quarters' TDS against the challans.
+(salary or consultants). The salary workbook selects payments by actual date and includes the payroll month, PAN, tax
+deducted and challans. Unpaid and returned salary is excluded. **Payroll › Income tax › Yearly sheet** includes Salary
+payments by actual payment date, payroll-month calculation workpapers, claims and, with Statutory deposits access,
+quarterly challan reconciliation.
 Both need Salary View over the whole company, count approved runs only, and are plain sheets for preparing the returns
 - **not the official files or certificates**, which wait for the CA's sample layouts.
 
@@ -659,8 +675,12 @@ State do not reclassify those lines in totals, registers, new payslip renders or
 Existing lines are left unknown, without backfill. Their run opens with an unverified notice and no classified totals;
 recalculate a draft using **Work out pay**. Approved runs stay unchanged and need a separately agreed historical
 reconciliation before producing classified outputs or new payments. Old stored payslips and existing payment records
-remain available. Earlier-run tax inputs/previous-net comparisons also refuse unknown classifications. This migration
-covers only the three approved fields: component names, taxability/PF-wage flags and registrations are not snapshots.
+remain available. Earlier-run tax inputs and previous-net comparisons also refuse unknown kinds. The 2026-12-09
+`payroll_tax_classification_snapshots` migration adds taxable and HRA classifications to worked-out lines. Component edits
+apply to future calculations. Earlier approved taxable amounts use the saved markers, and legacy amounts without
+evidence stay blank while the saved TDS stays visible. Withdraw and recalculate any pending pre-migration submission
+before approval. For a later run using incomplete legacy tax history, record verified opening figures or use a reviewed
+manual TDS input.
 Statutory deposits (above, built the same day) add up these saved roles and States; a run with unverified lines stays out
 of them until it is reconciled.
 

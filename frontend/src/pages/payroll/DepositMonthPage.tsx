@@ -58,17 +58,17 @@ export function DepositMonthPage() {
           <header className="space-y-1">
             <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
               <h1 className="page-title">{m.company.code} · {MONTH_LABEL(payMonth)}</h1>
-              {m.seesAmounts && (
+              {m.seesAmounts && m.runs.length > 0 && (
                 <Button variant="secondary" className="min-h-9 gap-1.5 rounded-full" title="Each person’s PF, ESIC, professional tax and LWF - a plain sheet for preparing and checking the returns, not the upload file" onClick={() => void downloadFile(() => client.payroll.deposits.figures({ companyId, payMonth }), setFiguresError)}>
                   <Download className="size-4" aria-hidden />Figures
                 </Button>
               )}
             </div>
-            <p className="text-sm text-muted-foreground">{m.company.name} · approved pay run{m.runs.some((r) => !r.payslipsReleased) ? ' · payslips not released yet' : ''}</p>
+            <p className="text-sm text-muted-foreground">{m.company.name} · {line?.scheme === 'INCOME_TAX' ? 'Salary payment month' : 'Approved payroll month'}{m.runs.some((r) => !r.payslipsReleased) ? ' · payslips not released yet' : ''}</p>
             {figuresError && <p role="alert" className="text-xs text-negative-ink">{figuresError}</p>}
           </header>
           {m.lines.length === 0 ? (
-            <p className="text-sm text-muted-foreground">The approved run deducted nothing for PF, ESIC, professional tax, LWF or income tax.</p>
+            <p className="text-sm text-muted-foreground">There are no statutory amounts to deposit for this month.</p>
           ) : (
             <>
               <Tabs value={line ? keyOf(line) : ''} onValueChange={(value) => setSearch(String(value) === 'PF' ? {} : { scheme: String(value) }, { replace: true })}>

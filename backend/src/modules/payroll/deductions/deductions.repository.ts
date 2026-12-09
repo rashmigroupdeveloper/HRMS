@@ -30,8 +30,8 @@ export async function listEarlierTaxLines(employeeIds: number[], taxYearFrom: Da
       // (stage 7: a loan instalment's line carries the month's taxable benefit of the loan as its base)
       base: true,
       loanId: true,
-      // (today's markers of the component, as `taxable` - the lines save only kind, statutory role and State)
-      salaryComponent: { select: { taxable: true, taxRole: true } },
+      taxable: true,
+      taxRole: true,
       runEmployee: { select: { employeeId: true, run: { select: { payMonth: true, companyId: true } } } },
     },
   })
@@ -42,8 +42,8 @@ export async function listEarlierTaxLines(employeeIds: number[], taxYearFrom: Da
     payMonth: r.runEmployee.run.payMonth,
     amount: r.amount.toNumber(),
     kind: r.kind,
-    taxable: r.salaryComponent.taxable,
-    taxRole: r.salaryComponent.taxRole,
+    taxable: r.taxable,
+    taxRole: r.taxRole,
     loanBenefit: r.loanId !== null && r.kind === 'DEDUCTION' ? (r.base?.toNumber() ?? 0) : 0,
     statutoryRole: r.statutoryRole,
   }))

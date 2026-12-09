@@ -11,6 +11,7 @@ import { payrollService } from '#modules/payroll'
 import { today } from '#shared/utils/dates'
 import * as calculationService from '../src/modules/payroll/calculation/calculation.service.js'
 import * as depositsService from '../src/modules/payroll/deposits/deposits.service.js'
+import * as paymentsService from '../src/modules/payroll/payments/payments.service.js'
 import * as inputsService from '../src/modules/payroll/inputs/inputs.service.js'
 import { taxYearOf } from '../src/modules/payroll/deductions/deductions.service.js'
 import * as peopleService from '../src/modules/payroll/people/people.service.js'
@@ -129,8 +130,8 @@ describe('Payroll stage 7: the tax year - regime, declarations, the old regime',
     const investments2115 = await headOf(y2115, 'Test investments', { kind: 'AMOUNT', yearlyLimit: 100000, payrollRole: 'PF_EMPLOYEE' })
     const rent2115 = await headOf(y2115, 'Test house rent', { kind: 'HOUSE_RENT', yearlyLimit: null, payrollRole: null })
     const tag = Math.random().toString(36).slice(2, 7).toUpperCase()
-    const basic = (await salaryComponentsService.createSalaryComponent({ name: `Basic ${tag}`, kind: 'EARNING', displayOrder: 10, pfWage: true, taxRole: 'HOUSE_RENT_SALARY' }, SYSTEM_ACTOR)).id
-    const hra = (await salaryComponentsService.createSalaryComponent({ name: `HRA ${tag}`, kind: 'EARNING', displayOrder: 20, taxRole: 'HOUSE_RENT_ALLOWANCE' }, SYSTEM_ACTOR)).id
+    const basic = (await salaryComponentsService.createSalaryComponent({ name: `Basic ${tag}`, kind: 'EARNING', wageClassification: 'WAGE', displayOrder: 10, pfWage: true, taxRole: 'HOUSE_RENT_SALARY' }, SYSTEM_ACTOR)).id
+    const hra = (await salaryComponentsService.createSalaryComponent({ name: `HRA ${tag}`, kind: 'EARNING', wageClassification: 'WAGE', displayOrder: 20, taxRole: 'HOUSE_RENT_ALLOWANCE' }, SYSTEM_ACTOR)).id
     const setup = await payrollService.getSetup(admin, { payMonth: day(2115, 6) })
     const location = await workLocationIn('ZW')
     const make = async () => {
@@ -166,7 +167,7 @@ describe('Payroll stage 7: the tax year - regime, declarations, the old regime',
     const consultantInRun = await prisma.payrollRunEmployee.findFirstOrThrow({ where: { payrollRunId: june, employeeId: consultant }, select: { id: true } })
     await inputsService.createInput(payroll(a), { runId: june, personId: consultantInRun.id, salaryComponentId: roles.get('INCOME_TAX')!, amount: 2500, note: 'Made-up TDS on fees' })
   })
-  afterEach(() => vi.restoreAllMocks())
+  afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers() })
   afterAll(() => prisma.$disconnect())
 
   it('the claim heads are for every company: set up with Payroll Edit for all of them, by the rules of their kind', async () => {
@@ -478,6 +479,12 @@ describe('Payroll stage 7: the tax year - regime, declarations, the old regime',
     // (June 2115 is approved and its payslips released by the test above)
     const deposits = (companyId: number, level: 'READ' | 'WRITE' = 'WRITE') => userWith({ id: 0, employeeCode: 'DEPTEST' }, [{ access: { STATUTORY_DEPOSITS: level }, rows: [row(companyId, null, null, level)] }])
     const month = { companyId: a, payMonth: day(2115, 6) }
+    vi.setSystemTime(day(2115, 7, 8))
+    const payer = userWith({ id: 0, employeeCode: 'PAYER' }, [{ access: { PAYROLL_PAYMENTS: 'WRITE' }, rows: [row(a, null, null)] }])
+    const members = await prisma.payrollRunEmployee.findMany({ where: { payrollRunId: june, employeeId: { in: [p, q] } }, select: { id: true } })
+    const batch = await paymentsService.createBatch(payer, { companyId: a, personIds: members.map((m) => m.id), method: 'CASH' })
+    await paymentsService.sendBatch(payer, batch)
+    await paymentsService.markPaid(payer, { batchId: batch.id, paidOn: day(2115, 6, 30), reference: 'Test cash record' })
     // when it is due - one row for the group, kept for later runs of this test: the 7th of the next month, March's on the 30th
     for (const scheme of ['INCOME_TAX', 'INCOME_TAX_FEES'] as const) {
       const row = { scheme, stateCode: null, effectiveFrom: day(2115, 1), day: 7, specialMonth: 3, specialDay: 30, reference: 'made up for tests' }
@@ -542,11 +549,11 @@ describe('Payroll stage 7: the tax year - regime, declarations, the old regime',
     expect(salary('People')!.map((r) => r['Employee code']).sort()).toEqual([pCode, qCode].sort())
     const line = (await depositsService.getMonth(deposits(a), { companyId: a, payMonth: day(2115, 6) })).lines.find((l) => l.scheme === 'INCOME_TAX')!
     expect(Math.round(salary('People')!.reduce((sum, r) => sum + Number(r['Tax deducted']) * 100, 0))).toBe(Math.round(line.due * 100))
-    expect(of(salary('People'), pCode)).toMatchObject({ 'Pay month': 'Jun 2115', PAN: panP, 'Earnings paid': 50000, 'Taxable pay': 50000, 'Tax deducted': 1227 })
+    expect(of(salary('People'), pCode)).toMatchObject({ 'Pay month': 'Jun 2115', 'Salary paid on': day(2115, 6, 30), PAN: panP, 'Earnings paid': 50000, 'Taxable pay': 50000, 'Tax deducted': 1227 })
     // (no PAN on record: left empty, never made up)
     expect(of(salary('People'), qCode)).toMatchObject({ PAN: '', 'Tax deducted': 5200 })
-    expect(salary('Challans')).toMatchObject([{ 'Pay month': 'Jun 2115', 'Tax deposited': 6427, 'Other charges': 150 }])
-    expect(salary('Months')).toMatchObject([{ 'Pay month': 'Jun 2115', 'Tax deducted': 6427, Deposited: 6427, 'Still to deposit': 0, Standing: 'deposited' }])
+    expect(salary('Challans')).toMatchObject([{ 'Payment month': 'Jun 2115', 'Tax deposited': 6427, 'Other charges': 150 }])
+    expect(salary('Months')).toMatchObject([{ 'Payment month': 'Jun 2115', 'Tax deducted': 6427, Deposited: 6427, 'Still to deposit': 0, Standing: 'deposited' }])
     expect(salary('Deductor')).toMatchObject([{ 'Company code': aCode }])
     // the consultants' fees: the other line, the other sheet
     const fees = await sheetsOf(await depositsService.taxQuarter(deposits(a), { ...quarter, scheme: 'INCOME_TAX_FEES' }))
@@ -599,7 +606,7 @@ describe('Payroll stage 7: the tax year - regime, declarations, the old regime',
             employeeId: p,
             employeeCode: pCode,
             ...by,
-            lines: { create: [{ salaryComponentId: earning.salaryComponentId, kind: 'EARNING', amount: 40000, ...by }, { salaryComponentId: tax.salaryComponentId, kind: 'DEDUCTION', statutoryRole: 'INCOME_TAX', amount: 1000, ...by }] },
+            lines: { create: [{ salaryComponentId: earning.salaryComponentId, kind: 'EARNING', taxable: true, amount: 40000, ...by }, { salaryComponentId: tax.salaryComponentId, kind: 'DEDUCTION', statutoryRole: 'INCOME_TAX', amount: 1000, ...by }] },
           },
         },
       },
@@ -612,5 +619,151 @@ describe('Payroll stage 7: the tax year - regime, declarations, the old regime',
     const own = await sheetsOf(await depositsService.taxQuarter(deposits(a), quarter))
     expect(of(own('People'), pCode)).toMatchObject({ 'Tax deducted': 1227 })
     expect(own('People')).toHaveLength(2)
+  })
+
+  it('reconciles salary TDS by completed payment across months, quarters and tax years', async () => {
+    vi.setSystemTime(day(2116, 8, 1))
+    const company = await createCompany()
+    const plant = await createPlant(company.id)
+    const employee = await createEmployee({ companyId: company.id, plantId: plant.id })
+    const other = await createEmployee({ companyId: company.id, plantId: plant.id })
+    const earning = await prisma.payrollRunLine.findFirstOrThrow({ where: { runEmployee: { payrollRunId: june }, kind: 'EARNING' }, select: { salaryComponentId: true } })
+    const tax = (await roleComponents()).get('INCOME_TAX')!
+    const sourceRun = await prisma.payrollRun.findUniqueOrThrow({ where: { id: june }, select: { payslipTemplateId: true } })
+    const viewer = userWith({ id: 0, employeeCode: 'FINANCE' }, [{
+      access: { STATUTORY_DEPOSITS: 'WRITE', PAYROLL_PAYMENTS: 'WRITE', PAYROLL: 'READ', SALARY: 'READ' },
+      rows: [row(company.id, null, null)],
+    }])
+    const createApproved = async (payMonth: Date, workers: { id: number; employeeCode: string }[], taxable: boolean | null = true) => {
+      const run = await prisma.payrollRun.create({
+        data: {
+          companyId: company.id, payMonth, attendanceFrom: addDays(payMonth, -5), attendanceTo: addDays(payMonth, 24),
+          status: 'FINALISED', finalisedAt: addDays(payMonth, 25), finalisedById: SYSTEM_ACTOR,
+          payslipTemplateId: sourceRun.payslipTemplateId, payslipsReleasedAt: addDays(payMonth, 26), payslipsReleasedById: SYSTEM_ACTOR, ...by,
+          employees: { create: workers.map((worker) => ({
+            employeeId: worker.id, employeeCode: worker.employeeCode, ...by,
+            lines: { create: [
+              { salaryComponentId: earning.salaryComponentId, kind: 'EARNING', taxable, amount: 50000, ...by },
+              { salaryComponentId: tax, kind: 'DEDUCTION', statutoryRole: 'INCOME_TAX', amount: 1200, ...by },
+            ] },
+          })) },
+        },
+        select: { employees: { select: { id: true, employeeId: true } } },
+      })
+      return run.employees
+    }
+    const scheme = 'INCOME_TAX' as const
+    const juneMonth = { companyId: company.id, payMonth: day(2116, 6) }
+    const julyMonth = { ...juneMonth, payMonth: day(2116, 7) }
+    const quarter = { companyId: company.id, taxYearFrom: day(2116, 4), quarter: 1, scheme }
+    const lineOf = async (month: typeof juneMonth) => (await depositsService.getMonth(viewer, month)).lines.find((line) => line.scheme === scheme)
+    const preparePayment = async (personId: number) => {
+      const batch = await paymentsService.createBatch(viewer, { companyId: company.id, personIds: [personId], method: 'CASH' })
+      await paymentsService.sendBatch(viewer, batch)
+      return batch.id
+    }
+    const juneRows = await createApproved(juneMonth.payMonth, [employee, other])
+    const primary = juneRows.find((r) => r.employeeId === employee.id)!
+    const batchId = await preparePayment(primary.id)
+    await paymentsService.hold(viewer, { personId: juneRows.find((r) => r.employeeId === other.id)!.id, reason: 'Test pending approval for payment' })
+    await expect(depositsService.taxQuarter(viewer, quarter)).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    expect(await lineOf(juneMonth)).toBeUndefined()
+    expect(await depositsService.remindDue({ companyIds: [company.id] }, day(2116, 7, 8))).toBe('nothing to remind')
+    const ownJune = async () => (await depositsService.listMine(self(employee.id))).find((m) => m.payMonth.getTime() === juneMonth.payMonth.getTime())?.schemes.find((s) => s.scheme === scheme)
+    expect(await ownJune()).toMatchObject({ periodMonth: null, deposited: false, dueOn: null })
+
+    await paymentsService.markPaid(viewer, { batchId, paidOn: day(2116, 7, 3), reference: 'Test cash receipt' })
+    await expect(depositsService.taxQuarter(viewer, quarter)).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    await expect(depositsService.getMonth(userWith({ id: 0, employeeCode: 'OTHER' }, [{ access: { STATUTORY_DEPOSITS: 'READ' }, rows: [row(a, null, null)] }]), julyMonth)).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    const q2 = () => depositsService.taxQuarter(viewer, { ...quarter, quarter: 2 })
+    const july = await sheetsOf(await q2())
+    expect(july('People')).toEqual([expect.objectContaining({ 'Employee code': employee.employeeCode, 'Pay month': 'Jun 2116', 'Salary paid on': day(2116, 7, 3), 'Tax deducted': 1200 })])
+    expect(july('Months')).toMatchObject([{ 'Payment month': 'Jul 2116', 'Tax deducted': 1200, 'Due on': day(2116, 8, 7) }])
+    expect(await lineOf(julyMonth)).toMatchObject({ due: 1200, deposited: 0, dueOn: day(2116, 8, 7) })
+    expect(await depositsService.remindDue({ companyIds: [company.id] }, day(2116, 7, 8))).toBe('nothing to remind')
+    expect(await depositsService.remindDue({ companyIds: [company.id] }, day(2116, 8, 8))).toMatch(/^1 deposit\(s\) to look at/)
+
+    const paidOn = day(2116, 7, 8)
+    const challan = { ...julyMonth, scheme, stateCode: null, reference: `T${company.id}`, filedOn: paidOn, contributions: 1200, otherCharges: 0, challan: { bankCode: 'TEST001', paidOn } }
+    await expect(depositsService.record(viewer, { ...challan, ...juneMonth })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    await depositsService.record(viewer, challan)
+    expect(await lineOf(julyMonth)).toMatchObject({ state: 'DEPOSITED', due: 1200, deposited: 1200 })
+    expect(await ownJune()).toMatchObject({ periodMonth: julyMonth.payMonth, deposited: true, depositedOn: paidOn })
+
+    const payment = await prisma.payrollPayment.findFirstOrThrow({ where: { batchId }, select: { id: true } })
+    await paymentsService.markReturned(viewer, { paymentId: payment.id, reason: 'Test original payment reversed' })
+    const returned = await sheetsOf(await q2())
+    expect(returned('People')).toEqual([])
+    expect(returned('Months')).toMatchObject([{ 'Payment month': 'Jul 2116', 'Tax deducted': 0, Deposited: 1200, Standing: 'more deposited than due - to check' }])
+    expect(await ownJune()).toMatchObject({ periodMonth: null, deposited: false, dueOn: null })
+    const retry = await preparePayment(primary.id)
+    await paymentsService.markPaid(viewer, { batchId: retry, paidOn: day(2116, 7, 20), reference: 'Test second cash receipt' })
+    expect((await sheetsOf(await q2()))('People')).toEqual([expect.objectContaining({ 'Salary paid on': day(2116, 7, 20), 'Tax deducted': 1200 })])
+
+    const [march] = await createApproved(day(2116, 3), [employee])
+    await paymentsService.markPaid(viewer, { batchId: await preparePayment(march!.id), paidOn: day(2116, 4, 2), reference: 'Test March payroll paid in April' })
+    await expect(depositsService.taxQuarter(viewer, { ...quarter, taxYearFrom: y2115, quarter: 4 })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    expect((await sheetsOf(await depositsService.taxQuarter(viewer, quarter)))('People')).toEqual([
+      expect.objectContaining({ 'Pay month': 'Mar 2116', 'Salary paid on': day(2116, 4, 2), 'Tax deducted': 1200 }),
+    ])
+    expect(await lineOf({ ...juneMonth, payMonth: day(2116, 4) })).toMatchObject({ dueOn: day(2116, 5, 7) })
+    const year = await sheetsOf(await taxDeclarationsService.yearSheet(viewer, { companyId: company.id, taxYearFrom: quarter.taxYearFrom }))
+    expect(year('Salary payments')).toEqual([
+      expect.objectContaining({ 'Pay month': 'Mar 2116', 'Salary paid on': day(2116, 4, 2), 'Tax deducted': 1200 }),
+      expect.objectContaining({ 'Pay month': 'Jun 2116', 'Salary paid on': day(2116, 7, 20), 'Tax deducted': 1200 }),
+    ])
+    expect(year('Quarters')).toMatchObject([
+      { Quarter: 'Q1', 'Reporting basis': 'Salary payment date', 'Tax deducted': 1200, 'Tax deposited': 0 },
+      { Quarter: 'Q2', 'Reporting basis': 'Salary payment date', 'Tax deducted': 1200, 'Tax deposited': 1200 },
+    ])
+
+    // An approved pre-migration run still has payroll and TDS evidence, even though its taxable classification is unknown.
+    const [legacy] = await createApproved(day(2116, 5), [other], null)
+    await paymentsService.markPaid(viewer, { batchId: await preparePayment(legacy!.id), paidOn: day(2116, 7, 22), reference: 'Test legacy payroll payment' })
+    const legacyRow = (await sheetsOf(await q2()))('People')!.find((r) => r['Employee code'] === other.employeeCode)
+    expect(legacyRow).toMatchObject({ 'Earnings paid': 50000, 'Taxable pay': null, 'Tax deducted': 1200 })
+    const legacyYear = await sheetsOf(await taxDeclarationsService.yearSheet(viewer, { companyId: company.id, taxYearFrom: quarter.taxYearFrom }))
+    expect(legacyYear('People')!.find((r) => r['Employee code'] === other.employeeCode)).toMatchObject({
+      [`${company.code}: taxable pay`]: null,
+      Notes: expect.stringContaining('Unverified taxable pay is blank'),
+    })
+  })
+
+  it('keeps the approved taxable earnings, HRA roles and TDS after editing the component master', async () => {
+    const viewer = userWith({ id: 0, employeeCode: 'TAXTEST' }, [{
+      access: { STATUTORY_DEPOSITS: 'READ', PAYROLL: 'READ', SALARY: 'READ' },
+      rows: [row(a, null, null, 'READ')],
+    }])
+    const approved = await prisma.payrollRunLine.findMany({
+      where: { runEmployee: { payrollRunId: june, employeeId: p } },
+      select: { salaryComponentId: true, taxable: true, taxRole: true, amount: true, base: true, statutoryRole: true },
+    })
+    const hra = approved.find((line) => line.taxRole === 'HOUSE_RENT_ALLOWANCE')!
+    expect(hra).toMatchObject({ taxable: true })
+    const code = await codeOf(p)
+    const one = (rows: Record<string, unknown>[] | null, match: (r: Record<string, unknown>) => boolean = () => true) =>
+      rows!.find((r) => r['Employee code'] === code && match(r))
+    const evidence = async () => {
+      const report = await sheetsOf(await depositsService.taxQuarter(viewer, { companyId: a, taxYearFrom: y2115, quarter: 1, scheme: 'INCOME_TAX' }))
+      const annual = await sheetsOf(await taxDeclarationsService.yearSheet(viewer, { companyId: a, taxYearFrom: y2115 }))
+      return {
+        quarterly: one(report('People')),
+        payment: one(annual('Salary payments')),
+        month: one(annual('Months')),
+        hra: one(annual('Claims'), (r) => r['Declared'] === 240000),
+      }
+    }
+    const before = await evidence()
+    expect(before.quarterly).toMatchObject({ 'Taxable pay': 50000, 'Tax deducted': 1227 })
+    expect(before.hra).toMatchObject({ 'Counted in the tax': 15000 })
+    await salaryComponentsService.updateSalaryComponent({ id: hra.salaryComponentId, taxable: false, taxRole: null }, SYSTEM_ACTOR)
+    try {
+      expect(await evidence()).toEqual(before)
+      const actual = await taxDeclarationsService.get(viewer, { employeeCode: code, taxYearFrom: y2115 })
+      expect(actual.sheets!.OLD.sheet!.months[2]).toMatchObject({ kind: 'PAID', taxable: 50000, tds: 1227 })
+      expect(actual.sheets!.OLD.sheet!.months.find((month) => month.kind === 'THIS' || month.kind === 'ESTIMATE')).toMatchObject({ taxable: 30000 })
+    } finally {
+      await salaryComponentsService.updateSalaryComponent({ id: hra.salaryComponentId, taxable: true, taxRole: 'HOUSE_RENT_ALLOWANCE' }, SYSTEM_ACTOR)
+    }
   })
 })

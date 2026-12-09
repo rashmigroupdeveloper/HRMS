@@ -10,7 +10,7 @@ const page = z.number().int().min(1).max(100000).default(1)
 const pageSize = z.number().int().min(1).max(200).default(50)
 // a calendar day (midnight UTC, as the date pickers send it)
 const day = z.date().refine((d) => d.getUTCHours() === 0 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0 && d.getUTCMilliseconds() === 0, 'Choose a day')
-// a pay month: its first day
+// The first of the reporting month. Salary TDS uses payment months; the other schemes use payroll months.
 const payMonth = day.refine((d) => d.getUTCDate() === 1, 'A pay month is given by its first day')
 // a State as work locations name it (WorkLocation.stateCode), e.g. WB
 const stateCode = z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/, 'A 2-letter State code, e.g. WB')
@@ -106,8 +106,7 @@ export const takeInInput = z.object({ gapIds: z.array(id).min(1).max(1000), depo
 // Marks of people left out taken away (marked by mistake) - only while not taken in
 export const removeGapsInput = z.object({ gapIds: z.array(id).min(1).max(1000) }).strict()
 
-// The quarterly TDS sheet (stage 7, the tax year part 4): one company's income tax of a quarter of a tax year - the pay
-// months April-June (1), July-September (2), October-December (3), January-March (4) - of one of the two lines
+// A tax-year quarter of salary payment months or consultant payroll months (April–June is Q1).
 export const taxQuarterInput = z.object({ companyId: id, taxYearFrom, quarter: z.number().int().min(1).max(4), scheme: z.enum(TAX_SCHEMES) }).strict()
 
 export type ListInput = z.infer<typeof listInput>
