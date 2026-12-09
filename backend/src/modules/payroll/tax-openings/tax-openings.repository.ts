@@ -1,4 +1,4 @@
-import { prisma, createdBy, updatedBy, type ActorId, type DbClient } from '#core/db/prisma'
+import { prisma, createdBy, readInBatches, updatedBy, type ActorId, type DbClient } from '#core/db/prisma'
 import { scopeWhere, type DataScope } from '#core/auth/scope'
 
 // Database access for the opening tax figures (payroll stage 4) - people's records: lists take a DataScope.
@@ -46,6 +46,12 @@ export function listForEmployees(employeeIds: number[], taxYearFrom: Date, db: D
     where: { employeeId: { in: employeeIds }, taxYearFrom },
     select: { employeeId: true, throughPayMonth: true, taxableIncome: true, taxDeducted: true },
   })
+}
+
+// The opening figures these employees already have for a tax year (loading a sheet of them)
+// data access: the people of an uploaded sheet - the service kept only those inside the uploader's whole-company Payroll Edit first
+export function listForSheet(employeeIds: number[], taxYearFrom: Date, db: DbClient = prisma) {
+  return readInBatches(employeeIds, (some) => db.taxOpeningBalance.findMany({ where: { employeeId: { in: some }, taxYearFrom }, select: { id: true, employeeId: true, throughPayMonth: true, taxableIncome: true, taxDeducted: true } }))
 }
 
 type Figures = { throughPayMonth: Date; taxableIncome: number; taxDeducted: number; note: string | null }

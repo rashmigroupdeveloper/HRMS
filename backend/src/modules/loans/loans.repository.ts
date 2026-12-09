@@ -1,5 +1,5 @@
 import { scopeWhere, type DataScope } from '#core/auth/scope'
-import { prisma, createdBy, updatedBy, type ActorId, type DbClient, type LoanDisbursalMode, type LoanRecoveryKind, type LoanStatus, type Prisma } from '#core/db/prisma'
+import { prisma, createdBy, readInBatches, updatedBy, type ActorId, type DbClient, type LoanDisbursalMode, type LoanRecoveryKind, type LoanStatus, type Prisma } from '#core/db/prisma'
 import type { SaveTypeInput } from './loans.schema.js'
 
 // Database access for loans and advances (payroll stage 7, approved by the user 2026-12-02). A list of people's loans takes
@@ -101,6 +101,13 @@ export async function findByRequest(approvalRequestId: number, db: DbClient = pr
 // data access: one named employee - their own record, or someone the service found within whole-company Payroll scope
 export async function listOf(employeeId: number, db: DbClient = prisma) {
   return (await db.employeeLoan.findMany({ where: { employeeId }, orderBy: { id: 'desc' }, select: loanSelect })).map(asLoan)
+}
+
+// The references these employees' loans were brought over with - a cancelled loan's does not count (it was taken back,
+// and may be brought over again)
+// data access: the borrowers of an uploaded sheet, or one named employee - the service kept only people inside the uploader's whole-company Payroll Edit first
+export function listReferences(employeeIds: number[], db: DbClient = prisma) {
+  return readInBatches(employeeIds, (some) => db.employeeLoan.findMany({ where: { employeeId: { in: some }, sourceReference: { not: null }, status: { not: 'CANCELLED' } }, select: { employeeId: true, sourceReference: true } }))
 }
 
 // The loans of the people in the scope (whole-company Payroll), newest first - searched and paged in the database

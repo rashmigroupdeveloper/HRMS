@@ -2,15 +2,18 @@ import { ORPCError } from '@orpc/server'
 import { assertAccess, assertSelfService } from '#core/auth/access'
 import { assertGroupWide, assertWholeSlice, levelOver, wholeCompanyScopeOf } from '#core/auth/scope'
 import { prisma, type ActorId, type DbClient, type LoanMethod, type PayrollRunKind } from '#core/db/prisma'
+import { reportFile, reportSheet } from '#core/excel/report'
+import { readUploadedSheet } from '#core/excel/workbook'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { approvalsService } from '#modules/approvals'
 import { employeesService } from '#modules/employees'
 import { companiesService, salaryComponentsService } from '#modules/organization'
 import { formatDate, today } from '#shared/utils/dates'
 import { fromPaise, toPaise } from '#shared/utils/money'
+import { amountOf, cellText, columnsOf, columnUseProblems, dayOf, isNameHeading, isNumberHeading, monthOf as sheetMonthOf, numberOf, plainHeading, wholeOf, whomRowsMean, type SheetCell } from '#shared/utils/sheets'
 import * as loansRepository from './loans.repository.js'
 import type { Loan } from './loans.repository.js'
-import type { ApplyInput, BringOverInput, DisburseInput, ListInput, ModeInput, PauseInput, PrepayInput, PreviewInput, SaveTypeInput, UnpauseInput, WriteOffInput } from './loans.schema.js'
+import { MAX_LOAN_SHEET_ROWS, type ApplyInput, type BringOverInput, type DisburseInput, type ListInput, type LoanSheetCheckInput, type LoanSheetReadInput, type LoanSheetUse, type ModeInput, type PauseInput, type PrepayInput, type PreviewInput, type SaveTypeInput, type TakeBackInput, type UnpauseInput, type WriteOffInput } from './loans.schema.js'
 
 // Loans and advances (payroll stage 7, approved by the user 2026-12-02). Decided by the user:
 // - Five kinds as the old HRMS had them (reducing balance, flat interest, no interest, salary advance, travel advance) -
@@ -427,27 +430,55 @@ export async function writeOff(viewer: CurrentUser, input: WriteOffInput) {
 
 // A loan already running in SAP / greytHR, brought over as it stands (the cut-over): running at once, with what was repaid
 // there as its opening row. No approval and no eligibility check - it was given long ago.
+// (ONE copy of each rule: the single entry throws on it, a sheet's row is left out or to correct with it)
+// Whose loan may be brought over: the borrower's company inside whole-company Payroll scope (outside: as if nobody), at
+// Edit, and never one's own
+function mayBringOver(viewer: CurrentUser, employee: { id: number; companyId: number }): 'NOT_FOUND' | 'VIEW_ONLY' | 'OWN' | null {
+  const level = levelOver(viewer, 'PAYROLL', companySlice(employee.companyId))
+  if (!level) return 'NOT_FOUND'
+  if (level !== 'WRITE') return 'VIEW_ONLY'
+  return employee.id === viewer.employeeId ? 'OWN' : null
+}
+type BroughtOverTerms = { amount: number; instalments: number; instalment: number; interestRatePercent: number; alreadyRepaid: number; repaidUpTo: Date; firstRecoveryMonth: Date }
+const bad = (message: string) => new ORPCError('BAD_REQUEST', { message })
+// What is wrong with a loan's figures as the old system has them, or null (the limits are the single entry's own)
+function broughtOverRefusal(type: { method: LoanMethod }, terms: BroughtOverTerms, now: Date): string | null {
+  if (!(terms.amount > 0) || terms.amount > 100_000_000) return 'The amount lent must be more than 0 (and at most 10,00,00,000)'
+  if (!Number.isInteger(terms.instalments) || terms.instalments < 1 || terms.instalments > 360) return 'The number of instalments is from 1 to 360'
+  if (!Number.isInteger(terms.instalment) || terms.instalment < 1 || terms.instalment > 100_000_000) return 'The instalment is a whole number of rupees, more than 0'
+  if (terms.interestRatePercent < 0 || terms.interestRatePercent > 100) return 'The interest rate is from 0 to 100 percent a year'
+  if (!INTEREST_METHODS.has(type.method) && terms.interestRatePercent !== 0) return 'This kind has no interest - leave the rate at 0'
+  if (toPaise(terms.alreadyRepaid) >= toPaise(terms.amount)) return 'Nothing is owed any more - a repaid loan is not brought over'
+  if (terms.repaidUpTo > now) return 'The day it was repaid up to cannot be in the future'
+  return null
+}
+// A running loan with what was repaid elsewhere as its opening row
+async function createBroughtOver(employeeId: number, input: BroughtOverTerms & { loanTypeId: number; sourceReference: string; reason: string }, actorId: ActorId, tx: DbClient) {
+  const loan = await loansRepository.create(
+    { employeeId, loanTypeId: input.loanTypeId, amount: input.amount, interestRatePercent: input.interestRatePercent, instalments: input.instalments, instalment: input.instalment, firstRecoveryMonth: input.firstRecoveryMonth, status: 'ACTIVE', reason: input.reason, disbursalMode: 'OUTSIDE_PAYROLL', disbursedOn: input.repaidUpTo, disbursementReference: input.sourceReference, disbursedById: actorId, sourceReference: input.sourceReference },
+    actorId,
+    tx,
+  )
+  if (input.alreadyRepaid > 0) await loansRepository.addRecovery({ loanId: loan.id, kind: 'OPENING', principal: input.alreadyRepaid, recoveredOn: input.repaidUpTo, reference: input.sourceReference }, actorId, tx)
+  return loan.id
+}
+
 export async function bringOver(viewer: CurrentUser, input: BringOverInput) {
   const employeeId = (await employeesService.findSummaryByCode(input.employeeCode))?.id
   const employee = employeeId ? await employeesService.findLeaverFacts(employeeId) : null
-  if (!employeeId || !employee || !levelOver(viewer, 'PAYROLL', companySlice(employee.companyId))) throw new ORPCError('NOT_FOUND', { message: 'No employee found' })
+  const refusal = employeeId && employee ? mayBringOver(viewer, { id: employeeId, companyId: employee.companyId }) : 'NOT_FOUND'
+  if (!employeeId || refusal === 'NOT_FOUND') throw new ORPCError('NOT_FOUND', { message: 'No employee found' })
   assertAccess(viewer.access, 'PAYROLL', 'WRITE')
-  assertWholeSlice(viewer, 'PAYROLL', companySlice(employee.companyId), 'Bringing over a loan')
-  if (employeeId === viewer.employeeId) throw new ORPCError('FORBIDDEN', { message: 'Nobody brings over their own loan - ask a colleague with Payroll access' })
+  assertWholeSlice(viewer, 'PAYROLL', companySlice(employee!.companyId), 'Bringing over a loan')
+  if (refusal === 'OWN') throw new ORPCError('FORBIDDEN', { message: 'Nobody brings over their own loan - ask a colleague with Payroll access' })
   const type = await loansRepository.findType(input.loanTypeId)
-  if (!type) throw new ORPCError('BAD_REQUEST', { message: 'Choose a loan type' })
-  if (!INTEREST_METHODS.has(type.method) && input.interestRatePercent !== 0) throw new ORPCError('BAD_REQUEST', { message: 'This kind has no interest - leave the rate at 0' })
-  if (toPaise(input.alreadyRepaid) >= toPaise(input.amount)) throw new ORPCError('BAD_REQUEST', { message: 'Nothing is owed any more - a repaid loan is not brought over' })
-  if (input.repaidUpTo > today()) throw new ORPCError('BAD_REQUEST', { message: 'The day it was repaid up to cannot be in the future' })
+  if (!type) throw bad('Choose a loan type')
+  const wrong = broughtOverRefusal(type, input, today())
+  if (wrong) throw bad(wrong)
   const id = await prisma.$transaction(async (tx) => {
-    if ((await loansRepository.listOf(employeeId, tx)).some((l) => l.sourceReference === input.sourceReference)) throw new ORPCError('CONFLICT', { message: 'A loan with this reference is brought over already' })
-    const loan = await loansRepository.create(
-      { employeeId, loanTypeId: type.id, amount: input.amount, interestRatePercent: input.interestRatePercent, instalments: input.instalments, instalment: input.instalment, firstRecoveryMonth: input.firstRecoveryMonth, status: 'ACTIVE', reason: input.reason, disbursalMode: 'OUTSIDE_PAYROLL', disbursedOn: input.repaidUpTo, disbursementReference: input.sourceReference, disbursedById: viewer.employeeId, sourceReference: input.sourceReference },
-      viewer.employeeId,
-      tx,
-    )
-    if (input.alreadyRepaid > 0) await loansRepository.addRecovery({ loanId: loan.id, kind: 'OPENING', principal: input.alreadyRepaid, recoveredOn: input.repaidUpTo, reference: input.sourceReference }, viewer.employeeId, tx)
-    return loan.id
+    // (a loan taken back - cancelled - does not count: its reference may be brought over again)
+    if ((await loansRepository.listReferences([employeeId], tx)).some((l) => l.sourceReference === input.sourceReference)) throw new ORPCError('CONFLICT', { message: 'A loan with this reference is brought over already' })
+    return createBroughtOver(employeeId, { ...input, loanTypeId: type.id }, viewer.employeeId, tx)
   })
   return get(viewer, { id })
 }
@@ -552,4 +583,265 @@ export async function postRun(run: { id: number; kind: PayrollRunKind }, actorId
       if (toPaise(entry.principal) === toPaise(outstandingOf(loan))) await loansRepository.updateIf(loanId, ['ACTIVE'], { status: 'CLOSED' }, actorId, tx)
     }
   }
+}
+
+// --- Loans brought over from a sheet, and taking one back (the cut-over, the user 2026-12-09) ---
+// The old system's list of running loans - one row per loan - brought over in one go instead of one at a time. Read as
+// it is: HR says what each column is (nothing of its layout in code). Each row follows `bringOver`'s own rules (ONE copy:
+// `mayBringOver` for whose loan, `broughtOverRefusal` for the figures) and makes the same records: a running loan with
+// what was repaid elsewhere as its opening row. The loan's reference in the old system must be a column - it is what
+// tells a loan already brought over from a new one (a reference is never made up here). The loan type, the day it was
+// repaid up to and the first month an instalment is taken here are each a column, or typed once for the whole sheet;
+// without a rate column the loan type's own rate today is taken. All the rows that can be loaded are saved in one
+// transaction, or nothing while any row is to correct.
+// Decided by the user: a loan brought over by mistake may be taken back - by Payroll Edit over the whole company, never
+// one's own, with the reason - as long as nothing has been recovered on it in this system. Nothing is deleted: the loan
+// stays as a cancelled record with its opening row (chosen while building: the reason is written at the end of the
+// loan's own reason, there being no column for it), and its reference may then be brought over again.
+
+export const LOAN_SHEET_OUTCOME = { READY: 'Will be brought over', SAME: 'Already brought over', SKIPPED: 'Left out', PROBLEM: 'To correct' } as const
+type LoanSheetOutcome = keyof typeof LOAN_SHEET_OUTCOME
+const LOAN_USE_NAME: Record<LoanSheetUse, string> = {
+  EMPLOYEE_CODE: 'employee number',
+  EMPLOYEE_NAME: 'employee name',
+  REFERENCE: "loan's reference in the old system",
+  LOAN_TYPE: 'loan type',
+  AMOUNT: 'amount lent',
+  INSTALMENTS: 'number of instalments',
+  INSTALMENT: 'monthly instalment',
+  INTEREST_RATE: 'interest rate (percent a year)',
+  ALREADY_REPAID: 'principal already repaid',
+  REPAID_UP_TO: 'day it was repaid up to',
+  FIRST_RECOVERY_MONTH: 'first month an instalment is taken here',
+  IGNORE: 'not used',
+}
+const NO_SUCH_EMPLOYEE = 'No employee with this number (or outside your Payroll access)'
+
+// What a column probably is, from its heading and what is in it - for HR to confirm or change
+export function suggestLoanSheetUse(heading: string, column: { filled: number; numeric: number }): LoanSheetUse | null {
+  const plain = plainHeading(heading)
+  if (isNumberHeading(heading)) return 'EMPLOYEE_CODE'
+  if (isNameHeading(heading) && column.filled > 0 && column.numeric === 0) return 'EMPLOYEE_NAME'
+  if (/^loan (no|number|id|ref|reference)$/.test(plain) || plain === 'reference') return 'REFERENCE'
+  if (/^(loan )?type$/.test(plain)) return 'LOAN_TYPE'
+  if (column.filled === 0) return 'IGNORE'
+  return null
+}
+
+// The sheet's columns with what each probably is, and the loan types to choose from - nobody is looked up
+export async function sheetRead(viewer: CurrentUser, input: LoanSheetReadInput) {
+  assertAccess(viewer.access, 'PAYROLL', 'WRITE')
+  const grid = await readUploadedSheet(input.file, input.sheet)
+  const types = await loansRepository.listTypes(false)
+  return {
+    sheets: grid.sheets,
+    sheet: grid.sheet,
+    headingRow: grid.headingRow,
+    rows: grid.rows.length,
+    columns: columnsOf(grid).map((column) => ({ ...column, suggested: suggestLoanSheetUse(column.heading, column) })),
+    loanTypes: types.map((t) => ({ id: t.id, name: t.name, method: t.method, interestRatePercent: t.interestRatePercent })),
+    maxRows: MAX_LOAN_SHEET_ROWS,
+  }
+}
+
+type LoanSheetPlan = {
+  rowNumber: number
+  typed: string
+  // the borrower - only someone the uploader may bring a loan over for (never shown otherwise)
+  employeeId: number | null
+  byNumber: boolean
+  reference: string
+  outcome: LoanSheetOutcome
+  notes: string[]
+  loan: (BroughtOverTerms & { loanTypeId: number }) | null
+}
+
+async function loanSheetWork(viewer: CurrentUser, input: Omit<LoanSheetCheckInput, 'save'>, db: DbClient) {
+  assertAccess(viewer.access, 'PAYROLL', 'WRITE')
+  const grid = await readUploadedSheet(input.file, input.sheet)
+  if (!grid.rows.length) throw bad('The sheet has no rows below its headings')
+  if (grid.rows.length > MAX_LOAN_SHEET_ROWS) throw bad(`Load at most ${MAX_LOAN_SHEET_ROWS} rows per file - this sheet has ${grid.rows.length}`)
+  const none = { grid, plans: [] as LoanSheetPlan[], rateFromType: false }
+  const fileProblems = columnUseProblems(grid, input.columns, { once: ['EMPLOYEE_CODE', 'REFERENCE', 'AMOUNT', 'INSTALMENTS', 'INSTALMENT', 'ALREADY_REPAID'], atMostOnce: ['EMPLOYEE_NAME', 'LOAN_TYPE', 'INTEREST_RATE', 'REPAID_UP_TO', 'FIRST_RECOVERY_MONTH'], names: LOAN_USE_NAME })
+  const at = (use: LoanSheetUse) => input.columns.find((c) => c.use === use)?.index
+  const [typeAt, rateAt, uptoAt, firstAt] = [at('LOAN_TYPE'), at('INTEREST_RATE'), at('REPAID_UP_TO'), at('FIRST_RECOVERY_MONTH')]
+  // each of these three is a column, or typed once for the whole sheet
+  if (typeAt === undefined && !input.loanTypeId) fileProblems.push('Choose the loan type of the sheet, or a column that names it')
+  if (uptoAt === undefined && !input.repaidUpTo) fileProblems.push('Give the day the loans were repaid up to, or a column with it')
+  if (firstAt === undefined && !input.firstRecoveryMonth) fileProblems.push('Give the first month an instalment is taken here, or a column with it')
+  const types = await loansRepository.listTypes(false, db)
+  const sheetType = input.loanTypeId ? types.find((t) => t.id === input.loanTypeId) : undefined
+  if (typeAt === undefined && input.loanTypeId && !sheetType) fileProblems.push('The loan type chosen is not in use any more')
+  if (fileProblems.length) return { ...none, fileProblems }
+  const [codeAt, nameAt, refAt, amountAt, countAt, instalmentAt, repaidAt] = [at('EMPLOYEE_CODE')!, at('EMPLOYEE_NAME'), at('REFERENCE')!, at('AMOUNT')!, at('INSTALMENTS')!, at('INSTALMENT')!, at('ALREADY_REPAID')!]
+
+  // whom each row means
+  const { employees, formerCodes } = await employeesService.listCodesForSheets(db)
+  const byId = new Map(employees.map((e) => [e.id, e]))
+  const rows = grid.rows.map((row) => ({ typed: cellText(row.cells[codeAt]), name: nameAt === undefined ? null : cellText(row.cells[nameAt]) }))
+  const { matches, needNames } = whomRowsMean(rows, employees, formerCodes.flatMap((f) => (byId.has(f.employeeId) ? [{ employeeCode: f.employeeCode, person: byId.get(f.employeeId)! }] : [])), (e) => employeesService.fullName(e))
+  if (needNames) return { ...none, fileProblems: [`${needNames} employee ${needNames === 1 ? 'number is' : 'numbers are'} found only with the leading zeros apart - choose the "Employee name" column, so that each is confirmed by the name`] }
+
+  const plans: LoanSheetPlan[] = grid.rows.map((row, index) => {
+    const plan: LoanSheetPlan = { rowNumber: row.rowNumber, typed: rows[index]!.typed, employeeId: null, byNumber: false, reference: cellText(row.cells[refAt]), outcome: 'SKIPPED', notes: [], loan: null }
+    const match = matches[index]!
+    if (!match.person) {
+      if (match.why === 'NO_NUMBER') return { ...plan, notes: ['No employee number in this row'] }
+      if (match.why === 'NOBODY') return { ...plan, notes: [NO_SUCH_EMPLOYEE] }
+      if (match.why === 'SEVERAL') return { ...plan, outcome: 'PROBLEM', notes: ['More than one employee has this number with its zeros apart - write the full employee code'] }
+      return { ...plan, outcome: 'PROBLEM', notes: [`Found as ${match.as} only with the zeros apart, and the name in the sheet is not the name on record - write the full employee code if this is the same person`] }
+    }
+    const refusal = mayBringOver(viewer, match.person)
+    if (refusal === 'NOT_FOUND') return { ...plan, notes: [NO_SUCH_EMPLOYEE] }
+    if (refusal === 'VIEW_ONLY') return { ...plan, notes: ['Needs Payroll Edit for their whole company'] }
+    if (refusal === 'OWN') return { ...plan, notes: ['Your own loan - a colleague with Payroll access brings it over'] }
+    return { ...plan, employeeId: match.person.id, byNumber: match.byNumber, outcome: 'READY' }
+  })
+
+  // the loans these people already have under a reference (a cancelled one does not count - it may be brought over again)
+  const borrowers = [...new Set(plans.flatMap((p) => (p.employeeId ? [p.employeeId] : [])))]
+  const have = new Set((await loansRepository.listReferences(borrowers, db)).map((l) => `${l.employeeId}|${l.sourceReference}`))
+  const inSheet = new Map<string, number[]>()
+  for (const plan of plans) if (plan.employeeId && plan.reference) inSheet.set(`${plan.employeeId}|${plan.reference}`, [...(inSheet.get(`${plan.employeeId}|${plan.reference}`) ?? []), plan.rowNumber])
+  const typeByName = new Map(types.map((t) => [plainHeading(t.name), t]))
+  const todayIs = today()
+
+  for (const [index, plan] of plans.entries()) {
+    if (!plan.employeeId) continue
+    const cells = grid.rows[index]!.cells
+    const toCorrect = (note: string) => Object.assign(plan, { outcome: 'PROBLEM' as const }).notes.push(note)
+    if (!plan.reference) {
+      toCorrect("No reference of the loan in this row - it is what tells a loan already brought over from a new one")
+      continue
+    }
+    if (plan.reference.length > 100) toCorrect('The reference is longer than 100 characters')
+    const twice = inSheet.get(`${plan.employeeId}|${plan.reference}`)!
+    if (twice.length > 1) {
+      toCorrect(`The same loan of the same employee is in rows ${twice.join(' and ')}`)
+      continue
+    }
+    if (have.has(`${plan.employeeId}|${plan.reference}`)) {
+      Object.assign(plan, { outcome: 'SAME' as const, notes: ['A loan with this reference is brought over already'] })
+      continue
+    }
+    // the row's own figures
+    const money = (cell: SheetCell, what: string) => {
+      const amount = amountOf(cell)
+      return 'problem' in amount ? void toCorrect(`${what} ${amount.problem}`) : amount.paise
+    }
+    const [amountPaise, instalmentPaise, repaidPaise] = [money(cells[amountAt] ?? null, 'The amount lent'), money(cells[instalmentAt] ?? null, 'The instalment'), money(cells[repaidAt] ?? null, 'What is already repaid')]
+    const count = wholeOf(cells[countAt] ?? null)
+    if ('problem' in count) toCorrect(`The number of instalments: ${count.problem}`)
+    const typeName = typeAt === undefined ? '' : cellText(cells[typeAt])
+    const type = typeAt === undefined ? sheetType : typeByName.get(plainHeading(typeName))
+    if (!type) toCorrect(typeName ? `No loan type is called "${typeName.slice(0, 40)}" (Payroll > Loans > Loan types)` : 'No loan type in this row')
+    // (without a rate column the type's own rate; a blank cell OF a rate column is never taken as it: for a type with
+    // interest it is to correct - a rate left out by mistake would slip through - and for one without, it reads as 0)
+    const rate = rateAt === undefined ? { number: type?.interestRatePercent ?? 0 } : numberOf(cells[rateAt] ?? null)
+    if ('problem' in rate) toCorrect(`The interest rate: ${rate.problem}`)
+    else if (rate.number === null && type && INTEREST_METHODS.has(type.method)) toCorrect('No interest rate in this row - this loan type charges interest')
+    const upto = uptoAt === undefined ? { day: input.repaidUpTo ?? null } : dayOf(cells[uptoAt] ?? null)
+    if ('problem' in upto) toCorrect(`The day it was repaid up to: ${upto.problem}`)
+    const first = firstAt === undefined ? { month: input.firstRecoveryMonth ?? null } : sheetMonthOf(cells[firstAt] ?? null)
+    if ('problem' in first) toCorrect(`The first month an instalment is taken: ${first.problem}`)
+    if (plan.notes.length || amountPaise === undefined || instalmentPaise === undefined || repaidPaise === undefined || 'problem' in count || 'problem' in rate || 'problem' in upto || 'problem' in first || !type) continue
+    if (!upto.day) toCorrect('No day it was repaid up to in this row')
+    if (!first.month) toCorrect('No first month an instalment is taken in this row')
+    if (count.whole === null) toCorrect('No number of instalments in this row')
+    if (instalmentPaise % 100) toCorrect('The instalment is in whole rupees')
+    if (plan.notes.length) continue
+    const terms: BroughtOverTerms = { amount: fromPaise(amountPaise), instalments: count.whole!, instalment: instalmentPaise / 100, interestRatePercent: rate.number ?? 0, alreadyRepaid: fromPaise(repaidPaise), repaidUpTo: upto.day!, firstRecoveryMonth: first.month! }
+    const wrong = broughtOverRefusal(type, terms, todayIs)
+    if (wrong) toCorrect(wrong)
+    else plan.loan = { ...terms, loanTypeId: type.id }
+  }
+  return { grid, fileProblems, plans, rateFromType: rateAt === undefined }
+}
+type LoanSheetDone = Awaited<ReturnType<typeof loanSheetWork>>
+const LOAN_SHEET_SHOWN = 2000
+
+async function loanSheetPresent(done: LoanSheetDone, saved: number | null, db?: DbClient) {
+  const count = (outcome: LoanSheetOutcome) => done.plans.filter((p) => p.outcome === outcome).length
+  const listed = done.plans.filter((p) => p.outcome !== 'READY')
+  const order: LoanSheetOutcome[] = ['PROBLEM', 'SKIPPED', 'SAME']
+  const shown = [...listed].sort((a, b) => order.indexOf(a.outcome) - order.indexOf(b.outcome) || a.rowNumber - b.rowNumber).slice(0, LOAN_SHEET_SHOWN)
+  const person = await employeesService.lookupPeople(shown.map((p) => p.employeeId), db)
+  const loading = done.plans.filter((p) => p.outcome === 'READY')
+  const sum = (pick: (loan: NonNullable<LoanSheetPlan['loan']>) => number) => fromPaise(loading.reduce((total, p) => total + toPaise(pick(p.loan!)), 0))
+  return {
+    sheet: done.grid.sheet,
+    rows: done.grid.rows.length,
+    fileProblems: done.fileProblems,
+    counts: { ready: count('READY'), same: count('SAME'), skipped: count('SKIPPED'), problems: count('PROBLEM') },
+    matchedByNumber: done.plans.filter((p) => p.employeeId && p.byNumber).length,
+    // no rate column: each loan takes its loan type's own rate of today
+    rateFromType: done.rateFromType,
+    // what the loans to bring over add up to - to check against the sheet's own totals
+    totals: { amount: sum((l) => l.amount), alreadyRepaid: sum((l) => l.alreadyRepaid), owed: sum((l) => l.amount - l.alreadyRepaid) },
+    items: shown.map((p) => ({ rowNumber: p.rowNumber, typed: p.typed, reference: p.employeeId ? p.reference : '', employee: p.employeeId ? person(p.employeeId) : null, outcome: p.outcome, notes: p.notes })),
+    itemsLeftOut: listed.length - shown.length,
+    // how many loans were brought over - null: none was (a check, or something is still to correct)
+    saved,
+  }
+}
+
+// Checks every row of the sheet against the chosen columns; with `save` also brings the loans over - all the rows that
+// can be loaded, in one transaction, or nothing while the columns or any row are still to correct
+export async function sheetCheck(viewer: CurrentUser, { save, ...input }: LoanSheetCheckInput) {
+  if (!save) return loanSheetPresent(await loanSheetWork(viewer, input, prisma), null)
+  return prisma.$transaction(
+    async (tx) => {
+      const done = await loanSheetWork(viewer, input, tx)
+      const loading = done.plans.filter((p) => p.outcome === 'READY')
+      if (done.fileProblems.length || done.plans.some((p) => p.outcome === 'PROBLEM') || !loading.length) return loanSheetPresent(done, null, tx)
+      for (const plan of loading) await createBroughtOver(plan.employeeId!, { ...plan.loan!, sourceReference: plan.reference, reason: input.reason }, viewer.employeeId, tx)
+      return loanSheetPresent(done, loading.length, tx)
+    },
+    { timeout: 120_000, maxWait: 10_000 },
+  )
+}
+
+// Every row of the sheet with what loading it would do, as Excel - no amounts on it; a row about someone outside the
+// uploader's access shows only the number as typed
+export async function sheetReport(viewer: CurrentUser, input: Omit<LoanSheetCheckInput, 'save'>) {
+  const done = await loanSheetWork(viewer, input, prisma)
+  if (done.fileProblems.length) throw bad(`Say what the columns are first: ${done.fileProblems.join('; ')}`)
+  const person = await employeesService.lookupPeople(done.plans.map((p) => p.employeeId))
+  return reportFile(
+    [
+      reportSheet('Rows', done.plans, [
+        { header: 'Row in the sheet', width: 10, value: (p) => p.rowNumber },
+        { header: 'Employee number in the sheet', text: true, width: 18, value: (p) => p.typed },
+        { header: 'Employee code', text: true, width: 14, value: (p) => (p.employeeId ? (person(p.employeeId)?.employeeCode ?? '') : '') },
+        { header: 'Name', width: 28, value: (p) => (p.employeeId ? (person(p.employeeId)?.name ?? '') : '') },
+        { header: 'Loan reference', text: true, width: 20, value: (p) => (p.employeeId ? p.reference : '') },
+        { header: 'Number found', width: 22, value: (p) => (!p.employeeId ? '' : p.byNumber ? 'With the zeros apart' : 'As written') },
+        { header: 'What happens', width: 26, value: (p) => LOAN_SHEET_OUTCOME[p.outcome] },
+        { header: 'Why', width: 80, value: (p) => p.notes.join('\n') },
+      ]),
+    ],
+    {
+      title: 'Loans brought over - check of the sheet',
+      preparedBy: `${viewer.name} (${viewer.employeeCode})`,
+      coverage: 'Every row of the uploaded sheet with what loading it would do. No amounts are shown. A number that is not found, or belongs to someone outside your Payroll access, reads the same.',
+      filters: [{ label: 'Sheet', value: done.grid.sheet }],
+    },
+    'loans-brought-over-check',
+  )
+}
+
+// Takes back a loan brought over by mistake (the user, 2026-12-09): while nothing has been recovered on it in this
+// system - only its opening row, no instalment, early payment or settlement, and no pay run waiting for approval that
+// takes its instalment. It is cancelled, never deleted; a draft run that already took its instalment drops it the next
+// time its pay is worked out (sending a run works it out once more).
+export function takeBack(viewer: CurrentUser, input: TakeBackInput) {
+  return manage(viewer, input.id, 'Taking back a loan brought over', async (loan, tx) => {
+    if (!loan.sourceReference) throw new ORPCError('CONFLICT', { message: 'Only a loan brought over from the old system is taken back - this one was asked for here' })
+    if (loan.status !== 'ACTIVE') throw new ORPCError('CONFLICT', { message: 'Only a running loan is taken back' })
+    if (loan.recoveries.some((r) => r.kind !== 'OPENING')) throw new ORPCError('CONFLICT', { message: 'Something was already recovered on this loan here - it can only be written off now' })
+    if (loan.writeOffRequestId) throw new ORPCError('CONFLICT', { message: 'A write-off of this loan is waiting for approval' })
+    await assertNotInSentRun(loan.id, tx)
+    const reason = `${loan.reason} · Taken back on ${formatDate(today())}: ${input.reason}`.slice(0, 1000)
+    if (!(await loansRepository.updateIf(loan.id, ['ACTIVE'], { status: 'CANCELLED', reason }, viewer.employeeId, tx))) throw gone()
+  })
 }

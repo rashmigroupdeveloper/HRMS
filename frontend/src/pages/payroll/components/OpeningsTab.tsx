@@ -1,6 +1,6 @@
 import { useDeferredValue, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, FileSpreadsheet, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { EmptyState } from '@/components/EmptyState'
 import { FormError } from '@/components/FormError'
@@ -16,6 +16,7 @@ import { client, orpc } from '@/lib/orpc'
 import { cn, formatMoney } from '@/lib/utils'
 import { MONTHS, OPENING_COLUMNS, OPENING_NOTE, OPENING_WIDTHS, taxYearLabel } from './statutory-labels'
 import { SALARY_HIDDEN_NOTE } from './payroll-labels'
+import { OpeningTaxSheetDrawer } from './OpeningTaxSheetDrawer'
 
 const PAGE = 50
 type Row = Awaited<ReturnType<typeof client.payroll.taxOpenings.list>>['items'][number]
@@ -34,6 +35,8 @@ export function OpeningsTab({ canAdd }: { canAdd: boolean }) {
   const [page, setPage] = useState(1)
   const [editing, setEditing] = useState<Row | 'new' | null>(null)
   const [removing, setRemoving] = useState<Row | null>(null)
+  // loading everyone's figures from a sheet (the cut-over, 2026-12-09)
+  const [fromSheet, setFromSheet] = useState(false)
   const deferred = useDeferredValue(search.trim())
   const queryClient = useQueryClient()
   const taxYearFrom = new Date(Date.UTC(year, 3, 1))
@@ -61,7 +64,12 @@ export function OpeningsTab({ canAdd }: { canAdd: boolean }) {
             </div>
           </div>
         </div>
-        {canAdd && <Button className="min-h-9 gap-1.5 rounded-full" onClick={() => setEditing('new')}><Plus className="size-4" aria-hidden />Add figures</Button>}
+        {canAdd && (
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" className="min-h-9 gap-1.5 rounded-full" onClick={() => setFromSheet(true)}><FileSpreadsheet className="size-4" aria-hidden />Load from a sheet</Button>
+            <Button className="min-h-9 gap-1.5 rounded-full" onClick={() => setEditing('new')}><Plus className="size-4" aria-hidden />Add figures</Button>
+          </div>
+        )}
       </div>
       <FormError error={query.error ?? remove.error} />
       {query.isPending ? <StatutoryTableSkeleton columns={OPENING_COLUMNS} widths={OPENING_WIDTHS} rows={5} lines={[2]} label="Loading opening tax figures" /> : data && (data.total === 0 ? (
@@ -102,6 +110,7 @@ export function OpeningsTab({ canAdd }: { canAdd: boolean }) {
         </nav>
       )}
       {editing && <OpeningDrawer taxYear={year} existing={editing === 'new' ? undefined : editing} close={() => setEditing(null)} />}
+      {fromSheet && <OpeningTaxSheetDrawer taxYearFrom={taxYearFrom} onClose={() => setFromSheet(false)} />}
       {removing && (
         <ConfirmDialog
           title="Remove these opening figures?"

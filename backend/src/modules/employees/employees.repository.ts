@@ -460,9 +460,10 @@ export function replaceSalary(id: number, data: Omit<SalaryInput, 'effectiveFrom
 
 // Every employee's code and name with where they are and their dates, and the codes retired by a company transfer -
 // plain columns, one query each, the whole group on purpose
-// data access: matching the employee numbers of an uploaded salary sheet, which writes them differently (without the
-// leading zeros) - the service then keeps only the people inside the uploader's Salary Edit and Employee View, and
-// says nothing about anyone else (a number of someone outside reads as "no such employee")
+// data access: matching the employee numbers of an uploaded sheet (opening salaries, opening tax figures, loans brought
+// over), which writes them differently (without the leading zeros) - the calling service then keeps only the people
+// inside the uploader's own access for that sheet, and says nothing about anyone else (a number of someone outside
+// reads as "no such employee")
 export async function listCodesForMatching(db: DbClient = prisma) {
   // (one after the other: this also runs inside the saving transaction, on its one connection)
   const employees = await db.employee.findMany({ select: { id: true, employeeCode: true, firstName: true, middleName: true, lastName: true, status: true, companyId: true, plantId: true, departmentId: true, dateOfJoining: true, dateOfLeaving: true } })

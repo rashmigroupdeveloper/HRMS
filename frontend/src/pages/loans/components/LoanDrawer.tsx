@@ -5,6 +5,7 @@ import { DialogCancel, FormDialog } from '@/components/FormDialog'
 import { FormDrawer } from '@/components/FormDrawer'
 import { FormError } from '@/components/FormError'
 import { Pill } from '@/components/Pill'
+import { ReasonDialog } from '@/components/ReasonDialog'
 import { PairsSkeleton } from '@/components/skeletons/common/PairsSkeleton'
 import { Button } from '@/components/ui/button'
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -13,7 +14,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { usePortal } from '@/hooks/usePortal'
 import { type client, orpc } from '@/lib/orpc'
-import { formatDate, formatMoney, todayDay, toDateInput } from '@/lib/utils'
+import { errorMessage, formatDate, formatMoney, todayDay, toDateInput } from '@/lib/utils'
 import { LEDGER_TITLE, METHOD, MODE, MONTH, RECOVERY_KIND, SCHEDULE_TITLE, STATUS } from '../loan-labels'
 
 type Loan = Awaited<ReturnType<typeof client.loans.get>>
@@ -32,6 +33,9 @@ export function LoanDrawer({ id, close }: { id: number; close: () => void }) {
   const { to } = usePortal()
   const mode = useMutation({ ...orpc.loans.setMode.mutationOptions(), onSettled: reload })
   const unpause = useMutation({ ...orpc.loans.unpause.mutationOptions(), onSettled: reload })
+  // a loan brought over by mistake: cancelled and kept as a record, while nothing has been recovered on it here
+  const [takingBack, setTakingBack] = useState(false)
+  const takeBack = useMutation({ ...orpc.loans.takeBack.mutationOptions(), onSuccess: () => { setTakingBack(false); reload() } })
   const l = query.data
   const facts = l
     ? [
@@ -82,6 +86,7 @@ export function LoanDrawer({ id, close }: { id: number; close: () => void }) {
                 <>
                   <Button size="sm" variant="secondary" className="rounded-full" onClick={() => setAction('prepay')}>Record a payment</Button>
                   {!l.writeOff && <Button size="sm" variant="secondary" className="rounded-full" onClick={() => setAction('writeOff')}>Ask to write off</Button>}
+                  {!!l.sourceReference && l.recoveries.every((r) => r.kind === 'OPENING') && <Button size="sm" variant="secondary" className="rounded-full" onClick={() => { takeBack.reset(); setTakingBack(true) }}>Take back the loan</Button>}
                 </>
               )}
             </div>
@@ -128,6 +133,19 @@ export function LoanDrawer({ id, close }: { id: number; close: () => void }) {
         </div>
       )}
       {action && l && <ActionDialog loan={l} action={action} close={() => setAction(null)} saved={() => { setAction(null); reload() }} />}
+      {takingBack && l && (
+        <ReasonDialog
+          title="Take back this loan?"
+          description="For a loan brought over by mistake. It is cancelled and kept as a record; nothing was recovered on it here."
+          label="Why it is taken back"
+          confirm="Take back"
+          required
+          pending={takeBack.isPending}
+          error={takeBack.error ? errorMessage(takeBack.error) : null}
+          onConfirm={(reason) => takeBack.mutate({ id, reason: reason ?? '' })}
+          onClose={() => { if (!takeBack.isPending) setTakingBack(false) }}
+        />
+      )}
     </FormDrawer>
   )
 }

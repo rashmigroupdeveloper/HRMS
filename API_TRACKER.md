@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 533**
+**Total APIs: 540**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -633,6 +633,13 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 531 | `payroll.comparison.explain` | Payroll: Edit + Salary: View covering whole company | HR's reason on one, several or all filtered differences of the kept comparison |
 | 532 | `payroll.comparison.send` | Payroll: Edit + Salary: View covering whole company | Send the kept comparison for sign-off through the approval service |
 | 533 | `payroll.comparison.file` | Payroll + Salary: View covering whole company | The register file kept with a comparison |
+| 534 | `payroll.taxOpenings.sheetRead` | Payroll: Edit | The columns of an uploaded sheet of opening tax figures, with what each probably is |
+| 535 | `payroll.taxOpenings.sheetCheck` | Payroll: Edit covering each row's person's whole company | Check every row of the sheet of opening tax figures; with save: load them, all the rows that can be loaded or none |
+| 536 | `payroll.taxOpenings.sheetReport` | Payroll: Edit covering each row's person's whole company | Every row of that sheet with what loading it would do, as Excel (no amounts) |
+| 537 | `loans.sheetRead` | Payroll: Edit | The columns of an uploaded sheet of the old system's running loans, with what each probably is |
+| 538 | `loans.sheetCheck` | Payroll: Edit covering each row's borrower's whole company | Check every row of the loans sheet; with save: bring the loans over, all the rows that can be loaded or none |
+| 539 | `loans.sheetReport` | Payroll: Edit covering each row's borrower's whole company | Every row of that sheet with what loading it would do, as Excel (no amounts) |
+| 540 | `loans.takeBack` | Payroll: Edit covering the borrower's whole company | Take back a loan brought over by mistake, while nothing was recovered on it here (cancelled, never deleted) |
 
 ---
 
@@ -5513,6 +5520,52 @@ The deductions themselves are worked out by `payroll.calculation.compute` and re
 - **Does:** removes opening figures (kept in the change history).
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND.
 
+### `payroll.taxOpenings.sheetRead`
+- **HTTP:** `POST /api/rpc/payroll/taxOpenings/sheetRead` · **Code:** `backend/src/modules/payroll/tax-openings/`
+- **Access:** Payroll: Edit.
+- **Scope:** not limited by data access - it reads only the uploaded file's headings and counts; nobody is looked up.
+- **Input:** `{ file: .xlsx up to 5 MB, sheet?: a visible sheet's name (default: the first) }`; strict.
+- **Returns:** `{ sheets, sheet, headingRow, rows, columns: [{ index, heading, filled, numeric, suggested: 'EMPLOYEE_CODE' |
+  'EMPLOYEE_NAME' | 'TAXABLE_INCOME' | 'TAX_DEDUCTED' | 'IGNORE' | null }], maxRows }`.
+- **Does:** the cut-over (the user, 2026-12-09): the old payroll's sheet of the tax year so far, read as it is by
+  column position (the heading row is the first with at least 3 filled cells). `suggested` goes by plain headings
+  ("Taxable income", "TDS") - for HR to confirm or change; nothing of a layout is in code.
+- **Errors:** UNAUTHORIZED, FORBIDDEN; BAD_REQUEST the file cannot be read.
+
+### `payroll.taxOpenings.sheetCheck`
+- **HTTP:** `POST /api/rpc/payroll/taxOpenings/sheetCheck` · **Code:** `backend/src/modules/payroll/tax-openings/`
+- **Access:** Payroll: Edit.
+- **Scope:** row by row, the single entry's rule (one copy, `mayChange`): the person's company inside the viewer's
+  whole-company Payroll scope at Edit, never the viewer's own record. A number of someone outside that scope reads
+  exactly as a number nobody has ("No employee with this number (or outside your Payroll access)") and is never named.
+  Existing figures are replaced only with Salary View over the person's company as well.
+- **Input:** `{ file, sheet?, taxYearFrom: 1 April, throughPayMonth: a month inside that tax year, note?: up to 500,
+  replaceExisting: boolean (default false), columns: [{ index, use: 'EMPLOYEE_CODE' | 'EMPLOYEE_NAME' | 'TAXABLE_INCOME'
+  | 'TAX_DEDUCTED' | 'IGNORE' }] (1-500), save?: boolean }`; strict.
+- **Returns:** `{ sheet, rows, fileProblems: string[], counts: { ready, replaces, same, skipped, problems },
+  matchedByNumber, rounded, totals: { taxableIncome, taxDeducted } (of the rows to load), items: up to 2,000 rows that
+  are not simply loaded [{ rowNumber, typed, employee: { employeeCode, name } | null, outcome: 'REPLACES' | 'SAME' |
+  'SKIPPED' | 'PROBLEM', notes }], itemsLeftOut, saved: number | null }`.
+- **Does:** every column with values needs a use; the number, taxable income and tax deducted exactly once. A number is
+  matched as written, else with the leading zeros apart when exactly one employee fits and the name agrees (the shared
+  rule, `shared/utils/sheets.ts`). Decided by the user (2026-12-09): someone who already has figures for the tax year is
+  left alone and listed unless `replaceExisting` is ticked - then shown as REPLACES before anything is saved; an amount
+  with paise is rounded to the nearest rupee (the table holds whole rupees) and counted in `rounded`. To correct: the
+  same person twice, an unreadable amount, a name that differs, no figures. With `save`: all the rows that can be loaded
+  in one transaction, or nothing while the columns or any row are to correct (`saved` null). The file is not kept.
+- **Errors:** UNAUTHORIZED, FORBIDDEN; BAD_REQUEST an unreadable file, no rows, more than 5,000 rows, a month outside
+  the tax year.
+
+### `payroll.taxOpenings.sheetReport`
+- **HTTP:** `POST /api/rpc/payroll/taxOpenings/sheetReport` · **Code:** `backend/src/modules/payroll/tax-openings/`
+- **Access:** Payroll: Edit.
+- **Scope:** as `payroll.taxOpenings.sheetCheck` - a row about someone outside the viewer's access shows only the
+  number as typed.
+- **Input:** as `payroll.taxOpenings.sheetCheck`, without `save`.
+- **Returns:** an Excel file `opening-tax-figures-check...xlsx`: every row with what loading it would do and why.
+- **Does:** the whole check (the API lists at most 2,000 rows). No amounts on it.
+- **Errors:** as `payroll.taxOpenings.sheetCheck`; BAD_REQUEST also while the columns are still to say.
+
 ## Payroll stage 7 — the tax year, part 1: regime, declarations, the old regime (2026-12-04)
 
 Approved by the user 2026-12-04 (`TaxClaimHead`, `TaxYearSetting`, `TaxRegimeChoice`, `TaxClaim`, `TaxRentClaim`,
@@ -7328,7 +7381,67 @@ Code: `backend/src/modules/loans/`.
 - **Returns:** the loan.
 - **Does:** a loan already running in SAP / greytHR at the cut-over: ACTIVE at once (no approval, no eligibility check),
   with what was repaid there as its OPENING ledger row.
-- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST, CONFLICT (that reference is brought over already).
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST, CONFLICT (that reference is brought over already - a
+  loan taken back with `loans.takeBack` does not count).
+
+### `loans.sheetRead`
+- **HTTP:** `POST /api/rpc/loans/sheetRead` · **Code:** `backend/src/modules/loans/`
+- **Access:** Payroll: Edit.
+- **Scope:** not limited by data access - it reads only the uploaded file's headings and counts, and the loan types
+  (one list for every company); nobody is looked up.
+- **Input:** `{ file: .xlsx up to 5 MB, sheet? }`; strict.
+- **Returns:** `{ sheets, sheet, headingRow, rows, columns: [{ index, heading, filled, numeric, suggested }], loanTypes:
+  [{ id, name, method, interestRatePercent }], maxRows }`.
+- **Does:** the cut-over (the user, 2026-12-09): the old system's list of running loans, read as it is by column
+  position. Only the employee number, name, loan reference and loan type are suggested from their headings - the
+  amounts are for HR to say.
+- **Errors:** UNAUTHORIZED, FORBIDDEN; BAD_REQUEST the file cannot be read.
+
+### `loans.sheetCheck`
+- **HTTP:** `POST /api/rpc/loans/sheetCheck` · **Code:** `backend/src/modules/loans/`
+- **Access:** Payroll: Edit.
+- **Scope:** row by row, `loans.bringOver`'s rule (one copy, `mayBringOver`): the borrower's company covered in full
+  with Payroll Edit, never the viewer's own loan. A number of someone outside that reads exactly as a number nobody has,
+  is never named, and the loan's reference is not shown.
+- **Input:** `{ file, sheet?, loanTypeId?, repaidUpTo?: a day, firstRecoveryMonth?: a month - each typed once for the
+  whole sheet unless the sheet has a column for it; reason: 2-500; columns: [{ index, use: 'EMPLOYEE_CODE' |
+  'EMPLOYEE_NAME' | 'REFERENCE' | 'LOAN_TYPE' | 'AMOUNT' | 'INSTALMENTS' | 'INSTALMENT' | 'INTEREST_RATE' |
+  'ALREADY_REPAID' | 'REPAID_UP_TO' | 'FIRST_RECOVERY_MONTH' | 'IGNORE' }] (1-500), save?: boolean }`; strict.
+- **Returns:** `{ sheet, rows, fileProblems, counts: { ready, same, skipped, problems }, matchedByNumber, rateFromType,
+  totals: { amount, alreadyRepaid, owed } (of the loans to bring over), items: up to 2,000 rows that are not simply
+  loaded [{ rowNumber, typed, reference, employee | null, outcome: 'SAME' | 'SKIPPED' | 'PROBLEM', notes }],
+  itemsLeftOut, saved: number | null }`.
+- **Does:** each row makes what `loans.bringOver` makes - a running loan with what was repaid elsewhere as its OPENING
+  ledger row - under the same figure rules (one copy, `broughtOverRefusal`). The loan's reference must be a column: it
+  tells a loan already brought over (SAME) from a new one, and is never made up. The loan type is matched by its name;
+  without a rate column each loan takes its type's own rate (`rateFromType`). A percentage cell reads as the number
+  shown (6% = 6); a day is a date cell or text that reads one way (30-Nov-2026, 2026-11-30 - never 05/06/2026); a month
+  is a date cell or "Nov 2026". With `save`: all the rows that can be loaded in one transaction, or nothing while the
+  columns or any row are to correct. The file is not kept.
+- **Errors:** UNAUTHORIZED, FORBIDDEN; BAD_REQUEST an unreadable file, no rows, more than 5,000 rows.
+
+### `loans.sheetReport`
+- **HTTP:** `POST /api/rpc/loans/sheetReport` · **Code:** `backend/src/modules/loans/`
+- **Access:** Payroll: Edit.
+- **Scope:** as `loans.sheetCheck`.
+- **Input:** as `loans.sheetCheck`, without `save`.
+- **Returns:** an Excel file `loans-brought-over-check...xlsx`: every row with what loading it would do and why.
+- **Does:** the whole check. No amounts on it.
+- **Errors:** as `loans.sheetCheck`; BAD_REQUEST also while the columns are still to say.
+
+### `loans.takeBack`
+- **HTTP:** `POST /api/rpc/loans/takeBack` · **Code:** `backend/src/modules/loans/`
+- **Access:** Payroll: Edit, plus `assertWholeSlice` for the borrower's company.
+- **Scope:** the loan's borrower in a company covered in full with Payroll (outside = NOT_FOUND); never one's own loan.
+- **Input:** `{ id, reason: 2-300 }`; strict.
+- **Returns:** the loan.
+- **Does:** takes back a loan brought over by mistake (the user, 2026-12-09): only a loan with a source reference,
+  ACTIVE, with no ledger row other than its OPENING one (no instalment, early payment or settlement here), no write-off
+  waiting and no pay run waiting for approval that takes its instalment. Nothing is deleted - the loan becomes CANCELLED
+  with the reason written at the end of its own reason, its opening row stays, and its reference may be brought over
+  again. A draft run that already took its instalment drops it the next time its pay is worked out.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; CONFLICT not a brought-over loan, not running, something already
+  recovered, a write-off or a sent pay run waiting.
 
 ## Exit workflow and assets batch (2026-12-02)
 

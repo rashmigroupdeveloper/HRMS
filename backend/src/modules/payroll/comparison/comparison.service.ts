@@ -1,7 +1,7 @@
 import { ORPCError } from '@orpc/server'
 import { assertWholeSlice, levelOver } from '#core/auth/scope'
 import { reportFile, reportSheet } from '#core/excel/report'
-import { readSheetGrid } from '#core/excel/workbook'
+import { readUploadedSheet, type SheetGrid } from '#core/excel/workbook'
 import { prisma, type ActorId, type DbClient, type PayrollComparisonFigure, type SalaryComponentKind } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { deleteFile, readStoredFile, saveFile } from '#core/storage/file-storage'
@@ -9,7 +9,7 @@ import { approvalsService } from '#modules/approvals'
 import { employeesService } from '#modules/employees'
 import { salaryComponentsService } from '#modules/organization'
 import { fromPaise, toPaise } from '#shared/utils/money'
-import { amountOf, cellText, daysOf, isNameHeading, isNumberHeading, numberMatcher, plainHeading, sameName } from '#shared/utils/sheets'
+import { amountOf, cellText, columnsOf, daysOf, isNameHeading, isNumberHeading, numberMatcher, plainHeading, sameName } from '#shared/utils/sheets'
 import * as payslipsRepository from '../payslips/payslips.repository.js'
 import * as peopleService from '../people/people.service.js'
 import * as registerRepository from '../register/register.repository.js'
@@ -102,22 +102,9 @@ export function suggestUse(heading: string, column: { filled: number; numeric: n
 
 // --- Reading the register ---
 
-async function gridOf(file: File, sheet: string | undefined) {
-  try {
-    return await readSheetGrid(new Uint8Array(await file.arrayBuffer()), sheet)
-  } catch (error) {
-    throw bad(error instanceof Error ? error.message : 'The file cannot be read')
-  }
-}
-type Grid = Awaited<ReturnType<typeof gridOf>>
+const gridOf = (file: File, sheet: string | undefined) => readUploadedSheet(file, sheet)
+type Grid = SheetGrid
 
-function columnsOf(grid: Grid) {
-  const width = Math.max(grid.headings.length, ...grid.rows.map((row) => row.cells.length))
-  return Array.from({ length: width }, (_, index) => {
-    const cells = grid.rows.map((row) => row.cells[index] ?? null).filter((cell) => cell !== null)
-    return { index, heading: grid.headings[index] || `Column ${index + 1}`, filled: cells.length, numeric: cells.filter((cell) => typeof cell === 'number').length }
-  })
-}
 
 // The run as the viewer may compare it: found in whole-company Payroll scope (else NOT_FOUND), with Salary View over the
 // company (the comparison is all amounts), and its pay worked out

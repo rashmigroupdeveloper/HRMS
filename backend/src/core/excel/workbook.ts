@@ -1,3 +1,4 @@
+import { ORPCError } from '@orpc/server'
 import ExcelJS from 'exceljs'
 import type { ReportDetails } from './report.js'
 
@@ -114,7 +115,19 @@ export async function readFirstSheet(bytes: Uint8Array): Promise<{ headers: stri
 // headings can repeat and title rows can sit above them (2026-12-08, the opening salaries). `sheetName`: which visible
 // sheet (default: the first). The heading row is the first row, within the first 20, with at least 3 filled cells; every
 // non-empty row below it follows, each cell read like `readFirstSheet` reads it. Throws an Error with a readable message.
-export async function readSheetGrid(bytes: Uint8Array, sheetName?: string): Promise<{ sheets: string[]; sheet: string; headingRow: number; headings: string[]; rows: { rowNumber: number; cells: CellValue[] }[] }> {
+export type SheetGrid = { sheets: string[]; sheet: string; headingRow: number; headings: string[]; rows: { rowNumber: number; cells: CellValue[] }[] }
+
+// An uploaded file read with `readSheetGrid` - a file that cannot be read is the caller's mistake (BAD_REQUEST with the
+// readable message), never a server error. One copy for every "say what each column is" upload (2026-12-09).
+export async function readUploadedSheet(file: File, sheetName?: string): Promise<SheetGrid> {
+  try {
+    return await readSheetGrid(new Uint8Array(await file.arrayBuffer()), sheetName)
+  } catch (error) {
+    throw new ORPCError('BAD_REQUEST', { message: error instanceof Error ? error.message : 'The file cannot be read' })
+  }
+}
+
+export async function readSheetGrid(bytes: Uint8Array, sheetName?: string): Promise<SheetGrid> {
   const workbook = new ExcelJS.Workbook()
   try {
     await workbook.xlsx.load(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer)
@@ -151,7 +164,7 @@ export async function readSheetGrid(bytes: Uint8Array, sheetName?: string): Prom
 function cellValue(value: ExcelJS.CellValue, format?: string): CellValue {
   if (value === null || value === undefined) return null
   if (value instanceof Date) return value
-  if (typeof value === 'number') return shownAsText(value, format) ?? value
+  if (typeof value === 'number') return shownAsText(value, format) ?? (isPercentFormat(format) ? Math.round(value * 100 * 1e8) / 1e8 : value)
   if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE'
   if (typeof value === 'string') return value.trim() || null
   if (typeof value === 'object') {
@@ -161,6 +174,10 @@ function cellValue(value: ExcelJS.CellValue, format?: string): CellValue {
   }
   return null
 }
+
+// A cell formatted as a percentage holds a fraction (8% is 0.08): it is read as the number shown, 8 - a rate column
+// then reads the same whether HR typed 8 or 8% (2026-12-09, the loans sheet)
+const isPercentFormat = (format: string | undefined) => !!format && /%/.test(format.replace(/"[^"]*"|\\./g, ''))
 
 // A whole number whose format pads it with zeros or adds fixed text - e.g. 7 in a 000 cell shows as 007, in a "RML"000000
 // cell as RML000007 - as the text shown: it is a code, and the zeros are part of it (2026-11-23, the review). Any other

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
-import { Plus, Search } from 'lucide-react'
+import { FileSpreadsheet, Plus, Search } from 'lucide-react'
 import { EmptyState } from '@/components/EmptyState'
 import { FormError } from '@/components/FormError'
 import { Pager } from '@/components/Pager'
@@ -18,6 +18,7 @@ import { orpc } from '@/lib/orpc'
 import { formatMoney } from '@/lib/utils'
 import { LoanApplyDialog } from './components/LoanApplyDialog'
 import { LoanDrawer } from './components/LoanDrawer'
+import { LoanSheetDrawer } from './components/LoanSheetDrawer'
 import { LoanTypes } from './components/LoanTypes'
 import { LOAN_COLUMNS, LOAN_TABS, LOAN_WIDTHS, LOANS_NOTE, LOANS_TITLE, METHOD, STATUS, type StatusKey } from './loan-labels'
 
@@ -34,6 +35,7 @@ export function LoansPage() {
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [asking, setAsking] = useState(false)
+  const [bringing, setBringing] = useState(false)
   const [open, setOpen] = useState<number | null>(null)
   const list = useQuery({
     ...orpc.loans.list.queryOptions({ input: { page, pageSize: PAGE_SIZE, ...(status && { status }), ...(company && { companyId: Number(company) }), ...(search.trim() && { search: search.trim() }) } }),
@@ -47,7 +49,12 @@ export function LoansPage() {
       <header className="space-y-2">
         <div className="flex min-h-12 flex-wrap items-end justify-between gap-x-3 gap-y-2">
         <h1 className="page-title">{LOANS_TITLE}</h1>
-        {canEdit && <Button variant="gold" className="min-h-10 rounded-full" onClick={() => setAsking(true)}><Plus aria-hidden />Loan for an employee</Button>}
+        {canEdit && (
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" className="min-h-10 rounded-full" onClick={() => setBringing(true)}><FileSpreadsheet aria-hidden />Bring over from a sheet</Button>
+            <Button variant="gold" className="min-h-10 rounded-full" onClick={() => setAsking(true)}><Plus aria-hidden />Loan for an employee</Button>
+          </div>
+        )}
         </div>
         <p className="max-w-3xl text-sm text-muted-foreground">{LOANS_NOTE}</p>
       </header>
@@ -114,6 +121,7 @@ export function LoansPage() {
       </Tabs>
       {asking && <LoanApplyDialog forEmployee close={() => setAsking(false)} saved={() => setAsking(false)} />}
       {open !== null && <LoanDrawer id={open} close={() => setOpen(null)} />}
+      {bringing && <LoanSheetDrawer onClose={() => setBringing(false)} />}
     </div>
   )
 }

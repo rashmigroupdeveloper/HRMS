@@ -2,12 +2,12 @@ import { ORPCError } from '@orpc/server'
 import { assertAccess } from '#core/auth/access'
 import { prisma, type DbClient } from '#core/db/prisma'
 import { reportFile, reportSheet } from '#core/excel/report'
-import { readSheetGrid } from '#core/excel/workbook'
+import { readUploadedSheet, type SheetGrid } from '#core/excel/workbook'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { companiesService, salaryComponentsService } from '#modules/organization'
 import { formatDate } from '#shared/utils/dates'
 import { fromPaise } from '#shared/utils/money'
-import { amountOf, cellText, isNameHeading, isNumberHeading, numberMatcher, plainHeading, sameName } from '#shared/utils/sheets'
+import { amountOf, cellText, columnsOf, isNameHeading, isNumberHeading, numberMatcher, plainHeading, sameName } from '#shared/utils/sheets'
 import * as employeesRepository from '../employees.repository.js'
 import * as employeesService from '../employees.service.js'
 import { MAX_OPENING_ROWS, type CheckInput, type ColumnUse, type ReadInput, type ReportInput } from './opening-salaries.schema.js'
@@ -63,23 +63,9 @@ export function suggestUse(heading: string, column: { filled: number; numeric: n
 
 // --- Reading the sheet ---
 
-async function gridOf(file: File, sheet: string | undefined) {
-  try {
-    return await readSheetGrid(new Uint8Array(await file.arrayBuffer()), sheet)
-  } catch (error) {
-    throw bad(error instanceof Error ? error.message : 'The file cannot be read')
-  }
-}
-type Grid = Awaited<ReturnType<typeof gridOf>>
+const gridOf = (file: File, sheet: string | undefined) => readUploadedSheet(file, sheet)
+type Grid = SheetGrid
 
-// How many rows have a value, and a number, in each column of the sheet
-function columnsOf(grid: Grid) {
-  const width = Math.max(grid.headings.length, ...grid.rows.map((row) => row.cells.length))
-  return Array.from({ length: width }, (_, index) => {
-    const cells = grid.rows.map((row) => row.cells[index] ?? null).filter((cell) => cell !== null)
-    return { index, heading: grid.headings[index] || `Column ${index + 1}`, filled: cells.length, numeric: cells.filter((cell) => typeof cell === 'number').length }
-  })
-}
 
 function assertMayLoad(viewer: CurrentUser) {
   assertAccess(viewer.access, 'SALARY', 'WRITE')

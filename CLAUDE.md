@@ -587,7 +587,21 @@ frontend/src/
   signed off and a new row is made only after a sign-off (so the table has no "one per run" rule of its own); a reason
   stays on a difference that is still the same; every listed row needs a reason before sending; an outdated comparison
   is neither sent nor approved; a sign-off blocks nothing else. In the change history a difference's two amounts show
-  with Salary View, the rest with Payroll View. Next: the opening tax and loan figures in bulk.
+  with Salary View, the rest with Payroll View. Confirmed by the user 2026-12-09 ("whichever is best for proper
+  records"): the tables stay as built, and at most one comparison of a run is not signed off (a partial unique index).
+  **Opening tax figures and running loans from a sheet** (built 2026-12-09, `payroll/tax-openings/`, `modules/loans/`;
+  no new table): the same "read as it is, HR says what each column is, check, then all the rows that can be loaded or
+  none" as the opening salaries, each row under the single entry's own rules (ONE copy each - `mayChange`,
+  `mayBringOver`, `broughtOverRefusal`): Payroll Edit over the person's whole company, never one's own, someone outside
+  reads as nobody. Decided by the user: a person who already has opening tax figures for the tax year is left alone and
+  listed unless HR ticks "replace existing figures" for that upload; tax amounts with paise are rounded to the rupee and
+  counted; **a loan brought over by mistake may be taken back while nothing was recovered on it here** - it is
+  cancelled and kept, never deleted, and its reference may be brought over again. Chosen while building, to confirm
+  (BACKLOG, the cut-over): the loan's reference must be a column of the sheet; a day is read only when it reads one way
+  (never 05/06/2026); a percentage cell reads as the number shown; without a rate column a loan takes its type's rate;
+  the reason for taking a loan back is written at the end of the loan's own reason. The sheet-reading rules live once in
+  `shared/utils/sheets.ts` and `core/excel/workbook.ts` (`readUploadedSheet`). Next: the old system's payments and
+  statutory deposits of the months before.
   **Decided for stage 2 (the user, 2026-11-26):** monthly inputs are entered and changed only by someone with Payroll
   Edit covering the whole company - a plant-level HR person sends their figures to them; salary amounts inside a run
   (the salary copy and its lines) are shown only to a viewer who also has `SALARY` View covering the whole company

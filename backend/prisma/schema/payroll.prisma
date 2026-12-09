@@ -1308,7 +1308,8 @@ model PayrollArrearNote {
 // between the old payroll's salary register and a run's worked-out pay, saved so that HR can give each difference its
 // reason and the comparison can be signed off before the first real month. The newest one of a run is its current one:
 // it is replaced in place each time HR saves again, until it is signed off - a signed-off one is never changed (it
-// stays as the record), and saving again then makes a new one. "Outdated" is never stored: it is the run's `computedAt`
+// stays as the record), and saving again then makes a new one - at most one comparison of a run is not signed off (the
+// partial unique index payroll_comparisons_one_open, in the migration). "Outdated" is never stored: it is the run's `computedAt`
 // no longer being `runComputedAt` (the pay was worked out again since). Source: the parallel run before go-live.
 model PayrollComparison {
   id             Int      @id @default(autoincrement())

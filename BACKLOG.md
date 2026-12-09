@@ -1192,8 +1192,9 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     decided: the register file is kept, the sign-off goes through the approval service, a signed-off comparison is
     marked outdated when the pay is worked out again). Who makes the register today, and which month, are still for the
     user / HR to say. Chosen while building - to confirm:
-    - [ ] "One per pay run" is the rule of the service, not of the table: the current comparison is replaced in place
-      until it is signed off; a signed-off one stays as the record and keeping again makes a new row.
+    - **Confirmed by the user 2026-12-09** ("whichever is best for proper records"): the tables stay as built - a
+      signed-off comparison stays as the record beside the fresh one - and the database now refuses a second open
+      comparison for a run (the partial unique index `payroll_comparisons_one_open`).
     - [ ] Against the proposal the user approved: the `unit` column was left out as derivable (days or money follows
       from the figure), `payrollRunId` is not unique in the table (see the line above), and two lists (database enums)
       were added - where a row stands, and which of the register's own figures it is. A "no" to any of these needs a
@@ -1228,8 +1229,32 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     fails with a server error when "relative for EPF" is left out (`employees.form.save` -> `upsertStatutory` sends an
     empty value for a column that cannot be empty). The page may always send it - to check, and to make the service
     leave the column's default.
-  - [ ] **Opening figures in bulk:** the tax so far (`TaxOpeningBalance` exists - typed one by one today), loans running
-    elsewhere (`loans.bringOver` one by one), payments and statutory deposits made by the old system for the months
+  - **Opening tax figures and running loans from a sheet: built 2026-12-09** (`payroll.taxOpenings.sheetRead / sheetCheck
+    / sheetReport`, `loans.sheetRead / sheetCheck / sheetReport / takeBack`; no new table). The user decided: existing
+    tax figures are replaced only when ticked for the upload; paise are rounded to the rupee; a loan brought over by
+    mistake may be taken back while nothing was recovered on it here. Chosen while building - to confirm:
+    - [ ] Existing tax figures are replaced only where the uploader also has Salary View over the person's company
+      (the list already hides those amounts from them).
+    - [ ] The tax sheet has no rule about leavers or overseas companies - as the single entry has none.
+    - [ ] A loan's reference in the old system must be a column of the sheet (never made up); the same reference twice
+      for one employee in a sheet is to correct; one already brought over is "already brought over".
+    - [ ] The loan type is matched by its name; without a rate column a loan takes its type's own rate of today. With a
+      rate column, a blank cell is to correct for a type that charges interest and reads as 0 for one that does not.
+    - [ ] A blank "principal already repaid" cell reads as 0 (nothing repaid yet - the whole amount is owed).
+    - [ ] A percentage-formatted cell now reads as the number shown (6% = 6) in EVERY Excel upload, not only these two -
+      checked: the other uploads (canteen, employee import, leave balances, punches) have no percentage column.
+    - [ ] The sheet replaces existing opening tax figures only with Salary View over the person's company as well; the
+      single entry on the page asks for no Salary View to change them (its list hides the amounts and the change button
+      without it, the API does not refuse it) - to align one way or the other.
+    - [ ] A day is read from a date cell or text that reads one way (30-Nov-2026, 2026-11-30) - 05/06/2026 is to
+      correct; a month from a date cell or "Nov 2026"; a percentage cell reads as the number shown (6% = 6).
+    - [ ] A loan taken back is CANCELLED and kept with its opening row; the reason is written at the end of the loan's
+      own reason (there is no column for it - a column would be a schema change); its reference may be brought over
+      again, by the sheet or the single entry.
+    - [ ] The uploaded sheets are not kept (as the opening salaries' is not).
+    - [ ] Still to do: the opening-salaries and register-comparison services still match the employee numbers with
+      their own copy of the steps - move them onto `whomRowsMean` (the rule itself is already one copy).
+  - [ ] **Old months' payments and statutory deposits in bulk:** what the old system paid and deposited for the months
     before (the notes under salary payments, statutory deposits and arrears in this file).
   - [ ] Cut-over acceptance: who signs the comparison off, and the first real month.
 **Payroll build order approved 2026-11-26:** (1) draft foundation above; (2) employee population, effective salary

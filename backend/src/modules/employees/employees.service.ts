@@ -1258,6 +1258,13 @@ export async function listPayslipFacts(employeeIds: number[], to: Date, db?: DbC
 
 // The employee with this code (or a code they had before a company transfer) - code, name and where they are - with no
 // viewer check, or null: payroll checks Payroll access covering the employee's company itself (opening tax figures)
+// Everyone's employee code (and former codes), to find whom the numbers of an uploaded sheet mean - the opening tax
+// figures and the loans brought over (2026-12-09). The caller keeps only the people inside the uploader's access and
+// says nothing about anyone else.
+export function listCodesForSheets(db?: DbClient) {
+  return employeesRepository.listCodesForMatching(db)
+}
+
 export async function findForPayroll(employeeCode: string, db?: DbClient) {
   const employee = await employeesRepository.findSummaryByCode(employeeCode, db)
   return employee && { id: employee.id, employeeCode: employee.employeeCode, name: fullName(employee), companyId: employee.companyId }

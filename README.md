@@ -616,6 +616,16 @@ reason**; when each has one, **Send for sign-off**. Set up its chain first on Ap
 sign-off": role steps only, each role with Payroll View and Salary View). A signed-off comparison never changes; after
 the pay is worked out again a fresh one is kept and signed off, and the earlier one stays as a record.
 
+**Stage 7, the cut-over - opening tax figures and loans from a sheet (2026-12-09):** run `npm run db:migrate` (one
+index: at most one open comparison per pay run; no new table). **Opening tax figures:** Payroll > Statutory settings >
+opening tax figures > **Load from a sheet** - choose the old payroll's sheet of the tax year so far, type the last
+month it covers, say what each column is (employee number, name, taxable income, income tax deducted), **Check the
+sheet**, then load. People who already have figures are left alone unless **Replace existing figures** is ticked.
+**Loans:** Payroll > Loans > **Bring over from a sheet** - the old system's running loans, one row per loan with its
+reference, amount, instalments, instalment and what is already repaid; the loan type, the day repaid up to and the
+first month an instalment is taken here are columns or typed once for the sheet. Set up the loan types first. A loan
+brought over by mistake: open it and **Take back** (only while nothing was recovered on it here).
+
 **Stage 7, month-over-month variance (2026-11-30):** worked-out regular runs add a **Variance** tab comparing the run
 against the latest (or chosen) finalised earlier regular run of the same company (`payroll.variance.get / export`),
 highlighting additions, exits/settlement exclusions, held pay, paid-day changes and net pay deltas with reason cues,
