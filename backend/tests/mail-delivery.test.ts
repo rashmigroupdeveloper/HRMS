@@ -1,19 +1,11 @@
+import fs, { readFile, readdir } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Mail } from '#core/mail/mailer'
-
-vi.mock('node:fs/promises', async (original) => {
-  const actual = await original<typeof import('node:fs/promises')>()
-  return { ...actual, writeFile: vi.fn(actual.writeFile) }
-})
-
-// setup-modules loads mail infrastructure first; reload it with the filesystem fault probe installed.
-vi.resetModules()
-const { readFile, readdir, writeFile } = await import('node:fs/promises')
-const { env } = await import('#core/config/env')
-const { prisma, SYSTEM_ACTOR } = await import('#core/db/prisma')
-const { enqueueMail, mailJobs, sendMail } = await import('#core/mail/mailer')
-const { retryDueMails } = await import('#core/mail/retry')
+import { env } from '#core/config/env'
+import { prisma, SYSTEM_ACTOR } from '#core/db/prisma'
+import { enqueueMail, mailJobs, sendMail, type Mail } from '#core/mail/mailer'
+import { retryDueMails } from '#core/mail/retry'
 
 const outbox = resolve(env.STORAGE_DIR, 'outbox')
 const mail: Mail = {
@@ -60,8 +52,16 @@ describe('direct and queued mail delivery', () => {
 
   it('retains the encrypted reminder for retry when the outbox write fails', async () => {
     const id = await queueOne()
-    vi.mocked(writeFile).mockRejectedValueOnce(new Error('Synthetic outbox unavailable'))
-    expect(await mailJobs[0]!.run()).toContain('1 tried: 0 sent, 0 saved to outbox, 0 gave up')
+    // The test setup has already loaded the mailer. Update its live Node import without reloading the app.
+    const write = vi.spyOn(fs, 'writeFile').mockRejectedValueOnce(new Error('Synthetic outbox unavailable'))
+    syncBuiltinESMExports()
+    try {
+      expect(await mailJobs[0]!.run()).toContain('1 tried: 0 sent, 0 saved to outbox, 0 gave up')
+      expect(write).toHaveBeenCalledWith(expect.stringContaining(outbox), expect.any(Buffer))
+    } finally {
+      write.mockRestore()
+      syncBuiltinESMExports()
+    }
     const row = await prisma.mailRetry.findUniqueOrThrow({ where: { id } })
     expect(row).toMatchObject({ status: 'PENDING', attempts: 1, lastError: 'Synthetic outbox unavailable' })
     expect(row.messageEncrypted).toBeTruthy()
