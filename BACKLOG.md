@@ -1175,8 +1175,8 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     on Statutory settings, and six salary components HR's sheet has and the system has not (Telephone Reimbursement,
     Personal Development, City Compensatory, Internet, Telephone and Other allowance). The salary sheet on this machine
     may be old (a sibling workbook carries a 2022 export stamp): HR to confirm which sheet is current.
-  - **The register comparison: built 2026-12-08** (`payroll/comparison/`, three APIs, the pay run's Compare tab; no
-    table - nothing is stored). Chosen while building - to confirm:
+  - **The register comparison: built 2026-12-08** (`payroll/comparison/`, three APIs, the pay run's Compare tab;
+    comparing stores nothing - keeping a comparison came 2026-12-09, below). Chosen while building - to confirm:
     - [ ] A register row is matched only to a person of the run (the run's copy of the code, the code today, or with
       the leading zeros apart when the name agrees); anyone else reads "not in this pay run".
     - [ ] Money differs beyond a tolerance HR types for each comparison (0 = to the paisa); days differ at all. The
@@ -1187,13 +1187,47 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     - [ ] The suggestions for the days, gross, total deductions and net go by plain English headings ("Paid days",
       "LOP", "Gross", "Net pay"...) - only suggestions, HR confirms each column.
     - [ ] It works on a draft and on an approved run alike; the Excel of a draft says DRAFT on every sheet.
-  - [ ] **Explaining and signing off the comparison** - each difference given its cause by HR, the comparison kept and
-    signed off before the first real month: needs tables (the register file, its rows, the explanations, the sign-off),
-    to propose to the user first. Who makes the register today, and which month, are for the user / HR to say - the
-    month is whichever has the register, the punches and the salaries.
+  - **Keeping and signing off the comparison: built 2026-12-09** (`payroll/comparison/`, five more APIs, the Compare
+    tab's "Kept comparison" panel; tables `PayrollComparison` / `PayrollComparisonItem` approved by the user, who also
+    decided: the register file is kept, the sign-off goes through the approval service, a signed-off comparison is
+    marked outdated when the pay is worked out again). Who makes the register today, and which month, are still for the
+    user / HR to say. Chosen while building - to confirm:
+    - [ ] "One per pay run" is the rule of the service, not of the table: the current comparison is replaced in place
+      until it is signed off; a signed-off one stays as the record and keeping again makes a new row.
+    - [ ] Against the proposal the user approved: the `unit` column was left out as derivable (days or money follows
+      from the figure), `payrollRunId` is not unique in the table (see the line above), and two lists (database enums)
+      were added - where a row stands, and which of the register's own figures it is. A "no" to any of these needs a
+      follow-up migration.
+    - [ ] A final settlement's run is refused: a register is compared with a company's regular run only.
+    - [ ] A reason stays on a difference that is still the same (the same person, figure and two values) when the
+      comparison is kept again - also from a signed-off one to the fresh one after it.
+    - [ ] Every listed row needs a reason before sending - also the people on one side only and the rows to correct.
+    - [ ] An outdated comparison is neither sent nor approved (the approver is told why); a sign-off blocks nothing
+      else - the first real run is not held back by a missing sign-off.
+    - [ ] Its approval reuses the PAYROLL feature (no new feature value), with the pay run's chain rule: role steps
+      only, each role with Payroll View and Salary View.
+    - [ ] The register file of a comparison that is replaced is deleted from file storage; a signed-off one's is kept.
+    - [ ] At most 20,000 differences are kept. The totals per figure and "paid in the run with no column in the
+      register" are not kept - they are in the comparison's Excel before it is kept.
+    - [ ] In the change history a difference's two amounts show with Salary View, everything else with Payroll View.
+    - [ ] Later: an Excel of a kept comparison with its reasons; a reason picked from a list HR builds; sending a
+      kept comparison back for correction (the pay run's send-back is not built either).
   - [ ] **It cannot be tried on real figures yet:** a draft must be worked out first, which needs everyone's work
-    location and statutory details, a locked attendance month and the dated rates on Statutory settings (none entered -
-    they are the CA's / HR's to enter, never seeded).
+    location and statutory details, a locked attendance month and the dated rates on Statutory settings (none entered
+    on the live system - they are the CA's / HR's to enter, never seeded).
+  - **The dev database has a made-up practice month since 2026-12-09** (the user: "fill made up data for the 100
+    employees"; a backup from before it in `private/backups/`): `npm run fill:test-payroll` - "PF wages" on Basic and a
+    salary component for each statutory amount, MADE-UP rates, slabs and limits (each marked so; the tests' values), a
+    work location, PF / ESIC answers, a PAN and a salary bank account for the people of the India-payroll companies
+    (plainly made-up numbers), made-up punches for November 2026 (26 Oct - 25 Nov) with that month locked, and the three
+    companies' draft runs of November worked out. Nothing there is a real rate. Held in those runs, as the rules say:
+    the consultants (their TDS is typed) and two people whose salary starts after their joining date.
+    - [ ] The script's own picks, for test data only: PF for permanent and contract staff, none for trainees; only Basic
+      counts as PF wages; everyone at the one work location; no due dates, tax-year periods or claim heads.
+  - [ ] **Found while filling (2026-12-09), not fixed:** saving the PF / ESIC answers of an employee who has none yet
+    fails with a server error when "relative for EPF" is left out (`employees.form.save` -> `upsertStatutory` sends an
+    empty value for a column that cannot be empty). The page may always send it - to check, and to make the service
+    leave the column's default.
   - [ ] **Opening figures in bulk:** the tax so far (`TaxOpeningBalance` exists - typed one by one today), loans running
     elsewhere (`loans.bringOver` one by one), payments and statutory deposits made by the old system for the months
     before (the notes under salary payments, statutory deposits and arrears in this file).

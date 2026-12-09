@@ -92,6 +92,10 @@ function neededAccess(model: string | null, field: string): AccessArea | null {
   // what an employee chose and declared against income tax (payroll stage 7, the tax year - the user, 2026-12-04: seen with
   // Payroll over the whole company, as the declarations themselves)
   if (model === 'TaxClaim' || model === 'TaxRentClaim' || model === 'TaxRegimeChoice' || model === 'TaxProof') return 'PAYROLL'
+  // a kept register comparison (the cut-over, 2026-12-09): the two amounts of a difference are salary figures, the rest
+  // (the counts, the reasons) is payroll's
+  if (model === 'PayrollComparisonItem' && (field === 'registerValue' || field === 'runValue')) return 'SALARY'
+  if (model === 'PayrollComparison' || model === 'PayrollComparisonItem') return 'PAYROLL'
   return null
 }
 

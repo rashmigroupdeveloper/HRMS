@@ -173,6 +173,7 @@ model Employee {
   taxProofs          TaxProof[]
   // arrears of earlier months not paid in a run, and why (payroll stage 7)
   payrollArrearNotes PayrollArrearNote[]
+  payrollComparisonItems PayrollComparisonItem[]
   // their final settlements, one for each leaving (payroll stage 7)
   payrollSettlements PayrollSettlement[]
   // their loans and advances (payroll stage 7)

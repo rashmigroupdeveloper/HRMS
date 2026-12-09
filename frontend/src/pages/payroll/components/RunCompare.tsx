@@ -1,5 +1,5 @@
-import { useMutation } from '@tanstack/react-query'
-import { CircleAlert, Download, FileSpreadsheet } from 'lucide-react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { CircleAlert, Download, FileSpreadsheet, Save } from 'lucide-react'
 import { useState } from 'react'
 import { EmptyState } from '@/components/EmptyState'
 import { FormError } from '@/components/FormError'
@@ -16,7 +16,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { client, orpc } from '@/lib/orpc'
 import { columnOf, componentChoice, type SheetChoice } from '@/lib/sheet-columns'
 import { cn, downloadFile, formatMoney } from '@/lib/utils'
-import { COMPARE_HELP, COMPARE_NOTE, COMPARE_STATUS, COMPARE_TILES, COMPARE_TITLE, COMPARE_USE, COMPONENT_GROUPS, MEASURE_HEADS, MEASURE_WIDTHS, PEOPLE_HEADS, PEOPLE_WIDTHS, type CompareUse } from './compare-labels'
+import { COMPARE_HELP, COMPARE_NOTE, COMPARE_STATUS, COMPARE_TILES, COMPARE_TITLE, COMPARE_USE, COMPONENT_GROUPS, KEEP_LABEL, KEEP_NOTE, MEASURE_HEADS, MEASURE_WIDTHS, PEOPLE_HEADS, PEOPLE_WIDTHS, type CompareUse } from './compare-labels'
+import { RunCompareKept } from './RunCompareKept'
 
 type Result = Awaited<ReturnType<typeof client.payroll.comparison.compare>>
 type Filter = 'ALL' | Result['items'][number]['status']
@@ -28,11 +29,14 @@ const signed = (unit: 'MONEY' | 'DAYS', value: number | null) => (value === null
 
 // The pay run's Compare tab (the cut-over, 2026-12-08): the old payroll's salary register of the month against what this
 // run worked out. Choose the register as it is, say what each column is, and compare: how many people are the same or
-// differ, each figure's totals on both sides, the people to look at with what differs, and everything as Excel. Nothing
-// is saved - a practice month stays a draft. Salary figures: Payroll and Salary View over the whole company (the server
-// refuses otherwise, and says so). `computed`: whether the run's pay is worked out - null while the run itself still
-// loads: the tab then shows its own frame with the controls waiting, never an empty space.
-export function RunCompare({ runId, computed }: { runId: number; computed: boolean | null }) {
+// differ, each figure's totals on both sides, the people to look at with what differs, and everything as Excel. Comparing
+// saves nothing - a practice month stays a draft; "Keep this comparison" (2026-12-09, `canChange`: Payroll Edit over the
+// whole company) saves it with the register file, and the kept one shows below (RunCompareKept, loaded at the same
+// time as this tab - never one skeleton after another) with its reasons and its sign-off. Salary figures: Payroll and Salary View over the whole company (the server refuses otherwise, and says so).
+// `computed`: whether the run's pay is worked out - null while the run itself still loads: the tab then shows its own
+// frame with the controls waiting, never an empty space.
+export function RunCompare({ runId, computed, canChange }: { runId: number; computed: boolean | null; canChange: boolean }) {
+  const queryClient = useQueryClient()
   const [file, setFile] = useState<File | null>(null)
   const [sheet, setSheet] = useState<string | undefined>(undefined)
   const [choices, setChoices] = useState<Record<number, SheetChoice>>({})
@@ -46,11 +50,14 @@ export function RunCompare({ runId, computed }: { runId: number; computed: boole
     }),
   )
   const compare = useMutation(orpc.payroll.comparison.compare.mutationOptions())
+  // keeping: the kept comparison below shows it (and its reasons) from then on
+  const keep = useMutation({ ...orpc.payroll.comparison.save.mutationOptions(), onSuccess: () => void queryClient.invalidateQueries({ queryKey: orpc.payroll.comparison.saved.key() }) })
   const result = compare.data
-  const busy = read.isPending || compare.isPending
+  const busy = read.isPending || compare.isPending || keep.isPending
 
   const again = () => {
     compare.reset()
+    keep.reset()
     setFilter('ALL')
     setReportError(null)
   }
@@ -64,9 +71,12 @@ export function RunCompare({ runId, computed }: { runId: number; computed: boole
   }
   if (computed === false) {
     return (
-      <section className="surface-card p-4 shadow-card sm:p-5">
-        <EmptyState className="py-6" title="Work out the pay first" hint="The old payroll’s salary register is compared with what this run worked out - person by person, figure by figure." />
-      </section>
+      <div className="space-y-3">
+        <section className="surface-card p-4 shadow-card sm:p-5">
+          <EmptyState className="py-6" title="Work out the pay first" hint="The old payroll’s salary register is compared with what this run worked out - person by person, figure by figure." />
+        </section>
+        <RunCompareKept runId={runId} />
+      </div>
     )
   }
 
@@ -81,6 +91,7 @@ export function RunCompare({ runId, computed }: { runId: number; computed: boole
   const tiles = result ? [result.people.compared, result.people.same, result.people.different, result.people.notInRun, result.people.notInRegister, result.people.toCorrect] : []
 
   return (
+    <div className="space-y-3">
     <section className="min-w-0 space-y-4 surface-card p-3 shadow-card sm:p-4">
       <div className="min-w-0">
         <h2 className="text-base font-medium">{COMPARE_TITLE}</h2>
@@ -157,11 +168,20 @@ export function RunCompare({ runId, computed }: { runId: number; computed: boole
                 {result.matchedByNumber > 0 && ` ${plural(result.matchedByNumber, 'number was', 'numbers were')} found with the leading zeros apart, each confirmed by the name.`}
                 {result.signRead > 0 && ` ${plural(result.signRead, 'deduction is', 'deductions are')} written with a minus sign in the register and read without it.`}
               </p>
-              <Button variant="secondary" size="sm" className="min-h-9 shrink-0 rounded-full" disabled={busy} onClick={() => { setReportError(null); void downloadFile(() => client.payroll.comparison.report(input()), setReportError) }}>
-                <Download className="size-3.5" aria-hidden /> Everything (Excel)
-              </Button>
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                <Button variant="secondary" size="sm" className="min-h-9 rounded-full" disabled={busy} onClick={() => { setReportError(null); void downloadFile(() => client.payroll.comparison.report(input()), setReportError) }}>
+                  <Download className="size-3.5" aria-hidden /> Everything (Excel)
+                </Button>
+                {canChange && (
+                  <Button variant="gold" size="sm" className="min-h-9 rounded-full" disabled={busy || keep.isSuccess} title={KEEP_NOTE} onClick={() => keep.mutate(input())}>
+                    <Save className="size-3.5" aria-hidden /> {keep.isPending ? 'Keeping…' : keep.isSuccess ? 'Kept - see below' : KEEP_LABEL}
+                  </Button>
+                )}
+              </div>
             </div>
             {reportError && <p role="alert" className="text-xs text-negative-ink">{reportError}</p>}
+            {canChange && !keep.isSuccess && <p className="text-xs leading-relaxed text-muted-foreground">{KEEP_NOTE}</p>}
+            <FormError error={keep.error} />
 
             {result.measures.length > 0 && (
               <div className="overflow-x-auto rounded-2xl border border-border/80">
@@ -237,5 +257,7 @@ export function RunCompare({ runId, computed }: { runId: number; computed: boole
         )
       )}
     </section>
+    <RunCompareKept runId={runId} />
+    </div>
   )
 }

@@ -1,8 +1,11 @@
 import { ORPCError } from '@orpc/server'
+import { assertWholeSlice, levelOver } from '#core/auth/scope'
 import { reportFile, reportSheet } from '#core/excel/report'
 import { readSheetGrid } from '#core/excel/workbook'
-import type { SalaryComponentKind } from '#core/db/prisma'
+import { prisma, type ActorId, type DbClient, type PayrollComparisonFigure, type SalaryComponentKind } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
+import { deleteFile, readStoredFile, saveFile } from '#core/storage/file-storage'
+import { approvalsService } from '#modules/approvals'
 import { employeesService } from '#modules/employees'
 import { salaryComponentsService } from '#modules/organization'
 import { fromPaise, toPaise } from '#shared/utils/money'
@@ -10,7 +13,8 @@ import { amountOf, cellText, daysOf, isNameHeading, isNumberHeading, numberMatch
 import * as payslipsRepository from '../payslips/payslips.repository.js'
 import * as peopleService from '../people/people.service.js'
 import * as registerRepository from '../register/register.repository.js'
-import { MAX_REGISTER_ROWS, type CompareInput, type CompareUse, type ReadInput } from './comparison.schema.js'
+import * as comparisonRepository from './comparison.repository.js'
+import { MAX_REGISTER_ROWS, type CompareInput, type CompareUse, type ExplainInput, type ReadInput, type SavedInput } from './comparison.schema.js'
 
 // The cut-over's register comparison (the user, 2026-12-08). Before this system pays anyone, a month is worked out here
 // as a DRAFT (a practice month is never approved - the user, 2026-12-08) and compared with the old payroll's salary
@@ -29,7 +33,20 @@ import { MAX_REGISTER_ROWS, type CompareInput, type CompareUse, type ReadInput }
 //   own, never a zero. A deduction the register writes with a minus sign is read without it.
 // - Never silently: people only in the register, people only in the run, rows to correct, and the components the run
 //   paid that the register has no column for are all listed.
-// Nothing is stored - the explanation of each difference and the sign-off need tables, proposed to the user first.
+// Comparing stores nothing. KEEPING a comparison (approved by the user 2026-12-09 - PayrollComparison and its items):
+// - HR saves what a comparison found, with the register file itself (file storage - the evidence, and what it holds is
+//   everyone's salary: opened only with Payroll and Salary View over the whole company). The run's current comparison is
+//   replaced in place each time it is saved again until it is signed off; a signed-off one is never changed and
+//   saving again makes a new one. Either way the reasons already given stay on the differences that are still the same
+//   (the same person, figure and two values).
+// - Each kept difference gets HR's reason, one at a time or many at once; it is sent for sign-off only when every row
+//   has one, through the one approval service (kind REGISTER_COMPARISON, feature PAYROLL, about the whole company -
+//   role steps with Payroll and Salary View, the sender never approves, no chain = refused). While it waits nothing in
+//   it changes; rejected or withdrawn it can be explained, compared and sent again.
+// - A practice run stays a draft, so its pay can be worked out again: the kept comparison is then OUTDATED (the run's
+//   `computedAt` is no longer the one it compared) - shown, never stored. An outdated one cannot be sent or approved;
+//   a signed-off one stays as the record and a fresh comparison is saved and signed off (the user, 2026-12-09).
+// Keeping, explaining and sending need Payroll Edit over the whole company as well.
 // Salary figures throughout: the run inside the viewer's whole-company Payroll scope, and Salary View over the company.
 
 const bad = (message: string) => new ORPCError('BAD_REQUEST', { message })
@@ -152,7 +169,7 @@ function columnProblems(grid: Grid, columns: CompareInput['columns'], components
   return problems
 }
 
-type Item = { rowNumber: number | null; typed: string; employee: { employeeCode: string; name: string } | null; status: Status; notes: string[]; differences: Difference[]; byNumber: boolean }
+type Item = { rowNumber: number | null; typed: string; employeeId: number | null; employee: { employeeCode: string; name: string } | null; status: Status; notes: string[]; differences: Difference[]; byNumber: boolean }
 
 async function work(viewer: CurrentUser, input: CompareInput) {
   const run = await runToCompare(viewer, input.runId)
@@ -197,7 +214,7 @@ async function work(viewer: CurrentUser, input: CompareInput) {
   const totals = new Map<string, { key: string; label: string; unit: 'MONEY' | 'DAYS'; register: number; run: number; people: number }>()
   const items: Item[] = []
   for (const { row, typed, match } of matches) {
-    const item: Item = { rowNumber: row.rowNumber, typed, employee: null, status: 'NOT_IN_RUN', notes: [], differences: [], byNumber: false }
+    const item: Item = { rowNumber: row.rowNumber, typed, employeeId: null, employee: null, status: 'NOT_IN_RUN', notes: [], differences: [], byNumber: false }
     items.push(item)
     if (!typed) {
       Object.assign(item, { status: 'TO_CORRECT' as const, notes: ['No employee number in this row (a total row is marked so too)'] })
@@ -209,7 +226,7 @@ async function work(viewer: CurrentUser, input: CompareInput) {
       continue
     }
     const found = match.found
-    Object.assign(item, { employee: { employeeCode: found.codeToday, name: found.name }, byNumber: match.byNumber })
+    Object.assign(item, { employeeId: found.employeeId, employee: { employeeCode: found.codeToday, name: found.name }, byNumber: match.byNumber })
     const toCorrect = (note: string) => Object.assign(item, { status: 'TO_CORRECT' as const }).notes.push(note)
     if (rowsOf.get(found.id)!.length > 1) toCorrect(`The same person is in rows ${rowsOf.get(found.id)!.join(' and ')}`)
     else if (match.byNumber && !sameName(cellText(row.cells[nameAt!]), found.name)) toCorrect(`Found as ${found.codeToday} only with the zeros apart, and the name in the register is not the name on record - write the full employee code if this is the same person`)
@@ -273,7 +290,7 @@ async function work(viewer: CurrentUser, input: CompareInput) {
   // the people of the run the register does not have
   for (const p of candidates) {
     if (rowsOf.has(p.id)) continue
-    items.push({ rowNumber: null, typed: p.employeeCode, employee: { employeeCode: p.codeToday, name: p.name }, status: 'NOT_IN_REGISTER', notes: [p.heldFor.length ? 'In the run with their pay held' : 'In the run, not in the register'], differences: [], byNumber: false })
+    items.push({ rowNumber: null, typed: p.employeeCode, employeeId: p.employeeId, employee: { employeeCode: p.codeToday, name: p.name }, status: 'NOT_IN_REGISTER', notes: [p.heldFor.length ? 'In the run with their pay held' : 'In the run, not in the register'], differences: [], byNumber: false })
   }
   // what the run paid that the register has no column for - it explains a gross or net that differs
   const mapped = new Set(componentColumns.map((c) => c.component.id))
@@ -393,4 +410,245 @@ export async function report(viewer: CurrentUser, input: CompareInput) {
     },
     `register-comparison-${done.run.company.code}-${done.run.payMonth.toISOString().slice(0, 7)}${final ? '' : '-DRAFT'}`,
   )
+}
+
+// --- Keeping a comparison, its reasons and its sign-off (approved by the user 2026-12-09) ---
+
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+const MAX_KEPT = 20_000
+const companySlice = (companyId: number) => ({ companyId, plantId: null, departmentId: null })
+const notFound = () => new ORPCError('NOT_FOUND', { message: 'No kept comparison found' })
+const conflict = (message: string) => new ORPCError('CONFLICT', { message })
+const needsSalary = () => new ORPCError('FORBIDDEN', { message: 'The comparison shows salaries - it needs Salary View covering the whole company as well as Payroll' })
+const numberOf = (value: unknown) => (value === null || value === undefined ? null : Number(value))
+const DAY_FIGURES = new Set<PayrollComparisonFigure>(['PAID_DAYS', 'UNPAID_DAYS'])
+
+// Where a kept comparison stands: saved (to explain and send), waiting for its sign-off, or signed off
+type Kept = comparisonRepository.ComparisonHeader
+const stateOf = (kept: Kept) => (kept.signedOffAt ? ('SIGNED_OFF' as const) : kept.approvalRequest?.status === 'PENDING' ? ('IN_APPROVAL' as const) : ('SAVED' as const))
+const outdated = (kept: { runComputedAt: Date }, run: { computedAt: Date | null }) => run.computedAt?.getTime() !== kept.runComputedAt.getTime()
+
+// A kept comparison as the viewer may see it: its run found in whole-company Payroll scope (else NOT_FOUND - the same
+// as a comparison that is not there) and Salary View over the company. `change`: Payroll Edit over the whole company.
+async function keptFor(viewer: CurrentUser, comparisonId: number, change?: string) {
+  const kept = await comparisonRepository.findById(comparisonId)
+  const run = kept && (await peopleService.runFor(viewer, kept.payrollRunId).catch(() => null))
+  if (!kept || !run) throw notFound()
+  if (!peopleService.seesSalaries(viewer, run.company.id)) throw needsSalary()
+  if (change) assertWholeSlice(viewer, 'PAYROLL', companySlice(run.company.id), change)
+  return { kept, run }
+}
+
+// The run's current comparison, to change it: this very one, and neither waiting for its sign-off nor signed off
+async function currentToChange(runId: number, comparisonId: number, tx: DbClient) {
+  await comparisonRepository.holdRun(runId, tx)
+  const [current] = await comparisonRepository.listOfRun(runId, tx)
+  if (!current || current.id !== comparisonId) throw conflict('This is an earlier comparison of the run - it is only a record now')
+  if (stateOf(current) === 'SIGNED_OFF') throw conflict('This comparison is signed off - it does not change any more')
+  if (stateOf(current) === 'IN_APPROVAL') throw conflict('This comparison is waiting for its sign-off - withdraw it first (Approvals)')
+  return current
+}
+
+type KeptRow = Omit<comparisonRepository.ItemData, 'reason' | 'reasonAt' | 'reasonById'>
+// What is kept of a comparison: for someone who differs a row per figure, for the others one row with why
+function rowsToKeep(done: Done): KeptRow[] {
+  const rows: KeptRow[] = []
+  for (const item of sorted(done.items)) {
+    if (item.status === 'SAME') continue
+    const person = { employeeId: item.employeeId, typedCode: item.status === 'NOT_IN_REGISTER' ? null : item.typed || null, rowNumber: item.rowNumber, status: item.status, note: item.notes.join(' · ') || null }
+    if (item.status !== 'DIFFERENT') rows.push({ ...person, salaryComponentId: null, figure: null, label: null, registerValue: null, runValue: null })
+    else {
+      for (const d of item.differences) {
+        const componentId = d.key.startsWith('c:') ? Number(d.key.slice(2)) : null
+        rows.push({ ...person, salaryComponentId: componentId, figure: componentId === null ? (d.key as PayrollComparisonFigure) : null, label: d.label, registerValue: shown(d.unit, d.register), runValue: shown(d.unit, d.run) })
+      }
+    }
+  }
+  return rows
+}
+// The same difference as before (the same person, figure and two values; for a row without figures, the same note):
+// its reason is carried over when the comparison is saved again
+const carryKey = (r: { employeeId: number | null; typedCode: string | null; status: string; salaryComponentId: number | null; figure: string | null; registerValue: number | null; runValue: number | null; note: string | null }) =>
+  [r.employeeId ?? `#${r.typedCode}`, r.status, r.salaryComponentId ?? r.figure ?? '', r.registerValue ?? '', r.runValue ?? '', r.status === 'DIFFERENT' ? '' : (r.note ?? '')].join('|')
+
+// Keeps the comparison: the register file in file storage, the counts, and every difference - replacing the run's
+// current one (its reasons stay on the differences that are still the same), or a new one after a sign-off
+export async function save(viewer: CurrentUser, input: CompareInput) {
+  const done = await work(viewer, input)
+  const run = done.run
+  assertWholeSlice(viewer, 'PAYROLL', companySlice(run.company.id), 'Keeping a register comparison')
+  // (a register is one company's month: a leaver's final settlement is a run of its own - and can be removed)
+  if (run.kind !== 'REGULAR') throw bad("A final settlement is not compared with a register - keep the comparison of the company's regular run")
+  if (done.fileProblems.length) throw bad('Say what each column is first - nothing is compared yet')
+  const rows = rowsToKeep(done)
+  if (rows.length > MAX_KEPT) throw bad(`${rows.length} differences are too many to keep - check the columns and the tolerance first (at most ${MAX_KEPT})`)
+  const { people } = summaryOf(done)
+  const storageKey = await saveFile({ area: 'payroll-comparisons', owner: [run.company.code, run.payMonth.toISOString().slice(0, 7)], what: 'REGISTER' }, XLSX, new Uint8Array(await input.file.arrayBuffer()))
+  const actorId = viewer.employeeId
+  let replacedKey: string | null = null
+  try {
+    await prisma.$transaction(
+      async (tx) => {
+        await comparisonRepository.holdRun(run.id, tx)
+        const [current] = await comparisonRepository.listOfRun(run.id, tx)
+        if (current && stateOf(current) === 'IN_APPROVAL') throw conflict("This run's comparison is waiting for its sign-off - withdraw it first (Approvals), then compare again")
+        const data = {
+          fileName: input.file.name.slice(0, 200),
+          fileStorageKey: storageKey,
+          sheetName: done.grid.sheet,
+          columns: input.columns,
+          tolerance: input.tolerance,
+          runComputedAt: run.computedAt!,
+          comparedAt: new Date(),
+          comparedById: actorId,
+          inRegister: people.inRegister,
+          inRun: people.inRun,
+          same: people.same,
+          different: people.different,
+          notInRun: people.notInRun,
+          notInRegister: people.notInRegister,
+          toCorrect: people.toCorrect,
+        }
+        const open = current && stateOf(current) === 'SAVED' ? current : null
+        // (the reasons of the comparison before it - also of a signed-off one a fresh comparison follows)
+        const reasons = new Map((current ? await comparisonRepository.listReasons(current.id, tx) : []).map((r) => [carryKey({ ...r, registerValue: numberOf(r.registerValue), runValue: numberOf(r.runValue) }), r]))
+        if (open && !(await comparisonRepository.replace(open.id, data, actorId, tx))) throw conflict('This comparison was signed off a moment ago - reload it')
+        const id = open ? open.id : (await comparisonRepository.create(run.id, data, actorId, tx)).id
+        if (open) replacedKey = open.fileStorageKey
+        const withReasons = rows.map((r) => {
+          const had = reasons.get(carryKey(r))
+          return { ...r, reason: had?.reason ?? null, reasonAt: had?.reasonAt ?? null, reasonById: had?.reasonById ?? null }
+        })
+        await comparisonRepository.replaceItems(id, withReasons, actorId, tx)
+      },
+      { timeout: 120_000 },
+    )
+  } catch (error) {
+    // (nothing was kept - the file stored for it goes too)
+    await deleteFile(storageKey).catch(() => undefined)
+    throw error
+  }
+  // the register file of the comparison this one replaced is no longer anybody's
+  if (replacedKey) await deleteFile(replacedKey).catch(() => undefined)
+  return saved(viewer, { runId: run.id, page: 1, pageSize: 50 })
+}
+
+// The run's kept comparison - its current one, or an earlier one of the run - with a page of its differences
+export async function saved(viewer: CurrentUser, input: SavedInput) {
+  const run = await peopleService.runFor(viewer, input.runId)
+  if (!peopleService.seesSalaries(viewer, run.company.id)) throw needsSalary()
+  const all = await comparisonRepository.listOfRun(run.id)
+  const shownOne = input.comparisonId === undefined ? all[0] : all.find((c) => c.id === input.comparisonId)
+  if (input.comparisonId !== undefined && !shownOne) throw notFound()
+  const top = {
+    run: { id: run.id, payMonth: run.payMonth, company: run.company, status: run.status, computedAt: run.computedAt },
+    // may keep, explain and send: Payroll Edit over the whole company
+    canChange: levelOver(viewer, 'PAYROLL', companySlice(run.company.id)) === 'WRITE',
+  }
+  if (!shownOne) return { ...top, comparison: null, counts: null, items: [], total: 0, page: 1, pageSize: input.pageSize, others: [] }
+  const filter = { status: input.status, salaryComponentId: input.salaryComponentId, figure: input.figure, withoutReason: input.withoutReason }
+  const [{ rows, total }, counts] = await Promise.all([comparisonRepository.listItems(shownOne.id, filter, { skip: (input.page - 1) * input.pageSize, take: input.pageSize }), comparisonRepository.countItems(shownOne.id)])
+  const person = await employeesService.lookupPeople([...rows.flatMap((r) => [r.employeeId, r.reasonById]), ...all.flatMap((c) => [c.comparedById, c.signedOffById])])
+  const headerOf = (kept: Kept) => ({
+    id: kept.id,
+    isCurrent: kept.id === all[0]!.id,
+    state: stateOf(kept),
+    // the pay was worked out again since it was compared
+    outdated: outdated(kept, run),
+    fileName: kept.fileName,
+    sheetName: kept.sheetName,
+    tolerance: Number(kept.tolerance),
+    runComputedAt: kept.runComputedAt,
+    comparedAt: kept.comparedAt,
+    comparedBy: person(kept.comparedById),
+    people: { inRegister: kept.inRegister, inRun: kept.inRun, compared: kept.same + kept.different, same: kept.same, different: kept.different, notInRun: kept.notInRun, notInRegister: kept.notInRegister, toCorrect: kept.toCorrect },
+    // the request it was last sent with, and how that ended when it is not waiting any more (rejected, withdrawn...)
+    approvalRequestId: kept.approvalRequestId,
+    lastRequest: kept.approvalRequest?.status ?? null,
+    signedOffAt: kept.signedOffAt,
+    signedOffBy: kept.signedOffAt ? person(kept.signedOffById) : null,
+  })
+  return {
+    ...top,
+    comparison: headerOf(shownOne),
+    counts,
+    items: rows.map((r) => {
+      const [register, runValue] = [numberOf(r.registerValue), numberOf(r.runValue)]
+      return {
+        id: r.id,
+        rowNumber: r.rowNumber,
+        typed: r.typedCode,
+        employee: r.employeeId === null ? null : person(r.employeeId),
+        status: r.status,
+        label: r.label,
+        unit: r.status !== 'DIFFERENT' ? null : r.figure && DAY_FIGURES.has(r.figure) ? ('DAYS' as const) : ('MONEY' as const),
+        register,
+        run: runValue,
+        // the run less the register (none where the run has not worked the figure out)
+        difference: register === null || runValue === null ? null : Math.round((runValue - register) * 100) / 100,
+        note: r.note,
+        reason: r.reason,
+        reasonAt: r.reasonAt,
+        reasonBy: r.reason === null ? null : person(r.reasonById),
+      }
+    }),
+    total,
+    page: input.page,
+    pageSize: input.pageSize,
+    // the run's other kept comparisons (the signed-off ones before the current one stay as records)
+    others: all.filter((c) => c.id !== shownOne.id).map(headerOf),
+  }
+}
+
+// HR's reason on the chosen differences of the run's current comparison (null takes it away)
+export async function explain(viewer: CurrentUser, { comparisonId, itemIds, all, reason }: ExplainInput) {
+  const { run } = await keptFor(viewer, comparisonId, 'Explaining a register comparison')
+  const changed = await prisma.$transaction(async (tx) => {
+    await currentToChange(run.id, comparisonId, tx)
+    return comparisonRepository.setReason(comparisonId, itemIds ? { ids: itemIds } : { filter: all! }, reason, viewer.employeeId, tx)
+  })
+  return { changed }
+}
+
+// "Send for sign-off": the run's current comparison - not outdated, every difference with its reason - goes to the
+// approval service as a request about the whole company; nothing in it changes until it is decided
+export async function send(viewer: CurrentUser, { comparisonId }: { comparisonId: number }) {
+  const { run } = await keptFor(viewer, comparisonId, 'Sending a register comparison for sign-off')
+  const sent = await prisma.$transaction(async (tx) => {
+    const current = await currentToChange(run.id, comparisonId, tx)
+    const now = await peopleService.runFor(viewer, run.id, tx)
+    if (outdated(current, now)) throw conflict('The pay was worked out again since this comparison - compare and save it again first')
+    const { withoutReason } = await comparisonRepository.countItems(comparisonId, tx)
+    if (withoutReason) throw conflict(`${withoutReason} ${withoutReason === 1 ? 'difference has' : 'differences have'} no reason yet - give each one its reason first`)
+    const oneSide = current.notInRun + current.notInRegister
+    const summary = `Register comparison ${MONTH.format(run.payMonth)} · ${run.company.code} · ${current.same + current.different} compared, ${current.different} differ${oneSide ? `, ${oneSide} on one side only` : ''}`
+    const { id, outcome } = await approvalsService.raiseRequest({ feature: 'PAYROLL', kinds: ['REGISTER_COMPARISON'], companyId: run.company.id, requestedById: viewer.employeeId, summary }, tx)
+    if (!(await comparisonRepository.markSent(comparisonId, id, viewer.employeeId, tx))) throw conflict('This comparison was signed off a moment ago - reload it')
+    return { id, outcome }
+  })
+  await approvalsService.finishAndNotify(sent.id, sent.outcome)
+  return saved(viewer, { runId: run.id, page: 1, pageSize: 50 })
+}
+
+// The kept register file - the run's current comparison's or an earlier one's
+export async function file(viewer: CurrentUser, { comparisonId }: { comparisonId: number }) {
+  const { kept } = await keptFor(viewer, comparisonId)
+  return new File([new Uint8Array(await readStoredFile(kept.fileStorageKey))], kept.fileName, { type: XLSX })
+}
+
+// --- The approval service's side (the PAYROLL feature's handler in payroll.service.ts passes these on) ---
+
+// The last approval of a comparison's request: it is signed off - unless the pay was worked out again since it was
+// sent (the approval is then refused: what would be signed is no longer what the run says)
+export async function signOffByRequest(approvalRequestId: number, actorId: ActorId, tx: DbClient) {
+  const kept = await comparisonRepository.findByRequest(approvalRequestId, tx)
+  if (!kept || kept.signedOffAt) return
+  if (outdated(kept, kept.run)) throw conflict('The pay was worked out again since this comparison was sent - it has to be withdrawn, compared again and sent again')
+  await comparisonRepository.signOff(approvalRequestId, actorId, tx)
+}
+
+// Where a comparison's request opens: the run's Compare tab (null: not a comparison's current request)
+export async function linkOfRequest(approvalRequestId: number) {
+  const kept = await comparisonRepository.findByRequest(approvalRequestId)
+  return kept ? `/manage/payroll/${kept.payrollRunId}?tab=compare` : null
 }

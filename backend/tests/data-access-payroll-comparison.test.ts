@@ -1,14 +1,17 @@
 import ExcelJS from 'exceljs'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { prisma, SYSTEM_ACTOR } from '#core/db/prisma'
+import { approvalsService } from '#modules/approvals'
 import { attendanceService } from '#modules/attendance'
 import { employeesService } from '#modules/employees'
 import { companiesService, salaryComponentsService } from '#modules/organization'
 import { payrollService } from '#modules/payroll'
+import * as chainsService from '../src/modules/approvals/chains/chains.service.js'
 import * as calculationService from '../src/modules/payroll/calculation/calculation.service.js'
 import * as comparisonService from '../src/modules/payroll/comparison/comparison.service.js'
 import { daysIn } from '../src/modules/payroll/people/people.service.js'
 import * as peopleService from '../src/modules/payroll/people/people.service.js'
+import { createRole, giveLogin } from './helpers/approvals.js'
 import { createCompany, createEmployee, createPlant } from './helpers/organization.js'
 import { madeUpSettings, placeAt, roleComponents, workLocationIn } from './helpers/payroll.js'
 import { row, userWith } from './helpers/users.js'
@@ -17,6 +20,8 @@ import { row, userWith } from './helpers/users.js'
 // worked out. The run through whole-company Payroll scope, the amounts with Salary View over the company; a register
 // row is matched only to a person of the run. The run is of June 2118 with made-up rates and the made-up State ZV; every
 // register here is made up from the run's own figures and then changed where the test says so.
+// Keeping a comparison (approved by the user 2026-12-09): saved with its file and every difference, each given a reason,
+// signed off through the approval service (kind REGISTER_COMPARISON); outdated once the pay is worked out again.
 
 const by = { createdById: SYSTEM_ACTOR, updatedById: SYSTEM_ACTOR }
 const day = (year: number, month: number, date = 1) => new Date(Date.UTC(year, month - 1, date))
@@ -212,4 +217,144 @@ describe('The cut-over: the register comparison', () => {
     expect(differences.rowCount).toBe(5)
     expect(book.getWorksheet('DRAFT People')!.rowCount).toBe(5)
   })
+
+  it('a comparison is kept with its file and differences, each given a reason, and signed off through the approval service - outdated once the pay is worked out again', async () => {
+    const admin = userWith({ id: 0, employeeCode: 'SYSTEM' }, [], { isSuperAdmin: true })
+    // the one who keeps and sends it, and the approver, work for another company (they are not in the run)
+    const plantB = (await createPlant(b)).id
+    const [prep, appr] = [await createEmployee({ companyId: b, plantId: plantB }), await createEmployee({ companyId: b, plantId: plantB })]
+    const keeper = (companyId = a, access: Record<string, 'READ' | 'WRITE'> = { PAYROLL: 'WRITE', SALARY: 'READ' }) => userWith({ id: prep.id, employeeCode: prep.employeeCode }, [{ access, rows: [row(companyId, null, null)] }])
+    const role = await createRole({ PAYROLL: 'READ', SALARY: 'READ' })
+    await giveLogin(appr.id, [{ roleId: role.id, companyId: a }])
+    const approver = () => ({ ...userWith({ id: appr.id, employeeCode: appr.employeeCode }, [{ access: { PAYROLL: 'READ', SALARY: 'READ' }, rows: [row(a, null, null)] }]), activeRoleId: role.id })
+    const locked = () => vi.spyOn(attendanceService, 'payrollLockOf').mockResolvedValue({ locked: true, lockedAt: day(2000, 1) })
+    const workOutAgain = async () => {
+      locked()
+      const now = await payrollService.getRun(admin, { id: run })
+      await calculationService.compute(payroll(a), { runId: run, expectedComputedAt: now.computedAt })
+    }
+    const kept = (viewer = keeper(), more: Record<string, unknown> = {}) => comparisonService.saved(viewer, { runId: run, page: 1, pageSize: 50, ...more })
+
+    // its sign-off chain: roles only, each with Payroll View and Salary View - as a pay run's
+    const chain = (step: Record<string, unknown>) => chainsService.saveChain(admin, { kind: 'REGISTER_COMPARISON', companyId: a, steps: [step as never] })
+    await expect(chain({ approverType: 'REPORTING_MANAGER' })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    await expect(chain({ approverType: 'ROLE', roleId: (await createRole({ PAYROLL: 'READ' })).id })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    await expect(chain({ approverType: 'ROLE', roleId: role.id, slaHours: 24, onBreach: 'AUTO_APPROVE' })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+
+    // nothing kept yet
+    expect(await kept()).toMatchObject({ comparison: null, canChange: true, items: [], others: [] })
+    await expect(kept(keeper(b))).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    await expect(kept(keeper(a, { PAYROLL: 'READ' }))).rejects.toMatchObject({ code: 'FORBIDDEN' })
+
+    // keeping: Payroll Edit over the whole company, with Salary View; never while the columns are incomplete
+    const rows = [line(exact, { basic: exact.basic - 100, gross: exact.gross - 100, net: exact.net - 100 }), line(changed, { paidDays: changed.paidDays + 1 }), line(zeros), [`NOBODY${tag}`, 'Someone Else', 30, 0, 1, 1, 1, 1, 1, 1, null]]
+    const file = await sheetOf(headings, rows)
+    const input = { runId: run, file, columns, tolerance: 0 }
+    await expect(comparisonService.save(keeper(b), input)).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    await expect(comparisonService.save(keeper(a, { PAYROLL: 'READ', SALARY: 'READ' }), input)).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await expect(comparisonService.save(keeper(a, { PAYROLL: 'WRITE' }), input)).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await expect(comparisonService.save(keeper(), { ...input, columns: columns.filter((c) => c.index !== 5) })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    const first = await comparisonService.save(keeper(), input)
+    // three figures of one person, the days of another, a number nobody has, and the person the register leaves out
+    expect(first).toMatchObject({
+      canChange: true,
+      comparison: { isCurrent: true, state: 'SAVED', outdated: false, fileName: 'made-up-register.xlsx', sheetName: 'Register', tolerance: 0, comparedBy: { employeeCode: prep.employeeCode }, people: { inRegister: 4, inRun: 4, compared: 3, same: 1, different: 2, notInRun: 1, notInRegister: 1, toCorrect: 0 }, approvalRequestId: null, signedOffAt: null },
+      counts: { all: 6, withoutReason: 6 },
+      total: 6,
+      others: [],
+    })
+    expect(first.items.map((i) => [i.status, i.employee?.employeeCode ?? i.typed, i.label, i.unit, i.register, i.run, i.difference])).toEqual([
+      ['DIFFERENT', exact.employeeCode, `Basic ${tag}`, 'MONEY', exact.basic - 100, exact.basic, 100],
+      ['DIFFERENT', exact.employeeCode, 'Gross (earnings)', 'MONEY', exact.gross - 100, exact.gross, 100],
+      ['DIFFERENT', exact.employeeCode, 'Net pay', 'MONEY', exact.net - 100, exact.net, 100],
+      ['DIFFERENT', changed.employeeCode, 'Paid days', 'DAYS', changed.paidDays + 1, changed.paidDays, -1],
+      ['NOT_IN_RUN', `NOBODY${tag}`, null, null, null, null, null],
+      ['NOT_IN_REGISTER', missing.employeeCode, null, null, null, null, null],
+    ])
+    expect(first.counts!.figures.map((f) => [f.label, f.rows])).toEqual(expect.arrayContaining([[`Basic ${tag}`, 1], ['Paid days', 1]]))
+    const id = first.comparison!.id
+    // the register file itself is kept - opened only inside the company, with Salary View
+    const stored = await comparisonService.file(keeper(a, { PAYROLL: 'READ', SALARY: 'READ' }), { comparisonId: id })
+    expect([stored.name, stored.size]).toEqual(['made-up-register.xlsx', file.size])
+    await expect(comparisonService.file(keeper(b), { comparisonId: id })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    await expect(comparisonService.file(keeper(a, { PAYROLL: 'READ' }), { comparisonId: id })).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    expect((await prisma.payrollComparison.findUniqueOrThrow({ where: { id }, select: { fileStorageKey: true } })).fileStorageKey).toMatch(/^payroll-comparisons\/[A-Za-z0-9_-]+\/2118-06\/REGISTER\/\d{4}-\d{2}-\d{2}_[0-9a-f]{8}\.xlsx$/)
+
+    // reasons: one row, the ticked rows, or everything a filter covers - with Payroll Edit over the whole company
+    const [basicRow, grossRow] = [first.items[0]!.id, first.items[1]!.id]
+    await expect(comparisonService.explain(keeper(b), { comparisonId: id, itemIds: [basicRow], reason: 'Made-up reason' })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    await expect(comparisonService.explain(keeper(a, { PAYROLL: 'READ', SALARY: 'READ' }), { comparisonId: id, itemIds: [basicRow], reason: 'Made-up reason' })).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    expect(await comparisonService.explain(keeper(), { comparisonId: id, itemIds: [basicRow, grossRow], reason: 'The old payroll rounded Basic down - made up' })).toEqual({ changed: 2 })
+    expect(await kept(keeper(), { withoutReason: true })).toMatchObject({ total: 4, counts: { all: 6, withoutReason: 4 } })
+    expect((await kept()).items[0]).toMatchObject({ reason: 'The old payroll rounded Basic down - made up', reasonBy: { employeeCode: prep.employeeCode } })
+    // it is sent only when every difference has its reason - and only with a chain to sign it off
+    await expect(comparisonService.send(keeper(), { comparisonId: id })).rejects.toMatchObject({ code: 'CONFLICT', message: expect.stringContaining('4 differences have no reason yet') })
+
+    // kept again: the same comparison, and the reasons stay on the differences that are still the same
+    const again = await comparisonService.save(keeper(), { ...input, file: await sheetOf(headings, [line(exact, { basic: exact.basic - 100, gross: exact.gross - 150, net: exact.net - 100 }), ...rows.slice(1)]) })
+    expect(again.comparison).toMatchObject({ id, state: 'SAVED' })
+    expect(again.items.slice(0, 3).map((i) => [i.label, i.difference, i.reason])).toEqual([
+      [`Basic ${tag}`, 100, 'The old payroll rounded Basic down - made up'],
+      ['Gross (earnings)', 150, null],
+      ['Net pay', 100, null],
+    ])
+    expect(await comparisonService.explain(keeper(), { comparisonId: id, all: { withoutReason: true }, reason: 'Checked with the old register - made up' })).toEqual({ changed: 5 })
+    expect((await kept()).counts).toMatchObject({ all: 6, withoutReason: 0 })
+    // (every change of a kept comparison is in the change history)
+    expect(await prisma.auditLog.count({ where: { model: 'PayrollComparisonItem' } })).toBeGreaterThan(0)
+
+    // no chain: nobody could sign it off - refused, and it stays as it was
+    await expect(comparisonService.send(keeper(), { comparisonId: id })).rejects.toMatchObject({ code: 'CONFLICT' })
+    expect((await kept()).comparison).toMatchObject({ state: 'SAVED', approvalRequestId: null })
+    await chain({ approverType: 'ROLE', roleId: role.id })
+
+    // sent: it waits, nothing in it changes, the sender never approves; the request opens the run's Compare tab
+    const sent = await comparisonService.send(keeper(), { comparisonId: id })
+    expect(sent.comparison).toMatchObject({ id, state: 'IN_APPROVAL', lastRequest: 'PENDING' })
+    const requestId = sent.comparison!.approvalRequestId!
+    await expect(comparisonService.explain(keeper(), { comparisonId: id, itemIds: [basicRow], reason: null })).rejects.toMatchObject({ code: 'CONFLICT' })
+    await expect(comparisonService.save(keeper(), input)).rejects.toMatchObject({ code: 'CONFLICT' })
+    await expect(comparisonService.send(keeper(), { comparisonId: id })).rejects.toMatchObject({ code: 'CONFLICT' })
+    expect(await approvalsService.getRequest(approver(), requestId)).toMatchObject({ employee: null, canDecide: true, link: `/manage/payroll/${run}?tab=compare`, summary: expect.stringContaining('3 compared, 2 differ, 2 on one side only') })
+    await expect(approvalsService.decide({ ...keeper(), activeRoleId: role.id }, { id: requestId, approve: true })).rejects.toMatchObject({ code: 'FORBIDDEN' })
+
+    // the pay worked out again while it waits: what would be signed is no longer what the run says - the approval is
+    // refused, the sender withdraws it, and it can be compared and sent again
+    await workOutAgain()
+    expect((await kept()).comparison).toMatchObject({ state: 'IN_APPROVAL', outdated: true })
+    await expect(approvalsService.decide(approver(), { id: requestId, approve: true })).rejects.toMatchObject({ code: 'CONFLICT' })
+    await approvalsService.cancel(keeper(), { id: requestId, reason: 'The pay was worked out again - made up' })
+    expect((await kept()).comparison).toMatchObject({ state: 'SAVED', outdated: true, lastRequest: 'CANCELLED' })
+    await expect(comparisonService.send(keeper(), { comparisonId: id })).rejects.toMatchObject({ code: 'CONFLICT', message: expect.stringContaining('worked out again') })
+    const fresh = await comparisonService.save(keeper(), { ...input, file: await sheetOf(headings, [line(exact, { basic: exact.basic - 100, gross: exact.gross - 150, net: exact.net - 100 }), ...rows.slice(1)]) })
+    // (the same differences as before: every reason is still there)
+    expect(fresh).toMatchObject({ comparison: { id, state: 'SAVED', outdated: false }, counts: { all: 6, withoutReason: 0 } })
+
+    // approved along its chain: signed off - from then on it does not change
+    const resent = await comparisonService.send(keeper(), { comparisonId: id })
+    await approvalsService.decide(approver(), { id: resent.comparison!.approvalRequestId!, approve: true })
+    const signed = await kept()
+    expect(signed.comparison).toMatchObject({ id, state: 'SIGNED_OFF', outdated: false, lastRequest: 'APPROVED', signedOffBy: { employeeCode: appr.employeeCode } })
+    expect(signed.comparison!.signedOffAt).toBeInstanceOf(Date)
+    await expect(comparisonService.explain(keeper(), { comparisonId: id, itemIds: [basicRow], reason: 'Too late - made up' })).rejects.toMatchObject({ code: 'CONFLICT' })
+    await expect(comparisonService.send(keeper(), { comparisonId: id })).rejects.toMatchObject({ code: 'CONFLICT' })
+
+    // a practice run stays a draft: its pay is worked out again - the signed-off comparison stays as the record, marked
+    // outdated, and keeping again makes a new one to explain and sign off
+    await workOutAgain()
+    expect((await kept()).comparison).toMatchObject({ id, state: 'SIGNED_OFF', outdated: true })
+    const next = await comparisonService.save(keeper(), input)
+    expect(next.comparison).toMatchObject({ isCurrent: true, state: 'SAVED', outdated: false })
+    expect(next.comparison!.id).not.toBe(id)
+    // (the reasons come along where the difference is the same as in the signed-off one - the gross is another now)
+    expect(next.counts).toMatchObject({ all: 6, withoutReason: 1 })
+    expect(next.others).toMatchObject([{ id, isCurrent: false, state: 'SIGNED_OFF', outdated: true }])
+    // the record is still read with its differences and reasons, and its own register file
+    const record = await kept(keeper(a, { PAYROLL: 'READ', SALARY: 'READ' }), { comparisonId: id })
+    expect(record).toMatchObject({ canChange: false, comparison: { id, isCurrent: false, state: 'SIGNED_OFF' }, counts: { all: 6, withoutReason: 0 } })
+    await expect(comparisonService.explain(keeper(), { comparisonId: id, itemIds: [basicRow], reason: 'An earlier one - made up' })).rejects.toMatchObject({ code: 'CONFLICT' })
+    expect((await comparisonService.file(keeper(), { comparisonId: id })).name).toBe('made-up-register.xlsx')
+    await expect(kept(keeper(), { comparisonId: 999_999_999 })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    // (one story from keeping to the record after a second working-out: three times worked out, three times sent)
+  }, 240_000)
 })

@@ -196,7 +196,7 @@ export function PayrollRunPage() {
           <TabsContent value="arrears" className="mt-3"><RunArrears runId={id} /></TabsContent>
           <TabsContent value="variance" className="mt-3">{r?.kind !== 'SETTLEMENT' && <RunVariance runId={id} computed={!!r?.computedAt} />}</TabsContent>
           {/* the cut-over: the old payroll's salary register against what this run worked out */}
-          <TabsContent value="compare" className="mt-3">{r?.kind !== 'SETTLEMENT' && <RunCompare runId={id} computed={r ? !!r.computedAt : null} />}</TabsContent>
+          <TabsContent value="compare" className="mt-3">{r?.kind !== 'SETTLEMENT' && <RunCompare runId={id} computed={r ? !!r.computedAt : null} canChange={!!r?.canChange} />}</TabsContent>
           <TabsContent value="checks" className="mt-3"><RunChecks runId={id} mayChange={r ? r.canChange : ready && can('PAYROLL', 'WRITE')} /></TabsContent>
         </Tabs>
       )}

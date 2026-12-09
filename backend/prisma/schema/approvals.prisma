@@ -41,6 +41,9 @@ enum ApprovalKind {
   LOAN
   // writing off what is still owed on a loan (2026-12-03 - its own chain; starts as reporting manager, then HOD)
   LOAN_WRITE_OFF
+  // signing off a practice month's register comparison (the cut-over, the user 2026-12-09) - about the company, like a
+  // pay run: role steps only, each role with Payroll View and Salary View; feature PAYROLL
+  REGISTER_COMPARISON
 
   @@map("approval_kind")
 }
@@ -63,7 +66,8 @@ enum ApprovalFeature {
   REGULARIZATION
   // modules/leave/comp-off: a comp-off claim (2026-11-22)
   COMP_OFF
-  // modules/payroll: a company's pay run sent for approval (stage 5, 2026-11-27)
+  // modules/payroll: a company's pay run sent for approval (stage 5, 2026-11-27); also a register comparison sent for
+  // sign-off (the cut-over, 2026-12-09 - kind REGISTER_COMPARISON)
   PAYROLL
   // modules/employees/family-requests: employee self-service family & nominee change requests (2026-11-30)
   FAMILY_NOMINEE_CHANGE
@@ -260,6 +264,8 @@ model ApprovalRequest {
   steps    ApprovalRequestStep[]
   // the pay run it was sent for, while it is the run's current request (payroll stage 5)
   payrollRun     PayrollRun?
+  // the register comparison it was sent for, while it is that comparison's current request (the cut-over, 2026-12-09)
+  payrollComparison PayrollComparison?
   // the feature's record (one of these, by `feature`)
   jobChange   JobChangeRequest?
   shiftChange ShiftChangeRequest?

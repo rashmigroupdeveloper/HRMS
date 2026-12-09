@@ -340,6 +340,7 @@ In development the frontend calls `/api/...` and Vite forwards it to the backend
 | `npm run import:vbms -- <path to vbms backend/.env> [--dry-run]` | Imports companies, plants and departments from the VBMS database (safe to run again) |
 | `npm run import:employee-master -w backend -- "../private/Employee Master Report.xlsx" [--top <code>] [--dry-run]` | **Test data only - never on the live database.** Imports every employee of HR's Employee Master Excel and makes up what it lacks (gender, birth date, plant from the cost centre, employment type, reporting manager = someone more senior in the same company); adds missing departments, designations and grades; every login gets the password `test@12345`, not to be changed at sign-in. `--top <code>`: each company's most senior people report to that employee, so the org chart is one tree. Safe to run again |
 | `npm run keep:test-employees -w backend [-- --database <name> --delete] [--keep <n>]` | **Test data only - never on the live database.** Cuts a development database down to a small set of test employees (default 100) in one reporting tree: everyone somebody signs in as or has records for stays, with the managers above them, then a mix of contract staff, consultants, trainees, overseas staff and white / blue collar; everyone else is deleted with their login, attendance and job timeline. Then gives everyone without a salary one by the rule an offer follows (the matching salary structure works out the breakup from a made-up CTC, from the day of joining). Without `--delete` it is a rehearsal that rolls everything back; `--delete` needs `--database` naming the database the environment points at. Take a backup first (`pg_dump`). Prints codes and counts only. |
+| `npm run fill:test-payroll -w backend [-- --database <name> --fill] [--month <yyyy-mm> --attendance --pay]` | **Test data only - never on the live database.** Makes a development database ready for a practice pay month, with MADE-UP values only, through the same APIs the pages call (the work location alone is written directly, on the employee and the job timeline rows that have none), and only where something is empty: `--fill` marks the statutory salary components ("PF wages" on Basic, each statutory amount's component), enters made-up rates, slabs and limits (each marked "MADE UP for testing"), and gives the people of the India-payroll companies a work location, PF / ESIC answers, a PAN and a salary bank account (plainly made-up numbers); `--attendance` imports made-up punches for that attendance month and LOCKS it; `--pay` makes each company's draft run of the month and works the pay out. Without `--database` it only says what it would do. Take a backup first. Prints codes and counts only. |
 
 ## API
 
@@ -604,7 +605,16 @@ month as it is, say what each column is (employee number and name, paid and unpa
 register's gross, total deductions and net), type how much money difference to ignore (0 = to the paisa) and press
 **Compare**. It shows how many people are the same or differ, each figure's totals on both sides, the people to look at
 with what differs, who is only in the register or only in the run, and what the run paid that the register has no
-column for; **Everything (Excel)** downloads it all. Nothing is saved.
+column for; **Everything (Excel)** downloads it all. Comparing saves nothing.
+
+**Stage 7, the cut-over - keeping and signing off a comparison (2026-12-09):** run `npm run db:migrate` (two tables,
+`payroll_comparisons` and `payroll_comparison_items`, and the approval kind "Register comparison sign-off"). On the
+Compare tab, **Keep this comparison** (Payroll Edit over the whole company) saves the result with the register file. The
+**Kept comparison** panel below it then shows where it stands (kept, waiting for sign-off, signed off - and "outdated" once
+the run's pay is worked out again), its counts and every difference; tick differences (or filter them) and **Give a
+reason**; when each has one, **Send for sign-off**. Set up its chain first on Approval rules ("Register comparison
+sign-off": role steps only, each role with Payroll View and Salary View). A signed-off comparison never changes; after
+the pay is worked out again a fresh one is kept and signed off, and the earlier one stays as a record.
 
 **Stage 7, month-over-month variance (2026-11-30):** worked-out regular runs add a **Variance** tab comparing the run
 against the latest (or chosen) finalised earlier regular run of the same company (`payroll.variance.get / export`),

@@ -468,6 +468,7 @@ model SalaryComponent {
   payrollInputs       PayrollInput[]
   // what pay runs worked out with it (stage 3)
   payrollResults      PayrollRunLine[]
+  payrollComparisonItems PayrollComparisonItem[]
   // loan types whose instalments are taken on it (stage 7)
   loanTypes           LoanType[]          @relation("LoanTypeRecovery")
 

@@ -563,17 +563,31 @@ frontend/src/
   Edit with Employees View covering each row's person, nobody their own; the file is not kept. An opening salary is
   saved with reason `OTHER`, no job change request and no approval - a reason of its own in `SalaryReason` is a schema
   change waiting for the user's approval.
-  **The register comparison** (built 2026-12-08 at the user's word, `payroll/comparison/`, the pay run's Compare tab;
-  no table): the old payroll's monthly salary register - read as it is, HR says what each column is - against what a
+  **The register comparison** (built 2026-12-08 at the user's word, `payroll/comparison/`, the pay run's Compare tab):
+  the old payroll's monthly salary register - read as it is, HR says what each column is - against what a
   run worked out, person by person and figure by figure (each component, gross, total deductions, net, paid and unpaid
-  days); nothing is stored. Chosen while building, to confirm (BACKLOG, the cut-over): a row matches only a person of
+  days); comparing stores nothing (keeping a comparison came 2026-12-09, below). Chosen while building, to confirm (BACKLOG, the cut-over): a row matches only a person of
   the run, by the same number-and-name rule as the opening salaries (ONE copy: `shared/utils/sheets.ts`); money differs
   beyond a tolerance HR types for the comparison (0 = to the paisa), days at all; a figure the run has not worked out
   (pay held) is a difference of its own, never a zero; a deduction written with a minus sign is read without it; rows
   to correct, people on one side only and components the register has no column for are listed, never dropped;
   Payroll and Salary View over the whole company. **Nothing of the old project is carried over** - not its column
-  names, its tolerance or its list of causes. Explaining each difference and signing the comparison off need tables,
-  proposed to the user first. Next: those, then the opening tax and loan figures in bulk.
+  names, its tolerance or its list of causes.
+  **Keeping and signing off a comparison** (built 2026-12-09, same folder; tables `PayrollComparison` and
+  `PayrollComparisonItem`, approved by the user): HR keeps what a comparison found - the register file itself in file
+  storage (`payroll-comparisons/<company code>/<yyyy-mm>/REGISTER/...`; it holds everyone's salary), the counts and
+  every difference - gives each difference its reason (one, several or all filtered at once) and sends it for sign-off
+  **through the approval service** (kind REGISTER_COMPARISON, feature PAYROLL, about the whole company; its chain has
+  role steps only, each role with Payroll View and Salary View, like the pay run's; the sender never approves; no chain
+  = refused). Decided by the user: the file is kept; **a practice run's pay may be worked out again after a sign-off -
+  the signed-off comparison stays as the record, marked outdated, and a fresh one is kept and signed off.** Outdated is
+  never stored: the run's `computedAt` against the comparison's `runComputedAt`. Keeping, explaining and sending need
+  Payroll Edit over the whole company with Salary View over it; reading needs Payroll and Salary View over it. Chosen
+  while building, to confirm (BACKLOG, the cut-over): the run's current comparison is replaced in place until it is
+  signed off and a new row is made only after a sign-off (so the table has no "one per run" rule of its own); a reason
+  stays on a difference that is still the same; every listed row needs a reason before sending; an outdated comparison
+  is neither sent nor approved; a sign-off blocks nothing else. In the change history a difference's two amounts show
+  with Salary View, the rest with Payroll View. Next: the opening tax and loan figures in bulk.
   **Decided for stage 2 (the user, 2026-11-26):** monthly inputs are entered and changed only by someone with Payroll
   Edit covering the whole company - a plant-level HR person sends their figures to them; salary amounts inside a run
   (the salary copy and its lines) are shown only to a viewer who also has `SALARY` View covering the whole company

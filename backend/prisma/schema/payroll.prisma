@@ -130,6 +130,8 @@ model PayrollRun {
   payslipTemplate LetterTemplate?  @relation(fields: [payslipTemplateId], references: [id], onDelete: Restrict)
   // a settlement run's leaver, notice and clearance (stage 7)
   settlement      PayrollSettlement?
+  // the register comparisons kept for it (the cut-over, 2026-12-09)
+  comparisons     PayrollComparison[]
 
   @@index([companyId, payMonth])
   @@index([payMonth, id])
@@ -1300,4 +1302,122 @@ model PayrollArrearNote {
   @@index([forRunId])
   @@index([employeeId])
   @@map("payroll_arrear_notes")
+}
+
+// The cut-over's register comparison, KEPT (approved by the user 2026-12-09): what `payroll.comparison.compare` found
+// between the old payroll's salary register and a run's worked-out pay, saved so that HR can give each difference its
+// reason and the comparison can be signed off before the first real month. The newest one of a run is its current one:
+// it is replaced in place each time HR saves again, until it is signed off - a signed-off one is never changed (it
+// stays as the record), and saving again then makes a new one. "Outdated" is never stored: it is the run's `computedAt`
+// no longer being `runComputedAt` (the pay was worked out again since). Source: the parallel run before go-live.
+model PayrollComparison {
+  id             Int      @id @default(autoincrement())
+  payrollRunId   Int      @map("payroll_run_id")
+  // the uploaded register: its name as uploaded, and the file itself in file storage (the user, 2026-12-09: kept - to
+  // compare again without uploading, and as the evidence of what was compared; it holds everyone's salary - opened only
+  // with Payroll and Salary View over the whole company)
+  fileName       String   @map("file_name")
+  fileStorageKey String   @map("file_storage_key")
+  // which sheet was read, and what HR said each column is: [{ index, use, salaryComponentId? }]
+  sheetName      String   @map("sheet_name")
+  columns        Json
+  // the money difference HR chose to ignore, in rupees (0 = to the paisa)
+  tolerance      Decimal  @db.Decimal(10, 2)
+  // the working-out of the pay it compared (PayrollRun.computedAt then)
+  runComputedAt  DateTime @map("run_computed_at") @db.Timestamptz(3)
+  // when and by whom it was compared and saved (the last time, while it is not signed off)
+  comparedAt     DateTime @map("compared_at") @db.Timestamptz(3)
+  comparedById   Int      @map("compared_by_id")
+  // the people on each side and where they stand - the same are only counted, never listed
+  inRegister     Int      @map("in_register")
+  inRun          Int      @map("in_run")
+  same           Int
+  different      Int
+  notInRun       Int      @map("not_in_run")
+  notInRegister  Int      @map("not_in_register")
+  toCorrect      Int      @map("to_correct")
+  // the sign-off goes through the approval service (the user, 2026-12-09 - kind REGISTER_COMPARISON, about the whole
+  // company): the request it was last sent with; rejected or withdrawn, it keeps it until it is sent again
+  approvalRequestId Int?      @unique @map("approval_request_id")
+  // when and by whom it was signed off - the last approval; from then on nothing in it changes
+  signedOffAt       DateTime? @map("signed_off_at") @db.Timestamptz(3)
+  signedOffById     Int?      @map("signed_off_by_id")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById    Int      @map("created_by_id")
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById    Int      @map("updated_by_id")
+
+  run             PayrollRun       @relation(fields: [payrollRunId], references: [id], onDelete: Restrict)
+  approvalRequest ApprovalRequest? @relation(fields: [approvalRequestId], references: [id], onDelete: Restrict)
+  items           PayrollComparisonItem[]
+
+  @@index([payrollRunId, id])
+  @@map("payroll_comparisons")
+}
+
+// Where a row of a kept comparison stands
+enum PayrollComparisonStatus {
+  // a figure of someone on both sides differs
+  DIFFERENT
+  // in the register, nobody of the run
+  NOT_IN_RUN
+  // in the run, not in the register
+  NOT_IN_REGISTER
+  // a register row that could not be compared (no number, the same person twice, an unreadable amount, another name)
+  TO_CORRECT
+
+  @@map("payroll_comparison_status")
+}
+
+// A figure of the register that is not one salary component's
+enum PayrollComparisonFigure {
+  GROSS
+  TOTAL_DEDUCTIONS
+  NET_PAY
+  PAID_DAYS
+  UNPAID_DAYS
+
+  @@map("payroll_comparison_figure")
+}
+
+// One difference of a kept comparison (approved by the user 2026-12-09): for someone on both sides, a row per figure
+// that differs - one salary component or one of the register's own figures - with both values; for a person on one
+// side only or a row to correct, one row with why. HR gives each row its reason (one at a time or many at once); the
+// comparison is sent for sign-off only when every row has one. The amounts are salary figures.
+model PayrollComparisonItem {
+  id                Int      @id @default(autoincrement())
+  comparisonId      Int      @map("comparison_id")
+  // the person of the run (empty: a register row nobody of the run matches)
+  employeeId        Int?     @map("employee_id")
+  // the employee number as the register wrote it, and its row there (empty for someone only in the run)
+  typedCode         String?  @map("typed_code")
+  rowNumber         Int?     @map("row_number")
+  status            PayrollComparisonStatus
+  // which figure differs: one salary component, or one of the register's own figures (both empty unless DIFFERENT)
+  salaryComponentId Int?     @map("salary_component_id")
+  figure            PayrollComparisonFigure?
+  // the figure's name as it was compared (a component can be renamed later)
+  label             String?
+  // both sides, to the paisa (days to two decimals); the run's is empty when the run has not worked it out (pay held)
+  registerValue     Decimal? @map("register_value") @db.Decimal(14, 2)
+  runValue          Decimal? @map("run_value") @db.Decimal(14, 2)
+  // what the comparison itself says about the row (why it is to correct, "pay held in the run"...)
+  note              String?
+  // HR's explanation of the difference, with when and by whom
+  reason            String?
+  reasonAt          DateTime? @map("reason_at") @db.Timestamptz(3)
+  reasonById        Int?      @map("reason_by_id")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById       Int      @map("created_by_id")
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById       Int      @map("updated_by_id")
+
+  comparison      PayrollComparison @relation(fields: [comparisonId], references: [id], onDelete: Cascade)
+  employee        Employee?         @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  salaryComponent SalaryComponent?  @relation(fields: [salaryComponentId], references: [id], onDelete: Restrict)
+
+  @@index([comparisonId, status])
+  @@index([employeeId])
+  @@index([salaryComponentId])
+  @@map("payroll_comparison_items")
 }

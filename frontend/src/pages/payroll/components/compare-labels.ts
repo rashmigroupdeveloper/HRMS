@@ -5,7 +5,7 @@ import type { Tone } from '@/components/Pill'
 // - change both together.
 export const COMPARE_TITLE = 'Compare with the old payroll'
 export const COMPARE_NOTE =
-  'Upload the old system’s salary register of this month - one row per employee - say what each column is, and see where it differs from what this run worked out. Nothing is saved or changed.'
+  'Upload the old system’s salary register of this month - one row per employee - say what each column is, and see where it differs from what this run worked out. Comparing saves nothing; keep the result to give each difference its reason and send it for sign-off.'
 export const COMPARE_USE = {
   EMPLOYEE_CODE: 'Employee number',
   EMPLOYEE_NAME: 'Employee name',
@@ -27,6 +27,26 @@ export const MEASURE_HEADS = ['Figure', 'In the register', 'In this run', 'Diffe
 export const MEASURE_WIDTHS = ['32%', '18%', '18%', '17%', '15%'] as const
 export const PEOPLE_HEADS = ['Row', 'Employee', 'Where it stands', 'What differs'] as const
 export const PEOPLE_WIDTHS = ['8%', '26%', '18%', '48%'] as const
+
+// The kept comparison (2026-12-09) - shared with its skeleton. The states follow the backend's (comparison.service.ts
+// stateOf) - change both together.
+export const KEPT_TITLE = 'Kept comparison'
+export const KEEP_LABEL = 'Keep this comparison'
+export const KEEP_NOTE =
+  'Keeping it saves the register file and every difference, so that each one can be given its reason and the comparison sent for sign-off. Keeping again replaces it; reasons stay on the differences that are still the same.'
+export const KEPT_STATE: Record<'SAVED' | 'IN_APPROVAL' | 'SIGNED_OFF', readonly [string, Tone]> = {
+  SAVED: ['Kept - to explain and send', 'neutral'],
+  IN_APPROVAL: ['Waiting for sign-off', 'gold'],
+  SIGNED_OFF: ['Signed off', 'positive'],
+}
+export const KEPT_OUTDATED = 'Outdated - pay was worked out again'
+export const KEPT_FACT_LABELS = ['Register', 'Compared', 'Ignoring up to'] as const
+export const KEPT_HEADS = ['Row', 'Employee', 'What differs', 'In the register', 'In this run', 'Difference', 'Reason'] as const
+// (the first column is the tick box)
+export const KEPT_WIDTHS = ['6%', '20%', '17%', '12%', '12%', '11%', '22%'] as const
+export const KEPT_FILTERS = { ALL: 'All', NO_REASON: 'Without a reason' } as const
+export const SEND_SIGN_OFF = 'Send for sign-off'
+export const GIVE_REASON = 'Give a reason'
 
 export const COMPARE_STATUS: Record<'DIFFERENT' | 'NOT_IN_RUN' | 'NOT_IN_REGISTER' | 'TO_CORRECT' | 'SAME', readonly [string, Tone]> = {
   DIFFERENT: ['Differs', 'warning'],

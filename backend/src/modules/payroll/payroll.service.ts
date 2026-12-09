@@ -16,6 +16,7 @@ import * as calculationService from './calculation/calculation.service.js'
 import * as checksService from './checks/checks.service.js'
 import * as daysService from './days/days.service.js'
 import * as inputsService from './inputs/inputs.service.js'
+import * as comparisonService from './comparison/comparison.service.js'
 import * as peopleService from './people/people.service.js'
 import * as peopleRepository from './people/people.repository.js'
 import * as payslipsService from './payslips/payslips.service.js'
@@ -34,6 +35,9 @@ approvalsService.registerFeature('PAYROLL', {
   label: 'Pay run',
   onApproved: async (requestId, actorId, tx) => {
     const run = await payrollRepository.findByRequest(requestId, tx)
+    // (the cut-over, 2026-12-09: a register comparison's sign-off is a request of this feature too - kind
+    // REGISTER_COMPARISON; rejected or withdrawn it simply stays as it was)
+    if (!run) await comparisonService.signOffByRequest(requestId, actorId, tx)
     if (run) await peopleService.assertClassifiedRun(run.id, tx)
     // stage 7: its loan lines become the loans' ledger (paid out, instalments taken) - with the run, or not at all
     if (run) await loansService.postRun(run, actorId, tx)
@@ -52,7 +56,8 @@ approvalsService.registerFeature('PAYROLL', {
     // the run while this is its current request; an older request (the run was sent again since) opens the runs list
     link: async (requestId) => {
       const run = await payrollRepository.findByRequest(requestId)
-      return run ? `/manage/payroll/${run.id}${run.kind === 'SETTLEMENT' ? '?tab=settlement' : ''}` : '/manage/payroll'
+      if (!run) return (await comparisonService.linkOfRequest(requestId)) ?? '/manage/payroll'
+      return `/manage/payroll/${run.id}${run.kind === 'SETTLEMENT' ? '?tab=settlement' : ''}`
     },
   },
 })

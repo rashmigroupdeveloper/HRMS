@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 528**
+**Total APIs: 533**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -628,6 +628,11 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 526 | `candidates.approvedPositions.close` | Onboarding: Edit | Close or reopen an approved position |
 | 527 | `candidates.approvedPositions.people` | Onboarding: Edit | Scoped intake reviewer picker and compatible working posts |
 | 528 | `candidates.approvedPositions.replacement` | Onboarding: Edit | Resolve a replacement employee ID; salary separately restricted |
+| 529 | `payroll.comparison.save` | Payroll: Edit + Salary: View covering whole company | Keep a register comparison: the register file, the counts and every difference (the run's current one is replaced until it is signed off) |
+| 530 | `payroll.comparison.saved` | Payroll + Salary: View covering whole company | The run's kept comparison - where it stands, whether it is outdated - with a page of its differences and their reasons |
+| 531 | `payroll.comparison.explain` | Payroll: Edit + Salary: View covering whole company | HR's reason on one, several or all filtered differences of the kept comparison |
+| 532 | `payroll.comparison.send` | Payroll: Edit + Salary: View covering whole company | Send the kept comparison for sign-off through the approval service |
+| 533 | `payroll.comparison.file` | Payroll + Salary: View covering whole company | The register file kept with a comparison |
 
 ---
 
@@ -4443,7 +4448,7 @@ already raised go on.
 
   | Field | Type | Required | Rules |
   |---|---|---|---|
-  | `kind` | `JOB_CHANGE` \| `SALARY_REVISION` \| `SHIFT_CHANGE` \| `LEAVE` \| ... \| `PAY_RUN` | yes | `PAY_RUN` (stage 5): ROLE steps only, each role (and a role it escalates to) with Payroll View and Salary View; no `AUTO_APPROVE`; `ESCALATE` needs `escalateRoleId` |
+  | `kind` | `JOB_CHANGE` \| `SALARY_REVISION` \| `SHIFT_CHANGE` \| `LEAVE` \| ... \| `PAY_RUN` | yes | `PAY_RUN` (stage 5) and `REGISTER_COMPARISON` (a register comparison's sign-off, the cut-over 2026-12-09 - the same rule): ROLE steps only, each role (and a role it escalates to) with Payroll View and Salary View; no `AUTO_APPROVE`; `ESCALATE` needs `escalateRoleId` |
   | `companyId` | number \| null | yes | null = the shared chain; else a company |
   | `isActive` | boolean | no | default true; false = new requests of the kind are refused (those raised go on) |
   | `steps` | array (1-10) | yes | in order: `{ approverType: REPORTING_MANAGER \| FUNCTIONAL_MANAGER \| HOD \| ROLE \| ACCESS, roleId? (ROLE), accessArea? (ACCESS), seesConfidential (default false), slaHours? (1-2160; null only with WAIT = wait with no reminder), onBreach (WAIT \| ESCALATE \| AUTO_APPROVE \| EXPIRE \| AUTO_REJECT, default WAIT - WAIT reminds every SLA hours), escalateRoleId? (ESCALATE only; empty = the late approver's manager / the fallback approver), approverId? (ROLE / ACCESS only: one holder who alone decides it - must hold the role / access, and sign in, for every company on the shared chain or the whole company on its own; empty = anyone holding it) }` - no two steps decided by the same people |
@@ -6529,7 +6534,8 @@ permission is implied. The movement export adds the readable current classificat
   same person twice, an unreadable amount, a name that differs), people only in the register, people only in the run,
   and `runOnly` - the components the run paid that the register has no column for. Every column with values needs a
   use; while the columns are incomplete nothing is compared (`fileProblems`). Works on a draft (a practice month is
-  never approved - the user, 2026-12-08) and on an approved run alike. Nothing is stored.
+  never approved - the user, 2026-12-08) and on an approved run alike. Nothing is stored - `payroll.comparison.save`
+  keeps it.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; BAD_REQUEST the pay is not worked out yet, an unreadable file, no
   rows, more than 5,000 rows; CONFLICT lines of the run from before the classification snapshots.
 
@@ -6544,6 +6550,84 @@ permission is implied. The movement export adds the readable current classificat
   is not approved.
 - **Does:** the whole comparison (the API returns at most 500 people).
 - **Errors:** as `payroll.comparison.compare`; BAD_REQUEST also while the columns are still to say.
+
+### `payroll.comparison.save`
+- **HTTP:** `POST /api/rpc/payroll/comparison/save` · **Code:** `backend/src/modules/payroll/comparison/`
+- **Access:** Payroll: Edit, over the whole company, and Salary View over the whole company (checked in the service).
+- **Scope:** the pay run inside the viewer's whole-company Payroll scope (`peopleService.runFor`), else NOT_FOUND;
+  without Salary View over the whole company, or with Payroll View only, FORBIDDEN (`assertWholeSlice`). Rows are
+  matched only to people of the run, as in `payroll.comparison.compare`.
+- **Input:** as `payroll.comparison.compare`: `{ runId, file, sheet?, columns, tolerance }`; strict.
+- **Returns:** as `payroll.comparison.saved` (the first page of the kept comparison).
+- **Does:** keeps what the comparison finds (approved by the user 2026-12-09, tables `payroll_comparisons` /
+  `payroll_comparison_items`): the register file itself in file storage
+  (`payroll-comparisons/<company code>/<yyyy-mm>/REGISTER/...`), what each column was, the tolerance, the working-out
+  of the pay it compared, the counts, and every difference - for someone on both sides a row per figure that differs
+  with both values, for a person on one side only or a row to correct one row with why. The run's current comparison is
+  replaced in place (its replaced register file is deleted) until it is signed off; a signed-off one never changes and
+  keeping again makes a new one. A reason already given stays on a difference that is still the same (the same person,
+  figure and two values). The people who are the same are counted, never listed.
+- **Errors:** as `payroll.comparison.compare`; BAD_REQUEST while the columns are still to say, more than 20,000
+  differences, or a final settlement's run; CONFLICT while the run's comparison waits for its sign-off.
+
+### `payroll.comparison.saved`
+- **HTTP:** `POST /api/rpc/payroll/comparison/saved` · **Code:** `backend/src/modules/payroll/comparison/`
+- **Access:** Payroll: View, and Salary View over the whole company (checked in the service).
+- **Scope:** as `payroll.comparison.read` - the run in whole-company Payroll scope, else NOT_FOUND; without Salary View
+  over the whole company FORBIDDEN. Only that run's comparisons are read.
+- **Input:** `{ runId, comparisonId?: an earlier comparison of the same run (default: its current one), status?:
+  'DIFFERENT' | 'NOT_IN_RUN' | 'NOT_IN_REGISTER' | 'TO_CORRECT', salaryComponentId?, figure?: 'GROSS' |
+  'TOTAL_DEDUCTIONS' | 'NET_PAY' | 'PAID_DAYS' | 'UNPAID_DAYS', withoutReason?, page = 1, pageSize = 50 (1-200) }`; strict.
+- **Returns:** `{ run: { id, payMonth, company, status, computedAt }, canChange, comparison: { id, isCurrent, state:
+  'SAVED' | 'IN_APPROVAL' | 'SIGNED_OFF', outdated, fileName, sheetName, tolerance, runComputedAt, comparedAt, comparedBy,
+  people: { inRegister, inRun, compared, same, different, notInRun, notInRegister, toCorrect }, approvalRequestId,
+  lastRequest: the request's status | null, signedOffAt, signedOffBy } | null, counts: { all, withoutReason, figures:
+  [{ salaryComponentId, figure, label, rows }] } | null, items: [{ id, rowNumber, typed, employee: { employeeCode, name }
+  | null, status, label, unit: 'MONEY' | 'DAYS' | null, register, run, difference, note, reason, reasonAt, reasonBy }],
+  total, page, pageSize, others: the run's other kept comparisons (same shape as `comparison`) }`.
+- **Does:** `comparison` null = nothing kept for the run. `outdated`: the run's pay was worked out again since it was
+  compared (never stored - the run's `computedAt` against the comparison's). `canChange`: Payroll Edit over the whole
+  company. The differences come the figures that differ first (a person's together, in the register's order), then
+  the people on one side only, then the rows to correct. `difference` = the run less the register.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND (the run, or a `comparisonId` that is not this run's).
+
+### `payroll.comparison.explain`
+- **HTTP:** `POST /api/rpc/payroll/comparison/explain` · **Code:** `backend/src/modules/payroll/comparison/`
+- **Access:** Payroll: Edit, over the whole company, and Salary View over the whole company (checked in the service).
+- **Scope:** the comparison's pay run inside the viewer's whole-company Payroll scope, else NOT_FOUND (the same as a
+  comparison that is not there); Payroll View only, or no Salary View over the company, FORBIDDEN.
+- **Input:** `{ comparisonId, itemIds?: 1-500 differences of it, all?: { status?, salaryComponentId?, figure?,
+  withoutReason? } - every difference the filter covers, reason: 3-500 characters | null (takes it away) }`; exactly one
+  of `itemIds` / `all`; strict.
+- **Returns:** `{ changed }`.
+- **Does:** HR's reason on differences of the run's CURRENT comparison, with when and by whom. Refused on an earlier
+  comparison, a signed-off one and one waiting for its sign-off.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST; CONFLICT an earlier / signed-off / waiting comparison.
+
+### `payroll.comparison.send`
+- **HTTP:** `POST /api/rpc/payroll/comparison/send` · **Code:** `backend/src/modules/payroll/comparison/`
+- **Access:** Payroll: Edit, over the whole company, and Salary View over the whole company (checked in the service).
+- **Scope:** as `payroll.comparison.explain`.
+- **Input:** `{ comparisonId }`; strict.
+- **Returns:** as `payroll.comparison.saved`.
+- **Does:** "Send for sign-off" (the user, 2026-12-09: through the one approval service). The run's current comparison -
+  not outdated, every difference with its reason - is raised as a request about the WHOLE COMPANY (kind
+  `REGISTER_COMPARISON`, feature PAYROLL); its chain on Approval rules has role steps only, each role with Payroll View
+  and Salary View, never approved by a time limit (as a pay run's); the sender never approves; no chain = refused.
+  While it waits nothing in it changes. The last approval signs it off (`signedOffAt / ById`) - refused when the pay
+  was worked out again since it was sent; rejected or withdrawn (`approvals.decide` / `approvals.cancel`) it can be
+  explained, compared and sent again. A sign-off blocks nothing else by itself.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; CONFLICT outdated, a difference without a reason, no chain to approve
+  it, an earlier / signed-off / waiting comparison.
+
+### `payroll.comparison.file`
+- **HTTP:** `POST /api/rpc/payroll/comparison/file` · **Code:** `backend/src/modules/payroll/comparison/`
+- **Access:** Payroll: View, and Salary View over the whole company (checked in the service).
+- **Scope:** as `payroll.comparison.saved`, by the comparison's run - outside it NOT_FOUND.
+- **Input:** `{ comparisonId }` (the run's current comparison or an earlier one); strict.
+- **Returns:** the kept register file, under the name it was uploaded with.
+- **Does:** the evidence of what was compared; it holds everyone's salary.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND.
 
 ### `payroll.variance.get`
 - **HTTP:** `POST /api/rpc/payroll/variance/get` · **Code:** `backend/src/modules/payroll/variance/`

@@ -41,6 +41,7 @@
     "create-admin": "node --conditions=development --import tsx scripts/create-admin.ts",
     "create-role-employees": "node --conditions=development --import tsx scripts/create-role-employees.ts",
     "keep:test-employees": "node --conditions=development --import tsx scripts/keep-test-employees.ts",
+    "fill:test-payroll": "node --conditions=development --import tsx scripts/fill-test-payroll-data.ts",
     "rename-stored-files": "node --conditions=development --import tsx scripts/rename-stored-files.ts",
     "backfill-job-records": "node --conditions=development --import tsx scripts/backfill-job-records.ts",
     "check:api-tracker": "node --conditions=development --import tsx scripts/check-api-tracker.ts",

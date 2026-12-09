@@ -41,6 +41,9 @@ export const KIND_INFO: Record<ApprovalKind, { label: string; confidential: stri
   LOAN: { label: 'Loan or advance', confidential: null },
   // writing off what is still owed on a loan (the user, 2026-12-03) - its own chain, e.g. finance
   LOAN_WRITE_OFF: { label: 'Loan write-off', confidential: null },
+  // signing off a practice month's register comparison (the cut-over, the user 2026-12-09) - about a whole company,
+  // like a pay run: its approvers open the comparison with their own Payroll and Salary access
+  REGISTER_COMPARISON: { label: 'Register comparison sign-off', confidential: null },
 }
 
 export type ChainStep = {
@@ -165,14 +168,16 @@ export async function saveChain(viewer: CurrentUser, { kind, companyId, isActive
   // a pay-run chain (the user, 2026-11-27): role steps only, each role (and a role it escalates to) with Payroll View and
   // Salary View - its approvers open the run with their own access, none is widened; never approved by a timer, never
   // escalated to a manager (who may have no payroll access)
-  const payRunRoles = kind === 'PAY_RUN' ? await payRunRoleIds() : null
+  // (the same for a register comparison's sign-off - the cut-over, 2026-12-09: it is all salary figures of a company)
+  const payRunRoles = kind === 'PAY_RUN' || kind === 'REGISTER_COMPARISON' ? await payRunRoleIds() : null
   if (payRunRoles) {
+    const what = kind === 'PAY_RUN' ? 'a pay run' : 'a register comparison'
     steps.forEach((step, index) => {
       const at = `Step ${index + 1}`
-      if (step.approverType !== 'ROLE') throw new ORPCError('BAD_REQUEST', { message: `${at}: a pay run is approved by roles only (e.g. Payroll head, then Finance head)` })
-      if (step.roleId && !payRunRoles.has(step.roleId)) throw new ORPCError('BAD_REQUEST', { message: `${at}: the role needs Payroll View and Salary View to see the run it approves` })
-      if (step.onBreach === 'AUTO_APPROVE') throw new ORPCError('BAD_REQUEST', { message: `${at}: a pay run is never approved by a time limit` })
-      if (step.onBreach === 'ESCALATE' && !step.escalateRoleId) throw new ORPCError('BAD_REQUEST', { message: `${at}: name the role it escalates to (a pay run never goes to a manager)` })
+      if (step.approverType !== 'ROLE') throw new ORPCError('BAD_REQUEST', { message: `${at}: ${what} is approved by roles only (e.g. Payroll head, then Finance head)` })
+      if (step.roleId && !payRunRoles.has(step.roleId)) throw new ORPCError('BAD_REQUEST', { message: `${at}: the role needs Payroll View and Salary View to see ${kind === 'PAY_RUN' ? 'the run' : 'the comparison'} it approves` })
+      if (step.onBreach === 'AUTO_APPROVE') throw new ORPCError('BAD_REQUEST', { message: `${at}: ${what} is never approved by a time limit` })
+      if (step.onBreach === 'ESCALATE' && !step.escalateRoleId) throw new ORPCError('BAD_REQUEST', { message: `${at}: name the role it escalates to (${what} never goes to a manager)` })
       if (step.onBreach === 'ESCALATE' && step.escalateRoleId && !payRunRoles.has(step.escalateRoleId)) {
         throw new ORPCError('BAD_REQUEST', { message: `${at}: the role it escalates to needs Payroll View and Salary View` })
       }
