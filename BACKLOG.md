@@ -929,8 +929,11 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     State inside a period pays by the State at its end.
   - [ ] **PF**: the EPS age limit counts the age on the first day of the period (a member turning 58 inside it keeps
     EPS that month); admin and EDLI-admin charges are the establishment's (stage 6 with the challan); VPF is not built.
-  - [ ] **The half-of-wages rule** holds the person; recovery plans that carry the rest to next month (loans, advances,
-    court orders) come with their own stage.
+  - **The half-of-wages rule - decided by the user 2026-12-09:** loan instalments give way (the run takes what fits after
+    the other deductions, the rest stays owed on the loan); statutory amounts and typed inputs never give way, so they
+    alone can still hold the person. Chosen while building - to confirm: the interest of a loan is taken before its
+    principal; with several loans, in the order the loans were made; a month that takes less than the instalment shows
+    no warning of its own (the loan's ledger shows what each month took). Court orders (attachment of wages) are not built.
   - [ ] Changing a component's ticks, a statutory setting or an employee's payroll facts is not flagged on a draft run;
     it counts on the next "Work out pay" ("Send for approval" works the run out once more first).
 - **Stage 5, approval and finalising - built 2026-11-27** (the user approved: `ApprovalRequest.employeeId` optional +
@@ -1066,7 +1069,12 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
   **Still open:**
   - [ ] Settings corrections (a rate or component tick fixed later, "PF applicable" turned on for past months, PF that should
     have been deducted) - HR and the CA decide; the EPF rule lets the employee's share come only from that period's wages.
-  - [ ] Recovering an overpaid month - with the recovery plans (loans and advances).
+  - **Recovering an overpaid month - built 2026-12-09** (`payroll.arrears.recover`, the Arrears tab's "Recover"; the user
+    approved the approval kind OVERPAYMENT_RECOVERY and `EmployeeLoan.overpaidRunId`, decided "instalments" and "through
+    the approval service"). Chosen while building - to confirm: only a loan type without interest and without a taxable
+    benefit can be used; the amount is at most what is listed; what is being recovered (requested, running or done) is
+    not listed again, a rejected or withdrawn one is; without its own chain the request goes to the "Admin" fallback, as
+    every employee request; PF, ESIC and tax of the overpaid month are not corrected (the CA to confirm).
   - [ ] Arrears of a person no longer in the run: a leaver's arrears are paid by their final settlement (built 2026-11-29);
     arrears that turn up after the settlement is approved, or of someone who moved company, are listed every time the pay is
     worked out until a payment after exit / supplementary run exists (catalogue L19 - a run kind of its own).
@@ -1396,8 +1404,9 @@ settlement takes the loan balances first (within half of what it pays other than
   (two months) both see the same balance until the first is approved - work the later one out again after approving.
 - [ ] "Earned gross" on a run includes a loan paid out with salary (it is an earning line that is not wages) - a label /
   split on the run header and register if finance wants it apart.
-- [ ] Recovering an overpaid month (arrears) and the notice shortfall owed after a settlement as recovery plans of their
-  own kind; top-up of a running loan; changing the instalment (restructuring); several pay-outs of one loan.
+- [ ] Top-up of a running loan; changing the instalment (restructuring); several pay-outs of one loan. (An overpaid month
+  is recovered since 2026-12-09; the notice shortfall a leaver still owes stays outside payroll - decided by the user
+  2026-12-09: finance recovers it, nothing is built.)
 - [ ] An Excel import of the loans running in SAP / greytHR (today one by one with `loans.bringOver`) and a register /
   Excel of the loans; the loan on the payslip shows as its component line, not with the balance still owed.
 - [ ] A loan whose borrower moves company: the balance stays on the loan and is recovered by the new company's runs

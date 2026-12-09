@@ -637,6 +637,13 @@ each month"). Type why the amounts are entered, say what each column is, **Check
 amounts are added next to what is there; with **Replace existing inputs** ticked, each person's inputs of those
 components are replaced. Work out pay again afterwards.
 
+**Payroll - recovery plans (2026-12-09):** run `npm run db:migrate` (the approval kind "Overpayment recovery" and one
+column on a loan). Loan instalments now give way to the half-of-wages rule: a run takes of them only what fits after the
+other deductions, and the rest stays owed (only statutory and typed deductions can still hold someone). An overpaid month
+on a run's **Arrears** tab has **Recover**: choose a loan type without interest (set one up, e.g. "Overpayment
+recovery"), the amount and the monthly instalment - it goes for approval (set up its chain on Approval rules, "Overpayment
+recovery") and runs as a loan from the last approval.
+
 **Stage 7, month-over-month variance (2026-11-30):** worked-out regular runs add a **Variance** tab comparing the run
 against the latest (or chosen) finalised earlier regular run of the same company (`payroll.variance.get / export`),
 highlighting additions, exits/settlement exclusions, held pay, paid-day changes and net pay deltas with reason cues,

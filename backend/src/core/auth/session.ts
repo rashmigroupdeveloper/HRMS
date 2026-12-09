@@ -28,8 +28,10 @@ export function readSessionToken(headers: IncomingHttpHeaders): string | undefin
   return getCookie(new Headers({ cookie: headers.cookie ?? '' }), COOKIE_NAME)
 }
 
+// The cookie lasts as long as the session, given as a length (Max-Age), not a date: a browser whose clock differs from
+// the server's - the development pretend date (core/clock/pretend-clock.ts) - would otherwise drop it at once.
 export function writeSessionCookie(resHeaders: Headers | undefined, token: string, expires: Date): void {
-  setCookie(resHeaders, COOKIE_NAME, token, { ...COOKIE_OPTIONS, expires })
+  setCookie(resHeaders, COOKIE_NAME, token, { ...COOKIE_OPTIONS, maxAge: Math.max(1, Math.floor((expires.getTime() - Date.now()) / 1000)) })
 }
 
 export function clearSessionCookie(resHeaders: Headers | undefined): void {

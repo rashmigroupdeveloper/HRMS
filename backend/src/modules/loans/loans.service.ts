@@ -265,7 +265,10 @@ const move = (status: 'APPROVED' | 'REJECTED' | 'CANCELLED') => async (requestId
   const found = await loansRepository.findByRequest(requestId, tx)
   if (!found) return
   if (found.writeOffRequestId !== requestId) {
-    await loansRepository.updateIf(found.id, ['REQUESTED'], { status }, actorId, tx)
+    // a recovery of an overpaid month (2026-12-09) runs from its last approval - nothing is paid out
+    const running = status === 'APPROVED' && found.overpaidRun
+    const month = found.overpaidRun && new Intl.DateTimeFormat('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(found.overpaidRun.payMonth)
+    await loansRepository.updateIf(found.id, ['REQUESTED'], running ? { status: 'ACTIVE', disbursedOn: today(), disbursementReference: `Overpaid ${month}`.slice(0, 100), disbursedById: actorId } : { status }, actorId, tx)
     return
   }
   if (status !== 'APPROVED') {
@@ -844,4 +847,60 @@ export function takeBack(viewer: CurrentUser, input: TakeBackInput) {
     const reason = `${loan.reason} · Taken back on ${formatDate(today())}: ${input.reason}`.slice(0, 1000)
     if (!(await loansRepository.updateIf(loan.id, ['ACTIVE'], { status: 'CANCELLED', reason }, viewer.employeeId, tx))) throw gone()
   })
+}
+
+// --- Recovering an overpaid month (the user, 2026-12-09) ---
+// An approved month that turns out overpaid (a salary lowered back-dated...) is recovered as instalments: a loan of a
+// no-interest type (with no taxable benefit - it is not a loan given) with nothing paid out, asked for by someone with
+// Payroll Edit over the employee's whole company (never their own) through the approval service (kind
+// OVERPAYMENT_RECOVERY, its own chain on Approval rules - without one the "Admin" fallback, as every employee request) and
+// running from its last approval. Payroll checks the month
+// is listed as overpaid and by how much before calling this. PF, ESIC and tax of the overpaid month are not corrected
+// (the CA to confirm). The instalments are taken like any loan's - they give way to the half-of-wages rule.
+
+export type RecoveryInput = { employeeId: number; overpaidRunId: number; overpaidMonth: Date; loanTypeId: number; amount: number; instalment: number; firstRecoveryMonth: Date; reason: string }
+
+export async function startRecovery(viewer: CurrentUser, input: RecoveryInput, tx: DbClient) {
+  const employee = await employeesService.findLeaverFacts(input.employeeId, tx)
+  const refusal = employee ? mayBringOver(viewer, { id: input.employeeId, companyId: employee.companyId }) : 'NOT_FOUND'
+  if (refusal === 'NOT_FOUND') throw new ORPCError('NOT_FOUND', { message: 'No employee found' })
+  if (refusal === 'VIEW_ONLY') throw new ORPCError('FORBIDDEN', { message: "Recovering an overpaid month needs Payroll Edit for the employee's whole company" })
+  if (refusal === 'OWN') throw new ORPCError('FORBIDDEN', { message: 'Nobody starts a recovery from their own pay - ask a colleague with Payroll access' })
+  const type = await loansRepository.findType(input.loanTypeId, tx)
+  if (!type || !type.isActive) throw bad('Choose a loan type in use')
+  if (INTEREST_METHODS.has(type.method) || type.taxableBenefit) throw bad('Choose a loan type without interest and without a taxable benefit - a recovery is not a loan given')
+  if (!Number.isInteger(input.instalment) || input.instalment < 1) throw bad('The instalment is a whole number of rupees, more than 0')
+  if (toPaise(input.instalment) > toPaise(input.amount)) throw bad('The instalment cannot be more than the amount recovered')
+  if (input.firstRecoveryMonth < monthStart(today())) throw bad('The first recovery month cannot be in the past')
+  const month = new Intl.DateTimeFormat('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(input.overpaidMonth)
+  const request = await approvalsService.raiseRequest(
+    { feature: 'LOANS', kinds: ['OVERPAYMENT_RECOVERY'], employeeId: input.employeeId, requestedById: viewer.employeeId, summary: `Recover the overpaid ${month} · ₹${input.amount.toLocaleString('en-IN')} · ₹${input.instalment.toLocaleString('en-IN')} a month` },
+    tx,
+  )
+  // (one open recovery per person and month - a second one is refused by the partial unique index, mapped to CONFLICT)
+  const loan = await loansRepository.create(
+    {
+      employeeId: input.employeeId,
+      loanTypeId: type.id,
+      amount: input.amount,
+      interestRatePercent: 0,
+      instalments: Math.ceil(toPaise(input.amount) / toPaise(input.instalment)),
+      instalment: input.instalment,
+      firstRecoveryMonth: input.firstRecoveryMonth,
+      status: 'REQUESTED',
+      reason: `Overpaid ${month}: ${input.reason}`.slice(0, 1000),
+      disbursalMode: 'OUTSIDE_PAYROLL',
+      approvalRequestId: request.id,
+      overpaidRunId: input.overpaidRunId,
+    },
+    viewer.employeeId,
+    tx,
+  )
+  return { loanId: loan.id, request }
+}
+
+// What is being recovered of each overpaid month of these people (requested, running or done - never a rejected or
+// withdrawn one): payroll lists only the rest (arrears)
+export function recoveriesOfOverpaid(employeeIds: number[], db?: DbClient) {
+  return loansRepository.listOverpaidRecoveries(employeeIds, db)
 }

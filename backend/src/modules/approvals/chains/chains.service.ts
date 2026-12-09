@@ -44,6 +44,8 @@ export const KIND_INFO: Record<ApprovalKind, { label: string; confidential: stri
   // signing off a practice month's register comparison (the cut-over, the user 2026-12-09) - about a whole company,
   // like a pay run: its approvers open the comparison with their own Payroll and Salary access
   REGISTER_COMPARISON: { label: 'Register comparison sign-off', confidential: null },
+  // recovering an approved month that turned out overpaid, as instalments (the user, 2026-12-09) - its own chain
+  OVERPAYMENT_RECOVERY: { label: 'Overpayment recovery', confidential: null },
 }
 
 export type ChainStep = {

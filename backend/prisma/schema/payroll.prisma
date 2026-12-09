@@ -132,6 +132,8 @@ model PayrollRun {
   settlement      PayrollSettlement?
   // the register comparisons kept for it (the cut-over, 2026-12-09)
   comparisons     PayrollComparison[]
+  // the recoveries of this month, when it turned out overpaid (loans - 2026-12-09)
+  overpaymentRecoveries EmployeeLoan[] @relation("LoanOverpaidRun")
 
   @@index([companyId, payMonth])
   @@index([payMonth, id])

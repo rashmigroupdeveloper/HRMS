@@ -207,16 +207,17 @@ export async function workOutRun(run: { id: number; kind: PayrollRunKind; compan
       if (!component) throw new ORPCError('CONFLICT', { message: 'A salary component changed while pay was being worked out - try again' })
       return { kind: component.kind, statutoryRole: component.statutoryRole, stateCode }
     }
-    // stage 7, loans: a regular run takes the month's instalments (they count in the half-of-wages check; a cheap loan's
-    // benefit is income for the TDS); a settlement takes what it can bear of the balances after the other deductions (below)
+    // stage 7, loans: a regular run takes of the month's instalments what fits under half of the wages after the other
+    // deductions - the rest stays owed on the loan (the user, 2026-12-09; a cheap loan's benefit is income for the TDS); a
+    // settlement takes what it can bear of the balances after the other deductions (below)
     const loans = loansOf.get(person.id)
     if (loans?.problem) {
       for (const line of pay.lines) lines.push({ payrollRunEmployeeId: person.id, ...line, base: null, ...snapshot(line.salaryComponentId) })
       held.push({ id: person.id, heldFor: ['NO_RATE'], heldNote: loans.problem })
       continue
     }
-    const instalments = settlement ? [] : (loans?.recoveries ?? [])
-    const loanTotal = fromPaise(instalments.reduce((sum, l) => sum + toPaise(l.amount), 0))
+    // (the interest of a loan before its principal: what does not fit stays owed as principal)
+    const instalments = settlement ? [] : [...(loans?.recoveries ?? [])].sort((x, y) => Number(componentInfo.get(y.salaryComponentId)?.loanRole === 'INTEREST') - Number(componentInfo.get(x.salaryComponentId)?.loanRole === 'INTEREST'))
     // a settlement's notice recovery is set against the settlement after everything else (below), never typed as an
     // ordinary deduction there
     const noticeRecovery = settlement?.noticeRecoveryComponentId ?? null
@@ -240,7 +241,7 @@ export async function workOutRun(run: { id: number; kind: PayrollRunKind; compan
         opening: openingOf.get(person.employeeId) ?? null,
         earlier: earlierOf.get(person.employeeId) ?? new Map(),
         ...(arrears.perPerson.has(person.id) && { arrears: arrears.perPerson.get(person.id)! }),
-        ...(loans && !settlement && { loans: { deducted: loanTotal, taxableBenefit: loans.benefit } }),
+        ...(loans && !settlement && { loans: { taxableBenefit: loans.benefit } }),
       },
       // (a settlement in the month after the leaving month: no day in this pay period)
       settlement && !person.segments.length ? { ...context, noDaysInPeriod: true } : context,
@@ -259,12 +260,11 @@ export async function workOutRun(run: { id: number; kind: PayrollRunKind; compan
     if (loans) {
       const paiseOf = (list: { salaryComponentId: number; amount: number }[], keep: (id: number) => boolean) => list.reduce((n, l) => (keep(l.salaryComponentId) ? n + toPaise(l.amount) : n), 0)
       for (const line of loans.disbursals) lines.push({ payrollRunEmployeeId: person.id, ...line, ...snapshot(line.salaryComponentId) })
-      let room = Infinity
-      if (settlement) {
-        const extra = arrears.perPerson.get(person.id)
-        const wages = paiseOf(pay.lines, (id) => id !== settlement.gratuityComponentId) + toPaise(extra?.earned ?? 0)
-        room = Math.max(0, Math.floor(wages / 2) - paiseOf(deductions.lines, (id) => componentInfo.get(id)?.kind === 'DEDUCTION') - toPaise(extra?.deducted ?? 0))
-      }
+      // half of the wages less the other deductions (ONE copy for both kinds of run): a regular run's wages are all it
+      // earns with its arrears, a settlement's all it pays other than gratuity (never from gratuity - the user, 2026-12-02)
+      const extra = arrears.perPerson.get(person.id)
+      const wages = paiseOf(pay.lines, (id) => !settlement || id !== settlement.gratuityComponentId) + toPaise(extra?.earned ?? 0)
+      let room = Math.max(0, Math.floor(wages / 2) - paiseOf(deductions.lines, (id) => componentInfo.get(id)?.kind === 'DEDUCTION') - toPaise(extra?.deducted ?? 0))
       for (const line of settlement ? loans.recoveries : instalments) {
         const taken = Math.min(toPaise(line.amount), room)
         room -= taken

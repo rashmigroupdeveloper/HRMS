@@ -44,6 +44,9 @@ enum ApprovalKind {
   // signing off a practice month's register comparison (the cut-over, the user 2026-12-09) - about the company, like a
   // pay run: role steps only, each role with Payroll View and Salary View; feature PAYROLL
   REGISTER_COMPARISON
+  // recovering an approved month that turned out overpaid, as instalments through payroll (the user, 2026-12-09) - its
+  // own chain; feature LOANS (the recovery is a loan with nothing paid out)
+  OVERPAYMENT_RECOVERY
 
   @@map("approval_kind")
 }

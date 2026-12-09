@@ -358,7 +358,8 @@ frontend/src/
   Statutory settings (Payroll Edit for every company, `assertGroupWide`), entered from the notification, never seeded or
   written in code; a figure not in force, a missing work location / component / birth date, a consultant without a
   typed TDS (the old tax regime is worked out since 2026-12-04 - the tax year, below; it held the person before), or
-  deductions above half of the wages HOLD the person (stored with the reason,
+  deductions above half of the wages HOLD the person - loan instalments not counted: they give way, below (the user,
+  2026-12-09) - (stored with the reason,
   `PayrollRunEmployee.heldFor`; their earnings still show, deductions and net do not) - never a zero. Decided by the user: PF on the components marked "PF wages" up to the
   ceiling (per-person "PF on full wages"), for those whose statutory details say "PF applicable"; ESIC decided by the
   salary at the start of each ESIC period; professional tax and LWF by the work location's State; monthly TDS worked out
@@ -432,8 +433,11 @@ frontend/src/
   the new difference in wages, never a rate edited since. PF, ESIC (that month's coverage), professional tax and LWF follow
   by that month's rules - with the month's own work location and employment type; a reshuffle with the month up overall pays
   its statutory difference, below zero too (chosen while building, left to what is best by the user 2026-11-28); income tax
-  is never carried back (this month's TDS counts arrears as one-off income). An overpaid month is listed, never deducted
-  (recovery plans come with loans); a person no longer in the run, a month whose attendance is open again (its arrears wait -
+  is never carried back (this month's TDS counts arrears as one-off income). An overpaid month is listed, never deducted by
+  itself - HR may recover it as instalments (the user, 2026-12-09: a loan of a no-interest type with nothing paid out,
+  `EmployeeLoan.overpaidRunId`, asked for through the approval service - kind OVERPAYMENT_RECOVERY, feature LOANS, its own
+  chain - running from its last approval; one open recovery per person and month; what is being recovered is not listed
+  again; PF, ESIC and tax of the month are not corrected - the CA to confirm); a person no longer in the run, a month whose attendance is open again (its arrears wait -
   the run can still be sent), a month approved before the line classifications and salary changes older than the look-back
   (each listed once, in the run after the change; with no month when it starts before the company's first approved run) are
   listed too (`PayrollArrearNote`). A late incentive for a past
@@ -465,8 +469,10 @@ frontend/src/
   paid out" (`SalaryComponent.loanRole` DISBURSAL), never wages: added after the deductions, outside every wage base - or
   outside payroll - HR records the day and the bank reference; instalments never start before it is paid out. "Work out
   pay" takes each running loan's instalment (`PayrollRunLine.loanId`; principal on the type's RECOVERY component, interest
-  on the INTEREST component) from the first recovery month on unless the month is paused (`LoanPause`); the instalments count
-  in the half-of-wages hold, and a cheap or free loan's taxable benefit (the dated `LOAN_BENCHMARK_RATE` /
+  on the INTEREST component) from the first recovery month on unless the month is paused (`LoanPause`); **the instalments give
+  way to the half-of-wages rule** (the user, 2026-12-09 - replaces "they count in the hold"): the run takes of them only what
+  fits under half of the wages after the other deductions - the interest before the principal - and the rest stays owed
+  on the loan; only the deductions that never give way (statutory and typed) can hold the person. A cheap or free loan's taxable benefit (the dated `LOAN_BENCHMARK_RATE` /
   `LOAN_BENEFIT_EXEMPT_LIMIT` on Statutory settings - never in code) counts in that month's TDS. **The ledger
   (`LoanRecovery`) is written only when the run is approved** (the pay run's last approval) and never changed; the balance
   is always the amount less the ledger, never stored. Early payments and a write-off are HR's ledger rows; a leaver's

@@ -147,6 +147,11 @@ model EmployeeLoan {
   // rejected or withdrawn. The loan keeps running meanwhile; what is owed on the last approval is written off.
   writeOffRequestId        Int?              @unique @map("write_off_request_id")
   writeOffReason           String?           @map("write_off_reason")
+  // a recovery of an overpaid month (the user, 2026-12-09): the approved pay run of the month that was overpaid. Set only
+  // on a recovery - a loan of a no-interest type with nothing paid out, asked for through the approval service (kind
+  // OVERPAYMENT_RECOVERY) and running from its last approval. At most one open recovery per person and month (the partial
+  // unique index employee_loans_one_open_recovery, in the migration); later runs list only what is not being recovered.
+  overpaidRunId            Int?              @map("overpaid_run_id")
   createdAt                DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   createdById              Int               @map("created_by_id")
   updatedAt                DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -157,6 +162,7 @@ model EmployeeLoan {
   approvalRequest     ApprovalRequest?    @relation("LoanApproval", fields: [approvalRequestId], references: [id], onDelete: Restrict)
   writeOffRequest     ApprovalRequest?    @relation("LoanWriteOff", fields: [writeOffRequestId], references: [id], onDelete: Restrict)
   disbursedInRun      PayrollRunEmployee? @relation("LoanDisbursedIn", fields: [disbursedInRunEmployeeId], references: [id], onDelete: SetNull)
+  overpaidRun         PayrollRun?         @relation("LoanOverpaidRun", fields: [overpaidRunId], references: [id], onDelete: Restrict)
   recoveries          LoanRecovery[]
   pauses              LoanPause[]
   payrollLines        PayrollRunLine[]
@@ -164,6 +170,7 @@ model EmployeeLoan {
   @@index([employeeId, status])
   @@index([loanTypeId])
   @@index([disbursedInRunEmployeeId])
+  @@index([overpaidRunId])
   @@map("employee_loans")
 }
 

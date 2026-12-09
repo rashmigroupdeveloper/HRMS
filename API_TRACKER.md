@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 543**
+**Total APIs: 544**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -643,6 +643,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 541 | `payroll.inputs.sheetRead` | Payroll: Edit covering whole company (a draft run) | The columns of an uploaded sheet of the month's inputs, with what each probably is, and the components an input can be typed on |
 | 542 | `payroll.inputs.sheetCheck` | Payroll: Edit covering whole company (a draft run) | Check every row of the sheet of the month's inputs; with save: load them, all the rows that can be loaded or none |
 | 543 | `payroll.inputs.sheetReport` | Payroll: Edit covering whole company (a draft run) | Every row of that sheet with what loading it would do, as Excel |
+| 544 | `payroll.arrears.recover` | Payroll: Edit + Salary: View covering whole company | Recover a month listed as overpaid as instalments - asked for through the approval service |
 
 ---
 
@@ -5374,8 +5375,9 @@ Salary View rules. The three fields do not snapshot component labels, taxability
 - **Loans and advances (stage 7, 2026-12-02):** a regular run adds each approved loan set to "with salary" as a line on
   the "Loan paid out" component (kept for this run only - never wages: after the deductions, outside every wage base) and
   each running loan's instalment (principal on the type's recovery component with the month's taxable benefit as `base`,
-  interest on the "Loan interest" component) unless the month is paused or already recovered; the instalments count in
-  the half-of-wages check and the benefit in the TDS. A settlement takes the balances up to half of what it pays other
+  interest on the "Loan interest" component) unless the month is paused or already recovered; the instalments give way to
+  the half-of-wages rule (2026-12-09: the run takes what fits after the other deductions - interest first - the rest stays
+  owed) and the benefit counts in the TDS. A settlement takes the balances up to half of what it pays other
   than gratuity less the other deductions. A missing loan component or benchmark rate holds the person (NO_RATE). The
   lines carry `loanId`; the ledger is written when the run is approved.
 - **Settlement runs (stage 7, 2026-11-29):** refused (CONFLICT) when the leaver's leaving date changed since the
@@ -6383,11 +6385,33 @@ count in the net pay, the payments, the deposits and the payslip ("Basic - arrea
   forRunId, payMonth, lines: [{ component { id, name }, kind, was | null, now | null, amount | null }] }] }], notes: [{
   employee { employeeCode, name } | null (the whole month), forMonth (for OLDER the month the change starts in) | null (an
   OLDER change starting before the company's first approved run), reason: OVERPAID | NOT_IN_THIS_RUN | MONTH_OPEN |
-  MONTH_UNVERIFIED | NOT_WORKED_OUT | OLDER, amount | null }], arrearsMonths, seesAmounts }`.
+  MONTH_UNVERIFIED | NOT_WORKED_OUT | OLDER, forRunId (the earlier month's run) | null, amount | null }], arrearsMonths,
+  seesAmounts, canRecover (Payroll Edit and Salary View over the whole company) }`. An OVERPAID amount is what is not
+  already being recovered (2026-12-09); a month fully being recovered is not listed.
 - **Does:** the run's Arrears tab: what the last "Work out pay" pays for earlier months and what it lists instead.
   Stage 7 (2026-11-29): an earlier settlement run is compared for its own leaver only and a regular month without the
   leavers settled in it; a settlement being worked out pays and lists its leaver's arrears only.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST.
+
+### `payroll.arrears.recover`
+- **HTTP:** `POST /api/rpc/payroll/arrears/recover` · **Code:** `backend/src/modules/payroll/arrears/` (the loan:
+  `modules/loans/`, `startRecovery`)
+- **Access:** Payroll: Edit, plus `assertWholeSlice` for the run's company and Salary View over it (the amount is a
+  salary figure); for the employee's company too, `loans`' own rule (`mayBringOver`).
+- **Scope:** the run in whole-company Payroll scope (outside = NOT_FOUND); the month must be listed as OVERPAID for the
+  employee on this run (else NOT_FOUND); never one's own pay.
+- **Input:** `{ runId, employeeCode, forRunId (the overpaid month's approved run), loanTypeId (a type without interest
+  and without a taxable benefit), amount (at most what is listed; 2 decimals), instalment (whole rupees, at most the
+  amount), firstRecoveryMonth (not in the past), reason: 2-500 }`; strict.
+- **Returns:** `{ loanId }`.
+- **Does:** the user, 2026-12-09: recovers an overpaid month as instalments - a loan (`EmployeeLoan.overpaidRunId`) of
+  the no-interest type, nothing paid out, asked for through the approval service (kind OVERPAYMENT_RECOVERY, feature
+  LOANS, its own chain on Approval rules - without one the "Admin" fallback, as every employee request). Approved, it runs
+  at once (ACTIVE, the reference "Overpaid <month>") and payroll takes its instalments like any loan's (they give way to
+  the half-of-wages rule); rejected or withdrawn, the month is listed again. One open recovery per person and month (a
+  partial unique index). PF, ESIC and tax of the overpaid month are not corrected (the CA to confirm).
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; BAD_REQUEST more than listed, a type with interest or a taxable
+  benefit, an instalment above the amount, a past month; CONFLICT a chain switched off, a second open recovery.
 
 ## Payroll stage 7 — the final settlement (2026-11-29)
 
@@ -7238,7 +7262,8 @@ may ask for an employee); the approval service decides (kind LOAN, feature LOANS
 write-off: reporting manager, then HOD - changeable on Approval rules). Approved, it is paid out with salary (a
 pay-run line on the "Loan paid out" component - never wages) or outside payroll (HR records the day and bank reference).
 Then "Work out pay" takes each month's instalment (principal on the type's recovery component, interest on the "Loan
-interest" component; both count in the half-of-wages check; a cheap loan's taxable benefit counts in the TDS) unless the
+interest" component; both give way to the half-of-wages rule - the run takes what fits, the rest stays owed (2026-12-09); a
+cheap loan's taxable benefit counts in the TDS) unless the
 month is paused; a final settlement takes the balance within half of what it pays other than gratuity, the rest stays owed.
 The ledger (`LoanRecovery`) is written when the run is approved (`payroll.send`'s last approval), never before; the balance
 is always the amount less the ledger. Managing a loan needs Payroll Edit over the employee's whole company; nobody manages

@@ -1,12 +1,15 @@
 import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
 import { EmptyState } from '@/components/EmptyState'
 import { FormError } from '@/components/FormError'
 import { Pill } from '@/components/Pill'
+import { Button } from '@/components/ui/button'
 import { RunArrearsSkeleton } from '@/components/skeletons/payroll/RunArrearsSkeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { orpc } from '@/lib/orpc'
 import { cn, formatMoney } from '@/lib/utils'
 import { ARREAR_COLUMNS, ARREAR_NOTE, ARREAR_WIDTHS, ARREARS_NOTE, ARREARS_TITLE, BEFORE_THIS_SYSTEM, NOTES_TITLE } from './payroll-labels'
+import { RecoverOverpaidDialog } from './RecoverOverpaidDialog'
 
 const MONTH = new Intl.DateTimeFormat('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' })
 const inr = (amount: number | null) => (amount === null ? '—' : formatMoney(amount, 'INR'))
@@ -14,10 +17,13 @@ const inr = (amount: number | null) => (amount === null ? '—' : formatMoney(am
 // The Arrears tab of a run (payroll stage 7, approved by the user 2026-11-28): what "Work out pay" pays this month for
 // earlier approved months - per person, month and component what the month had, what it comes to now and the difference -
 // and what it lists instead of paying (an overpayment, a person no longer in the run, a month open again...). The amounts
-// need Salary View over the whole company too; who and why is shown to every Payroll viewer.
+// need Salary View over the whole company too; who and why is shown to every Payroll viewer. An overpaid month can be
+// recovered as instalments (2026-12-09 - `canRecover`: Payroll Edit and Salary View over the whole company).
 export function RunArrears({ runId }: { runId: number }) {
   const query = useQuery(orpc.payroll.arrears.list.queryOptions({ input: { runId } }))
   const data = query.data
+  type Note = NonNullable<typeof data>['notes'][number]
+  const [recovering, setRecovering] = useState<Note | null>(null)
   return (
     <div className="space-y-3">
       <section className="min-w-0 space-y-2 surface-card p-3 shadow-card sm:p-4">
@@ -79,11 +85,19 @@ export function RunArrears({ runId }: { runId: number }) {
                   </p>
                   <p className="mt-0.5 text-xs text-muted-foreground">{ARREAR_NOTE[n.reason][1]}</p>
                 </div>
-                {n.amount !== null && <span className="shrink-0 tabular-nums">{inr(n.amount)}</span>}
+                <div className="flex shrink-0 items-center gap-2">
+                  {n.amount !== null && <span className="tabular-nums">{inr(n.amount)}</span>}
+                  {data.canRecover && n.reason === 'OVERPAID' && n.employee?.employeeCode && n.forRunId !== null && n.forMonth && n.amount !== null && (
+                    <Button size="sm" variant="secondary" className="min-h-9 rounded-full" onClick={() => setRecovering(n)}>Recover</Button>
+                  )}
+                </div>
               </li>
             ))}
           </ul>
         </section>
+      )}
+      {recovering && recovering.employee && recovering.forRunId !== null && recovering.forMonth && recovering.amount !== null && (
+        <RecoverOverpaidDialog runId={runId} note={{ employee: recovering.employee, forRunId: recovering.forRunId, forMonth: recovering.forMonth, amount: recovering.amount }} onClose={() => setRecovering(null)} />
       )}
     </div>
   )

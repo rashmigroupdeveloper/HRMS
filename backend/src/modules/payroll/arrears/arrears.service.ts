@@ -1,7 +1,11 @@
-import type { DbClient, PayClass, PayHold, PayrollRunKind, SalaryComponentKind, StatutoryRole } from '#core/db/prisma'
+import { ORPCError } from '@orpc/server'
+import { assertWholeSlice, levelOver } from '#core/auth/scope'
+import { prisma, type DbClient, type PayClass, type PayHold, type PayrollRunKind, type SalaryComponentKind, type StatutoryRole } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
+import { approvalsService } from '#modules/approvals'
 import { attendanceService } from '#modules/attendance'
 import { employeesService } from '#modules/employees'
+import { loansService } from '#modules/loans'
 import { fromPaise, toPaise } from '#shared/utils/money'
 import * as calculationRepository from '../calculation/calculation.repository.js'
 import type { LineRow, PaySource } from '../calculation/calculation.repository.js'
@@ -14,6 +18,7 @@ import * as statutoryService from '../statutory/statutory.service.js'
 import type { Settings } from '../statutory/statutory.service.js'
 import * as arrearsRepository from './arrears.repository.js'
 import type { NoteRow } from './arrears.repository.js'
+import type { RecoverInput } from './arrears.schema.js'
 
 // Payroll stage 7, arrears (approved by the user 2026-11-28). When a month already approved changes later - a salary
 // revision approved with an earlier date, attendance or leave corrected after the lock, a joining or leaving date
@@ -32,7 +37,9 @@ import type { NoteRow } from './arrears.repository.js'
 //   fast).
 // - PF, ESIC (by the coverage the month had), professional tax and LWF are worked out by that month's rules on both
 //   sides; income tax is never carried back - this month's TDS counts the arrears as one-off income.
-// - A month that comes out lower overall is an overpayment: listed (OVERPAID), never deducted. People not in this run
+// - A month that comes out lower overall is an overpayment: listed (OVERPAID), never deducted by itself - HR may recover it
+//   as instalments through the approval service (the user, 2026-12-09 - `recover`); what is being recovered of a month is
+//   not listed again, only the rest. People not in this run
 //   (left, moved) are listed (NOT_IN_THIS_RUN); so are a month whose attendance is open again (MONTH_OPEN - its arrears
 //   wait, the run can still be sent), a month approved before the line classifications (MONTH_UNVERIFIED), a person the
 //   month cannot be worked out again for (NOT_WORKED_OUT) and salary changes older than the look-back (OLDER - with no
@@ -333,7 +340,21 @@ export async function workOutArrears(run: { id: number; kind: PayrollRunKind; co
     }
     perPerson.set(personId, totals)
   }
-  return { lines, notes, perPerson }
+  return { lines, notes: await lessRecovering(notes, tx), perPerson }
+}
+
+// The overpaid months less what is already being recovered of them (requested, running or done - 2026-12-09): only the
+// rest is listed, and a month fully being recovered is not listed at all
+async function lessRecovering<T extends { employeeId: number | null; forRunId: number | null; reason: string; amount: number | null }>(notes: T[], db?: DbClient): Promise<T[]> {
+  const overpaid = notes.filter((n) => n.reason === 'OVERPAID' && n.employeeId !== null && n.forRunId !== null)
+  if (!overpaid.length) return notes
+  const recovering = new Map<string, number>()
+  for (const r of await loansService.recoveriesOfOverpaid([...new Set(overpaid.map((n) => n.employeeId!))], db)) recovering.set(`${r.employeeId}:${r.overpaidRunId}`, (recovering.get(`${r.employeeId}:${r.overpaidRunId}`) ?? 0) + toPaise(r.amount))
+  return notes.flatMap((n) => {
+    if (n.reason !== 'OVERPAID' || n.amount === null) return [n]
+    const left = toPaise(n.amount) - (recovering.get(`${n.employeeId}:${n.forRunId}`) ?? 0)
+    return left > 0 ? [{ ...n, amount: fromPaise(left) }] : []
+  })
 }
 
 // --- Reading, from the API ---
@@ -343,7 +364,9 @@ export async function workOutArrears(run: { id: number; kind: PayrollRunKind; co
 export async function listArrears(viewer: CurrentUser, { runId }: { runId: number }) {
   const run = await peopleService.runFor(viewer, runId)
   const sees = peopleService.seesSalaries(viewer, run.company.id)
-  const [lines, notes, settings] = await Promise.all([arrearsRepository.listArrearLines(run.id), arrearsRepository.listNotes(run.id), statutoryService.runSettings()])
+  const [lines, rawNotes, settings] = await Promise.all([arrearsRepository.listArrearLines(run.id), arrearsRepository.listNotes(run.id), statutoryService.runSettings()])
+  // (a recovery started since the pay was worked out counts at once)
+  const notes = await lessRecovering(rawNotes.map((n) => ({ ...n, forRunId: n.forRun?.id ?? null })))
   const person = await employeesService.lookupPeople([...lines.map((l) => l.runEmployee.employeeId), ...notes.map((n) => n.employeeId)])
   const people = new Map<number, { personId: number; employeeCode: string; name: string; net: number; months: Map<number, { forRunId: number; payMonth: Date; lines: { component: { id: number; name: string }; kind: SalaryComponentKind | null; was: number | null; now: number | null; amount: number | null }[] }> }>()
   for (const l of lines) {
@@ -358,8 +381,29 @@ export async function listArrears(viewer: CurrentUser, { runId }: { runId: numbe
   }
   return {
     people: [...people.values()].map(({ months, net, ...p }) => ({ ...p, net: sees ? net : null, months: [...months.values()] })),
-    notes: notes.map((n) => ({ employee: person(n.employeeId), forMonth: n.forRun?.payMonth ?? null, reason: n.reason, amount: sees ? n.amount : null })),
+    notes: notes.map((n) => ({ employee: person(n.employeeId), forRunId: n.forRunId, forMonth: n.forRun?.payMonth ?? null, reason: n.reason, amount: sees ? n.amount : null })),
+    // may start a recovery of an overpaid month: Payroll Edit and Salary View over the whole company (2026-12-09)
+    canRecover: sees && levelOver(viewer, 'PAYROLL', { companyId: run.company.id, plantId: null, departmentId: null }) === 'WRITE',
     arrearsMonths: settings.arrearsMonths,
     seesAmounts: sees,
   }
+}
+
+// Recovers a month listed as overpaid on this run, as instalments (the user, 2026-12-09): the run in whole-company Payroll
+// scope with Edit and Salary View (the amount is a salary figure); the month listed as overpaid for the person, by at
+// least the amount; then the loans module asks for it through the approval service (kind OVERPAYMENT_RECOVERY)
+export async function recover(viewer: CurrentUser, input: RecoverInput) {
+  const started = await prisma.$transaction(async (tx) => {
+    const run = await peopleService.runFor(viewer, input.runId, tx)
+    assertWholeSlice(viewer, 'PAYROLL', { companyId: run.company.id, plantId: null, departmentId: null }, 'Recovering an overpaid month')
+    if (!peopleService.seesSalaries(viewer, run.company.id)) throw new ORPCError('FORBIDDEN', { message: 'An overpaid amount is a salary figure - it needs Salary View covering the whole company as well as Payroll' })
+    const employee = await employeesService.findSummaryByCode(input.employeeCode, tx)
+    const listed = employee && (await lessRecovering((await arrearsRepository.listNotes(run.id, tx)).map((n) => ({ ...n, forRunId: n.forRun?.id ?? null })), tx)).find((n) => n.reason === 'OVERPAID' && n.employeeId === employee.id && n.forRunId === input.forRunId)
+    if (!employee || !listed) throw new ORPCError('NOT_FOUND', { message: 'This month is not listed as overpaid for this employee on this run (work out pay again to see the latest)' })
+    if (toPaise(input.amount) > toPaise(listed.amount ?? 0)) throw new ORPCError('BAD_REQUEST', { message: `At most the overpaid amount still to recover: ${listed.amount}` })
+    const { employeeCode: _code, runId: _run, forRunId, ...terms } = input
+    return loansService.startRecovery(viewer, { ...terms, employeeId: employee.id, overpaidRunId: forRunId, overpaidMonth: listed.forRun!.payMonth }, tx)
+  })
+  await approvalsService.finishAndNotify(started.request.id, started.request.outcome)
+  return { loanId: started.loanId }
 }

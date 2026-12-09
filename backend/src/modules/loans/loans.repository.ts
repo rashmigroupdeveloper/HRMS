@@ -59,6 +59,7 @@ const loanSelect = {
   disbursedById: true,
   disbursedInRunEmployeeId: true,
   sourceReference: true,
+  overpaidRun: { select: { id: true, payMonth: true } },
   writeOffRequestId: true,
   writeOffReason: true,
   createdAt: true,
@@ -110,6 +111,15 @@ export function listReferences(employeeIds: number[], db: DbClient = prisma) {
   return readInBatches(employeeIds, (some) => db.employeeLoan.findMany({ where: { employeeId: { in: some }, sourceReference: { not: null }, status: { not: 'CANCELLED' } }, select: { employeeId: true, sourceReference: true } }))
 }
 
+// What is being recovered of each overpaid month of these people - requested, running or done, never rejected or withdrawn
+// data access: the people of one pay run the payroll service found with whole-company Payroll scope
+export async function listOverpaidRecoveries(employeeIds: number[], db: DbClient = prisma) {
+  const rows = await readInBatches(employeeIds, (some) =>
+    db.employeeLoan.findMany({ where: { employeeId: { in: some }, overpaidRunId: { not: null }, status: { notIn: ['REJECTED', 'CANCELLED'] } }, select: { employeeId: true, overpaidRunId: true, amount: true } }),
+  )
+  return rows.map((r) => ({ employeeId: r.employeeId, overpaidRunId: r.overpaidRunId!, amount: r.amount.toNumber() }))
+}
+
 // The loans of the people in the scope (whole-company Payroll), newest first - searched and paged in the database
 export async function list(scope: DataScope, filter: { companyId?: number | undefined; status?: LoanStatus | undefined; search?: string | undefined; page: number; pageSize: number }, db: DbClient = prisma) {
   const text = filter.search
@@ -130,7 +140,7 @@ export async function list(scope: DataScope, filter: { companyId?: number | unde
 }
 
 export function create(
-  data: { employeeId: number; loanTypeId: number; amount: number; interestRatePercent: number; instalments: number; instalment: number; firstRecoveryMonth: Date; status: LoanStatus; reason: string; disbursalMode: LoanDisbursalMode; approvalRequestId?: number; disbursedOn?: Date; disbursementReference?: string; disbursedById?: number; sourceReference?: string },
+  data: { employeeId: number; loanTypeId: number; amount: number; interestRatePercent: number; instalments: number; instalment: number; firstRecoveryMonth: Date; status: LoanStatus; reason: string; disbursalMode: LoanDisbursalMode; approvalRequestId?: number; overpaidRunId?: number; disbursedOn?: Date; disbursementReference?: string; disbursedById?: number; sourceReference?: string },
   actorId: ActorId,
   db: DbClient = prisma,
 ) {

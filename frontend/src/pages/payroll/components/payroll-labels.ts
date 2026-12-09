@@ -57,7 +57,7 @@ export const ARREAR_COLUMNS = ['Employee', 'Month', 'Component', 'It had', 'It c
 export const ARREAR_WIDTHS = ['24%', '12%', '22%', '14%', '14%', '14%'] as const
 export const NOTES_TITLE = 'Not paid in this run'
 export const ARREAR_NOTE = {
-  OVERPAID: ['Overpaid', 'Worked out again it comes out lower - listed, never deducted'],
+  OVERPAID: ['Overpaid', 'Worked out again it comes out lower - never deducted by itself; Recover takes it back in instalments, after approval'],
   NOT_IN_THIS_RUN: ['Not in this run', 'Left or moved company - owed, paid by a later run or settlement'],
   MONTH_OPEN: ['Month open', 'Its attendance is open again - its arrears come once it is locked'],
   MONTH_UNVERIFIED: ['Before classifications', 'Approved before pay runs saved each line\'s classification - not worked out again'],
