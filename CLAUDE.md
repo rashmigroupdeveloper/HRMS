@@ -375,7 +375,13 @@ frontend/src/
   typed), no ESIC for apprentices. The Code on Wages deduction cap (2026-12-09) uses the payment-of-wages
   classification in Organization › Salary components and includes the arrears being paid. Payroll counts wages directly,
   applies the statutory remuneration add-back using the configured earnings and employer PF/pension, and rounds the
-  deduction cap down to a paisa. Gratuity and loan payouts are excluded. Deductions and net are salary figures too (and the hold notes every Payroll viewer
+  deduction cap down to a paisa. Gratuity and loan payouts are excluded. **The Labour Codes' wage rule (B1, approved by
+  the user 2026-12-10):** the least share of wages is the dated `WAGES_MIN_SHARE` on Statutory settings, never 50 in code
+  (none in force holds a person with deductions); ONE rule, `statutoryService.codeWagesOf`, for the deduction cap, the
+  pay-run warning `ALLOWANCES_ABOVE_LIMIT` (the month's earned lines) and `payroll.statutory.wageCheck`, which the salary
+  screens call (offer, job change, probation breakups - `SalaryBreakupFields` - and the profile's Salary tab); the opening
+  salaries sheet reaches it through `employeesService.registerWageCheck` (employees never imports payroll). A warning,
+  never a block, until the CA confirms how the rule is read. Deductions and net are salary figures too (and the hold notes every Payroll viewer
   sees never carry an amount); opening tax figures follow whole-company Payroll scope by the employee's company, their
   amounts shown only with Salary View covering it as well.
   **Stage 5, approval and finalising (built 2026-11-27, `payroll/checks/`, `payroll.send`):** a run's warnings (no bank

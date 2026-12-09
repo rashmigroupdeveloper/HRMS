@@ -24,6 +24,7 @@ const ok: CheckPerson = {
   esicCovered: false,
   pfWages: 15000,
   hasTaxOpening: false,
+  aboveWageLimit: false,
 }
 const w = (patch: Partial<CheckPerson>) => warningsOf({ ...ok, ...patch }, ctx)
 
@@ -60,6 +61,8 @@ describe('the warnings of a person', () => {
     expect(w({ dateOfJoining: d('2094-06-15'), hasTaxOpening: true })).toEqual([])
     // 58 on 1 May 2095: within 2 months of 25 March
     expect(w({ dateOfBirth: d('2037-05-01') })).toEqual(['EPS_AGE_SOON'])
+    // B1: the pay outside wages above what the wage rule allows
+    expect(w({ aboveWageLimit: true })).toEqual(['ALLOWANCES_ABOVE_LIMIT'])
     expect(w({ dateOfBirth: d('2037-06-01') })).toEqual([])
   })
 })

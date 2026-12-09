@@ -682,7 +682,7 @@ async function loanSheetWork(viewer: CurrentUser, input: Omit<LoanSheetCheckInpu
   const { employees, formerCodes } = await employeesService.listCodesForSheets(db)
   const byId = new Map(employees.map((e) => [e.id, e]))
   const rows = grid.rows.map((row) => ({ typed: cellText(row.cells[codeAt]), name: nameAt === undefined ? null : cellText(row.cells[nameAt]) }))
-  const { matches, needNames } = whomRowsMean(rows, employees, formerCodes.flatMap((f) => (byId.has(f.employeeId) ? [{ employeeCode: f.employeeCode, person: byId.get(f.employeeId)! }] : [])), (e) => employeesService.fullName(e))
+  const { matches, needNames } = whomRowsMean(rows, employees, formerCodes.flatMap((f) => (byId.has(f.employeeId) ? [{ employeeCode: f.employeeCode, person: byId.get(f.employeeId)! }] : [])), (e) => employeesService.fullName(e), (e) => mayBringOver(viewer, e) !== 'NOT_FOUND')
   if (needNames) return { ...none, fileProblems: [`${needNames} employee ${needNames === 1 ? 'number is' : 'numbers are'} found only with the leading zeros apart - choose the "Employee name" column, so that each is confirmed by the name`] }
 
   const plans: LoanSheetPlan[] = grid.rows.map((row, index) => {

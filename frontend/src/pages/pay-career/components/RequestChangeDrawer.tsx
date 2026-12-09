@@ -634,6 +634,7 @@ export function RequestChangeDrawer({ employee, returned, onClose }: { employee:
                 annualCtc={Number(annualCtc) || 0}
                 currency={current?.currency ?? 'INR'}
                 onUseTotal={(annual) => setAnnualCtc(String(annual))}
+                on={fromDateInput(values.effectiveFrom) ?? undefined}
               />
             </>
           )}

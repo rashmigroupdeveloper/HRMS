@@ -710,7 +710,7 @@ export function EmployeeProfile({ employeeCode, self }: { employeeCode: string; 
         <TabsContent value="salary" className="mt-4 xl:col-start-2 xl:row-start-1 xl:mt-0">
           {e.salary ? (
             <div className="space-y-4">
-              <SalaryCard s={e.salary} />
+              <SalaryCard s={e.salary} wageRule />
               <SalaryHistory employeeCode={e.employeeCode} />
             </div>
           ) : (

@@ -2,13 +2,15 @@ import { Wallet } from 'lucide-react'
 import type { client } from '@/lib/orpc'
 import { cn, formatDate, formatMoney, sumMoney } from '@/lib/utils'
 import { Chip, InfoCard } from './ProfileCards'
+import { WageRuleNote } from './WageRuleNote'
 
 type EmployeeProfile = Awaited<ReturnType<typeof client.employees.getByCode>>
 
 // The salary in effect: the CTC figures as tiles, then the monthly breakup (earnings, then employer contributions) -
 // shared by the profile and the Pay & career page (2026-11-21). `tiles={false}`: the breakup only, its day in the card's
 // header (the Pay & career page shows the CTC in its own header)
-export function SalaryCard({ s, tiles: showTiles = true }: { s: NonNullable<EmployeeProfile['salary']>; tiles?: boolean }) {
+// `wageRule`: under the breakup, the Labour Codes' wage rule note (B1 - the profile's Salary tab, for HR)
+export function SalaryCard({ s, tiles: showTiles = true, wageRule = false }: { s: NonNullable<EmployeeProfile['salary']>; tiles?: boolean; wageRule?: boolean }) {
   const money = (amount: number) => formatMoney(amount, s.currency)
   const earnings = s.lines.filter((l) => l.salaryComponent.kind === 'EARNING')
   const employer = s.lines.filter((l) => l.salaryComponent.kind === 'EMPLOYER_CONTRIBUTION')
@@ -77,6 +79,7 @@ export function SalaryCard({ s, tiles: showTiles = true }: { s: NonNullable<Empl
               </tr>
             </tbody>
           </table>
+          {wageRule && <WageRuleNote lines={s.lines.map((l) => ({ salaryComponentId: l.salaryComponent.id, monthlyAmount: l.monthlyAmount }))} on={s.effectiveFrom} currency={s.currency} className="mt-3" />}
         </InfoCard>
       )}
     </div>

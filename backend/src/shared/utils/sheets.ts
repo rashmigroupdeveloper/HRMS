@@ -171,16 +171,18 @@ export function columnUseProblems<U extends string>(
 // a figure never lands on someone on the number alone). `rows` in the sheet's order; `name`: the row's name cell, null
 // when the sheet has no name column. Returns, per row, the person or why not - and `needNames`: how many numbers were
 // found only with their zeros apart while no name column is chosen (the caller then asks for it before checking rows).
-export type SheetMatch<P> = { person: P; byNumber: boolean } | { person: null; why: 'NO_NUMBER' | 'NOBODY' | 'SEVERAL' | 'OTHER_NAME'; as?: string }
-export function whomRowsMean<P extends { employeeCode: string }>(rows: { typed: string; name: string | null }[], people: P[], formerCodes: { employeeCode: string; person: P }[], nameOf: (person: P) => string): { matches: SheetMatch<P>[]; needNames: number } {
-  const whom = numberMatcher(people, formerCodes)
+// `sees`: whom the uploader may see - everyone else is left out before matching, so someone outside their access reads
+// exactly as nobody (never "found as <code>", "several" or "choose the name column" because of them - 2026-12-09).
+export type SheetMatch<P> = { person: P; byNumber: boolean } | { person: null; why: 'NO_NUMBER' | 'NOBODY' | 'SEVERAL' | 'OTHER_NAME'; as?: string; near?: P }
+export function whomRowsMean<P extends { employeeCode: string }>(rows: { typed: string; name: string | null }[], people: P[], formerCodes: { employeeCode: string; person: P }[], nameOf: (person: P) => string, sees?: (person: P) => boolean): { matches: SheetMatch<P>[]; needNames: number } {
+  const whom = sees ? numberMatcher(people.filter(sees), formerCodes.filter((f) => sees(f.person))) : numberMatcher(people, formerCodes)
   let needNames = 0
   const matches = rows.map((row): SheetMatch<P> => {
     if (!row.typed) return { person: null, why: 'NO_NUMBER' }
     const match = whom(row.typed)
     if (!('byNumber' in match)) return { person: null, why: match.several ? 'SEVERAL' : 'NOBODY' }
     if (match.byNumber && row.name === null) needNames++
-    if (match.byNumber && row.name !== null && !sameName(row.name, nameOf(match.found))) return { person: null, why: 'OTHER_NAME', as: match.found.employeeCode }
+    if (match.byNumber && row.name !== null && !sameName(row.name, nameOf(match.found))) return { person: null, why: 'OTHER_NAME', as: match.found.employeeCode, near: match.found }
     return { person: match.found, byNumber: match.byNumber }
   })
   return { matches, needNames }

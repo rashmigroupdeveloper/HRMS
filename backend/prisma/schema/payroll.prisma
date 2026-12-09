@@ -565,6 +565,10 @@ enum StatutoryParameter {
   // limit in rupees up to which the loans of a person are exempt
   LOAN_BENCHMARK_RATE
   LOAN_BENEFIT_EXEMPT_LIMIT
+  // the Labour Codes' wage rule (B1, approved by the user 2026-12-10): the least share of the whole remuneration, in
+  // percent, that must be wages (Code on Wages s.2(y) proviso - 50, "or such percentage as may be notified"); the
+  // payments outside wages above the rest count as wages. Read by the half-of-wages deduction limit and by the warnings.
+  WAGES_MIN_SHARE
 
   @@map("statutory_parameter")
 }
@@ -921,6 +925,9 @@ enum PayWarning {
   NO_TAX_OPENING
   // reaches the EPS age limit within PayrollSetting.epsAgeSoonMonths
   EPS_AGE_SOON
+  // the month's earned pay outside wages is above what the wage rule allows (StatutoryParameter WAGES_MIN_SHARE) - the
+  // excess counts as wages (B1, approved by the user 2026-12-10; a warning until the CA confirms how the rule is read)
+  ALLOWANCES_ABOVE_LIMIT
 
   @@map("pay_warning")
 }

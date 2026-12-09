@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 549**
+**Total APIs: 550**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -649,6 +649,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 547 | `payroll.monthClose.get` | Payroll + Payroll payments + Statutory deposits: View covering whole company | A company's pay month: its runs, its books (payments and deposits), what stops closing it, its closes |
 | 548 | `payroll.monthClose.close` | Payroll + Payroll payments + Statutory deposits: Edit covering whole company | Close the month once its books match |
 | 549 | `payroll.monthClose.reopen` | Payroll + Payroll payments + Statutory deposits: Edit covering whole company | Reopen a closed month, with the reason |
+| 550 | `payroll.statutory.wageCheck` | Logged in | A salary breakup checked against the Labour Codes' wage rule (B1) |
 
 ---
 
@@ -1229,8 +1230,11 @@ client, and completed actions retain their ordinary audit behavior.
   COMPONENT }] (1-500), save?: boolean }`; strict.
 - **Returns:** `{ sheet, rows, fileProblems: string[], counts: { ready, replaces, same, skipped, problems },
   matchedByNumber, monthlyTotal, items: up to 2,000 rows that are not simply loaded [{ rowNumber, typed, employee:
-  { employeeCode, name } | null, outcome: 'REPLACES' | 'SAME' | 'SKIPPED' | 'PROBLEM', notes }], itemsLeftOut, saved:
-  number | null }`.
+  { employeeCode, name } | null, outcome: 'REPLACES' | 'SAME' | 'SKIPPED' | 'PROBLEM', notes }], itemsLeftOut, wageRule:
+  { notEntered, above: up to 2,000 [{ rowNumber, employee }], aboveCount } | null, saved: number | null }` - `wageRule`
+  (B1, 2026-12-10): of the salaries to load, how many have no WAGES_MIN_SHARE in force on their day, and those whose pay
+  outside wages is above what the wage rule allows - a warning, they load all the same (payroll's check, registered into
+  the employees module; null when it is not loaded).
 - **Does:** checks every row; with `save: true` also saves, in one transaction: all the rows that can be loaded - or
   nothing while the columns or any row are still to correct. The columns: exactly one employee number, at least one
   salary component (each once; never a deduction, a component entered monthly or a retired one), and the sheet's OWN
@@ -2435,7 +2439,7 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
   | `emergencyContacts` | list of `{ name, relationship, mobile, alternateMobile?, address? }` | max 5 |
   | `identityDocuments` | list of `{ type: AADHAAR/PAN/FOREIGN_TAX_ID/PASSPORT/DRIVING_LICENCE, number, nameOnDocument?, issuingCountry?, validFrom?, validUntil? }` | max one per type; spaces / hyphens removed, upper-cased; Aadhaar 12 digits, PAN `ABCDE1234F`, others 4-30 / 6-20 letters or digits; `validUntil` after `validFrom` |
   | `bankAccount` | `{ bankName, accountHolderName, accountNumber, accountType: SAVINGS/CURRENT, branch?, ifsc? }` | account number 6-34 letters / digits; IFSC `ABCD0123456` |
-  | `statutory` | the EPF Form 11 and ESIC Form 1 answers (`pfApplicable`, `uan`, `epfRelative`, `aadhaarMobile` (item 6b, the mobile registered with Aadhaar - 6-20 characters), previous membership, `esicApplicable`, `esicIpNumber`, branch / dispensary, previous employer and its phone / e-mail `previousEmployerContact`) | UAN 12 digits, ESIC IP 10 digits; `wasEpsMember` only with `wasEpfMember` (EPS is part of EPF); `pfNumber` is ignored (the employer allots it after joining) |
+  | `statutory` | the EPF Form 11 and ESIC Form 1 answers (`pfApplicable`, `uan`, `epfRelative`, `aadhaarMobile` (item 6b, the mobile registered with Aadhaar - 6-20 characters), previous membership, `esicApplicable`, `esicIpNumber`, branch / dispensary, previous employer and its phone / e-mail `previousEmployerContact`) | UAN 12 digits, ESIC IP 10 digits; `wasEpsMember` only with `wasEpfMember` (EPS is part of EPF); `epfRelative` left out keeps what is saved (father's the first time - 2026-12-09); `pfNumber` is ignored (the employer allots it after joining) |
   | `qualifications` | list of `{ qualification, institute, yearOfPassing, specialization?, score? }` (JF §6) | max 15; year 1950-2100; score as written ("78%", "8.2 CGPA") |
   | `certifications` | list of `{ name, issuedBy, certifiedOn?, specialization?, score? }` (JF §7) | max 15 |
   | `previousJobs` | list of `{ employerName, designation, fromDate, toDate, reasonForLeaving? }` (JF §8) | max 15; `toDate` on or after `fromDate` |
@@ -5498,7 +5502,9 @@ The deductions themselves are worked out by `payroll.calculation.compute` and re
 - **Input:** `{ id?: positive int (a change), parameter: 'PF_EMPLOYEE_RATE' | 'PF_EMPLOYER_RATE' | 'EPS_RATE' | 'EDLI_RATE' |
   'PF_WAGE_CEILING' | 'EPS_AGE_LIMIT' | 'ESIC_EMPLOYEE_RATE' | 'ESIC_EMPLOYER_RATE' | 'ESIC_WAGE_CEILING' |
   'ESIC_WAGE_CEILING_DISABLED' | 'TAX_STANDARD_DEDUCTION' | 'TAX_REBATE_INCOME_LIMIT' | 'TAX_REBATE_MAX' | 'TAX_CESS_RATE' |
-  'TAX_SURCHARGE_FROM', effectiveFrom: a day, value: number >= 0 (4 decimals), reference: string 3-300 }`; strict.
+  'TAX_SURCHARGE_FROM' | ... every StatutoryParameter - the old regime's, the house-rent rule's, the cheap-loan benefit's and
+  (B1, 2026-12-10) 'WAGES_MIN_SHARE', the least share of wages in percent, effectiveFrom: a day, value: number >= 0 (4
+  decimals), reference: string 3-300 }`; strict.
 - **Returns:** `{ id }`.
 - **Does:** saves one dated value. A rate in percent is at most 100; the EPS age limit is whole years; income-tax values
   start on 1 April. A change inside a pay period is split by days when pay is worked out. Recorded in the change history.
@@ -5935,6 +5941,24 @@ out, no longer typed. The tax sheet is the pay run's own calculator. Code: `payr
   change history.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST.
 
+### `payroll.statutory.wageCheck`
+- **HTTP:** `POST /api/rpc/payroll/statutory/wageCheck` · **Code:** `backend/src/modules/payroll/statutory/`
+- **Access:** logged in (`authedProcedure` - both portals): the salary screens of whoever may see them call it - an offer's
+  breakup (Onboarding), a job change or a probation confirmation (managers in self-service, HR), the profile's Salary tab.
+- **Scope:** not limited by data access: the caller sends the amounts; it returns the dated figure and what the rule makes
+  of those amounts - no one's records (the components' wage classification is the group's own list).
+- **Input:** `{ on?: a day (none: today, India), lines: [{ salaryComponentId: positive int, monthlyAmount: >= 0, 2
+  decimals }] (at most 100) }`; strict.
+- **Returns:** `{ on, share: percent | null (WAGES_MIN_SHARE in force that day; null: none entered - nothing is said),
+  above: boolean, wages, outside, whole, codeWages (rupees a month; null without a share), unclassified: names of earnings
+  with no wage classification (while any, `above` is false) }`.
+- **Does:** B1, the Labour Codes' wage rule (approved by the user 2026-12-10): wages are the earnings classified WAGE; the
+  ADD_BACK earnings and the employer's PF / pension count towards the whole with them (EXCLUDED, gratuity and a loan paid
+  out stay outside both); when the wages are below the share of the whole, the shortfall counts as wages (`codeWages`,
+  rounded up to the paisa) - `above`. The one rule (`statutoryService.codeWagesOf`) the half-of-wages deduction limit and
+  the pay-run warning ALLOWANCES_ABOVE_LIMIT use. A warning, never a block, until the CA confirms how the rule is read.
+- **Errors:** UNAUTHORIZED, BAD_REQUEST.
+
 ### `payroll.statutory.saveDueDate`
 - **HTTP:** `POST /api/rpc/payroll/statutory/saveDueDate` · **Code:** `backend/src/modules/payroll/statutory/`
 - **Access:** as `payroll.statutory.saveRate`.
@@ -5994,12 +6018,15 @@ changes); rejected, withdrawn or expired = `DRAFT` again.
 - **Input:** `{ runId: positive int }`; strict.
 - **Returns:** `{ items: [{ personId, employeeCode, name, warning: NET_ZERO | NO_BANK_ACCOUNT | BANK_INCOMPLETE | BIG_CHANGE |
   LEAVING | ABSENT_THROUGHOUT | DUPLICATE_INPUT | LARGE_INPUT | NO_PAN | NO_UAN | NO_AADHAAR | NO_ESIC_NUMBER |
-  NO_PF_UNDER_CEILING | NO_TAX_OPENING | EPS_AGE_SOON, own, acknowledgement: { comment, by, at } | null }], total, open,
+  NO_PF_UNDER_CEILING | NO_TAX_OPENING | EPS_AGE_SOON | ALLOWANCES_ABOVE_LIMIT | CANTEEN_PENDING, own, acknowledgement: { comment, by, at } | null }], total, open,
   frozen, canAcknowledge }` - `own`: the warning is about the viewer's own pay, which a colleague must acknowledge (the
   page does not offer it for picking).
 - **Does:** a draft: every warning about its people worked out now from the run and their records (presence of PAN,
   Aadhaar, a salary account's IFSC / holder - never a number; last month's run of the company for BIG_CHANGE; the payroll
-  settings' tolerances) with its acknowledgement; once sent (`frozen`): the acknowledgements made before it was sent.
+  settings' tolerances; ALLOWANCES_ABOVE_LIMIT - B1, 2026-12-10 - when the month's worked-out lines, arrears and employer
+  PF with them, have more pay outside wages than the dated WAGES_MIN_SHARE allows, by today's wage classification of the
+  components, as the draft was worked out with; no share entered: no warning) with its acknowledgement; once sent
+  (`frozen`): the acknowledgements made before it was sent.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST.
 - **Classification snapshots:** draft checks use saved result kinds/roles; CONFLICT when current or previous-net comparison lines are unverified. Frozen acknowledgement reads remain available.
 

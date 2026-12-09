@@ -4,9 +4,11 @@ import { levelOver } from '#core/auth/scope'
 import { prisma, type DbClient, type EmploymentType, type PayWarning } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { employeesService } from '#modules/employees'
+import { salaryComponentsService } from '#modules/organization'
 import { toPaise } from '#shared/utils/money'
 import * as calculationRepository from '../calculation/calculation.repository.js'
 import { taxYearOf } from '../deductions/deductions.service.js'
+import * as payslipsRepository from '../payslips/payslips.repository.js'
 import * as peopleService from '../people/people.service.js'
 import * as statutoryService from '../statutory/statutory.service.js'
 import * as openingsService from '../tax-openings/tax-openings.service.js'
@@ -17,7 +19,8 @@ import type { AcknowledgeInput } from './checks.schema.js'
 // must be looked at before the run is sent: this month's payment (net zero, no or an incomplete salary account, a big
 // change from last month, leaving, absent throughout, a duplicate or large input) and what matters in later months (no
 // PAN, a PF member without UAN or Aadhaar, ESIC without an IP number, no PF though the PF wages are within the ceiling, a
-// joiner of this tax year without opening tax figures, the EPS age limit soon). Every warning must be acknowledged with
+// joiner of this tax year without opening tax figures, the EPS age limit soon; the month's pay outside wages above what the
+// Labour Codes' wage rule allows - B1, 2026-12-10). Every warning must be acknowledged with
 // a comment before the run is sent ("Send for approval" refuses otherwise). Worked out from the run and the employee's
 // records while the run is a draft; once sent, the acknowledgements are the record of what was looked at. The warnings
 // carry no amounts (Payroll alone may read them); the tolerances are the payroll settings (statutoryService.runSettings).
@@ -45,6 +48,8 @@ export type CheckPerson = {
   esicCovered: boolean
   pfWages: number
   hasTaxOpening: boolean
+  // B1: the month's worked-out pay outside wages is above what the wage rule allows (deductionsService.codeWagesOf)
+  aboveWageLimit: boolean
 }
 export type CheckContext = {
   periodTo: Date
@@ -78,6 +83,7 @@ export function warningsOf(p: CheckPerson, ctx: CheckContext): PayWarning[] {
   // PF is not for consultants (a fee) or apprentices (outside the Act)
   if (!pf && p.employmentType !== 'CONSULTANT' && p.employmentType !== 'APPRENTICE' && ctx.pfCeiling !== null && p.pfWages > 0 && p.pfWages <= ctx.pfCeiling) out.push('NO_PF_UNDER_CEILING')
   if (p.dateOfJoining > ctx.taxYearFrom && !p.hasTaxOpening) out.push('NO_TAX_OPENING')
+  if (p.aboveWageLimit) out.push('ALLOWANCES_ABOVE_LIMIT')
   if (pf && p.statutory?.epsMember && p.dateOfBirth && ctx.epsAgeLimit !== null) {
     const limit = addMonths(p.dateOfBirth, 12 * ctx.epsAgeLimit)
     if (limit > ctx.periodTo && limit <= addMonths(ctx.periodTo, ctx.epsAgeSoonMonths)) out.push('EPS_AGE_SOON')
@@ -94,7 +100,7 @@ export async function currentWarnings(run: Run, db?: DbClient) {
   const { to } = peopleService.payPeriodOf(run)
   const taxYearFrom = taxYearOf(run.payMonth)
   const previousMonth = new Date(Date.UTC(run.payMonth.getUTCFullYear(), run.payMonth.getUTCMonth() - 1, 1))
-  const [people, sources, settings, options, totals, esic, pfWages, previous] = await Promise.all([
+  const [people, sources, settings, options, totals, esic, pfWages, previous, runLines, components] = await Promise.all([
     peopleService.payPeopleOf(run.id, db),
     calculationRepository.listPaySources(run.id, db),
     statutoryService.loadSettings(db),
@@ -103,7 +109,22 @@ export async function currentWarnings(run: Run, db?: DbClient) {
     calculationRepository.peopleWithRole(run.id, 'ESIC_EMPLOYEE', db),
     checksRepository.pfWagesByPerson(run.id, db),
     checksRepository.findPreviousRun(run.companyId, previousMonth, db),
+    payslipsRepository.listLines(run.id, undefined, db),
+    // a draft is worked out with today's components, so their wage classification is what it used
+    salaryComponentsService.listSalaryComponents(true),
   ])
+  // B1, the wage rule: the share in force on the period's last day (none entered: no warning - the deduction limit holds
+  // the people it needs); each person's earned lines, arrears and employer contributions with them, as the limit takes them
+  const share = statutoryService.valueOn(settings.rates, 'WAGES_MIN_SHARE', to)
+  const componentInfo = new Map(components.map((c) => [c.id, c]))
+  const linesOf = new Map<number, { salaryComponentId: number; amount: number }[]>()
+  for (const line of runLines) linesOf.set(line.personId, [...(linesOf.get(line.personId) ?? []), { salaryComponentId: line.component.id, amount: line.amount }])
+  const aboveWageLimit = (personId: number) => {
+    const lines = linesOf.get(personId)
+    if (share === null || !lines) return false
+    const wages = statutoryService.codeWagesOf(lines, componentInfo, share)
+    return !wages.missing && wages.addedBack
+  }
   const ids = sources.map((s) => s.employeeId)
   const [facts, openings, previousNets] = await Promise.all([
     employeesService.listPayrollFacts(ids, to, db),
@@ -148,6 +169,7 @@ export async function currentWarnings(run: Run, db?: DbClient) {
           esicCovered: esic.has(source.id),
           pfWages: pfWages.get(source.id) ?? 0,
           hasTaxOpening: opened.has(source.employeeId),
+          aboveWageLimit: person.status === 'WORKED_OUT' && aboveWageLimit(source.id),
         },
         context,
       ),

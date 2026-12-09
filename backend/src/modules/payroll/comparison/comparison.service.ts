@@ -9,7 +9,7 @@ import { approvalsService } from '#modules/approvals'
 import { employeesService } from '#modules/employees'
 import { salaryComponentsService } from '#modules/organization'
 import { fromPaise, toPaise } from '#shared/utils/money'
-import { amountOf, cellText, columnsOf, daysOf, isNameHeading, isNumberHeading, numberMatcher, plainHeading, sameName } from '#shared/utils/sheets'
+import { amountOf, cellText, columnsOf, daysOf, isNameHeading, isNumberHeading, plainHeading, whomRowsMean } from '#shared/utils/sheets'
 import * as payslipsRepository from '../payslips/payslips.repository.js'
 import * as peopleService from '../people/people.service.js'
 import * as registerRepository from '../register/register.repository.js'
@@ -182,41 +182,39 @@ async function work(viewer: CurrentUser, input: CompareInput) {
     if (line.component.kind === 'DEDUCTION') mine.deducted += paise
   }
   const candidates = runPeople.map((p) => ({ ...p, name: person(p.employeeId)?.name ?? '', codeToday: person(p.employeeId)?.employeeCode ?? p.employeeCode }))
-  const whom = numberMatcher(candidates, candidates.filter((p) => p.codeToday !== p.employeeCode).map((p) => ({ employeeCode: p.codeToday, person: p })))
 
   // --- the register's side ---
   const at = (use: CompareUse) => input.columns.find((c) => c.use === use)?.index
   const [codeAt, nameAt] = [at('EMPLOYEE_CODE')!, at('EMPLOYEE_NAME')]
   const totalAt = { PAID_DAYS: at('PAID_DAYS'), UNPAID_DAYS: at('UNPAID_DAYS'), GROSS: at('GROSS'), TOTAL_DEDUCTIONS: at('TOTAL_DEDUCTIONS'), NET_PAY: at('NET_PAY') }
   const componentColumns = input.columns.filter((c) => c.use === 'COMPONENT').map((c) => ({ index: c.index, component: components.get(c.salaryComponentId!)! }))
-  const matches = grid.rows.map((row) => ({ row, typed: cellText(row.cells[codeAt]), match: whom(cellText(row.cells[codeAt])) }))
-  const byNumber = matches.filter((m) => m.match.found && m.match.byNumber).length
-  if (byNumber && nameAt === undefined) {
-    return { ...empty, fileProblems: [`${byNumber} employee ${byNumber === 1 ? 'number is' : 'numbers are'} found only with the leading zeros apart - choose the "Employee name" column, so that each is confirmed by the name`] }
+  // whom each row means - only people of this run (the run's copy of the code, or the code today)
+  const rows = grid.rows.map((row) => ({ typed: cellText(row.cells[codeAt]), name: nameAt === undefined ? null : cellText(row.cells[nameAt]) }))
+  const { matches, needNames } = whomRowsMean(rows, candidates, candidates.filter((p) => p.codeToday !== p.employeeCode).map((p) => ({ employeeCode: p.codeToday, person: p })), (p) => p.name)
+  if (needNames) {
+    return { ...empty, fileProblems: [`${needNames} employee ${needNames === 1 ? 'number is' : 'numbers are'} found only with the leading zeros apart - choose the "Employee name" column, so that each is confirmed by the name`] }
   }
   const rowsOf = new Map<number, number[]>()
-  for (const m of matches) if (m.match.found) rowsOf.set(m.match.found.id, [...(rowsOf.get(m.match.found.id) ?? []), m.row.rowNumber])
+  for (const [index, match] of matches.entries()) if (match.person) rowsOf.set(match.person.id, [...(rowsOf.get(match.person.id) ?? []), grid.rows[index]!.rowNumber])
 
   let signRead = 0
   const totals = new Map<string, { key: string; label: string; unit: 'MONEY' | 'DAYS'; register: number; run: number; people: number }>()
   const items: Item[] = []
-  for (const { row, typed, match } of matches) {
+  for (const [index, row] of grid.rows.entries()) {
+    const [typed, match] = [rows[index]!.typed, matches[index]!]
     const item: Item = { rowNumber: row.rowNumber, typed, employeeId: null, employee: null, status: 'NOT_IN_RUN', notes: [], differences: [], byNumber: false }
     items.push(item)
-    if (!typed) {
-      Object.assign(item, { status: 'TO_CORRECT' as const, notes: ['No employee number in this row (a total row is marked so too)'] })
-      continue
-    }
-    if (!match.found) {
-      if (match.several) Object.assign(item, { status: 'TO_CORRECT' as const, notes: ['More than one person of the run has this number with its zeros apart - write the full employee code'] })
+    if (!match.person) {
+      if (match.why === 'NO_NUMBER') Object.assign(item, { status: 'TO_CORRECT' as const, notes: ['No employee number in this row (a total row is marked so too)'] })
+      else if (match.why === 'SEVERAL') Object.assign(item, { status: 'TO_CORRECT' as const, notes: ['More than one person of the run has this number with its zeros apart - write the full employee code'] })
+      else if (match.why === 'OTHER_NAME') Object.assign(item, { status: 'TO_CORRECT' as const, employeeId: match.near!.employeeId, employee: { employeeCode: match.near!.codeToday, name: match.near!.name }, byNumber: true, notes: [`Found as ${match.near!.codeToday} only with the zeros apart, and the name in the register is not the name on record - write the full employee code if this is the same person`] })
       else item.notes.push('Nobody of this pay run has this number')
       continue
     }
-    const found = match.found
+    const found = match.person
     Object.assign(item, { employeeId: found.employeeId, employee: { employeeCode: found.codeToday, name: found.name }, byNumber: match.byNumber })
     const toCorrect = (note: string) => Object.assign(item, { status: 'TO_CORRECT' as const }).notes.push(note)
     if (rowsOf.get(found.id)!.length > 1) toCorrect(`The same person is in rows ${rowsOf.get(found.id)!.join(' and ')}`)
-    else if (match.byNumber && !sameName(cellText(row.cells[nameAt!]), found.name)) toCorrect(`Found as ${found.codeToday} only with the zeros apart, and the name in the register is not the name on record - write the full employee code if this is the same person`)
     // (`toCorrect` above may have marked the row)
     if ((item.status as Status) === 'TO_CORRECT') continue
 

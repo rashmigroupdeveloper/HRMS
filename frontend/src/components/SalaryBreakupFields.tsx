@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input'
 import { cn, formatMoney, monthlyOf, sumMoney, toPaise } from '@/lib/utils'
 import { AMOUNT_PATTERN, type BreakupValues, breakupLines } from '@/lib/form-values'
 import type { client } from '@/lib/orpc'
+import { WageRuleNote } from './WageRuleNote'
 
 // The salary breakup of an offer (offer letter Annexure-I) or a salary revision (2026-11-20): HR types the monthly amount
 // of each salary component, to the paisa;
@@ -30,6 +31,7 @@ export function SalaryBreakupFields({
   onUseTotal,
   disabled,
   hideEmpty = false,
+  on,
 }: {
   // active components + any retired one this offer already uses
   components: Line[]
@@ -43,6 +45,8 @@ export function SalaryBreakupFields({
   // a breakup worked out by a salary structure (2026-11-24): only the lines with an amount show; the others can be added
   // by hand from "Add a component"
   hideEmpty?: boolean
+  // the day the salary is for - the wage rule's share in force then (none: today)
+  on?: Date
 }) {
   // a line with an entry shows - even one HR emptied to type again, or just added; the ones the calculation left out do not
   const shown = (c: Line) => !hideEmpty || values[c.id] !== undefined
@@ -141,6 +145,8 @@ export function SalaryBreakupFields({
           )}
         </div>
       )}
+      {/* B1, the Labour Codes' wage rule: a warning, never a block */}
+      {used && <WageRuleNote lines={breakupLines(values)} on={on} currency={currency || 'INR'} className="mt-2" />}
     </div>
   )
 }

@@ -61,6 +61,18 @@ export async function syncAttendanceForEmployees(entries: { id: number; dateOfJo
   if (attendanceSync && entries.length) await attendanceSync(entries)
 }
 
+// B1, the Labour Codes' wage rule (2026-12-10): registered by #modules/payroll on load - the dated figure and the rule live
+// there, and employees never imports payroll. Each breakup -> whether its allowances outside wages are above what the rule
+// allows (`share` null: no figure in force that day). Not registered (payroll not loaded): null - nothing is said.
+export type WageCheckFn = (breakups: { on: Date; lines: { salaryComponentId: number; monthlyAmount: number }[] }[]) => Promise<{ share: number | null; above: boolean }[]>
+let wageCheck: WageCheckFn | null = null
+export function registerWageCheck(fn: WageCheckFn) {
+  wageCheck = fn
+}
+export async function checkWagesOf(breakups: Parameters<WageCheckFn>[0]) {
+  return wageCheck ? wageCheck(breakups) : null
+}
+
 // The employee with this code; throws NOT_FOUND if there is none.
 // `employeeCode` must already be upper-case (employeeCodeSchema does that for API input).
 export async function getByCode(employeeCode: string, db?: DbClient) {

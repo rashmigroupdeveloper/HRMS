@@ -99,6 +99,8 @@ export const WARNING = {
   NO_PF_UNDER_CEILING: ['No PF within the ceiling', 'Not “PF applicable” though their PF wages are within the ceiling'],
   NO_TAX_OPENING: ['No opening tax figures', 'Joined this tax year - a previous employer’s income is unknown'],
   EPS_AGE_SOON: ['EPS age limit soon', 'Reaches the EPS age limit within the months set'],
+  // B1, the Labour Codes' wage rule (2026-12-10)
+  ALLOWANCES_ABOVE_LIMIT: ['Allowances above the wage limit', "This month's pay outside wages is above the share the wage rule allows - the excess counts as wages (Statutory settings, Salary components)"],
 } as const
 export const CHECK_COLUMNS = ['', 'Employee', 'Warning', 'Acknowledged'] as const
 export const CHECK_WIDTHS = ['5%', '28%', '35%', '32%'] as const

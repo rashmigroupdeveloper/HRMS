@@ -22,6 +22,7 @@ import * as peopleRepository from './people/people.repository.js'
 import * as payslipsService from './payslips/payslips.service.js'
 import * as paymentsService from './payments/payments.service.js'
 import * as settlementsService from './settlements/settlements.service.js'
+import * as statutoryService from './statutory/statutory.service.js'
 import type { CreateInput, ListInput, SendInput } from './payroll.schema.js'
 
 const companySlice = (companyId: number) => ({ companyId, plantId: null, departmentId: null })
@@ -246,6 +247,9 @@ export const registerExitLifecycle = settlementsService.registerExitLifecycle
 export const exitSettlementStatus = settlementsService.exitStatus
 
 // A released charge can change only while its reserved run is still a draft. Clear stale pay and warning acknowledgements.
+// B1, the wage rule: the employees module asks it for the opening salaries sheet (it never imports payroll)
+employeesService.registerWageCheck((breakups) => statutoryService.checkWagesMany(breakups))
+
 canteenService.registerPayrollHook(async (memberId, viewer, tx) => {
   const member = await calculationRepository.canteenMember(memberId, tx)
   if (!member) throw new ORPCError('CONFLICT', { message: 'The payroll reservation changed. Reload the canteen register.' })

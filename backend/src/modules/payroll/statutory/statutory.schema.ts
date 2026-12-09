@@ -108,3 +108,8 @@ export const saveSettingsInput = z
 export type SavePtSlabsInput = z.infer<typeof savePtSlabsInput>
 export type SaveTaxSlabsInput = z.infer<typeof saveTaxSlabsInput>
 export type SaveClaimHeadInput = z.infer<typeof saveClaimHeadInput>
+
+// B1, the wage rule: a salary breakup to check (the monthly amounts a screen shows) on a day (none: today)
+export const wageCheckInput = z
+  .object({ on: day.optional(), lines: z.array(z.object({ salaryComponentId: id, monthlyAmount: money }).strict()).max(100) })
+  .strict()

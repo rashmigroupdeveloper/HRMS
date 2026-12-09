@@ -34,7 +34,7 @@ one at a time, each planned with the user before it is built (the old HRMS is in
    salary copy, inputs) built 2026-11-26; stages 3 (the days and the earnings), 4 (deductions and net pay) and 5
    (approval and finalising) built 2026-11-27; stage 6 slice 1 (salary register, payslips) built 2026-11-27, slice 2
    (salary payments) and slice 3 (statutory deposits) 2026-11-28; stage 7 started with arrears 2026-11-28 and the simple
-   final settlement (with run kinds) 2026-11-29, loans and advances 2026-12-02, the tax year part 1 (regime per tax year, declarations, the old regime) 2026-12-04 , part 2 (proofs, HR's review) and part 3 (TDS challans on Statutory deposits) 2026-12-07, part 4 (the quarterly and yearly sheets as plain Excel) 2026-12-08; the cut-over started 2026-12-08 with the opening salaries import - next the register comparison; the bank file, SAP entry and PF /
+   final settlement (with run kinds) 2026-11-29, loans and advances 2026-12-02, the tax year part 1 (regime per tax year, declarations, the old regime) 2026-12-04 , part 2 (proofs, HR's review) and part 3 (TDS challans on Statutory deposits) 2026-12-07, part 4 (the quarterly and yearly sheets as plain Excel) 2026-12-08; the cut-over 2026-12-08 to 2026-12-09 (opening salaries, the register comparison and its sign-off, opening tax figures and running loans from a sheet, the monthly inputs sheet, recovery plans, closing a month) - next the payroll compliance pack (item 40, tier B); the bank file, SAP entry and PF /
    ESIC upload files wait for finance's sample files**
 5. **Probation / confirmation** - intern -> probation, probation -> confirmed, with or without a salary hike
 6. **Promotion and increments** - a promotion with a hike, or a hike alone (salary revisions) - **done through job
@@ -1200,7 +1200,8 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     nobody has a work location, PF / ESIC details, a PAN or a salary bank account yet, and no statutory rate,
     tax slab or due date is entered): the work location of everyone (the State for professional tax and
     LWF), PF / ESIC details, PANs and bank accounts (the employee import has the columns), every dated rate and slab
-    on Statutory settings, and six salary components HR's sheet has and the system has not (Telephone Reimbursement,
+    on Statutory settings (since B1, 2026-12-10, also the least share of wages - without it everyone with deductions is
+    held), the wage classification of every earning (Organization › Salary components), and six salary components HR's sheet has and the system has not (Telephone Reimbursement,
     Personal Development, City Compensatory, Internet, Telephone and Other allowance). The salary sheet on this machine
     may be old (a sibling workbook carries a 2022 export stamp): HR to confirm which sheet is current.
   - **The register comparison: built 2026-12-08** (`payroll/comparison/`, three APIs, the pay run's Compare tab;
@@ -1253,10 +1254,6 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     the consultants (their TDS is typed) and two people whose salary starts after their joining date.
     - [ ] The script's own picks, for test data only: PF for permanent and contract staff, none for trainees; only Basic
       counts as PF wages; everyone at the one work location; no due dates, tax-year periods or claim heads.
-  - [ ] **Found while filling (2026-12-09), not fixed:** saving the PF / ESIC answers of an employee who has none yet
-    fails with a server error when "relative for EPF" is left out (`employees.form.save` -> `upsertStatutory` sends an
-    empty value for a column that cannot be empty). The page may always send it - to check, and to make the service
-    leave the column's default.
   - **Opening tax figures and running loans from a sheet: built 2026-12-09** (`payroll.taxOpenings.sheetRead / sheetCheck
     / sheetReport`, `loans.sheetRead / sheetCheck / sheetReport / takeBack`; no new table). The user decided: existing
     tax figures are replaced only when ticked for the upload; paise are rounded to the rupee; a loan brought over by
@@ -1280,8 +1277,11 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
       own reason (there is no column for it - a column would be a schema change); its reference may be brought over
       again, by the sheet or the single entry.
     - [ ] The uploaded sheets are not kept (as the opening salaries' is not).
-    - [ ] Still to do: the opening-salaries and register-comparison services still match the employee numbers with
-      their own copy of the steps - move them onto `whomRowsMean` (the rule itself is already one copy).
+    - Every sheet now finds its people with the one `whomRowsMean` (opening salaries and the register comparison moved
+      onto it 2026-12-10). Chosen while building, to confirm: someone outside the uploader's access is left out before
+      matching (`sees`), so the tax and loan sheets no longer say "found as <code>" or "several" about such a person -
+      it reads as nobody, as the opening salaries always did; a row whose name differs is to correct before any other
+      check of it (a leaver's row with another name is to correct, not "has left").
   - **Old months' payments and statutory deposits - decided 2026-12-09, nothing to build:** salary payments owed,
     deposits due, the overdue reminders and the quarterly TDS sheet count only pay runs approved here, and the months the
     old payroll paid are never approved here (practice months stay drafts), so none of them shows as owed or overdue.
@@ -1420,8 +1420,8 @@ settlement applies its remaining statutory deduction allowance to loan recovery 
 - [ ] Top-up of a running loan; changing the instalment (restructuring); several pay-outs of one loan. (An overpaid month
   is recovered since 2026-12-09; the notice shortfall a leaver still owes stays outside payroll - decided by the user
   2026-12-09: finance recovers it, nothing is built.)
-- [ ] An Excel import of the loans running in SAP / greytHR (today one by one with `loans.bringOver`) and a register /
-  Excel of the loans; the loan on the payslip shows as its component line, not with the balance still owed.
+- [ ] A register / Excel of the loans (the loans running in SAP / greytHR come from a sheet since 2026-12-09 -
+  `loans.sheetRead / sheetCheck / sheetReport`, or one by one with `loans.bringOver`); the loan on the payslip shows as its component line, not with the balance still owed.
 - [ ] A loan whose borrower moves company: the balance stays on the loan and is recovered by the new company's runs
   (the loan follows the employee) - finance to confirm the books (catalogue: "moves to the new company's books").
 - [ ] A travel advance settles against the travel module's claims when that exists; today it is recovered like an advance.
@@ -2135,11 +2135,22 @@ A3 waits for the meeting with the finance team. Then C, D, E.
 
 #### Tier B - the next module: payroll compliance pack (the user, 2026-12-09)
 
-- [ ] **B1. Salary-structure check for the Labour Codes' wage rule** (in force since 21 Nov 2025): a warning on a
-  salary structure, a salary and a pay run where the allowances outside "wages" exceed the limit. The percentage and
-  which components count are data (a dated row on Statutory settings + component markers), never in code; how the rule
-  is read is the CA question already open in item 31 (line "PF wages under the Labour Codes"). A warning, never a block,
-  until the CA confirms.
+- [x] **B1. Salary-structure check for the Labour Codes' wage rule** (in force since 21 Nov 2025) - **built 2026-12-10**.
+  Decided by the user: two enum values (`StatutoryParameter.WAGES_MIN_SHARE`, `PayWarning.ALLOWANCES_ABOVE_LIMIT`); the
+  half-of-wages deduction limit reads the same dated share (no longer 50 in code - none in force holds a person with
+  deductions, like any missing rate); the warning on the salary forms (offer, job change, probation - the shared breakup
+  editor), the profile's Salary tab, the opening salaries sheet and the pay run (acknowledged like the others, from the
+  month's earned pay). Which components are wages is the wage classification on Organization › Salary components. How
+  the rule is read stays the CA question in item 31 ("PF wages under the Labour Codes"); a warning, never a block.
+  Chosen while building - to confirm:
+  - [ ] The share in force on the pay period's last day counts for a run; on a form the salary's day (a job change's
+    "applies from", the Salary tab's "effective from"), and today for an offer and a probation confirmation.
+  - [ ] A salary structure (Organization › Salary structures) is not checked by itself - the breakup it works out is,
+    in the form; one's own Pay & career page shows no note (only the profile's Salary tab, for HR).
+  - [ ] An earning with no wage classification: the forms say "not checked" and name it; the run already holds (above).
+  - [ ] The pay-run warning reads today's classification of the components (it is worked out only for drafts, which are
+    worked out with today's components); the codeWages shown on a form are rounded up to the paisa.
+  - [ ] Only INR salaries are checked (an overseas offer in another currency shows nothing).
 - [ ] **B2. PF / ESIC enrolment files for new joiners** (UAN and ESIC registration in bulk): built from the portals'
   own sample files, never a layout from memory; from the joiners' statutory details.
 - [ ] **B3. Annual CTC statement letter** per employee - through the letter templates (a new letter kind needs the
