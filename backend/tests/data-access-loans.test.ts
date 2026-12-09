@@ -10,7 +10,6 @@ import * as chainsService from '../src/modules/approvals/chains/chains.service.j
 import * as calculationService from '../src/modules/payroll/calculation/calculation.service.js'
 import * as inputsService from '../src/modules/payroll/inputs/inputs.service.js'
 import * as checksService from '../src/modules/payroll/checks/checks.service.js'
-import * as inputsService from '../src/modules/payroll/inputs/inputs.service.js'
 import * as peopleService from '../src/modules/payroll/people/people.service.js'
 import { daysIn } from '../src/modules/payroll/people/people.service.js'
 import * as settlementsService from '../src/modules/payroll/settlements/settlements.service.js'
