@@ -364,14 +364,18 @@ frontend/src/
   Statutory settings (Payroll Edit for every company, `assertGroupWide`), entered from the notification, never seeded or
   written in code; a figure not in force, a missing work location / component / birth date, a consultant without a
   typed TDS (the old tax regime is worked out since 2026-12-04 - the tax year, below; it held the person before), or
-  deductions above half of the wages HOLD the person - loan instalments not counted: they give way, below (the user,
-  2026-12-09) - (stored with the reason,
-  `PayrollRunEmployee.heldFor`; their earnings still show, deductions and net do not) - never a zero. Decided by the user: PF on the components marked "PF wages" up to the
+  an unclassified earning when deductions are due, or mandatory deductions above half of statutory wages, holds the
+  person. Loan instalments use the remaining allowance (2026-12-09). A hold records its reason in
+  `PayrollRunEmployee.heldFor` and shows earnings until payroll can compute deductions and net pay. Decided by the user:
+  PF on the components marked "PF wages" up to the
   ceiling (per-person "PF on full wages"), for those whose statutory details say "PF applicable"; ESIC decided by the
   salary at the start of each ESIC period; professional tax and LWF by the work location's State; monthly TDS worked out
   (by the regime of the tax year and what the person declared - stage 7, the tax year, below; the new regime with no
   declarations until 2026-12-04) or typed; no ESIC / professional tax / LWF for consultants (TDS
-  typed), no ESIC for apprentices. Deductions and net are salary figures too (and the hold notes every Payroll viewer
+  typed), no ESIC for apprentices. The Code on Wages deduction cap (2026-12-09) uses the payment-of-wages
+  classification in Organization › Salary components and includes the arrears being paid. Payroll counts wages directly,
+  applies the statutory remuneration add-back using the configured earnings and employer PF/pension, and rounds the
+  deduction cap down to a paisa. Gratuity and loan payouts are excluded. Deductions and net are salary figures too (and the hold notes every Payroll viewer
   sees never carry an amount); opening tax figures follow whole-company Payroll scope by the employee's company, their
   amounts shown only with Salary View covering it as well.
   **Stage 5, approval and finalising (built 2026-11-27, `payroll/checks/`, `payroll.send`):** a run's warnings (no bank
@@ -408,14 +412,24 @@ frontend/src/
   with an unverified notice and null classified totals; a draft can be recalculated. Classified outputs and new
   payment amounts refuse unverified lines; stored payslip downloads and existing payment records remain available.
   Earlier-run TDS inputs and previous-net comparisons refuse unverified history too. Finalised runs are never
-  backfilled automatically; a historical reconciliation process needs separate agreement. These three fields do
-  not freeze component names, taxability/PF-wage flags or establishment registrations.
+  backfilled automatically; a historical reconciliation process needs separate agreement.
+  **Tax classification snapshots (approved 2026-12-09):** every new worked-out line, including arrears, saves
+  `PayrollRunLine.taxable` and `taxRole` from that calculation. Earlier-month TDS and tax workbooks read the saved
+  classifications. A nonzero earning with null taxable is legacy history. Its stored TDS remains visible, but
+  taxable totals requiring it stay blank and automatic withholding needs verified opening figures covering the
+  month or a reviewed Income tax input. A pending request without the snapshots must be withdrawn and recalculated
+  before final approval. Projections use current settings for future months. Component names, PF-wage flags and
+  registrations are outside the tax snapshot.
   **Stage 6, slice 2 - salary payments (built 2026-11-28, `payroll/payments/`, `/manage/salary-payments`):** decided by the
   user - paying has its own access area, **`PAYROLL_PAYMENTS`** ("Payroll payments", apart from preparing the payroll; whole
   company only, `wholeCompanyScopeOf` / `assertWholeSlice`); each person of a FINALISED run is paid the net the run worked
   out, in batches of one company (bank transfer, cheques, cash): OPEN -> SENT -> each payment PAID (day + bank reference;
-  a cheque with its number) or RETURNED (the bank's reason - owed again) -> CLOSED when nothing waits; pay can be held and
-  released; the owed list is worked out from these rows, with days overdue from `PayrollSetting.paymentDueDays`. At most one
+  a cheque with its number) or RETURNED (the bank's reason - owed again) -> CLOSED when nothing waits. Sending, taking a
+  payment out and giving up an open batch acquire the same database row lock before checking its status and making changes.
+  Pay can be held and released. The owed list uses `PayrollSetting.paymentDueDays` for the regular deadline.
+  Final wages use the second working day after exit on the employee's attendance calendar. This also applies when the
+  final salary is already in a regular run. Salary payments tracks approved exits and pending settlements before clearance
+  or payroll approval, without unapproved balances or payment actions (2026-12-09). At most one
   payment of a person in a batch or paid (a partial unique index); the salary account is copied onto the payment (number
   encrypted); a plain Excel payment list with full account numbers stands in for the bank's upload file until finance gives
   it. Nobody acts on their own payment (adding, taking out, holding, releasing, marking it paid or returned on its own);
@@ -464,10 +478,10 @@ frontend/src/
   when that month's regular run was already sent or approved with them, the settlement is in the next pay month without
   salary days. The leaving items are typed by HR as the run's inputs on components with a `SalaryComponent.settlementRole`
   (gratuity, leave encashment, notice pay, notice recovery - HR's rules for working them out come later, never from
-  memory); the notice recovery is deducted from the settlement but never from gratuity, and what it cannot cover is shown as
-  owed by the former employee (it does not count toward the half-of-wages hold, and a settlement in the month after the
-  leaving month - no day in its pay period - has no professional tax or LWF: both confirmed by the user 2026-11-30; the CA
-  to confirm the law). Clearance is recorded on the settlement and
+  memory). Since 2026-12-09, notice recovery can use only the statutory deduction allowance left after other deductions
+  and loan recovery. Gratuity stays protected, and the balance of the requested recovery is shown as owed. A settlement in
+  the month after leaving, with no day in its pay period, has no professional tax or LWF (the user, 2026-11-30; the CA to
+  confirm the law). Clearance is recorded on the settlement and
   blocks sending; approved along the pay-run chain (the sender never approves); then paid, put on a payslip and deposited
   like any approved run. A changed leaving date: the settlement is removed and made again. Arrears compare a settlement run
   for its leaver alone. The exit module feeds the notice and clearance later.
@@ -484,13 +498,13 @@ frontend/src/
   pay" takes each running loan's instalment (`PayrollRunLine.loanId`; principal on the type's RECOVERY component, interest
   on the INTEREST component) from the first recovery month on unless the month is paused (`LoanPause`); **the instalments give
   way to the half-of-wages rule** (the user, 2026-12-09 - replaces "they count in the hold"): the run takes of them only what
-  fits under half of the wages after the other deductions - the interest before the principal - and the rest stays owed
+  fits under half of statutory wages after the other deductions - the interest before the principal - and the rest stays owed
   on the loan; only the deductions that never give way (statutory and typed) can hold the person. A cheap or free loan's taxable benefit (the dated `LOAN_BENCHMARK_RATE` /
   `LOAN_BENEFIT_EXEMPT_LIMIT` on Statutory settings - never in code) counts in that month's TDS. **The ledger
   (`LoanRecovery`) is written only when the run is approved** (the pay run's last approval) and never changed; the balance
   is always the amount less the ledger, never stored. Early payments and a write-off are HR's ledger rows; a leaver's
-  balance is taken by the final settlement within half of what it pays other than gratuity, the rest stays owed on the
-  loan. A loan running in SAP / greytHR is brought over as it stands (`loans.bringOver`). Managing a loan needs Payroll
+  balance is taken by the final settlement within the statutory deduction allowance left after its other deductions.
+  Any unpaid principal stays owed on the loan. A loan running in SAP / greytHR is brought over as it stands (`loans.bringOver`). Managing a loan needs Payroll
   over the borrower's whole company (`wholeCompanyScopeOf` / `assertWholeSlice`); nobody manages their own. **Confirmed
   by the user 2026-12-03:** a loan is to be paid with salary unless HR changes it; recording a pay-out, an early payment
   and a pause is one person's (in the change history), but **a write-off goes through the approval service** (kind
@@ -547,8 +561,11 @@ frontend/src/
   (`StatutoryDeposit.bankCode`), serial number (`reference`) and deposit day - the same three never twice (a unique
   index); no "filed, not paid", nobody "left out". A due date may give one pay month a day of its own
   (`StatutoryDueDate.specialMonth / specialDay` - March's income tax), entered by HR, never in code. Employees see their
-  own income tax among their statutory deposits once the payslips are released. The bank code's exact form and which
-  month a challan belongs to (the salary month, as for the other schemes) are for the CA to confirm (BACKLOG).
+  own income tax among their statutory deposits once the payslips are released. **Salary TDS payment-date reporting
+  (user, 2026-12-09):** the completed salary payment's calendar date (`PayrollPayment.paidOn` with status `PAID`)
+  decides the month and due date. A returned payment stops counting and a successful retry supplies its own date.
+  Record salary challans against that payment month. Old challans retain their recorded allocation for reconciliation.
+  Consultants use the payroll month in HRMS; verify the earlier of credit and payment in the books for filing (BACKLOG).
   **Stage 7, the tax year, part 4 - the quarterly and yearly sheets (built 2026-12-08, `payroll.deposits.taxQuarter`,
   `payroll.taxDeclarations.yearSheet`):** decided by the user - two plain Excel sheets for HR / the CA to prepare the
   returns from, no new tables, approved pay runs only, **never the official file or certificate** (their layouts wait
@@ -556,13 +573,15 @@ frontend/src/
   **the full PAN** on both, with Salary View over the whole company (as on a payslip - `employeesService.listPans`, read
   only after the checks); employees get nothing from the system yet - they have their tax sheet. The quarterly TDS sheet
   (Statutory deposits; Statutory deposits + Salary View over the whole company): one company, tax year, quarter and
-  line - each person of each pay month, the challans, each month's deducted against deposited. The yearly sheet
-  (Payroll › Income tax; Payroll + Salary View over the whole company): everyone the company's approved runs paid, the
-  months, the claims, the quarters' TDS deducted and deposited.
+  line - each person with the original pay month, the challans and each month's deducted against deposited. Salary rows
+  include the actual payment date and use it to select the quarter. The yearly sheet (Payroll › Income tax; Payroll +
+  Salary View over the whole company) includes Salary payments for the payment-date tax year, payroll-month calculation
+  workpapers, the claims, and the quarters' TDS deducted and deposited.
   Chosen while building, to confirm (BACKLOG, the tax year part 4): a draft never counts, whatever `tdsCountsDraftRuns`
   says, and lines from before the classification snapshots are refused; who is on which line follows the run's own
-  copy, so a month's people add up to the paisa to what its line must deposit; quarters go by the pay month, as the
-  deposits do; this company's pay and tax (one company is one deductor) show apart from what the tax counted from other
+  copy, so a month's rows add up to what its line must deposit. Salary TDS uses the same payment-date basis in the
+  quarter workbook, annual Salary payments and Quarters, monthly deposits, reminders and employee deposit status.
+  This company's payroll-month workpapers show its pay and tax apart from what the tax counted from other
   group companies and the opening figures; the tax columns are worked out again today by the pay run's calculator on
   the approved runs alone - nothing projected - on a sheet of their own that says so; a consultant's TDS is typed,
   never worked out. **Confirmed by the user 2026-12-08:** the yearly sheet's Quarters sheet (the challans) shows only
@@ -737,6 +756,11 @@ No new delegation scheduler is required: inclusive windows are evaluated against
   regular monthly payroll still requires the attendance lock. Employee creation offers the separate scoped login step;
   it never creates credentials or grants a role automatically. Canteen import/history actions open the imported period
   and clear unrelated list filters; release refreshes the register without refetching its expired review token.
+
+**Payroll Change history (2026-12-09).** Payroll values in Change history and its Excel export require whole-company View in the owning area. Opening tax
+balances require Payroll and Salary, monthly inputs and loan records require Payroll, and payment batches, amounts and
+holds require Payroll payments. Loan approval summaries follow Payroll scope. When the owner company cannot be resolved,
+the applicable permissions must cover the whole group. Restricted values are masked and private details omitted.
 
 ## 6. Before finishing any change
 

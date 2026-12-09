@@ -22,6 +22,7 @@ export function PaymentsPage() {
     state: OWED_STATES.includes(state as OwedStateKey) ? (state as OwedStateKey) : undefined,
     search: params.get('q') ?? '',
     page: positive(params.get('page')) ?? 1,
+    pendingPage: positive(params.get('pendingPage')) ?? 1,
   }
   const batches: BatchFilters = {
     companyId: positive(params.get('company')),
@@ -35,7 +36,10 @@ export function PaymentsPage() {
         const next = new URLSearchParams(old)
         if (value) next.set(key, value)
         else next.delete(key)
-        if (key !== 'page') next.delete('page')
+        if (key !== 'page' && key !== 'pendingPage') {
+          next.delete('page')
+          next.delete('pendingPage')
+        }
         if (key === 'company') next.delete('run')
         return next
       },
@@ -47,7 +51,7 @@ export function PaymentsPage() {
         <h1 className="page-title">{PAYMENTS_TITLE}</h1>
         <p className="max-w-3xl text-sm text-muted-foreground">{PAYMENTS_NOTE}</p>
       </header>
-      <Tabs value={tab} onValueChange={(value) => setParams((old) => { const next = new URLSearchParams(old); next.set('tab', String(value)); next.delete('page'); next.delete('state'); next.delete('status'); return next }, { replace: true })}>
+      <Tabs value={tab} onValueChange={(value) => setParams((old) => { const next = new URLSearchParams(old); next.set('tab', String(value)); next.delete('page'); next.delete('pendingPage'); next.delete('state'); next.delete('status'); return next }, { replace: true })}>
         <PillTabsList aria-label="Salary payments">
           {PAYMENT_TABS.map((t) => <PillTabsTrigger key={t.value} value={t.value}>{t.label}</PillTabsTrigger>)}
         </PillTabsList>

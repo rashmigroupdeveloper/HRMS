@@ -35,7 +35,7 @@ const PERCENT = new Set<StatutoryParameter>([
 // --- The payroll settings (stage 5, approved by the user 2026-11-27: "nothing should be hardcoded") ---
 
 // Until the row is saved these apply: TDS counts finalised runs only, a 20% change of net pay is a warning, the EPS age
-// limit is warned of 2 months ahead, wages are due 7 days after the pay period, deposit reminders start 3 days ahead,
+// limit is warned of 2 months ahead, regular wages are due 7 days after the pay period, deposit reminders start 3 days ahead,
 // arrears are looked for 6 months back (stage 7)
 export const DEFAULT_SETTINGS = { tdsCountsDraftRuns: false, bigChangePercent: 20, epsAgeSoonMonths: 2, paymentDueDays: 7, depositReminderDays: 3, arrearsMonths: 6 }
 

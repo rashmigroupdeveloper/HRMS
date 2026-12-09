@@ -28,9 +28,40 @@ export function listUnpaid(scope: DataScope, filter: { companyId?: number | unde
       id: true,
       employeeId: true,
       employeeCode: true,
-      run: { select: { id: true, kind: true, payMonth: true, attendanceTo: true, company: { select: { id: true, code: true, name: true } } } },
+      employee: { select: {
+        companyId: true, dateOfLeaving: true,
+        payrollSettlements: { where: { run: scopeWhere(scope) }, select: { leavingDate: true, run: { select: { companyId: true } } } },
+      } },
+      run: { select: { id: true, kind: true, payMonth: true, attendanceFrom: true, attendanceTo: true, settlement: { select: { leavingDate: true } }, company: { select: { id: true, code: true, name: true } } } },
       payments: { where: { status: { in: ['IN_BATCH', 'RETURNED'] } }, orderBy: { id: 'desc' }, take: 1, select: { status: true, batchId: true, returnReason: true, returnedAt: true } },
       paymentHolds: { where: { releasedAt: null }, select: { reason: true, createdAt: true, createdById: true } },
+    },
+  })
+}
+
+const deadlineCompany = { id: true, code: true, name: true } as const
+
+export function listPendingSettlements(scope: DataScope, filter: { companyId?: number | undefined; runId?: number | undefined }, db: DbClient = prisma) {
+  return db.payrollSettlement.findMany({
+    where: { run: { AND: [scopeWhere(scope), { status: { not: 'FINALISED' } }, ...(filter.companyId ? [{ companyId: filter.companyId }] : []), ...(filter.runId ? [{ id: filter.runId }] : [])] } },
+    select: {
+      employeeId: true, leavingDate: true, clearedAt: true,
+      employee: { select: { employeeCode: true, companyId: true, dateOfLeaving: true } },
+      run: { select: { id: true, kind: true, payMonth: true, company: { select: deadlineCompany } } },
+    },
+  })
+}
+
+// Approved exit cases can have a wage deadline before Payroll creates a settlement. Return only the payment desk facts.
+export function listApprovedWageExits(scope: DataScope, companyId: number | undefined, db: DbClient = prisma) {
+  return db.separationCase.findMany({
+    where: { AND: [scopeWhere(scope), { state: { in: ['APPROVED', 'EXITED'] }, approvedLwd: { not: null }, company: { isIndiaPayroll: true } }, ...(companyId ? [{ companyId }] : [])] },
+    select: {
+      employeeId: true, approvedLwd: true, finalisedAt: true, company: { select: deadlineCompany },
+      employee: { select: {
+        employeeCode: true,
+        payrollSettlements: { where: { run: scopeWhere(scope) }, select: { leavingDate: true, run: { select: { companyId: true } } } },
+      } },
     },
   })
 }
@@ -173,6 +204,14 @@ export function findPayment(id: number, scope: DataScope, db: DbClient = prisma)
     where: { id, batch: scopeWhere(scope) },
     select: { id: true, status: true, batchId: true, batch: { select: { status: true, method: true, company: { select: { id: true } } } }, runEmployee: { select: { employeeId: true } } },
   })
+}
+
+// Open-batch mutations take this lock before checking the status or changing any payments.
+export async function lockBatchStatus(id: number, db: DbClient) {
+  const [batch] = await db.$queryRaw<{ status: PaymentBatchStatus }[]>`
+    SELECT status FROM payroll_payment_batches WHERE id = ${id} FOR UPDATE
+  `
+  return batch?.status
 }
 
 // Changes the batch only while it is in `from` - false when someone changed it a moment before

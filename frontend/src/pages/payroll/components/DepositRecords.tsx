@@ -149,7 +149,7 @@ function DepositDrawer({ line, payMonth, existing, close }: { line: Line; payMon
       closed={save.isSuccess}
       dirty={dirty && !save.isSuccess}
       title={existing ? `Correct ${existing.reference}` : tax ? `Record an ${schemeName(line.scheme, null).toLowerCase()} challan` : `Record a ${schemeName(line.scheme, line.stateCode)} return / challan`}
-      description={`${line.company.code} · ${MONTH_LABEL(payMonth)}. ${tax ? 'The tax on the challan is' : 'The contributions are'} compared with what the approved run worked out, to the paisa.`}
+      description={`${line.company.code} · ${MONTH_LABEL(payMonth)}. ${line.scheme === 'INCOME_TAX' ? 'This challan is allocated to the month salary was paid.' : 'Amounts are compared with the approved payroll to the paisa.'}`}
       footer={<><DrawerCancel /><Button disabled={!valid || save.isPending} onClick={submit}>{save.isPending ? 'Saving…' : 'Save'}</Button></>}
     >
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); submit() }}>

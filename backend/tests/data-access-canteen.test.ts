@@ -105,7 +105,7 @@ describe('Canteen evidence, legal placement, policy and payroll sources', () => 
   it('computes a single deduction through payroll, retains it for arrears and blocks sent-run correction', async () => {
     await madeUpSettings(2091, 'ZC'); await roleComponents()
     await companiesService.updateCompany({ id: companyId, isIndiaPayroll: true, pfEstablishmentCode: 'WBCAL0012345', esicEmployerCode: '12345678901234567' }, 0)
-    const basic = (await salaryComponentsService.createSalaryComponent({ name: `Synthetic basic ${tag}`, kind: 'EARNING', displayOrder: 1 }, 0)).id
+    const basic = (await salaryComponentsService.createSalaryComponent({ name: `Synthetic basic ${tag}`, kind: 'EARNING', wageClassification: 'WAGE', displayOrder: 1 }, 0)).id
     await prisma.employee.update({ where: { id: employee.id }, data: { dateOfBirth: new Date('2070-01-01'), gender: 'MALE', ...by } })
     await placeAt(employee.id, (await workLocationIn('ZC')).id)
     await prisma.$transaction(tx => employeesService.saveSalary(employee.id, { effectiveFrom: new Date('2026-01-01'), annualCtc: 1200000, performancePayAnnual: null, currency: 'INR', reason: 'JOINING', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: [{ salaryComponentId: basic, monthlyAmount: 100000 }] }, false, 0, tx))

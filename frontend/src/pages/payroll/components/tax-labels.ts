@@ -58,11 +58,11 @@ export const TAX_PAGE_NOTE =
 export const TAX_PEOPLE_COLUMNS = ['Employee', 'Regime', 'Typed claims', 'Rent for the year', 'Last change'] as const
 export const TAX_PEOPLE_WIDTHS = ['34%', '18%', '18%', '15%', '15%'] as const
 export const PERIOD_TITLE = 'Period for choosing the regime'
-// the yearly tax sheet (part 4): everyone the company's approved runs of the tax year paid, as Excel
+// The yearly tax workbook shows completed salary payments and payroll calculation workpapers.
 export const YEAR_SHEET_BUTTON = 'Yearly sheet'
 export const YEAR_SHEET_NEEDS = 'The yearly sheet shows everyone’s pay and tax - it needs Salary View over this whole company as well.'
 export const YEAR_SHEET_HINT =
-  'Everyone the approved pay runs of this tax year paid: PAN, this company’s pay and tax, what was counted from elsewhere, the tax worked out today and the claims - as Excel. A plain sheet for the yearly statements, not an official certificate.'
+  'Download the year’s completed salary payments by payment date, plus payroll calculations and claims, as an Excel workpaper.'
 export const PERIOD_NONE = 'Not opened yet - nobody can choose, and everyone without a choice is on the new regime.'
 // (the person's panel: the same blocks as one's own view)
 export const PERSON_DECLARATION = 'Declaration'

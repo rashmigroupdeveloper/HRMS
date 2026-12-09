@@ -1,6 +1,6 @@
 import { assertGroupWide } from '#core/auth/scope'
 import { assertAccess } from '#core/auth/access'
-import type { ActorId, LoanRole, SalaryComponentKind, SettlementRole, StatutoryRole, TaxRole } from '#core/db/prisma'
+import type { ActorId, LoanRole, SalaryComponentKind, SettlementRole, StatutoryRole, TaxRole, WageClassification } from '#core/db/prisma'
 import { ORPCError } from '@orpc/server'
 import { fromPaise, monthlyOf, toPaise } from '#shared/utils/money'
 import type { CurrentUser } from '#core/rpc/procedures'
@@ -101,8 +101,17 @@ function assertTaxRoleFits(kind: SalaryComponentKind, role: TaxRole | null | und
   if (kind !== 'EARNING' || loanRole) throw new ORPCError('BAD_REQUEST', { message: 'Only an earning of the salary counts in the house-rent rule (the rent allowance, or the salary the rent is measured against)' })
 }
 
+function assertWageClassificationFits(kind: SalaryComponentKind, classification: WageClassification | null | undefined, settlementRole: SettlementRole | null | undefined, loanRole: LoanRole | null | undefined) {
+  if (!classification) return
+  if (kind !== 'EARNING') throw new ORPCError('BAD_REQUEST', { message: 'Classify statutory wages on earnings. Employer PF and pension are counted from their statutory roles.' })
+  if (classification !== 'EXCLUDED' && (settlementRole === 'GRATUITY' || loanRole === 'DISBURSAL')) {
+    throw new ORPCError('BAD_REQUEST', { message: 'Gratuity and loan payouts are excluded from statutory wages' })
+  }
+}
+
 export async function createSalaryComponent(input: z.infer<typeof createSalaryComponentInput>, actorId: ActorId) {
   assertTaxRoleFits(input.kind, input.taxRole, input.loanRole)
+  assertWageClassificationFits(input.kind, input.wageClassification, input.settlementRole, input.loanRole)
   assertEnteredMonthlyFits(input.kind, input.enteredMonthly)
   assertRoleFits(input.kind, input.enteredMonthly ?? false, input.statutoryRole)
   assertSettlementRoleFits(input.kind, input.enteredMonthly ?? false, input.settlementRole, input.statutoryRole)
@@ -134,6 +143,7 @@ export async function updateSalaryComponent({ id, ...changes }: z.infer<typeof u
       const loanRole = changes.loanRole === undefined ? current.loanRole : changes.loanRole
       assertLoanRoleFits({ kind, enteredMonthly, pfWage: changes.pfWage ?? current.pfWage, esiWage: changes.esiWage ?? current.esiWage, taxable: changes.taxable ?? current.taxable }, loanRole, statutoryRole, settlementRole)
       assertTaxRoleFits(kind, changes.taxRole === undefined ? current.taxRole : changes.taxRole, loanRole)
+      assertWageClassificationFits(kind, changes.wageClassification === undefined ? current.wageClassification : changes.wageClassification, settlementRole, loanRole)
     }
   }
   return salaryComponentsRepository.update(id, changes, actorId)

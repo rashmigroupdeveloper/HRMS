@@ -16,11 +16,11 @@ const roleId = (role: StatutoryRole) => 100 + ROLES.indexOf(role)
 const EMPLOYEE_ROLES = new Set<StatutoryRole>(['PF_EMPLOYEE', 'ESIC_EMPLOYEE', 'PROFESSIONAL_TAX', 'LWF_EMPLOYEE', 'INCOME_TAX'])
 const components = new Map<number, ComponentInfo>([
   // (for the house-rent rule: Basic is the "salary", HRA the allowance)
-  [BASIC, { kind: 'EARNING', pfWage: true, esiWage: true, taxable: true, statutoryRole: null, taxRole: 'HOUSE_RENT_SALARY' }],
-  [HRA, { kind: 'EARNING', pfWage: false, esiWage: true, taxable: true, statutoryRole: null, taxRole: 'HOUSE_RENT_ALLOWANCE' }],
-  [BONUS, { kind: 'EARNING', pfWage: false, esiWage: false, taxable: false, statutoryRole: null, taxRole: null }],
-  [CANTEEN, { kind: 'DEDUCTION', pfWage: false, esiWage: false, taxable: false, statutoryRole: null, taxRole: null }],
-  ...ROLES.map((role): [number, ComponentInfo] => [roleId(role), { kind: EMPLOYEE_ROLES.has(role) ? 'DEDUCTION' : 'EMPLOYER_CONTRIBUTION', pfWage: false, esiWage: false, taxable: false, statutoryRole: role, taxRole: null }]),
+  [BASIC, { kind: 'EARNING', pfWage: true, esiWage: true, taxable: true, statutoryRole: null, taxRole: 'HOUSE_RENT_SALARY', wageClassification: 'WAGE' }],
+  [HRA, { kind: 'EARNING', pfWage: false, esiWage: true, taxable: true, statutoryRole: null, taxRole: 'HOUSE_RENT_ALLOWANCE', wageClassification: 'WAGE' }],
+  [BONUS, { kind: 'EARNING', pfWage: false, esiWage: false, taxable: false, statutoryRole: null, taxRole: null, wageClassification: 'ADD_BACK' }],
+  [CANTEEN, { kind: 'DEDUCTION', pfWage: false, esiWage: false, taxable: false, statutoryRole: null, taxRole: null, wageClassification: null }],
+  ...ROLES.map((role): [number, ComponentInfo] => [roleId(role), { kind: EMPLOYEE_ROLES.has(role) ? 'DEDUCTION' : 'EMPLOYER_CONTRIBUTION', pfWage: false, esiWage: false, taxable: false, statutoryRole: role, taxRole: null, wageClassification: null }]),
 ])
 
 // made-up values, from 1 Jan 2089 (tax values from 1 April 2090)
@@ -364,9 +364,15 @@ describe('the tax year: regimes, claims and house rent (stage 7)', () => {
       line({ amount: 1000, kind: 'EMPLOYER_CONTRIBUTION', statutoryRole: 'PF_EMPLOYER' }),
     ])
     expect(unverified).toBe(false)
-    expect(earlierOf.get(7)!.get('2090-05')).toEqual({ taxable: 50000, tds: 2600, workedOut: true, rentAllowance: 20000, rentSalary: 30000, byRole: { PF_EMPLOYEE: 1000, PROFESSIONAL_TAX: 150 } })
+    expect(earlierOf.get(7)!.get('2090-05')).toEqual({ taxable: 50000, tds: 2600, workedOut: true, rentAllowance: 20000, rentSalary: 30000, taxableUnverified: false, byRole: { PF_EMPLOYEE: 1000, PROFESSIONAL_TAX: 150 } })
     // a line from before the classification snapshots is never counted - the caller is told
     expect(earlierMonthsOf([line({ kind: null, amount: 100 })])).toMatchObject({ unverified: true })
+    const legacy = earlierMonthsOf([line({ amount: 100, taxable: null })])
+    expect(legacy.earlierOf.get(7)?.get('2090-05')).toMatchObject({ taxableUnverified: true })
+    const taxpayer = person({ earlier: legacy.earlierOf.get(7)! })
+    expect(workOutDeductions(taxpayer, ctx()).heldFor).toContain('TAX_TO_TYPE')
+    const withOpening = { ...taxpayer, opening: { throughPayMonth: d('2090-05-01'), taxableIncome: 100, taxDeducted: 0 } }
+    expect(workOutDeductions(withOpening, ctx()).heldFor).not.toContain('TAX_TO_TYPE')
   })
 })
 
@@ -376,6 +382,26 @@ describe('the limit and the rest', () => {
     const over = workOutDeductions(person({ deductionInputs: [{ salaryComponentId: CANTEEN, amount: 9000 }] }), ctx())
     expect(over).toMatchObject({ heldFor: ['OVER_HALF'], lines: [] })
   })
+  it('adds back excess remuneration including signed arrears and employer PF, and rounds the limit down to a paisa', () => {
+    const pay = person({
+      statutory: null,
+      esicCovered: false,
+      earnings: [{ salaryComponentId: BASIC, amount: 1000 }, { salaryComponentId: BONUS, amount: 3000 }],
+      arrearLines: [
+        { salaryComponentId: BONUS, amount: -100 },
+        { salaryComponentId: roleId('PF_EMPLOYER'), amount: 100.03 },
+      ],
+      hasRecovery: true,
+    })
+    const context = ctx({ noDaysInPeriod: true })
+    // The 50% wage floor is ₹2,000.015, then deductions are capped at ₹1,000.00.
+    const base = workOutDeductions(pay, context)
+    expect(base).toMatchObject({ heldFor: [], recoveryRoomPaise: 100000 })
+    const input = (amount: number) => ({ ...pay, deductionInputs: [{ salaryComponentId: CANTEEN, amount }] })
+    expect(workOutDeductions(input(1000), context)).toMatchObject({ heldFor: [], recoveryRoomPaise: 0 })
+    expect(workOutDeductions(input(1000.01), context).heldFor).toEqual(['OVER_HALF'])
+  })
+
   it('a statutory amount with no component carrying it holds the person', () => {
     const roles = new Map(ROLES.filter((r) => r !== 'EDLI').map((role) => [role, roleId(role)]))
     expect(workOutDeductions(person(), ctx({ roleComponent: roles })).heldFor).toEqual(['NO_COMPONENT'])

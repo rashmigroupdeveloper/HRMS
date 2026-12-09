@@ -1,4 +1,4 @@
-import type { EmploymentType, Gender, PayHold, SalaryComponentKind, StatutoryParameter, StatutoryRole, TaxClaimKind, TaxRegime, TaxRole } from '#core/db/prisma'
+import type { EmploymentType, Gender, PayHold, SalaryComponentKind, StatutoryParameter, StatutoryRole, TaxClaimKind, TaxRegime, TaxRole, WageClassification, SettlementRole, LoanRole } from '#core/db/prisma'
 import { formatDate, yearsOld } from '#shared/utils/dates'
 import { toPaise } from '#shared/utils/money'
 import * as statutoryService from '../statutory/statutory.service.js'
@@ -31,20 +31,18 @@ import type { Settings } from '../statutory/statutory.service.js'
 //   yearly limit - and the exempt part of the house rent allowance, month by month the least of the allowance paid, the
 //   rent above a share of the salary and a share of the salary by the city. A declared amount counts at once (until
 //   proofs are due - part 2). The same calculator gives the tax sheet employees and HR see (`taxSheet`).
-// - All deductions together at most half of the month's earned gross (Code on Wages s.18): more holds the person.
+// - All deductions together at most half of statutory wages (Code on Wages sections 2(y) and 18).
 // The hold notes are shown to every Payroll viewer, so they never carry an amount (salary figures need Salary View).
 // Arrears (stage 7, approved by the user 2026-11-28): an earlier month is worked out again with `ctx.arrears` - its PF,
 // ESIC, professional tax and LWF only (income tax is never carried back; no half-of-wages check: that is this month's),
 // ESIC by the coverage that month had (`esicCovered`). This month's TDS counts the arrears paid now as one-off income
 // (never projected), and the half-of-wages check counts their earnings and deductions (`person.arrears`).
 
-export type ComponentInfo = { kind: SalaryComponentKind; pfWage: boolean; esiWage: boolean; taxable: boolean; statutoryRole: StatutoryRole | null; taxRole: TaxRole | null }
+export type ComponentInfo = { kind: SalaryComponentKind; pfWage: boolean; esiWage: boolean; taxable: boolean; statutoryRole: StatutoryRole | null; taxRole: TaxRole | null; wageClassification: WageClassification | null; settlementRole?: SettlementRole | null; loanRole?: LoanRole | null }
 type Amount = { salaryComponentId: number; amount: number }
 export type Line = { salaryComponentId: number; amount: number; base: number | null }
-// the months of the tax year this person was paid in, by the run's records ("2026-04")
-// (stage 7, the tax year: also the house rent allowance paid and the "salary" of the rent rule - by today's component
-// markers, as `taxable` is - and the employee's own deductions by the statutory role each line saved; absent = nothing)
-export type EarlierMonth = { taxable: number; tds: number; workedOut: boolean; rentAllowance?: number; rentSalary?: number; byRole?: Partial<Record<StatutoryRole, number>> }
+// The months of the tax year a person was paid in. Taxable earnings and HRA roles come from the run line snapshots.
+export type EarlierMonth = { taxable: number; tds: number; workedOut: boolean; rentAllowance?: number; rentSalary?: number; byRole?: Partial<Record<StatutoryRole, number>>; taxableUnverified?: boolean }
 
 // What the employee chose and declared for the tax year (stage 7): the regime (none chosen = NEW), the amounts typed
 // under each claim head (rupees a year) and the rent paid (rupees a month, for whole months)
@@ -56,7 +54,7 @@ export type Declaration = {
 export const NO_DECLARATION: Declaration = { regime: 'NEW', claims: [], rents: [] }
 
 // A line of an earlier pay run of the tax year, as the repository reads it (rupees)
-export type TaxLine = { employeeId: number; payMonth: Date; amount: number; kind: SalaryComponentKind | null; taxable: boolean; taxRole: TaxRole | null; loanBenefit: number; statutoryRole: StatutoryRole | null }
+export type TaxLine = { employeeId: number; payMonth: Date; amount: number; kind: SalaryComponentKind | null; taxable: boolean | null; taxRole: TaxRole | null; loanBenefit: number; statutoryRole: StatutoryRole | null }
 
 // The months of the tax year each person was paid in, from the runs' lines. `unverified`: a line from before the
 // classification snapshots (its kind was not saved) - such history is never counted, the caller refuses or says so.
@@ -70,9 +68,10 @@ export function earlierMonthsOf(lines: TaxLine[]) {
     }
     const months = earlierOf.get(line.employeeId) ?? earlierOf.set(line.employeeId, new Map()).get(line.employeeId)!
     const key = monthKey(line.payMonth)
-    const month = months.get(key) ?? { taxable: 0, tds: 0, workedOut: false, rentAllowance: 0, rentSalary: 0, byRole: {} }
+    const month = months.get(key) ?? { taxable: 0, tds: 0, workedOut: false, rentAllowance: 0, rentSalary: 0, byRole: {}, taxableUnverified: false }
     if (line.kind === 'EARNING') {
       month.workedOut = true
+      if (line.taxable === null && line.amount !== 0) month.taxableUnverified = true
       if (line.taxable) month.taxable += line.amount
       if (line.taxRole === 'HOUSE_RENT_ALLOWANCE') month.rentAllowance += line.amount
       if (line.taxRole === 'HOUSE_RENT_SALARY') month.rentSalary += line.amount
@@ -113,7 +112,10 @@ export type Person = {
   earlier: Map<string, EarlierMonth>
   // stage 7: the arrears paid with this month (rupees) - taxable earnings (one-off income for TDS), all earnings and the
   // employee's deductions of them (the half-of-wages check)
-  arrears?: { taxable: number; earned: number; deducted: number }
+  arrears?: { taxable: number; deducted: number; rentAllowance?: number; rentSalary?: number }
+  arrearLines?: Amount[]
+  // Loan instalments and notice recovery use the allowance left after the other deductions.
+  hasRecovery?: boolean
   // stage 7, working an earlier month out again: whether ESIC covered the person that month (as it was paid)
   esicCovered?: boolean
   // stage 7, loans and advances (rupees): the month's taxable benefit of cheap or free loans (income for the TDS, never
@@ -131,9 +133,41 @@ export type Context = {
   roleComponent: Map<StatutoryRole, number>
   // stage 7: an earlier month worked out again for its arrears - no income tax, no half-of-wages check
   arrears?: boolean
+  // A tax forecast takes no deductions. Apply the payment cap only when working out a run.
+  taxForecast?: boolean
   // stage 7: a final settlement in the month after the leaving month - the leaver has no day in this pay period, so no
   // professional tax or LWF for it (confirmed by the user 2026-11-30, the CA to confirm the law - BACKLOG item 31)
   noDaysInPeriod?: boolean
+}
+
+// Sections 2(y) and 18 of the Code on Wages. WAGE includes earnings counted directly for payment of wages.
+// When the remaining included remuneration exceeds one-half, add back the excess before applying the deduction limit.
+function deductionLimit(earnings: Amount[], contributions: Amount[], components: Context['components']) {
+  const paid = new Map<number, number>()
+  for (const line of [...earnings, ...contributions]) {
+    paid.set(line.salaryComponentId, (paid.get(line.salaryComponentId) ?? 0) + toPaise(line.amount))
+  }
+  let directWages = 0
+  let addBackPay = 0
+  let availablePay = 0
+  let missing = false
+  for (const [id, amount] of paid) {
+    if (amount === 0) continue
+    const component = components.get(id)
+    if (!component) {
+      missing = true
+      continue
+    }
+    if (component.statutoryRole === 'PF_EMPLOYER' || component.statutoryRole === 'EPS') addBackPay += amount
+    if (component.kind !== 'EARNING' || component.settlementRole === 'GRATUITY' || component.loanRole === 'DISBURSAL') continue
+    availablePay += amount
+    if (component.wageClassification === 'WAGE') directWages += amount
+    else if (component.wageClassification === 'ADD_BACK') addBackPay += amount
+    else if (component.wageClassification !== 'EXCLUDED') missing = true
+  }
+  // Keep the half-paisa wage fraction until the deduction ceiling is rounded down.
+  const limit = Math.floor(Math.max(2 * directWages, directWages + addBackPay) / 4)
+  return { limit: Math.max(0, Math.min(availablePay, limit)), missing }
 }
 
 // --- Arithmetic in whole paise ---
@@ -209,7 +243,7 @@ const ROLE_NAMES: Record<StatutoryRole, string> = {
   LWF_EMPLOYER: 'Employer LWF',
 }
 
-export function workOutDeductions(person: Person, ctx: Context): { heldFor: PayHold[]; notes: string[]; lines: Line[]; taxSheet: TaxSheet | null } {
+export function workOutDeductions(person: Person, ctx: Context): { heldFor: PayHold[]; notes: string[]; lines: Line[]; taxSheet: TaxSheet | null; recoveryRoomPaise: number } {
   const holds = new Set<PayHold>()
   const notes: string[] = []
   const hold = (reason: PayHold, note: string) => {
@@ -337,8 +371,8 @@ export function workOutDeductions(person: Person, ctx: Context): { heldFor: PayH
     }
     const tds = yearTax(person, ctx.settings, taxYearOf(ctx.payMonth), ctx.payMonth, {
       taxable: sumOf('taxable') + toPaise(person.arrears?.taxable ?? 0) + toPaise(person.loans?.taxableBenefit ?? 0),
-      rentAllowance: taxRoleSum('HOUSE_RENT_ALLOWANCE'),
-      rentSalary: taxRoleSum('HOUSE_RENT_SALARY'),
+      rentAllowance: taxRoleSum('HOUSE_RENT_ALLOWANCE') + toPaise(person.arrears?.rentAllowance ?? 0),
+      rentSalary: taxRoleSum('HOUSE_RENT_SALARY') + toPaise(person.arrears?.rentSalary ?? 0),
       byRole,
     })
     if ('hold' in tds) hold(tds.hold, tds.note)
@@ -355,15 +389,18 @@ export function workOutDeductions(person: Person, ctx: Context): { heldFor: PayH
   }
   for (const [salaryComponentId, paise] of other) lines.push({ salaryComponentId, amount: rupees(paise), base: null })
 
-  // --- At most half of the wages (this month's, with the arrears paid with it) ---
-  // (loan instalments are not counted here: they give way - the run takes of them only what still fits, the user
-  // 2026-12-09; only the deductions that never give way - statutory and typed - can hold the person)
+  // Arrears are tested when paid. A historical recalculation only supplies the signed difference lines.
+  let recoveryRoomPaise = 0
   const deducted = lines.reduce((sum, l) => (ctx.components.get(l.salaryComponentId)?.kind === 'DEDUCTION' ? sum + toPaise(l.amount) : sum), 0) + toPaise(person.arrears?.deducted ?? 0)
-  if (!ctx.arrears && !holds.size && deducted * 2 > gross + toPaise(person.arrears?.earned ?? 0)) {
-    hold('OVER_HALF', 'The deductions are more than half of the wages (Code on Wages) - reduce an input')
+  if (!ctx.arrears && !ctx.taxForecast && !holds.size && (deducted > 0 || person.hasRecovery)) {
+    const { limit, missing } = deductionLimit([...person.earnings, ...(person.arrearLines ?? [])], lines, ctx.components)
+    if (missing) hold('NO_RATE', 'Set the statutory wage classification for the earnings in Organization → Salary components')
+    else if (deducted > limit) {
+      hold('OVER_HALF', 'The deductions are more than half of statutory wages (Code on Wages) - reduce an input')
+    } else recoveryRoomPaise = Math.max(0, limit - deducted)
   }
 
-  return holds.size ? { heldFor: [...holds], notes, lines: [], taxSheet } : { heldFor: [], notes: [], lines, taxSheet }
+  return { heldFor: [...holds], notes, lines: holds.size ? [] : lines, taxSheet, recoveryRoomPaise }
 }
 
 // --- The tax of the year (stage 4; the regimes, the claims and the house rent: stage 7, the user 2026-12-04) ---
@@ -465,6 +502,7 @@ export function yearTax(person: TaxPerson, settings: Settings, taxYearFrom: Date
       kind = 'THIS'
       monthsLeft += 1
     } else if (earlier?.workedOut) {
+      if (earlier.taxableUnverified) return { hold: 'TAX_TO_TYPE', note: 'An earlier run has no saved taxable-pay classification. Enter verified opening tax figures covering that month or type the reviewed Income tax input.' }
       figures = { taxable: toPaise(earlier.taxable), rentAllowance: toPaise(earlier.rentAllowance ?? 0), rentSalary: toPaise(earlier.rentSalary ?? 0), byRole: Object.fromEntries(Object.entries(earlier.byRole ?? {}).map(([role, amount]) => [role, toPaise(amount)])) }
       kind = 'PAID'
       tds = toPaise(earlier.tds)

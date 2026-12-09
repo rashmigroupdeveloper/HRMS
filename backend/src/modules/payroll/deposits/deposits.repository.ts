@@ -1,5 +1,5 @@
 import { scopeWhere, type DataScope } from '#core/auth/scope'
-import { prisma, createdBy, updatedBy, type ActorId, type DbClient, type DepositGapReason, type Prisma, type StatutoryRole, type StatutoryScheme } from '#core/db/prisma'
+import { prisma, createdBy, updatedBy, type ActorId, type DbClient, type DepositGapReason, Prisma, type StatutoryRole, type StatutoryScheme } from '#core/db/prisma'
 
 // Database access for the statutory deposits (payroll stage 6 slice 3: StatutoryDeposit, StatutoryDepositGap). The
 // approved runs and the deposits are found with whole-company Statutory deposits scope (`wholeCompanyScopeOf` - a run and
@@ -68,30 +68,53 @@ export async function sumStatutory(runIds: number[], db: DbClient = prisma) {
 }
 
 // The people of these runs with what their income tax is on (stage 7, the tax year part 4 - the quarterly and yearly TDS
-// sheets), one row a person of a run: the earnings paid, the taxable part of them - the components marked taxable today
+// sheets), one row a person of a run: the earnings paid, the taxable part of them - the taxable classifications saved when payroll was calculated
 // and the taxable benefit of a cheap loan, exactly as the pay run's own tax rule reads an earlier month
 // (`deductionsService.earlierMonthsOf`) - and the income tax deducted. `fees` as in `sumStatutory`, so the people of
 // each income-tax line add up to what the line must deposit.
 // data access: people of runs the service found with whole-company scope (Statutory deposits; Payroll for the yearly sheet)
-export async function listTaxPeople(runIds: number[], db: DbClient = prisma) {
+export function listTaxPeople(runIds: number[], db: DbClient = prisma) {
+  return taxPeopleOf(runIds, null, db)
+}
+
+export type PaymentPeriod = { from?: Date; before?: Date; months?: Date[] }
+
+// data access: approved runs the caller scoped to the legal company (or the exact company months of one's own payments).
+export async function listPaidSalaryTaxPeople(runIds: number[], period: PaymentPeriod, db: DbClient = prisma) {
+  const rows = await taxPeopleOf(runIds, period, db)
+  return rows.flatMap((row) => row.paidOn ? [{ ...row, paidOn: row.paidOn }] : [])
+}
+
+async function taxPeopleOf(runIds: number[], paymentPeriod: PaymentPeriod | null, db: DbClient) {
   if (!runIds.length) return []
-  const rows = await db.$queryRaw<{ runId: number; employeeId: number; employeeCode: string; fees: boolean; earnings: string; taxable: string; tax: string }[]>`
+  const rows = await db.$queryRaw<{ runId: number; paidOn: Date | null; unverified: boolean; employeeId: number; employeeCode: string; fees: boolean; earnings: string; taxable: string | null; tax: string; taxBase: string }[]>`
     SELECT e.payroll_run_id AS "runId", e.employee_id AS "employeeId", e.employee_code AS "employeeCode",
            COALESCE(seg.employment_type::text = 'CONSULTANT', false) AS "fees",
+           ${paymentPeriod ? Prisma.sql`p.paid_on` : Prisma.sql`NULL::date`} AS "paidOn",
+           BOOL_OR(l.kind IS NULL) AS "unverified",
            COALESCE(SUM(l.amount) FILTER (WHERE l.kind::text = 'EARNING'), 0)::text AS "earnings",
-           (COALESCE(SUM(l.amount) FILTER (WHERE l.kind::text = 'EARNING' AND c.taxable), 0)
-             + COALESCE(SUM(l.base) FILTER (WHERE l.kind::text = 'DEDUCTION' AND l.loan_id IS NOT NULL), 0))::text AS "taxable",
-           COALESCE(SUM(l.amount) FILTER (WHERE l.statutory_role::text = 'INCOME_TAX'), 0)::text AS "tax"
+           CASE WHEN BOOL_OR(l.kind::text = 'EARNING' AND l.amount <> 0 AND l.taxable IS NULL) THEN NULL
+             ELSE (COALESCE(SUM(l.amount) FILTER (WHERE l.kind::text = 'EARNING' AND l.taxable), 0)
+               + COALESCE(SUM(l.base) FILTER (WHERE l.kind::text = 'DEDUCTION' AND l.loan_id IS NOT NULL), 0))::text
+           END AS "taxable",
+           COALESCE(SUM(l.amount) FILTER (WHERE l.statutory_role::text = 'INCOME_TAX'), 0)::text AS "tax",
+           COALESCE(SUM(l.base) FILTER (WHERE l.statutory_role::text = 'INCOME_TAX'), 0)::text AS "taxBase"
     FROM payroll_run_employees e
     JOIN payroll_run_lines l ON l.payroll_run_employee_id = e.id
-    JOIN salary_components c ON c.id = l.salary_component_id
+    ${paymentPeriod ? Prisma.sql`
+      JOIN payroll_payments p ON p.payroll_run_employee_id = e.id AND p.status = 'PAID' AND p.paid_on IS NOT NULL
+      ${paymentPeriod.from ? Prisma.sql`AND p.paid_on >= ${paymentPeriod.from}::date` : Prisma.empty}
+      ${paymentPeriod.before ? Prisma.sql`AND p.paid_on < ${paymentPeriod.before}::date` : Prisma.empty}
+      ${paymentPeriod.months ? Prisma.sql`AND date_trunc('month', p.paid_on)::date = ANY(${paymentPeriod.months}::date[])` : Prisma.empty}
+    ` : Prisma.empty}
     LEFT JOIN LATERAL (
       SELECT s.employment_type FROM payroll_run_salary_segments s WHERE s.payroll_run_employee_id = e.id ORDER BY s.to_date DESC LIMIT 1
     ) seg ON true
     WHERE e.payroll_run_id = ANY(${runIds}::int[])
-    GROUP BY e.id, e.payroll_run_id, e.employee_id, e.employee_code, seg.employment_type
+    ${paymentPeriod ? Prisma.sql`AND seg.employment_type::text IS DISTINCT FROM 'CONSULTANT'` : Prisma.empty}
+    GROUP BY e.id, e.payroll_run_id, e.employee_id, e.employee_code, seg.employment_type${paymentPeriod ? Prisma.sql`, p.paid_on` : Prisma.empty}
     ORDER BY e.employee_code, e.id`
-  return rows.map((r) => ({ ...r, earnings: Number(r.earnings), taxable: Number(r.taxable), tax: Number(r.tax) }))
+  return rows.map((r) => ({ ...r, earnings: Number(r.earnings), taxable: r.taxable === null ? null : Number(r.taxable), tax: Number(r.tax), taxBase: Number(r.taxBase) }))
 }
 
 // The people of these runs with an amount of these (saved) statutory roles: their lines of them, the State those lines saved
@@ -156,6 +179,7 @@ const depositSelect = {
   createdById: true,
   updatedAt: true,
   updatedById: true,
+  company: { select: { id: true, code: true, name: true } },
   _count: { select: { gapsCovered: true } },
 } satisfies Prisma.StatutoryDepositSelect
 
@@ -332,11 +356,13 @@ export async function listOwn(employeeId: number, roles: StatutoryRole[], db: Db
       depositGaps: { select: gapSelect },
       // (a consultant's income tax is TDS on fees - by the employment type of the run's last stretch for them)
       segments: { orderBy: { toDate: 'desc' }, take: 1, select: { employmentType: true } },
+      payments: { where: { status: 'PAID', paidOn: { not: null } }, take: 1, select: { paidOn: true } },
     },
   })
-  return rows.map(({ lines, segments, ...row }) => ({
+  return rows.map(({ lines, segments, payments, ...row }) => ({
     ...row,
     consultant: segments[0]?.employmentType === 'CONSULTANT',
+    paidOn: payments[0]?.paidOn ?? null,
     lines: lines.map((l) => ({ role: l.statutoryRole!, amount: l.amount.toNumber() })),
     stateCode: lines.find((l) => l.stateCode)?.stateCode ?? null,
   }))

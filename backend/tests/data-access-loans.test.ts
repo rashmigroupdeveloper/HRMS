@@ -8,6 +8,7 @@ import { companiesService, salaryComponentsService } from '#modules/organization
 import { payrollService } from '#modules/payroll'
 import * as chainsService from '../src/modules/approvals/chains/chains.service.js'
 import * as calculationService from '../src/modules/payroll/calculation/calculation.service.js'
+import * as inputsService from '../src/modules/payroll/inputs/inputs.service.js'
 import * as checksService from '../src/modules/payroll/checks/checks.service.js'
 import * as inputsService from '../src/modules/payroll/inputs/inputs.service.js'
 import * as peopleService from '../src/modules/payroll/people/people.service.js'
@@ -89,7 +90,7 @@ describe('Payroll stage 7: loans and advances', () => {
     await companiesService.updateCompany({ id: a, isIndiaPayroll: true, pfEstablishmentCode: 'WBCAL0098765', esicEmployerCode: '99887766554433221' }, 0)
     const plant = (await createPlant(a)).id
     const tag = Math.random().toString(36).slice(2, 7).toUpperCase()
-    basic = (await salaryComponentsService.createSalaryComponent({ name: `Basic ${tag}`, kind: 'EARNING', displayOrder: 10, pfWage: true }, SYSTEM_ACTOR)).id
+    basic = (await salaryComponentsService.createSalaryComponent({ name: `Basic ${tag}`, kind: 'EARNING', wageClassification: 'WAGE', displayOrder: 10, pfWage: true }, SYSTEM_ACTOR)).id
     const location = await workLocationIn('ZL')
     const make = async () => {
       const e = await createEmployee({ companyId: a, plantId: plant })
@@ -254,14 +255,18 @@ describe('Payroll stage 7: loans and advances', () => {
     vi.spyOn(attendanceService, 'payrollLockOf').mockResolvedValue({ locked: true, lockedAt: new Date(Date.UTC(2000, 0, 1)) })
     // the borrower left 10 days into August's pay period, still owing 6,000
     const run = settlementRun
+    const person = await prisma.payrollRunEmployee.findFirstOrThrow({ where: { payrollRunId: run, employeeId: borrower } })
+    const noticeRecovery = (await settlementComponents()).get('NOTICE_RECOVERY')!
+    await inputsService.createInput(payroll(a), { runId: run, personId: person.id, salaryComponentId: noticeRecovery, amount: 5000, note: 'Unserved notice' })
     await workOut(run)
     const pay = await linesOf(run, borrower)
     const earned = pay.lines!.find((l) => l.component.id === basic)!.amount
     const taken = pay.lines!.find((l) => l.component.id === recovery)!.amount
     const otherDeductions = pay.deductions! - taken
     // half of the wages less the other deductions - less than the 6,000 owed
-    expect(taken).toBe(Math.floor(earned / 2) - otherDeductions)
+    expect(taken).toBe(earned / 2 - otherDeductions)
     expect(taken).toBeLessThan(6000)
+    expect((await settlementsService.getSettlement(payroll(a), { runId: run })).items.find((line) => line.role === 'NOTICE_RECOVERY')).toMatchObject({ typed: 5000, worked: 0, owed: 5000 })
     await approve(run, 'SETTLEMENT')
     const after = await loansService.get(payroll(a), { id: loan })
     expect(after).toMatchObject({ status: 'ACTIVE', outstanding: 6000 - taken, employee: { employeeCode: borrowerCode } })

@@ -5,10 +5,12 @@ import { decrypt } from '#core/crypto/encryption'
 import { prisma, type DbClient } from '#core/db/prisma'
 import { reportFile, reportSheet } from '#core/excel/report'
 import type { CurrentUser } from '#core/rpc/procedures'
+import { attendanceService } from '#modules/attendance'
 import { employeesService } from '#modules/employees'
 import { companiesService } from '#modules/organization'
 import { today } from '#shared/utils/dates'
 import { fromPaise, toPaise } from '#shared/utils/money'
+import { addDays } from '#shared/utils/time'
 import * as peopleService from '../people/people.service.js'
 import * as statutoryService from '../statutory/statutory.service.js'
 import * as paymentsRepository from './payments.repository.js'
@@ -56,16 +58,43 @@ async function netsFor(personIds: number[], db?: DbClient) {
 export async function listOwed(viewer: CurrentUser, input: OwedInput) {
   assertAccess(viewer.access, 'PAYROLL_PAYMENTS', 'READ')
   const scope = wholeCompanyScopeOf(viewer, 'PAYROLL_PAYMENTS')
-  const [rows, settings, companies] = await Promise.all([
-    paymentsRepository.listUnpaid(scope, { companyId: input.companyId, runId: input.runId }),
+  const filter = { companyId: input.companyId, runId: input.runId }
+  // Read approved payments and unfinished exits from the same snapshot as settlements move between them.
+  const [{ rows, drafts, exits }, settings, companies] = await Promise.all([
+    prisma.$transaction(async (tx) => ({
+      rows: await paymentsRepository.listUnpaid(scope, filter, tx),
+      drafts: await paymentsRepository.listPendingSettlements(scope, filter, tx),
+      exits: await paymentsRepository.listApprovedWageExits(scope, input.companyId, tx),
+    }), { isolationLevel: 'RepeatableRead' }),
     statutoryService.runSettings(),
     companiesOf(viewer),
   ])
   const [nets, accounts, person] = await Promise.all([
     netsFor(rows.map((r) => r.id)),
     employeesService.listSalaryAccounts([...new Set(rows.map((r) => r.employeeId))]),
-    employeesService.lookupPeople(rows.flatMap((r) => [r.employeeId, r.paymentHolds[0]?.createdById])),
+    employeesService.lookupPeople([...rows.flatMap((r) => [r.employeeId, r.paymentHolds[0]?.createdById]), ...drafts.map((r) => r.employeeId), ...exits.map((r) => r.employeeId)]),
   ])
+  const companyEmployee = (companyId: number, employeeId: number) => `${companyId}:${employeeId}`
+  const exitDates = new Map<string, Date[]>()
+  for (const exit of exits) {
+    if (!exit.approvedLwd) continue
+    const key = companyEmployee(exit.company.id, exit.employeeId)
+    const dates = exitDates.get(key) ?? []
+    dates.push(exit.approvedLwd)
+    exitDates.set(key, dates)
+  }
+  const leavingDateOf = (row: (typeof rows)[number]) => {
+    if (row.run.kind === 'SETTLEMENT') return row.run.settlement?.leavingDate ?? null
+    // Sometimes the regular run was already sent with the leaver's last salary in it.
+    const companyId = row.run.company.id
+    const candidates = [
+      ...(exitDates.get(companyEmployee(companyId, row.employeeId)) ?? []),
+      ...row.employee.payrollSettlements.filter((s) => s.run.companyId === companyId).map((s) => s.leavingDate),
+      ...(row.employee.companyId === companyId && row.employee.dateOfLeaving ? [row.employee.dateOfLeaving] : []),
+    ]
+    return candidates.filter((date) => date >= row.run.attendanceFrom && date <= row.run.attendanceTo)
+      .sort((a, b) => a.getTime() - b.getTime())[0] ?? null
+  }
   const now = today()
   const all = rows.flatMap((r) => {
     const amount = nets.get(r.id) ?? 0
@@ -75,7 +104,6 @@ export async function listOwed(viewer: CurrentUser, input: OwedInput) {
     const hold = r.paymentHolds[0]
     const account = accounts.get(r.employeeId)
     const state: OwedState = payment?.status === 'IN_BATCH' ? 'IN_BATCH' : hold ? 'HELD' : payment?.status === 'RETURNED' ? 'RETURNED' : !account ? 'NO_ACCOUNT' : 'TO_PAY'
-    const dueOn = new Date(r.run.attendanceTo.getTime() + settings.paymentDueDays * DAY)
     return [
       {
         personId: r.id,
@@ -89,8 +117,9 @@ export async function listOwed(viewer: CurrentUser, input: OwedInput) {
         returned: payment?.status === 'RETURNED' ? { reason: payment.returnReason, at: payment.returnedAt } : null,
         hold: hold ? { reason: hold.reason, at: hold.createdAt, by: person(hold.createdById) } : null,
         account: account ? { bankName: account.bankName, last4: account.accountNumberLast4 } : null,
-        dueOn,
-        daysOverdue: Math.max(0, Math.round((now.getTime() - dueOn.getTime()) / DAY)),
+        leavingDate: leavingDateOf(r),
+        attendanceTo: r.run.attendanceTo,
+        employeeId: r.employeeId,
         // one's own pay: someone else pays it
         own: r.employeeId === viewer.employeeId,
       },
@@ -103,17 +132,64 @@ export async function listOwed(viewer: CurrentUser, input: OwedInput) {
     }),
   ) as Record<OwedState, { count: number; amount: number }>
   const text = input.search?.toLowerCase()
-  const matching = all.filter((p) => (!input.state || p.state === input.state) && (!text || p.employeeCode.toLowerCase().includes(text) || p.name.toLowerCase().includes(text)))
-  // the runs with something owed, for the filter
-  const runs = [...new Map(all.map((p) => [p.run.id, { id: p.run.id, payMonth: p.run.payMonth, kind: p.run.kind, company: p.company }])).values()]
+  const matchesSearch = (p: { employeeCode: string; name: string }) => !text || p.employeeCode.toLowerCase().includes(text) || p.name.toLowerCase().includes(text)
+  const matching = all.filter((p) => (!input.state || p.state === input.state) && matchesSearch(p))
+  const payablePage = matching.slice((input.page - 1) * input.pageSize, input.page * input.pageSize)
+
+  type PendingStatus = 'NOT_PREPARED' | 'CLEARANCE_PENDING' | 'APPROVAL_PENDING'
+  const exitKey = (companyId: number, employeeId: number, leavingDate: Date) => `${companyId}:${employeeId}:${leavingDate.getTime()}`
+  const cases = new Map(exits.flatMap((exit) => exit.approvedLwd ? [[exitKey(exit.company.id, exit.employeeId, exit.approvedLwd), exit] as const] : []))
+  const pending = drafts.flatMap((draft) => {
+    const leavingDate = draft.employee.companyId === draft.run.company.id ? draft.employee.dateOfLeaving : draft.leavingDate
+    if (!leavingDate) return []
+    const exit = cases.get(exitKey(draft.run.company.id, draft.employeeId, leavingDate))
+    const cleared = exit ? exit.finalisedAt !== null : draft.clearedAt !== null
+    const status: PendingStatus = leavingDate.getTime() !== draft.leavingDate.getTime() ? 'NOT_PREPARED' : cleared ? 'APPROVAL_PENDING' : 'CLEARANCE_PENDING'
+    return [{
+      employeeId: draft.employeeId, employeeCode: draft.employee.employeeCode, name: person(draft.employeeId)?.name ?? '',
+      company: draft.run.company, leavingDate, status,
+    }]
+  })
+  const inDraft = new Set(pending.map((row) => exitKey(row.company.id, row.employeeId, row.leavingDate)))
+  if (!input.runId) {
+    for (const [key, exit] of cases) {
+      if (inDraft.has(key)) continue
+      const leavingDate = exit.approvedLwd!
+      if (exit.employee.payrollSettlements.some((s) => s.run.companyId === exit.company.id && s.leavingDate.getTime() === leavingDate.getTime())) continue
+      pending.push({
+        employeeId: exit.employeeId, employeeCode: exit.employee.employeeCode, name: person(exit.employeeId)?.name ?? '',
+        company: exit.company, leavingDate,
+        status: exit.finalisedAt ? 'NOT_PREPARED' : 'CLEARANCE_PENDING',
+      })
+    }
+  }
+  const pendingMatching = pending.filter(matchesSearch).sort((a, b) => a.leavingDate.getTime() - b.leavingDate.getTime() || a.employeeCode.localeCompare(b.employeeCode))
+  const pendingPage = input.pendingPage ?? 1
+  const pendingItems = pendingMatching.slice((pendingPage - 1) * input.pageSize, pendingPage * input.pageSize)
+  const scheduled = await attendanceService.finalWageDueDates([...payablePage, ...pendingItems].flatMap((row) =>
+    row.leavingDate ? [{ employeeId: row.employeeId, leavingDate: row.leavingDate }] : []))
+  const finalDueOn = (employeeId: number, leavingDate: Date | null) => leavingDate ? scheduled.get(`${employeeId}:${leavingDate.getTime()}`) ?? null : null
+  const deadline = (dueOn: Date | null) => ({ dueOn, daysOverdue: dueOn ? Math.max(0, Math.round((now.getTime() - dueOn.getTime()) / DAY)) : null })
+  const runs = [...new Map([
+    ...all.map((p) => [p.run.id, { ...p.run, company: p.company }] as const),
+    ...drafts.map(({ run }) => [run.id, { id: run.id, kind: run.kind, payMonth: run.payMonth, company: run.company }] as const),
+  ]).values()]
+
   return {
-    items: matching.slice((input.page - 1) * input.pageSize, input.page * input.pageSize),
+    items: payablePage.map(({ attendanceTo, employeeId, ...item }) => ({
+      ...item,
+      ...deadline(item.leavingDate || item.run.kind === 'SETTLEMENT' ? finalDueOn(employeeId, item.leavingDate) : addDays(attendanceTo, settings.paymentDueDays)),
+    })),
     total: matching.length,
     counts,
     owed: { count: all.length, amount: sum(all.map((p) => p.amount)) },
     paymentDueDays: settings.paymentDueDays,
     companies,
     runs,
+    pendingSettlements: {
+      items: pendingItems.map(({ employeeId, ...item }) => ({ ...item, ...deadline(finalDueOn(employeeId, item.leavingDate)) })),
+      total: pendingMatching.length,
+    },
   }
 }
 
@@ -282,11 +358,15 @@ export async function removePayment(viewer: CurrentUser, { paymentId }: { paymen
   if (!payment) throw new ORPCError('NOT_FOUND', { message: 'No payment found' })
   assertMayPay(viewer, payment.batch.company.id, 'Paying salaries')
   if (payment.runEmployee.employeeId === viewer.employeeId) throw ownRefused()
-  if (payment.batch.status !== 'OPEN') throw new ORPCError('CONFLICT', { message: 'Only a batch not sent yet can change - mark the payment returned instead' })
-  if (!(await paymentsRepository.updatePaymentIf(paymentId, ['IN_BATCH'], { status: 'REMOVED', removedAt: new Date(), removedById: viewer.employeeId }, viewer.employeeId, prisma))) {
-    throw new ORPCError('CONFLICT', { message: 'This payment changed a moment ago - reload the batch' })
-  }
-  return { removed: true }
+  return prisma.$transaction(async (tx) => {
+    if (await paymentsRepository.lockBatchStatus(payment.batchId, tx) !== 'OPEN') {
+      throw new ORPCError('CONFLICT', { message: 'Only a batch not sent yet can change - mark the payment returned instead' })
+    }
+    if (!(await paymentsRepository.updatePaymentIf(paymentId, ['IN_BATCH'], { status: 'REMOVED', removedAt: new Date(), removedById: viewer.employeeId }, viewer.employeeId, tx))) {
+      throw new ORPCError('CONFLICT', { message: 'This payment changed a moment ago - reload the batch' })
+    }
+    return { removed: true }
+  })
 }
 
 // Marks a batch sent (uploaded to the bank, cheques or cash handed over) - from then on its payments are paid or returned
@@ -294,12 +374,14 @@ export async function sendBatch(viewer: CurrentUser, { id }: { id: number }) {
   assertAccess(viewer.access, 'PAYROLL_PAYMENTS', 'WRITE')
   const batch = await batchFor(viewer, id)
   assertMayPay(viewer, batch.company.id, 'Paying salaries')
-  if (batch.status !== 'OPEN') throw new ORPCError('CONFLICT', { message: 'This batch is already sent' })
-  if (!(await paymentsRepository.listInBatch(batch.id)).length) throw new ORPCError('BAD_REQUEST', { message: 'The batch has nobody to pay' })
-  if (!(await paymentsRepository.updateBatchIf(batch.id, 'OPEN', { status: 'SENT', sentAt: new Date(), sentById: viewer.employeeId }, viewer.employeeId, prisma))) {
-    throw new ORPCError('CONFLICT', { message: 'This batch changed a moment ago - reload it' })
-  }
-  return { sent: true }
+  return prisma.$transaction(async (tx) => {
+    if (await paymentsRepository.lockBatchStatus(batch.id, tx) !== 'OPEN') throw new ORPCError('CONFLICT', { message: 'This batch is no longer open' })
+    if (!(await paymentsRepository.listInBatch(batch.id, tx)).length) throw new ORPCError('BAD_REQUEST', { message: 'The batch has nobody to pay' })
+    if (!(await paymentsRepository.updateBatchIf(batch.id, 'OPEN', { status: 'SENT', sentAt: new Date(), sentById: viewer.employeeId }, viewer.employeeId, tx))) {
+      throw new ORPCError('CONFLICT', { message: 'This batch changed a moment ago - reload it' })
+    }
+    return { sent: true }
+  })
 }
 
 // Closes a sent batch once nothing in it waits any more (inside the caller's transaction)
@@ -365,8 +447,10 @@ export async function cancelBatch(viewer: CurrentUser, { id }: { id: number }) {
   assertAccess(viewer.access, 'PAYROLL_PAYMENTS', 'WRITE')
   const batch = await batchFor(viewer, id)
   assertMayPay(viewer, batch.company.id, 'Paying salaries')
-  if (batch.status !== 'OPEN') throw new ORPCError('CONFLICT', { message: 'Only a batch not sent yet can be given up - mark its payments returned instead' })
   return prisma.$transaction(async (tx) => {
+    if (await paymentsRepository.lockBatchStatus(batch.id, tx) !== 'OPEN') {
+      throw new ORPCError('CONFLICT', { message: 'Only a batch not sent yet can be given up - mark its payments returned instead' })
+    }
     await paymentsRepository.updatePaymentsIf(batch.id, undefined, { status: 'REMOVED', removedAt: new Date(), removedById: viewer.employeeId }, viewer.employeeId, tx)
     if (!(await paymentsRepository.updateBatchIf(batch.id, 'OPEN', { status: 'CLOSED', closedAt: new Date(), closedById: viewer.employeeId }, viewer.employeeId, tx))) {
       throw new ORPCError('CONFLICT', { message: 'This batch changed a moment ago - reload it' })

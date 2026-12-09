@@ -48,7 +48,7 @@ describe('Recovery plans', () => {
     ;[a, b] = [ca.id, cb.id]
     await companiesService.updateCompany({ id: a, isIndiaPayroll: true, pfEstablishmentCode: 'WBCAL0088888', esicEmployerCode: '88776655443322110' }, 0)
     const plantA = (await createPlant(a)).id
-    basic = (await salaryComponentsService.createSalaryComponent({ name: `Basic ${tag}`, kind: 'EARNING', displayOrder: 10 }, SYSTEM_ACTOR)).id
+    basic = (await salaryComponentsService.createSalaryComponent({ name: `Basic ${tag}`, kind: 'EARNING', displayOrder: 10, wageClassification: 'WAGE' }, SYSTEM_ACTOR)).id
     mess = (await salaryComponentsService.createSalaryComponent({ name: `Mess ${tag}`, kind: 'DEDUCTION', displayOrder: 220, enteredMonthly: true }, SYSTEM_ACTOR)).id
     advance = (await loansService.saveType(admin, { name: `Salary advance ${tag}`, method: 'NO_INTEREST', interestRatePercent: 0, minServiceMonths: 0, maxInstalments: 60, maxOpen: 5, maxInstalmentPercentOfGross: 100, recoveryComponentId: recovery, taxableBenefit: false, isActive: true })).id
     const location = await workLocationIn('ZY')

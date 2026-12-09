@@ -1,4 +1,4 @@
-import { prisma, createdBy, updatedBy, type ActorId, type DbClient, type PayHold, type SalaryComponentKind, type StatutoryRole } from '#core/db/prisma'
+import { prisma, createdBy, updatedBy, type ActorId, type DbClient, type PayHold, type SalaryComponentKind, type StatutoryRole, type TaxRole } from '#core/db/prisma'
 
 // Database access for what a pay run worked out (payroll stage 3: PayrollRunLine). Every function takes the run's id or
 // a person of the run: the service has already found the run with whole-company Payroll scope, so these rows are reached
@@ -13,6 +13,8 @@ export type LineRow = {
   base: number | null
   kind: SalaryComponentKind
   statutoryRole: StatutoryRole | null
+  taxable: boolean
+  taxRole: TaxRole | null
   stateCode: string | null
   // stage 7: an arrear line - the earlier run whose month it pays the difference of, what the month had, what it comes to
   arrearsOfRunId?: number
@@ -20,8 +22,16 @@ export type LineRow = {
   arrearsNow?: number
 }
 
-// a line is nine supplied values - well under the database's limit of 65,535 values in one statement
-const BATCH = 5000
+// Keep each insert batch below the database bind limit even when all optional arrears and loan fields are supplied.
+const BATCH = 2000
+
+// data access: the approval callback's authorized run, checked before finalisation.
+export async function hasUnsnapshottedEarnings(runId: number, db: DbClient) {
+  return !!(await db.payrollRunLine.findFirst({
+    where: { runEmployee: { payrollRunId: runId }, kind: 'EARNING', amount: { not: 0 }, taxable: null },
+    select: { id: true },
+  }))
+}
 
 // What each person's pay is worked out from: the stretches of the salary copy (each line with its component's kind and
 // whether it is cut for unpaid days) and the inputs typed for them

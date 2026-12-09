@@ -60,7 +60,7 @@ export type Shared = {
 }
 export type ArrearLine = LineRow & { arrearsOfRunId: number; arrearsWas: number; arrearsNow: number }
 // the arrears paid with this month, per person of the run (rupees): taxable earnings, earnings, employee's deductions
-export type PersonArrears = { taxable: number; earned: number; deducted: number }
+export type PersonArrears = { taxable: number; deducted: number; rentAllowance: number; rentSalary: number }
 
 const addMonths = (month: Date, n: number) => new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + n, 1))
 
@@ -315,7 +315,7 @@ export async function workOutArrears(run: { id: number; kind: PayrollRunKind; co
     }
     // what the statutory amounts were worked out on, as a difference too (PF / ESI wages of the arrears - for the returns)
     const baseOf = (list: deductionsService.Line[], componentId: number) => list.find((l) => l.salaryComponentId === componentId)?.base ?? null
-    const totals = perPerson.get(personId) ?? { taxable: 0, earned: 0, deducted: 0 }
+    const totals = perPerson.get(personId) ?? { taxable: 0, deducted: 0, rentAllowance: 0, rentSalary: 0 }
     for (const l of difference.lines) {
       const info = shared.componentInfo.get(l.salaryComponentId)
       if (!info || info.statutoryRole === 'INCOME_TAX') continue
@@ -328,14 +328,17 @@ export async function workOutArrears(run: { id: number; kind: PayrollRunKind; co
         base: oldBase === null && nextBase === null ? null : fromPaise(toPaise(nextBase ?? 0) - toPaise(oldBase ?? 0)),
         kind: info.kind,
         statutoryRole: info.statutoryRole,
+        taxable: info.taxable,
+        taxRole: info.taxRole,
         stateCode: stateCode ?? null,
         arrearsOfRunId: month.run.id,
         arrearsWas: l.was,
         arrearsNow: l.now,
       })
       if (info.kind === 'EARNING') {
-        totals.earned = fromPaise(toPaise(totals.earned) + toPaise(l.amount))
         if (info.taxable) totals.taxable = fromPaise(toPaise(totals.taxable) + toPaise(l.amount))
+        if (info.taxRole === 'HOUSE_RENT_ALLOWANCE') totals.rentAllowance = fromPaise(toPaise(totals.rentAllowance) + toPaise(l.amount))
+        if (info.taxRole === 'HOUSE_RENT_SALARY') totals.rentSalary = fromPaise(toPaise(totals.rentSalary) + toPaise(l.amount))
       } else if (info.kind === 'DEDUCTION') totals.deducted = fromPaise(toPaise(totals.deducted) + toPaise(l.amount))
     }
     perPerson.set(personId, totals)

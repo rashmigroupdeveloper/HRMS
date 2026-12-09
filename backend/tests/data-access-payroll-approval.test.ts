@@ -218,7 +218,19 @@ describe('Payroll stage 5: approval and finalising', () => {
     expect(second).not.toBe(first)
     // the old request no longer belongs to the run: its link opens the runs list, and deciding it changes nothing here
     expect((await approvalsService.getRequest(admin, first)).link).toBe('/manage/payroll')
-    await approvalsService.decide(approverViewer(), { id: second, approve: true })
+    // Simulate a request sent before tax snapshots were introduced. Approval must not bless inferred history.
+    await prisma.payrollRunLine.updateMany({
+      where: { runEmployee: { payrollRunId: runA }, kind: 'EARNING' },
+      data: { taxable: null, taxRole: null },
+    })
+    await expect(approvalsService.decide(approverViewer(), { id: second, approve: true })).rejects.toMatchObject({
+      code: 'CONFLICT',
+      message: expect.stringContaining('without saved taxable-pay classifications'),
+    })
+    expect((await run()).status).toBe('IN_APPROVAL')
+    await approvalsService.cancel(payroll(a), { id: second, reason: 'Recalculate to capture tax classifications' })
+    const resubmitted = (await payrollService.sendRun(payroll(a), { runId: runA })).approval!.requestId
+    await approvalsService.decide(approverViewer(), { id: resubmitted, approve: true })
     const finalised = await run()
     expect(finalised).toMatchObject({ status: 'FINALISED', finalisedBy: { employeeCode: approverCode }, canChange: false, canSend: false, daysOutdated: false })
     expect(finalised.finalisedAt).toBeInstanceOf(Date)

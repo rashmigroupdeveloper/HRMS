@@ -14,7 +14,7 @@ export type OwedState = (typeof OWED_STATES)[number]
 
 // Everything owed: the approved runs' people not paid yet - of one company / one run, one state, a search
 export const owedInput = z
-  .object({ companyId: id.optional(), runId: id.optional(), state: z.enum(OWED_STATES).optional(), search: z.string().trim().max(100).optional(), page, pageSize })
+  .object({ companyId: id.optional(), runId: id.optional(), state: z.enum(OWED_STATES).optional(), search: z.string().trim().max(100).optional(), page, pendingPage: page.optional(), pageSize })
   .strict()
 
 export const batchesInput = z.object({ companyId: id.optional(), status: z.enum(PaymentBatchStatus).optional(), page, pageSize }).strict()

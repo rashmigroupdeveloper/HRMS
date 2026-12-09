@@ -13,7 +13,7 @@ import type { CurrentUser } from '#core/rpc/procedures'
 import { employeesService, hodsService } from '#modules/employees'
 import { today } from '#shared/utils/dates'
 import { SYSTEM_SCOPE } from '#core/auth/scope'
-import { dayKey, eachDay } from '#shared/utils/time'
+import { addDays, dayKey, eachDay } from '#shared/utils/time'
 import * as daysService from './days/days.service.js'
 
 // Keep newly added / imported / joining-updated employees synced across open unlocked cycles (employees never imports attendance).
@@ -84,6 +84,41 @@ export async function planDays(employeeId: number, from: Date, to: Date) {
     const plan = plans.get(dayKey(date))!
     return { date, kind: plan.kind, halfDay: plan.halfDay, holidayHalf: plan.holidayHalf, holiday: plan.holiday, employed: date >= person.dateOfJoining && (!person.dateOfLeaving || date <= person.dateOfLeaving) }
   })
+}
+
+// For final wages: callers supply exit subjects already in their payment scope. Count scheduled working days
+// after exit even though these dates are outside the employment period. Return null if the calendar never resolves.
+export async function finalWageDueDates(exits: { employeeId: number; leavingDate: Date }[]) {
+  const groups = new Map<string, typeof exits>()
+  for (const exit of exits) {
+    const month = dayKey(exit.leavingDate).slice(0, 7)
+    const group = groups.get(month) ?? []
+    group.push(exit)
+    groups.set(month, group)
+  }
+  const dueDates = new Map<string, Date>()
+  for (const group of groups.values()) {
+    const dates = group.map((exit) => exit.leavingDate.getTime())
+    const first = new Date(Math.min(...dates))
+    const last = new Date(Math.max(...dates))
+    let pending = group.map((exit) => ({ ...exit, days: 0 }))
+    // Usually the first fortnight is enough. Longer rotating schedules and closures may need more calendar days.
+    const horizon = 364
+    for (let offset = 1; pending.length && offset <= horizon; offset += 14) {
+      const plans = await daysService.loadPlans([...new Set(pending.map((e) => e.employeeId))].map((id) => ({ id })), addDays(first, offset), addDays(last, offset + 13))
+      pending = pending.filter((exit) => {
+        const calendar = plans.get(exit.employeeId)!
+        for (const date of eachDay(addDays(exit.leavingDate, offset), addDays(exit.leavingDate, offset + 13))) {
+          const day = calendar.get(dayKey(date))!
+          if (day.kind !== 'WORK' || ++exit.days !== 2) continue
+          dueDates.set(`${exit.employeeId}:${exit.leavingDate.getTime()}`, date)
+          return false
+        }
+        return true
+      })
+    }
+  }
+  return dueDates
 }
 
 // One employee's day as worked out (for a comp-off claim - 2026-11-22): what it was meant to be (a working day, a weekly

@@ -38,9 +38,12 @@ approvalsService.registerFeature('PAYROLL', {
     // (the cut-over, 2026-12-09: a register comparison's sign-off is a request of this feature too - kind
     // REGISTER_COMPARISON; rejected or withdrawn it simply stays as it was)
     if (!run) await comparisonService.signOffByRequest(requestId, actorId, tx)
-    if (run) await peopleService.assertClassifiedRun(run.id, tx)
-    // stage 7: its loan lines become the loans' ledger (paid out, instalments taken) - with the run, or not at all
-    if (run) await loansService.postRun(run, actorId, tx)
+    if (run) {
+      await peopleService.assertClassifiedRun(run.id, tx)
+      await calculationService.assertTaxClassifiedRun(run.id, tx)
+      // The loan ledger and the run finalise together.
+      await loansService.postRun(run, actorId, tx)
+    }
     await payrollRepository.finalise(requestId, actorId, tx)
   },
   onRejected: async (requestId, actorId, tx) => void (await payrollRepository.backToDraft(requestId, actorId, tx)),

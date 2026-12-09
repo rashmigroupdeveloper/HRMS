@@ -64,6 +64,12 @@ const TAX_ROLE: Record<TaxRoleKey, string> = {
   HOUSE_RENT_ALLOWANCE: 'House rent allowance',
   HOUSE_RENT_SALARY: 'Salary for the house-rent rule',
 }
+type WageClassification = NonNullable<Awaited<ReturnType<typeof client.organization.salaryComponents.list>>[number]['wageClassification']>
+const WAGE_CLASSIFICATION: Record<WageClassification, string> = {
+  WAGE: 'Counts as wages',
+  ADD_BACK: 'Counts towards the add-back',
+  EXCLUDED: 'Outside statutory remuneration',
+}
 // the part a component plays for loans and advances (payroll stage 7 - backend LoanRole, change both together)
 type LoanRoleKey = NonNullable<Awaited<ReturnType<typeof client.organization.salaryComponents.list>>[number]['loanRole']>
 const LOAN_ROLE: Record<LoanRoleKey, string> = {
@@ -818,6 +824,14 @@ export function OrganizationPage() {
                 showWhen: (v) => v.kind === 'EARNING' && v.enteredMonthly !== 'yes',
               },
               // payroll stage 4 (the user, 2026-11-27): what the deductions are worked out on - your CA's answers as ticks
+              {
+                name: 'wageClassification',
+                label: 'Statutory wages for deductions',
+                clearable: true,
+                options: [{ value: '', label: 'Unclassified' }, ...Object.entries(WAGE_CLASSIFICATION).map(([value, label]) => ({ value, label }))],
+                hint: 'Used for the 50% deduction cap. Gratuity and loan payouts are excluded automatically.',
+                showWhen: (v) => v.kind === 'EARNING' && v.settlementRole !== 'GRATUITY' && v.loanRole !== 'DISBURSAL',
+              },
               { name: 'pfWage', label: 'PF wages', required: true, defaultValue: 'no', options: [{ value: 'yes', label: 'Counts for PF wages' }, { value: 'no', label: 'Not a PF wage' }], hint: 'Basic and DA count for PF (your CA confirms the wage rules)', showWhen: (v) => v.kind === 'EARNING' },
               { name: 'esiWage', label: 'ESI wages', required: true, defaultValue: 'yes', options: [{ value: 'yes', label: 'Counts for ESI wages' }, { value: 'no', label: 'Not an ESI wage' }], showWhen: (v) => v.kind === 'EARNING' },
               { name: 'taxable', label: 'Income tax', required: true, defaultValue: 'yes', options: [{ value: 'yes', label: 'Taxable' }, { value: 'no', label: 'Not taxable' }], showWhen: (v) => v.kind === 'EARNING' },
@@ -857,7 +871,7 @@ export function OrganizationPage() {
                 showWhen: (v) => v.kind === 'EARNING',
               },
             ]}
-            toValues={(s) => ({ name: s.name, kind: s.kind, displayOrder: String(s.displayOrder), code: s.code ?? '', enteredMonthly: s.enteredMonthly ? 'yes' : 'no', cutForUnpaidDays: s.cutForUnpaidDays ? 'yes' : 'no', pfWage: s.pfWage ? 'yes' : 'no', esiWage: s.esiWage ? 'yes' : 'no', taxable: s.taxable ? 'yes' : 'no', statutoryRole: s.statutoryRole ?? '', settlementRole: s.settlementRole ?? '', loanRole: s.loanRole ?? '', taxRole: s.taxRole ?? '' })}
+            toValues={(s) => ({ name: s.name, kind: s.kind, displayOrder: String(s.displayOrder), code: s.code ?? '', enteredMonthly: s.enteredMonthly ? 'yes' : 'no', cutForUnpaidDays: s.cutForUnpaidDays ? 'yes' : 'no', pfWage: s.pfWage ? 'yes' : 'no', esiWage: s.esiWage ? 'yes' : 'no', taxable: s.taxable ? 'yes' : 'no', statutoryRole: s.statutoryRole ?? '', settlementRole: s.settlementRole ?? '', loanRole: s.loanRole ?? '', taxRole: s.taxRole ?? '', wageClassification: s.wageClassification ?? '' })}
             create={(v) =>
               client.organization.salaryComponents.create({
                 name: v.name!.trim(),
@@ -872,6 +886,7 @@ export function OrganizationPage() {
                 statutoryRole: v.kind !== 'EARNING' && v.statutoryRole ? (v.statutoryRole as StatutoryRoleKey) : null,
                 settlementRole: v.enteredMonthly === 'yes' && v.settlementRole ? (v.settlementRole as SettlementRoleKey) : null,
                 loanRole: v.loanRole ? (v.loanRole as LoanRoleKey) : null,
+                wageClassification: v.wageClassification ? (v.wageClassification as WageClassification) : null,
                 taxRole: v.kind === 'EARNING' && v.taxRole ? (v.taxRole as TaxRoleKey) : null,
               })
             }
@@ -890,6 +905,7 @@ export function OrganizationPage() {
                 ...(c.statutoryRole !== undefined && { statutoryRole: c.statutoryRole ? (c.statutoryRole as StatutoryRoleKey) : null }),
                 ...(c.settlementRole !== undefined && { settlementRole: c.settlementRole ? (c.settlementRole as SettlementRoleKey) : null }),
                 ...(c.loanRole !== undefined && { loanRole: c.loanRole ? (c.loanRole as LoanRoleKey) : null }),
+                ...(c.wageClassification !== undefined && { wageClassification: c.wageClassification ? (c.wageClassification as WageClassification) : null }),
                 ...(c.taxRole !== undefined && { taxRole: c.taxRole ? (c.taxRole as TaxRoleKey) : null }),
                 isActive,
               })

@@ -429,7 +429,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 325 | `payroll.payslips.download` | Payroll + Salary: View covering whole company | A person's payslip as it was made (PDF) |
 | 326 | `payroll.payslips.mine` | Own record | One's own payslips, every released month |
 | 327 | `payroll.payslips.downloadMine` | Own record | One of one's own payslips (PDF) |
-| 328 | `payroll.payments.owed` | Payroll payments: View covering whole company | Everyone of the approved runs not paid yet - to pay, no account, returned, held, in a batch - with days overdue |
+| 328 | `payroll.payments.owed` | Payroll payments: View covering whole company | Approved unpaid wages and pending final-wage deadlines |
 | 329 | `payroll.payments.batches` | Payroll payments: View covering whole company | The payment batches, newest first |
 | 330 | `payroll.payments.batch` | Payroll payments: View covering whole company | One payment batch with its payments |
 | 331 | `payroll.payments.createBatch` | Payroll payments: Edit covering whole company | Make a batch (bank / cheque / cash) of people of one company's approved runs |
@@ -3162,7 +3162,7 @@ site can be used by several companies.
 - **Access:** any logged-in employee; `includeInactive: true` needs Organization: View.
 - **Scope:** not limited by data access (one list for every company).
 - **Input (optional):** `{ includeInactive?: boolean }`
-- **Returns:** `[{ id, name, code, kind, enteredMonthly, cutForUnpaidDays, pfWage, esiWage, taxable, statutoryRole, settlementRole, loanRole, taxRole, displayOrder, isActive }]` in breakup order
+- **Returns:** `[{ id, name, code, kind, enteredMonthly, cutForUnpaidDays, pfWage, esiWage, taxable, statutoryRole, settlementRole, loanRole, taxRole, wageClassification, displayOrder, isActive }]` in breakup order
   (`displayOrder`, then name). `code`: short upper-case code or null (payroll stage 2); `enteredMonthly`: typed each
   month in payroll, never a breakup line (payroll stage 2); `cutForUnpaidDays`: an earning of the breakup is cut for a
   pay run's unpaid days (true) or paid in full for every day in the company (payroll stage 3); `pfWage` / `esiWage` /
@@ -3171,7 +3171,8 @@ site can be used by several companies.
   LEAVE_ENCASHMENT | NOTICE_PAY | NOTICE_RECOVERY | null - the leaving item typed on a final settlement, one component per
   item (payroll stage 7, 2026-11-29); `taxRole`: HOUSE_RENT_ALLOWANCE | HOUSE_RENT_SALARY | null - an earning's part in
   the house-rent rule of income tax: the allowance whose exempt part is worked out, or the "salary" the rent is measured
-  against (payroll stage 7, the tax year, 2026-12-04). `kind`:
+  against (payroll stage 7, the tax year, 2026-12-04). `wageClassification`: WAGE | ADD_BACK | EXCLUDED | null for
+  the payment-of-wages deduction cap. Null is unclassified. `kind`:
   `EARNING` (adds up to the Monthly Gross), `EMPLOYER_CONTRIBUTION` (PF / ESI / gratuity paid on top - part of the
   CTC, not of the gross) or `DEDUCTION` (taken out of the monthly pay by payroll - never a line of a salary breakup;
   2026-11-24).
@@ -3192,7 +3193,8 @@ site can be used by several companies.
   | 'EDLI' | 'ESIC_EMPLOYER' | 'LWF_EMPLOYER' | null (unique), settlementRole?: 'GRATUITY' | 'LEAVE_ENCASHMENT' | 'NOTICE_PAY' |
   'NOTICE_RECOVERY' | null (unique; payroll stage 7), loanRole?: 'DISBURSAL' | 'RECOVERY' | 'INTEREST' | null (payroll
   stage 7), taxRole?: 'HOUSE_RENT_ALLOWANCE' | 'HOUSE_RENT_SALARY' | null (earnings only, never the loan pay-out; payroll
-  stage 7, the tax year) }`
+  stage 7, the tax year), wageClassification?: 'WAGE' | 'ADD_BACK' | 'EXCLUDED' | null (earnings only, gratuity and
+  loan payouts can only be excluded) }`
 - **Returns:** the new component.
 - **Errors:** `400` invalid input, `enteredMonthly` on an employer contribution, a statutory role that does not fit
   (employee roles are deductions, employer roles employer contributions; income tax is entered monthly, the others never
@@ -3205,7 +3207,7 @@ site can be used by several companies.
 - **Access:** Organization: Edit.
 - **Scope:** shared by every company - needs Organization Edit for **all companies** (`403`).
 - **Input:** `{ id: number, name?, kind?, displayOrder?, isActive?: boolean, code?: string | null, enteredMonthly?:
-  boolean, cutForUnpaidDays?: boolean, pfWage?, esiWage?, taxable?, statutoryRole?, settlementRole?, loanRole?, taxRole? }` (rules as `create`; a change counts
+  boolean, cutForUnpaidDays?: boolean, pfWage?, esiWage?, taxable?, statutoryRole?, settlementRole?, loanRole?, taxRole?, wageClassification? }` (rules as `create`; a change counts
   in a draft pay run the next time its pay is worked out)
 - **Returns:** the component.
 - **What it does:** changes, or retires / re-activates a component. A retired one stays on the offers that use it but
@@ -3471,6 +3473,10 @@ the text it starts on the next page. Layout: `backend/src/core/pdf/letter-pdf.ts
   data (Employee · Medical), a candidate's offered pay (Onboarding), and (2026-11-16) an employee's personal
   columns, addresses, contacts, education, family and nominees (Employee · Personal), IDs, bank and PF / ESIC
   (Employee · IDs, bank & statutory), documents (Employee · Documents & letters).
+- **Payroll values (2026-12-09):** Payroll values in Change history and its Excel export require whole-company View in the owning area. Opening tax
+  balances require Payroll and Salary, monthly inputs and loan records require Payroll, and payment batches, amounts and
+  holds require Payroll payments. Loan approval summaries follow Payroll scope. When the owner company cannot be resolved,
+  the applicable permissions must cover the whole group. Restricted values are masked and private details omitted.
 - **What it does:** the change history (phase 2, 2026-11-16) - recorded by `core/audit` for every change, never
   changed or deleted.
 - **Errors:** `400` invalid input · `403` (see Access). An unknown employee code finds nothing.
@@ -5102,7 +5108,9 @@ and can include two events per employee. No existing API provides that contract.
 unverified line; null statutoryRole with a captured kind is an ordinary non-statutory line. Never infer old
 classifications from current components/locations or backfill finalised runs. Output reads use saved kind/role; the
 State is available for statutory grouping. Affected endpoints below retain their existing whole-company scope and
-Salary View rules. The three fields do not snapshot component labels, taxability/PF-wage flags or registrations.
+Salary View rules. Since 2026-12-09, payroll also saves taxable and HRA classifications on each worked-out line.
+Historical tax reads those saved fields. A null taxable classification on nonzero earnings denotes unknown legacy
+history. Component labels, PF-wage flags and registrations are outside these snapshots.
 
 ### `payroll.setup`
 - **HTTP:** `POST /api/rpc/payroll/setup` · **Code:** `backend/src/modules/payroll/`
@@ -5409,18 +5417,18 @@ Salary View rules. The three fields do not snapshot component labels, taxability
 - **Loans and advances (stage 7, 2026-12-02):** a regular run adds each approved loan set to "with salary" as a line on
   the "Loan paid out" component (kept for this run only - never wages: after the deductions, outside every wage base) and
   each running loan's instalment (principal on the type's recovery component with the month's taxable benefit as `base`,
-  interest on the "Loan interest" component) unless the month is paused or already recovered; the instalments give way to
-  the half-of-wages rule (2026-12-09: the run takes what fits after the other deductions - interest first - the rest stays
-  owed) and the benefit counts in the TDS. A settlement takes the balances up to half of what it pays other
-  than gratuity less the other deductions. A missing loan component or benchmark rate holds the person (NO_RATE). The
-  lines carry `loanId`; the ledger is written when the run is approved.
+  interest on the "Loan interest" component) unless the month is paused or already recovered. Loan instalments use the
+  statutory deduction allowance left after other deductions (interest first). The benefit counts in TDS. A settlement
+  uses the allowance for outstanding loan balances before notice recovery. A missing loan component or benchmark rate
+  holds the person (NO_RATE). The lines carry `loanId`; the ledger is written when the run is approved.
 - **Settlement runs (stage 7, 2026-11-29):** refused (CONFLICT) when the leaver's leaving date changed since the
   settlement was made; the leaver's days are taken as attendance has them now (no lock needed - an unclear day holds the
   pay); a settlement without salary days pays its inputs only (not held); the leaver's placement on the leaving date gives
   the State and employment type then, and that period has no professional tax or LWF for them (no day in it - confirmed
   by the user 2026-11-30, the CA to confirm the law). Inputs on the NOTICE_RECOVERY component are not ordinary deductions: after the rest is
-  worked out, the settlement takes what HR typed up to its earnings and arrears less gratuity and every other deduction
-  (one line on that component) - the rest is owed (`payroll.settlements.get`). Its arrears are the leaver's only.
+  worked out, the settlement takes the amount it can within the statutory deduction allowance left after all other
+  deductions and loan recovery (one line on that component). The rest is owed (`payroll.settlements.get`). Its arrears
+  are the leaver's only.
 - **Does:** "Work out pay" - stage 3 (approved 2026-11-27). In one transaction, while the run is DRAFT and every day of its pay
   period lies in a locked attendance month (a regular run): replaces the run's day rows (`PayrollRunDay`) - one per person and day inside
   their stretches - with each half classed from attendance: PAID (present, on duty, weekly off, holiday, leave of a paid
@@ -5447,10 +5455,13 @@ Salary View rules. The three fields do not snapshot component labels, taxability
   apprentices. A person whose pay cannot be worked out (no days in the period, days without a salary, a salary in
   another currency, days missing in attendance; no work location, a rate or slab not in force, no component for a
   statutory amount, a consultant / income above the surcharge limit without a typed TDS, deductions
-  above half of the wages) is held with the reasons and a note (`PayrollRunEmployee.heldFor / heldNote`), never guessed:
+  above half of statutory wages) is held with the reasons and a note (`PayrollRunEmployee.heldFor / heldNote`), never guessed:
   no lines when the earnings cannot be worked out (the stage 3 reasons), only the earning lines when the deductions
   cannot (the user, 2026-11-27: held people still show what they earned). Records it on the run (`computedAt` / `ById` - in the
   change history); the day and result rows themselves are not recorded (rebuilt each time, `core/audit` SKIP_MODELS).
+- **Statutory deduction cap (2026-12-09):** 50% of classified payment-of-wages earnings with arrears and the statutory
+  add-back, rounded down to a paisa. Employer PF/pension enter the add-back calculation. Gratuity and loan payouts are
+  excluded. Unclassified earnings with deductions due cause a hold.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST; CONFLICT if the run is not a draft, the attendance period
   is not locked, or the pay was worked out by someone else in the meantime.
 
@@ -5459,7 +5470,7 @@ Salary View rules. The three fields do not snapshot component labels, taxability
 The rates, ceilings and slabs every pay run's deductions are worked out with (approved by the user 2026-11-27: rates are
 data - entered from the official notifications, nothing seeded; a figure not in force holds the person, never a zero).
 The deductions themselves are worked out by `payroll.calculation.compute` and read with `payroll.people.list / get`.
-- **Classification snapshots:** writes kind, statutory role and the deduction State on every new result line, including typed inputs and held earnings. No backfill of existing approved lines. CONFLICT if earlier-run tax inputs have unverified classifications; a reviewed historical reconciliation is required.
+- **Classification snapshots:** writes kind, statutory role, deduction State, taxable and HRA classifications on every new result line, including arrears and held earnings. Existing approved lines are not backfilled. Missing earlier line kinds cause CONFLICT. Automatic TDS holds an employee with unverified historical taxable pay unless verified opening figures cover the relevant months or a reviewed Income tax input is supplied.
 
 ### `payroll.statutory.list`
 - **HTTP:** `POST /api/rpc/payroll/statutory/list` · **Code:** `backend/src/modules/payroll/statutory/`
@@ -5707,9 +5718,12 @@ out, no longer typed. The tax sheet is the pay run's own calculator. Code: `payr
   yearTax, deducted, remaining, monthsLeft, monthly }`.
 - **Does:** one's own "Income tax" (Pay & career). The sheets are worked out by the pay run's calculator for both regimes:
   the approved runs of the tax year whose payslips are released (never a draft or unreleased run), the first month without
-  figures as a full month at today's salary, the months after it the same - an estimate, the pay run decides. When it
-  cannot be worked out (settings missing, a consultant) `problem` says so without detail. Once the proof period is over
-  the sheets count only what HR accepted of each line (part 2, 2026-12-07).
+  figures as a full month at today's salary, the months after it the same. The deduction cap applies when the run
+  is calculated. If the estimate is unavailable, `problem` gives a generic message. After the proof deadline the sheets
+  count only the amounts HR accepted (part 2, 2026-12-07).
+- **Historic taxable pay:** earlier actual months use saved taxable and HRA classifications. When a month that
+  the calculation needs has no verified tax classification, the estimate is unavailable unless verified opening
+  figures cover it.
 - **Errors:** UNAUTHORIZED, FORBIDDEN (a former employee), BAD_REQUEST.
 
 ### `payroll.taxDeclarations.chooseRegime`
@@ -5773,7 +5787,11 @@ out, no longer typed. The tax sheet is the pay run's own calculator. Code: `payr
 - **Returns:** as `payroll.taxDeclarations.mine`, plus `{ employee: { employeeCode, name }, sheetHidden, canEdit }` -
   `canEdit`: Payroll Edit over the whole company, not one's own record, and the current tax year, the next one or the
   one just ended (HR may still correct that one - the user, 2026-12-04). The sheets
-  count the approved runs (drafts too when the payroll setting says so, as the next run will); `problem` gives the reason.
+  count the approved runs (drafts too when the payroll setting says so, as the next run will). The deduction cap
+  applies when the run is calculated. `problem` gives the reason.
+- **Historic taxable pay:** earlier actual months use saved taxable and HRA classifications. When a month that
+  the calculation needs has no verified tax classification, the estimate is unavailable unless verified opening
+  figures cover it.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST.
 
 ### `payroll.taxDeclarations.save`
@@ -5873,18 +5891,21 @@ out, no longer typed. The tax sheet is the pay run's own calculator. Code: `payr
 - **HTTP:** `POST /api/rpc/payroll/taxDeclarations/yearSheet` · **Code:** `backend/src/modules/payroll/tax-declarations/`
 - **Access:** Payroll: View, and Salary View over the whole company (checked in the service).
 - **Scope:** the company inside the viewer's whole-company Payroll scope, else NOT_FOUND; without Salary View over the
-  whole company FORBIDDEN. The people are those the company's approved runs of the tax year paid (leavers and
-  consultants too); their pay by OTHER companies of the group in the tax year is read as well, because one year's tax
+  whole company FORBIDDEN. Salary payments reads this company's completed payments in the tax year, including earlier
+  payroll months. The calculation workpapers include people of its approved payroll months (leavers and consultants too).
+  Their pay by OTHER companies of the group in the tax year is read as well, because one year's tax
   counts it (a documented `// data access:` read, as in a pay run) - shown as a total apart, never month by month. The
   Quarters sheet (challans) only when the viewer also has Statutory deposits over the whole company.
 - **Input:** `{ companyId, taxYearFrom: 1 April }`; strict.
-- **Returns:** an Excel file `tax-year-sheet-<company>-<tax year>.xlsx`: sheets People (code, name, PAN in full, paid
+- **Returns:** an Excel file `tax-year-sheet-<company>-<tax year>.xlsx`: sheets Salary payments (actual payment date, payroll month,
+  person, full PAN, earnings, taxable pay and TDS), People (code, name, PAN in full, paid
   as, joined, left, pay months, this company's earnings / taxable pay / tax deducted, other group companies' taxable pay
   and tax, the opening figures, notes), Tax worked out (regime, income so far, standard deduction, claims counted,
   taxable income, tax on the slabs, rebate, cess, tax on the income so far, tax deducted so far, balance, notes), Months
   (each person's pay month: paid as, earnings, taxable pay, tax), Claims (each person's claim head: declared, accepted
   by HR, lines not reviewed, from the pay runs, limit, counted, in their regime) and Quarters (line, months, challans,
-  deducted, deposited, still to deposit).
+  deducted, deposited, still to deposit); its salary totals follow payment dates. People and Months are payroll-month
+  workpapers and can include approved pay awaiting payment.
 - **Does:** stage 7, the tax year part 4 (approved by the user 2026-12-08). People and Months are read from the
   APPROVED runs' own lines (never a draft, whatever the payroll setting says). Tax worked out and Claims are worked out
   again today by the pay run's calculator on those runs alone - with today's settings and what counts of each
@@ -5892,7 +5913,10 @@ out, no longer typed. The tax sheet is the pay run's own calculator. Code: `payr
   each such column says so; a consultant's TDS is typed and never worked out. Our own plain layout for preparing and
   checking the yearly statements and certificates - not an official certificate or file (every sheet's own name ends
   "(not official)"); employees get nothing from it.
-- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND (also no approved run of the company in that tax year); CONFLICT a line
+- **Historic taxable pay:** Salary payments and the payroll-month workpapers use saved tax classifications and the
+  saved taxable loan benefit. Figures depending on unsnapshotted legacy earnings stay blank. The recorded TDS
+  remains visible. Annual estimates require verified history or opening figures covering missing months.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND (also no approved payroll month or salary payment of the company in that tax year); CONFLICT a line
   of the people's year from before the classification snapshots.
 
 ### `payroll.statutory.saveSettings`
@@ -5904,8 +5928,8 @@ out, no longer typed. The tax sheet is the pay run's own calculator. Code: `payr
 - **Returns:** the settings now in force.
 - **Does:** saves the payroll settings (stage 5, approved 2026-11-27 - "nothing should be hardcoded"): whether earlier months'
   TDS counts draft runs too (default: finalised only), the BIG_CHANGE warning's % (default 20), how many months ahead the
-  EPS age limit is warned of (default 2), and (stage 6 slice 2, 2026-11-28) how many days after the pay period's end wages
-  are due - the owed list's days overdue (default 7; to verify with counsel), and (stage 6 slice 3) how many days before a
+  EPS age limit is warned of (default 2), and (stage 6 slice 2, 2026-11-28) how many days after the pay period ends
+  regular wages are due (default 7; to verify with counsel), and (stage 6 slice 3) how many days before a
   statutory deposit's due date its daily reminder starts (default 3), and (stage 7) how many months back "Work out pay" looks
   for arrears by itself (default 6). They count from the next "Work out pay" (the reminder from its next run). Recorded in the
   change history.
@@ -5960,7 +5984,7 @@ changes); rejected, withdrawn or expired = `DRAFT` again.
   chain (catalogue L16) with the summary "Final settlement · <name> (<code>) · <company> · <month>".
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST; CONFLICT not a draft, attendance not locked, people held,
   warnings open, no pay-run chain, sent a moment ago, a settlement not cleared or its leaving date changed.
-- **Classification snapshots:** recalculation captures the three fields; CONFLICT if earlier-run tax inputs or previous-net comparisons are unverified. Final approval also refuses a pre-snapshot run; withdraw and recalculate before sending again.
+- **Classification snapshots:** recalculation captures the line classifications, including taxable and HRA markers. Unverified kinds remain a CONFLICT; unverified earlier taxable earnings can hold automatic withholding. Final approval refuses pending runs missing a taxable snapshot for nonzero earnings. Withdraw and recalculate before sending again.
 - **2026-12-02:** For a settlement with a lifecycle case, rechecks HR finalisation under the subject lock, links the case and copies authoritative clearance/notice into the existing settlement before calculation/approval. This does not mark payment collected or paid; mismatched case/date is refused.
 
 ### `payroll.checks.list`
@@ -6062,20 +6086,24 @@ scope (`wholeCompanyScopeOf`) - outside it NOT_FOUND or an empty list; changes n
 ### `payroll.payments.owed`
 - **HTTP:** `POST /api/rpc/payroll/payments/owed` · **Code:** `backend/src/modules/payroll/payments/`
 - **Access:** Payroll payments: View.
-- **Scope:** the approved runs of the companies the viewer covers in full (`wholeCompanyScopeOf`); another company or a
-  plant-level row: nothing.
-- **Input:** `{ companyId?, runId?, state?: TO_PAY | NO_ACCOUNT | HELD | IN_BATCH | RETURNED, search? (code / name, max
-  100), page (default 1), pageSize (1-200, default 50) }`; strict.
-- **Returns:** `{ items: [{ personId, employeeCode, name, run { id, payMonth, kind }, company { id, code, name }, amount (net pay),
-  state, batchId (in a batch), returned { reason, at } | null, hold { reason, at, by } | null, account { bankName, last4 } |
-  null, dueOn, daysOverdue, own }], total, counts: { <state>: { count, amount } }, owed { count, amount }, paymentDueDays,
-  companies: [{ id, code, name, canPay }], runs: [{ id, payMonth, kind, company }] }` - `kind` REGULAR | SETTLEMENT (stage 7:
-  a leaver's final settlement is a run of its own, labelled in the filter).
-- **Does:** everyone of the approved runs whose pay is worked out, with a net above nil and no paid payment: in a batch,
-  held, returned by the bank (the last payment), with no salary account, or to pay. `dueOn` = the pay period's end + the
-  payroll setting `paymentDueDays`; `own` = the viewer's own pay (someone else pays it).
-- **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST.
-- **Classification snapshots:** owed amounts use saved earning/deduction kinds; CONFLICT when an otherwise included person has unverified lines (never silently omitted as zero).
+- **Scope:** runs and approved exit records of the companies the viewer covers in full (`wholeCompanyScopeOf`). Another
+  company or a plant-level row sees no records. Pending deadlines disclose only the employee, company, exit date,
+  deadline and settlement progress.
+- **Input:** `{ companyId?, runId?, state?: TO_PAY | NO_ACCOUNT | HELD | IN_BATCH | RETURNED, search? (code / name,
+  max 100), page (default 1), pendingPage? (default 1), pageSize (1-200, default 50) }`; strict. The state filter
+  applies to the approved payment list.
+- **Returns:** `{ items: [{ personId, employeeCode, name, run { id, payMonth, kind }, company { id, code, name },
+  amount, state, batchId, returned { reason, at } | null, hold { reason, at, by } | null, account { bankName, last4 } |
+  null, leavingDate | null, dueOn | null, daysOverdue | null, own }], total, counts: { <state>: { count, amount } },
+  owed { count, amount }, paymentDueDays, companies: [{ id, code, name, canPay }], runs: [{ id, payMonth, kind, company }],
+  pendingSettlements: { items: [{ employeeCode, name, company, leavingDate, dueOn | null, daysOverdue | null,
+  status: NOT_PREPARED | CLEARANCE_PENDING | APPROVAL_PENDING }], total } }`. Run type is REGULAR or SETTLEMENT.
+- **Does:** lists approved unpaid positive net pay using saved run classifications. Regular due dates use the pay-period
+  end plus the configured days. Final wages, including last salary in an already-approved regular run, use the
+  second working day after exit on the employee's attendance calendar even after employment ends. A missing exit date or unavailable calendar yields an
+  unknown deadline. Approved exits in India payroll and draft or in-approval settlements appear in the separate
+  deadline list until payroll approval. Those rows carry no amounts and do not enter batch selection or owed totals.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST; CONFLICT for unverified classifications in the approved payment list.
 
 ### `payroll.payments.batches`
 - **HTTP:** `POST /api/rpc/payroll/payments/batches` · **Code:** `backend/src/modules/payroll/payments/`
@@ -6117,7 +6145,8 @@ scope (`wholeCompanyScopeOf`) - outside it NOT_FOUND or an empty list; changes n
 - **Scope:** as `createBatch`, by the payment's batch; never one's own payment.
 - **Input:** `{ paymentId }`; strict.
 - **Returns:** `{ removed: true }`.
-- **Does:** an OPEN batch only: the payment becomes REMOVED (kept), the person is to pay again.
+- **Does:** locks the authorized batch before checking its current status. In an OPEN batch the payment becomes
+  REMOVED (kept), and the person is available to pay again.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; CONFLICT the batch is sent, or it changed meanwhile.
 
 ### `payroll.payments.sendBatch`
@@ -6126,8 +6155,9 @@ scope (`wholeCompanyScopeOf`) - outside it NOT_FOUND or an empty list; changes n
 - **Scope:** as `createBatch`, by the batch.
 - **Input:** `{ id }`; strict.
 - **Returns:** `{ sent: true }`.
-- **Does:** OPEN -> SENT (records who and when); from then on its payments are paid or returned, never taken out.
-- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; BAD_REQUEST nobody in it; CONFLICT already sent.
+- **Does:** locks the authorized batch before checking OPEN status and that a payment is still waiting.
+  Marks it SENT and records who and when. From then on its payments are paid or returned.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; BAD_REQUEST nobody in it; CONFLICT the batch is no longer open.
 
 ### `payroll.payments.markPaid`
 - **HTTP:** `POST /api/rpc/payroll/payments/markPaid` · **Code:** `backend/src/modules/payroll/payments/`
@@ -6157,7 +6187,8 @@ scope (`wholeCompanyScopeOf`) - outside it NOT_FOUND or an empty list; changes n
 - **Scope:** as `createBatch`, by the batch.
 - **Input:** `{ id }`; strict.
 - **Returns:** `{ cancelled: true }`.
-- **Does:** an OPEN batch: every payment in it becomes REMOVED and the batch CLOSED.
+- **Does:** uses the same batch lock as sending and removal. In an OPEN batch every payment in it becomes REMOVED
+  and the batch CLOSED in one transaction.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; CONFLICT already sent.
 
 ### `payroll.payments.paymentList`
@@ -6212,7 +6243,10 @@ whole company as well (the user's choice); nobody marks their own PF or ESIC.
 the employees' salary TDS and the consultants' TDS on fees (another challan, another quarterly statement), split by the
 employment type the run copied for each person. A TDS challan is recorded only once paid - bank code, serial number
 (`reference`), deposit day - and the same three never twice; nobody is "left out" of it; employees see their own month
-once the payslips are released. The same APIs, scope and reminders as the other schemes.
+once the payslips are released. Since 2026-12-09 the salary line uses completed `PayrollPayment.paidOn` dates of
+approved runs. The salary reporting month determines the due date, new challan allocation, reminders and quarter.
+Returned and incomplete payments are excluded. Consultant fees use payroll months pending book-credit information.
+Existing salary challans keep their recorded month, including any with no matching payments.
 
 Where a scheme's month stands (`state`): `DEPOSITED` (deposited = due), `PEOPLE_LEFT_OUT` (deposited = due less the people
 left out, not taken in yet), `FILED_NOT_PAID` (a return / challan filed and not paid, less than due deposited),
@@ -6233,14 +6267,17 @@ left out, not taken in yet), `FILED_NOT_PAID` (a return / challan filed and not 
   id, code, name, canRecord }] }` - company totals only. OPEN: the most overdue first, then by due date; ALL: newest month first.
   Stage 7 (2026-11-29): a month's line adds up all its approved runs - the regular run and any final settlements;
   `payslipsReleased` once every one of them has its payslips released. `scheme`: also `INCOME_TAX` (salary TDS) and
-  `INCOME_TAX_FEES` (the consultants' TDS) since 2026-12-07.
+  `INCOME_TAX_FEES` (the consultants' TDS) since 2026-12-07. For salary only, `payMonth` is the month of payment.
+  Salary challans with no matching completed payment stay visible for reconciliation.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST.
 
 ### `payroll.deposits.month`
 - **HTTP:** `POST /api/rpc/payroll/deposits/month` · **Code:** `backend/src/modules/payroll/deposits/`
 - **Access:** Statutory deposits: View.
-- **Scope:** the company covered in full and an approved run of it for the month (else NOT_FOUND).
-- **Input:** `{ companyId, payMonth: the first day of the month }`; strict.
+- **Scope:** the company covered in full and its approved run, completed salary payment with TDS, or recorded salary
+  challan in the requested reporting month (else NOT_FOUND).
+- **Input:** `{ companyId, payMonth: the first day of the month }`; strict. For salary TDS this is the payment month,
+  and `runs` still lists the approved payroll runs of the requested payroll month.
 - **Returns:** `{ company, payMonth, runs: [{ id, payslipsReleased }], lines: [{ ...as a list item, roles: { <statutory role>:
   { amount, base, people } }, noNumber (PF / ESIC: people with no UAN / ESIC number not marked left out), deposits: [{ id,
   scheme, stateCode, payMonth, reference, bankCode (an income-tax challan's bank code, else null), filedOn, contributions,
@@ -6252,7 +6289,8 @@ left out, not taken in yet), `FILED_NOT_PAID` (a return / challan filed and not 
 ### `payroll.deposits.people`
 - **HTTP:** `POST /api/rpc/payroll/deposits/people` · **Code:** `backend/src/modules/payroll/deposits/`
 - **Access:** Statutory deposits: View.
-- **Scope:** as `payroll.deposits.month`; each person's amounts only with Salary View over the whole company as well.
+- **Scope:** whole-company Statutory deposits scope and an approved run of the requested payroll month. Each person's
+  amounts also need whole-company Salary View.
 - **Input:** `{ companyId, payMonth, scheme: 'PF' | 'ESIC', show: 'ALL' (default) | 'LEFT_OUT' | 'NO_NUMBER', search? (code,
   name or number, max 100), page, pageSize }`; strict.
 - **Returns:** `{ items: [{ personId, employeeCode, name, number (UAN / ESIC number) | null, own, gap { id, reason, note, at,
@@ -6264,7 +6302,8 @@ left out, not taken in yet), `FILED_NOT_PAID` (a return / challan filed and not 
 ### `payroll.deposits.figures`
 - **HTTP:** `POST /api/rpc/payroll/deposits/figures` · **Code:** `backend/src/modules/payroll/deposits/`
 - **Access:** Statutory deposits: View, and Salary View over the whole company (checked in the service).
-- **Scope:** as `payroll.deposits.month`; without Salary View over the whole company FORBIDDEN.
+- **Scope:** whole-company Statutory deposits scope and an approved run of the requested payroll month. Without Salary
+  View over the whole company FORBIDDEN.
 - **Input:** `{ companyId, payMonth }`; strict.
 - **Returns:** an Excel file `statutory-figures-<company>-<yyyy-mm>.xlsx`: sheets PF (code, name, UAN, PF / EPS / EDLI wages,
   employee share, EPS, employer EPF, EDLI, unpaid days, left out), ESIC (code, name, ESIC number, paid days, ESI wages,
@@ -6276,28 +6315,27 @@ left out, not taken in yet), `FILED_NOT_PAID` (a return / challan filed and not 
 ### `payroll.deposits.taxQuarter`
 - **HTTP:** `POST /api/rpc/payroll/deposits/taxQuarter` · **Code:** `backend/src/modules/payroll/deposits/`
 - **Access:** Statutory deposits: View, and Salary View over the whole company (checked in the service).
-- **Scope:** the company inside the viewer's whole-company Statutory deposits scope (`wholeCompanyScopeOf`), else NOT_FOUND;
-  without Salary View over the whole company FORBIDDEN. The people are those of the company's approved runs of the quarter -
-  each person's full PAN is read only after both checks (the user, 2026-12-08: the full PAN, as on a payslip).
-- **Input:** `{ companyId, taxYearFrom: 1 April, quarter: 1-4 (pay months April-June, July-September, October-December,
-  January-March), scheme: 'INCOME_TAX' (salary) | 'INCOME_TAX_FEES' (the consultants' fees) }`; strict.
-- **Returns:** an Excel file `tds-quarter-<company>-<tax year>-Q<n>-<salary|fees>.xlsx`: sheets People (pay month, code,
-  name, PAN in full, earnings / fees paid, taxable pay, tax deducted, the month's challans), Challans (pay month, bank
-  code, serial no., deposited on, tax deposited, other charges, note), Months (people with tax, tax deducted, deposited,
-  still to deposit, other charges, due on, standing), Deductor (company code, name, PAN, TAN).
-- **Does:** stage 7, the tax year part 4 (approved by the user 2026-12-08). Read from the APPROVED runs' own lines; who
-  is on which line follows the employment type each run copied (as the deposits do), so each month's people add up to
-  the paisa to what its line must deposit. Taxable pay: the earnings on the components marked taxable today, with the
-  taxable benefit of a cheap loan - as the pay run counts an earlier month. Quarters go by the pay month. Our own plain
-  layout for preparing and checking the quarterly TDS statement - not the official file (its layout waits for the CA's
-  sample): every sheet's own name ends "(not official)".
-- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND (also no approved run of the company in that quarter); CONFLICT an
-  approved run of the quarter from before the classification snapshots.
+- **Scope:** whole-company Statutory deposits scope for the requested legal company (else NOT_FOUND) and whole-company
+  Salary View (else FORBIDDEN). Salary rows come from that company's approved runs with completed payments in the
+  quarter, including runs of earlier payroll months. Consultant rows come from its approved payroll months. PAN is
+  read only for rows in the selected company and report after both checks.
+- **Input:** `{ companyId, taxYearFrom: 1 April, quarter: 1-4 (April–June, July–September, October–December, January–March),
+  scheme: 'INCOME_TAX' | 'INCOME_TAX_FEES' }`; strict.
+- **Returns:** Excel `tds-quarter-<company>-<tax year>-Q<n>-<salary|fees>.xlsx` with People (original payroll month,
+  salary payment date for salary, code, name, full PAN, earnings, taxable pay, tax deducted, the month's challans),
+  Challans, Months and Deductor. Salary totals and challans use payment months.
+- **Does:** uses `paidOn` for completed salary payments, excludes unpaid and returned rows, and retains challans in
+  their recorded month for reconciliation. Consultants' figures use payroll months. Taxable pay uses saved classifications
+  and the saved taxable loan benefit. Unverified legacy taxable amounts are blank; recorded withholding still displays. The workbook is for preparation and checking, with every data sheet marked
+  "(not official)".
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND (also an empty salary quarter with no completed payment or challan,
+  or no approved payroll month for fees); CONFLICT if the selected data predates saved classifications.
 
 ### `payroll.deposits.record`
 - **HTTP:** `POST /api/rpc/payroll/deposits/record` · **Code:** `backend/src/modules/payroll/deposits/`
 - **Access:** Statutory deposits: Edit.
-- **Scope:** Edit over the company in full (not seen: NOT_FOUND; View only: FORBIDDEN); an approved run of the month.
+- **Scope:** Edit over the company in full (not seen: NOT_FOUND; View only: FORBIDDEN), with a qualifying completed
+  salary payment in the requested payment month for salary TDS, or an approved run of the payroll month for other schemes.
 - **Input:** `{ companyId, payMonth, scheme, stateCode: 2 letters (professional tax, LWF) | null (PF, ESIC), reference: 1-100,
   filedOn: a day (not in the future), contributions: >= 0 (2 decimals), otherCharges: >= 0 (default 0) - together above 0,
   paid?: { paidOn (not in the future, not before filedOn), paymentReference: 1-100 }, challan?: { bankCode: 3-12 letters
@@ -6305,7 +6343,8 @@ left out, not taken in yet), `FILED_NOT_PAID` (a return / challan filed and not 
   (max 500), takeIn?: 1-1000 ids of people left out (PF / ESIC only) }`; strict.
 - **Returns:** `{ id }`.
 - **Does:** records a return / challan filed (paid at once when `paid` is given - who and when recorded). The month's run must
-  have an amount of the scheme (in that State). `takeIn`: a supplementary return takes in these people left out of the same
+  have an amount of the scheme (in that State). For salary TDS, `payMonth` is the month of the completed salary payment
+  with TDS. `takeIn`: a supplementary return takes in these people left out of the same
   company's month and scheme in the same step (so the month never shows more deposited than due in between) - each still
   left out, never the viewer. Recorded in the change history. An income-tax challan (2026-12-07) is recorded only once
   paid: `reference` is its serial number, `challan` its bank code and deposit day (the day it was "filed" too) - the same
@@ -6385,7 +6424,9 @@ left out, not taken in yet), `FILED_NOT_PAID` (a return / challan filed and not 
   their company's month reaches them, never anyone else's amount.
 - **Input:** none.
 - **Returns:** `[{ payMonth, company { code, name }, employeeCode, schemes: [{ scheme, stateCode, amount (their own
-  deduction), deposited, depositedOn, leftOut (reason) | null, dueOn }] }]`, newest month first.
+  deduction), deposited, depositedOn, leftOut (reason) | null, dueOn, periodMonth }] }]`, newest payroll month first.
+  For salary, `periodMonth` comes from the employee's own completed payment date. It and `dueOn` are null while waiting
+  for a completed payment.
 - **Does:** "deposited" only when the month's deposit of the scheme is complete and they are not left out (or a later deposit
   took them in and is paid) - otherwise pending (Pay & career › Statutory deposits). Stage 7 (2026-11-29): the month's
   standing is worked out over every approved run of it (the regular run and any final settlements - a documented
@@ -6456,8 +6497,8 @@ later): a leaver's settlement is a pay run of its own (`PayrollRun.kind` SETTLEM
 statutory deductions, from the leaver's days before the month is locked; that month's regular run leaves the leaver out.
 When that month's regular run was already sent or approved with them, it is in the next pay month without salary days.
 The leaving items are typed by HR as the run's inputs on the components with a `settlementRole` (gratuity, leave
-encashment, notice pay, notice recovery - HR's rules come later); the notice recovery is set against the settlement, never
-against gratuity, the rest shown as owed. Sent only once clearance is recorded; approved along the pay-run chain; then paid
+encashment, notice pay, notice recovery - HR's rules come later). Notice recovery uses the remaining statutory deduction
+allowance. Gratuity stays protected, and the unpaid recovery is shown as owed. Sent only once clearance is recorded; approved along the pay-run chain; then paid
 (Salary payments), put on a payslip and deposited like any approved run. The run itself is worked out, refreshed, sent and
 read with the run APIs above.
 
@@ -6500,7 +6541,7 @@ read with the run APIs above.
   name, days }], salaryDays, personId, clearance { at, by, note } | null, items [{ role, component { id, name, isActive } |
   null, inputs [{ id, amount | null, note }], typed | null, worked | null, owed | null }], seesAmounts, canChange, updatedAt }`
   - `worked`: what the worked-out settlement pays or takes for the item (null until worked out); `owed`: the notice
-  recovery it could not take.
+  recovery above the statutory deduction allowance left after all other deductions.
 - **Does:** the run's Settlement tab: the facts HR types the leaving items from (service, the appointment's notice, the
   month's PF wages in the salary on the leaving date, each paid leave type's balance at the end of the leaving date).
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST.
@@ -7339,9 +7380,9 @@ may ask for an employee); the approval service decides (kind LOAN, feature LOANS
 write-off: reporting manager, then HOD - changeable on Approval rules). Approved, it is paid out with salary (a
 pay-run line on the "Loan paid out" component - never wages) or outside payroll (HR records the day and bank reference).
 Then "Work out pay" takes each month's instalment (principal on the type's recovery component, interest on the "Loan
-interest" component; both give way to the half-of-wages rule - the run takes what fits, the rest stays owed (2026-12-09); a
-cheap loan's taxable benefit counts in the TDS) unless the
-month is paused; a final settlement takes the balance within half of what it pays other than gratuity, the rest stays owed.
+interest" component) unless the month is paused. Loan recoveries fit within the statutory deduction allowance after
+other deductions. Any unpaid principal stays owed, and a cheap loan's taxable benefit counts in TDS. A final settlement
+uses the remaining allowance for loan balances before notice recovery.
 The ledger (`LoanRecovery`) is written when the run is approved (`payroll.send`'s last approval), never before; the balance
 is always the amount less the ledger. Managing a loan needs Payroll Edit over the employee's whole company; nobody manages
 their own; a loan request is seen and withdrawn with Payroll over the borrower's whole company (never a plant-level row).

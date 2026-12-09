@@ -18,14 +18,55 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Textarea } from '@/components/ui/textarea'
 import { client, orpc } from '@/lib/orpc'
 import { cn, formatDate, formatMoney } from '@/lib/utils'
-import { METHOD, MONTH_LABEL, OWED_COLUMNS, OWED_STATE, OWED_STATES, OWED_TOTAL_LABEL, OWED_WIDTHS, type Method, type OwedStateKey } from './payments-labels'
+import { FINAL_WAGE_ROW, METHOD, MONTH_LABEL, OWED_COLUMNS, OWED_STATE, OWED_STATES, OWED_TOTAL_LABEL, OWED_WIDTHS, type Method, type OwedStateKey } from './payments-labels'
 
 type Owed = Awaited<ReturnType<typeof client.payroll.payments.owed>>
 type Item = Owed['items'][number]
-export type OwedFilters = { companyId?: number; runId?: number; state?: OwedStateKey; search: string; page: number }
+export type OwedFilters = { companyId?: number; runId?: number; state?: OwedStateKey; search: string; page: number; pendingPage: number }
 
 const PAGE_SIZE = 50
 const inr = (amount: number) => formatMoney(amount, 'INR')
+
+const PREPARATION_STATUS = {
+  NOT_PREPARED: 'Settlement to prepare',
+  CLEARANCE_PENDING: 'Clearance pending',
+  APPROVAL_PENDING: 'Payroll approval pending',
+} as const
+
+function WageDeadline({ dueOn, daysOverdue }: { dueOn: Date | null; daysOverdue: number | null }) {
+  if (!dueOn) return <span className="text-warning-ink">Deadline unavailable</span>
+  return (
+    <>
+      <span className="block">Due {formatDate(dueOn)}</span>
+      {!!daysOverdue && <span className="block text-negative-ink">{daysOverdue} {daysOverdue === 1 ? 'day overdue' : 'days overdue'}</span>}
+    </>
+  )
+}
+
+function PendingFinalWages({ pending, page, onPage }: { pending: Owed['pendingSettlements']; page: number; onPage: (page: number) => void }) {
+  if (!pending.total) return null
+  return (
+    <section aria-label="Pending final wages" className="space-y-2 surface-card p-3 shadow-card sm:p-4">
+      <h2 className="text-sm font-medium">Pending final wages <span className="ml-1 text-xs text-muted-foreground">{pending.total}</span></h2>
+      <ul className="divide-y divide-border">
+        {pending.items.map((item) => (
+          <li key={`${item.company.id}:${item.employeeCode}:${item.leavingDate.getTime()}`} className={FINAL_WAGE_ROW}>
+            <div className="break-words">
+              <p className="font-medium">{item.name || item.employeeCode}</p>
+              <p className="text-xs text-muted-foreground">{item.employeeCode} · {item.company.code}</p>
+            </div>
+            <p className="col-start-1 row-start-2 text-xs text-muted-foreground sm:col-start-2 sm:row-start-1 sm:self-center">Exit {formatDate(item.leavingDate)}</p>
+            <p className="col-start-1 row-start-3 text-xs sm:col-start-3 sm:row-start-1 sm:self-center">{PREPARATION_STATUS[item.status]}</p>
+            <div className="col-start-2 row-start-1 row-span-3 text-right text-xs tabular-nums sm:col-start-4 sm:row-span-1 sm:self-center">
+              <WageDeadline dueOn={item.dueOn} daysOverdue={item.daysOverdue} />
+            </div>
+          </li>
+        ))}
+      </ul>
+      <Pager page={page} pages={Math.ceil(pending.total / PAGE_SIZE)} onPage={onPage} />
+    </section>
+  )
+}
 
 // "To pay & owed" of Salary payments (payroll stage 6 slice 2): everyone of the approved runs not paid yet - to pay, no salary
 // account, returned by the bank, held, or in a batch - with the days overdue. The tiles filter by state. Pick people of one
@@ -72,6 +113,7 @@ export function OwedList({ filters, setFilter }: { filters: OwedFilters; setFilt
         <OwedListSkeleton label="Loading what is owed" />
       ) : data && (
         <>
+          <PendingFinalWages pending={data.pendingSettlements} page={filters.pendingPage} onPage={(page) => setFilter('pendingPage', String(page))} />
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
             {OWED_STATES.map((s) => (
               <button
@@ -100,7 +142,7 @@ export function OwedList({ filters, setFilter }: { filters: OwedFilters; setFilt
               </div>
             )}
             {shown.length === 0 ? (
-              <EmptyState className="py-6" title={data.owed.count ? 'Nobody matches' : 'Nothing owed'} hint={data.owed.count ? 'Change the filters above.' : 'Everyone of the approved pay runs you see is paid.'} />
+              <EmptyState className="py-6" title={data.owed.count ? 'Nobody matches' : 'Nothing owed'} hint={data.owed.count ? 'Change the filters above.' : 'No approved pay is waiting for payment.'} />
             ) : (
               <div className="overflow-x-auto">
                 <Table aria-label="Owed" className="min-w-[860px] table-fixed text-[13px]">
@@ -117,7 +159,7 @@ export function OwedList({ filters, setFilter }: { filters: OwedFilters; setFilt
                     {shown.map((item) => (
                       <TableRow key={item.personId}>
                         <TableCell className="px-2 py-1.5">{pickable(item) && <Checkbox aria-label={`Pick ${item.name || item.employeeCode}`} checked={picked.has(item.personId)} onCheckedChange={(on) => toggle(item, on === true)} />}</TableCell>
-                        <TableCell className="px-2 py-1.5"><p className="truncate font-medium">{item.name || item.employeeCode}</p><p className="text-xs text-muted-foreground">{item.employeeCode}</p></TableCell>
+                        <TableCell className="px-2 py-1.5"><p className="truncate font-medium">{item.name || item.employeeCode}</p><p className="text-xs text-muted-foreground">{item.employeeCode}</p>{(item.leavingDate || item.run.kind === 'SETTLEMENT') && <div className="mt-1 text-xs sm:hidden"><WageDeadline dueOn={item.dueOn} daysOverdue={item.daysOverdue} /></div>}</TableCell>
                         <TableCell className="px-2 py-1.5"><p>{MONTH_LABEL(item.run.payMonth)}</p><p className="text-xs text-muted-foreground">{item.company.code}</p></TableCell>
                         <TableCell className="px-2 py-1.5 tabular-nums">{inr(item.amount)}</TableCell>
                         <TableCell className="px-2 py-1.5">
@@ -127,7 +169,7 @@ export function OwedList({ filters, setFilter }: { filters: OwedFilters; setFilt
                           </p>
                         </TableCell>
                         <TableCell className="px-2 py-1.5 text-xs">{item.account ? <>{item.account.bankName} ·· {item.account.last4}</> : <span className="text-warning-ink">None</span>}</TableCell>
-                        <TableCell className="px-2 py-1.5 text-xs tabular-nums" title={`Due ${formatDate(item.dueOn)}`}>{item.daysOverdue > 0 ? <span className="text-negative-ink">{item.daysOverdue} {item.daysOverdue === 1 ? 'day' : 'days'}</span> : <span className="text-muted-foreground">Due {formatDate(item.dueOn)}</span>}</TableCell>
+                        <TableCell className="px-2 py-1.5 text-xs tabular-nums"><WageDeadline dueOn={item.dueOn} daysOverdue={item.daysOverdue} /></TableCell>
                         <TableCell className="px-2 py-1.5">
                           {canPayOf(item.company.id) && !item.own && item.state !== 'IN_BATCH' && (
                             <Button variant="ghost" size="sm" className="h-7 gap-1 px-2" onClick={() => setHolding(item)}>
@@ -143,7 +185,7 @@ export function OwedList({ filters, setFilter }: { filters: OwedFilters; setFilt
             )}
             <Pager page={filters.page} pages={Math.ceil(data.total / PAGE_SIZE)} onPage={(page) => setFilter('page', String(page))} />
           </div>
-          <p className="text-xs text-muted-foreground">Overdue counts from {data.paymentDueDays} days after each pay period ends (Payroll › Statutory settings › Run settings).</p>
+          <p className="text-xs text-muted-foreground">Regular pay is due {data.paymentDueDays} days after the pay period ends. Final wages are due on the second working day after exit.</p>
         </>
       )}
       {making && pickedList.length > 0 && <NewBatchDialog companyId={pickedList[0]!.company.id} people={pickedList} close={(done) => { setMaking(false); if (done) setPicked(new Map()) }} />}
