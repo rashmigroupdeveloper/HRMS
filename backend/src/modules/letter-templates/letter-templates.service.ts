@@ -66,6 +66,13 @@ const SALARY_PLACEHOLDERS: Placeholder[] = [
 ]
 const SIGNATURE_BLOCK = { name: 'signature', label: "Stamp + signature of the company's signatory" }
 const CTC_BLOCK = { name: 'ctc_table', label: 'Salary breakup table (Annexure-I)' }
+// B3, the annual CTC statement (approved by the user 2026-12-10): what the tax year's pay runs paid
+const PAID_BLOCK = { name: 'paid_table', label: "Paid in the tax year (the company's approved pay runs)" }
+const CTC_STATEMENT_PLACEHOLDERS: Placeholder[] = [
+  { name: 'tax_year', label: 'The tax year of the paid figures, e.g. "2025-26"' },
+  { name: 'paid_months', label: 'How many months of the tax year were paid' },
+  { name: 'paid_total', label: 'Paid in the tax year: earnings and employer contributions' },
+]
 
 // A payslip (payroll stage 6, approved by the user 2026-11-27): HR writes the title, any text and the footer note and
 // places these fields and blocks; the blocks are drawn from the pay run (payslipBlocks, below)
@@ -159,6 +166,8 @@ export const PLACEHOLDERS: Record<LetterKind, Placeholder[]> = {
   // the salary in effect on the letter date (old HRMS, 2026-11-16)
   SALARY_CERTIFICATE: [...EMPLOYEE_PLACEHOLDERS, ...SALARY_PLACEHOLDERS],
   PAYSLIP: PAYSLIP_PLACEHOLDERS,
+  // the salary in force on the letter date, and what the tax year's approved pay runs paid (B3)
+  CTC_STATEMENT: [...EMPLOYEE_PLACEHOLDERS, ...SALARY_PLACEHOLDERS, ...CTC_STATEMENT_PLACEHOLDERS],
 }
 
 // The blocks a letter can show (whole-width parts filled in when the letter is written)
@@ -172,6 +181,7 @@ export const BLOCKS: Record<LetterKind, { name: string; label: string }[]> = {
   SALARY_CERTIFICATE: [CTC_BLOCK, SIGNATURE_BLOCK],
   // "system generated - no signature" (the company's payslip)
   PAYSLIP: PAYSLIP_BLOCKS,
+  CTC_STATEMENT: [CTC_BLOCK, PAID_BLOCK, SIGNATURE_BLOCK],
 }
 
 // A numbered letter (a payslip has no number)
@@ -186,6 +196,7 @@ const NUMBER_CODE: Record<NumberedLetterKind, string> = {
   EXPERIENCE_LETTER: 'EXP',
   RELIEVING_LETTER: 'REL',
   SALARY_CERTIFICATE: 'SAL',
+  CTC_STATEMENT: 'CTC',
 }
 
 // The next number of a letter of this kind for the company: <e-code prefix>/<kind code>/<year>/<running number of the
@@ -303,6 +314,42 @@ export function ctcTable({ name, designation, currency, lines, annualCtc, perfor
         { text: 'Total CTC', bold: true, align: 'center', colSpan: 2, shaded: true },
         { text: money(totalCtc, currency), bold: true, align: 'center', shaded: true },
       ],
+    ],
+  }
+}
+
+export type PaidTableInput = {
+  // e.g. "2025-26"
+  taxYear: string
+  currency: string
+  // how many pay months of the tax year were paid
+  months: number
+  // each component's total over the year, to the paisa
+  lines: { name: string; kind: 'EARNING' | 'EMPLOYER_CONTRIBUTION'; amount: number }[]
+}
+
+// B3, the annual CTC statement: what the tax year's approved pay runs paid - the earnings, then the employer's
+// contributions, then the two together (the cost to the company)
+export function paidTable({ taxYear, currency, months, lines }: PaidTableInput): PdfTable {
+  const sum = (kind?: PaidTableInput['lines'][number]['kind']) => sumMoney(lines.filter((l) => !kind || l.kind === kind).map((l) => l.amount))
+  const row = (label: string, amount: number, options: { bold?: boolean; shaded?: boolean } = {}): PdfCell[] => [
+    { text: label, ...options },
+    { text: money(amount, currency), align: 'center', ...options },
+  ]
+  const employer = lines.filter((l) => l.kind === 'EMPLOYER_CONTRIBUTION')
+  return {
+    kind: 'table',
+    widths: ['*', 140],
+    rows: [
+      [
+        { text: `Paid in the tax year ${taxYear} (${months} ${months === 1 ? 'month' : 'months'})`, bold: true, shaded: true },
+        { text: `Amount (In ${currency})`, bold: true, align: 'center', shaded: true },
+      ],
+      ...lines.filter((l) => l.kind === 'EARNING').map((l) => row(l.name, l.amount)),
+      row('Earnings paid', sum('EARNING'), { shaded: true }),
+      ...employer.map((l) => row(l.name, l.amount)),
+      ...(employer.length ? [row("Employer's contributions", sum('EMPLOYER_CONTRIBUTION'), { shaded: true })] : []),
+      row('Total cost to the company', sum(), { bold: true, shaded: true }),
     ],
   }
 }
@@ -517,6 +564,20 @@ export async function listTemplatesToSend(kind: LetterKind, joiningType: Joining
   const ready = templates.filter((t) => t.ready && (t.joiningType === joiningType || t.joiningType === null))
   const suggested = ready.find(t => t.companyId === companyId && t.joiningType === joiningType) ?? ready.find(t => t.companyId === companyId) ?? ready.find(t => t.joiningType === joiningType) ?? ready[0]
   return { templates, suggestedId: suggested?.id ?? null }
+}
+
+// B3, the annual CTC statement (approved by the user 2026-12-10): the active CTC statement templates a company's
+// statements can be written with - shared or the company's own (its own first) - and whether each is ready to send
+// data access: templates are the group's wording, no one's records
+export async function listCtcStatementTemplates(companyId: number) {
+  const company = await companiesService.getCompany(companyId)
+  return (await letterTemplatesRepository.listActive('CTC_STATEMENT'))
+    .filter((t) => t.companyId === null || t.companyId === companyId)
+    .sort((a, b) => Number(b.companyId !== null) - Number(a.companyId !== null))
+    .map((t) => {
+      const { id, name, ready } = withImages(t)
+      return { id, name, ready: ready || (company.hasLogo && t.footerImageId !== null && t.signatureImageId !== null) }
+    })
 }
 
 // The active payslip templates to release a pay run's payslips with (payroll stage 6) - a payslip needs no letterhead
@@ -946,6 +1007,7 @@ const EXAMPLE_VALUES: Record<LetterKind, LetterValues> = {
   RELIEVING_LETTER: { ...EXAMPLE_EMPLOYEE('RML/REL/2029/0001'), last_working_day: '31 Mar 2029' },
   SALARY_CERTIFICATE: { ...EXAMPLE_EMPLOYEE('RML/SAL/2027/0001'), ...EXAMPLE_SALARY },
   PAYSLIP: payslipValues(EXAMPLE_PAYSLIP),
+  CTC_STATEMENT: { ...EXAMPLE_EMPLOYEE('RML/CTC/2027/0001'), ...EXAMPLE_SALARY, tax_year: '2026-27', paid_months: '12', paid_total: money(828000, 'INR') },
 }
 
 const EXAMPLE_LINES: CtcTableInput['lines'] = [
@@ -968,6 +1030,22 @@ const EXAMPLE_TABLES: Record<LetterKind, Partial<Record<string, PdfTable>>> = {
   RELIEVING_LETTER: {},
   SALARY_CERTIFICATE: { ctc_table: EXAMPLE_CTC() },
   PAYSLIP: payslipBlocks(EXAMPLE_PAYSLIP),
+  CTC_STATEMENT: {
+    ctc_table: EXAMPLE_CTC(),
+    paid_table: paidTable({
+      taxYear: '2026-27',
+      currency: 'INR',
+      months: 12,
+      lines: [
+        { name: 'Basic', kind: 'EARNING', amount: 252000 },
+        { name: 'HRA', kind: 'EARNING', amount: 126000 },
+        { name: 'Conveyance', kind: 'EARNING', amount: 24000 },
+        { name: 'Special Allowance', kind: 'EARNING', amount: 384000 },
+        { name: 'Employer Contribution to PF', kind: 'EMPLOYER_CONTRIBUTION', amount: 30240 },
+        { name: 'Employer Contribution to Gratuity', kind: 'EMPLOYER_CONTRIBUTION', amount: 11760 },
+      ],
+    }),
+  },
 }
 
 // The (possibly unsaved) wording filled with example values, as a PDF

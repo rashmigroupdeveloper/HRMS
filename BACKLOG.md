@@ -464,7 +464,7 @@ the HRMS_NEW way when picked up, not copied)
   Structure" sheet - Organization page); which components are cut for LOP waits for payroll - all of them on the old
   payslip. **Ask HR:** the structures for consultants, apprentices and Overseas offers (none seeded - typed by hand until
   HR adds them on the page).)
-- [ ] HR adding new kinds of letters themselves (old: any letter code; ours: seven fixed kinds, a new one needs code).
+- [ ] HR adding new kinds of letters themselves (old: any letter code; ours: nine fixed kinds since the CTC statement, 2026-12-10 - a new one needs code).
 
 ### 19. Attendance: what is still open (module built 2026-11-16)
 - **Done:** shifts (night shifts too), default shifts + weekly offs from a date, rotations (a pattern as the default shift - 2026-11-22), rosters only for rare
@@ -1362,7 +1362,7 @@ on 2026-11-22 to finish the core flow first. **Needs:** policy selection; encash
 - [x] Correction adapters for job changes, shift changes, regularization/OD, holiday comp-off, family/nominee changes, and separation — implemented 2026-12-01 (alongside existing leave/cancellation, probation, working-day OT and encashment adapters) with their existing domain validations and editable forms. Remaining if ever needed: payroll-run (`PAYROLL`) send-back and expiry of requests held for broken routing (separate).
 - [ ] **INTENTIONALLY DEFERRED:** offer approval before sending (skipped 2026-11-16). Implement only when selected,
   using the existing approvals service with candidate subjects and an agreed chain.
-- [ ] **DECISION NEEDED:** letter-signature approval and user-defined letter kinds/codes; new currently has seven fixed kinds.
+- [ ] **DECISION NEEDED:** letter-signature approval and user-defined letter kinds/codes; new currently has nine fixed kinds (the payslip 2026-11-27, the CTC statement 2026-12-10).
 - **PRESENT:** configurable approval chains, SLA actions/escalation/expiry, routing holds/retry, reminders, job/leave/
   regularization/OD/comp-off/shift-change approvals, editable templates and manual employee-letter issue.
   Held-request expiry is distinct from the existing timed approval-step expiry.
@@ -2153,8 +2153,23 @@ A3 waits for the meeting with the finance team. Then C, D, E.
   - [ ] Only INR salaries are checked (an overseas offer in another currency shows nothing).
 - [ ] **B2. PF / ESIC enrolment files for new joiners** (UAN and ESIC registration in bulk): built from the portals'
   own sample files, never a layout from memory; from the joiners' statutory details.
-- [ ] **B3. Annual CTC statement letter** per employee - through the letter templates (a new letter kind needs the
-  user's approval; there are seven fixed kinds today) and the salary in force.
+- [x] **B3. Annual CTC statement letter** - **built 2026-12-10** (`payroll/ctc-statements/`, `/manage/payroll/ctc-statements`,
+  Payroll tools). Decided by the user: a new letter kind `CTC_STATEMENT` (code CTC); the table `CtcStatementBatch` and
+  `EmployeeLetter.ctcStatementBatchId` (unique with the employee); it shows the salary in force AND what the tax year's
+  approved pay runs of the company paid with their payslips released (as an employee's own tax sheet counts them); one
+  employee or the whole company (a job makes them), e-mailed as a link, never the PDF; issuing needs Payroll Edit + Salary
+  View over the whole company; someone else's statement is read only with Salary View as well; a whole-company batch is
+  for everyone active or on notice with a salary on the letter date (leavers left out). Chosen while building - to confirm:
+  - [ ] The paid table: each component's total over the year - earnings, then the employer's contributions; deductions
+    and a loan paid out with salary are left out; arrears and a final settlement paid in the year count; a month approved
+    before the line classifications stops that person's statement (listed with why).
+  - [ ] The salary printed is the one in force today (as on the salary certificate), whatever the letter date; a batch
+    takes the people with a salary on the letter date.
+  - [ ] A single statement may be issued for anyone with a salary (a leaver too); never one's own - but a whole-company
+    batch includes the issuer (a whole-company step covers everyone, as with payment batches).
+  - [ ] Statements of a batch are issued by System (the job); who asked is on the batch. At most one batch of a company
+    and tax year is being made at a time; another can be asked for once it finishes (it makes everyone's again).
+  - [ ] A person the job cannot write is not retried: the batch finishes and lists them; HR issues theirs one by one.
 - [ ] **B4. Statutory bonus** (Payment of Bonus Act) - eligibility, the wage ceiling, the minimum / maximum percentage,
   paid yearly; every figure a dated row, entered from the law / the CA. Pending the CA.
 - [ ] **B5. Automatic gratuity calculation** for the final settlement (today HR types it as an input on the

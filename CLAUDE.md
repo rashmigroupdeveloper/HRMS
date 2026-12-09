@@ -381,7 +381,13 @@ frontend/src/
   pay-run warning `ALLOWANCES_ABOVE_LIMIT` (the month's earned lines) and `payroll.statutory.wageCheck`, which the salary
   screens call (offer, job change, probation breakups - `SalaryBreakupFields` - and the profile's Salary tab); the opening
   salaries sheet reaches it through `employeesService.registerWageCheck` (employees never imports payroll). A warning,
-  never a block, until the CA confirms how the rule is read. Deductions and net are salary figures too (and the hold notes every Payroll viewer
+  never a block, until the CA confirms how the rule is read. **The annual CTC statement (B3, approved by the user
+  2026-12-10, `payroll/ctc-statements/`):** a letter of kind `CTC_STATEMENT` (Letter templates; blocks `ctc_table` and
+  `paid_table`) with the salary in force and what the tax year's approved, payslip-released runs of the company paid
+  (earnings and employer contributions); issued for one employee or a whole company (`CtcStatementBatch`, made by the job
+  `payroll.makeCtcStatements`; `EmployeeLetter.ctcStatementBatchId` unique per person), written and stored by
+  `employeeLettersService.issueCtcStatement` and e-mailed as a link, never the PDF. Issuing needs Payroll Edit + Salary
+  View over the whole company (never one's own alone); someone else's statement is read only with Salary View as well. Deductions and net are salary figures too (and the hold notes every Payroll viewer
   sees never carry an amount); opening tax figures follow whole-company Payroll scope by the employee's company, their
   amounts shown only with Salary View covering it as well.
   **Stage 5, approval and finalising (built 2026-11-27, `payroll/checks/`, `payroll.send`):** a run's warnings (no bank

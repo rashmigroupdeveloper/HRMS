@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
-import { Plus, ChevronDown, ChevronLeft, ChevronRight, Factory, Landmark, ArrowUpRight, ReceiptText, UserMinus } from 'lucide-react'
+import { Plus, ChevronDown, ChevronLeft, ChevronRight, Factory, Landmark, ArrowUpRight, FileText, ReceiptText, UserMinus } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { FormError } from '@/components/FormError'
 import { Pill } from '@/components/Pill'
@@ -43,6 +43,7 @@ export function PayrollPage() {
           <DropdownMenuTrigger render={<Button variant="secondary" />}>Payroll tools<ChevronDown aria-hidden /></DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-64 rounded-2xl p-2">
             {ready && can('SALARY') && <DropdownMenuItem className="min-h-9" render={<Link to="/manage/payroll/plant-report" />}><Factory aria-hidden />Plant headcount &amp; salary</DropdownMenuItem>}
+            {ready && can('SALARY') && <DropdownMenuItem className="min-h-9" render={<Link to="/manage/payroll/ctc-statements" />}><FileText aria-hidden />CTC statements</DropdownMenuItem>}
             <DropdownMenuItem className="min-h-9" render={<Link to="/manage/payroll/statutory" />}><Landmark aria-hidden />Statutory settings</DropdownMenuItem>
             <DropdownMenuItem className="min-h-9" render={<Link to="/manage/payroll/income-tax" />}><ReceiptText aria-hidden />Income tax</DropdownMenuItem>
             {ready && can('PAYROLL', 'WRITE') && <DropdownMenuItem className="min-h-9" disabled={!setup.data?.companies.some(c => c.canCreate)} onClick={() => setSettling(true)}><UserMinus aria-hidden />{NEW_SETTLEMENT_LABEL}</DropdownMenuItem>}

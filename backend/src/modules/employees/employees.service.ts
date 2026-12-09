@@ -1003,6 +1003,11 @@ export function findSummaryByCode(employeeCode: string, db?: DbClient) {
   return employeesRepository.findSummaryByCode(employeeCode, db)
 }
 
+// B3: whom a whole-company CTC statement is for (no viewer check - payroll checked whole-company access for the batch)
+export function listForCtcStatements(companyId: number, onDay: Date, db?: DbClient) {
+  return employeesRepository.listForCtcStatements(companyId, onDay, db)
+}
+
 // Code, name and status of several employees (missing ids are left out).
 export function listSummariesByIds(ids: number[], db?: DbClient) {
   return employeesRepository.listSummariesByIds(ids, db)

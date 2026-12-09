@@ -25,6 +25,7 @@ model Company {
   payrollRuns PayrollRun[]
   // its pay months closed (payroll, 2026-12-09)
   payrollMonthCloses PayrollMonthClose[]
+  ctcStatementBatches CtcStatementBatch[]
   // the salary payment batches (payroll stage 6 slice 2)
   paymentBatches PayrollPaymentBatch[]
   // its returns / challans to PF, ESIC, professional tax and LWF (payroll stage 6 slice 3)

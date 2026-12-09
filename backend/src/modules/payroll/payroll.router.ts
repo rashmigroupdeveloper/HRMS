@@ -6,6 +6,7 @@ import { calculationRouter } from './calculation/calculation.router.js'
 import { checksRouter } from './checks/checks.router.js'
 import { inputsRouter } from './inputs/inputs.router.js'
 import { statutoryRouter } from './statutory/statutory.router.js'
+import { ctcStatementsRouter } from './ctc-statements/ctc-statements.router.js'
 import { taxOpeningsRouter } from './tax-openings/tax-openings.router.js'
 import { taxDeclarationsRouter } from './tax-declarations/tax-declarations.router.js'
 import { payslipsRouter } from './payslips/payslips.router.js'
@@ -33,6 +34,8 @@ export const payrollRouter = {
   calculation: calculationRouter,
   // stage 4: the statutory rates and slabs, and opening tax figures
   statutory: statutoryRouter,
+  // B3: the annual CTC statement (2026-12-10)
+  ctcStatements: ctcStatementsRouter,
   taxOpenings: taxOpeningsRouter,
   // stage 7, the tax year: the regime of each tax year, what employees declare, the tax sheet
   taxDeclarations: taxDeclarationsRouter,

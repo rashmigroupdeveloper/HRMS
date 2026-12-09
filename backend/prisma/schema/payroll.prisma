@@ -1474,3 +1474,32 @@ model PayrollMonthClose {
   @@index([companyId, payMonth])
   @@map("payroll_month_closes")
 }
+
+// --- B3, the annual CTC statement (approved by the user 2026-12-10) ---
+
+// Issuing the CTC statement to a whole company: a request the job payroll.makeCtcStatements works through - one
+// CTC_STATEMENT employee letter (EmployeeLetter.ctcStatementBatchId) for each person active or on notice in the company
+// with a salary in force on the letter date. Made by someone with Payroll Edit and Salary View over the whole company. At
+// most one unfinished per company and tax year (a partial unique index in the migration).
+model CtcStatementBatch {
+  id               Int       @id @default(autoincrement())
+  companyId        Int       @map("company_id")
+  // 1 April of the tax year whose approved pay runs (payslips released) the statements show
+  taxYearFrom      DateTime  @map("tax_year_from") @db.Date
+  letterTemplateId Int       @map("letter_template_id")
+  letterDate       DateTime  @map("letter_date") @db.Date
+  // when the job had made every statement it could (null: still being made)
+  finishedAt       DateTime? @map("finished_at") @db.Timestamptz(3)
+  finishedById     Int?      @map("finished_by_id")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById      Int       @map("created_by_id")
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById      Int       @map("updated_by_id")
+
+  company        Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  letterTemplate LetterTemplate   @relation(fields: [letterTemplateId], references: [id], onDelete: Restrict)
+  letters        EmployeeLetter[]
+
+  @@index([companyId, taxYearFrom])
+  @@map("ctc_statement_batches")
+}

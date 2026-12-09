@@ -35,6 +35,7 @@ model LetterTemplate {
   signatureImage  LetterheadImage? @relation("TemplateSignature", fields: [signatureImageId], references: [id], onDelete: Restrict)
   offerLetters    OfferLetter[]
   employeeLetters EmployeeLetter[]
+  ctcStatementBatches CtcStatementBatch[]
   // the pay runs whose payslips were made with it (payroll stage 6)
   payrollRuns     PayrollRun[]
 
@@ -94,6 +95,9 @@ enum LetterKind {
   // A payslip of a pay run (payroll stage 6, approved by the user 2026-11-27): its own fields and blocks, no letter number,
   // and no letterhead needed ("system generated - no signature"); HR picks the template when releasing a run's payslips
   PAYSLIP
+  // The annual CTC statement (B3, approved by the user 2026-12-10): the salary in force and what the tax year's approved,
+  // released pay runs of the company paid - issued by payroll (one employee, or the whole company: CtcStatementBatch)
+  CTC_STATEMENT
 
   @@map("letter_kind")
 }
@@ -123,6 +127,9 @@ model EmployeeLetter {
   issuedById       Int        @map("issued_by_id")
   // The address the letter was e-mailed to (null: no address, or the e-mail failed)
   emailedTo        String?    @map("emailed_to")
+  // A CTC statement made for a whole company (B3, approved by the user 2026-12-10): the batch that made it - unique with
+  // the employee, so a job run again never issues a second one; null for every other letter and a single statement
+  ctcStatementBatchId Int?    @map("ctc_statement_batch_id")
   createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   createdById      Int        @map("created_by_id")
   updatedAt        DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -130,7 +137,9 @@ model EmployeeLetter {
 
   employee       Employee       @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   letterTemplate LetterTemplate @relation(fields: [letterTemplateId], references: [id], onDelete: Restrict)
+  ctcStatementBatch CtcStatementBatch? @relation(fields: [ctcStatementBatchId], references: [id], onDelete: Restrict)
 
+  @@unique([ctcStatementBatchId, employeeId])
   @@index([employeeId])
   @@index([letterTemplateId])
   @@map("employee_letters")

@@ -1014,6 +1014,18 @@ export async function findSummaryByCode(employeeCode: string, db: DbClient = pri
   return former?.employee ?? null
 }
 
+// B3, the annual CTC statement (approved by the user 2026-12-10): whom a whole-company statement is for - active or on
+// notice in the company with a salary in force on the day
+// data access: one company's people for payroll's CTC statement batch - its service checked Payroll Edit and Salary View
+// over the whole company when the batch was asked for (the job works on that batch)
+export function listForCtcStatements(companyId: number, onDay: Date, db: DbClient = prisma) {
+  return db.employee.findMany({
+    where: { companyId, status: { in: ['ACTIVE', 'ON_NOTICE'] }, salaries: { some: { effectiveFrom: { lte: onDay } } } },
+    orderBy: { id: 'asc' },
+    select: { id: true, employeeCode: true },
+  })
+}
+
 // A code retired by a company transfer (2026-11-20)
 export function createFormerCode(
   data: { employeeId: number; employeeCode: string; companyId: number; usedUntil: Date; jobChangeRequestId: number | null },

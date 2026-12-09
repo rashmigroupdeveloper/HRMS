@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 550**
+**Total APIs: 554**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -650,6 +650,10 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 548 | `payroll.monthClose.close` | Payroll + Payroll payments + Statutory deposits: Edit covering whole company | Close the month once its books match |
 | 549 | `payroll.monthClose.reopen` | Payroll + Payroll payments + Statutory deposits: Edit covering whole company | Reopen a closed month, with the reason |
 | 550 | `payroll.statutory.wageCheck` | Logged in | A salary breakup checked against the Labour Codes' wage rule (B1) |
+| 551 | `payroll.ctcStatements.list` | Payroll + Salary: View covering whole company | A company's CTC statement templates and whole-company batches (B3) |
+| 552 | `payroll.ctcStatements.preview` | Payroll + Salary: View covering whole company | One employee's CTC statement as it would be issued (PDF) |
+| 553 | `payroll.ctcStatements.issue` | Payroll: Edit + Salary: View covering whole company | Issue one employee's CTC statement |
+| 554 | `payroll.ctcStatements.issueCompany` | Payroll: Edit + Salary: View covering whole company | Ask for every CTC statement of a company (made by a job) |
 
 ---
 
@@ -3291,7 +3295,9 @@ site can be used by several companies.
 
 The wording of the letters the system writes, by `kind` (2026-11-16): to candidates - `LETTER_OF_INTENT`,
 `OFFER_LETTER` (`candidates.send`); to employees - `APPOINTMENT_LETTER` (issued automatically on the joining day),
-`CONFIRMATION_LETTER`, `EXPERIENCE_LETTER`, `RELIEVING_LETTER`, `SALARY_CERTIFICATE` (`employeeLetters.issue`). Each kind has its own fields
+`CONFIRMATION_LETTER`, `EXPERIENCE_LETTER`, `RELIEVING_LETTER`, `SALARY_CERTIFICATE` (`employeeLetters.issue`), `CTC_STATEMENT`
+(B3, 2026-12-10 - `payroll.ctcStatements.*`: the salary in force and the tax year's paid figures, blocks `ctc_table` and
+`paid_table`, numbered RML/CTC/<year>/0001). Each kind has its own fields
 and blocks (`letterTemplates.kinds`). HR edits it on the "Letter templates" pages (`/letter-templates/<id>`) in a page-like editor (TipTap). A
 template is a complete letter: wording **and letterhead** (header, footer, stamp + signature images -
 `letterTemplates.uploadImage`), e.g. "RML offer letter". HR picks the template when sending an offer
@@ -3532,7 +3538,8 @@ profile's Letters tab (and on one's own `/ess/me`).
 - **Scope:** one's own record; anyone else's: Employee · Documents & letters View and Employee · Directory & job View covering the employee (else `404`).
 - **Input:** `{ employeeCode: string }`
 - **Returns:** `[{ id, kind, letterNumber, letterDate, lastWorkingDay, sha256, issuedAt, issuedBy (person), emailedTo }]`,
-  newest first (`emailedTo` null: no address, or the e-mail failed).
+  newest first (`emailedTo` null: no address, or the e-mail failed). A CTC statement (B3, 2026-12-10) of someone else is
+  listed only with Salary View covering them as well (it shows the salary); one's own always.
 - **Errors:** `400` · `403 FORBIDDEN` · `404 NOT_FOUND` unknown employee.
 
 ### `employeeLetters.download`
@@ -3541,6 +3548,7 @@ profile's Letters tab (and on one's own `/ess/me`).
 - **Scope:** one's own letter; anyone else's: Employee · Documents & letters View and Employee · Directory & job View covering the employee (else `404`).
 - **Input:** `{ id: number }`
 - **Returns:** the PDF exactly as issued ("Appointment letter RML-APPT-2026-0001.pdf").
+- **Does:** a CTC statement (B3) of someone else also needs Salary View covering them - without it `404`, as in `list`.
 - **Errors:** `400` · `403 FORBIDDEN` · `404 NOT_FOUND`.
 
 ### `employeeLetters.templates`
@@ -5958,6 +5966,57 @@ out, no longer typed. The tax sheet is the pay run's own calculator. Code: `payr
   rounded up to the paisa) - `above`. The one rule (`statutoryService.codeWagesOf`) the half-of-wages deduction limit and
   the pay-run warning ALLOWANCES_ABOVE_LIMIT use. A warning, never a block, until the CA confirms how the rule is read.
 - **Errors:** UNAUTHORIZED, BAD_REQUEST.
+
+### `payroll.ctcStatements.list`
+- **HTTP:** `POST /api/rpc/payroll/ctcStatements/list` · **Code:** `backend/src/modules/payroll/ctc-statements/`
+- **Access:** Payroll: View (route) + Salary: View - each over the whole company (service).
+- **Scope:** one company, whole-company Payroll scope (outside it `NOT_FOUND`) and Salary View over the whole company
+  (`FORBIDDEN` - the statements show salaries).
+- **Input:** `{ companyId: positive int }`; strict.
+- **Returns:** `{ templates: [{ id, name, ready }] (active CTC_STATEMENT templates, shared or the company's own), canIssue,
+  batches: up to 50, newest first [{ id, taxYearFrom, taxYear ("2025-26"), letterDate, template: { id, name }, askedAt,
+  askedBy, finishedAt | null, made, notMade: up to 200 [{ employee, why }] (a finished batch: whom it was for with no
+  statement, and why when it can be told without writing it again) }] }`.
+- **Does:** B3, the annual CTC statement (approved by the user 2026-12-10).
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST.
+
+### `payroll.ctcStatements.preview`
+- **HTTP:** `POST /api/rpc/payroll/ctcStatements/preview` · **Code:** `backend/src/modules/payroll/ctc-statements/`
+- **Access:** as `list`, over the employee's company.
+- **Scope:** the employee's company covered in full by Payroll View (else `NOT_FOUND` - the employee is never said to
+  exist) and Salary View (`FORBIDDEN`).
+- **Input:** `{ employeeCode, templateId, taxYearFrom: 1 April, letterDate?: a day (none: today) }`; strict.
+- **Returns:** the PDF ("CTC statement (preview).pdf"), not stored or numbered.
+- **Does:** the template filled with the employee's details, the salary in force (`ctc_table`) and what the company's
+  approved pay runs of the tax year with their payslips released paid them (`paid_table`: each component's total -
+  earnings, then the employer's contributions; deductions and a loan paid out left out - with the months counted).
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; BAD_REQUEST no salary on record, a template not of this kind or
+  company, a field the letter needs is empty; CONFLICT a month of the year approved before the line classifications.
+
+### `payroll.ctcStatements.issue`
+- **HTTP:** `POST /api/rpc/payroll/ctcStatements/issue` · **Code:** `backend/src/modules/payroll/ctc-statements/`
+- **Access:** Payroll: Edit + Salary: View, each over the employee's whole company; never one's own.
+- **Scope:** as `preview`, with Payroll Edit.
+- **Input:** as `preview`.
+- **Returns:** `{ letterNumber, emailedTo | null }`.
+- **Does:** writes it as `preview` and keeps it as an employee letter (kind CTC_STATEMENT, numbered RML/CTC/<year>/0001,
+  stored under `employees/<code>/CTC_STATEMENT/...`, listed in the employee's letters); e-mails the employee a link to
+  self-service (My profile › Letters) - never the PDF, which shows the salary.
+- **Errors:** as `preview`; FORBIDDEN one's own statement.
+
+### `payroll.ctcStatements.issueCompany`
+- **HTTP:** `POST /api/rpc/payroll/ctcStatements/issueCompany` · **Code:** `backend/src/modules/payroll/ctc-statements/`
+- **Access:** Payroll: Edit + Salary: View, each over the whole company.
+- **Scope:** one company covered in full (outside its Payroll `NOT_FOUND`); everyone the batch is for is of that company.
+- **Input:** `{ companyId, templateId, taxYearFrom: 1 April, letterDate?: a day (none: today) }`; strict.
+- **Returns:** `{ id, people }` - the batch and how many statements it will make.
+- **Does:** records a batch (`CtcStatementBatch`); the job `payroll.makeCtcStatements` (every minute) makes one statement,
+  as `issue`, for each person active or on notice in the company with a salary on the letter date who has none of the
+  batch yet (unique per batch and person - a job run again never issues twice), by System, then finishes the batch. A
+  person who cannot be written is left out and listed by `list` with why. The issuer's own statement is in it (a
+  whole-company step covers everyone).
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; BAD_REQUEST a template not active / not ready (its letterhead) or
+  nobody to issue to; CONFLICT the company's statements for that tax year are still being made.
 
 ### `payroll.statutory.saveDueDate`
 - **HTTP:** `POST /api/rpc/payroll/statutory/saveDueDate` · **Code:** `backend/src/modules/payroll/statutory/`
