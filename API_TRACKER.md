@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 540**
+**Total APIs: 543**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -640,6 +640,9 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 538 | `loans.sheetCheck` | Payroll: Edit covering each row's borrower's whole company | Check every row of the loans sheet; with save: bring the loans over, all the rows that can be loaded or none |
 | 539 | `loans.sheetReport` | Payroll: Edit covering each row's borrower's whole company | Every row of that sheet with what loading it would do, as Excel (no amounts) |
 | 540 | `loans.takeBack` | Payroll: Edit covering the borrower's whole company | Take back a loan brought over by mistake, while nothing was recovered on it here (cancelled, never deleted) |
+| 541 | `payroll.inputs.sheetRead` | Payroll: Edit covering whole company (a draft run) | The columns of an uploaded sheet of the month's inputs, with what each probably is, and the components an input can be typed on |
+| 542 | `payroll.inputs.sheetCheck` | Payroll: Edit covering whole company (a draft run) | Check every row of the sheet of the month's inputs; with save: load them, all the rows that can be loaded or none |
+| 543 | `payroll.inputs.sheetReport` | Payroll: Edit covering whole company (a draft run) | Every row of that sheet with what loading it would do, as Excel |
 
 ---
 
@@ -5303,6 +5306,52 @@ Salary View rules. The three fields do not snapshot component labels, taxability
 - **Does:** removes an input while the run is DRAFT; the removal stays in the change history. The person's worked-out
   pay is removed (as create).
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST; CONFLICT if the run is not a draft.
+
+### `payroll.inputs.sheetRead`
+- **HTTP:** `POST /api/rpc/payroll/inputs/sheetRead` · **Code:** `backend/src/modules/payroll/inputs/`
+- **Access:** as `payroll.inputs.create` - Payroll: Edit over the run's whole company, and a draft run.
+- **Scope:** the run inside the viewer's whole-company Payroll scope (`draftRunFor`), else NOT_FOUND; View only FORBIDDEN.
+  It reads only the uploaded file's headings and counts - nobody is looked up.
+- **Input:** `{ runId, file: .xlsx up to 5 MB, sheet? }`; strict.
+- **Returns:** `{ run: { id, payMonth, company }, sheets, sheet, headingRow, rows, columns: [{ index, heading, filled,
+  numeric, suggested: { use: 'EMPLOYEE_CODE' | 'EMPLOYEE_NAME' | 'COMPONENT' | 'NOTE' | 'IGNORE', salaryComponentId? } |
+  null }], components: [{ id, name, kind }] - only those an input can be typed on, maxRows }`.
+- **Does:** the user, 2026-12-09: HR's sheet of the month as it is - one row per employee, one column per component. A
+  component is suggested only by exactly its name or code.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; CONFLICT the run is not a draft; BAD_REQUEST the file cannot be read.
+
+### `payroll.inputs.sheetCheck`
+- **HTTP:** `POST /api/rpc/payroll/inputs/sheetCheck` · **Code:** `backend/src/modules/payroll/inputs/`
+- **Access:** as `payroll.inputs.sheetRead`.
+- **Scope:** as `payroll.inputs.sheetRead`; a row is matched only to a person OF THE RUN (the run's copy of the code, or
+  the code today) - anyone else reads "Nobody of this pay run has this number"; never the viewer's own row.
+- **Input:** `{ runId, file, sheet?, note: 2-500 (kept on each input unless the row has its own), replaceExisting:
+  boolean (default false), columns: [{ index, use, salaryComponentId?: only with COMPONENT }] (1-500), save?: boolean }`;
+  strict.
+- **Returns:** `{ run, sheet, rows, fileProblems, counts: { ready, replaces, same, skipped, problems }, inputs (to add),
+  removes (to remove, ticked), alsoHas (people who already have an input of a component the sheet adds to), matchedByNumber,
+  totals: [{ salaryComponentId, component, kind, people, total }], items: up to 2,000 rows that are not simply added
+  [{ rowNumber, typed, employee | null, outcome, notes }], itemsLeftOut, saved: { people, inputs, removed } | null }`.
+- **Does:** each amount by the single entry's rules (one copy, `whyNotTyped`): a component entered each month - never one
+  worked out from rates, a loan's or the canteen's. A blank or 0 cell is nothing; an amount above 1 crore, below zero or
+  with more than 2 decimals is to correct; the same person twice is to correct. Decided by the user: not ticked, the
+  sheet's amounts are ADDED next to the inputs there (each such person listed with a warning); with `replaceExisting`, for
+  each person of the sheet the inputs of the sheet's components are removed and the sheet's put in their place - a blank
+  cell then removes what was there. With `save`: all the rows that can be loaded in one transaction, or nothing while the
+  columns or any row are to correct; each changed person's worked-out pay and acknowledged warnings are removed (as a
+  single change). Every input is in the change history. The file is not kept.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; CONFLICT the run is not a draft; BAD_REQUEST an unreadable file, no
+  rows, more than 5,000 rows.
+
+### `payroll.inputs.sheetReport`
+- **HTTP:** `POST /api/rpc/payroll/inputs/sheetReport` · **Code:** `backend/src/modules/payroll/inputs/`
+- **Access:** as `payroll.inputs.sheetRead`.
+- **Scope:** as `payroll.inputs.sheetCheck`.
+- **Input:** as `payroll.inputs.sheetCheck`, without `save`.
+- **Returns:** an Excel file `monthly-inputs-check...xlsx`: every row with how many amounts it has, what loading it would
+  do and why.
+- **Does:** the whole check. No amounts on it.
+- **Errors:** as `payroll.inputs.sheetCheck`; BAD_REQUEST also while the columns are still to say.
 
 ### `payroll.calculation.compute`
 - **HTTP:** `POST /api/rpc/payroll/calculation/compute` · **Code:** `backend/src/modules/payroll/calculation/` (the days:

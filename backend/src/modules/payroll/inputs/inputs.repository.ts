@@ -54,6 +54,17 @@ export function count(payrollRunId: number, db: DbClient = prisma) {
   return db.payrollInput.count({ where: { runEmployee: { payrollRunId } } })
 }
 
+// These people's inputs of these components (loading a sheet of inputs)
+// data access: rows of one run the service found with whole-company Payroll scope
+export async function listForPeople(payrollRunId: number, personIds: number[], salaryComponentIds: number[], db: DbClient = prisma) {
+  if (!personIds.length || !salaryComponentIds.length) return []
+  const rows = await db.payrollInput.findMany({
+    where: { runEmployee: { payrollRunId }, payrollRunEmployeeId: { in: personIds }, salaryComponentId: { in: salaryComponentIds } },
+    select: { id: true, payrollRunEmployeeId: true, salaryComponentId: true },
+  })
+  return rows.map((r) => ({ id: r.id, personId: r.payrollRunEmployeeId, salaryComponentId: r.salaryComponentId }))
+}
+
 // Whether the person already has an input of this component with this amount (a warning, not a refusal)
 export async function hasSame(personId: number, salaryComponentId: number, amount: number, exceptId: number | null, db: DbClient = prisma) {
   const n = await db.payrollInput.count({ where: { payrollRunEmployeeId: personId, salaryComponentId, amount, ...(exceptId && { id: { not: exceptId } }) } })

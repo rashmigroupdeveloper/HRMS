@@ -600,14 +600,22 @@ frontend/src/
   (BACKLOG, the cut-over): the loan's reference must be a column of the sheet; a day is read only when it reads one way
   (never 05/06/2026); a percentage cell reads as the number shown; without a rate column a loan takes its type's rate;
   the reason for taking a loan back is written at the end of the loan's own reason. The sheet-reading rules live once in
-  `shared/utils/sheets.ts` and `core/excel/workbook.ts` (`readUploadedSheet`). Next: the old system's payments and
-  statutory deposits of the months before.
+  `shared/utils/sheets.ts` and `core/excel/workbook.ts` (`readUploadedSheet`). The old months' payments and statutory
+  deposits need no load (decided by the user 2026-12-09): only runs approved here count as owed or due, and the old
+  payroll's months are never approved here; the go-live quarter's TDS return is combined by the CA, and old payslips are
+  not brought over.
   **Decided for stage 2 (the user, 2026-11-26):** monthly inputs are entered and changed only by someone with Payroll
   Edit covering the whole company - a plant-level HR person sends their figures to them; salary amounts inside a run
   (the salary copy and its lines) are shown only to a viewer who also has `SALARY` View covering the whole company
   (`seesSalaries` in `payroll/people/people.service.ts`) - Payroll alone shows the people, days and inputs but not the
   salaries; everyone on the company's rolls is in its run, consultants included (stage 7, the user 2026-11-29: except the
   leavers whose final settlement is in that month). The coding plan is in BACKLOG item 31.
+  **Monthly inputs from a sheet** (the user, 2026-12-09, `payroll/inputs/`, the run's Inputs tab; no new table): HR's
+  sheet of the month - one row per employee, one column per component - read as it is, HR says what each column is,
+  every row checked by the single entry's rules (one copy, `whyNotTyped`), then all the rows that can be loaded or none.
+  Decided by the user: by default the sheet's amounts are added next to the inputs there, with a warning; with "replace
+  existing inputs" ticked, for each person of the sheet the inputs of the sheet's components are replaced (a blank cell
+  removes what was there).
 - **Employee document & family/nominee submissions (documents 2026-11-25; family/nominees 2026-12-01):** an authenticated employee may upload their own documents or submit family/nominee/Form F change requests (`employees.profileRequests.*` via `EmployeeProfileChangeRequest` and the `FAMILY_NOMINEE_CHANGE` approval workflow) without HR Edit access. Pending documents do not satisfy evidence checks until HR verifies them, and proposed family/nominee changes stay encrypted in the request snapshot with a canonical `beforeHash` guard (failing with `CONFLICT` if HR edited canonical records in between) so canonical rows only change inside the final approval transaction after revalidating marital, share and minor-guardian rules. One open request per employee/section; employees never self-approve or self-verify.
 - **Disconnected RPC responses (2026-11-30):** after a procedure completes, the shared handler discards its response
   body if the request AbortSignal is already aborted, before the Node adapter constructs a multipart producer. Never

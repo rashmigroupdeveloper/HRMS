@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useDeferredValue, useState } from 'react'
-import { ChevronLeft, ChevronRight, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, FileSpreadsheet, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { EmptyState } from '@/components/EmptyState'
 import { FormError } from '@/components/FormError'
@@ -12,6 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { client, orpc } from '@/lib/orpc'
 import { cn, formatDoneBy, formatMoney } from '@/lib/utils'
 import { InputDrawer } from './InputDrawer'
+import { InputsSheetDrawer } from './InputsSheetDrawer'
 import { INPUT_COLUMNS, INPUT_WIDTHS } from './payroll-labels'
 
 const PAGE = 50
@@ -24,6 +25,7 @@ export function RunInputs({ runId, canChange }: { runId: number; canChange: bool
   const [page, setPage] = useState(1)
   const [editing, setEditing] = useState<Row | 'new' | null>(null)
   const [removing, setRemoving] = useState<Row | null>(null)
+  const [fromSheet, setFromSheet] = useState(false)
   const deferred = useDeferredValue(search.trim())
   const queryClient = useQueryClient()
   const query = useQuery({ ...orpc.payroll.inputs.list.queryOptions({ input: { runId, search: deferred || undefined, page, pageSize: PAGE } }), placeholderData: keepPreviousData })
@@ -43,7 +45,12 @@ export function RunInputs({ runId, canChange }: { runId: number; canChange: bool
             <Input id="pi-search" className="h-9 pl-8 sm:h-8" placeholder="Code or name" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }} />
           </div>
         </div>
-        {canChange && <Button className="min-h-9 gap-1.5 rounded-full" onClick={() => setEditing('new')}><Plus className="size-4" aria-hidden />Add input</Button>}
+        {canChange && (
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" className="min-h-9 gap-1.5 rounded-full" onClick={() => setFromSheet(true)}><FileSpreadsheet className="size-4" aria-hidden />Load from a sheet</Button>
+            <Button className="min-h-9 gap-1.5 rounded-full" onClick={() => setEditing('new')}><Plus className="size-4" aria-hidden />Add input</Button>
+          </div>
+        )}
       </div>
       <FormError error={query.error ?? remove.error} />
       {query.isPending ? <RunInputsSkeleton /> : data && (data.total === 0 ? (
@@ -92,6 +99,7 @@ export function RunInputs({ runId, canChange }: { runId: number; canChange: bool
           close={() => setEditing(null)}
         />
       )}
+      {fromSheet && <InputsSheetDrawer runId={runId} onClose={() => setFromSheet(false)} />}
       {removing && (
         <ConfirmDialog
           title="Remove this input?"

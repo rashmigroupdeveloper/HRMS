@@ -1007,8 +1007,7 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     payment too (only individual steps on one's own payment are refused); a payment taken out of an open batch is kept
     as REMOVED with who and when (`removedAt / ById`, beyond the approved preview); a hold's "held at / by" are its
     created columns.
-  - [ ] Months finalised in the HRMS but paid outside it (go-live, the parallel run) show as owed until a batch is
-    marked paid for them - a way to record such payments may be needed at cut-over.
+  - Months finalised in the HRMS but paid outside it would show as owed - Not needed (the user, 2026-12-09): practice months stay drafts, so no month the old payroll paid is ever approved here.
 - **Stage 6, slice 3 - statutory deposits - built 2026-11-28** (the user approved: the access area `STATUTORY_DEPOSITS`;
   `StatutoryDueDate`, `StatutoryDeposit`, `StatutoryDepositGap`; `PayrollSetting.depositReminderDays`). Statutory deposits
   (`/manage/statutory-deposits`): each company's month and scheme of the approved runs - PF (EPF, EPS, EDLI), ESIC,
@@ -1040,8 +1039,7 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     historical reconciliation above is agreed and done.
   - [ ] The ESIC monthly absence return (Form 8B as reported) and the minimum-wage checks - not built.
   - [ ] Someone left out who has left the company is still followed until deposited; the EPFO exit date is marked outside.
-  - [ ] **Go-live**: months approved in the HRMS whose challans were paid outside it (the parallel run) show as overdue and
-    are e-mailed daily until their returns / challans are entered here - enter them at cut-over.
+  - **Go-live**: months approved in the HRMS whose challans were paid outside it would show as overdue - Not needed (the user, 2026-12-09): practice months stay drafts, so no month the old payroll paid is ever approved here.
   - [ ] Chosen while building, for the user to confirm: what is due is added up with one SQL query (the first raw read
     aggregate in the code - a list of every month would otherwise read every person's lines); a paid return / challan can
     still be corrected or removed (each change kept in the change history); a supplementary return takes people in when it
@@ -1121,9 +1119,18 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     approved; "payslips released" holds once every run of the month has them.
 - [ ] Remaining pay-run lifecycle: lock inputs before the month's cut-off; the books checks that close a month (net pay =
   paid + owed; deducted = filed = paid - the statutory part is shown on Statutory deposits, stage 6 slice 3, 2026-11-28).
-- [ ] Employee run inputs: uploads, calculated items and backdated salary arrears (typed one-off earnings / deductions
-  and component codes: stage 2; payable and unpaid days, component proration and the earned gross: stage 3, built
-  2026-11-27 - to be checked against a register).
+- [ ] Employee run inputs: calculated items and backdated salary arrears (typed one-off earnings / deductions and
+  component codes: stage 2; payable and unpaid days, component proration and the earned gross: stage 3, built
+  2026-11-27 - to be checked against a register; **uploads built 2026-12-09** - `payroll.inputs.sheetRead / sheetCheck /
+  sheetReport`, one row per employee and one column per component, the user decided "added, or replaced when ticked").
+  Chosen while building - to confirm:
+  - [ ] The sheet's own note goes on every input; a "note" column, where a row has one, takes its place for that person.
+  - [ ] Only people of the run are matched (the run's copy of the code or the code today); someone not in the run is
+    left out and listed, never added to the run.
+  - [ ] Ticked "replace": a blank cell removes that person's inputs of that component - the sheet is taken as the whole
+    month's figures of its components for its people (people not in the sheet keep theirs).
+  - [ ] A sheet uploaded twice without the tick doubles the amounts - the check warns about each person concerned.
+  - [ ] The uploaded file is not kept; each input is in the change history.
 - [ ] Salary holds and releases, with the effect on calculation/payment defined.
 - [ ] Run output bundles: bank payment files and SAP GL/JV mapping/exports (payslips and one's own payslips: stage 6
   slice 1, built 2026-11-27; month-over-month regular run variance report + Excel export: stage 7 slice 3, built
@@ -1254,8 +1261,12 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     - [ ] The uploaded sheets are not kept (as the opening salaries' is not).
     - [ ] Still to do: the opening-salaries and register-comparison services still match the employee numbers with
       their own copy of the steps - move them onto `whomRowsMean` (the rule itself is already one copy).
-  - [ ] **Old months' payments and statutory deposits in bulk:** what the old system paid and deposited for the months
-    before (the notes under salary payments, statutory deposits and arrears in this file).
+  - **Old months' payments and statutory deposits - decided 2026-12-09, nothing to build:** salary payments owed,
+    deposits due, the overdue reminders and the quarterly TDS sheet count only pay runs approved here, and the months the
+    old payroll paid are never approved here (practice months stay drafts), so none of them shows as owed or overdue.
+    The user decided: the go-live quarter's TDS return is combined by the CA (the old payroll's report for its earlier
+    months, our quarterly sheet for the rest); employees' old payslips are not brought over (self-service shows payslips
+    from the first month paid here). Arrears of the old months are listed as older (typed as inputs when needed).
   - [ ] Cut-over acceptance: who signs the comparison off, and the first real month.
 **Payroll build order approved 2026-11-26:** (1) draft foundation above; (2) employee population, effective salary
 snapshots and monthly inputs; (3) locked attendance, payable days/LOP and gross earnings; (4) statutory/other deductions,

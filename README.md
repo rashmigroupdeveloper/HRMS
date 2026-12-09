@@ -629,6 +629,12 @@ reference, amount, instalments, instalment and what is already repaid; the loan 
 first month an instalment is taken here are columns or typed once for the sheet. Set up the loan types first. A loan
 brought over by mistake: open it and **Take back** (only while nothing was recovered on it here).
 
+**Payroll - monthly inputs from a sheet (2026-12-09):** no migration. On a draft run's **Inputs** tab, **Load from a
+sheet** - HR's sheet of the month, one row per employee and one column per component (only components marked "entered
+each month"). Type why the amounts are entered, say what each column is, **Check the sheet**, then load. Not ticked, the
+amounts are added next to what is there; with **Replace existing inputs** ticked, each person's inputs of those
+components are replaced. Work out pay again afterwards.
+
 **Stage 7, month-over-month variance (2026-11-30):** worked-out regular runs add a **Variance** tab comparing the run
 against the latest (or chosen) finalised earlier regular run of the same company (`payroll.variance.get / export`),
 highlighting additions, exits/settlement exclusions, held pay, paid-day changes and net pay deltas with reason cues,
