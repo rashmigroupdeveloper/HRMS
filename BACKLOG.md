@@ -2001,3 +2001,117 @@ Hiring follow-up decisions (2026-12-04): current managed hiring requires candida
 Biometric rollout prerequisite (2026-12-04): verify one actual device export against employee codes, configured time zones, shift ownership and expected worked minutes before the first payroll. The supplied Recognition workbook uses supported headers but contains blank In/Out labels; raw import acceptance is not proof of payable attendance. User decision on 2026-12-05: retain Unknown taps but ignore them in explicit In/Out calculation and shift hand-over. Valid labelled sequences calculate normally; if no valid sequence remains, the existing missed-punch rule applies. HR/IT must resolve remaining incomplete sequences without inferring directions. Open days need recalculation to apply the policy; locked results and final payroll are not automatically rewritten. Read-only aggregate findings are retained under ignored private/comp-off-verification/. No real workbook rows were imported.
 
 Hiring UX follow-through (2026-12-08): corrected Home/history entry points, candidate deep-link selection, paused-state wording, dashboard approval stages/filters, scoped displayed-row exports, reviewed batch facts and individual completion announcements. Queue refresh errors/moved requests preserve an open decision draft. Current independent manager/HOD and final-role authority, salary visibility, online acceptance and manual letter sending remain the owning business rules. Production prerequisites and the HR questions in item 2 remain open.
+
+### 39. To consider next: reimbursements, the Kent feed, document and registration expiry (the user, 2026-12-09)
+
+Noted by the user after comparing `main` with `hrms-new` on 2026-12-09 - to be thought through **together**, nothing
+built or approved. Each needs its proposal (schema one model at a time) before any code; what the old HRMS had is in
+item 31, in the sections named below. The order is the user's choice.
+
+1. **Reimbursements (claims)** - item 31, "Reimbursements and payment batches". Think it together with the payroll
+   cut-over: six components on HR's salary sheet are not in the system (Telephone Reimbursement, Internet, Telephone,
+   Personal Development, City Compensatory, Other allowance - item 31, the cut-over) - which of them are paid against
+   bills (a claim) and which are fixed allowances (a salary component)? Reuse what exists: the approval service (a new
+   kind), file storage for bills (`employees/<code>/<what>/...`), the component markers for tax (`taxRole`) and the
+   loans' way of paying with salary (a component marked for it) or outside payroll (like the salary payments).
+   **Ask HR / finance:** the claim heads and their limits (by grade? by city?), the deadline for a bill, who approves,
+   paid with salary or separately, what happens to an unused yearly entitlement, and a sample of today's claim form.
+   Seen in other HRMS (later, if wanted): reading the bill by OCR, duplicate-bill check, distance worked out for fuel.
+2. **The Kent automatic feed** - item 31, "Attendance and biometric devices", and the "Biometric rollout
+   prerequisite" (2026-12-04). Kent CamAttendance offers a push to our link (webhook), a pull by API with a secret
+   token, a scheduled data dump or a database read - which one the company's plan has is for IT. Keep the rules of the
+   reviewed punch import (never overwrite, exact repeats skipped, unknown codes held for HR, labelled In / Out, only open
+   days worked out again, locked days untouched). New: a link not behind an employee login (a new kind of procedure -
+   needs the user's approval, like the public ones in CLAUDE.md section 4), the punches kept raw before they are read,
+   a re-read window for missed pushes, and a last-punch-per-device view. **Ask IT:** the method, a sample payload, the
+   device list and their time zone.
+3. **Document expiry reminders** - item 31, "Employees, documents and imports" (expiry dates and status). Which
+   document types expire (passport, visa, driving licence, fitness certificate...), how many days before to remind
+   (entered by HR, none seeded), and who is told (the employee; HR through `accountsService.mailRecipients` for the
+   documents area).
+4. **Company registration and licence expiry, and a filing calendar** - item 31, "Statutory compliance". The
+   registrations of each company / plant (factory licence, Shops & Establishments, contract labour licence, PF / ESIC
+   codes, professional tax and LWF registrations...) with their renewal dates and reminders, next to the statutory due
+   dates that already exist. **Ask HR / legal:** the real list per company and plant, and who owns each renewal.
+
+### 40. Selected requirements and the order to build them (the user, 2026-12-09)
+
+Chosen by the user from the 2026-12-09 research (other HRMS products + the gaps in `hrms-new`). Written down so each
+is built with its module; nothing here is designed or approved yet - each needs its proposal (schema one model at a
+time, new libraries asked) before code. Ordered from "the HRMS cannot start without it" to "nice to have". Item 39
+(reimbursements, the Kent feed, document and registration expiry) stays "to consider"; its place in this order is set
+when HR / IT / finance answer its questions.
+
+**Work order:** tier B is the next module (the user's word). Tier A1 and A2 must be done before go-live, alongside B;
+A3 waits for the meeting with the finance team. Then C, D, E.
+
+#### Tier A - cannot go live without it
+
+- [ ] **A1. Backup / restore drill, CI and deployment on cPanel.** Item 31 "Delivery, operations" has the old
+  references (`main`: `.github/workflows/ci.yml`, `deploy.yml`, `scripts/backup.sh`, `restore.sh`, `deploy.sh`,
+  `DEPLOY.md` section 5-6). The old system was deployed to a cPanel host by GitHub Actions over SSH, with its own
+  PostgreSQL 16 beside cPanel's older one, a deploy freeze on payroll days, a nightly backup (database + stored files
+  + checksum manifest, 30 days kept) and a monthly restore drill into a separate database. **First check the cPanel
+  host's status and what it offers** (the user): Node version and how a Node app runs there (cPanel's Node.js app /
+  Passenger, or a kept-alive process), a second always-running process for the background jobs (`src/worker.ts`) or
+  cron, PostgreSQL version, SSH access, disk for stored files and backups, SSL, SMTP, an off-site copy. Then: CI with
+  the section 6 checks, deploy with `db:migrate`, health check, backup + restore drill with evidence in `docs/`.
+  Never put the host's address, user or keys in the repo - GitHub secrets only. New folders (`.github/`, deploy
+  scripts) need the user's approval of the structure first (CLAUDE.md section 1).
+- [ ] **A2. Bulk creation of logins.** Today a login is made one employee at a time (the scoped login step after
+  creating an employee). Needed for go-live: create logins for many employees at once (chosen by filter or an Excel
+  list), each with a temporary password sent to the work e-mail; no role is ever given automatically; each row checked
+  against the creator's access; people without a work e-mail listed, not skipped silently.
+- [ ] **A3. Finance files - after the meeting with the finance team** (the user): the bank upload file, the SAP journal
+  entry, the PF ECR / ESIC / professional tax return files, Form 16 / 24Q. Built only from the real sample files and
+  layouts finance / the CA give - never from memory (CLAUDE.md, payroll stage 6). The bank file is needed before the
+  first real pay month (the Excel payment list stands in until then).
+
+#### Tier B - the next module: payroll compliance pack (the user, 2026-12-09)
+
+- [ ] **B1. Salary-structure check for the Labour Codes' wage rule** (in force since 21 Nov 2025): a warning on a
+  salary structure, a salary and a pay run where the allowances outside "wages" exceed the limit. The percentage and
+  which components count are data (a dated row on Statutory settings + component markers), never in code; how the rule
+  is read is the CA question already open in item 31 (line "PF wages under the Labour Codes"). A warning, never a block,
+  until the CA confirms.
+- [ ] **B2. PF / ESIC enrolment files for new joiners** (UAN and ESIC registration in bulk): built from the portals'
+  own sample files, never a layout from memory; from the joiners' statutory details.
+- [ ] **B3. Annual CTC statement letter** per employee - through the letter templates (a new letter kind needs the
+  user's approval; there are seven fixed kinds today) and the salary in force.
+- [ ] **B4. Statutory bonus** (Payment of Bonus Act) - eligibility, the wage ceiling, the minimum / maximum percentage,
+  paid yearly; every figure a dated row, entered from the law / the CA. Pending the CA.
+- [ ] **B5. Automatic gratuity calculation** for the final settlement (today HR types it as an input on the
+  settlement's gratuity component) - the rule from the CA, including the Labour Codes' changes. Pending the CA.
+
+#### Tier C - important, soon after go-live
+
+- [ ] **C1. Mobile attendance with a geo-fence** (the user: an important case). Punch from the phone inside a radius
+  of the plant / site; the punch kept as a raw punch with its source and location, then the same attendance rules.
+  Think with item 33 (the Capacitor app) - a phone browser can also give the location. **Ask HR:** who may punch from
+  the phone (field / site staff only?), each place's radius, a selfie or not (a face photo is sensitive personal data -
+  DPDP Act), what happens outside the fence.
+- [ ] **C2. E-mail (and SMS) wording and sender setup, editable** - HR edits the subject and text of each automatic
+  e-mail (offer, reminders, payslip link, approvals...), with the fields that can be inserted, a preview and a reset to
+  the standard wording; the sender name / address per company; for each e-mail, **whether the sender's own address is
+  put in CC (yes / no) and extra CC addresses** that can be added (the user). SMS only with a chosen SMS provider (new
+  library / account - ask first). Today the wording is in code and the sender is the one SMTP mailbox (`core/mail`).
+- [ ] **C3. Scheduled reports by e-mail** - a chosen report (joiners & leavers, attendance exceptions, probation due,
+  headcount...) mailed as Excel on a schedule to chosen people, each recipient only with the data their access covers
+  (`accountsService.mailRecipients`). Includes the daily joiner / leaver e-mail already deferred (item 32, and item 31
+  "Lifecycle extensions").
+
+#### Tier D - useful
+
+- [ ] **D1. Policy documents with acknowledgement tracking** - item 31 "Helpdesk, engagement and policies": policy
+  files with versions, published to chosen companies / plants, each employee acknowledges in self-service, HR sees who
+  has not, reminders.
+- [ ] **D2. Historical analytics for the dashboards** - headcount, joiners / leavers, attrition and payroll cost by
+  month over time (item 31 "Dashboards" Stage 5, item 16). Needs the metric definitions and how past placements are
+  counted agreed first.
+- [ ] **D3. HR helpdesk (a future module)** - item 31 "Helpdesk": categories, tickets with replies, owners, response
+  time escalation, reports.
+
+#### Tier E - nice to have
+
+- [ ] **E1. Engagement** - item 31 "Helpdesk, engagement and policies": announcements, surveys / polls, birthdays and
+  work anniversaries, recognition.
