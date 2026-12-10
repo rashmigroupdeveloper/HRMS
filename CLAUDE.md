@@ -727,7 +727,11 @@ No new delegation scheduler is required: inclusive windows are evaluated against
   the available width with 16/24/32px responsive gutters. Keep the real layout and its skeleton in sync.
   The role home puts its compact attendance cycle and task grid before the organisation breakdown; role tiles grow
   with content. Its organisation summary initially shows three classifications on desktop, one on phone, with an
-  explicit expansion. Self-service keeps its regular tile grid. Payroll uses compact summaries and a Payroll tools
+  explicit expansion. Self-service keeps its regular tile grid.
+  **My attendance at 80% (the user, 2026-12-11):** on laptop / desktop widths (64rem and up) the My attendance page
+  is drawn at 80%, as the browser's own 80% zoom draws it (`page-compact` in `index.css`, CSS `zoom`), so its text and
+  metadata are smaller than the 12px above there; the header, other pages, dialogs and phones stay 100%. Inside it,
+  a sticky offset or a measured movement allows for the zoom (`--page-zoom`, `currentCSSZoom`). Payroll uses compact summaries and a Payroll tools
   menu for setup/report links and settlement creation; New payroll run stays visible.
 - Call the backend only through `@/lib/orpc`: `useQuery(orpc.x.y.queryOptions(...))`,
   `useMutation(orpc.x.y.mutationOptions())`. Never hand-write API request/response types.

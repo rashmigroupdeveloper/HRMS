@@ -57,7 +57,7 @@ export function MonthPicker({
 }
 
 // The month summary, in the shape of the Crextio salary calendar (crextio-011 desktop, crextio-025 phone):
-// one light hours figure, then three segments — present, absent, leave. The other counts stay as a quiet line.
+// one light hours figure, three segments — present, absent, leave — and the other counts as quiet figures, on one line.
 // Change MonthSkeleton's summary together with this.
 export function MonthTotals({ totals }: { totals: Month['totals'] }) {
   const parts = [
@@ -72,20 +72,22 @@ export function MonthTotals({ totals }: { totals: Month['totals'] }) {
     [TOTAL_LABELS[5], totals.onDuty],
     [TOTAL_LABELS[6], totals.late],
   ] as const
+  // one line on a laptop / desktop (the user, 2026-12-11 - it took three rows): hours, the three bars, the quiet counts;
+  // it wraps on a phone
   return (
-    <div className="space-y-3">
-      <p className="flex items-baseline gap-2">
-        <span className="text-4xl leading-none font-light tracking-tight tabular-nums">{totals.workedMinutes ? hours(totals.workedMinutes) : '0h'}</span>
-        <span className="text-sm text-muted-foreground">worked</span>
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+      <p className="flex shrink-0 items-baseline gap-1.5">
+        <span className="text-2xl leading-none font-light tracking-tight tabular-nums">{totals.workedMinutes ? hours(totals.workedMinutes) : '0h'}</span>
+        <span className="text-xs text-muted-foreground">worked</span>
       </p>
-      <div className="grid grid-cols-3 gap-3" role="img" aria-label={parts.map((part) => `${part.label} ${part.value}`).join(', ')}>
+      <div className="grid min-w-64 flex-1 grid-cols-3 gap-3" role="img" aria-label={parts.map((part) => `${part.label} ${part.value}`).join(', ')}>
         {parts.map((part) => (
           <div key={part.label} className="min-w-0">
             <div className="flex items-baseline justify-between gap-2">
               <span className="truncate text-xs text-muted-foreground">{part.label}</span>
-              <span className="text-sm font-medium tabular-nums">{part.value}</span>
+              <span className="text-xs font-medium tabular-nums">{part.value}</span>
             </div>
-            <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-surface-2">
+            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-surface-2">
               <div
                 className={cn('h-full rounded-full', part.value > 0 && part.bar)}
                 style={{ width: peak > 0 ? `${(part.value / peak) * 100}%` : '0%' }}
@@ -94,7 +96,7 @@ export function MonthTotals({ totals }: { totals: Month['totals'] }) {
           </div>
         ))}
       </div>
-      <dl className="flex flex-wrap gap-x-5 gap-y-1.5 text-xs">
+      <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
         {quiet.map(([label, value]) => (
           <div key={label} className="flex items-center gap-1.5">
             <dt className="text-muted-foreground">{label}</dt>
@@ -197,8 +199,10 @@ export function MonthCalendar({ data, actions }: { data: Month; actions?: (day: 
     previousSelection.current = null
     if (!element || !before || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
     const after = element.getBoundingClientRect()
+    // the measured rectangles are screen pixels; a page drawn smaller (page-compact) moves in its own, larger pixels
+    const zoom = element.currentCSSZoom || 1
     const animation = element.animate([
-      { transform: `translate(${before.x - after.x}px, ${before.y - after.y}px) scale(${before.width / after.width}, ${before.height / after.height})` },
+      { transform: `translate(${(before.x - after.x) / zoom}px, ${(before.y - after.y) / zoom}px) scale(${before.width / after.width}, ${before.height / after.height})` },
       { transform: 'none' },
     ], { duration: 200, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' })
     movement.current = animation
@@ -312,7 +316,7 @@ export function MonthCalendar({ data, actions }: { data: Month; actions?: (day: 
 // The chosen day: its shift with the times, the numbers, every punch and the machine it came from, HR's correction
 function DayPanel({ ref, day, employeeCode, actions }: { ref?: React.Ref<HTMLElement>; day: MonthDay; employeeCode: string; actions?: React.ReactNode }) {
   return (
-    <section ref={ref} aria-label="The day's details" className="pointer-events-none relative z-0 min-w-0 rounded-3xl bg-hero p-4 text-hero-foreground shadow-card sm:p-5 @4xl:sticky @4xl:top-24">
+    <section ref={ref} aria-label="The day's details" className="pointer-events-none relative z-0 min-w-0 rounded-3xl bg-hero p-4 text-hero-foreground shadow-card sm:p-5 @4xl:sticky @4xl:top-[calc(6rem/var(--page-zoom,1))]">
       <div className="pointer-events-auto">
         <DayDetails key={`${employeeCode}:${day.date.toISOString()}`} day={day} employeeCode={employeeCode} actions={actions} />
       </div>

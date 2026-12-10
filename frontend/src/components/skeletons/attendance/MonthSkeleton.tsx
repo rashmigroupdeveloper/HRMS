@@ -24,23 +24,23 @@ export function MonthSkeleton({ year, month, range, label, actions }: { year?: n
   const open = thisMonth ? today : first
   return (
     <div role={label ? 'status' : undefined} aria-label={label} className="space-y-3">
-      <div className="space-y-3">
-        <div className="flex h-10 items-end gap-2">
-          <Skeleton className="h-8 w-24 rounded-md" />
-          <span className="text-sm text-muted-foreground">worked</span>
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+        <div className="flex h-6 shrink-0 items-end gap-1.5">
+          <Skeleton className="h-6 w-20 rounded-md" />
+          <span className="text-xs text-muted-foreground">worked</span>
         </div>
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid min-w-64 flex-1 grid-cols-3 gap-3">
           {MONTH_BARS.map((part) => (
             <div key={part.label} className="min-w-0">
               <div className="flex items-baseline justify-between gap-2">
                 <span className="truncate text-xs text-muted-foreground">{part.label}</span>
-                <Skeleton className="h-3.5 w-6 rounded-full" />
+                <Skeleton className="h-3 w-5 rounded-full" />
               </div>
-              <Skeleton className="mt-1.5 h-2 w-full rounded-full" />
+              <Skeleton className="mt-1 h-1.5 w-full rounded-full" />
             </div>
           ))}
         </div>
-        <dl className="flex flex-wrap gap-x-5 gap-y-1.5 text-xs">
+        <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
           {[1, 3, 5, 6].map((i) => (
             <div key={TOTAL_LABELS[i]} className="flex items-center gap-1.5">
               <dt className="text-muted-foreground">{TOTAL_LABELS[i]}</dt>

@@ -24,7 +24,8 @@ export function MyAttendancePage() {
   if (moved) return <Navigate to={moved} replace />
 
   return (
-    <div className="space-y-5">
+    // page-compact: drawn at 80% on a laptop / desktop (the user, 2026-12-11 - index.css)
+    <div className="page-compact space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="page-title">My attendance</h1>
