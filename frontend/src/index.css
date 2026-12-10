@@ -1003,7 +1003,7 @@
   .org-leaf:nth-child(even)::before { left: -20px; }
 }
 
-/* Org chart far view (zoom below 75%, chosen by the user 2026-12-10): every node becomes a round initials avatar with the
+/* Org chart far view (zoom below 55%, chosen by the user 2026-12-10): every node becomes a round initials avatar with the
    name centred under it - no box. Nodes get narrower (the chart fits sooner) and taller; the lines meet the circles
    (--org-mid is the circle's centre, a leaf's tick runs in to it). Names, team counts, "Show more" and the line labels
    are sized up as the zoom drops so they stay as legible as the space allows. Gold ring = the focused person,

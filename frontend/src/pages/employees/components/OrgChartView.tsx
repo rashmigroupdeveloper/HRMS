@@ -27,9 +27,10 @@ const LEAF_COLUMNS_FROM = 3
 // A big flat team is split into blocks of this many (five rows of two), side by side, instead of one very tall column.
 const LEAF_BLOCK = 10
 // Fit must fit even a fully expanded chart (the user, 2026-12-10), so the zoom goes down to 10%. Below FAR each node
-// becomes a round avatar with its name under it (`data-far`, the user's choice), sized up as the zoom drops.
+// becomes a round avatar with its name under it (`data-far`, the user's choice), sized up as the zoom drops. Full cards
+// stay down to 60% and turn round below 55% (the user: round already at 70% was too soon - 60, 55 or 50).
 const ZOOM_MIN = 0.1
-const FAR = 0.75
+const FAR = 0.55
 const ZOOM_MAX = 1.5
 const clampZoom = (z: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(z * 100) / 100))
 // The design's motion: 300ms on cubic-bezier(0.4, 0, 0.2, 1) (`--crextio` tokens); none when the viewer asks for less motion.
