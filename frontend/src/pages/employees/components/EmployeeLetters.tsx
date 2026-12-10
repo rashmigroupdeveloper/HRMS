@@ -72,7 +72,7 @@ export function EmployeeLetters({ employeeCode, canIssue }: { employeeCode: stri
             <li key={letter.id} className="flex flex-wrap items-start justify-between gap-3 py-3">
               <div className="min-w-0 space-y-1 text-sm">
                 <p className="flex flex-wrap items-center gap-2 font-medium">
-                  {KIND[letter.kind as Kind] ?? letter.kind}
+                  {KIND[letter.kind as Kind] ?? (letter.kind === 'CTC_STATEMENT' ? 'CTC statement' : letter.kind)}
                   <span className="text-xs font-normal text-muted-foreground">· {letter.letterNumber}</span>
                 </p>
                 <p className="text-xs text-muted-foreground">

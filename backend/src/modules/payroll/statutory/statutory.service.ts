@@ -4,11 +4,14 @@ import { ALL_OF_GROUP, assertGroupWide, levelOver } from '#core/auth/scope'
 import { prisma, type DbClient, type Gender, type StatutoryParameter, type StatutoryRole, type StatutoryScheme, type TaxRegime } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { employeesService } from '#modules/employees'
-import { formatDate } from '#shared/utils/dates'
+import { salaryComponentsService } from '#modules/organization'
+import { formatDate, today } from '#shared/utils/dates'
+import { fromPaise, toPaise } from '#shared/utils/money'
 import type { z } from 'zod'
 import * as statutoryRepository from './statutory.repository.js'
 import type { PtSlabRow, TaxSlabRow } from './statutory.repository.js'
-import type { SaveClaimHeadInput, SavePtSlabsInput, SaveTaxSlabsInput, saveDueDateInput, saveLwfInput, saveRateInput, saveSettingsInput } from './statutory.schema.js'
+import type { ComponentInfo } from '../deductions/deductions.service.js'
+import type { SaveClaimHeadInput, SavePtSlabsInput, SaveTaxSlabsInput, saveDueDateInput, saveLwfInput, saveRateInput, saveSettingsInput, wageCheckInput } from './statutory.schema.js'
 
 // Payroll stage 4 (approved by the user 2026-11-27): the statutory settings - every rate, ceiling and slab payroll works
 // with is a dated row entered here from the official notification (the CA checks them); nothing is seeded or written in
@@ -30,6 +33,7 @@ const PERCENT = new Set<StatutoryParameter>([
   'TAX_RENT_LISTED_CITY_PERCENT',
   'TAX_RENT_OTHER_CITY_PERCENT',
   'TAX_RENT_OVER_SALARY_PERCENT',
+  'WAGES_MIN_SHARE',
 ])
 
 // --- The payroll settings (stage 5, approved by the user 2026-11-27: "nothing should be hardcoded") ---
@@ -367,4 +371,75 @@ export async function deleteClaimHead(viewer: CurrentUser, { id }: { id: number 
     if (await statutoryRepository.claimYearsOf(id, tx)) throw new ORPCError('CONFLICT', { message: 'Employees have declared under this head - give it a last tax year instead of deleting it' })
     return statutoryRepository.deleteClaimHead(id, tx)
   })
+}
+
+// --- The Labour Codes' wage rule (B1) ---
+
+// The Labour Codes' wage rule - section 2(y) of the Code on Wages, its proviso (B1, approved by the user 2026-12-10; ONE
+// copy: the half-of-wages deduction limit, the pay-run warning and the salary forms' check all use it). Wages are the
+// earnings classified WAGE; the earnings classified ADD_BACK and the employer's PF / pension count towards the whole
+// remuneration with them. When the wages are below `sharePercent` (StatutoryParameter WAGES_MIN_SHARE, dated - never in
+// code) of that whole, the shortfall is added back: the wages are that share. EXCLUDED earnings, gratuity and a loan paid
+// out stay outside both. Amounts in paise; `codeWagesMicro` keeps the exact wages in millionths of a paisa until the
+// caller rounds. `missing`: an earning without a classification (or a component unknown) - nothing can be said then.
+export function codeWagesOf(lines: { salaryComponentId: number; amount: number }[], components: Map<number, ComponentInfo>, sharePercent: number) {
+  const paid = new Map<number, number>()
+  for (const line of lines) {
+    paid.set(line.salaryComponentId, (paid.get(line.salaryComponentId) ?? 0) + toPaise(line.amount))
+  }
+  let directWages = 0
+  let addBackPay = 0
+  let availablePay = 0
+  let missing = false
+  for (const [id, amount] of paid) {
+    if (amount === 0) continue
+    const component = components.get(id)
+    if (!component) {
+      missing = true
+      continue
+    }
+    if (component.statutoryRole === 'PF_EMPLOYER' || component.statutoryRole === 'EPS') addBackPay += amount
+    if (component.kind !== 'EARNING' || component.settlementRole === 'GRATUITY' || component.loanRole === 'DISBURSAL') continue
+    availablePay += amount
+    if (component.wageClassification === 'WAGE') directWages += amount
+    else if (component.wageClassification === 'ADD_BACK') addBackPay += amount
+    else if (component.wageClassification !== 'EXCLUDED') missing = true
+  }
+  const whole = directWages + addBackPay
+  const codeWagesMicro = Math.max(directWages * 1_000_000, whole * Math.round(sharePercent * 10_000))
+  return { wages: directWages, outside: addBackPay, whole, available: availablePay, codeWagesMicro, addedBack: codeWagesMicro > directWages * 1_000_000, missing }
+}
+
+// The wage rule for salary breakups, with the figures and components loaded once: (day, monthly lines) -> what it makes of
+// them. `share` null: no figure in force that day (nothing is said); `unclassified`: earnings HR has not classified yet.
+async function wageRule() {
+  const [rates, components] = await Promise.all([statutoryRepository.listRates(), salaryComponentsService.listSalaryComponents(true)])
+  const info = new Map(components.map((c) => [c.id, c]))
+  return (on: Date, monthly: { salaryComponentId: number; monthlyAmount: number }[]) => {
+    const lines = monthly.map((l) => ({ salaryComponentId: l.salaryComponentId, amount: l.monthlyAmount }))
+    const unclassified = [...new Set(lines.flatMap((l) => {
+      const c = info.get(l.salaryComponentId)
+      return c && l.amount > 0 && c.kind === 'EARNING' && c.wageClassification === null && c.settlementRole !== 'GRATUITY' && c.loanRole !== 'DISBURSAL' ? [c.name] : []
+    }))]
+    const share = valueOn(rates, 'WAGES_MIN_SHARE', on)
+    if (share === null) return { on, share: null, above: false, wages: null, outside: null, whole: null, codeWages: null, unclassified }
+    const w = codeWagesOf(lines, info, share)
+    // (the wages the rule makes, to the paisa - rounded up: a fraction of a paisa above the wages is above them)
+    const codeWages = Math.ceil(w.codeWagesMicro / 1_000_000)
+    return { on, share, above: !w.missing && w.addedBack, wages: fromPaise(w.wages), outside: fromPaise(w.outside), whole: fromPaise(w.whole), codeWages: fromPaise(codeWages), unclassified }
+  }
+}
+
+// The wage rule for a salary breakup a screen shows - an offer's, a job change's, a probation confirmation's, the salary in
+// force (B1, approved by the user 2026-12-10: a warning, never a block, until the CA confirms how the rule is read). The
+// caller sends the amounts; what comes back is the figure in force on the day and what it makes of them - no one's records.
+export async function checkWages(input: z.infer<typeof wageCheckInput>) {
+  return (await wageRule())(input.on ?? today(), input.lines)
+}
+
+// The same for many breakups at once (registered into the employees module for the opening salaries sheet - payroll.service)
+export async function checkWagesMany(breakups: { on: Date; lines: { salaryComponentId: number; monthlyAmount: number }[] }[]) {
+  if (!breakups.length) return []
+  const rule = await wageRule()
+  return breakups.map((b) => rule(b.on, b.lines))
 }

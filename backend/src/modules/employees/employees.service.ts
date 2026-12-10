@@ -61,6 +61,18 @@ export async function syncAttendanceForEmployees(entries: { id: number; dateOfJo
   if (attendanceSync && entries.length) await attendanceSync(entries)
 }
 
+// B1, the Labour Codes' wage rule (2026-12-10): registered by #modules/payroll on load - the dated figure and the rule live
+// there, and employees never imports payroll. Each breakup -> whether its allowances outside wages are above what the rule
+// allows (`share` null: no figure in force that day). Not registered (payroll not loaded): null - nothing is said.
+export type WageCheckFn = (breakups: { on: Date; lines: { salaryComponentId: number; monthlyAmount: number }[] }[]) => Promise<{ share: number | null; above: boolean }[]>
+let wageCheck: WageCheckFn | null = null
+export function registerWageCheck(fn: WageCheckFn) {
+  wageCheck = fn
+}
+export async function checkWagesOf(breakups: Parameters<WageCheckFn>[0]) {
+  return wageCheck ? wageCheck(breakups) : null
+}
+
 // The employee with this code; throws NOT_FOUND if there is none.
 // `employeeCode` must already be upper-case (employeeCodeSchema does that for API input).
 export async function getByCode(employeeCode: string, db?: DbClient) {
@@ -989,6 +1001,24 @@ export function findContactByCode(employeeCode: string, db?: DbClient) {
 
 export function findSummaryByCode(employeeCode: string, db?: DbClient) {
   return employeesRepository.findSummaryByCode(employeeCode, db)
+}
+
+// A2, logins in bulk (2026-12-10) - for the accounts module: the people without a login inside a scope (Roles & access
+// Edit, a required DataScope), and the contacts of the people of a call or sheet (the accounts service checks each
+// against the viewer's range before anything is said about them)
+export function listWithoutLogin(filter: employeesRepository.WithoutLoginFilter, page: { skip: number; take: number }, db?: DbClient) {
+  return employeesRepository.listWithoutLogin(filter, page, db)
+}
+export function listCodesWithoutLogin(filter: employeesRepository.WithoutLoginFilter, take: number, db?: DbClient) {
+  return employeesRepository.listCodesWithoutLogin(filter, take, db)
+}
+export function listLoginContacts(by: { ids: number[] } | { codes: string[] }, db?: DbClient) {
+  return employeesRepository.listLoginContacts(by, db)
+}
+
+// B3: whom a whole-company CTC statement is for (no viewer check - payroll checked whole-company access for the batch)
+export function listForCtcStatements(companyId: number, onDay: Date, db?: DbClient) {
+  return employeesRepository.listForCtcStatements(companyId, onDay, db)
 }
 
 // Code, name and status of several employees (missing ids are left out).

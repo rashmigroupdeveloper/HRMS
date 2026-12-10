@@ -1,3 +1,4 @@
+import { bulkLoginsRouter } from './bulk-logins/bulk-logins.router.js'
 import { accessProcedure, authedProcedure, publicProcedure, sessionProcedure } from '#core/rpc/procedures'
 import {
   accountCodeInput,
@@ -37,6 +38,8 @@ export const accountsRouter = {
     .handler(({ input, context }) => accountsService.changePassword(context.user, input, context.clientIp)),
   // Logins of other employees (Roles & access: Edit)
   create: accessProcedure('ACCESS', 'WRITE').input(accountCodeInput).handler(({ input, context }) => accountsService.createLogin(context.user, input)),
+  // A2: logins for many employees at once (2026-12-10)
+  bulkLogins: bulkLoginsRouter,
   resetPassword: accessProcedure('ACCESS', 'WRITE')
     .input(accountCodeInput)
     .handler(({ input, context }) => accountsService.resetPassword(context.user, input)),

@@ -1,6 +1,6 @@
-import { accessProcedure } from '#core/rpc/procedures'
+import { accessProcedure, authedProcedure } from '#core/rpc/procedures'
 import * as statutoryService from './statutory.service.js'
-import { deleteClaimHeadInput, deleteDueDateInput, deleteLwfInput, deletePtSlabsInput, deleteRateInput, deleteTaxSlabsInput, saveClaimHeadInput, saveDueDateInput, saveLwfInput, savePtSlabsInput, saveRateInput, saveSettingsInput, saveTaxSlabsInput } from './statutory.schema.js'
+import { deleteClaimHeadInput, deleteDueDateInput, deleteLwfInput, deletePtSlabsInput, deleteRateInput, deleteTaxSlabsInput, saveClaimHeadInput, saveDueDateInput, saveLwfInput, savePtSlabsInput, saveRateInput, saveSettingsInput, saveTaxSlabsInput, wageCheckInput } from './statutory.schema.js'
 
 // The statutory settings (payroll stage 4): dated rates, professional-tax and income-tax slabs, labour welfare fund.
 // Also the due dates of the statutory deposits (stage 6 slice 3). One list for the group: Payroll View reads it; a change
@@ -23,4 +23,7 @@ export const statutoryRouter = {
   saveDueDate: accessProcedure('PAYROLL', 'WRITE').input(saveDueDateInput).handler(({ context, input }) => statutoryService.saveDueDate(context.user, input)),
   deleteDueDate: accessProcedure('PAYROLL', 'WRITE').input(deleteDueDateInput).handler(({ context, input }) => statutoryService.deleteDueDate(context.user, input)),
   saveSettings: accessProcedure('PAYROLL', 'WRITE').input(saveSettingsInput).handler(({ context, input }) => statutoryService.saveSettings(context.user, input)),
+  // B1, the wage rule: any salary breakup a screen shows, checked by the dated figure - for whoever sees that screen (the
+  // amounts come from the caller; no one's records)
+  wageCheck: authedProcedure.input(wageCheckInput).handler(({ input }) => statutoryService.checkWages(input)),
 }

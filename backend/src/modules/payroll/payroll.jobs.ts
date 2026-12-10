@@ -1,4 +1,5 @@
 import type { Job } from '#core/jobs/scheduler'
+import * as statementsService from './ctc-statements/ctc-statements.service.js'
 import * as depositsService from './deposits/deposits.service.js'
 import * as payslipsService from './payslips/payslips.service.js'
 
@@ -15,5 +16,11 @@ export const payrollJobs: Job[] = [
     name: 'payroll.remindDeposits',
     schedule: { dailyAt: '09:00' },
     run: () => depositsService.remindDue(),
+  },
+  {
+    // B3: the CTC statements a whole company asked for - made, stored and e-mailed (a link) within minutes
+    name: 'payroll.makeCtcStatements',
+    schedule: { everyMinutes: 1 },
+    run: () => statementsService.makeDue(),
   },
 ]

@@ -47,6 +47,8 @@ describe('Payroll stage 7: loans and advances', () => {
   const sendAndApprove = async (runId: number) => {
     const items = (await checksService.listChecks(payroll(a, preparer), { runId })).items.map((i) => ({ personId: i.personId, warning: i.warning }))
     if (items.length) await checksService.acknowledge(payroll(a, preparer), { runId, items, comment: 'Made-up check' })
+    // (sending needs the inputs closed - 2026-12-09)
+    if (!(await payrollService.getRun(admin, { id: runId })).inputsClosedAt) await inputsService.closeInputs(payroll(a, preparer), { runId })
     const sent = await payrollService.sendRun(payroll(a, preparer), { runId })
     await approvalsService.decide(approverViewer(), { id: sent.approval!.requestId, approve: true })
   }
@@ -198,6 +200,7 @@ describe('Payroll stage 7: loans and advances', () => {
     // while the run waits for approval, the loan it takes an instalment of is not touched
     const items = (await checksService.listChecks(payroll(a, preparer), { runId: july })).items.map((i) => ({ personId: i.personId, warning: i.warning }))
     if (items.length) await checksService.acknowledge(payroll(a, preparer), { runId: july, items, comment: 'Made-up check' })
+    await inputsService.closeInputs(payroll(a, preparer), { runId: july })
     const sent = await payrollService.sendRun(payroll(a, preparer), { runId: july })
     await expect(loansService.prepay(payroll(a), { id: loan, amount: 1000, recoveredOn: todayDay, reference: 'RCPT-0' })).rejects.toMatchObject({ code: 'CONFLICT' })
     // a write-off may be asked for, but not approved while that run waits; withdrawn, the loan carries on

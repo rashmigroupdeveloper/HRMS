@@ -38,6 +38,8 @@ export const MADE_UP: Record<StatutoryParameter, number> = {
   TAX_RENT_PAN_ABOVE: 100000,
   // loans (stage 7): a made-up benchmark rate and exemption limit for a cheap loan's taxable benefit
   LOAN_BENCHMARK_RATE: 12,
+  // the wage rule (B1): the least share of wages - made up as well
+  WAGES_MIN_SHARE: 50,
   LOAN_BENEFIT_EXEMPT_LIMIT: 20000,
 }
 

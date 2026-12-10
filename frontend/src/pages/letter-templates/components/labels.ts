@@ -23,6 +23,7 @@ export const KIND: Record<LetterKind, string> = {
   RELIEVING_LETTER: 'Relieving letter',
   SALARY_CERTIFICATE: 'Salary certificate',
   PAYSLIP: 'Payslip',
+  CTC_STATEMENT: 'CTC statement',
 }
 // What each letter is for (the templates page), in this order
 export const KIND_HINT: Record<LetterKind, string> = {
@@ -34,6 +35,8 @@ export const KIND_HINT: Record<LetterKind, string> = {
   RELIEVING_LETTER: 'Issued by HR on the last working day.',
   SALARY_CERTIFICATE: 'Issued by HR on request - states the salary in effect (e.g. for a bank loan).',
   PAYSLIP: "Made for everyone in an approved pay run when HR releases its payslips. No letterhead or signature needed - a header image is printed if there is one.",
+  // B3 (2026-12-10)
+  CTC_STATEMENT: "Issued by payroll once a year (one employee or the whole company): the salary in force and what the tax year's approved pay runs paid.",
 }
 export const KIND_ORDER = Object.keys(KIND_HINT) as LetterKind[]
 export const isLetterKind = (value: string | null): value is LetterKind => value !== null && value in KIND

@@ -34,7 +34,7 @@ one at a time, each planned with the user before it is built (the old HRMS is in
    salary copy, inputs) built 2026-11-26; stages 3 (the days and the earnings), 4 (deductions and net pay) and 5
    (approval and finalising) built 2026-11-27; stage 6 slice 1 (salary register, payslips) built 2026-11-27, slice 2
    (salary payments) and slice 3 (statutory deposits) 2026-11-28; stage 7 started with arrears 2026-11-28 and the simple
-   final settlement (with run kinds) 2026-11-29, loans and advances 2026-12-02, the tax year part 1 (regime per tax year, declarations, the old regime) 2026-12-04 , part 2 (proofs, HR's review) and part 3 (TDS challans on Statutory deposits) 2026-12-07, part 4 (the quarterly and yearly sheets as plain Excel) 2026-12-08; the cut-over started 2026-12-08 with the opening salaries import - next the register comparison; the bank file, SAP entry and PF /
+   final settlement (with run kinds) 2026-11-29, loans and advances 2026-12-02, the tax year part 1 (regime per tax year, declarations, the old regime) 2026-12-04 , part 2 (proofs, HR's review) and part 3 (TDS challans on Statutory deposits) 2026-12-07, part 4 (the quarterly and yearly sheets as plain Excel) 2026-12-08; the cut-over 2026-12-08 to 2026-12-09 (opening salaries, the register comparison and its sign-off, opening tax figures and running loans from a sheet, the monthly inputs sheet, recovery plans, closing a month) - next the payroll compliance pack (item 40, tier B); the bank file, SAP entry and PF /
    ESIC upload files wait for finance's sample files**
 5. **Probation / confirmation** - intern -> probation, probation -> confirmed, with or without a salary hike
 6. **Promotion and increments** - a promotion with a hike, or a hike alone (salary revisions) - **done through job
@@ -80,6 +80,10 @@ and the "Reports to" filter.
   (2026-11-12).
 - **Done (2026-11-15):** a login for every new joiner on the joining day, e-mailed to the personal e-mail (else HR
   is shown the temporary password once); "Forgot password?" on the sign-in page (a code by e-mail).
+- [ ] **Temporary passwords never expire** (noted with the logins in bulk, 2026-12-10 - the user: later). A bulk run
+  leaves them in mailboxes until the first sign-in. To propose: a security rule "a temporary password is valid for N
+  days" (a new column on the security rules - schema approval), after which the login needs a reset; it would cover
+  the single login, the joiner's and an admin reset too.
 - **Done (2026-11-16, phase 3):** sign in with the work e-mail too; passwords of 10+ characters, not one of the last 5;
   the password re-entered before changing roles (10 minutes); everyone's sessions on Roles & access and one's own on
   Change password, with "log out"; last login; turning a login off / on; roles x access as Excel.
@@ -464,7 +468,7 @@ the HRMS_NEW way when picked up, not copied)
   Structure" sheet - Organization page); which components are cut for LOP waits for payroll - all of them on the old
   payslip. **Ask HR:** the structures for consultants, apprentices and Overseas offers (none seeded - typed by hand until
   HR adds them on the page).)
-- [ ] HR adding new kinds of letters themselves (old: any letter code; ours: seven fixed kinds, a new one needs code).
+- [ ] HR adding new kinds of letters themselves (old: any letter code; ours: nine fixed kinds since the CTC statement, 2026-12-10 - a new one needs code).
 
 ### 19. Attendance: what is still open (module built 2026-11-16)
 - **Done:** shifts (night shifts too), default shifts + weekly offs from a date, rotations (a pattern as the default shift - 2026-11-22), rosters only for rare
@@ -998,8 +1002,8 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
   - [ ] The bank's own upload file and loading its result file (each payment marked paid / returned from it) - when
     finance gives the formats; the payment list then carries the account holder's name from the account (it uses the
     employee's name now).
-  - [ ] Books checks before a month counts as paid: net pay = paid + in batches + held + owed, to the rupee (the owed list
-    shows the figures; no "month paid" step yet); the late-payment report (days late of each paid payment).
+  - [ ] The late-payment report (days late of each paid payment). (The books check - net pay = paid + in a batch + held +
+    owed - is part of closing a month since 2026-12-09.)
   - [ ] Part payments (wages paid in parts) and an approved write-off of an owed amount (death, unclaimed after three
     years in West Bengal) - need the user's and counsel's rules (plan, decisions 1 and 38).
   - [ ] A salary account changed shortly before a batch, the first payment to a new account, the same account on two
@@ -1036,8 +1040,7 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     report; a screenshot when a portal is down on the last day.
   - [ ] The PF ECR / ESIC upload files and loading the portal's results (who went in) - when finance gives a file the
     company uploaded before; until then the figures sheet (our own layout) and people left out are marked by hand.
-  - [ ] Books checks (deducted = filed = paid as one step that closes a month) - the deposits page shows the difference but
-    there is no "month closed" step yet.
+  - Books checks (deducted = deposited) close a month together with the payments since 2026-12-09 (`payroll.monthClose`).
   - [ ] What is due is added up by the statutory role and State each pay-run line saved when its pay was worked out (the
     classification snapshots merged the same day), so later master changes never re-split an approved month. Approved runs
     worked out before the snapshots are left out of the deposits (the list names them; their month's pages refuse) until the
@@ -1127,8 +1130,21 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
   - [ ] Deposits with a settlement in a month: the month's due is added up over all its approved runs (the regular run and
     its settlements), so a settlement approved before the regular run shows a part of the month until the regular run is
     approved; "payslips released" holds once every run of the month has them.
-- [ ] Remaining pay-run lifecycle: lock inputs before the month's cut-off; the books checks that close a month (net pay =
-  paid + owed; deducted = filed = paid - the statutory part is shown on Statutory deposits, stage 6 slice 3, 2026-11-28).
+- **Closing a month - built 2026-12-09** (`payroll.inputs.close / reopen`, `payroll.monthClose.get / close / reopen`; the
+  user approved `PayrollRun.inputsClosedAt / ById / inputsReopenReason` and `PayrollMonthClose`, and decided: a "Close
+  inputs" button, close when the books match, a record only, one person with the three areas at Edit). Chosen while
+  building - to confirm:
+  - [ ] The month is the company's pay month as a whole - its regular run and every settlement of it; any run of it not
+    approved stops the close.
+  - [ ] "Paid" counts what the payments paid; someone paid other than their net pay stops the close (listed). A payment
+    returned by the bank counts as still owed.
+  - [ ] A scheme "more deposited than due" stops the close (to check), as one not deposited does; people left out of a
+    PF / ESIC return are allowed.
+  - [ ] The figures kept with a close are company totals and the held people - shown to the three areas, as Payroll
+    payments shows them.
+  - [ ] Closing inputs freezes only what is typed: approved overtime, leave encashment, canteen charges and loans still
+    feed the pay when it is worked out again.
+  - [ ] Not built: a list of every month and where it stands (open / closed) - each month is closed from its run page.
 - [ ] Employee run inputs: calculated items and backdated salary arrears (typed one-off earnings / deductions and
   component codes: stage 2; payable and unpaid days, component proration and the earned gross: stage 3, built
   2026-11-27 - to be checked against a register; **uploads built 2026-12-09** - `payroll.inputs.sheetRead / sheetCheck /
@@ -1189,7 +1205,8 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     nobody has a work location, PF / ESIC details, a PAN or a salary bank account yet, and no statutory rate,
     tax slab or due date is entered): the work location of everyone (the State for professional tax and
     LWF), PF / ESIC details, PANs and bank accounts (the employee import has the columns), every dated rate and slab
-    on Statutory settings, and six salary components HR's sheet has and the system has not (Telephone Reimbursement,
+    on Statutory settings (since B1, 2026-12-10, also the least share of wages - without it everyone with deductions is
+    held), the wage classification of every earning (Organization › Salary components), and six salary components HR's sheet has and the system has not (Telephone Reimbursement,
     Personal Development, City Compensatory, Internet, Telephone and Other allowance). The salary sheet on this machine
     may be old (a sibling workbook carries a 2022 export stamp): HR to confirm which sheet is current.
   - **The register comparison: built 2026-12-08** (`payroll/comparison/`, three APIs, the pay run's Compare tab;
@@ -1242,10 +1259,6 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     the consultants (their TDS is typed) and two people whose salary starts after their joining date.
     - [ ] The script's own picks, for test data only: PF for permanent and contract staff, none for trainees; only Basic
       counts as PF wages; everyone at the one work location; no due dates, tax-year periods or claim heads.
-  - [ ] **Found while filling (2026-12-09), not fixed:** saving the PF / ESIC answers of an employee who has none yet
-    fails with a server error when "relative for EPF" is left out (`employees.form.save` -> `upsertStatutory` sends an
-    empty value for a column that cannot be empty). The page may always send it - to check, and to make the service
-    leave the column's default.
   - **Opening tax figures and running loans from a sheet: built 2026-12-09** (`payroll.taxOpenings.sheetRead / sheetCheck
     / sheetReport`, `loans.sheetRead / sheetCheck / sheetReport / takeBack`; no new table). The user decided: existing
     tax figures are replaced only when ticked for the upload; paise are rounded to the rupee; a loan brought over by
@@ -1269,8 +1282,11 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
       own reason (there is no column for it - a column would be a schema change); its reference may be brought over
       again, by the sheet or the single entry.
     - [ ] The uploaded sheets are not kept (as the opening salaries' is not).
-    - [ ] Still to do: the opening-salaries and register-comparison services still match the employee numbers with
-      their own copy of the steps - move them onto `whomRowsMean` (the rule itself is already one copy).
+    - Every sheet now finds its people with the one `whomRowsMean` (opening salaries and the register comparison moved
+      onto it 2026-12-10). Chosen while building, to confirm: someone outside the uploader's access is left out before
+      matching (`sees`), so the tax and loan sheets no longer say "found as <code>" or "several" about such a person -
+      it reads as nobody, as the opening salaries always did; a row whose name differs is to correct before any other
+      check of it (a leaver's row with another name is to correct, not "has left").
   - **Old months' payments and statutory deposits - decided 2026-12-09, nothing to build:** salary payments owed,
     deposits due, the overdue reminders and the quarterly TDS sheet count only pay runs approved here, and the months the
     old payroll paid are never approved here (practice months stay drafts), so none of them shows as owed or overdue.
@@ -1352,7 +1368,7 @@ on 2026-11-22 to finish the core flow first. **Needs:** policy selection; encash
 - [x] Correction adapters for job changes, shift changes, regularization/OD, holiday comp-off, family/nominee changes, and separation — implemented 2026-12-01 (alongside existing leave/cancellation, probation, working-day OT and encashment adapters) with their existing domain validations and editable forms. Remaining if ever needed: payroll-run (`PAYROLL`) send-back and expiry of requests held for broken routing (separate).
 - [ ] **INTENTIONALLY DEFERRED:** offer approval before sending (skipped 2026-11-16). Implement only when selected,
   using the existing approvals service with candidate subjects and an agreed chain.
-- [ ] **DECISION NEEDED:** letter-signature approval and user-defined letter kinds/codes; new currently has seven fixed kinds.
+- [ ] **DECISION NEEDED:** letter-signature approval and user-defined letter kinds/codes; new currently has nine fixed kinds (the payslip 2026-11-27, the CTC statement 2026-12-10).
 - **PRESENT:** configurable approval chains, SLA actions/escalation/expiry, routing holds/retry, reminders, job/leave/
   regularization/OD/comp-off/shift-change approvals, editable templates and manual employee-letter issue.
   Held-request expiry is distinct from the existing timed approval-step expiry.
@@ -1410,8 +1426,8 @@ settlement applies its remaining statutory deduction allowance to loan recovery 
 - [ ] Top-up of a running loan; changing the instalment (restructuring); several pay-outs of one loan. (An overpaid month
   is recovered since 2026-12-09; the notice shortfall a leaver still owes stays outside payroll - decided by the user
   2026-12-09: finance recovers it, nothing is built.)
-- [ ] An Excel import of the loans running in SAP / greytHR (today one by one with `loans.bringOver`) and a register /
-  Excel of the loans; the loan on the payslip shows as its component line, not with the balance still owed.
+- [ ] A register / Excel of the loans (the loans running in SAP / greytHR come from a sheet since 2026-12-09 -
+  `loans.sheetRead / sheetCheck / sheetReport`, or one by one with `loans.bringOver`); the loan on the payslip shows as its component line, not with the balance still owed.
 - [ ] A loan whose borrower moves company: the balance stays on the loan and is recovered by the new company's runs
   (the loan follows the employee) - finance to confirm the books (catalogue: "moves to the new company's books").
 - [ ] A travel advance settles against the travel module's claims when that exists; today it is recovered like an advance.
@@ -2101,10 +2117,36 @@ A3 waits for the meeting with the finance team. Then C, D, E.
   the section 6 checks, deploy with `db:migrate`, health check, backup + restore drill with evidence in `docs/`.
   Never put the host's address, user or keys in the repo - GitHub secrets only. New folders (`.github/`, deploy
   scripts) need the user's approval of the structure first (CLAUDE.md section 1).
-- [ ] **A2. Bulk creation of logins.** Today a login is made one employee at a time (the scoped login step after
-  creating an employee). Needed for go-live: create logins for many employees at once (chosen by filter or an Excel
-  list), each with a temporary password sent to the work e-mail; no role is ever given automatically; each row checked
-  against the creator's access; people without a work e-mail listed, not skipped silently.
+- [x] **A2. Bulk creation of logins** - **built 2026-12-10** (`accounts/bulk-logins/`, Roles & access › People ›
+  "Logins in bulk"). Decided by the user: the temporary password goes to the work e-mail, else the personal one; someone
+  with no address is left out and listed (HR gives that login one by one, the password on screen); people are chosen
+  from the list of those without a login (filters, or everyone matching) or from an Excel list of codes; temporary
+  passwords still never expire (item 3). No role is ever given; each person is checked by the single login's rule (one
+  copy, `accountsService.loginRefusal`) against the creator's Roles & access Edit range. Chosen while building - to
+  confirm:
+  - [ ] The login and its e-mail are saved together in the mail queue (`enqueueMail`): the page says "queued", never
+    "delivered"; an e-mail the mail server refuses five times leaves a login on a temporary password nobody knows -
+    HR finds it on People (temporary password, never signed in) and resets it. The passwords of a bulk run are never
+    shown to HR or downloadable.
+  - [ ] No password re-entry before a bulk run (the single login asks for none either); at most 25 people a call and
+    5,000 a run (a password takes about 0.2 s to hash), the page sends them in groups.
+  - [ ] In the Excel list a row to correct (a number with its zeros apart under another name) does not hold the other
+    rows back - a login is per person; only the code column and, when needed, the name column are chosen (other
+    columns need no "not used").
+  - [ ] The list never shows an e-mail address - only "work" or "personal" (a personal address is a personal detail).
+  - [ ] **Before the go-live run - the mail host's limits (ask with A1):** the mail worker sends 50 e-mails a minute
+    (`retryDueMails`), so 5,000 logins take about 100 minutes; an e-mail the server refuses is tried 5 times over about
+    81 minutes and then wiped. A host that caps e-mails an hour (cPanel often does) could refuse many of a large run and
+    leave those logins on passwords nobody knows. To decide: run in batches under the host's limit, and whether a bulk
+    "send a new password again" is needed (today: reset one by one).
+  - [ ] Not tested: two people giving the same employee a login at the same moment (the unique-violation branch), and
+    the page's "a call failed mid-run" view.
+- [ ] **`npm run test` does not pass on this machine since 2026-12-10 - the test database's size, to decide.** Two
+  tests of `tests/attendance-absent-settlement.test.ts` (`refreshRecentOpenDays`, `closeOpenDays`) run the group-wide
+  attendance jobs and pass their 120 s limit: the never-wiped test database holds about 43,000 active test employees
+  and 897,000 attendance days (1.2 GB). Nothing of the day's changes touches attendance; the other 684 tests pass. The
+  user to choose: cut the test database down (a backup first, as for the dev database on 2026-12-08), or raise the
+  limit / scope those tests. Until then section 6's "npm run test must pass" is not met.
 - [ ] **A3. Finance files - after the meeting with the finance team** (the user): the bank upload file, the SAP journal
   entry, the PF ECR / ESIC / professional tax return files, Form 16 / 24Q. Built only from the real sample files and
   layouts finance / the CA give - never from memory (CLAUDE.md, payroll stage 6). The bank file is needed before the
@@ -2112,15 +2154,43 @@ A3 waits for the meeting with the finance team. Then C, D, E.
 
 #### Tier B - the next module: payroll compliance pack (the user, 2026-12-09)
 
-- [ ] **B1. Salary-structure check for the Labour Codes' wage rule** (in force since 21 Nov 2025): a warning on a
-  salary structure, a salary and a pay run where the allowances outside "wages" exceed the limit. The percentage and
-  which components count are data (a dated row on Statutory settings + component markers), never in code; how the rule
-  is read is the CA question already open in item 31 (line "PF wages under the Labour Codes"). A warning, never a block,
-  until the CA confirms.
+- [x] **B1. Salary-structure check for the Labour Codes' wage rule** (in force since 21 Nov 2025) - **built 2026-12-10**.
+  Decided by the user: two enum values (`StatutoryParameter.WAGES_MIN_SHARE`, `PayWarning.ALLOWANCES_ABOVE_LIMIT`); the
+  half-of-wages deduction limit reads the same dated share (no longer 50 in code - none in force holds a person with
+  deductions, like any missing rate); the warning on the salary forms (offer, job change, probation - the shared breakup
+  editor), the profile's Salary tab, the opening salaries sheet and the pay run (acknowledged like the others, from the
+  month's earned pay). Which components are wages is the wage classification on Organization › Salary components. How
+  the rule is read stays the CA question in item 31 ("PF wages under the Labour Codes"); a warning, never a block.
+  Chosen while building - to confirm:
+  - [ ] The share in force on the pay period's last day counts for a run; on a form the salary's day (a job change's
+    "applies from", the Salary tab's "effective from"), and today for an offer and a probation confirmation.
+  - [ ] A salary structure (Organization › Salary structures) is not checked by itself - the breakup it works out is,
+    in the form; one's own Pay & career page shows no note (only the profile's Salary tab, for HR).
+  - [ ] An earning with no wage classification: the forms say "not checked" and name it; the run already holds (above).
+  - [ ] The pay-run warning reads today's classification of the components (it is worked out only for drafts, which are
+    worked out with today's components); the codeWages shown on a form are rounded up to the paisa.
+  - [ ] Only INR salaries are checked (an overseas offer in another currency shows nothing).
 - [ ] **B2. PF / ESIC enrolment files for new joiners** (UAN and ESIC registration in bulk): built from the portals'
   own sample files, never a layout from memory; from the joiners' statutory details.
-- [ ] **B3. Annual CTC statement letter** per employee - through the letter templates (a new letter kind needs the
-  user's approval; there are seven fixed kinds today) and the salary in force.
+- [x] **B3. Annual CTC statement letter** - **built 2026-12-10** (`payroll/ctc-statements/`, `/manage/payroll/ctc-statements`,
+  Payroll tools). Decided by the user: a new letter kind `CTC_STATEMENT` (code CTC); the table `CtcStatementBatch` and
+  `EmployeeLetter.ctcStatementBatchId` (unique with the employee); it shows the salary in force AND what the tax year's
+  approved pay runs of the company paid with their payslips released (as an employee's own tax sheet counts them); one
+  employee or the whole company (a job makes them), e-mailed as a link, never the PDF; issuing needs Payroll Edit + Salary
+  View over the whole company; someone else's statement is read only with Salary View as well; a whole-company batch is
+  for everyone active or on notice with a salary on the letter date (leavers left out). Chosen while building - to confirm:
+  - [ ] The paid table: each component's total over the year - earnings, then the employer's contributions; deductions
+    and a loan paid out with salary are left out; arrears and a final settlement paid in the year count; a month approved
+    before the line classifications stops that person's statement (listed with why).
+  - [ ] The salary printed is the one in force today (as on the salary certificate), whatever the letter date; a batch
+    takes the people with a salary on the letter date.
+  - [ ] A single statement may be issued for anyone with a salary (a leaver too); never one's own - but a whole-company
+    batch includes the issuer (a whole-company step covers everyone, as with payment batches).
+  - [ ] Statements of a batch are issued by System (the job); who asked is on the batch. At most one batch of a company
+    and tax year is being made at a time; another can be asked for once it finishes (it makes everyone's again).
+  - [ ] A person the job cannot write is not retried: the batch finishes and lists them; HR issues theirs one by one.
+  - [ ] A tax year with no approved, released month of the company (the go-live year) still gives a statement: the
+    salary in force and a paid table of zero months - not refused. To decide: refuse it, or leave the paid table out.
 - [ ] **B4. Statutory bonus** (Payment of Bonus Act) - eligibility, the wage ceiling, the minimum / maximum percentage,
   paid yearly; every figure a dated row, entered from the law / the CA. Pending the CA.
 - [ ] **B5. Automatic gratuity calculation** for the final settlement (today HR types it as an input on the

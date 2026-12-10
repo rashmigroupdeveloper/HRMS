@@ -40,6 +40,8 @@ export function create(
   data: {
     employeeId: number
     probationReviewId?: number
+    // B3: the whole-company batch that made this CTC statement
+    ctcStatementBatchId?: number
     kind: LetterKind
     letterTemplateId: number
     letterNumber: string
@@ -61,3 +63,17 @@ export function setEmailedTo(id: number, emailedTo: string, actorId: ActorId, db
 }
 
 export function findForProbation(probationReviewId:number,db:DbClient=prisma) {return db.employeeLetter.findUnique({where:{probationReviewId},select:letterSelect})}
+
+// B3: the people a CTC statement batch has made a statement for
+// data access: one batch's rows, for the job and the batch's progress (payroll checks whole-company access)
+export async function listBatchEmployees(ctcStatementBatchId: number, db: DbClient = prisma) {
+  const rows = await db.employeeLetter.findMany({ where: { ctcStatementBatchId }, select: { employeeId: true } })
+  return new Set(rows.map((r) => r.employeeId))
+}
+
+// B3: how many statements each batch has made
+// data access: counts of batches the service found with whole-company access
+export async function countByBatch(batchIds: number[], db: DbClient = prisma) {
+  const rows = await db.employeeLetter.groupBy({ by: ['ctcStatementBatchId'], where: { ctcStatementBatchId: { in: batchIds } }, _count: { _all: true } })
+  return new Map(rows.map((r) => [r.ctcStatementBatchId!, r._count._all]))
+}

@@ -30,6 +30,7 @@ import { usePortal } from '@/hooks/usePortal'
 import { orpc } from '@/lib/orpc'
 import { errorMessage, formatDate, formatMoney } from '@/lib/utils'
 import { refreshAfterDecision } from './request-kinds'
+import { SwitchToCorrect, SwitchToDecide, SwitchToSelfServiceToDecide } from './SwitchToDecide'
 
 // who a request is about: the employee - or, for a pay run, its company (payroll stage 5)
 const subjectOf = (r: { candidate?: { name: string } | null; employee: { employeeCode: string; name: string } | null; company: { code: string; name: string } | null }) => r.candidate ? { employeeCode: 'Candidate', name: r.candidate.name } : r.employee ?? { employeeCode: r.company?.code ?? '', name: r.company?.name ?? '' }
@@ -49,18 +50,20 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
   const profile = !r ? null : r.candidate ? r.candidate.canView ? `/manage/onboarding/${r.candidate.id}` : null : !r.employee ? r.link : me?.employeeCode === subjectOf(r).employeeCode ? '/ess/me' : can('EMPLOYEES') ? `/manage/employees/${subjectOf(r).employeeCode}` : null
   // after a decision the request loads again: no second click on what it showed before (it would be refused)
   const settling = request.isFetching
-  const jobChange = useQuery({ ...orpc.jobChanges.get.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'JOB_CHANGE' })
+  // a role step another of the viewer's roles decides (2026-12-09): its details load once that role is active
+  const needsRole = !!r?.decideWith.length
+  const jobChange = useQuery({ ...orpc.jobChanges.get.queryOptions({ input: { approvalRequestId: id } }), enabled: !needsRole && r?.feature === 'JOB_CHANGE' })
   // a leave: its reason and the employee's balance of its type now (2026-11-22)
-  const leave = useQuery({ ...orpc.leave.applications.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'LEAVE' })
-  const separation = useQuery({ ...orpc.separations.get.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'SEPARATION' })
-  const probation = useQuery({ ...orpc.probationReviews.get.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'PROBATION_REVIEW' })
-  const loan = useQuery({ ...orpc.loans.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'LOANS' })
-  const overtime = useQuery({ ...orpc.overtime.get.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'OVERTIME' })
-  const encashment = useQuery({ ...orpc.leave.benefits.get.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'LEAVE_ENCASHMENT' })
-  const profileChange = useQuery({ ...orpc.employees.profileRequests.get.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'FAMILY_NOMINEE_CHANGE' })
-  const shiftChange = useQuery({ ...orpc.attendance.shiftChanges.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'SHIFT_CHANGE' })
-  const regularization = useQuery({ ...orpc.attendance.regularizations.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'REGULARIZATION' })
-  const compOff = useQuery({ ...orpc.leave.compOff.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: r?.feature === 'COMP_OFF' })
+  const leave = useQuery({ ...orpc.leave.applications.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: !needsRole && r?.feature === 'LEAVE' })
+  const separation = useQuery({ ...orpc.separations.get.queryOptions({ input: { approvalRequestId: id } }), enabled: !needsRole && r?.feature === 'SEPARATION' })
+  const probation = useQuery({ ...orpc.probationReviews.get.queryOptions({ input: { approvalRequestId: id } }), enabled: !needsRole && r?.feature === 'PROBATION_REVIEW' })
+  const loan = useQuery({ ...orpc.loans.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: !needsRole && r?.feature === 'LOANS' })
+  const overtime = useQuery({ ...orpc.overtime.get.queryOptions({ input: { approvalRequestId: id } }), enabled: !needsRole && r?.feature === 'OVERTIME' })
+  const encashment = useQuery({ ...orpc.leave.benefits.get.queryOptions({ input: { approvalRequestId: id } }), enabled: !needsRole && r?.feature === 'LEAVE_ENCASHMENT' })
+  const profileChange = useQuery({ ...orpc.employees.profileRequests.get.queryOptions({ input: { approvalRequestId: id } }), enabled: !needsRole && r?.feature === 'FAMILY_NOMINEE_CHANGE' })
+  const shiftChange = useQuery({ ...orpc.attendance.shiftChanges.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: !needsRole && r?.feature === 'SHIFT_CHANGE' })
+  const regularization = useQuery({ ...orpc.attendance.regularizations.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: !needsRole && r?.feature === 'REGULARIZATION' })
+  const compOff = useQuery({ ...orpc.leave.compOff.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: !needsRole && r?.feature === 'COMP_OFF' })
   const [asking, setAsking] = useState<'reject' | 'cancel' | 'return' | 'resubmit' | null>(null)
   const refresh = () => {
     refreshAfterDecision(queryClient)
@@ -104,6 +107,9 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
               </Button>
             )}
             {r.canResubmit && <Button variant="gold" disabled={settling} onClick={() => setAsking('resubmit')}><RotateCcw /> Correct & resubmit</Button>}
+            {r.resubmitInSelfService && <SwitchToCorrect id={id} />}
+            {needsRole && <SwitchToDecide id={id} roles={r.decideWith} />}
+            {r.decideInSelfService && <SwitchToSelfServiceToDecide id={id} />}
             {r.canSendBack && r.feature !== 'HIRING' && <Button variant="secondary" disabled={settling || sendBack.isPending} onClick={() => setAsking('return')}><RotateCcw /> Send back</Button>}
             {r.canRetry && r.feature !== 'HIRING' && (
               <Button variant="secondary" onClick={() => retry.mutate({ id })} disabled={retry.isPending || settling}>
@@ -129,6 +135,9 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
       {r && (
         <>
           <p className="text-sm">{r.summary}</p>
+          {needsRole && <p className="rounded-xl bg-gold-soft px-3 py-2 text-sm">It waits for {r.decideWith.map((role) => role.name).join(' or ')} - switch to that role to see its details and decide it.</p>}
+          {r.decideInSelfService && <p className="rounded-xl bg-gold-soft px-3 py-2 text-sm">It waits for you as a person ({r.steps.find((s) => s.status === 'OPEN')?.who.toLowerCase() ?? 'named approver'}), not for a role - switch to Employee self-service to decide it.</p>}
+          {r.resubmitInSelfService && <p className="rounded-xl bg-gold-soft px-3 py-2 text-sm">It was sent back to you for a correction. Your own requests are corrected in Employee self-service.</p>}
           {r.feature === 'HIRING' && r.candidate && <div className="space-y-2 rounded-xl bg-surface-2 px-3 py-3 text-sm">
             <p>{r.canDecide ? 'Review the candidate’s employment terms and prior sign-offs before recording your decision.' : 'This is the recorded approval history. HR manages corrections and letter sending from the candidate page.'}</p>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">{r.canDecide && <Button nativeButton={false} render={<Link to={to(`/approvals?tab=hiring&candidate=${r.candidate.id}`)} onClick={onClose} />} variant="gold">Review hiring request</Button>}

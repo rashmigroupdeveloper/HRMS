@@ -7,7 +7,7 @@ import type { CurrentUser } from '#core/rpc/procedures'
 import { companiesService, salaryComponentsService } from '#modules/organization'
 import { formatDate } from '#shared/utils/dates'
 import { fromPaise } from '#shared/utils/money'
-import { amountOf, cellText, columnsOf, isNameHeading, isNumberHeading, numberMatcher, plainHeading, sameName } from '#shared/utils/sheets'
+import { amountOf, cellText, columnsOf, isNameHeading, isNumberHeading, plainHeading, whomRowsMean } from '#shared/utils/sheets'
 import * as employeesRepository from '../employees.repository.js'
 import * as employeesService from '../employees.service.js'
 import { MAX_OPENING_ROWS, type CheckInput, type ColumnUse, type ReadInput, type ReportInput } from './opening-salaries.schema.js'
@@ -154,27 +154,33 @@ async function work(viewer: CurrentUser, input: Omit<CheckInput, 'save'>, db: Db
   // everyone's code, to find whom each number means
   const { employees, formerCodes } = await employeesRepository.listCodesForMatching(db)
   const byId = new Map(employees.map((e) => [e.id, e]))
-  const whom = numberMatcher(employees, formerCodes.flatMap((f) => (byId.has(f.employeeId) ? [{ employeeCode: f.employeeCode, person: byId.get(f.employeeId)! }] : [])))
+  const rows = grid.rows.map((row) => ({ typed: cellText(row.cells[codeAt]), name: nameAt === undefined ? null : cellText(row.cells[nameAt]) }))
+  // (someone outside the uploader's Salary Edit reads as nobody; one's own record is said below)
+  const { matches, needNames } = whomRowsMean(
+    rows,
+    employees,
+    formerCodes.flatMap((f) => (byId.has(f.employeeId) ? [{ employeeCode: f.employeeCode, person: byId.get(f.employeeId)! }] : [])),
+    (e) => employeesService.fullName(e),
+    (e) => e.id === viewer.employeeId || employeesService.seesPart(viewer, e, 'SALARY', 'WRITE'),
+  )
+  // a number found only with its zeros apart is confirmed by the name - so the sheet's name column must be marked
+  if (needNames) return { grid, fileProblems: [`${needNames} employee ${needNames === 1 ? 'number is' : 'numbers are'} found only with the leading zeros apart - choose the "Employee name" column, so that each is confirmed by the name`], plans: [] as Plan[] }
   const indiaPayroll = new Map((await companiesService.listCompanies(true)).map((c) => [c.id, c.isIndiaPayroll]))
 
   // 1. whom each row is about, and whether the uploader may load them
-  const plans: Plan[] = grid.rows.map((row) => {
-    const typed = cellText(row.cells[codeAt])
-    const plan: Plan = { rowNumber: row.rowNumber, typed, employee: null, byNumber: false, outcome: 'SKIPPED', notes: [], figures: null, replaces: null }
-    if (!typed) return { ...plan, notes: ['No employee number in this row'] }
-    const match = whom(typed)
-    if (!match.found) return match.several ? { ...plan, outcome: 'PROBLEM', notes: ['More than one employee has this number with its zeros apart - write the full employee code'] } : { ...plan, notes: [NOT_FOUND] }
-    const found = match.found
-    if (found.id === viewer.employeeId) return { ...plan, notes: ['Your own salary - a colleague with Salary access loads it'] }
-    if (!employeesService.seesPart(viewer, found, 'SALARY', 'WRITE')) return { ...plan, notes: [NOT_FOUND] }
-    return { ...plan, employee: found, byNumber: match.byNumber, outcome: 'READY' }
+  const plans: Plan[] = grid.rows.map((row, index) => {
+    const plan: Plan = { rowNumber: row.rowNumber, typed: rows[index]!.typed, employee: null, byNumber: false, outcome: 'SKIPPED', notes: [], figures: null, replaces: null }
+    const match = matches[index]!
+    if (!match.person) {
+      if (match.why === 'NO_NUMBER') return { ...plan, notes: ['No employee number in this row'] }
+      if (match.why === 'NOBODY') return { ...plan, notes: [NOT_FOUND] }
+      if (match.why === 'SEVERAL') return { ...plan, outcome: 'PROBLEM', notes: ['More than one employee has this number with its zeros apart - write the full employee code'] }
+      // (whom the number was found as is shown, so HR can tell)
+      return { ...plan, employee: match.near!, byNumber: true, outcome: 'PROBLEM', notes: [`Found as ${match.as} only with the zeros apart, and the name in the sheet is not the name on record - write the full employee code if this is the same person`] }
+    }
+    if (match.person.id === viewer.employeeId) return { ...plan, notes: ['Your own salary - a colleague with Salary access loads it'] }
+    return { ...plan, employee: match.person, byNumber: match.byNumber, outcome: 'READY' }
   })
-
-  // a number found only with its zeros apart is confirmed by the name - so the sheet's name column must be marked
-  const byNumber = plans.filter((plan) => plan.employee && plan.byNumber).length
-  if (byNumber && nameAt === undefined) {
-    return { grid, fileProblems: [`${byNumber} employee ${byNumber === 1 ? 'number is' : 'numbers are'} found only with the leading zeros apart - choose the "Employee name" column, so that each is confirmed by the name`], plans: [] as Plan[] }
-  }
 
   // 2. the same employee twice
   const rowsOf = new Map<number, number[]>()
@@ -184,7 +190,8 @@ async function work(viewer: CurrentUser, input: Omit<CheckInput, 'save'>, db: Db
 
   for (const [index, plan] of plans.entries()) {
     const employee = plan.employee
-    if (!employee) continue
+    // (a number whose name differs is to correct already)
+    if (!employee || plan.outcome === 'PROBLEM') continue
     const leftOut = (note: string) => Object.assign(plan, { outcome: 'SKIPPED' as const, notes: [note] })
     const toCorrect = (note: string) => Object.assign(plan, { outcome: 'PROBLEM' as const }).notes.push(note)
     const twice = rowsOf.get(employee.id)!
@@ -214,10 +221,6 @@ async function work(viewer: CurrentUser, input: Omit<CheckInput, 'save'>, db: Db
     }
     // (the plans are in the rows' order)
     const row = grid.rows[index]!
-    if (plan.byNumber && !sameName(cellText(row.cells[nameAt!]), employeesService.fullName(employee))) {
-      toCorrect(`Found as ${employee.employeeCode} only with the zeros apart, and the name in the sheet is not the name on record - write the full employee code if this is the same person`)
-      continue
-    }
     // 4. the row's own figures
     const lines: { salaryComponentId: number; paise: number }[] = []
     for (const column of lineColumns) {
@@ -273,8 +276,12 @@ async function present(done: Done, saved: number | null, db?: DbClient) {
   // to correct first, then left out, then the rest - in the sheet's order
   const order: Outcome[] = ['PROBLEM', 'SKIPPED', 'REPLACES', 'SAME']
   const shown = [...listed].sort((a, b) => order.indexOf(a.outcome) - order.indexOf(b.outcome) || a.rowNumber - b.rowNumber).slice(0, SHOWN)
-  const person = await employeesService.lookupPeople(shown.map((p) => p.employee?.id), db)
   const loading = done.plans.filter((p) => p.outcome === 'READY' || p.outcome === 'REPLACES')
+  // B1, the Labour Codes' wage rule (2026-12-10): the salaries to load whose allowances outside wages are above what it
+  // allows on their day - a warning, they are loaded all the same (null: the rule is not available here)
+  const wages = await employeesService.checkWagesOf(loading.map((p) => ({ on: p.figures!.effectiveFrom, lines: p.figures!.lines })))
+  const above = wages ? loading.filter((_, i) => wages[i]!.above) : []
+  const person = await employeesService.lookupPeople([...shown, ...above.slice(0, SHOWN)].map((p) => p.employee?.id), db)
   return {
     sheet: done.grid.sheet,
     rows: done.grid.rows.length,
@@ -286,6 +293,12 @@ async function present(done: Done, saved: number | null, db?: DbClient) {
     monthlyTotal: fromPaise(loading.reduce((sum, p) => sum + (p.figures?.monthlyPaise ?? 0), 0)),
     items: shown.map((p) => ({ rowNumber: p.rowNumber, typed: p.typed, employee: person(p.employee?.id), outcome: p.outcome, notes: p.notes })),
     itemsLeftOut: listed.length - shown.length,
+    // the wage rule: how many of the salaries to load have no share in force on their day (not checked), and those above it
+    wageRule: wages && {
+      notEntered: wages.filter((w) => w.share === null).length,
+      above: above.slice(0, SHOWN).map((p) => ({ rowNumber: p.rowNumber, employee: person(p.employee?.id) })),
+      aboveCount: above.length,
+    },
     // how many salaries were saved - null: nothing was (a check, or something is still to correct)
     saved,
   }

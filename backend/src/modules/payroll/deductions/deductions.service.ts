@@ -140,34 +140,12 @@ export type Context = {
   noDaysInPeriod?: boolean
 }
 
-// Sections 2(y) and 18 of the Code on Wages. WAGE includes earnings counted directly for payment of wages.
-// When the remaining included remuneration exceeds one-half, add back the excess before applying the deduction limit.
-function deductionLimit(earnings: Amount[], contributions: Amount[], components: Context['components']) {
-  const paid = new Map<number, number>()
-  for (const line of [...earnings, ...contributions]) {
-    paid.set(line.salaryComponentId, (paid.get(line.salaryComponentId) ?? 0) + toPaise(line.amount))
-  }
-  let directWages = 0
-  let addBackPay = 0
-  let availablePay = 0
-  let missing = false
-  for (const [id, amount] of paid) {
-    if (amount === 0) continue
-    const component = components.get(id)
-    if (!component) {
-      missing = true
-      continue
-    }
-    if (component.statutoryRole === 'PF_EMPLOYER' || component.statutoryRole === 'EPS') addBackPay += amount
-    if (component.kind !== 'EARNING' || component.settlementRole === 'GRATUITY' || component.loanRole === 'DISBURSAL') continue
-    availablePay += amount
-    if (component.wageClassification === 'WAGE') directWages += amount
-    else if (component.wageClassification === 'ADD_BACK') addBackPay += amount
-    else if (component.wageClassification !== 'EXCLUDED') missing = true
-  }
-  // Keep the half-paisa wage fraction until the deduction ceiling is rounded down.
-  const limit = Math.floor(Math.max(2 * directWages, directWages + addBackPay) / 4)
-  return { limit: Math.max(0, Math.min(availablePay, limit)), missing }
+// Section 18: all deductions together at most half of the wages of section 2(y) (above)
+function deductionLimit(earnings: Amount[], contributions: Amount[], components: Context['components'], sharePercent: number) {
+  const wages = statutoryService.codeWagesOf([...earnings, ...contributions], components, sharePercent)
+  // Keep the wages' fraction of a paisa until the deduction ceiling is rounded down.
+  const limit = Math.floor(wages.codeWagesMicro / 2_000_000)
+  return { limit: Math.max(0, Math.min(wages.available, limit)), missing: wages.missing }
 }
 
 // --- Arithmetic in whole paise ---
@@ -229,6 +207,7 @@ const NAMES: Partial<Record<StatutoryParameter, string>> = {
   TAX_RENT_LISTED_CITY_PERCENT: "the house-rent share of salary for a listed city",
   TAX_RENT_OTHER_CITY_PERCENT: 'the house-rent share of salary elsewhere',
   TAX_RENT_OVER_SALARY_PERCENT: 'the share of salary the rent must be above',
+  WAGES_MIN_SHARE: 'the least share of wages (the wage rule)',
 }
 const ROLE_NAMES: Record<StatutoryRole, string> = {
   PF_EMPLOYEE: 'Employee PF',
@@ -393,8 +372,11 @@ export function workOutDeductions(person: Person, ctx: Context): { heldFor: PayH
   let recoveryRoomPaise = 0
   const deducted = lines.reduce((sum, l) => (ctx.components.get(l.salaryComponentId)?.kind === 'DEDUCTION' ? sum + toPaise(l.amount) : sum), 0) + toPaise(person.arrears?.deducted ?? 0)
   if (!ctx.arrears && !ctx.taxForecast && !holds.size && (deducted > 0 || person.hasRecovery)) {
-    const { limit, missing } = deductionLimit([...person.earnings, ...(person.arrearLines ?? [])], lines, ctx.components)
-    if (missing) hold('NO_RATE', 'Set the statutory wage classification for the earnings in Organization → Salary components')
+    // (the share in force on the pay period's last day)
+    const share = statutoryService.valueOn(rates, 'WAGES_MIN_SHARE', ctx.to)
+    const { limit, missing } = deductionLimit([...person.earnings, ...(person.arrearLines ?? [])], lines, ctx.components, share ?? 0)
+    if (share === null) hold('NO_RATE', `Not in force on ${formatDate(ctx.to)}: ${NAMES.WAGES_MIN_SHARE} (Payroll › Statutory settings)`)
+    else if (missing) hold('NO_RATE', 'Set the statutory wage classification for the earnings in Organization → Salary components')
     else if (deducted > limit) {
       hold('OVER_HALF', 'The deductions are more than half of statutory wages (Code on Wages) - reduce an input')
     } else recoveryRoomPaise = Math.max(0, limit - deducted)

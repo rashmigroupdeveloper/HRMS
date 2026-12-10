@@ -227,18 +227,17 @@ export async function breachStepIfDue(id: number, now: Date, data: Prisma.Approv
 // The requests in which the employee decided a step (approved or rejected), the latest raised first - the Approvals
 // page's "Decided by me" (the user, 2026-11-22)
 // data access: the viewer's own decisions (they decided a step of each, so they could see it then)
-// `namedTypes` + `named`: only the steps of those approver types (true) or of the others (false) - each portal its own
-export async function listDecidedBy(decidedById: number, namedTypes: ApproverType[], named: boolean, take: number, db: DbClient = prisma) {
-  const approverType = named ? { in: namedTypes } : { notIn: namedTypes }
-  return (await db.approvalRequest.findMany({ where: { steps: { some: { decidedById, approverType } } }, orderBy: { createdAt: 'desc' }, take, select: requestSelect })).map(current)
+// Every step they decided - named to them or for a role - in both portals (the user, 2026-12-09: the Approvals page is
+// the same in Employee self-service and the role portal)
+export async function listDecidedBy(decidedById: number, take: number, db: DbClient = prisma) {
+  return (await db.approvalRequest.findMany({ where: { steps: { some: { decidedById } } }, orderBy: { createdAt: 'desc' }, take, select: requestSelect })).map(current)
 }
 
-// The requests the viewer raised, the latest first - about themselves (SELF) or about others (OTHERS)
+// The requests the viewer raised, the latest first - about themselves and about others (another employee, a candidate,
+// a whole company), in both portals (the user, 2026-12-09)
 // data access: the viewer's own requests (they raised them)
-export async function listRaisedBy(requestedById: number, about: 'SELF' | 'OTHERS', take: number, db: DbClient = prisma) {
-  // (OTHERS: about another employee, or about a whole company - a pay run - whose employee is empty)
-  const about_ = about === 'SELF' ? { employeeId: requestedById } : { OR: [{ employeeId: { not: requestedById } }, { employeeId: null }] }
-  return (await db.approvalRequest.findMany({ where: { AND: [{ requestedById }, about_] }, orderBy: { createdAt: 'desc' }, take, select: requestSelect })).map(current)
+export async function listRaisedBy(requestedById: number, take: number, db: DbClient = prisma) {
+  return (await db.approvalRequest.findMany({ where: { requestedById }, orderBy: { createdAt: 'desc' }, take, select: requestSelect })).map(current)
 }
 
 // Serializes return/resubmit with other state transitions. No data write bypasses Prisma audit.

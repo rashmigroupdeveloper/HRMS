@@ -9,6 +9,7 @@ import { RequestContextSkeleton } from '@/components/skeletons/approvals/Request
 import { orpc } from '@/lib/orpc'
 import { cn, errorMessage, formatDate, initialsOf } from '@/lib/utils'
 import { type ApprovalRow, kindOf, type ListMode, refreshAfterDecision, ROW_GRID } from './request-kinds'
+import { SwitchToDecide, SwitchToSelfServiceToDecide } from './SwitchToDecide'
 
 // who a request is about: the employee - or, for a pay run, its company (payroll stage 5)
 const subjectOf = (r: ApprovalRow) => r.candidate ? {employeeCode:'Candidate',name:r.candidate.name} : r.employee ?? { employeeCode: r.company?.code ?? '', name: r.company?.name ?? '' }
@@ -65,7 +66,7 @@ function RequestRow({ r, mode, onOpen, onDecided }: { r: ApprovalRow; mode: List
       </div>
 
       {/* what is asked */}
-      <div className="col-span-2 min-w-0 text-sm lg:col-span-1"><p className="break-words">{r.summary}</p>{mode === 'decide' && <RequestContext r={r} onOpen={onOpen} />}</div>
+      <div className="col-span-2 min-w-0 text-sm lg:col-span-1"><p className="break-words">{r.summary}</p>{mode === 'decide' && !r.switchTo?.length && <RequestContext r={r} onOpen={onOpen} />}</div>
 
       {/* where it stands */}
       <div className="col-span-2 min-w-0 text-sm lg:col-span-1">
@@ -168,6 +169,14 @@ function StepProgress({ step }: { step: NonNullable<ApprovalRow['step']> }) {
 }
 
 function DecideButtons({ r, onDecided }: { r: ApprovalRow; onDecided?: (d: Decided) => void }) {
+  // decided elsewhere (2026-12-09): one's named step in Employee self-service, a role step with that role - switch there,
+  // back on this request
+  if (r.switchToSelfService) return <SwitchToSelfServiceToDecide id={r.id} size="sm" />
+  if (r.switchTo?.length) return <SwitchToDecide id={r.id} roles={r.switchTo} size="sm" />
+  return <Decide r={r} onDecided={onDecided} />
+}
+
+function Decide({ r, onDecided }: { r: ApprovalRow; onDecided?: (d: Decided) => void }) {
   const queryClient = useQueryClient()
   const [rejecting, setRejecting] = useState(false)
   // decided: the buttons stay off until the lists have loaded again (the row then goes - a second click was refused)

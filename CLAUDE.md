@@ -280,10 +280,16 @@ frontend/src/
   removed role = no role access (never another role silently). **Two portals** (the user, 2026-11-25 - replaces "no header
   = the lowest role id given"): no header = **Employee self-service**, no role at all - everyone signs in there, even a
   Super Admin; picking a role opens the **role portal**. One's own actions (leave, comp-off, regularizations, shift
-  changes, one's own document uploads, withdrawing one's own requests) are done in self-service only and refused with a
-  role active (`selfServiceProcedure` / `assertSelfService`). Approval steps naming a person (reporting / functional
-  manager, HOD, escalation) are decided in self-service only; steps for a role, an area or the "Admin" fallback need that
-  role active. Reading one's own record, the reporting tree and the HOD department work in both portals (the role portal's
+  changes, one's own document uploads, correcting one's own sent-back request) are done in self-service only and refused
+  with a role active (`selfServiceProcedure` / `assertSelfService`). **The Approvals page shows the same in both portals**
+  (the user, 2026-12-09 - replaces the split of 2026-11-25), each step decided where it belongs: a step naming a person -
+  not a role - (reporting / functional manager, HOD, escalation, hiring's manager / HOD) is decided by that person in
+  self-service only, and listed in the role portal with a switch to self-service; a step for a role, an area or the
+  "Admin" fallback is decided only with that role active, and listed in self-service (and under other roles) to everyone
+  who may decide it with one of their roles, with the switch (each role judged on its own, never combined -
+  `accountsService.asEachRole`); "My
+  requests" lists one's own requests and those raised for others; withdrawing one's own request works in either. Held
+  and the company delegation register still follow the active role's access. Reading one's own record, the reporting tree and the HOD department work in both portals (the role portal's
   employee lists show the role's records plus one's own team - the user, 2026-11-25). Company payroll runs follow the
   stricter rule below. Code never names a role. A new module adds its area to `AccessArea`
   (`prisma/schema/access.prisma`) and its View / Edit text to `AREA_INFO` (`modules/accounts/roles/roles.service.ts`).
@@ -369,7 +375,19 @@ frontend/src/
   typed), no ESIC for apprentices. The Code on Wages deduction cap (2026-12-09) uses the payment-of-wages
   classification in Organization › Salary components and includes the arrears being paid. Payroll counts wages directly,
   applies the statutory remuneration add-back using the configured earnings and employer PF/pension, and rounds the
-  deduction cap down to a paisa. Gratuity and loan payouts are excluded. Deductions and net are salary figures too (and the hold notes every Payroll viewer
+  deduction cap down to a paisa. Gratuity and loan payouts are excluded. **The Labour Codes' wage rule (B1, approved by
+  the user 2026-12-10):** the least share of wages is the dated `WAGES_MIN_SHARE` on Statutory settings, never 50 in code
+  (none in force holds a person with deductions); ONE rule, `statutoryService.codeWagesOf`, for the deduction cap, the
+  pay-run warning `ALLOWANCES_ABOVE_LIMIT` (the month's earned lines) and `payroll.statutory.wageCheck`, which the salary
+  screens call (offer, job change, probation breakups - `SalaryBreakupFields` - and the profile's Salary tab); the opening
+  salaries sheet reaches it through `employeesService.registerWageCheck` (employees never imports payroll). A warning,
+  never a block, until the CA confirms how the rule is read. **The annual CTC statement (B3, approved by the user
+  2026-12-10, `payroll/ctc-statements/`):** a letter of kind `CTC_STATEMENT` (Letter templates; blocks `ctc_table` and
+  `paid_table`) with the salary in force and what the tax year's approved, payslip-released runs of the company paid
+  (earnings and employer contributions); issued for one employee or a whole company (`CtcStatementBatch`, made by the job
+  `payroll.makeCtcStatements`; `EmployeeLetter.ctcStatementBatchId` unique per person), written and stored by
+  `employeeLettersService.issueCtcStatement` and e-mailed as a link, never the PDF. Issuing needs Payroll Edit + Salary
+  View over the whole company (never one's own alone); someone else's statement is read only with Salary View as well. Deductions and net are salary figures too (and the hold notes every Payroll viewer
   sees never carry an amount); opening tax figures follow whole-company Payroll scope by the employee's company, their
   amounts shown only with Salary View covering it as well.
   **Stage 5, approval and finalising (built 2026-11-27, `payroll/checks/`, `payroll.send`):** a run's warnings (no bank
@@ -379,7 +397,14 @@ frontend/src/
   pay-run chain has role steps only, each role with Payroll View and Salary View (approvers see the run with their own
   access); no auto-approve, no escalation to a manager, no fallback approver (no chain = sending is refused); the sender
   never approves; approved = FINALISED, never changes (corrections as arrears, stage 7); rejected / withdrawn = DRAFT.
-  Tolerances are the payroll settings row (`PayrollSetting` - TDS counts finalised runs only by default). Payment waits
+  Tolerances are the payroll settings row (`PayrollSetting` - TDS counts finalised runs only by default). **Closing a
+  month (the user, 2026-12-09):** a draft run's inputs are closed once collected (`PayrollRun.inputsClosedAt / ById`,
+  `payroll.inputs.close`; reopened with the reason) - nothing typed changes after it and sending needs it; a company's pay
+  month (its regular run and settlements) is closed once its books match (`PayrollMonthClose`, `payroll/month-close/`):
+  net pay = paid + in a batch + held + still owed with nothing in a batch or owed, nobody paid other than their net,
+  every scheme deposited - held pay and people left out allowed, listed. One person with Payroll, Payroll payments and
+  Statutory deposits - each at Edit over the whole company - closes it; a record only (held pay can still be paid, a late
+  deposit recorded); reopened with the reason, the close kept. Payment waits
   for stage 6.
   **Stage 6, slice 1 - register and payslips (built 2026-11-27, `payroll/register/`, `payroll/payslips/`, `payroll.jobs.ts`):**
   the salary register is Excel from the run's own lines (Payroll + Salary View over the whole company), downloadable
@@ -648,6 +673,12 @@ frontend/src/
 - **Disconnected RPC responses (2026-11-30):** after a procedure completes, the shared handler discards its response
   body if the request AbortSignal is already aborted, before the Node adapter constructs a multipart producer. Never
   suppress process exceptions to hide cancelled export failures, or silently undo a completed authorized action.
+- **Logins in bulk (A2, the user, 2026-12-10, `accounts/bulk-logins/`, Roles & access › People):** people are chosen
+  from the list of those without a login or from an Excel list of codes; each is checked by the single login's rule
+  (ONE copy: `accountsService.loginRefusal` - outside the creator's Roles & access Edit range reads as nobody) and gets a
+  login with a temporary password and **no role**; the login and its e-mail are saved together through the mail queue
+  (`enqueueMail` - work e-mail, else personal; "queued", never "delivered"), at most 25 people a call. Someone with no
+  address is left out and listed; a bulk run's passwords are never shown or returned.
 - The frontend decides what to show with `useAccess().can(area, level)` and `useAccess().covers(area, level, where)` (from
   `accounts.me`), never with role names; the backend checks the same access on every call. The exclusive technical
   Master Control entry uses `accounts.me.canMasterControl` and its dedicated server identity check above.
@@ -1068,7 +1099,7 @@ on the payslip. Do not replace that header with the working company or change th
 The existing payslip department layout remains unchanged; no additional OUMIS fields were introduced by this change.
 
 
-Hiring / LOI (completed 2026-12-04): use the shared approval engine with a candidate subject, never an independent decision store. RecruitmentApproval is revision/terms-hash/named-reviewer metadata linked to its ApprovalRequest. Approval rules configures mandatory Reporting Manager → appointed HOD → HR Head role → CEO role; final role IDs define authority, never role names. The manager/HOD use ESS, final role holders use their active role, the requester never signs, and the final role decisions remain independent. One manager/HOD signature can cover both duties and records both shared steps. No skipped mandatory check, fallback, automatic approval or delegation. Missing eligibility holds for HR repair. New review snapshots are encrypted; history retains prior decisions. Compensation normally requires Salary scope. For replacement hiring (user, 2026-12-08), the assigned HOD, HR Head and CEO can see the frozen old/new salary comparison for their current review only; this grants no employee salary/profile access. A manager sees it only with Salary scope over both placements, or when also the assigned HOD. Internal approval never sends a letter: HR sends the LOI, online candidate acceptance unlocks the formal offer, and separate online offer acceptance plus the candidate-signed joining form gates joining. Material edits supersede the shared request. Before the first formal offer they also clear LOI acceptance and require a revised LOI. Existing historical response links remain available.
+Hiring / LOI (completed 2026-12-04): use the shared approval engine with a candidate subject, never an independent decision store. RecruitmentApproval is revision/terms-hash/named-reviewer metadata linked to its ApprovalRequest. Approval rules configures mandatory Reporting Manager → appointed HOD → HR Head role → CEO role; final role IDs define authority, never role names. The manager/HOD use ESS (their requests are listed in the role portal too, with the switch - 2026-12-09), final role holders use their active role, the requester never signs, and the final role decisions remain independent. One manager/HOD signature can cover both duties and records both shared steps. No skipped mandatory check, fallback, automatic approval or delegation. Missing eligibility holds for HR repair. New review snapshots are encrypted; history retains prior decisions. Compensation normally requires Salary scope. For replacement hiring (user, 2026-12-08), the assigned HOD, HR Head and CEO can see the frozen old/new salary comparison for their current review only; this grants no employee salary/profile access. A manager sees it only with Salary scope over both placements, or when also the assigned HOD. Internal approval never sends a letter: HR sends the LOI, online candidate acceptance unlocks the formal offer, and separate online offer acceptance plus the candidate-signed joining form gates joining. Material edits supersede the shared request. Before the first formal offer they also clear LOI acceptance and require a revised LOI. Existing historical response links remain available.
 
 Role home workspace links (2026-12-04): ‘Your role’s pages’ is a content-height, full-width navigation grid. It never inherits the fixed 316px summary-tile height or overflow clipping; every authorized link remains reachable at phone, tablet and desktop widths.
 

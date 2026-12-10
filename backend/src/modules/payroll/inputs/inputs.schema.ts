@@ -52,6 +52,10 @@ const sheetCheck = { runId: id, file, sheet, note, replaceExisting: z.boolean().
 export const sheetCheckInput = z.object({ ...sheetCheck, save: z.boolean().optional() }).strict()
 export const sheetReportInput = z.object(sheetCheck).strict()
 
+// Closing the month's inputs, and reopening them with the reason (the user, 2026-12-09)
+export const closeInputsInput = z.object({ runId: id }).strict()
+export const reopenInputsInput = z.object({ runId: id, reason: note }).strict()
+
 export type InputsListInput = z.infer<typeof inputsListInput>
 export type SheetReadInput = z.infer<typeof sheetReadInput>
 export type SheetCheckInput = z.infer<typeof sheetCheckInput>

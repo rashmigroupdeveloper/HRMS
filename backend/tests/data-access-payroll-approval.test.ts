@@ -100,6 +100,9 @@ describe('Payroll stage 5: approval and finalising', () => {
     const input = (companyId: number) => ({ companyId, payMonth, expectedAttendanceFrom: from, expectedAttendanceTo: to })
     runA = (await payrollService.createRun(payroll(a), input(a))).id
     runB = (await payrollService.createRun(payroll(b), input(b))).id
+    // (the inputs are closed - sending needs it, 2026-12-09; tested apart in data-access-payroll-month-close)
+    await inputsService.closeInputs(payroll(a), { runId: runA })
+    await inputsService.closeInputs(payroll(b), { runId: runB })
     p1 = (await prisma.payrollRunEmployee.findFirstOrThrow({ where: { payrollRunId: runA, employeeId: e1 }, select: { id: true } })).id
   })
   afterEach(() => vi.restoreAllMocks())

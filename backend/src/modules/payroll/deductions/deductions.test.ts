@@ -36,6 +36,8 @@ const RATES = [
   rate('ESIC_EMPLOYER_RATE', 3),
   rate('ESIC_WAGE_CEILING', 20000),
   rate('ESIC_WAGE_CEILING_DISABLED', 30000),
+  // the wage rule (B1)
+  rate('WAGES_MIN_SHARE', 50),
   rate('TAX_STANDARD_DEDUCTION', 50000, '2090-04-01'),
   rate('TAX_REBATE_INCOME_LIMIT', 500000, '2090-04-01'),
   rate('TAX_REBATE_MAX', 20000, '2090-04-01'),
@@ -400,6 +402,24 @@ describe('the limit and the rest', () => {
     const input = (amount: number) => ({ ...pay, deductionInputs: [{ salaryComponentId: CANTEEN, amount }] })
     expect(workOutDeductions(input(1000), context)).toMatchObject({ heldFor: [], recoveryRoomPaise: 0 })
     expect(workOutDeductions(input(1000.01), context).heldFor).toEqual(['OVER_HALF'])
+  })
+
+  // B1, the wage rule (approved by the user 2026-12-10): the share is a dated figure, never 50 in code
+  it('works the wages out by the dated least share: wages, what is outside them and what is added back', () => {
+    const lines = (basic: number, bonus: number) => [{ salaryComponentId: BASIC, amount: basic }, { salaryComponentId: BONUS, amount: bonus }]
+    // Basic 1,000 is wages, the bonus 3,000 outside them: at 50% of the whole 4,000 the wages are 2,000 - 1,000 added back
+    expect(statutoryService.codeWagesOf(lines(1000, 3000), components, 50)).toMatchObject({ wages: 100000, outside: 300000, whole: 400000, codeWagesMicro: 200000 * 1_000_000, addedBack: true, missing: false })
+    // at 60%: 2,400
+    expect(statutoryService.codeWagesOf(lines(1000, 3000), components, 60).codeWagesMicro).toBe(240000 * 1_000_000)
+    // wages above the share: nothing added back
+    expect(statutoryService.codeWagesOf(lines(3000, 1000), components, 50)).toMatchObject({ codeWagesMicro: 300000 * 1_000_000, addedBack: false })
+  })
+  it('limits the deductions by the share in force, and holds the person when none is', () => {
+    const pay = person({ statutory: null, esicCovered: false, earnings: [{ salaryComponentId: BASIC, amount: 1000 }, { salaryComponentId: BONUS, amount: 3000 }], hasRecovery: true })
+    const without = SETTINGS.rates.filter((r) => r.parameter !== 'WAGES_MIN_SHARE')
+    // 60% of 4,000 = 2,400 of wages; the deductions at most half of them: 1,200
+    expect(workOutDeductions(pay, ctx({ settings: { ...SETTINGS, rates: [...without, rate('WAGES_MIN_SHARE', 60)] }, noDaysInPeriod: true }))).toMatchObject({ heldFor: [], recoveryRoomPaise: 120000 })
+    expect(workOutDeductions(pay, ctx({ settings: { ...SETTINGS, rates: without }, noDaysInPeriod: true }))).toMatchObject({ heldFor: ['NO_RATE'], notes: [expect.stringContaining('the least share of wages')] })
   })
 
   it('a statutory amount with no component carrying it holds the person', () => {

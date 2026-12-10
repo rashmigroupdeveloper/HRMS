@@ -58,6 +58,8 @@ export const PARAMETERS = {
   // loans and advances (stage 7): a cheap or free loan's taxable benefit
   LOAN_BENCHMARK_RATE: { label: 'Benchmark interest rate (cheap-loan benefit)', unit: '% a year', group: 'Loans' },
   LOAN_BENEFIT_EXEMPT_LIMIT: { label: 'Loans exempt up to (in all, per person)', unit: '₹', group: 'Loans' },
+  // the Labour Codes' wage rule (B1, 2026-12-10)
+  WAGES_MIN_SHARE: { label: 'Least share of wages in the whole pay (allowances above the rest count as wages)', unit: '%', group: 'Wages' },
 } as const
 export type Parameter = keyof typeof PARAMETERS
 export const RATE_COLUMNS = ['Rate', 'From', 'Value', 'Notification', ''] as const

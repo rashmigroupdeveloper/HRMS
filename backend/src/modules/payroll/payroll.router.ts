@@ -6,6 +6,7 @@ import { calculationRouter } from './calculation/calculation.router.js'
 import { checksRouter } from './checks/checks.router.js'
 import { inputsRouter } from './inputs/inputs.router.js'
 import { statutoryRouter } from './statutory/statutory.router.js'
+import { ctcStatementsRouter } from './ctc-statements/ctc-statements.router.js'
 import { taxOpeningsRouter } from './tax-openings/tax-openings.router.js'
 import { taxDeclarationsRouter } from './tax-declarations/tax-declarations.router.js'
 import { payslipsRouter } from './payslips/payslips.router.js'
@@ -16,6 +17,7 @@ import { arrearsRouter } from './arrears/arrears.router.js'
 import { settlementsRouter } from './settlements/settlements.router.js'
 import { varianceRouter } from './variance/variance.router.js'
 import { comparisonRouter } from './comparison/comparison.router.js'
+import { monthCloseRouter } from './month-close/month-close.router.js'
 import { plantReportRouter } from './plant-report/plant-report.router.js'
 
 export const payrollRouter = {
@@ -32,6 +34,8 @@ export const payrollRouter = {
   calculation: calculationRouter,
   // stage 4: the statutory rates and slabs, and opening tax figures
   statutory: statutoryRouter,
+  // B3: the annual CTC statement (2026-12-10)
+  ctcStatements: ctcStatementsRouter,
   taxOpenings: taxOpeningsRouter,
   // stage 7, the tax year: the regime of each tax year, what employees declare, the tax sheet
   taxDeclarations: taxDeclarationsRouter,
@@ -50,6 +54,8 @@ export const payrollRouter = {
   variance: varianceRouter,
   // the cut-over: the old payroll's salary register against what a run worked out
   comparison: comparisonRouter,
+  // closing a company's pay month once its books match (2026-12-09)
+  monthClose: monthCloseRouter,
   // Stage 3: plant-based headcount & total salary summary + Excel download
   plantReport: plantReportRouter,
   // stage 7: a leaver's final settlement - a run of its own

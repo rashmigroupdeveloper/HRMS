@@ -161,12 +161,18 @@ describe('whomRowsMean', () => {
     expect(matches).toEqual([
       { person: people[0], byNumber: false },
       { person: people[1], byNumber: true },
-      { person: null, why: 'OTHER_NAME', as: 'ZZQ012345' },
+      { person: null, why: 'OTHER_NAME', as: 'ZZQ012345', near: people[0] },
       { person: null, why: 'NO_NUMBER' },
       { person: null, why: 'NOBODY' },
     ])
   })
   it('counts the numbers found only with their zeros apart when the sheet has no name column', () => {
     expect(mean([{ typed: 'ZZQ777', name: null }, { typed: 'ZZQ012345', name: null }]).needNames).toBe(1)
+  })
+  it('reads someone the uploader may not see as nobody, whatever the row says', () => {
+    const onlyRavi = (p: (typeof people)[number]) => p.name === 'Ravi Kumar'
+    const { matches, needNames } = whomRowsMean([{ typed: 'ZZQ012345', name: 'Asha Verma' }, { typed: 'ZZQ12345', name: 'Someone Else' }, { typed: 'ZZQ12345', name: null }, { typed: 'ZZQ777', name: 'Ravi Kumar' }], people, [], (p) => p.name, onlyRavi)
+    expect(needNames).toBe(0)
+    expect(matches).toEqual([{ person: null, why: 'NOBODY' }, { person: null, why: 'NOBODY' }, { person: null, why: 'NOBODY' }, { person: people[1], byNumber: true }])
   })
 })

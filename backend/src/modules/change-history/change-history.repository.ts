@@ -47,9 +47,17 @@ export async function list(filter: HistoryFilter, page: { skip: number; take: nu
 
 // The kinds of record that appear in the history
 // data access: the names of the tables in the history - no one's data
+// (one step per name along the (model, record_id) index - Prisma's `distinct` reads every row of the ever-growing
+// table and took over a second per page at 900,000 rows)
 export async function listModels(db: DbClient = prisma) {
-  const rows = await db.auditLog.findMany({ where: { model: { not: null } }, distinct: ['model'], select: { model: true }, orderBy: { model: 'asc' } })
-  return rows.map((row) => row.model!)
+  const rows = await db.$queryRaw<{ model: string }[]>`
+    WITH RECURSIVE m AS (
+      SELECT min(model) AS model FROM audit_logs
+      UNION ALL
+      SELECT (SELECT min(model) FROM audit_logs WHERE model > m.model) FROM m WHERE m.model IS NOT NULL
+    )
+    SELECT model FROM m WHERE model IS NOT NULL`
+  return rows.map((row) => row.model)
 }
 
 // Rows in chain order after `afterId`, with everything their fingerprint covers - for the integrity check

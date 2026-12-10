@@ -117,6 +117,16 @@ function selectActiveRole(account: AccountRoles, selection?: string) {
   }
 }
 
+// The logged-in employee once per role they hold, each exactly as picking that role would make them - never combined.
+// For telling which role an approval step needs before the user switches to it (the user, 2026-12-09: the Approvals page
+// is the same in both portals; a role's step is decided with that role active).
+export async function asEachRole(user: CurrentUser): Promise<CurrentUser[]> {
+  if (!user.availableRoles.length || user.isFormerEmployee) return []
+  const account = await accountsRepository.findByEmployeeId(user.employeeId)
+  if (!account) return []
+  return user.availableRoles.map((role) => ({ ...user, ...selectActiveRole(account, String(role.id)) }))
+}
+
 // What the frontend gets about the logged-in employee. Pages and menus are shown from `access`.
 async function toMe(
   user: Pick<CurrentUser, 'accountId' | 'employeeId' | 'employeeCode' | 'name' | 'roles' | 'isSuperAdmin' | 'access' | 'grants' | 'mustChangePassword' | 'passwordConfirmedUntil' | 'availableRoles' | 'activeRoleId' | 'isFormerEmployee'>,
@@ -495,18 +505,27 @@ async function findEmployeeWithLogin(employeeCode: string) {
   return { employee, account }
 }
 
+// Why this user cannot give this employee a login - null: they can. ONE copy for the single login (createLogin) and the
+// logins in bulk (bulk-logins/, A2 2026-12-10). Outside the user's Roles & access Edit range is NOT_FOUND before anything
+// else is said - never "already has a login" or "has left" about someone they may not see.
+export function loginRefusal(
+  user: CurrentUser,
+  employee: { companyId: number; plantId: number; departmentId: number | null; status: EmployeeStatus; dateOfLeaving?: Date | null },
+  hasLogin: boolean,
+): 'NOT_FOUND' | 'CANNOT_LOG_IN' | 'HAS_LOGIN' | null {
+  if (!hasLevelAt(user, 'ACCESS', placementOf(employee), 'WRITE')) return 'NOT_FOUND'
+  if (!canUseBusiness(employee)) return 'CANNOT_LOG_IN'
+  return hasLogin ? 'HAS_LOGIN' : null
+}
+
 // Gives an employee a login with a temporary password (shown once to the admin; changed at the first sign-in).
 // The new login has no roles - give them on the People tab.
 export async function createLogin(user: CurrentUser, { employeeCode }: z.infer<typeof accountCodeInput>) {
   const employee = await employeesService.findSummaryByCode(employeeCode)
-  if (!employee) throw new ORPCError('NOT_FOUND', { message: `No employee found with code ${employeeCode}` })
-  assertManagesEmployee(user, employee)
-  if (!canUseBusiness(employee)) {
-    throw new ORPCError('CONFLICT', { message: `${employee.employeeCode} is ${employee.status} and cannot log in` })
-  }
-  if (await accountsRepository.findByEmployeeId(employee.id)) {
-    throw new ORPCError('CONFLICT', { message: `${employee.employeeCode} already has a login - reset its password instead` })
-  }
+  const refusal = employee ? loginRefusal(user, employee, !!(await accountsRepository.findByEmployeeId(employee.id))) : 'NOT_FOUND'
+  if (!employee || refusal === 'NOT_FOUND') throw new ORPCError('NOT_FOUND', { message: `No employee found with code ${employeeCode}` })
+  if (refusal === 'CANNOT_LOG_IN') throw new ORPCError('CONFLICT', { message: `${employee.employeeCode} is ${employee.status} and cannot log in` })
+  if (refusal === 'HAS_LOGIN') throw new ORPCError('CONFLICT', { message: `${employee.employeeCode} already has a login - reset its password instead` })
   const temporaryPassword = generatePassword()
   await accountsRepository.create(employee.id, await hashPassword(temporaryPassword), user.employeeId)
   return { employeeCode: employee.employeeCode, name: fullName(employee), temporaryPassword }

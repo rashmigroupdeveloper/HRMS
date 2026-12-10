@@ -168,6 +168,8 @@ export async function saveForm(viewer: CurrentUser, { employeeCode, ...sections 
       const answers = Object.fromEntries(STATUTORY_FIELDS.map((field) => [field, (sections.statutory as Record<string, unknown>)[field] ?? null]))
       // these three are yes / no answers that are never empty: left out = No
       for (const field of ['pfApplicable', 'esicApplicable', 'isInternationalWorker']) answers[field] ??= false
+      // whose name Form 11 prints is never empty either: left out = as saved (father's, the default, the first time)
+      if (answers.epfRelative === null) delete answers.epfRelative
       await formRepository.upsertStatutory(id, answers, actorId, tx)
     }
     if (sections.gratuity) {

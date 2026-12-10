@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { CircleAlert, CircleCheck, Download, FileSpreadsheet } from 'lucide-react'
+import { CircleAlert, CircleCheck, Download, FileSpreadsheet, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { DrawerCancel, FormDrawer } from '@/components/FormDrawer'
 import { FormError } from '@/components/FormError'
@@ -202,6 +202,22 @@ export function OpeningSalariesDrawer({ onClose }: { onClose: () => void }) {
                   </Button>
                 </div>
                 {reportError && <p role="alert" className="text-xs text-negative-ink">{reportError}</p>}
+                {/* B1, the Labour Codes' wage rule: a warning - these salaries load all the same */}
+                {result.wageRule && result.wageRule.aboveCount > 0 && (
+                  <p role="status" className="flex items-start gap-2 rounded-2xl bg-gold-soft px-4 py-3 text-xs leading-relaxed sm:text-sm">
+                    <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+                    <span>
+                      {plural(result.wageRule.aboveCount, 'salary has', 'salaries have')} more pay outside wages than the wage rule allows - the excess counts as wages. They load all the same; a warning for the CA:{' '}
+                      {result.wageRule.above.slice(0, 6).map((a) => `row ${a.rowNumber}${a.employee ? ` (${a.employee.name})` : ''}`).join(', ')}
+                      {result.wageRule.aboveCount > 6 && ` and ${(result.wageRule.aboveCount - 6).toLocaleString('en-IN')} more`}.
+                    </span>
+                  </p>
+                )}
+                {result.wageRule && result.wageRule.notEntered > 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    {plural(result.wageRule.notEntered, 'salary is', 'salaries are')} not checked against the wage rule - its share is not entered for their day (Payroll › Statutory settings).
+                  </p>
+                )}
                 {result.items.length > 0 && (
                   <>
                     <div className="flex flex-wrap items-center justify-between gap-2">

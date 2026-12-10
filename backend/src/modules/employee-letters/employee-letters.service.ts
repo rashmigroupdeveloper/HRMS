@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { env } from '#core/config/env'
 import { prisma, SYSTEM_ACTOR, type ActorId, type DbClient } from '#core/db/prisma'
 import { sendMail } from '#core/mail/mailer'
 import type { CurrentUser } from '#core/rpc/procedures'
@@ -18,22 +19,25 @@ import type { EmployeeLetterKind, writeEmployeeLetterInput } from './employee-le
 // to the employee. The appointment letter is issued automatically on the joining day (issueAppointmentOnJoining).
 // Seeing others' letters: "Employee · Documents & letters" View; issuing: its Edit (the router); one's own: always.
 
-const KIND_NAME: Record<EmployeeLetterKind, string> = {
+// (and the annual CTC statement, which payroll issues - B3)
+type WrittenKind = EmployeeLetterKind | 'CTC_STATEMENT'
+const KIND_NAME: Record<WrittenKind, string> = {
   APPOINTMENT_LETTER: 'Appointment letter',
   CONFIRMATION_LETTER: 'Confirmation letter',
   EXPERIENCE_LETTER: 'Experience letter',
   RELIEVING_LETTER: 'Relieving letter',
   SALARY_CERTIFICATE: 'Salary certificate',
+  CTC_STATEMENT: 'CTC statement',
 }
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
-const fileNameOf = (kind: EmployeeLetterKind, number: string) => `${KIND_NAME[kind]} ${number.replace(/\//g, '-')}.pdf`
+const fileNameOf = (kind: WrittenKind, number: string) => `${KIND_NAME[kind]} ${number.replace(/\//g, '-')}.pdf`
 const pdfFile = (bytes: Uint8Array, name: string) => new File([new Uint8Array(bytes)], name, { type: 'application/pdf' })
 
 type Details = Awaited<ReturnType<typeof employeesService.getForLetter>>
 type WriteInput = z.infer<typeof writeEmployeeLetterInput>
 
 // What the kind of letter needs before it can be written
-function checkCanWrite(kind: EmployeeLetterKind, details: Details, lastWorkingDay: Date | undefined) {
+function checkCanWrite(kind: WrittenKind, details: Details, lastWorkingDay: Date | undefined) {
   const e = details.employee
   if (kind === 'CONFIRMATION_LETTER' && !e.confirmationDate) {
     throw new ORPCError('BAD_REQUEST', { message: 'Set the confirmation date first ("Edit details" on the profile)' })
@@ -42,14 +46,14 @@ function checkCanWrite(kind: EmployeeLetterKind, details: Details, lastWorkingDa
     if (!lastWorkingDay) throw new ORPCError('BAD_REQUEST', { message: 'Give the last working day' })
     if (lastWorkingDay < e.dateOfJoining) throw new ORPCError('BAD_REQUEST', { message: 'The last working day cannot be before the date of joining' })
   }
-  if ((kind === 'APPOINTMENT_LETTER' || kind === 'SALARY_CERTIFICATE') && !details.salary) {
-    throw new ORPCError('BAD_REQUEST', { message: `This employee has no salary recorded - ${kind === 'SALARY_CERTIFICATE' ? 'a salary certificate' : 'an appointment letter'} states it` })
+  if ((kind === 'APPOINTMENT_LETTER' || kind === 'SALARY_CERTIFICATE' || kind === 'CTC_STATEMENT') && !details.salary) {
+    throw new ORPCError('BAD_REQUEST', { message: `This employee has no salary recorded - ${kind === 'SALARY_CERTIFICATE' ? 'a salary certificate' : kind === 'CTC_STATEMENT' ? 'a CTC statement' : 'an appointment letter'} states it` })
   }
 }
 
-// The letter PDF: the template filled with the employee's details
-async function writePdf(kind: EmployeeLetterKind, templateId: number, details: Details, letterNumber: string, letterDate: Date, lastWorkingDay: Date | undefined) {
-  const { money, monthsInWords, letterDate: inWords, ctcTable } = letterTemplatesService
+// The letter PDF: the template filled with the employee's details (a CTC statement: with what the year paid - `paid`)
+async function writePdf(kind: WrittenKind, templateId: number, details: Details, letterNumber: string, letterDate: Date, lastWorkingDay: Date | undefined, paid?: letterTemplatesService.PaidTableInput) {
+  const { money, monthsInWords, letterDate: inWords, ctcTable, paidTable } = letterTemplatesService
   const e = details.employee
   const s = details.salary
   const salutation = e.salutation ? employeesSchemas.SALUTATION_LABEL[e.salutation] : undefined
@@ -83,10 +87,14 @@ async function writePdf(kind: EmployeeLetterKind, templateId: number, details: D
       monthly_ctc: s ? money(s.annualCtc / 12, s.currency) : undefined,
       performance_pay: s?.performancePayAnnual ? money(s.performancePayAnnual, s.currency) : undefined,
       total_ctc: s ? money(s.annualCtc + (s.performancePayAnnual ?? 0), s.currency) : undefined,
+      tax_year: paid?.taxYear,
+      paid_months: paid ? String(paid.months) : undefined,
+      paid_total: paid ? money(paid.lines.reduce((sum, l) => sum + Math.round(l.amount * 100), 0) / 100, paid.currency) : undefined,
     },
     blocks:
-      (kind === 'APPOINTMENT_LETTER' || kind === 'SALARY_CERTIFICATE') && s?.lines.length
+      (kind === 'APPOINTMENT_LETTER' || kind === 'SALARY_CERTIFICATE' || kind === 'CTC_STATEMENT') && s?.lines.length
         ? {
+            ...(paid && { paid_table: paidTable(paid) }),
             ctc_table: ctcTable({
               name: [salutation, details.name].filter(Boolean).join(' '),
               designation: e.designation?.name ?? '',
@@ -151,8 +159,10 @@ export async function moveFilesToCode(employeeId: number, employeeCode: string, 
   return moved
 }
 
-// (also the joining day's appointment letter, by System)
-async function issue({ employeeCode, kind, templateId, letterDate, lastWorkingDay }: WriteInput, actorId: ActorId, probationReviewId?: number) {
+// (also the joining day's appointment letter, by System; and payroll's CTC statements - `statement`)
+type IssueInput = Omit<WriteInput, 'kind'> & { kind: WrittenKind }
+type Statement = { paid: letterTemplatesService.PaidTableInput; ctcStatementBatchId?: number }
+async function issue({ employeeCode, kind, templateId, letterDate, lastWorkingDay }: IssueInput, actorId: ActorId, probationReviewId?: number, statement?: Statement) {
   const details = await employeesService.getForLetter(employeeCode)
   checkCanWrite(kind, details, lastWorkingDay)
   const e = details.employee
@@ -164,12 +174,13 @@ async function issue({ employeeCode, kind, templateId, letterDate, lastWorkingDa
         const company = await companiesService.getCompany(e.company.id, tx)
         const letterNumber = await letterTemplatesService.nextLetterNumber(company, kind, actorId, tx)
         const date = letterDate ?? today()
-        const pdf = new Uint8Array(await writePdf(kind, templateId, details, letterNumber, date, lastWorkingDay))
+        const pdf = new Uint8Array(await writePdf(kind, templateId, details, letterNumber, date, lastWorkingDay, statement?.paid))
         storageKey = await saveFile({ area: 'employees', owner: [e.employeeCode], what: kind }, 'application/pdf', pdf)
         const letter = await lettersRepository.create(
           {
             employeeId: e.id,
             ...(probationReviewId !== undefined && { probationReviewId }),
+            ...(statement?.ctcStatementBatchId !== undefined && { ctcStatementBatchId: statement.ctcStatementBatchId }),
             kind,
             letterTemplateId: templateId,
             letterNumber,
@@ -194,7 +205,8 @@ async function issue({ employeeCode, kind, templateId, letterDate, lastWorkingDa
     throw error
   }
   const { letter, pdf } = saved
-  const emailedTo = await emailLetter(details, kind, letter.letterNumber, pdf)
+  // (a CTC statement shows the salary: a link to self-service, never the PDF)
+  const emailedTo = kind === 'CTC_STATEMENT' ? await emailLink(details, kind, letter.letterNumber) : await emailLetter(details, kind as EmployeeLetterKind, letter.letterNumber, pdf)
   if (emailedTo) await lettersRepository.setEmailedTo(letter.id, emailedTo, actorId)
   return { ...letter, emailedTo }
 }
@@ -219,6 +231,54 @@ async function emailLetter(details: Details, kind: EmployeeLetterKind, letterNum
   }
 }
 
+// "Your <letter> is ready" with a link to self-service - for a letter that shows the salary (a CTC statement, B3)
+async function emailLink(details: Details, kind: WrittenKind, letterNumber: string) {
+  const e = details.employee
+  const to = e.workEmail ?? e.personalEmail
+  if (!to) return null
+  try {
+    const result = await sendMail({
+      to,
+      subject: `Your ${KIND_NAME[kind].toLowerCase()} - ${e.company.name}`,
+      text: [
+        `Dear ${details.name},`,
+        '',
+        `Your ${KIND_NAME[kind].toLowerCase()} (${letterNumber}) is ready. Open it in Employee self-service, under My profile > Letters:`,
+        `${env.APP_URL}/ess/me?tab=letters`,
+        '',
+        'It is not attached to this e-mail because it shows your salary.',
+      ].join('\n'),
+    })
+    return result === 'SAVED_TO_OUTBOX' ? null : to
+  } catch (error) {
+    console.error(`[mail] ${kind} ${letterNumber} to ${e.employeeCode} failed:`, error)
+    return null
+  }
+}
+
+// --- B3, the annual CTC statement (approved by the user 2026-12-10) ---
+// Written for #modules/payroll, which owns the paid figures, the whole-company batch and the access (Payroll Edit +
+// Salary View over the whole company): the same numbering (RML/CTC/2027/0001), storage and record as every letter.
+
+export type CtcStatementInput = { employeeCode: string; templateId: number; letterDate: Date; paid: letterTemplatesService.PaidTableInput }
+
+// The statement as it would be issued now (the number is given when it is issued)
+export async function previewCtcStatement({ employeeCode, templateId, letterDate, paid }: CtcStatementInput) {
+  const details = await employeesService.getForLetter(employeeCode)
+  checkCanWrite('CTC_STATEMENT', details, undefined)
+  const pdf = await writePdf('CTC_STATEMENT', templateId, details, '(given when issued)', letterDate, undefined, paid)
+  return pdfFile(pdf, `${KIND_NAME.CTC_STATEMENT} (preview).pdf`)
+}
+
+// Issues it: numbered, stored, recorded, then a link e-mailed to the employee. `ctcStatementBatchId`: made by a batch
+export async function issueCtcStatement({ paid, ...input }: CtcStatementInput & { ctcStatementBatchId?: number }, actorId: ActorId) {
+  return issue({ ...input, kind: 'CTC_STATEMENT' }, actorId, undefined, { paid, ...(input.ctcStatementBatchId !== undefined && { ctcStatementBatchId: input.ctcStatementBatchId }) })
+}
+
+// The people a batch has made a statement for, and how many each batch has made
+export const statementsOfBatch = (ctcStatementBatchId: number, db?: DbClient) => lettersRepository.listBatchEmployees(ctcStatementBatchId, db)
+export const countStatements = (batchIds: number[], db?: DbClient) => lettersRepository.countByBatch(batchIds, db)
+
 // The joining day: issues the appointment letter from the template for the employee's joining type - never stops the
 // joining: without a ready template (or with a missing detail) it says why and HR issues it from the profile later.
 export async function issueAppointmentOnJoining(employeeCode: string, actorId: ActorId = SYSTEM_ACTOR) {
@@ -236,7 +296,9 @@ export async function issueAppointmentOnJoining(employeeCode: string, actorId: A
 export async function listLetters(viewer: CurrentUser, employeeCode: string) {
   const employee = await employeesService.getEmployeeFor(viewer, employeeCode)
   employeesService.assertPart(viewer, employee, 'EMPLOYEE_DOCUMENTS')
-  const rows = await lettersRepository.listByEmployee(employee.id)
+  // a CTC statement shows the salary: someone else's only with Salary View covering them as well (B3, the user 2026-12-10)
+  const seesSalary = employeesService.seesPart(viewer, employee, 'SALARY')
+  const rows = (await lettersRepository.listByEmployee(employee.id)).filter((r) => r.kind !== 'CTC_STATEMENT' || seesSalary)
   const person = await employeesService.lookupPeople(rows.map((r) => r.issuedById))
   return rows.map(({ issuedById, ...row }) => ({ ...row, issuedBy: person(issuedById) }))
 }
@@ -246,7 +308,9 @@ export async function downloadLetter(viewer: CurrentUser, id: number) {
   const letter = await lettersRepository.findById(id)
   if (!letter) throw new ORPCError('NOT_FOUND', { message: `No letter found with id ${id}` })
   employeesService.assertPart(viewer, letter.employee, 'EMPLOYEE_DOCUMENTS')
-  return pdfFile(await readStoredFile(letter.storageKey), fileNameOf(letter.kind as EmployeeLetterKind, letter.letterNumber))
+  // (a CTC statement: as in the list - never said to exist without Salary View)
+  if (letter.kind === 'CTC_STATEMENT' && !employeesService.seesPart(viewer, letter.employee, 'SALARY')) throw new ORPCError('NOT_FOUND', { message: `No letter found with id ${id}` })
+  return pdfFile(await readStoredFile(letter.storageKey), fileNameOf(letter.kind as WrittenKind, letter.letterNumber))
 }
 
 // The unique review link makes retries safe. Concurrent renders cannot produce two issued letters.

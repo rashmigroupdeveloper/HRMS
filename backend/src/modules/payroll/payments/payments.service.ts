@@ -537,3 +537,37 @@ export async function releaseHold(viewer: CurrentUser, { personId, note }: Relea
   if (!open || !(await paymentsRepository.releaseHold(open.id, note || null, viewer.employeeId))) throw new ORPCError('CONFLICT', { message: 'This pay is not held' })
   return { released: true }
 }
+
+// --- The books of a month (closing it - the user, 2026-12-09) ---
+// For the approved runs of one company's month: net pay = paid + in a batch + held + still owed, to the paisa. Paid counts
+// what the payments paid; a person paid an amount other than their net is listed (the books then do not match). Nothing
+// to pay (net nil) is left out, as on the owed list. The caller checked Payroll payments over the whole company.
+export async function monthBooks(runIds: number[], db?: DbClient) {
+  const people = await paymentsRepository.listBooks(runIds, db)
+  const nets = await netsFor(people.map((p) => p.id), db)
+  const person = await employeesService.lookupPeople(people.map((p) => p.employeeId), db)
+  const total = { net: 0, paid: 0, inBatch: 0, held: 0, owed: 0 }
+  const count = { people: 0, paid: 0, inBatch: 0, held: 0, owed: 0 }
+  const heldList: { employeeCode: string; name: string; amount: number; reason: string }[] = []
+  const mismatches: { employeeCode: string; name: string; net: number; paid: number }[] = []
+  for (const p of people) {
+    const net = toPaise(nets.get(p.id) ?? 0)
+    if (net <= 0) continue
+    count.people++
+    total.net += net
+    const payment = p.payments[0]
+    const who = { employeeCode: p.employeeCode, name: person(p.employeeId)?.name ?? '' }
+    if (payment?.status === 'PAID') {
+      const paid = toPaise(payment.amount.toNumber())
+      total.paid += paid
+      count.paid++
+      if (paid !== net) mismatches.push({ ...who, net: fromPaise(net), paid: fromPaise(paid) })
+    } else if (payment?.status === 'IN_BATCH') [total.inBatch, count.inBatch] = [total.inBatch + net, count.inBatch + 1]
+    else if (p.paymentHolds.length) {
+      ;[total.held, count.held] = [total.held + net, count.held + 1]
+      heldList.push({ ...who, amount: fromPaise(net), reason: p.paymentHolds[0]!.reason })
+    } else [total.owed, count.owed] = [total.owed + net, count.owed + 1]
+  }
+  const amounts = { net: fromPaise(total.net), paid: fromPaise(total.paid), inBatch: fromPaise(total.inBatch), held: fromPaise(total.held), owed: fromPaise(total.owed) }
+  return { amounts, count, matches: total.net === total.paid + total.inBatch + total.held + total.owed, held: heldList, mismatches }
+}

@@ -27,7 +27,8 @@ import { NotFoundPage } from '@/pages/not-found/NotFoundPage'
 //     /ess/pay-career      - one's own job and salary; ?view=payslips one's own payslips (payroll stage 6)
 //     /ess/employees       - the directory + org chart
 //     /ess/my-department   - the employees whose HOD they are (none: an empty page)
-//     /ess/approvals       - the steps named to them (manager, HOD) and their own requests
+//     /ess/approvals       - the same page as /manage/approvals (the user, 2026-12-09): steps named to them, their
+//                            roles' steps (decided after switching to the role), every request they raised
 //   /manage/...   the role portal - a role active; each page also needs its area (RequireAccess or in the page). Its
 //                 lists show the role's records plus one's own team (the user, 2026-11-25)
 //     /manage                      - home
@@ -47,13 +48,15 @@ import { NotFoundPage } from '@/pages/not-found/NotFoundPage'
 //     /manage/payroll/income-tax   - each person's tax regime and declaration of a tax year, the regime choice period
 //                                    (Payroll: View over the whole company; the tax sheet also needs Salary: View;
 //                                    payroll stage 7, the tax year). One's own: /ess/pay-career?view=tax
+//     /manage/payroll/ctc-statements - the annual CTC statement letters, one employee or the whole company (Payroll +
+//                                    Salary: View over the whole company; issuing needs Payroll Edit; B3)
 //     /manage/salary-payments[/:id] - paying the approved runs: to pay & owed, batches, one batch (Payroll payments: View;
 //                                    changes Edit - over the whole company; payroll stage 6 slice 2)
 //     /manage/statutory-deposits[/:companyId/:month] - what the approved runs must deposit to PF, ESIC, professional tax
 //                                    and LWF, one company's month (Statutory deposits: View; changes Edit - over the whole
 //                                    company; payroll stage 6 slice 3)
 //     /manage/pay-career           - raising job / salary changes, the change register
-//     /manage/approvals            - the role's steps and the requests raised for others
+//     /manage/approvals            - the same page as /ess/approvals (2026-12-09)
 //     /manage/organization         - Organization: View, or HOD appointments: View (the Department heads tab only)
 //     /manage/letter-templates[/new|/:id] - Letter templates: View (changing needs Letter templates: Edit)
 //     /manage/access               - Roles & access: View
@@ -121,7 +124,7 @@ export const router = createBrowserRouter([
               { path: 'organisation-dashboard', lazy: async () => ({ Component: (await import('@/pages/organisation/OrganisationDashboardPage')).OrganisationDashboardPage }) },
               { path: 'master-control', lazy: async () => ({ Component: (await import('@/pages/master-control/MasterControlPage')).MasterControlPage }) },
               { element: <RequireAccess area="EXIT_MANAGEMENT" />, children: [{ path: 'exits', lazy: async () => ({ Component: (await import('@/pages/separations/ExitsPage')).ExitsPage }) }] },
-              { element: <RequireAccess area={['PAYROLL', 'SALARY']} />, children: [{ path: 'payroll/plant-report', lazy: async () => ({ Component: (await import('@/pages/payroll/PlantReportPage')).PlantReportPage }) }] },
+              { element: <RequireAccess area={['PAYROLL', 'SALARY']} />, children: [{ path: 'payroll/plant-report', lazy: async () => ({ Component: (await import('@/pages/payroll/PlantReportPage')).PlantReportPage }) }, { path: 'payroll/ctc-statements', lazy: async () => ({ Component: (await import('@/pages/payroll/CtcStatementsPage')).CtcStatementsPage }) }] },
               { element: <RequireAccess area="PAYROLL" />, children: [{ path: 'payroll', lazy: async () => ({ Component: (await import('@/pages/payroll/PayrollPage')).PayrollPage }) }, { path: 'payroll/statutory', lazy: async () => ({ Component: (await import('@/pages/payroll/StatutoryPage')).StatutoryPage }) }, { path: 'payroll/income-tax', lazy: async () => ({ Component: (await import('@/pages/payroll/IncomeTaxPage')).IncomeTaxPage }) }, { path: 'payroll/:id', lazy: async () => ({ Component: (await import('@/pages/payroll/PayrollRunPage')).PayrollRunPage }) }] },
               { element: <RequireAccess area="PAYROLL_PAYMENTS" />, children: [{ path: 'salary-payments', lazy: async () => ({ Component: (await import('@/pages/payroll/PaymentsPage')).PaymentsPage }) }, { path: 'salary-payments/:id', lazy: async () => ({ Component: (await import('@/pages/payroll/PaymentBatchPage')).PaymentBatchPage }) }] },
               { element: <RequireAccess area="STATUTORY_DEPOSITS" />, children: [{ path: 'statutory-deposits', lazy: async () => ({ Component: (await import('@/pages/payroll/StatutoryDepositsPage')).StatutoryDepositsPage }) }, { path: 'statutory-deposits/:companyId/:month', lazy: async () => ({ Component: (await import('@/pages/payroll/DepositMonthPage')).DepositMonthPage }) }] },

@@ -22,6 +22,7 @@ import * as peopleRepository from './people/people.repository.js'
 import * as payslipsService from './payslips/payslips.service.js'
 import * as paymentsService from './payments/payments.service.js'
 import * as settlementsService from './settlements/settlements.service.js'
+import * as statutoryService from './statutory/statutory.service.js'
 import type { CreateInput, ListInput, SendInput } from './payroll.schema.js'
 
 const companySlice = (companyId: number) => ({ companyId, plantId: null, departmentId: null })
@@ -111,7 +112,7 @@ export async function getRun(viewer: CurrentUser, { id }: { id: number }) {
   // stage 7: a settlement's leaver, and whether their leaving date changed since it was made
   const leaver = run.settlement ? await employeesService.findLeaverFacts(run.settlement.employeeId) : null
   const leavingDateChanged = !!run.settlement && leaver?.dateOfLeaving?.getTime() !== run.settlement.leavingDate.getTime()
-  const person = await employeesService.lookupPeople([run.createdById, run.updatedById, run.peopleRefreshedById, run.computedById, run.finalisedById, run.payslipsReleasedById, approval?.requestedById, run.settlement?.employeeId])
+  const person = await employeesService.lookupPeople([run.createdById, run.updatedById, run.peopleRefreshedById, run.computedById, run.inputsClosedById, run.finalisedById, run.payslipsReleasedById, approval?.requestedById, run.settlement?.employeeId])
   const { createdById, updatedById, peopleRefreshedById, computedById, finalisedById, payslipsReleasedById, payslipsReleasedAt: _releasedAt, payslipTemplate: _template, settlement, ...safe } = run
   const period = peopleService.payPeriodOf(run)
   const canChange = draft && levelOver(viewer, 'PAYROLL', companySlice(run.company.id)) === 'WRITE'
@@ -120,6 +121,7 @@ export async function getRun(viewer: CurrentUser, { id }: { id: number }) {
   const blockers = draft
     ? [
         !run.computedAt ? 'Work out the pay first' : '',
+        !run.inputsClosedAt ? 'Close the inputs (Inputs)' : '',
         !classificationsVerified ? 'Recalculate to capture the payroll classifications' : '',
         run.kind === 'REGULAR' && !lock.attendanceLocked ? 'The attendance month is not locked' : '',
         settlement && !settlement.clearedAt ? 'Record the clearance first (Settlement)' : '',
@@ -141,6 +143,8 @@ export async function getRun(viewer: CurrentUser, { id }: { id: number }) {
     updatedBy: person(updatedById),
     peopleRefreshedBy: person(peopleRefreshedById),
     computedBy: person(computedById),
+    // who closed the month's inputs (2026-12-09)
+    inputsClosedBy: person(run.inputsClosedById),
     attendanceLocked: lock.attendanceLocked,
     // (a sent or finalised run keeps what it took: attendance reopened later does not make it outdated)
     daysOutdated: draft && lock.daysOutdated,
@@ -192,6 +196,8 @@ export async function sendRun(viewer: CurrentUser, { runId }: SendInput) {
     async (tx) => {
       await canteenService.lockSources(tx)
       const run = await peopleService.draftRunFor(viewer, runId, 'Sending a payroll run for approval', tx)
+      // (the user, 2026-12-09: nothing typed changes once the run is sent - its inputs are closed first)
+      if (!run.inputsClosedAt) throw new ORPCError('CONFLICT', { message: 'Close the inputs first (Inputs) - the run is sent with its inputs closed' })
       // stage 7: a settlement goes only once its clearance is recorded (the user, 2026-11-29); its leaving date unchanged is
       // checked when the pay is worked out just below
       if (run.settlement) await settlementsService.enforceExitClearance(run.settlement.employeeId, run.settlement.leavingDate, run.id, viewer.employeeId, tx)
@@ -241,6 +247,9 @@ export const registerExitLifecycle = settlementsService.registerExitLifecycle
 export const exitSettlementStatus = settlementsService.exitStatus
 
 // A released charge can change only while its reserved run is still a draft. Clear stale pay and warning acknowledgements.
+// B1, the wage rule: the employees module asks it for the opening salaries sheet (it never imports payroll)
+employeesService.registerWageCheck((breakups) => statutoryService.checkWagesMany(breakups))
+
 canteenService.registerPayrollHook(async (memberId, viewer, tx) => {
   const member = await calculationRepository.canteenMember(memberId, tx)
   if (!member) throw new ORPCError('CONFLICT', { message: 'The payroll reservation changed. Reload the canteen register.' })

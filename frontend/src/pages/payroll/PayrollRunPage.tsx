@@ -6,6 +6,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { FormError } from '@/components/FormError'
 import { Pill } from '@/components/Pill'
 import { PayrollRunHeaderSkeleton } from '@/components/skeletons/payroll/PayrollRunHeaderSkeleton'
+import { RunMonthCloseSkeleton } from '@/components/skeletons/payroll/RunMonthCloseSkeleton'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useAccess } from '@/hooks/useAccess'
@@ -16,6 +17,7 @@ import { RunArrears } from './components/RunArrears'
 import { RunChecks } from './components/RunChecks'
 import { monthPath } from './components/deposits-labels'
 import { RunInputs } from './components/RunInputs'
+import { RunMonthClose } from './components/RunMonthClose'
 import { RunPeople } from './components/RunPeople'
 import { RunSettlement } from './components/RunSettlement'
 import { RunCompare } from './components/RunCompare'
@@ -187,17 +189,19 @@ export function PayrollRunPage() {
       <FormError error={compute.error} />
       {valid && !run.error && (
         <Tabs value={tab} onValueChange={(value) => setParams((old) => { const next = new URLSearchParams(old); next.set('tab', String(value)); return next }, { replace: true })}>
-          <TabsList aria-label="Payroll run sections" className="grid h-auto group-data-horizontal/tabs:h-auto w-full grid-cols-3 gap-1 surface-card p-1 shadow-card sm:flex sm:justify-start sm:rounded-full">
+          <TabsList aria-label="Payroll run sections" className="grid h-auto group-data-horizontal/tabs:h-auto w-full grid-cols-3 gap-1 surface-card p-1 shadow-card md:flex md:justify-start md:rounded-full">
             {(r ? tabs : tab === 'settlement' ? SETTLEMENT_RUN_TABS : RUN_TABS).map((t) => <TabsTrigger key={t.value} value={t.value} ref={t.value === 'checks' ? checksTab : undefined} className="min-h-11 scroll-mt-24 flex-none rounded-full px-3 py-2 data-active:bg-hero data-active:text-hero-foreground sm:min-h-9 sm:px-4">{t.label}</TabsTrigger>)}
           </TabsList>
           <TabsContent value="settlement" className="mt-3"><RunSettlement runId={id} /></TabsContent>
           <TabsContent value="people" className="mt-3">{r?.classificationsVerified !== false && <RunPeople runId={id} canChange={r ? r.canChange : ready && can('PAYROLL', 'WRITE')} />}</TabsContent>
-          <TabsContent value="inputs" className="mt-3"><RunInputs runId={id} canChange={r ? r.canChange : ready && can('PAYROLL', 'WRITE')} /></TabsContent>
+          <TabsContent value="inputs" className="mt-3"><RunInputs runId={id} canChange={r ? r.canChange : ready && can('PAYROLL', 'WRITE')} inputsClosedAt={r?.inputsClosedAt} inputsClosedBy={r?.inputsClosedBy} reopenReason={r?.inputsReopenReason} /></TabsContent>
           <TabsContent value="arrears" className="mt-3"><RunArrears runId={id} /></TabsContent>
           <TabsContent value="variance" className="mt-3">{r?.kind !== 'SETTLEMENT' && <RunVariance runId={id} computed={!!r?.computedAt} />}</TabsContent>
           {/* the cut-over: the old payroll's salary register against what this run worked out */}
           <TabsContent value="compare" className="mt-3">{r?.kind !== 'SETTLEMENT' && <RunCompare runId={id} computed={r ? !!r.computedAt : null} canChange={!!r?.canChange} />}</TabsContent>
           <TabsContent value="checks" className="mt-3"><RunChecks runId={id} mayChange={r ? r.canChange : ready && can('PAYROLL', 'WRITE')} /></TabsContent>
+          {/* closing the company's pay month - its runs, salary payments and statutory deposits together */}
+          <TabsContent value="close" className="mt-3">{r ? <RunMonthClose companyId={r.company.id} payMonth={r.payMonth} runStatus={r.status} /> : <RunMonthCloseSkeleton />}</TabsContent>
         </Tabs>
       )}
       {refreshing && r && (
