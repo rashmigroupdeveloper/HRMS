@@ -1008,14 +1008,23 @@
    (--org-mid is the circle's centre, a leaf's tick runs in to it). Names, team counts, "Show more" and the line labels
    are sized up as the zoom drops so they stay as legible as the space allows. Gold ring = the focused person,
    amber ring = a record that needs HR review. */
-.org-tree[data-far="true"] { --org-w: 176px; --org-h: 176px; --org-mid: 48px; --org-avatar: 96px; }
+/* sizes follow the zoom (the user: at 51% the round nodes looked oversized next to the cards at 57%): just under the
+   switch a circle is about 30px on screen with a 12px name; further out they grow in the layout so they stay visible,
+   up to a cap. The node's height and the lines' meeting point are worked out from the same sizes. */
+.org-tree[data-far="true"] {
+  --org-name: clamp(14px, calc(12px / var(--org-zoom, 1)), 30px);
+  --org-avatar: clamp(52px, calc(30px / var(--org-zoom, 1)), 112px);
+  --org-w: 176px;
+  --org-h: calc(var(--org-avatar) + 8px + 2.3 * var(--org-name));
+  --org-mid: calc(var(--org-avatar) / 2);
+}
 .org-tree[data-far="true"] .org-card[data-interactive],
 .org-tree[data-far="true"] .org-card[data-interactive]:hover {
   width: var(--org-w);
   height: var(--org-h);
   flex-direction: column;
   justify-content: flex-start;
-  gap: 10px;
+  gap: 8px;
   padding: 0;
   text-align: center;
   background: transparent;
@@ -1027,7 +1036,7 @@
 .org-tree[data-far="true"] .org-card-avatar {
   width: var(--org-avatar);
   height: var(--org-avatar);
-  font-size: 34px;
+  font-size: calc(var(--org-avatar) * 0.36);
   box-shadow: 0 10px 28px -10px rgba(180, 160, 100, 0.45), inset 0 0 0 2px var(--crextio-glass-border);
   transition: box-shadow 150ms cubic-bezier(0.4, 0, 0.2, 1), transform 150ms cubic-bezier(0.4, 0, 0.2, 1);
 }
@@ -1042,8 +1051,8 @@
   -webkit-line-clamp: 2;
   white-space: normal;
   text-align: center;
-  font-size: clamp(18px, calc(12px / var(--org-zoom, 1)), 30px);
-  line-height: 1.1;
+  font-size: var(--org-name);
+  line-height: 1.15;
 }
 .org-tree[data-far="true"] .org-toggle,
 .org-tree[data-far="true"] .org-far-scale { font-size: min(32px, calc(12px / var(--org-zoom, 1))); height: auto; padding-block: 0.2em; }

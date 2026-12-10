@@ -120,7 +120,8 @@ export function OrgChartView({ title, tabs, employeeCode, onMove }: {
     const v = view.getBoundingClientRect()
     const c = card.getBoundingClientRect()
     const left = view.scrollLeft + c.left + c.width / 2 - (v.left + v.width / 2)
-    view.scrollTo({ left, top: focus ? view.scrollTop + c.top + c.height / 2 - (v.top + v.height / 3) : 0, behavior })
+    // the whole group opens with the top of the first line near the top (past the blank margin above it)
+    view.scrollTo({ left, top: view.scrollTop + (focus ? c.top + c.height / 2 - (v.top + v.height / 3) : c.top - v.top - 64), behavior })
   }, [employeeCode, graph])
   // Keep the clicked control where it was after its team opened, closed or showed more (runs after every render).
   useLayoutEffect(() => {
@@ -150,47 +151,71 @@ export function OrgChartView({ title, tabs, employeeCode, onMove }: {
     return () => { observer.disconnect(); window.removeEventListener('resize', update) }
   }, [])
 
-  // Zoom around a point of the chart's window (px, py), so what is under it stays put.
+  // Zoom around a point of the chart's window (px, py), so what is under it stays put (a blank margin of a window on every
+  // side, outside the zoomed tree - leaves room to place the chart anywhere at any zoom): the person's card under the
+  // pointer (or else the drawn lines), held by where in it the pointer is - so it holds even when the far view reshapes
+  // the cards. Never measured on the empty margin, which is a share of the window and does not grow with the zoom.
   const applyZoom = (z: number, px: number, py: number) => {
     const view = box.current
     const content = tree.current
     if (!view || !content) return
-    const from = zoomNow.current
-    const x = (view.scrollLeft + px) / from
-    const y = (view.scrollTop + py) / from
+    const v = view.getBoundingClientRect()
+    const [cx, cy] = [v.left + px, v.top + py]
+    const under = document.elementFromPoint(cx, cy)?.closest('[data-code]')
+    const held = under && content.contains(under) ? under : content.querySelector('.org-forest') ?? content
+    const was = held.getBoundingClientRect()
+    const fx = was.width ? (cx - was.left) / was.width : 0
+    const fy = was.height ? (cy - was.top) / was.height : 0
     showZoom(content, z)
     zoomNow.current = z
-    view.scrollLeft = x * z - px
-    view.scrollTop = y * z - py
+    const now = held.getBoundingClientRect()
+    view.scrollLeft += now.left + fx * now.width - cx
+    view.scrollTop += now.top + fy * now.height - cy
   }
-  const animateZoom = (target: number, after?: () => void) => {
+  // Glide to a zoom around a point (default: the middle of the window); `target` remembers where a run of wheel
+  // notches is heading, so quick notches add up instead of restarting from wherever the glide had got to.
+  const zoomTarget = useRef(1)
+  const animateZoom = (target: number, options: { at?: [number, number]; ms?: number; after?: () => void } = {}) => {
     const view = box.current
     if (!view) return
     const to = clampZoom(target)
+    zoomTarget.current = to
     const from = zoomNow.current
-    const [px, py] = [view.clientWidth / 2, view.clientHeight / 2]
+    const [px, py] = options.at ?? [view.clientWidth / 2, view.clientHeight / 2]
     cancelAnimationFrame(frameId.current)
     const start = performance.now()
     const step = (time: number) => {
-      const t = reducedMotion() ? 1 : Math.min(1, (time - start) / MOTION_MS)
+      const t = reducedMotion() ? 1 : Math.min(1, (time - start) / (options.ms ?? MOTION_MS))
       applyZoom(from + (to - from) * ease(t), px, py)
       if (t < 1) frameId.current = requestAnimationFrame(step)
-      else { setZoom(to); after?.() }
+      else { frameId.current = 0; setZoom(to); options.after?.() }
     }
     frameId.current = requestAnimationFrame(step)
   }
-  // Ctrl + wheel (or a trackpad pinch) zooms the chart around the pointer rather than the browser page.
+  // The wheel over the chart (the user, 2026-12-10: zoom with the mouse or touchpad, at the pointer):
+  // - a mouse wheel notch zooms in or out at the pointer with a short glide;
+  // - a touchpad pinch (the browser sends it as Ctrl + wheel) zooms at the pointer, following the fingers;
+  // - a touchpad two-finger scroll (small, smooth deltas) and Shift + wheel still move the chart.
   useEffect(() => {
     const view = box.current
     if (!view) return
     const wheel = (e: WheelEvent) => {
-      if (!e.ctrlKey) return
-      e.preventDefault()
-      cancelAnimationFrame(frameId.current)
       const rect = view.getBoundingClientRect()
-      const z = clampZoom(zoomNow.current * Math.exp(-e.deltaY * 0.0025))
-      applyZoom(z, e.clientX - rect.left, e.clientY - rect.top)
-      setZoom(z)
+      const at: [number, number] = [e.clientX - rect.left, e.clientY - rect.top]
+      if (e.ctrlKey) {
+        e.preventDefault()
+        cancelAnimationFrame(frameId.current)
+        // not rounded: a pinch moves in steps far smaller than 1%
+        const z = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoomNow.current * Math.exp(-e.deltaY * 0.01)))
+        zoomTarget.current = z
+        applyZoom(z, at[0], at[1])
+        setZoom(Math.round(z * 100) / 100)
+        return
+      }
+      if (e.shiftKey || !isMouseWheel(e)) return
+      e.preventDefault()
+      const from = frameId.current ? zoomTarget.current : zoomNow.current
+      animateZoom(from * (e.deltaY < 0 ? 1.15 : 1 / 1.15), { at, ms: 150 })
     }
     view.addEventListener('wheel', wheel, { passive: false })
     return () => view.removeEventListener('wheel', wheel)
@@ -208,12 +233,12 @@ export function OrgChartView({ title, tabs, employeeCode, onMove }: {
       const z = clampZoom(Math.min(1, Math.floor(((view.clientWidth - 48) / (forest.getBoundingClientRect().width / zoomNow.current)) * 100) / 100))
       return pass > 0 && zoomNow.current < FAR && z >= FAR ? FAR - 0.01 : z
     }
-    animateZoom(fitting(), () => {
+    animateZoom(fitting(), { after: () => {
       if (pass < 2 && Math.abs(fitting() - zoomNow.current) > 0.005) { fit(pass + 1); return }
       const v = view.getBoundingClientRect()
       const f = forest.getBoundingClientRect()
-      view.scrollTo({ left: view.scrollLeft + f.left + f.width / 2 - (v.left + v.width / 2), top: 0, behavior: reducedMotion() ? 'instant' : 'smooth' })
-    })
+      view.scrollTo({ left: view.scrollLeft + f.left + f.width / 2 - (v.left + v.width / 2), top: view.scrollTop + f.top - v.top - 24, behavior: reducedMotion() ? 'instant' : 'smooth' })
+    } })
   }
   const keep = (selector: string) => {
     const element = box.current?.querySelector(selector)
@@ -289,8 +314,11 @@ export function OrgChartView({ title, tabs, employeeCode, onMove }: {
           style={full ? undefined : { height: `max(28rem, calc(100svh - ${top}px - 12px))` }}
           className={cn('org-canvas min-w-0 overflow-auto select-none', full && 'min-h-0 flex-1')}>
           {query.isPending ? <OrgChartSkeleton className="p-4 sm:p-8" label="Loading the group organisation chart" /> : query.data && (
+            // the blank margin (a window wide on each side, a window tall above and below) sits OUTSIDE the zoomed tree, so
+            // it never shrinks with the zoom: there is always room to keep the point under the pointer where it was
+            <div className="w-max min-w-full sm:px-[100%] sm:py-[100svh]">
             <div ref={(element) => { tree.current = element; if (element) showZoom(element, zoomNow.current) }}
-              className="org-tree w-max min-w-full p-4 pb-20 sm:px-[50%] sm:pt-8 sm:pb-[40svh]">
+              className="org-tree w-max min-w-full p-4 pb-20 sm:p-0">
               {graph.people.size === 0 && <p className="py-6 text-sm text-muted-foreground">No current employees to show.</p>}
               {lines.length > 0 && <ul key={employeeCode ?? 'group'} aria-label="Reporting lines" className="org-forest">
                 {lines.map((p) => <li key={p.employeeCode} className="org-root">
@@ -298,6 +326,7 @@ export function OrgChartView({ title, tabs, employeeCode, onMove }: {
                   <Node person={p} depth={0} s={shared} />
                 </li>)}
               </ul>}
+            </div>
             </div>
           )}
         </div>
@@ -504,4 +533,12 @@ function glide(old: Map<Element, DOMRect>, zoom: number) {
     if (Math.abs(x) < 0.5 && Math.abs(y) < 0.5) continue
     node.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: 'none' }], { duration: MOTION_MS, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' })
   }
+}
+
+// A mouse wheel turns in whole notches: lines (Firefox) or steps of 120 in the browser's legacy wheelDelta (Chrome, Edge,
+// whatever the display scaling). A touchpad scrolls in small smooth steps - that keeps moving the chart.
+function isMouseWheel(e: WheelEvent) {
+  if (e.deltaMode !== 0) return true
+  const legacy = (e as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY
+  return e.deltaX === 0 && !!legacy && legacy % 120 === 0
 }
