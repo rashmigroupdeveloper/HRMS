@@ -38,7 +38,7 @@ export function findByName(name: string, db: DbClient = prisma) {
 const withActor = (permissions: Permission[], actorId: ActorId) => permissions.map((p) => ({ ...p, ...createdBy(actorId) }))
 
 export function create(
-  data: { name: string; description?: string | undefined; permissions: Permission[] },
+  data: { name: string; description?: string | undefined; permissions: Permission[]; isSuperAdmin?: boolean },
   actorId: ActorId,
   db: DbClient = prisma,
 ) {
@@ -46,6 +46,7 @@ export function create(
     data: {
       name: data.name,
       description: data.description ?? null,
+      isSuperAdmin: data.isSuperAdmin ?? false,
       permissions: { create: withActor(data.permissions, actorId) },
       ...createdBy(actorId),
     },

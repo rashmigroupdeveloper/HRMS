@@ -1,7 +1,7 @@
 import { ACCESS_AREAS, fullAccess, hasAccess, higherLevel, type AccessMap } from '#core/auth/access'
 import { assertGroupWide, beyondGiver } from '#core/auth/scope'
 import { assertPasswordConfirmed } from '#core/auth/confirm'
-import { prisma, type AccessArea, type AccessLevel, type DbClient } from '#core/db/prisma'
+import { prisma, type AccessArea, type AccessLevel, type ActorId, type DbClient } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { employeesService } from '#modules/employees'
 import { ORPCError } from '@orpc/server'
@@ -283,6 +283,22 @@ export async function getRoleByName(name: string) {
   const role = await rolesRepository.findByName(name.trim())
   if (!role) throw new ORPCError('NOT_FOUND', { message: `No role named "${name}"` })
   return toRole(role)
+}
+
+// The built-in Super Admin role, made when the database has none. The migrations create it; a database built from the
+// schema alone (`prisma db push` on the server, 2026-12-10) has no roles at all. Same name and wording as the migration
+// 20261112100000_roles_and_permissions - change both together. For scripts/create-super-admin.ts.
+export async function ensureSuperAdminRole(actorId: ActorId) {
+  const builtIn = (await rolesRepository.list()).find((role) => role.isSuperAdmin)
+  if (builtIn) return { role: toRole(builtIn), created: false }
+  if (await rolesRepository.findByName('Super Admin')) {
+    throw new ORPCError('CONFLICT', { message: 'A role named "Super Admin" exists but is not the built-in one - rename it on Roles & access first' })
+  }
+  const role = await rolesRepository.create(
+    { name: 'Super Admin', description: 'Full access to everything, including roles. Built in - cannot be changed or deleted.', permissions: [], isSuperAdmin: true },
+    actorId,
+  )
+  return { role: toRole(role), created: true }
 }
 
 // A role is the same for every company it is given in, so creating, changing or deleting one needs Roles & access Edit for

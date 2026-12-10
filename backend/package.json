@@ -39,6 +39,7 @@
     "import:employee-master": "node --conditions=development --import tsx scripts/import-employee-master.ts",
     "set-password": "node --conditions=development --import tsx scripts/set-password.ts",
     "create-admin": "node --conditions=development --import tsx scripts/create-admin.ts",
+    "create-super-admin": "node --conditions=development --import tsx scripts/create-super-admin.ts",
     "create-role-employees": "node --conditions=development --import tsx scripts/create-role-employees.ts",
     "keep:test-employees": "node --conditions=development --import tsx scripts/keep-test-employees.ts",
     "fill:test-payroll": "node --conditions=development --import tsx scripts/fill-test-payroll-data.ts",

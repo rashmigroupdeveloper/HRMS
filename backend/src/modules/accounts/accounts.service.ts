@@ -760,6 +760,11 @@ export async function setPassword(employeeCode: string, password: string, roleNa
   }
 }
 
+// The built-in Super Admin role, made if the database has none (scripts/create-super-admin.ts)
+export function ensureSuperAdminRole() {
+  return rolesService.ensureSuperAdminRole(SYSTEM_ACTOR)
+}
+
 // Role id -> name, for showing roles by name (e.g. in the change history)
 export async function roleNames() {
   const { roles } = await rolesService.listRoles()
