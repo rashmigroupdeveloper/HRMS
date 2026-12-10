@@ -1644,8 +1644,10 @@ See items 3, 15 and 18.
 `scripts/restore.sh`, `ecosystem.config.cjs`, `DEPLOY.md`, `backend/src/modules/system/`, old `docs/` and `plans/`.
 **Needs:** chosen hosting/worker/storage topology, credentials handled outside docs, recovery targets and release owner.
 
-- [ ] Adapt CI to new workspaces/checks; design deployment, worker supervision and database migration/cutover for the
-  chosen host. cPanel/GitHub Actions/PM2 from main are references, not an approved hosting choice.
+- [x] CI and deployment - **built 2026-12-10** (`.github/workflows/deploy.yml`, BACKLOG A1): the user chose the cPanel
+  host, replacing the old HRMS in its folder and its database (built with `prisma db push`, not the migrations, while
+  in development), a `release` branch, the checks before every deploy, and the steps inline in the workflow (no deploy
+  script or PM2 file). Still open: first-time server preparation and the data cut-over (A1).
 - [ ] Database and stored-file backup/restore, retention/manifest and a demonstrated restore drill.
 - [ ] Database readiness and broader service health suitable for the new API/worker deployment; preserve existing health.check.
 - [ ] Review old SOW/requirements, phase plans, guides and E2E evidence for uncovered business rules; map relevant
@@ -2126,8 +2128,29 @@ A3 waits for the meeting with the finance team. Then C, D, E.
   Passenger, or a kept-alive process), a second always-running process for the background jobs (`src/worker.ts`) or
   cron, PostgreSQL version, SSH access, disk for stored files and backups, SSL, SMTP, an off-site copy. Then: CI with
   the section 6 checks, deploy with `db:migrate`, health check, backup + restore drill with evidence in `docs/`.
-  Never put the host's address, user or keys in the repo - GitHub secrets only. New folders (`.github/`, deploy
-  scripts) need the user's approval of the structure first (CLAUDE.md section 1).
+  Never put the host's address, user or keys in the repo - GitHub secrets only.
+  - [x] **CI + deploy workflow - built 2026-12-10** (`.github/workflows/deploy.yml`, README "Deploying"). Decided by
+    the user: a push to the `release` branch deploys; the new HRMS **replaces the old one** in the same app folder and
+    web folder (the same `production` environment secrets) **and the same database** - the old data is not needed;
+    the database is built with **`prisma db push --accept-data-loss`, not the migrations**, while the deployed
+    system is in development (it drops the old system's tables in `public` and anything later removed from the schema,
+    with the data; the old schemas `core`, `att`, `pay`... stay unless dropped by hand); the section 6 checks run first
+    and must pass; all steps inline in the one workflow file. Chosen while building, to confirm: the API runs as ONE
+    PM2 process (the login rate limit is kept in memory), API and worker are deleted and started afresh each deploy (a
+    few seconds' gap), the payroll freeze file of the old system is kept, rollback = re-run the last good deploy.
+  - [ ] **Before production (the user, 2026-12-10): remove `--accept-data-loss`** from the workflow's `db push`, so a
+    change that would lose data stops the deploy. Known with `db push` (told to the user when they chose it): the
+    database lacks what exists only in the migration SQL - 26 partial unique indexes (one open request / case per
+    person, one payment per person in a batch or paid, one unsigned comparison per run...), the HOD-appointment
+    overlap constraint (`btree_gist`) and about 97 CHECK constraints - so concurrent duplicates are not stopped there;
+    and moving to `migrate deploy` later needs the database emptied first (P3005).
+  - [ ] **Never run yet.** Before the first push to `release`: check the host (Node 22.12+, pm2, rsync, PostgreSQL 16,
+    disk, SSL, SMTP); write the server's `backend/.env` (`DATABASE_URL` = the old database,
+    `DATA_ENCRYPTION_KEY` backed up off the server, `APP_URL` / `CORS_ORIGIN`, `PORT` = the port the web server
+    forwards `/api` to - the old one used 5100, `STORAGE_DIR`, SMTP); let the `production` environment's branch rules
+    allow `release`; and after go-live protect `production` or disable main's old "Deploy production" workflow -
+    a push to it would deploy the old system back. Then the first admin and the data cut-over.
+  - [ ] Backup (database + stored files + checksum manifest) and a restore drill with evidence in `docs/`.
 - [x] **A2. Bulk creation of logins** - **built 2026-12-10** (`accounts/bulk-logins/`, Roles & access › People ›
   "Logins in bulk"). Decided by the user: the temporary password goes to the work e-mail, else the personal one; someone
   with no address is left out and listed (HR gives that login one by one, the password on screen); people are chosen

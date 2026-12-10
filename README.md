@@ -34,6 +34,7 @@ The backend is a **modular monolith**: one app, split into self-contained busine
 
 ```
 HRMS_NEW/
+├─ .github/workflows/deploy.yml push to `release` -> checks -> deploy to the server (see "Deploying" below)
 ├─ package.json                 npm workspaces + root scripts (runs both apps)
 ├─ API_TRACKER.md               every API: access, input, output, behaviour
 ├─ BACKLOG.md                   work deferred for later + open questions for HR
@@ -346,6 +347,38 @@ In development the frontend calls `/api/...` and Vite forwards it to the backend
 | `npm run fill:test-payroll -w backend [-- --database <name> --fill] [--month <yyyy-mm> --attendance --pay]` | **Test data only - never on the live database.** Makes a development database ready for a practice pay month, with MADE-UP values only, through the same APIs the pages call (the work location alone is written directly, on the employee and the job timeline rows that have none), and only where something is empty: `--fill` marks the statutory salary components ("PF wages" on Basic, each statutory amount's component), enters made-up rates, slabs and limits (each marked "MADE UP for testing"), and gives the people of the India-payroll companies a work location, PF / ESIC answers, a PAN and a salary bank account (plainly made-up numbers); `--attendance` imports made-up punches for that attendance month and LOCKS it; `--pay` makes each company's draft run of the month and works the pay out. Without `--database` it only says what it would do. Take a backup first. Prints codes and counts only. |
 | `npm run set:test-passwords -w backend [-- --database <name> --password <password>]` | **Test data only - never on the live database.** Gives every enabled login of an active or on-notice employee the same password (not temporary, unlocked; everyone's sessions end) and writes the list into `frontend/.env.development.local` (`VITE_TEST_PASSWORD`, `VITE_TEST_EMPLOYEES`, `VITE_TEST_ACCOUNTS` = the Super Admin role holders), so the login page's employee picker can sign in as anyone. Without `--database` it only lists how many logins it would change. Restart the frontend dev server afterwards. Prints codes and counts only. |
 | `npm run pretend:date -w backend [-- 2026-11-26 [22:00] | off]` | **Development only.** Sets the pretend date: the API, the worker and the browser treat that moment (India time) as "now" and the clock runs on from it - to try a month day by day. Without a time it keeps the current time of day; `off` goes back to the real clock; no argument shows what is set. Writes `PRETEND_NOW` / `PRETEND_SET_AT` to `backend/.env` and the same to `frontend/.env.local` (both git-ignored); `npm run dev` restarts the API and worker by itself - reload the page. A badge in the corner shows the pretend date. Saved timestamps (`createdAt`, `updatedAt`) follow it too. Never set in production (the API refuses to start). |
+
+## Deploying (2026-12-10)
+
+`.github/workflows/deploy.yml` is the only CI / deploy file. Work happens on `hrms-new`; **merging it into the
+`release` branch and pushing deploys it** to the cPanel server, replacing the old HRMS in the same app folder:
+
+1. **Checks** on GitHub, on a throwaway PostgreSQL 16: typecheck, frontend lint, build, `check:api-tracker`,
+   `check:data-access`, tests. Any failure stops here - nothing reaches the server.
+2. **Deploy** over SSH into `CPANEL_APP_DIR`: refuses while the payroll freeze file exists (`/var/hrms/DEPLOY_FREEZE`,
+   or `HRMS_FREEZE_FILE`), without Node 22.12+, pm2 or rsync, or without a new-HRMS `backend/.env`
+   (`NODE_ENV=production` and `DATA_ENCRYPTION_KEY`); then checks out the tested commit, `npm ci`, `npm run build`,
+   `prisma db push --accept-data-loss` (below), copies `frontend/dist` to `~/public_html` (`HRMS_PUBLIC_HTML`), restarts PM2's
+   `hrms-api` (`dist/server.js`, one process) and `hrms-worker` (`dist/worker.js`) from `backend/`, and checks
+   `POST /api/rpc/health/check` on the `.env`'s `PORT`.
+
+Secrets (GitHub environment `production`): `CPANEL_HOST`, `CPANEL_PORT`, `CPANEL_USER`, `CPANEL_SSH_KEY`,
+`CPANEL_APP_DIR` - never in the repo. Rollback: re-run the last good Deploy run. Never push to `production` after
+go-live - main's old workflow would put the old system back. Backups and the restore drill are still to do (BACKLOG A1).
+
+**The database** (the user, 2026-12-10): the new HRMS takes over the old one's database (`DATABASE_URL` in the
+server's `backend/.env` = the old system's; its data is not needed) and the deploy builds it with
+**`prisma db push --accept-data-loss`, not the migrations**, while the deployed system is still in development:
+
+- It makes the `public` schema match `prisma/schema/` and **drops whatever does not fit, with its data** - on the
+  first deploy the old system's tables in `public`, later any table or column removed from the schema. The old
+  system's own schemas (`core`, `att`, `pay`...) are left alone; to remove them, by hand once (deletes their data):
+  `DROP SCHEMA IF EXISTS ast, att, cmp, core, doc, eng, hd, ird, lv, med, pay, prv, reporting, sec, te, wf CASCADE;`
+- What exists only in the migration SQL is **not** created there: the partial unique indexes (one open request per
+  person, one payment per person...), the HOD overlap constraint and the CHECK constraints. Development and the tests
+  keep using the migrations (`npm run db:migrate`).
+- **Before production:** take `--accept-data-loss` out of the workflow, so a change that would lose data stops the
+  deploy instead (BACKLOG A1).
 
 ## API
 

@@ -1,0 +1,180 @@
+# Deploy the HRMS to the cPanel server (the user, 2026-12-10).
+#
+# A push to the `release` branch runs the checks of CLAUDE.md section 6 on a throwaway PostgreSQL and, only when all
+# pass, connects to the server over SSH and deploys that exact commit into the app folder the old HRMS used
+# (CPANEL_APP_DIR) - replacing it. Work happens on hrms-new; merge hrms-new into release to deploy.
+#
+# The `production` branch belongs to the old HRMS: main's own deploy.yml fires on a push to it and would put the old
+# system back. Never push to production once this branch is live (protect it or disable that workflow).
+#
+# Before the first deploy, once, on the server (never in this file - GitHub secrets and the server only):
+#   - backend/.env written from backend/.env.example: NODE_ENV=production, DATABASE_URL = the old HRMS's database (the
+#     user, 2026-12-10: its data is not needed), DATA_ENCRYPTION_KEY (backed up off the server), APP_URL / CORS_ORIGIN =
+#     the public https address, STORAGE_DIR, SMTP_*, and PORT = the port the web server forwards /api to.
+#   - Node 22.12 or newer and pm2 on the PATH; rsync.
+#
+# The database is built with `prisma db push --accept-data-loss`, not the migrations (the user, 2026-12-10, while the
+# deployed system is still in development and its data does not matter): it makes the `public` schema match the
+# Prisma schema and DROPS whatever does not fit - the old system's tables in `public`, and any column or table removed
+# from the schema, with its data. The old system's own schemas (core, att, pay...) are left alone. What exists only in
+# the migration SQL (partial unique indexes, the HOD overlap constraint, CHECK constraints) is NOT created.
+# Before production: remove --accept-data-loss (then a change that would lose data stops the deploy) - BACKLOG A1.
+# Secrets (environment `production`, the same ones the old deploy used): CPANEL_HOST, CPANEL_PORT, CPANEL_USER,
+# CPANEL_SSH_KEY, CPANEL_APP_DIR. Optional: the web folder defaults to ~/public_html (HRMS_PUBLIC_HTML on the server).
+# Deploys are refused while the freeze file exists (payroll days): /var/hrms/DEPLOY_FREEZE, or HRMS_FREEZE_FILE.
+name: Deploy
+
+on:
+  push:
+    branches: [release]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# one deploy to the server at a time - the old system's deploy shares the group, so the two never overlap
+concurrency:
+  group: cpanel-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: hrms_ci
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: hrms_ci_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U hrms_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    # Synthetic values for the checks only. The install (prisma generate) and the check scripts read them; the tests
+    # migrate and use TEST_DATABASE_URL (its name must end in _test).
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://hrms_ci:ci-only@127.0.0.1:5432/hrms_ci_test
+      TEST_DATABASE_URL: postgresql://hrms_ci:ci-only@127.0.0.1:5432/hrms_ci_test
+      DATA_ENCRYPTION_KEY: Y2ktb25seS1zeW50aGV0aWMta2V5LW5ldmVyLXJlYWw=
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Lint (frontend)
+        run: npm run lint -w frontend
+      - name: Build
+        run: npm run build
+      - name: API tracker matches the router
+        run: npm run check:api-tracker
+      - name: Data access check
+        run: npm run check:data-access
+      - name: Tests
+        run: npm run test
+
+  deploy:
+    needs: checks
+    # a manual run from any other branch only runs the checks
+    if: github.ref == 'refs/heads/release'
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 30
+    steps:
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1.2.5
+        with:
+          host: ${{ secrets.CPANEL_HOST }}
+          port: ${{ secrets.CPANEL_PORT }}
+          username: ${{ secrets.CPANEL_USER }}
+          key: ${{ secrets.CPANEL_SSH_KEY }}
+          command_timeout: 25m
+          script: |
+            set -euo pipefail
+            APP_DIR="${{ secrets.CPANEL_APP_DIR }}"
+            SHA="${{ github.sha }}"
+            export PATH="/usr/bin:$PATH"
+            FREEZE_FILE="${HRMS_FREEZE_FILE:-/var/hrms/DEPLOY_FREEZE}"
+            PUBLIC_HTML="${HRMS_PUBLIC_HTML:-$HOME/public_html}"
+
+            # ── Refuse before touching anything
+            test -n "$APP_DIR" && test -d "$APP_DIR/.git" || { echo "CPANEL_APP_DIR is not a git checkout: $APP_DIR" >&2; exit 1; }
+            if [[ -f "$FREEZE_FILE" ]]; then echo "DEPLOY FROZEN: $FREEZE_FILE exists (payroll days?). Remove it to deploy." >&2; exit 1; fi
+            node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=12)?0:1)' \
+              || { echo "Node 22.12 or newer is required, found $(node -v)" >&2; exit 1; }
+            command -v pm2 >/dev/null || { echo "pm2 is not on the PATH" >&2; exit 1; }
+            command -v rsync >/dev/null || { echo "rsync is not on the PATH" >&2; exit 1; }
+            ENV_FILE="$APP_DIR/backend/.env"
+            test -f "$ENV_FILE" || { echo "backend/.env is missing - write it from backend/.env.example first" >&2; exit 1; }
+            # the old HRMS's .env has neither of these - it must be rewritten for the new system first
+            grep -q '^NODE_ENV=production' "$ENV_FILE" || { echo "backend/.env must say NODE_ENV=production" >&2; exit 1; }
+            grep -q '^DATA_ENCRYPTION_KEY=.' "$ENV_FILE" || { echo "backend/.env has no DATA_ENCRYPTION_KEY - is it still the old HRMS's .env?" >&2; exit 1; }
+
+            cd "$APP_DIR"
+            PREVIOUS="$(git rev-parse HEAD)"
+
+            # ── The exact commit the checks passed (no pull: this branch shares no history with the old one)
+            echo "── Fetching release @ $SHA (was $PREVIOUS)"
+            git fetch --prune origin +refs/heads/release:refs/remotes/origin/release
+            git merge-base --is-ancestor "$SHA" origin/release || { echo "$SHA is not on origin/release" >&2; exit 1; }
+            # backend/.env, the stored files and other ignored files are kept; never `git clean` here
+            git checkout --force -B release "$SHA"
+
+            # ── Install and build (the old system's per-folder packages and builds are removed first)
+            echo "── Install"
+            rm -rf node_modules backend/node_modules frontend/node_modules backend/dist frontend/dist
+            # the build needs the dev packages (TypeScript, Prisma CLI, Vite) even if the shell says NODE_ENV=production
+            npm ci --include=dev
+            echo "── Build"
+            npm run build
+
+            # ── Database: match the Prisma schema (see the top of this file). DEVELOPMENT ONLY: --accept-data-loss drops
+            # tables and columns the schema no longer has, with their data - remove it before production (BACKLOG A1).
+            # --no-install: the Prisma installed by npm ci, never a downloaded newer one.
+            echo "── Database (db push)"
+            (cd backend && npx --no-install prisma db push --accept-data-loss)
+
+            # ── Web app: static files
+            echo "── Frontend → $PUBLIC_HTML"
+            mkdir -p "$PUBLIC_HTML"
+            rsync -a --delete --exclude '.well-known' --exclude '.htaccess' --exclude 'cgi-bin' frontend/dist/ "$PUBLIC_HTML/"
+
+            # ── API + background worker under PM2. Started afresh each time: the old system's processes ran other
+            # files, so a reload would keep them. One API process - the login rate limit is kept in memory.
+            echo "── Restart API and worker"
+            pm2 delete hrms-api >/dev/null 2>&1 || true
+            pm2 delete hrms-worker >/dev/null 2>&1 || true
+            export NODE_ENV=production APP_RELEASE="$SHA"
+            # the working folder is backend/ - the app reads its .env from there
+            pm2 start dist/server.js --name hrms-api --cwd "$APP_DIR/backend" --time --max-memory-restart 768M
+            pm2 start dist/worker.js --name hrms-worker --cwd "$APP_DIR/backend" --time --max-memory-restart 768M
+            pm2 save
+
+            # ── Health: the API answers and reaches the database; the worker stays up
+            PORT="$(cd backend && node -e "process.loadEnvFile('.env'); console.log(process.env.PORT || 5200)")"
+            ok=""
+            for i in $(seq 1 30); do
+              if curl -fsS -m 5 -X POST "http://127.0.0.1:$PORT/api/rpc/health/check" | grep -q '"status":"ok"'; then ok=1; break; fi
+              sleep 2
+            done
+            sleep 3
+            WORKER_PID="$(pm2 pid hrms-worker || true)"
+            if [[ -z "$ok" || -z "$WORKER_PID" || "$WORKER_PID" == "0" ]]; then
+              echo "Health check failed (API on port $PORT: ${ok:-not ok}, worker pid: ${WORKER_PID:-none})" >&2
+              pm2 logs hrms-api hrms-worker --lines 60 --nostream || true
+              # going back = re-running the last good release's deploy job (its db push may drop what the newer
+              # schema added)
+              echo "Rollback: Actions -> the last good Deploy run -> Re-run jobs (deploys that commit again; was $PREVIOUS)." >&2
+              exit 1
+            fi
+            echo "✔ Deployed $SHA (previous $PREVIOUS)."

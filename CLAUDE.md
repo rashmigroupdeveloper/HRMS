@@ -20,6 +20,9 @@ Every file you create, edit, or move must fit the structure below.
 
 ```
 HRMS_NEW/
+├─ .github/workflows/deploy.yml   (added 2026-12-10) the only CI / deploy file: a push to the `release` branch runs the
+│                     section 6 checks, then deploys that commit to the cPanel server over SSH (steps inline - no
+│                     deploy scripts or PM2 file in the repo); server addresses and keys are GitHub secrets only
 ├─ CLAUDE.md          these rules - for everyone: people, Claude Code, Codex and other AI agents
 ├─ AGENTS.md          (added 2026-11-23) entry point for Codex / other agents: points here, plus what Claude's
 │                     .claude/ hooks and agents do automatically, and the team's working preferences
