@@ -201,8 +201,12 @@ one regular tile grid, most urgent first: decisions waiting, a month over and no
 month without a run; what needs nothing gets a check in the calm line; the role's pages complete the last row.
 **Group organisation chart (2026-12-04):** People → Org chart opens the whole current group, following saved primary
 reporting managers across company boundaries. Every card shows its legal-company code. Any designation can report to
-any other; there is no assumed CEO → business head → manager sequence. Expand teams, search to open a person's path,
-or highlight a company while preserving cross-company managers. Functional managers are not drawn. Missing managers
+any other; there is no assumed CEO → business head → manager sequence. The chart is drawn top-down (2026-12-10): a
+manager above their team, joined by lines, team members without a team of their own in two columns (blocks of ten for a
+big team), separate reporting lines one under another, an indented tree on a phone; no box around it - drag to move
+around, zoom or fit (Fit fits even a fully expanded chart; zoomed far out each person becomes a round avatar with the
+name under it). Expand teams, search to open a person's path, or highlight a company (other
+companies fade, never disappear) while preserving cross-company managers. Functional managers are not drawn. Missing managers
 and reporting loops are labelled for HR review; no relationships are changed by viewing the chart. Basic directory
 visibility remains available to logged-in employees; full profiles retain separate access checks.
 

@@ -37,16 +37,17 @@ export function PeoplePage() {
   const go = (next: string, extra: Record<string, string> = {}) => setParams(next === first ? extra : { view: next, ...extra }, { replace: next !== 'chart' })
   if (portal === 'manage' && ready && !hr) return <AccessDenied />
 
+  const title = <h1 className="page-title">{portal === 'ess' ? 'People' : 'Employees'}</h1>
+  const tabList = <PillTabsList>
+    {tabs.map(([value, label]) => <PillTabsTrigger key={value} value={value}>{label}</PillTabsTrigger>)}
+  </PillTabsList>
+
   return (
     <Tabs value={view} onValueChange={(value) => go(String(value))} className="gap-0 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="page-title">{portal === 'ess' ? 'People' : 'Employees'}</h1>
-        <PillTabsList>
-          {tabs.map(([value, label]) => <PillTabsTrigger key={value} value={value}>{label}</PillTabsTrigger>)}
-        </PillTabsList>
-      </div>
+      {/* the org chart puts the title and tabs in one row with its own tools (the user, 2026-12-10) */}
+      {view !== 'chart' && <div className="flex flex-wrap items-center justify-between gap-3">{title}{tabList}</div>}
       {view === 'directory' && <DirectoryView onChart={(code) => go('chart', { code })} />}
-      {view === 'chart' && <OrgChartView employeeCode={params.get('code')} onMove={(code) => go('chart', code ? { code } : {})} />}
+      {view === 'chart' && <OrgChartView title={title} tabs={tabList} employeeCode={params.get('code')} onMove={(code) => go('chart', code ? { code } : {})} />}
       {view === 'records' && <EmployeeRecordsView />}
       {view === 'movements' && <MovementReportView />}
       {view === 'probation' && <ProbationReportView />}

@@ -1,28 +1,68 @@
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, Expand, Minimize2, Minus, Plus, Search, X } from 'lucide-react'
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { ChevronRight, ChevronsDownUp, ChevronsUpDown, Expand, Minimize2, Minus, Plus, ScanSearch, Search, TriangleAlert, X } from 'lucide-react'
+import { Fragment, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { FormError } from '@/components/FormError'
 import { OrgChartSkeleton } from '@/components/skeletons/employees/OrgChartSkeleton'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { orpc, type client } from '@/lib/orpc'
 import { cn, initialsOf } from '@/lib/utils'
 import { ColleagueCard } from './ColleagueCard'
 
 type ChartPerson = Awaited<ReturnType<typeof client.employees.orgChart>>['items'][number]
 type Graph = { people: Map<string, ChartPerson>; children: Map<string, ChartPerson[]> }
+// The baseline every branch starts from: the default (top of each line + the focused person's path), all open, or all closed.
+// A branch the user opened or closed themselves keeps that choice until the baseline changes.
+type Baseline = 'default' | 'all' | 'none'
+type Shared = {
+  graph: Graph; path: Set<string>; focusCode: string | null; company: string; picked: string | null
+  isOpen: (person: ChartPerson, depth: number) => boolean; toggle: (code: string, open: boolean) => void; onPick: (code: string) => void
+  keep: (selector: string) => void
+}
 
-// One group-wide reporting forest. Small top-level teams spread across the desktop; wide/deep teams use compact branches.
-// The saved reporting manager alone determines placement; titles, legal companies and OUMIS never determine a level.
-export function OrgChartView({ employeeCode, onMove }: { employeeCode: string | null; onMove: (employeeCode: string | null) => void }) {
+const BATCH = 30
+// At least this many team members without a team of their own hang in two columns instead of one long row.
+const LEAF_COLUMNS_FROM = 3
+// A big flat team is split into blocks of this many (five rows of two), side by side, instead of one very tall column.
+const LEAF_BLOCK = 10
+// Fit must fit even a fully expanded chart (the user, 2026-12-10), so the zoom goes down to 10%. Below FAR each node
+// becomes a round avatar with its name under it (`data-far`, the user's choice), sized up as the zoom drops.
+const ZOOM_MIN = 0.1
+const FAR = 0.75
+const ZOOM_MAX = 1.5
+const clampZoom = (z: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(z * 100) / 100))
+// The design's motion: 300ms on cubic-bezier(0.4, 0, 0.2, 1) (`--crextio` tokens); none when the viewer asks for less motion.
+const MOTION_MS = 300
+const ease = cubicBezier(0.4, 0, 0.2, 1)
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+// One group-wide reporting forest drawn top-down (2026-12-10): a manager above their team, joined by lines; team members
+// with no team hang in two columns; on a phone the same tree is indented. The saved reporting manager alone determines
+// placement; titles, legal companies and OUMIS never determine a level. Styles: `.org-*` in index.css.
+export function OrgChartView({ title, tabs, employeeCode, onMove }: {
+  title: React.ReactNode; tabs: React.ReactNode; employeeCode: string | null; onMove: (employeeCode: string | null) => void
+}) {
   const query = useQuery(orpc.employees.orgChart.queryOptions({ input: undefined }))
   const [company, setCompany] = useState('')
   const [zoom, setZoom] = useState(1)
   const [full, setFull] = useState(false)
   const [picked, setPicked] = useState<string | null>(null)
+  const [baseline, setBaseline] = useState<Baseline>('default')
+  const [choices, setChoices] = useState<Map<string, boolean>>(() => new Map())
   const frame = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLDivElement>(null)
-  const tree = useRef<HTMLDivElement>(null)
+  const tree = useRef<HTMLDivElement | null>(null)
+  // The zoom on screen, changed frame by frame while it animates; `zoom` (state) follows once it settles.
+  const zoomNow = useRef(1)
+  const frameId = useRef(0)
+  // Where a clicked control was on screen, so it stays under the pointer when its team opens or closes.
+  const anchor = useRef<{ selector: string; x: number; y: number } | null>(null)
+  // Where every node was on screen before a team opened or closed, so the others glide to their new places.
+  const before = useRef<Map<Element, DOMRect> | null>(null)
+  const revealed = useRef(false)
+  // The chart fills the window below its own top edge (no box of a fixed height); measured as the tools above it change.
+  const [top, setTop] = useState(0)
   const graph = useMemo(() => {
     const people = new Map<string, ChartPerson>()
     const children = new Map<string, ChartPerson[]>()
@@ -39,21 +79,24 @@ export function OrgChartView({ employeeCode, onMove }: { employeeCode: string | 
     roots.sort((a, b) => b.totalReports - a.totalReports || a.name.localeCompare(b.name))
     const companies = [...new Map([...people.values()].map((p) => [p.company.code, p.company])).values()]
       .sort((a, b) => a.code.localeCompare(b.code))
-    return { people, children, roots, companies }
+    const companyCounts = new Map<string, number>()
+    for (const p of people.values()) companyCounts.set(p.company.code, (companyCounts.get(p.company.code) ?? 0) + 1)
+    return { people, children, roots, companies, companyCounts }
   }, [query.data])
-  const path = useMemo(() => {
-    const codes = new Set<string>()
+  // The focused person and their managers up to the top of the line (a loop is cut where it repeats).
+  const chain = useMemo(() => {
+    const codes: string[] = []
     let code = employeeCode
-    while (code && !codes.has(code)) {
-      codes.add(code)
+    while (code && !codes.includes(code) && graph.people.has(code)) {
+      codes.push(code)
       code = graph.people.get(code)?.parentCode ?? null
     }
-    return codes
+    return codes.reverse()
   }, [employeeCode, graph])
+  const path = useMemo(() => new Set(chain), [chain])
   const lines = graph.roots.filter((p) => p.directReports > 0 || p.issue)
   const unassigned = graph.roots.filter((p) => !p.directReports && !p.issue)
   const selected = picked ? graph.people.get(picked) : undefined
-  const matches = company ? [...graph.people.values()].filter((p) => p.company.code === company).length : graph.people.size
   const issueCount = [...graph.people.values()].filter((p) => p.issue).length
 
   useEffect(() => {
@@ -61,150 +104,347 @@ export function OrgChartView({ employeeCode, onMove }: { employeeCode: string | 
     document.addEventListener('fullscreenchange', change)
     return () => document.removeEventListener('fullscreenchange', change)
   }, [])
+  // Bring the focused person (or the top of the first line) into view once drawn: at once on arrival, gliding after that.
+  useLayoutEffect(() => {
+    const view = box.current
+    if (!view || graph.people.size === 0) return
+    // an unknown or gone focus (the page says so) falls back to the top of the first line, never the empty margin
+    const focus = employeeCode && graph.people.has(employeeCode) ? employeeCode : null
+    const code = focus ?? graph.roots.find((p) => p.directReports > 0 || p.issue)?.employeeCode
+    const card = code ? frame.current?.querySelector<HTMLElement>(`[data-code="${CSS.escape(code)}"]`) : null
+    if (!card) return
+    const behavior: ScrollBehavior = revealed.current && !reducedMotion() ? 'smooth' : 'instant'
+    revealed.current = true
+    if (!view.contains(card)) { card.scrollIntoView({ block: 'center', behavior }); return }
+    const v = view.getBoundingClientRect()
+    const c = card.getBoundingClientRect()
+    const left = view.scrollLeft + c.left + c.width / 2 - (v.left + v.width / 2)
+    view.scrollTo({ left, top: focus ? view.scrollTop + c.top + c.height / 2 - (v.top + v.height / 3) : 0, behavior })
+  }, [employeeCode, graph])
+  // Keep the clicked control where it was after its team opened, closed or showed more (runs after every render).
+  useLayoutEffect(() => {
+    const view = box.current
+    const was = anchor.current
+    if (!view || !was) return
+    anchor.current = null
+    const element = view.querySelector(was.selector)
+    if (element) {
+      const now = element.getBoundingClientRect()
+      view.scrollLeft += now.left - was.x
+      view.scrollTop += now.top - was.y
+    }
+    const old = before.current
+    before.current = null
+    if (old && !reducedMotion()) glide(old, zoomNow.current)
+  })
+  useEffect(() => () => cancelAnimationFrame(frameId.current), [])
   useEffect(() => {
     const view = box.current
-    if (!employeeCode || !query.data || !view) return
-    const reveal = () => {
-      const card = [...view.querySelectorAll<HTMLElement>('[data-code]')]
-        .find((element) => element.dataset.code === employeeCode)
-      if (!card) return
-      const v = view.getBoundingClientRect()
-      const c = card.getBoundingClientRect()
-      view.scrollBy({ left: c.left - v.left - 12, top: c.top - v.top - 12, behavior: 'instant' })
-    }
-    reveal()
-    const observer = new ResizeObserver(reveal)
-    observer.observe(view)
-    return () => observer.disconnect()
-  }, [employeeCode, query.data, zoom])
+    const page = frame.current
+    if (!view || !page) return
+    const update = () => setTop(Math.round(view.getBoundingClientRect().top + window.scrollY))
+    const observer = new ResizeObserver(update)
+    for (const part of page.children) observer.observe(part)
+    window.addEventListener('resize', update)
+    return () => { observer.disconnect(); window.removeEventListener('resize', update) }
+  }, [])
 
-  const fit = () => {
-    if (!box.current || !tree.current) return
-    // Keep names legible; long trees scroll vertically rather than becoming unreadable thumbnails.
-    setZoom(Math.max(0.75, Math.min(1, box.current.clientWidth / (tree.current.scrollWidth + 24))))
+  // Zoom around a point of the chart's window (px, py), so what is under it stays put.
+  const applyZoom = (z: number, px: number, py: number) => {
+    const view = box.current
+    const content = tree.current
+    if (!view || !content) return
+    const from = zoomNow.current
+    const x = (view.scrollLeft + px) / from
+    const y = (view.scrollTop + py) / from
+    showZoom(content, z)
+    zoomNow.current = z
+    view.scrollLeft = x * z - px
+    view.scrollTop = y * z - py
   }
-  const move = (code: string | null) => { setPicked(null); onMove(code) }
+  const animateZoom = (target: number, after?: () => void) => {
+    const view = box.current
+    if (!view) return
+    const to = clampZoom(target)
+    const from = zoomNow.current
+    const [px, py] = [view.clientWidth / 2, view.clientHeight / 2]
+    cancelAnimationFrame(frameId.current)
+    const start = performance.now()
+    const step = (time: number) => {
+      const t = reducedMotion() ? 1 : Math.min(1, (time - start) / MOTION_MS)
+      applyZoom(from + (to - from) * ease(t), px, py)
+      if (t < 1) frameId.current = requestAnimationFrame(step)
+      else { setZoom(to); after?.() }
+    }
+    frameId.current = requestAnimationFrame(step)
+  }
+  // Ctrl + wheel (or a trackpad pinch) zooms the chart around the pointer rather than the browser page.
+  useEffect(() => {
+    const view = box.current
+    if (!view) return
+    const wheel = (e: WheelEvent) => {
+      if (!e.ctrlKey) return
+      e.preventDefault()
+      cancelAnimationFrame(frameId.current)
+      const rect = view.getBoundingClientRect()
+      const z = clampZoom(zoomNow.current * Math.exp(-e.deltaY * 0.0025))
+      applyZoom(z, e.clientX - rect.left, e.clientY - rect.top)
+      setZoom(z)
+    }
+    view.addEventListener('wheel', wheel, { passive: false })
+    return () => view.removeEventListener('wheel', wheel)
+  })
+
+  // Fit the reporting lines (not the empty margin around them) to the window's width, then centre them. The far view
+  // changes the width a little (bigger team counts), so the fit is measured again after it settles, at most twice.
+  const fit = (pass = 0) => {
+    const view = box.current
+    const forest = tree.current?.querySelector('.org-forest')
+    if (!view || !forest) return
+    // after the first pass the layout may have switched to the far view (narrower nodes): stay in it, or the wider full
+    // cards would come back and stop fitting
+    const fitting = () => {
+      const z = clampZoom(Math.min(1, Math.floor(((view.clientWidth - 48) / (forest.getBoundingClientRect().width / zoomNow.current)) * 100) / 100))
+      return pass > 0 && zoomNow.current < FAR && z >= FAR ? FAR - 0.01 : z
+    }
+    animateZoom(fitting(), () => {
+      if (pass < 2 && Math.abs(fitting() - zoomNow.current) > 0.005) { fit(pass + 1); return }
+      const v = view.getBoundingClientRect()
+      const f = forest.getBoundingClientRect()
+      view.scrollTo({ left: view.scrollLeft + f.left + f.width / 2 - (v.left + v.width / 2), top: 0, behavior: reducedMotion() ? 'instant' : 'smooth' })
+    })
+  }
+  const keep = (selector: string) => {
+    const element = box.current?.querySelector(selector)
+    if (!element) return
+    const rect = element.getBoundingClientRect()
+    anchor.current = { selector, x: rect.left, y: rect.top }
+    before.current = new Map([...(box.current?.querySelectorAll(NODES) ?? [])].map((node) => [node, placeOf(node)]))
+  }
+  const everyTeam = (next: Baseline) => {
+    if (lines[0]) keep(`[data-code="${CSS.escape(lines[0].employeeCode)}"]`)
+    setBaseline(next)
+    setChoices(new Map())
+  }
+  const move = (code: string | null) => { setPicked(null); setBaseline('default'); setChoices(new Map()); onMove(code) }
+  const shared: Shared = {
+    graph, path, focusCode: employeeCode, company, picked, onPick: setPicked, keep,
+    isOpen: (person, depth) => choices.get(person.employeeCode) ?? (baseline === 'all' || (baseline === 'default' && (depth === 0 || path.has(person.employeeCode)))),
+    toggle: (code, open) => {
+      keep(`[data-toggle="${CSS.escape(code)}"]`)
+      setChoices((current) => new Map(current).set(code, open))
+    },
+  }
+  const pan = usePan()
 
   return (
-    <div ref={frame} className={cn('flex min-w-0 flex-col surface-card shadow-card', full && 'h-full rounded-none')}>
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b p-3 sm:p-4">
-        <div>
-          <h2 className="text-base font-medium">Group organisation</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">{query.data ? `${graph.people.size.toLocaleString('en-IN')} people · ${graph.companies.length} companies` : 'Reporting lines across all companies'}</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {employeeCode && <Button variant="secondary" className="min-h-9" onClick={() => move(null)}>Show whole group</Button>}
-          {document.fullscreenEnabled && <Button variant="ghost" size="icon-lg" aria-label={full ? 'Leave full screen' : 'Full screen'} onClick={() => {
-            if (document.fullscreenElement) void document.exitFullscreen()
-            else void frame.current?.requestFullscreen?.()
-          }}>{full ? <Minimize2 /> : <Expand />}</Button>}
-        </div>
-        <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
-          <Jump people={graph.people} onPick={move} />
-          <label className="flex min-h-9 items-center gap-2 text-xs text-muted-foreground">
-            Highlight company
-            <select aria-label="Highlight company" value={company} onChange={(e) => setCompany(e.target.value)} className="h-9 max-w-40 rounded-lg border border-input bg-card px-2 text-sm text-foreground">
-              <option value="">All companies</option>
-              {graph.companies.map((c) => <option key={c.code} value={c.code}>{c.code}</option>)}
-            </select>
-          </label>
-        </div>
-        <p className="text-xs text-muted-foreground">{company ? `${matches} people in ${company}. Other companies stay visible to preserve reporting lines.` : 'Expand a team to follow its reporting line. Company labels show each person’s legal employer.'}</p>
-      </div>
-      <div className="px-3 pt-2"><FormError error={query.error} />
-        {query.data && employeeCode && !graph.people.has(employeeCode) && <p role="alert" className="pb-2 text-sm text-negative-ink">This employee is no longer available in the current chart. Choose someone else or show the whole group.</p>}
-        {query.isError && <Button variant="secondary" className="mt-2" onClick={() => void query.refetch()}>Try again</Button>}
-        {issueCount > 0 && <p role="status" className="pb-2 text-xs text-warning-ink">{issueCount} reporting records need review. Missing managers and loops are labelled on the affected cards.</p>}
-      </div>
-      {selected && <div className="relative m-3 max-w-lg self-end" onKeyDown={(e) => { if (e.key === 'Escape') setPicked(null) }}>
-        <Button variant="ghost" size="icon-lg" aria-label="Close colleague details" className="absolute top-1 right-1 z-10" onClick={() => setPicked(null)}><X /></Button>
-        <ColleagueCard c={selected} onPick={move} />
-      </div>}
-      <div ref={box} role="region" aria-label="Group reporting chart" tabIndex={0} className={cn('min-w-0 overflow-auto overscroll-contain', full ? 'min-h-0 flex-1' : 'h-[calc(100svh-23rem)] min-h-80')}>
-        {query.isPending ? <OrgChartSkeleton className="p-4" label="Loading the group organisation chart" /> : query.data && (
-          <div ref={tree} style={{ zoom }} className="w-max min-w-full p-3 sm:p-4">
-            {graph.people.size === 0 && <p className="py-6 text-sm text-muted-foreground">No current employees to show.</p>}
-            {lines.length > 0 && <ul key={employeeCode ?? 'group'} aria-label="Reporting lines" className="space-y-5">
-              {lines.map((p) => <Branch key={p.employeeCode} person={p} graph={graph} path={path} focusCode={employeeCode} company={company} onPick={setPicked} />)}
-            </ul>}
-            {unassigned.length > 0 && <details key={`unassigned-${employeeCode}`} open={lines.length === 0 || (employeeCode !== null && unassigned.some((p) => p.employeeCode === employeeCode))} className={cn('max-w-3xl', lines.length > 0 && 'mt-5 border-t pt-3')}>
-              <summary className="min-h-12 cursor-pointer py-3 text-sm font-medium">No reporting manager · {unassigned.length}</summary>
-              <p className="mb-3 max-w-sm text-xs text-muted-foreground">These people have no manager or direct reports recorded. No place in the hierarchy is assumed.</p>
-              <ul className="grid gap-2 sm:grid-cols-2">
-                {unassigned.map((p) => <li key={p.employeeCode}><PersonCard person={p} focusCode={employeeCode} company={company} onPick={setPicked} /></li>)}
-              </ul>
-            </details>}
+    <div ref={frame} className={cn('flex min-w-0 flex-col gap-3', full && 'h-full overflow-auto bg-background p-3')}>
+      {/* one row (the user, 2026-12-10): the page title and counts, the review note, the company highlight, search, tabs */}
+      <section aria-label="Organisation chart tools" className="space-y-2">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <div className="flex min-w-0 flex-1 items-baseline gap-3">
+            {title}
+            <span className="hidden truncate text-xs text-muted-foreground lg:inline">{query.data
+              ? `${graph.people.size.toLocaleString('en-IN')} people · ${graph.companies.length} companies · ${lines.length} reporting ${lines.length === 1 ? 'line' : 'lines'}`
+              : 'Reporting lines across all companies'}</span>
           </div>
-        )}
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2">
-        <p className="text-xs text-muted-foreground">Primary reporting manager · all companies</p>
-        <div className="flex items-center gap-1">
-          <Button variant="ghost" size="icon-lg" aria-label="Zoom out" disabled={zoom <= 0.75} onClick={() => setZoom((z) => Math.max(0.75, z - 0.1))}><Minus /></Button>
-          <span className="w-10 text-center text-xs text-muted-foreground tabular-nums">{Math.round(zoom * 100)}%</span>
-          <Button variant="ghost" size="icon-lg" aria-label="Zoom in" disabled={zoom >= 1.5} onClick={() => setZoom((z) => Math.min(1.5, z + 0.1))}><Plus /></Button>
-          <Button variant="secondary" className="min-h-9" onClick={fit}>Fit width</Button>
+          {/* on a phone the title and tabs share the first line, the tools go under them */}
+          <div className="flex w-full flex-wrap items-center gap-2 max-sm:order-1 sm:contents">
+          {issueCount > 0 && <span role="status" title="Missing managers and reporting loops are labelled on the cards for HR review"
+            className="flex min-h-9 shrink-0 items-center gap-1.5 rounded-full bg-warning/15 px-3 text-xs text-warning-ink">
+            <TriangleAlert aria-hidden className="size-3.5" />{issueCount} {issueCount === 1 ? 'needs' : 'need'} review
+          </span>}
+          {(query.isPending || graph.companies.length > 1) && <NativeSelect aria-label="Highlight a company (other companies fade but stay, to keep reporting lines)"
+            title="Other companies fade but stay, to keep reporting lines" disabled={query.isPending} value={company} onChange={(e) => setCompany(e.target.value)}
+            className="min-w-0 flex-1 sm:w-52 sm:flex-none [&_select]:h-9 [&_select]:truncate [&_select]:rounded-full [&_select]:bg-card [&_select]:pl-3.5">
+            <NativeSelectOption value="">{query.isPending ? 'Loading…' : 'Highlight: all companies'}</NativeSelectOption>
+            {graph.companies.map((c) => <NativeSelectOption key={c.code} value={c.code}>{c.code} · {c.name} ({graph.companyCounts.get(c.code) ?? 0})</NativeSelectOption>)}
+          </NativeSelect>}
+          <Jump people={graph.people} onPick={move} />
+          {employeeCode && <Button variant="secondary" className="min-h-9" onClick={() => move(null)}>Show whole group</Button>}
+          </div>
+          {tabs}
         </div>
+        <FormError error={query.error} />
+        {query.isError && <Button variant="secondary" onClick={() => void query.refetch()}>Try again</Button>}
+        {query.data && employeeCode && !graph.people.has(employeeCode) && <p role="alert" className="text-sm text-negative-ink">This employee is no longer available in the current chart. Choose someone else or show the whole group.</p>}
+      </section>
+
+      <div className={cn('relative flex min-w-0 flex-col', full && 'min-h-0 flex-1')}>
+        {chain.length > 1 && <nav ref={(element) => { if (element) element.scrollLeft = element.scrollWidth }} aria-label="Reporting path" className="flex items-center gap-1 overflow-x-auto px-1 pb-2 text-xs">
+          {chain.map((code, index) => {
+            const person = graph.people.get(code)!
+            const last = index === chain.length - 1
+            return <Fragment key={code}>
+              {index > 0 && <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />}
+              {last
+                ? <span aria-current="true" className="shrink-0 rounded-full bg-gold-soft px-2.5 py-1 font-medium">{person.name}</span>
+                : <button type="button" onClick={() => move(code)} className="min-h-8 shrink-0 rounded-full px-2.5 text-muted-foreground hover:bg-surface-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">{person.name}</button>}
+            </Fragment>
+          })}
+        </nav>}
+        <div ref={box} role="region" aria-label="Group reporting chart" tabIndex={0} data-panning={pan.active}
+          onPointerDown={pan.down} onPointerMove={pan.move} onPointerUp={pan.up} onPointerCancel={pan.up}
+          style={full ? undefined : { height: `max(28rem, calc(100svh - ${top}px - 12px))` }}
+          className={cn('org-canvas min-w-0 overflow-auto select-none', full && 'min-h-0 flex-1')}>
+          {query.isPending ? <OrgChartSkeleton className="p-4 sm:p-8" label="Loading the group organisation chart" /> : query.data && (
+            <div ref={(element) => { tree.current = element; if (element) showZoom(element, zoomNow.current) }}
+              className="org-tree w-max min-w-full p-4 pb-20 sm:px-[50%] sm:pt-8 sm:pb-[40svh]">
+              {graph.people.size === 0 && <p className="py-6 text-sm text-muted-foreground">No current employees to show.</p>}
+              {lines.length > 0 && <ul key={employeeCode ?? 'group'} aria-label="Reporting lines" className="org-forest">
+                {lines.map((p) => <li key={p.employeeCode} className="org-root">
+                  <span className="org-far-scale mb-1.5 rounded-full bg-card/80 px-2.5 py-0.5 text-xs text-muted-foreground">{p.issue ? 'Needs HR review' : 'Top of reporting line'}</span>
+                  <Node person={p} depth={0} s={shared} />
+                </li>)}
+              </ul>}
+            </div>
+          )}
+        </div>
+        {query.data && graph.people.size > 0 && <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-3">
+          <div role="toolbar" aria-label="Chart view" className="crextio-dark-surface pointer-events-auto flex items-center gap-0.5 rounded-full p-1 text-xs">
+            {/* zoom and fit are for the drawn tree; a phone's indented list keeps only expand, collapse and full screen */}
+            <div className="hidden items-center gap-0.5 sm:flex">
+            <ToolButton label="Zoom out" disabled={zoom <= ZOOM_MIN} onClick={() => animateZoom(zoom - 0.1)}><Minus /></ToolButton>
+            <button type="button" aria-label="Reset zoom to 100%" onClick={() => animateZoom(1)} className="min-h-9 w-12 rounded-full text-center tabular-nums hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-gold">{Math.round(zoom * 100)}%</button>
+            <ToolButton label="Zoom in" disabled={zoom >= ZOOM_MAX} onClick={() => animateZoom(zoom + 0.1)}><Plus /></ToolButton>
+            <ToolButton label="Fit width" onClick={() => fit()}><ScanSearch /></ToolButton>
+            <span aria-hidden className="mx-0.5 h-5 w-px bg-white/15" />
+            </div>
+            <ToolButton label="Expand every team" onClick={() => everyTeam('all')}><ChevronsUpDown /></ToolButton>
+            <ToolButton label="Collapse to the top of each line" onClick={() => everyTeam('none')}><ChevronsDownUp /></ToolButton>
+            {document.fullscreenEnabled && <ToolButton label={full ? 'Leave full screen' : 'Full screen'} onClick={() => {
+              if (document.fullscreenElement) void document.exitFullscreen()
+              else void frame.current?.requestFullscreen?.()
+            }}>{full ? <Minimize2 /> : <Expand />}</ToolButton>}
+          </div>
+        </div>}
+        {selected && <div key={selected.employeeCode} className="org-panel absolute inset-x-2 bottom-2 z-20 max-h-[75%] overflow-y-auto rounded-[24px] bg-card shadow-float sm:inset-x-auto sm:top-3 sm:right-3 sm:bottom-auto sm:w-[22rem]"
+          onKeyDown={(e) => { if (e.key === 'Escape') setPicked(null) }}>
+          <Button variant="ghost" size="icon-lg" aria-label="Close colleague details" className="absolute top-2 right-2 z-10" onClick={() => setPicked(null)}><X /></Button>
+          <ColleagueCard c={selected} onPick={move} onChart={selected.directReports ? (code) => { move(code); setChoices(new Map([[code, true]])) } : undefined} />
+        </div>}
       </div>
+
+      {unassigned.length > 0 && <details key={`unassigned-${employeeCode}`} open={lines.length === 0 || (employeeCode !== null && unassigned.some((p) => p.employeeCode === employeeCode))} className="surface-card px-3 sm:px-4">
+        <summary className="min-h-12 cursor-pointer py-3 text-sm font-medium">No reporting manager · {unassigned.length}</summary>
+        <p className="mb-3 max-w-xl text-xs text-muted-foreground">These people have no manager or direct reports recorded. No place in the hierarchy is assumed.</p>
+        <ul className="grid gap-2 pb-4 [grid-template-columns:repeat(auto-fill,minmax(16rem,1fr))]">
+          {unassigned.map((p) => <li key={p.employeeCode}><PersonCard person={p} s={shared} wide /></li>)}
+        </ul>
+      </details>}
     </div>
   )
 }
 
-function Branch({ person, graph, path, focusCode, company, onPick, depth = 0 }: {
-  person: ChartPerson; graph: Graph; path: Set<string>; focusCode: string | null; company: string; onPick: (code: string) => void; depth?: number
-}) {
-  const [open, setOpen] = useState(depth === 0 || path.has(person.employeeCode))
-  const [shown, setShown] = useState(30)
-  const reports = graph.children.get(person.employeeCode) ?? []
+// One person and, when open, their team: those with a team of their own in a row, the others hanging in two columns.
+function Node({ person, depth, s }: { person: ChartPerson; depth: number; s: Shared }) {
+  const [shown, setShown] = useState(BATCH)
+  const reports = s.graph.children.get(person.employeeCode) ?? []
+  const open = reports.length > 0 && s.isOpen(person, depth)
   // Always include the focused descendant even if it falls beyond this team's visible batch.
-  const visible = reports.filter((p, index) => index < shown || path.has(p.employeeCode))
-  const horizontal = depth === 0 && reports.length > 0 && reports.length <= 4
-  return <li className={cn('relative', horizontal && 'sm:flex sm:flex-col sm:items-center')}>
-    <PersonCard person={person} focusCode={focusCode} company={company} onPick={onPick} />
-    {person.issue && <p className="mt-1 max-w-72 text-xs text-warning-ink">{person.issue === 'REPORTING_LOOP' ? 'Reporting loop — HR review needed' : `Manager unavailable${person.reportingManager ? ` · ${person.reportingManager.name}` : ''}`}</p>}
-    {!person.parentCode && !person.issue && <p className="mt-1 text-xs text-muted-foreground">Top of reporting line · no manager recorded</p>}
+  const visible = reports.filter((p, index) => index < shown || s.path.has(p.employeeCode))
+  const managers = visible.filter((p) => s.graph.children.has(p.employeeCode))
+  const leaves = visible.filter((p) => !s.graph.children.has(p.employeeCode))
+  const hang = leaves.length >= LEAF_COLUMNS_FROM
+  const blocks: ChartPerson[][] = []
+  for (let i = 0; i < leaves.length; i += LEAF_BLOCK) blocks.push(leaves.slice(i, i + LEAF_BLOCK))
+  const label = `${person.name}'s direct reports`
+  return <>
+    <PersonCard person={person} s={s} />
     {reports.length > 0 && <>
-      <button type="button" aria-expanded={open} aria-label={`${open ? 'Collapse' : 'Expand'} ${person.name}'s team`} onClick={() => setOpen((value) => !value)} className="mt-1 flex min-h-12 items-center gap-1.5 rounded-lg px-2 text-xs text-muted-foreground hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-ring">
-        {open ? <ChevronDown aria-hidden className="size-4" /> : <ChevronRight aria-hidden className="size-4" />}
-        <span>{reports.length} direct · {person.totalReports} in reporting line</span>
+      <span aria-hidden className="org-stem" />
+      <button type="button" data-toggle={person.employeeCode} aria-expanded={open} aria-label={`${open ? 'Collapse' : 'Expand'} ${person.name}'s team`} onClick={() => s.toggle(person.employeeCode, !open)}
+        className={cn('org-toggle relative z-[1] mt-1 flex h-7 items-center gap-1 rounded-full px-2.5 text-xs tabular-nums before:absolute before:-inset-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:mt-0',
+          open ? 'bg-card text-foreground shadow-card hover:bg-surface-2' : 'crextio-dark-pill hover:opacity-90')}>
+        <ChevronRight aria-hidden className={cn('size-3.5 transition-transform duration-150 ease-[cubic-bezier(0.4,0,0.2,1)] motion-reduce:transition-none', open && 'rotate-90')} />
+        <span>{reports.length} direct{person.totalReports > reports.length && <span className="org-toggle-line"> · {person.totalReports} in line</span>}</span>
       </button>
-      {open && horizontal && <span aria-hidden className="hidden h-3 w-px bg-border sm:block" />}
-      {open && <ul aria-label={`${person.name}'s direct reports`} className={cn('ml-4 space-y-2 border-l border-border pl-5 sm:ml-5 sm:pl-6', horizontal && 'sm:ml-0 sm:flex sm:items-start sm:space-y-0 sm:border-l-0 sm:pl-0')}>
-        {visible.map((p) => <li key={p.employeeCode} className={cn('relative before:absolute before:top-10 before:-left-5 before:w-5 before:border-t before:border-border sm:before:-left-6 sm:before:w-6', horizontal && 'sm:px-3 sm:pt-5 sm:before:top-0 sm:before:left-0 sm:before:w-full sm:first:before:left-1/2 sm:first:before:w-1/2 sm:last:before:w-1/2 sm:only:before:hidden sm:after:absolute sm:after:top-0 sm:after:left-1/2 sm:after:h-5 sm:after:border-l sm:after:border-border')}>
-          <ul><Branch person={p} graph={graph} path={path} focusCode={focusCode} company={company} onPick={onPick} depth={depth + 1} /></ul>
-        </li>)}
-        {visible.length < reports.length && <li><Button variant="secondary" className="min-h-12" onClick={() => setShown((count) => count + 30)}>Show more direct reports · {reports.length - visible.length} remaining</Button></li>}
-      </ul>}
+      {open && (hang && managers.length === 0 && blocks.length === 1
+        ? <ul aria-label={label} className="org-leaves">{leaves.map((p) => <Leaf key={p.employeeCode} person={p} s={s} />)}</ul>
+        : <ul aria-label={label} className="org-children">
+          {(hang ? managers : visible).map((p) => <li key={p.employeeCode} className="org-branch"><Node person={p} depth={depth + 1} s={s} /></li>)}
+          {hang && blocks.map((block, i) => <li key={block[0]!.employeeCode} className="org-branch org-group">
+            <ul aria-label={`${person.name}'s team members without a team${blocks.length > 1 ? `, part ${i + 1} of ${blocks.length}` : ''}`} className="org-leaves">
+              {block.map((p) => <Leaf key={p.employeeCode} person={p} s={s} />)}
+            </ul>
+          </li>)}
+        </ul>)}
+      {open && visible.length < reports.length && <Button variant="secondary" className="org-more org-far-scale min-h-9 rounded-full" onClick={() => { s.keep(`[data-toggle="${CSS.escape(person.employeeCode)}"]`); setShown((count) => count + BATCH) }}>
+        Show more direct reports · {reports.length - visible.length} remaining
+      </Button>}
     </>}
-  </li>
+  </>
 }
 
-function PersonCard({ person: p, focusCode, company, onPick }: { person: ChartPerson; focusCode: string | null; company: string; onPick: (code: string) => void }) {
-  return <button type="button" data-code={p.employeeCode} onClick={() => onPick(p.employeeCode)} className={cn(
-    'flex min-h-20 w-72 items-center gap-3 rounded-xl bg-surface-2/65 px-3 py-2.5 text-left hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-ring',
-    focusCode === p.employeeCode && 'outline-2 outline-offset-2 outline-gold',
-    company === p.company.code && 'bg-gold-soft ring-1 ring-border',
-  )}>
-    <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-full bg-card text-xs font-medium">{initialsOf(p.name)}</span>
+function Leaf({ person, s }: { person: ChartPerson; s: Shared }) {
+  return <li className="org-leaf"><PersonCard person={person} s={s} /></li>
+}
+
+function PersonCard({ person: p, s, wide = false }: { person: ChartPerson; s: Shared; wide?: boolean }) {
+  const focus = s.focusCode === p.employeeCode
+  // a company highlight only fades the others; gold stays the focused person's, and the focused or opened card never fades
+  const faded = s.company !== '' && s.company !== p.company.code && !focus && s.picked !== p.employeeCode
+  const team = s.graph.children.has(p.employeeCode)
+  const issue = p.issue === 'REPORTING_LOOP' ? 'Loop' : p.issue === 'MANAGER_UNAVAILABLE' ? 'Manager missing' : null
+  const issueText = p.issue === 'REPORTING_LOOP' ? 'Reporting loop — HR review needed'
+    : p.issue === 'MANAGER_UNAVAILABLE' ? `Manager unavailable${p.reportingManager ? ` · ${p.reportingManager.name}` : ''} — HR review needed` : undefined
+  return <button type="button" data-code={p.employeeCode} data-interactive="true" data-active={focus} data-issue={p.issue !== null}
+    aria-label={`${p.name}, ${p.designation ?? 'designation not recorded'}, ${p.company.code}${issueText ? `, ${issueText}` : ''}`}
+    aria-current={focus ? 'true' : undefined} onClick={() => s.onPick(p.employeeCode)}
+    className={cn('org-card crextio-glass-card relative flex h-[84px] items-center gap-3 px-3.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+      wide ? 'w-full' : 'w-64', faded && 'opacity-55', s.picked === p.employeeCode && 'outline-2 outline-offset-2 outline-ring')}>
+    <span aria-hidden className={cn('org-card-avatar grid size-11 shrink-0 place-items-center rounded-full text-sm font-semibold',
+      focus ? 'bg-gold text-gold-foreground' : team ? 'crextio-dark-pill' : 'bg-surface-2 text-foreground')}>{initialsOf(p.name)}</span>
     <span className="min-w-0 flex-1">
-      <span className="block break-words text-sm font-medium">{p.name}</span>
-      <span className="block break-words text-xs text-muted-foreground">{p.designation ?? 'Designation not recorded'}</span>
-      <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-        <span title={p.company.name} className="rounded-md bg-card px-1.5 py-0.5 font-medium">{p.company.code}</span>
-        <span className="text-muted-foreground tabular-nums">{p.employeeCode}</span>
+      <span title={p.name} className="org-card-name block truncate text-[15px] leading-5 font-medium">{p.name}</span>
+      <span title={p.designation ?? undefined} className="org-card-detail block truncate text-[13px] leading-[18px] text-muted-foreground">{p.designation ?? 'Designation not recorded'}</span>
+      <span className="org-card-detail mt-1 flex items-center gap-1.5 text-xs leading-4">
+        <span title={p.company.name} className="shrink-0 rounded-full bg-surface-2 px-2 py-px font-medium">{p.company.code}</span>
+        {issue
+          ? <span title={issueText} className="flex min-w-0 items-center gap-1 text-warning-ink"><TriangleAlert aria-hidden className="size-3 shrink-0" /><span className="truncate">{issue}</span></span>
+          : <span className="truncate text-muted-foreground tabular-nums">{p.employeeCode}</span>}
       </span>
     </span>
   </button>
+}
+
+function ToolButton({ label, disabled, onClick, children }: { label: string; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
+  return <button type="button" aria-label={label} title={label} disabled={disabled} onClick={onClick}
+    className="grid size-9 place-items-center rounded-full hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-gold disabled:opacity-40 [&_svg]:size-4">{children}</button>
+}
+
+// Drag the empty canvas with a mouse to move around a wide chart; touch keeps the browser's own scrolling.
+function usePan() {
+  const start = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
+  const [active, setActive] = useState(false)
+  return {
+    active,
+    down: (e: React.PointerEvent<HTMLDivElement>) => {
+      if (e.pointerType !== 'mouse' || e.button !== 0 || (e.target as HTMLElement).closest('button, a, input, select, summary')) return
+      e.preventDefault() // a drag moves the chart; it never selects the names under it
+      const view = e.currentTarget
+      start.current = { x: e.clientX, y: e.clientY, left: view.scrollLeft, top: view.scrollTop }
+      view.setPointerCapture(e.pointerId)
+      setActive(true)
+    },
+    move: (e: React.PointerEvent<HTMLDivElement>) => {
+      const view = e.currentTarget
+      if (!start.current) return
+      view.scrollLeft = start.current.left - (e.clientX - start.current.x)
+      view.scrollTop = start.current.top - (e.clientY - start.current.y)
+    },
+    up: () => { start.current = null; setActive(false) },
+  }
 }
 
 function Jump({ people, onPick }: { people: Map<string, ChartPerson>; onPick: (code: string) => void }) {
   const [text, setText] = useState('')
   const search = useDeferredValue(text.trim().toLocaleLowerCase())
   const matches = search.length >= 2 ? [...people.values()].filter((p) => `${p.name} ${p.employeeCode} ${p.company.code}`.toLocaleLowerCase().includes(search)) : []
-  return <div className="relative w-full min-w-0 sm:max-w-sm" onKeyDown={(e) => { if (e.key === 'Escape') setText('') }}>
+  return <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-none" onKeyDown={(e) => { if (e.key === 'Escape') setText('') }}>
     <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-    <Input aria-label="Find someone in the chart" placeholder="Find someone — name or employee code" className="h-9 pl-9" value={text} onChange={(e) => setText(e.target.value)} />
-    {search.length >= 2 && <ul aria-label="People matching search" className="absolute inset-x-0 top-full z-20 mt-1 max-h-80 overflow-y-auto rounded-xl bg-popover p-1 shadow-card">
+    <Input aria-label="Find someone in the chart" placeholder="Name or employee code" className="h-9 rounded-full pl-9" value={text} onChange={(e) => setText(e.target.value)} />
+    {search.length >= 2 && <ul aria-label="People matching search" className="absolute inset-x-0 top-full z-30 mt-1 max-h-80 overflow-y-auto rounded-xl bg-popover p-1 shadow-card">
       {matches.length === 0 && <li className="px-3 py-2 text-sm text-muted-foreground">Nobody found</li>}
       {matches.slice(0, 8).map((p) => <li key={p.employeeCode}><button type="button" onClick={() => { onPick(p.employeeCode); setText('') }} className="min-h-12 w-full rounded-lg px-3 py-2 text-left hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-ring">
         <span className="block text-sm">{p.name}</span>
@@ -213,4 +453,54 @@ function Jump({ people, onPick }: { people: Map<string, ChartPerson>; onPick: (c
       {matches.length > 8 && <li className="px-3 py-2 text-xs text-muted-foreground">{matches.length} matches. Keep typing to narrow the search.</li>}
     </ul>}
   </div>
+}
+
+// The CSS timing function cubic-bezier(x1, y1, x2, y2) as a function of progress 0..1, for animations driven by script.
+function cubicBezier(x1: number, y1: number, x2: number, y2: number) {
+  const at = (t: number, p1: number, p2: number) => ((1 - 3 * p2 + 3 * p1) * t + (3 * p2 - 6 * p1)) * t * t + 3 * p1 * t
+  const slope = (t: number, p1: number, p2: number) => 3 * (1 - 3 * p2 + 3 * p1) * t * t + 2 * (3 * p2 - 6 * p1) * t + 3 * p1
+  return (x: number) => {
+    if (x <= 0 || x >= 1) return Math.min(1, Math.max(0, x))
+    let t = x
+    for (let i = 0; i < 8; i++) {
+      const d = slope(t, x1, x2)
+      if (Math.abs(d) < 1e-6) break
+      t -= (at(t, x1, x2) - x) / d
+    }
+    return at(t, y1, y2)
+  }
+}
+
+// The zoom on the drawn tree, and what the far view needs: the zoom itself (to size names) and whether it is far.
+function showZoom(element: HTMLElement, z: number) {
+  element.style.zoom = String(z)
+  element.style.setProperty('--org-zoom', String(z))
+  element.dataset.far = String(z < FAR)
+}
+
+const NODES = '.org-root, .org-branch, .org-leaf'
+
+// Where a node is: its own card (the team block around it changes size as the team opens), or a group's own box.
+function placeOf(node: Element) {
+  return (node.querySelector(':scope > [data-code]') ?? node).getBoundingClientRect()
+}
+
+// Slide each node (with the lines it draws) from where it was on screen to where the new layout put it: the 300ms of the
+// design's motion. A node moves only by its own change; its parent's move already carries it (the transforms nest).
+function glide(old: Map<Element, DOMRect>, zoom: number) {
+  const moved = new Map<Element, { x: number; y: number }>()
+  for (const [node, was] of old) {
+    if (!node.isConnected || was.width === 0) continue // gone, or a phone's flattened group (display: contents)
+    const now = placeOf(node)
+    moved.set(node, { x: (was.left - now.left) / zoom, y: (was.top - now.top) / zoom })
+  }
+  for (const [node, by] of moved) {
+    let parent = node.parentElement?.closest(NODES) ?? null
+    while (parent && !moved.has(parent)) parent = parent.parentElement?.closest(NODES) ?? null
+    const carried = parent ? moved.get(parent)! : { x: 0, y: 0 }
+    const x = by.x - carried.x
+    const y = by.y - carried.y
+    if (Math.abs(x) < 0.5 && Math.abs(y) < 0.5) continue
+    node.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: 'none' }], { duration: MOTION_MS, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' })
+  }
 }

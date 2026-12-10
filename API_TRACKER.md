@@ -826,9 +826,11 @@ client, and completed actions retain their ordinary audit behavior.
   `parentCode: string | null`, `issue: REPORTING_LOOP | MANAGER_UNAVAILABLE | null`, `directReports` and `totalReports`.
   `reportingManager` retains the saved manager; `parentCode` is the safe display connection. No 15-level or 200-report cap.
 - **What it does:** People → Org chart shows the group across legal companies, following saved primary reporting
-  managers regardless of designation. Company badges appear on every card. Compact connected branches expand in batches
-  of 30 direct reports with Show more; a focused descendant beyond the batch is included automatically. Search opens the
-  complete ancestor path. Company highlighting preserves other companies' connections. No functional-manager edges.
+  managers regardless of designation. Company badges appear on every card. The page draws a top-down tree (2026-12-10):
+  each manager above their team, joined by lines; team members without a team of their own hang in two columns (blocks
+  of ten side by side for a big team); separate reporting lines one under another; on a phone the same tree is indented. Teams expand in batches of 30 direct reports with Show more; a focused descendant
+  beyond the batch is included automatically. Search opens the complete ancestor path (shown as a path above the chart).
+  Company highlighting fades other companies' cards but keeps them and their connections. No functional-manager edges.
   Top-level connected lines are ordered by reporting-line size then name, without inferring CEO/business-head authority.
   Isolated employees without a manager are in No reporting manager (open when no connected lines exist).
   Missing/exited managers are labelled; all members of a detected loop are detached and labelled for display only,

@@ -871,3 +871,220 @@
     transform: none;
   }
 }
+
+/*
+ * Organisation chart (People -> Org chart, 2026-12-10): a top-down reporting tree drawn with CSS connectors only.
+ * Desktop: each manager's team sits in a row under them, joined by elbow lines; team members with no team of their own
+ * hang in two columns from one spine so a wide team stays compact. Phone (< 640px): the same markup becomes an indented
+ * tree. Nodes have a fixed size (--org-w / --org-h) - the spine and the ticks meet a node at --org-mid. Shared by
+ * OrgChartView and OrgChartSkeleton; change both together.
+ */
+.org-canvas {
+  background-color: transparent;
+  background-image:
+    radial-gradient(circle, color-mix(in srgb, var(--foreground) 11%, transparent) 1px, transparent 1.2px);
+  background-size: 20px 20px;
+  /* no box and no scrollbars: the chart sits on the page and is moved by dragging, the wheel or the keyboard */
+  scrollbar-width: none;
+}
+.org-canvas::-webkit-scrollbar { display: none; }
+.org-canvas[data-panning="true"] { cursor: grabbing; user-select: none; }
+.org-tree {
+  --org-line: color-mix(in srgb, var(--foreground) 22%, transparent);
+  --org-w: 256px;
+  --org-h: 84px;
+  --org-mid: 42px;
+  --org-avatar: 44px;
+}
+.org-tree .org-stem { display: none; }
+
+/* phone: indented tree */
+.org-forest { display: flex; flex-direction: column; gap: 24px; }
+.org-root { display: flex; flex-direction: column; align-items: flex-start; }
+.org-children,
+.org-leaves { position: relative; margin-left: 20px; padding-left: 20px; }
+.org-branch,
+.org-leaf { position: relative; padding-top: 8px; }
+.org-branch::before,
+.org-leaf::before {
+  content: '';
+  position: absolute;
+  top: calc(8px + var(--org-mid));
+  left: -20px;
+  width: 16px;
+  border-top: 1px solid var(--org-line);
+}
+.org-branch::after,
+.org-leaf::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -20px;
+  border-left: 1px solid var(--org-line);
+}
+.org-branch:last-child::after,
+.org-leaf:last-child::after { bottom: auto; height: calc(8px + var(--org-mid)); }
+.org-group,
+.org-group > .org-leaves { display: contents; }
+/* a big team split into blocks is one list on a phone: the spine runs on past a block's last member */
+.org-group:not(:last-child) .org-leaf:last-child::after { bottom: 0; height: auto; }
+.org-group::before,
+.org-group::after { content: none; }
+.org-tree .org-more { margin-top: 8px; margin-left: 20px; }
+
+@media (min-width: 640px) {
+  /* separate reporting lines one under another (the biggest first), so Fit is decided by the widest line alone */
+  .org-forest { align-items: safe center; gap: 64px; }
+  .org-root,
+  .org-branch { display: flex; flex-direction: column; align-items: center; }
+  .org-tree .org-stem { display: block; width: 0; height: 10px; border-left: 1px solid var(--org-line); }
+  .org-tree .org-more { margin-left: 0; }
+
+  /* a row of a manager's team */
+  .org-children { display: flex; justify-content: safe center; margin: 0; padding: 20px 0 0; }
+  .org-children::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 50%;
+    height: 20px;
+    border-left: 1px solid var(--org-line);
+  }
+  .org-branch { padding: 20px 8px 0; }
+  .org-branch::before,
+  .org-branch::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 50%;
+    bottom: auto;
+    left: auto;
+    width: 50%;
+    height: 20px;
+    border-top: 1px solid var(--org-line);
+    border-left: 0;
+  }
+  .org-branch::after { right: auto; left: 50%; border-left: 1px solid var(--org-line); }
+  .org-branch:first-child::before,
+  .org-branch:last-child::after { border: 0 none; }
+  .org-branch:last-child::before { border-right: 1px solid var(--org-line); border-top-right-radius: 12px; }
+  .org-branch:first-child::after { border-top-left-radius: 12px; }
+  .org-branch:only-child { padding-top: 0; }
+  .org-branch:only-child::before,
+  .org-branch:only-child::after { display: none; }
+
+  /* team members with no team of their own: two columns on one spine */
+  .org-group { display: flex; }
+  .org-group::before,
+  .org-group::after { content: ''; }
+  .org-leaves,
+  .org-group > .org-leaves {
+    display: grid;
+    grid-template-columns: repeat(2, max-content);
+    column-gap: 40px;
+    row-gap: 8px;
+    margin: 0;
+    padding: 20px 0 0;
+  }
+  .org-group > .org-leaves { padding-top: 0; }
+  .org-leaves::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: calc(var(--org-h) - var(--org-mid));
+    left: 50%;
+    border-left: 1px solid var(--org-line);
+  }
+  .org-leaf { padding: 0; }
+  .org-leaf::after { content: none; }
+  .org-leaf::before { top: var(--org-mid); width: 20px; }
+  .org-leaf:nth-child(odd)::before { left: auto; right: -20px; }
+  .org-leaf:nth-child(even)::before { left: -20px; }
+}
+
+/* Org chart far view (zoom below 75%, chosen by the user 2026-12-10): every node becomes a round initials avatar with the
+   name centred under it - no box. Nodes get narrower (the chart fits sooner) and taller; the lines meet the circles
+   (--org-mid is the circle's centre, a leaf's tick runs in to it). Names, team counts, "Show more" and the line labels
+   are sized up as the zoom drops so they stay as legible as the space allows. Gold ring = the focused person,
+   amber ring = a record that needs HR review. */
+.org-tree[data-far="true"] { --org-w: 176px; --org-h: 176px; --org-mid: 48px; --org-avatar: 96px; }
+.org-tree[data-far="true"] .org-card[data-interactive],
+.org-tree[data-far="true"] .org-card[data-interactive]:hover {
+  width: var(--org-w);
+  height: var(--org-h);
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 0;
+  text-align: center;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.org-tree[data-far="true"] .org-card-detail { display: none; }
+.org-tree[data-far="true"] .org-card-avatar {
+  width: var(--org-avatar);
+  height: var(--org-avatar);
+  font-size: 34px;
+  box-shadow: 0 10px 28px -10px rgba(180, 160, 100, 0.45), inset 0 0 0 2px var(--crextio-glass-border);
+  transition: box-shadow 150ms cubic-bezier(0.4, 0, 0.2, 1), transform 150ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+.org-tree[data-far="true"] .org-card-avatar:not(.crextio-dark-pill):not(.bg-gold) { background: var(--card); }
+.org-tree[data-far="true"] .org-card[data-interactive]:hover .org-card-avatar { transform: scale(1.04); }
+.org-tree[data-far="true"] .org-card[data-issue="true"] .org-card-avatar { box-shadow: 0 0 0 5px var(--warning-ink); }
+.org-tree[data-far="true"] .org-card[data-active="true"] .org-card-avatar { box-shadow: 0 0 0 6px var(--gold), 0 10px 28px -10px rgba(245, 197, 24, 0.5); }
+.org-tree[data-far="true"] .org-card-name {
+  display: -webkit-box;
+  width: 100%;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  text-align: center;
+  font-size: clamp(18px, calc(12px / var(--org-zoom, 1)), 30px);
+  line-height: 1.1;
+}
+.org-tree[data-far="true"] .org-toggle,
+.org-tree[data-far="true"] .org-far-scale { font-size: min(32px, calc(12px / var(--org-zoom, 1))); height: auto; padding-block: 0.2em; }
+/* far away a team count shows only the direct reports, so it never grows wider than a node and widens the chart */
+.org-tree[data-far="true"] .org-toggle-line { display: none; }
+.org-tree[data-far="true"] .org-toggle svg { width: 1em; height: 1em; }
+/* a team member's tick runs in under the transparent node to the circle */
+@media (min-width: 640px) {
+  .org-tree[data-far="true"] .org-leaf::before { width: calc(20px + (var(--org-w) - var(--org-avatar)) / 2); }
+  .org-tree[data-far="true"] .org-leaf:nth-child(odd)::before { right: calc(-20px); }
+}
+
+/* Org chart motion - the Crextio timings (150ms / 300ms, cubic-bezier(0.4, 0, 0.2, 1)) */
+@keyframes org-reveal {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes org-panel-in {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+@media (min-width: 640px) {
+  @keyframes org-panel-in {
+    from { opacity: 0; transform: translateX(12px); }
+    to { opacity: 1; transform: none; }
+  }
+  .org-canvas { cursor: grab; }
+}
+.org-canvas button { cursor: pointer; }
+.org-tree .org-children,
+.org-tree .org-leaves { animation: org-reveal 300ms cubic-bezier(0.4, 0, 0.2, 1) both; }
+.org-panel { animation: org-panel-in 300ms cubic-bezier(0.4, 0, 0.2, 1) both; }
+.org-toggle { transition: background-color 150ms cubic-bezier(0.4, 0, 0.2, 1), color 150ms cubic-bezier(0.4, 0, 0.2, 1), opacity 150ms ease, transform 150ms cubic-bezier(0.4, 0, 0.2, 1); }
+.org-toggle:active { transform: scale(0.96); }
+/* a card stays on its connector lines: no lift on hover, only the warm shadow and a short press */
+.org-tree .crextio-glass-card[data-interactive="true"]:hover { transform: none; box-shadow: 0 10px 24px -8px rgba(180, 160, 100, 0.22), inset 0 0 0 1px var(--crextio-glass-border); }
+.org-tree .crextio-glass-card[data-interactive="true"]:active { transform: scale(0.985); }
+@media (prefers-reduced-motion: reduce) {
+  .org-tree .org-children,
+  .org-tree .org-leaves,
+  .org-panel { animation: none; }
+  .org-toggle:active,
+  .org-tree .crextio-glass-card[data-interactive="true"]:active { transform: none; }
+}
