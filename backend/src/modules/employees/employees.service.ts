@@ -1003,6 +1003,19 @@ export function findSummaryByCode(employeeCode: string, db?: DbClient) {
   return employeesRepository.findSummaryByCode(employeeCode, db)
 }
 
+// A2, logins in bulk (2026-12-10) - for the accounts module: the people without a login inside a scope (Roles & access
+// Edit, a required DataScope), and the contacts of the people of a call or sheet (the accounts service checks each
+// against the viewer's range before anything is said about them)
+export function listWithoutLogin(filter: employeesRepository.WithoutLoginFilter, page: { skip: number; take: number }, db?: DbClient) {
+  return employeesRepository.listWithoutLogin(filter, page, db)
+}
+export function listCodesWithoutLogin(filter: employeesRepository.WithoutLoginFilter, take: number, db?: DbClient) {
+  return employeesRepository.listCodesWithoutLogin(filter, take, db)
+}
+export function listLoginContacts(by: { ids: number[] } | { codes: string[] }, db?: DbClient) {
+  return employeesRepository.listLoginContacts(by, db)
+}
+
 // B3: whom a whole-company CTC statement is for (no viewer check - payroll checked whole-company access for the batch)
 export function listForCtcStatements(companyId: number, onDay: Date, db?: DbClient) {
   return employeesRepository.listForCtcStatements(companyId, onDay, db)

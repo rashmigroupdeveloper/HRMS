@@ -673,6 +673,12 @@ frontend/src/
 - **Disconnected RPC responses (2026-11-30):** after a procedure completes, the shared handler discards its response
   body if the request AbortSignal is already aborted, before the Node adapter constructs a multipart producer. Never
   suppress process exceptions to hide cancelled export failures, or silently undo a completed authorized action.
+- **Logins in bulk (A2, the user, 2026-12-10, `accounts/bulk-logins/`, Roles & access › People):** people are chosen
+  from the list of those without a login or from an Excel list of codes; each is checked by the single login's rule
+  (ONE copy: `accountsService.loginRefusal` - outside the creator's Roles & access Edit range reads as nobody) and gets a
+  login with a temporary password and **no role**; the login and its e-mail are saved together through the mail queue
+  (`enqueueMail` - work e-mail, else personal; "queued", never "delivered"), at most 25 people a call. Someone with no
+  address is left out and listed; a bulk run's passwords are never shown or returned.
 - The frontend decides what to show with `useAccess().can(area, level)` and `useAccess().covers(area, level, where)` (from
   `accounts.me`), never with role names; the backend checks the same access on every call. The exclusive technical
   Master Control entry uses `accounts.me.canMasterControl` and its dedicated server identity check above.

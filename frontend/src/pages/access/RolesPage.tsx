@@ -1,6 +1,6 @@
 import { ExportButton } from '@/components/ExportButton'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ellipsis, KeyRound, LockOpen, LogOut, Plus, Power, PowerOff, Search, UserCog, UserPlus } from 'lucide-react'
+import { Ellipsis, KeyRound, LockOpen, LogOut, Plus, Power, PowerOff, Search, UserCog, UserPlus, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useBlocker, useSearchParams } from 'react-router'
 import { FormError } from '@/components/FormError'
@@ -21,6 +21,7 @@ import { useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
 import { formatDateTime } from '@/lib/utils'
 import { RoleWorkspace } from './components/RoleWorkspace'
+import { BulkLoginsDrawer } from './components/BulkLoginsDrawer'
 import { DisableLoginDialog } from './components/DisableLoginDialog'
 import { ACCOUNT_STATUS, type Account, describeDataAccess, LEVEL_LABEL, type Role } from './components/labels'
 import { LoginDialog } from './components/LoginDialog'
@@ -52,6 +53,8 @@ export function RolesPage() {
   }, [securityDirty])
   // "give a login" (null) or "reset password" (an account)
   const [loginDialog, setLoginDialog] = useState<{ reset: Account | null } | null>(() => canChange && params.get('newLogin') ? { reset: null } : null)
+  // logins for many employees at once (A2, 2026-12-10)
+  const [bulkLogins, setBulkLogins] = useState(false)
   const queryClient = useQueryClient()
   const refresh = () => void queryClient.invalidateQueries({ queryKey: orpc.accounts.key() })
   const unlock = useMutation(orpc.accounts.unlock.mutationOptions({ onSuccess: refresh }))
@@ -151,7 +154,7 @@ export function RolesPage() {
               <div>
                 <h2 className="text-lg font-light tracking-tight">Employees with a login</h2>
                 <p className="text-xs text-muted-foreground">
-                  New logins and password resets get a temporary password, shown once, that must be changed at the next sign-in.
+                  New logins and password resets get a temporary password that must be changed at the next sign-in - shown once here, or e-mailed for logins in bulk.
                 </p>
               </div>
               <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
@@ -162,6 +165,11 @@ export function RolesPage() {
                 {canChange && (
                   <Button size="sm" className="max-sm:h-9" onClick={() => setLoginDialog({ reset: null })}>
                     <UserPlus /> Give login
+                  </Button>
+                )}
+                {canChange && (
+                  <Button variant="secondary" size="sm" className="max-sm:h-9" onClick={() => setBulkLogins(true)}>
+                    <Users /> Logins in bulk
                   </Button>
                 )}
               </div>
@@ -287,6 +295,7 @@ export function RolesPage() {
       )}
       {loginDialog && <LoginDialog reset={loginDialog.reset} initialEmployeeCode={params.get('newLogin') ?? undefined} onClose={() => { setLoginDialog(null); setParams(previous => { const next = new URLSearchParams(previous); next.delete('newLogin'); return next }, { replace: true }) }} />}
       {disabling && <DisableLoginDialog account={disabling} onClose={() => setDisabling(null)} />}
+      {bulkLogins && <BulkLoginsDrawer onClose={() => setBulkLogins(false)} />}
     </div>
   )
 }

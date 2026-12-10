@@ -80,6 +80,10 @@ and the "Reports to" filter.
   (2026-11-12).
 - **Done (2026-11-15):** a login for every new joiner on the joining day, e-mailed to the personal e-mail (else HR
   is shown the temporary password once); "Forgot password?" on the sign-in page (a code by e-mail).
+- [ ] **Temporary passwords never expire** (noted with the logins in bulk, 2026-12-10 - the user: later). A bulk run
+  leaves them in mailboxes until the first sign-in. To propose: a security rule "a temporary password is valid for N
+  days" (a new column on the security rules - schema approval), after which the login needs a reset; it would cover
+  the single login, the joiner's and an admin reset too.
 - **Done (2026-11-16, phase 3):** sign in with the work e-mail too; passwords of 10+ characters, not one of the last 5;
   the password re-entered before changing roles (10 minutes); everyone's sessions on Roles & access and one's own on
   Change password, with "log out"; last login; turning a login off / on; roles x access as Excel.
@@ -2124,10 +2128,36 @@ A3 waits for the meeting with the finance team. Then C, D, E.
   the section 6 checks, deploy with `db:migrate`, health check, backup + restore drill with evidence in `docs/`.
   Never put the host's address, user or keys in the repo - GitHub secrets only. New folders (`.github/`, deploy
   scripts) need the user's approval of the structure first (CLAUDE.md section 1).
-- [ ] **A2. Bulk creation of logins.** Today a login is made one employee at a time (the scoped login step after
-  creating an employee). Needed for go-live: create logins for many employees at once (chosen by filter or an Excel
-  list), each with a temporary password sent to the work e-mail; no role is ever given automatically; each row checked
-  against the creator's access; people without a work e-mail listed, not skipped silently.
+- [x] **A2. Bulk creation of logins** - **built 2026-12-10** (`accounts/bulk-logins/`, Roles & access › People ›
+  "Logins in bulk"). Decided by the user: the temporary password goes to the work e-mail, else the personal one; someone
+  with no address is left out and listed (HR gives that login one by one, the password on screen); people are chosen
+  from the list of those without a login (filters, or everyone matching) or from an Excel list of codes; temporary
+  passwords still never expire (item 3). No role is ever given; each person is checked by the single login's rule (one
+  copy, `accountsService.loginRefusal`) against the creator's Roles & access Edit range. Chosen while building - to
+  confirm:
+  - [ ] The login and its e-mail are saved together in the mail queue (`enqueueMail`): the page says "queued", never
+    "delivered"; an e-mail the mail server refuses five times leaves a login on a temporary password nobody knows -
+    HR finds it on People (temporary password, never signed in) and resets it. The passwords of a bulk run are never
+    shown to HR or downloadable.
+  - [ ] No password re-entry before a bulk run (the single login asks for none either); at most 25 people a call and
+    5,000 a run (a password takes about 0.2 s to hash), the page sends them in groups.
+  - [ ] In the Excel list a row to correct (a number with its zeros apart under another name) does not hold the other
+    rows back - a login is per person; only the code column and, when needed, the name column are chosen (other
+    columns need no "not used").
+  - [ ] The list never shows an e-mail address - only "work" or "personal" (a personal address is a personal detail).
+  - [ ] **Before the go-live run - the mail host's limits (ask with A1):** the mail worker sends 50 e-mails a minute
+    (`retryDueMails`), so 5,000 logins take about 100 minutes; an e-mail the server refuses is tried 5 times over about
+    81 minutes and then wiped. A host that caps e-mails an hour (cPanel often does) could refuse many of a large run and
+    leave those logins on passwords nobody knows. To decide: run in batches under the host's limit, and whether a bulk
+    "send a new password again" is needed (today: reset one by one).
+  - [ ] Not tested: two people giving the same employee a login at the same moment (the unique-violation branch), and
+    the page's "a call failed mid-run" view.
+- [ ] **`npm run test` does not pass on this machine since 2026-12-10 - the test database's size, to decide.** Two
+  tests of `tests/attendance-absent-settlement.test.ts` (`refreshRecentOpenDays`, `closeOpenDays`) run the group-wide
+  attendance jobs and pass their 120 s limit: the never-wiped test database holds about 43,000 active test employees
+  and 897,000 attendance days (1.2 GB). Nothing of the day's changes touches attendance; the other 684 tests pass. The
+  user to choose: cut the test database down (a backup first, as for the dev database on 2026-12-08), or raise the
+  limit / scope those tests. Until then section 6's "npm run test must pass" is not met.
 - [ ] **A3. Finance files - after the meeting with the finance team** (the user): the bank upload file, the SAP journal
   entry, the PF ECR / ESIC / professional tax return files, Form 16 / 24Q. Built only from the real sample files and
   layouts finance / the CA give - never from memory (CLAUDE.md, payroll stage 6). The bank file is needed before the
@@ -2170,6 +2200,8 @@ A3 waits for the meeting with the finance team. Then C, D, E.
   - [ ] Statements of a batch are issued by System (the job); who asked is on the batch. At most one batch of a company
     and tax year is being made at a time; another can be asked for once it finishes (it makes everyone's again).
   - [ ] A person the job cannot write is not retried: the batch finishes and lists them; HR issues theirs one by one.
+  - [ ] A tax year with no approved, released month of the company (the go-live year) still gives a statement: the
+    salary in force and a paid table of zero months - not refused. To decide: refuse it, or leave the paid table out.
 - [ ] **B4. Statutory bonus** (Payment of Bonus Act) - eligibility, the wage ceiling, the minimum / maximum percentage,
   paid yearly; every figure a dated row, entered from the law / the CA. Pending the CA.
 - [ ] **B5. Automatic gratuity calculation** for the final settlement (today HR types it as an input on the

@@ -1026,6 +1026,64 @@ export function listForCtcStatements(companyId: number, onDay: Date, db: DbClien
   })
 }
 
+// --- A2, logins in bulk (2026-12-10) ---
+
+export type WithoutLoginFilter = { scope: DataScope; today: Date; companyId?: number | undefined; plantId?: number | undefined; departmentId?: number | undefined; search?: string | undefined }
+// (still with the company: active or on notice, not past their leaving date; no login - a condition, never a list of ids)
+const withoutLoginWhere = (filter: WithoutLoginFilter): Prisma.EmployeeWhereInput => ({
+  AND: [
+    scopeWhere(filter.scope),
+    { account: null, status: { in: ['ACTIVE', 'ON_NOTICE'] }, OR: [{ dateOfLeaving: null }, { dateOfLeaving: { gte: filter.today } }] },
+    ...(filter.companyId !== undefined ? [{ companyId: filter.companyId }] : []),
+    ...(filter.plantId !== undefined ? [{ plantId: filter.plantId }] : []),
+    ...(filter.departmentId !== undefined ? [{ departmentId: filter.departmentId }] : []),
+    ...(filter.search
+      ? filter.search.split(/\s+/).filter(Boolean).map((word) => ({
+          OR: [
+            { employeeCode: { contains: word, mode: 'insensitive' as const } },
+            { firstName: { contains: word, mode: 'insensitive' as const } },
+            { middleName: { contains: word, mode: 'insensitive' as const } },
+            { lastName: { contains: word, mode: 'insensitive' as const } },
+          ],
+        }))
+      : []),
+  ],
+})
+const hasNoAddress: Prisma.EmployeeWhereInput = { workEmail: null, personalEmail: null }
+
+// The people without a login inside the scope (Roles & access Edit), a page of them, and how many have no e-mail address
+export async function listWithoutLogin(filter: WithoutLoginFilter, page: { skip: number; take: number }, db: DbClient = prisma) {
+  const where = withoutLoginWhere(filter)
+  const [rows, total, withoutAddress] = await Promise.all([
+    db.employee.findMany({
+      where,
+      orderBy: [{ employeeCode: 'asc' }],
+      skip: page.skip,
+      take: page.take,
+      select: { id: true, employeeCode: true, firstName: true, middleName: true, lastName: true, workEmail: true, personalEmail: true, company: { select: { code: true } }, plant: { select: { name: true } }, department: { select: { name: true } } },
+    }),
+    db.employee.count({ where }),
+    db.employee.count({ where: { AND: [where, hasNoAddress] } }),
+  ])
+  return { rows, total, withoutAddress }
+}
+
+// The codes of the people without a login inside the scope who have an e-mail address ("all matching"), at most `take`
+export async function listCodesWithoutLogin(filter: WithoutLoginFilter, take: number, db: DbClient = prisma) {
+  const rows = await db.employee.findMany({ where: { AND: [withoutLoginWhere(filter), { NOT: hasNoAddress }] }, orderBy: [{ employeeCode: 'asc' }], take, select: { employeeCode: true } })
+  return rows.map((r) => r.employeeCode)
+}
+
+// Where these employees are, whether they can still log in and where a login's e-mail would go
+// data access: the people of a bulk-login call or sheet (at most 5,000) - the accounts service checks each against the
+// viewer's Roles & access Edit range before anything is said or done about them
+export function listLoginContacts(by: { ids: number[] } | { codes: string[] }, db: DbClient = prisma) {
+  return db.employee.findMany({
+    where: 'ids' in by ? { id: { in: by.ids } } : { employeeCode: { in: by.codes } },
+    select: { id: true, employeeCode: true, firstName: true, middleName: true, lastName: true, status: true, dateOfLeaving: true, companyId: true, plantId: true, departmentId: true, workEmail: true, personalEmail: true, company: { select: { name: true } } },
+  })
+}
+
 // A code retired by a company transfer (2026-11-20)
 export function createFormerCode(
   data: { employeeId: number; employeeCode: string; companyId: number; usedUntil: Date; jobChangeRequestId: number | null },

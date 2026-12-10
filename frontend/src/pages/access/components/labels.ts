@@ -35,3 +35,41 @@ export const ACCESS_GROUPS: { id: string; label: string; areas: AccessArea[] }[]
   { id: 'work', label: 'Time & tasks', areas: ['ONBOARDING', 'ATTENDANCE', 'ATTENDANCE_SETUP', 'LEAVE', 'JOINING_TASKS', 'JOINING_TASK_TYPES'] },
   { id: 'admin', label: 'Administration', areas: ['ORGANIZATION', 'HOD_APPOINTMENTS', 'LETTER_TEMPLATES', 'APPROVAL_CHAINS', 'ACCESS', 'CHANGE_HISTORY'] },
 ]
+
+// --- Logins in bulk (A2, 2026-12-10) - the texts of the drawer, shared with its skeletons
+// (skeletons/access/BulkLoginCandidatesSkeleton): change both together. The outcomes follow the backend's
+// (accounts/bulk-logins/bulk-logins.service.ts).
+export type LoginCandidates = Awaited<ReturnType<typeof client.accounts.bulkLogins.candidates>>
+export type LoginCandidate = LoginCandidates['items'][number]
+export type BulkLoginItem = Awaited<ReturnType<typeof client.accounts.bulkLogins.create>>['items'][number]
+export type LoginSheetItem = Awaited<ReturnType<typeof client.accounts.bulkLogins.sheetCheck>>['items'][number]
+
+export const BULK_LOGINS_TITLE = 'Logins in bulk'
+export const BULK_LOGINS_NOTE =
+  'Each person gets a login with a temporary password by e-mail - the work e-mail, else the personal one - and must choose their own at the first sign-in. The passwords are not shown here. No role is given: give roles afterwards on this page.'
+
+// the people without a login (after the tick box column)
+export const WITHOUT_LOGIN = 'without a login'
+export const CANDIDATE_HEADS = ['Employee', 'Company · plant · department', 'Password goes to'] as const
+// (classes, not styles: on a phone the place column is hidden and the name takes what is left)
+export const CANDIDATE_WIDTHS = ['', 'max-sm:hidden sm:w-[38%]', 'w-[46%] sm:w-[32%]'] as const
+export const SEND_TO: Record<NonNullable<LoginCandidate['sendTo']>, string> = { WORK: 'Work e-mail', PERSONAL: 'Personal e-mail' }
+export const NO_ADDRESS = 'No e-mail - one by one'
+
+// an Excel list of employee codes, checked
+export const SHEET_TILES = ['Can get a login', 'Left out', 'To correct'] as const
+export const SHEET_ITEM_HEADS = ['Row', 'Employee', 'What happens', 'Why'] as const
+export const SHEET_ITEM_WIDTHS = ['9%', '28%', '18%', '45%'] as const
+export const SHEET_OUTCOME: Record<LoginSheetItem['outcome'], readonly [string, Tone]> = {
+  READY: ['Gets a login', 'positive'],
+  SKIPPED: ['Left out', 'neutral'],
+  PROBLEM: ['To correct', 'negative'],
+}
+
+// why someone of a run did not get a login
+export const NOT_CREATED: Record<Exclude<BulkLoginItem['outcome'], 'CREATED'>, string> = {
+  NOBODY: 'No such employee (or outside your access)',
+  HAS_LOGIN: 'Already has a login',
+  CANNOT_LOG_IN: 'Has left - cannot log in',
+  NO_ADDRESS: 'No e-mail address - give this login one by one',
+}

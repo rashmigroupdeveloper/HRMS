@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 554**
+**Total APIs: 558**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -654,6 +654,10 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 552 | `payroll.ctcStatements.preview` | Payroll + Salary: View covering whole company | One employee's CTC statement as it would be issued (PDF) |
 | 553 | `payroll.ctcStatements.issue` | Payroll: Edit + Salary: View covering whole company | Issue one employee's CTC statement |
 | 554 | `payroll.ctcStatements.issueCompany` | Payroll: Edit + Salary: View covering whole company | Ask for every CTC statement of a company (made by a job) |
+| 555 | `accounts.bulkLogins.candidates` | Roles & access: Edit | The people without a login the viewer may give one to (A2) |
+| 556 | `accounts.bulkLogins.create` | Roles & access: Edit | Give up to 25 employees a login, each e-mailed a temporary password |
+| 557 | `accounts.bulkLogins.sheetRead` | Roles & access: Edit | The columns of an Excel list of employee codes |
+| 558 | `accounts.bulkLogins.sheetCheck` | Roles & access: Edit | Who of an Excel list can get a login, who is left out and why |
 
 ---
 
@@ -1561,6 +1565,65 @@ access.
   look-alike letters) and no roles.
 - **Errors:** `404 NOT_FOUND` unknown employee · `409 CONFLICT` the employee cannot log in (status) or already has
   a login.
+
+### `accounts.bulkLogins.candidates`
+- **HTTP:** `POST /api/rpc/accounts/bulkLogins/candidates` · **Code:** `backend/src/modules/accounts/bulk-logins/`
+- **Access:** Roles & access: Edit.
+- **Scope:** only employees inside the caller's Roles & access **Edit** data access (`scopeOf` + `scopeWhere` in the
+  employees repository) - a company / plant / department asked for outside it gives an empty list.
+- **Input:** `{ companyId?, plantId?, departmentId?: positive int, search?: code or name (max 100), page (default 1),
+  pageSize (1-200, default 50), withCodes?: boolean }`; strict.
+- **Returns:** `{ items: [{ employeeCode, name, company (code), plant, department | null, sendTo: 'WORK' | 'PERSONAL' |
+  null }], total, withoutAddress, page, pageSize, codes?, codesLeftOut? }` - `sendTo`: where the temporary password
+  would go (never the address itself); `codes` (with `withCodes`): the codes of everyone matching who can be e-mailed,
+  at most 5,000.
+- **Does:** A2 (the user, 2026-12-10): the people active or on notice (not past their leaving date) with no login, by
+  employee code.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST.
+
+### `accounts.bulkLogins.create`
+- **HTTP:** `POST /api/rpc/accounts/bulkLogins/create` · **Code:** `backend/src/modules/accounts/bulk-logins/`
+- **Access:** Roles & access: Edit.
+- **Scope:** per person, the single login's own rule (one copy, `accountsService.loginRefusal`): inside the caller's
+  Roles & access **Edit** data access - someone outside it reads exactly as a code nobody has (`NOBODY`, never named).
+- **Input:** `{ employeeCodes: string[] (1-25 - a password takes about 0.2 s to hash; the page sends its people in
+  groups) }`; strict.
+- **Returns:** `{ items: [{ employeeCode, name | null, outcome: 'CREATED' | 'NOBODY' | 'HAS_LOGIN' | 'CANNOT_LOG_IN' |
+  'NO_ADDRESS', sentTo: 'WORK' | 'PERSONAL' | null }], created }`, in the order asked (a code twice counts once).
+- **Does:** every code is checked again here, whatever a list or sheet check said. Each person who can: a login with a
+  temporary password (changed at the first sign-in) and **no role**, and - in the same transaction - its e-mail
+  (employee code, password, where to sign in) in the mail queue (`enqueueMail`), to the work e-mail, else the personal
+  one (decided by the user). Queued is not delivered: the mail worker sends about 50 a minute (5,000 take about 100
+  minutes), trying each up to 5 times. Someone with no
+  address gets no login (`NO_ADDRESS` - HR uses `accounts.create`, which shows the password once). The passwords are
+  never returned. Someone given a login at the same moment by another call: `HAS_LOGIN`.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST.
+
+### `accounts.bulkLogins.sheetRead`
+- **HTTP:** `POST /api/rpc/accounts/bulkLogins/sheetRead` · **Code:** `backend/src/modules/accounts/bulk-logins/`
+- **Access:** Roles & access: Edit.
+- **Scope:** not limited by data access: it reads the uploaded file only - nobody is looked up.
+- **Input:** `{ file: .xlsx up to 5 MB, sheet?: string }`; strict.
+- **Returns:** `{ sheets, sheet, headingRow, rows, columns: [{ index, heading, filled, numeric, suggested:
+  'EMPLOYEE_CODE' | 'EMPLOYEE_NAME' | null }], maxRows: 5000 }`.
+- **Does:** the sheet's columns with the ones that are probably the employee code and the name. The file is not kept.
+- **Errors:** UNAUTHORIZED, FORBIDDEN; BAD_REQUEST an unreadable file.
+
+### `accounts.bulkLogins.sheetCheck`
+- **HTTP:** `POST /api/rpc/accounts/bulkLogins/sheetCheck` · **Code:** `backend/src/modules/accounts/bulk-logins/`
+- **Access:** Roles & access: Edit.
+- **Scope:** row by row, `accounts.bulkLogins.create`'s rule: a code of someone outside the caller's Roles & access
+  **Edit** data access reads exactly as a code nobody has and is never named (left out before matching -
+  `whomRowsMean`'s `sees`).
+- **Input:** `{ file, sheet?, codeColumn: column index, nameColumn?: column index (another column) }`; strict.
+- **Returns:** `{ sheet, rows, fileProblems, counts: { ready, skipped, problems }, matchedByNumber, items: up to 2,000
+  rows that will not get a login [{ rowNumber, typed, employee | null, outcome: 'SKIPPED' | 'PROBLEM', note }],
+  itemsLeftOut, readyCodes: string[] }` - `readyCodes`: the codes as on record, for `accounts.bulkLogins.create`.
+- **Does:** whom each row means by the shared rule (a code as written, else with its leading zeros apart when exactly
+  one employee fits and the name agrees - the name column is then needed). Left out: no code, nobody, the same employee
+  again, already has a login, has left, no e-mail address; to correct: several fit, or the name differs - a row to
+  correct does not hold the others back (a login is per person). Nothing is saved; the file is not kept.
+- **Errors:** UNAUTHORIZED, FORBIDDEN; BAD_REQUEST an unreadable file, no rows, more than 5,000 rows.
 
 ### `accounts.resetPassword`
 - **HTTP:** `POST /api/rpc/accounts/resetPassword` · **Code:** `backend/src/modules/accounts/`
