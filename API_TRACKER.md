@@ -659,7 +659,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 557 | `accounts.bulkLogins.sheetRead` | Roles & access: Edit | The columns of an Excel list of employee codes |
 | 558 | `accounts.bulkLogins.sheetCheck` | Roles & access: Edit | Who of an Excel list can get a login, who is left out and why |
 | 559 | `POST /v2/attendance/asca/swipes` | Signed Kent Lambda request | Receive device-selected In/Out punches |
-| 560 | `POST /v2/attendance/kent/webhook` | Kent bearer secret and configured account | Convert Kent recognition events to swipe rows |
+| 560 | `POST /api/v2/attendance/kent/webhook` | Kent bearer secret and configured account | Convert Kent recognition events to swipe rows |
 
 ---
 
@@ -4193,14 +4193,14 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **What it does:** Saves selected punches as Device events, deduplicated by resolved employee or source code and exact instant. A conflicting direction, device or ownership never replaces existing evidence. New raw punches and recalculation of affected employees' adjacent open work dates commit together. Locked attendance results stay frozen even if raw evidence arrives late.
 - **Errors:** 400 malformed form/row, 401 invalid credentials/signature, 404 disabled, 409 conflicting evidence, 413 oversized body, 415 unsupported media type, 422 unknown employee code, 500 processing failure. No partial batch is committed.
 
-### `POST /v2/attendance/kent/webhook`
-- **HTTP:** `POST /v2/attendance/kent/webhook` · **Code:** `backend/src/modules/attendance/punches/`
-- **Access:** `Authorization: Bearer <secret>` over HTTPS. Disabled until the dedicated secret and Kent field profile are configured.
+### `POST /api/v2/attendance/kent/webhook`
+- **HTTP:** `POST /api/v2/attendance/kent/webhook` (also accepted at `/v2/attendance/kent/webhook` on the backend) · **Code:** `backend/src/modules/attendance/punches/`
+- **Access:** `Authorization: Bearer <secret>` over HTTPS. A valid secret can be verified before configuring the Kent field profile. Processing starts only when the profile is configured.
 - **Scope:** Group-wide system ingestion from the configured Kent account only, limited to explicitly supplied employee codes resolved by HRMS. Source account, company and device values grant no employee placement authority. Returns counts and error row numbers only.
 - **Input:** JSON array (256 KiB, 1–500 records) with `accountId` (string or integer), `empId` (string), `deviceName` (string), `time` (ISO timestamp with offset, or Unix seconds/milliseconds as configured) and the configured direction field with an exact string/integer value. Additional Kent fields are discarded. Blank or null direction is ignored. An explicitly configured sentinel is also ignored. Omitted direction is rejected unless IT has enabled it as the confirmed no-selection representation.
 - **Returns:** HTTP 200 `{added,duplicates,ignored}`.
 - **What it does:** Maps device selections to `1` or `0` and feeds standard swipe rows into the existing transactional ingestion. Retries are deduplicated across both transports. Locked attendance stays frozen.
-- **Errors:** 400 malformed payload, timestamp or direction, 401 invalid secret, 403 wrong Kent account, 404 disabled, 409 conflicting evidence, 413 oversized body, 415 unsupported media type, 422 unknown employee code, 500 processing failure. Failed batches commit no rows.
+- **Errors:** 400 malformed payload, timestamp or direction, 401 invalid secret, 403 wrong Kent account, 404 disabled, 409 conflicting evidence, 413 oversized body, 415 unsupported media type, 422 unknown employee code, 500 processing failure, 503 awaiting a confirmed field profile. Failed batches commit no rows.
 
 ### `attendance.punches.preview`
 - **HTTP:** `POST /api/rpc/attendance/punches/preview` · **Code:** `backend/src/modules/attendance/punches/`

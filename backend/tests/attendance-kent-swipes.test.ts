@@ -43,7 +43,7 @@ describe('signed Kent Lambda swipe API', () => {
     const address = server.address()
     if (!address || typeof address === 'string') throw new Error('No test server address')
     url = `http://127.0.0.1:${address.port}/v2/attendance/asca/swipes`
-    webhookUrl = `http://127.0.0.1:${address.port}/v2/attendance/kent/webhook`
+    webhookUrl = `http://127.0.0.1:${address.port}/api/v2/attendance/kent/webhook`
   })
 
   beforeEach(async () => {
@@ -169,7 +169,11 @@ describe('signed Kent Lambda swipe API', () => {
   it('fails closed for a missing profile, incorrect credentials or a different Kent account', async () => {
     const event = recognition('09:00:00.122', 'Entry')
     env.KENT_WEBHOOK_PROFILE = undefined
+    expect((await push([event])).status).toBe(503)
+    expect((await push([event], 'wrong-test-credential')).status).toBe(401)
+    env.KENT_WEBHOOK_SECRET = undefined
     expect((await push([event])).status).toBe(404)
+    env.KENT_WEBHOOK_SECRET = webhookSecret
     env.KENT_WEBHOOK_PROFILE = webhookProfile
     expect((await push([event], 'wrong-test-credential')).status).toBe(401)
     expect((await push([event, { ...event, accountId: 43 }])).status).toBe(403)

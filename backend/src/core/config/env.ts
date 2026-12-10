@@ -87,8 +87,8 @@ const envSchema = z.object({
     message: 'Configure both the Kent swipe API ID and public key, or leave both unset',
     path: ['KENT_SWIPE_API_ID'],
   })
-  .refine((e) => Boolean(e.KENT_WEBHOOK_SECRET) === Boolean(e.KENT_WEBHOOK_PROFILE), {
-    message: 'Configure both the Kent webhook secret and field profile, or leave both unset',
+  .refine((e) => !e.KENT_WEBHOOK_PROFILE || Boolean(e.KENT_WEBHOOK_SECRET), {
+    message: 'Configure the Kent webhook secret before setting its field profile',
     path: ['KENT_WEBHOOK_PROFILE'],
   })
 

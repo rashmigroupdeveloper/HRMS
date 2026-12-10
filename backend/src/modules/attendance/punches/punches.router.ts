@@ -33,7 +33,7 @@ export const punchesRouter = {
 
 // Lambda uses the same wire format as greytHR, with credentials dedicated to this endpoint.
 export const kentSwipePath = '/v2/attendance/asca/swipes'
-export const kentWebhookPath = '/v2/attendance/kent/webhook'
+export const kentWebhookPath = '/api/v2/attendance/kent/webhook'
 export const kentPunchRouter = express.Router()
 
 const handleSwipeBodyError: ErrorRequestHandler = (error, _req, res, _next) => {
@@ -82,7 +82,7 @@ const receiveSwipes: RequestHandler = async (req, res) => {
 }
 
 const requireKentWebhook: RequestHandler = (req, res, next) => {
-  if (!env.KENT_WEBHOOK_SECRET || !env.KENT_WEBHOOK_PROFILE) {
+  if (!env.KENT_WEBHOOK_SECRET) {
     res.status(404).json({ message: 'Kent webhook is disabled' })
     return
   }
@@ -90,6 +90,8 @@ const requireKentWebhook: RequestHandler = (req, res, next) => {
   const expected = Buffer.from(env.KENT_WEBHOOK_SECRET)
   if (token.length !== expected.length || !timingSafeEqual(token, expected)) {
     res.status(401).json({ message: 'Invalid Kent webhook credentials' })
+  } else if (!env.KENT_WEBHOOK_PROFILE) {
+    res.status(503).json({ message: 'Kent webhook is awaiting field configuration' })
   } else if (!req.is('application/json')) {
     res.status(415).json({ message: 'Send a JSON array of Kent events' })
   } else {
@@ -112,6 +114,7 @@ kentPunchRouter.post(
   handleSwipeBodyError, receiveSwipes,
 )
 kentPunchRouter.post(
-  kentWebhookPath, requireKentWebhook, express.json({ limit: '256kb', inflate: false }),
+  [kentWebhookPath, '/v2/attendance/kent/webhook'],
+  requireKentWebhook, express.json({ limit: '256kb', inflate: false }),
   handleSwipeBodyError, receiveKentWebhook,
 )

@@ -482,9 +482,11 @@ the HRMS_NEW way when picked up, not copied)
   regularization/resubmission/leave reservations, direction-aware night/morning repeated taps, and an explicit Today
   review state. Locked rows stay frozen until an authorised unlock with a reason. Regression coverage includes both
   lock/calculation orderings, rollback on failure and approval refused after locking.
-- **Kent automatic feed (2026-12-10):** the signed swipe API and Rashmi-managed webhook are implemented. Kent needs to
-  confirm the source account, bearer header and direction/timestamp contract. IT must configure the deployed webhook,
-  verify employee codes and compare the live feeds before cutover. The greytHR-managed Lambda serves greytHR meanwhile.
+- **Kent automatic feed (2026-12-10):** the signed swipe API and Rashmi-managed webhook are implemented. The public
+  webhook under `/api/v2/attendance/kent/webhook` verifies the bearer token and waits for the Kent field profile.
+  Kent needs to confirm the source account, bearer header and direction/timestamp contract. IT must then configure
+  the profile, verify employee codes and compare the live feeds before cutover. The greytHR-managed Lambda serves
+  greytHR meanwhile.
 - **App check-in** (web / mobile, with location) for staff away from the machines - decided "later" (2026-11-16).
 - **With payroll:** working-day overtime (pay or comp-off), late-mark penalties (e.g. "3 lates = half day" - ask HR),
   and whether managers sign off their team's month (decided: decide with payroll). **Already built (2026-11-22; status

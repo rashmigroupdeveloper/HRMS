@@ -323,14 +323,15 @@ In development the frontend calls `/api/...` and Vite forwards it to the backend
 ### Kent attendance feed
 
 The Rashmi-managed connector runs inside the HRMS backend. Kent Cloud sends a JSON array by HTTPS POST to
-`/v2/attendance/kent/webhook` with the dedicated secret in the `Authorization: Bearer <secret>` header. Forward this
+`/api/v2/attendance/kent/webhook` with the dedicated secret in the `Authorization: Bearer <secret>` header. Forward this
 path to the backend if HTTPS terminates at a reverse proxy. The connector converts selected taps to the same
 swipe rows as the signed API below. The greytHR-managed Lambda can keep serving greytHR during the parallel run.
 
 1. Ask Kent to confirm it can send the bearer header and provide three samples from one device: In, Out, and no
    selection. Ask which `accountId` to expect, whether `time` is ISO with an offset or Unix seconds/milliseconds,
    and how failed webhook deliveries can be retried or replayed.
-2. Set `KENT_WEBHOOK_SECRET` and `KENT_WEBHOOK_PROFILE` on HRMS. Generate an independent token with
+2. Set `KENT_WEBHOOK_SECRET` on HRMS. Authenticated requests receive HTTP 503 until `KENT_WEBHOOK_PROFILE` is configured.
+   Generate an independent token with
    `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"` and transfer it to Kent
    through an approved secret-sharing channel. Send Kent the full deployed HTTPS URL separately from the token.
 3. Set the profile from the confirmed samples. For example only,
