@@ -482,8 +482,9 @@ the HRMS_NEW way when picked up, not copied)
   regularization/resubmission/leave reservations, direction-aware night/morning repeated taps, and an explicit Today
   review state. Locked rows stay frozen until an authorised unlock with a reason. Regression coverage includes both
   lock/calculation orderings, rollback on failure and approval refused after locking.
-- **The Kent machines' automatic feed** - needs IT: how the machines give punches (push to a link, a database to read,
-  or a file drop) and their codes; it adds punches through the same path as the upload.
+- **Kent automatic feed (2026-12-10):** the signed swipe API and Rashmi-managed webhook are implemented. Kent needs to
+  confirm the source account, bearer header and direction/timestamp contract. IT must configure the deployed webhook,
+  verify employee codes and compare the live feeds before cutover. The greytHR-managed Lambda serves greytHR meanwhile.
 - **App check-in** (web / mobile, with location) for staff away from the machines - decided "later" (2026-11-16).
 - **With payroll:** working-day overtime (pay or comp-off), late-mark penalties (e.g. "3 lates = half day" - ask HR),
   and whether managers sign off their team's month (decided: decide with payroll). **Already built (2026-11-22; status
@@ -1335,8 +1336,9 @@ See items 5, 24 and 26; reuse employee dates, letters, HOD appointments and appr
 **Needs:** IT's device connection details/codes, HR's OT and closure policy; payroll where amounts are involved.
 See items 19, 28 and 29.
 
-- [ ] Kent automatic feed: webhook/API pull/database read/file drop as actually supported; safe retry/deduplication,
-  device-health view, biometric-enrolment verification, quarantined punches and re-ingestion.
+- [ ] Kent rollout: deploy the Rashmi-managed webhook, confirm Kent's delivery contract, and check live
+  device-selected directions and retries. Device health, enrolment verification and a quarantine/replay UI await
+  separately agreed requirements.
 - [ ] Working-day OT detection, full/partial approval, rejection, conversion to comp-off, decision deadlines/lapse
   and summaries. Keep existing weekly-off/holiday comp-off claims.
 - [ ] Short permission with in/out times — **INTENTIONALLY DEFERRED** on 2026-11-22 (item 29).
@@ -1757,20 +1759,11 @@ is proposed before its migration per CLAUDE.md section 2.
    opening assignment is a one-time import with no approval per person (`employees/opening-salaries/`, built) - it
    never overwrites an effective-dated salary made by an offer or a job change; a REVISION still goes through a job
    change request and its approval, and a bulk revision import stays unbuilt.
-6. **Biometric ingestion — first verify IT's source contract, then propose models.** Current punches module reads
-   CSV/XLSX, normalizes work-location timezones, deduplicates code+instant, preserves uploads/unmatched codes, links
-   unmatched punches and reworks attendance. It does not have a device registry, durable source cursor, enrollment
-   facts, quarantine/replay model or adapters. Reuse this normalization/day-ownership/locking path after separating
-   transport from ingestion; don't manufacture uploads to represent automatic events. Candidate models for separate
-   approval: BiometricDevice (source identity/location/zone/enabled), BiometricSyncState (cursor/success/error),
-   BiometricIdentity (external person mapping/verification source/time), BiometricIngestionItem (source event identity,
-   encrypted retained payload/error/disposition and resolved punch link). Exact fields follow the actual source.
-   Build **one** supported Kent adapter first, not four speculative adapters. Quarantine malformed/unknown/outside
-   scope events with reason; retry/re-ingestion is idempotent and cannot bypass locked attendance or approved changes.
-   Device health distinguishes transport success, last received punch and enrollment verification; a quiet shift is
-   not proof of device failure. No biometric images/templates are stored without a separately approved real need.
-   **IT must provide:** protocol/version, supported push/API/DB/file mode, sanitized payload samples, authentication,
-   stable event/device/person keys, timezone, corrections/deletions/replay behavior, connectivity and retention.
+6. **Biometric ingestion (2026-12-10):** The Rashmi-managed webhook converts Kent JSON to the same swipe format as
+   the signed greytHR-compatible route. The app stores selected In/Out events as Device punches and reuses work-date ownership and locking.
+   Exact retries are idempotent. Invalid, unknown-code and conflicting batches are refused for sender review and
+   replay. Kent must confirm the direct feed and provide samples for explicit In, explicit Out and no selection.
+   A device registry, enrolment verification, device-health view and retained quarantine await agreed requirements.
 
 Verification for each slice: outside-company/plant/department reads and writes, own-vs-other records, active-role
 isolation, stale/replayed/concurrent requests, invalid rows/files, true Excel scope/totals, UI loading/empty/error at
@@ -2011,8 +2004,8 @@ Remaining extensions need explicit policy/data contracts:
 
 
 Raw punch import follow-up (2026-12-03): reviewed Recognition-format Excel/CSV ingestion, daily labelled In/Out review with overnight ownership and scoped filters, direction retention,
-masked full review export, duplicate/conflict handling and source-history access are built. Still deferred: vendor
-protocol/payload/device-to-plant mapping, health heartbeat and cross-plant checks (IT contract required); retained
+masked full review export, duplicate/conflict handling and source-history access are built. Still deferred: device-to-plant
+mapping, health heartbeat and cross-plant checks; retained
 original-file/archive and durable per-row import diagnostics need an agreed retention/schema contract; automatic durable background retry would require an agreed job contract. Explicit scoped retry of a failed
 post-import recalculation is built (result action and Earlier uploads), without creating duplicate raw punches. No automatic feed
 was enabled and no real sample punches were committed to the app database.
@@ -2089,14 +2082,10 @@ item 31, in the sections named below. The order is the user's choice.
    **Ask HR / finance:** the claim heads and their limits (by grade? by city?), the deadline for a bill, who approves,
    paid with salary or separately, what happens to an unused yearly entitlement, and a sample of today's claim form.
    Seen in other HRMS (later, if wanted): reading the bill by OCR, duplicate-bill check, distance worked out for fuel.
-2. **The Kent automatic feed** - item 31, "Attendance and biometric devices", and the "Biometric rollout
-   prerequisite" (2026-12-04). Kent CamAttendance offers a push to our link (webhook), a pull by API with a secret
-   token, a scheduled data dump or a database read - which one the company's plan has is for IT. Keep the rules of the
-   reviewed punch import (never overwrite, exact repeats skipped, unknown codes held for HR, labelled In / Out, only open
-   days worked out again, locked days untouched). New: a link not behind an employee login (a new kind of procedure -
-   needs the user's approval, like the public ones in CLAUDE.md section 4), the punches kept raw before they are read,
-   a re-read window for missed pushes, and a last-punch-per-device view. **Ask IT:** the method, a sample payload, the
-   device list and their time zone.
+2. **The Kent automatic feed** - the user chose the signed swipe API format (2026-12-10). The backend accepts
+   device-selected In/Out and ignores unselected punches. The Rashmi-managed webhook is implemented alongside the
+   greytHR-managed Lambda. The rollout waits for the Kent feed contract, deployment and a live comparison at one plant.
+   See items 19 and 31.
 3. **Document expiry reminders** - item 31, "Employees, documents and imports" (expiry dates and status). Which
    document types expire (passport, visa, driving licence, fitness certificate...), how many days before to remind
    (entered by HR, none seeded), and who is told (the employee; HR through `accountsService.mailRecipients` for the

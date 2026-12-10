@@ -8,6 +8,7 @@
 import { readFileSync } from 'node:fs'
 import { isProcedure } from '@orpc/server'
 import { router } from '../src/router.js'
+import { kentSwipePath, kentWebhookPath } from '../src/modules/attendance/index.js'
 
 function procedurePaths(node: unknown, prefix: string[] = []): string[] {
   if (isProcedure(node)) return [prefix.join('.')]
@@ -15,7 +16,7 @@ function procedurePaths(node: unknown, prefix: string[] = []): string[] {
   return Object.entries(node).flatMap(([key, child]) => procedurePaths(child, [...prefix, key]))
 }
 
-const inCode = procedurePaths(router).sort()
+const inCode = [...procedurePaths(router), `POST ${kentSwipePath}`, `POST ${kentWebhookPath}`].sort()
 const tracker = readFileSync(new URL('../../API_TRACKER.md', import.meta.url), 'utf8')
 const documented = [...tracker.matchAll(/^### `([^`]+)`/gm)].map((m) => m[1] ?? '').sort()
 const total = Number(tracker.match(/\*\*Total APIs: (\d+)\*\*/)?.[1])

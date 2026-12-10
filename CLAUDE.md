@@ -690,6 +690,10 @@ frontend/src/
   don't re-map them in routers or services.
 - Database types and enums come from `#core/db/prisma` (re-exported generated client).
 - Every procedure that returns personal data needs at least `authedProcedure`.
+- Kent machine ingestion (approved 2026-12-10) uses write-only HTTP routes mounted separately from employee oRPC.
+  The signed route accepts the greytHR-compatible form. The Rashmi-managed webhook accepts recognition JSON with
+  a dedicated bearer secret and configured Kent account. Both authorise ingestion for explicitly supplied employee
+  codes and return counts and error line numbers only.
 - Code under `backend/src` is also type-checked by the frontend (via `import type`), so use erasable TypeScript only:
   no `enum`, no `namespace`, no constructor parameter properties.
 - ESM with `nodenext`: relative imports end in `.js`.
@@ -1026,8 +1030,14 @@ and UI distinguish that condition. Explicit recalculation retry uses the stored 
 matched employee, is available immediately and in Earlier uploads, and never imports a second copy. Review Excel includes every row and masks outside-scope identity/device/time.
 Upload history is own-source only unless group-wide View; old unmatched-code queues require group-wide View and
 linking requires group-wide Edit. These rules also apply to setup exports. Real source data stays outside committed
-fixtures; tests use synthetic Recognition-format rows. No automatic Kent feed, device mapping or location authority
-is implied by reading Device Name.
+fixtures; tests use synthetic Recognition-format rows. Reading Device Name grants no device mapping or location authority.
+
+The Kent feed (2026-12-10) accepts device-selected In (`1`) and Out (`0`). The Rashmi webhook converts the Kent
+account's confirmed direction field and timestamp to the shared swipe format. Unselected taps are skipped.
+An omitted direction is refused unless Kent confirms omission as no selection. The feed saves Device punches and
+calculates affected open attendance in one transaction,
+under the same import and attendance locks. Exact retries are safe. The machine's door label grants no placement
+authority. The reviewed file upload keeps its own Unknown evidence and recalculation retry policy.
 
 The import review defaults to daily In/Out (2026-12-03, user correction): first labelled In, last labelled Out,
 worked-time preview after the configured shift break, and explicit uncertainty. It reuses attendance work-date/shift
