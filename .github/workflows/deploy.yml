@@ -115,19 +115,18 @@ jobs:
             git merge-base --is-ancestor "$SHA" origin/release || { echo "$SHA is not on origin/release" >&2; exit 1; }
             git checkout --force -B release "$SHA"
 
-            # ── Files in the code folders that are not in the commit (e.g. the old system's code left on the server)
-            # would be built too: archive them outside the app folder, then remove them. Only the code folders, and
-            # never ignored files - backend/.env, node_modules and stored files stay.
-            CODE_DIRS=(backend/src backend/prisma backend/scripts frontend/src frontend/public)
-            STRAY="$(git ls-files --others --exclude-standard -- "${CODE_DIRS[@]}")"
+            # ── The app folder holds exactly the commit: any file or folder that is not in it (the old system's code,
+            # folders and notes left on the server) is archived outside the app folder, then removed. Files the
+            # .gitignore ignores stay - backend/.env, node_modules, dist, stored files, logs, private/.
+            STRAY="$(git ls-files --others --exclude-standard)"
             if [[ -n "$STRAY" ]]; then
               BACKUP_DIR="$HOME/hrms-deploy-leftovers"
               mkdir -p "$BACKUP_DIR"
               ARCHIVE="$BACKUP_DIR/$(date +%Y-%m-%d_%H%M%S)_before_${SHA:0:7}.tar.gz"
               echo "── Files not in the commit (archived to $ARCHIVE, then removed):"
               echo "$STRAY"
-              git ls-files -z --others --exclude-standard -- "${CODE_DIRS[@]}" | tar -czf "$ARCHIVE" --null -T -
-              git clean -fdq -- "${CODE_DIRS[@]}"
+              git ls-files -z --others --exclude-standard | tar -czf "$ARCHIVE" --null -T -
+              git clean -fdq
             fi
 
             # ── Install and build (the old system's per-folder packages and builds are removed first)

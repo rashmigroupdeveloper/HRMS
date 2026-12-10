@@ -394,8 +394,8 @@ git push origin hrms-new:release      # refused unless it is a fast-forward
    run `npm run test` locally before moving `release`.
 2. **Deploy** over SSH into `CPANEL_APP_DIR`: refuses while the payroll freeze file exists (`/var/hrms/DEPLOY_FREEZE`,
    or `HRMS_FREEZE_FILE`), without Node 22.12+, pm2 or rsync, or without a new-HRMS `backend/.env`
-   (`NODE_ENV=production` and `DATA_ENCRYPTION_KEY`); then checks out the tested commit (files in the code folders that are not in it - e.g. the old system's code - are
-   archived to `~/hrms-deploy-leftovers/` and removed; ignored files such as `.env` stay), `npm ci`, `npm run build`,
+   (`NODE_ENV=production` and `DATA_ENCRYPTION_KEY`); then checks out the tested commit (every file or folder not in it - e.g. the old system's leftovers - is archived
+   to `~/hrms-deploy-leftovers/` and removed; files the `.gitignore` ignores, such as `backend/.env`, stay), `npm ci`, `npm run build`,
    `prisma db push --accept-data-loss` (below), copies `frontend/dist` to `~/public_html` (`HRMS_PUBLIC_HTML`), restarts PM2's
    `hrms-api` (`dist/server.js`, one process) and `hrms-worker` (`dist/worker.js`) from `backend/`, and checks
    `POST /api/rpc/health/check` on the `.env`'s `PORT`.
