@@ -1,5 +1,5 @@
 // Attendance (2026-11-16 - the first module after onboarding, in the order an employee lives it). Planned with the user:
-// punches come from the biometric machines (an Excel / CSV upload by HR for now, the Kent feed later); each employee follows
+// punches come from the biometric machines (a signed Kent feed or a reviewed Excel / CSV upload); each employee follows
 // a schedule pattern (2026-11-23 - a repeating list of days, each a shift, its first half only, or off), with rare one-off
 // roster changes on top; each day's result is worked out from the first
 // punch in and the last punch out; HR corrects a day with a reason; changing a published roster day is asked by the
@@ -430,7 +430,7 @@ model PlantDefaultHolidayList {
 enum PunchSource {
   // a file of the biometric machines' export, uploaded by HR
   UPLOAD
-  // the machines' automatic feed (later)
+  // the machines' automatic feed through the signed Kent Lambda endpoint
   DEVICE
 
   @@map("punch_source")
@@ -473,7 +473,7 @@ model Punch {
   // the code as the machine sent it (the employee code)
   employeeCode String      @map("employee_code")
   punchedAt    DateTime    @map("punched_at") @db.Timestamptz(3)
-  // the machine, as named in the file (optional)
+  // the source machine or door label (optional for file uploads)
   device       String?
   direction    PunchDirection?
   source       PunchSource

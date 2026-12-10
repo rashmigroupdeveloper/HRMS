@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 544**
+**Total APIs: 546**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -302,7 +302,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 478 | `attendance.punches.preview` | Attendance setup: Edit, per-row scope | Read-only raw punch review |
 | 479 | `attendance.punches.exportReview` | Same as preview | Complete masked row-by-row review Excel |
 | 480 | `attendance.punches.recalculate` | Attendance setup: Edit, every employee in source | Retry open-day calculation without importing again |
-| 201 | `attendance.punches.upload` | Attendance setup: Edit | the biometric machines' export until the Kent feed is connected |
+| 201 | `attendance.punches.upload` | Attendance setup: Edit | Import a reviewed export from the biometric machines |
 | 202 | `attendance.punches.uploads` | Attendance setup: View | the earlier uploads |
 | 203 | `attendance.punches.unmatched` | Attendance setup: View | the codes on the machines that matched no employee |
 | 204 | `attendance.punches.link` | Attendance setup: Edit | gives every unmatched punch of a code to an employee; their days are worked out again |
@@ -644,6 +644,8 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 542 | `payroll.inputs.sheetCheck` | Payroll: Edit covering whole company (a draft run) | Check every row of the sheet of the month's inputs; with save: load them, all the rows that can be loaded or none |
 | 543 | `payroll.inputs.sheetReport` | Payroll: Edit covering whole company (a draft run) | Every row of that sheet with what loading it would do, as Excel |
 | 544 | `payroll.arrears.recover` | Payroll: Edit + Salary: View covering whole company | Recover a month listed as overpaid as instalments - asked for through the approval service |
+| 545 | `POST /v2/attendance/asca/swipes` | Signed Kent Lambda request | Receive device-selected In/Out punches |
+| 546 | `POST /v2/attendance/kent/webhook` | Kent bearer secret and configured account | Convert Kent recognition events to swipe rows |
 
 ---
 
@@ -3690,8 +3692,8 @@ doneBy (person or null), employee { employeeCode, name, dateOfJoining, status, c
 ## attendance
 
 Attendance (2026-11-16, planned with the user - the first module after onboarding, in the order an employee lives it).
-Punches come from the biometric machines (an Excel / CSV upload by HR for now - `attendance.punches.upload`; the Kent
-feed later). Each employee has a default shift + weekly offs from a date (`shifts.assign`; none: the default shift,
+Punches come from the Kent webhook, the signed Swipe API or a reviewed Excel / CSV upload by HR (`attendance.punches.upload`).
+Each employee has a default shift + weekly offs from a date (`shifts.assign`; none: the default shift,
 Sunday off); rotating employees get a roster built by their manager (reporting tree) or HR, published before it counts
 (`rosters.*`). **Which shift applies on a day:** a holiday of the holiday list the employee follows that day (2026-11-24 - a
 whole day; or one half off, the other worked - present for the policy's half-day hours; a first-half holiday on a half-day
@@ -4101,6 +4103,24 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Returns:** the category.
 - **What it does:** renames, recolours or retires a category (a retired one is offered no more).
 - **Errors:** `400` · `403` · `404` · `409` the name is taken.
+
+### `POST /v2/attendance/asca/swipes`
+- **HTTP:** `POST /v2/attendance/asca/swipes` · **Code:** `backend/src/modules/attendance/punches/`
+- **Access:** Dedicated Kent Lambda API ID and RSA signature over the exact decoded `swipes` string, using the existing greytHR-compatible SHA1withRSA signature format with a separate HRMS key pair. Disabled until both settings are configured.
+- **Scope:** Group-wide system ingestion limited to employee codes explicitly named in the signed batch and resolved by HRMS, including code history. Returns counts and error line numbers only. Door names confer no access or placement.
+- **Input:** URL-encoded form (max 256 KiB), with exactly one string each for `id`, `swipes` and base64 `sign`. Up to 500 non-empty CRLF/LF-delimited rows of `ISO timestamp with offset,employee code,door name,direction`. Selected punches span at most 62 days. Direction `1` is In, `0` is Out, an empty or omitted fourth field is ignored. Other direction values are invalid.
+- **Returns:** HTTP 200 `{added,duplicates,ignored}`. A fully ignored batch is a successful no-op.
+- **What it does:** Saves selected punches as Device events, deduplicated by resolved employee or source code and exact instant. A conflicting direction, device or ownership never replaces existing evidence. New raw punches and recalculation of affected employees' adjacent open work dates commit together. Locked attendance results stay frozen even if raw evidence arrives late.
+- **Errors:** 400 malformed form/row, 401 invalid credentials/signature, 404 disabled, 409 conflicting evidence, 413 oversized body, 415 unsupported media type, 422 unknown employee code, 500 processing failure. No partial batch is committed.
+
+### `POST /v2/attendance/kent/webhook`
+- **HTTP:** `POST /v2/attendance/kent/webhook` · **Code:** `backend/src/modules/attendance/punches/`
+- **Access:** `Authorization: Bearer <secret>` over HTTPS. Disabled until the dedicated secret and Kent field profile are configured.
+- **Scope:** Group-wide system ingestion from the configured Kent account only, limited to explicitly supplied employee codes resolved by HRMS. Source account, company and device values grant no employee placement authority. Returns counts and error row numbers only.
+- **Input:** JSON array (256 KiB, 1–500 records) with `accountId` (string or integer), `empId` (string), `deviceName` (string), `time` (ISO timestamp with offset, or Unix seconds/milliseconds as configured) and the configured direction field with an exact string/integer value. Additional Kent fields are discarded. Blank or null direction is ignored. An explicitly configured sentinel is also ignored. Omitted direction is rejected unless IT has enabled it as the confirmed no-selection representation.
+- **Returns:** HTTP 200 `{added,duplicates,ignored}`.
+- **What it does:** Maps device selections to `1` or `0` and feeds standard swipe rows into the existing transactional ingestion. Retries are deduplicated across both transports. Locked attendance stays frozen.
+- **Errors:** 400 malformed payload, timestamp or direction, 401 invalid secret, 403 wrong Kent account, 404 disabled, 409 conflicting evidence, 413 oversized body, 415 unsupported media type, 422 unknown employee code, 500 processing failure. Failed batches commit no rows.
 
 ### `attendance.punches.preview`
 - **HTTP:** `POST /api/rpc/attendance/punches/preview` · **Code:** `backend/src/modules/attendance/punches/`

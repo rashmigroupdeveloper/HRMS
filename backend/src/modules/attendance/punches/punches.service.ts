@@ -1,7 +1,7 @@
 import { ALL_OF_GROUP, assertGroupWide, hasLevelAt, levelOver, scopeOf, SYSTEM_SCOPE } from '#core/auth/scope'
-import { env } from '#core/config/env'
+import { env, type KentWebhookProfile } from '#core/config/env'
 import type { CurrentUser } from '#core/rpc/procedures'
-import { prisma, type DbClient, type PunchDirection } from '#core/db/prisma'
+import { prisma, SYSTEM_ACTOR, type DbClient, type PunchDirection } from '#core/db/prisma'
 import { createHash } from 'node:crypto'
 import { reportFile, reportSheet } from '#core/excel/report'
 import { readFirstSheet, type CellValue } from '#core/excel/workbook'
@@ -11,7 +11,7 @@ import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
 import * as daysService from '../days/days.service.js'
 import * as punchesRepository from './punches.repository.js'
-import { MAX_PUNCH_ROWS, type addManualPunchesInput, type uploadPunchesInput } from './punches.schema.js'
+import { kentSwipeRow, kentSwipeTimestamp, kentWebhookInput, MAX_KENT_SWIPE_ROWS, MAX_PUNCH_ROWS, type addManualPunchesInput, type uploadPunchesInput } from './punches.schema.js'
 
 // Reviewed biometric files (2026-12-03): scope before disclosure, preserve source direction, skip exact
 // duplicates, refuse conflicts, and revalidate a preview before committing. Never infer authority from Company text.
@@ -103,6 +103,124 @@ type ImportRow = { rowNumber: number; employeeId: number | null; employeeCode: s
 type ReviewRow = { rowNumber: number; employeeCode: string | null; time: string | null; device: string | null; direction: PunchDirection | null; status: 'READY' | 'UNMATCHED' | 'DUPLICATE' | 'CONFLICT' | 'INVALID' | 'BLOCKED'; message: string }
 const punchKey = (r: { employeeId: number | null; employeeCode: string; punchedAt: Date }) => `${r.employeeId === null ? `code:${r.employeeCode}` : `employee:${r.employeeId}`}|${r.punchedAt.getTime()}`
 const groupAccess = (viewer: CurrentUser, level: 'READ' | 'WRITE') => { const have = levelOver(viewer, 'ATTENDANCE_SETUP', ALL_OF_GROUP); return have === 'WRITE' || (have === 'READ' && level === 'READ') }
+
+// Translate Kent's confirmed JSON fields to the same rows accepted by the signed swipe endpoint.
+export function ingestKentWebhook(body: unknown, profile: KentWebhookProfile) {
+  const payload = kentWebhookInput.safeParse(body)
+  if (!payload.success) throw new ORPCError('BAD_REQUEST', { message: 'Expected Kent recognition records with accountId, empId, deviceName and time' })
+  const swipes = payload.data.map((event, index) => {
+    const row = index + 1
+    if (String(event.accountId) !== profile.accountId) {
+      throw new ORPCError('FORBIDDEN', { message: `Unexpected Kent account on row ${row}` })
+    }
+    const rawDirection = Object.hasOwn(event, profile.directionField) ? event[profile.directionField] : undefined
+    const direction = typeof rawDirection === 'string' ? rawDirection.trim() : rawDirection
+    const unselected = direction === null || direction === '' ||
+      (direction === undefined ? profile.missingDirectionIsUnselected : direction === profile.noSelectionValue)
+    if (!unselected && direction !== profile.inValue && direction !== profile.outValue) {
+      throw new ORPCError('BAD_REQUEST', { message: `Missing or unrecognised Kent direction on row ${row}` })
+    }
+    const flag = unselected ? '' : direction === profile.inValue ? '1' : '0'
+    let timestamp = String(event.time)
+    if (profile.timestampFormat !== 'iso') {
+      const epoch = /^\d+$/.test(timestamp) ? Number(timestamp) : NaN
+      const time = new Date(profile.timestampFormat === 'unix-seconds' ? epoch * 1000 : epoch)
+      if (!Number.isSafeInteger(epoch) || !Number.isFinite(time.getTime())) {
+        throw new ORPCError('BAD_REQUEST', { message: `Invalid Kent timestamp on row ${row}` })
+      }
+      timestamp = time.toISOString()
+    }
+    if (!kentSwipeTimestamp.safeParse(timestamp).success) {
+      throw new ORPCError('BAD_REQUEST', { message: `Invalid Kent timestamp on row ${row}` })
+    }
+    return [timestamp, event.empId, event.deviceName, flag].join(',')
+  })
+  return ingestKentSwipes(swipes.join('\n'))
+}
+
+// Both machine routes use greytHR-format swipes internally and accept only explicit attendance evidence.
+export async function ingestKentSwipes(swipes: string) {
+  const rows = swipes.split(/\r?\n/).flatMap((line, index) => line.trim() ? [{ line, rowNumber: index + 1 }] : [])
+  if (!rows.length || rows.length > MAX_KENT_SWIPE_ROWS) {
+    throw new ORPCError('BAD_REQUEST', { message: `Send 1 to ${MAX_KENT_SWIPE_ROWS} swipe rows` })
+  }
+
+  const now = Date.now()
+  const selected = rows.flatMap(({ line, rowNumber }) => {
+    const fields = line.split(',').map(field => field.trim())
+    if (fields.length === 3 || (fields.length === 4 && fields[3] === '')) return []
+    const parsed = kentSwipeRow.safeParse(fields)
+    if (!parsed.success) throw new ORPCError('BAD_REQUEST', { message: `Invalid swipe on line ${rowNumber}` })
+    const [timestamp, code, device, flag] = parsed.data
+    const punchedAt = new Date(timestamp)
+    if (!Number.isFinite(punchedAt.getTime()) || punchedAt.getUTCFullYear() < 2000 || punchedAt.getTime() > now + 10 * 60_000) {
+      throw new ORPCError('BAD_REQUEST', { message: `Invalid swipe timestamp on line ${rowNumber}` })
+    }
+    const direction: PunchDirection = flag === '1' ? 'IN' : 'OUT'
+    return [{ rowNumber, employeeCode: code.toUpperCase(), punchedAt, device, direction }]
+  })
+  const ignored = rows.length - selected.length
+  if (!selected.length) return { added: 0, duplicates: 0, ignored }
+
+  const times = selected.map(r => r.punchedAt.getTime())
+  if (Math.max(...times) - Math.min(...times) > 62 * DAY_MS) {
+    throw new ORPCError('BAD_REQUEST', { message: 'Selected swipes must span at most 62 days per batch' })
+  }
+
+  return prisma.$transaction(async tx => {
+    await punchesRepository.holdImport(tx)
+    const ids = await employeesService.mapCodesToIds(selected.map(r => r.employeeCode), tx)
+    const candidates = selected.map(r => {
+      const employeeId = ids.get(r.employeeCode)
+      if (employeeId === undefined) throw new ORPCError('UNPROCESSABLE_CONTENT', { status: 422, message: `Unmatched employee code on line ${r.rowNumber}` })
+      return { ...r, employeeId }
+    })
+    const existing = await punchesRepository.findExisting(candidates, tx)
+    const byEmployee = new Map<string, typeof existing>()
+    const byCode = new Map<string, typeof existing>()
+    for (const r of existing) {
+      const employeeKey = punchKey(r)
+      const codeKey = punchKey({ ...r, employeeId: null })
+      const employeeMatches = byEmployee.get(employeeKey) ?? []
+      const codeMatches = byCode.get(codeKey) ?? []
+      employeeMatches.push(r)
+      codeMatches.push(r)
+      byEmployee.set(employeeKey, employeeMatches)
+      byCode.set(codeKey, codeMatches)
+    }
+
+    const fresh = new Map<string, (typeof candidates)[number]>()
+    for (const r of candidates) {
+      const key = punchKey(r)
+      const earlier = fresh.get(key)
+      const matches = [
+        ...(byEmployee.get(key) ?? []),
+        ...(byCode.get(punchKey({ ...r, employeeId: null })) ?? []),
+        ...(earlier ? [earlier] : []),
+      ]
+      if (matches.some(saved => saved.employeeId !== r.employeeId || saved.direction !== r.direction || saved.device !== r.device)) {
+        throw new ORPCError('CONFLICT', { message: `Conflicting evidence on line ${r.rowNumber}` })
+      }
+      if (!matches.length) fresh.set(key, r)
+    }
+
+    const addedRows = [...fresh.values()]
+    if (addedRows.length) {
+      const added = await punchesRepository.addPunches(
+        addedRows.map(({ rowNumber: _row, ...r }) => ({ ...r, source: 'DEVICE' as const })), SYSTEM_ACTOR, tx,
+      )
+      if (added !== addedRows.length) throw new ORPCError('CONFLICT', { message: 'Swipe evidence changed during ingestion' })
+      const employeeIds = [...new Set(addedRows.map(r => r.employeeId))]
+      const people = await employeesService.listAttendancePeople({
+        scope: SYSTEM_SCOPE, ids: employeeIds, from: new Date(Date.UTC(1950, 0, 1)), to: new Date(Date.UTC(2200, 0, 1)),
+      }, tx)
+      const zones = new Map(people.map(p => [p.id, p.timezone]))
+      const workDays = addedRows.map(r => localDay(r.punchedAt, zones.get(r.employeeId) ?? DEFAULT_ZONE).getTime())
+      await daysService.recompute(employeeIds, addDays(new Date(Math.min(...workDays)), -1), addDays(new Date(Math.max(...workDays)), 1), { db: tx })
+    }
+    return { added: addedRows.length, duplicates: candidates.length - addedRows.length, ignored }
+  }, { timeout: 120_000 })
+}
 
 async function prepareImport({ file }: ImportInput, viewer: CurrentUser, db?: DbClient) {
   if (!file.size || file.size > 10 * 1024 * 1024) throw new ORPCError('BAD_REQUEST', { message: 'Choose a non-empty file up to 10 MB' })

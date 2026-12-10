@@ -1,11 +1,33 @@
 import { z } from 'zod'
 import { clockSchema, employeeCodeSchema } from '../attendance.schema.js'
 
-// Punches from the biometric machines (2026-11-16): HR uploads the machines' export (Excel or CSV) until the Kent feed is
-// connected.
+// HR can review and upload the machines' Excel or CSV export separately from the signed Kent feed.
 
 export const MAX_PUNCH_FILE_BYTES = 10 * 1024 * 1024
 export const MAX_PUNCH_ROWS = 50_000
+export const MAX_KENT_SWIPE_ROWS = 500
+
+export const kentSwipeForm = z.strictObject({
+  id: z.string().min(1).max(128),
+  swipes: z.string().min(1),
+  sign: z.base64().min(1).max(2048),
+})
+
+export const kentSwipeTimestamp = z.iso.datetime({ offset: true })
+export const kentSwipeRow = z.tuple([
+  kentSwipeTimestamp,
+  z.string().min(1).max(50),
+  z.string().min(1).max(255),
+  z.enum(['0', '1']),
+])
+
+const swipeText = (max: number) => z.string().trim().min(1).max(max).regex(/^[^,\r\n\x00]+$/)
+export const kentWebhookInput = z.array(z.looseObject({
+  accountId: z.union([z.string().trim().min(1).max(64), z.number().int()]),
+  empId: swipeText(50),
+  deviceName: swipeText(255),
+  time: z.union([z.string().trim().min(1).max(64), z.number().int()]),
+})).min(1).max(MAX_KENT_SWIPE_ROWS)
 
 export const uploadPunchesInput = z.object({
   file: z.file().min(1, 'The file is empty').max(MAX_PUNCH_FILE_BYTES, 'The file must be 10 MB or smaller'),

@@ -319,6 +319,37 @@ npm run dev
 
 In development the frontend calls `/api/...` and Vite forwards it to the backend, so there are no CORS issues.
 
+### Kent attendance feed
+
+The Rashmi-managed connector runs inside the HRMS backend. Kent Cloud sends a JSON array by HTTPS POST to
+`/v2/attendance/kent/webhook` with the dedicated secret in the `Authorization: Bearer <secret>` header. Forward this
+path to the backend if HTTPS terminates at a reverse proxy. The connector converts selected taps to the same
+swipe rows as the signed API below. The greytHR-managed Lambda can keep serving greytHR during the parallel run.
+
+1. Ask Kent to confirm it can send the bearer header and provide three samples from one device: In, Out, and no
+   selection. Ask which `accountId` to expect, whether `time` is ISO with an offset or Unix seconds/milliseconds,
+   and how failed webhook deliveries can be retried or replayed.
+2. Set `KENT_WEBHOOK_SECRET` and `KENT_WEBHOOK_PROFILE` on HRMS. Generate an independent token with
+   `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"` and transfer it to Kent
+   through an approved secret-sharing channel. Send Kent the full deployed HTTPS URL separately from the token.
+3. Set the profile from the confirmed samples. For example only,
+   `{"accountId":"42","timestampFormat":"iso","directionField":"punchSelection","inValue":"Entry","outValue":"Exit"}`.
+   Keep numeric direction values numeric. Use `noSelectionValue` for a confirmed nonblank sentinel and
+   `missingDirectionIsUnselected: true` only if Kent confirms that omission means no selection. Blank and null
+   direction values are ignored. An unfamiliar value is refused for review. Use `iso`, `unix-seconds` or `unix-ms`
+   for the confirmed time format.
+4. Verify the three real events in a pilot before rolling out. HTTP 200 returns the added, duplicate and ignored
+   counts. Retry a network error or 5xx with the same batch. A 4xx requires review and replay after correction.
+
+Senders that already produce the greytHR format can use the separate `POST /v2/attendance/asca/swipes` endpoint.
+It accepts the URL-encoded `id`, `swipes` and `sign` fields and SHA1withRSA signing. The sender keeps the HRMS
+private key. Set `KENT_SWIPE_API_ID` and `KENT_SWIPE_PUBLIC_KEY_BASE64` on HRMS and export its public key as
+DER SPKI encoded in base64, for example with
+`openssl pkey -in hrms-kent-private.pem -pubout -outform DER | openssl base64 -A`.
+
+Send `1` only when the employee selects In and `0` only when they select Out. Leave direction blank for unselected
+taps. HR can also upload reviewed Excel/CSV exports.
+
 ## Scripts (run from the root)
 
 | Command | What it does |

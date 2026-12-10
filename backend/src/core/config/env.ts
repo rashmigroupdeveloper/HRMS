@@ -1,10 +1,27 @@
 import { existsSync } from 'node:fs'
+import { createPublicKey } from 'node:crypto'
 import { z } from 'zod'
 
 // Load backend/.env in development (Node built-in). In production the real environment is used. Not in the tests: vitest.config.ts
 // has loaded it already and taken SMTP_HOST out so tests never send real e-mail - loading it again here put it back
 // (found 2026-11-23: test runs were talking to the real mail server).
 if (existsSync('.env') && process.env.NODE_ENV !== 'test') process.loadEnvFile('.env')
+
+const kentDirectionValue = z.union([z.string().trim().min(1).max(64), z.number().int()])
+const kentWebhookProfile = z.strictObject({
+  accountId: z.string().trim().min(1).max(64),
+  timestampFormat: z.enum(['iso', 'unix-seconds', 'unix-ms']),
+  directionField: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/),
+  inValue: kentDirectionValue,
+  outValue: kentDirectionValue,
+  noSelectionValue: kentDirectionValue.optional(),
+  missingDirectionIsUnselected: z.boolean().default(false),
+}).refine((profile) =>
+  profile.inValue !== profile.outValue &&
+  profile.noSelectionValue !== profile.inValue &&
+  profile.noSelectionValue !== profile.outValue &&
+  !['accountId', 'empId', 'deviceName', 'time'].includes(profile.directionField),
+{ message: 'Use a separate direction field and distinct selection values' })
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -18,6 +35,26 @@ const envSchema = z.object({
   // Its database name must end in _test: the tests add their own data to it on every run.
   TEST_DATABASE_URL: z.string().min(1).optional(),
   CORS_ORIGIN: z.string().default('http://localhost:5180'),
+  KENT_SWIPE_API_ID: z.string().trim().min(1).max(128).optional(),
+  KENT_SWIPE_PUBLIC_KEY_BASE64: z.base64().transform((value, ctx) => {
+    try {
+      const key = createPublicKey({ key: Buffer.from(value, 'base64'), type: 'spki', format: 'der' })
+      if (key.asymmetricKeyType === 'rsa' && (key.asymmetricKeyDetails?.modulusLength ?? 0) >= 2048) return key
+    } catch {
+      // Report bad configuration without printing the supplied value.
+    }
+    ctx.addIssue({ code: 'custom', message: 'Use a base64 DER SPKI RSA public key (2048 bits or larger)' })
+    return z.NEVER
+  }).optional(),
+  KENT_WEBHOOK_SECRET: z.string().regex(/^[A-Za-z0-9_-]{43,128}$/).optional(),
+  KENT_WEBHOOK_PROFILE: z.string().transform((value, ctx): unknown => {
+    try {
+      return JSON.parse(value)
+    } catch {
+      ctx.addIssue({ code: 'custom', message: 'Use a JSON object for the Kent webhook profile' })
+      return z.NEVER
+    }
+  }).pipe(kentWebhookProfile).optional(),
   // 32 random bytes, base64. Encrypts Aadhaar / PAN / passport / bank account numbers.
   // Losing it makes that data unreadable - back it up somewhere safe, never commit it.
   DATA_ENCRYPTION_KEY: z
@@ -46,6 +83,14 @@ const envSchema = z.object({
   PRETEND_NOW: z.string().min(1).optional(),
   PRETEND_SET_AT: z.string().min(1).optional(),
 }).refine((e) => e.NODE_ENV !== 'production' || !e.PRETEND_NOW, { message: 'PRETEND_NOW is for development only', path: ['PRETEND_NOW'] })
+  .refine((e) => Boolean(e.KENT_SWIPE_API_ID) === Boolean(e.KENT_SWIPE_PUBLIC_KEY_BASE64), {
+    message: 'Configure both the Kent swipe API ID and public key, or leave both unset',
+    path: ['KENT_SWIPE_API_ID'],
+  })
+  .refine((e) => Boolean(e.KENT_WEBHOOK_SECRET) === Boolean(e.KENT_WEBHOOK_PROFILE), {
+    message: 'Configure both the Kent webhook secret and field profile, or leave both unset',
+    path: ['KENT_WEBHOOK_PROFILE'],
+  })
 
 const parsed = envSchema.safeParse(process.env)
 
@@ -55,3 +100,4 @@ if (!parsed.success) {
 }
 
 export const env = parsed.data
+export type KentWebhookProfile = z.infer<typeof kentWebhookProfile>

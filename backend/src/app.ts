@@ -3,6 +3,7 @@ import { errorHandler, notFoundHandler } from '#core/http/error-handler'
 import { requestLogger } from '#core/http/request-logger'
 import { createRpcMiddleware } from '#core/rpc/handler'
 import { accountsService } from '#modules/accounts'
+import { kentPunchRouter } from '#modules/attendance'
 import { candidatePortalService } from '#modules/candidates'
 import cors from 'cors'
 import express from 'express'
@@ -19,6 +20,7 @@ export function createApp() {
   app.use(helmet())
   app.use(cors({ origin: env.CORS_ORIGIN.split(',').map((o) => o.trim()), credentials: true }))
   app.use(requestLogger)
+  app.use(kentPunchRouter)
 
   // oRPC reads request bodies itself, so no express.json() before it.
   app.use(
