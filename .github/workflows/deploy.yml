@@ -1,8 +1,9 @@
 # Deploy the HRMS to the cPanel server (the user, 2026-12-10).
 #
-# A push to the `release` branch runs the checks of CLAUDE.md section 6 on a throwaway PostgreSQL and, only when all
-# pass, connects to the server over SSH and deploys that exact commit into the app folder the old HRMS used
-# (CPANEL_APP_DIR) - replacing it. Work happens on hrms-new; merge hrms-new into release to deploy.
+# A push to the `release` branch runs the checks of CLAUDE.md section 6 except the tests (typecheck, lint, build, the
+# API tracker and data-access checks) and, only when all pass, connects to the server over SSH and deploys that exact
+# commit into the app folder the old HRMS used (CPANEL_APP_DIR) - replacing it. Work happens on hrms-new; `release`
+# is moved up to it by fast-forward only (CLAUDE.md section 2).
 #
 # The `production` branch belongs to the old HRMS: main's own deploy.yml fires on a push to it and would put the old
 # system back. Never push to production once this branch is live (protect it or disable that workflow).
@@ -40,26 +41,13 @@ concurrency:
 jobs:
   checks:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: hrms_ci
-          POSTGRES_PASSWORD: ci-only
-          POSTGRES_DB: hrms_ci_test
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U hrms_ci"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-    # Synthetic values for the checks only. The install (prisma generate) and the check scripts read them; the tests
-    # migrate and use TEST_DATABASE_URL (its name must end in _test).
+    timeout-minutes: 20
+    # Synthetic values for the checks only - the install (prisma generate) and the check scripts read them; no
+    # database is reached. The tests (`npm run test`, ~4.5 min) are NOT run here (the user, 2026-12-10): run them
+    # locally before moving `release`.
     env:
       NODE_ENV: test
-      DATABASE_URL: postgresql://hrms_ci:ci-only@127.0.0.1:5432/hrms_ci_test
-      TEST_DATABASE_URL: postgresql://hrms_ci:ci-only@127.0.0.1:5432/hrms_ci_test
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci_unused
       DATA_ENCRYPTION_KEY: Y2ktb25seS1zeW50aGV0aWMta2V5LW5ldmVyLXJlYWw=
     steps:
       - uses: actions/checkout@v7.0.1
@@ -80,8 +68,6 @@ jobs:
         run: npm run check:api-tracker
       - name: Data access check
         run: npm run check:data-access
-      - name: Tests
-        run: npm run test
 
   deploy:
     needs: checks

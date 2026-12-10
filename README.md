@@ -389,8 +389,9 @@ branch up to it deploys it** to the cPanel server, replacing the old HRMS in the
 git push origin hrms-new:release      # refused unless it is a fast-forward
 ```
 
-1. **Checks** on GitHub, on a throwaway PostgreSQL 16: typecheck, frontend lint, build, `check:api-tracker`,
-   `check:data-access`, tests. Any failure stops here - nothing reaches the server.
+1. **Checks** on GitHub: typecheck, frontend lint, build, `check:api-tracker`, `check:data-access`. Any failure stops
+   here - nothing reaches the server. **The tests are not run there** (the user, 2026-12-10 - they take ~4.5 minutes):
+   run `npm run test` locally before moving `release`.
 2. **Deploy** over SSH into `CPANEL_APP_DIR`: refuses while the payroll freeze file exists (`/var/hrms/DEPLOY_FREEZE`,
    or `HRMS_FREEZE_FILE`), without Node 22.12+, pm2 or rsync, or without a new-HRMS `backend/.env`
    (`NODE_ENV=production` and `DATA_ENCRYPTION_KEY`); then checks out the tested commit (files in the code folders that are not in it - e.g. the old system's code - are
