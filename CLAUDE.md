@@ -204,6 +204,12 @@ frontend/src/
   `probationMonths` when `probationEndDate` exists). Fields owned by a later module (payroll, attendance) wait for it.
 - **Anything deferred goes into `BACKLOG.md` in the same change** ("later", "when login exists", "ask HR"),
   with why it waits and what it needs. Delete the item when it is done.
+- **The `release` branch moves by fast-forward only** (the user, 2026-12-10). A push to it deploys
+  (`.github/workflows/deploy.yml`). Bring it up to `hrms-new` with `git push origin hrms-new:release` (git refuses
+  anything that is not a fast-forward) or `git checkout release && git merge --ff-only hrms-new && git push` - never a
+  merge commit (`--no-ff`, GitHub's "Create a merge commit" / "Squash" / "Rebase" buttons), never a force push, never a
+  commit made on `release` itself. If the fast-forward is refused, `release` has a commit `hrms-new` lacks: bring it
+  into `hrms-new` first, then fast-forward.
 - Keep it simple and conventional. Do not add a new library without asking.
 - Always use the latest stable version of a package.
 

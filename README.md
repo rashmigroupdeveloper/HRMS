@@ -381,14 +381,20 @@ taps. HR can also upload reviewed Excel/CSV exports.
 
 ## Deploying (2026-12-10)
 
-`.github/workflows/deploy.yml` is the only CI / deploy file. Work happens on `hrms-new`; **merging it into the
-`release` branch and pushing deploys it** to the cPanel server, replacing the old HRMS in the same app folder:
+`.github/workflows/deploy.yml` is the only CI / deploy file. Work happens on `hrms-new`; **moving the `release`
+branch up to it deploys it** to the cPanel server, replacing the old HRMS in the same app folder. `release` moves by
+**fast-forward only** - never a merge commit, never a force push (CLAUDE.md section 2):
+
+```bash
+git push origin hrms-new:release      # refused unless it is a fast-forward
+```
 
 1. **Checks** on GitHub, on a throwaway PostgreSQL 16: typecheck, frontend lint, build, `check:api-tracker`,
    `check:data-access`, tests. Any failure stops here - nothing reaches the server.
 2. **Deploy** over SSH into `CPANEL_APP_DIR`: refuses while the payroll freeze file exists (`/var/hrms/DEPLOY_FREEZE`,
    or `HRMS_FREEZE_FILE`), without Node 22.12+, pm2 or rsync, or without a new-HRMS `backend/.env`
-   (`NODE_ENV=production` and `DATA_ENCRYPTION_KEY`); then checks out the tested commit, `npm ci`, `npm run build`,
+   (`NODE_ENV=production` and `DATA_ENCRYPTION_KEY`); then checks out the tested commit (files in the code folders that are not in it - e.g. the old system's code - are
+   archived to `~/hrms-deploy-leftovers/` and removed; ignored files such as `.env` stay), `npm ci`, `npm run build`,
    `prisma db push --accept-data-loss` (below), copies `frontend/dist` to `~/public_html` (`HRMS_PUBLIC_HTML`), restarts PM2's
    `hrms-api` (`dist/server.js`, one process) and `hrms-worker` (`dist/worker.js`) from `backend/`, and checks
    `POST /api/rpc/health/check` on the `.env`'s `PORT`.
