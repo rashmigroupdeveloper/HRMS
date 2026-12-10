@@ -69,7 +69,7 @@ describe('reliable absent marking, backfill, joiner/settlement sync, and muster 
 
     const shift = await shiftsService.createShift({ code: `R${tag}`, name: `Reliable ${tag}`, start: 540, end: 1080, breakMinutes: 30, halfSplit: 780 }, admin)
     const policy = await policiesService.createPolicy(
-      { name: `Reliable ${tag}`, graceMinutes: 10, fullDayMinutes: null, halfDayMinutes: 240, latesPerHalfDayCut: null, veryLateMinutes: null, veryEarlyMinutes: null },
+      { name: `Reliable ${tag}`, graceInMinutes: 10, graceOutMinutes: 0, fullDayMinutes: null, halfDayMinutes: 240, latesPerHalfDayCut: null },
       admin,
     )
     policyId = policy.id

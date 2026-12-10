@@ -75,7 +75,7 @@ describe('half-day sessions', () => {
     // and its own policy: grace 10, a full day = the whole shift (from the first in to the last out - the user,
     // 2026-11-22), half day 4h, no late rules
     const policy = await policiesService.createPolicy(
-      { name: `Half days ${tag}`, graceMinutes: 10, fullDayMinutes: null, halfDayMinutes: 240, latesPerHalfDayCut: null, veryLateMinutes: null, veryEarlyMinutes: null },
+      { name: `Half days ${tag}`, graceInMinutes: 10, graceOutMinutes: 0, fullDayMinutes: null, halfDayMinutes: 240, latesPerHalfDayCut: null },
       hr,
     )
     // its own schedule pattern (2026-11-23): Monday-Friday the shift, Saturday its first half only, Sunday off
@@ -201,7 +201,7 @@ describe('half-day sessions', () => {
 
   it('refuses a first half outside the shift and a half day without a shift', async () => {
     await expect(
-      policiesService.createPolicy({ name: `Bad ${tag}`, graceMinutes: 0, fullDayMinutes: 200, halfDayMinutes: 240, latesPerHalfDayCut: null, veryLateMinutes: null, veryEarlyMinutes: null }, userWith({ id: 0, employeeCode: 'HRATT' }, [{ access: { ATTENDANCE: 'WRITE', ATTENDANCE_SETUP: 'WRITE' }, rows: [row(null, null, null)] }])),
+      policiesService.createPolicy({ name: `Bad ${tag}`, graceInMinutes: 0, graceOutMinutes: 0, fullDayMinutes: 200, halfDayMinutes: 240, latesPerHalfDayCut: null }, userWith({ id: 0, employeeCode: 'HRATT' }, [{ access: { ATTENDANCE: 'WRITE', ATTENDANCE_SETUP: 'WRITE' }, rows: [row(null, null, null)] }])),
     ).rejects.toThrow('half day cannot need more')
     const hr = userWith({ id: 0, employeeCode: 'HRATT' }, [{ access: { ATTENDANCE: 'WRITE', ATTENDANCE_SETUP: 'WRITE' }, rows: [row(null, null, null)] }])
     await expect(shiftsService.updateShift({ id: shiftId, halfSplit: 1200, effectiveFrom: new Date(Date.UTC(2026, 0, 1)) }, hr)).rejects.toThrow('first half must end')

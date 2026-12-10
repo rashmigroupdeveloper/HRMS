@@ -60,7 +60,7 @@ describe('attendance not tracked', () => {
     timezone = person!.timezone
     // 09:00-18:00, Monday to Saturday (Saturday its first half only), Sunday off; every late day loses its first half
     const shift = await shiftsService.createShift({ code: `N${tag}`, name: `Not tracked ${tag}`, start: 540, end: 1080, breakMinutes: 30, halfSplit: 780 }, hr)
-    const policy = await policiesService.createPolicy({ name: `Not tracked ${tag}`, graceMinutes: 10, fullDayMinutes: 480, halfDayMinutes: 240, latesPerHalfDayCut: 1, veryLateMinutes: null, veryEarlyMinutes: null }, hr)
+    const policy = await policiesService.createPolicy({ name: `Not tracked ${tag}`, graceInMinutes: 10, graceOutMinutes: 0, fullDayMinutes: 480, halfDayMinutes: 240, latesPerHalfDayCut: 1 }, hr)
     const pattern = await shiftsService.createPattern({ name: `Not tracked ${tag}`, days: [shift.id, shift.id, shift.id, shift.id, shift.id, shift.id, 0], halfDays: [6] }, hr)
     await shiftsService.assignShift({ employeeCodes: [employee.employeeCode, other.employeeCode], patternId: pattern.id, startWeek: 1, policyId: policy.id, effectiveFrom: new Date(mon.getTime() - 7 * DAY) }, hr)
     // the week as the punches give it: late on Wednesday, one punch only on Thursday, nothing else

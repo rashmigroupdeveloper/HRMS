@@ -1063,6 +1063,26 @@ rechecks the month lock there. At night-to-morning hand-over, labelled Out taps 
 with the starting shift, including repeated near taps; timestamp-only history keeps its earlier gap rule. The attendance and home Today/week
 widgets label incomplete evidence for review and never treats a missing calculated Out as proof of current presence.
 
+### Attendance policy: the in / out rule — the user, 2026-12-10
+
+Replaces "the hours stayed alone decide the day" (2026-11-22). A policy has a **grace in** (`graceInMinutes`) and a
+**grace out** (`graceOutMinutes`), both compulsory on every version (0 = none), measured from the scheduled shift's own start and end. A session (half) is present
+only when one came in and left inside its grace and stayed the hours: in later than the grace in = the first half
+absent; out earlier than the grace out = the second half absent; both = the day absent; with one half lost so, the
+other still needs the half-day hours. In and out inside their grace but the full-day hours not stayed: left at the end
+or later = the first half absent (09:05 in needs 18:05 out); left before the end, inside the grace out = both halves
+absent ("for now" - BACKLOG item 19). "Late" and "early" count from the start / end themselves, so 09:05 reads 5m late
+though it costs nothing; "every Nth late" counts the lates inside the grace. Times are judged by the minute shown. The
+rule lives in one place (`computeDay`, `attendance/days/days.service.ts`). **It judges every day, before 2026-12-10
+too** (the user chose it): the versions saved before it were given grace out 0, so any open day worked out again
+follows it; locked months never change. A later change of the graces is still dated (from the date HR gives). The
+"very late in / very early out" settings were removed (the grace in / out do their job). "Every Nth late" with N = 1
+now means every arrival after the start loses the first half - the grace in does what that setting did before, so
+Standard's version from 26 Nov 2026 has it off in the development database (the user to confirm; its version of
+2026-11-25 still says 1, inside the locked November). Chosen while building, to confirm (BACKLOG item
+19): a one-session day needs the half-day hours; with one half on approved leave / a request the other half is judged
+as on a day where that half is lost (no grace at the split - leave never leaves someone worse off than no leave).
+
 ### Canteen usage and payroll deductions — approved 2026-12-03
 
 `canteen/` uses the original 18-column Canteen Report XLSX. Active-role CANTEEN scope is checked at the saved legal

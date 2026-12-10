@@ -3,12 +3,11 @@ import { createdBy, prisma, updatedBy, type ActorId, type DbClient, type Prisma 
 // Database access for attendance policies and their dated versions (2026-11-23).
 
 export const ruleSelect = {
-  graceMinutes: true,
+  graceInMinutes: true,
+  graceOutMinutes: true,
   fullDayMinutes: true,
   halfDayMinutes: true,
   latesPerHalfDayCut: true,
-  veryLateMinutes: true,
-  veryEarlyMinutes: true,
 } satisfies Prisma.AttendancePolicyVersionSelect
 export type Rules = Prisma.AttendancePolicyVersionGetPayload<{ select: typeof ruleSelect }>
 

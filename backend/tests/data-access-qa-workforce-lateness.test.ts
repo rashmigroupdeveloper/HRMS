@@ -41,7 +41,7 @@ describe('QA workforce and half-day regression cases', () => {
     const admin = userWith({ id: 0, employeeCode: 'QA' }, [{ access: { ATTENDANCE: 'WRITE', ATTENDANCE_SETUP: 'WRITE' }, rows: [row(null, null, null)] }])
     const tag = `${person.id}`
     const shift = await shifts.createShift({ code: `Q${tag}`, name: `QA halves ${tag}`, start: 540, end: 1080, breakMinutes: 30, halfSplit: 810 }, admin)
-    const policy = await policies.createPolicy({ name: `QA halves ${tag}`, graceMinutes: 10, fullDayMinutes: 480, halfDayMinutes: 240, latesPerHalfDayCut: 2, veryLateMinutes: 120, veryEarlyMinutes: 120 }, admin)
+    const policy = await policies.createPolicy({ name: `QA halves ${tag}`, graceInMinutes: 10, graceOutMinutes: 0, fullDayMinutes: 480, halfDayMinutes: 240, latesPerHalfDayCut: 2 }, admin)
     const pattern = await shifts.createPattern({ name: `QA halves ${tag}`, days: Array(7).fill(shift.id), halfDays: [] }, admin)
     const first = new Date(today().getTime() - 14 * 86400000)
     await shifts.assignShift({ employeeCodes: [person.employeeCode], patternId: pattern.id, startWeek: 1, policyId: policy.id, effectiveFrom: new Date(first.getTime() - 86400000) }, admin)
@@ -59,8 +59,12 @@ describe('QA workforce and half-day regression cases', () => {
     const records = await prisma.attendanceDay.findMany({ where: { employeeId: person.id, date: { gte: first, lte: new Date(first.getTime() + 3 * 86400000) } }, orderBy: { date: 'asc' } })
     expect(records[0]).toMatchObject({ firstHalf: 'LEAVE', secondHalf: 'PRESENT', lateMinutes: 0 })
     expect(records[0]!.note).toBeNull()
-    expect(records[1]).toMatchObject({ firstHalf: 'LEAVE', secondHalf: 'PRESENT', lateMinutes: 20 })
+    // the in / out rule (the user, 2026-12-10): late counts from the uncovered half's own start, the grace not taken off.
+    // In at 14:00 for an afternoon from 13:30 is still present - as it is without the leave (the 4 half-day hours
+    // stayed): approved leave never leaves someone worse off
+    expect(records[1]).toMatchObject({ firstHalf: 'LEAVE', secondHalf: 'PRESENT', lateMinutes: 30, note: null })
     expect(records[2]).toMatchObject({ firstHalf: 'PRESENT', secondHalf: 'LEAVE', earlyMinutes: 0 })
-    expect(records[3]!.lateMinutes).toBe(20)
+    // ordinary lateness, no leave: 09:30 is 30 minutes late, after the grace - the first half absent
+    expect(records[3]).toMatchObject({ firstHalf: 'ABSENT', secondHalf: 'PRESENT', lateMinutes: 30 })
   })
 })

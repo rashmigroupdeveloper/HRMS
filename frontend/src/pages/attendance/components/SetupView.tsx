@@ -384,7 +384,7 @@ function ShiftDialog({ shift, onClose }: { shift: Shift | null; onClose: () => v
           {field('split', 'First half ends (empty = the middle)', { type: 'time' })}
         </div>
         <p className="text-xs text-muted-foreground">
-          A half day (a pattern day marked ½, e.g. Saturday) works only the first half and ends at its time. The grace and the full / half day hours are in the attendance policy.
+          A half day (a pattern day marked ½, e.g. Saturday) works only the first half and ends at its time. The grace in and out and the full / half day hours are in the attendance policy.
         </p>
         {timingChanged && <AppliesFrom id="sh-from" what="times" value={v.from} onChange={(from) => setV((x) => ({ ...x, from }))} />}
         <FormError error={create.error ?? update.error} />

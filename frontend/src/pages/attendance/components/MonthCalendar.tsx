@@ -393,7 +393,7 @@ function DayDetails({ day, employeeCode, actions }: { day: MonthDay; employeeCod
               {/* a half day: only the first half is worked, no break (e.g. Saturday) */}
               {day.halfDay ? ` · half day - first half only${shift ? `, to ${shift.halfSplit ?? 'the middle'}` : ''}` : shift && ` · break ${shift.breakMinutes}m`}
               {/* the rules the day is judged by (the attendance policy - 2026-11-22) */}
-              {day.policy && ` · ${day.policy.name} policy, grace ${day.policy.graceMinutes}m`}
+              {day.policy && ` · ${day.policy.name} policy, grace in ${day.policy.graceInMinutes}m / out ${day.policy.graceOutMinutes}m`}
             </p>
           </>
         )}

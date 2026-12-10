@@ -7,15 +7,15 @@ import { z } from 'zod'
 const minutes = (max: number) => z.number().int().min(0).max(max)
 
 const rules = {
-  graceMinutes: minutes(120),
+  // the grace in (the user, 2026-12-10): later than this after the session's start = that session absent
+  graceInMinutes: minutes(120),
+  // the grace out: earlier than this before the session's end = that session absent - compulsory, 0 = none
+  graceOutMinutes: minutes(120),
   // the time from the first in to the last out for a full day; null = the whole shift
   fullDayMinutes: minutes(1440).nullable(),
   halfDayMinutes: minutes(1440),
   // every Nth late day of a month loses its first half; null = no late penalty
   latesPerHalfDayCut: z.number().int().min(1).max(31).nullable(),
-  // in later than this after the start = first half absent; out earlier than this before the end = second half absent
-  veryLateMinutes: minutes(1440).nullable(),
-  veryEarlyMinutes: minutes(1440).nullable(),
 }
 const RULE_KEYS = Object.keys(rules) as (keyof typeof rules)[]
 
@@ -31,12 +31,11 @@ export const updatePolicyInput = z
   .object({
     id: idSchema,
     name: nameSchema.optional(),
-    graceMinutes: rules.graceMinutes.optional(),
+    graceInMinutes: rules.graceInMinutes.optional(),
+    graceOutMinutes: rules.graceOutMinutes.optional(),
     fullDayMinutes: rules.fullDayMinutes.optional(),
     halfDayMinutes: rules.halfDayMinutes.optional(),
     latesPerHalfDayCut: rules.latesPerHalfDayCut.optional(),
-    veryLateMinutes: rules.veryLateMinutes.optional(),
-    veryEarlyMinutes: rules.veryEarlyMinutes.optional(),
     effectiveFrom: z.date().optional(),
     isDefault: z.literal(true).optional(),
     isActive: z.boolean().optional(),

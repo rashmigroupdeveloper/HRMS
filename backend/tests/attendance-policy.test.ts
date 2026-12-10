@@ -10,9 +10,10 @@ import { followList, holidaySetup } from './helpers/holidays.js'
 import { createCompany, createEmployee, createPlant } from './helpers/organization.js'
 import { row, userWith } from './helpers/users.js'
 
-// The attendance policy (the user, 2026-11-22): the rules apart from the shift - every Nth late day of a month loses its
-// first half; very late in / very early out make that half absent; the reason is kept in the day's note; only someone with
-// Attendance Edit for all companies changes a policy.
+// The attendance policy (the user, 2026-11-22): the rules apart from the shift. The in / out rule (the user, 2026-12-10):
+// a session is present only when one came in and left inside its grace and stayed the hours; late and early count from
+// the start and the end themselves; every Nth late day of a month loses its first half; the reason is kept in the day's
+// note. Only someone with Attendance Edit for all companies changes a policy.
 
 const tag = Math.random().toString(36).slice(2, 7).toUpperCase()
 const DAY = 24 * 60 * 60 * 1000
@@ -26,95 +27,135 @@ function lastWeek() {
   return [0, 1, 2, 3, 4].map((i) => new Date(monday.getTime() + i * DAY))
 }
 
+type Person = { id: number; employeeCode: string }
+
 describe('the attendance policy', () => {
-  let employee: { id: number; employeeCode: string }
   let timezone: string
   let patternId: number
-  let policyId: number
-  let companyIdOf: number
-  let plantIdOf: number
-  const week = lastWeek()
+  let companyId: number
+  let plantId: number
+  const week = lastWeek() as [Date, Date, Date, Date, Date]
+  const weekBefore = week.map((d) => new Date(d.getTime() - 7 * DAY)) as [Date, Date, Date, Date, Date]
 
-  async function punch(day: Date, ...clocks: string[]) {
-    await prisma.punch.createMany({
+  // a policy of the test: the whole shift for a full day, 4h for a half day, no late penalty - and the rules given
+  const policyOf = (name: string, rules: { graceInMinutes: number; graceOutMinutes: number; latesPerHalfDayCut?: number }) =>
+    policiesService.createPolicy({ name: `${name} ${tag}`, fullDayMinutes: null, halfDayMinutes: 240, latesPerHalfDayCut: null, ...rules }, hr)
+  // someone on the test's shift (09:00-18:00, the first half to 13:00) with this policy
+  async function personOn(policyId: number): Promise<Person> {
+    const person = await createEmployee({ companyId, plantId })
+    await shiftsService.assignShift({ employeeCodes: [person.employeeCode], patternId, startWeek: 1, policyId, effectiveFrom: new Date(weekBefore[0].getTime() - 7 * DAY) }, hr)
+    return person
+  }
+  // punches at "09:05" - or, with seconds, "09:05:50"
+  const tap = (person: Person, day: Date, ...clocks: string[]) =>
+    prisma.punch.createMany({
       data: clocks.map((c) => {
-        const [h, m] = c.split(':').map(Number) as [number, number]
-        return { employeeId: employee.id, employeeCode: employee.employeeCode, punchedAt: zonedInstant(day, h * 60 + m, timezone), source: 'UPLOAD' as const, createdById: 0, updatedById: 0 }
+        const [h, m, s = 0] = c.split(':').map(Number) as [number, number, number?]
+        return { employeeId: person.id, employeeCode: person.employeeCode, punchedAt: new Date(zonedInstant(day, h * 60 + m, timezone).getTime() + s * 1000), source: 'UPLOAD' as const, createdById: 0, updatedById: 0 }
       }),
     })
-  }
-  const dayOf = (date: Date) => prisma.attendanceDay.findUniqueOrThrow({ where: { employeeId_date: { employeeId: employee.id, date } }, select: { status: true, firstHalf: true, secondHalf: true, note: true, lateMinutes: true } })
+  const dayOf = (person: Person, date: Date) =>
+    prisma.attendanceDay.findUniqueOrThrow({ where: { employeeId_date: { employeeId: person.id, date } }, select: { status: true, firstHalf: true, secondHalf: true, note: true, lateMinutes: true, earlyMinutes: true } })
+  // lates count per attendance month (the 26th to the 25th): the late-penalty checks need the days in one month
+  const oneMonth = (...days: Date[]) => new Set(days.map((d) => daysService.cycleOf(d, 26).month)).size === 1
 
   beforeAll(async () => {
-    const companyId = (await createCompany()).id
-    const plantId = (await createPlant(companyId)).id
-    companyIdOf = companyId
-    plantIdOf = plantId
-    employee = await createEmployee({ companyId, plantId })
-    const [person] = await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, ids: [employee.id], from: week[0]!, to: week[4]! })
+    companyId = (await createCompany()).id
+    plantId = (await createPlant(companyId)).id
+    const first = await createEmployee({ companyId, plantId })
+    const [person] = await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, ids: [first.id], from: week[0], to: week[4] })
     timezone = person!.timezone
     const shift = await shiftsService.createShift({ code: `P${tag}`, name: `Policy ${tag}`, start: 540, end: 1080, breakMinutes: 30, halfSplit: 780 }, hr)
-    // grace 10; every 2nd late day loses its first half; in more than 2h late = first half absent; out more than 3h early =
-    // second half absent; a full day 8h from in to out
-    const policy = await policiesService.createPolicy(
-      { name: `Policy ${tag}`, graceMinutes: 10, fullDayMinutes: 480, halfDayMinutes: 240, latesPerHalfDayCut: 2, veryLateMinutes: 120, veryEarlyMinutes: 180 },
-      hr,
-    )
-    const pattern = await shiftsService.createPattern({ name: `Policy ${tag}`, days: [shift.id, shift.id, shift.id, shift.id, shift.id, shift.id, 0], halfDays: [] }, hr)
-    await shiftsService.assignShift({ employeeCodes: [employee.employeeCode], patternId: pattern.id, startWeek: 1, policyId: policy.id, effectiveFrom: new Date(week[0]!.getTime() - 7 * DAY) }, hr)
-    patternId = pattern.id
-    policyId = policy.id
+    patternId = (await shiftsService.createPattern({ name: `Policy ${tag}`, days: [shift.id, shift.id, shift.id, shift.id, shift.id, shift.id, 0], halfDays: [] }, hr)).id
   })
   afterAll(() => prisma.$disconnect())
 
-  it('every 2nd late day of the month loses its first half; very late / very early make that half absent', async () => {
-    const [mon, tue, wed, thu, fri] = week as [Date, Date, Date, Date, Date]
-    await punch(mon, '09:20', '18:00') // 1st late (8h40m stayed)
-    await punch(tue, '09:05', '18:00') // in the grace - not late
-    await punch(wed, '09:25', '18:00') // 2nd late - the penalty
-    await punch(thu, '11:30', '20:00') // 2h30m late - first half absent (it is also the 3rd late)
-    await punch(fri, '09:00', '14:30') // out 3h30m early - second half absent; 5h30m stayed = a half day anyway
-    await daysService.recompute([employee.id], mon, fri)
-    expect(await dayOf(mon)).toMatchObject({ status: 'PRESENT', lateMinutes: 10, note: null })
-    expect(await dayOf(tue)).toMatchObject({ status: 'PRESENT', lateMinutes: 0 })
-    // (lates count per attendance month - the 26th to the 25th)
-    if (daysService.cycleOf(mon, 26).month === daysService.cycleOf(wed, 26).month) expect(await dayOf(wed)).toMatchObject({ firstHalf: 'ABSENT', secondHalf: 'PRESENT', status: 'HALF_DAY', note: '2nd late this month - first half absent' })
-    expect(await dayOf(thu)).toMatchObject({ firstHalf: 'ABSENT', secondHalf: 'PRESENT', note: 'In 2h 30m late - first half absent' })
-    expect(await dayOf(fri)).toMatchObject({ firstHalf: 'PRESENT', secondHalf: 'ABSENT' })
+  // the user's own rule and examples (2026-12-10): grace in 10 minutes, grace out none, on a 09:00-18:00 shift
+  it('the in / out rule: in and out inside their grace, and the hours stayed', async () => {
+    const person = await personOn((await policyOf('In out', { graceInMinutes: 10, graceOutMinutes: 0 })).id)
+    const [mon, tue, wed, thu, fri] = week
+    const [mon0, tue0, wed0, thu0] = weekBefore
+    await tap(person, mon, '09:02', '18:05') // in the grace, the 9 hours stayed
+    await tap(person, tue, '09:09', '18:05') // in the grace, but 4 minutes short: the late coming in was not made up
+    await tap(person, wed, '08:45', '17:55') // the hours stayed, but out before the end
+    await tap(person, thu, '09:30', '18:30') // the hours stayed, but in after the grace
+    await tap(person, fri, '09:30', '17:30') // in after the grace and out before the end
+    await tap(person, mon0, '09:05', '17:55') // in the grace, out before the end: only the second half is lost (the user)
+    await tap(person, tue0, '09:05:50', '18:05:10') // judged by the minute shown: 09:05 to 18:05 is the 9 hours
+    await tap(person, wed0, '09:10:40', '18:10:00') // reads 09:10 - still inside a grace of 10
+    await tap(person, thu0, '09:00', '10:00') // left early, and less than the half-day hours stayed
+    await daysService.recompute([person.id], mon0, fri)
+    expect(await dayOf(person, mon)).toMatchObject({ status: 'PRESENT', lateMinutes: 2, earlyMinutes: 0, note: null })
+    expect(await dayOf(person, tue)).toMatchObject({ firstHalf: 'ABSENT', secondHalf: 'PRESENT', lateMinutes: 9, note: 'Stayed 8h 56m of 9h 00m: in 0h 09m late, not made up - first half absent' })
+    expect(await dayOf(person, wed)).toMatchObject({ firstHalf: 'PRESENT', secondHalf: 'ABSENT', lateMinutes: 0, earlyMinutes: 5, note: 'Out 0h 05m early (grace 0m) - second half absent' })
+    expect(await dayOf(person, thu)).toMatchObject({ firstHalf: 'ABSENT', secondHalf: 'PRESENT', lateMinutes: 30, note: 'In 0h 30m late (grace 10m) - first half absent' })
+    expect(await dayOf(person, fri)).toMatchObject({ status: 'ABSENT', firstHalf: 'ABSENT', secondHalf: 'ABSENT', note: 'In 0h 30m late (grace 10m) and out 0h 30m early (grace 0m) - absent' })
+    expect(await dayOf(person, mon0)).toMatchObject({ status: 'HALF_DAY', firstHalf: 'PRESENT', secondHalf: 'ABSENT', lateMinutes: 5, earlyMinutes: 5 })
+    expect(await dayOf(person, tue0)).toMatchObject({ status: 'PRESENT', lateMinutes: 5, note: null })
+    expect(await dayOf(person, wed0)).toMatchObject({ status: 'PRESENT', lateMinutes: 10, note: null })
+    expect(await dayOf(person, thu0)).toMatchObject({ status: 'ABSENT', firstHalf: 'ABSENT', secondHalf: 'ABSENT' })
+  })
+
+  // the user, 2026-12-10 ("for now"): in and out inside their grace but the hours short - left at the end or later = the
+  // first half absent; left before the end, inside the grace out = both halves absent
+  it('with a grace out: leaving inside it needs the hours all the same', async () => {
+    const person = await personOn((await policyOf('Grace out', { graceInMinutes: 10, graceOutMinutes: 5 })).id)
+    const [mon, tue, wed] = week
+    await tap(person, mon, '09:05', '17:58') // 7 minutes short, 2 of them leaving early
+    await tap(person, tue, '08:50', '17:56') // out 4 minutes early, inside the grace, and the 9 hours stayed
+    await tap(person, wed, '09:05', '18:00') // 5 minutes short, lost coming in
+    await daysService.recompute([person.id], mon, wed)
+    expect(await dayOf(person, mon)).toMatchObject({ status: 'ABSENT', firstHalf: 'ABSENT', secondHalf: 'ABSENT', note: 'Stayed 8h 53m of 9h 00m: out 0h 02m early - absent' })
+    expect(await dayOf(person, tue)).toMatchObject({ status: 'PRESENT', earlyMinutes: 4, note: null })
+    expect(await dayOf(person, wed)).toMatchObject({ firstHalf: 'ABSENT', secondHalf: 'PRESENT' })
+  })
+
+  // the user, 2026-12-10: the late days counted are those in after the start but inside the grace - later than the grace
+  // already loses the half, and is not counted
+  it('every 2nd late day of the month loses its first half - a late inside the grace', async () => {
+    const person = await personOn((await policyOf('Lates', { graceInMinutes: 10, graceOutMinutes: 0, latesPerHalfDayCut: 2 })).id)
+    const [mon, tue, wed, thu, fri] = week
+    await tap(person, mon, '09:05', '18:05') // the 1st late
+    await tap(person, tue, '09:00', '18:00') // not late
+    await tap(person, wed, '09:08', '18:08') // the 2nd late - the penalty
+    await tap(person, thu, '09:30', '18:30') // after the grace: the first half absent by the rule - not counted
+    await tap(person, fri, '09:03', '18:03') // the 3rd late (the 4th if Thursday had counted)
+    await daysService.recompute([person.id], mon, fri)
+    expect(await dayOf(person, mon)).toMatchObject({ status: 'PRESENT', lateMinutes: 5, note: null })
+    expect(await dayOf(person, tue)).toMatchObject({ status: 'PRESENT', lateMinutes: 0 })
+    expect(await dayOf(person, thu)).toMatchObject({ firstHalf: 'ABSENT', secondHalf: 'PRESENT', note: 'In 0h 30m late (grace 10m) - first half absent' })
+    if (oneMonth(mon, fri)) {
+      expect(await dayOf(person, wed)).toMatchObject({ firstHalf: 'ABSENT', secondHalf: 'PRESENT', status: 'HALF_DAY', note: '2nd late this month - first half absent' })
+      expect(await dayOf(person, fri)).toMatchObject({ status: 'PRESENT', lateMinutes: 3, note: null })
+    }
   })
 
   // a first-half holiday (Holi morning off): arriving late for the second half counts as a late day, and when it is the
-  // Nth it is the second half - the half worked - that is absent (the user, 2026-11-25)
+  // Nth it is the second half - the half worked - that is absent (the user, 2026-11-25). Since 2026-12-10 late inside the
+  // grace: later than the grace after the afternoon's start already loses it
   it('counts a late arrival after a morning holiday, and the penalty takes that afternoon', async () => {
-    const [mon, tue] = week.map((d) => new Date(d.getTime() - 7 * DAY)) as [Date, Date]
-    const person = await createEmployee({ companyId: companyIdOf, plantId: plantIdOf })
-    await shiftsService.assignShift({ employeeCodes: [person.employeeCode], patternId, startWeek: 1, policyId, effectiveFrom: new Date(mon.getTime() - 7 * DAY) }, hr)
-    const lists = await holidaySetup(companyIdOf)
+    const [mon, tue, wed] = weekBefore
+    const person = await personOn((await policyOf('Holi', { graceInMinutes: 10, graceOutMinutes: 0, latesPerHalfDayCut: 2 })).id)
+    const lists = await holidaySetup(companyId)
     await followList([person.id], lists.holidayListId)
-    await prisma.holiday.create({
-      data: { date: tue, name: `Holi ${tag}`, portion: 'FIRST_HALF', categoryId: lists.categoryId, createdById: 0, updatedById: 0, lists: { create: { holidayListId: lists.holidayListId, createdById: 0, updatedById: 0 } } },
-    })
-    const tap = (day: Date, ...clocks: string[]) =>
-      prisma.punch.createMany({
-        data: clocks.map((c) => {
-          const [h, m] = c.split(':').map(Number) as [number, number]
-          return { employeeId: person.id, employeeCode: person.employeeCode, punchedAt: zonedInstant(day, h * 60 + m, timezone), source: 'UPLOAD' as const, createdById: 0, updatedById: 0 }
-        }),
+    for (const date of [tue, wed]) {
+      await prisma.holiday.create({
+        data: { date, name: `Holi ${tag} ${date.getUTCDate()}`, portion: 'FIRST_HALF', categoryId: lists.categoryId, createdById: 0, updatedById: 0, lists: { create: { holidayListId: lists.holidayListId, createdById: 0, updatedById: 0 } } },
       })
-    await tap(mon, '09:20', '18:00') // 1st late
-    await tap(tue, '13:40', '18:00') // the afternoon's start is 13:00: 40 minutes late - the 2nd
-    await daysService.recompute([person.id], mon, tue)
-    const day = await prisma.attendanceDay.findUniqueOrThrow({ where: { employeeId_date: { employeeId: person.id, date: tue } }, select: { firstHalf: true, secondHalf: true, lateMinutes: true, note: true } })
-    expect(day.lateMinutes).toBe(30)
-    if (daysService.cycleOf(mon, 26).month === daysService.cycleOf(tue, 26).month) {
-      expect(day).toMatchObject({ firstHalf: 'HOLIDAY', secondHalf: 'ABSENT', note: '2nd late this month - second half absent' })
     }
+    await tap(person, mon, '09:05', '18:05') // the 1st late
+    await tap(person, tue, '13:05', '18:05') // the afternoon's start is 13:00: 5 minutes late, inside the grace - the 2nd
+    await tap(person, wed, '13:40', '18:40') // 40 minutes after the afternoon's start: after the grace
+    await daysService.recompute([person.id], mon, wed)
+    expect((await dayOf(person, tue)).lateMinutes).toBe(5)
+    expect(await dayOf(person, wed)).toMatchObject({ firstHalf: 'HOLIDAY', secondHalf: 'ABSENT', lateMinutes: 40, note: 'In 0h 40m late (grace 10m) - second half absent' })
+    if (oneMonth(mon, tue)) expect(await dayOf(person, tue)).toMatchObject({ firstHalf: 'HOLIDAY', secondHalf: 'ABSENT', note: '2nd late this month - second half absent' })
   })
 
   it('only Attendance Edit for all companies changes a policy; the default cannot be retired', async () => {
     const companyHr = userWith({ id: 0, employeeCode: 'HRCO' }, [{ access: { ATTENDANCE: 'WRITE', ATTENDANCE_SETUP: 'WRITE' }, rows: [row((await createCompany()).id, null, null)] }])
     await expect(
-      policiesService.createPolicy({ name: `Co ${tag}`, graceMinutes: 0, fullDayMinutes: null, halfDayMinutes: 240, latesPerHalfDayCut: null, veryLateMinutes: null, veryEarlyMinutes: null }, companyHr),
+      policiesService.createPolicy({ name: `Co ${tag}`, graceInMinutes: 0, graceOutMinutes: 0, fullDayMinutes: null, halfDayMinutes: 240, latesPerHalfDayCut: null }, companyHr),
     ).rejects.toThrow('shared by every company')
     const standard = (await policiesService.listPolicies(hr)).find((p) => p.isDefault)!
     await expect(policiesService.updatePolicy({ id: standard.id, isActive: false }, hr)).rejects.toThrow('cannot be retired')
@@ -123,30 +164,22 @@ describe('the attendance policy', () => {
   // dated policy changes (the user, 2026-11-23): a change from a date reworks the days from then; the days before keep the
   // rules they had, even when worked out again later
   it('applies a change from its date only, and keeps the old rules for the days before', async () => {
-    const [mon, , wed] = week as [Date, Date, Date]
-    const companyId = (await createCompany()).id
-    const person = await createEmployee({ companyId, plantId: (await createPlant(companyId)).id })
-    const shift = await shiftsService.createShift({ code: `V${tag}`, name: `Dated ${tag}`, start: 540, end: 1080, breakMinutes: 0 }, hr)
-    const policy = await policiesService.createPolicy({ name: `Dated ${tag}`, graceMinutes: 10, fullDayMinutes: null, halfDayMinutes: 240, latesPerHalfDayCut: null, veryLateMinutes: null, veryEarlyMinutes: null }, hr)
-    const pattern = await shiftsService.createPattern({ name: `Dated ${tag}`, days: [shift.id, shift.id, shift.id, shift.id, shift.id, 0, 0], halfDays: [] }, hr)
-    await shiftsService.assignShift({ employeeCodes: [person.employeeCode], patternId: pattern.id, startWeek: 1, policyId: policy.id, effectiveFrom: new Date(mon.getTime() - 7 * DAY) }, hr)
-    const [p] = await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, ids: [person.id], from: mon, to: wed })
-    for (const d of [mon, wed]) {
-      await prisma.punch.createMany({
-        data: [545, 1080].map((m) => ({ employeeId: person.id, employeeCode: person.employeeCode, punchedAt: zonedInstant(d, m, p!.timezone), source: 'UPLOAD' as const, createdById: 0, updatedById: 0 })),
-      })
-    }
-    const late = async (d: Date) => (await prisma.attendanceDay.findUniqueOrThrow({ where: { employeeId_date: { employeeId: person.id, date: d } }, select: { lateMinutes: true } })).lateMinutes
+    const [mon, , wed] = week
+    const policy = await policyOf('Dated', { graceInMinutes: 10, graceOutMinutes: 0 })
+    const person = await personOn(policy.id)
+    // in 09:15, out 18:15: the 9 hours stayed, 15 minutes late - after a grace in of 10 (the first half lost), inside 20
+    for (const day of [mon, wed]) await tap(person, day, '09:15', '18:15')
+    const both = async () => [await dayOf(person, mon), await dayOf(person, wed)].map((d) => ({ status: d.status, late: d.lateMinutes }))
     await daysService.recompute([person.id], mon, wed)
-    // in at 09:05 with 10 minutes' grace: not late
-    expect([await late(mon), await late(wed)]).toEqual([0, 0])
-    // no grace from Wednesday: the change reworks Wednesday at once; Monday keeps the old rules
-    await expect(policiesService.updatePolicy({ id: policy.id, graceMinutes: 0 }, hr)).rejects.toThrow()
-    const changed = await policiesService.updatePolicy({ id: policy.id, graceMinutes: 0, effectiveFrom: wed }, hr)
-    expect(changed.versions.map((v) => v.graceMinutes)).toEqual([10, 0])
-    expect([await late(mon), await late(wed)]).toEqual([0, 5])
+    expect(await both()).toEqual([{ status: 'HALF_DAY', late: 15 }, { status: 'HALF_DAY', late: 15 }])
+    // a change of the rules needs its date
+    await expect(policiesService.updatePolicy({ id: policy.id, graceInMinutes: 20 }, hr)).rejects.toThrow()
+    // a grace in of 20 from Wednesday: the change reworks Wednesday at once; Monday keeps the old rules
+    const changed = await policiesService.updatePolicy({ id: policy.id, graceInMinutes: 20, effectiveFrom: wed }, hr)
+    expect(changed.versions.map((v) => [v.graceInMinutes, v.graceOutMinutes])).toEqual([[10, 0], [20, 0]])
+    expect(await both()).toEqual([{ status: 'HALF_DAY', late: 15 }, { status: 'PRESENT', late: 15 }])
     // worked out again later: still the rules of each day
     await daysService.recompute([person.id], mon, wed)
-    expect([await late(mon), await late(wed)]).toEqual([0, 5])
+    expect(await both()).toEqual([{ status: 'HALF_DAY', late: 15 }, { status: 'PRESENT', late: 15 }])
   })
 })

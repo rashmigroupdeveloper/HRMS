@@ -952,7 +952,8 @@ cannot safely decode their empty passes. Existing stored PDFs and original artwo
 
 QA follow-through (2026-12-04): unrestricted Directory HR sees Workforce counts in both reporting bases without
 needing Payroll permission. Approved half-day leave shifts reported late/early minutes to the uncovered work half,
-with the existing grace; locked stored attendance stays frozen. Upcoming onboarding counts exclude overdue dates,
+with the existing grace (under the in / out rule of 2026-12-10 the grace is no longer taken off; being late at the
+split costs nothing by itself); locked stored attendance stays frozen. Upcoming onboarding counts exclude overdue dates,
 completed hires have completed instructions, and overseas joining guidance follows its passport pack.
 
 Restricted pages explain the missing active-role permission. Payroll is in the main permitted navigation and the

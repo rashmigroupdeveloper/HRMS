@@ -83,18 +83,20 @@ model AttendancePolicyVersion {
   id                 Int      @id @default(autoincrement())
   policyId           Int      @map("policy_id")
   effectiveFrom      DateTime @map("effective_from") @db.Date
-  // late only after this many minutes past the start (and early-leaving only before the end minus it)
-  graceMinutes       Int      @map("grace_minutes") @db.SmallInt
+  // The in / out rule (the user, 2026-12-10): a session is present only when one came in and left inside its grace and
+  // stayed the hours. "Grace in": the minutes after the session's start one may still come in - later = that session
+  // absent
+  graceInMinutes     Int      @map("grace_in_minutes") @db.SmallInt
+  // "Grace out": the minutes before the session's end one may leave - earlier = that session absent. Compulsory, 0 =
+  // none (the user, 2026-12-10: every version has one, the ones saved before that day too - given 0)
+  graceOutMinutes    Int      @map("grace_out_minutes") @db.SmallInt
   // the time from the first in to the last out for a full day (break inside); null = the whole shift (9h for 09:00-18:00)
   fullDayMinutes     Int?     @map("full_day_minutes") @db.SmallInt
   // the same for a half day - also a pattern's half day (e.g. Saturday)
   halfDayMinutes     Int      @map("half_day_minutes") @db.SmallInt
-  // every Nth late day of an attendance month loses its first half (absent) - null: no late penalty
+  // every Nth late day of an attendance month loses its first half (absent) - null: no late penalty. Under the in / out
+  // rule a late day is one in after the start but inside the grace (later already loses the half)
   latesPerHalfDayCut Int?     @map("lates_per_half_day_cut") @db.SmallInt
-  // in more than this many minutes after the start = first half absent; null: off
-  veryLateMinutes    Int?     @map("very_late_minutes") @db.SmallInt
-  // out more than this many minutes before the end = second half absent; null: off
-  veryEarlyMinutes   Int?     @map("very_early_minutes") @db.SmallInt
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   createdById        Int      @map("created_by_id")
   updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)

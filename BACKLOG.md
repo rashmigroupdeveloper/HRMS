@@ -487,6 +487,21 @@ the HRMS_NEW way when picked up, not copied)
   Kent needs to confirm the source account, bearer header and direction/timestamp contract. IT must then configure
   the profile, verify employee codes and compare the live feeds before cutover. The greytHR-managed Lambda serves
   greytHR meanwhile.
+- **The in / out rule (the user, 2026-12-10) - still to settle:** (1) in and out both inside their grace, the hours
+  short and out before the end (only with a grace out above 0): both halves absent "for now" - the user wants to look
+  at it again; so does in and out both outside their grace = the whole day absent. (2) A Saturday / one-session day
+  needs the policy's half-day hours (4h), not the session's whole length, so 09:05 in need not be made up there - chosen
+  while building, to confirm. (3) With one half on approved leave / on duty the other half is judged as on a day where that half is lost: the
+  half-day hours and the grace at the day's own end of it, none at the split (in 14:00 for an afternoon from 13:30 is
+  present, as without the leave) - should the grace in apply at the split too? A half-holiday day does have it (the
+  afternoon is that day's planned session). Chosen while building, to confirm. (4) "Every Nth late" now counts the
+  lates inside the grace in, so N = 1 (Standard had it from 2026-11-25) makes every arrival after the start lose the
+  first half: switched off on Standard's version of 26 Nov 2026 in the development database - the user to confirm. **On the live
+  database the rule starts on deploy for every policy** (the user, 2026-12-10: grace out compulsory, existing versions
+  given 0): before deploying, check each live policy's grace in and "every Nth late" (N set = every late inside the
+  grace costs a half), and whether open past months should be worked out again. (5) A "Plant" policy on the live
+  database (deleted in the development database at the user's word, 2026-12-10 - the app has no delete, only Retire) is
+  to be looked at later.
 - **App check-in** (web / mobile, with location) for staff away from the machines - decided "later" (2026-11-16).
 - **With payroll:** working-day overtime (pay or comp-off), late-mark penalties (e.g. "3 lates = half day" - ask HR),
   and whether managers sign off their team's month (decided: decide with payroll). **Already built (2026-11-22; status
@@ -865,7 +880,9 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     in code for now").
   - **The late rule's absent half costs pay** like any absence unless it is regularized or corrected before the lock
     (the user: "money will be deducted if that attendance is not regularized or corrected"; in the company even one
-    late may cost a half - the attendance policy's "late cut every N" setting, 1 = every late after the grace).
+    late may cost a half - the attendance policy's "late cut every N" setting, 1 = every late; since the in / out rule of
+    2026-12-10 a late is one in after the start but inside the grace in, and in later than the grace, out earlier than
+    the grace out or the hours not stayed cost a half or the day the same way).
   **Still open:**
   - [ ] **A greytHR salary register in `private/`** - best the 26 Feb to 25 Mar month (28 days) with at least one
     person with loss of pay - to check the rule above line by line (the divisor, which components are cut, rounding).

@@ -10,18 +10,19 @@ import * as daysService from '../days/days.service.js'
 import * as policiesRepository from './policies.repository.js'
 import type { createPolicyInput, updatePolicyInput } from './policies.schema.js'
 
-// Attendance policies (the user, 2026-11-22): the rules a day is judged by, apart from the shift's timing - the grace, the
-// full / half day hours from the first in to the last out (the full day: the whole shift unless set), every Nth late day
-// of a month losing its first half, and very late in / very early out making a half absent. Given on an employee's
-// schedule; without one, the default policy. The same for every company (like shifts): changing them needs Attendance
-// setup Edit for all companies.
+// Attendance policies (the user, 2026-11-22): the rules a day is judged by, apart from the shift's timing - the grace in
+// and the grace out (the user, 2026-12-10: in later / out earlier than its grace = that session absent - the in / out
+// rule, days.service `computeDay`), the full / half day hours from the first in to the last out (the full day: the whole
+// shift unless set), and every Nth late day of a month losing its first half. Given on an employee's schedule; without
+// one, the default policy. The same for every company (like shifts): changing them needs Attendance setup Edit for all
+// companies.
 // Dated (the user, 2026-11-23): the rules are versions, each from a date - a day is judged by the version in force on it,
 // so the days before a change keep their rules even when worked out again later. A change from a day already passed
 // works those days out again at once (not in a locked month).
 
 // a new policy's first version - from the start
 const FROM_THE_START = new Date(Date.UTC(2000, 0, 1))
-const RULE_KEYS = ['graceMinutes', 'fullDayMinutes', 'halfDayMinutes', 'latesPerHalfDayCut', 'veryLateMinutes', 'veryEarlyMinutes'] as const
+const RULE_KEYS = ['graceInMinutes', 'graceOutMinutes', 'fullDayMinutes', 'halfDayMinutes', 'latesPerHalfDayCut'] as const
 
 type Version = policiesRepository.PolicyRow['versions'][number]
 const pickRules = (v: policiesRepository.Rules): policiesRepository.Rules => Object.fromEntries(RULE_KEYS.map((k) => [k, v[k]])) as policiesRepository.Rules

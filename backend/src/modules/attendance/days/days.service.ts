@@ -25,15 +25,19 @@ import type { boardInput, boardStateFilterSchema, correctDayInput, dayPunchesInp
 // Timestamp-only history retains first-to-last calculation; a complete pair's time decides
 // (the user, 2026-11-22: "coming 9:10, leave 18:10" - the whole time is stayed, the break inside it): at least the
 // full-day hours = present, at least the half-day hours = half day, less = absent; the unpaid break only comes off the
-// hours worked shown. Late = in after start + grace, early = out before end - grace. A weekly off / holiday stays so (time worked is still recorded). HR's correction wins.
+// hours worked shown. A weekly off / holiday stays so (time worked is still recorded). HR's correction wins.
+// The in / out rule (the user, 2026-12-10) then judges every day with both punches: in and out must also be inside their
+// grace, and late / early count from the start / end themselves - written at its code in `computeDay`. (It replaced "the
+// time stayed alone decides" for every policy version, the ones saved before it too - the user chose it, 2026-12-10.)
 // Half-day sessions (the user, 2026-11-22): each day has a first and a second half, split where the shift says (else in
 // its middle). A full day = both halves present; a half day = the half where most of the time was worked present, the
 // other absent. On a half-day weekday (RML's Saturday) only the first half is worked: the day ends at the split, present
 // = stayed at least the half-day hours from the first in (in 9:10, out 13:10 or later - the user, 2026-11-22); the
 // second half is a weekly off. HR may correct either half; an uncorrected half follows the punches.
 // The rules come from the day's attendance policy (2026-11-22 - the default-shift line's, else the default one): the
-// grace, the full day (the whole shift unless set) and half day hours; very late in / very early out make that half
-// absent; every Nth late day of a calendar month loses its first half. A rule's reason is kept in the day's note.
+// grace in and out, the full day (the whole shift unless set) and half day hours; every Nth late day of an attendance
+// month loses its first half. A rule's reason is kept in the day's note. ("Very late in / very early out" were settings
+// of their own until 2026-12-10 - the grace in / out do that job now.)
 // Leave and requests (2026-11-22): a working half covered by approved leave (the leave module) is "leave", by an approved
 // missed-punch regularization "present", by approved official duty "on duty" - over what the punches give, under HR's
 // correction. A weekly off / holiday half is never covered. Days not worked out yet (to come, today before a punch) show
@@ -48,13 +52,14 @@ const WINDOW_BEFORE = 4 * 60 * MINUTE_MS
 const WINDOW_AFTER = 8 * 60 * MINUTE_MS
 // two working shifts meeting within this time share the punches around that moment by order (punchesByDay)
 const PAIR_WINDOW = 60 * MINUTE_MS
-// if no policy exists at all (should not happen - "Standard" is seeded): grace 10, the whole shift, half day 4h, no penalties
-const FALLBACK_POLICY: PlanPolicy = { id: null, name: 'Standard', graceMinutes: 10, fullDayMinutes: null, halfDayMinutes: 240, latesPerHalfDayCut: null, veryLateMinutes: null, veryEarlyMinutes: null }
+// if no policy exists at all (should not happen - "Standard" is seeded): grace in 10, no grace out, the whole shift, half
+// day 4h, no late penalty
+const FALLBACK_POLICY: PlanPolicy = { id: null, name: 'Standard', graceInMinutes: 10, graceOutMinutes: 0, fullDayMinutes: null, halfDayMinutes: 240, latesPerHalfDayCut: null }
 
 type Person = employeesService.AttendancePerson
 // a shift as one day sees it: its timing in force that day (dated shifts - 2026-11-23)
 export type PlanShift = { id: number; code: string; name: string; isActive: boolean; startMinute: number; endMinute: number; breakMinutes: number; halfSplitMinute: number | null }
-type PlanPolicy = { id: number | null; name: string; graceMinutes: number; fullDayMinutes: number | null; halfDayMinutes: number; latesPerHalfDayCut: number | null; veryLateMinutes: number | null; veryEarlyMinutes: number | null }
+type PlanPolicy = { id: number | null; name: string; graceInMinutes: number; graceOutMinutes: number; fullDayMinutes: number | null; halfDayMinutes: number; latesPerHalfDayCut: number | null }
 // `halfDay`: a working day of the first half only (a half-day weekday of the default shift line; a roster day is whole);
 // `holidayHalf`: a working day with this half a holiday (a half-day holiday - 2026-11-24), the other half worked;
 // `policy`: the rules the day is judged by
@@ -426,7 +431,7 @@ export async function loadPlans(people: Pick<Person, 'id'>[], from: Date, to: Da
     const hit = policyCache.get(cacheKey)
     if (hit) return hit
     const v = p.versions.filter((x) => x.effectiveFrom <= day).at(-1) ?? p.versions[0]
-    const res = v ? { id: p.id, name: p.name, graceMinutes: v.graceMinutes, fullDayMinutes: v.fullDayMinutes, halfDayMinutes: v.halfDayMinutes, latesPerHalfDayCut: v.latesPerHalfDayCut, veryLateMinutes: v.veryLateMinutes, veryEarlyMinutes: v.veryEarlyMinutes } : FALLBACK_POLICY
+    const res = v ? { id: p.id, name: p.name, graceInMinutes: v.graceInMinutes, graceOutMinutes: v.graceOutMinutes, fullDayMinutes: v.fullDayMinutes, halfDayMinutes: v.halfDayMinutes, latesPerHalfDayCut: v.latesPerHalfDayCut } : FALLBACK_POLICY
     policyCache.set(cacheKey, res)
     return res
   }
@@ -636,17 +641,75 @@ function computeDay(day: Date, plan: Plan, punches: Date[], timeZone: string, di
   const reportEnd = secondCovered ? split : end
   const notes: string[] = unclear ? ['No complete In/Out sequence remains. Unknown direction taps are ignored; review the raw punches and request a missed-punch regularization.'] : []
   const clock = (m: number) => `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
-  // very late in: the first half is absent; very early out (a whole day): the second half
-  const inLate = working && firstIn ? minutes(firstIn.getTime() - start.getTime()) : 0
-  // (the note also when the half was absent anyway - it says why; the simulation of 2026-11-22)
-  if (!firstCovered && policy.veryLateMinutes !== null && lastOut && inLate > policy.veryLateMinutes && first !== 'HOLIDAY' && first !== 'WEEKLY_OFF') {
-    first = 'ABSENT'
-    notes.push(`In ${clock(inLate)} late - first half absent`)
-  }
-  const outEarly = working && lastOut && part !== 'FIRST' ? minutes(end.getTime() - lastOut.getTime()) : 0
-  if (!secondCovered && policy.veryEarlyMinutes !== null && outEarly > policy.veryEarlyMinutes && second !== 'HOLIDAY' && second !== 'WEEKLY_OFF') {
-    second = 'ABSENT'
-    notes.push(`Out ${clock(outEarly)} early - second half absent`)
+  // late / early minutes only with both punches (a single punch may be the way out - the simulation of 2026-11-22: "+230m"
+  // on a missed punch), and none with both halves covered
+  let lateMinutes = 0
+  let earlyMinutes = 0
+  // The in / out rule (the user, 2026-12-10 - replaces "the hours alone decide" of 2026-11-22). A session is present only
+  // when one came in and left inside its grace and stayed the hours:
+  //  - in later than the start + grace in = the first half absent; out earlier than the end - grace out = the second
+  //    half absent; both = the day absent. With one half lost this way the other still needs the half-day hours
+  //  - in and out inside their grace but the full-day hours not stayed: left at the end or later, so the time was lost
+  //    coming in = the first half absent (09:05 in needs 18:05 out); left before the end, inside the grace out = both
+  //    halves absent (the user: "for now", to be looked at again)
+  //  - a day of one session by its plan (a half-day weekday, a half holiday): that session's own start and end, and the
+  //    half-day hours
+  //  - the other half on approved leave / a request: judged as on a day where that half is lost - the half-day hours, and
+  //    the grace at the day's own end of it (in at the start when the afternoon is covered, out at the end when the
+  //    morning is). No grace at the split: approved leave must never leave someone worse off than no leave at all
+  //    (in 14:00 of an afternoon from 13:30 is present without leave, so it is with it) - to confirm with the user
+  // "Late" and "early" are counted from the start and the end themselves, the grace not taken off: 09:05 reads 5m late
+  // though it costs nothing. Judged by the minute the screens show (09:10:40 reads 09:10 - inside a grace of 10).
+  if (working && firstIn && lastOut) {
+    const shown = (at: Date) => Math.floor(at.getTime() / MINUTE_MS)
+    const stayed = shown(lastOut) - shown(firstIn)
+    const late = Math.max(0, shown(firstIn) - shown(reportStart))
+    const early = Math.max(0, shown(reportEnd) - shown(lastOut))
+    const inLate = late > policy.graceInMinutes
+    const outEarly = early > policy.graceOutMinutes
+    // the halves the punches decide: not a half that is off, nor one covered by leave / a request (`finish` puts that on top)
+    const judgeFirst = part !== 'SECOND' && !firstCovered
+    const judgeSecond = part !== 'FIRST' && !secondCovered
+    const halfDone: DayStatus = stayed >= policy.halfDayMinutes ? 'PRESENT' : 'ABSENT'
+    const lateNote = `In ${clock(late)} late (grace ${policy.graceInMinutes}m)`
+    const earlyNote = `Out ${clock(early)} early (grace ${policy.graceOutMinutes}m)`
+    if (judgeFirst && judgeSecond) {
+      const need = policy.fullDayMinutes ?? shiftMinutes
+      if (inLate && outEarly) {
+        first = second = 'ABSENT'
+        notes.push(`${lateNote} and ${earlyNote.toLowerCase()} - absent`)
+      } else if (inLate) {
+        first = 'ABSENT'
+        second = halfDone
+        notes.push(`${lateNote} - first half absent`)
+      } else if (outEarly) {
+        first = halfDone
+        second = 'ABSENT'
+        notes.push(`${earlyNote} - second half absent`)
+      } else if (stayed >= need) first = second = 'PRESENT'
+      else if (early === 0) {
+        first = 'ABSENT'
+        second = 'PRESENT'
+        notes.push(`Stayed ${clock(stayed)} of ${clock(need)}: in ${clock(late)} late, not made up - first half absent`)
+      } else {
+        first = second = 'ABSENT'
+        notes.push(`Stayed ${clock(stayed)} of ${clock(need)}: out ${clock(early)} early - absent`)
+      }
+    } else if (judgeFirst || judgeSecond) {
+      // one session by the plan: both its ends; the other half covered: only the day's own end of this one
+      const planned = part !== 'WHOLE'
+      const lateIn = inLate && (planned || judgeFirst)
+      const earlyOut = outEarly && (planned || judgeSecond)
+      const present = !lateIn && !earlyOut && stayed >= policy.halfDayMinutes
+      const half = judgeFirst ? 'first' : 'second'
+      if (judgeFirst) first = present ? 'PRESENT' : 'ABSENT'
+      else second = present ? 'PRESENT' : 'ABSENT'
+      if (!present) notes.push(`${lateIn ? lateNote : earlyOut ? earlyNote : `Stayed ${clock(stayed)} of ${clock(policy.halfDayMinutes)}`} - ${half} half absent`)
+    }
+    if (!(firstCovered && secondCovered)) {
+      lateMinutes = late
+      earlyMinutes = early
+    }
   }
   return {
     date: day,
@@ -657,9 +720,8 @@ function computeDay(day: Date, plan: Plan, punches: Date[], timeZone: string, di
     lastOut,
     punchCount: sorted.length,
     workedMinutes: Math.min(worked, 32_000),
-    // only with both punches: a single punch may be the way out (the simulation of 2026-11-22: "+230m" on a missed punch)
-    lateMinutes: working && !(firstCovered && secondCovered) && firstIn && lastOut ? minutes(firstIn.getTime() - reportStart.getTime() - policy.graceMinutes * MINUTE_MS) : 0,
-    earlyMinutes: working && !(firstCovered && secondCovered) && lastOut ? minutes(reportEnd.getTime() - policy.graceMinutes * MINUTE_MS - lastOut.getTime()) : 0,
+    lateMinutes,
+    earlyMinutes,
   }
 }
 type Computed = ReturnType<typeof computeDay>
@@ -753,8 +815,9 @@ function finish(employeeId: number, c: Computed, correction: Correction | undefi
   return { employeeId, ...rest, status: dayStatusOf(firstHalf, secondHalf), firstHalf, secondHalf, autoStatus: dayStatusOf(auto.first, auto.second), note: notes.length ? notes.join('; ') : null }
 }
 
-// The late penalty: every Nth late day of an attendance month (late after the grace, its first half present) loses its
-// first half - counted in date order, each day by its own policy's N
+// The late penalty: every Nth late day of an attendance month (late, its first half present) loses its first half -
+// counted in date order, each day by its own policy's N. A late day is one in after the start but inside the grace in -
+// later already loses the half by the in / out rule (the user, 2026-12-10)
 // (a day whose first half is covered by leave or a request is not counted late - 2026-11-22)
 // A day with its first half a holiday (worked from the second half) counts too - late after the second half's start - and
 // loses its second half (the user, 2026-11-25: Holi morning off, in at 13:40 as the 3rd late = that afternoon absent)
@@ -1130,7 +1193,7 @@ function dayView(
     // the half that is a holiday on a half-day holiday (2026-11-24) - `holiday` names it
     holidayHalf: plan?.holidayHalf ?? null,
     // the rules the day is judged by, and why a rule made a half absent (2026-11-22)
-    policy: plan ? { id: plan.policy.id, name: plan.policy.name, graceMinutes: plan.policy.graceMinutes } : null,
+    policy: plan ? { id: plan.policy.id, name: plan.policy.name, graceInMinutes: plan.policy.graceInMinutes, graceOutMinutes: plan.policy.graceOutMinutes } : null,
     note: row?.note ?? null,
     shift,
     inAt: row?.firstIn ? clockOf(row.firstIn, person.timezone) : null,

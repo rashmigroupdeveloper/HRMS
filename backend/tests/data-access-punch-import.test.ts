@@ -23,7 +23,7 @@ describe('reviewed raw punch imports', () => {
     scoped = userWith(employee, [{ access: { ATTENDANCE_SETUP: 'WRITE' }, rows: [row(company.id, null, null)] }])
     const tag = employee.employeeCode.slice(-7)
     const shift = await shifts.createShift({ code: `IP${tag}`, name: `Import ${tag}`, start: 540, end: 1080, breakMinutes: 0, halfSplit: 780 }, group)
-    const policy = await policies.createPolicy({ name: `Import ${tag}`, graceMinutes: 10, fullDayMinutes: 480, halfDayMinutes: 240, latesPerHalfDayCut: null, veryLateMinutes: null, veryEarlyMinutes: null }, group)
+    const policy = await policies.createPolicy({ name: `Import ${tag}`, graceInMinutes: 10, graceOutMinutes: 0, fullDayMinutes: 480, halfDayMinutes: 240, latesPerHalfDayCut: null }, group)
     const pattern = await shifts.createPattern({ name: `Import ${tag}`, days: Array(7).fill(shift.id), halfDays: [] }, group)
     await shifts.assignShift({ employeeCodes: [employee.employeeCode], patternId: pattern.id, policyId: policy.id, startWeek: 1, effectiveFrom: date(1) }, group)
   })
