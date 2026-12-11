@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 564**
+**Total APIs: 566**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -567,8 +567,8 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 458 | `employees.bulkUpdateMis` | Employees: Edit + Approve job & salary changes: Edit | Bulk update Cost Centre & OUMIS working placement across selected employees (keeps legal billing company) |
 | 459 | `payroll.plantReport.get` | Payroll + Salary View (monthly) or Employees + Salary View (active) | Plant-based headcount and total salary breakdown (Working MIS vs Legal Billing + Plant x Billing matrix) |
 | 460 | `payroll.plantReport.export` | Payroll + Salary View (monthly) or Employees + Salary View (active) | Downloadable Excel workbook for plant headcount and total salary |
-| 561 | `payroll.variablePay.get` | Employees + Salary View (SALARY source) or whole-company Payroll + Salary View (PAYROLL source) | Paginated variable pay & incentives report with KPI tiles |
-| 562 | `payroll.variablePay.export` | Same as `payroll.variablePay.get` | Downloadable Excel workbook for variable pay / incentive inputs |
+| 565 | `payroll.variablePay.get` | Employees + Salary View (SALARY source) or whole-company Payroll + Salary View (PAYROLL source) | Paginated variable pay & incentives report with KPI tiles |
+| 566 | `payroll.variablePay.export` | Same as `payroll.variablePay.get` | Downloadable Excel workbook for variable pay / incentive inputs |
 | 461 | `loans.types` | Logged in (every type with its settings: Payroll View) | The loan types an employee may ask for, or all of them with HR's settings |
 | 462 | `loans.typeSetup` | Payroll: View | The components a loan type can use and whether the caller may change the types |
 | 463 | `loans.saveType` | Payroll: Edit for all companies | Add or change a loan type (HR's lending settings) |
