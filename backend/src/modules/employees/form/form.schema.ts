@@ -38,7 +38,7 @@ export const employeeFormSchema = z.object({
     .superRefine(checkMarriage),
   addresses: addressesSchema,
   emergencyContacts: z.array(emergencyContactSchema).max(5),
-  identityDocuments: z.array(keptIdentityDocumentSchema).max(5).refine(onePerType, 'Only one document of each type'),
+  identityDocuments: z.array(keptIdentityDocumentSchema).max(6).refine(onePerType, 'Only one document of each type'),
   // the salary account
   bankAccount: keptBankAccountSchema,
   // EPF Form 11 / ESIC Form 1 answers - the PF member number stays on "PF and ESIC numbers", the Form F declarations

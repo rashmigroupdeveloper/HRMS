@@ -192,6 +192,7 @@ const IDENTITY_NUMBER_RULES: Record<IdentityDocumentType, { pattern: RegExp | { 
   AADHAAR: { pattern: { test: isValidAadhaar }, message: 'This is not a valid Aadhaar number - check the 12 digits' },
   PAN: { pattern: { test: isPersonalPan }, message: "A person's PAN looks like ABCPE1234F (the 4th letter is P)" },
   FOREIGN_TAX_ID: { pattern: /^[A-Z0-9]{4,30}$/, message: 'Use 4-30 letters or digits' },
+  PRAN: { pattern: /^\d{12}$/, message: 'A PRAN is 12 digits' },
   PASSPORT: { pattern: /^[A-Z0-9]{6,20}$/, message: 'Use 6-20 letters or digits' },
   DRIVING_LICENCE: { pattern: /^[A-Z0-9]{6,20}$/, message: 'Use 6-20 letters or digits' },
 }

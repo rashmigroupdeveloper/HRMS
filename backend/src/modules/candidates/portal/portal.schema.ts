@@ -22,7 +22,7 @@ export const savePortalFormInput = joiningFormSchema
   .omit({ identityDocuments: true, bankAccount: true, familyMembers: true })
   .partial()
   .extend({
-    identityDocuments: z.array(keptIdentityDocument).max(5).optional(),
+    identityDocuments: z.array(keptIdentityDocument).max(6).optional(),
     bankAccount: keptBankAccount.optional(),
     familyMembers: z.array(keptFamilyMember).max(15).optional(),
     loadedAt: z.date().optional(),

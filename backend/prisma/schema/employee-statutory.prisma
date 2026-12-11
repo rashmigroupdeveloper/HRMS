@@ -34,6 +34,8 @@ enum IdentityDocumentType {
   PAN
   // "TPIN (Taxpayer Id. No.)" on the joining form - for overseas employees without a PAN
   FOREIGN_TAX_ID
+  // NPS Permanent Retirement Account Number (12 digits)
+  PRAN
   PASSPORT
   DRIVING_LICENCE
 

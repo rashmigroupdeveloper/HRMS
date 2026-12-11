@@ -34,6 +34,7 @@ const IDENTITY_LABEL: Record<IdentityDocumentType, string> = {
   AADHAAR: 'Aadhaar number',
   PAN: 'PAN',
   FOREIGN_TAX_ID: 'tax id',
+  PRAN: 'PRAN',
   PASSPORT: 'passport number',
   DRIVING_LICENCE: 'driving licence number',
 }
