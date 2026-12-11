@@ -140,8 +140,11 @@ jobs:
             # ── Database: match the Prisma schema (see the top of this file). DEVELOPMENT ONLY: --accept-data-loss drops
             # tables and columns the schema no longer has, with their data - remove it before production (BACKLOG A1).
             # --no-install: the Prisma installed by npm ci, never a downloaded newer one.
-            echo "── Database (db push)"
-            (cd backend && npx --no-install prisma db push --accept-data-loss)
+            # ONE DEPLOY ONLY (the user, 2026-12-11): --force-reset empties the database first - the new required columns
+            # (grace in / out, the shift's regularization policy) cannot be added to rows that exist. Taken out again in
+            # the very next commit.
+            echo "── Database (db push --force-reset - one deploy only)"
+            (cd backend && npx --no-install prisma db push --accept-data-loss --force-reset)
 
             # ── Web app: static files
             echo "── Frontend → $PUBLIC_HTML"
