@@ -73,6 +73,7 @@ const IDENTITY_TYPE: Record<Identity['type'], string> = {
   AADHAAR: 'Aadhaar',
   PAN: 'PAN',
   FOREIGN_TAX_ID: 'Foreign tax id (TPIN)',
+  PRAN: 'PRAN',
   PASSPORT: 'Passport',
   DRIVING_LICENCE: 'Driving licence',
 }
@@ -188,10 +189,10 @@ const identityFields = (masked: boolean, pack?: JoiningPack): FieldDef[] => [
   // the candidate's page: a saved number may be left empty to keep it; a new document needs its number
   ...(masked
     ? ([
-        { name: 'number', label: 'New number (empty keeps the saved one)', placeholder: pack === 'OVERSEAS' ? 'Document number as printed on your passport or tax document' : 'Aadhaar 12 digits · PAN ABCDE1234F', showIf: hasSaved('numberLast4') },
-        { name: 'number', label: 'Number', required: true, placeholder: pack === 'OVERSEAS' ? 'Document number as printed on your passport or tax document' : 'Aadhaar 12 digits · PAN ABCDE1234F', showIf: (v) => !v.numberLast4 },
+        { name: 'number', label: 'New number (empty keeps the saved one)', placeholder: pack === 'OVERSEAS' ? 'Document number as printed on your passport or tax document' : 'Aadhaar / PRAN 12 digits · PAN ABCDE1234F', showIf: hasSaved('numberLast4') },
+        { name: 'number', label: 'Number', required: true, placeholder: pack === 'OVERSEAS' ? 'Document number as printed on your passport or tax document' : 'Aadhaar / PRAN 12 digits · PAN ABCDE1234F', showIf: (v) => !v.numberLast4 },
       ] satisfies FieldDef[])
-    : [{ name: 'number', label: 'Number', required: true, sensitive: true, placeholder: pack === 'OVERSEAS' ? 'Document number as printed on your passport or tax document' : 'Aadhaar 12 digits · PAN ABCDE1234F' } satisfies FieldDef]),
+    : [{ name: 'number', label: 'Number', required: true, sensitive: true, placeholder: pack === 'OVERSEAS' ? 'Document number as printed on your passport or tax document' : 'Aadhaar / PRAN 12 digits · PAN ABCDE1234F' } satisfies FieldDef]),
   ...(masked ? [{ name: 'numberLast4', label: 'Saved number ends with', disabled: true, showIf: hasSaved('numberLast4') } satisfies FieldDef] : []),
   { name: 'nameOnDocument', label: 'Name as on document' },
   // Aadhaar, PAN and a driving licence are Indian; a passport or a foreign tax id names its country

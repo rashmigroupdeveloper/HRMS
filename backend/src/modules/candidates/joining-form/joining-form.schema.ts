@@ -31,7 +31,7 @@ export const joiningFormSchema = z.object({
   // JF §2 / §4
   identityDocuments: z
     .array(employeesSchemas.identityDocumentSchema)
-    .max(5)
+    .max(6)
     .refine(onePerType, 'Only one document of each type'),
   // JF §5
   bankAccount: employeesSchemas.bankAccountSchema,

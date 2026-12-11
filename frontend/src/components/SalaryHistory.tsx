@@ -26,6 +26,7 @@ export function SalaryHistory({ employeeCode }: { employeeCode: string }) {
             <button type="button" className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-left" onClick={() => setOpen(open === row.id ? null : row.id)}>
               <span className="w-24 text-xs text-muted-foreground tabular-nums">{formatDate(row.effectiveFrom)}</span>
               <span className="font-medium tabular-nums">{formatMoney(row.annualCtc, row.currency)}</span>
+              {row.performancePayAnnual ? <span className="text-xs text-muted-foreground tabular-nums">+ {formatMoney(row.performancePayAnnual, row.currency)} perf. pay</span> : null}
               {row.changePercent !== null && <Pill tone={row.changePercent >= 0 ? 'positive' : 'negative'}>{`${row.changePercent > 0 ? '+' : ''}${row.changePercent}%`}</Pill>}
               <span className="text-xs text-muted-foreground">{SALARY_REASON[row.reason]}</span>
               {row.inForce && <Pill tone="gold">In force</Pill>}
@@ -34,6 +35,12 @@ export function SalaryHistory({ employeeCode }: { employeeCode: string }) {
             </button>
             <table className={cn('mt-2 w-full text-xs', open !== row.id && 'hidden')}>
               <tbody>
+                {row.performancePayAnnual ? (
+                  <tr className="border-t border-dashed font-medium">
+                    <td className="py-1">Performance pay (annual)</td>
+                    <td className="py-1 text-right tabular-nums">{formatMoney(row.performancePayAnnual, row.currency)} / year</td>
+                  </tr>
+                ) : null}
                 {row.lines.map((line) => (
                   <tr key={line.salaryComponent.id} className="border-t border-dashed">
                     <td className="py-1">{line.salaryComponent.name}</td>

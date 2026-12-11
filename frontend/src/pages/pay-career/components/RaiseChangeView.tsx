@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Plus } from 'lucide-react'
+import { FileSpreadsheet, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { EmptyState } from '@/components/EmptyState'
@@ -11,6 +11,7 @@ import { useAccess } from '@/hooks/useAccess'
 import { orpc } from '@/lib/orpc'
 import { cn } from '@/lib/utils'
 import { Pager } from '@/components/Pager'
+import { BulkRevisionsDrawer } from './BulkRevisionsDrawer'
 import { ChangeList } from './ChangeList'
 import { RequestChangeStart } from './RequestChangeStart'
 
@@ -32,8 +33,10 @@ export function RaiseChangeView() {
   const page = Number(params.get('page')) || 1
   const [open, setOpen] = useState<number | null>(null)
   const [requesting, setRequesting] = useState(false)
+  const [bulkOpen, setBulkOpen] = useState(false)
   const { can } = useAccess()
   const canList = can('EMPLOYEES')
+  const canBulkSalary = can('SALARY_CHANGE_REQUEST', 'WRITE') && can('SALARY', 'READ') && can('EMPLOYEES', 'READ')
   const list = useQuery(
     orpc.jobChanges.list.queryOptions({ input: { mine: 'ASKED_BY_ME', statuses: [...(GROUPS[group] ?? GROUPS.pending).statuses], page, pageSize: PAGE_SIZE } }),
   )
@@ -71,9 +74,16 @@ export function RaiseChangeView() {
             {total} {total === 1 ? 'request' : 'requests'}
           </span>
         )}
-        <Button variant="gold" className="ml-auto" onClick={() => setRequesting(true)}>
-          <Plus /> Request a change
-        </Button>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {canBulkSalary && (
+            <Button variant="secondary" onClick={() => setBulkOpen(true)}>
+              <FileSpreadsheet /> Bulk increments (Excel)
+            </Button>
+          )}
+          <Button variant="gold" onClick={() => setRequesting(true)}>
+            <Plus /> Request a change
+          </Button>
+        </div>
       </div>
 
       <FormError error={list.error} />
@@ -90,6 +100,7 @@ export function RaiseChangeView() {
       <Pager page={page} pages={Math.max(1, Math.ceil(total / PAGE_SIZE))} onPage={(p) => set({ page: String(p) })} />
       {open !== null && <JobChangeDrawer id={open} onClose={() => setOpen(null)} />}
       {requesting && <RequestChangeStart onClose={() => setRequesting(false)} />}
+      {bulkOpen && <BulkRevisionsDrawer onClose={() => setBulkOpen(false)} />}
     </div>
   )
 }

@@ -20,3 +20,27 @@ it('saves the PF / ESIC answers without the EPF relative: father the first time,
   await formService.saveForm(hr, { employeeCode: employee.employeeCode, statutory: { pfApplicable: false, esicApplicable: false } })
   expect(await relative()).toEqual({ epfRelative: 'SPOUSE', pfApplicable: false })
 })
+
+it('validates and stores PRAN (12 digits) alongside other identity documents', async () => {
+  const company = await createCompany()
+  const plant = await createPlant(company.id)
+  const employee = await createEmployee({ companyId: company.id, plantId: plant.id })
+  const hr = userWith(await createEmployee({ companyId: company.id, plantId: plant.id }), [], { isSuperAdmin: true })
+
+  await expect(
+    formService.saveForm(hr, {
+      employeeCode: employee.employeeCode,
+      identityDocuments: [{ type: 'PRAN', number: '12345' }],
+    }),
+  ).rejects.toThrow('A PRAN is 12 digits')
+
+  await formService.saveForm(hr, {
+    employeeCode: employee.employeeCode,
+    identityDocuments: [{ type: 'PRAN', number: '1100-2712-5928', nameOnDocument: 'TEST EMPLOYEE' }],
+  })
+  const saved = await prisma.employeeIdentityDocument.findUnique({
+    where: { employeeId_type: { employeeId: employee.id, type: 'PRAN' } },
+    select: { type: true, numberLast4: true, nameOnDocument: true },
+  })
+  expect(saved).toEqual({ type: 'PRAN', numberLast4: '5928', nameOnDocument: 'TEST EMPLOYEE' })
+})

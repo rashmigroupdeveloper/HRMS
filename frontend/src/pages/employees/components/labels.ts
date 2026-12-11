@@ -72,6 +72,7 @@ export const IDENTITY_TYPE: Record<EmployeeProfile['identityDocuments'][number][
   AADHAAR: 'Aadhaar',
   PAN: 'PAN',
   FOREIGN_TAX_ID: 'Foreign tax id',
+  PRAN: 'PRAN',
   PASSPORT: 'Passport',
   DRIVING_LICENCE: 'Driving licence',
 }

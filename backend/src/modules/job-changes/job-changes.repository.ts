@@ -3,6 +3,7 @@ import {
   createdBy,
   linesAsNumbers,
   prisma,
+  readInBatches,
   updatedBy,
   type ActorId,
   type DbClient,
@@ -192,5 +193,20 @@ export async function listDue(day: Date, db: DbClient = prisma) {
     select: changeSelect,
   })
   return rows.map((row) => withAmounts(row))
+}
+
+// Open job/salary changes (PENDING or APPROVED) for a set of employees - latest per employee.
+// data access: bulk salary revision validation filtered strictly to uploaded employeeIds after per-employee access checks.
+export async function listOpenByEmployees(employeeIds: number[], db: DbClient = prisma) {
+  const rows = await readInBatches(employeeIds, (some) =>
+    db.jobChangeRequest.findMany({
+      where: { employeeId: { in: some }, status: { in: ['PENDING', 'APPROVED'] } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { employeeId: true, status: true, effectiveFrom: true },
+    }),
+  )
+  const open = new Map<number, { status: JobChangeStatus; effectiveFrom: Date }>()
+  for (const row of rows) if (!open.has(row.employeeId)) open.set(row.employeeId, { status: row.status, effectiveFrom: row.effectiveFrom })
+  return open
 }
 
