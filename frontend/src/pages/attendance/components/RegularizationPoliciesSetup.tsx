@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { EmptyState } from '@/components/EmptyState'
 import { DialogCancel, FormDialog } from '@/components/FormDialog'
 import { FormError } from '@/components/FormError'
+import { InfoTip } from '@/components/InfoTip'
 import { Pill } from '@/components/Pill'
 import { SharedListNote } from '@/components/SharedListNote'
 import { RegularizationPolicyRowsSkeleton } from '@/components/skeletons/attendance/SetupSkeleton'
@@ -167,7 +168,13 @@ function PolicyDialog({ policy, onClose }: { policy: Policy | null; onClose: () 
   return (
     <FormDialog onOpenChange={(open) => !open && onClose()} dirty={dirty} className="rounded-3xl sm:max-w-lg">
       <DialogHeader>
-        <DialogTitle>{policy ? `Edit ${policy.name}` : 'Add a regularization policy'}</DialogTitle>
+        <DialogTitle className="flex items-center gap-1">
+          {policy ? `Edit ${policy.name}` : 'Add a regularization policy'}
+          <InfoTip label="How the regularization window works">
+            The same window for a missed punch and for on duty - neither can be asked before the day&apos;s shift ends. Example: a 09:00-18:00 shift on 3 Dec, opening at its end and closing at 04:00
+            two days later, can be regularized from 3 Dec 18:00 to 5 Dec 04:00. A night shift ending in the morning counts its days from that morning.
+          </InfoTip>
+        </DialogTitle>
         <DialogDescription>{policy ? 'A change applies to requests asked from now on.' : 'It applies once a shift follows it.'}</DialogDescription>
       </DialogHeader>
       <div className="grid grid-cols-2 gap-3">
@@ -200,10 +207,6 @@ function PolicyDialog({ policy, onClose }: { policy: Policy | null; onClose: () 
           <div className="col-span-2">{field('openFor', 'Stays open for (hours)', { type: 'number', min: 1, max: 744, step: 0.5 })}</div>
         )}
       </div>
-      <p className="text-xs text-muted-foreground">
-        The same window for a missed punch and for on duty - neither can be asked before the day&apos;s shift ends. Example: a 09:00-18:00 shift on 3 Dec, opening at its end and closing at 04:00 two days
-        later, can be regularized from 3 Dec 18:00 to 5 Dec 04:00. A night shift ending in the morning counts its days from that morning.
-      </p>
       <FormError error={create.error ?? update.error} />
       <DialogFooter>
         {policy && (

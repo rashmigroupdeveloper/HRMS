@@ -758,6 +758,12 @@ No new delegation scheduler is required: inclusive windows are evaluated against
   changes (as the letter-template page does).
   A drawer submitting an import uses `busy` to prevent X/Esc/Cancel from implying that an in-flight commit can be
   discarded; the discard decision is cleared once it no longer applies (saved, closed or submitting).
+- **Explanations go behind an info icon** (the user, 2026-12-11). Text that only explains - how something works, an
+  example, a reminder of a rule - is never written into a form, dialog or page as a paragraph: put it in `InfoTip`
+  (`@/components/InfoTip`, an (i) icon that opens on hover and on click / tap) next to the title or field it explains,
+  or in a card's own (i) (`SetupCard`'s `hint`). Before writing such text, look for where an icon can go. Only text
+  the person must act on now stays on the screen: an error, why a button is missing or refused, a deadline or a
+  date ("open till 5 Dec 04:00"), a value. A short field label or placeholder is not an explanation.
 - **Every page shows a skeleton while it loads** (decided 2026-11-21). Whenever you create a page, or change a page or
   section that loads data, its loading state (`isPending`) is a skeleton shaped like the real content - never
   "Loading…" text, a spinner or an empty area, and never `animate-pulse` boxes drawn by hand:
