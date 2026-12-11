@@ -1236,3 +1236,8 @@ export async function supersedeRequest(requestId: number, actorId: ActorId, tx: 
   await approvalsRepository.cancelOpenSteps(requestId, actorId, tx)
   await approvalsRepository.updateRequest(requestId, {status:'CANCELLED',cancelReason:'Superseded by revised hiring terms or routing.',closedAt:new Date(),closedById:actorId}, actorId, tx)
 }
+
+// Returns true when an active approval chain has at least one step configured for the given kinds on a company.
+export async function hasApprovalChainFor(kinds: ApprovalKind[], companyId: number) {
+  return (await chainsService.stepsFor(kinds, companyId)).length > 0
+}

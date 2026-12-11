@@ -1310,6 +1310,11 @@ export function listSalariesForBulkRevision(employeeIds: number[], db?: DbClient
   return employeesRepository.listSalariesForBulkRevision(employeeIds, db)
 }
 
+// Scoped active India-payroll employee metadata for pre-payroll readiness checks (modules/payroll/readiness).
+export function listReadinessFacts(scope: DataScope, companyIds: number[], asOf: Date, db?: DbClient) {
+  return employeesRepository.listReadinessFacts(scope, companyIds, asOf, db)
+}
+
 // Saves an approved salary (modules/job-changes): a new row from its day, or - a correction - the existing row of that day
 // takes the new figures. Inside the caller's transaction.
 export async function saveSalary(employeeId: number, salary: employeesRepository.SalaryInput, correction: boolean, actorId: ActorId, tx: DbClient) {

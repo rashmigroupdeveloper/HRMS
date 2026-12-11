@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 569**
+**Total APIs: 571**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -572,6 +572,8 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 460 | `payroll.plantReport.export` | Payroll + Salary View (monthly) or Employees + Salary View (active) | Downloadable Excel workbook for plant headcount and total salary |
 | 565 | `payroll.variablePay.get` | Employees + Salary View (SALARY source) or whole-company Payroll + Salary View (PAYROLL source) | Paginated variable pay & incentives report with KPI tiles |
 | 566 | `payroll.variablePay.export` | Same as `payroll.variablePay.get` | Downloadable Excel workbook for variable pay / incentive inputs |
+| 570 | `payroll.readiness.get` | Payroll: View (+ Employees / Salary / IDs & bank / Personal per field) | Pre-payroll configuration readiness checklist and scoped missing employee records follow-up |
+| 571 | `payroll.readiness.export` | Same as `payroll.readiness.get` | Excel workbook of setup gaps and employee missing-record follow-up (no amounts or secrets) |
 | 461 | `loans.types` | Logged in (every type with its settings: Payroll View) | The loan types an employee may ask for, or all of them with HR's settings |
 | 462 | `loans.typeSetup` | Payroll: View | The components a loan type can use and whether the caller may change the types |
 | 463 | `loans.saveType` | Payroll: Edit for all companies | Add or change a loan type (HR's lending settings) |
@@ -6351,6 +6353,23 @@ company transfer. The register can be downloaded before the run is final, marked
 - **Returns:** Excel file download (`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`). SALARY: `"Variable pay summary"` (with placement, Fixed & Total CTC, Perf. pay/bonus, Fixed bonus, and itemized monthly allowance columns), `"Incentives & perf. bonuses"` (all qualifying historical & current revisions — or `"Qualifying revisions"` when filtered to Bonus/Allowances), plus `"Monthly payroll inputs"` when matching entered-monthly pay-run inputs exist in scope. PAYROLL: `"Monthly incentive inputs"` (with pay month, run status, placement, component, amount and note). Both include `"Review notes"`.
 - **What it does:** Exports complete matching workbooks with native date columns and full component columns.
 - **Errors:** Same as `payroll.variablePay.get`. Also returns `BAD_REQUEST` when more than 10,000 rows match any exported sheet.
+
+### `payroll.readiness.get`
+- **HTTP:** `POST /api/rpc/payroll/readiness/get` · **Code:** `backend/src/modules/payroll/readiness/`
+- **Access:** Payroll: View (`accessProcedure('PAYROLL', 'READ')`).
+- **Scope:** Configuration checklist covers group statutory settings plus active India-payroll companies visible under whole-company `PAYROLL: READ` (`levelOver`). Employee follow-up rows query active/on-notice staff within `scopeOf(viewer, 'EMPLOYEES', 'READ')` intersected with visible companies (`listReadinessFacts`), and evaluate `NO_SALARY`, KYC/bank (`NO_PAN`, `NO_AADHAAR`, `NO_UAN`, `NO_BANK`), and `NO_DOB` strictly when `seesPart` grants `SALARY`, `EMPLOYEE_IDS_BANK`, or `EMPLOYEE_PERSONAL_DETAILS` View on each row (returning `null` gap counts when unpermitted).
+- **Input (optional):** `{ payMonth?: Date (1st of month UTC, default current month), companyId?, gap?: 'NO_SALARY' | 'NO_WORK_LOCATION' | 'NO_PAN' | 'NO_AADHAAR' | 'NO_BANK' | 'NO_UAN' | 'NO_DOB', search? (max 100), page (default 1), pageSize (1-200, default 50) }`; strict.
+- **Returns:** `{ payMonth, period, taxYearFrom, companies, checklist: [{ key, category, title, standing: 'READY' | 'PARTIAL' | 'MISSING', detail, missingItems, setupPath }], canAuditEmployees, totalChecked, employeesWithGaps, counts, items, total, page, pageSize }`.
+- **Does:** Audits statutory rates, PT/LWF coverage per active Indian State, income-tax slabs/claim heads/window, deposit due dates, payroll tolerances, salary component roles, pay-run approval chains, attendance lock/holidays, loan types, and missing active employee prerequisites before running payroll.
+- **Errors:** `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND` (unknown/out-of-scope `companyId`).
+
+### `payroll.readiness.export`
+- **HTTP:** `POST /api/rpc/payroll/readiness/export` · **Code:** `backend/src/modules/payroll/readiness/`
+- **Access:** Same as `payroll.readiness.get`.
+- **Scope:** Identical configuration and scoped field-level employee masking as `payroll.readiness.get`.
+- **Input:** Same as `payroll.readiness.get` without paging (up to 20,000 follow-up rows).
+- **Returns:** Excel workbook `payroll-readiness-YYYY-MM-DD.xlsx` with `Setup checklist`, `Employee follow-up`, and `Review notes` (no salary or ID numbers included).
+- **Errors:** `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `BAD_REQUEST` (> 20,000 rows).
 
 ## Payroll stage 6 slice 2 — salary payments (2026-11-28)
 

@@ -630,6 +630,54 @@ export async function listPayrollFacts(employeeIds: number[], to: Date, db: DbCl
   }))
 }
 
+// Scoped active / on-notice employee metadata for the pre-payroll readiness & missing-records audit (boolean indicators only; never raw secrets).
+export async function listReadinessFacts(scope: DataScope, companyIds: number[], asOf: Date, db: DbClient = prisma) {
+  if (!companyIds.length) return []
+  const rows = await db.employee.findMany({
+    where: {
+      AND: [
+        scopeWhere(scope),
+        { companyId: { in: companyIds }, status: { in: ['ACTIVE', 'ON_NOTICE'] }, dateOfJoining: { lte: asOf } },
+      ],
+    },
+    orderBy: [{ companyId: 'asc' }, { employeeCode: 'asc' }],
+    select: {
+      id: true,
+      employeeCode: true,
+      firstName: true,
+      middleName: true,
+      lastName: true,
+      status: true,
+      companyId: true,
+      plantId: true,
+      departmentId: true,
+      dateOfBirth: true,
+      workLocationId: true,
+      company: { select: { id: true, code: true, name: true } },
+      plant: { select: { id: true, plantCode: true, name: true } },
+      department: { select: { id: true, name: true } },
+      workLocation: { select: { id: true, name: true, stateCode: true, countryCode: true } },
+      statutory: { select: { pfApplicable: true, uan: true, esicIpNumber: true } },
+      salaries: { where: { effectiveFrom: { lte: asOf } }, orderBy: { effectiveFrom: 'desc' }, take: 1, select: { currency: true } },
+      identityDocuments: { where: { type: { in: ['PAN', 'AADHAAR'] } }, select: { type: true } },
+      bankAccounts: { where: { isSalaryAccount: true }, select: { ifsc: true, accountHolderName: true } },
+    },
+  })
+  return rows.map(({ identityDocuments, bankAccounts, salaries, dateOfBirth, ...row }) => ({
+    ...row,
+    hasDob: dateOfBirth !== null,
+    hasSalary: salaries.length > 0,
+    salaryCurrency: salaries[0]?.currency ?? null,
+    hasPan: identityDocuments.some((d) => d.type === 'PAN'),
+    hasAadhaar: identityDocuments.some((d) => d.type === 'AADHAAR'),
+    bankState: !bankAccounts[0]
+      ? ('MISSING' as const)
+      : bankAccounts[0].ifsc && bankAccounts[0].accountHolderName
+        ? ('COMPLETE' as const)
+        : ('INCOMPLETE' as const),
+  }))
+}
+
 // What a payslip prints about its people (payroll stage 6, approved by the user 2026-11-27): name, joining / leaving, the
 // designation of the job-timeline row in force on `to`, the salary account's bank and its ENCRYPTED number, the PAN's
 // encrypted number (selected only here - the user chose full numbers on the payslip), UAN, PF number and ESIC IP number.

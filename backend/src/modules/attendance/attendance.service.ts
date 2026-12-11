@@ -225,3 +225,4 @@ export function listPayrollDays(employeeIds: number[], from: Date, to: Date) {
 }
 
 export { overtimeFacts } from './days/days.service.js'
+export { listHolidays } from './holidays/holidays.service.js'
