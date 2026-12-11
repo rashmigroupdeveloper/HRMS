@@ -1982,7 +1982,7 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 - **Access:** Onboarding: View.
 - **Scope:** Onboarding View at each vacancy's legal company/plant/department, applied inside the repository; counts use the same scoped records.
 - **Input:** Optional `{includeClosed?: boolean}` (default false).
-- **Returns:** Approved positions with identity/reference/date, legal and working master IDs/names, manager/HOD basic identity, allowed designation IDs and resolved names (including retired titles used by that approval), separate grade, annual fixed CTC range/currency, openings, closedAt, createdAt/updatedAt, filled/reserved/available and editable flags. Candidate IDs and details are not returned.
+- **Returns:** Approved positions with identity/reference/date, legal and working master IDs/names, manager/HOD basic identity, separate grade, annual fixed CTC range/currency, openings, closedAt, createdAt/updatedAt, filled/reserved/available and editable flags. Candidate IDs and details are not returned.
 - **What it does:** Lists manually recorded approved vacancies. LOI-issued open candidates reserve headcount; joined candidates fill it; closed outcomes release it. Draft pipeline candidates do not reserve an opening.
 - **Errors:** 401/403 for login/access; 400 invalid input.
 
@@ -1999,9 +1999,9 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 - **HTTP:** `POST /api/rpc/candidates/approvedPositions/create` · **Code:** `backend/src/modules/candidates/approved-positions/`
 - **Access:** Onboarding: Edit.
 - **Scope:** Onboarding Edit at the legal company/plant/department. Group masters are choices, never a grant to employee profiles or salary.
-- **Input:** `title` trimmed 1–100 chars; `approvalReference` trimmed 1–150; `approvedOn` Date, not future; required positive IDs `companyId`, `plantId`, `departmentId`, `managerId`, `hodId`; optional nullable positive IDs `costCenterId`, `oumisPostId`, `workLocationId`, `positionId`, `gradeId`; `designationIds` 1–100 unique active designation IDs; `annualCtcMin`/`annualCtcMax` positive whole amounts up to 2,000,000,000, maximum at least minimum; `currency` three letters, uppercase, default INR; `openings` integer 1–1000, default 1.
+- **Input:** `title` trimmed 1–100 chars; `approvalReference` trimmed 1–150; `approvedOn` Date, not future; required positive IDs `companyId`, `plantId`, `departmentId`, `managerId`, `hodId`; optional nullable positive IDs `costCenterId`, `oumisPostId`, `workLocationId`, `positionId`, `gradeId`; `annualCtcMin`/`annualCtcMax` positive whole amounts up to 2,000,000,000, maximum at least minimum; `currency` three letters, uppercase, default INR; `openings` integer 1–1000, default 1.
 - **Returns:** Saved single-position projection.
-- **What it does:** Records an already-approved vacancy; no requisition/ATS approval flow. Validates active HRMS masters, legal placement, cost centre/OUMIS matching, active reporting manager with login at legal site and current working-post HOD with login. Designations are title choices, independent of grade; pay limits are explicit annual fixed CTC and exclude performance pay. Actor fields are set from the logged-in employee and writes audited.
+- **What it does:** Records an already-approved vacancy; no requisition/ATS approval flow. Validates active HRMS masters, legal placement, cost centre/OUMIS matching, active reporting manager with login at legal site and current working-post HOD with login. No designation list (removed 2026-12-11 - the candidate's designation is chosen on the offer); pay limits are explicit annual fixed CTC and exclude performance pay. Actor fields are set from the logged-in employee and writes audited.
 - **Errors:** 400 invalid placement/master/reviewer/date/pay bounds; 403 outside Edit; 409 stale master references.
 
 ### `candidates.approvedPositions.update`
@@ -2048,7 +2048,7 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 
   | Field | Type | Required | Rules |
   |---|---|---|---|
-  | `approvedPositionId` | positive integer | yes | open approved vacancy within Onboarding Edit; legal placement, allowed designation, specified grade/location and annual fixed CTC/currency must match |
+  | `approvedPositionId` | positive integer | yes | open approved vacancy within Onboarding Edit; legal placement, specified grade/location and annual fixed CTC/currency must match |
   | `hiringReason` | `NEW_POSITION` / `REPLACEMENT` | yes | replacement requires `replacementEmployeeCode` |
   | `replacementEmployeeCode` | string | for replacement | exact HRMS employee ID, trimmed 1–30, same legal company and within Onboarding Edit; forbidden for new position |
   | `firstName` | string | yes | 1-100 chars, trimmed |

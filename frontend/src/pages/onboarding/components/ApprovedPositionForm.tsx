@@ -1,41 +1,48 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Building2, Check, FileCheck2, type LucideIcon, UsersRound, Wallet } from 'lucide-react'
 import { FormDrawer, DrawerCancel } from '@/components/FormDrawer'
-import { FieldInput, FieldsGrid } from '@/components/FormFields'
+import { FieldInput } from '@/components/FormFields'
 import { FormError } from '@/components/FormError'
+import { InfoTip } from '@/components/InfoTip'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
 import { type FieldDef, type FormValues, type Option, fromFormValues, toFormValues } from '@/lib/form-values'
-import { toDateInput } from '@/lib/utils'
+import { cn, formatDate, formatMoney, fromDateInput, todayDay } from '@/lib/utils'
 import type { ApprovedPosition } from '../ApprovedPositionsPage'
 
+// The form in four cards (redesigned 2026-12-11, the user: "very boring" - after the Crextio references): a dark live
+// preview of the vacancy on top, then Approval, Placement, Reviewers, Grade & pay - each with its icon, what is still
+// required, and its explanation behind an (i). `group` names the card a field belongs to.
 const fields: FieldDef[] = [
-  {name:'title',label:'Vacancy title',required:true,group:'Approval'},
-  {name:'approvalReference',label:'Approval / vacancy reference',required:true,group:'Approval'},
-  {name:'approvedOn',label:'Approval date',type:'date',required:true,group:'Approval'},
-  {name:'openings',label:'Approved openings',type:'number',required:true,group:'Approval'},
-  {name:'companyId',label:'Legal company',type:'search',required:true,group:'Placement'},
-  {name:'plantId',label:'Legal plant',type:'search',required:true,group:'Placement'},
-  {name:'departmentId',label:'Legal department',type:'search',required:true,group:'Placement'},
-  {name:'costCenterId',label:'Cost centre',type:'search',group:'Placement',hint:'Working allocation can belong to another group company. Legal employment stays above.'},
-  {name:'oumisPostId',label:'OUMIS working post',type:'search',group:'Placement',hint:'Company · plant · department within the selected cost centre.'},
-  {name:'workLocationId',label:'Work location',type:'search',group:'Placement'},
-  {name:'positionId',label:'Position master (optional)',type:'search',group:'Placement'},
-  {name:'managerId',label:'Hiring / reporting manager',type:'search',required:true,group:'Reviewers'},
-  {name:'designationIds',label:'Allowed designations',type:'checks',required:true,wide:true,group:'Designation & pay',hint:'Select the approved titles, such as Executive through Assistant Manager. Grades remain separate.'},
-  {name:'gradeId',label:'Grade',type:'search',group:'Designation & pay'},
-  {name:'annualCtcMin',label:'Minimum annual fixed CTC',type:'number',required:true,group:'Designation & pay'},
-  {name:'annualCtcMax',label:'Maximum annual fixed CTC',type:'number',required:true,group:'Designation & pay'},
-  {name:'currency',label:'Currency',required:true,group:'Designation & pay',hint:'Performance pay is separate from this fixed CTC range.'},
+  {name:'title',label:'Vacancy title',required:true,group:'approval',placeholder:'e.g. Sales Executive'},
+  {name:'approvalReference',label:'Approval / vacancy reference',required:true,group:'approval',placeholder:'e.g. MRF/RML/2026/045'},
+  {name:'approvedOn',label:'Approval date',type:'date',required:true,group:'approval'},
+  {name:'openings',label:'Openings',type:'number',required:true,group:'approval'},
+  {name:'companyId',label:'Legal company',type:'search',required:true,group:'legal'},
+  {name:'plantId',label:'Legal plant',type:'search',required:true,group:'legal'},
+  {name:'departmentId',label:'Legal department',type:'search',required:true,group:'legal'},
+  {name:'costCenterId',label:'Cost centre',type:'search',group:'working'},
+  {name:'oumisPostId',label:'OUMIS working post',type:'search',group:'working'},
+  {name:'workLocationId',label:'Work location',type:'search',group:'working'},
+  {name:'positionId',label:'Position master',type:'search',group:'working'},
+  {name:'managerId',label:'Hiring / reporting manager',type:'search',required:true,group:'reviewers'},
+  {name:'gradeId',label:'Grade',type:'search',group:'pay'},
+  {name:'annualCtcMin',label:'Min annual fixed CTC',type:'number',required:true,group:'pay'},
+  {name:'annualCtcMax',label:'Max annual fixed CTC',type:'number',required:true,group:'pay'},
+  {name:'currency',label:'Currency',required:true,group:'pay'},
 ]
 const ids = ['companyId','plantId','departmentId','costCenterId','oumisPostId','workLocationId','positionId','managerId','gradeId']
+const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('')
 
 export function ApprovedPositionForm({position,onDone}:{position?:ApprovedPosition;onDone:()=>void}) {
   const queryClient = useQueryClient()
-  const [initial] = useState(() => toFormValues(fields,position ?? {approvedOn:toDateInput(new Date()),openings:1,currency:'INR'}))
+  // today in India, never toISOString (yesterday before 05:30)
+  const [initial] = useState(() => toFormValues(fields,position ?? {approvedOn:todayDay(),openings:1,currency:'INR'}))
   const [values,setValues] = useState<FormValues>(initial)
   const [managerSearch,setManagerSearch] = useState('')
   const [chosenManager,setChosenManager] = useState<Option|null>(position?{value:String(position.managerId),label:`${position.manager.name} · ${position.manager.employeeCode}`}:null)
@@ -45,7 +52,6 @@ export function ApprovedPositionForm({position,onDone}:{position?:ApprovedPositi
   const plants = useQuery({...orpc.organization.plants.list.queryOptions({input:{companyId}}),enabled:!!companyId})
   const departments = useQuery({...orpc.organization.departments.list.queryOptions({input:{plantId}}),enabled:!!plantId})
   const costCenters = useQuery(orpc.organization.costCenters.list.queryOptions({input:{}}))
-  const designations = useQuery(orpc.organization.designations.list.queryOptions())
   const grades = useQuery(orpc.organization.grades.list.queryOptions())
   const positions = useQuery(orpc.organization.positions.list.queryOptions())
   const locations = useQuery(orpc.organization.workLocations.list.queryOptions())
@@ -59,7 +65,6 @@ export function ApprovedPositionForm({position,onDone}:{position?:ApprovedPositi
     workLocationId:(locations.data??[]).map(l=>({value:String(l.id),label:l.name})),
     positionId:(positions.data??[]).map(p=>({value:String(p.id),label:p.name})),
     gradeId:(grades.data??[]).map(g=>({value:String(g.id),label:`${g.code} · ${g.name}`})),
-    designationIds:(designations.data??[]).map(d=>({value:String(d.id),label:d.name})),
     managerId:(people.data?.people??[]).map(p=>({value:String(p.id),label:`${p.name} · ${p.employeeCode}`})),
   }
   if(chosenManager && chosenManager.value===values.managerId && !options.managerId!.some(p=>p.value===chosenManager.value)) options.managerId!.push(chosenManager)
@@ -72,20 +77,113 @@ export function ApprovedPositionForm({position,onDone}:{position?:ApprovedPositi
     if(name==='companyId'||name==='plantId')setChosenManager(null)
     setValues(v=>({ ...v,[name]:value,...(name==='companyId'?{plantId:'',departmentId:'',managerId:'',oumisPostId:''}:{}),...(name==='plantId'?{departmentId:'',managerId:''}:{}),...(name==='costCenterId'?{oumisPostId:''}:{}) }))
   }
-  const prepared = fields.map(f=>({...f,options:options[f.name]??f.options,...(f.name==='plantId'&&{disabled:!companyId}),...(f.name==='departmentId'&&{disabled:!plantId}),...(['managerId','oumisPostId'].includes(f.name)&&{disabled:!departmentId})}))
-  const missing = fields.some(f=>f.required&&!values[f.name]?.trim()) || !people.data?.hod
+  const prepared = fields.map(f=>({...f,options:options[f.name]??f.options,...(f.name==='plantId'&&{disabled:!companyId,...(!companyId&&{placeholder:'Choose the company first'})}),...(f.name==='departmentId'&&{disabled:!plantId,...(!plantId&&{placeholder:'Choose the plant first'})}),...(['managerId','oumisPostId'].includes(f.name)&&{disabled:!departmentId,...(!departmentId&&{placeholder:f.name==='managerId'?'Choose the department first':'After the department'})})}))
+  const field = (name: string) => { const f = prepared.find((x) => x.name === name)!; return <FieldInput key={name} field={f} value={values[name] ?? ''} onChange={(v) => set(name, v)} disabled={busy} /> }
+
+  // what each card still needs (the HOD is found, not chosen - but saving waits for one)
+  const hod = people.data?.hod
+  const left = (groups: string[]) => fields.filter((f) => groups.includes(f.group!) && f.required && !values[f.name]?.trim()).length
+  const leftOf = { approval: left(['approval']), placement: left(['legal']), reviewers: left(['reviewers']) + (hod ? 0 : 1), pay: left(['pay']) }
+  const totalLeft = leftOf.approval + leftOf.placement + leftOf.reviewers + leftOf.pay
+  const min = Number(values.annualCtcMin) || 0, max = Number(values.annualCtcMax) || 0
+  const rangeWrong = !!min && !!max && max < min
   const save = () => {
     const data = fromFormValues(fields,values)
     for(const id of ids) data[id] = values[id] ? Number(values[id]) : null
-    data.designationIds = values.designationIds!.split(',').filter(Boolean).map(Number)
-    const input = {...data,hodId:people.data!.hod!.id} as Parameters<typeof client.candidates.approvedPositions.create>[0]
+    const input = {...data,hodId:hod!.id} as Parameters<typeof client.candidates.approvedPositions.create>[0]
     if(position) update.mutate({...input,id:position.id,expectedUpdatedAt:position.updatedAt})
     else create.mutate(input)
   }
-  return <FormDrawer onClose={onDone} title={position?'Edit approved vacancy':'Record approved vacancy'} description="Use the existing approval reference. This records an approved vacancy; candidate terms still go through hiring review." width={780} dirty={JSON.stringify(values)!==JSON.stringify(initial)} busy={busy} footer={<><DrawerCancel disabled={busy}/><Button variant="gold" disabled={missing||busy||people.isFetching} onClick={save}>{busy?'Saving…':'Save approved vacancy'}</Button></>}>
-    <FieldsGrid fields={prepared.filter(f=>['Approval','Placement'].includes(f.group??''))} values={values} onChange={set} disabled={busy}/>
-    <section className="space-y-3 border-y border-border/60 py-3"><h3 className="text-sm font-semibold">Reviewers</h3><div className="grid gap-3 sm:grid-cols-2"><div className="space-y-1.5"><label htmlFor="manager-search" className="text-xs text-muted-foreground">Find reporting manager</label><Input id="manager-search" value={managerSearch} onChange={e=>setManagerSearch(e.target.value)} disabled={!departmentId||busy} placeholder="Name or employee ID at the legal site" className="h-9 rounded-xl"/></div><FieldInput field={prepared.find(f=>f.name==='managerId')!} value={values.managerId??''} onChange={v=>set('managerId',v)} disabled={busy}/></div><div className="text-sm"><span className="text-muted-foreground">Current HOD: </span>{people.isFetching ? <Skeleton className="inline-block h-4 w-40"/> : people.data?.hod ? `${people.data.hod.name} · ${people.data.hod.employeeCode}` : departmentId ? 'No eligible HOD appointed. Update HOD appointments before saving.' : 'Choose a legal department first.'}</div></section>
-    <FieldsGrid fields={prepared.filter(f=>f.group==='Designation & pay').map(f=>f.name==='designationIds'?{...f,hint:designations.isSuccess&&!designations.data.length?'No active designations in HRMS. Add the approved titles in Organization before saving.':f.hint}:f)} values={values} onChange={set} disabled={busy}/>
-    <FormError error={create.error??update.error??people.error??companies.error??plants.error??departments.error??costCenters.error??designations.error??grades.error??positions.error??locations.error}/>
+
+  // the live preview reads the labels the pickers show
+  const labelOf = (name: string) => options[name]?.find((o) => o.value === values[name])?.label ?? (name === 'managerId' ? chosenManager?.label : undefined)
+  const currency = /^[A-Za-z]{3}$/.test(values.currency ?? '') ? values.currency!.toUpperCase() : 'INR'
+  const approvedOn = fromDateInput(values.approvedOn ?? '')
+
+  return <FormDrawer
+    onClose={onDone}
+    width={800}
+    bodyClassName="border-t bg-surface-2/50"
+    title={<span className="flex items-center gap-1">{position?'Edit approved vacancy':'Record approved vacancy'}<InfoTip label="What an approved vacancy is">A vacancy already approved outside HRMS (a manpower request, a management e-mail...). Recording it here lets HR start candidates against it; each candidate's own terms still go through the hiring review.</InfoTip></span>}
+    dirty={JSON.stringify(values)!==JSON.stringify(initial)}
+    busy={busy}
+    footer={<>
+      <p role="status" className={cn('mr-auto flex items-center gap-1.5 text-xs font-medium', totalLeft ? 'text-muted-foreground' : 'text-positive-ink')}>
+        {totalLeft ? <><span className="grid size-5 place-items-center rounded-full bg-gold-soft text-xs text-foreground tabular-nums">{totalLeft}</span><span className="sm:hidden">left</span><span className="hidden sm:inline">required {totalLeft === 1 ? 'item' : 'items'} left</span></> : <><Check className="size-4" /> Ready to save</>}
+      </p>
+      <DrawerCancel disabled={busy}/>
+      <Button variant="gold" disabled={!!totalLeft||rangeWrong||busy||people.isFetching} onClick={save}>{busy?'Saving…':<>Save<span className="hidden sm:inline">approved vacancy</span></>}</Button>
+    </>}
+  >
+    {/* the vacancy as it will be listed - the one dark block of the drawer, one row */}
+    <section aria-label="Preview" className="flex items-center gap-4 rounded-2xl bg-hero px-4 py-3 text-hero-foreground">
+      <div className="min-w-0 flex-1">
+        <p className={cn('truncate text-lg font-light tracking-tight', !values.title?.trim() && 'text-hero-muted')}>{values.title?.trim() || 'Vacancy title'}</p>
+        <p className="truncate text-xs text-hero-muted">{[values.approvalReference?.trim() || 'Approval reference', labelOf('companyId')?.split(' · ')[0], labelOf('departmentId'), approvedOn && `approved ${formatDate(approvedOn)}`].filter(Boolean).join(' · ')}</p>
+      </div>
+      <div className="hidden shrink-0 text-right sm:block">
+        <p className={cn('font-light tabular-nums', min || max ? 'text-gold' : 'text-hero-muted')}>{min || max ? `${min ? formatMoney(min, currency) : '…'} – ${max ? formatMoney(max, currency) : '…'}` : 'Pay range'}</p>
+        <p className="text-xs text-hero-muted">annual fixed CTC</p>
+      </div>
+      <div className="shrink-0 border-l border-hero-foreground/15 pl-4 text-right">
+        <p className="text-3xl leading-none font-light tabular-nums">{Number(values.openings) || 0}</p>
+        <p className="mt-0.5 text-xs text-hero-muted">{Number(values.openings) === 1 ? 'opening' : 'openings'}</p>
+      </div>
+    </section>
+
+    <Card icon={FileCheck2} title="Approval" left={leftOf.approval} info="Copy the reference and date from the approval itself (manpower request, management e-mail or note), so every hire can be traced back to it. Openings is how many people may be hired against it.">
+      <div className="@container"><div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-3 @2xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1.3fr)_minmax(0,1fr)_6rem]"><div className="col-span-2 grid gap-3 @md:grid-cols-2 @2xl:contents">{['title','approvalReference'].map(field)}</div>{['approvedOn','openings'].map(field)}</div></div>
+    </Card>
+
+    <Card icon={Building2} title="Placement" left={leftOf.placement} info="The legal company, plant and department employ the person (payroll, PF, the employee code). The working allocation is optional: a cost centre and OUMIS post may belong to another group company - the legal employer stays as above.">
+      <div className="@container space-y-3">
+        <div className="grid gap-3 @md:grid-cols-3">{['companyId','plantId','departmentId'].map(field)}</div>
+        <div className="space-y-2 rounded-xl bg-surface-2/60 p-3">
+          <p className="text-xs font-medium">Working allocation <span className="font-normal text-muted-foreground">· optional</span></p>
+          <div className="grid gap-3 @md:grid-cols-2 @2xl:grid-cols-4">{['costCenterId','oumisPostId','workLocationId','positionId'].map(field)}</div>
+        </div>
+      </div>
+    </Card>
+
+    <Card icon={UsersRound} title="Reviewers" left={leftOf.reviewers} info="The reporting manager must have an active login at the legal site. The HOD is not chosen: it is the head currently appointed for the working post (or the legal department). Both review each candidate hired against this vacancy.">
+      <div className="@container">
+        <div className="grid gap-3 @md:grid-cols-2 @2xl:grid-cols-3">
+          <div className="min-w-0 space-y-1"><Label htmlFor="manager-search" className="text-xs font-medium text-muted-foreground">Find the manager</Label><Input id="manager-search" value={managerSearch} onChange={e=>setManagerSearch(e.target.value)} disabled={!departmentId||busy} placeholder={departmentId ? 'Name or employee ID' : 'Choose the department first'} className="h-9 rounded-xl"/></div>
+          {field('managerId')}
+          <div className="min-w-0 space-y-1 @md:col-span-2 @2xl:col-span-1">
+            <p className="text-xs font-medium text-muted-foreground">Head of department</p>
+            <div className="flex h-9 items-center gap-2 rounded-xl bg-surface-2/80 px-2">
+              {people.isFetching ? <><Skeleton className="size-6 rounded-full" /><Skeleton className="h-3.5 w-32" /></>
+                : hod ? <><span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-full bg-hero text-[11px] font-medium text-hero-foreground">{initials(hod.name)}</span><span className="truncate text-sm">{hod.name} <span className="text-muted-foreground">· {hod.employeeCode}</span></span></>
+                : <span className={cn('truncate pl-1 text-xs', departmentId ? 'font-medium text-negative-ink' : 'text-muted-foreground')}>{departmentId ? 'None appointed - appoint one first' : 'Found from the department'}</span>}
+            </div>
+          </div>
+        </div>
+      </div>
+    </Card>
+
+    <Card icon={Wallet} title="Grade & pay" left={leftOf.pay} info="The range of the yearly FIXED cost to company a candidate may be offered; performance pay is separate and not part of it. The grade is optional - when set, the candidate's grade must match.">
+      <div className="@container space-y-2">
+        <div className="grid grid-cols-2 gap-3 @2xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_6rem]"><div className="col-span-2 grid grid-cols-[minmax(0,1fr)_6rem] gap-3 @2xl:contents">{field('gradeId')}<div className="@2xl:order-last">{field('currency')}</div></div>{['annualCtcMin','annualCtcMax'].map(field)}</div>
+        {rangeWrong && <p role="alert" className="text-xs font-medium text-negative-ink">The maximum is below the minimum.</p>}
+      </div>
+    </Card>
+
+    <FormError error={create.error??update.error??people.error??companies.error??plants.error??departments.error??costCenters.error??grades.error??positions.error??locations.error}/>
   </FormDrawer>
+}
+
+// one card of the form: icon, title, its (i), and what is still required
+function Card({ icon: Icon, title, info, left, children }: { icon: LucideIcon; title: string; info: string; left: number; children: React.ReactNode }) {
+  return (
+    <section className="rounded-2xl border border-border/70 bg-card p-4 shadow-card">
+      <header className="mb-3 flex items-center gap-3">
+        <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-gold-soft"><Icon className="size-4" /></span>
+        <h3 className="flex min-w-0 flex-1 items-center gap-0.5 text-sm font-semibold tracking-tight">{title}<InfoTip label={`About ${title.toLowerCase()}`}>{info}</InfoTip></h3>
+        {left ? <span className="shrink-0 rounded-full bg-gold-soft px-2 py-0.5 text-xs font-medium tabular-nums">{left} required left</span>
+          : <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-positive-ink"><Check className="size-3.5" />Complete</span>}
+      </header>
+      {children}
+    </section>
+  )
 }

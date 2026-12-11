@@ -992,7 +992,7 @@ Hiring workspace improvements (2026-12-08): Home opens pending hiring reviews in
 
 
 Approved positions and onboarding (2026-12-08): open **Onboarding → Approved vacancies** (called "Approved positions" in the code and APIs; renamed on screen 2026-12-11) to record an already-approved
-vacancy with its reference, HRMS placement/reviewers, allowed designations, separate grade, annual fixed CTC range and
+vacancy with its reference, HRMS placement/reviewers, separate grade, annual fixed CTC range and
 headcount. No vacancy reapproval is created. Start onboarding from that record; placement and approved bounds carry
 through, and HR chooses New position or Replacement. Replacement uses an HRMS employee ID and freezes old/new salary
 at hiring submission for the assigned HOD, HR Head and CEO. Missing salary is shown as unavailable. The LOI reserves

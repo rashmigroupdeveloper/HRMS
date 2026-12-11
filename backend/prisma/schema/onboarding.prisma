@@ -183,7 +183,8 @@ enum HiringReason {
 }
 
 // User, 2026-12-08: manually record an opening already approved outside HRMS; this is not another ATS approval engine.
-// Designation choices are explicit titles, never an inferred grade/seniority range. Annual amounts are fixed CTC.
+// No designation list (the user, 2026-12-11 - "allowed designations" removed): the candidate's designation is chosen on
+// the offer from the master. Grade (optional) and the annual fixed CTC range stay. Annual amounts are fixed CTC.
 model ApprovedPosition {
   id Int @id @default(autoincrement())
   title String
@@ -199,7 +200,6 @@ model ApprovedPosition {
   gradeId Int? @map("grade_id")
   managerId Int @map("manager_id")
   hodId Int @map("hod_id")
-  designationIds Int[] @map("designation_ids")
   annualCtcMin Int @map("annual_ctc_min")
   annualCtcMax Int @map("annual_ctc_max")
   currency String @default("INR") @db.Char(3)

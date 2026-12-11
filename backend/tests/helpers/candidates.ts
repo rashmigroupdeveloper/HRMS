@@ -11,7 +11,7 @@ export async function createApprovedCandidate(input: Input, viewer: CurrentUser,
   const position = await prisma.approvedPosition.create({data:{
     title:'Synthetic approved test position',approvalReference:`TEST-${Date.now()}-${Math.random()}`,approvedOn:new Date('2026-01-01'),
     companyId:input.companyId,plantId:input.plantId,departmentId,managerId:reviewers?.managerId??employee!.id,hodId:reviewers?.hodId??employee!.id,
-    designationIds:[input.designationId],annualCtcMin:1,annualCtcMax:2_000_000_000,currency:input.ctcCurrency??'INR',openings:1,...createdBy(0),
+    annualCtcMin:1,annualCtcMax:2_000_000_000,currency:input.ctcCurrency??'INR',openings:1,...createdBy(0),
   },select:{id:true}})
   return candidatesService.createCandidate({...input,departmentId,approvedPositionId:position.id,hiringReason:'NEW_POSITION'},viewer)
 }

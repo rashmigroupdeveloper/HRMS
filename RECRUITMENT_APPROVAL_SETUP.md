@@ -28,8 +28,7 @@ Current business rules remain: online email acceptance is mandatory for managed 
 
 
 Before starting a new candidate, record the already-approved vacancy in **Onboarding → Approved vacancies**.
-Use HRMS master data, select the legal placement and working cost centre/OUMIS, choose approved designations and
-separate grade, and enter the annual fixed CTC range. The reporting manager needs an active login at the legal site;
+Use HRMS master data, select the legal placement and working cost centre/OUMIS, choose the separate grade (optional), and enter the annual fixed CTC range. The reporting manager needs an active login at the legal site;
 the working department must have an eligible current HOD. Candidate review uses that approved manager and the current
 appointed HOD. Replacement proposals require the replaced employee's HRMS ID. Verify missing-salary and currency
 mismatch states during rollout; neither is treated as zero. ATS import is not connected yet.

@@ -167,7 +167,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
             designationId: candidate.designation.id,
             gradeId: candidate.grade?.id,
           }
-        : { salutation: 'MR', probationMonths: 6, noticeMonthsProbation: 1, noticeMonthsConfirmed: 1,hiringReason:'NEW_POSITION',...(initialPosition&&{approvedPositionId:initialPosition.id,companyId:initialPosition.companyId,plantId:initialPosition.plantId,departmentId:initialPosition.departmentId,workLocationId:initialPosition.workLocationId,gradeId:initialPosition.gradeId,designationId:initialPosition.designationIds[0],annualCtc:initialPosition.annualCtcMin,ctcCurrency:initialPosition.currency}) },
+        : { salutation: 'MR', probationMonths: 6, noticeMonthsProbation: 1, noticeMonthsConfirmed: 1,hiringReason:'NEW_POSITION',...(initialPosition&&{approvedPositionId:initialPosition.id,companyId:initialPosition.companyId,plantId:initialPosition.plantId,departmentId:initialPosition.departmentId,workLocationId:initialPosition.workLocationId,gradeId:initialPosition.gradeId,annualCtc:initialPosition.annualCtcMin,ctcCurrency:initialPosition.currency}) },
     ),
   )
   const [values, setValues] = useState(initial)
@@ -200,7 +200,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
       ? (plants.data ?? []).filter((p) => placeable({ companyId, plantId: p.id })).map((p) => ({ value: String(p.id), label: `${p.plantCode} · ${p.name}` }))
       : [],
     workLocationId: (locations.data ?? []).map((l) => ({ value: String(l.id), label: `${l.name} (${l.countryCode})` })),
-    designationId: (designations.data ?? []).filter(d=>!selectedPosition||selectedPosition.designationIds.includes(d.id)).map((d) => ({ value: String(d.id), label: d.name })),
+    designationId: (designations.data ?? []).map((d) => ({ value: String(d.id), label: d.name })),
     departmentId: plantId
       ? (departments.data ?? []).filter((d) => placeable({ companyId, plantId, departmentId: d.id })).map((d) => ({ value: String(d.id), label: d.name }))
       : [],
@@ -299,7 +299,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
       const next = { ...s, [name]: v }
       if(name==='approvedPositionId') {
         const p=approvedPositions.data?.find(p=>String(p.id)===v)
-        if(p) Object.assign(next,{companyId:String(p.companyId),plantId:String(p.plantId),departmentId:String(p.departmentId),workLocationId:p.workLocationId?String(p.workLocationId):'',gradeId:p.gradeId?String(p.gradeId):'',designationId:String(p.designationIds[0]??''),ctcCurrency:p.currency,annualCtc:String(p.annualCtcMin)})
+        if(p) Object.assign(next,{companyId:String(p.companyId),plantId:String(p.plantId),departmentId:String(p.departmentId),workLocationId:p.workLocationId?String(p.workLocationId):'',gradeId:p.gradeId?String(p.gradeId):'',ctcCurrency:p.currency,annualCtc:String(p.annualCtcMin)})
       }
       if(name==='hiringReason'&&v==='NEW_POSITION') next.replacementEmployeeCode=''
       // another company has other plants, another plant other departments: pick them again

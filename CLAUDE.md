@@ -1177,12 +1177,13 @@ records an already-approved vacancy on `/manage/approved-vacancies`,
 linked from Onboarding, using existing HRMS masters. This is manual intake until ATS integration; there is no second
 vacancy approval flow. Each entry records title/reference/date, legal company/plant/department, optional group cost
 centre and matching OUMIS working post, work location, optional position master and grade, named reporting manager,
-current appointed working-post HOD, allowed designations, annual fixed CTC min/max/currency and approved headcount.
-Designations are explicit title choices; grade is a separate classification. Grade masters currently have no salary
+current appointed working-post HOD, annual fixed CTC min/max/currency and approved headcount. No designation list (the
+user, 2026-12-11 - "allowed designations" removed): the candidate's designation is chosen on the offer from the master.
+Grade is a separate classification. Grade masters currently have no salary
 amounts, so the approved vacancy range is entered explicitly rather than inferred from grade/rank.
 New candidate creation requires the approved position and New position/Replacement reason. Replacement requires an
 exact HRMS employee code inside the recruiter's Onboarding Edit scope and the same legal company. Legal placement,
-allowed designation, specified grade/location and annual fixed CTC/currency must match the approval. Performance pay
+specified grade/location and annual fixed CTC/currency must match the approval. Performance pay
 is separate. Used approved terms are immutable: close and record a revised approval rather than altering history.
 Closing requires issued-letter candidates to complete or withdraw first. Closing/reopening has optimistic version
 checks; ordinary candidate contact/date edits do not revalidate vacancy intake. An issued letter cannot be reassigned

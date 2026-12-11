@@ -10,7 +10,6 @@ export const positionFields = z.object({
   costCenterId: idSchema.nullable().optional(), oumisPostId: idSchema.nullable().optional(),
   workLocationId: idSchema.nullable().optional(), positionId: idSchema.nullable().optional(), gradeId: idSchema.nullable().optional(),
   managerId: idSchema, hodId: idSchema,
-  designationIds: z.array(idSchema).min(1).max(100).refine(x => new Set(x).size === x.length, 'Choose each designation once'),
   annualCtcMin: amount, annualCtcMax: amount,
   currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).default('INR'),
   openings: z.number().int().min(1).max(1000).default(1),

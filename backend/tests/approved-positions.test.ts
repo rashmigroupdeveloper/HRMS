@@ -33,7 +33,7 @@ describe('approved positions linked to onboarding',()=>{
     hrHead={...userWith(h,[]),activeRoleId:hRole.id};ceo={...userWith(c,[]),activeRoleId:cRole.id}
     await saveChain(userWith(recruiter,[],{isSuperAdmin:true}),{kind:'HIRING',companyId:company.id,steps:[{approverType:'REPORTING_MANAGER'},{approverType:'HOD'},{approverType:'ROLE',roleId:hRole.id},{approverType:'ROLE',roleId:cRole.id}]})
     designationId=(await designationsService.createDesignation({name:`Executive ${company.code}`},0)).id
-    input={title:'Approved executive vacancy',approvalReference:`AP-${company.code}`,approvedOn:new Date('2026-01-01'),...place,managerId:manager.id,hodId:hod.id,designationIds:[designationId],annualCtcMin:600000,annualCtcMax:900000,currency:'INR',openings:1}
+    input={title:'Approved executive vacancy',approvalReference:`AP-${company.code}`,approvedOn:new Date('2026-01-01'),...place,managerId:manager.id,hodId:hod.id,annualCtcMin:600000,annualCtcMax:900000,currency:'INR',openings:1}
     await prisma.employeeSalary.create({data:{employeeId:old.id,effectiveFrom:new Date('2026-01-01'),annualCtc:600000,performancePayAnnual:50000,currency:'INR',reason:'OTHER',...createdBy(0)}})
   })
   const candidateInput=(approvedPositionId:number)=>({approvedPositionId,hiringReason:'NEW_POSITION' as const,firstName:'Synthetic candidate',mobile:'9000000501',personalEmail:'synthetic@demo.example',companyId:company.id,plantId:plant.id,departmentId:department.id,designationId,joiningType:'OVERSEAS' as const,employmentType:'PERMANENT' as const,workforceCategory:'WHITE_COLLAR' as const,annualCtc:720000,performancePayAnnual:60000,proposedJoiningDate:new Date('2099-01-15'),offerValidUntil:new Date('2099-01-10')})
@@ -116,12 +116,6 @@ describe('approved positions linked to onboarding',()=>{
     const reserved=results[0]!.status==='fulfilled'?c:b
     const other=await positions.createPosition(hr,input)
     await expect(candidatesService.updateCandidate({id:reserved.id,approvedPositionId:other.id},hr)).rejects.toThrow('issued letter reserves')
-  })
-  it('keeps saved approved designation names readable after retirement',async()=>{
-    const title=await designationsService.createDesignation({name:`Retired approved title ${company.code}`},0)
-    const p=await positions.createPosition(hr,{...input,designationIds:[title.id]})
-    await designationsService.updateDesignation({id:title.id,isActive:false},0)
-    expect((await positions.getPosition(reader,p.id)).designations).toEqual([{id:title.id,name:title.name}])
   })
   it('allows ordinary edits after closing an unused draft and requires re-opening for new candidates',async()=>{
     const p=await positions.createPosition(hr,input),c=await candidatesService.createCandidate(candidateInput(p.id),hr)
