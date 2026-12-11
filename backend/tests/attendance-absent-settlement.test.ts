@@ -16,6 +16,7 @@ import * as importsService from '../src/modules/employees/imports/imports.servic
 import * as settlementsService from '../src/modules/payroll/settlements/settlements.service.js'
 import { createCompany, createDepartment, createEmployee, createPlant } from './helpers/organization.js'
 import { row, userWith } from './helpers/users.js'
+import { testRegularizationPolicyId } from './helpers/regularization.js'
 
 const tag = Math.random().toString(36).slice(2, 7).toUpperCase()
 const by = { createdById: SYSTEM_ACTOR, updatedById: SYSTEM_ACTOR }
@@ -67,7 +68,7 @@ describe('reliable absent marking, backfill, joiner/settlement sync, and muster 
     plantACode = plantA.plantCode
     plantBId = (await createPlant(companyId)).id
 
-    const shift = await shiftsService.createShift({ code: `R${tag}`, name: `Reliable ${tag}`, start: 540, end: 1080, breakMinutes: 30, halfSplit: 780 }, admin)
+    const shift = await shiftsService.createShift({ regularizationPolicyId: await testRegularizationPolicyId(), code: `R${tag}`, name: `Reliable ${tag}`, start: 540, end: 1080, breakMinutes: 30, halfSplit: 780 }, admin)
     const policy = await policiesService.createPolicy(
       { name: `Reliable ${tag}`, graceInMinutes: 10, graceOutMinutes: 0, fullDayMinutes: null, halfDayMinutes: 240, latesPerHalfDayCut: null },
       admin,

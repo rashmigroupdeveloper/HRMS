@@ -807,8 +807,13 @@ the applicable permissions must cover the whole group. Restricted values are mas
 
 ## 6. Before finishing any change
 
-- `npm run typecheck`, `npm run lint -w frontend`, `npm run build`, `npm run check:api-tracker`, `npm run check:data-access`
-  and `npm run test` must pass.
+- `npm run typecheck`, `npm run lint -w frontend`, `npm run build`, `npm run check:api-tracker` and
+  `npm run check:data-access` must pass.
+- **Tests only when they are needed** (the user, 2026-12-11 - replaces "`npm run test` must pass" on every change): whoever
+  makes the change judges whether to run them and which. A change of behaviour runs the tests of the area it touches
+  (`npx vitest run tests/<file>.test.ts` in `backend/`); the full `npm run test` is for a change to shared code or to
+  several modules, and before `release` is moved (README, "Deploying"). A change of docs, wording or styling alone needs
+  none. Say in the final report which tests were run, or that none were and why.
 - Every new or changed API went through the section 8 checklist (data access).
 - Every new or moved file matches section 1. If the structure changed (with the user's approval), this file and the
   README structure are updated in the same change.
@@ -1094,6 +1099,19 @@ Standard's version from 26 Nov 2026 has it off in the development database (the 
 2026-11-25 still says 1, inside the locked November). Chosen while building, to confirm (BACKLOG item
 19): a one-session day needs the half-day hours; with one half on approved leave / a request the other half is judged
 as on a day where that half is lost (no grace at the split - leave never leaves someone worse off than no leave).
+
+### Regularization window — the user, 2026-12-11
+
+Replaces "at most 30 days back" and "on duty for days to come". A day may be regularized (missed punch) or asked on duty
+only inside its window, the same for both kinds: it opens some time after that day's own planned shift ends (0 = at its
+end) and closes either some hours after it opens or at a clock time some days after the day it opens (counted from the
+day it opens, so a night shift ending in the morning keeps its full time), on the employee's work-location clock.
+The rule is a `RegularizationPolicy` (Attendance setup › Regularization, group-wide Attendance setup Edit) and every
+shift must name one (`Shift.regularizationPolicyId`, required in the database; a policy an active shift follows cannot
+be retired). The migration gave every existing shift "Standard", the company's rule: at the shift's end until 04:00
+two days later. Several days in one request: each newly asked day inside its own window. A request sent back keeps its
+days (or fewer of them) after their windows closed. Once closed, only HR's correction changes the day ("contact HR").
+Only asking is limited - an approver may decide later. Not dated: a change applies to requests asked from then on.
 
 ### Canteen usage and payroll deductions — approved 2026-12-03
 

@@ -7,6 +7,7 @@ import * as daysService from '../src/modules/attendance/days/days.service.js'
 import * as shiftsService from '../src/modules/attendance/shifts/shifts.service.js'
 import { createCompany, createEmployee, createPlant } from './helpers/organization.js'
 import { row, userWith } from './helpers/users.js'
+import { testRegularizationPolicyId } from './helpers/regularization.js'
 
 // A night shift followed by a morning shift (found in the 2026-11-23 review): the night's out at 06:05 and the morning's in
 // at 06:10 both went to the morning (nearest), so the night lost its out punch. The punches around the hand-over are now
@@ -24,8 +25,8 @@ describe('a night shift then a morning shift', () => {
     const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
     const mon = new Date(today.getTime() - (((today.getUTCDay() + 6) % 7) + 14) * DAY)
     const tue = new Date(mon.getTime() + DAY)
-    const night = await shiftsService.createShift({ code: `N${tag}`, name: `Night ${tag}`, start: 1320, end: 360, breakMinutes: 0 }, hr)
-    const morning = await shiftsService.createShift({ code: `E${tag}`, name: `Early ${tag}`, start: 360, end: 840, breakMinutes: 0 }, hr)
+    const night = await shiftsService.createShift({ regularizationPolicyId: await testRegularizationPolicyId(), code: `N${tag}`, name: `Night ${tag}`, start: 1320, end: 360, breakMinutes: 0 }, hr)
+    const morning = await shiftsService.createShift({ regularizationPolicyId: await testRegularizationPolicyId(), code: `E${tag}`, name: `Early ${tag}`, start: 360, end: 840, breakMinutes: 0 }, hr)
     const pattern = await shiftsService.createPattern({ name: `Night then early ${tag}`, days: [night.id, morning.id, 0, 0, 0, 0, 0], halfDays: [] }, hr)
     const companyId = (await createCompany()).id
     const employee = await createEmployee({ companyId, plantId: (await createPlant(companyId)).id })

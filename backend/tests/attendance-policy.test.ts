@@ -9,6 +9,7 @@ import * as shiftsService from '../src/modules/attendance/shifts/shifts.service.
 import { followList, holidaySetup } from './helpers/holidays.js'
 import { createCompany, createEmployee, createPlant } from './helpers/organization.js'
 import { row, userWith } from './helpers/users.js'
+import { testRegularizationPolicyId } from './helpers/regularization.js'
 
 // The attendance policy (the user, 2026-11-22): the rules apart from the shift. The in / out rule (the user, 2026-12-10):
 // a session is present only when one came in and left inside its grace and stayed the hours; late and early count from
@@ -65,7 +66,7 @@ describe('the attendance policy', () => {
     const first = await createEmployee({ companyId, plantId })
     const [person] = await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, ids: [first.id], from: week[0], to: week[4] })
     timezone = person!.timezone
-    const shift = await shiftsService.createShift({ code: `P${tag}`, name: `Policy ${tag}`, start: 540, end: 1080, breakMinutes: 30, halfSplit: 780 }, hr)
+    const shift = await shiftsService.createShift({ regularizationPolicyId: await testRegularizationPolicyId(), code: `P${tag}`, name: `Policy ${tag}`, start: 540, end: 1080, breakMinutes: 30, halfSplit: 780 }, hr)
     patternId = (await shiftsService.createPattern({ name: `Policy ${tag}`, days: [shift.id, shift.id, shift.id, shift.id, shift.id, shift.id, 0], halfDays: [] }, hr)).id
   })
   afterAll(() => prisma.$disconnect())

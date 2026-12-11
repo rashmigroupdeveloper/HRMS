@@ -4,26 +4,27 @@ import type { CurrentUser } from '#core/rpc/procedures'
 import { approvalsService } from '#modules/approvals'
 import { employeesService } from '#modules/employees'
 import { today } from '#shared/utils/dates'
-import { addDays, dayKey, eachDay } from '#shared/utils/time'
+import { clockOf, dayKey, daySpan, eachDay, localDay } from '#shared/utils/time'
 import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
 import * as daysService from '../days/days.service.js'
 import * as locksRepository from '../locks/locks.repository.js'
+import * as regularizationPoliciesService from '../regularization-policies/regularization-policies.service.js'
 import * as regularizationsRepository from './regularizations.repository.js'
 import { createRegularizationInput } from './regularizations.schema.js'
 
 // Regularization / on-duty requests (attendance, 2026-11-22 - the old HRMS's "attendance regularisation" and "official
 // duty"; its "short permission" waits - BACKLOG). An employee asks:
 // - MISSED_PUNCH: a day already come with a missed / forgotten punch counts as present (the whole day or one half);
-// - ON_DUTY: days of work outside the office (to come too) count as on duty.
+// - ON_DUTY: days of work outside the office count as on duty (asked once each day's shift is over - 2026-12-11).
 // Approved through the approval service (kinds REGULARIZATION / ON_DUTY - seeded: the reporting manager, 48 h, then their
 // manager). Approved, the working halves it covers take that status when the days are worked out (HR's correction still
-// wins); weekly offs and holidays inside stay so. Rules as the old HRMS: at most 30 days back; no day of a locked month;
-// nothing already asked or on leave for the same half. Better than the old HRMS: the employee can withdraw a request still
+// wins); weekly offs and holidays inside stay so. Rules: each working day asked for is inside its regularization window
+// now (the user, 2026-12-11 - replaces "at most 30 days back" and "a missed punch only for a day already come": the
+// policy of the day's shift opens it some time after that day's shift ends and closes it later - for both kinds, so on
+// duty is never asked ahead; once closed, only HR's correction changes the day); no day of a locked month; nothing
+// already asked or on leave for the same half. Better than the old HRMS: the employee can withdraw a request still
 // waiting.
-
-// how far back a request may go (old HRMS att.ar_max_past_days)
-export const MAX_DAYS_BACK = 30
 // the longest request (the old HRMS had none - a guard against a typing slip such as a wrong year)
 const MAX_DAYS = 31
 
@@ -57,6 +58,26 @@ async function toRequests(rows: regularizationsRepository.RequestRow[]) {
   }))
 }
 
+// "Sat, 05 Dec 2026 04:00" on the employee's clock
+const momentText = (instant: Date, timeZone: string) => `${dateText(localDay(instant, timeZone))} ${clockOf(instant, timeZone)}`
+
+type Person = Awaited<ReturnType<typeof employeesService.listAttendancePeople>>[number]
+type Plans = Map<string, daysService.Plan>
+
+// Each working day's regularization window from..to (a weekly off, a holiday or a day not employed has none): opened from
+// the end of that day's own planned shift by the shift's policy (2026-12-11)
+async function windowsOf(person: Person, plans: Plans, from: Date, to: Date) {
+  const days = eachDay(from, to).flatMap((date) => {
+    const plan = plans.get(dayKey(date))
+    const employed = date >= person.dateOfJoining && (!person.dateOfLeaving || date <= person.dateOfLeaving)
+    return plan && employed && (daysService.isWorkingHalf(plan, 'FIRST') || daysService.isWorkingHalf(plan, 'SECOND')) ? [{ date, plan }] : []
+  })
+  const policies = await regularizationPoliciesService.policiesOfShifts(days.map((d) => d.plan.shift.id))
+  return new Map(
+    days.map(({ date, plan }) => [dayKey(date), regularizationPoliciesService.windowOf(policies.get(plan.shift.id)!, daysService.shiftEndOf(date, plan, person.timezone), person.timezone)]),
+  )
+}
+
 // The halves a request asks for
 const halvesAsked = (input: { fromDate: Date; toDate: Date; portion: 'FULL_DAY' | 'FIRST_HALF' | 'SECOND_HALF' }) =>
   daysService.halvesOf(input.fromDate, input.toDate, input.portion === 'SECOND_HALF' ? 'SECOND' : 'FIRST', input.portion === 'FIRST_HALF' ? 'FIRST' : 'SECOND')
@@ -67,13 +88,11 @@ async function prepareRegularization(
   existing: { id: number; kind: 'MISSED_PUNCH' | 'ON_DUTY'; fromDate: Date; toDate: Date } | undefined,
   db: DbClient,
 ) {
-  const now = today()
-  const datesOrKindChanged = !existing || existing.fromDate.getTime() !== input.fromDate.getTime() || existing.toDate.getTime() !== input.toDate.getTime() || existing.kind !== input.kind
-  if (datesOrKindChanged && input.fromDate < addDays(now, -MAX_DAYS_BACK)) {
-    throw new ORPCError('BAD_REQUEST', { message: `A request can go back at most ${MAX_DAYS_BACK} days` })
-  }
-  if (input.kind === 'MISSED_PUNCH' && input.toDate > now) throw new ORPCError('BAD_REQUEST', { message: 'A missed punch is for a day already come - for work outside the office ask for on duty' })
-  if (eachDay(input.fromDate, input.toDate).length > MAX_DAYS) throw new ORPCError('BAD_REQUEST', { message: `A request is for at most ${MAX_DAYS} days` })
+  // a request sent back keeps its dates even when their windows have closed meanwhile (the user, 2026-12-11) - it may also
+  // drop some; a day it did not have must be inside its own window
+  const hadDay = (date: Date) => !!existing && date >= existing.fromDate && date <= existing.toDate
+  // counted without making the days: a far-off last day sent to the API would build millions
+  if (daySpan(input.fromDate, input.toDate) > MAX_DAYS) throw new ORPCError('BAD_REQUEST', { message: `A request is for at most ${MAX_DAYS} days` })
   await daysService.assertOpenDays(eachDay(input.fromDate, input.toDate), await daysService.loadLockState(db))
   const [person] = await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, ids: [employeeId], ...EVER }, db)
   if (!person || input.fromDate < person.dateOfJoining || (person.dateOfLeaving && input.toDate > person.dateOfLeaving)) {
@@ -87,6 +106,17 @@ async function prepareRegularization(
     return !!plan && daysService.isWorkingHalf(plan, half)
   })
   if (!working.length) throw new ORPCError('BAD_REQUEST', { message: 'Those are weekly offs or holidays - there is nothing to regularize' })
+  // every working day newly asked for: inside its regularization window now
+  const added = [...new Map(working.map((w) => [dayKey(w.date), w.date])).values()].filter((date) => !hadDay(date))
+  if (added.length) {
+    const windows = await windowsOf(person, plans, input.fromDate, input.toDate)
+    const now = new Date()
+    for (const date of added) {
+      const window = windows.get(dayKey(date))!
+      if (now < window.opensAt) throw new ORPCError('BAD_REQUEST', { message: `${dateText(date)} can be regularized or asked on duty from ${momentText(window.opensAt, person.timezone)}, after its shift ends` })
+      if (now >= window.closesAt) throw new ORPCError('BAD_REQUEST', { message: `The time to regularize ${dateText(date)} ended on ${momentText(window.closesAt, person.timezone)} - contact HR` })
+    }
+  }
   // nothing asked twice for the same half: leave (approved or waiting) or another request (approved or waiting)
   const taken = await daysService.loadCovers([person.id], input.fromDate, input.toDate, { pending: true, ...(existing && { excludeRegularizationId: existing.id }), db })
   const clash = working.find(({ date, half }) => taken.get(`${person.id}:${dayKey(date)}`)?.some((c) => c.half === half))
@@ -133,6 +163,15 @@ export async function getForApproval(viewer: CurrentUser, approvalRequestId: num
     throw new ORPCError('NOT_FOUND', { message: `No regularization request found for approval ${approvalRequestId}` })
   }
   return (await toRequests([request]))[0]!
+}
+
+// The regularization window of each of one's own working days from..to (when it opens and closes) - the screens offer
+// "Regularize" only while it is open (2026-12-11). Days without one (weekly off, holiday, not employed) are left out.
+export async function listWindows(viewer: CurrentUser, from: Date, to: Date) {
+  const [person] = await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, ids: [viewer.employeeId], from, to })
+  if (!person) return []
+  const plans = (await daysService.loadPlans([person], from, to)).get(person.id)!
+  return [...(await windowsOf(person, plans, from, to)).entries()].map(([day, window]) => ({ date: new Date(`${day}T00:00:00Z`), ...window }))
 }
 
 export async function listMine(viewer: CurrentUser) {

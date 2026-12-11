@@ -23,6 +23,7 @@ import * as separationsService from '../src/modules/separations/separations.serv
 import { createRole, giveLogin } from './helpers/approvals.js'
 import { createCompany, createDepartment, createEmployee, createPlant } from './helpers/organization.js'
 import { row, userWith } from './helpers/users.js'
+import { onWideWindow, testRegularizationPolicyId } from './helpers/regularization.js'
 
 const by = { createdById: 0, updatedById: 0 }
 const tag = Math.random().toString(36).slice(2, 7).toUpperCase()
@@ -192,7 +193,7 @@ describe('approval send-back / resubmit across remaining 6 adapters', () => {
     })
 
     const createdShift = await shiftsService.createShift(
-      { code: `EV${tag}`.slice(0, 10), name: `Evening ${tag}`, start: 840, end: 1320, breakMinutes: 30 },
+      { regularizationPolicyId: await testRegularizationPolicyId(), code: `EV${tag}`.slice(0, 10), name: `Evening ${tag}`, start: 840, end: 1320, breakMinutes: 30 },
       userWith(hrEmp, [{ access: { ATTENDANCE_SETUP: 'WRITE' }, rows: [row(null, null, null)] }]),
     )
     shiftEveningId = createdShift.id
@@ -284,6 +285,8 @@ describe('approval send-back / resubmit across remaining 6 adapters', () => {
 
   it('REGULARIZATION: returns, switches MISSED_PUNCH <-> ON_DUTY chain dynamically, excludes self-overlap, applies', async () => {
     const emp = await createEmployee({ companyId: companyA, plantId: plantA1, departmentId: deptA1 })
+    // the default week on a shift whose regularization window stays open (2026-12-11)
+    await onWideWindow([emp.id])
     const self = userWith(emp, [])
     const day = pastWorkingDay(3)
 

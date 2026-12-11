@@ -104,7 +104,8 @@ HRMS_NEW/
 │     │  │                      (named lists, plants' defaults, who follows which from when) holiday-categories/ punches/ (machine
 │     │  │                      uploads, unmatched codes) days/ (each day worked out, month, board, muster, corrections)
 │     │  │                      rosters/ shift-changes/ (employee -> manager -> HR) regularizations/ (missed punch / on
-│     │  │                      duty requests, through approval); exemptions/ ("attendance not tracked": who counts
+│     │  │                      duty requests, through approval) regularization-policies/ (when a day may be asked for -
+│     │  │                      one per shift); exemptions/ ("attendance not tracked": who counts
 │     │  │                      present without punches, set on Schedules); reports/ (scoped detail/exceptions and raw-punch Excel); attendance.jobs.ts (04:00 IST settle + 2h refresh)
 │     │  ├─ leave/              sub-folders: types/ (leave types and their rules) balances/ (the ledger: monthly credits,
 │     │  │                      year-end lapse, HR's adjustments, the register) applications/ (apply, withdraw, cancel -
@@ -184,7 +185,8 @@ The self-service home (`/ess`, redesigned 2026-11-27 after Crextio's composition
 greeting, the attendance month as a segmented strip and big headline numbers (a team: its size, punched in today, decisions
 waiting; otherwise: leave days left, days to fix, days present). Below: "Today" as a ring (the shift so far by the clock,
 the first punch in the middle, last out / worked / late beside it), "My week" as bars of hours worked, "Needs your
-attention" (the days of the last 30 still to fix, each opening its regularization at `/ess/attendance?regularize=<date>`),
+attention" (the days of the last 30 still to fix: a missed punch while its regularization window is open, opening its
+regularization at `/ess/attendance?regularize=<date>`; an absence also after it, opening leave - 2026-12-11),
 leave, coming holidays, recent requests and details - for a manager also the decisions named to them, People today (in /
 total, refreshing every 2 minutes) and who is away this week. **What needs the employee comes first** (the user,
 2026-11-27): the home is one regular grid of tiles of one height, one or two columns wide, four to a row; decisions

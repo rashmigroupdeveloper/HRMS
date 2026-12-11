@@ -1,4 +1,4 @@
-import { CalendarClock, CalendarHeart, Clock3, Fingerprint, Lock, Repeat, Scale, UsersRound, type LucideIcon } from 'lucide-react'
+import { CalendarClock, CalendarHeart, Clock3, FileClock, Fingerprint, Lock, Repeat, Scale, type LucideIcon, UsersRound } from 'lucide-react'
 import type { Tone } from '@/components/Pill'
 import type { client } from '@/lib/orpc'
 import { cn } from '@/lib/utils'
@@ -171,6 +171,8 @@ export const SETUP_PARTS = [
   // weeks of shifts that repeat - one idea for everyone (the user, 2026-11-23)
   ['patterns', 'Schedule patterns'],
   ['policies', 'Policies'],
+  // when a day may be regularized or asked on duty - one policy per shift (the user, 2026-12-11)
+  ['regularization', 'Regularization'],
   // who follows which pattern from a date
   ['assign', 'Schedules'],
   // one-off changes from the pattern (moved here from Team attendance - the user, 2026-11-22)
@@ -185,6 +187,7 @@ export const SETUP_ICONS: Record<(typeof SETUP_PARTS)[number][0], LucideIcon> = 
   shifts: Clock3,
   patterns: Repeat,
   policies: Scale,
+  regularization: FileClock,
   assign: UsersRound,
   roster: CalendarClock,
   holidays: CalendarHeart,

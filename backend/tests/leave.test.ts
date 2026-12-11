@@ -13,6 +13,7 @@ import * as typesService from '../src/modules/leave/types/types.service.js'
 import { createRole, giveLogin } from './helpers/approvals.js'
 import { createCompany, createEmployee, createPlant } from './helpers/organization.js'
 import { row, userWith } from './helpers/users.js'
+import { onWideWindow } from './helpers/regularization.js'
 
 // Leave and regularization / on duty (2026-11-22, the old HRMS's rules): balances as a ledger (monthly credits once per
 // month, HR's adjustments), applications counted by the attendance plan and approved through the approval service, the
@@ -43,6 +44,8 @@ describe('leave', () => {
     const companyA = (await createCompany()).id
     const plantA = (await createPlant(companyA)).id
     employee = await createEmployee({ companyId: companyA, plantId: plantA })
+    // the default week on a shift whose regularization window stays open for years (2026-12-11)
+    await onWideWindow([employee.id])
     self = userWith(employee, [{ access: {}, rows: [] }])
     // company A's own chains: one step - a role held in company A
     const role = await createRole()
@@ -200,16 +203,29 @@ describe('leave', () => {
     expect(fixed).toMatchObject({ status: 'HALF_DAY', firstHalf: 'PRESENT', secondHalf: 'ABSENT' })
   })
 
-  it('on duty for days to come; a missed punch only for days come; withdrawn while waiting', async () => {
-    await expect(regularizationsService.createRequest(self, { kind: 'MISSED_PUNCH', fromDate: monday(5), toDate: monday(5), portion: 'FULL_DAY', reason: 'Forgot my card' })).rejects.toThrow('already come')
-    await expect(regularizationsService.createRequest(self, { kind: 'MISSED_PUNCH', fromDate: plus(utcToday(), -40), toDate: plus(utcToday(), -40), portion: 'FULL_DAY', reason: 'Long ago' })).rejects.toThrow('30 days')
-    const duty = await regularizationsService.createRequest(self, { kind: 'ON_DUTY', fromDate: monday(5), toDate: plus(monday(5), 1), portion: 'FULL_DAY', reason: 'Client visit in Pune' })
+  // the regularization window (the user, 2026-12-11): neither kind before the day's shift has ended - on duty is never
+  // asked ahead
+  it('on duty and a missed punch only once the shift has ended; withdrawn while waiting', async () => {
+    await expect(regularizationsService.createRequest(self, { kind: 'MISSED_PUNCH', fromDate: monday(5), toDate: monday(5), portion: 'FULL_DAY', reason: 'Forgot my card' })).rejects.toThrow('after its shift ends')
+    await expect(regularizationsService.createRequest(self, { kind: 'ON_DUTY', fromDate: monday(5), toDate: monday(5), portion: 'FULL_DAY', reason: 'Client visit in Pune' })).rejects.toThrow('after its shift ends')
+    // last week's Wednesday and Thursday (the test above has its Monday and Tuesday)
+    const wednesday = plus(monday(-1), 2)
+    const duty = await regularizationsService.createRequest(self, { kind: 'ON_DUTY', fromDate: wednesday, toDate: plus(wednesday, 1), portion: 'FULL_DAY', reason: 'Client visit in Pune' })
     const withdrawn = await regularizationsService.cancelRequest(self, duty.id)
     expect(withdrawn.status).toBe('CANCELLED')
-    const again = await regularizationsService.createRequest(self, { kind: 'ON_DUTY', fromDate: monday(5), toDate: monday(5), portion: 'FULL_DAY', reason: 'Client visit in Pune' })
+    const again = await regularizationsService.createRequest(self, { kind: 'ON_DUTY', fromDate: wednesday, toDate: wednesday, portion: 'FULL_DAY', reason: 'Client visit in Pune' })
     await approvalsService.decide(approver, { id: again.approvalRequestId, approve: true })
-    const month = await daysService.getMyMonth(self, daysService.cycleOf(monday(5), (await daysService.loadLockState()).startDay))
-    expect(month.days.find((d) => d.date.getTime() === monday(5).getTime())?.covers.map((c) => c.status)).toEqual(['ON_DUTY', 'ON_DUTY'])
+    const month = await daysService.getMyMonth(self, daysService.cycleOf(wednesday, (await daysService.loadLockState()).startDay))
+    expect(month.days.find((d) => d.date.getTime() === wednesday.getTime())?.covers.map((c) => c.status)).toEqual(['ON_DUTY', 'ON_DUTY'])
+  })
+
+  // the review of 2026-12-11: a last day far off (here the latest date JavaScript has) is refused by its length without
+  // making the days - making them, one Date per day, ran the API server out of memory
+  it('refuses an on-duty request or a leave reaching a far-off last day at once', async () => {
+    const farOff = new Date(8.64e15)
+    await expect(regularizationsService.createRequest(self, { kind: 'ON_DUTY', fromDate: monday(5), toDate: farOff, portion: 'FULL_DAY', reason: 'Client visit in Pune' })).rejects.toThrow('at most 31 days')
+    const preview = await applicationsService.preview(self, { leaveTypeId: typeId, fromDate: monday(5), toDate: farOff, fromSecondHalf: false, toFirstHalf: false })
+    expect(preview.problems.join(' | ')).toContain('at most 366 days')
   })
 
   it('the day overall from its halves with leave and on duty', () => {

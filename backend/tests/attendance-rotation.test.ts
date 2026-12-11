@@ -8,6 +8,7 @@ import { assignShiftInput } from '../src/modules/attendance/shifts/shifts.schema
 import * as shiftsService from '../src/modules/attendance/shifts/shifts.service.js'
 import { createCompany, createEmployee, createPlant } from './helpers/organization.js'
 import { row, userWith } from './helpers/users.js'
+import { testRegularizationPolicyId } from './helpers/regularization.js'
 
 // Schedule patterns and a rare roster (the user, 2026-11-22 / 2026-11-23): an employee follows a pattern - it decides
 // every day without any roster row, lined up with Monday-Sunday from the week chosen; the roster keeps only real changes
@@ -36,8 +37,8 @@ describe('rotations and the rare roster', () => {
   beforeAll(async () => {
     const companyId = (await createCompany()).id
     employee = await createEmployee({ companyId, plantId: (await createPlant(companyId)).id })
-    a = (await shiftsService.createShift({ code: `RA${tag}`, name: `Rotation A ${tag}`, start: 360, end: 840, breakMinutes: 30 }, hr)).id
-    b = (await shiftsService.createShift({ code: `RB${tag}`, name: `Rotation B ${tag}`, start: 840, end: 1320, breakMinutes: 30 }, hr)).id
+    a = (await shiftsService.createShift({ regularizationPolicyId: await testRegularizationPolicyId(), code: `RA${tag}`, name: `Rotation A ${tag}`, start: 360, end: 840, breakMinutes: 30 }, hr)).id
+    b = (await shiftsService.createShift({ regularizationPolicyId: await testRegularizationPolicyId(), code: `RB${tag}`, name: `Rotation B ${tag}`, start: 840, end: 1320, breakMinutes: 30 }, hr)).id
     // two weeks: A Monday-Friday, then B Monday-Friday, weekends off - starting in its second week
     const pattern = await shiftsService.createPattern({ name: `A week B week ${tag}`, days: [a, a, a, a, a, 0, 0, b, b, b, b, b, 0, 0], halfDays: [] }, hr)
     await shiftsService.assignShift({ employeeCodes: [employee.employeeCode], patternId: pattern.id, startWeek: 2, effectiveFrom: start }, hr)

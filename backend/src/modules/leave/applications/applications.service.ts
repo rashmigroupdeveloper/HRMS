@@ -8,7 +8,7 @@ import { approvalsService } from '#modules/approvals'
 import { employeesSchemas, employeesService } from '#modules/employees'
 import { attendanceService } from '#modules/attendance'
 import { today } from '#shared/utils/dates'
-import { addDays, DAY_MS, dayKey, eachDay } from '#shared/utils/time'
+import { addDays, DAY_MS, dayKey, daySpan, eachDay } from '#shared/utils/time'
 import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
 import * as balancesService from '../balances/balances.service.js'
@@ -111,7 +111,12 @@ async function check(employeeId: number, v: Days, exclude?: applicationsReposito
   if (!type.isActive) problems.push({ code: 'BAD_REQUEST', message: `${type.name} is no longer used` })
   if (!leaveService.typeAppliesTo(type, person)) problems.push({ code: 'BAD_REQUEST', message: `${type.name} does not apply to you` })
   if (!type.allowHalfDay && (v.fromSecondHalf || v.toFirstHalf)) problems.push({ code: 'BAD_REQUEST', message: `${type.name} is taken in whole days only` })
-  if (eachDay(v.fromDate, v.toDate).length > MAX_SPAN_DAYS) problems.push({ code: 'BAD_REQUEST', message: `A leave is for at most ${MAX_SPAN_DAYS} days` })
+  // counted without making the days, and nothing below runs on a longer span - each check there builds the days, and a
+  // far-off date sent to the API would build millions
+  if (daySpan(v.fromDate, v.toDate) > MAX_SPAN_DAYS) {
+    problems.push({ code: 'BAD_REQUEST', message: `A leave is for at most ${MAX_SPAN_DAYS} days` })
+    return { person, type, days: 0, balance: null, problems }
+  }
   problems.push(...timingProblems(type, v))
   if (type.holidaysOnly) problems.push(...(await holidayProblems(employeeId, type, v)))
   if (problems.length) return { person, type, days: 0, balance: null, problems }

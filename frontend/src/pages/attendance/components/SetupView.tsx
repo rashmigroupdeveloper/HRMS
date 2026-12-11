@@ -32,6 +32,7 @@ import { HolidayListsSetup } from './HolidayListsSetup'
 import { HolidaysSetup } from './HolidaysSetup'
 import { MonthLockSetup } from './MonthLockSetup'
 import { PoliciesSetup } from './PoliciesSetup'
+import { RegularizationPoliciesSetup } from './RegularizationPoliciesSetup'
 import { RosterView } from './RosterView'
 import { PunchImportDrawer } from './PunchImportDrawer'
 import { SetupCard } from './SetupCard'
@@ -68,6 +69,7 @@ export function SetupView() {
       {part === 'punches' && <Punches />}
       {part === 'shifts' && <Shifts />}
       {part === 'policies' && <PoliciesSetup />}
+      {part === 'regularization' && <RegularizationPoliciesSetup />}
       {part === 'assign' && <Schedules canEdit={canEdit} />}
       {part === 'roster' && <RosterView />}
       {part === 'holidays' && (
@@ -266,7 +268,7 @@ function Shifts() {
       title="Shifts"
       count={shifts.data?.filter((s) => s.isActive).length}
       summary="When work starts and ends, and the unpaid break"
-      hint="When work starts and ends, the break and where the first half ends - how a day is judged is the attendance policy. A night shift simply ends at an earlier time (it ends the next day). Which days people work which shift is set in Schedule patterns."
+      hint="When work starts and ends, the break and where the first half ends - how a day is judged is the attendance policy. A night shift simply ends at an earlier time (it ends the next day). Each shift follows a regularization policy: when its days can be regularized or asked on duty. Which days people work which shift is set in Schedule patterns."
       action={
         <div className="flex flex-wrap items-center gap-2">
           <ExportButton disabled={!shifts.data?.length || shifts.isFetching} load={() => client.attendance.exportSetup({ section: 'shifts' })} />
@@ -287,6 +289,7 @@ function Shifts() {
             <TableHead>Time</TableHead>
             <TableHead className="hidden w-48 md:table-cell">Over the day</TableHead>
             <TableHead className="hidden sm:table-cell">Break</TableHead>
+            <TableHead className="hidden lg:table-cell">Regularization</TableHead>
             <TableHead className="w-12" />
           </TableRow>
         </TableHeader>
@@ -311,6 +314,7 @@ function Shifts() {
                 <ShiftDayBar start={s.start} end={s.end} />
               </TableCell>
               <TableCell className="hidden tabular-nums sm:table-cell">{s.breakMinutes} min</TableCell>
+              <TableCell className="hidden lg:table-cell">{s.regularizationPolicy.name}</TableCell>
               <TableCell className="text-right">
                 {canChange && (
                   <Button variant="ghost" size="icon" aria-label={`Edit ${s.name}`} title="Edit" onClick={() => setEditing(s)}>
@@ -340,10 +344,16 @@ function ShiftDialog({ shift, onClose }: { shift: Shift | null; onClose: () => v
     split: shift?.halfSplit ?? '',
     // the date changed times apply from (an existing shift - dated shifts, 2026-11-23)
     from: toDateInput(todayDay()),
+    // when its days can be regularized or asked on duty - compulsory (the user, 2026-12-11); '' = not chosen yet
+    regularizationPolicyId: shift ? String(shift.regularizationPolicy.id) : '',
   }))
   const [v, setV] = useState(initial)
   const dirty = (Object.keys(v) as (keyof typeof v)[]).some((k) => v[k] !== initial[k])
   const timingChanged = !!shift && (['start', 'end', 'brk', 'split'] as const).some((k) => v[k] !== initial[k])
+  const regularizationPolicies = useQuery(orpc.attendance.regularizationPolicies.list.queryOptions({ input: { includeInactive: false } }))
+  // a new shift with only one policy in use: that one
+  const onlyPolicy = !shift && regularizationPolicies.data?.length === 1 ? String(regularizationPolicies.data[0]!.id) : ''
+  const policyId = v.regularizationPolicyId || onlyPolicy
   const done = {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: orpc.attendance.key() })
@@ -352,7 +362,7 @@ function ShiftDialog({ shift, onClose }: { shift: Shift | null; onClose: () => v
   }
   const create = useMutation(orpc.attendance.shifts.create.mutationOptions(done))
   const update = useMutation(orpc.attendance.shifts.update.mutationOptions(done))
-  const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement>) => setV((x) => ({ ...x, [k]: e.target.value }))
+  const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setV((x) => ({ ...x, [k]: e.target.value }))
   const data = {
     code: v.code,
     name: v.name,
@@ -360,6 +370,7 @@ function ShiftDialog({ shift, onClose }: { shift: Shift | null; onClose: () => v
     end: v.end,
     breakMinutes: Number(v.brk) || 0,
     halfSplit: v.split || null,
+    regularizationPolicyId: Number(policyId),
   }
   const field = (id: keyof typeof v, label: string, props: React.ComponentProps<typeof Input> = {}) => (
     <div className="space-y-1">
@@ -382,6 +393,23 @@ function ShiftDialog({ shift, onClose }: { shift: Shift | null; onClose: () => v
           {field('end', 'Ends (earlier = next day)', { type: 'time' })}
           {field('brk', 'Unpaid break (minutes)', { type: 'number', min: 0, max: 240 })}
           {field('split', 'First half ends (empty = the middle)', { type: 'time' })}
+          <div className="col-span-2 space-y-1">
+            <Label htmlFor="sh-regularizationPolicyId" className="text-xs text-muted-foreground">
+              Regularization policy (when its days can be regularized or asked on duty)
+            </Label>
+            <NativeSelect id="sh-regularizationPolicyId" className="h-9 w-full rounded-xl" value={policyId} onChange={set('regularizationPolicyId')}>
+              {!policyId && <NativeSelectOption value="">{regularizationPolicies.isPending ? 'Loading…' : 'Choose a policy'}</NativeSelectOption>}
+              {/* a retired policy the shift still follows stays shown until another is chosen */}
+              {shift && !shift.regularizationPolicy.isActive && <NativeSelectOption value={String(shift.regularizationPolicy.id)}>{shift.regularizationPolicy.name} (retired)</NativeSelectOption>}
+              {regularizationPolicies.data?.map((p) => (
+                <NativeSelectOption key={p.id} value={String(p.id)}>
+                  {p.name}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+            {/* the chosen policy's window in words */}
+            <p className="text-xs text-muted-foreground">{regularizationPolicies.data?.find((p) => String(p.id) === policyId)?.summary}</p>
+          </div>
         </div>
         <p className="text-xs text-muted-foreground">
           A half day (a pattern day marked ½, e.g. Saturday) works only the first half and ends at its time. The grace in and out and the full / half day hours are in the attendance policy.
@@ -397,12 +425,18 @@ function ShiftDialog({ shift, onClose }: { shift: Shift | null; onClose: () => v
           <DialogCancel />
           <Button
             variant="gold"
-            disabled={!v.name.trim() || !v.code.trim() || (timingChanged && !v.from) || create.isPending || update.isPending}
+            disabled={!v.name.trim() || !v.code.trim() || !policyId || (timingChanged && !v.from) || create.isPending || update.isPending}
             onClick={() => {
               if (!shift) return create.mutate(data)
-              // the times only when changed - then with their date
-              const { code, name, ...timing } = data
-              update.mutate({ id: shift.id, code, name, ...(timingChanged && { ...timing, effectiveFrom: fromDateInput(v.from)! }) })
+              // the times only when changed - then with their date; the policy when changed (not dated)
+              const { code, name, regularizationPolicyId, ...timing } = data
+              update.mutate({
+                id: shift.id,
+                code,
+                name,
+                ...(timingChanged && { ...timing, effectiveFrom: fromDateInput(v.from)! }),
+                ...(regularizationPolicyId !== shift.regularizationPolicy.id && { regularizationPolicyId }),
+              })
             }}
           >
             Save

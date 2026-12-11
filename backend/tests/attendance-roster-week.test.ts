@@ -4,6 +4,7 @@ import * as rostersService from '../src/modules/attendance/rosters/rosters.servi
 import * as shiftsService from '../src/modules/attendance/shifts/shifts.service.js'
 import { createCompany, createEmployee, createPlant } from './helpers/organization.js'
 import { row, userWith } from './helpers/users.js'
+import { testRegularizationPolicyId } from './helpers/regularization.js'
 
 // The roster's 48-hour warning (found in the 2026-11-23 review): it added up only the days on screen, so a Sunday shown
 // alone never warned about the six days before it.
@@ -20,7 +21,7 @@ describe('the 48-hour warning', () => {
     const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
     // the Sunday of the week after next
     const sunday = new Date(today.getTime() + (13 - ((today.getUTCDay() + 6) % 7)) * DAY)
-    const shift = await shiftsService.createShift({ code: `W${tag}`, name: `Long ${tag}`, start: 540, end: 1080, breakMinutes: 0 }, hr)
+    const shift = await shiftsService.createShift({ regularizationPolicyId: await testRegularizationPolicyId(), code: `W${tag}`, name: `Long ${tag}`, start: 540, end: 1080, breakMinutes: 0 }, hr)
     // Monday to Saturday, 9 hours each: 54 hours
     const pattern = await shiftsService.createPattern({ name: `Six long days ${tag}`, days: [shift.id, shift.id, shift.id, shift.id, shift.id, shift.id, 0], halfDays: [] }, hr)
     const companyId = (await createCompany()).id

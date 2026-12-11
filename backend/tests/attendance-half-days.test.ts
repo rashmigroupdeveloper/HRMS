@@ -11,6 +11,7 @@ import * as shiftsService from '../src/modules/attendance/shifts/shifts.service.
 import { followList, holidaySetup } from './helpers/holidays.js'
 import { createCompany, createEmployee, createPlant } from './helpers/organization.js'
 import { row, userWith } from './helpers/users.js'
+import { testRegularizationPolicyId } from './helpers/regularization.js'
 
 // Half-day sessions (the user, 2026-11-22 - RML's Saturday is a half day, 09:00-13:00 of a 09:00-18:00 shift): each day
 // has two halves; a half-day weekday works only the first half; HR corrects a half, the other keeps following the punches.
@@ -69,7 +70,7 @@ describe('half-day sessions', () => {
     timezone = person!.timezone
     const hr = userWith({ id: 0, employeeCode: 'HRATT' }, [{ access: { ATTENDANCE: 'WRITE', ATTENDANCE_SETUP: 'WRITE' }, rows: [row(null, null, null)] }])
     // the test's own shift (never the shared GEN): 09:00-18:00, break 30, first half to 13:00
-    const shift = await shiftsService.createShift({ code: `H${tag}`, name: `Half days ${tag}`, start: 540, end: 1080, breakMinutes: 30, halfSplit: 780 }, hr)
+    const shift = await shiftsService.createShift({ regularizationPolicyId: await testRegularizationPolicyId(), code: `H${tag}`, name: `Half days ${tag}`, start: 540, end: 1080, breakMinutes: 30, halfSplit: 780 }, hr)
     shiftId = shift.id
     expect(shift.halfSplit).toBe('13:00')
     // and its own policy: grace 10, a full day = the whole shift (from the first in to the last out - the user,

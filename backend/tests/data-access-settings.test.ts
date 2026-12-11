@@ -7,10 +7,12 @@ import * as holidayCategoriesService from '../src/modules/attendance/holiday-cat
 import * as holidayListsService from '../src/modules/attendance/holiday-lists/holiday-lists.service.js'
 import * as holidaysService from '../src/modules/attendance/holidays/holidays.service.js'
 import * as rostersService from '../src/modules/attendance/rosters/rosters.service.js'
+import * as regularizationPoliciesService from '../src/modules/attendance/regularization-policies/regularization-policies.service.js'
 import * as shiftsService from '../src/modules/attendance/shifts/shifts.service.js'
 import { holidaySetup } from './helpers/holidays.js'
 import { createCompany, createEmployee, createPlant } from './helpers/organization.js'
 import { row, userWith } from './helpers/users.js'
+import { testRegularizationPolicyId } from './helpers/regularization.js'
 
 // Data access (A4, 2026-11-18): what belongs to one company needs Edit for that whole company; what every company shares
 // needs Edit for all companies; attendance and the change history follow the data access too.
@@ -60,7 +62,11 @@ describe('shared settings, attendance and the change history', () => {
       holidaysService.createHoliday({ date: new Date(Date.UTC(2027, 0, 26)), name: 'Everyone day', categoryId: listOfAll.categoryId, holidayListIds: [listOfAll.holidayListId] }, adminForA),
     ).rejects.toThrow('shared by every company')
     await expect(
-      shiftsService.createShift({ code: 'ZZ', name: `Shift ${companyA}`, start: 540, end: 1080, breakMinutes: 30 }, adminForA),
+      shiftsService.createShift({ regularizationPolicyId: await testRegularizationPolicyId(), code: 'ZZ', name: `Shift ${companyA}`, start: 540, end: 1080, breakMinutes: 30 }, adminForA),
+    ).rejects.toThrow('shared by every company')
+    // the regularization policies the shifts follow (2026-12-11) are shared too
+    await expect(
+      regularizationPoliciesService.createPolicy({ name: `Window ${companyA}`, opensAfterMinutes: 0, closeRule: 'AFTER_OPENING', openForMinutes: 1440, closeDaysAfter: null, closeAt: null }, adminForA),
     ).rejects.toThrow('shared by every company')
   })
 
@@ -68,14 +74,14 @@ describe('shared settings, attendance and the change history', () => {
   it('changes the attendance setup only with Attendance setup Edit', async () => {
     const attendanceOnly = userWith({ id: 0, employeeCode: 'ATTONLY' }, [{ access: { ATTENDANCE: 'WRITE' }, rows: [row(null, null, null)] }])
     await expect(
-      shiftsService.createShift({ code: 'ZY', name: `Shift ${companyB}`, start: 540, end: 1080, breakMinutes: 30 }, attendanceOnly),
+      shiftsService.createShift({ regularizationPolicyId: await testRegularizationPolicyId(), code: 'ZY', name: `Shift ${companyB}`, start: 540, end: 1080, breakMinutes: 30 }, attendanceOnly),
     ).rejects.toThrow('shared by every company')
     await expect(
       holidaysService.createHoliday({ date: new Date(Date.UTC(2027, 0, 27)), name: 'Setup day', categoryId: listOfB.categoryId, holidayListIds: [listOfB.holidayListId] }, attendanceOnly),
     ).rejects.toThrow('whole company')
     // a default shift for someone: "not found" without Attendance setup covering them
     const setupForAll = userWith({ id: 0, employeeCode: 'SETUPALL' }, [{ access: { ATTENDANCE_SETUP: 'WRITE' }, rows: [row(null, null, null)] }])
-    const shift = await shiftsService.createShift({ code: `S${companyB}`.slice(0, 10), name: `Setup shift ${companyB}`, start: 540, end: 1080, breakMinutes: 30 }, setupForAll)
+    const shift = await shiftsService.createShift({ regularizationPolicyId: await testRegularizationPolicyId(), code: `S${companyB}`.slice(0, 10), name: `Setup shift ${companyB}`, start: 540, end: 1080, breakMinutes: 30 }, setupForAll)
     const pattern = await shiftsService.createPattern({ name: `Setup week ${companyB}`, days: [shift.id, shift.id, shift.id, shift.id, shift.id, shift.id, 0], halfDays: [] }, setupForAll)
     const assign = { employeeCodes: [inB.employeeCode], patternId: pattern.id, startWeek: 1, effectiveFrom: new Date(Date.UTC(2030, 0, 1)) }
     await expect(shiftsService.assignShift(assign, attendanceOnly)).rejects.toThrow('No employee found')

@@ -11,6 +11,8 @@ export const shiftSelect = {
   code: true,
   name: true,
   isActive: true,
+  // when its days may be regularized or asked on duty (2026-12-11)
+  regularizationPolicy: { select: { id: true, name: true, isActive: true } },
   versions: { orderBy: { effectiveFrom: 'asc' }, select: { id: true, effectiveFrom: true, ...timingSelect, updatedAt: true, updatedById: true } },
 } satisfies Prisma.ShiftSelect
 export type ShiftRow = Prisma.ShiftGetPayload<{ select: typeof shiftSelect }>
@@ -24,13 +26,13 @@ export function findShift(id: number, db: DbClient = prisma) {
 }
 
 // a new shift and its first timing
-export async function createShift(data: { code: string; name: string }, timing: Timing, effectiveFrom: Date, actorId: ActorId, db: DbClient = prisma) {
+export async function createShift(data: { code: string; name: string; regularizationPolicyId: number }, timing: Timing, effectiveFrom: Date, actorId: ActorId, db: DbClient = prisma) {
   const shift = await db.shift.create({ data: { ...data, ...createdBy(actorId) }, select: { id: true } })
   await db.shiftVersion.create({ data: { shiftId: shift.id, effectiveFrom, ...timing, ...createdBy(actorId) } })
   return shift.id
 }
 
-export function updateShift(id: number, data: { code?: string; name?: string; isActive?: boolean }, actorId: ActorId, db: DbClient = prisma) {
+export function updateShift(id: number, data: { code?: string; name?: string; isActive?: boolean; regularizationPolicyId?: number }, actorId: ActorId, db: DbClient = prisma) {
   return db.shift.update({ where: { id }, data: { ...data, ...updatedBy(actorId) }, select: { id: true } })
 }
 

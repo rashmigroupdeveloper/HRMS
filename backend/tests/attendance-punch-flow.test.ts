@@ -16,6 +16,7 @@ import * as chains from '../src/modules/approvals/chains/chains.service.js'
 import { createCompany, createEmployee, createPlant } from './helpers/organization.js'
 import { createRole, giveLogin } from './helpers/approvals.js'
 import { row, userWith } from './helpers/users.js'
+import { testRegularizationPolicyId } from './helpers/regularization.js'
 
 // Synthetic reproductions from the 2026-12-03 punch-flow review. Gates force the actual transaction interleavings;
 // tests use the dedicated *_test database and always unlock their month. No application data or device is involved.
@@ -27,8 +28,8 @@ async function fixture(night = false) {
   const company = await createCompany(), plant = await createPlant(company.id)
   const employee = await createEmployee({ companyId: company.id, plantId: plant.id })
   const tag = employee.employeeCode.slice(-7)
-  const shift = await shifts.createShift({ code: `AF${tag}`, name: `Audit ${tag}`, start: night ? 1320 : 540, end: night ? 360 : 1080, breakMinutes: 0 }, hr)
-  const morning = night ? await shifts.createShift({ code: `AM${tag}`, name: `Morning ${tag}`, start: 360, end: 840, breakMinutes: 0 }, hr) : shift
+  const shift = await shifts.createShift({ regularizationPolicyId: await testRegularizationPolicyId(), code: `AF${tag}`, name: `Audit ${tag}`, start: night ? 1320 : 540, end: night ? 360 : 1080, breakMinutes: 0 }, hr)
+  const morning = night ? await shifts.createShift({ regularizationPolicyId: await testRegularizationPolicyId(), code: `AM${tag}`, name: `Morning ${tag}`, start: 360, end: 840, breakMinutes: 0 }, hr) : shift
   const pattern = await shifts.createPattern({ name: `Audit ${tag}`, days: night ? [shift.id, morning.id, 0, 0, 0, 0, 0] : Array(7).fill(shift.id), halfDays: [] }, hr)
   await shifts.assignShift({ employeeCodes: [employee.employeeCode], patternId: pattern.id, startWeek: 1, effectiveFrom: new Date('2026-01-01') }, hr)
   const [person] = await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, ids: [employee.id], from: monday, to: monday })

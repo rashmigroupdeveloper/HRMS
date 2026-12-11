@@ -523,6 +523,12 @@ function spanOf(day: Date, s: PlanShift, timeZone: string, part: Part = 'WHOLE')
   return { start: at(part === 'SECOND' ? split : s.startMinute), end: at(part === 'FIRST' ? split : end), split: at(split), shiftMinutes: end - s.startMinute }
 }
 
+// When a day's planned shift ends - a night shift the next morning, a half-day weekday at its first half's end (the
+// regularization window opens from it - 2026-12-11)
+export function shiftEndOf(day: Date, plan: Plan, timeZone: string) {
+  return spanOf(day, plan.shift, timeZone, partOf(plan)).end
+}
+
 // Each punch goes to the day whose shift it is nearest
 function punchesByDay(punches: Date[], days: Date[], plans: Map<string, Plan>, timeZone: string, directions = new Map<number, PunchDirection | null>()) {
   const spans = days.flatMap((day) => {

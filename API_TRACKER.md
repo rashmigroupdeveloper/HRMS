@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 560**
+**Total APIs: 564**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -290,6 +290,9 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 189 | `attendance.policies.list` | any logged-in employee (retired ones: Attendance setup: View) | the attendance policies |
 | 190 | `attendance.policies.create` | Attendance setup: Edit (all companies) | adds an attendance policy |
 | 191 | `attendance.policies.update` | Attendance setup: Edit (all companies) | changes the rules from a date, renames, makes default or retires a policy |
+| 561 | `attendance.regularizationPolicies.list` | Attendance setup: View | the regularization policies - when a day may be regularized or asked on duty |
+| 562 | `attendance.regularizationPolicies.create` | Attendance setup: Edit (all companies) | adds a regularization policy |
+| 563 | `attendance.regularizationPolicies.update` | Attendance setup: Edit (all companies) | changes the window, renames or retires a regularization policy |
 | 192 | `attendance.locks.months` | Attendance setup: Edit (all companies) | a year's attendance months - locked or not |
 | 193 | `attendance.locks.checklist` | Attendance setup: Edit (all companies) | what is still open in a month before locking |
 | 194 | `attendance.locks.lock` | Attendance setup: Edit (all companies) | locks an attendance month (the whole group) |
@@ -317,6 +320,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 213 | `attendance.regularizations.create` | any logged-in employee (their own), Employee self-service only | asks for a missed punch to count as present, or for on duty - goes for approval |
 | 214 | `attendance.regularizations.cancel` | the employee (their own request), Employee self-service only | withdraws a request still waiting |
 | 215 | `attendance.regularizations.mine` | any logged-in employee | the employee's regularization / on-duty requests and where they stand |
+| 564 | `attendance.regularizations.windows` | any logged-in employee | when each of one's own working days may be regularized or asked on duty |
 | 216 | `approvals.listToDecide` | Logged in, same in both portals | What waits for my decision, of every kind |
 | 217 | `approvals.countToDecide` | Logged in, same in both portals | How many requests wait for my decision (the menu) |
 | 218 | `approvals.listMine` | Logged in, same in both portals | The requests I raised |
@@ -3894,7 +3898,7 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Access:** any logged-in employee (retired ones: Attendance setup: View).
 - **Scope:** not limited by data access (one list for every company).
 - **Input:** `{ includeInactive?: boolean }` (optional)
-- **Returns:** `[{ id, code, name, startMinute, endMinute, start, end ("09:00"), crossesMidnight, lengthMinutes, breakMinutes, halfSplitMinute, halfSplit ("13:00" or null = the middle), isActive, from (the date the timing in force today runs from - 2000-01-01 = from the start), versions: [{ effectiveFrom, startMinute, endMinute, start, end, crossesMidnight, lengthMinutes, breakMinutes, halfSplitMinute, halfSplit, current, upcoming, by: { employeeCode, name } | null, at }] }]` by today's start time - the timing only (grace and the day's hours are the attendance policy, 2026-11-22).
+- **Returns:** `[{ id, code, name, startMinute, endMinute, start, end ("09:00"), crossesMidnight, lengthMinutes, breakMinutes, halfSplitMinute, halfSplit ("13:00" or null = the middle), isActive, regularizationPolicy { id, name, isActive } (2026-12-11), from (the date the timing in force today runs from - 2000-01-01 = from the start), versions: [{ effectiveFrom, startMinute, endMinute, start, end, crossesMidnight, lengthMinutes, breakMinutes, halfSplitMinute, halfSplit, current, upcoming, by: { employeeCode, name } | null, at }] }]` by today's start time - the timing only (grace and the day's hours are the attendance policy, 2026-11-22).
 - **What it does:** the shifts - their timing only; which days people work which shift is the schedule patterns (2026-11-23). The timing is dated (2026-11-23): each version runs from its date until the next; a day follows the version in force on it.
 - **Errors:** `403`.
 
@@ -3902,19 +3906,19 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **HTTP:** `POST /api/rpc/attendance/shifts/create` · **Code:** `backend/src/modules/attendance/shifts/`
 - **Access:** Attendance setup: Edit.
 - **Scope:** shared by every company - needs Attendance setup Edit for **all companies** (`403`).
-- **Input:** `{ code (1-10 letters/digits, unique), name (unique), start, end ("HH:MM"; end not after start = ends the next day), breakMinutes 0-240 (unpaid - only taken off the hours worked shown), halfSplit? ("HH:MM" where the first half ends, inside the shift; null = the middle - 2026-11-22) }`
+- **Input:** `{ code (1-10 letters/digits, unique), name (unique), start, end ("HH:MM"; end not after start = ends the next day), breakMinutes 0-240 (unpaid - only taken off the hours worked shown), halfSplit? ("HH:MM" where the first half ends, inside the shift; null = the middle - 2026-11-22), regularizationPolicyId (required - a regularization policy in use, 2026-12-11) }`
 - **Returns:** the shift (as in `list`).
-- **What it does:** adds a shift (used in schedule patterns) - its timing is its first version, from the start.
-- **Errors:** `400` same start and end, the break longer than the shift, the first half ending outside the shift · `409` code / name used.
+- **What it does:** adds a shift (used in schedule patterns) - its timing is its first version, from the start. Every shift follows a regularization policy (the user, 2026-12-11 - compulsory in the database): when its days may be regularized or asked on duty.
+- **Errors:** `400` same start and end, the break longer than the shift, the first half ending outside the shift, a retired regularization policy · `404` no such regularization policy · `409` code / name used.
 
 ### `attendance.shifts.update`
 - **HTTP:** `POST /api/rpc/attendance/shifts/update` · **Code:** `backend/src/modules/attendance/shifts/`
 - **Access:** Attendance setup: Edit.
 - **Scope:** shared by every company - needs Attendance setup Edit for **all companies** (`403`).
-- **Input:** `{ id, ...the fields of create (optional), effectiveFrom?: date (required when start / end / breakMinutes / halfSplit change), isActive? }`
+- **Input:** `{ id, ...the fields of create (optional), effectiveFrom?: date (required when start / end / breakMinutes / halfSplit change), isActive?, regularizationPolicyId? (another policy in use - from now on, not dated) }`
 - **Returns:** the shift (as in `list`).
-- **What it does:** changes the code / name or retires a shift, and changes its timing **from a date** (dated shifts - the user, 2026-11-23; the review found an edit reworked days already passed): the version in force that day with the changes becomes the version from that date (one on the same date is replaced; later ones stay). The days before keep their times, also when worked out again later. From a day already passed, the days worked out on this shift since then are worked out again at once. A shift that a pattern in use names - today or in a later version - cannot be retired.
-- **Errors:** as `create` · `400` new times without `effectiveFrom` · `404` · `409` retiring a shift a pattern names; a locked attendance month on or after `effectiveFrom`.
+- **What it does:** changes the code / name or retires a shift, and changes its timing **from a date** (dated shifts - the user, 2026-11-23; the review found an edit reworked days already passed): the version in force that day with the changes becomes the version from that date (one on the same date is replaced; later ones stay). The days before keep their times, also when worked out again later. From a day already passed, the days worked out on this shift since then are worked out again at once. A shift that a pattern in use names - today or in a later version - cannot be retired. A retired shift whose regularization policy was retired meanwhile is brought back only with another policy (2026-12-11).
+- **Errors:** as `create` · `400` new times without `effectiveFrom`, re-activating with a retired regularization policy · `404` · `409` retiring a shift a pattern names; a locked attendance month on or after `effectiveFrom`.
 
 ### `attendance.shifts.assign`
 - **HTTP:** `POST /api/rpc/attendance/shifts/assign` · **Code:** `backend/src/modules/attendance/shifts/`
@@ -3996,6 +4000,33 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Returns:** the policy (as in `list`).
 - **What it does:** dated policy changes (the user, 2026-11-23): the rules in force on `effectiveFrom` with the changes become the version from that date (one on the same date is replaced; later versions stay). A day is judged by the version in force on it, so the days before keep their rules even when worked out again later. From a day already passed, those days up to today are worked out again at once. Also renames, makes default or retires a policy.
 - **Errors:** as `create` · `400` rules without `effectiveFrom` · `404` · `409` retiring the default policy, `effectiveFrom` in a locked attendance month.
+
+### `attendance.regularizationPolicies.list`
+- **HTTP:** `POST /api/rpc/attendance/regularizationPolicies/list` · **Code:** `backend/src/modules/attendance/regularization-policies/`
+- **Access:** Attendance setup: View.
+- **Scope:** not limited by data access (one list for every company).
+- **Input:** `{ includeInactive?: boolean }` (optional)
+- **Returns:** `[{ id, name, opensAfterMinutes, closeRule (AFTER_OPENING | FIXED_TIME), openForMinutes (AFTER_OPENING; else null), closeDaysAfter, closeAtMinute, closeAt ("04:00") (FIXED_TIME; else null), isActive, shifts [{ id, code, name, isActive }], summary ("Opens at the shift's end · closes at 04:00 two days later"), by {employeeCode, name} | null, at }]` by name.
+- **What it does:** the regularization policies (the user, 2026-12-11 - replaces "at most 30 days back"): when a day may be regularized (missed punch) or asked on duty - one window for both, from that day's own shift end. "Standard" (opens at the shift's end, closes at 04:00 two days after the day it opens - the company's rule) was made by the migration and given to every shift then.
+- **Errors:** `403`.
+
+### `attendance.regularizationPolicies.create`
+- **HTTP:** `POST /api/rpc/attendance/regularizationPolicies/create` · **Code:** `backend/src/modules/attendance/regularization-policies/`
+- **Access:** Attendance setup: Edit.
+- **Scope:** shared by every company - needs Attendance setup Edit for **all companies** (`403`).
+- **Input:** `{ name (unique), opensAfterMinutes 0-10080 (after the day's shift ends; 0 = at its end), closeRule: AFTER_OPENING | FIXED_TIME, openForMinutes 60-44640 | null (AFTER_OPENING only: how long it stays open), closeDaysAfter 1-31 | null and closeAt "HH:MM" | null (FIXED_TIME only: the day it closes, counted from the day the window opens, and the time) }` - each close rule with its own fields only.
+- **Returns:** the policy (as in `list`).
+- **What it does:** adds a policy; it applies once a shift follows it. A day's window opens `opensAfterMinutes` after its planned shift ends (a night shift the next morning, a half-day weekday at its first half's end) on the employee's work-location clock, and closes `openForMinutes` after it opens, or at `closeAt` on the day `closeDaysAfter` days after the day it opens (shift 09:00-18:00 on 3 Dec, at once, +2 days 04:00: 3 Dec 18:00 to 5 Dec 04:00).
+- **Errors:** `400` the close rule's fields missing or mixed · `403` · `409` name used.
+
+### `attendance.regularizationPolicies.update`
+- **HTTP:** `POST /api/rpc/attendance/regularizationPolicies/update` · **Code:** `backend/src/modules/attendance/regularization-policies/`
+- **Access:** Attendance setup: Edit.
+- **Scope:** shared by every company - needs Attendance setup Edit for **all companies** (`403`).
+- **Input:** `{ id, name?, opensAfterMinutes?, closeRule?, openForMinutes?, closeDaysAfter?, closeAt?, isActive? }`
+- **Returns:** the policy (as in `list`).
+- **What it does:** renames, changes the window or retires a policy. Not dated: a change applies to requests asked from then on (a request already asked is not touched). Switching the close rule drops the other rule's fields; the new rule's must be there.
+- **Errors:** `400` the close rule's fields missing · `403` · `404` · `409` retiring a policy an active shift follows (every shift needs one in use), name used.
 
 ### `attendance.locks.months`
 - **HTTP:** `POST /api/rpc/attendance/locks/months` · **Code:** `backend/src/modules/attendance/locks/`
@@ -4370,11 +4401,16 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **What it does:** (2026-11-22, the old HRMS's "attendance regularisation" and "official duty") raises its approval request
   (kind `REGULARIZATION` or `ON_DUTY`; seeded: the reporting manager, 48 h, then escalated to their manager). Approved, the
   working halves it covers are PRESENT (missed punch) / ON_DUTY on the attendance days - days already come are worked out
-  again, days to come show it; weekly offs and holidays inside stay so; HR's correction still wins. Rules: at most 30 days
-  back; a missed punch only for days already come; no day of a locked attendance month; employed on every day; at least
-  one working half; no half already on leave or asked for (approved or waiting).
+  again, days to come show it; weekly offs and holidays inside stay so; HR's correction still wins. Rules: every working
+  day asked for is inside its **regularization window** now (the user, 2026-12-11 - replaces "at most 30 days back" and "a
+  missed punch only for days already come"): from some time after that day's own shift ends until the policy of its
+  shift closes it (`attendance.regularizationPolicies.*`) - for both kinds, so on duty is never asked ahead; once closed,
+  only HR's correction changes the day. A request sent back keeps its dates after their windows closed; new dates need
+  their own. Several days in one request: each inside its window. No day of a locked attendance month; employed on every
+  day; at least one working half; no half already on leave or asked for (approved or waiting). The length is counted
+  before any day is made (2026-12-11: a far-off last day once ran the server out of memory).
 - **Concurrency (2026-12-03):** validates employment, plans, current month lock and overlaps inside the creation transaction, after taking the period guard and the same employee reservation guard as leave. Concurrent overlapping requests accept only one; separate halves remain allowed. Resubmission uses the same guard, excludes only its own existing request, and checks the revised dates. Final approval rechecks the month lock transactionally and refuses a month locked meanwhile.
-- **Errors:** `400` too far back, a missed punch for a day to come, too long, not employed, only off days, half day over several days · `409` already leave / a request on a half, a locked month, the chain switched off.
+- **Errors:** `400` a day whose window has not opened ("from <time>, after its shift ends") or has closed ("contact HR"), too long, not employed, only off days, half day over several days · `409` already leave / a request on a half, a locked month, the chain switched off.
 
 ### `attendance.regularizations.cancel`
 - **HTTP:** `POST /api/rpc/attendance/regularizations/cancel` · **Code:** `backend/src/modules/attendance/regularizations/`
@@ -4393,6 +4429,15 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Returns:** the viewer's requests (latest 50), as `create`.
 - **What it does:** the employee's regularization / on-duty requests and where they stand.
 - **Errors:** `401`.
+
+### `attendance.regularizations.windows`
+- **HTTP:** `POST /api/rpc/attendance/regularizations/windows` · **Code:** `backend/src/modules/attendance/regularizations/`
+- **Access:** any logged-in employee.
+- **Scope:** not limited by data access - the caller's own days.
+- **Input:** `{ from, to }` (calendar dates, `to` >= `from`, at most 62 days)
+- **Returns:** `[{ date, opensAt, closesAt }]` - each working day of the caller's in the range (a weekly off, a holiday or a day not employed is left out).
+- **What it does:** when each of one's own working days may be regularized or asked on duty (2026-12-11) - from the day's planned shift and its shift's regularization policy, as `create` checks. My attendance offers "Regularize / on duty" on a day only while it is open and says when it opens or closed; Home lists a missed punch only while it is open.
+- **Errors:** `400` the range · `401`.
 
 ### `attendance.regularizations.forApproval`
 - **HTTP:** `POST /api/rpc/attendance/regularizations/forApproval` · **Code:** `backend/src/modules/attendance/regularizations/`
