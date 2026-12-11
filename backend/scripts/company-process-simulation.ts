@@ -14,6 +14,8 @@ import * as days from '../src/modules/attendance/days/days.service.js'
 import * as locks from '../src/modules/attendance/locks/locks.service.js'
 import * as punches from '../src/modules/attendance/punches/punches.service.js'
 import * as regularizations from '../src/modules/attendance/regularizations/regularizations.service.js'
+// its shift's regularization window: open a month from each shift's end - the month's requests are asked after it ends (2026-12-11)
+import * as regularizationPolicies from '../src/modules/attendance/regularization-policies/regularization-policies.service.js'
 import * as applications from '../src/modules/leave/applications/applications.service.js'
 import * as balances from '../src/modules/leave/balances/balances.service.js'
 import * as types from '../src/modules/leave/types/types.service.js'
@@ -63,7 +65,7 @@ try{
  }
  for(const kind of ['LEAVE','LEAVE_CANCEL','REGULARIZATION','ON_DUTY','COMP_OFF'] as const)await chains.saveChain(sa,{kind,companyId:c.id,steps:[{approverType:'REPORTING_MANAGER'},{approverType:'HOD'},{approverType:'ROLE',roleId:roles[1]!}]})
  await chains.saveChain(sa,{kind:'PAY_RUN',companyId:c.id,steps:[{approverType:'ROLE',roleId:roles[3]!},{approverType:'ROLE',roleId:roles[4]!}]})
- const shift=await shifts.createShift({code:tag.slice(-9),name:tag+' day',start:540,end:1080,breakMinutes:60},sa),pattern=await shifts.createPattern({name:tag+' six day',days:[shift.id,shift.id,shift.id,shift.id,shift.id,shift.id,0],halfDays:[6]},sa)
+ const shift=await shifts.createShift({code:tag.slice(-9),name:tag+' day',start:540,end:1080,breakMinutes:60,regularizationPolicyId:(await regularizationPolicies.createPolicy({name:tag+' window',opensAfterMinutes:0,closeRule:'AFTER_OPENING',openForMinutes:31*1440,closeDaysAfter:null,closeAt:null},sa)).id},sa),pattern=await shifts.createPattern({name:tag+' six day',days:[shift.id,shift.id,shift.id,shift.id,shift.id,shift.id,0],halfDays:[6]},sa)
  await shifts.assignShift({employeeCodes:people.map(p=>p.employeeCode),patternId:pattern.id,startWeek:1,effectiveFrom:date('2099-12-01')},sa)
  const basic=await salaryComponentsService.createSalaryComponent({name:tag+' Basic',kind:'EARNING',displayOrder:10,pfWage:true,esiWage:true,taxable:true},0),location=await workLocationIn('ZX')
  await madeUpSettings(2099,'ZX');await roleComponents()

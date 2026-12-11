@@ -1,4 +1,4 @@
-import { idSchema } from '#shared/schemas/common.schema'
+import { calendarDateSchema, idSchema } from '#shared/schemas/common.schema'
 import { z } from 'zod'
 
 // Regularization / on-duty requests (2026-11-22, the old HRMS's AR and OD): an employee asks for days with a missed punch
@@ -18,3 +18,8 @@ export const createRegularizationInput = z
 
 export const regularizationIdInput = z.object({ id: idSchema })
 export const regularizationApprovalInput = z.object({ approvalRequestId: idSchema })
+
+// One's own days whose regularization windows are asked for (2026-12-11) - a calendar month and a little more
+export const regularizationWindowsInput = z
+  .object({ from: calendarDateSchema, to: calendarDateSchema })
+  .refine((v) => v.to >= v.from && v.to.getTime() - v.from.getTime() <= 61 * 86_400_000, { message: 'Ask for at most 62 days', path: ['to'] })

@@ -7,6 +7,7 @@ import * as daysService from '../src/modules/attendance/days/days.service.js'
 import * as shiftsService from '../src/modules/attendance/shifts/shifts.service.js'
 import { createCompany, createEmployee, createPlant } from './helpers/organization.js'
 import { row, userWith } from './helpers/users.js'
+import { testRegularizationPolicyId } from './helpers/regularization.js'
 
 // No schedule is built into the code (the user, 2026-11-22 / 2026-11-23): employees with none given follow the default
 // schedule pattern - a normal pattern, always there, that cannot be retired (only moved to another pattern); a shift a
@@ -31,14 +32,14 @@ describe('the default schedule pattern', () => {
   })
 
   it('keeps a shift that a pattern in use names', async () => {
-    const shift = await shiftsService.createShift({ code: `D${tag}`, name: `Default test ${tag}`, start: 540, end: 1080, breakMinutes: 0 }, hr)
+    const shift = await shiftsService.createShift({ regularizationPolicyId: await testRegularizationPolicyId(), code: `D${tag}`, name: `Default test ${tag}`, start: 540, end: 1080, breakMinutes: 0 }, hr)
     await shiftsService.createPattern({ name: `Default test week ${tag}`, days: [shift.id, 0, 0, 0, 0, 0, 0], halfDays: [] }, hr)
     await expect(shiftsService.updateShift({ id: shift.id, isActive: false }, hr)).rejects.toThrow('is used by')
   })
   // Dated (the user, 2026-11-23): a move of the default applies from its date - the days before keep the default they had.
   // (A move far ahead, removed again: today's default is never moved here.)
   it('follows the default in force on each day, and keeps a later default from being retired', async () => {
-    const shift = await shiftsService.createShift({ code: `M${tag}`, name: `Move test ${tag}`, start: 540, end: 1080, breakMinutes: 0 }, hr)
+    const shift = await shiftsService.createShift({ regularizationPolicyId: await testRegularizationPolicyId(), code: `M${tag}`, name: `Move test ${tag}`, start: 540, end: 1080, breakMinutes: 0 }, hr)
     // every day off but Monday
     const later = await shiftsService.createPattern({ name: `Move test week ${tag}`, days: [shift.id, 0, 0, 0, 0, 0, 0], halfDays: [] }, hr)
     const companyId = (await createCompany()).id

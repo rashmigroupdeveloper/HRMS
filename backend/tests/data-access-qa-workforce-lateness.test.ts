@@ -8,6 +8,7 @@ import * as shifts from '../src/modules/attendance/shifts/shifts.service.js'
 import * as policies from '../src/modules/attendance/policies/policies.service.js'
 import { createCompany, createEmployee, createPlant } from './helpers/organization.js'
 import { row, userWith } from './helpers/users.js'
+import { testRegularizationPolicyId } from './helpers/regularization.js'
 
 afterAll(() => prisma.$disconnect())
 const by = { createdById: 0, updatedById: 0 }
@@ -40,7 +41,7 @@ describe('QA workforce and half-day regression cases', () => {
     const person = await createEmployee({ companyId: company.id, plantId: plant.id })
     const admin = userWith({ id: 0, employeeCode: 'QA' }, [{ access: { ATTENDANCE: 'WRITE', ATTENDANCE_SETUP: 'WRITE' }, rows: [row(null, null, null)] }])
     const tag = `${person.id}`
-    const shift = await shifts.createShift({ code: `Q${tag}`, name: `QA halves ${tag}`, start: 540, end: 1080, breakMinutes: 30, halfSplit: 810 }, admin)
+    const shift = await shifts.createShift({ regularizationPolicyId: await testRegularizationPolicyId(), code: `Q${tag}`, name: `QA halves ${tag}`, start: 540, end: 1080, breakMinutes: 30, halfSplit: 810 }, admin)
     const policy = await policies.createPolicy({ name: `QA halves ${tag}`, graceInMinutes: 10, graceOutMinutes: 0, fullDayMinutes: 480, halfDayMinutes: 240, latesPerHalfDayCut: 2 }, admin)
     const pattern = await shifts.createPattern({ name: `QA halves ${tag}`, days: Array(7).fill(shift.id), halfDays: [] }, admin)
     const first = new Date(today().getTime() - 14 * 86400000)

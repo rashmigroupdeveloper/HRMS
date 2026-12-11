@@ -27,9 +27,8 @@ Hiring is included in the shared approval count, raised/decided history and norm
 Current business rules remain: online email acceptance is mandatory for managed candidates, managers are selected within the candidate company/plant, rejected proposals may be submitted as a new review, and approval covers structured terms rather than a frozen template/PDF. An assisted no-email route, cross-site manager selection or binding approval to exact wording needs HR agreement before implementation.
 
 
-Before starting a new candidate, record the already-approved vacancy in **Onboarding → Approved positions**.
-Use HRMS master data, select the legal placement and working cost centre/OUMIS, choose approved designations and
-separate grade, and enter the annual fixed CTC range. The reporting manager needs an active login at the legal site;
+Before starting a new candidate, record the already-approved vacancy in **Onboarding → Approved vacancies**.
+Use HRMS master data, select the legal placement and working cost centre/OUMIS, choose the separate grade (optional), and enter the annual fixed CTC range. The reporting manager needs an active login at the legal site;
 the working department must have an eligible current HOD. Candidate review uses that approved manager and the current
 appointed HOD. Replacement proposals require the replaced employee's HRMS ID. Verify missing-salary and currency
 mismatch states during rollout; neither is treated as zero. ATS import is not connected yet.

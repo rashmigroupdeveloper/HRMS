@@ -67,7 +67,7 @@ and the "Reports to" filter.
   when picked up.
 
 ### 2. Hiring approval (shared engine and UI completed 2026-12-04)
-- **Approved positions built 2026-12-08:** HR manually records already-approved vacancies in a dedicated workspace linked from Onboarding, using HRMS masters. Required linkage, designation choices, separate grade, annual fixed CTC bounds, headcount reservations and replacement employee ID with frozen old/new comparison are implemented. ATS integration remains deferred until its interface is available; no duplicate vacancy approval is introduced.
+- **Approved positions built 2026-12-08:** (shown on screen as "Approved vacancies" since 2026-12-11) HR manually records already-approved vacancies in a dedicated workspace linked from Onboarding, using HRMS masters. Required linkage, separate grade (the designation choices were removed by the user 2026-12-11), annual fixed CTC bounds, headcount reservations and replacement employee ID with frozen old/new comparison are implemented. ATS integration remains deferred until its interface is available; no duplicate vacancy approval is introduced.
 - HR submits a candidate version for mandatory Reporting Manager, HOD, HR Head and CEO approval. One employee can cover both manager and HOD checks in one decision. Review and bulk approval are in **Approvals → Hiring approvals**.
 - CEO sign-off unlocks the LOI, online candidate acceptance unlocks the formal offer, and the candidate must accept the formal offer and sign their joining form. Deployment requires scoped HR Head/CEO role assignments and active letter templates; see [setup](RECRUITMENT_APPROVAL_SETUP.md).
 - **Still open (updated 2026-12-08):** questions for HR: candidates with no e-mail (blue-collar) cannot do online LOI/offer acceptance - is an assisted process needed; may a reporting manager come from another company/site (group or HQ managers); should a Reject close the proposal instead of letting HR resubmit it unchanged; does the CEO approve the structured terms only or the exact LOI wording/PDF (the template is chosen after approval).
@@ -691,7 +691,10 @@ The approved seven-model exit/assets batch is recorded in the design and verific
   LEAVE_CANCEL; seeded: the reporting manager, 48 h, then their manager), withdrawing / cancelling, the leave on the
   attendance days (LEAVE halves, the type's code on the muster), the leave register with Excel, Team leave (team /
   department / everyone); regularization (missed punch) and on duty through approval (kinds REGULARIZATION / ON_DUTY),
-  30 days back, on the days as present / on duty; the Approvals page shows the leave with the balance. Added the same day
+  inside each day's regularization window (the user, 2026-12-11 - was "30 days back, on duty ahead": a regularization
+  policy per shift, opening some time after the day's shift ends and closing after some hours or at a time days later;
+  the migration gave every shift "Standard", the company's rule - at the shift's end until 04:00 two days later), on the
+  days as present / on duty; the Approvals page shows the leave with the balance. Added the same day
   after the user's answers: the **team coverage warning** (teammates away, in the apply dialog and on the Approvals page)
   and the **opening balances Excel import** (template, every row checked, all rows or none). Then (the user's own design,
   2026-11-22): **comp-off claims** - work on a weekly off / holiday is claimed from My attendance, the punches decide (8 h
@@ -712,7 +715,7 @@ The approved seven-model exit/assets batch is recorded in the design and verific
   next 1st); a leave approved after its year's lapse ran is not lapsed again (rare - the lapse runs once on 1 January);
   the attendance month lock refusing while leave / requests of the month wait (old HRMS: pending requests older than 7
   days block the lock).
-- **Ask HR:** see "Questions to settle with HR" (the real leave types and days, 30 days back for a regularization; comp-off:
+- **Ask HR:** see "Questions to settle with HR" (the real leave types and days; comp-off:
   8 h / 4 h, 30 days to claim and 90 days to use - the old HRMS's numbers, the user chose them for now).
 
 ### 30. Bugs found in the code review of 2026-11-23
@@ -1694,8 +1697,9 @@ See items 3, 15 and 18.
 
 - **Leave (built 2026-11-22 on the old HRMS's values - they were "pending sign-off" there too; the user keeps them for
   now):** which leave types and how many days a month (seeded: CL 0.75 lapsing at the year end, at most 3 at once; SL
-  0.58, all carried; EL 1.25 after 12 months, carry 30, counting weekly offs; CO and ML given by HR; LWP unpaid)? Is 30
-  days back right for a regularization? (Leave year = calendar year and manager-only approval: settled by the user.)
+  0.58, all carried; EL 1.25 after 12 months, carry 30, counting weekly offs; CO and ML given by HR; LWP unpaid)? (Leave
+  year = calendar year and manager-only approval: settled by the user; how long a regularization stays open: the
+  regularization policies, settled by the user 2026-12-11.)
 - **HOD (for the leave module, 3e):** who approves for an HOD who heads the place they work in - HR, or their reporting
   manager? And should a place without an HOD send approvals to HR (as built) or somewhere else?
 

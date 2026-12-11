@@ -8,7 +8,8 @@ import { AttendanceRequestsSkeleton } from '@/components/skeletons/attendance/At
 import { Button } from '@/components/ui/button'
 import { orpc } from '@/lib/orpc'
 import { useSearchParams } from 'react-router'
-import { formatDate, fromDateInput, todayDay } from '@/lib/utils'
+import { useRegularizationWindows } from '@/hooks/useRegularizationWindows'
+import { formatDate, formatDateTime, fromDateInput, todayDay } from '@/lib/utils'
 import { compOffDays, cycleRange, type MonthDay, REQUEST_STATUS, type Regularization, type ShiftChange } from './labels'
 import { useAttendanceMonth, useCycleStartDay } from './useAttendanceMonth'
 import { MonthCalendar, MonthPicker, MonthTotals } from './MonthCalendar'
@@ -29,6 +30,8 @@ export function MyAttendance() {
   const month = useQuery(orpc.attendance.days.myMonth.queryOptions({ input: ym }))
   // the month's days before they load (26 Oct - 25 Nov with RML's start day) - the picker's line and the placeholder
   const range = cycleRange(ym.year, ym.month, useCycleStartDay())
+  // when each day of the month may be regularized or asked on duty (its shift's regularization policy - 2026-12-11)
+  const windows = useRegularizationWindows(range.from, range.to)
   const requests = useQuery(orpc.attendance.shiftChanges.mine.queryOptions())
   const cancel = useMutation(orpc.attendance.shiftChanges.cancel.mutationOptions({ onSuccess: () => void queryClient.invalidateQueries({ queryKey: orpc.attendance.key() }) }))
   const [asking, setAsking] = useState<{ date?: Date } | null>(null)
@@ -70,13 +73,18 @@ export function MyAttendance() {
   }, [notice])
   const claimable = (day: MonthDay) =>
     (day.planned === 'WEEKLY_OFF' || day.planned === 'HOLIDAY') && day.date < now && day.date.getTime() >= now.getTime() - 30 * 86_400_000 && compOffDays(day.workedMinutes) > 0 && claims.isSuccess && !claimed.has(day.date.getTime())
-  // any working day already come, today included, back 30 days — the same limit as the request — can be regularized,
-  // whatever the punches currently say. A working day still to come is on duty. Weekly offs and holidays are not.
-  const regularizable = (day: MonthDay) => {
-    if (!day.employed) return false
-    if (day.planned === 'WEEKLY_OFF' || day.planned === 'HOLIDAY' || day.status === 'WEEKLY_OFF' || day.status === 'HOLIDAY') return false
-    if (day.planned != null && day.planned !== 'WORK') return false
-    return day.date.getTime() >= now.getTime() - 30 * 86_400_000
+  // a working day can be regularized or asked on duty only inside its window (the user, 2026-12-11 - replaces "30 days
+  // back, on duty ahead"): from some time after its shift ends until its shift's policy closes it - the line under the
+  // buttons says when. A closed day only says so when it still has something to fix (absent, missed punch)
+  const regularizable = (day: MonthDay) => day.employed && windows.isOpen(day.date)
+  const windowNote = (day: MonthDay) => {
+    const window = windows.windowOf(day.date)
+    const state = windows.stateOf(day.date)
+    if (!window || !day.employed) return null
+    if (state === 'OPEN') return `You can regularize or ask on duty for this day till ${formatDateTime(window.closesAt)}.`
+    if (state === 'NOT_YET') return `You can regularize or ask on duty for this day from ${formatDateTime(window.opensAt)}, after its shift ends.`
+    const unfixed = [day.firstHalf, day.secondHalf].some((half) => half === 'ABSENT' || half === 'MISSED_PUNCH')
+    return unfixed ? `The time to regularize this day ended ${formatDateTime(window.closesAt)}. Contact HR about a correction.` : null
   }
 
   return (
@@ -102,6 +110,8 @@ export function MyAttendance() {
           </div>
         </div>
         <FormError error={month.error} />
+        {/* without the windows the day buttons cannot be offered - say why */}
+        <FormError error={windows.error} />
         {month.isError && <Button variant="secondary" size="sm" onClick={() => void month.refetch()}>Retry month</Button>}
         {notice && (
           <p key={notice.id} role="status" className="attendance-confirmation flex items-start gap-1.5 text-sm text-positive-ink">
@@ -122,10 +132,12 @@ export function MyAttendance() {
                 const change = !locked && day.date >= now && day.planned !== 'HOLIDAY'
                 const regularize = !locked && regularizable(day)
                 const compOff = claimable(day)
-                if (!change && !regularize && !compOff && !locked) return null
+                const note = locked ? null : windowNote(day)
+                if (!change && !regularize && !compOff && !locked && !note) return null
                 return (
                   <div className="space-y-2">
                     {locked && <p className="text-xs text-hero-foreground/70">This attendance month is locked. Contact HR about a correction.{compOff && ' You can still claim comp-off for eligible work; this does not change attendance.'}</p>}
+                    {note && <p className="text-xs text-hero-foreground/70">{note}</p>}
                     {(compOff || regularize || change) && <div className="flex flex-wrap gap-2 [&>button]:min-h-9">
                     {compOff && (
                       <Button variant="secondary" size="sm" onClick={() => setClaiming(day)}>
@@ -134,7 +146,7 @@ export function MyAttendance() {
                     )}
                     {regularize && (
                       <Button variant="secondary" size="sm" onClick={() => setRegularizing({ date: day.date })}>
-                        <FileClock /> {day.date > now ? 'Ask for on duty' : 'Regularize this day'}
+                        <FileClock /> Regularize / on duty
                       </Button>
                     )}
                     {change && (

@@ -6,7 +6,7 @@ const select = {
   id: true, title: true, approvalReference: true, approvedOn: true,
   companyId: true, plantId: true, departmentId: true, costCenterId: true, oumisPostId: true,
   workLocationId: true, positionId: true, gradeId: true, managerId: true, hodId: true,
-  designationIds: true, annualCtcMin: true, annualCtcMax: true, currency: true, openings: true,
+  annualCtcMin: true, annualCtcMax: true, currency: true, openings: true,
   closedAt: true, createdAt: true, updatedAt: true,
   company: { select: { id: true, code: true, name: true } }, plant: { select: { id: true, plantCode: true, name: true } },
   department: { select: { id: true, name: true } }, costCenter: { select: { id: true, code: true, name: true } },

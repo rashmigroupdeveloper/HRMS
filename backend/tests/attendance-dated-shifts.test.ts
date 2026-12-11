@@ -8,6 +8,7 @@ import * as policiesService from '../src/modules/attendance/policies/policies.se
 import * as shiftsService from '../src/modules/attendance/shifts/shifts.service.js'
 import { createCompany, createEmployee, createPlant } from './helpers/organization.js'
 import { row, userWith } from './helpers/users.js'
+import { testRegularizationPolicyId } from './helpers/regularization.js'
 
 // Dated shifts and patterns (the user, 2026-11-23 - the review found that editing a shift's times or a pattern's days
 // reworked days already passed whenever they were worked out again): a change applies from a date; the days before keep
@@ -46,7 +47,7 @@ describe('dated shifts and patterns', () => {
   }
 
   it("keeps a shift's old times for the days before a change, also when they are worked out again", async () => {
-    const shift = await shiftsService.createShift({ code: `T${tag}`, name: `Times ${tag}`, start: 540, end: 1080, breakMinutes: 0 }, hr)
+    const shift = await shiftsService.createShift({ regularizationPolicyId: await testRegularizationPolicyId(), code: `T${tag}`, name: `Times ${tag}`, start: 540, end: 1080, breakMinutes: 0 }, hr)
     const { employee, person } = await personOn(shift.id, 'Times')
     // in at 09:30 on Monday and Wednesday
     for (const day of [mon, wed]) {
@@ -70,7 +71,7 @@ describe('dated shifts and patterns', () => {
   })
 
   it("keeps a pattern's old days for the days before a change", async () => {
-    const shift = await shiftsService.createShift({ code: `W${tag}`, name: `Week ${tag}`, start: 540, end: 1080, breakMinutes: 0 }, hr)
+    const shift = await shiftsService.createShift({ regularizationPolicyId: await testRegularizationPolicyId(), code: `W${tag}`, name: `Week ${tag}`, start: 540, end: 1080, breakMinutes: 0 }, hr)
     const { employee, pattern, person } = await personOn(shift.id, 'Week')
     const kinds = async () => {
       const plan = (await daysService.loadPlans([person], mon, wed)).get(employee.id)!
@@ -90,8 +91,8 @@ describe('dated shifts and patterns', () => {
   it('keeps a shift that a later version of a pattern names', async () => {
     const now = new Date()
     const nextYear = new Date(Date.UTC(now.getUTCFullYear() + 1, 0, 4))
-    const first = await shiftsService.createShift({ code: `F${tag}`, name: `First ${tag}`, start: 540, end: 1080, breakMinutes: 0 }, hr)
-    const later = await shiftsService.createShift({ code: `L${tag}`, name: `Later ${tag}`, start: 600, end: 1140, breakMinutes: 0 }, hr)
+    const first = await shiftsService.createShift({ regularizationPolicyId: await testRegularizationPolicyId(), code: `F${tag}`, name: `First ${tag}`, start: 540, end: 1080, breakMinutes: 0 }, hr)
+    const later = await shiftsService.createShift({ regularizationPolicyId: await testRegularizationPolicyId(), code: `L${tag}`, name: `Later ${tag}`, start: 600, end: 1140, breakMinutes: 0 }, hr)
     const pattern = await shiftsService.createPattern({ name: `Later ${tag}`, days: [first.id, 0, 0, 0, 0, 0, 0], halfDays: [] }, hr)
     await shiftsService.updatePattern({ id: pattern.id, days: [later.id, 0, 0, 0, 0, 0, 0], effectiveFrom: nextYear }, hr)
     await expect(shiftsService.updateShift({ id: later.id, isActive: false }, hr)).rejects.toThrow('is used by')

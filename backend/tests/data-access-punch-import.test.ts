@@ -7,6 +7,7 @@ import * as shifts from '../src/modules/attendance/shifts/shifts.service.js'
 import * as policies from '../src/modules/attendance/policies/policies.service.js'
 import { createCompany, createEmployee, createPlant } from './helpers/organization.js'
 import { row, userWith } from './helpers/users.js'
+import { testRegularizationPolicyId } from './helpers/regularization.js'
 
 const group = userWith({ id: 0, employeeCode: 'IMPORT-GROUP' }, [{ access: { ATTENDANCE_SETUP: 'WRITE', ATTENDANCE: 'WRITE' }, rows: [row(null, null, null)] }])
 const csv = (text: string) => new File([text], 'recognition.csv', { type: 'text/csv' })
@@ -22,7 +23,7 @@ describe('reviewed raw punch imports', () => {
     outside = await createEmployee({ companyId: other.id, plantId: (await createPlant(other.id)).id })
     scoped = userWith(employee, [{ access: { ATTENDANCE_SETUP: 'WRITE' }, rows: [row(company.id, null, null)] }])
     const tag = employee.employeeCode.slice(-7)
-    const shift = await shifts.createShift({ code: `IP${tag}`, name: `Import ${tag}`, start: 540, end: 1080, breakMinutes: 0, halfSplit: 780 }, group)
+    const shift = await shifts.createShift({ regularizationPolicyId: await testRegularizationPolicyId(), code: `IP${tag}`, name: `Import ${tag}`, start: 540, end: 1080, breakMinutes: 0, halfSplit: 780 }, group)
     const policy = await policies.createPolicy({ name: `Import ${tag}`, graceInMinutes: 10, graceOutMinutes: 0, fullDayMinutes: 480, halfDayMinutes: 240, latesPerHalfDayCut: null }, group)
     const pattern = await shifts.createPattern({ name: `Import ${tag}`, days: Array(7).fill(shift.id), halfDays: [] }, group)
     await shifts.assignShift({ employeeCodes: [employee.employeeCode], patternId: pattern.id, policyId: policy.id, startWeek: 1, effectiveFrom: date(1) }, group)
@@ -138,7 +139,7 @@ describe('reviewed raw punch imports', () => {
     const placement = await prisma.employee.findUniqueOrThrow({ where: { id: employee.id }, select: { companyId: true, plantId: true } })
     const nightPerson = await createEmployee(placement)
     const tag = nightPerson.employeeCode.slice(-7)
-    const shift = await shifts.createShift({ code: `NI${tag}`, name: `Night import ${tag}`, start: 1320, end: 360, breakMinutes: 0, halfSplit: null }, group)
+    const shift = await shifts.createShift({ regularizationPolicyId: await testRegularizationPolicyId(), code: `NI${tag}`, name: `Night import ${tag}`, start: 1320, end: 360, breakMinutes: 0, halfSplit: null }, group)
     const pattern = await shifts.createPattern({ name: `Night import ${tag}`, days: Array(7).fill(shift.id), halfDays: [] }, group)
     await shifts.assignShift({ employeeCodes: [nightPerson.employeeCode], patternId: pattern.id, startWeek: 1, effectiveFrom: date(1) }, group)
     const file = csv(`Employee ID,Date,Time,Attendance Type\n${nightPerson.employeeCode},24/10/2026,22:00,in\n${nightPerson.employeeCode},25/10/2026,06:00,out`)

@@ -12,6 +12,7 @@ import * as shiftsService from '../src/modules/attendance/shifts/shifts.service.
 import { createCompany, createEmployee, createPlant } from './helpers/organization.js'
 import { asAsync } from './helpers/spies.js'
 import { row, userWith } from './helpers/users.js'
+import { testRegularizationPolicyId } from './helpers/regularization.js'
 
 // "Attendance not tracked" (approved 2026-11-27): someone who does not punch counts present on their working days -
 // what a marked day becomes, what still wins over it, who may set it for whom, and that a locked month never changes.
@@ -59,7 +60,7 @@ describe('attendance not tracked', () => {
     const [person] = await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, ids: [employee.id], from: mon, to: sun })
     timezone = person!.timezone
     // 09:00-18:00, Monday to Saturday (Saturday its first half only), Sunday off; every late day loses its first half
-    const shift = await shiftsService.createShift({ code: `N${tag}`, name: `Not tracked ${tag}`, start: 540, end: 1080, breakMinutes: 30, halfSplit: 780 }, hr)
+    const shift = await shiftsService.createShift({ regularizationPolicyId: await testRegularizationPolicyId(), code: `N${tag}`, name: `Not tracked ${tag}`, start: 540, end: 1080, breakMinutes: 30, halfSplit: 780 }, hr)
     const policy = await policiesService.createPolicy({ name: `Not tracked ${tag}`, graceInMinutes: 10, graceOutMinutes: 0, fullDayMinutes: 480, halfDayMinutes: 240, latesPerHalfDayCut: 1 }, hr)
     const pattern = await shiftsService.createPattern({ name: `Not tracked ${tag}`, days: [shift.id, shift.id, shift.id, shift.id, shift.id, shift.id, 0], halfDays: [6] }, hr)
     await shiftsService.assignShift({ employeeCodes: [employee.employeeCode, other.employeeCode], patternId: pattern.id, startWeek: 1, policyId: policy.id, effectiveFrom: new Date(mon.getTime() - 7 * DAY) }, hr)

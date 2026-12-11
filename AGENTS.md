@@ -26,7 +26,8 @@ Claude Code runs hooks from `.claude/settings.json`. Codex does not, so do their
   that file's checklist ("Warm Editorial" style, compact first). The critic only reports: do not change code while
   reviewing.
 
-The full "before finishing" list is still CLAUDE.md section 6. Every command in it must pass.
+The full "before finishing" list is still CLAUDE.md section 6. Every check command in it must pass; the tests are run
+only when the change needs them, as that section says (the user, 2026-12-11).
 
 ## 3. Keep the docs true - in the same change
 

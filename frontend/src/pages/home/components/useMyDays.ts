@@ -5,7 +5,7 @@ import { addDays } from './home-labels'
 
 // One's own days around today for the self-service home (2026-11-27): the attendance month today is in and, while the
 // last 30 days reach back into it, the month before - with RML's 26th start day, 27 Nov is day 2 of "December", so the
-// recent days and the days still to fix are mostly in "November". (Requests go back 30 days - the regularization's limit.)
+// recent days and the days still to fix are mostly in "November". (The last 30 days: an absence can still be covered by leave; a regularization window is open far shorter - 2026-12-11.)
 export function useMyDays(overview: Overview | undefined) {
   const current = overview?.currentMonth
   const previous = current && (current.month === 1 ? { year: current.year - 1, month: 12 } : { year: current.year, month: current.month - 1 })

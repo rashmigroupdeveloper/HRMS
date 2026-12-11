@@ -104,7 +104,8 @@ HRMS_NEW/
 │     │  │                      (named lists, plants' defaults, who follows which from when) holiday-categories/ punches/ (machine
 │     │  │                      uploads, unmatched codes) days/ (each day worked out, month, board, muster, corrections)
 │     │  │                      rosters/ shift-changes/ (employee -> manager -> HR) regularizations/ (missed punch / on
-│     │  │                      duty requests, through approval); exemptions/ ("attendance not tracked": who counts
+│     │  │                      duty requests, through approval) regularization-policies/ (when a day may be asked for -
+│     │  │                      one per shift); exemptions/ ("attendance not tracked": who counts
 │     │  │                      present without punches, set on Schedules); reports/ (scoped detail/exceptions and raw-punch Excel); attendance.jobs.ts (04:00 IST settle + 2h refresh)
 │     │  ├─ leave/              sub-folders: types/ (leave types and their rules) balances/ (the ledger: monthly credits,
 │     │  │                      year-end lapse, HR's adjustments, the register) applications/ (apply, withdraw, cancel -
@@ -158,9 +159,9 @@ HRMS_NEW/
                            page area, e.g. attendance/, employees/) and common/ (UI several modules share: the header, Today card, change history...)
       ├─ components/       app components used by several pages: RouteGuards (RequireLogin / RequireAccess), Pill, FormError,
                            SearchableSelect (type-to-filter dropdown), FormDrawer (where every add / edit form opens), FormDialog (a small form in a centred dialog; both ask before
-                           discarding unsaved input),
+                           discarding unsaved input), InfoTip (an explanation behind an (i) icon - hover or tap; 2026-12-11),
                            FormFields (field-list form sections), JoiningFormSections (the joining form - HR + candidate)
-      ├─ hooks/            useCurrentUser (accounts.me), useAccess (can(area, level) - what to show), useSettled (a value once typing stops), useStructureBreakup (an offer / salary revision breakup from the CTC by a salary structure)
+      ├─ hooks/            useCurrentUser (accounts.me), useAccess (can(area, level) - what to show), useSettled (a value once typing stops), useStructureBreakup (an offer / salary revision breakup from the CTC by a salary structure), useRegularizationWindows (when one's own days may be regularized)
       └─ pages/<feature>/  one folder per feature (auth/ login + change password, home/, onboarding/ list + one page per candidate, employees/
                            directory + profile, organization/ masters, access/ roles + logins, letter-templates/
                            list + one page per template with the Word-like letter editor, joining-tasks/ My tasks + the task list,
@@ -184,7 +185,8 @@ The self-service home (`/ess`, redesigned 2026-11-27 after Crextio's composition
 greeting, the attendance month as a segmented strip and big headline numbers (a team: its size, punched in today, decisions
 waiting; otherwise: leave days left, days to fix, days present). Below: "Today" as a ring (the shift so far by the clock,
 the first punch in the middle, last out / worked / late beside it), "My week" as bars of hours worked, "Needs your
-attention" (the days of the last 30 still to fix, each opening its regularization at `/ess/attendance?regularize=<date>`),
+attention" (the days of the last 30 still to fix: a missed punch while its regularization window is open, opening its
+regularization at `/ess/attendance?regularize=<date>`; an absence also after it, opening leave - 2026-12-11),
 leave, coming holidays, recent requests and details - for a manager also the decisions named to them, People today (in /
 total, refreshing every 2 minutes) and who is away this week. **What needs the employee comes first** (the user,
 2026-11-27): the home is one regular grid of tiles of one height, one or two columns wide, four to a row; decisions
@@ -989,8 +991,8 @@ Hiring / LOI uses the shared candidate-subject approval engine (2026-12-04). Con
 Hiring workspace improvements (2026-12-08): Home opens pending hiring reviews in the dedicated terms/sign-off workspace, selecting the linked candidate. Shared history drawers name candidate subjects and route decisions into that workspace. Onboarding shows the latest internal review stage with Needs attention / In review / Ready to send filters; Excel follows the displayed IDs and existing Onboarding scope. Phone lifecycle stages retain readable labels. Individual decisions announce their outcome; batch confirmation includes start, grade, fixed CTC and expandable terms/sign-offs. Background refresh failures preserve an open review and unsaved note and disable confirmation until refreshed; a request leaving the queue preserves its open draft for explicit discard. Access loss still hides protected data.
 
 
-Approved positions and onboarding (2026-12-08): open **Onboarding → Approved positions** to record an already-approved
-vacancy with its reference, HRMS placement/reviewers, allowed designations, separate grade, annual fixed CTC range and
+Approved positions and onboarding (2026-12-08): open **Onboarding → Approved vacancies** (called "Approved positions" in the code and APIs; renamed on screen 2026-12-11) to record an already-approved
+vacancy with its reference, HRMS placement/reviewers, separate grade, annual fixed CTC range and
 headcount. No vacancy reapproval is created. Start onboarding from that record; placement and approved bounds carry
 through, and HR chooses New position or Replacement. Replacement uses an HRMS employee ID and freezes old/new salary
 at hiring submission for the assigned HOD, HR Head and CEO. Missing salary is shown as unavailable. The LOI reserves

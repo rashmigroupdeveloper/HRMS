@@ -20,6 +20,11 @@ model Shift {
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
   updatedById    Int      @map("updated_by_id")
 
+  // when a day of this shift may be regularized or asked on duty (the user, 2026-12-11) - compulsory: a shift is not
+  // created or saved without one
+  regularizationPolicyId Int @map("regularization_policy_id")
+
+  regularizationPolicy RegularizationPolicy @relation(fields: [regularizationPolicyId], references: [id], onDelete: Restrict)
   versions       ShiftVersion[]
   rosterEntries  RosterEntry[]
   days           AttendanceDay[]
@@ -551,7 +556,8 @@ enum RegularizationKind {
   // "Attendance regularisation" (old HRMS AR): a day already come with a missed / forgotten punch - approved, the half or
   // day is present
   MISSED_PUNCH
-  // "Official duty" (old HRMS OD): work outside the office - days to come too; approved, on duty
+  // "Official duty" (old HRMS OD): work outside the office; approved, on duty. Asked inside the day's regularization
+  // window like a missed punch - never ahead (the user, 2026-12-11; the old HRMS took days to come)
   ON_DUTY
 
   @@map("regularization_kind")
@@ -603,6 +609,44 @@ model RegularizationRequest {
   @@index([employeeId, fromDate])
   @@index([status])
   @@map("regularization_requests")
+}
+
+// How a regularization window closes (the user, 2026-12-11)
+enum RegularizationCloseRule {
+  // a number of hours after it opens (e.g. 24 h, 36 h)
+  AFTER_OPENING
+  // at a clock time some days after the day it opens (e.g. 04:00 two days later)
+  FIXED_TIME
+
+  @@map("regularization_close_rule")
+}
+
+// A regularization policy (the user, 2026-12-11 - replaces "at most 30 days back"; greytHR's regularization window):
+// when a day may be regularized (missed punch) or asked on duty - both the same window. Each shift names one
+// (`Shift.regularizationPolicyId`, compulsory). A day's window opens `opensAfterMinutes` after that day's own shift ends
+// (0 = at its end) and closes either `openForMinutes` after it opens, or at `closeAtMinute` on the day
+// `closeDaysAfter` days after the day it opens (e.g. shift 09:00-18:00 on 3 Dec, opens at once, +2 days at 04:00: open
+// 3 Dec 18:00 to 5 Dec 04:00), on the employee's work-location clock. Only asking is limited: an approver may decide
+// later. Not dated - a change applies to requests asked from then on. The same for every company, like shifts.
+model RegularizationPolicy {
+  id                Int                     @id @default(autoincrement())
+  name              String                  @unique
+  opensAfterMinutes Int                     @map("opens_after_minutes")
+  closeRule         RegularizationCloseRule @map("close_rule")
+  // AFTER_OPENING only: how long the window stays open
+  openForMinutes    Int?                    @map("open_for_minutes")
+  // FIXED_TIME only: the day (counted from the day the window opens) and the clock time it closes
+  closeDaysAfter    Int?                    @map("close_days_after") @db.SmallInt
+  closeAtMinute     Int?                    @map("close_at_minute") @db.SmallInt
+  isActive          Boolean                 @default(true) @map("is_active")
+  createdAt         DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById       Int                     @map("created_by_id")
+  updatedAt         DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById       Int                     @map("updated_by_id")
+
+  shifts Shift[]
+
+  @@map("regularization_policies")
 }
 
 // "Attendance not tracked" (approved by the user 2026-11-27, for payroll): someone who does not punch - senior

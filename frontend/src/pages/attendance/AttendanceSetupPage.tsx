@@ -5,7 +5,7 @@ import { SetupStats } from './components/SetupStats'
 import { SetupView } from './components/SetupView'
 
 // Attendance setup (its own menu item under "More" and its own area since 2026-11-22 - the user): punch uploads, shifts,
-// schedule patterns, policies, schedules (who follows which pattern), roster changes, holidays and the month lock. Attendance setup: View sees it (RequireAccess),
+// schedule patterns, policies, regularization policies (2026-12-11), schedules (who follows which pattern), roster changes, holidays and the month lock. Attendance setup: View sees it (RequireAccess),
 // Edit changes it - what shows depends on that, so it waits for accounts.me.
 export function AttendanceSetupPage() {
   const { ready } = useAccess()

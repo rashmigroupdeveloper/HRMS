@@ -11,6 +11,7 @@ import * as shifts from '../src/modules/attendance/shifts/shifts.service.js'
 import { createCompany, createEmployee, createPlant } from './helpers/organization.js'
 import { asAsync } from './helpers/spies.js'
 import { row, userWith } from './helpers/users.js'
+import { testRegularizationPolicyId } from './helpers/regularization.js'
 
 const by = { createdById: 0, updatedById: 0 }
 const date = new Date('2026-10-12T00:00:00Z')
@@ -151,7 +152,7 @@ describe('attendance detail and exceptions reports', () => {
   it('keeps night-shift raw source details attached to their work date and denies outside people', async () => {
     const hr = userWith(f.manager, [], { isSuperAdmin: true })
     const tag = Math.random().toString(36).slice(2, 7).toUpperCase()
-    const shift = await shifts.createShift({ code: `R${tag}`, name: `Report night ${tag}`, start: 1320, end: 360, breakMinutes: 0 }, hr)
+    const shift = await shifts.createShift({ regularizationPolicyId: await testRegularizationPolicyId(), code: `R${tag}`, name: `Report night ${tag}`, start: 1320, end: 360, breakMinutes: 0 }, hr)
     const pattern = await shifts.createPattern({ name: `Report pattern ${tag}`, days: Array(7).fill(shift.id), halfDays: [] }, hr)
     await shifts.assignShift({ employeeCodes: [f.employee.employeeCode], patternId: pattern.id, startWeek: 1, effectiveFrom: date }, hr)
     const upload = await prisma.punchUpload.create({ data: { ...by, fileName: '=review.csv', rowCount: 2, addedCount: 2, duplicateCount: 0, unmatchedCount: 0 } })

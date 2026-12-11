@@ -460,7 +460,7 @@ export async function updateCandidate({ id, salaryLines, replacementEmployeeCode
     await serializeAuditedDecision(tx)
     const fresh = await getCandidateFor(viewer, id, 'WRITE', tx)
     if (fresh.updatedAt.getTime() !== current.updatedAt.getTime()) conflict('This candidate changed. Reload the draft before saving.')
-    if (changes.approvedPositionId && changes.approvedPositionId !== fresh.approvedPositionId && fresh.loiNumber) conflict('An issued letter reserves its approved position. Withdraw this candidate and create a new candidate for a different position.')
+    if (changes.approvedPositionId && changes.approvedPositionId !== fresh.approvedPositionId && fresh.loiNumber) conflict('An issued letter reserves its approved vacancy. Withdraw this candidate and create a new candidate for a different vacancy.')
     const vacancyTermsChanged = ['approvedPositionId', 'companyId', 'plantId', 'departmentId', 'designationId', 'gradeId', 'workLocationId', 'annualCtc', 'ctcCurrency', 'hiringReason'].some(k => k in changes) || replacementEmployeeCode !== undefined
     const approved = vacancyTermsChanged && (changes.approvedPositionId || fresh.approvedPositionId) ? await approvedPositionsService.validateCandidate(viewer, {
       approvedPositionId: changes.approvedPositionId ?? fresh.approvedPositionId,

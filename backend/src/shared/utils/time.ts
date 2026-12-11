@@ -68,6 +68,12 @@ export function eachDay(from: Date, to: Date): Date[] {
   return days
 }
 
+// How many days eachDay(from, to) gives, worked out without making them - check a requested span with this before
+// eachDay, which builds one Date per day (a far-off date sent to the API would build millions and stop the server)
+export function daySpan(from: Date, to: Date): number {
+  return to < from ? 0 : Math.floor((to.getTime() - from.getTime()) / DAY_MS) + 1
+}
+
 export const dayKey = (day: Date) => day.toISOString().slice(0, 10)
 
 // "2026-11-20" when the moment is midnight on the zone's clock, else "2026-11-20 15:05" - for messages

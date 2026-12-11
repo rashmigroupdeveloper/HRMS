@@ -31,8 +31,8 @@ const ID_FIELDS = ['approvedPositionId', 'companyId', 'plantId', 'workLocationId
 // The form in sections; every field is printed on the offer letter or decides which letter / joining pack is used
 // (`short` names the step in the bar on top; the section's element id is `offer-<id>`)
 const SECTIONS: { id: string; title: string; short: string; icon: LucideIcon; hint?: string; fields: FieldDef[] }[] = [
-  {id:'approved',title:'Approved vacancy',short:'Vacancy',icon:BriefcaseBusiness,hint:'Choose the approved position before entering candidate terms.',fields:[
-    {name:'approvedPositionId',label:'Approved position',type:'search',required:true,wide:true},
+  {id:'approved',title:'Approved vacancy',short:'Vacancy',icon:BriefcaseBusiness,hint:'Choose the approved vacancy before entering candidate terms.',fields:[
+    {name:'approvedPositionId',label:'Approved vacancy',type:'search',required:true,wide:true},
     {name:'hiringReason',label:'Hiring reason',type:'select',required:true,options:[{value:'NEW_POSITION',label:'New position'},{value:'REPLACEMENT',label:'Replacement'}]},
     {name:'replacementEmployeeCode',label:'Replaced employee ID',required:true,showIf:v=>v.hiringReason==='REPLACEMENT',hint:'Enter the employee ID from HRMS. Salary is compared during hiring review.'},
   ]},
@@ -167,7 +167,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
             designationId: candidate.designation.id,
             gradeId: candidate.grade?.id,
           }
-        : { salutation: 'MR', probationMonths: 6, noticeMonthsProbation: 1, noticeMonthsConfirmed: 1,hiringReason:'NEW_POSITION',...(initialPosition&&{approvedPositionId:initialPosition.id,companyId:initialPosition.companyId,plantId:initialPosition.plantId,departmentId:initialPosition.departmentId,workLocationId:initialPosition.workLocationId,gradeId:initialPosition.gradeId,designationId:initialPosition.designationIds[0],annualCtc:initialPosition.annualCtcMin,ctcCurrency:initialPosition.currency}) },
+        : { salutation: 'MR', probationMonths: 6, noticeMonthsProbation: 1, noticeMonthsConfirmed: 1,hiringReason:'NEW_POSITION',...(initialPosition&&{approvedPositionId:initialPosition.id,companyId:initialPosition.companyId,plantId:initialPosition.plantId,departmentId:initialPosition.departmentId,workLocationId:initialPosition.workLocationId,gradeId:initialPosition.gradeId,annualCtc:initialPosition.annualCtcMin,ctcCurrency:initialPosition.currency}) },
     ),
   )
   const [values, setValues] = useState(initial)
@@ -200,7 +200,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
       ? (plants.data ?? []).filter((p) => placeable({ companyId, plantId: p.id })).map((p) => ({ value: String(p.id), label: `${p.plantCode} · ${p.name}` }))
       : [],
     workLocationId: (locations.data ?? []).map((l) => ({ value: String(l.id), label: `${l.name} (${l.countryCode})` })),
-    designationId: (designations.data ?? []).filter(d=>!selectedPosition||selectedPosition.designationIds.includes(d.id)).map((d) => ({ value: String(d.id), label: d.name })),
+    designationId: (designations.data ?? []).map((d) => ({ value: String(d.id), label: d.name })),
     departmentId: plantId
       ? (departments.data ?? []).filter((d) => placeable({ companyId, plantId, departmentId: d.id })).map((d) => ({ value: String(d.id), label: d.name }))
       : [],
@@ -299,7 +299,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
       const next = { ...s, [name]: v }
       if(name==='approvedPositionId') {
         const p=approvedPositions.data?.find(p=>String(p.id)===v)
-        if(p) Object.assign(next,{companyId:String(p.companyId),plantId:String(p.plantId),departmentId:String(p.departmentId),workLocationId:p.workLocationId?String(p.workLocationId):'',gradeId:p.gradeId?String(p.gradeId):'',designationId:String(p.designationIds[0]??''),ctcCurrency:p.currency,annualCtc:String(p.annualCtcMin)})
+        if(p) Object.assign(next,{companyId:String(p.companyId),plantId:String(p.plantId),departmentId:String(p.departmentId),workLocationId:p.workLocationId?String(p.workLocationId):'',gradeId:p.gradeId?String(p.gradeId):'',ctcCurrency:p.currency,annualCtc:String(p.annualCtcMin)})
       }
       if(name==='hiringReason'&&v==='NEW_POSITION') next.replacementEmployeeCode=''
       // another company has other plants, another plant other departments: pick them again
@@ -523,7 +523,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
                 )}
               </div>
             )}
-            {section.id==='approved'&&<div className="space-y-2 text-xs"><Link className="inline-flex min-h-9 items-center underline underline-offset-4" to="/manage/approved-positions" target="_blank" rel="noopener noreferrer">Manage approved positions (new tab)</Link>{selectedPosition&&<p className="rounded-xl bg-surface-2 px-3 py-2">{selectedPosition.manager.name} · reporting manager<br/>{formatMoney(selectedPosition.annualCtcMin,selectedPosition.currency)} – {formatMoney(selectedPosition.annualCtcMax,selectedPosition.currency)} annual fixed CTC<br/>{selectedPosition.costCenter ? `Cost centre: ${selectedPosition.costCenter.code} · ${selectedPosition.costCenter.name}` : 'Working allocation follows legal placement'}</p>}{values.hiringReason==='REPLACEMENT'&&values.replacementEmployeeCode&&<div>{replacement.isFetching?<Skeleton className="h-4 w-48"/>:replacement.data?<p>{replacement.data.employeeCode} · {replacement.data.name} · {replacement.data.company.name}{replacement.data.salary&&<> · {formatMoney(replacement.data.salary.annualCtc,replacement.data.salary.currency)} annual fixed CTC</>}</p>:null}<FormError error={replacement.error}/></div>}<FormError error={approvedPositions.error}/></div>}
+            {section.id==='approved'&&<div className="space-y-2 text-xs"><Link className="inline-flex min-h-9 items-center underline underline-offset-4" to="/manage/approved-vacancies" target="_blank" rel="noopener noreferrer">Manage approved vacancies (new tab)</Link>{selectedPosition&&<p className="rounded-xl bg-surface-2 px-3 py-2">{selectedPosition.manager.name} · reporting manager<br/>{formatMoney(selectedPosition.annualCtcMin,selectedPosition.currency)} – {formatMoney(selectedPosition.annualCtcMax,selectedPosition.currency)} annual fixed CTC<br/>{selectedPosition.costCenter ? `Cost centre: ${selectedPosition.costCenter.code} · ${selectedPosition.costCenter.name}` : 'Working allocation follows legal placement'}</p>}{values.hiringReason==='REPLACEMENT'&&values.replacementEmployeeCode&&<div>{replacement.isFetching?<Skeleton className="h-4 w-48"/>:replacement.data?<p>{replacement.data.employeeCode} · {replacement.data.name} · {replacement.data.company.name}{replacement.data.salary&&<> · {formatMoney(replacement.data.salary.annualCtc,replacement.data.salary.currency)} annual fixed CTC</>}</p>:null}<FormError error={replacement.error}/></div>}<FormError error={approvedPositions.error}/></div>}
             <FieldsGrid fields={section.fields.map(prepare).filter(field => field.required || ['salutation', 'lastName', 'personalEmail', 'departmentId'].includes(field.name) || ['documents', 'after'].includes(section.id))} values={values} onChange={set} />
             {!['approved','documents', 'after'].includes(section.id) && <details className="text-sm"><summary className="min-h-9 cursor-pointer py-2 text-muted-foreground">More {section.short.toLowerCase()} options</summary><FieldsGrid fields={section.fields.map(prepare).filter(field => !field.required && !['salutation', 'lastName', 'personalEmail', 'departmentId'].includes(field.name))} values={values} onChange={set} /></details>}
             {section.id === 'pay' && ctc > 0 && (

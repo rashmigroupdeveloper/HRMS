@@ -758,6 +758,12 @@ No new delegation scheduler is required: inclusive windows are evaluated against
   changes (as the letter-template page does).
   A drawer submitting an import uses `busy` to prevent X/Esc/Cancel from implying that an in-flight commit can be
   discarded; the discard decision is cleared once it no longer applies (saved, closed or submitting).
+- **Explanations go behind an info icon** (the user, 2026-12-11). Text that only explains - how something works, an
+  example, a reminder of a rule - is never written into a form, dialog or page as a paragraph: put it in `InfoTip`
+  (`@/components/InfoTip`, an (i) icon that opens on hover and on click / tap) next to the title or field it explains,
+  or in a card's own (i) (`SetupCard`'s `hint`). Before writing such text, look for where an icon can go. Only text
+  the person must act on now stays on the screen: an error, why a button is missing or refused, a deadline or a
+  date ("open till 5 Dec 04:00"), a value. A short field label or placeholder is not an explanation.
 - **Every page shows a skeleton while it loads** (decided 2026-11-21). Whenever you create a page, or change a page or
   section that loads data, its loading state (`isPending`) is a skeleton shaped like the real content - never
   "Loading…" text, a spinner or an empty area, and never `animate-pulse` boxes drawn by hand:
@@ -807,8 +813,13 @@ the applicable permissions must cover the whole group. Restricted values are mas
 
 ## 6. Before finishing any change
 
-- `npm run typecheck`, `npm run lint -w frontend`, `npm run build`, `npm run check:api-tracker`, `npm run check:data-access`
-  and `npm run test` must pass.
+- `npm run typecheck`, `npm run lint -w frontend`, `npm run build`, `npm run check:api-tracker` and
+  `npm run check:data-access` must pass.
+- **Tests only when they are needed** (the user, 2026-12-11 - replaces "`npm run test` must pass" on every change): whoever
+  makes the change judges whether to run them and which. A change of behaviour runs the tests of the area it touches
+  (`npx vitest run tests/<file>.test.ts` in `backend/`); the full `npm run test` is for a change to shared code or to
+  several modules, and before `release` is moved (README, "Deploying"). A change of docs, wording or styling alone needs
+  none. Say in the final report which tests were run, or that none were and why.
 - Every new or changed API went through the section 8 checklist (data access).
 - Every new or moved file matches section 1. If the structure changed (with the user's approval), this file and the
   README structure are updated in the same change.
@@ -1095,6 +1106,19 @@ Standard's version from 26 Nov 2026 has it off in the development database (the 
 19): a one-session day needs the half-day hours; with one half on approved leave / a request the other half is judged
 as on a day where that half is lost (no grace at the split - leave never leaves someone worse off than no leave).
 
+### Regularization window — the user, 2026-12-11
+
+Replaces "at most 30 days back" and "on duty for days to come". A day may be regularized (missed punch) or asked on duty
+only inside its window, the same for both kinds: it opens some time after that day's own planned shift ends (0 = at its
+end) and closes either some hours after it opens or at a clock time some days after the day it opens (counted from the
+day it opens, so a night shift ending in the morning keeps its full time), on the employee's work-location clock.
+The rule is a `RegularizationPolicy` (Attendance setup › Regularization, group-wide Attendance setup Edit) and every
+shift must name one (`Shift.regularizationPolicyId`, required in the database; a policy an active shift follows cannot
+be retired). The migration gave every existing shift "Standard", the company's rule: at the shift's end until 04:00
+two days later. Several days in one request: each newly asked day inside its own window. A request sent back keeps its
+days (or fewer of them) after their windows closed. Once closed, only HR's correction changes the day ("contact HR").
+Only asking is limited - an approver may decide later. Not dated: a change applies to requests asked from then on.
+
 ### Canteen usage and payroll deductions — approved 2026-12-03
 
 `canteen/` uses the original 18-column Canteen Report XLSX. Active-role CANTEEN scope is checked at the saved legal
@@ -1147,16 +1171,19 @@ Role home workspace links (2026-12-04): ‘Your role’s pages’ is a content-h
 Hiring workspace (2026-12-08): candidate names are first-class subjects in Home and approval history. Pending hiring decisions always open the dedicated hiring terms/sign-off workspace; candidate deep links select the intended request and never silently substitute another absent candidate. Onboarding's latest-review summary uses the same scoped candidate list for counts and rows; Excel ID selection only narrows that scope. A failed background queue refresh preserves the current review/note and blocks confirmation until recovery; a moved request keeps the open draft until explicitly closed. Authentication/access loss still hides protected content. Individual and batch decisions explicitly report that no letters were sent. Batch review uses the same permission-filtered employment terms and compensation as individual review.
 
 
-Approved positions (user, 2026-12-08): HR records an already-approved vacancy on `/manage/approved-positions`,
+Approved positions (user, 2026-12-08; shown as "Approved vacancies" since 2026-12-11 - the screens, messages and the
+address, `/manage/approved-vacancies`, the old one redirecting; code, APIs and tables keep "approved position"): HR
+records an already-approved vacancy on `/manage/approved-vacancies`,
 linked from Onboarding, using existing HRMS masters. This is manual intake until ATS integration; there is no second
 vacancy approval flow. Each entry records title/reference/date, legal company/plant/department, optional group cost
 centre and matching OUMIS working post, work location, optional position master and grade, named reporting manager,
-current appointed working-post HOD, allowed designations, annual fixed CTC min/max/currency and approved headcount.
-Designations are explicit title choices; grade is a separate classification. Grade masters currently have no salary
+current appointed working-post HOD, annual fixed CTC min/max/currency and approved headcount. No designation list (the
+user, 2026-12-11 - "allowed designations" removed): the candidate's designation is chosen on the offer from the master.
+Grade is a separate classification. Grade masters currently have no salary
 amounts, so the approved vacancy range is entered explicitly rather than inferred from grade/rank.
 New candidate creation requires the approved position and New position/Replacement reason. Replacement requires an
 exact HRMS employee code inside the recruiter's Onboarding Edit scope and the same legal company. Legal placement,
-allowed designation, specified grade/location and annual fixed CTC/currency must match the approval. Performance pay
+specified grade/location and annual fixed CTC/currency must match the approval. Performance pay
 is separate. Used approved terms are immutable: close and record a revised approval rather than altering history.
 Closing requires issued-letter candidates to complete or withdraw first. Closing/reopening has optimistic version
 checks; ordinary candidate contact/date edits do not revalidate vacancy intake. An issued letter cannot be reassigned

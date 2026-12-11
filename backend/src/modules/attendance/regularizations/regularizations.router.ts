@@ -1,5 +1,5 @@
 import { authedProcedure, selfServiceProcedure } from '#core/rpc/procedures'
-import { createRegularizationInput, regularizationApprovalInput, regularizationIdInput } from './regularizations.schema.js'
+import { createRegularizationInput, regularizationApprovalInput, regularizationIdInput, regularizationWindowsInput } from './regularizations.schema.js'
 import * as regularizationsService from './regularizations.service.js'
 
 // attendance.regularizations.* (2026-11-22) - any employee asks / withdraws / lists their own missed-punch regularizations
@@ -9,4 +9,6 @@ export const regularizationsRouter = {
   cancel: selfServiceProcedure.input(regularizationIdInput).handler(({ input, context }) => regularizationsService.cancelRequest(context.user, input.id)),
   forApproval: authedProcedure.input(regularizationApprovalInput).handler(({ input, context }) => regularizationsService.getForApproval(context.user, input.approvalRequestId)),
   mine: authedProcedure.handler(({ context }) => regularizationsService.listMine(context.user)),
+  // when each of one's own working days may be regularized or asked on duty (2026-12-11)
+  windows: authedProcedure.input(regularizationWindowsInput).handler(({ input, context }) => regularizationsService.listWindows(context.user, input.from, input.to)),
 }

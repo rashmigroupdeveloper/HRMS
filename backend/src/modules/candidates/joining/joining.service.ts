@@ -226,7 +226,7 @@ export async function completeJoining(input: z.infer<typeof completeJoiningInput
       const approvedManagerCode = fresh.approvedPosition?.manager.employeeCode ?? input.reportingManagerCode
       const reportingManagerId = approvedManagerCode ? await employeesService.resolveReportingManager(approvedManagerCode, null, tx) : undefined
       if (fresh.approvedPosition && input.reportingManagerCode && input.reportingManagerCode !== fresh.approvedPosition.manager.employeeCode)
-        throw new ORPCError('CONFLICT', { message: 'Reporting manager must match the approved position' })
+        throw new ORPCError('CONFLICT', { message: 'Reporting manager must match the approved vacancy' })
       const created = await employeesService.createFromJoining(
         {
           employee: {

@@ -10,6 +10,7 @@ import { holidaysRouter } from './holidays/holidays.router.js'
 import { locksRouter } from './locks/locks.router.js'
 import { policiesRouter } from './policies/policies.router.js'
 import { punchesRouter } from './punches/punches.router.js'
+import { regularizationPoliciesRouter } from './regularization-policies/regularization-policies.router.js'
 import { regularizationsRouter } from './regularizations/regularizations.router.js'
 import { rostersRouter } from './rosters/rosters.router.js'
 import { shiftChangesRouter } from './shift-changes/shift-changes.router.js'
@@ -38,4 +39,6 @@ export const attendanceRouter = {
   shiftChanges: shiftChangesRouter,
   // missed-punch regularizations and on-duty requests (2026-11-22)
   regularizations: regularizationsRouter,
+  // when a day may be regularized or asked on duty - one policy per shift (2026-12-11)
+  regularizationPolicies: regularizationPoliciesRouter,
 }

@@ -462,7 +462,7 @@ const OFFER_GROUPS: OfferGroup[] = [
     icon: BriefcaseBusiness,
     columns: 'sm:grid-cols-3',
     rows: [
-      ['Approved position', (c) => c.approvedPosition ? <Link to="/manage/approved-positions" className="underline underline-offset-4">{c.approvedPosition.title} · {c.approvedPosition.approvalReference}</Link> : 'Historical candidate — no approved position'],
+      ['Approved vacancy', (c) => c.approvedPosition ? <Link to="/manage/approved-vacancies" className="underline underline-offset-4">{c.approvedPosition.title} · {c.approvedPosition.approvalReference}</Link> : 'Historical candidate — no approved vacancy'],
       ['Hiring reason', (c) => c.hiringReason === 'REPLACEMENT' ? 'Replacement' : c.hiringReason === 'NEW_POSITION' ? 'New position' : 'Not recorded'],
       ['Replaced employee ID', (c) => c.replacementEmployee?.employeeCode ?? '—'],
       ['Designation', (c) => c.designation.name],

@@ -11,6 +11,7 @@ import * as daysService from '../days/days.service.js'
 import * as exemptionsService from '../exemptions/exemptions.service.js'
 import * as holidayListsService from '../holiday-lists/holiday-lists.service.js'
 import * as policiesService from '../policies/policies.service.js'
+import * as regularizationPoliciesService from '../regularization-policies/regularization-policies.service.js'
 import * as shiftsRepository from './shifts.repository.js'
 import type { assignShiftInput, createPatternInput, createShiftInput, listSchedulesInput, updatePatternInput, updateShiftInput } from './shifts.schema.js'
 
@@ -20,6 +21,8 @@ import type { assignShiftInput, createPatternInput, createShiftInput, listSchedu
 // Dated (2026-11-23, like the policies): a shift's timing and a pattern's days are versions, each from a date - a day
 // follows the version in force on it, so the days before a change keep what they had even when worked out again later.
 // A change from a day already passed works those days out again at once (never across a locked month).
+// Every shift follows a regularization policy in use (the user, 2026-12-11 - compulsory): when its days may be
+// regularized or asked on duty.
 
 // a new shift's / pattern's first version - from the start
 const FROM_THE_START = new Date(Date.UTC(2000, 0, 1))
@@ -83,11 +86,13 @@ function checkTimes(s: { startMinute: number; endMinute: number; breakMinutes: n
 }
 
 // Shifts and patterns are the same for every company: changing them needs Attendance setup Edit for all companies (A4, 2026-11-18)
-export async function createShift({ start, end, halfSplit, code, name, breakMinutes }: z.infer<typeof createShiftInput>, viewer: CurrentUser) {
+export async function createShift({ start, end, halfSplit, code, name, breakMinutes, regularizationPolicyId }: z.infer<typeof createShiftInput>, viewer: CurrentUser) {
   assertGroupWide(viewer, 'ATTENDANCE_SETUP', 'A shift')
   const timing = { startMinute: start, endMinute: end, breakMinutes, halfSplitMinute: halfSplit ?? null }
   checkTimes(timing)
-  const id = await prisma.$transaction((tx) => shiftsRepository.createShift({ code, name }, timing, FROM_THE_START, viewer.employeeId, tx))
+  // every shift follows a regularization policy in use (the user, 2026-12-11)
+  await regularizationPoliciesService.assertActivePolicy(regularizationPolicyId)
+  const id = await prisma.$transaction((tx) => shiftsRepository.createShift({ code, name, regularizationPolicyId }, timing, FROM_THE_START, viewer.employeeId, tx))
   const [shift] = await toShifts([await getShift(id)])
   return shift!
 }
@@ -95,7 +100,7 @@ export async function createShift({ start, end, halfSplit, code, name, breakMinu
 // The code, name, retired - and the timing from a date: the version in force that day with the changes, kept as the
 // version from that date (one on the same date is replaced); later versions stay. From a day already passed: the days
 // worked out on this shift since then are worked out again (never across a locked month).
-export async function updateShift({ id, start, end, halfSplit, breakMinutes, effectiveFrom, code, name, isActive }: z.infer<typeof updateShiftInput>, viewer: CurrentUser) {
+export async function updateShift({ id, start, end, halfSplit, breakMinutes, effectiveFrom, code, name, isActive, regularizationPolicyId }: z.infer<typeof updateShiftInput>, viewer: CurrentUser) {
   assertGroupWide(viewer, 'ATTENDANCE_SETUP', 'A shift')
   const actorId = viewer.employeeId
   const current = await getShift(id)
@@ -121,9 +126,19 @@ export async function updateShift({ id, start, end, halfSplit, breakMinutes, eff
     const using = (await shiftsRepository.listPatterns(false)).filter((p) => p.versions.some((v) => (v.effectiveFrom > now || v.id === versionOn(p.versions, now).id) && v.days.includes(id)))
     if (using.length) throw new ORPCError('CONFLICT', { message: `${current.name} is used by ${using.map((p) => p.name).join(', ')} - change ${using.length === 1 ? 'that pattern' : 'those patterns'} first` })
   }
+  // another regularization policy must be in use; a shift brought back into use cannot keep a retired one (2026-12-11)
+  if (regularizationPolicyId !== undefined) await regularizationPoliciesService.assertActivePolicy(regularizationPolicyId)
+  else if (isActive === true && !current.isActive && !current.regularizationPolicy.isActive) {
+    throw new ORPCError('BAD_REQUEST', { message: `${current.regularizationPolicy.name} is retired - choose a regularization policy in use for ${current.name}` })
+  }
   await prisma.$transaction(async (tx) => {
-    if (code !== undefined || name !== undefined || isActive !== undefined) {
-      await shiftsRepository.updateShift(id, { ...(code !== undefined && { code }), ...(name !== undefined && { name }), ...(isActive !== undefined && { isActive }) }, actorId, tx)
+    if (code !== undefined || name !== undefined || isActive !== undefined || regularizationPolicyId !== undefined) {
+      await shiftsRepository.updateShift(
+        id,
+        { ...(code !== undefined && { code }), ...(name !== undefined && { name }), ...(isActive !== undefined && { isActive }), ...(regularizationPolicyId !== undefined && { regularizationPolicyId }) },
+        actorId,
+        tx,
+      )
     }
     if (timing && effectiveFrom) await shiftsRepository.upsertShiftVersion(id, effectiveFrom, timing, actorId, tx)
   })

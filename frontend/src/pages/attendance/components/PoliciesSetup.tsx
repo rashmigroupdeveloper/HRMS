@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { DialogCancel, FormDialog } from '@/components/FormDialog'
 import { EmptyState } from '@/components/EmptyState'
 import { FormError } from '@/components/FormError'
+import { InfoTip } from '@/components/InfoTip'
 import { Pill } from '@/components/Pill'
 import { SharedListNote } from '@/components/SharedListNote'
 import { PolicyRowsSkeleton } from '@/components/skeletons/attendance/SetupSkeleton'
@@ -174,7 +175,14 @@ function PolicyDialog({ policy, onClose }: { policy: Policy | null; onClose: () 
   return (
     <FormDialog onOpenChange={(open) => !open && onClose()} dirty={dirty} className="rounded-3xl sm:max-w-lg">
       <DialogHeader>
-        <DialogTitle>{policy ? `Edit ${policy.name}` : 'Add a policy'}</DialogTitle>
+        <DialogTitle className="flex items-center gap-1">
+          {policy ? `Edit ${policy.name}` : 'Add a policy'}
+          <InfoTip label="How a day is judged by these rules">
+            In later than the grace in = the first half absent; out earlier than the grace out = the second half absent. Inside them the hours must still be stayed, from the first punch in to the last
+            out (the break inside them): 09:05 in needs 18:05 out. Late counts from the shift&apos;s start, in each attendance month - so &quot;every Nth late&quot; counts the arrivals inside the grace
+            in, and 1 makes each of them lose the first half.
+          </InfoTip>
+        </DialogTitle>
         <DialogDescription>{policy ? 'A change of the rules applies from the date you choose below.' : 'Its rules apply once a schedule names it, or it is the default.'}</DialogDescription>
       </DialogHeader>
       <div className="grid grid-cols-2 gap-3">
@@ -185,20 +193,17 @@ function PolicyDialog({ policy, onClose }: { policy: Policy | null; onClose: () 
         {field('full', 'Full day: hours (empty = the whole shift)', { type: 'number', min: 0, step: 0.5, placeholder: 'whole shift' })}
         <div className="col-span-2">{field('lates', 'Every Nth late = first half absent (empty = off)', { type: 'number', min: 1, max: 31, placeholder: 'e.g. 3' })}</div>
       </div>
-      <p className="text-xs text-muted-foreground">
-        In later than the grace in = the first half absent; out earlier than the grace out = the second half absent. Inside them the hours must still be stayed, from the first punch in to the last out
-        (the break inside them): 09:05 in needs 18:05 out. Late counts from the shift&apos;s start, in each attendance month - so &quot;every Nth late&quot; counts the arrivals inside the grace in, and 1 makes
-        each of them lose the first half.
-      </p>
       {rulesChanged && (
         <div className="space-y-1 rounded-2xl bg-gold-soft/40 p-3">
-          <Label htmlFor="po-from" className="text-xs text-muted-foreground">
-            The new rules apply from
-          </Label>
+          <div className="flex items-center gap-1">
+            <Label htmlFor="po-from" className="text-xs text-muted-foreground">
+              The new rules apply from
+            </Label>
+            <InfoTip label="What the date changes">Days before this date keep the rules they had, also when they are worked out again later.</InfoTip>
+          </div>
           <Input id="po-from" type="date" className="h-9 w-48 rounded-xl" value={v.from} onChange={set('from')} />
-          <p className="text-xs text-muted-foreground">
-            Days before this date keep the rules they had.{past ? ' The days from this date up to today are worked out again now.' : ''}
-          </p>
+          {/* what saving will do now stays on the screen */}
+          {past && <p className="text-xs text-warning-ink">The days from this date up to today are worked out again when you save.</p>}
         </div>
       )}
       {policy && policy.versions.length > 1 && (

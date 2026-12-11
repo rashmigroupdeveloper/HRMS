@@ -9,7 +9,8 @@ import { TO_FIX_TITLE, shortDay } from './home-labels'
 import { problemOf, useToFix } from './useToFix'
 
 // "Needs your attention" (2026-11-27, drawn like Crextio's onboarding-task list): the days of the last 30 the employee
-// still has to ask about - each row opens its regularization on My attendance (?regularize=<date>). The count sits large
+// still has to ask about - each row opens its regularization on My attendance (?regularize=<date>) while its window is
+// open, else (an absence) the leave page. The count sits large
 // at the top right; with nothing to fix it says so in one calm row. Dark as the page's one dark card (no team), light
 // beside the team's People today.
 export function HomeToFix({ overview, dark = false }: { overview: Overview | undefined; dark?: boolean }) {
@@ -40,13 +41,15 @@ export function HomeToFix({ overview, dark = false }: { overview: Overview | und
         {fix.days.slice(0, 3).map((d) => {
           const missed = problemOf(d) === 'MISSED_PUNCH'
           const Icon = missed ? Fingerprint : UserX
+          // its regularization window closed: only leave can still cover the absence (2026-12-11)
+          const to = d.open ? `/ess/attendance?regularize=${toDateInput(d.date)}` : '/ess/leave'
           return (
             <li key={d.date.toISOString()}>
-              <Link to={`/ess/attendance?regularize=${toDateInput(d.date)}`} className={cn('group flex min-h-14 items-center gap-3 rounded-xl py-1 outline-none focus-visible:ring-2', dark ? 'hover:bg-hero-foreground/5 focus-visible:ring-gold' : 'hover:bg-surface-2/60 focus-visible:ring-ring')}>
+              <Link to={to} className={cn('group flex min-h-14 items-center gap-3 rounded-xl py-1 outline-none focus-visible:ring-2', dark ? 'hover:bg-hero-foreground/5 focus-visible:ring-gold' : 'hover:bg-surface-2/60 focus-visible:ring-ring')}>
                 <span className={cn('grid size-9 shrink-0 place-items-center rounded-full', dark ? 'bg-hero-foreground text-hero' : 'bg-surface-2')}><Icon aria-hidden className="size-3.5" /></span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium">{shortDay(d.date)}</span>
-                  <span className={cn('block text-xs', muted)}>{missed ? 'Missed punch · ask to correct' : 'Absent · correct or apply leave'}</span>
+                  <span className={cn('block text-xs', muted)}>{missed ? 'Missed punch · ask to correct' : d.open ? 'Absent · correct or apply leave' : 'Absent · apply leave'}</span>
                 </span>
                 <span aria-hidden className={cn('size-2 shrink-0 rounded-full', missed ? 'bg-gold' : 'bg-destructive')} />
                 <ArrowRight aria-hidden className="size-3.5 shrink-0 transition-transform group-hover:translate-x-0.5 motion-reduce:transform-none" />

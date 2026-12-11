@@ -150,7 +150,8 @@ export function RosterRowsSkeleton({ label }: { label?: string }) {
 }
 
 // The rows of the Shifts list while they load, inside its real table (its real headings stay): the code chip and name,
-// the time, the bar over the day, the break, the Edit icon (change both together - SetupView's Shifts)
+// the time, the bar over the day, the break, the regularization policy, the Edit icon (change both together - SetupView's
+// Shifts)
 export function ShiftRowsSkeleton({ rows = 3 }: { rows?: number }) {
   return (
     <>
@@ -170,6 +171,9 @@ export function ShiftRowsSkeleton({ rows = 3 }: { rows?: number }) {
           </TableCell>
           <TableCell className="hidden sm:table-cell">
             <Skeleton className="h-3.5 w-12 rounded-full" />
+          </TableCell>
+          <TableCell className="hidden lg:table-cell">
+            <Skeleton className="h-3.5 w-20 rounded-full" />
           </TableCell>
           <TableCell className="text-right">
             <RowEditIcon />
@@ -245,6 +249,36 @@ export function PolicyRowsSkeleton({ rows = 2 }: { rows?: number }) {
             <span className="flex gap-1">
               <Skeleton className="h-6 w-36 rounded-full" />
               <Skeleton className="h-6 w-28 rounded-full" />
+            </span>
+          </TableCell>
+          <TableCell className="text-right">
+            <RowEditIcon />
+          </TableCell>
+        </TableRow>
+      ))}
+    </>
+  )
+}
+
+// The rows of the Regularization policies list while they load, inside its real table (its real headings stay): a name,
+// the window in words, the shift chips, the Edit icon (change both together - RegularizationPoliciesSetup)
+export function RegularizationPolicyRowsSkeleton({ rows = 2 }: { rows?: number }) {
+  return (
+    <>
+      {Array.from({ length: rows }, (_, i) => (
+        <TableRow key={i} role="status" aria-label={i === 0 ? 'Loading the regularization policies' : undefined}>
+          <TableCell>
+            <Skeleton className={i % 2 ? 'h-3.5 w-20 rounded-full' : 'h-3.5 w-28 rounded-full'} />
+            {/* a phone: the window under the name */}
+            <Skeleton className="mt-1.5 h-3 w-48 rounded-full sm:hidden" />
+          </TableCell>
+          <TableCell className="hidden sm:table-cell">
+            <Skeleton className="h-3.5 w-64 max-w-full rounded-full" />
+          </TableCell>
+          <TableCell className="hidden md:table-cell">
+            <span className="flex gap-1">
+              <Skeleton className="h-6 w-9 rounded-lg" />
+              <Skeleton className="h-6 w-9 rounded-lg" />
             </span>
           </TableCell>
           <TableCell className="text-right">

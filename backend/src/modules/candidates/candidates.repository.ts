@@ -8,7 +8,7 @@ const candidateSelect = {
   approvedPositionId: true, hiringReason: true, replacementEmployeeId: true,
   approvedPosition: { select: { id: true, title: true, approvalReference: true, companyId: true, plantId: true, departmentId: true,
     positionId: true, costCenterId: true, oumisPostId: true, workLocationId: true, gradeId: true, managerId: true, hodId: true,
-    annualCtcMin: true, annualCtcMax: true, currency: true, designationIds: true, closedAt: true,
+    annualCtcMin: true, annualCtcMax: true, currency: true, closedAt: true,
     manager: { select: { employeeCode: true } },
   } },
   replacementEmployee: { select: { id: true, employeeCode: true, firstName: true, middleName: true, lastName: true, companyId: true, plantId: true, departmentId: true } },

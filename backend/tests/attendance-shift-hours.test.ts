@@ -7,6 +7,7 @@ import * as daysService from '../src/modules/attendance/days/days.service.js'
 import * as shiftsService from '../src/modules/attendance/shifts/shifts.service.js'
 import { createCompany, createEmployee, createPlant } from './helpers/organization.js'
 import { row, userWith } from './helpers/users.js'
+import { testRegularizationPolicyId } from './helpers/regularization.js'
 
 // The home page's day card (2026-11-27): attendance.overview's `today.shiftHours` - when the day's shift runs, a night
 // shift ending the next day, and nothing on a weekly off.
@@ -24,8 +25,8 @@ describe("today's shift hours", () => {
     const mon = new Date(today.getTime() - (((today.getUTCDay() + 6) % 7) + 14) * DAY)
     const tue = new Date(mon.getTime() + DAY)
     const wed = new Date(tue.getTime() + DAY)
-    const night = await shiftsService.createShift({ code: `NH${tag}`, name: `Night hours ${tag}`, start: 1320, end: 360, breakMinutes: 0 }, hr)
-    const general = await shiftsService.createShift({ code: `GH${tag}`, name: `General hours ${tag}`, start: 540, end: 1080, breakMinutes: 60 }, hr)
+    const night = await shiftsService.createShift({ regularizationPolicyId: await testRegularizationPolicyId(), code: `NH${tag}`, name: `Night hours ${tag}`, start: 1320, end: 360, breakMinutes: 0 }, hr)
+    const general = await shiftsService.createShift({ regularizationPolicyId: await testRegularizationPolicyId(), code: `GH${tag}`, name: `General hours ${tag}`, start: 540, end: 1080, breakMinutes: 60 }, hr)
     const pattern = await shiftsService.createPattern({ name: `Hours week ${tag}`, days: [night.id, general.id, 0, 0, 0, 0, 0], halfDays: [] }, hr)
     const companyId = (await createCompany()).id
     const employee = await createEmployee({ companyId, plantId: (await createPlant(companyId)).id })

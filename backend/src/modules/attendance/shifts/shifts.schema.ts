@@ -19,6 +19,8 @@ export const createShiftInput = z.object({
   breakMinutes: minutesSchema(240),
   // where the first half ends ("13:00"); null / left out: the middle of the shift (2026-11-22)
   halfSplit: clockSchema.nullable().optional(),
+  // when its days may be regularized or asked on duty - compulsory (the user, 2026-12-11)
+  regularizationPolicyId: idSchema,
 })
 
 // a change of the timing needs the date it applies from: the days before it keep the times they had (dated shifts -
@@ -34,6 +36,8 @@ export const updateShiftInput = z
     halfSplit: clockSchema.nullable().optional(),
     effectiveFrom: z.date().optional(),
     isActive: z.boolean().optional(),
+    // another regularization policy - from now on, not dated (2026-12-11)
+    regularizationPolicyId: idSchema.optional(),
   })
   .refine((v) => v.effectiveFrom !== undefined || (v.start === undefined && v.end === undefined && v.breakMinutes === undefined && v.halfSplit === undefined), {
     message: 'Give the date the new times apply from',
