@@ -13,7 +13,7 @@ import { toDateInput } from '@/lib/utils'
 import type { ApprovedPosition } from '../ApprovedPositionsPage'
 
 const fields: FieldDef[] = [
-  {name:'title',label:'Approved position title',required:true,group:'Approval'},
+  {name:'title',label:'Vacancy title',required:true,group:'Approval'},
   {name:'approvalReference',label:'Approval / vacancy reference',required:true,group:'Approval'},
   {name:'approvedOn',label:'Approval date',type:'date',required:true,group:'Approval'},
   {name:'openings',label:'Approved openings',type:'number',required:true,group:'Approval'},
@@ -82,7 +82,7 @@ export function ApprovedPositionForm({position,onDone}:{position?:ApprovedPositi
     if(position) update.mutate({...input,id:position.id,expectedUpdatedAt:position.updatedAt})
     else create.mutate(input)
   }
-  return <FormDrawer onClose={onDone} title={position?'Edit approved position':'Record approved position'} description="Use the existing approval reference. This records an approved vacancy; candidate terms still go through hiring review." width={780} dirty={JSON.stringify(values)!==JSON.stringify(initial)} busy={busy} footer={<><DrawerCancel disabled={busy}/><Button variant="gold" disabled={missing||busy||people.isFetching} onClick={save}>{busy?'Saving…':'Save approved position'}</Button></>}>
+  return <FormDrawer onClose={onDone} title={position?'Edit approved vacancy':'Record approved vacancy'} description="Use the existing approval reference. This records an approved vacancy; candidate terms still go through hiring review." width={780} dirty={JSON.stringify(values)!==JSON.stringify(initial)} busy={busy} footer={<><DrawerCancel disabled={busy}/><Button variant="gold" disabled={missing||busy||people.isFetching} onClick={save}>{busy?'Saving…':'Save approved vacancy'}</Button></>}>
     <FieldsGrid fields={prepared.filter(f=>['Approval','Placement'].includes(f.group??''))} values={values} onChange={set} disabled={busy}/>
     <section className="space-y-3 border-y border-border/60 py-3"><h3 className="text-sm font-semibold">Reviewers</h3><div className="grid gap-3 sm:grid-cols-2"><div className="space-y-1.5"><label htmlFor="manager-search" className="text-xs text-muted-foreground">Find reporting manager</label><Input id="manager-search" value={managerSearch} onChange={e=>setManagerSearch(e.target.value)} disabled={!departmentId||busy} placeholder="Name or employee ID at the legal site" className="h-9 rounded-xl"/></div><FieldInput field={prepared.find(f=>f.name==='managerId')!} value={values.managerId??''} onChange={v=>set('managerId',v)} disabled={busy}/></div><div className="text-sm"><span className="text-muted-foreground">Current HOD: </span>{people.isFetching ? <Skeleton className="inline-block h-4 w-40"/> : people.data?.hod ? `${people.data.hod.name} · ${people.data.hod.employeeCode}` : departmentId ? 'No eligible HOD appointed. Update HOD appointments before saving.' : 'Choose a legal department first.'}</div></section>
     <FieldsGrid fields={prepared.filter(f=>f.group==='Designation & pay').map(f=>f.name==='designationIds'?{...f,hint:designations.isSuccess&&!designations.data.length?'No active designations in HRMS. Add the approved titles in Organization before saving.':f.hint}:f)} values={values} onChange={set} disabled={busy}/>

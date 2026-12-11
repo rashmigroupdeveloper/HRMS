@@ -45,7 +45,7 @@ function ApproverPicker({ candidateId, kind, picked, onPick }: {
       </Combobox>
       <FormError error={options.error} />
       {suggested && !picked && <button type="button" className="block text-left text-sm font-medium underline decoration-gold underline-offset-4" onClick={() => onPick(suggested)}>{kind==='hod'?'Use current HOD':'Use approved manager'}: {suggested.name}</button>}
-      {kind==='manager'&&!suggested&&!options.isPending&&<p className="text-xs text-muted-foreground">Review the approved position’s reporting manager before submitting.</p>}
+      {kind==='manager'&&!suggested&&!options.isPending&&<p className="text-xs text-muted-foreground">Review the approved vacancy’s reporting manager before submitting.</p>}
       {kind === 'hod' && !suggested && !options.isPending && <p className="text-xs text-muted-foreground">Appoint the HOD for this plant and department in Organization before submitting.</p>}
     </div>
   )

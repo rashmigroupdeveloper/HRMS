@@ -1975,6 +1975,8 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
 
 ## Approved positions (2026-12-08)
 
+On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/approved-vacancies`); the API, code and table names keep "approved position", and the error messages say "approved vacancy".
+
 ### `candidates.approvedPositions.list`
 - **HTTP:** `POST /api/rpc/candidates/approvedPositions/list` · **Code:** `backend/src/modules/candidates/approved-positions/`
 - **Access:** Onboarding: View.

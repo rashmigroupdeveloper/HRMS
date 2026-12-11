@@ -23,7 +23,7 @@ const view = (p: Position, names: {id:number;name:string}[] = []) => {
 }
 export async function getPositionFor(viewer: CurrentUser, id: number, level: 'READ' | 'WRITE' = 'READ', db: DbClient = prisma) {
   const p = await repository.find(id, db)
-  if (!p || !hasLevelAt(viewer, 'ONBOARDING', place(p), 'READ')) throw new ORPCError('NOT_FOUND', { message: 'Approved position not found' })
+  if (!p || !hasLevelAt(viewer, 'ONBOARDING', place(p), 'READ')) throw new ORPCError('NOT_FOUND', { message: 'Approved vacancy not found' })
   if (!hasLevelAt(viewer, 'ONBOARDING', place(p), level)) throw new ORPCError('FORBIDDEN', { message: 'Onboarding Edit is required at this placement' })
   return p
 }
@@ -53,8 +53,8 @@ export async function updatePosition(viewer: CurrentUser, { id, expectedUpdatedA
   return prisma.$transaction(async tx => {
     await serializeAuditedDecision(tx)
     const p = await getPositionFor(viewer, id, 'WRITE', tx)
-    if (p.updatedAt.getTime() !== expectedUpdatedAt.getTime()) conflict('This position changed. Reload before saving.')
-    if (p.candidates.length) conflict('A candidate already uses these approved terms. Close this position and record a revised approval instead.')
+    if (p.updatedAt.getTime() !== expectedUpdatedAt.getTime()) conflict('This vacancy changed. Reload before saving.')
+    if (p.candidates.length) conflict('A candidate already uses these approved terms. Close this vacancy and record a revised approval instead.')
     await validate(viewer, input, tx)
     return viewWithNames(await repository.update(id, input, viewer.employeeId, tx))
   })
@@ -63,8 +63,8 @@ export async function closePosition(viewer: CurrentUser, input: z.infer<typeof s
   return prisma.$transaction(async tx => {
     await serializeAuditedDecision(tx)
     const p = await getPositionFor(viewer, input.id, 'WRITE', tx)
-    if (p.updatedAt.getTime() !== input.expectedUpdatedAt.getTime()) conflict('This position changed. Reload before continuing.')
-    if (input.closed && view(p).reserved > 0) conflict('Complete or withdraw candidates with issued letters before closing this position.')
+    if (p.updatedAt.getTime() !== input.expectedUpdatedAt.getTime()) conflict('This vacancy changed. Reload before continuing.')
+    if (input.closed && view(p).reserved > 0) conflict('Complete or withdraw candidates with issued letters before closing this vacancy.')
     return viewWithNames(await repository.update(p.id, { closedAt: input.closed ? new Date() : null, closedById: input.closed ? viewer.employeeId : null }, viewer.employeeId, tx))
   })
 }
@@ -78,13 +78,13 @@ export async function peopleOptions(viewer: CurrentUser, input: z.infer<typeof s
   return { workingPosts, people: people.map(p => ({ id: p.id, employeeCode: p.employeeCode, name: personName(p) })), hod: hod ? { id: hod.id, employeeCode: hod.employeeCode, name: personName(hod) } : null }
 }
 export async function validateCandidate(viewer: CurrentUser, input: { approvedPositionId?: number | null; companyId: number; plantId: number; departmentId?: number | null; designationId: number; gradeId?: number | null; workLocationId?: number | null; annualCtc: number; ctcCurrency?: string; hiringReason?: string | null; replacementEmployeeCode?: string | null }, db: DbClient = prisma) {
-  if (!input.approvedPositionId) bad('Select an approved position before creating or reviewing a candidate')
+  if (!input.approvedPositionId) bad('Select an approved vacancy before creating or reviewing a candidate')
   const p = await getPositionFor(viewer, input.approvedPositionId, 'WRITE', db)
-  if (p.closedAt) conflict('This approved position is closed')
-  if (input.companyId !== p.companyId || input.plantId !== p.plantId || input.departmentId !== p.departmentId) bad('Candidate legal company, plant and department must match the approved position')
+  if (p.closedAt) conflict('This approved vacancy is closed')
+  if (input.companyId !== p.companyId || input.plantId !== p.plantId || input.departmentId !== p.departmentId) bad('Candidate legal company, plant and department must match the approved vacancy')
   if (!p.designationIds.includes(input.designationId)) bad('Candidate designation is outside the approved designation choices')
-  if (p.workLocationId && p.workLocationId !== input.workLocationId) bad('Candidate work location must match the approved position')
-  if (p.gradeId && p.gradeId !== input.gradeId) bad('Candidate grade must match the approved position')
+  if (p.workLocationId && p.workLocationId !== input.workLocationId) bad('Candidate work location must match the approved vacancy')
+  if (p.gradeId && p.gradeId !== input.gradeId) bad('Candidate grade must match the approved vacancy')
   if (input.annualCtc < p.annualCtcMin || input.annualCtc > p.annualCtcMax || (input.ctcCurrency ?? 'INR') !== p.currency) bad('Candidate annual fixed CTC must be within the approved pay range and currency')
   if (!['NEW_POSITION', 'REPLACEMENT'].includes(input.hiringReason ?? '')) bad('Choose new position or replacement')
   if (input.hiringReason === 'REPLACEMENT' && !input.replacementEmployeeCode) bad('Enter the replaced employee ID')
@@ -102,9 +102,9 @@ export async function replacementPreview(viewer: CurrentUser, input: z.infer<typ
 }
 // Called only inside the serialized LOI/joining transaction, after candidate/approval authorization.
 export async function assertCapacity(positionId: number | null, candidateId: number, db: DbClient) {
-  if (!positionId) conflict('Link this candidate to an approved position before proceeding')
+  if (!positionId) conflict('Link this candidate to an approved vacancy before proceeding')
   const p = await repository.find(positionId, db)
-  if (!p || p.closedAt) conflict('The approved position is closed or unavailable')
+  if (!p || p.closedAt) conflict('The approved vacancy is closed or unavailable')
   const others = p.candidates.filter(c => c.id !== candidateId && (c.status === 'JOINED' || (c.loiNumber !== null && !closed.includes(c.status))))
   if (others.length >= p.openings) conflict('All approved openings are reserved or filled')
 }

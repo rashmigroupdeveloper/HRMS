@@ -71,7 +71,7 @@ export function OnboardingPage() {
           <h1 className="page-title">Onboarding</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="secondary" nativeButton={false} render={<Link to="/manage/approved-positions" />}>Approved positions</Button>
+          <Button variant="secondary" nativeButton={false} render={<Link to="/manage/approved-vacancies" />}>Approved vacancies</Button>
           {/* The report follows the selected stage. */}
           <ExportButton
             load={() => client.candidates.export({ statuses: statuses ?? undefined, ids: shown.map(r => r.id) })}

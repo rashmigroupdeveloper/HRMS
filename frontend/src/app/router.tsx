@@ -35,7 +35,7 @@ import { NotFoundPage } from '@/pages/not-found/NotFoundPage'
 //     /manage/employees            - Employees: View - HR's employee records and joiners & leavers (the directory and the
 //                                    org chart are self-service's /ess/employees - the user, 2026-11-25)
 //     /manage/employees/:code      - HR's view of a profile: Employees: View (one's own code goes to /ess/me)
-//     /manage/onboarding, /manage/onboarding/:id - Onboarding: View (changing needs Onboarding: Edit)
+//     /manage/onboarding, /manage/onboarding/:id, /manage/approved-vacancies - Onboarding: View (changing needs Onboarding: Edit)
 //     /manage/joining-tasks        - Joining tasks or Onboarding view access - checked on the page
 //     /manage/team-attendance, /manage/attendance-reports - Attendance: View (and one's team)
 //     /manage/attendance-setup     - Attendance setup: View
@@ -143,7 +143,9 @@ export const router = createBrowserRouter([
               {
                 element: <RequireAccess area="ONBOARDING" />,
                 children: [
-                  { path: 'approved-positions', lazy: async () => ({ Component: (await import('@/pages/onboarding/ApprovedPositionsPage')).ApprovedPositionsPage }) },
+                  { path: 'approved-vacancies', lazy: async () => ({ Component: (await import('@/pages/onboarding/ApprovedPositionsPage')).ApprovedPositionsPage }) },
+                  // its address before "Approved positions" was renamed "Approved vacancies" (the user, 2026-12-11)
+                  { path: 'approved-positions', element: <Navigate to="/manage/approved-vacancies" replace /> },
                   { path: 'onboarding', lazy: async () => ({ Component: (await import('@/pages/onboarding/OnboardingPage')).OnboardingPage }) },
                   { path: 'onboarding/:id', lazy: async () => ({ Component: (await import('@/pages/onboarding/CandidatePage')).CandidatePage }) },
                 ],

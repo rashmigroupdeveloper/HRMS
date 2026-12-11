@@ -1171,7 +1171,9 @@ Role home workspace links (2026-12-04): ‘Your role’s pages’ is a content-h
 Hiring workspace (2026-12-08): candidate names are first-class subjects in Home and approval history. Pending hiring decisions always open the dedicated hiring terms/sign-off workspace; candidate deep links select the intended request and never silently substitute another absent candidate. Onboarding's latest-review summary uses the same scoped candidate list for counts and rows; Excel ID selection only narrows that scope. A failed background queue refresh preserves the current review/note and blocks confirmation until recovery; a moved request keeps the open draft until explicitly closed. Authentication/access loss still hides protected content. Individual and batch decisions explicitly report that no letters were sent. Batch review uses the same permission-filtered employment terms and compensation as individual review.
 
 
-Approved positions (user, 2026-12-08): HR records an already-approved vacancy on `/manage/approved-positions`,
+Approved positions (user, 2026-12-08; shown as "Approved vacancies" since 2026-12-11 - the screens, messages and the
+address, `/manage/approved-vacancies`, the old one redirecting; code, APIs and tables keep "approved position"): HR
+records an already-approved vacancy on `/manage/approved-vacancies`,
 linked from Onboarding, using existing HRMS masters. This is manual intake until ATS integration; there is no second
 vacancy approval flow. Each entry records title/reference/date, legal company/plant/department, optional group cost
 centre and matching OUMIS working post, work location, optional position master and grade, named reporting manager,

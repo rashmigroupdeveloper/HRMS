@@ -101,7 +101,7 @@ export async function submitApproval(id:number,managerId:number,hodId:number,vie
     const approved = await validateCandidate(viewer, { approvedPositionId:c.approvedPositionId, companyId:c.company.id, plantId:c.plant.id,
       departmentId:c.department?.id, designationId:c.designation.id, gradeId:c.grade?.id, workLocationId:c.workLocation?.id, annualCtc:c.annualCtc, ctcCurrency:c.ctcCurrency,
       hiringReason:c.hiringReason, replacementEmployeeCode:c.replacementEmployee?.employeeCode }, tx)
-    if (managerId !== approved.position.managerId) conflict('The reporting manager must match the approved position')
+    if (managerId !== approved.position.managerId) conflict('The reporting manager must match the approved vacancy')
     const comparison = await replacementComparison.capture(c, viewer, tx)
     if(!c.personalEmail)conflict('Enter the candidate’s personal email so they can confirm the LOI and offer online.')
     if(!c.department)conflict('Set the candidate’s department before submitting.')

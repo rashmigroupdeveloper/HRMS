@@ -991,7 +991,7 @@ Hiring / LOI uses the shared candidate-subject approval engine (2026-12-04). Con
 Hiring workspace improvements (2026-12-08): Home opens pending hiring reviews in the dedicated terms/sign-off workspace, selecting the linked candidate. Shared history drawers name candidate subjects and route decisions into that workspace. Onboarding shows the latest internal review stage with Needs attention / In review / Ready to send filters; Excel follows the displayed IDs and existing Onboarding scope. Phone lifecycle stages retain readable labels. Individual decisions announce their outcome; batch confirmation includes start, grade, fixed CTC and expandable terms/sign-offs. Background refresh failures preserve an open review and unsaved note and disable confirmation until refreshed; a request leaving the queue preserves its open draft for explicit discard. Access loss still hides protected data.
 
 
-Approved positions and onboarding (2026-12-08): open **Onboarding → Approved positions** to record an already-approved
+Approved positions and onboarding (2026-12-08): open **Onboarding → Approved vacancies** (called "Approved positions" in the code and APIs; renamed on screen 2026-12-11) to record an already-approved
 vacancy with its reference, HRMS placement/reviewers, allowed designations, separate grade, annual fixed CTC range and
 headcount. No vacancy reapproval is created. Start onboarding from that record; placement and approved bounds carry
 through, and HR chooses New position or Replacement. Replacement uses an HRMS employee ID and freezes old/new salary
