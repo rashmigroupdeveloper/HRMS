@@ -207,8 +207,17 @@ describe('Payroll stage 6: salary payments', () => {
     try {
       await prisma.payrollRunLine.update({ where: { id: line.id }, data: { kind: null, statutoryRole: null, stateCode: null } })
       expect(await payrollService.getRun(admin, { id: runA })).toMatchObject({ status: 'FINALISED', classificationsVerified: false, netPay: null, payments: null })
-      expect(await owedOf(pay(b, 'READ'))).toEqual([])
-      await expect(owedOf()).rejects.toMatchObject({ code: 'CONFLICT' })
+      const unrelated = await paymentsService.listOwed(pay(b, 'READ'), { companyId: a, page: 1, pageSize: 50 })
+      expect(unrelated).toMatchObject({ items: [], unverifiedRuns: [], runs: [] })
+      const overview = await paymentsService.listOwed(pay(a, 'READ'), { page: 1, pageSize: 50 })
+      expect(overview.unverifiedRuns).toEqual([expect.objectContaining({ id: runA, payMonth, people: 1, company: expect.objectContaining({ id: a }) })])
+      expect(overview.runs).toContainEqual(expect.objectContaining({ id: runA }))
+      expect(overview.items.map((item) => item.personId)).toEqual([p1])
+      expect(overview.owed).toEqual({ count: 1, amount: 28000 })
+      expect(await paymentsService.listOwed(pay(a, 'READ'), { companyId: a, runId: runA, page: 1, pageSize: 50 })).toMatchObject({
+        unverifiedRuns: [expect.objectContaining({ id: runA, people: 1 })],
+        owed: { count: 1, amount: 28000 },
+      })
       await expect(paymentsService.createBatch(pay(b), { companyId: b, method: 'CASH', personIds: [p2] })).rejects.toMatchObject({ code: 'NOT_FOUND' })
       await expect(paymentsService.createBatch(pay(a), { companyId: a, method: 'CASH', personIds: [p2] })).rejects.toMatchObject({ code: 'CONFLICT' })
       await expect(calculationService.compute(payroll(a), { runId: runA, expectedComputedAt: null })).rejects.toMatchObject({ code: 'CONFLICT' })

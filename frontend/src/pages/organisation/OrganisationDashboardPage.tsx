@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Factory } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { FormError } from '@/components/FormError'
 import { OrganisationBoardSkeleton } from '@/components/skeletons/organisation/OrganisationBoardSkeleton'
@@ -7,12 +8,13 @@ import { useAccess } from '@/hooks/useAccess'
 import { useOrganisationLinks } from '@/hooks/useOrganisationLinks'
 import { usePortal } from '@/hooks/usePortal'
 import { client, orpc } from '@/lib/orpc'
+import { cn } from '@/lib/utils'
 import { OrganisationBoard } from './components/OrganisationBoard'
-import { SALES_CLASSIFICATION } from '@/lib/choices'
+import { WorkforceFilters } from './components/WorkforceFilters'
 import { BOARD_TITLE, breakdownsFor } from './labels'
 
 export function OrganisationDashboardPage() {
-  const { can, me } = useAccess()
+  const { can, me, ready } = useAccess()
   const { portal, to } = usePortal()
   const [params, setParams] = useSearchParams()
   const raw = Number(params.get('company'))
@@ -27,33 +29,60 @@ export function OrganisationDashboardPage() {
   // A failed/revoked refresh never presents the old count as current authorization.
   const data = board.isError ? undefined : board.data
   const links = useOrganisationLinks(data, salesGroup, basis)
-  const update = (key: string, value: string) => setParams(previous => { const next = new URLSearchParams(previous); next.set(key, value); if (key !== 'basis') next.delete('company'); return next })
-  const kind = companyId ? 'drill' : scope === 'DEPARTMENT' || view === 'DEPARTMENTS' || (!can('EMPLOYEES') && !can('PAYROLL')) ? 'departments' : 'companies'
-  return <div className="space-y-4">
-    <div className="space-y-1.5" aria-label="Dashboard coverage">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          {portal === 'manage' && (me?.hodPosts ?? 0) > 0 && <div role="group" aria-label="Whose departments" className="flex flex-wrap rounded-full bg-surface-2 p-1">{[ ['ROLE', 'Active role'], ['DEPARTMENT', 'Departments I head'] ].map(([value, label]) => <button key={value} type="button" aria-pressed={scope === value} onClick={() => update('scope', value!)} className={`min-h-9 rounded-full px-3 text-xs ${scope === value ? 'bg-card font-medium' : 'text-muted-foreground'}`}>{label}</button>)}</div>}
-          {scope === 'ROLE' && <div role="group" aria-label="Reporting basis" className="flex flex-wrap rounded-full bg-surface-2 p-1">{[ ['MIS', 'MIS / OUMIS'], ['LEGAL', 'Legal / Payroll'] ].map(([value, label]) => <button key={value} type="button" aria-pressed={basis === value} onClick={() => update('basis', value!)} className={`min-h-9 rounded-full px-3 text-xs ${basis === value ? 'bg-card font-medium' : 'text-muted-foreground'}`}>{label}</button>)}</div>}
-          {scope === 'ROLE' && <label className="flex items-center gap-2 text-xs"><span>Show</span><select aria-label="Dashboard level" value={view} onChange={e => update('view', e.target.value)} className="min-h-9 rounded-full bg-card px-3"><option value="AUTO">Companies in full</option><option value="DEPARTMENTS">All covered departments</option></select></label>}
-          <label className="flex items-center gap-2 text-xs"><span>Sales classification</span><select aria-label="Sales classification" value={salesGroup ?? ''} onChange={e => setParams(previous => { const next = new URLSearchParams(previous); if (e.target.value) next.set('sales', e.target.value); else next.delete('sales'); return next })} className="min-h-9 rounded-full bg-card px-3"><option value="">All employees</option>{Object.entries(SALES_CLASSIFICATION).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {scope === 'DEPARTMENT' && (me?.hodPosts ?? 0) > 0 && <Link to="/ess/my-department" className="inline-flex min-h-9 items-center rounded-full bg-card px-3 text-xs shadow-card">Open department people in self-service</Link>}
-          {scope === 'ROLE' && portal === 'manage' && can('SALARY') && (can('EMPLOYEES') || can('PAYROLL')) && (
-            <Link
-              to={`/manage/payroll/plant-report?source=${can('EMPLOYEES') ? 'ACTIVE' : 'PAYROLL'}&basis=${basis}${companyId ? `&company=${companyId}` : ''}${salesGroup ? `&sales=${salesGroup}` : ''}`}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-gold-soft px-3.5 text-xs font-medium text-foreground shadow-card transition-colors hover:bg-gold/30"
-            >
-              <Factory className="size-3.5" aria-hidden />
-              Plant headcount &amp; salary
-            </Link>
-          )}
-        </div>
-      </div>
-      <p className="text-xs text-muted-foreground">{scope === 'DEPARTMENT' ? 'Your current HOD appointments (OUMIS); you are excluded.' : basis === 'MIS' ? 'MIS / OUMIS working placement (cost centre & OUMIS department).' : 'Legal / billing company placement.'}</p>
-    </div>
+  // Switching whose people or the level leaves the opened company; the basis and the sales filter keep it.
+  const update = (key: 'scope' | 'basis' | 'view' | 'sales', value: string | null) => setParams(previous => {
+    const next = new URLSearchParams(previous)
+    if (value === null) next.delete(key); else next.set(key, value)
+    if (key !== 'basis' && key !== 'sales') next.delete('company')
+    return next
+  })
+  const leaveCompany = () => setParams(previous => { const next = new URLSearchParams(previous); next.delete('company'); return next })
+  // Opening a company (or coming back) is a new screen: it slides in from the side it came from and starts at the top,
+  // so the change cannot be missed. The first visit only fades up. The motion is keyed on the company, not on loading,
+  // so the skeleton turning into the counts does not play it twice.
+  const [screen, setScreen] = useState({ company: companyId, motion: 'crextio-enter' })
+  if (screen.company !== companyId) setScreen({ company: companyId, motion: companyId ? 'crextio-drill' : 'crextio-drill-back' })
+  const seen = useRef(false)
+  useEffect(() => {
+    if (seen.current) window.scrollTo({ top: 0 })
+    seen.current = true
+  }, [companyId])
+  // The skeleton's shape waits for the access (not yet loaded is not "no access"), so it does not change under the eyes.
+  const kind = companyId ? 'drill' : scope === 'DEPARTMENT' || view === 'DEPARTMENTS' || (ready && !can('EMPLOYEES') && !can('PAYROLL')) ? 'departments' : 'companies'
+  const heads = portal === 'manage' && (me?.hodPosts ?? 0) > 0
+  const toolbar = <WorkforceFilters heads={heads} scope={scope} basis={basis} show={view} sales={salesGroup} onChange={update} />
+  // the buttons the page adds to the board's header
+  const actions = <>
+    {scope === 'DEPARTMENT' && (me?.hodPosts ?? 0) > 0 && <Link to="/ess/my-department" className="inline-flex h-10 items-center rounded-full bg-card px-4 text-sm shadow-card outline-none transition-colors hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring">Open department people in self-service</Link>}
+    {scope === 'ROLE' && portal === 'manage' && can('SALARY') && (can('EMPLOYEES') || can('PAYROLL')) && (
+      <Link
+        to={`/manage/payroll/plant-report?source=${can('EMPLOYEES') ? 'ACTIVE' : 'PAYROLL'}&basis=${basis}${companyId ? `&company=${companyId}` : ''}${salesGroup ? `&sales=${salesGroup}` : ''}`}
+        className="inline-flex h-10 items-center gap-1.5 rounded-full bg-card px-4 text-sm shadow-card outline-none transition-colors hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <Factory className="size-4" aria-hidden />
+        Plant headcount &amp; salary
+      </Link>
+    )}
+  </>
+  return <div key={companyId ?? 'all'} className={cn('space-y-4', screen.motion)}>
     <FormError error={board.error} />
-    {board.isError ? <section className="surface-card p-5 shadow-card"><h1 className="page-title">{BOARD_TITLE}</h1><p className="mt-2 text-sm text-muted-foreground">The dashboard could not be opened. Check your role and company selection, then try again.</p><div className="mt-3 flex flex-wrap gap-2"><button type="button" className="min-h-9 rounded-full bg-surface-2 px-4 text-sm" onClick={() => void board.refetch()}>Try again</button>{companyId && <button type="button" className="min-h-9 rounded-full bg-surface-2 px-4 text-sm" onClick={() => setParams(previous => {const next = new URLSearchParams(previous);next.delete('company');return next})}>Return to dashboard</button>}</div></section> : board.isPending || !data ? <OrganisationBoardSkeleton kind={kind} heading="h1" people={!!companyId && scope === 'ROLE' && can('EMPLOYEES')} exports breakdowns={breakdownsFor(can('EMPLOYEE_PERSONAL_DETAILS'))} /> : data.level === 'NONE' ? <section className="space-y-4"><h1 className="page-title">{BOARD_TITLE}</h1><p className="surface-card px-5 py-8 text-sm text-muted-foreground shadow-card">No companies or departments are available in this view. Ask your access administrator to check the active role and its data scope.</p></section> : <OrganisationBoard heading="h1" board={data} companyHref={data.level === 'COMPANY' ? id => `${to('/organisation-dashboard')}?company=${id}&scope=${scope}&basis=${basis}${salesGroup ? `&sales=${salesGroup}` : ''}` : undefined} {...(scope === 'ROLE' ? links : {})} onExport={() => client.employees.exportOrganisationBoard(input)} onBack={data.company ? () => setParams(previous => { const next = new URLSearchParams(previous); next.delete('company'); return next }) : undefined} />}
+    {board.isError
+      ? <section className="space-y-4">
+        <h1 className="page-title">{BOARD_TITLE}</h1>
+        {toolbar}
+        <div className="surface-card p-5 shadow-card">
+          <p className="text-sm text-muted-foreground">The dashboard could not be opened. Check your role and company selection, then try again.</p>
+          <div className="mt-3 flex flex-wrap gap-2"><button type="button" className="min-h-9 rounded-full bg-surface-2 px-4 text-sm" onClick={() => void board.refetch()}>Try again</button>{companyId && <button type="button" className="min-h-9 rounded-full bg-surface-2 px-4 text-sm" onClick={leaveCompany}>Return to dashboard</button>}</div>
+        </div>
+      </section>
+      : board.isPending || !data
+        ? <OrganisationBoardSkeleton kind={kind} heading="h1" toolbar={toolbar} actions={actions} people={!!companyId && scope === 'ROLE' && can('EMPLOYEES')} exports breakdowns={breakdownsFor(can('EMPLOYEE_PERSONAL_DETAILS'))} />
+        : data.level === 'NONE'
+          ? <section className="space-y-4">
+            <h1 className="page-title">{BOARD_TITLE}</h1>
+            {toolbar}
+            <p className="surface-card px-5 py-8 text-sm text-muted-foreground shadow-card">No companies or departments are available in this view. Ask your access administrator to check the active role and its data scope.</p>
+          </section>
+          : <OrganisationBoard heading="h1" board={data} toolbar={toolbar} actions={actions} companyHref={data.level === 'COMPANY' ? id => `${to('/organisation-dashboard')}?company=${id}&scope=${scope}&basis=${basis}${salesGroup ? `&sales=${salesGroup}` : ''}` : undefined} {...(scope === 'ROLE' ? links : {})} onExport={() => client.employees.exportOrganisationBoard(input)} onBack={data.company ? leaveCompany : undefined} />}
   </div>
 }

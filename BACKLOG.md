@@ -1010,13 +1010,15 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
   - [ ] A leave spanning the pay period's end counts on its first day on the payslip's leave table (as in the ledger).
 - **Stage 6, slice 2 - salary payments - built 2026-11-28** (the user approved: the access area `PAYROLL_PAYMENTS`;
   `PayrollPaymentBatch`, `PayrollPayment`, `PayrollPaymentHold`; `PayrollSetting.paymentDueDays`). Salary payments
-  (`/manage/salary-payments`): "To pay & owed" (everyone of the approved runs not paid yet, days overdue, hold / release,
+  (`/manage/salary-payments`): "To pay & owed" (verified unpaid wages, days overdue, hold / release,
   pick people -> a batch) and "Batches" (open one: plain payment list, mark sent, paid with the day and reference,
   returned with the bank's reason, take out / give up while open); a payments line on the run page. **Decided by the user
   2026-11-28:** the flow above; a plain Excel payment list with full account numbers until the bank's format comes;
   paying is its own access area (finance, HR or both); the tables as approved.
   Sending, removal and cancellation of an open batch share a transaction lock (2026-12-09). Final-wage deadlines are
   visible during clearance and approval and follow the employee's working calendar from their exit date (2026-12-09).
+  The owed list identifies runs with unverified unpaid pay lines and excludes affected employees from verified totals
+  and new batches (2026-12-10). The historical reconciliation above is still needed.
   **Still open:**
   - [ ] The bank's own upload file and loading its result file (each payment marked paid / returned from it) - when
     finance gives the formats; the payment list then carries the account holder's name from the account (it uses the

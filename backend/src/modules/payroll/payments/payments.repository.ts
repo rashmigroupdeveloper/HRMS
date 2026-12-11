@@ -13,7 +13,7 @@ const ACTIVE = ['IN_BATCH', 'PAID'] as const
 // --- What is owed ---
 
 // Every person of the approved runs in the scope (optionally one company / one run) whose pay is worked out and not paid
-// yet: their code, run, the payment now in a batch or the last one returned, and an open hold
+// yet: their code, run, whether any pay lines lack a classification, the latest payment and an open hold
 export function listUnpaid(scope: DataScope, filter: { companyId?: number | undefined; runId?: number | undefined }, db: DbClient = prisma) {
   return db.payrollRunEmployee.findMany({
     where: {
@@ -28,6 +28,7 @@ export function listUnpaid(scope: DataScope, filter: { companyId?: number | unde
       id: true,
       employeeId: true,
       employeeCode: true,
+      _count: { select: { lines: { where: { kind: null } } } },
       employee: { select: {
         companyId: true, dateOfLeaving: true,
         payrollSettlements: { where: { run: scopeWhere(scope) }, select: { leavingDate: true, run: { select: { companyId: true } } } },

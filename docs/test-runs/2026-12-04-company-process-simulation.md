@@ -2,13 +2,15 @@
 
 User explicitly requested the current application database, 250 dummy employees, the hierarchy and two months of attendance, leave, comp off and payroll. User authorized database-wide attendance locking/unlocking. No database reset, schema migration, new library or application business-code change was made by this task.
 
+Removed on 10 December 2026 at the user's request: all 500 dummy employees (both simulation companies), their logins, attendance, leave, the two finalised 2100 payroll runs, the fictional payments and the payslip files. The empty company rows were left in place. Real company headcounts were unchanged.
+
 ## Dataset and dates
 
 - Active simulation: company **12**, **SIMMX8UULPP DUMMY simulation**, employee codes `SIMMX8UULPP001`–`SIMMX8UULPP250`.
 - Five departments, five reporting managers, five appointed HODs; named HR, payroll, Finance, CEO and Super Admin roles. All 250 have synthetic login rows; passwords are invalid fixture hashes, not usable credentials.
 - Process-local clock only: 26 December 2099–25 January 2100 and 26 January–25 February 2100. Computer/server clocks were not changed. Far-future dates prevent fictional statutory settings becoming current payroll rates. The ordinary application clock cannot perform historical employee actions in this dataset until those simulated dates.
 - Fictional monthly basic salary: ₹30,000; six-day pattern, Saturday half day, Sunday off. Fictional statutory settings start in 2099, marked `made up for tests`, synthetic State ZX. These are demonstration fixtures, not statutory/legal verification. No PF-applicable employee configuration was introduced; this cohort does not verify actual PF/ESIC/TDS deductions.
-- The first harness attempt used the wrong approval-step response property. A mistaken restart created an additional 250-person fixture in company **11**, `SIMMX8UTOXV`. It is retained for audit, but its company is inactive, employees marked EXITED and all 250 logins disabled. Thus **500 dummy employee rows were created in total; 250 belong to the active simulation**. Original ten employee identities were retained.
+- The first harness attempt used the wrong approval-step response property. A mistaken restart created an additional 250-person fixture in company **11**, `SIMMX8UTOXV`. Its company was inactive, employees marked EXITED and all 250 logins disabled. Thus **500 dummy employee rows were created in total; 250 belonged to the active simulation**. Original ten employee identities were retained. Those 500 rows were removed on 10 December 2026.
 
 ## Executed flows
 

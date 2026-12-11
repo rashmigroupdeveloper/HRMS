@@ -17,29 +17,31 @@ type Graph = { people: Map<string, ChartPerson>; children: Map<string, ChartPers
 type Baseline = 'default' | 'all' | 'none'
 type Shared = {
   graph: Graph; path: Set<string>; focusCode: string | null; company: string; picked: string | null
+  expandAll: boolean
   isOpen: (person: ChartPerson, depth: number) => boolean; toggle: (code: string, open: boolean) => void; onPick: (code: string) => void
   keep: (selector: string) => void
 }
 
+const INITIAL_REPORTS = 5
 const BATCH = 30
 // At least this many team members without a team of their own hang in two columns instead of one long row.
 const LEAF_COLUMNS_FROM = 3
 // A big flat team is split into blocks of this many (five rows of two), side by side, instead of one very tall column.
 const LEAF_BLOCK = 10
-// Fit must fit even a fully expanded chart (the user, 2026-12-10), so the zoom goes down to 10%. Below FAR each node
-// becomes a round avatar with its name under it (`data-far`, the user's choice), sized up as the zoom drops. Full cards
-// stay down to 60% and turn round below 55% (the user: round already at 70% was too soon - 60, 55 or 50).
-const ZOOM_MIN = 0.1
+// Round avatars below 55%. At overview scale, the same nodes become markers so labels cannot collide.
+const ZOOM_MIN = 0.01
 const FAR = 0.55
+const OVERVIEW = 0.4
 const ZOOM_MAX = 1.5
-const clampZoom = (z: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(z * 100) / 100))
+const clampZoom = (z: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z))
+const hasDesktopChart = () => window.matchMedia('(min-width: 640px)').matches
 // The design's motion: 300ms on cubic-bezier(0.4, 0, 0.2, 1) (`--crextio` tokens); none when the viewer asks for less motion.
 const MOTION_MS = 300
 const ease = cubicBezier(0.4, 0, 0.2, 1)
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-// One group-wide reporting forest drawn top-down (2026-12-10): a manager above their team, joined by lines; team members
-// with no team hang in two columns; on a phone the same tree is indented. The saved reporting manager alone determines
+// Each reporting line is top-down, with independent lines side by side on desktop. Team members with no team hang in
+// two columns; on a phone the same forest is indented and stacked. The saved reporting manager alone determines
 // placement; titles, legal companies and OUMIS never determine a level. Styles: `.org-*` in index.css.
 export function OrgChartView({ title, tabs, employeeCode, onMove }: {
   title: React.ReactNode; tabs: React.ReactNode; employeeCode: string | null; onMove: (employeeCode: string | null) => void
@@ -51,6 +53,7 @@ export function OrgChartView({ title, tabs, employeeCode, onMove }: {
   const [picked, setPicked] = useState<string | null>(null)
   const [baseline, setBaseline] = useState<Baseline>('default')
   const [choices, setChoices] = useState<Map<string, boolean>>(() => new Map())
+  const [focusRequest, setFocusRequest] = useState(0)
   const frame = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLDivElement>(null)
   const tree = useRef<HTMLDivElement | null>(null)
@@ -105,7 +108,7 @@ export function OrgChartView({ title, tabs, employeeCode, onMove }: {
     document.addEventListener('fullscreenchange', change)
     return () => document.removeEventListener('fullscreenchange', change)
   }, [])
-  // Bring the focused person (or the top of the first line) into view once drawn: at once on arrival, gliding after that.
+  // Frame the reporting lines or the focused person once drawn: at once on arrival, gliding after that.
   useLayoutEffect(() => {
     const view = box.current
     if (!view || graph.people.size === 0) return
@@ -117,12 +120,8 @@ export function OrgChartView({ title, tabs, employeeCode, onMove }: {
     const behavior: ScrollBehavior = revealed.current && !reducedMotion() ? 'smooth' : 'instant'
     revealed.current = true
     if (!view.contains(card)) { card.scrollIntoView({ block: 'center', behavior }); return }
-    const v = view.getBoundingClientRect()
-    const c = card.getBoundingClientRect()
-    const left = view.scrollLeft + c.left + c.width / 2 - (v.left + v.width / 2)
-    // the whole group opens with the top of the first line near the top (past the blank margin above it)
-    view.scrollTo({ left, top: view.scrollTop + (focus ? c.top + c.height / 2 - (v.top + v.height / 3) : c.top - v.top - 64), behavior })
-  }, [employeeCode, graph])
+    revealCard(view, card, Boolean(focus), behavior)
+  }, [employeeCode, graph, focusRequest])
   // Keep the clicked control where it was after its team opened, closed or showed more (runs after every render).
   useLayoutEffect(() => {
     const view = box.current
@@ -147,6 +146,7 @@ export function OrgChartView({ title, tabs, employeeCode, onMove }: {
     const update = () => setTop(Math.round(view.getBoundingClientRect().top + window.scrollY))
     const observer = new ResizeObserver(update)
     for (const part of page.children) observer.observe(part)
+    update()
     window.addEventListener('resize', update)
     return () => { observer.disconnect(); window.removeEventListener('resize', update) }
   }, [])
@@ -200,16 +200,17 @@ export function OrgChartView({ title, tabs, employeeCode, onMove }: {
     const view = box.current
     if (!view) return
     const wheel = (e: WheelEvent) => {
+      if (!hasDesktopChart()) return
       const rect = view.getBoundingClientRect()
       const at: [number, number] = [e.clientX - rect.left, e.clientY - rect.top]
       if (e.ctrlKey) {
         e.preventDefault()
         cancelAnimationFrame(frameId.current)
         // not rounded: a pinch moves in steps far smaller than 1%
-        const z = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoomNow.current * Math.exp(-e.deltaY * 0.01)))
+        const z = clampZoom(zoomNow.current * Math.exp(-e.deltaY * 0.01))
         zoomTarget.current = z
         applyZoom(z, at[0], at[1])
-        setZoom(Math.round(z * 100) / 100)
+        setZoom(z)
         return
       }
       if (e.shiftKey || !isMouseWheel(e)) return
@@ -221,24 +222,24 @@ export function OrgChartView({ title, tabs, employeeCode, onMove }: {
     return () => view.removeEventListener('wheel', wheel)
   })
 
-  // Fit the reporting lines (not the empty margin around them) to the window's width, then centre them. The far view
-  // changes the width a little (bigger team counts), so the fit is measured again after it settles, at most twice.
-  const fit = (pass = 0) => {
+  // Measure each detail level that could fit, then animate once to the result.
+  const fit = () => {
     const view = box.current
-    const forest = tree.current?.querySelector('.org-forest')
-    if (!view || !forest) return
-    // after the first pass the layout may have switched to the far view (narrower nodes): stay in it, or the wider full
-    // cards would come back and stop fitting
-    const fitting = () => {
-      const z = clampZoom(Math.min(1, Math.floor(((view.clientWidth - 48) / (forest.getBoundingClientRect().width / zoomNow.current)) * 100) / 100))
-      return pass > 0 && zoomNow.current < FAR && z >= FAR ? FAR - 0.01 : z
+    const content = tree.current
+    const forest = content?.querySelector('.org-forest')
+    if (!view || !content || !forest) return
+    const { scrollLeft, scrollTop } = view
+    const width = view.clientWidth - 48
+    const measure = (scale: number) => {
+      showZoom(content, scale)
+      return Math.min(scale, (width * scale) / forest.getBoundingClientRect().width)
     }
-    animateZoom(fitting(), { after: () => {
-      if (pass < 2 && Math.abs(fitting() - zoomNow.current) > 0.005) { fit(pass + 1); return }
-      const v = view.getBoundingClientRect()
-      const f = forest.getBoundingClientRect()
-      view.scrollTo({ left: view.scrollLeft + f.left + f.width / 2 - (v.left + v.width / 2), top: view.scrollTop + f.top - v.top - 24, behavior: reducedMotion() ? 'instant' : 'smooth' })
-    } })
+    let target = measure(1)
+    if (target < FAR) target = measure(FAR - 0.01)
+    if (target < OVERVIEW) target = measure(OVERVIEW - 0.01)
+    showZoom(content, zoomNow.current)
+    view.scrollTo({ left: scrollLeft, top: scrollTop, behavior: 'instant' })
+    animateZoom(target, { after: () => centreChart(view, forest.getBoundingClientRect(), 24, reducedMotion() ? 'instant' : 'smooth') })
   }
   const keep = (selector: string) => {
     const element = box.current?.querySelector(selector)
@@ -252,9 +253,26 @@ export function OrgChartView({ title, tabs, employeeCode, onMove }: {
     setBaseline(next)
     setChoices(new Map())
   }
-  const move = (code: string | null) => { setPicked(null); setBaseline('default'); setChoices(new Map()); onMove(code) }
+  const resetZoom = () => {
+    cancelAnimationFrame(frameId.current)
+    frameId.current = 0
+    zoomNow.current = 1
+    zoomTarget.current = 1
+    if (tree.current) showZoom(tree.current, 1)
+    setZoom(1)
+  }
+  const move = (code: string | null) => {
+    resetZoom()
+    setPicked(null)
+    setBaseline('default')
+    setChoices(new Map())
+    // Search can select the person already in the URL, which does not retrigger the focus effect.
+    if (code === employeeCode) setFocusRequest((request) => request + 1)
+    else onMove(code)
+  }
   const shared: Shared = {
     graph, path, focusCode: employeeCode, company, picked, onPick: setPicked, keep,
+    expandAll: baseline === 'all',
     isOpen: (person, depth) => choices.get(person.employeeCode) ?? (baseline === 'all' || (baseline === 'default' && (depth === 0 || path.has(person.employeeCode)))),
     toggle: (code, open) => {
       keep(`[data-toggle="${CSS.escape(code)}"]`)
@@ -282,8 +300,8 @@ export function OrgChartView({ title, tabs, employeeCode, onMove }: {
           </span>}
           {(query.isPending || graph.companies.length > 1) && <NativeSelect aria-label="Highlight a company (other companies fade but stay, to keep reporting lines)"
             title="Other companies fade but stay, to keep reporting lines" disabled={query.isPending} value={company} onChange={(e) => setCompany(e.target.value)}
-            className="min-w-0 flex-1 sm:w-52 sm:flex-none [&_select]:h-9 [&_select]:truncate [&_select]:rounded-full [&_select]:bg-card [&_select]:pl-3.5">
-            <NativeSelectOption value="">{query.isPending ? 'Loading…' : 'Highlight: all companies'}</NativeSelectOption>
+            className="min-w-0 flex-1 basis-36 sm:w-48 sm:flex-none [&_select]:h-9 [&_select]:truncate [&_select]:rounded-full [&_select]:bg-card [&_select]:pl-3.5">
+            <NativeSelectOption value="">{query.isPending ? 'Loading…' : 'All companies'}</NativeSelectOption>
             {graph.companies.map((c) => <NativeSelectOption key={c.code} value={c.code}>{c.code} · {c.name} ({graph.companyCounts.get(c.code) ?? 0})</NativeSelectOption>)}
           </NativeSelect>}
           <Jump people={graph.people} onPick={move} />
@@ -312,17 +330,18 @@ export function OrgChartView({ title, tabs, employeeCode, onMove }: {
         <div ref={box} role="region" aria-label="Group reporting chart" tabIndex={0} data-panning={pan.active}
           onPointerDown={pan.down} onPointerMove={pan.move} onPointerUp={pan.up} onPointerCancel={pan.up}
           style={full ? undefined : { height: `max(28rem, calc(100svh - ${top}px - 12px))` }}
-          className={cn('org-canvas min-w-0 overflow-auto select-none', full && 'min-h-0 flex-1')}>
-          {query.isPending ? <OrgChartSkeleton className="p-4 sm:p-8" label="Loading the group organisation chart" /> : query.data && (
+          className={cn('org-canvas min-w-0 overflow-auto select-none rounded-3xl', full && 'min-h-0 flex-1',
+            query.data && graph.people.size > 0 && lines.length === 0 && 'hidden')}>
+          {query.isPending ? <OrgChartSkeleton className="p-4 sm:px-6 sm:pt-7" label="Loading the group organisation chart" /> : query.data && (
             // the blank margin (a window wide on each side, a window tall above and below) sits OUTSIDE the zoomed tree, so
             // it never shrinks with the zoom: there is always room to keep the point under the pointer where it was
-            <div className="w-max min-w-full sm:px-[100%] sm:py-[100svh]">
+            <div className={cn('w-max min-w-full', lines.length > 0 && 'sm:px-[100%] sm:py-[100svh]')}>
             <div ref={(element) => { tree.current = element; if (element) showZoom(element, zoomNow.current) }}
               className="org-tree w-max min-w-full p-4 pb-20 sm:p-0">
               {graph.people.size === 0 && <p className="py-6 text-sm text-muted-foreground">No current employees to show.</p>}
               {lines.length > 0 && <ul key={employeeCode ?? 'group'} aria-label="Reporting lines" className="org-forest">
                 {lines.map((p) => <li key={p.employeeCode} className="org-root">
-                  <span className="org-far-scale mb-1.5 rounded-full bg-card/80 px-2.5 py-0.5 text-xs text-muted-foreground">{p.issue ? 'Needs HR review' : 'Top of reporting line'}</span>
+                  <span className="org-root-label">{p.issue ? 'Needs HR review' : 'Top of reporting line'}</span>
                   <Node person={p} depth={0} s={shared} />
                 </li>)}
               </ul>}
@@ -330,15 +349,21 @@ export function OrgChartView({ title, tabs, employeeCode, onMove }: {
             </div>
           )}
         </div>
-        {query.data && graph.people.size > 0 && <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-3">
-          <div role="toolbar" aria-label="Chart view" className="crextio-dark-surface pointer-events-auto flex items-center gap-0.5 rounded-full p-1 text-xs">
+        {lines.length > 0 && <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-3">
+          <div role="toolbar" aria-label="Chart view" className="org-tools pointer-events-auto flex items-center gap-0.5 rounded-full p-1 text-xs">
             {/* zoom and fit are for the drawn tree; a phone's indented list keeps only expand, collapse and full screen */}
             <div className="hidden items-center gap-0.5 sm:flex">
-            <ToolButton label="Zoom out" disabled={zoom <= ZOOM_MIN} onClick={() => animateZoom(zoom - 0.1)}><Minus /></ToolButton>
-            <button type="button" aria-label="Reset zoom to 100%" onClick={() => animateZoom(1)} className="min-h-9 w-12 rounded-full text-center tabular-nums hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-gold">{Math.round(zoom * 100)}%</button>
-            <ToolButton label="Zoom in" disabled={zoom >= ZOOM_MAX} onClick={() => animateZoom(zoom + 0.1)}><Plus /></ToolButton>
-            <ToolButton label="Fit width" onClick={() => fit()}><ScanSearch /></ToolButton>
-            <span aria-hidden className="mx-0.5 h-5 w-px bg-white/15" />
+            <ToolButton label="Zoom out" disabled={zoom <= ZOOM_MIN} onClick={() => animateZoom(zoom / 1.2)}><Minus /></ToolButton>
+            <button type="button" aria-label={`${zoom < OVERVIEW ? 'Overview, ' : ''}${Math.round(zoom * 100)}% zoom. Reset zoom to 100%`}
+              title="Reset zoom and centre the chart" onClick={() => animateZoom(1, { after: () => {
+              const view = box.current
+              const code = chain.at(-1) ?? lines[0]?.employeeCode
+              const card = code ? view?.querySelector(`[data-code="${CSS.escape(code)}"]`) : null
+              if (view && card) revealCard(view, card, chain.length > 0)
+            } })} className="min-h-9 w-12 rounded-full text-center tabular-nums hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-ring">{Math.round(zoom * 100)}%</button>
+            <ToolButton label="Zoom in" disabled={zoom >= ZOOM_MAX} onClick={() => animateZoom(zoom * 1.2)}><Plus /></ToolButton>
+            <ToolButton label="Fit width" onClick={fit}><ScanSearch /></ToolButton>
+            <span aria-hidden className="mx-0.5 h-5 w-px bg-border" />
             </div>
             <ToolButton label="Expand every team" onClick={() => everyTeam('all')}><ChevronsUpDown /></ToolButton>
             <ToolButton label="Collapse to the top of each line" onClick={() => everyTeam('none')}><ChevronsDownUp /></ToolButton>
@@ -368,17 +393,19 @@ export function OrgChartView({ title, tabs, employeeCode, onMove }: {
 
 // One person and, when open, their team: those with a team of their own in a row, the others hanging in two columns.
 function Node({ person, depth, s }: { person: ChartPerson; depth: number; s: Shared }) {
-  const [shown, setShown] = useState(BATCH)
+  const [shown, setShown] = useState(INITIAL_REPORTS)
   const reports = s.graph.children.get(person.employeeCode) ?? []
   const open = reports.length > 0 && s.isOpen(person, depth)
   // Always include the focused descendant even if it falls beyond this team's visible batch.
-  const visible = reports.filter((p, index) => index < shown || s.path.has(p.employeeCode))
+  const limit = s.expandAll ? Math.max(shown, BATCH) : shown
+  const visible = reports.filter((p, index) => index < limit || s.path.has(p.employeeCode))
   const managers = visible.filter((p) => s.graph.children.has(p.employeeCode))
   const leaves = visible.filter((p) => !s.graph.children.has(p.employeeCode))
   const hang = leaves.length >= LEAF_COLUMNS_FROM
   const blocks: ChartPerson[][] = []
   for (let i = 0; i < leaves.length; i += LEAF_BLOCK) blocks.push(leaves.slice(i, i + LEAF_BLOCK))
   const label = `${person.name}'s direct reports`
+  const remaining = reports.length - visible.length
   return <>
     <PersonCard person={person} s={s} />
     {reports.length > 0 && <>
@@ -387,7 +414,7 @@ function Node({ person, depth, s }: { person: ChartPerson; depth: number; s: Sha
         className={cn('org-toggle relative z-[1] mt-1 flex h-7 items-center gap-1 rounded-full px-2.5 text-xs tabular-nums before:absolute before:-inset-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:mt-0',
           open ? 'bg-card text-foreground shadow-card hover:bg-surface-2' : 'crextio-dark-pill hover:opacity-90')}>
         <ChevronRight aria-hidden className={cn('size-3.5 transition-transform duration-150 ease-[cubic-bezier(0.4,0,0.2,1)] motion-reduce:transition-none', open && 'rotate-90')} />
-        <span>{reports.length} direct{person.totalReports > reports.length && <span className="org-toggle-line"> · {person.totalReports} in line</span>}</span>
+        <span className="org-toggle-text">{reports.length} direct{person.totalReports > reports.length && <span className="org-toggle-line"> · {person.totalReports} in line</span>}</span>
       </button>
       {open && (hang && managers.length === 0 && blocks.length === 1
         ? <ul aria-label={label} className="org-leaves">{leaves.map((p) => <Leaf key={p.employeeCode} person={p} s={s} />)}</ul>
@@ -399,8 +426,8 @@ function Node({ person, depth, s }: { person: ChartPerson; depth: number; s: Sha
             </ul>
           </li>)}
         </ul>)}
-      {open && visible.length < reports.length && <Button variant="secondary" className="org-more org-far-scale min-h-9 rounded-full" onClick={() => { s.keep(`[data-toggle="${CSS.escape(person.employeeCode)}"]`); setShown((count) => count + BATCH) }}>
-        Show more direct reports · {reports.length - visible.length} remaining
+      {open && remaining > 0 && <Button variant="secondary" className="org-more min-h-9 rounded-full" aria-label={`Show more direct reports for ${person.name} (${remaining} remaining)`} onClick={() => { s.keep(`[data-toggle="${CSS.escape(person.employeeCode)}"]`); setShown(limit + BATCH) }}>
+        <Plus aria-hidden className="size-3.5" /><span className="org-more-text">Show more · {remaining} left</span>
       </Button>}
     </>}
   </>
@@ -421,11 +448,12 @@ function PersonCard({ person: p, s, wide = false }: { person: ChartPerson; s: Sh
   return <button type="button" data-code={p.employeeCode} data-interactive="true" data-active={focus} data-issue={p.issue !== null}
     aria-label={`${p.name}, ${p.designation ?? 'designation not recorded'}, ${p.company.code}${issueText ? `, ${issueText}` : ''}`}
     aria-current={focus ? 'true' : undefined} onClick={() => s.onPick(p.employeeCode)}
-    className={cn('org-card crextio-glass-card relative flex h-[84px] items-center gap-3 px-3.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-      wide ? 'w-full' : 'w-64', faded && 'opacity-55', s.picked === p.employeeCode && 'outline-2 outline-offset-2 outline-ring')}>
+    title={p.name}
+    className={cn('org-card crextio-glass-card relative flex items-center gap-2.5 px-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+      wide && 'w-full', faded && 'opacity-55', s.picked === p.employeeCode && 'outline-2 outline-offset-2 outline-ring')}>
     <span aria-hidden className={cn('org-card-avatar grid size-11 shrink-0 place-items-center rounded-full text-sm font-semibold',
       focus ? 'bg-gold text-gold-foreground' : team ? 'crextio-dark-pill' : 'bg-surface-2 text-foreground')}>{initialsOf(p.name)}</span>
-    <span className="min-w-0 flex-1">
+    <span className="org-card-copy min-w-0 flex-1">
       <span title={p.name} className="org-card-name block truncate text-[15px] leading-5 font-medium">{p.name}</span>
       <span title={p.designation ?? undefined} className="org-card-detail block truncate text-[13px] leading-[18px] text-muted-foreground">{p.designation ?? 'Designation not recorded'}</span>
       <span className="org-card-detail mt-1 flex items-center gap-1.5 text-xs leading-4">
@@ -440,7 +468,7 @@ function PersonCard({ person: p, s, wide = false }: { person: ChartPerson; s: Sh
 
 function ToolButton({ label, disabled, onClick, children }: { label: string; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
   return <button type="button" aria-label={label} title={label} disabled={disabled} onClick={onClick}
-    className="grid size-9 place-items-center rounded-full hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-gold disabled:opacity-40 [&_svg]:size-4">{children}</button>
+    className="grid size-9 place-items-center rounded-full hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40 [&_svg]:size-4">{children}</button>
 }
 
 // Drag the empty canvas with a mouse to move around a wide chart; touch keeps the browser's own scrolling.
@@ -471,9 +499,9 @@ function Jump({ people, onPick }: { people: Map<string, ChartPerson>; onPick: (c
   const [text, setText] = useState('')
   const search = useDeferredValue(text.trim().toLocaleLowerCase())
   const matches = search.length >= 2 ? [...people.values()].filter((p) => `${p.name} ${p.employeeCode} ${p.company.code}`.toLocaleLowerCase().includes(search)) : []
-  return <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-none" onKeyDown={(e) => { if (e.key === 'Escape') setText('') }}>
+  return <div className="relative min-w-0 flex-1 basis-36 sm:w-56 sm:flex-none" onKeyDown={(e) => { if (e.key === 'Escape') setText('') }}>
     <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-    <Input aria-label="Find someone in the chart" placeholder="Name or employee code" className="h-9 rounded-full pl-9" value={text} onChange={(e) => setText(e.target.value)} />
+    <Input aria-label="Find someone in the chart by name or employee code" placeholder="Name or code" className="h-9 rounded-full pl-9" value={text} onChange={(e) => setText(e.target.value)} />
     {search.length >= 2 && <ul aria-label="People matching search" className="absolute inset-x-0 top-full z-30 mt-1 max-h-80 overflow-y-auto rounded-xl bg-popover p-1 shadow-card">
       {matches.length === 0 && <li className="px-3 py-2 text-sm text-muted-foreground">Nobody found</li>}
       {matches.slice(0, 8).map((p) => <li key={p.employeeCode}><button type="button" onClick={() => { onPick(p.employeeCode); setText('') }} className="min-h-12 w-full rounded-lg px-3 py-2 text-left hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-ring">
@@ -501,11 +529,30 @@ function cubicBezier(x1: number, y1: number, x2: number, y2: number) {
   }
 }
 
-// The zoom on the drawn tree, and what the far view needs: the zoom itself (to size names) and whether it is far.
+function revealCard(view: HTMLElement, card: Element, focused: boolean, behavior: ScrollBehavior = 'instant') {
+  const forest = !focused && hasDesktopChart() ? card.closest('.org-forest')?.getBoundingClientRect() : undefined
+  if (forest && forest.width <= view.clientWidth) {
+    centreChart(view, forest, 24, behavior)
+    return
+  }
+  const c = card.getBoundingClientRect()
+  const offset = focused ? (view.clientHeight / 3 - c.height / 2) : 54
+  centreChart(view, c, offset, behavior)
+}
+
+function centreChart(view: HTMLElement, bounds: DOMRect, topOffset: number, behavior: ScrollBehavior) {
+  const v = view.getBoundingClientRect()
+  view.scrollTo({
+    left: view.scrollLeft + bounds.left + (bounds.width - v.width) / 2 - v.left,
+    top: view.scrollTop + bounds.top - v.top - topOffset,
+    behavior,
+  })
+}
+
+// CSS applies zoom and reduced detail levels on the desktop tree only.
 function showZoom(element: HTMLElement, z: number) {
-  element.style.zoom = String(z)
   element.style.setProperty('--org-zoom', String(z))
-  element.dataset.far = String(z < FAR)
+  element.dataset.detail = z < OVERVIEW ? 'overview' : z < FAR ? 'compact' : 'full'
 }
 
 const NODES = '.org-root, .org-branch, .org-leaf'

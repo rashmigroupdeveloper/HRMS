@@ -1,13 +1,14 @@
 import type { client } from '@/lib/orpc'
 import { type ReactNode, useState } from 'react'
 import { Link } from 'react-router'
-import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, Search, X } from 'lucide-react'
 import { CompanyLogo } from '@/components/CompanyLogo'
 import { ExportButton } from '@/components/ExportButton'
+import { SegmentedControl } from '@/components/SegmentedControl'
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { EMPLOYMENT_TYPE, JOINING_TYPE, WORKFORCE, SALES_CLASSIFICATION } from '@/lib/choices'
 import { cn } from '@/lib/utils'
-import { BOARD_CAPTION, BOARD_TITLE, CLASS_GROUPS, COLUMNS, COUNT_NOTE, DEPARTMENT_CAPTION, DRILL_CAPTION, GROUPING_LABEL, GROUPINGS, groupGridClass, type Grouping, MONTH_LABEL, ROW, SPLIT_LABEL, SUMMARY_LABEL, VIEWS, type BoardView } from '../labels'
+import { BOARD_CAPTION, BOARD_TITLE, CLASS_GROUPS, COLUMNS, COMPACT_GROUPS, COMPOSITION_TITLE, COUNT_NOTE, DEPARTMENT_CAPTION, DRILL_CAPTION, GROUPING_LABEL, GROUPINGS, type Grouping, MONTH_LABEL, ROW, ROW_PAD, SEARCH_FROM, SORT_LABEL, SORTS, type Sort, SPLIT_LABEL, STAT_LABELS, TILE, VIEWS, type BoardView } from '../labels'
 
 type Board = Awaited<ReturnType<typeof client.employees.organisationBoard>>
 // Chart/plant aggregates widen classification keys; the source contract still comes from the typed API.
@@ -133,25 +134,7 @@ const describe = (parts: NonNullable<ReturnType<typeof partsOf>>) => parts.map((
 function SplitBar({ parts, total, className }: { parts: NonNullable<ReturnType<typeof partsOf>>; total: number; className?: string }) {
   return (
     <div className={cn('flex h-2 w-full gap-0.5 overflow-hidden rounded-full', className)}>
-      {parts.map((p) => <span key={p.key} className={cn('h-full min-w-1 first:rounded-l-full last:rounded-r-full', p.color)} style={{ width: `${(p.value / total) * 100}%` }} />)}
-    </div>
-  )
-}
-
-function Segments<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: readonly { key: T; label: string }[]; onChange: (key: T) => void }) {
-  return (
-    <div role="group" aria-label={label} className="inline-flex max-w-full flex-wrap rounded-2xl bg-surface-2 p-0.5 sm:rounded-full">
-      {options.map((option) => (
-        <button
-          key={option.key}
-          type="button"
-          aria-pressed={value === option.key}
-          onClick={() => onChange(option.key)}
-          className={cn('min-h-9 rounded-full px-3 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring', value === option.key ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
-        >
-          {option.label}
-        </button>
-      ))}
+      {parts.map((p) => <span key={p.key} className={cn('crextio-bar-fill h-full min-w-1 first:rounded-l-full last:rounded-r-full', p.color)} style={{ width: `${(p.value / total) * 100}%` }} />)}
     </div>
   )
 }
@@ -163,17 +146,44 @@ function CountLink({ value, href, label, className }: { value: number; href?: st
   return <Link to={href} aria-label={label} className={cn('inline-flex min-h-9 min-w-9 items-center justify-end rounded underline decoration-muted-foreground/40 decoration-dotted underline-offset-4 outline-none hover:decoration-foreground hover:decoration-solid focus-visible:ring-2 focus-visible:ring-ring', className)}>{count(value)}</Link>
 }
 
-const DARK = { band: 'bg-hero text-hero-foreground', muted: 'text-hero-muted', track: 'bg-hero-foreground/10', notice: 'text-gold' }
-const LIGHT = { band: 'bg-card', muted: 'text-muted-foreground', track: 'bg-surface-2', notice: 'text-warning-ink' }
+// one figure of the summary. With `href` the whole tile opens the people behind it. `dark`: the charcoal lead tile.
+function Tile({ label, value, hint, href, linkLabel, dark = false, tone, children }: {
+  label: string; value: number; hint: ReactNode; href?: string; linkLabel?: string; dark?: boolean; tone?: string; children?: ReactNode
+}) {
+  const body = (
+    <>
+      <div className="flex items-center justify-between gap-2">
+        <p className={cn('text-xs font-medium', dark ? 'text-hero-muted' : 'text-muted-foreground')}>{label}</p>
+        {href && <ArrowUpRight aria-hidden className="size-4 text-muted-foreground transition-transform duration-150 group-hover/tile:-translate-y-0.5 group-hover/tile:translate-x-0.5" />}
+      </div>
+      <p className={cn(dark ? 'crextio-display' : 'text-3xl leading-none font-medium tracking-tight tabular-nums sm:text-[2rem]', !dark && tone)}>{count(value)}</p>
+      <div className={cn('space-y-2 text-xs', dark ? 'text-hero-muted' : 'text-muted-foreground')}>{hint}{children}</div>
+    </>
+  )
+  const base = cn(TILE, dark && 'crextio-dark-surface bg-hero! text-hero-foreground')
+  if (href) return <Link to={href} aria-label={linkLabel} data-interactive="true" className={cn(base, 'group/tile outline-none focus-visible:ring-2 focus-visible:ring-ring')}>{body}</Link>
+  return <div className={base}>{body}</div>
+}
+
+type Sorter = (a: Slice, b: Slice) => number
+const SORTERS: Record<Sort, Sorter> = {
+  people: (a, b) => b.headcount - a.headcount || a.name.localeCompare(b.name),
+  name: (a, b) => a.name.localeCompare(b.name),
+  notice: (a, b) => b.onNotice - a.onNotice || b.headcount - a.headcount || a.name.localeCompare(b.name),
+  joined: (a, b) => b.joined - a.joined || b.headcount - a.headcount || a.name.localeCompare(b.name),
+  left: (a, b) => b.left - a.left || b.headcount - a.headcount || a.name.localeCompare(b.name),
+}
+const initials = (name: string) => name.split(/[^A-Za-z0-9]+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '·'
 
 // Company rows open a department board (`companyHref`); department rows open their people (`peopleHref`, given only with
 // access to Employee records) unless `onSelect` makes them buttons (the HOD page picks a post). The table shows every
 // classification value as a column; each count opens those people. `onExport`: the same board as Excel.
-// `limit` + `moreHref`: a short version for a home page, linking to the whole board. `light`: a light summary, for a
-// page that already has a dark block above it.
+// `limit` + `moreHref`: a short version for a home page, linking to the whole board. `light`: a light lead tile, for a
+// page that already has a dark block above it. `toolbar` (the page's filters) and `actions` (its own buttons) sit in
+// and under the header. The composition card's split drives the bar of every row.
 // Department boards group by department or by plant (the departments added up). Joined / left: the board's period
 // (this month), each count opening the joiners & leavers report (`movementHref`).
-export function OrganisationBoard({ board, companyHref, peopleHref, movementHref, onBack, onSelect, onExport, heading = 'h2', limit, moreHref, light = false, compact = false }: {
+export function OrganisationBoard({ board, companyHref, peopleHref, movementHref, onBack, onSelect, onExport, heading = 'h2', limit, moreHref, light = false, compact = false, toolbar, actions }: {
   board: Board
   companyHref?: (companyId: number) => string
   peopleHref?: PeopleHref
@@ -186,39 +196,49 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
   moreHref?: string
   light?: boolean
   compact?: boolean
+  toolbar?: ReactNode
+  actions?: ReactNode
 }) {
   const [lens, setLens] = useState<Group>('employmentType')
   const [view, setView] = useState<BoardView>('overview')
   const [grouping, setGrouping] = useState<Grouping>('department')
-  const [expanded, setExpanded] = useState(false)
+  const [sort, setSort] = useState<Sort>('people')
+  const [search, setSearch] = useState('')
   if (board.level === 'NONE') return null
   const isCompanies = board.level === 'COMPANY' && !board.company
   const byPlants = !isCompanies && grouping === 'plant'
   const caption = board.company ? DRILL_CAPTION : isCompanies ? BOARD_CAPTION : DEPARTMENT_CAPTION
   const Title = heading
+  const Sub = heading === 'h1' ? 'h2' : 'h3'
   const groups = groupsOf(board)
-  const lensGroup = groups.find((g) => g.key === lens) ?? groups[0]!
-  const sorted = [...(byPlants ? byPlant(board.slices) : board.slices)].sort((a, b) => b.headcount - a.headcount || a.name.localeCompare(b.name))
-  const rows = limit ? sorted.slice(0, limit) : sorted
+  const lenses = compact ? groups.slice(0, COMPACT_GROUPS) : groups
+  const lensGroup = lenses.find((g) => g.key === lens) ?? lenses[0]!
   const lensLabel = lensGroup.label
+  const all = [...(byPlants ? byPlant(board.slices) : board.slices)].sort(SORTERS[sort])
+  const query = search.trim().toLowerCase()
+  const sorted = query ? all.filter((s) => [s.name, s.code, s.place].some((v) => v?.toLowerCase().includes(query))) : all
+  const rows = limit ? sorted.slice(0, limit) : sorted
   const totals = board.totals
-  const tone = light ? LIGHT : DARK
   const everyoneHref = peopleHref?.(null)
   const select = byPlants ? undefined : onSelect
   const rowHref = (slice: Slice) => (isCompanies ? companyHref?.(slice.companyId) : select ? undefined : peopleHref?.(slice))
   const rowsLabel = isCompanies ? 'Companies' : byPlants ? 'Plants' : 'Departments'
   const nameColumn = isCompanies ? COLUMNS.companies : byPlants ? COLUMNS.plants : COLUMNS.departments
+  const lensParts = partsOf(lensGroup, totals)
+  const searchable = !limit && all.length > SEARCH_FROM
+  const sortable = !limit && all.length > 1
+  const lensParam = PARAM[lensGroup.key]
   return (
     <section className="space-y-4" aria-labelledby="organisation-board-title">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           {board.company && onBack && (
-            <nav aria-label="Breadcrumb" className="mb-1.5 flex items-center gap-1 text-sm text-muted-foreground">
-              <button type="button" onClick={onBack} className="-ml-1 inline-flex items-center gap-0.5 rounded-md px-1 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
-                <ChevronLeft aria-hidden className="size-4" />{BOARD_TITLE}
+            <nav aria-label="Breadcrumb" className="mb-2 flex items-center gap-2 text-sm text-muted-foreground">
+              <button type="button" onClick={onBack} className="group/back inline-flex min-h-9 items-center gap-1 rounded-full bg-card py-1 pr-3.5 pl-2 text-foreground shadow-card outline-none transition-colors hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring">
+                <ChevronLeft aria-hidden className="size-4 transition-transform duration-150 group-hover/back:-translate-x-0.5" />{BOARD_TITLE}
               </button>
               <span aria-hidden>/</span>
-              <span className="truncate text-foreground">{board.company.code}</span>
+              <span className="truncate font-medium text-foreground">{board.company.code}</span>
             </nav>
           )}
           <Title id="organisation-board-title" className={heading === 'h1' ? 'page-title' : 'text-xl font-medium tracking-tight'}>
@@ -226,9 +246,10 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
           </Title>
           <p className="mt-1 text-sm text-muted-foreground">{caption}</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {actions}
           {everyoneHref && (
-            <Link to={everyoneHref} className="inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-sm outline-none hover:bg-card/70 focus-visible:ring-2 focus-visible:ring-ring">
+            <Link to={everyoneHref} className="inline-flex h-10 items-center gap-1.5 rounded-full bg-card px-4 text-sm shadow-card outline-none transition-colors hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring">
               View people <ArrowRight aria-hidden className="size-4" />
             </Link>
           )}
@@ -236,89 +257,112 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
         </div>
       </header>
 
-      {/* the summary: everyone covered, and each classification as one bar */}
-      <div className={cn('grid gap-4 rounded-[24px] p-4 shadow-card lg:grid-cols-[minmax(0,13rem)_minmax(0,1fr)]', tone.band, light && 'surface-card')}>
-        <div>
-          <p className={cn('text-xs', tone.muted)}>{SUMMARY_LABEL}</p>
-          <p className="mt-1 text-[44px] leading-none font-light tracking-tight tabular-nums">{count(totals.headcount)}</p>
-          <p className={cn('mt-2 text-xs', tone.muted)}>
-            <span className="tabular-nums">{count(totals.active)}</span> active · <span className={cn('tabular-nums', totals.onNotice > 0 && tone.notice)}>{count(totals.onNotice)}</span> on notice
-          </p>
-          <p className={cn('mt-3 text-xs', tone.muted)}>{MONTH_LABEL}</p>
-          <p className="mt-1 flex gap-4 text-sm">
-            <span><CountLink value={totals.joined} href={movementHref?.(null, 'JOINER')} label="Joined this month: view them" className={tone.muted} /> joined</span>
-            <span><CountLink value={totals.left} href={movementHref?.(null, 'LEAVER')} label="Left this month: view them" className={tone.muted} /> left</span>
-          </p>
-        </div>
-        <div className={groupGridClass(groups.length)}>
-        {groups.map((group, index) => {
-          const parts = partsOf(group, totals)
-          return (
-            <div key={group.key} className={cn('min-w-0', !expanded && index > 0 && 'max-sm:hidden', compact && !expanded && index > 2 && 'hidden')}>
-              <p className={cn('text-xs', tone.muted)}>{group.label}</p>
-              {parts === null ? <p className={cn('mt-3 text-sm', tone.muted)}>{NOT_SHOWN}</p> : parts.length === 0 ? <p className={cn('mt-3 text-sm', tone.muted)}>Nobody yet</p> : (
-                <>
-                  <SplitBar parts={parts} total={totals.headcount} className={cn('mt-3', tone.track)} />
-                  <ul className="mt-3 space-y-1.5" aria-label={`${group.label}: ${describe(parts)}`}>
-                    {parts.map((p) => {
-                      const param = PARAM[group.key]
-                      const href = param && linkable(group.key, p.key) && !p.other ? peopleHref?.(null, { param, value: p.key }) : undefined
-                      const body = (
-                        <>
-                          <span aria-hidden className={cn('size-2 shrink-0 rounded-full', p.color)} />
-                          <span className="min-w-0 flex-1 truncate">{p.label}</span>
-                          <span className="tabular-nums">{count(p.value)}</span>
-                          <span className={cn('w-9 text-right text-xs tabular-nums', tone.muted)}>{share(p.value, totals.headcount)}%</span>
-                        </>
-                      )
-                      return (
-                        <li key={p.key}>
-                          {href
-                            ? <Link to={href} aria-label={`${p.label}: ${count(p.value)} - view people`} className="-mx-1.5 flex min-h-9 items-center gap-2 rounded-md sm:min-h-0 px-1.5 text-sm outline-none hover:bg-current/5 focus-visible:ring-2 focus-visible:ring-ring">{body}</Link>
-                            : <span className="flex items-center gap-2 text-sm">{body}</span>}
-                        </li>
-                      )
-                    })}
-                  </ul>
-                </>
-              )}
+      {toolbar}
+
+      {/* the summary: the people working now, and how the month moved them */}
+      <div className={cn('grid grid-cols-2 gap-3', compact ? 'lg:grid-cols-5' : 'lg:grid-cols-[1.5fr_1fr_1fr_1fr_1fr]')}>
+        <div className="col-span-2 grid lg:col-span-1">
+          <Tile dark={!light} label={STAT_LABELS.working} value={totals.headcount} href={everyoneHref} linkLabel="Everyone working now: view people"
+            hint={<p><span className="tabular-nums">{count(totals.active)}</span> active · <span className={cn('tabular-nums', totals.onNotice > 0 && (light ? 'text-warning-ink' : 'text-gold'))}>{count(totals.onNotice)}</span> on notice</p>}
+          >
+            <div aria-hidden className={cn('h-1.5 w-full overflow-hidden rounded-full', light ? 'bg-surface-2' : 'bg-hero-foreground/10')}>
+              <span className="crextio-bar-fill block h-full rounded-full bg-gold" style={{ width: `${share(totals.active, totals.headcount)}%` }} />
             </div>
-          )
-        })}
+          </Tile>
         </div>
-        <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)} className={cn('min-h-9 justify-self-start rounded-full bg-current/10 px-3 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring', !compact && 'sm:hidden')}>{expanded ? 'Show fewer classifications' : 'Show all classifications'}</button>
+        <Tile label={STAT_LABELS.active} value={totals.active} hint={<p>{share(totals.active, totals.headcount)}% of working now</p>} />
+        <Tile label={STAT_LABELS.notice} value={totals.onNotice} tone={totals.onNotice > 0 ? 'text-warning-ink' : undefined} hint={<p>{totals.onNotice > 0 ? 'Serving notice before leaving' : 'Nobody serving notice'}</p>} />
+        <Tile label={STAT_LABELS.joined} value={totals.joined} tone={totals.joined > 0 ? 'text-positive-ink' : undefined}
+          href={totals.joined > 0 ? movementHref?.(null, 'JOINER') : undefined} linkLabel="Joined this month: view them" hint={<p>{MONTH_LABEL}</p>} />
+        <Tile label={STAT_LABELS.left} value={totals.left} tone={totals.left > 0 ? 'text-negative-ink' : undefined}
+          href={totals.left > 0 ? movementHref?.(null, 'LEAVER') : undefined} linkLabel="Left this month: view them" hint={<p>{MONTH_LABEL}</p>} />
       </div>
 
-      <div className="surface-card shadow-card">
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 pt-4 pb-3 sm:px-6">
-          <h3 className="text-base font-normal">
-            {rowsLabel} <span className="text-muted-foreground tabular-nums">{count(sorted.length)}</span>
-          </h3>
+      {/* the composition: one classification at a time, big enough to read - it also colours every row below */}
+      <section className="surface-card p-4 sm:p-6" aria-labelledby="organisation-composition-title">
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+          <div className="min-w-0">
+            <Sub id="organisation-composition-title" className="text-base font-medium">{COMPOSITION_TITLE}</Sub>
+            <p className="mt-0.5 text-xs text-muted-foreground">{lensLabel} of the <span className="tabular-nums">{count(totals.headcount)}</span> people working now</p>
+          </div>
+          <SegmentedControl label={SPLIT_LABEL} tone="hero" value={lensGroup.key} onChange={setLens} options={lenses.map((g) => ({ value: g.key, label: g.label }))} />
+        </div>
+        {lensParts === null ? <p className="mt-5 text-sm text-muted-foreground">{NOT_SHOWN}</p> : lensParts.length === 0 ? <p className="mt-5 text-sm text-muted-foreground">Nobody yet</p> : (
+          <>
+            <SplitBar parts={lensParts} total={totals.headcount} className="mt-5 h-3 bg-surface-2" />
+            <ul className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-3" aria-label={`${lensLabel}: ${describe(lensParts)}`}>
+              {lensParts.map((p) => {
+                const href = lensParam && linkable(lensGroup.key, p.key) && !p.other ? peopleHref?.(null, { param: lensParam, value: p.key }) : undefined
+                const body = (
+                  <>
+                    <span aria-hidden className={cn('size-2.5 shrink-0 rounded-full', p.color)} />
+                    <span className="min-w-0 flex-1 truncate text-sm">{p.label}</span>
+                    <span className="text-base font-medium tabular-nums">{count(p.value)}</span>
+                    <span className="w-10 text-right text-xs text-muted-foreground tabular-nums">{share(p.value, totals.headcount)}%</span>
+                  </>
+                )
+                const tile = 'flex min-h-12 items-center gap-3 rounded-2xl bg-surface-2/60 px-4 py-2.5 outline-none'
+                return (
+                  <li key={p.key}>
+                    {href
+                      ? <Link to={href} aria-label={`${p.label}: ${count(p.value)} - view people`} className={cn(tile, 'transition-colors hover:bg-card hover:shadow-card focus-visible:ring-2 focus-visible:ring-ring')}>{body}</Link>
+                      : <span className={tile}>{body}</span>}
+                  </li>
+                )
+              })}
+            </ul>
+          </>
+        )}
+      </section>
+
+      <section className="surface-card" aria-labelledby="organisation-rows-title">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 pt-4 pb-3 sm:px-6 sm:pt-5">
+          <Sub id="organisation-rows-title" className="text-base font-medium">
+            {rowsLabel} <span className="text-muted-foreground tabular-nums">{query ? `${count(sorted.length)} of ${count(all.length)}` : count(all.length)}</span>
+          </Sub>
           <div className="flex flex-wrap items-center gap-2">
-            {view === 'overview' && (
-              <>
-                <span className="hidden text-xs text-muted-foreground sm:inline">{SPLIT_LABEL}</span>
-                <Segments label={SPLIT_LABEL} value={lensGroup.key} options={groups} onChange={setLens} />
-              </>
+            {searchable && (
+              <label className="relative flex w-full items-center sm:w-auto">
+                <span className="sr-only">Search {rowsLabel.toLowerCase()}</span>
+                <Search aria-hidden className="pointer-events-none absolute left-3 size-4 text-muted-foreground" />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder={`Search ${rowsLabel.toLowerCase()}`}
+                  className="h-10 w-full min-w-0 rounded-full bg-surface-2 pr-3 pl-9 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring sm:w-56 [&::-webkit-search-cancel-button]:appearance-none"
+                />
+              </label>
             )}
-            {!isCompanies && <Segments label={GROUPING_LABEL} value={grouping} options={GROUPINGS} onChange={setGrouping} />}
-            <Segments label="View" value={view} options={VIEWS} onChange={setView} />
+            {sortable && (
+              <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                <span className="hidden sm:inline">{SORT_LABEL}</span>
+                <select aria-label={SORT_LABEL} value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="h-10 rounded-full bg-surface-2 px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  {SORTS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+                </select>
+              </label>
+            )}
+            {!isCompanies && <SegmentedControl label={GROUPING_LABEL} value={grouping} onChange={setGrouping} options={GROUPINGS.map((g) => ({ value: g.key, label: g.label }))} />}
+            <SegmentedControl label="View" value={view} onChange={setView} options={VIEWS.map((v) => ({ value: v.key, label: v.label }))} />
           </div>
         </div>
+        {view === 'overview' && rows.length > 0 && <p className="px-4 pb-3 text-xs text-muted-foreground sm:px-6">Bars show <span className="text-foreground">{lensLabel.toLowerCase()}</span> - change it in {COMPOSITION_TITLE.toLowerCase()} above.</p>}
         {rows.length === 0 ? (
-          <p className="border-t border-border/60 px-5 py-8 text-sm text-muted-foreground sm:px-6">Nobody is working here now.</p>
+          <div className="flex flex-wrap items-center gap-3 border-t border-border/60 px-4 py-8 text-sm text-muted-foreground sm:px-6">
+            {query ? <><span>No {rowsLabel.toLowerCase()} match “{search.trim()}”.</span><button type="button" onClick={() => setSearch('')} className="inline-flex min-h-9 items-center gap-1 rounded-full bg-surface-2 px-3 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"><X aria-hidden className="size-3.5" />Clear search</button></> : 'Nobody is working here now.'}
+          </div>
         ) : view === 'table' ? (
           <BoardTable groups={groups} rows={rows} totals={totals} nameColumn={nameColumn} rowHref={rowHref} onSelect={select} peopleHref={peopleHref} movementHref={movementHref} />
         ) : (
-          <>
-            {/* one row per company or department, biggest first */}
-            <div className={cn(ROW, 'hidden border-y border-border/60 py-2 text-xs text-muted-foreground md:grid')} aria-hidden>
+          <div className="px-3 pb-3 sm:px-4 sm:pb-4">
+            {/* one tile per company or department */}
+            <div className={cn(ROW, ROW_PAD, 'hidden py-2 text-xs text-muted-foreground md:grid')} aria-hidden>
               <span>{nameColumn}</span>
               <span className="text-right">{COLUMNS.people}</span>
               <span>{lensLabel}</span>
               <span />
             </div>
-            <ul className="divide-y divide-border/60 border-t border-border/60 md:border-t-0">
+            <ul className="space-y-2">
               {rows.map((slice) => {
                 const href = rowHref(slice)
                 const parts = partsOf(lensGroup, slice)
@@ -326,16 +370,21 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
                 return (
                   <li key={keyOf(slice)}>
                     <Row href={href} onClick={select ? () => select(slice) : undefined} label={label}>
-                      <span className="min-w-0">
-                        <span className="block truncate text-sm">{slice.name}</span>
-                        <span className="block truncate text-xs text-muted-foreground">
-                          {[slice.code, slice.place].filter(Boolean).join(' · ')}
-                          {slice.joined > 0 && <span className="text-positive-ink"> · {count(slice.joined)} joined</span>}
-                          {slice.left > 0 && <span className="text-negative-ink"> · {count(slice.left)} left</span>}
+                      <span className="flex min-w-0 items-center gap-3">
+                        {isCompanies
+                          ? <CompanyLogo companyId={slice.companyId} code={slice.code} className="h-10 w-14 bg-card" />
+                          : <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-xl bg-card text-xs font-semibold text-foreground">{initials(slice.name)}</span>}
+                        <span className="min-w-0">
+                          <span className="block truncate text-sm font-medium">{slice.name}</span>
+                          <span className="block truncate text-xs text-muted-foreground">
+                            {[slice.code, slice.place].filter(Boolean).join(' · ')}
+                            {slice.joined > 0 && <span className="text-positive-ink"> · {count(slice.joined)} joined</span>}
+                            {slice.left > 0 && <span className="text-negative-ink"> · {count(slice.left)} left</span>}
+                          </span>
                         </span>
                       </span>
                       <span className="text-right">
-                        <span className="block text-lg leading-none font-light tabular-nums">{count(slice.headcount)}</span>
+                        <span className="block text-xl leading-none font-medium tabular-nums">{count(slice.headcount)}</span>
                         <span className={cn('mt-1 block text-xs tabular-nums', slice.onNotice > 0 ? 'text-warning-ink' : 'text-muted-foreground')}>
                           {slice.onNotice > 0 ? `${count(slice.onNotice)} on notice` : `${share(slice.headcount, totals.headcount)}% of all`}
                         </span>
@@ -343,7 +392,7 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
                       <span className="col-span-2 min-w-0 md:col-span-1">
                         {parts === null ? <span className="text-xs text-muted-foreground">Not shown</span> : parts.length === 0 ? <span className="text-xs text-muted-foreground">Nobody</span> : (
                           <>
-                            <SplitBar parts={parts} total={slice.headcount} className="bg-surface-2" />
+                            <SplitBar parts={parts} total={slice.headcount} className="bg-card" />
                             <span className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
                               {parts.map((p) => (
                                 <span key={p.key} className="inline-flex items-center gap-1">
@@ -361,17 +410,17 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
                 )
               })}
             </ul>
-          </>
+          </div>
         )}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 px-5 py-3 sm:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 px-4 py-3 sm:px-6">
           <p className="text-xs text-muted-foreground">{COUNT_NOTE}</p>
           {moreHref && (
-            <Link to={moreHref} className="inline-flex items-center gap-1 rounded-md text-xs outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
+            <Link to={moreHref} className="inline-flex min-h-9 items-center gap-1 rounded-md text-xs outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
               {limit && sorted.length > limit ? `All ${count(sorted.length)}` : 'Open the dashboard'} <ArrowRight aria-hidden className="size-3.5" />
             </Link>
           )}
         </div>
-      </div>
+      </section>
     </section>
   )
 }
@@ -469,8 +518,9 @@ function BoardTable({ groups: all, rows, totals, nameColumn, rowHref, onSelect, 
 }
 
 function Row({ href, onClick, label, children }: { href?: string; onClick?: () => void; label: string; children: ReactNode }) {
-  const className = cn(ROW, 'w-full py-3.5 text-left outline-none focus-visible:bg-surface-2/60')
-  if (href) return <Link to={href} aria-label={label} className={cn(className, 'hover:bg-surface-2/50')}>{children}</Link>
-  if (onClick) return <button type="button" onClick={onClick} aria-label={label} className={cn(className, 'hover:bg-surface-2/50')}>{children}</button>
+  const className = cn(ROW, ROW_PAD, 'w-full rounded-2xl bg-surface-2/50 py-3.5 text-left outline-none transition-[background-color,box-shadow] duration-150 focus-visible:ring-2 focus-visible:ring-ring')
+  const interactive = 'hover:bg-card hover:shadow-card active:scale-[0.99] active:bg-gold-soft motion-reduce:active:scale-100'
+  if (href) return <Link to={href} aria-label={label} className={cn(className, interactive)}>{children}</Link>
+  if (onClick) return <button type="button" onClick={onClick} aria-label={label} className={cn(className, interactive)}>{children}</button>
   return <div aria-label={label} className={className}>{children}</div>
 }

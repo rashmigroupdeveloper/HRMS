@@ -828,7 +828,9 @@ client, and completed actions retain their ordinary audit behavior.
 - **What it does:** People → Org chart shows the group across legal companies, following saved primary reporting
   managers regardless of designation. Company badges appear on every card. The page draws a top-down tree (2026-12-10):
   each manager above their team, joined by lines; team members without a team of their own hang in two columns (blocks
-  of ten side by side for a big team); separate reporting lines one under another; on a phone the same tree is indented. Teams expand in batches of 30 direct reports with Show more; a focused descendant
+  of ten side by side for a big team). Independent reporting lines sit side by side on desktop and stack on phones.
+  An open team starts with five direct reports. Expand every team shows up to 30 per team, and Show more adds batches of 30.
+  A focused descendant
   beyond the batch is included automatically. Search opens the complete ancestor path (shown as a path above the chart).
   Company highlighting fades other companies' cards but keeps them and their connections. No functional-manager edges.
   Top-level connected lines are ordered by reporting-line size then name, without inferring CEO/business-head authority.
@@ -6269,14 +6271,18 @@ scope (`wholeCompanyScopeOf`) - outside it NOT_FOUND or an empty list; changes n
   amount, state, batchId, returned { reason, at } | null, hold { reason, at, by } | null, account { bankName, last4 } |
   null, leavingDate | null, dueOn | null, daysOverdue | null, own }], total, counts: { <state>: { count, amount } },
   owed { count, amount }, paymentDueDays, companies: [{ id, code, name, canPay }], runs: [{ id, payMonth, kind, company }],
+  unverifiedRuns: [{ id, payMonth, kind, company, people }],
   pendingSettlements: { items: [{ employeeCode, name, company, leavingDate, dueOn | null, daysOverdue | null,
   status: NOT_PREPARED | CLEARANCE_PENDING | APPROVAL_PENDING }], total } }`. Run type is REGULAR or SETTLEMENT.
-- **Does:** lists approved unpaid positive net pay using saved run classifications. Regular due dates use the pay-period
+- **Does:** lists approved unpaid positive net pay using saved run classifications. Unpaid members with unknown
+  classifications are excluded from totals and selection. The response identifies their scoped runs and affected
+  member counts without supplying amounts, and includes those runs in the month picker. Existing payment batches
+  remain available. Regular due dates use the pay-period
   end plus the configured days. Final wages, including last salary in an already-approved regular run, use the
   second working day after exit on the employee's attendance calendar even after employment ends. A missing exit date or unavailable calendar yields an
   unknown deadline. Approved exits in India payroll and draft or in-approval settlements appear in the separate
   deadline list until payroll approval. Those rows carry no amounts and do not enter batch selection or owed totals.
-- **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST; CONFLICT for unverified classifications in the approved payment list.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST.
 
 ### `payroll.payments.batches`
 - **HTTP:** `POST /api/rpc/payroll/payments/batches` · **Code:** `backend/src/modules/payroll/payments/`

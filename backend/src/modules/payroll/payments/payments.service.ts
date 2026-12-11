@@ -2,7 +2,7 @@ import { ORPCError } from '@orpc/server'
 import { assertAccess } from '#core/auth/access'
 import { assertWholeSlice, levelOver, wholeCompanyScopeOf } from '#core/auth/scope'
 import { decrypt } from '#core/crypto/encryption'
-import { prisma, type DbClient } from '#core/db/prisma'
+import { prisma, readInBatches, type DbClient } from '#core/db/prisma'
 import { reportFile, reportSheet } from '#core/excel/report'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { attendanceService } from '#modules/attendance'
@@ -60,17 +60,30 @@ export async function listOwed(viewer: CurrentUser, input: OwedInput) {
   const scope = wholeCompanyScopeOf(viewer, 'PAYROLL_PAYMENTS')
   const filter = { companyId: input.companyId, runId: input.runId }
   // Read approved payments and unfinished exits from the same snapshot as settlements move between them.
-  const [{ rows, drafts, exits }, settings, companies] = await Promise.all([
-    prisma.$transaction(async (tx) => ({
-      rows: await paymentsRepository.listUnpaid(scope, filter, tx),
-      drafts: await paymentsRepository.listPendingSettlements(scope, filter, tx),
-      exits: await paymentsRepository.listApprovedWageExits(scope, input.companyId, tx),
-    }), { isolationLevel: 'RepeatableRead' }),
+  const [{ rows, unverifiedRuns, nets, drafts, exits }, settings, companies] = await Promise.all([
+    prisma.$transaction(async (tx) => {
+      const unpaid = await paymentsRepository.listUnpaid(scope, filter, tx)
+      const rows = unpaid.filter((row) => row._count.lines === 0)
+      type Run = (typeof unpaid)[number]['run']
+      const blocked = new Map<number, Pick<Run, 'id' | 'payMonth' | 'kind' | 'company'> & { people: number }>()
+      for (const row of unpaid) {
+        if (row._count.lines === 0) continue
+        const { id, payMonth, kind, company } = row.run
+        const entry = blocked.get(id) ?? { id, payMonth, kind, company, people: 0 }
+        entry.people++
+        blocked.set(id, entry)
+      }
+      const nets = new Map(await readInBatches(rows.map((row) => row.id), async (ids) => [...await paymentsRepository.netsOf(ids, tx)]))
+      return {
+        rows, nets, unverifiedRuns: [...blocked.values()],
+        drafts: await paymentsRepository.listPendingSettlements(scope, filter, tx),
+        exits: await paymentsRepository.listApprovedWageExits(scope, input.companyId, tx),
+      }
+    }, { isolationLevel: 'RepeatableRead' }),
     statutoryService.runSettings(),
     companiesOf(viewer),
   ])
-  const [nets, accounts, person] = await Promise.all([
-    netsFor(rows.map((r) => r.id)),
+  const [accounts, person] = await Promise.all([
     employeesService.listSalaryAccounts([...new Set(rows.map((r) => r.employeeId))]),
     employeesService.lookupPeople([...rows.flatMap((r) => [r.employeeId, r.paymentHolds[0]?.createdById]), ...drafts.map((r) => r.employeeId), ...exits.map((r) => r.employeeId)]),
   ])
@@ -171,6 +184,7 @@ export async function listOwed(viewer: CurrentUser, input: OwedInput) {
   const finalDueOn = (employeeId: number, leavingDate: Date | null) => leavingDate ? scheduled.get(`${employeeId}:${leavingDate.getTime()}`) ?? null : null
   const deadline = (dueOn: Date | null) => ({ dueOn, daysOverdue: dueOn ? Math.max(0, Math.round((now.getTime() - dueOn.getTime()) / DAY)) : null })
   const runs = [...new Map([
+    ...unverifiedRuns.map(({ id, kind, payMonth, company }) => [id, { id, kind, payMonth, company }] as const),
     ...all.map((p) => [p.run.id, { ...p.run, company: p.company }] as const),
     ...drafts.map(({ run }) => [run.id, { id: run.id, kind: run.kind, payMonth: run.payMonth, company: run.company }] as const),
   ]).values()]
@@ -186,6 +200,7 @@ export async function listOwed(viewer: CurrentUser, input: OwedInput) {
     paymentDueDays: settings.paymentDueDays,
     companies,
     runs,
+    unverifiedRuns,
     pendingSettlements: {
       items: pendingItems.map(({ employeeId, ...item }) => ({ ...item, ...deadline(finalDueOn(employeeId, item.leavingDate)) })),
       total: pendingMatching.length,

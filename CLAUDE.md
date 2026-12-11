@@ -334,7 +334,10 @@ frontend/src/
 - **Group organisation chart (the user, 2026-12-04):** People → Org chart follows saved primary reporting managers
   across every company, with legal-company badges on every card. Designations never impose levels: any executive,
   manager or business head may report directly to the CEO when that is the saved relationship. Functional managers
-  are not drawn. The whole current group loads without depth/team truncation; branches expand in visible batches.
+  are not drawn. The whole current group loads without depth/team truncation; branches open with five reports and
+  reveal more in batches. Independent reporting lines sit side by side on desktop and stack on phones.
+  Desktop Fit width uses compact avatars below 55% and overview markers below 40%, with
+  employee names still available through search and each marker's accessible name.
   Basic directory visibility remains group-wide for logged-in employees; full profiles keep their separate scope.
   Missing managers and loops are labelled for HR review, never silently rewritten or guessed from titles/OUMIS.
 - **Sales classification (approved 2026-11-30):** HR explicitly selects Sales / Non-sales when completing joining,
@@ -450,7 +453,8 @@ frontend/src/
   Pay can be held and released. The owed list uses `PayrollSetting.paymentDueDays` for the regular deadline.
   Final wages use the second working day after exit on the employee's attendance calendar. This also applies when the
   final salary is already in a regular run. Salary payments tracks approved exits and pending settlements before clearance
-  or payroll approval, without unapproved balances or payment actions (2026-12-09). At most one
+  or payroll approval, without unapproved balances or payment actions (2026-12-09). The owed list identifies scoped runs
+  with unverified pay lines and excludes affected employees from totals and new batches (2026-12-10). At most one
   payment of a person in a batch or paid (a partial unique index); the salary account is copied onto the payment (number
   encrypted); a plain Excel payment list with full account numbers stands in for the bank's upload file until finance gives
   it. Nobody acts on their own payment (adding, taking out, holding, releasing, marking it paid or returned on its own);
@@ -726,12 +730,16 @@ No new delegation scheduler is required: inclusive windows are evaluated against
   Metadata stays at least 12px and small shared buttons have at least 36px phone touch targets. The page frame uses
   the available width with 16/24/32px responsive gutters. Keep the real layout and its skeleton in sync.
   The role home puts its compact attendance cycle and task grid before the organisation breakdown; role tiles grow
-  with content. Its organisation summary initially shows three classifications on desktop, one on phone, with an
-  explicit expansion. Self-service keeps its regular tile grid.
-  **My attendance at 80% (the user, 2026-12-11):** on laptop / desktop widths (64rem and up) the My attendance page
+  with content. Its organisation board (redesigned with the Workforce page, the user, 2026-12-10) shows five figure
+  tiles (working now, active, on notice, joined, left) and a Composition card with one classification at a time, picked
+  by chips (the home's compact board offers the first three). The pick also draws the bar on every row, and the Table
+  view shows every classification at once. The Workforce page's filters are one card of segmented switches
+  (`WorkforceFilters`), and its company / department list can be searched and sorted. Self-service keeps its regular tile grid.
+- **My attendance at 80% (the user, 2026-12-11):** on laptop / desktop widths (64rem and up) the My attendance page
   is drawn at 80%, as the browser's own 80% zoom draws it (`page-compact` in `index.css`, CSS `zoom`), so its text and
-  metadata are smaller than the 12px above there; the header, other pages, dialogs and phones stay 100%. Inside it,
-  a sticky offset or a measured movement allows for the zoom (`--page-zoom`, `currentCSSZoom`). Payroll uses compact summaries and a Payroll tools
+  metadata are smaller than the 12px above there. The header, other pages, dialogs and phones stay 100%. Inside it,
+  a sticky offset or a measured movement allows for the zoom (`--page-zoom`, `currentCSSZoom`).
+- Payroll uses compact summaries and a Payroll tools
   menu for setup/report links and settlement creation; New payroll run stays visible.
 - Call the backend only through `@/lib/orpc`: `useQuery(orpc.x.y.queryOptions(...))`,
   `useMutation(orpc.x.y.mutationOptions())`. Never hand-write API request/response types.

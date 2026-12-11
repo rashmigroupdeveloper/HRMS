@@ -113,6 +113,13 @@ export function OwedList({ filters, setFilter }: { filters: OwedFilters; setFilt
         <OwedListSkeleton label="Loading what is owed" />
       ) : data && (
         <>
+          {data.unverifiedRuns.length > 0 && (
+            <div role="status" className="space-y-1 rounded-xl bg-warning/10 px-3 py-2 text-sm text-warning-ink">
+              <p className="font-medium">{data.unverifiedRuns.length === 1 ? 'One pay run requires payroll reconciliation' : `${data.unverifiedRuns.length} pay runs require payroll reconciliation`}</p>
+              <p className="text-xs">Employees with unverified pay lines are excluded from the amounts below and cannot be added to a new batch.</p>
+              <p className="text-xs">{data.unverifiedRuns.map((r) => `${r.company.code} · ${MONTH_LABEL(r.payMonth)}${r.kind === 'SETTLEMENT' ? ' · final settlement' : ''} (${r.people} ${r.people === 1 ? 'employee' : 'employees'})`).join(', ')}</p>
+            </div>
+          )}
           <PendingFinalWages pending={data.pendingSettlements} page={filters.pendingPage} onPage={(page) => setFilter('pendingPage', String(page))} />
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
             {OWED_STATES.map((s) => (
@@ -129,7 +136,7 @@ export function OwedList({ filters, setFilter }: { filters: OwedFilters; setFilt
               </button>
             ))}
             <div className="min-w-0 rounded-2xl bg-hero px-3 py-2 text-hero-foreground shadow-card">
-              <p className="text-xs opacity-75">{OWED_TOTAL_LABEL}</p>
+              <p className="text-xs opacity-75">{data.unverifiedRuns.length ? 'Verified owed' : OWED_TOTAL_LABEL}</p>
               <p className="truncate text-lg font-medium leading-7 tabular-nums">{inr(data.owed.amount)}</p>
               <p className="text-xs leading-4 opacity-75 tabular-nums">{data.owed.count} {data.owed.count === 1 ? 'person' : 'people'}</p>
             </div>
@@ -142,7 +149,11 @@ export function OwedList({ filters, setFilter }: { filters: OwedFilters; setFilt
               </div>
             )}
             {shown.length === 0 ? (
-              <EmptyState className="py-6" title={data.owed.count ? 'Nobody matches' : 'Nothing owed'} hint={data.owed.count ? 'Change the filters above.' : 'No approved pay is waiting for payment.'} />
+              <EmptyState
+                className="py-6"
+                title={data.owed.count ? 'Nobody matches' : data.unverifiedRuns.length ? 'No verified wages to show' : 'Nothing owed'}
+                hint={data.owed.count ? 'Change the filters above.' : data.unverifiedRuns.length ? undefined : 'No approved pay is waiting for payment.'}
+              />
             ) : (
               <div className="overflow-x-auto">
                 <Table aria-label="Owed" className="min-w-[860px] table-fixed text-[13px]">

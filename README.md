@@ -203,9 +203,11 @@ month without a run; what needs nothing gets a check in the calm line; the role'
 reporting managers across company boundaries. Every card shows its legal-company code. Any designation can report to
 any other; there is no assumed CEO → business head → manager sequence. The chart is drawn top-down (2026-12-10): a
 manager above their team, joined by lines, team members without a team of their own in two columns (blocks of ten for a
-big team), separate reporting lines one under another, an indented tree on a phone; no box around it - drag to move
-around, zoom or fit (the mouse wheel or a touchpad pinch zooms at the pointer, a two-finger touchpad scroll moves the
-chart; Fit fits even a fully expanded chart; zoomed far out each person becomes a round avatar with the name under it). Expand teams, search to open a person's path, or highlight a company (other
+big team), with independent reporting lines side by side on desktop and stacked in an indented tree on phones. The first view shows up to
+five reports per open team. Show more reveals the next batch. On desktop, drag or use a two-finger scroll to move
+the chart, and use the mouse wheel or a touchpad pinch to zoom at the pointer. Fit width shows the visible reporting
+lines. Below 55% the chart uses compact avatars, and below 40% it uses markers to keep the connections legible.
+Search opens a person's path at 100% zoom. Expand teams or highlight a company (other
 companies fade, never disappear) while preserving cross-company managers. Functional managers are not drawn. Missing managers
 and reporting loops are labelled for HR review; no relationships are changed by viewing the chart. Basic directory
 visibility remains available to logged-in employees; full profiles retain separate access checks.
@@ -243,8 +245,10 @@ Motion on the homes
 only tells something (a changed number glows once, bars grow to their value, the "now" marker slides) and stops under
 reduced motion. The cream/charcoal/gold tiles follow Crextio's composition. Self-service keeps its regular-height
 grid; the role portal uses content-height tiles, with its compact attendance cycle and operational work before the
-organisation breakdown (2026-12-07). Home organisation summaries start with three classifications on desktop and
-one on phone; Show all classifications reveals the rest.
+organisation breakdown (2026-12-07). The organisation board (home summary and the Workforce page, redesigned
+2026-12-10) shows five figure tiles and a Composition card with one classification at a time (chips; the home offers the
+first three), which also draws the bar on every company / department row; the Table view shows all of them. The
+Workforce page's filters are one card of segmented switches and its list is searchable and sortable.
 Business priorities come from main. Both reuse existing typed APIs, without schema changes, role-name
 checks or invented payroll/KPI values. Switching reloads once at the new portal.
 
@@ -583,8 +587,9 @@ full bank account number and PAN, so they are never attached to e-mails. The bac
 worker -w backend`; `npm run dev` starts it).
 
 **Stage 6, salary payments (2026-11-28):** give the new **Payroll payments** area (Roles & access) to whoever pays - finance,
-HR or both; it is apart from Payroll. **Salary payments** (`/manage/salary-payments`) lists everyone of the approved runs
-not paid yet (to pay, no salary account, returned, held, in a batch) with the days overdue; pick people of one company and
+HR or both; it is apart from Payroll. **Salary payments** (`/manage/salary-payments`) lists verified unpaid wages from
+approved runs (to pay, no salary account, returned, held, in a batch) with the days overdue. The page identifies runs
+with unverified pay lines and excludes the affected employees from owed totals and batch selection. Pick people of one company and
 **Make a batch** (bank transfer, cheques or cash). In the batch: download the plain **Payment list** (full account numbers -
 until finance gives the bank's own format), pay it at the bank, **Mark sent**, then **Mark paid** with the day and the bank's
 reference (each cheque with its number); a payment the bank sends back is **Returned** with its reason and paid again in a
