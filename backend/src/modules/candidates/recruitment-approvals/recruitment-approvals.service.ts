@@ -47,13 +47,15 @@ async function rolePeople(db:DbClient,c:Candidate,roleId:number,excluded:number[
 export async function approverOptions(id:number,kind:'manager'|'hod',q:string,viewer:CurrentUser) {
   const c=await getCandidateFor(viewer,id,'WRITE')
   const suggested=kind==='hod'?await activeHod(prisma,c):c.approvedPosition ? (await recruitmentRepository.listEligiblePeople({AND:[active,belongs(c),{id:c.approvedPosition.managerId}]}))[0] ?? null : null
-  const people=await recruitmentRepository.listEligiblePeople({AND:[active,kind==='manager'?{...belongs(c),...(c.approvedPosition&&{id:c.approvedPosition.managerId})}:{id:suggested?.id??-1},{id:{not:viewer.employeeId}},...(q?[{OR:[{firstName:{contains:q,mode:'insensitive' as const}},{lastName:{contains:q,mode:'insensitive' as const}},{employeeCode:{contains:q,mode:'insensitive' as const}}]}]:[])]})
+  // the sender may be the manager / HOD (the user, 2026-12-11) - they approve that step in self-service later
+  const people=await recruitmentRepository.listEligiblePeople({AND:[active,kind==='manager'?{...belongs(c),...(c.approvedPosition&&{id:c.approvedPosition.managerId})}:{id:suggested?.id??-1},...(q?[{OR:[{firstName:{contains:q,mode:'insensitive' as const}},{lastName:{contains:q,mode:'insensitive' as const}},{employeeCode:{contains:q,mode:'insensitive' as const}}]}]:[])]})
   const view=(p:typeof people[number])=>({id:p.id,name:fullName(p),code:p.employeeCode})
-  return {people:people.map(view),suggested:suggested&&suggested.id!==viewer.employeeId?view(suggested):null}
+  return {people:people.map(view),suggested:suggested?view(suggested):null}
 }
 async function allowed(db:DbClient,c:Candidate,r:Review,viewer:CurrentUser) {
-  if(r.request.status!=='PENDING'||r.termsHash!==approvalTermsHash(c)||!draft(c)||viewer.employeeId===r.createdById)return false
+  if(r.request.status!=='PENDING'||r.termsHash!==approvalTermsHash(c)||!draft(c))return false
   const stage=stageOf(r)
+  // the sender may decide a Reporting Manager / HOD step named to them (2026-12-11); never the HR Head / CEO steps (excluded below)
   if(stage<2) {
     if(viewer.activeRoleId!==null||viewer.employeeId!==(stage===0?r.managerId:r.hodId))return false
     if(!await recruitmentRepository.findEligiblePerson({AND:[active,{id:viewer.employeeId},...(stage===0?[belongs(c)]:[])]},db))return false
@@ -106,7 +108,6 @@ export async function submitApproval(id:number,managerId:number,hodId:number,vie
     if(!c.personalEmail)conflict('Enter the candidate’s personal email so they can confirm the LOI and offer online.')
     if(!c.department)conflict('Set the candidate’s department before submitting.')
     assertCanSend(c)
-    if([managerId,hodId].includes(viewer.employeeId))conflict('The person submitting cannot approve their own request.')
     const hod=await activeHod(tx,c)
     if(hod?.id!==hodId||!await recruitmentRepository.findEligiblePerson({AND:[active,belongs(c),{id:managerId}]},tx))conflict('Select an active Reporting Manager at this site and the current appointed HOD. Configure a missing HOD in Organization.')
     const steps=await approvalsService.hiringChain(c.company.id)

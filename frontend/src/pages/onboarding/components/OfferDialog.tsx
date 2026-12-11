@@ -350,7 +350,6 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
     clicked.current = { id }
     setActive(id)
     const section = document.getElementById(`offer-${id}`)
-    if (section instanceof HTMLDetailsElement) section.open = true
     section?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
@@ -470,13 +469,13 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
         </p>
       )}
       {SECTIONS.map((section) => (
-        <details
-          open={!['documents', 'after'].includes(section.id)}
+        // every section and every field always in view (the user, 2026-12-11): nothing folded away where it can be missed
+        <section
           key={section.id}
           id={`offer-${section.id}`}
           className="scroll-mt-14 overflow-hidden rounded-2xl border border-border/70 bg-card shadow-card"
         >
-          <summary className="flex cursor-pointer list-none items-center gap-3 border-b border-border/60 px-4 py-3">
+          <div className="flex items-center gap-3 border-b border-border/60 px-4 py-3">
             <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-gold-soft">
               <section.icon className="size-4" />
             </span>
@@ -503,7 +502,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
                 </span>
               )
             )}
-          </summary>
+          </div>
           <div className="space-y-3 p-4">
             {section.id === 'documents' && (
               <div className="space-y-1.5">
@@ -524,8 +523,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
               </div>
             )}
             {section.id==='approved'&&<div className="space-y-2 text-xs"><Link className="inline-flex min-h-9 items-center underline underline-offset-4" to="/manage/approved-vacancies" target="_blank" rel="noopener noreferrer">Manage approved vacancies (new tab)</Link>{selectedPosition&&<p className="rounded-xl bg-surface-2 px-3 py-2">{selectedPosition.manager.name} · reporting manager<br/>{formatMoney(selectedPosition.annualCtcMin,selectedPosition.currency)} – {formatMoney(selectedPosition.annualCtcMax,selectedPosition.currency)} annual fixed CTC<br/>{selectedPosition.costCenter ? `Cost centre: ${selectedPosition.costCenter.code} · ${selectedPosition.costCenter.name}` : 'Working allocation follows legal placement'}</p>}{values.hiringReason==='REPLACEMENT'&&values.replacementEmployeeCode&&<div>{replacement.isFetching?<Skeleton className="h-4 w-48"/>:replacement.data?<p>{replacement.data.employeeCode} · {replacement.data.name} · {replacement.data.company.name}{replacement.data.salary&&<> · {formatMoney(replacement.data.salary.annualCtc,replacement.data.salary.currency)} annual fixed CTC</>}</p>:null}<FormError error={replacement.error}/></div>}<FormError error={approvedPositions.error}/></div>}
-            <FieldsGrid fields={section.fields.map(prepare).filter(field => field.required || ['salutation', 'lastName', 'personalEmail', 'departmentId'].includes(field.name) || ['documents', 'after'].includes(section.id))} values={values} onChange={set} />
-            {!['approved','documents', 'after'].includes(section.id) && <details className="text-sm"><summary className="min-h-9 cursor-pointer py-2 text-muted-foreground">More {section.short.toLowerCase()} options</summary><FieldsGrid fields={section.fields.map(prepare).filter(field => !field.required && !['salutation', 'lastName', 'personalEmail', 'departmentId'].includes(field.name))} values={values} onChange={set} /></details>}
+            <FieldsGrid fields={section.fields.map(prepare)} values={values} onChange={set} />
             {section.id === 'pay' && ctc > 0 && (
               // what the letter will say: the fixed CTC, performance pay on top, and the Total CTC
               <dl className="grid grid-cols-3 overflow-hidden rounded-xl bg-hero text-hero-foreground">
@@ -564,7 +562,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
               </div>
             )}
           </div>
-        </details>
+        </section>
       ))}
       <FormError error={create.error ?? update.error} />
     </FormDrawer>

@@ -2134,7 +2134,7 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 - **Access:** Onboarding: Edit.
 - **Scope:** Candidate placement within Onboarding Edit; eligible active managers are limited to the candidate company/site, and the HOD is the current appointment of the approved working post (legal post when no OUMIS). Missing appointments hold the request; no role-name fallback.
 - **Input:** `{id: positive integer, kind: manager | hod, q?: string (max 80)}`
-- **Returns:** Eligible names/codes and the approved manager or appointed HOD suggestion; linked candidates offer only their fixed approved manager.
+- **Returns:** Eligible names/codes and the approved manager or appointed HOD suggestion; linked candidates offer only their fixed approved manager. The sender may be listed and chosen (2026-12-11 - a hiring manager may hire under themselves).
 - **What it does:** Suggests the approved vacancy’s named manager and the current appointed working/department HOD. The submitted manager must match the vacancy.
 - **Errors:** 400 invalid input; 403/404 out of access.
 
