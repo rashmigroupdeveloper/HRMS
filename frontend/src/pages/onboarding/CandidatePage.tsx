@@ -507,7 +507,7 @@ type Moment = { label: string; done: boolean; when: string; note?: string | null
 function momentsOf(c: Candidate): Moment[] {
   const at = (label: string, date: Date | null, by: { name: string } | null, note?: string | null): Moment => ({ label, done: !!date, when: formatDoneBy(date, by), note })
   const closed = CLOSED_STATUSES.includes(c.status)
-  return [
+  const moments = [
     at('Created', c.createdAt, c.createdBy),
     ...(c.loiNumber ? [at('Letter of Intent accepted', c.loiAcceptedAt, c.loiAcceptedBy, c.loiNumber)] : []),
     at('Offer sent', c.offerSentAt, c.offerSentBy, c.offerNumber),
@@ -515,6 +515,9 @@ function momentsOf(c: Candidate): Moment[] {
     at('Joining confirmed', c.joiningConfirmedAt, c.joiningConfirmedBy),
     closed ? at('Closed', c.closedAt, c.closedBy, c.closeReason) : { label: 'Joined', done: !!c.employee, when: c.employee ? `as ${c.employee.employeeCode}` : '' },
   ]
+  // a step a later one went past without (the pre-joining call is optional - joining never waits for it) was skipped,
+  // not "not yet"
+  return moments.map((m, i) => (!m.done && moments.slice(i + 1).some((later) => later.done) ? { ...m, when: 'Skipped' } : m))
 }
 // the timeline's labels as the skeleton shows them (an open offer without a Letter of Intent)
 const TIMELINE_LABELS = ['Created', 'Offer sent', 'Accepted', 'Joining confirmed', 'Joined']
@@ -602,7 +605,7 @@ function OfferDetails({ c }: { c: Candidate }) {
                   {m.label}
                   {m.note && <span className="font-normal text-muted-foreground"> · {m.note}</span>}
                 </p>
-                <p className="text-xs text-muted-foreground">{m.done ? m.when : 'Not yet'}</p>
+                <p className="text-xs text-muted-foreground">{m.done || m.when === 'Skipped' ? m.when : 'Not yet'}</p>
               </div>
             </li>
           ))}

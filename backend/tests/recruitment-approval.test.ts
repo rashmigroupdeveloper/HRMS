@@ -210,5 +210,20 @@ describe('hiring approval: draft to CEO sign-off', () => {
     expect((await approvalView(c.id,hr)).row?.status).toBe('CANCELLED')
     expect((await recruitmentInbox(userWith(manager,[]))).some(r=>r.id===review.id)).toBe(false)
   })
+  // the user, 2026-12-11: a hiring manager may hire under themselves - the sender may be the named manager / HOD, signs
+  // that step in self-service, and is never the HR Head / CEO approver
+  it('lets the sender be the reporting manager and HOD, signing those steps in self-service only', async () => {
+    const c = await candidate(true)
+    const sender = userWith(hod,[],{isSuperAdmin:true})
+    expect((await approverOptions(c.id,'manager','',sender)).people.map(p=>p.id)).toContain(hod.id)
+    expect((await approverOptions(c.id,'hod','',sender)).suggested?.id).toBe(hod.id)
+    const r = await submitApproval(c.id,hod.id,hod.id,sender,null,(await approvalView(c.id,sender)).candidateUpdatedAt)
+    const self = userWith(hod,[])
+    expect((await recruitmentInbox(self)).find(x=>x.id===r.id)?.stageLabel).toBe('Reporting Manager + HOD')
+    await expect(decideApproval(r.id,0,'APPROVE',undefined,{...self,activeRoleId:managerRoleId})).rejects.toThrow('not assigned')
+    await decideApproval(r.id,0,'APPROVE',undefined,self)
+    await expect(decideApproval(r.id,2,'APPROVE',undefined,{...self,activeRoleId:hrHead.activeRoleId})).rejects.toThrow('not assigned')
+    await decideApproval(r.id,2,'APPROVE',undefined,hrHead)
+  })
 
 })

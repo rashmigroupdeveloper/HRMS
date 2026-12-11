@@ -236,9 +236,14 @@ async function routeOf(request: RequestRow, step: StepRow, db?: DbClient) {
 // The viewer in Employee self-service - no role - to tell whether a named step waits for them there (2026-12-09)
 const asPerson = (viewer: CurrentUser): CurrentUser => ({ ...viewer, activeRoleId: null, activeRoleIsFallback: false, isSuperAdmin: false, roles: [], access: {}, grants: [] })
 
+// Hiring (the user, 2026-12-11): the HR person who sends a hiring review may be its named Reporting Manager / HOD - a
+// hiring manager hires under themselves - and decides that step in Employee self-service like anyone; the HR Head and
+// CEO role steps never take the sender (poolsOf)
+const requesterMaySign = (request: Pick<RequestRow, 'feature'>, step: StepRow) => request.feature === 'HIRING' && isNamed(step)
+
 // The viewer may decide this open step - here, as they are now (a named step only in Employee self-service)
 async function mayDecide(viewer: CurrentUser, request: RequestRow, step: StepRow, db?: DbClient) {
-  if (viewer.employeeId === request.employeeId || viewer.employeeId === request.requestedById) return false
+  if (viewer.employeeId === request.employeeId || (viewer.employeeId === request.requestedById && !requesterMaySign(request, step))) return false
   if (handlerOf(request.feature).canDecide && !await handlerOf(request.feature).canDecide!(viewer, request.id, db)) return false
   if (isNamed(step)) return inSelfService(viewer) && (await routeOf(request, step, db)).approverId === viewer.employeeId
   if (!activeRoleCoversStep(viewer, request, step)) return false
@@ -726,10 +731,10 @@ async function toRows(requests: RequestRow[]) {
 // switch to (each role on its own, never combined)
 async function waitingFor(viewer: CurrentUser) {
   const open = (await approvalsRepository.listPending())
-    .filter((r) => !r.heldAt && r.employeeId !== viewer.employeeId && r.requestedById !== viewer.employeeId)
+    .filter((r) => !r.heldAt && r.employeeId !== viewer.employeeId)
     .flatMap((request) => {
       const step = request.steps.find((s) => s.status === 'OPEN')
-      return step ? [{ request, step }] : []
+      return step && (request.requestedById !== viewer.employeeId || requesterMaySign(request, step)) ? [{ request, step }] : []
     })
   const origins = await delegationsService.originsFor(viewer.employeeId)
   const candidates = open.filter(({ request, step }) => isNamed(step) && (step.approverId === viewer.employeeId || origins.some(d => d.fromEmployeeId === step.approverId && d.companyId === request.employee?.companyId)))
