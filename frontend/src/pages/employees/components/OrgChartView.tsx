@@ -373,7 +373,7 @@ export function OrgChartView({ title, tabs, employeeCode, onMove }: {
             }}>{full ? <Minimize2 /> : <Expand />}</ToolButton>}
           </div>
         </div>}
-        {selected && <div key={selected.employeeCode} className="org-panel absolute inset-x-2 bottom-2 z-20 max-h-[75%] overflow-y-auto rounded-[24px] bg-card shadow-float sm:inset-x-auto sm:top-3 sm:right-3 sm:bottom-auto sm:w-[22rem]"
+        {selected && <div key={selected.employeeCode} className="org-panel absolute inset-x-2 bottom-2 z-20 max-h-[min(75%,32rem)] overflow-y-auto overscroll-contain rounded-[24px] bg-card shadow-float sm:inset-x-auto sm:top-3 sm:right-3 sm:bottom-auto sm:max-h-[calc(100%-1.5rem)] sm:w-[clamp(18rem,36%,26rem)] [&_header]:pr-10"
           onKeyDown={(e) => { if (e.key === 'Escape') setPicked(null) }}>
           <Button variant="ghost" size="icon-lg" aria-label="Close colleague details" className="absolute top-2 right-2 z-10" onClick={() => setPicked(null)}><X /></Button>
           <ColleagueCard c={selected} onPick={move} onChart={selected.directReports ? (code) => { move(code); setChoices(new Map([[code, true]])) } : undefined} />

@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 560**
+**Total APIs: 562**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -563,6 +563,8 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 458 | `employees.bulkUpdateMis` | Employees: Edit + Approve job & salary changes: Edit | Bulk update Cost Centre & OUMIS working placement across selected employees (keeps legal billing company) |
 | 459 | `payroll.plantReport.get` | Payroll + Salary View (monthly) or Employees + Salary View (active) | Plant-based headcount and total salary breakdown (Working MIS vs Legal Billing + Plant x Billing matrix) |
 | 460 | `payroll.plantReport.export` | Payroll + Salary View (monthly) or Employees + Salary View (active) | Downloadable Excel workbook for plant headcount and total salary |
+| 561 | `payroll.variablePay.get` | Employees + Salary View (SALARY source) or whole-company Payroll + Salary View (PAYROLL source) | Paginated variable pay & incentives report with KPI tiles |
+| 562 | `payroll.variablePay.export` | Same as `payroll.variablePay.get` | Downloadable Excel workbook for variable pay / incentive inputs |
 | 461 | `loans.types` | Logged in (every type with its settings: Payroll View) | The loan types an employee may ask for, or all of them with HR's settings |
 | 462 | `loans.typeSetup` | Payroll: View | The components a loan type can use and whether the caller may change the types |
 | 463 | `loans.saveType` | Payroll: Edit for all companies | Add or change a loan type (HR's lending settings) |
@@ -6246,6 +6248,33 @@ company transfer. The register can be downloaded before the run is final, marked
 - **Input:** same strict schema as `payroll.plantReport.get`.
 - **Returns:** Excel workbook `plant-headcount-salary-<source>-<basis>-<period>[-DRAFT].xlsx` with `By Working Plant (MIS)` / `By Billing Plant (Legal)` summary, `Plant x Billing Matrix`, and `Review notes`.
 - **Errors:** same as `payroll.plantReport.get`.
+
+---
+
+### `payroll.variablePay.get`
+- **HTTP:** `POST /api/rpc/payroll/variablePay/get` · **Code:** `backend/src/modules/payroll/variable-pay/`
+- **Access:** SALARY source: Employees View + Salary View. PAYROLL source: whole-company Payroll View + whole-company Salary View.
+- **Scope:** SALARY source — `scopeOf(viewer, 'EMPLOYEES', 'READ')` and `scopeOf(viewer, 'SALARY', 'READ')` both applied as AND conditions on the employee's legal placement; PAYROLL source — both whole-company Payroll View and whole-company Salary View must cover the same run company. Company choices use the same source-specific intersection.
+- **Input:**
+  - `source`: `'SALARY' | 'PAYROLL'` — default `'SALARY'`
+  - `kind`: `'ALL' | 'PERFORMANCE_PAY' | 'BONUS' | 'ALLOWANCES'` — default `'ALL'`
+  - `statusFilter`: `'ALL_EVER' | 'ACTIVE_CURRENT'` — default `'ALL_EVER'` (SALARY source only)
+  - `companyId`: integer optional — filter to one company
+  - `search`: string optional — matches employee code or name (SALARY source only)
+  - `page`: integer ≥ 1 — default 1
+  - `pageSize`: integer 1–100 — default 25
+- **Returns:** `{ source, total, page, pageSize, companies, kpi (SALARY only), items }`. SALARY items: `{ employeeCode, name, status, company, designation, salary: { annualCtc, performancePayAnnual, effectiveFrom, currency, reason, variableLines } }`. PAYROLL items: `{ id, employeeCode, employeeName, componentCode, componentName, amount, note, payMonth, runId, company }`.
+- **What it does:** Returns who ever received performance pay, bonus or other allowances. For All (past & current), SALARY shows each employee’s latest matching revision effective by today. For Active / on notice, current salary, the revision in force today must match the selected kind. Future revisions are excluded. PAYROLL source reads entered-monthly EARNING inputs from approved/draft pay runs. KPI tiles include ever-recipients, active with perf pay, active with fixed bonus, and matching count. Active performance pay and fixed bonus amounts are totalled separately per currency.
+- **Errors:** `FORBIDDEN` if the required access area is not held. `UNAUTHORIZED` if not signed in.
+
+### `payroll.variablePay.export`
+- **HTTP:** `POST /api/rpc/payroll/variablePay/export` · **Code:** `backend/src/modules/payroll/variable-pay/`
+- **Access:** Same as `payroll.variablePay.get`.
+- **Scope:** Same as `payroll.variablePay.get`.
+- **Input:** Same as `payroll.variablePay.get`. Page and page size are ignored. An export includes every matching row if there are at most 10,000.
+- **Returns:** Excel file download (`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`). SALARY: one "Variable pay summary" sheet. PAYROLL: one "Monthly incentive inputs" sheet.
+- **What it does:** Exports matching records. Salary amounts have a currency column.
+- **Errors:** Same as `payroll.variablePay.get`. Also returns `BAD_REQUEST` when more than 10,000 rows match.
 
 ## Payroll stage 6 slice 2 — salary payments (2026-11-28)
 

@@ -19,6 +19,7 @@ import { varianceRouter } from './variance/variance.router.js'
 import { comparisonRouter } from './comparison/comparison.router.js'
 import { monthCloseRouter } from './month-close/month-close.router.js'
 import { plantReportRouter } from './plant-report/plant-report.router.js'
+import { variablePayRouter } from './variable-pay/variable-pay.router.js'
 
 export const payrollRouter = {
   setup: accessProcedure('PAYROLL', 'READ').input(setupInput).handler(({ context, input }) => payrollService.getSetup(context.user, input)),
@@ -58,6 +59,8 @@ export const payrollRouter = {
   monthClose: monthCloseRouter,
   // Stage 3: plant-based headcount & total salary summary + Excel download
   plantReport: plantReportRouter,
+  // Variable pay & incentives: who ever received performance pay, bonus or allowances across the salary structure or monthly inputs
+  variablePay: variablePayRouter,
   // stage 7: a leaver's final settlement - a run of its own
   settlements: settlementsRouter,
 }

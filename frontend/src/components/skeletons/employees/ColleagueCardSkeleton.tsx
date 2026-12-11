@@ -15,7 +15,8 @@ const ROWS: [typeof Mail, string, string][] = [
 // real labels, icons and the Org chart button (disabled); the name, designation, code and values are bars
 export function ColleagueCardSkeleton({ chart = true, label = 'Loading', className }: { chart?: boolean; label?: string; className?: string }) {
   return (
-    <article role="status" aria-label={label} className={cn('surface-card p-4 shadow-card', className)}>
+    // change with ColleagueCard: its `@container` layout (stacked below 24rem, columns from it)
+    <article role="status" aria-label={label} className={cn('@container surface-card p-4 shadow-card', className)}>
       <header className="flex items-center gap-3">
         <Skeleton className="size-14 shrink-0 rounded-2xl" />
         <div className="min-w-0 flex-1">
@@ -27,20 +28,20 @@ export function ColleagueCardSkeleton({ chart = true, label = 'Loading', classNa
           </div>
         </div>
       </header>
-      <dl className="mt-4 space-y-2 text-sm">
+      <dl className="mt-4 space-y-2.5 text-sm @sm:space-y-2">
         {ROWS.map(([Icon, text, width]) => (
-          <div key={text} className="grid grid-cols-[1.25rem_7rem_minmax(0,1fr)] items-center gap-x-2">
-            <Icon aria-hidden className="size-4 text-muted-foreground" />
-            <dt className="text-muted-foreground">{text}</dt>
-            <dd className="flex h-5 min-w-0 items-center">
+          <div key={text} className="grid grid-cols-[1.25rem_minmax(0,1fr)] items-baseline gap-x-2 @sm:grid-cols-[1.25rem_6.5rem_minmax(0,1fr)]">
+            <Icon aria-hidden className="row-span-2 size-4 translate-y-0.5 text-muted-foreground @sm:row-span-1" />
+            <dt className="col-start-2 text-xs text-muted-foreground @sm:text-sm">{text}</dt>
+            <dd className="col-start-2 flex h-5 min-w-0 items-center @sm:col-start-3">
               <Skeleton className={cn('h-3.5 max-w-full rounded-full', width)} />
             </dd>
           </div>
         ))}
       </dl>
-      <dl className="mt-3 grid grid-cols-3 gap-2">
+      <dl className="mt-3 grid grid-cols-1 gap-1.5 @sm:grid-cols-3 @sm:gap-2">
         {['Joined', 'Birthday', 'Blood group'].map((text, i) => (
-          <div key={text} className="rounded-xl bg-surface-2/70 px-3 py-2">
+          <div key={text} className="flex items-center justify-between gap-2 rounded-xl bg-surface-2/70 px-3 py-2 @sm:block">
             <dt className="flex items-center gap-1 text-xs text-muted-foreground">
               {i === 1 && <Cake aria-hidden className="size-3" />}
               {i === 2 && <Droplet aria-hidden className="size-3" />}
