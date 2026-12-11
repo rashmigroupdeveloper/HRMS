@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, ArrowUpRight, CheckCircle2, Download, Search } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, Download, Search } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { EmptyState } from '@/components/EmptyState'
@@ -287,9 +287,9 @@ export function PayrollReadinessPage() {
             </div>
 
             {!data.canAuditEmployees ? (
-              <EmptyState icon={CheckCircle2} title="Employee-level audit is restricted" description="Grant Employees View on your active role to review individual missing records." />
+              <EmptyState title="Employee-level audit is restricted" hint="Grant Employees View on your active role to review individual missing records." />
             ) : data.items.length === 0 ? (
-              <EmptyState icon={CheckCircle2} title="No missing records match your filters" description="All checked employees in this scope have complete records for this view." />
+              <EmptyState title="No missing records match your filters" hint="All checked employees in this scope have complete records for this view." />
             ) : (
               <>
                 <div className="overflow-x-auto rounded-2xl border border-border/80 bg-card">
