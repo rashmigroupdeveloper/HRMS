@@ -498,6 +498,28 @@ export async function listSalariesForOpening(employeeIds: number[], db: DbClient
     .sort((a, b) => a.employeeId - b.employeeId || a.effectiveFrom.getTime() - b.effectiveFrom.getTime())
 }
 
+// These employees' saved salaries, the latest first per employee, for bulk salary-revision validation in job-changes.
+// data access: batch check across an uploaded increment sheet - job-changes verifies Salary View and Request Salary Changes Edit per person first.
+export async function listSalariesForBulkRevision(employeeIds: number[], db: DbClient = prisma) {
+  const rows = await readInBatches(employeeIds, (some) =>
+    db.employeeSalary.findMany({
+      where: { employeeId: { in: some } },
+      select: {
+        id: true,
+        employeeId: true,
+        effectiveFrom: true,
+        annualCtc: true,
+        performancePayAnnual: true,
+        currency: true,
+        lines: { select: { salaryComponentId: true, monthlyAmount: true } },
+      },
+    }),
+  )
+  return rows
+    .map((row) => ({ ...row, lines: linesAsNumbers(row.lines) }))
+    .sort((a, b) => a.employeeId - b.employeeId || b.effectiveFrom.getTime() - a.effectiveFrom.getTime())
+}
+
 // Takes a salary row away with its breakup - only the opening salaries import does, for a row it loaded itself that no
 // sent or approved pay run has copied (a draft's copy loses its link and is made again when the draft is refreshed)
 export function deleteSalary(id: number, db: DbClient = prisma) {

@@ -1305,6 +1305,11 @@ export function listSalaries(employeeId: number, db?: DbClient) {
   return employeesRepository.listSalaries(employeeId, db)
 }
 
+// Batch salary rows (latest first per employee) for bulk salary-revision validation (modules/job-changes).
+export function listSalariesForBulkRevision(employeeIds: number[], db?: DbClient) {
+  return employeesRepository.listSalariesForBulkRevision(employeeIds, db)
+}
+
 // Saves an approved salary (modules/job-changes): a new row from its day, or - a correction - the existing row of that day
 // takes the new figures. Inside the caller's transaction.
 export async function saveSalary(employeeId: number, salary: employeesRepository.SalaryInput, correction: boolean, actorId: ActorId, tx: DbClient) {

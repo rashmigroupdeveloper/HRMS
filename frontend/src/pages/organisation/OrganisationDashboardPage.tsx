@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Factory } from 'lucide-react'
+import { Factory, TrendingUp } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { FormError } from '@/components/FormError'
@@ -55,13 +55,22 @@ export function OrganisationDashboardPage() {
   const actions = <>
     {scope === 'DEPARTMENT' && (me?.hodPosts ?? 0) > 0 && <Link to="/ess/my-department" className="inline-flex h-10 items-center rounded-full bg-card px-4 text-sm shadow-card outline-none transition-colors hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring">Open department people in self-service</Link>}
     {scope === 'ROLE' && portal === 'manage' && can('SALARY') && (can('EMPLOYEES') || can('PAYROLL')) && (
-      <Link
-        to={`/manage/payroll/plant-report?source=${can('EMPLOYEES') ? 'ACTIVE' : 'PAYROLL'}&basis=${basis}${companyId ? `&company=${companyId}` : ''}${salesGroup ? `&sales=${salesGroup}` : ''}`}
-        className="inline-flex h-10 items-center gap-1.5 rounded-full bg-card px-4 text-sm shadow-card outline-none transition-colors hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <Factory className="size-4" aria-hidden />
-        Plant headcount &amp; salary
-      </Link>
+      <>
+        <Link
+          to={`/manage/payroll/plant-report?source=${can('EMPLOYEES') ? 'ACTIVE' : 'PAYROLL'}&basis=${basis}${companyId ? `&company=${companyId}` : ''}${salesGroup ? `&sales=${salesGroup}` : ''}`}
+          className="inline-flex h-10 items-center gap-1.5 rounded-full bg-card px-4 text-sm shadow-card outline-none transition-colors hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Factory className="size-4" aria-hidden />
+          Plant headcount &amp; salary
+        </Link>
+        <Link
+          to={`/manage/payroll/incentives${companyId ? `?company=${companyId}` : ''}`}
+          className="inline-flex h-10 items-center gap-1.5 rounded-full bg-card px-4 text-sm shadow-card outline-none transition-colors hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <TrendingUp className="size-4" aria-hidden />
+          Variable pay &amp; incentives
+        </Link>
+      </>
     )}
   </>
   return <div key={companyId ?? 'all'} className={cn('space-y-4', screen.motion)}>

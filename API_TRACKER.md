@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 566**
+**Total APIs: 569**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -338,6 +338,9 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 230 | `jobChanges.list` | Employees: View; own (about me / asked by me): any logged-in employee | Job changes, filtered |
 | 231 | `jobChanges.export` | Employees: View | Job changes as Excel |
 | 232 | `jobChanges.cancel` | The requester, or Employees: Edit | Cancel a change not in force yet |
+| 567 | `jobChanges.bulkRevisions.read` | Request salary changes: Edit + Salary: View + Employees: View | The columns of an uploaded increment workbook, with what each probably is |
+| 568 | `jobChanges.bulkRevisions.check` | Request salary changes: Edit + Salary: View + Employees: View (per row) | Dry-run validate every row; with `save`, submit all valid rows as per-employee `SALARY_REVISION` approvals |
+| 569 | `jobChanges.bulkRevisions.report` | Request salary changes: Edit + Salary: View + Employees: View (per row) | Every row of the increment sheet with status and notes, as Excel (no amounts) |
 | 233 | `leave.overview` | Logged in | whether the viewer has a team / department to see, and what they may do |
 | 234 | `leave.types.list` | Logged in (retired ones: Leave: View) | the leave types and their rules |
 | 235 | `leave.types.create` | Leave: Edit (all companies) | adds a leave type |
@@ -4747,6 +4750,32 @@ salary figures). One open change per employee at a time (waiting for approval, o
   cancelled change in force).
 - **Errors:** `403` · `404` · `409` in force, rejected or cancelled already (also "applied a moment ago").
 
+### `jobChanges.bulkRevisions.read`
+- **HTTP:** `POST /api/rpc/jobChanges/bulkRevisions/read` · **Code:** `backend/src/modules/job-changes/bulk-revisions/`
+- **Access:** Request salary changes: Edit, Employee · Salary: View, and Employees: View (`accessAllProcedure`).
+- **Scope:** reads only the uploaded workbook's sheets, headings, fill counts, and active non-deduction fixed salary components; looks up no employee rows.
+- **Input:** `{ file: .xlsx up to 5 MB (max 2,000 rows), sheet?: string }`; strict.
+- **Returns:** `{ sheets: string[], sheet, headingRow, rows, maxRows, columns: [{ index, heading, filled, numeric, suggested: { use, salaryComponentId? } | null }], components: [{ id, name }] }`.
+- **Does:** step 1 of Bulk annual increments (Pay & career › Raise a change): parses HR's Excel sheet by column position and suggests employee code/name, effective date, reason, annual variable pay, and component columns.
+- **Errors:** `UNAUTHORIZED`, `FORBIDDEN`, `BAD_REQUEST` (unreadable `.xlsx`, missing sheet, > 2,000 rows).
+
+### `jobChanges.bulkRevisions.check`
+- **HTTP:** `POST /api/rpc/jobChanges/bulkRevisions/check` · **Code:** `backend/src/modules/job-changes/bulk-revisions/`
+- **Access:** Request salary changes: Edit, Employee · Salary: View, and Employees: View (`accessAllProcedure`).
+- **Scope:** verified row by row against `seesPart(..., 'SALARY', 'READ')` AND `hasLevelAt(..., 'SALARY_CHANGE_REQUEST', ..., 'WRITE')`; someone outside scope reads identically to an unknown code (`"No employee with this number (or outside your salary-revision access)"`) with zero leakage. Batch reads (`employeesService.listCodesForSheets`, `listSalariesForBulkRevision`, `jobChangesRepository.listOpenByEmployees`) carry `// data access:` annotations and operate strictly on matched candidate IDs.
+- **Input:** `{ file, sheet?, effectiveFrom?: Date (calendar midnight UTC fallback), reason?: string (fallback), columns: [{ index, use: 'EMPLOYEE_CODE' | 'EMPLOYEE_NAME' | 'EFFECTIVE_FROM' | 'REASON' | 'ANNUAL_VARIABLE' | 'COMPONENT' | 'MONTHLY_TOTAL' | 'ANNUAL_FIXED_CTC' | 'IGNORE', salaryComponentId? }], save?: boolean }`; strict.
+- **Returns:** `{ fileProblems: string[], rows, counts: { ready, same, skipped, problems }, matchedByNumber, monthlyTotal, currentMonthlyTotal, comparableCurrentCount, wageRule: { aboveCount, above, notEntered } | null, items: up to 250 prioritized rows [{ rowNumber, typed, employee: { employeeCode, name } | null, effectiveFrom, outcome: 'READY' | 'SAME' | 'SKIPPED' | 'PROBLEM', notes: string[] }], itemsLeftOut, saved?: number }`.
+- **Does:** validates sheet setup, leading-zero code/name matching, duplicates, self/exited/non-India/non-INR/open-change skipping, effective date > joining & latest salary, breakup & total matching, identical-row (`SAME`) skipping, and wage-rule warning (`checkWagesOf`). With `save: true` and 0 `problems` (> 0 `READY` rows), runs a single transaction re-checking concurrency conflicts and creates one `ApprovalRequest` (`JOB_CHANGE`, `SALARY_REVISION`) + `JobChangeRequest` (`SALARY_REVISION`) + `JobChangeSalary` per ready row, then notifies/auto-applies post-commit (`approvalsService.finishAndNotify`).
+- **Errors:** `UNAUTHORIZED`, `FORBIDDEN`, `BAD_REQUEST` (invalid file/columns or problems when saving), `CONFLICT` (concurrent open change or newer salary added before commit).
+
+### `jobChanges.bulkRevisions.report`
+- **HTTP:** `POST /api/rpc/jobChanges/bulkRevisions/report` · **Code:** `backend/src/modules/job-changes/bulk-revisions/`
+- **Access:** Request salary changes: Edit, Employee · Salary: View, and Employees: View (`accessAllProcedure`).
+- **Scope:** as `jobChanges.bulkRevisions.check` (outside-scope employees remain masked as unknown).
+- **Input:** same as `jobChanges.bulkRevisions.check` without `save`.
+- **Returns:** Excel file `bulk-salary-revisions-check.xlsx` listing every row (`Row`, `Typed number`, `Employee code`, `Employee`, `Effective from`, `Status`, `Notes`) plus `Review notes`, with no salary figures.
+- **Errors:** `UNAUTHORIZED`, `FORBIDDEN`, `BAD_REQUEST`.
+
 ## leave
 
 Leave (2026-11-22 - built after the old HRMS's rules: lv.leave_types, lv.ledger, lv.applications). Balances are a ledger
@@ -6304,24 +6333,24 @@ company transfer. The register can be downloaded before the run is final, marked
 - **Scope:** SALARY source — `scopeOf(viewer, 'EMPLOYEES', 'READ')` and `scopeOf(viewer, 'SALARY', 'READ')` both applied as AND conditions on the employee's legal placement; PAYROLL source — both whole-company Payroll View and whole-company Salary View must cover the same run company. Company choices use the same source-specific intersection.
 - **Input:**
   - `source`: `'SALARY' | 'PAYROLL'` — default `'SALARY'`
-  - `kind`: `'ALL' | 'PERFORMANCE_PAY' | 'BONUS' | 'ALLOWANCES'` — default `'ALL'`
+  - `kind`: `'ALL' | 'PERFORMANCE_PAY' | 'BONUS' | 'ALLOWANCES'` — default `'ALL'` (SALARY source only; `PERFORMANCE_PAY` matches both `performancePayAnnual > 0` and monthly `PERF_BONUS`/`INCENTIVE` lines, with code or component-name fallback)
   - `statusFilter`: `'ALL_EVER' | 'ACTIVE_CURRENT'` — default `'ALL_EVER'` (SALARY source only)
   - `companyId`: integer optional — filter to one company
-  - `search`: string optional — matches employee code or name (SALARY source only)
+  - `search`: string optional — matches employee code or name (and component/note in PAYROLL mode)
   - `page`: integer ≥ 1 — default 1
   - `pageSize`: integer 1–100 — default 25
-- **Returns:** `{ source, total, page, pageSize, companies, kpi (SALARY only), items }`. SALARY items: `{ employeeCode, name, status, company, designation, salary: { annualCtc, performancePayAnnual, effectiveFrom, currency, reason, variableLines } }`. PAYROLL items: `{ id, employeeCode, employeeName, componentCode, componentName, amount, note, payMonth, runId, company }`.
-- **What it does:** Returns who ever received performance pay, bonus or other allowances. For All (past & current), SALARY shows each employee’s latest matching revision effective by today. For Active / on notice, current salary, the revision in force today must match the selected kind. Future revisions are excluded. PAYROLL source reads entered-monthly EARNING inputs from approved/draft pay runs. KPI tiles include ever-recipients, active with perf pay, active with fixed bonus, and matching count. Active performance pay and fixed bonus amounts are totalled separately per currency.
+- **Returns:** `{ source, total, page, pageSize, companies, kpi (SALARY only), totalAmount (PAYROLL only), items }`. SALARY items: `{ employeeCode, name, status, company, plant, department, designation, salary: { annualCtc, performancePayAnnual, perfBonusMonthly, bonusMonthly, allowancesMonthly, effectiveFrom, currency, reason, variableLines } }`. PAYROLL items: `{ id, employeeCode, employeeName, plant, department, componentCode, componentName, amount, note, payMonth, runId, runStatus, company }`.
+- **What it does:** Returns who ever received performance pay, incentives/performance bonus, fixed bonus or other variable allowances. For All (past & current), SALARY shows each employee’s latest matching revision effective by today. For Active / on notice, current salary, the revision in force today must match the selected kind. Future revisions are excluded. PAYROLL source reads entered-monthly EARNING inputs from approved/draft pay runs and totals the matching amount. SALARY KPI tiles include ever-recipients, active with perf pay/incentives, active with fixed bonus, and active totals per currency (`performancePayAnnual`, `perfBonusMonthly`, `bonusMonthly`, `allowancesMonthly`).
 - **Errors:** `FORBIDDEN` if the required access area is not held. `UNAUTHORIZED` if not signed in.
 
 ### `payroll.variablePay.export`
 - **HTTP:** `POST /api/rpc/payroll/variablePay/export` · **Code:** `backend/src/modules/payroll/variable-pay/`
 - **Access:** Same as `payroll.variablePay.get`.
-- **Scope:** Same as `payroll.variablePay.get`.
+- **Scope:** Same as `payroll.variablePay.get`. When exporting `SALARY`, also includes entered-monthly payroll inputs if the caller holds whole-company `PAYROLL: READ` + whole-company `SALARY: READ`.
 - **Input:** Same as `payroll.variablePay.get`. Page and page size are ignored. An export includes every matching row if there are at most 10,000.
-- **Returns:** Excel file download (`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`). SALARY: one "Variable pay summary" sheet. PAYROLL: one "Monthly incentive inputs" sheet.
-- **What it does:** Exports matching records. Salary amounts have a currency column.
-- **Errors:** Same as `payroll.variablePay.get`. Also returns `BAD_REQUEST` when more than 10,000 rows match.
+- **Returns:** Excel file download (`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`). SALARY: `"Variable pay summary"` (with placement, Fixed & Total CTC, Perf. pay/bonus, Fixed bonus, and itemized monthly allowance columns), `"Incentives & perf. bonuses"` (all qualifying historical & current revisions — or `"Qualifying revisions"` when filtered to Bonus/Allowances), plus `"Monthly payroll inputs"` when matching entered-monthly pay-run inputs exist in scope. PAYROLL: `"Monthly incentive inputs"` (with pay month, run status, placement, component, amount and note). Both include `"Review notes"`.
+- **What it does:** Exports complete matching workbooks with native date columns and full component columns.
+- **Errors:** Same as `payroll.variablePay.get`. Also returns `BAD_REQUEST` when more than 10,000 rows match any exported sheet.
 
 ## Payroll stage 6 slice 2 — salary payments (2026-11-28)
 

@@ -627,7 +627,7 @@ region (on the work location), the work location's address, lay offs, and the jo
 - **A company transfer, later:** carrying over or encashing the leave balance (with the leave module); moving the PF / ESIC
   registration between establishments; the final settlement of the old company, if HR treats it as a separation.
 - **Letters:** promotion / increment / transfer letters (new kinds of employee letters, issued when a change applies).
-- **Bulk:** yearly increments for many employees from one Excel file.
+- **Bulk:** yearly increments for many employees from one Excel file — **built (2026-12-11)** (`jobChanges.bulkRevisions.*`, Pay & career › Raise a change › Bulk increments (Excel), up to 2,000 rows per file raised through each company's `SALARY_REVISION` approval chain; annual bonus true-up and retroactive arrears scheduling remain).
 - **Ask HR:** which roles are "HR" and "HR Head" in the chains (the starting chains end with the "Approve job & salary
   changes" access, which the Super Admin has) and for which companies; who gets the "Admin" role (the fallback approver),
   for which companies; whether a transfer should also ask the new department's HOD; whether the date of joining stays the
@@ -1192,7 +1192,7 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
   data sheets are built: part 4, 2026-12-08, below); agree tax residential status (item 11). Proofs and HR's review
   (part 2) and the challans (part 3) are built. (New-regime monthly TDS and opening figures: stage 4, built 2026-11-27; the regime per tax year, employee
   declarations and the old regime worked out: stage 7, the tax year part 1, built 2026-12-04 - below.)
-- [ ] Annual bonus true-up, bulk annual-increment simulation/application and retroactive arrears scheduling.
+- [ ] Annual bonus true-up and retroactive arrears scheduling (**bulk annual increments from Excel built 2026-12-11** via `jobChanges.bulkRevisions.*` in Pay & career › Raise a change, routing valid rows through existing per-employee `SALARY_REVISION` approval chains).
 - [ ] **The cut-over (stage 7, started 2026-12-08).** Decided by the user: opening salaries are loaded once from
   HR's sheet with no approval per person; a practice (parallel) month stays a draft and is never approved.
   - **Opening salaries: built 2026-12-08** (`employees/opening-salaries/`, three APIs, no schema change). Chosen while

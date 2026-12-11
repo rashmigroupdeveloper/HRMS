@@ -1,13 +1,14 @@
-import { z } from 'zod';
-import { idSchema } from '#shared/schemas/common.schema';
-// Variable pay & incentives report: who ever received performance pay, bonus or allowances.
+import { z } from 'zod'
+import { idSchema } from '#shared/schemas/common.schema'
+
+// Variable pay & incentives report: who ever received performance pay / incentives, bonus or allowances.
 // Two sources:
-//   SALARY  - from each employee's CTC salary records (performance_pay_annual + fixed bonus/allowance lines).
+//   SALARY  - from each employee's CTC salary records (performance_pay_annual + fixed bonus / perf bonus / allowance lines).
 //             Needs EMPLOYEES: READ + SALARY: READ over the caller's data-access scope.
 //   PAYROLL - from monthly pay-run inputs (entered_monthly earnings).
 //             Needs whole-company PAYROLL: READ + whole-company SALARY: READ.
 export const variablePayInput = z
-    .object({
+  .object({
     source: z.enum(['SALARY', 'PAYROLL']).default('SALARY'),
     // Which variable component to focus on (SALARY source only)
     kind: z.enum(['ALL', 'PERFORMANCE_PAY', 'BONUS', 'ALLOWANCES']).default('ALL'),
@@ -17,7 +18,7 @@ export const variablePayInput = z
     search: z.string().trim().max(100).optional(),
     page: z.number().int().min(1).default(1),
     pageSize: z.number().int().min(1).max(100).default(25),
-})
-    .strict();
+  })
+  .strict()
 
 export type VariablePayInput = z.infer<typeof variablePayInput>
