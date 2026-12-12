@@ -139,15 +139,21 @@ function paragraph(node: LetterNode, defaultAlign = 'justify'): Content {
   return { text: text.length ? text : ' ', alignment: align as 'left', margin: [0, 0, 0, 8] }
 }
 
-// A table is kept on one page: if it does not fit below the text, it starts on the next page (only a table taller
+// A non-payroll table is kept on one page: if it does not fit below the text, it starts on the next page (only a table taller
 // than a page is split). The letter editor shows it the same way.
-function tableContent(block: PdfTable): Content {
+function tableContent(block: PdfTable, name: string): Content {
+  const details = name === 'employee_details'
+  const ledger = name === 'pay_table' || name === 'leave_table'
+  const payslip = details || ledger
   return {
     margin: [0, 4, 0, 10],
-    unbreakable: true,
+    // Payroll lines can span several pages. Keep each row intact and repeat the headings.
+    unbreakable: !payslip,
+    ...(payslip && { fontSize: 9, color: '#233345' }),
     table: {
+      ...(payslip && { dontBreakRows: true, headerRows: ledger ? 1 : 0, keepWithHeaderRows: ledger ? 1 : 0 }),
       widths: block.widths,
-      body: block.rows.map((row) =>
+      body: block.rows.map((row, index) =>
         row.flatMap((cell) => {
           const content = {
             text: cell.text,
@@ -155,20 +161,26 @@ function tableContent(block: PdfTable): Content {
             alignment: cell.align ?? 'left',
             ...(cell.colSpan && { colSpan: cell.colSpan }),
             ...(cell.shaded && { fillColor: '#e6e6e6' }),
+            ...(details && cell.bold && { color: '#516173', fillColor: '#f3f5f7' }),
+            ...(ledger && index === 0 && { fillColor: '#233345', color: '#ffffff' }),
+            ...(ledger && index > 0 && cell.shaded && { fillColor: '#e5ebef' }),
           }
           // pdfmake wants an empty cell for every column a cell spans
           return [content, ...Array.from({ length: (cell.colSpan ?? 1) - 1 }, () => ({ text: '' }))]
         }),
       ),
     },
-    layout: { hLineColor: () => '#555555', vLineColor: () => '#555555', paddingTop: () => 4, paddingBottom: () => 4 },
+    layout: payslip ? {
+      hLineWidth: () => 0.5, vLineWidth: () => 0,
+      hLineColor: () => '#d7dfe6', paddingTop: () => 4, paddingBottom: () => 4,
+    } : { hLineColor: () => '#555555', vLineColor: () => '#555555', paddingTop: () => 4, paddingBottom: () => 4 },
   }
 }
 
 function blockContent(name: string, blocks: Record<string, PdfBlock>): Content {
   const block = blocks[name]
   if (!block) throw new Error(`The letter uses the block "${name}", which has no content`)
-  if (block.kind === 'table') return tableContent(block)
+  if (block.kind === 'table') return tableContent(block, name)
   if (block.kind === 'note') return { text: block.text, italics: true, color: '#888888', margin: [0, 12, 0, 12] }
   return { image: dataUrl(block.data), width: block.width, margin: [0, 4, 0, 4] }
 }
@@ -236,6 +248,7 @@ export async function renderLetterPdf({ doc, blocks = {}, header, footer, compan
     newPage = false
   }
 
+  const payslip = !!blocks.pay_table
   const definition: DocumentDefinition = {
     info: { title },
     pageSize: 'A4',
@@ -246,10 +259,10 @@ export async function renderLetterPdf({ doc, blocks = {}, header, footer, compan
       stack: [
         ...(header ? [{ image: dataUrl(header), fit: [CONTENT_WIDTH, HEADER_HEIGHT] as [number, number], alignment: 'center' as const }] : []),
         ...(!header && companyIdentity ? [{ columns: [
-          ...(companyIdentity.logo ? [{ width: 80, image: dataUrl(companyIdentity.logo), fit: [70, 48] as [number, number] }] : []),
-          { width: '*', stack: [
-            { text: companyIdentity.name, bold: true, fontSize: 11, margin: [0, 0, 0, 4] as [number, number, number, number] },
-            { text: companyIdentity.address, fontSize: 8, lineHeight: 1.1 },
+          ...(companyIdentity.logo ? [{ width: payslip ? 132 : 80, image: dataUrl(companyIdentity.logo), fit: (payslip ? [126, 68] : [70, 48]) as [number, number] }] : []),
+          { width: '*', margin: [0, payslip && companyIdentity.logo ? 12 : 0, 0, 0] as [number, number, number, number], stack: [
+            { text: companyIdentity.name, bold: true, fontSize: payslip ? 13 : 11, margin: [0, 0, 0, 4] as [number, number, number, number] },
+            { text: companyIdentity.address, fontSize: payslip ? 9 : 8, lineHeight: 1.1 },
           ] },
         ], columnGap: 12 }] : []),
         // ":: 2 ::" on every page after the first, as on the printed letters

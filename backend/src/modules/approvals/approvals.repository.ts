@@ -6,6 +6,7 @@ import {
   type ApprovalBreachAction,
   type ApprovalFeature,
   type ApprovalKind,
+  type ApprovalOverrideScope,
   type ApprovalStepStatus,
   type ApproverType,
   type AccessArea,
@@ -32,6 +33,7 @@ const stepSelect = {
   status: true,
   note: true,
   openedAt: true,
+  openedById: true,
   decidedAt: true,
   decidedById: true,
   comment: true,
@@ -43,6 +45,9 @@ const stepSelect = {
   dueAt: true,
   breachedAt: true,
   autoDecided: true,
+  isOverride: true,
+  overrideScope: true,
+  overriddenForId: true,
 } satisfies Prisma.ApprovalRequestStepSelect
 
 const requestSelect = {
@@ -188,6 +193,115 @@ export async function shiftStepsAfter(requestId: number, stepNo: number, actorId
 export async function addStep(requestId: number, step: NewStep, actorId: ActorId, db: DbClient = prisma) {
   const request = await db.approvalRequest.findUniqueOrThrow({ where: { id: requestId }, select: { currentRound: true } })
   return db.approvalRequestStep.create({ data: { ...step, roundNo: request.currentRound, requestId, ...createdBy(actorId) }, select: { id: true } })
+}
+
+export async function addOverrideStep(
+  requestId: number,
+  data: {
+    stepNo: number
+    roleId: number | null
+    roleName: string
+    status: 'APPROVED' | 'REJECTED'
+    overrideScope: ApprovalOverrideScope
+    decidedAt: Date
+    decidedById: ActorId
+    comment: string
+    note: string
+  },
+  actorId: ActorId,
+  db: DbClient = prisma,
+) {
+  const request = await db.approvalRequest.findUniqueOrThrow({ where: { id: requestId }, select: { currentRound: true } })
+  return db.approvalRequestStep.create({
+    data: {
+      requestId,
+      roundNo: request.currentRound,
+      stepNo: data.stepNo,
+      approverType: 'ROLE',
+      roleId: data.roleId,
+      roleName: data.roleName,
+      seesConfidential: false,
+      slaHours: null,
+      onBreach: 'WAIT',
+      status: data.status,
+      isOverride: true,
+      overrideScope: data.overrideScope,
+      openedAt: data.decidedAt,
+      openedById: actorId,
+      decidedAt: data.decidedAt,
+      decidedById: data.decidedById,
+      comment: data.comment,
+      note: data.note,
+      ...createdBy(actorId),
+    },
+    select: { id: true },
+  })
+}
+
+export type PendingFilter = {
+  feature?: ApprovalFeature
+  filter?: 'ALL' | 'LATE' | 'HELD'
+  search?: string
+}
+
+function pendingWhere(input: PendingFilter, now: Date, includeFilter = true, includeFeature = true): Prisma.ApprovalRequestWhereInput {
+  const raw = input.search?.trim() ?? ''
+  const idMatch = /^#?(\d+)$/.exec(raw)
+  const searchId = idMatch ? Number(idMatch[1]) : null
+  const search = raw ? { contains: raw, mode: 'insensitive' as const } : undefined
+  const words = raw ? raw.split(/\s+/).filter(Boolean) : []
+  const filterWhere: Prisma.ApprovalRequestWhereInput = !includeFilter
+    ? {}
+    : input.filter === 'HELD'
+      ? { heldAt: { not: null } }
+      : input.filter === 'LATE'
+        ? { heldAt: null, steps: { some: { status: 'OPEN', dueAt: { lte: now } } } }
+        : {}
+  return {
+    AND: [
+      { status: 'PENDING' },
+      ...(includeFeature && input.feature ? [{ feature: input.feature }] : []),
+      filterWhere,
+      ...(search
+        ? [{
+            OR: [
+              ...(searchId && Number.isSafeInteger(searchId) && searchId > 0 && searchId <= 2_147_483_647 ? [{ id: searchId }] : []),
+              { summary: search },
+              { company: { OR: [{ code: search }, { name: search }] } },
+              ...(words.length
+                ? [
+                    { AND: words.map((w) => ({ employee: { OR: [{ employeeCode: { contains: w, mode: 'insensitive' as const } }, { firstName: { contains: w, mode: 'insensitive' as const } }, { middleName: { contains: w, mode: 'insensitive' as const } }, { lastName: { contains: w, mode: 'insensitive' as const } }] } })) },
+                    { AND: words.map((w) => ({ candidate: { OR: [{ firstName: { contains: w, mode: 'insensitive' as const } }, { middleName: { contains: w, mode: 'insensitive' as const } }, { lastName: { contains: w, mode: 'insensitive' as const } }] } })) },
+                  ]
+                : []),
+            ],
+          }]
+        : []),
+    ],
+  }
+}
+
+// data access: group-wide pending approval queue; service verifies active Super Admin or verified Master Control first.
+export async function listAllPending(input: PendingFilter, paging: { skip: number; take: number }, now: Date, db: DbClient = prisma) {
+  const where = pendingWhere(input, now, true, true)
+  const [items, total, all, late, held, byFeature] = await Promise.all([
+    db.approvalRequest.findMany({ where, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], skip: paging.skip, take: paging.take, select: requestSelect }),
+    db.approvalRequest.count({ where }),
+    db.approvalRequest.count({ where: pendingWhere(input, now, false, true) }),
+    db.approvalRequest.count({ where: pendingWhere({ ...input, filter: 'LATE' }, now, true, true) }),
+    db.approvalRequest.count({ where: pendingWhere({ ...input, filter: 'HELD' }, now, true, true) }),
+    db.approvalRequest.groupBy({ by: ['feature'], where: pendingWhere(input, now, true, false), _count: { _all: true } }),
+  ])
+  return {
+    items: items.map(current),
+    total,
+    counts: {
+      all,
+      late,
+      held,
+      byFeature: Object.fromEntries(byFeature.map((row) => [row.feature, row._count._all])) as Partial<Record<ApprovalFeature, number>>,
+    },
+  }
 }
 
 // Every request still waiting, with its steps - the service keeps what the viewer may decide (or what the daily job

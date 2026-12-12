@@ -557,6 +557,28 @@
     overflow-wrap: anywhere;
   }
 
+  /* Match the payroll-only table style in letter-pdf.ts. */
+  [data-block]:is([data-block="employee_details"], [data-block="pay_table"], [data-block="leave_table"]) .letter-table td {
+    border: 0;
+    border-bottom: 0.5pt solid #d7dfe6;
+    color: #233345;
+    font-size: 9pt;
+  }
+
+  [data-block="employee_details"] .letter-table tr td:nth-child(odd) {
+    background: #f3f5f7;
+    color: #516173;
+  }
+
+  [data-block="pay_table"] .letter-table tr:last-child td {
+    background: #e5ebef;
+  }
+
+  [data-block]:is([data-block="pay_table"], [data-block="leave_table"]) .letter-table tr:first-child td {
+    background: #233345;
+    color: white;
+  }
+
   .letter-split {
     display: flex;
     margin-bottom: 8pt;
@@ -566,6 +588,10 @@
     flex: 1;
     margin: 0;
   }
+
+  /* A split line always prints left/right, irrespective of paragraph defaults. */
+  .letter-split>p:first-child { text-align: left !important; }
+  .letter-split>p:last-child { text-align: right !important; }
 
   /* takes no room (as in the PDF): a dashed line where the page is cut, the rest of the page stays empty */
   .letter-page-break {
@@ -1118,7 +1144,7 @@
 }
 
 .home-me .home-corner:hover,
-.home-me-glass:is(a):hover {
+.home-me-glass:is(button:enabled):hover {
   background: rgb(28 24 20 / 0.45);
 }
 
@@ -1132,7 +1158,7 @@
   background: rgb(255 255 255 / 0.55);
 }
 
-.home-me-ink .home-me-glass:is(a):hover,
+.home-me-ink .home-me-glass:is(button:enabled):hover,
 .home-me-ink .home-corner:hover {
   background: rgb(255 255 255 / 0.8);
 }

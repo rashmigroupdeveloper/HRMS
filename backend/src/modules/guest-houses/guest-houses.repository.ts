@@ -30,26 +30,41 @@ export async function list(scope: DataScope, input: ListInput, db: DbClient = pr
       ...(search ? [{ OR: [{ bookingReference: search }, { employee: { OR: [{ employeeCode: search }, { firstName: search }, { lastName: search }] } }] }] : []),
     ],
   }
-  const [items, total] = await Promise.all([
+  if (input.checkoutMonth) {
+    const month = input.checkoutMonth
+    where.checkOut = { gte: month, lt: new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 1)) }
+  }
+  const [items, totals] = await Promise.all([
     db.guestHouseCharge.findMany({ where, select, orderBy: [{ checkOut: 'desc' }, { id: 'desc' }], skip: (input.page - 1) * 50, take: 50 }),
-    db.guestHouseCharge.count({ where }),
+    db.guestHouseCharge.aggregate({ where, _count: { _all: true }, _sum: { amount: true } }),
   ])
-  return { items, total }
+  return { items, total: totals._count._all, totalAmount: totals._sum.amount?.toNumber() ?? 0 }
 }
 
 export function find(id: number, scope: DataScope, db: DbClient = prisma) {
   return db.guestHouseCharge.findFirst({ where: { AND: [{ id }, scopeWhere(scope)] }, select })
 }
 
-// data access: exact duplicate check for a single employee and reference after the service validates the booking's placement; returns no employee data.
+// data access: exact lookup for one employee and reference after the service validates the incoming placement; stored placement is checked before comparing booking details.
 export function findBooking(employeeId: number, bookingReference: string, db: DbClient) {
-  return db.guestHouseCharge.findUnique({ where: { employeeId_bookingReference: { employeeId, bookingReference } }, select: { id: true } })
+  return db.guestHouseCharge.findUnique({
+    where: { employeeId_bookingReference: { employeeId, bookingReference } },
+    select: { id: true, companyId: true, plantId: true, departmentId: true, checkIn: true, checkOut: true, amount: true },
+  })
 }
 
-type ChargeData = Pick<Prisma.GuestHouseChargeUncheckedCreateInput, 'employeeId' | 'companyId' | 'plantId' | 'departmentId' | 'bookingReference' | 'checkIn' | 'checkOut' | 'amount'>
+export type ChargeData = Pick<Prisma.GuestHouseChargeUncheckedCreateInput, 'employeeId' | 'companyId' | 'plantId' | 'departmentId' | 'bookingReference'> & {
+  checkIn: Date
+  checkOut: Date
+  amount: number
+}
 
 export function create(data: ChargeData, actorId: ActorId, db: DbClient) {
   return db.guestHouseCharge.create({ data: { ...data, ...createdBy(actorId) }, select: { id: true } })
+}
+
+export function createDrafts(charges: ChargeData[], actorId: ActorId, db: DbClient) {
+  return db.guestHouseCharge.createMany({ data: charges.map((charge) => ({ ...charge, ...createdBy(actorId) })) })
 }
 
 export function update(id: number, data: ChargeData, actorId: ActorId, db: DbClient) {

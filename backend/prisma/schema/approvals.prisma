@@ -132,6 +132,13 @@ enum ApprovalStepStatus {
   @@map("approval_step_status")
 }
 
+enum ApprovalOverrideScope {
+  STEP
+  FULL_REQUEST
+
+  @@map("approval_override_scope")
+}
+
 // What happens when a step is not decided within its time limit (the user, 2026-11-20 - the old HRMS's SLA actions, plus
 // "wait")
 enum ApprovalBreachAction {
@@ -318,6 +325,10 @@ model ApprovalRequestStep {
   breachedById     Int?               @map("breached_by_id")
   // approved / rejected by its time limit's action, not by a person
   autoDecided      Boolean            @default(false) @map("auto_decided")
+  // approved / rejected by a Super Admin or Master Control override (2026-12-12)
+  isOverride       Boolean            @default(false) @map("is_override")
+  overrideScope    ApprovalOverrideScope? @map("override_scope")
+  overriddenForId  Int?               @map("overridden_for_id")
   status           ApprovalStepStatus @default(WAITING)
   // why it was skipped or went to the fallback approver
   note             String?

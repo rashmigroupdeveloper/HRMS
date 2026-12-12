@@ -60,11 +60,18 @@ export function ApprovalTrail({ request }: { request: ApprovalRequest }) {
                 <span className="font-medium">{step.who}</span>{request.currentRound > 1 && <span className="text-xs text-muted-foreground">Submission {step.roundNo}</span>}
                 {step.approver && <span className="text-muted-foreground">· {step.approver.name}</span>}
                 <Pill tone={STEP[step.status].tone}>{STEP[step.status].label}</Pill>
+                {step.isOverride && <Pill tone="gold">{step.overrideScope === 'FULL_REQUEST' ? 'Full override' : 'Override'}</Pill>}
                 {step.late && <Pill tone="negative">Late</Pill>}
                 {step.byFallback && <Pill tone="gold">Fallback approver</Pill>}
                 {step.seesConfidential && <span className="text-xs text-muted-foreground">sees the figures</span>}
               </div>
               {step.delegatedFrom && <p className="text-xs text-muted-foreground">On behalf of {step.delegatedFrom.name} · {step.delegatedFrom.employeeCode}</p>}
+              {step.overriddenFor && (
+                <p className="text-xs text-muted-foreground">
+                  Overridden for {step.overriddenFor.name}
+                  {step.overriddenFor.employeeCode ? ` · ${step.overriddenFor.employeeCode}` : ''}
+                </p>
+              )}
               {step.note && <p className="text-xs text-muted-foreground">{step.note}</p>}
               {step.decidedAt && (
                 <p className="text-xs text-muted-foreground">

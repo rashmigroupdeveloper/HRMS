@@ -30,8 +30,8 @@ export function LetterBlockView({ node, extension }: ReactNodeViewProps) {
   if (example) {
     return (
       <NodeViewWrapper className="pt-[4pt] pb-[10pt]">
-        <div data-block={name} title={`${label} - example figures; each letter shows the candidate's own`}>
-          <TableView table={example} />
+        <div data-block={name} title={`${label} - example data, replaced when issued`}>
+          <TableView table={example} payroll={['pay_table', 'leave_table', 'employee_details'].includes(name)} />
         </div>
       </NodeViewWrapper>
     )
@@ -51,7 +51,7 @@ export function LetterBlockView({ node, extension }: ReactNodeViewProps) {
 }
 
 // A fixed column is its width plus the cell's 4 pt padding each side and the line, as in pdfmake; "*" takes the rest
-function TableView({ table }: { table: ExampleTable }) {
+function TableView({ table, payroll }: { table: ExampleTable; payroll: boolean }) {
   return (
     <table className="letter-table">
       <colgroup>
@@ -66,7 +66,7 @@ function TableView({ table }: { table: ExampleTable }) {
               <td
                 key={c}
                 colSpan={cell.colSpan}
-                className={cn(cell.bold && 'font-bold', cell.shaded && 'bg-[#e6e6e6]')}
+                className={cn(cell.bold && 'font-bold', !payroll && cell.shaded && 'bg-[#e6e6e6]')}
                 style={{ textAlign: cell.align ?? 'left' }}
               >
                 {cell.text}

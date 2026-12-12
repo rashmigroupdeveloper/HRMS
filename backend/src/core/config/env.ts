@@ -77,7 +77,7 @@ const envSchema = z.object({
   SMTP_USER: z.string().min(1).optional(),
   SMTP_PASSWORD: z.string().min(1).optional(),
   // Sender shown to candidates, e.g. "Rashmi Group HR <hr@rashmigroup.com>"
-  MAIL_FROM: z.string().min(1).default('HRMS <no-reply@localhost>'),
+  MAIL_FROM: z.string().min(1).default('RashmiOne <no-reply@localhost>'),
   // The pretend date - development only, read by core/clock/pretend-clock.ts before the app starts and set with
   // `npm run pretend:date -w backend`. Unset = the real clock.
   PRETEND_NOW: z.string().min(1).optional(),

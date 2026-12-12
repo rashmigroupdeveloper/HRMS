@@ -464,10 +464,10 @@ async function emailOfferSender(candidate: Awaited<ReturnType<typeof candidatesS
       `${fullName(candidate)} (${candidate.designation.name}, ${candidate.company.name}) submitted and signed the joining form online on ` +
         `${new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(submittedAt)} IST.`,
       '',
-      'Please review the form and the uploaded documents on the candidate page in HRMS (Onboarding). If something must change,',
+      'Please review the form and the uploaded documents on the candidate page in RashmiOne (Onboarding). If something must change,',
       'send the form back to the candidate with the reason.',
       '',
-      'HRMS',
+      'RashmiOne',
     ].join('\n'),
   })
 }

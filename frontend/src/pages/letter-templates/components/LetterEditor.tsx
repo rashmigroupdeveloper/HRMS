@@ -142,6 +142,15 @@ export function LetterEditor({
   useEffect(() => editor.setEditable(editable, false), [editor, editable])
 
   const chain = () => editor.chain().focus()
+  const tables = blocks.filter(b => b.example && b.name !== 'ctc_table')
+  const hasPayTable = useEditorState({ editor, selector: ({ editor: e }) => {
+    let found = false
+    e.state.doc.descendants(node => {
+      if (node.type.name === 'letterBlock' && node.attrs.name === 'pay_table') found = true
+      return !found && !node.isTextblock
+    })
+    return found
+  } })
 
   return (
     <div className="space-y-3">
@@ -149,7 +158,7 @@ export function LetterEditor({
         <div
           role="toolbar"
           aria-label="Formatting"
-          className="sticky top-20 z-10 flex flex-wrap items-center gap-1 rounded-2xl border bg-card/95 p-1.5 shadow-card backdrop-blur-sm"
+          className="sm:sticky sm:top-20 z-10 flex flex-wrap items-center gap-1 rounded-2xl border bg-card/95 p-1.5 shadow-card backdrop-blur-sm max-sm:[&_button]:min-h-9 max-sm:[&_select]:min-h-9"
         >
           <NativeSelect
             aria-label="Font"
@@ -198,7 +207,7 @@ export function LetterEditor({
           <Tool label="Justify" on={active.justify} onClick={() => chain().setTextAlign('justify').run()} icon={<AlignJustify />} />
           <Divider />
           <NativeSelect
-            aria-label="Insert a candidate detail"
+            aria-label="Insert field"
             className="w-40 [&_select]:h-8 [&_select]:rounded-lg [&_select]:text-sm"
             value=""
             onChange={(e) => {
@@ -216,6 +225,23 @@ export function LetterEditor({
               </NativeSelectOption>
             ))}
           </NativeSelect>
+          {tables.length > 0 && (
+            <NativeSelect
+              aria-label="Insert table"
+              className="w-36"
+              value=""
+              onChange={event => {
+                const name = event.target.value
+                if (name) chain().insertContent({ type: 'letterBlock', attrs: { name } }).run()
+              }}
+            >
+              <NativeSelectOption value="">+ Insert table…</NativeSelectOption>
+              {tables.map(table => {
+                const used = table.name === 'pay_table' && hasPayTable
+                return <NativeSelectOption key={table.name} value={table.name} disabled={used}>{table.label}{used ? ' (already added)' : ''}</NativeSelectOption>
+              })}
+            </NativeSelect>
+          )}
           {blocks.some((b) => b.name === 'ctc_table') && (
             <Tool
               label="Insert the salary table"
@@ -281,7 +307,7 @@ export function LetterEditor({
               editor.commands.focus('end')
             }}
           >
-            <Sheets companyIdentity={companyIdentity} pages={pages} letterhead={letterhead} header={header ?? null} footer={footer ?? null} />
+            <Sheets payslip={blocks.some(b => b.name === 'pay_table')} companyIdentity={companyIdentity} pages={pages} letterhead={letterhead} header={header ?? null} footer={footer ?? null} />
             <div
               className="relative text-[10pt] text-black"
               style={{ padding: `${pageTop(letterhead.header)}pt ${PAGE.side}pt 0`, fontFamily: 'Roboto, sans-serif' }}
@@ -302,12 +328,14 @@ export function LetterEditor({
 // draws them - the header 18 pt from the top, fitted into 495 × 78 pt; the footer at the top of the bottom margin,
 // fitted into 495 × 34 pt.
 function Sheets({
+  payslip,
   companyIdentity,
   pages,
   letterhead,
   header,
   footer,
 }: {
+  payslip: boolean
   companyIdentity?: Props['companyIdentity']
   pages: number
   letterhead: { header: boolean; footer: boolean }
@@ -325,8 +353,8 @@ function Sheets({
       style={{ top: i * SHEET_PITCH, height: PAGE.height * PX }}
     >
       {!header && companyIdentity && <div data-company-identity className="absolute flex items-start gap-[12pt] text-black" style={{ top: '18pt', left: `${PAGE.side}pt`, width: `${width}pt`, fontFamily: 'Roboto, sans-serif' }}>
-        {companyIdentity.hasLogo && <span className="h-[48pt] w-[80pt] shrink-0">{companyIdentity.logo && <img src={companyIdentity.logo} alt="" className="h-[48pt] w-[70pt] object-contain object-left-top" />}</span>}
-        <div className="min-w-0 flex-1"><p className="mb-[4pt] text-[11pt] font-bold">{companyIdentity.name}</p><p className="text-[8pt] leading-[1.1]">{companyIdentity.address}</p></div>
+        {companyIdentity.hasLogo && <span className={cn('shrink-0', payslip ? 'h-[68pt] w-[132pt]' : 'h-[48pt] w-[80pt]')}>{companyIdentity.logo && <img src={companyIdentity.logo} alt="" className={cn('object-contain object-left-top', payslip ? 'h-[68pt] w-[126pt]' : 'h-[48pt] w-[70pt]')} />}</span>}
+        <div className={cn('min-w-0 flex-1', payslip && companyIdentity.hasLogo && 'pt-[12pt]')}><p className={cn('mb-[4pt] font-bold', payslip ? 'text-[13pt]' : 'text-[11pt]')}>{companyIdentity.name}</p><p className={cn('leading-[1.1]', payslip ? 'text-[9pt]' : 'text-[8pt]')}>{companyIdentity.address}</p></div>
       </div>}
       {letterhead.header && header && (
         <img

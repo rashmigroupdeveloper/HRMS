@@ -203,21 +203,22 @@ async function main() {
   }
 
   // --- Masters: departments, designations, grades (added when missing) ---
-  const departments = new Map((await departmentsService.listDepartments(true)).map((d) => [key(d.name), d.id]))
+  const departmentNameKey = departmentsService.departmentNameKey
+  const departments = new Map((await departmentsService.listDepartments(true)).map((d) => [departmentNameKey(d.name), d.id]))
   const departmentCodes = new Set((await departmentsService.listDepartments(true)).map((d) => d.code.toUpperCase()))
   const designations = new Map((await designationsService.listDesignations(true)).map((d) => [key(d.name), d.id]))
   const grades = new Map((await gradesService.listGrades(true)).map((g) => [g.code, g.id]))
   const added = { departments: 0, designations: 0, grades: 0, plantDepartments: 0 }
 
   for (const name of new Set(rows.map((r) => r.department))) {
-    if (departments.has(key(name))) continue
+    if (departments.has(departmentNameKey(name))) continue
     added.departments++
     if (dryRun) continue
     let code = name.toUpperCase().replace(/[^A-Z0-9]+/g, '.').replace(/^\.|\.$/g, '').slice(0, 40) || 'DEPT'
     while (departmentCodes.has(code)) code = `${code.slice(0, 40)}.${added.departments}`
     departmentCodes.add(code)
     const d = await departmentsService.createDepartment({ code, name: name.slice(0, 100) }, SYSTEM_ACTOR)
-    departments.set(key(name), d.id)
+    departments.set(departmentNameKey(name), d.id)
   }
   for (const name of new Set(rows.map((r) => r.designation))) {
     if (designations.has(key(name))) continue
@@ -243,7 +244,7 @@ async function main() {
   })
   if (!dryRun) {
     const pairs = new Map<number, Set<number>>()
-    for (const p of placed) pairs.set(p.plantId, (pairs.get(p.plantId) ?? new Set()).add(departments.get(key(p.row.department))!))
+    for (const p of placed) pairs.set(p.plantId, (pairs.get(p.plantId) ?? new Set()).add(departments.get(departmentNameKey(p.row.department))!))
     for (const [plantId, ids] of pairs) added.plantDepartments += await plantsService.addPlantDepartments(plantId, [...ids], SYSTEM_ACTOR)
   }
   console.log(`Masters ${dryRun ? 'to add' : 'added'}: ${added.departments} departments, ${added.designations} designations, ${added.grades} grades, ${added.plantDepartments} plant-departments`)
@@ -276,7 +277,7 @@ async function main() {
   }
 
   for (const [i, { row, company, plantId }] of placed.entries()) {
-    const departmentKey = key(row.department)
+    const departmentKey = departmentNameKey(row.department)
     const existing = await employeesService.findSummaryByCode(row.code)
     if (existing) {
       skipped++

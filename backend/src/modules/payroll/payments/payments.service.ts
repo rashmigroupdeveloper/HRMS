@@ -509,7 +509,7 @@ export async function paymentList(viewer: CurrentUser, { id }: { id: number }) {
     {
       title: `Payment list · ${batch.company.code} · batch ${batch.id}`,
       preparedBy: `${viewer.name} (${viewer.employeeCode})`,
-      coverage: `${rows.length} payments, ${total.toLocaleString('en-IN', { minimumFractionDigits: 2 })} in total. A plain list made by the HRMS - not the bank's own upload format. It holds full bank account numbers: keep it safe and delete it once the payment is made.`,
+      coverage: `${rows.length} payments, ${total.toLocaleString('en-IN', { minimumFractionDigits: 2 })} in total. A plain list made by RashmiOne - not the bank's own upload format. It holds full bank account numbers: keep it safe and delete it once the payment is made.`,
       filters: [{ label: 'Company', value: `${batch.company.code} · ${batch.company.name}` }],
     },
     `payment-list-${batch.company.code}-batch-${batch.id}`,

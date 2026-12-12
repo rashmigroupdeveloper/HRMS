@@ -14,7 +14,7 @@ import { useCompanyLogo } from '@/hooks/useCompanyLogo'
 import { useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
 import { errorMessage, formatDoneBy } from '@/lib/utils'
-import { isLetterKind, JOINING_TYPE, type JoiningType, KIND, type LetterDocument, type LetterKind, type Template, type TemplateRow } from './components/labels'
+import { NEW_PAYSLIP, payslipName, isLetterKind, JOINING_TYPE, type JoiningType, KIND, type LetterDocument, type LetterKind, type Template, type TemplateRow } from './components/labels'
 import { LetterEditor } from './components/LetterEditor'
 import { type ImageIds, LetterheadImages } from './components/LetterheadImages'
 import { useLetterheadImage } from './components/useLetterheadImage'
@@ -39,26 +39,6 @@ const NEW_LETTER: LetterDocument = {
     },
     { type: 'paragraph', attrs: { textAlign: 'justify' }, content: [{ type: 'text', text: 'Write the letter here.' }] },
     { type: 'letterBlock', attrs: { name: 'signature' } },
-  ],
-}
-
-// A new payslip template (payroll stage 6) starts as the company's payslip: title, the employee's details, earnings and
-// deductions, net pay in figures and words, leave, and the "system generated" note - HR changes any of it
-const field = (name: string, marks?: { type: 'bold' | 'italic' }[]) => ({ type: 'field', attrs: { name }, ...(marks && { marks }) })
-const NEW_PAYSLIP: LetterDocument = {
-  type: 'doc',
-  content: [
-    { type: 'paragraph', attrs: { textAlign: 'center' }, content: [{ type: 'text', text: 'Payslip for the month of ', marks: [{ type: 'bold' }] }, field('pay_month', [{ type: 'bold' }])] },
-    { type: 'paragraph', attrs: { textAlign: 'center' }, content: [field('company'), { type: 'hardBreak' }, field('company_address')] },
-    { type: 'letterBlock', attrs: { name: 'employee_details' } },
-    { type: 'letterBlock', attrs: { name: 'pay_table' } },
-    {
-      type: 'paragraph',
-      attrs: { textAlign: 'left' },
-      content: [{ type: 'text', text: 'Net pay for the month: ', marks: [{ type: 'bold' }] }, field('net_pay', [{ type: 'bold' }]), { type: 'hardBreak' }, { type: 'text', text: '(', marks: [{ type: 'italic' }] }, field('net_pay_words', [{ type: 'italic' }]), { type: 'text', text: ')', marks: [{ type: 'italic' }] }],
-    },
-    { type: 'letterBlock', attrs: { name: 'leave_table' } },
-    { type: 'paragraph', attrs: { textAlign: 'center' }, content: [{ type: 'text', text: 'This is a system generated payslip and does not require signature.' }] },
   ],
 }
 
@@ -293,7 +273,14 @@ function TemplateForm({ template, kind, lists, companies, back }: { template: Te
           <aside className="space-y-4 surface-card p-5 shadow-card lg:sticky lg:top-[8.5rem]">
             <div className="space-y-1.5">
               <Label htmlFor="tpl-company">Company</Label>
-              <NativeSelect id="tpl-company" value={values.companyId} disabled={!isNew} onChange={event => setValues(v => ({ ...v, companyId: event.target.value }))}>
+              <NativeSelect id="tpl-company" value={values.companyId} disabled={!isNew} onChange={event => {
+                const companyId = event.target.value
+                const next = companies.find(c => String(c.id) === companyId)
+                setValues(v => ({
+                  ...v, companyId,
+                  ...(kind === 'PAYSLIP' && (!v.name.trim() || v.name === payslipName(company?.name)) && { name: payslipName(next?.name) }),
+                }))
+              }}>
                 <NativeSelectOption value="" disabled={!access.coversGroup('LETTER_TEMPLATES')}>{access.coversGroup('LETTER_TEMPLATES') ? 'Shared · all companies' : 'Choose a company'}</NativeSelectOption>
                 {companies.filter(c => canOwn(String(c.id)) || (!isNew && c.id === template.companyId)).map(c => <NativeSelectOption key={c.id} value={c.id}>{c.name}</NativeSelectOption>)}
               </NativeSelect>

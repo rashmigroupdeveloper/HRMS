@@ -50,7 +50,7 @@ describe('Logins in bulk', () => {
   // the queued e-mails of this file (and of its earlier runs) never stay behind: the test database is never wiped, and
   // other tests work through whatever waits in the mail queue
   afterAll(async () => {
-    await prisma.mailRetry.deleteMany({ where: { subject: { startsWith: 'Your HRMS login' }, recipient: { endsWith: '@example.com' }, OR: [{ recipient: { startsWith: 'work.te' } }, { recipient: { startsWith: 'home.te' } }] } })
+    await prisma.mailRetry.deleteMany({ where: { subject: { startsWith: 'Your RashmiOne login' }, recipient: { endsWith: '@example.com' }, OR: [{ recipient: { startsWith: 'work.te' } }, { recipient: { startsWith: 'home.te' } }] } })
   })
 
   it('lists the people without a login inside the Roles & access Edit range, and where each password would go', async () => {

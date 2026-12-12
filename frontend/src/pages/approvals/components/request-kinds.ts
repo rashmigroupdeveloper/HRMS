@@ -11,11 +11,18 @@ type WaitingRow = Awaited<ReturnType<typeof client.approvals.listToDecide>>[numb
 export type ApprovalRow = Omit<WaitingRow, 'switchTo' | 'switchToSelfService'> & {
   switchTo?: WaitingRow['switchTo']
   switchToSelfService?: boolean
+  isOwn?: boolean
+  canOverride?: boolean
+  late?: boolean
   decision?: Awaited<ReturnType<typeof client.approvals.listDecided>>[number]['decision']
 }
 export type ApprovalFeature = ApprovalRow['feature']
-// which tab a list is on: decide (Waiting for me - with Approve / Reject), decided (Decided by me), mine (Raised by me), held
-export type ListMode = 'decide' | 'decided' | 'mine' | 'held'
+// which tab a list is on: decide (Waiting for me - with Approve / Reject), decided (Decided by me), mine (Raised by me), held, override (All pending)
+export type ListMode = 'decide' | 'decided' | 'mine' | 'held' | 'override'
+
+// Who a request is about: candidate for hiring, employee otherwise, or company for a pay run
+export const subjectOf = (r: { candidate?: { name: string } | null; employee: { employeeCode: string; name: string } | null; company: { code: string; name: string } | null }) =>
+  r.candidate ? { employeeCode: 'Candidate', name: r.candidate.name } : r.employee ?? { employeeCode: r.company?.code ?? '', name: r.company?.name ?? '' }
 
 // the grid of a request row (RequestList) - its skeleton draws the same
 export const ROW_GRID = 'lg:grid-cols-[minmax(0,16.5rem)_minmax(0,1fr)_minmax(0,13rem)_7.5rem_auto]'

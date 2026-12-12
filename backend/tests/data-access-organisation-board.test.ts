@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { prisma, SYSTEM_ACTOR } from '#core/db/prisma'
 import { today } from '#shared/utils/dates'
 import { plantsService, costCentersService } from '#modules/organization'
+import { departmentTotalsOf } from '../src/modules/employees/organisation/organisation.service.js'
 import * as employeesService from '../src/modules/employees/employees.service.js'
 import * as hodsService from '../src/modules/employees/hods/hods.service.js'
 import { createCompany, createDepartment, createEmployee, createPlant } from './helpers/organization.js'
@@ -90,6 +91,23 @@ describe('organisation board', () => {
     })
     expect(JSON.stringify(board)).not.toMatch(/employeeCode|firstName/)
     expect((await employeesService.organisationBoard(userWith(colleague, [{ access: { ATTENDANCE: 'READ' }, rows: [row(null, null, null)] }]), {})).level).toBe('NONE')
+  })
+
+  it('combines reporting variants only inside one company and preserves restricted detail', async () => {
+    const hr = userWith(colleague, [{ access: { EMPLOYEES: 'READ' }, rows: [row(companyA, null, null)] }])
+    const board = await employeesService.organisationBoard(hr, { companyId: companyA })
+    expect(board.departmentTotals?.reduce((n, d) => n + d.headcount, 0)).toBe(board.totals.headcount)
+    const [first, second] = board.slices
+    const rows = departmentTotalsOf([
+      { ...first!, name: 'Production' }, { ...second!, name: 'Productions', plantId: plantB },
+      { ...second!, name: 'Production', companyId: companyB }, { ...second!, name: 'Production - Hot Mill' },
+    ])
+    expect(rows).toHaveLength(3)
+    const production = rows.find(r => r.companyId === companyA && r.name === 'Production')!
+    expect(production).toMatchObject({ headcount: 4, place: '2 plants', gender: null, ageBand: null, plantId: null, departmentId: null })
+    expect(production.departmentIds).toEqual(expect.arrayContaining([dept1, dept2]))
+    const scoped = userWith(colleague, [{ access: { EMPLOYEES: 'READ' }, rows: [row(companyA, plantA, dept1)] }])
+    expect((await employeesService.organisationBoard(scoped, { companyId: companyA })).departmentTotals?.map(d => d.departmentIds)).toEqual([[dept1]])
   })
 
   it('exports exactly the board the caller sees, and refuses a role that covers nothing', async () => {

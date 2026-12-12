@@ -172,16 +172,16 @@ export function AppLayout() {
     <div inert={!!switchingRole} className="flex min-h-svh flex-col">
       <header className="app-header sticky top-0 z-30 bg-background/90 backdrop-blur-sm">
         <div className="flex w-full items-center gap-3 px-4 py-3 sm:px-6 lg:px-8 lg:py-4">
-          <Link to={home} aria-label="HRMS Home" className="flex shrink-0 items-center gap-2.5 rounded-full">
+          <Link to={home} aria-label="RashmiOne Home" className="flex shrink-0 items-center gap-2.5 rounded-full">
             <span aria-hidden className="relative grid size-9 place-items-center rounded-full bg-hero text-sm font-bold text-hero-foreground">
-              H
+              R
               <span className="absolute right-1.5 bottom-1.5 size-1.5 rounded-full bg-gold" />
             </span>
-            <span className="hidden text-[15px] font-semibold tracking-tight xl:inline">HRMS</span>
+            <span className="hidden text-[15px] font-semibold tracking-tight xl:inline">RashmiOne</span>
           </Link>
 
           {/* narrow screens: the brand only - the page's own title is right below */}
-          <span className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-tight xl:hidden">HRMS</span>
+          <span className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-tight xl:hidden">RashmiOne</span>
 
           <nav ref={navRef} aria-label="Primary" className="relative mx-auto hidden min-w-0 items-center gap-0.5 overflow-x-auto rounded-full bg-card p-1.5 shadow-float [scrollbar-width:none] xl:flex [&::-webkit-scrollbar]:hidden">
             {/* the items follow the access - bars until accounts.me answers (the page below loads at the same time) */}

@@ -39,6 +39,26 @@ const meal = (code: string, time: string, quantity: number, price: number | null
 
 describe('Canteen deductions through payroll, register and issued payslips', () => {
   afterAll(() => prisma.$disconnect())
+
+  it('keeps net pay beside a missing optional field and resolves all payslip insert fields', async () => {
+    const renderer = vi.spyOn(pdf, 'renderLetterPdf')
+    try {
+      const fields = letterTemplatesService.listKinds().find(k => k.kind === 'PAYSLIP')!.placeholders
+      const field = (name: string) => ({ type: 'field', attrs: { name } })
+      const doc = body([
+        { type: 'paragraph', content: [field('leaving_date'), field('net_pay')] },
+        ...fields.map(f => ({ type: 'paragraph', content: [field(f.name)] })),
+      ])
+      await letterTemplatesService.previewTemplate({ kind: 'PAYSLIP', body: doc })
+      const parts = renderer.mock.calls.at(-1)![0].doc.content!
+      expect(parts[0]?.content?.map(n => n.text)).toEqual(['—', '61,040.00'])
+      const values = parts.slice(1).flatMap(p => p.content?.map(n => n.text) ?? [])
+      expect(values).toEqual(expect.arrayContaining(['26 Oct 2026', '25 Nov 2026', '64,470.00', '1,200.00', '61,040.00']))
+      expect(values).not.toContain('—')
+    } finally {
+      renderer.mockRestore()
+    }
+  })
   it('prints the frozen net canteen deduction once, preserves free meals, and protects issued downloads', async () => {
     await madeUpSettings(2091, 'ZC'); await roleComponents()
     const company = await createCompany(), plant = await createPlant(company.id), freeDepartment = await createDepartment()

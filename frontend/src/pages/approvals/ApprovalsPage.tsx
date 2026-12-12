@@ -1,6 +1,8 @@
 import { RecruitmentInbox } from './components/RecruitmentInbox'
 import { useRecruitmentInbox } from '@/hooks/useRecruitmentApproval'
 import { DelegationPanel } from './components/DelegationPanel'
+import { KindTabs } from './components/KindTabs'
+import { type OverrideFilter, OverrideQueue } from './components/OverrideQueue'
 import { TeamRequests } from './components/TeamRequests'
 import { ExportButton } from '@/components/ExportButton'
 import { useQuery } from '@tanstack/react-query'
@@ -30,21 +32,27 @@ import { type Decided, RequestList } from './components/RequestList'
 // the requests they raised, their own and for others. Held and the company delegation register follow the active role.
 
 export function ApprovalsPage() {
-  const { can, ready } = useAccess()
+  const { me, can, ready } = useAccess()
   const { portal } = usePortal()
   const [params, setParams] = useSearchParams()
   // a link can open one request (a pay run's page: ?request=<id>)
   const [open, setOpen] = useState<number | null>(() => Number(params.get('request')) || null)
   const [decided, setDecided] = useState<Decided | null>(null)
   const canRepair = can('APPROVAL_CHAINS', 'WRITE')
+  const canOverride = Boolean(me?.isSuperAdmin || me?.canMasterControl)
   const hiring = useRecruitmentInbox()
   const toDecide = useQuery(orpc.approvals.listToDecide.queryOptions())
   const decidedList = useQuery(orpc.approvals.listDecided.queryOptions())
   const mine = useQuery(orpc.approvals.listMine.queryOptions())
   const held = useQuery({ ...orpc.approvals.listHeld.queryOptions(), enabled: canRepair })
+  const allPending = useQuery({
+    ...orpc.approvals.listAllPending.queryOptions({ input: { feature: undefined, filter: 'ALL', search: undefined, page: 1 } }),
+    enabled: canOverride,
+  })
   const tabs: [string, string, number | undefined][] = [
     ['waiting', 'Waiting for me', toDecide.data?.filter(r=>r.feature!=='HIRING'||r.switchToSelfService||!!r.switchTo.length).length],
     ['hiring', 'Hiring approvals', hiring.data?.length],
+    ...(canOverride ? ([['override', 'All pending', allPending.data?.counts.all]] as [string, string, number | undefined][]) : []),
     ['decided', 'Decided by me', undefined],
     ['mine', 'My requests', undefined],
     ['team', 'Team requests', undefined],
@@ -52,14 +60,21 @@ export function ApprovalsPage() {
     ...(canRepair ? ([['held', 'Held', held.data?.length]] as [string, string, number | undefined][]) : []),
   ]
   const asked = params.get('tab')
-  const tab = asked === 'delegations' && !ready ? 'delegations' : tabs.some(([value]) => value === asked) ? asked! : 'waiting'
+  const tab = (asked === 'delegations' || asked === 'override') && !ready ? asked : tabs.some(([value]) => value === asked) ? asked! : 'waiting'
   const kind = params.get('kind')
-  const go = (next: { tab?: string; kind?: string | null }) => {
+  const filterParam = params.get('filter')
+  const filter: OverrideFilter = filterParam === 'LATE' || filterParam === 'HELD' ? filterParam : 'ALL'
+  const page = Math.max(1, Number(params.get('page')) || 1)
+  const go = (next: { tab?: string; kind?: string | null; filter?: OverrideFilter | null; page?: number | null }) => {
     const t = next.tab ?? tab
     const k = next.kind === undefined ? kind : next.kind
+    const f = t === 'override' ? (next.filter === undefined ? filter : next.filter ?? 'ALL') : 'ALL'
+    const p = t === 'override' ? (next.page === undefined ? page : next.page ?? 1) : 1
     const nextParams = new URLSearchParams(params)
     if (t !== 'waiting') nextParams.set('tab', t); else nextParams.delete('tab')
     if (k) nextParams.set('kind', k); else nextParams.delete('kind')
+    if (f !== 'ALL') nextParams.set('filter', f); else nextParams.delete('filter')
+    if (p > 1) nextParams.set('page', String(p)); else nextParams.delete('page')
     setParams(nextParams, { replace: true })
   }
   const late = toDecide.data?.filter((r) => r.step?.late).length ?? 0
@@ -74,8 +89,8 @@ export function ApprovalsPage() {
           </p>}
         </div>
         {(portal === 'ess' || can('APPROVAL_CHAINS')) && tab !== 'delegations' && <Button variant="secondary" className="rounded-full" onClick={() => go({tab:'delegations',kind:null})}>Approval delegation</Button>}
-        {tab !== 'team' && tab !== 'delegations' && tab !== 'hiring' && <ExportButton load={() => client.approvals.export({ mode: tab as 'waiting' | 'decided' | 'mine' | 'held', feature: REQUEST_KINDS.some((k) => k.feature === kind) ? kind! : undefined })} />}
-        {tab !== 'team' && tab !== 'delegations' && tab !== 'hiring' && late > 0 && (
+        {tab !== 'team' && tab !== 'delegations' && tab !== 'hiring' && <ExportButton load={() => client.approvals.export({ mode: tab as 'waiting' | 'decided' | 'mine' | 'held' | 'override', feature: REQUEST_KINDS.some((k) => k.feature === kind) ? kind! : undefined })} />}
+        {tab === 'waiting' && late > 0 && (
           <p className="rounded-full bg-destructive/10 px-3 py-1.5 text-sm font-medium text-negative-ink">
             {late} {late === 1 ? 'request is' : 'requests are'} past the time limit
           </p>
@@ -99,7 +114,11 @@ export function ApprovalsPage() {
           >
             {decided.approved ? <CircleCheck className="size-4 shrink-0" /> : <CircleX className="size-4 shrink-0" />}
             <span className="min-w-0 flex-1">
-              {decided.approved ? 'Approved' : 'Rejected'}: {decided.name} · {decided.label}
+              {decided.override
+                ? `${decided.approved ? 'Approved' : 'Rejected'} (override)`
+                : decided.approved
+                  ? 'Approved'
+                  : 'Rejected'}: {decided.name} · {decided.label}
             </span>
             <Button variant="ghost" size="icon-xs" aria-label="Dismiss" onClick={() => setDecided(null)}>
               <X />
@@ -126,6 +145,24 @@ export function ApprovalsPage() {
           />
         </TabsContent>
         <TabsContent value="hiring" className="mt-3"><RecruitmentInbox /></TabsContent>
+        {(canOverride || (asked === 'override' && !ready)) && (
+          <TabsContent value="override" className="mt-4">
+            {canOverride ? (
+              <OverrideQueue
+                kind={kind}
+                filter={filter}
+                page={page}
+                onKind={(k) => go({ kind: k, page: 1 })}
+                onFilter={(f) => go({ filter: f, page: 1 })}
+                onPage={(p) => go({ page: p })}
+                onOpen={setOpen}
+                onDecided={setDecided}
+              />
+            ) : (
+              <RequestsSkeleton mode="override" label="Loading pending approvals" />
+            )}
+          </TabsContent>
+        )}
         <TabsContent value="decided" className="mt-4">
           <FormError error={decidedList.error} />
           <Requests
@@ -196,28 +233,6 @@ function Requests({
       ) : (
         <RequestList rows={shown} mode={mode} onOpen={onOpen} onDecided={onDecided} />
       )}
-    </div>
-  )
-}
-
-// A tab per kind of request, each with how many there are (stays usable while the list loads)
-function KindTabs({ counts, total, chosen, onKind }: { counts: Map<string, number>; total?: number; chosen: string | null; onKind: (kind: string | null) => void }) {
-  const chip = (active: boolean) =>
-    cn(
-      'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm transition-colors',
-      active ? 'bg-hero text-hero-foreground' : 'bg-card text-muted-foreground shadow-card hover:text-foreground',
-    )
-  const count = (n: number | undefined) => (n ? <span className="text-xs tabular-nums opacity-70">{n}</span> : null)
-  return (
-    <div role="tablist" aria-label="Kind of request" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 py-0.5 [scrollbar-width:none]">
-      <button type="button" role="tab" aria-selected={!chosen} className={chip(!chosen)} onClick={() => onKind(null)}>
-        All {count(total)}
-      </button>
-      {REQUEST_KINDS.map(({ feature, tab, icon: Icon }) => (
-        <button key={feature} type="button" role="tab" aria-selected={chosen === feature} className={chip(chosen === feature)} onClick={() => onKind(feature)}>
-          <Icon aria-hidden className="size-3.5" /> {tab} {count(counts.get(feature))}
-        </button>
-      ))}
     </div>
   )
 }

@@ -17,7 +17,7 @@ export function ServiceMap({ data }: { data: Overview }) {
     <div className="mc-section-head"><h2 id="service-map-title">Service map</h2><span className="mc-dark-note">Select a service to inspect</span></div>
     <div className="mc-map">
       <svg className="mc-connectors" viewBox="0 0 700 210" preserveAspectRatio="none" aria-hidden="true"><path d="M150 54 H285 Q310 54 310 80 V105 H390 V80 Q390 54 415 54 H550 M150 156 H285 Q310 156 310 130 V105 M390 105 V130 Q390 156 415 156 H550" /></svg>
-      <div className="mc-core" aria-hidden="true"><span className="mc-core-mark"><span /><span /><span /></span><strong>HRMS</strong><span>{data.runtime.environment}</span></div>
+      <div className="mc-core" aria-hidden="true"><span className="mc-core-mark"><span /><span /><span /></span><strong>RashmiOne</strong><span>{data.runtime.environment}</span></div>
       {services.map(({ Icon, state, tone }, i) => <button key={SERVICE_LABELS[i]} type="button" className={`mc-service mc-service-${i} ${selected === i ? 'is-selected' : ''}`} aria-pressed={selected === i} onClick={() => setSelected(i)}>
         <Icon aria-hidden="true" /><span><strong>{SERVICE_LABELS[i]}</strong><span><i className={`mc-dot ${tone}`} />{state}</span></span>
       </button>)}

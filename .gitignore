@@ -22,6 +22,10 @@ npm-debug.log*
 
 # Real company data (salaries, employee lists, punches) - never committed (the user, 2026-11-24): it lives in private/
 private/
+/Payslip/
+/Payslip*.pdf
+/Letter Head/
+/LOGO/
 /*.xlsx
 /*.xls
 /*.csv

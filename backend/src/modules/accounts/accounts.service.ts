@@ -374,7 +374,7 @@ export async function requestPasswordReset({ employeeCode }: z.infer<typeof requ
   if (!stored) return answer
   void sendMail({
     to: employee.personalEmail,
-    subject: `Your code to reset your HRMS password - ${employee.company.name}`,
+    subject: `Your code to reset your RashmiOne password - ${employee.company.name}`,
     text: [
       `Hello ${fullName(employee)},`,
       '',
@@ -434,11 +434,11 @@ export async function emailNewLogin(employeeCode: string, temporaryPassword: str
   try {
     const result = await sendMail({
       to: employee.personalEmail,
-      subject: `Welcome to ${employee.company.name} - your HRMS login`,
+      subject: `Welcome to ${employee.company.name} - your RashmiOne login`,
       text: [
         `Hello ${fullName(employee)},`,
         '',
-        `Welcome to ${employee.company.name}! You can now sign in to the HRMS to see your profile.`,
+        `Welcome to ${employee.company.name}! You can now sign in to RashmiOne to see your profile.`,
         '',
         `Sign in at: ${env.APP_URL}/login`,
         `Employee code: ${employee.employeeCode}`,

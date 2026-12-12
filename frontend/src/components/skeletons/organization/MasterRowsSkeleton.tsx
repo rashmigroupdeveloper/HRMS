@@ -14,8 +14,7 @@ const LONG = ['w-64', 'w-48', 'w-72', 'w-56']
 // Loading placeholder for an organization master's rows (MasterSection), drawn like the view the master uses:
 // - 'table': the real table with the real column `headings` (`wide`: the columns of long text - longer bars), `grouped`
 //   adds the company heading rows, `actions` the pencil and retire icons on the right
-// - 'list': the bordered entries in up to four columns (`grouped`: under heading lines); 'dense': one-line entries
-//   flowing down the columns
+// - 'list': the bordered entries in up to four columns (`grouped`: under heading lines); 'directory': names and codes with filters
 // - 'split': the entries on the left (the first one picked, dark) and the picked entry's card on the right (with
 //   `actions` its Change / Retire buttons, disabled)
 export function MasterRowsSkeleton({
@@ -26,7 +25,7 @@ export function MasterRowsSkeleton({
   actions = false,
   label = 'Loading',
 }: {
-  view: 'table' | 'list' | 'dense' | 'split'
+  view: 'table' | 'list' | 'directory' | 'split'
   headings?: string[]
   wide?: boolean[]
   grouped?: boolean
@@ -88,15 +87,25 @@ export function MasterRowsSkeleton({
       </div>
     )
 
-  if (view === 'dense')
+  if (view === 'directory')
     return (
-      <ul role="status" aria-label={label} className="gap-x-4 sm:columns-2 lg:columns-3 xl:columns-4">
-        {Array.from({ length: 40 }, (_, i) => (
-          <li key={i} className="flex min-h-8 break-inside-avoid items-center px-2 py-1 max-sm:min-h-10">
-            <Skeleton className={cn('h-3.5 rounded-full', ['w-16', 'w-28', 'w-20', 'w-36', 'w-12', 'w-24', 'w-32'][(i * 3) % 7])} />
-          </li>
-        ))}
-      </ul>
+      <div role="status" aria-label={label} className="space-y-3">
+        <Skeleton className="h-9 w-full max-w-xl rounded-full" />
+        {grouped && <Skeleton className="h-9 w-full rounded-xl" />}
+        <ul className={cn('grid gap-x-6', !grouped && 'md:grid-cols-2 xl:grid-cols-3')}>
+          {Array.from({ length: grouped ? 12 : 24 }, (_, i) => (
+            <li key={i} className="flex min-w-0 items-center gap-2 border-b border-border/60 px-2 py-1.5">
+              <div className="min-w-0 flex-1 space-y-1.5 py-1">
+                <Skeleton className={cn('h-3.5 max-w-full rounded-full', TITLE[i % TITLE.length])} />
+                <Skeleton className="h-2.5 w-1/2 rounded-full" />
+                {grouped && <Skeleton className="h-3 w-1/3 rounded-full sm:hidden" />}
+              </div>
+              {grouped && <Skeleton className="hidden h-3 w-1/3 rounded-full sm:block" />}
+              {actions && <Skeleton className="h-8 w-16 rounded-full" />}
+            </li>
+          ))}
+        </ul>
+      </div>
     )
 
   if (view === 'list')

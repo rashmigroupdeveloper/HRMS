@@ -674,7 +674,7 @@ export async function figures(viewer: CurrentUser, input: MonthInput) {
     {
       title: `Statutory figures · ${company.code} · ${month}`,
       preparedBy: `${viewer.name} (${viewer.employeeCode})`,
-      coverage: `Each person's PF, ESIC, professional tax and LWF of the approved pay run. A plain sheet made by the HRMS for preparing and checking the returns - not the ECR or ESIC upload file.`,
+      coverage: `Each person's PF, ESIC, professional tax and LWF of the approved pay run. A plain sheet made by RashmiOne for preparing and checking the returns - not the ECR or ESIC upload file.`,
       filters: [
         { label: 'Company', value: `${company.code} · ${company.name}` },
         { label: 'Pay month', value: month },

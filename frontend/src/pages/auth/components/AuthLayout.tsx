@@ -51,9 +51,9 @@ function BrandMark({ onDark = false }: { onDark?: boolean }) {
             : 'relative grid size-9 place-items-center rounded-full bg-hero text-sm font-bold text-hero-foreground'
         }
       >
-        H
+        R
       </span>
-      <span className="text-sm font-semibold">HRMS</span>
+      <span className="text-sm font-semibold">RashmiOne</span>
     </div>
   )
 }

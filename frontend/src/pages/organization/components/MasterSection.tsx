@@ -21,10 +21,10 @@ import { cn } from '@/lib/utils'
 
 // One organization master (companies, plants, departments...) and - with Organization: Edit - add, change, retire /
 // re-activate. Entries are never deleted (employees point to them); a retired one stays listed, dimmed and tagged.
-// The rows can be shown three ways (redesigned 2026-11-21 - one plain table for every master read badly):
+// The rows can be shown four ways (redesigned 2026-11-21 - one plain table for every master read badly):
 // - a table (`columns`): several facts per row (plants, cost centres, work locations); `groupBy` puts them under headings
-// - a list (`item`): short entries in several columns (designations, grades, salary components); `dense`: one line each,
-//   flowing down the columns, for a long list (departments). With `columns` too, the list is what a phone shows.
+// - a list (`item`): short entries in several columns (designations, grades, salary components). With `columns` too, the list is what a phone shows.
+// - directory: searchable names and codes with initial or company and plant filters
 // - list + detail (`item` + `detail`): many facts per entry (companies) - the list on the left, the chosen one on the right
 // Status chips (Active - the default - / Retired / All) and the page's own `filters` (e.g. "missing employer details") narrow the rows.
 
@@ -69,6 +69,18 @@ export type Column<T> = { label: string; value: (row: T) => React.ReactNode; wra
 export type Item = { lead?: React.ReactNode; title: React.ReactNode; subtitle?: React.ReactNode; tags?: React.ReactNode }
 // A page filter shown as a chip with its count; `warning`: rows that need attention (amber when there are any)
 export type Filter<T> = { key: string; label: string; test: (row: T) => boolean; warning?: boolean }
+type Entry = {
+  name: string
+  code: string
+  company?: { id: number; code: string; name: string }
+  plant?: { id: number; plantCode: string; name: string } | null
+}
+
+function plantLabel(plant: Entry['plant']) {
+  if (!plant) return 'No plant assigned'
+  return plant.plantCode === plant.name ? plant.name : `${plant.plantCode} · ${plant.name}`
+}
+
 type Values = Record<string, string>
 type Status = 'all' | 'active' | 'retired'
 
@@ -83,7 +95,7 @@ export function MasterSection<T extends MasterRow>({
   detail,
   groupBy,
   sort,
-  dense,
+  directory,
   about,
   preview,
   searchText,
@@ -113,8 +125,7 @@ export function MasterSection<T extends MasterRow>({
   // headings for the table / list (rows keep their order inside a group; groups come in the order they first appear)
   groupBy?: (row: T) => { key: string | number; label: React.ReactNode }
   sort?: (a: T, b: T) => number
-  // the list view as one-line entries flowing down the columns (a long list)
-  dense?: boolean
+  directory?: (row: T) => Entry
   // one line under "Add <singular>" in the drawer: what the entry is for
   about?: React.ReactNode
   // the drawer's live preview: the entry as the list will show it, from what is typed so far
@@ -163,7 +174,29 @@ export function MasterSection<T extends MasterRow>({
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
   // the rows of the chosen status (Active by default: retired entries only on asking)
   const base = rows.filter((row) => status === 'all' || row.isActive === (status === 'active'))
+  const [company, setCompany] = useState('')
+  const [plant, setPlant] = useState('')
+  const [letter, setLetter] = useState('')
+  const entries = directory ? base.map(directory) : []
+  const companies = new Map<string, string>()
+  const plants = new Map<string, string>()
+  const initials = new Set<string>()
+  for (const entry of entries) {
+    if (entry.company) {
+      const id = String(entry.company.id)
+      companies.set(id, `${entry.company.code} · ${entry.company.name}`)
+      if (!company || company === id) plants.set(String(entry.plant?.id ?? 'none'), plantLabel(entry.plant))
+    } else initials.add(entry.name.trim().charAt(0).toUpperCase())
+  }
+  const resetDirectory = () => { setCompany(''); setPlant(''); setLetter(''); setQuery('') }
   const shown = base
+    .filter(row => {
+      if (!directory) return true
+      const entry = directory(row)
+      return (!company || String(entry.company?.id) === company)
+        && (!plant || String(entry.plant?.id ?? 'none') === plant)
+        && (!letter || entry.name.trim().toUpperCase().startsWith(letter))
+    })
     .filter((row) => !activeFilter || activeFilter.test(row))
     .filter((row) => {
       if (!words.length) return true
@@ -228,7 +261,7 @@ export function MasterSection<T extends MasterRow>({
   return (
     <section className="space-y-3 surface-card p-4 shadow-card sm:p-5">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        {exportSection && <ExportButton className="order-1 ml-auto sm:order-last" disabled={loading || !shown.length} load={() => client.organization.export({ section: exportSection, ids: shown.map((r) => r.id), selection: [status, activeFilter?.label, query.trim()].filter(Boolean).join(' · ') })} />}
+        {exportSection && <ExportButton className={cn('order-1 ml-auto sm:order-last', directory && 'sm:ml-0')} disabled={loading || !shown.length} load={() => client.organization.export({ section: exportSection, ids: shown.map((r) => r.id), selection: [status, activeFilter?.label, letter, companies.get(company), plants.get(plant), query.trim()].filter(Boolean).join(' · ').slice(0, 300) })} />}
         <h2 className="flex items-baseline gap-2 text-lg font-light tracking-tight max-sm:flex-1">
           {title}
           {loading ? (
@@ -246,7 +279,7 @@ export function MasterSection<T extends MasterRow>({
                 key={c.key}
                 type="button"
                 aria-pressed={c.on}
-                onClick={c.set}
+                onClick={() => { c.set(); if (directory) resetDirectory() }}
                 className={cn(
                   'inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors max-sm:h-9',
                   c.on
@@ -264,13 +297,13 @@ export function MasterSection<T extends MasterRow>({
           </div>
         )}
         <div className="ml-auto flex items-center gap-2 max-sm:order-2 max-sm:w-full max-sm:justify-end">
-          {rows.length >= 8 && (
-            <div className="relative w-36 sm:w-56">
+          {(directory || rows.length >= 8) && (
+            <div className={cn('relative w-36 sm:w-56', directory && 'min-w-0 max-sm:flex-1 sm:w-64')}>
               <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
                 type="search"
                 aria-label={`Search ${title.toLowerCase()}`}
-                placeholder="Search"
+                placeholder={directory ? 'Name or code' : 'Search'}
                 className="h-9 rounded-full pl-8 sm:h-8"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
@@ -284,6 +317,33 @@ export function MasterSection<T extends MasterRow>({
           )}
         </div>
       </div>
+      {directory && !loading && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {groupBy ? (
+            <>
+              {[{ label: 'All companies', value: company, options: companies, choose: (id: string) => { setCompany(id); setPlant('') } },
+                { label: 'All plants', value: plant, options: plants, choose: setPlant }].map(({ label, value, options, choose }) => (
+                <select key={label} aria-label={label} value={value} onChange={e => choose(e.target.value)}
+                  className="h-9 min-w-0 max-w-full rounded-full bg-surface-2 px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring max-sm:w-full sm:w-64">
+                  <option value="">{label}</option>
+                  {[...options].sort((a,b) => a[1].localeCompare(b[1])).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                </select>
+              ))}
+            </>
+          ) : (
+            <div role="group" aria-label="Department initial" className="flex min-w-0 gap-1 overflow-x-auto py-1">
+              {['', ...[...initials].sort()].map(l => (
+                <button key={l} type="button" aria-pressed={l === letter} onClick={() => setLetter(l)}
+                  className={cn('h-9 min-w-9 shrink-0 rounded-full px-2 text-sm font-medium sm:h-8 sm:min-w-8',
+                    l === letter ? 'bg-hero text-hero-foreground' : 'bg-surface-2 hover:bg-muted')}>
+                  {l || 'All'}
+                </button>
+              ))}
+            </div>
+          )}
+          {(company || plant || letter || query) && <Button variant="ghost" size="sm" className="max-sm:h-9" onClick={resetDirectory}>Clear {letter || 'filters'}</Button>}
+        </div>
+      )}
       {notice && <p className="text-xs text-warning-ink">{notice}</p>}
       {canChange && !mayAdd && (
         <p className="text-xs text-muted-foreground">
@@ -293,7 +353,9 @@ export function MasterSection<T extends MasterRow>({
       <FormError error={toggle.error} />
       {loading ? (
         // the same view as the rows below, only the data missing
-        detail && item ? (
+        directory ? (
+          <MasterRowsSkeleton view="directory" grouped={!!groupBy} actions={mayChange} label={`Loading ${title.toLowerCase()}`} />
+        ) : detail && item ? (
           <MasterRowsSkeleton view="split" actions={mayChange} label={`Loading ${title.toLowerCase()}`} />
         ) : columns && item ? (
           <>
@@ -307,7 +369,7 @@ export function MasterSection<T extends MasterRow>({
         ) : columns ? (
           <MasterRowsSkeleton view="table" headings={columns.map((c) => c.label)} wide={columns.map((c) => !!c.wrap)} grouped={!!groupBy} actions={mayChange} label={`Loading ${title.toLowerCase()}`} />
         ) : (
-          <MasterRowsSkeleton view={dense ? 'dense' : 'list'} grouped={!!groupBy} label={`Loading ${title.toLowerCase()}`} />
+          <MasterRowsSkeleton view="list" grouped={!!groupBy} label={`Loading ${title.toLowerCase()}`} />
         )
       ) : rows.length === 0 ? (
         <EmptyState title={`No ${title.toLowerCase()} yet`} hint={mayAdd ? `Add the first ${singular} with "Add ${singular}".` : undefined} />
@@ -315,6 +377,35 @@ export function MasterSection<T extends MasterRow>({
         <p className="rounded-2xl bg-surface-2/50 px-3 py-6 text-sm text-muted-foreground">
           {words.length ? `Nothing matches "${query.trim()}".` : 'Nothing to show.'}
         </p>
+      ) : directory ? (
+        <div className="space-y-3">
+          {groupsOf(shown, groupBy).map(group => (
+            <section key={group.key}>
+              {groupBy && <h3 className="flex flex-wrap items-center gap-x-2 rounded-xl bg-surface-2 px-3 py-2 text-sm [overflow-wrap:anywhere]">
+                {group.label}<span className="ml-auto text-xs tabular-nums">{group.rows.length} {group.rows.length === 1 ? 'centre' : 'centres'}</span>
+              </h3>}
+              <ul className={cn('grid gap-x-6', !groupBy && 'md:grid-cols-2 xl:grid-cols-3')}>
+                {group.rows.map(row => {
+                  const entry = directory(row)
+                  return (
+                    <li key={row.id} className={cn('flex min-w-0 items-center gap-2 border-b border-border/60 px-2 py-1.5 hover:bg-surface-2/60',
+                      !row.isActive && 'text-muted-foreground')}>
+                      <div className={cn('min-w-0 flex-1 text-sm [overflow-wrap:anywhere]', groupBy && 'sm:grid sm:grid-cols-[3fr_2fr] sm:items-center sm:gap-3')}>
+                        <div>
+                          <span className="font-medium">{entry.name}</span>
+                          {entry.name !== entry.code && <span className="block text-xs text-muted-foreground tabular-nums">{entry.code}</span>}
+                        </div>
+                        {groupBy && <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><Factory className="size-3.5 shrink-0" aria-hidden />{plantLabel(entry.plant)}</span>}
+                      </div>
+                      {!row.isActive && <RetiredTag />}
+                      {actionsFor(row)}
+                    </li>
+                  )
+                })}
+              </ul>
+            </section>
+          ))}
+        </div>
       ) : detail && item ? (
         <SplitView rows={shown} item={item} detail={detail} picked={picked} onPick={setPicked} actionsFor={actionsFor} />
       ) : columns && item ? (
@@ -329,7 +420,7 @@ export function MasterSection<T extends MasterRow>({
       ) : columns ? (
         <TableView rows={shown} columns={columns} groupBy={groupBy} canChange={mayChange} actionsFor={actionsFor} />
       ) : item ? (
-        <ListView rows={shown} item={item} groupBy={groupBy} dense={dense} actionsFor={actionsFor} />
+        <ListView rows={shown} item={item} groupBy={groupBy} actionsFor={actionsFor} />
       ) : null}
 
       {editing && (
@@ -479,39 +570,13 @@ function ListView<T extends MasterRow>({
   rows,
   item,
   groupBy,
-  dense,
   actionsFor,
 }: {
   rows: T[]
   item: (row: T) => Item
   groupBy?: (row: T) => { key: string | number; label: React.ReactNode }
-  dense?: boolean
   actionsFor: (row: T) => React.ReactNode
 }) {
-  if (dense)
-    return (
-      <ul className="gap-x-4 sm:columns-2 lg:columns-3 xl:columns-4">
-        {rows.map((row) => {
-          const it = item(row)
-          return (
-            <li
-              key={row.id}
-              className={cn(
-                'group/item relative flex min-h-8 break-inside-avoid items-center gap-2 rounded-lg px-2 py-1 transition-colors hover:bg-surface-2/70 max-sm:min-h-10',
-                !row.isActive && 'text-muted-foreground',
-              )}
-            >
-              <span className="min-w-0 flex-1 text-sm">
-                <span className="font-medium">{it.title}</span>
-                {it.subtitle && <span className="ml-1.5 text-xs text-muted-foreground">{it.subtitle}</span>}
-              </span>
-              {!row.isActive && <RetiredTag />}
-              <HoverActions>{actionsFor(row)}</HoverActions>
-            </li>
-          )
-        })}
-      </ul>
-    )
   return (
     <div className="space-y-3">
       {groupsOf(rows, groupBy).map((group) => (

@@ -1,4 +1,4 @@
-# HRMS - rules for every change
+# RashmiOne - rules for every change
 
 A rewrite of the old HRMS (`../HRMS`). The old code is a **reference for business rules only** - do not copy its
 architecture (Kysely, hand-written DB types, node-pg-migrate, multiple Postgres schemas, DB triggers, the OpenAPI
@@ -296,7 +296,11 @@ frontend/src/
   self-service only, and listed in the role portal with a switch to self-service; a step for a role, an area or the
   "Admin" fallback is decided only with that role active, and listed in self-service (and under other roles) to everyone
   who may decide it with one of their roles, with the switch (each role judged on its own, never combined -
-  `accountsService.asEachRole`); "My
+  `accountsService.asEachRole`); **Override (the user, 2026-12-12):** active `Super Admin` and verified `Master Control`
+  may view all pending/held requests (`approvals.listAllPending`) and override any step (`STEP`) or remaining chain
+  (`FULL_REQUEST`) across every workflow with a mandatory reason (`approvals.override`, recording `isOverride`,
+  `overrideScope`, and `overriddenForId` while keeping each feature's `onApproved` data-integrity checks); only verified
+  `Master Control` may override own requests (`employeeId` or `requestedById`). "My
   requests" lists one's own requests and those raised for others; withdrawing one's own request works in either. Held
   and the company delegation register still follow the active role's access. Reading one's own record, the reporting tree and the HOD department work in both portals (the role portal's
   employee lists show the role's records plus one's own team - the user, 2026-11-25). Company payroll runs follow the
@@ -309,7 +313,9 @@ frontend/src/
   `user_accounts.id`; absent pin means disabled. `accountsService.assertMasterControl` checks the pinned account,
   employee identity, current email, enabled login and ACTIVE/ON_NOTICE status for every API. Temporary-password
   sessions cannot use it. `accounts.me.canMasterControl` only controls discoverability; other Super Admins never
-  inherit it. It grants no business-area or data-access permissions. The same read-only workspace is in both portals
+  inherit it. It grants no business-area or data-access permissions (except `approvals.listAllPending` / `approvals.override`
+  and reading pending requests under override review, revised by the user 2026-12-12, where Master Control is also the
+  only actor permitted to override its own approval requests). The same read-only workspace is in both portals
   (`/ess/master-control`, `/manage/master-control`); business tool links still require the active role's access.
   Operational responses exclude people records, mail recipients/content and raw errors. The Organisation tab
   (revised by the user, 2026-11-30) uses the active role's existing workforce permissions and current HOD relationship,
@@ -408,7 +414,8 @@ frontend/src/
   one approval service (kind PAY_RUN, feature PAYROLL - never an approval built into payroll). Decided by the user: the
   pay-run chain has role steps only, each role with Payroll View and Salary View (approvers see the run with their own
   access); no auto-approve, no escalation to a manager, no fallback approver (no chain = sending is refused); the sender
-  never approves; approved = FINALISED, never changes (corrections as arrears, stage 7); rejected / withdrawn = DRAFT.
+  never approves (except a verified `Master Control` approval override, 2026-12-12; `Super Admin` overrides only others'
+  runs while preserving snapshot/classification checks); approved = FINALISED, never changes (corrections as arrears, stage 7); rejected / withdrawn = DRAFT.
   Tolerances are the payroll settings row (`PayrollSetting` - TDS counts finalised runs only by default). **Closing a
   month (the user, 2026-12-09):** a draft run's inputs are closed once collected (`PayrollRun.inputsClosedAt / ById`,
   `payroll.inputs.close`; reopened with the reason) - nothing typed changes after it and sending needs it; a company's pay
@@ -1031,6 +1038,12 @@ stored artwork/PDFs. Readiness metadata still describes configured parts; render
 
 The header image control offers **Use company default** to clear an override; other selected parts offer **Remove image**. Assets stay in the catalogue for reuse. These controls use the existing scoped `letterTemplates.setImage` API with nullable imageId.
 
+### Department names (2026-12-12)
+
+Department creation, renaming and the Employee Master importer use `departmentsService.departmentNameKey`.
+Case, whitespace and hyphens do not distinguish departments. Other punctuation and the displayed spelling are
+preserved. The shared master includes retired names. Serialize the name check and write together.
+
 ### Cross-company Cost Centres & OUMIS — Stages 1–3 built 2026-12-02
 
 Employees belong legally to `Employee.companyId` / `plantId` / `departmentId` (`employeeCode` and PF/payroll billing always run on the legal company), while `costCenterId` can belong to any active group company and optional `oumisPostId` (`PlantDepartment` = working plant + department of the cost centre) captures the operational working placement:
@@ -1129,6 +1142,11 @@ serves. It grants no payroll or salary access. Nobody edits or releases their ow
 employee and booking reference. Releasing freezes the amount and deduction component. Edit and removal are draft actions.
 Withdrawal is allowed until payroll reserves the charge. General change history masks charge values without group-wide Guest house View.
 
+Custom XLSX imports map worksheet columns by position to the same required fields as manual entry. Preview checks each
+row at the employee's checkout placement. Save rechecks under the source lock, skips exact repeats and writes only
+drafts in one transaction if there are no row errors. An authorised operator can separately release up to 50 selected
+drafts together, checking every version and placement before release.
+
 Regular payroll reserves released charges once through its existing deduction engine. The saved legal employer pays,
 and the calculation and send paths take the same source lock. Draft member removal releases the reservation.
 The monthly deduction component is configured in Organization under code GUEST_HOUSE_DEDUCTION. Manual entries on the
@@ -1166,6 +1184,15 @@ used by payroll, salary registers and payslips; only the released net employee c
 no positive payroll line. The writer reads saved classified lines, not today’s policy. New payslip preview/release and
 background generation require exactly one Earnings and deductions block and a Net pay field in the selected template.
 Templates may be saved incomplete while being edited, and existing stored PDF downloads never change.
+Payslips (2026-12-12) preserve other fields on a line with a missing optional value. Pay and leave tables repeat
+headings across pages. The monthly earnings field sums the monthly column. Loan deductions sum only loan-linked
+deduction lines already counted in the run, with no additional deduction or loan balance calculation.
+Template previews use Demo Employee or Demo Candidate. Keep names dynamic in issued documents.
+The default payslip header fits the company logo within 126 × 68 pt.
+
+Workforce (2026-12-12) computes single-company department totals from scoped plant rows only. Combine only
+reviewed spelling and singular/plural aliases for reporting. Keep unassigned rows separate, preserve personal
+detail masking and open original assignments for people links. Reporting aliases never change HOD routing.
 
 Canteen policy selection automatically loads the exact company/department rule. A new scope starts clean and explains
 company/shared inheritance. Changing scope with an unsaved draft requires an explicit discard decision. The optimistic
@@ -1179,7 +1206,7 @@ on the payslip. Do not replace that header with the working company or change th
 The existing payslip department layout remains unchanged; no additional OUMIS fields were introduced by this change.
 
 
-Hiring / LOI (completed 2026-12-04): use the shared approval engine with a candidate subject, never an independent decision store. RecruitmentApproval is revision/terms-hash/named-reviewer metadata linked to its ApprovalRequest. Approval rules configures mandatory Reporting Manager → appointed HOD → HR Head role → CEO role; final role IDs define authority, never role names. The manager/HOD use ESS (their requests are listed in the role portal too, with the switch - 2026-12-09), final role holders use their active role, and the final role decisions remain independent. The requester may be the named Reporting Manager and/or HOD and decides that step in ESS like anyone (the user, 2026-12-11 - replaces "the requester never signs": a hiring manager may hire under themselves, the CEO approves anyway); the requester never decides the HR Head or CEO step. One manager/HOD signature can cover both duties and records both shared steps. No skipped mandatory check, fallback, automatic approval or delegation. Missing eligibility holds for HR repair. New review snapshots are encrypted; history retains prior decisions. Compensation normally requires Salary scope. For replacement hiring (user, 2026-12-08), the assigned HOD, HR Head and CEO can see the frozen old/new salary comparison for their current review only; this grants no employee salary/profile access. A manager sees it only with Salary scope over both placements, or when also the assigned HOD. Internal approval never sends a letter: HR sends the LOI, online candidate acceptance unlocks the formal offer, and separate online offer acceptance plus the candidate-signed joining form gates joining. Material edits supersede the shared request. Before the first formal offer they also clear LOI acceptance and require a revised LOI. Existing historical response links remain available.
+Hiring / LOI (completed 2026-12-04): use the shared approval engine with a candidate subject, never an independent decision store. RecruitmentApproval is revision/terms-hash/named-reviewer metadata linked to its ApprovalRequest. Approval rules configures mandatory Reporting Manager → appointed HOD → HR Head role → CEO role; final role IDs define authority, never role names. The manager/HOD use ESS (their requests are listed in the role portal too, with the switch - 2026-12-09), final role holders use their active role, and the final role decisions remain independent. The requester may be the named Reporting Manager and/or HOD and decides that step in ESS like anyone (the user, 2026-12-11 - replaces "the requester never signs": a hiring manager may hire under themselves, the CEO approves anyway); the requester never decides the HR Head or CEO step. One manager/HOD signature can cover both duties and records both shared steps. No skipped mandatory check, fallback, automatic approval or delegation (except explicit Super Admin / Master Control overrides via `approvals.override` since 2026-12-12, which keep `termsHash` validation). Missing eligibility holds for HR repair. New review snapshots are encrypted; history retains prior decisions. Compensation normally requires Salary scope. For replacement hiring (user, 2026-12-08), the assigned HOD, HR Head and CEO can see the frozen old/new salary comparison for their current review only; this grants no employee salary/profile access. A manager sees it only with Salary scope over both placements, or when also the assigned HOD. Internal approval never sends a letter: HR sends the LOI, online candidate acceptance unlocks the formal offer, and separate online offer acceptance plus the candidate-signed joining form gates joining. Material edits supersede the shared request. Before the first formal offer they also clear LOI acceptance and require a revised LOI. Existing historical response links remain available.
 
 Role home workspace links (2026-12-04): ‘Your role’s pages’ is a content-height, full-width navigation grid. It never inherits the fixed 316px summary-tile height or overflow clipping; every authorized link remains reachable at phone, tablet and desktop widths.
 

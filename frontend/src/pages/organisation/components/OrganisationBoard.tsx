@@ -1,7 +1,7 @@
 import type { client } from '@/lib/orpc'
 import { type ReactNode, useState } from 'react'
 import { Link } from 'react-router'
-import { ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, Search, X } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, Factory, Search, X } from 'lucide-react'
 import { CompanyLogo } from '@/components/CompanyLogo'
 import { ExportButton } from '@/components/ExportButton'
 import { SegmentedControl } from '@/components/SegmentedControl'
@@ -201,6 +201,7 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
 }) {
   const [lens, setLens] = useState<Group>('employmentType')
   const [view, setView] = useState<BoardView>('overview')
+  const [detail, setDetail] = useState<{ companyId: number; name: string } | null>(null)
   const [grouping, setGrouping] = useState<Grouping>('department')
   const [sort, setSort] = useState<Sort>('people')
   const [search, setSearch] = useState('')
@@ -214,18 +215,31 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
   const lenses = compact ? groups.slice(0, COMPACT_GROUPS) : groups
   const lensGroup = lenses.find((g) => g.key === lens) ?? lenses[0]!
   const lensLabel = lensGroup.label
-  const all = [...(byPlants ? byPlant(board.slices) : board.slices)].sort(SORTERS[sort])
+  // Only the original plant rows can link to employee records or movement reports.
+  const departments = !byPlants && !onSelect && board.company ? board.departmentTotals : undefined
+  const selected = departments?.find(d => detail?.companyId === d.companyId && detail.name === d.name)
+  const summary = !!departments && !selected
+  const source = selected ? board.slices.filter(s => selected.departmentIds.includes(s.departmentId))
+    : departments ?? (byPlants ? byPlant(board.slices) : board.slices)
+  // Plant first in the drill-down. Keep the original identifiers for scoped links.
+  const all = (selected ? source.map(slice => ({
+    ...slice, name: slice.place || 'Plant not assigned', place: slice.name,
+    code: slice.code.toLowerCase() === slice.name.toLowerCase() ? '' : slice.code,
+  })) : [...source]).sort(SORTERS[sort])
   const query = search.trim().toLowerCase()
   const sorted = query ? all.filter((s) => [s.name, s.code, s.place].some((v) => v?.toLowerCase().includes(query))) : all
   const rows = limit ? sorted.slice(0, limit) : sorted
   const totals = board.totals
   const everyoneHref = peopleHref?.(null)
-  const select = byPlants ? undefined : onSelect
+  const select = summary ? (slice: Slice) => {
+    setSearch('')
+    setDetail({ companyId: slice.companyId, name: slice.name })
+  } : byPlants ? undefined : onSelect
   const rowHref = (slice: Slice) => (isCompanies ? companyHref?.(slice.companyId) : select ? undefined : peopleHref?.(slice))
-  const rowsLabel = isCompanies ? 'Companies' : byPlants ? 'Plants' : 'Departments'
-  const nameColumn = isCompanies ? COLUMNS.companies : byPlants ? COLUMNS.plants : COLUMNS.departments
+  const rowsLabel = selected ? 'Plant assignments' : isCompanies ? 'Companies' : byPlants ? 'Plants' : 'Departments'
+  const nameColumn = selected ? 'Plant / department' : isCompanies ? COLUMNS.companies : byPlants ? COLUMNS.plants : COLUMNS.departments
   const lensParts = partsOf(lensGroup, totals)
-  const searchable = !limit && all.length > SEARCH_FROM
+  const searchable = !limit && (all.length > SEARCH_FROM || !!query)
   const sortable = !limit && all.length > 1
   const lensParam = PARAM[lensGroup.key]
   return (
@@ -318,7 +332,13 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
       <section className="surface-card" aria-labelledby="organisation-rows-title">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 pt-4 pb-3 sm:px-6 sm:pt-5">
           <Sub id="organisation-rows-title" className="text-base font-medium">
-            {rowsLabel} <span className="text-muted-foreground tabular-nums">{query ? `${count(sorted.length)} of ${count(all.length)}` : count(all.length)}</span>
+            {selected && <button type="button" className="mr-2 inline-flex min-h-9 items-center rounded-full bg-surface-2 px-3 text-sm" onClick={() => { setDetail(null); setSearch('') }}><ChevronLeft className="size-4" />All departments</button>}
+            {selected?.name ?? rowsLabel}
+            <span className={cn('text-muted-foreground tabular-nums', selected ? 'mt-1 block text-sm font-normal' : 'ml-1')}>
+              {selected && <><strong className="font-semibold text-foreground">{count(selected.headcount)} people</strong> · {selected.place} · </>}
+              {query ? `${count(sorted.length)} of ${count(all.length)}` : count(all.length)}
+              {selected && (all.length === 1 ? ' assignment' : ' assignments')}
+            </span>
           </Sub>
           <div className="flex flex-wrap items-center gap-2">
             {searchable && (
@@ -342,7 +362,7 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
                 </select>
               </label>
             )}
-            {!isCompanies && <SegmentedControl label={GROUPING_LABEL} value={grouping} onChange={setGrouping} options={GROUPINGS.map((g) => ({ value: g.key, label: g.label }))} />}
+            {!isCompanies && !selected && <SegmentedControl label={GROUPING_LABEL} value={grouping} onChange={value => { setGrouping(value); setDetail(null); setSearch('') }} options={GROUPINGS.map((g) => ({ value: g.key, label: g.label }))} />}
             <SegmentedControl label="View" value={view} onChange={setView} options={VIEWS.map((v) => ({ value: v.key, label: v.label }))} />
           </div>
         </div>
@@ -352,7 +372,7 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
             {query ? <><span>No {rowsLabel.toLowerCase()} match “{search.trim()}”.</span><button type="button" onClick={() => setSearch('')} className="inline-flex min-h-9 items-center gap-1 rounded-full bg-surface-2 px-3 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"><X aria-hidden className="size-3.5" />Clear search</button></> : 'Nobody is working here now.'}
           </div>
         ) : view === 'table' ? (
-          <BoardTable groups={groups} rows={rows} totals={totals} nameColumn={nameColumn} rowHref={rowHref} onSelect={select} peopleHref={peopleHref} movementHref={movementHref} />
+          <BoardTable groups={groups} rows={rows} totals={selected ?? totals} nameColumn={nameColumn} rowHref={rowHref} onSelect={select} peopleHref={summary ? undefined : peopleHref} movementHref={summary ? undefined : movementHref} detail={!!selected} />
         ) : (
           <div className="px-3 pb-3 sm:px-4 sm:pb-4">
             {/* one tile per company or department */}
@@ -366,6 +386,7 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
               {rows.map((slice) => {
                 const href = rowHref(slice)
                 const parts = partsOf(lensGroup, slice)
+                const percent = share(slice.headcount, selected?.headcount ?? totals.headcount)
                 const label = `${slice.name}${slice.place ? `, ${slice.place}` : ''}: ${count(slice.headcount)} working now. ${lensLabel}: ${parts ? describe(parts) || 'nobody' : 'not shown'}`
                 return (
                   <li key={keyOf(slice)}>
@@ -373,9 +394,9 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
                       <span className="flex min-w-0 items-center gap-3">
                         {isCompanies
                           ? <CompanyLogo companyId={slice.companyId} code={slice.code} className="h-10 w-14 bg-card" />
-                          : <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-xl bg-card text-xs font-semibold text-foreground">{initials(slice.name)}</span>}
+                          : <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-xl bg-card text-xs font-semibold text-foreground">{selected ? <Factory className="size-4" /> : initials(slice.name)}</span>}
                         <span className="min-w-0">
-                          <span className="block truncate text-sm font-medium">{slice.name}</span>
+                          <span className={cn('block text-sm font-medium', selected ? '[overflow-wrap:anywhere]' : 'truncate')}>{slice.name}</span>
                           <span className="block truncate text-xs text-muted-foreground">
                             {[slice.code, slice.place].filter(Boolean).join(' · ')}
                             {slice.joined > 0 && <span className="text-positive-ink"> · {count(slice.joined)} joined</span>}
@@ -386,7 +407,7 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
                       <span className="text-right">
                         <span className="block text-xl leading-none font-medium tabular-nums">{count(slice.headcount)}</span>
                         <span className={cn('mt-1 block text-xs tabular-nums', slice.onNotice > 0 ? 'text-warning-ink' : 'text-muted-foreground')}>
-                          {slice.onNotice > 0 ? `${count(slice.onNotice)} on notice` : `${share(slice.headcount, totals.headcount)}% of all`}
+                          {slice.onNotice > 0 ? `${count(slice.onNotice)} on notice` : `${percent === 0 && slice.headcount ? '<1' : percent}% of ${selected ? 'department' : 'all'}`}
                         </span>
                       </span>
                       <span className="col-span-2 min-w-0 md:col-span-1">
@@ -425,10 +446,11 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
   )
 }
 
-const keyOf = (slice: Slice) => `${slice.companyId}-${slice.plantId ?? 'all'}-${slice.departmentId ?? 'all'}`
+const keyOf = (slice: Slice) => JSON.stringify([slice.companyId, slice.plantId, slice.departmentId, slice.name])
 
 // Every classification value as a column, grouped; the total last. Counts open those people.
-function BoardTable({ groups: all, rows, totals, nameColumn, rowHref, onSelect, peopleHref, movementHref }: {
+function BoardTable({ groups: all, rows, totals, nameColumn, rowHref, onSelect, peopleHref, movementHref, detail }: {
+  detail: boolean
   groups: BoardGroup[]
   rows: Slice[]
   totals: Counts
@@ -450,7 +472,7 @@ function BoardTable({ groups: all, rows, totals, nameColumn, rowHref, onSelect, 
           {record === null ? <span title={NOT_SHOWN} className="text-muted-foreground/60">·</span> : (
             <CountLink
               value={record[part.key] ?? 0}
-              href={param && linkable(group.key, part.key) ? peopleHref?.(slice, { param, value: part.key }) : undefined}
+              href={(!detail || slice) && param && linkable(group.key, part.key) ? peopleHref?.(slice, { param, value: part.key }) : undefined}
               label={`${slice?.name ?? 'Everyone'}, ${part.label}: view people`}
             />
           )}
@@ -459,8 +481,8 @@ function BoardTable({ groups: all, rows, totals, nameColumn, rowHref, onSelect, 
     })
   const movementCells = (slice: Slice | null, counts: Counts) => (
     <>
-      <TableCell className={cn(num, edge)}><CountLink value={counts.joined} href={movementHref?.(slice, 'JOINER')} label={`${slice?.name ?? 'Everyone'}: joined this month`} className={counts.joined ? 'text-positive-ink' : undefined} /></TableCell>
-      <TableCell className={num}><CountLink value={counts.left} href={movementHref?.(slice, 'LEAVER')} label={`${slice?.name ?? 'Everyone'}: left this month`} className={counts.left ? 'text-negative-ink' : undefined} /></TableCell>
+      <TableCell className={cn(num, edge)}><CountLink value={counts.joined} href={detail && !slice ? undefined : movementHref?.(slice, 'JOINER')} label={`${slice?.name ?? 'Everyone'}: joined this month`} className={counts.joined ? 'text-positive-ink' : undefined} /></TableCell>
+      <TableCell className={num}><CountLink value={counts.left} href={detail && !slice ? undefined : movementHref?.(slice, 'LEAVER')} label={`${slice?.name ?? 'Everyone'}: left this month`} className={counts.left ? 'text-negative-ink' : undefined} /></TableCell>
     </>
   )
   return (
@@ -506,7 +528,7 @@ function BoardTable({ groups: all, rows, totals, nameColumn, rowHref, onSelect, 
       <TableFooter className="bg-surface-2/60 font-medium">
         <TableRow className="hover:bg-transparent">
           <TableCell className="sticky left-0 z-10 bg-surface-2 pl-5 sm:pl-6">Total</TableCell>
-          <TableCell className={cn(num, edge)}><CountLink value={totals.headcount} href={peopleHref?.(null)} label="Everyone: view people" /></TableCell>
+          <TableCell className={cn(num, edge)}><CountLink value={totals.headcount} href={detail ? undefined : peopleHref?.(null)} label="Everyone: view people" /></TableCell>
           <TableCell className={num}>{count(totals.active)}</TableCell>
           <TableCell className={num}>{count(totals.onNotice)}</TableCell>
           {movementCells(null, totals)}

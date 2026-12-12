@@ -58,7 +58,7 @@ async function toRows(rows: SourceRow[]) {
       currentStep: open && !r.heldAt ? `Step ${open.stepNo} · ${open.roleName ?? APPROVER[open.approverType]}` : null,
       heldReason: r.heldReason, closedAt: r.closedAt, withdrawalReason: r.cancelReason,
       decisions: r.steps.filter(s => s.decidedAt || s.comment).map(s => ({
-        round: s.roundNo, step: s.stepNo, status: s.status, at: s.decidedAt, by: person(s.decidedById), comment: s.comment, automatic: s.autoDecided,
+        round: s.roundNo, step: s.stepNo, status: s.status, at: s.decidedAt, by: person(s.decidedById), comment: s.comment, automatic: s.autoDecided, override: s.isOverride,
       })),
     }
   })
@@ -94,7 +94,7 @@ export async function exportReport(viewer: CurrentUser, input: z.infer<typeof re
       { header: 'Days', value: r => r.days }, { header: 'Portion', width: 25, value: r => r.portion },
       { header: 'Employee message', width: 55, value: r => r.reason ?? (r.sourceAvailable ? '' : 'Source details unavailable; see request summary') },
       { header: 'Status', value: r => r.status }, { header: 'Current step', width: 30, value: r => r.currentStep },
-      { header: 'Approval remarks', width: 60, value: r => r.decisions.map(d => `Submission ${d.round}, step ${d.step}: ${d.status} · ${d.by?.name ?? (d.automatic ? 'Automatic' : 'Unknown')}\n${d.comment ?? ''}`).join('\n\n') },
+      { header: 'Approval remarks', width: 60, value: r => r.decisions.map(d => `Submission ${d.round}, step ${d.step}: ${d.status}${d.override ? ' (Override)' : ''} · ${d.by?.name ?? (d.automatic ? 'Automatic' : 'Unknown')}\n${d.comment ?? ''}`).join('\n\n') },
       { header: 'Requested at', dateTime: true, value: r => r.raisedAt }, { header: 'Raised by', value: r => r.raisedBy?.name },
       { header: 'Closed at', dateTime: true, value: r => r.closedAt }, { header: 'Withdrawal reason', width: 40, value: r => r.withdrawalReason },
       { header: 'Held reason', width: 40, value: r => r.heldReason }, { header: 'Request summary', width: 55, value: r => r.summary },
@@ -104,7 +104,7 @@ export async function exportReport(viewer: CurrentUser, input: z.infer<typeof re
       { header: 'Employee', value: r => r.request.employee }, { header: 'Request type', value: r => r.request.kind },
       { header: 'Submission', value: r => r.decision.round }, { header: 'Step', value: r => r.decision.step }, { header: 'Decision', value: r => r.decision.status },
       { header: 'By', value: r => r.decision.by?.name }, { header: 'At', dateTime: true, value: r => r.decision.at },
-      { header: 'Automatic', value: r => r.decision.automatic ? 'Yes' : 'No' }, { header: 'Remarks', width: 70, value: r => r.decision.comment },
+      { header: 'Automatic', value: r => r.decision.automatic ? 'Yes' : 'No' }, { header: 'Override', value: r => r.decision.override ? 'Yes' : 'No' }, { header: 'Remarks', width: 70, value: r => r.decision.comment },
     ]),
   ], {
     title: 'Team requests', preparedBy: `${viewer.name} (${viewer.employeeCode})`,

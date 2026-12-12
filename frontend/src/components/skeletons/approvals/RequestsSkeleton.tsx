@@ -71,6 +71,10 @@ export function RequestsSkeleton({ rows = 5, mode = 'decide', label = 'Loading' 
                   <Check /> Approve
                 </Button>
               </>
+            ) : mode === 'override' ? (
+              <Button variant="secondary" size="sm" disabled tabIndex={-1}>
+                Override
+              </Button>
             ) : (
               <span className="grid size-7 place-items-center text-muted-foreground">
                 <ChevronRight className="size-4" />

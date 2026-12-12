@@ -57,11 +57,11 @@ export async function listCandidates(viewer: CurrentUser, { page, pageSize, with
 function loginMail(p: Contact, to: string, temporaryPassword: string) {
   return {
     to,
-    subject: `Your HRMS login - ${p.company.name}`,
+    subject: `Your RashmiOne login - ${p.company.name}`,
     text: [
       `Hello ${employeesService.fullName(p)},`,
       '',
-      `You can now sign in to the HRMS of ${p.company.name}.`,
+      `You can now sign in to RashmiOne for ${p.company.name}.`,
       '',
       `Sign in at: ${env.APP_URL}/login`,
       `Employee code: ${p.employeeCode}`,

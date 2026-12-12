@@ -40,3 +40,34 @@ export const KIND_HINT: Record<LetterKind, string> = {
 }
 export const KIND_ORDER = Object.keys(KIND_HINT) as LetterKind[]
 export const isLetterKind = (value: string | null): value is LetterKind => value !== null && value in KIND
+
+// Keep company branding in the automatic header. The fields below resolve separately for each run and employee.
+export function payslipName(company?: string) {
+  const suffix = ' · Monthly payslip'
+  return (company || 'All companies').slice(0, 100 - suffix.length).trimEnd() + suffix
+}
+
+const bold = [{ type: 'bold' as const }]
+const large = [...bold, { type: 'textStyle' as const, attrs: { fontSize: '15pt' } }]
+export const NEW_PAYSLIP: LetterDocument = {
+  type: 'doc',
+  content: [
+    { type: 'splitLine', content: [
+      { type: 'paragraph', content: [{ type: 'text', text: 'Monthly payslip', marks: large }] },
+      { type: 'paragraph', content: [{ type: 'field', attrs: { name: 'pay_month' }, marks: large }] },
+    ] },
+    { type: 'letterBlock', attrs: { name: 'employee_details' } },
+    { type: 'letterBlock', attrs: { name: 'pay_table' } },
+    { type: 'splitLine', content: [
+      { type: 'paragraph', content: [{ type: 'text', text: 'Net pay', marks: large }] },
+      { type: 'paragraph', content: [{ type: 'text', text: '₹ ', marks: large }, { type: 'field', attrs: { name: 'net_pay' }, marks: large }] },
+    ] },
+    { type: 'paragraph', attrs: { textAlign: 'right' }, content: [{ type: 'field', attrs: { name: 'net_pay_words' }, marks: [{ type: 'italic' }] }] },
+    { type: 'paragraph', attrs: { textAlign: 'left' }, content: [{ type: 'text', text: 'Leave balances', marks: bold }] },
+    { type: 'letterBlock', attrs: { name: 'leave_table' } },
+    { type: 'splitLine', content: [
+      { type: 'paragraph', content: [{ type: 'text', text: 'System-generated. No signature required.' }] },
+      { type: 'paragraph', content: [{ type: 'text', text: 'Print date: ' }, { type: 'field', attrs: { name: 'print_date' } }] },
+    ] },
+  ],
+}

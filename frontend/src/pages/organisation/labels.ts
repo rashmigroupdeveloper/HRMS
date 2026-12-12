@@ -2,7 +2,7 @@
 export const BOARD_TITLE = 'Workforce'
 export const BOARD_CAPTION = 'Headcount of each company this role covers. Open a company to see its departments.'
 export const DEPARTMENT_CAPTION = 'Headcount within your authorized departments.'
-export const DRILL_CAPTION = 'Headcount of the authorized departments in this company.'
+export const DRILL_CAPTION = 'Company headcount by department. Open a department for its plant assignments.'
 export const COUNT_NOTE = 'Counts people working now - active and on notice. Exited people are not included.'
 export const SUMMARY_LABEL = 'Working now'
 export const SPLIT_LABEL = 'Split by'

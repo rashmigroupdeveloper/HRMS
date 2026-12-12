@@ -6,7 +6,7 @@ import { assertAccess, assertSelfService, inSelfService } from '#core/auth/acces
 import { reportFile, reportSheet } from '#core/excel/report'
 import { hasLevelAt, levelOver, type Placement } from '#core/auth/scope'
 import { env } from '#core/config/env'
-import { prisma, SYSTEM_ACTOR, type AccessArea, type ActorId, type ApprovalFeature, type ApprovalKind, type ApproverType, type DbClient } from '#core/db/prisma'
+import { ApprovalFeature, prisma, SYSTEM_ACTOR, type AccessArea, type ActorId, type ApprovalKind, type ApproverType, type DbClient } from '#core/db/prisma'
 import { sendMail } from '#core/mail/mailer'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { accountsService } from '#modules/accounts'
@@ -15,7 +15,7 @@ import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
 import * as approvalsRepository from './approvals.repository.js'
 import type { RequestRow, StepRow } from './approvals.repository.js'
-import type { cancelApprovalInput, decideApprovalInput, exportApprovalsInput } from './approvals.schema.js'
+import type { cancelApprovalInput, decideApprovalInput, exportApprovalsInput, listAllPendingInput, overrideApprovalInput } from './approvals.schema.js'
 import * as chainsService from './chains/chains.service.js'
 
 // The approval service (the user, 2026-11-20): a feature raises a request about an employee; it follows the chain(s) of
@@ -235,6 +235,24 @@ async function routeOf(request: RequestRow, step: StepRow, db?: DbClient) {
 
 // The viewer in Employee self-service - no role - to tell whether a named step waits for them there (2026-12-09)
 const asPerson = (viewer: CurrentUser): CurrentUser => ({ ...viewer, activeRoleId: null, activeRoleIsFallback: false, isSuperAdmin: false, roles: [], access: {}, grants: [] })
+
+async function overrideAuthority(viewer: CurrentUser) {
+  if (viewer.mustChangePassword || viewer.isFormerEmployee) return { isMaster: false, isSuperAdmin: false, allowed: false }
+  const isMaster = await accountsService.canUseMasterControl(viewer)
+  const isSuperAdmin = viewer.isSuperAdmin
+  return { isMaster, isSuperAdmin, allowed: isMaster || isSuperAdmin }
+}
+const isOwnRequest = (viewer: CurrentUser, request: Pick<RequestRow, 'employeeId' | 'requestedById'>) =>
+  request.employeeId === viewer.employeeId || request.requestedById === viewer.employeeId
+
+async function overriddenFor(request: RequestRow, step: StepRow, db: DbClient): Promise<number | null> {
+  if (step.status === 'OPEN' && isNamed(step)) return (await routeOf(request, step, db)).approverId ?? step.approverId ?? null
+  if (isNamed(step)) {
+    const found = await namedApprover(step, request, db)
+    return 'id' in found ? found.id : (step.approverId ?? null)
+  }
+  return step.approverId ?? null
+}
 
 // Hiring (the user, 2026-12-11): the HR person who sends a hiring review may be its named Reporting Manager / HOD - a
 // hiring manager hires under themselves - and decides that step in Employee self-service like anyone; the HR Head and
@@ -495,6 +513,10 @@ async function confidentialFor(viewer: CurrentUser, request: RequestRow) {
   for (const step of request.steps.filter((s) => s.seesConfidential)) {
     if (step.status === 'OPEN' && (await mayDecide(viewer, request, step))) return true
   }
+  if (request.status === 'PENDING' && request.steps.some((s) => s.seesConfidential)) {
+    const authority = await overrideAuthority(viewer)
+    if (authority.allowed) return true
+  }
   return false
 }
 
@@ -605,6 +627,7 @@ async function mailNotices(requestId: number, outcome: Outcome) {
 async function canSee(viewer: CurrentUser, request: RequestRow) {
   if (request.requestedById === viewer.employeeId) return true
   if ([...request.historySteps, ...request.steps].some((s) => s.decidedById === viewer.employeeId || s.approverId === viewer.employeeId || s.delegatedFromId === viewer.employeeId)) return true
+  if (request.status === 'PENDING' && (await overrideAuthority(viewer)).allowed) return true
   if (request.heldAt && covers(viewer, 'APPROVAL_CHAINS', 'WRITE', request)) return true
   if (featureAllows(viewer, request, 'canView')) return true
   const open = request.steps.find((s) => s.status === 'OPEN')
@@ -636,7 +659,10 @@ export async function getRequest(viewer: CurrentUser, id: number) {
   const correctable = request.feature !== 'HIRING' && request.status === 'SENT_BACK' && request.requestedById === viewer.employeeId && !!handlerOf(request.feature).revision && (!handlerOf(request.feature).revision?.kinds || request.kinds.every(k => handlerOf(request.feature).revision!.kinds!.includes(k)))
   // correcting one's own request is one's own action - Employee self-service (withdrawing it works in both portals)
   const ownCorrection = request.employeeId === viewer.employeeId
-  const person = await employeesService.lookupPeople([request.requestedById, request.closedById, route?.approverId, route?.delegation?.fromEmployeeId, ...[...request.historySteps, ...request.steps].flatMap((s) => [s.approverId, s.decidedById, s.delegatedFromId])])
+  const authority = await overrideAuthority(viewer)
+  const isOwn = isOwnRequest(viewer, request)
+  const canOverride = request.status === 'PENDING' && authority.allowed
+  const person = await employeesService.lookupPeople([request.requestedById, request.closedById, route?.approverId, route?.delegation?.fromEmployeeId, ...[...request.historySteps, ...request.steps].flatMap((s) => [s.approverId, s.decidedById, s.delegatedFromId, s.overriddenForId])])
   return {
     id: request.id,
     feature: request.feature,
@@ -678,9 +704,15 @@ export async function getRequest(viewer: CurrentUser, id: number) {
       dueAt: s.dueAt,
       breachedAt: s.breachedAt,
       autoDecided: s.autoDecided,
+      isOverride: s.isOverride,
+      overrideScope: s.overrideScope,
+      overriddenFor: person(s.overriddenForId),
       late: isLate(s),
     })),
     canDecide,
+    canOverride,
+    isOwn,
+    expectedStepId: open?.id ?? null,
     // where to switch to for deciding it (none when it is decided here or is not the viewer's): Employee self-service for
     // their named step opened with a role active, or the roles for a role step
     decideInSelfService: elsewhere.selfService,
@@ -782,9 +814,29 @@ export async function listDecided(viewer: CurrentUser) {
   return rows
     .map((row, n) => {
       const mine = [...requests[n]!.historySteps, ...requests[n]!.steps].filter((s) => s.decidedById === viewer.employeeId).at(-1)!
-      return { ...row, decision: { status: mine.status, decidedAt: mine.decidedAt, comment: mine.comment } }
+      return { ...row, decision: { status: mine.status, decidedAt: mine.decidedAt, comment: mine.comment, isOverride: mine.isOverride, overrideScope: mine.overrideScope } }
     })
     .sort((a, b) => (b.decision.decidedAt?.getTime() ?? 0) - (a.decision.decidedAt?.getTime() ?? 0))
+}
+
+// Group-wide pending approval queue for active Super Admin or verified Master Control overrides.
+export async function listAllPending(viewer: CurrentUser, input?: z.infer<typeof listAllPendingInput>) {
+  const authority = await overrideAuthority(viewer)
+  if (!authority.allowed) throw new ORPCError('FORBIDDEN', { message: 'Only Super Admin or Master Control can view all pending approvals' })
+  const filter = input ?? { filter: 'ALL' as const, page: 1, pageSize: 50 }
+  const { items, total, counts } = await approvalsRepository.listAllPending(filter, { skip: (filter.page - 1) * filter.pageSize, take: filter.pageSize }, new Date())
+  const rows = await toRows(items)
+  return {
+    items: rows.map((row, n) => {
+      const req = items[n]!
+      const isOwn = isOwnRequest(viewer, req)
+      return { ...row, isOwn, canOverride: authority.allowed, expectedStepId: req.steps.find(s => s.status === 'OPEN')?.id ?? null, late: req.steps.some((s) => isLate(s)) }
+    }),
+    total,
+    page: filter.page,
+    pageSize: filter.pageSize,
+    counts,
+  }
 }
 
 // The held requests the viewer may repair (Approval chains Edit covering the employee)
@@ -801,6 +853,7 @@ export async function decide(viewer: CurrentUser, { id, approve, comment, expect
     const peek = await getVisible(viewer, id, tx)
     if (peek.candidateId !== null) await serializeAuditedDecision(tx)
     if (peek.employeeId !== null) await handlerOf(peek.feature).lockSubject?.(peek.employeeId, tx)
+    await approvalsRepository.lockRequest(id, tx)
     const request = await getVisible(viewer, id, tx)
     if (request.status !== 'PENDING') throw new ORPCError('CONFLICT', { message: 'This request is already decided' })
     const step = request.steps.find((s) => s.status === 'OPEN')
@@ -833,8 +886,155 @@ export async function decide(viewer: CurrentUser, { id, approve, comment, expect
   return getRequest(viewer, id)
 }
 
+export async function override(viewer: CurrentUser, { id, approve, scope, reason, expectedStepId }: z.infer<typeof overrideApprovalInput>) {
+  const authority = await overrideAuthority(viewer)
+  if (!authority.allowed) throw new ORPCError('FORBIDDEN', { message: 'Only Super Admin or Master Control can override approvals' })
+  const outcome = await prisma.$transaction(async (tx): Promise<Outcome> => {
+    const peek = await approvalsRepository.findRequest(id, tx)
+    if (!peek) throw new ORPCError('NOT_FOUND', { message: `No approval request found with id ${id}` })
+    if (peek.candidateId !== null) await serializeAuditedDecision(tx)
+    if (peek.employeeId !== null) await handlerOf(peek.feature).lockSubject?.(peek.employeeId, tx)
+    await approvalsRepository.lockRequest(id, tx)
+    const request = await approvalsRepository.findRequest(id, tx)
+    if (!request) throw new ORPCError('NOT_FOUND', { message: `No approval request found with id ${id}` })
+    const isOwn = isOwnRequest(viewer, request)
+    if (request.status === 'SENT_BACK') {
+      throw new ORPCError('CONFLICT', { message: 'This request was sent back for correction and is waiting for the requester to resubmit' })
+    }
+    if (request.status !== 'PENDING') throw new ORPCError('CONFLICT', { message: 'This request is already decided' })
+    const open = request.steps.find((s) => s.status === 'OPEN')
+    if (expectedStepId !== undefined && (open?.id ?? null) !== expectedStepId) {
+      throw new ORPCError('CONFLICT', { message: 'The approval step changed. Reload before overriding.' })
+    }
+    if (request.heldAt && !(await approvalsRepository.releaseHoldIfHeld(request.id, viewer.employeeId, tx))) {
+      throw new ORPCError('CONFLICT', { message: 'This request changed a moment ago - reload' })
+    }
+    const now = new Date()
+    const usedMaster = authority.isMaster
+    const actorLabel = (usedMaster ? 'Master Control' : 'Super Admin') + (isOwn ? ' (own request)' : '')
+    const prefix = scope === 'FULL_REQUEST' ? `Full-request override by ${actorLabel}` : `Overridden by ${actorLabel}`
+    const noteOf = (existingNote: string | null) => (existingNote ? `${prefix} · ${existingNote}` : prefix)
+    const pendingSteps = request.steps.filter((s) => s.status === 'OPEN' || s.status === 'WAITING')
+    const target = open ?? pendingSteps[0]
+
+    if (!target) {
+      const stepNo = (request.steps.at(-1)?.stepNo ?? 0) + 1
+      await approvalsRepository.addOverrideStep(
+        request.id,
+        {
+          stepNo,
+          roleId: usedMaster ? null : viewer.activeRoleId,
+          roleName: actorLabel,
+          status: approve ? 'APPROVED' : 'REJECTED',
+          overrideScope: scope,
+          decidedAt: now,
+          decidedById: viewer.employeeId,
+          comment: reason,
+          note: prefix,
+        },
+        viewer.employeeId,
+        tx,
+      )
+      const closedStatus = approve ? 'APPROVED' : 'REJECTED'
+      if (!(await approvalsRepository.closeRequestIfPending(request.id, { status: closedStatus, closedAt: now, closedById: viewer.employeeId }, viewer.employeeId, tx))) {
+        throw new ORPCError('CONFLICT', { message: 'This request was decided a moment ago - reload' })
+      }
+      if (approve) await handlerOf(request.feature).onApproved(request.id, viewer.employeeId, tx)
+      else await handlerOf(request.feature).onRejected(request.id, viewer.employeeId, tx)
+      return { closed: closedStatus }
+    }
+
+    if (!approve) {
+      const forId = await overriddenFor(request, target, tx)
+      const updated = await approvalsRepository.updateStepIfAsRead(
+        target.id,
+        { status: target.status },
+        {
+          status: 'REJECTED',
+          openedAt: target.openedAt ?? now,
+          openedById: target.openedById ?? viewer.employeeId,
+          decidedAt: now,
+          decidedById: viewer.employeeId,
+          comment: reason,
+          isOverride: true,
+          overrideScope: scope,
+          overriddenForId: forId,
+          note: noteOf(target.note),
+        },
+        viewer.employeeId,
+        tx,
+      )
+      if (!updated) throw new ORPCError('CONFLICT', { message: 'Someone decided this step a moment ago - reload' })
+      await approvalsRepository.cancelOpenSteps(request.id, viewer.employeeId, tx)
+      if (!(await approvalsRepository.closeRequestIfPending(request.id, { status: 'REJECTED', closedAt: now, closedById: viewer.employeeId }, viewer.employeeId, tx))) {
+        throw new ORPCError('CONFLICT', { message: 'This request was decided a moment ago - reload' })
+      }
+      await handlerOf(request.feature).onRejected(request.id, viewer.employeeId, tx)
+      return { closed: 'REJECTED' }
+    }
+
+    if (scope === 'STEP') {
+      const forId = await overriddenFor(request, target, tx)
+      const updated = await approvalsRepository.updateStepIfAsRead(
+        target.id,
+        { status: target.status },
+        {
+          status: 'APPROVED',
+          openedAt: target.openedAt ?? now,
+          openedById: target.openedById ?? viewer.employeeId,
+          decidedAt: now,
+          decidedById: viewer.employeeId,
+          comment: reason,
+          isOverride: true,
+          overrideScope: 'STEP',
+          overriddenForId: forId,
+          note: noteOf(target.note),
+        },
+        viewer.employeeId,
+        tx,
+      )
+      if (!updated) throw new ORPCError('CONFLICT', { message: 'Someone decided this step a moment ago - reload' })
+      return advance(request.id, viewer.employeeId, tx)
+    }
+
+    for (const step of pendingSteps) {
+      const forId = await overriddenFor(request, step, tx)
+      const updated = await approvalsRepository.updateStepIfAsRead(
+        step.id,
+        { status: step.status },
+        {
+          status: 'APPROVED',
+          openedAt: step.openedAt ?? now,
+          openedById: step.openedById ?? viewer.employeeId,
+          decidedAt: now,
+          decidedById: viewer.employeeId,
+          comment: reason,
+          isOverride: true,
+          overrideScope: 'FULL_REQUEST',
+          overriddenForId: forId,
+          note: noteOf(step.note),
+        },
+        viewer.employeeId,
+        tx,
+      )
+      if (!updated) throw new ORPCError('CONFLICT', { message: 'Someone decided this step a moment ago - reload' })
+    }
+    if (!(await approvalsRepository.closeRequestIfPending(request.id, { status: 'APPROVED', closedAt: now, closedById: viewer.employeeId }, viewer.employeeId, tx))) {
+      throw new ORPCError('CONFLICT', { message: 'This request was decided a moment ago - reload' })
+    }
+    await handlerOf(request.feature).onApproved(request.id, viewer.employeeId, tx)
+    return { closed: 'APPROVED' }
+  })
+  await finishAndNotify(id, outcome)
+  return getRequest(viewer, id)
+}
+
 export async function cancel(viewer: CurrentUser, { id, reason }: z.infer<typeof cancelApprovalInput>) {
   await prisma.$transaction(async (tx) => {
+    const peek = await getVisible(viewer, id, tx)
+    if (peek.candidateId !== null) await serializeAuditedDecision(tx)
+    if (peek.employeeId !== null) await handlerOf(peek.feature).lockSubject?.(peek.employeeId, tx)
+    await approvalsRepository.lockRequest(id, tx)
     const request = await getVisible(viewer, id, tx)
     // withdrawing one's own request works in both portals (the user, 2026-12-09 - was self-service only since 2026-11-25)
     if (!['PENDING', 'SENT_BACK'].includes(request.status)) throw new ORPCError('CONFLICT', { message: 'This request is already decided' })
@@ -1121,9 +1321,25 @@ async function timeLimits(only?: JobFilter) {
 export async function exportApprovals(viewer: CurrentUser, input: z.infer<typeof exportApprovalsInput>) {
   if (input.mode === 'team') return reportsService.exportReport(viewer,input)
   if (input.mode === 'held') assertAccess(viewer.access, 'APPROVAL_CHAINS', 'WRITE')
-  const title = { waiting: 'Waiting for me', decided: 'Decided by me', mine: 'Raised by me', held: 'Held requests' }[input.mode]
-  const base = input.mode === 'waiting' ? await listToDecide(viewer) : input.mode === 'decided' ? await listDecided(viewer) : input.mode === 'mine' ? await listMine(viewer) : await listHeld(viewer)
-  const rows = (input.feature ? base.filter((r) => r.feature === input.feature) : base).map(r=>({...r,decision:'decision' in r ? r.decision as {status:string;decidedAt:Date|null;comment:string|null} : null}))
+  if (input.mode === 'override') {
+    const authority = await overrideAuthority(viewer)
+    if (!authority.allowed) throw new ORPCError('FORBIDDEN', { message: 'Only Super Admin or Master Control can export all pending approvals' })
+  }
+  const title = { waiting: 'Waiting for me', decided: 'Decided by me', mine: 'Raised by me', held: 'Held requests', override: 'All pending (override)' }[input.mode]
+  let base: Awaited<ReturnType<typeof toRows>>
+  if (input.mode === 'override') {
+    const validFeature = !input.feature || Object.values(ApprovalFeature).includes(input.feature as ApprovalFeature)
+    if (!validFeature) base = []
+    else {
+      const feature = input.feature as ApprovalFeature | undefined
+      const pending = await approvalsRepository.listAllPending({ feature }, { skip: 0, take: 20_000 }, new Date())
+      if (pending.total > pending.items.length) throw new ORPCError('BAD_REQUEST', { message: 'More than 20,000 pending requests match. Narrow the request kind filter and export again.' })
+      base = await toRows(pending.items)
+    }
+  } else {
+    base = input.mode === 'waiting' ? await listToDecide(viewer) : input.mode === 'decided' ? await listDecided(viewer) : input.mode === 'mine' ? await listMine(viewer) : await listHeld(viewer)
+  }
+  const rows = (input.mode !== 'override' && input.feature ? base.filter((r) => r.feature === input.feature) : base).map(r=>({...r,decision:'decision' in r ? r.decision as {status:string;decidedAt:Date|null;comment:string|null;isOverride?:boolean} : null}))
   const sheet = reportSheet(title, rows, [
     { header: 'Request number', value: r => String(r.id), text: true }, { header: 'Employee code', value: r => r.employee?.employeeCode ?? r.company?.code, text: true },
     { header: 'Employee', value: r => r.candidate?.name ?? r.employee?.name ?? r.company?.name, width: 30 }, { header: 'Request', value: r => r.label, width: 25 },

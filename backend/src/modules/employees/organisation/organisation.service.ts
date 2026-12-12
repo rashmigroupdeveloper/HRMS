@@ -101,6 +101,7 @@ export type OrganisationBoard = {
   level: 'COMPANY' | 'DEPARTMENT' | 'NONE'
   company: { id: number; code: string; name: string } | null
   slices: OrganisationSlice[]
+  departmentTotals?: DepartmentTotal[]
   totals: Counts
   // the days `joined` / `left` cover: the first of this month to today (India), both included
   period: { from: Date; to: Date }
@@ -154,6 +155,37 @@ const totalsOf = (slices: OrganisationSlice[], withPersonal: boolean): Counts =>
     for (const [key, n] of Object.entries(slice.designation)) addTo(totals.designation, key, n)
   }
   return totals
+}
+
+// Reviewed HR sheet variants for Workforce reporting only. Never resolve a post, scope or approver by this label.
+const reportingNames = new Map([
+  ['productions', 'Production'], ['store', 'Stores'], ['operation', 'Operations'],
+  ['mainteance', 'Maintenance'], ['maintenace', 'Maintenance'],
+  ['maintanance - electrical', 'Maintenance - Electrical'], ['land acquasition', 'Land Acquisition'],
+  ['mechanical maintanence- cold zone', 'Mechanical Maintenance-cold Zone'],
+  ['hydraulics maintenance', 'Hydraulic Maintenance'],
+])
+
+type DepartmentTotal = OrganisationSlice & { departmentIds: (number | null)[] }
+
+// Input is one company's already scoped plant rows. An aggregate has no individual placement authority.
+export function departmentTotalsOf(slices: OrganisationSlice[]): DepartmentTotal[] {
+  const groups = new Map<string, { name: string; rows: OrganisationSlice[] }>()
+  for (const slice of slices) {
+    const name = reportingNames.get(slice.name.trim().toLowerCase()) ?? slice.name
+    const key = JSON.stringify([slice.companyId, slice.departmentId === null, name.toLowerCase()])
+    const group = groups.get(key) ?? { name, rows: [] }
+    group.rows.push(slice)
+    groups.set(key, group)
+  }
+  return [...groups.values()].map(({ name, rows }) => {
+    const plants = new Set(rows.map(row => row.plantId).filter(id => id !== null)).size
+    return {
+      ...totalsOf(rows, true), companyId: rows[0]!.companyId, name, plantId: null, departmentId: null,
+      departmentIds: [...new Set(rows.map(row => row.departmentId))],
+      code: '', place: plants ? `${plants} ${plants === 1 ? 'plant' : 'plants'}` : 'Plant not assigned',
+    }
+  }).sort((a, b) => a.name.localeCompare(b.name))
 }
 
 function wholeCompanies(scope: DataScope): 'ALL' | number[] {
@@ -338,7 +370,7 @@ async function present(args: {
     departmentId: link.department.id,
     code: link.department.code,
     name: link.department.name,
-    place: showCompany ? `${link.plant.company.code} · ${link.plant.plantCode} ${link.plant.name}` : `${link.plant.plantCode} ${link.plant.name}`,
+    place: [showCompany && link.plant.company.code, [...new Set([link.plant.plantCode, link.plant.name])].join(' ')].filter(Boolean).join(' · '),
     ...counts,
   })
   const slices: OrganisationSlice[] = []
@@ -379,7 +411,8 @@ async function present(args: {
     seen.add(key)
   }
   slices.sort((a, b) => (a.place ?? '').localeCompare(b.place ?? '') || a.name.localeCompare(b.name))
-  return { level: 'DEPARTMENT', company: args.company, slices, period, ...finish(slices) }
+  return { level: 'DEPARTMENT', company: args.company, slices, period, ...finish(slices),
+    ...(args.company && { departmentTotals: departmentTotalsOf(slices) }) }
 }
 
 // The caller's board. `postIds` are the posts they head now (worked out by the employees service).
@@ -482,7 +515,10 @@ export function boardFile(board: OrganisationBoard, details: { preparedBy: strin
   ]
   const code = board.company?.code.toLowerCase().replace(/[^a-z0-9]+/g, '-')
   return reportFile(
-    [reportSheet(companies ? 'Companies' : 'Departments', lines, fields)],
+    [reportSheet(companies ? 'Companies' : 'Departments', lines, fields),
+      ...(board.departmentTotals ? [reportSheet<Line>('Department totals',
+        [...board.departmentTotals, { ...board.totals, name: 'Total', code: '', place: null }],
+        [fields[1]!, { header: 'Plant coverage', value: r => r.place }, ...fields.slice(3)])] : [])],
     { title: board.company ? `${board.company.name} - headcount by department` : 'Organisation headcount', ...details },
     `${code ? `organisation-${code}` : 'organisation'}${details.salesGroup ? '-'+details.salesGroup.toLowerCase().replace('_', '-') : ''}`,
   )

@@ -34,7 +34,7 @@ const SECTIONS: { id: string; title: string; short: string; icon: LucideIcon; hi
   {id:'approved',title:'Approved vacancy',short:'Vacancy',icon:BriefcaseBusiness,hint:'Choose the approved vacancy before entering candidate terms.',fields:[
     {name:'approvedPositionId',label:'Approved vacancy',type:'search',required:true,wide:true},
     {name:'hiringReason',label:'Hiring reason',type:'select',required:true,options:[{value:'NEW_POSITION',label:'New position'},{value:'REPLACEMENT',label:'Replacement'}]},
-    {name:'replacementEmployeeCode',label:'Replaced employee ID',required:true,showIf:v=>v.hiringReason==='REPLACEMENT',hint:'Enter the employee ID from HRMS. Salary is compared during hiring review.'},
+    {name:'replacementEmployeeCode',label:'Replaced employee ID',required:true,showIf:v=>v.hiringReason==='REPLACEMENT',hint:'Enter the employee ID from RashmiOne. Salary is compared during hiring review.'},
   ]},
   {
     id: 'candidate',

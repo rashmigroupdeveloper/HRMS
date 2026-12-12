@@ -78,6 +78,8 @@ const CTC_STATEMENT_PLACEHOLDERS: Placeholder[] = [
 // places these fields and blocks; the blocks are drawn from the pay run (payslipBlocks, below)
 const PAYSLIP_PLACEHOLDERS: Placeholder[] = [
   { name: 'pay_month', label: 'Pay month, e.g. "Jun 2026"' },
+  { name: 'pay_from', label: 'Pay period start' },
+  { name: 'pay_to', label: 'Pay period end' },
   { name: 'pay_period', label: 'Pay period, e.g. "26 May 2026 to 25 Jun 2026"' },
   { name: 'company', label: 'Company name' },
   { name: 'company_address', label: 'Company address (its line is left out when there is none)', optional: true },
@@ -97,6 +99,8 @@ const PAYSLIP_PLACEHOLDERS: Placeholder[] = [
   { name: 'uan', label: 'UAN (its line is left out when there is none)', optional: true },
   { name: 'pf_number', label: 'PF number (its line is left out when there is none)', optional: true },
   { name: 'esic_number', label: 'ESIC IP number (its line is left out when there is none)', optional: true },
+  { name: 'monthly_earnings', label: 'Monthly earnings before proration' },
+  { name: 'loan_deductions', label: 'Loan deductions this period (included in deductions)' },
   { name: 'total_earnings', label: 'Total earnings' },
   { name: 'total_deductions', label: 'Total deductions' },
   { name: 'net_pay', label: 'Net pay' },
@@ -104,9 +108,9 @@ const PAYSLIP_PLACEHOLDERS: Placeholder[] = [
   { name: 'print_date', label: 'Date the payslip was made' },
 ]
 const PAYSLIP_BLOCKS = [
-  { name: 'employee_details', label: "The employee's details (two columns)" },
+  { name: 'employee_details', label: 'Employee details' },
   { name: 'pay_table', label: 'Earnings and deductions' },
-  { name: 'leave_table', label: 'Leave: opening, earned, taken, closing' },
+  { name: 'leave_table', label: 'Leave balances' },
 ]
 
 export const PLACEHOLDERS: Record<LetterKind, Placeholder[]> = {
@@ -610,7 +614,9 @@ function fillIn(kind: LetterKind, doc: LetterNode, values: LetterValues, blocks:
   const missing = new Set<string>()
   // one line of a value: a line break inside it (e.g. an address) becomes ", "
   const valueOf = (name: string) => values[name]?.trim().replace(/\s*\n\s*/g, ', ') || undefined
-  const droppedLine = (line: LetterNode[]) => line.some((n) => n.type === 'field' && fields.get(nameOf(n))?.optional && !valueOf(nameOf(n)))
+  // On a payslip an absent optional value must never suppress another field, especially net pay.
+  const mixedPayslipLine = (line: LetterNode[]) => kind === 'PAYSLIP' && line.filter(n => n.type === 'field').length > 1
+  const droppedLine = (line: LetterNode[]) => !mixedPayslipLine(line) && line.some((n) => n.type === 'field' && fields.get(nameOf(n))?.optional && !valueOf(nameOf(n)))
 
   function inline(nodes: LetterNode[]): LetterNode[] {
     const lines: LetterNode[][] = [[]]
@@ -625,6 +631,7 @@ function fillIn(kind: LetterKind, doc: LetterNode, values: LetterValues, blocks:
         ...line.map((node): LetterNode => {
           if (node.type !== 'field') return node
           const value = valueOf(nameOf(node))
+          if (!value && mixedPayslipLine(line) && fields.get(nameOf(node))?.optional) return { type: 'text', text: '—', marks: node.marks }
           if (!value) missing.add(fields.get(nameOf(node))?.label ?? nameOf(node))
           return { type: 'text', text: value ?? '', marks: node.marks }
         }),
@@ -727,7 +734,7 @@ export type PayslipData = {
   // what was worked out, in the payslip's order: earnings with the monthly amount of the salary at the period's end (null
   // for a typed input), and deductions
   earnings: { name: string; monthly: number | null; amount: number }[]
-  deductions: { name: string; amount: number }[]
+  deductions: { name: string; amount: number; loanLinked?: boolean }[]
   // paid leave in the period (leave without pay is the unpaid days)
   leave: { name: string; opening: number; earned: number; taken: number; other: number; closing: number }[]
   madeOn: Date
@@ -741,13 +748,19 @@ const dayCount = (days: number) => String(Math.round(days * 100) / 100)
 function payslipTotals(p: PayslipData) {
   const earned = sumMoney(p.earnings.map((e) => e.amount))
   const deducted = sumMoney(p.deductions.map((d) => d.amount))
-  return { earned, deducted, net: sumMoney([earned, -deducted]) }
+  const monthly = sumMoney(p.earnings.map(e => e.monthly ?? 0))
+  const loanDeductions = sumMoney(p.deductions.filter(d => d.loanLinked).map(d => d.amount))
+  return { earned, deducted, monthly, loanDeductions, net: sumMoney([earned, -deducted]) }
 }
 
 function payslipValues(p: PayslipData): LetterValues {
-  const { earned, deducted, net } = payslipTotals(p)
+  const { earned, deducted, net, monthly, loanDeductions } = payslipTotals(p)
   return {
     pay_month: MONTH.format(p.payMonth),
+    pay_from: letterDate(p.payFrom),
+    pay_to: letterDate(p.payTo),
+    monthly_earnings: rupees(monthly),
+    loan_deductions: rupees(loanDeductions),
     pay_period: `${letterDate(p.payFrom)} to ${letterDate(p.payTo)}`,
     company: p.company,
     company_address: p.companyAddress,
@@ -777,7 +790,7 @@ function payslipValues(p: PayslipData): LetterValues {
 
 // The three blocks of a payslip
 export function payslipBlocks(p: PayslipData): Record<'employee_details' | 'pay_table' | 'leave_table', PdfTable> {
-  const { earned, deducted } = payslipTotals(p)
+  const { earned, deducted, monthly } = payslipTotals(p)
   const dash = (value: string | null | undefined) => value || '-'
   const left: [string, string][] = [
     ['Name', p.name],
@@ -801,7 +814,6 @@ export function payslipBlocks(p: PayslipData): Record<'employee_details' | 'pay_
   ]
   const head = (text: string, align: PdfCell['align'] = 'left'): PdfCell => ({ text, bold: true, shaded: true, align })
   const rows = Math.max(p.earnings.length, p.deductions.length)
-  const monthlyTotal = sumMoney(p.earnings.map((e) => e.monthly ?? 0))
   return {
     employee_details: {
       kind: 'table',
@@ -824,7 +836,7 @@ export function payslipBlocks(p: PayslipData): Record<'employee_details' | 'pay_
             { text: d ? rupees(d.amount) : '', align: 'right' },
           ]
         }),
-        [head('Total earnings'), head(rupees(monthlyTotal), 'right'), head(rupees(earned), 'right'), head('Total deductions'), head(rupees(deducted), 'right')],
+        [head('Total earnings'), head(rupees(monthly), 'right'), head(rupees(earned), 'right'), head('Total deductions'), head(rupees(deducted), 'right')],
       ],
     },
     leave_table: {
@@ -891,8 +903,8 @@ const EXAMPLE_PAYSLIP: PayslipData = {
   payMonth: new Date(Date.UTC(2026, 10, 1)),
   payFrom: new Date(Date.UTC(2026, 9, 26)),
   payTo: new Date(Date.UTC(2026, 10, 25)),
-  name: 'Rahul Kumar Sharma',
-  employeeCode: 'RML035384',
+  name: 'Demo Employee',
+  employeeCode: 'DEMO001',
   designation: 'Junior Graduate Engineer',
   department: 'Production',
   location: 'Kharagpur',
@@ -902,9 +914,9 @@ const EXAMPLE_PAYSLIP: PayslipData = {
   paidDays: 30,
   unpaidDays: 1,
   bankName: 'Example Bank',
-  bankAccount: '123456789012',
-  pan: 'ABCDE1234F',
-  uan: '100000000001',
+  bankAccount: 'XXXX XXXX 0000',
+  pan: 'XXXXX0000X',
+  uan: 'XXXX XXXX 0000',
   pfNumber: null,
   esicNumber: null,
   earnings: [
@@ -917,6 +929,7 @@ const EXAMPLE_PAYSLIP: PayslipData = {
     { name: 'Employee PF', amount: 1800 },
     { name: 'Professional Tax', amount: 200 },
     { name: 'Canteen', amount: 650 },
+    { name: 'Loan instalment', amount: 1200, loanLinked: true },
   ],
   leave: [
     { name: 'Earned Leave', opening: 6, earned: 1.25, taken: 0, other: 0, closing: 7.25 },
@@ -930,9 +943,9 @@ function EXAMPLE_EMPLOYEE(letterNumber: string): LetterValues {
     letter_number: letterNumber,
     letter_date: letterDate(new Date()),
     salutation: 'Mr.',
-    name: 'Rahul Kumar Sharma',
-    first_name: 'Rahul',
-    employee_code: 'RML035384',
+    name: 'Demo Employee',
+    first_name: 'Demo',
+    employee_code: 'DEMO001',
     address: '12 Park Street, Kolkata, West Bengal - 700016',
     company: 'Rashmi Metaliks Limited',
     designation: 'Junior Graduate Engineer',
@@ -959,11 +972,11 @@ const EXAMPLE_VALUES: Record<LetterKind, LetterValues> = {
     offer_number: 'RML/OFFER/2026/0001',
     letter_date: letterDate(new Date()),
     salutation: 'Mr.',
-    name: 'Rahul Kumar Sharma',
-    first_name: 'Rahul',
+    name: 'Demo Candidate',
+    first_name: 'Demo',
     address: '12 Park Street, Kolkata, West Bengal - 700016',
-    email: 'rahul.sharma@example.com',
-    mobile: '9876543210',
+    email: 'demo@example.invalid',
+    mobile: '0000000000',
     company: 'Rashmi Metaliks Limited',
     designation: 'Junior Graduate Engineer',
     department: 'Production',
@@ -985,11 +998,11 @@ const EXAMPLE_VALUES: Record<LetterKind, LetterValues> = {
     loi_number: 'RML/LOI/2026/0001',
     letter_date: letterDate(new Date()),
     salutation: 'Mr.',
-    name: 'Rahul Kumar Sharma',
-    first_name: 'Rahul',
+    name: 'Demo Candidate',
+    first_name: 'Demo',
     address: '12 Park Street, Kolkata, West Bengal - 700016',
-    email: 'rahul.sharma@example.com',
-    mobile: '9876543210',
+    email: 'demo@example.invalid',
+    mobile: '0000000000',
     company: 'Rashmi Metaliks Limited',
     designation: 'Junior Graduate Engineer',
     department: 'Production',
@@ -1020,7 +1033,7 @@ const EXAMPLE_LINES: CtcTableInput['lines'] = [
 ]
 
 // The example tables of each kind of letter (in the preview PDF and on the editor's page)
-const EXAMPLE_CTC = () => ctcTable({ name: 'Mr. Rahul Kumar Sharma', designation: 'Junior Graduate Engineer', currency: 'INR', lines: EXAMPLE_LINES, annualCtc: 840000, performancePayAnnual: 120000 })
+const EXAMPLE_CTC = () => ctcTable({ name: 'Mr. Demo Employee', designation: 'Junior Graduate Engineer', currency: 'INR', lines: EXAMPLE_LINES, annualCtc: 840000, performancePayAnnual: 120000 })
 const EXAMPLE_TABLES: Record<LetterKind, Partial<Record<string, PdfTable>>> = {
   OFFER_LETTER: { ctc_table: EXAMPLE_CTC() },
   LETTER_OF_INTENT: {},

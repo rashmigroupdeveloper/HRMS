@@ -263,14 +263,14 @@ const modelLabel = (model: string) => MODEL_LABEL[model] ?? sentence(model.repla
 const modelOption = (model: string) => ({ value: model, label: modelLabel(model) })
 
 // "dateOfJoining" -> "Date of joining", "designationId" -> "Designation", "offerSentById" -> "Offer sent by"
-const FIELD_LABEL: Record<string, string> = { passwordHash: 'Password', roleId: 'Role', hodPostId: 'HOD post', postId: 'HOD post' }
+const FIELD_LABEL: Record<string, string> = { passwordHash: 'Password', roleId: 'Role', hodPostId: 'HOD post', postId: 'HOD post', isOverride: 'Override', overrideScope: 'Override scope', overriddenForId: 'Overridden for' }
 const fieldLabel = (field: string) => FIELD_LABEL[field] ?? sentence(field.replace(/ById$/, 'By').replace(/Id$/, '').replace(/([a-z0-9])([A-Z])/g, '$1 $2'))
 // First letter capital, the rest small - except the words written in capitals (PF, ESIC, UAN...)
 const sentence = (text: string) =>
   text.charAt(0).toUpperCase() + text.slice(1).toLowerCase().replace(/(pf|esic|uan|ifsc|pan|ctc|ip|sap|gstin|tan|pt|bgv|id|url)/g, (w) => w.toUpperCase())
 
 // Fields that hold an employee's id
-const isPersonField = (field: string) => /ById$/.test(field) || field === 'employeeId' || field === 'reportingManagerId' || field === 'functionalManagerId'
+const isPersonField = (field: string) => /ById$/.test(field) || field === 'employeeId' || field === 'reportingManagerId' || field === 'functionalManagerId' || field === 'overriddenForId'
 
 // Fields that hold a master's id, and where its names come from
 const MASTER_FIELDS = ['companyId', 'workLocationId', 'departmentId', 'designationId', 'gradeId', 'positionId', 'plantId', 'costCenterId', 'salaryComponentId', 'regionId', 'roleId', 'hodPostId', 'postId'] as const

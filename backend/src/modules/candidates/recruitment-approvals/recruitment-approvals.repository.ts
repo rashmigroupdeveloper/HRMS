@@ -5,7 +5,7 @@ const reviewSelect = {
   createdAt: true, createdById: true, updatedAt: true, updatedById: true,
   request: { select: { status: true, heldReason: true, cancelReason: true, steps: { orderBy: {stepNo:'asc'}, select: {
     id: true, stepNo: true, approverType: true, roleId: true, roleName: true, approverId: true,
-    status: true, decidedAt: true, decidedById: true, comment: true,
+    status: true, decidedAt: true, decidedById: true, comment: true, isOverride: true, overrideScope: true,
   } } } },
 } satisfies Prisma.RecruitmentApprovalSelect
 const personSelect = { id: true, firstName: true, middleName: true, lastName: true, employeeCode: true } as const

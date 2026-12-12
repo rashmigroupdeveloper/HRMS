@@ -14,7 +14,7 @@ const reportSelect = {
   steps: { orderBy: [{ roundNo: 'asc' }, { stepNo: 'asc' }], select: {
     roundNo: true,
     stepNo: true, roleName: true, approverType: true, status: true, openedAt: true,
-    decidedAt: true, decidedById: true, comment: true, autoDecided: true,
+    decidedAt: true, decidedById: true, comment: true, autoDecided: true, isOverride: true,
   } },
   leave: { select: { fromDate: true, toDate: true, days: true, reason: true, fromSecondHalf: true, toFirstHalf: true } },
   leaveCancel: { select: { fromDate: true, toDate: true, days: true, cancelReason: true, fromSecondHalf: true, toFirstHalf: true } },

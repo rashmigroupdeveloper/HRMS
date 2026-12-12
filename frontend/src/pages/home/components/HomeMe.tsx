@@ -1,6 +1,9 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Camera } from 'lucide-react'
-import { Link } from 'react-router'
+import { useRef, useState, type ChangeEvent } from 'react'
+import { FormError } from '@/components/FormError'
 import { HomeMeSkeleton } from '@/components/skeletons/home/HomeWidgetsSkeleton'
+import { orpc } from '@/lib/orpc'
 import { cn, initialsOf } from '@/lib/utils'
 import { CornerLink, TILE } from './HomeParts'
 import { useMyPhoto } from './useMyPhoto'
@@ -10,6 +13,30 @@ import { useMyPhoto } from './useMyPhoto'
 // initials sit on a warm gradient, with a way to send one (the employee's own upload, checked by HR).
 export function HomeMe({ name, employeeCode, job, joined }: { name: string; employeeCode: string; job: string; joined: Date | null }) {
   const photo = useMyPhoto(employeeCode)
+  const picker = useRef<HTMLInputElement>(null)
+  const [fileError, setFileError] = useState<string | null>(null)
+  const queryClient = useQueryClient()
+  const upload = useMutation(orpc.employees.documents.upload.mutationOptions({
+    onSuccess: () => queryClient.invalidateQueries({
+      queryKey: orpc.employees.documents.list.queryKey({ input: { employeeCode } }),
+    }),
+  }))
+
+  function selectPhoto(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0]
+    event.currentTarget.value = ''
+    if (!file) return
+
+    upload.reset()
+    if (file.type !== 'image/jpeg' && file.type !== 'image/png') {
+      setFileError('Choose a JPG or PNG photo.')
+      return
+    }
+
+    setFileError(null)
+    upload.mutate({ employeeCode, type: 'PHOTO', file })
+  }
+
   if (photo.pending) return <HomeMeSkeleton />
   return (
     <section className={cn(TILE, 'home-me relative isolate min-h-72 p-0 text-white')}>
@@ -19,7 +46,14 @@ export function HomeMe({ name, employeeCode, job, joined }: { name: string; empl
       <div aria-hidden className="home-me-fade absolute inset-0 -z-10" />
       <div className={cn('flex items-start justify-between gap-2 p-4', !photo.url && 'home-me-ink')}>
         {!photo.url
-          ? <Link to="/ess/me?tab=documents" className="home-me-glass inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"><Camera aria-hidden className="size-3.5" />Add your photo</Link>
+          ? <div className="min-w-0 space-y-2">
+              <button type="button" disabled={upload.isPending} onClick={() => picker.current?.click()} className="home-me-glass inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-wait">
+                <Camera aria-hidden className="size-3.5" />{upload.isPending ? 'Uploading…' : 'Add your photo'}
+              </button>
+              <input ref={picker} type="file" accept="image/jpeg,image/png" hidden onChange={selectPhoto} />
+              {fileError && <p role="alert" className="text-xs text-negative-ink">{fileError}</p>}
+              <FormError error={upload.error} />
+            </div>
           : photo.waitingForHr ? <span className="home-me-glass inline-flex min-h-8 items-center rounded-full px-3 text-xs">Waiting for HR check</span> : <span />}
         <CornerLink to="/ess/me" label="Open my profile" dark />
       </div>

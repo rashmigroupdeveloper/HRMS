@@ -658,8 +658,10 @@ The approved seven-model exit/assets batch is recorded in the design and verific
   Employee · Documents & letters), a resized thumbnail, and what to show when there is none or it was rejected.
 - **Done so far (2026-11-28):** one's OWN photo on the self-service home's portrait card, read with the existing
   `employees.documents.list` / `download` (own record - no new API; verified copy first, else one's own copy waiting for
-  HR; a PDF counts as none). Still waiting: the header's account chip (needs the same photo on every page - one shared
-  hook), and everyone else's photo (directory, org chart, approval rows, team lists) - that needs the small read above.
+  HR; a PDF counts as none). Since 2026-12-12, **Add your photo** opens the file picker on Home and submits a selected
+  JPG or PNG through `employees.documents.upload` for HR review. Still waiting: the header's account chip (needs the
+  same photo on every page - one shared hook), and everyone else's photo (directory, org chart, approval rows, team lists)
+  - that needs the small read above.
 - **Also asked and left out:** "Starred" colleagues (a personal favourites list - a small table of who starred whom).### 28. Schedules as rules, not day rows (agreed with the user 2026-11-22 - after "finishing Attendance")
 - **Why it waits:** the user: "keep it in backlog first, complete what we find is missing" (half-day sessions, attendance
   policy, weekly-off patterns, month lock, shift changes through the approval service).
@@ -1000,7 +1002,15 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     the SAP upload layout and the account per component, which SAP field uses cost centre vs OUMIS (2026-12-02: `oumisPostId`
     and cross-company `costCenterId` are now stored per employee and exported on the payroll register); the PF ECR and ESIC
     upload files against a file the company uploaded before.
-  - [ ] The loans table of HR's current payslip waits for loans (stage 7).
+  - [ ] Payslip cutover (2026-12-12). Eight local company templates passed branded single-page synthetic previews.
+    The larger default logo and demo-only preview identities were checked for all eight companies.
+    Transfer the company records, template rows and corresponding stored artwork together and verify the target
+    before release. Reach Vietnam World needs a confirmed company master before its letterhead can be assigned.
+    Loan deductions appear as pay lines and as an insertable period total (2026-12-12). A separate loan balance table and LOP reversal field need agreed
+    period-specific sources and rendering rules. Never copy values from the October samples.
+  - [ ] Organisation cutover (2026-12-12). HR and Finance to reconcile missing cost centres, similar cost centre
+    names and working posts outside their cost centre's plant against the approved plant mapping. Confirm
+    which assignment is authoritative before changing any post, HOD routing or cost allocation.
   - [ ] A payslip that fails to be made (e.g. its file cannot be written) is tried again each minute and listed in the
     job's run notes (job_runs), not yet on the run page.
   - [ ] No "download every payslip" (a zip) - it needs a library; ask first if HR wants it.
@@ -1633,7 +1643,7 @@ See items 3, 15 and 18.
 **Reference:** `backend/src/modules/reports/`, `audit/`, `feedback/`; home/executive/report screens.
 **Needs:** scoped source data and agreed metrics/recipients; avoid counting the same capability twice.
 
-- **PRESENT (2026-11-28, updated 2026-11-30):** organisation headcount by company and department, classified by employment type, workforce,
+- **PRESENT (2026-11-28, updated 2026-11-30):** organisation headcount (single-company department totals and Excel drill-down detail added 2026-12-12, with reporting aliases preserving HOD assignments) by company and department, classified by employment type, workforce,
   joining type, Sales / Non-sales, tenure, grade, designation, and (with Personal details access) gender and age band (`employees.organisationBoard`, Master Control counts within active-role/HOD access). Historical trends stay deferred.
 - **PRESENT (2026-11-24, selected by the user):** daily-work Home with decisions/request drill-down, own leave and
   attendance, recent requests, manager/HOD/Attendance View People today, scope selector and Reports & Excel links (item 16).
@@ -1820,8 +1830,10 @@ isolation, stale/replayed/concurrent requests, invalid rows/files, true Excel sc
 - **Later slices, not implemented:** dedicated worker heartbeat and schedule/overdue-job inventory; durable incident
   alerts/acknowledgement, correlated error/log investigation, safe workflow-specific retries/regeneration, maintenance
   controls, permission diagnostics, sensitive-read auditing and integration health/replay. Need each owning contract,
-  approved fields/models where required, scope/security decisions and idempotent recovery. Arbitrary "run any job",
-  raw database/secret editors and approval bypasses are not part of the console. Keep existing business permission gates.
+  approved fields/models where required, scope/security decisions and idempotent recovery. Arbitrary "run any job" and
+  raw database/secret editors are not part of the console. Approval overrides (`approvals.listAllPending`, `approvals.override`,
+  and the Approvals **All pending** queue, drawer controls, and override trail badges — completed 2026-12-12) use
+  explicit audited override fields while keeping business-integrity preconditions (`onApproved`). Keep existing business permission gates.
 
 
 ### 35. Organisation dashboard access and drill-down hardening (2026-11-30)
@@ -2030,10 +2042,10 @@ original-file/archive and durable per-row import diagnostics need an agreed rete
 post-import recalculation is built (result action and Earlier uploads), without creating duplicate raw punches. No automatic feed
 was enabled and no real sample punches were committed to the app database.
 
-- [ ] Guest-house charge Excel intake and tariff calculation. The manual provider register accepts the approved
-  employee-payable amount and hands released charges to regular payroll. Excel intake needs Administration's booking
-  sheet with column definitions. Automatic calculation needs the approved rate and exemption rules. Confirm the
-  treatment of uncollected guest-house charges at transfer or final settlement before automating those cases.
+- [ ] Guest-house administration beyond payroll recovery. Custom XLSX intake of approved employee-payable amounts,
+  row review and batch release are built (2026-12-12). Property and room setup, availability, booking and occupancy
+  need Administration's booking workflow and master fields. Tariff calculation and company-paid or exempt stays need
+  the approved rate and exemption rules. Confirm how uncollected charges are handled at transfer or final settlement.
 
 Canteen implementation note (2026-12-03): approved raw usage, dated policy discounts/free meals, scoped review and
 once-only payroll deductions are built. Deployment must apply the canteen migration and HR must configure the

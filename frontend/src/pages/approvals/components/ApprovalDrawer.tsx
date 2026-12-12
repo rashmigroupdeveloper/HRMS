@@ -14,9 +14,10 @@ import { RegularizationDialog } from '@/pages/attendance/components/Regularizati
 import { CompOffDialog } from '@/pages/attendance/components/CompOffDialog'
 import { ResubmitJobChangeDrawer } from '@/pages/pay-career/components/RequestChangeDrawer'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ban, Check, RotateCcw, X } from 'lucide-react'
+import { Ban, Check, RotateCcw, ShieldAlert, X } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
+import { OverrideDialog } from './OverrideDialog'
 import { ApprovalStatusPill, ApprovalTrail } from '@/components/ApprovalTrail'
 import { FormDrawer } from '@/components/FormDrawer'
 import { FormError } from '@/components/FormError'
@@ -29,11 +30,8 @@ import { useAccess } from '@/hooks/useAccess'
 import { usePortal } from '@/hooks/usePortal'
 import { orpc } from '@/lib/orpc'
 import { errorMessage, formatDate, formatMoney } from '@/lib/utils'
-import { refreshAfterDecision } from './request-kinds'
+import { refreshAfterDecision, subjectOf } from './request-kinds'
 import { SwitchToCorrect, SwitchToDecide, SwitchToSelfServiceToDecide } from './SwitchToDecide'
-
-// who a request is about: the employee - or, for a pay run, its company (payroll stage 5)
-const subjectOf = (r: { candidate?: { name: string } | null; employee: { employeeCode: string; name: string } | null; company: { code: string; name: string } | null }) => r.candidate ? { employeeCode: 'Candidate', name: r.candidate.name } : r.employee ?? { employeeCode: r.company?.code ?? '', name: r.company?.name ?? '' }
 
 // One approval request in a side panel (the user, 2026-11-20): what it is about (the feature's own detail - a job change
 // with the salary if this step may see it), its steps, and - for whoever may - Approve / Reject (a reason needed),
@@ -52,19 +50,20 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
   const settling = request.isFetching
   // a role step another of the viewer's roles decides (2026-12-09): its details load once that role is active
   const needsRole = !!r?.decideWith.length
-  const jobChange = useQuery({ ...orpc.jobChanges.get.queryOptions({ input: { approvalRequestId: id } }), enabled: !needsRole && r?.feature === 'JOB_CHANGE' })
+  const canSeeDetails = !needsRole || !!r?.canOverride
+  const jobChange = useQuery({ ...orpc.jobChanges.get.queryOptions({ input: { approvalRequestId: id } }), enabled: canSeeDetails && r?.feature === 'JOB_CHANGE' })
   // a leave: its reason and the employee's balance of its type now (2026-11-22)
-  const leave = useQuery({ ...orpc.leave.applications.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: !needsRole && r?.feature === 'LEAVE' })
-  const separation = useQuery({ ...orpc.separations.get.queryOptions({ input: { approvalRequestId: id } }), enabled: !needsRole && r?.feature === 'SEPARATION' })
-  const probation = useQuery({ ...orpc.probationReviews.get.queryOptions({ input: { approvalRequestId: id } }), enabled: !needsRole && r?.feature === 'PROBATION_REVIEW' })
-  const loan = useQuery({ ...orpc.loans.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: !needsRole && r?.feature === 'LOANS' })
-  const overtime = useQuery({ ...orpc.overtime.get.queryOptions({ input: { approvalRequestId: id } }), enabled: !needsRole && r?.feature === 'OVERTIME' })
-  const encashment = useQuery({ ...orpc.leave.benefits.get.queryOptions({ input: { approvalRequestId: id } }), enabled: !needsRole && r?.feature === 'LEAVE_ENCASHMENT' })
-  const profileChange = useQuery({ ...orpc.employees.profileRequests.get.queryOptions({ input: { approvalRequestId: id } }), enabled: !needsRole && r?.feature === 'FAMILY_NOMINEE_CHANGE' })
-  const shiftChange = useQuery({ ...orpc.attendance.shiftChanges.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: !needsRole && r?.feature === 'SHIFT_CHANGE' })
-  const regularization = useQuery({ ...orpc.attendance.regularizations.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: !needsRole && r?.feature === 'REGULARIZATION' })
-  const compOff = useQuery({ ...orpc.leave.compOff.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: !needsRole && r?.feature === 'COMP_OFF' })
-  const [asking, setAsking] = useState<'reject' | 'cancel' | 'return' | 'resubmit' | null>(null)
+  const leave = useQuery({ ...orpc.leave.applications.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: canSeeDetails && r?.feature === 'LEAVE' })
+  const separation = useQuery({ ...orpc.separations.get.queryOptions({ input: { approvalRequestId: id } }), enabled: canSeeDetails && r?.feature === 'SEPARATION' })
+  const probation = useQuery({ ...orpc.probationReviews.get.queryOptions({ input: { approvalRequestId: id } }), enabled: canSeeDetails && r?.feature === 'PROBATION_REVIEW' })
+  const loan = useQuery({ ...orpc.loans.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: canSeeDetails && r?.feature === 'LOANS' })
+  const overtime = useQuery({ ...orpc.overtime.get.queryOptions({ input: { approvalRequestId: id } }), enabled: canSeeDetails && r?.feature === 'OVERTIME' })
+  const encashment = useQuery({ ...orpc.leave.benefits.get.queryOptions({ input: { approvalRequestId: id } }), enabled: canSeeDetails && r?.feature === 'LEAVE_ENCASHMENT' })
+  const profileChange = useQuery({ ...orpc.employees.profileRequests.get.queryOptions({ input: { approvalRequestId: id } }), enabled: canSeeDetails && r?.feature === 'FAMILY_NOMINEE_CHANGE' })
+  const shiftChange = useQuery({ ...orpc.attendance.shiftChanges.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: canSeeDetails && r?.feature === 'SHIFT_CHANGE' })
+  const regularization = useQuery({ ...orpc.attendance.regularizations.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: canSeeDetails && r?.feature === 'REGULARIZATION' })
+  const compOff = useQuery({ ...orpc.leave.compOff.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: canSeeDetails && r?.feature === 'COMP_OFF' })
+  const [asking, setAsking] = useState<'reject' | 'cancel' | 'return' | 'resubmit' | 'override' | null>(null)
   const refresh = () => {
     refreshAfterDecision(queryClient)
     setAsking(null)
@@ -126,6 +125,11 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
                 </Button>
               </>
             )}
+            {r.canOverride && (
+              <Button variant="secondary" onClick={() => setAsking('override')} disabled={settling}>
+                <ShieldAlert /> Override
+              </Button>
+            )}
           </>
         )
       }
@@ -135,9 +139,16 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
       {r && (
         <>
           <p className="text-sm">{r.summary}</p>
-          {needsRole && <p className="rounded-xl bg-gold-soft px-3 py-2 text-sm">It waits for {r.decideWith.map((role) => role.name).join(' or ')} - switch to that role to see its details and decide it.</p>}
+          {needsRole && (
+            <p className="rounded-xl bg-gold-soft px-3 py-2 text-sm">
+              {r.canOverride
+                ? `It waits for ${r.decideWith.map((role) => role.name).join(' or ')} - switch to that role to decide normally, or use Override below.`
+                : `It waits for ${r.decideWith.map((role) => role.name).join(' or ')} - switch to that role to see its details and decide it.`}
+            </p>
+          )}
           {r.decideInSelfService && <p className="rounded-xl bg-gold-soft px-3 py-2 text-sm">It waits for you as a person ({r.steps.find((s) => s.status === 'OPEN')?.who.toLowerCase() ?? 'named approver'}), not for a role - switch to Employee self-service to decide it.</p>}
           {r.resubmitInSelfService && <p className="rounded-xl bg-gold-soft px-3 py-2 text-sm">It was sent back to you for a correction. Your own requests are corrected in Employee self-service.</p>}
+          {r.overrideBlockedOwn && <p className="rounded-xl bg-surface-2 px-3 py-2 text-sm text-muted-foreground">Only Master Control can override requests about you or raised by you.</p>}
           {r.feature === 'HIRING' && r.candidate && <div className="space-y-2 rounded-xl bg-surface-2 px-3 py-3 text-sm">
             <p>{r.canDecide ? 'Review the candidate’s employment terms and prior sign-offs before recording your decision.' : 'This is the recorded approval history. HR manages corrections and letter sending from the candidate page.'}</p>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">{r.canDecide && <Button nativeButton={false} render={<Link to={to(`/approvals?tab=hiring&candidate=${r.candidate.id}`)} onClick={onClose} />} variant="gold">Review hiring request</Button>}
@@ -272,6 +283,24 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
           onClose={() => setAsking(null)}
         />
       )}
+      {asking === 'override' && r && (() => {
+        const roundSteps = r.steps.filter((s) => s.roundNo === r.currentRound)
+        const openStep = roundSteps.find((s) => s.status === 'OPEN')
+        return (
+          <OverrideDialog
+            target={{
+              id,
+              label: r.label,
+              subjectName: subjectOf(r).name,
+              summary: r.summary,
+              step: openStep ? { stepNo: openStep.stepNo, totalSteps: roundSteps.length, who: openStep.who } : null,
+              heldReason: r.held?.reason ?? null,
+            }}
+            onClose={() => setAsking(null)}
+            onOverridden={() => refresh()}
+          />
+        )
+      })()}
     </FormDrawer>
   )
 }

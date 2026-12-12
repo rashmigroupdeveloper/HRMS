@@ -26,7 +26,7 @@ export function Toolbox({ data }: { data?: Overview }) {
   const { can } = useAccess()
   const [copied, setCopied] = useState(false)
   const [copyError, setCopyError] = useState(false)
-  const report = () => data ? JSON.stringify({ product: 'HRMS Master Control', checkedAt: data.checkedAt,
+  const report = () => data ? JSON.stringify({ product: 'RashmiOne Master Control', checkedAt: data.checkedAt,
     databaseMs: data.databaseMs, runtime: data.runtime, storage: data.storage, migrations: data.migrations,
     jobs: { total: data.jobs.total, completed: data.jobs.ok, failed: data.jobs.failed, running: data.jobs.running },
     worker: data.worker, mail: { pending: data.mail.pending, failed: data.mail.failed }, recovery: 'Not connected' }, null, 2) : ''

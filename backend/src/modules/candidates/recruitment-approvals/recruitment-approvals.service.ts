@@ -72,13 +72,14 @@ async function allowed(db:DbClient,c:Candidate,r:Review,viewer:CurrentUser) {
 }
 async function decisionView(r:Review,db:DbClient=prisma) {
   const people=await recruitmentRepository.listPeople(r.request.steps.flatMap(s=>s.decidedById===null?[]:[s.decidedById]),db)
-  const result:{actorId:number;actorName:string;stages:string[];at:string;action:'APPROVE'|'RETURN'|'REJECT';reason:string|null}[]=[]
+  const result:{actorId:number;actorName:string;stages:string[];at:string;action:'APPROVE'|'RETURN'|'REJECT';reason:string|null;isOverride:boolean;overrideScope:'STEP'|'FULL_REQUEST'|null}[]=[]
   for(const s of r.request.steps) {
     if(!s.decidedAt||s.decidedById===null||!['APPROVED','SENT_BACK','REJECTED'].includes(s.status))continue
     const actor=people.find(p=>p.id===s.decidedById)
     const label=s.stepNo>2?s.roleName??names[s.stepNo-1]!:names[s.stepNo-1]!
-    if(s.stepNo===2&&r.managerId===r.hodId&&s.status==='APPROVED'&&result.at(-1)?.actorId===s.decidedById){result.at(-1)!.stages.push(label);continue}
-    result.push({actorId:s.decidedById,actorName:actor?fullName(actor):'Unavailable',stages:[label],at:s.decidedAt.toISOString(),action:s.status==='APPROVED'?'APPROVE':s.status==='SENT_BACK'?'RETURN':'REJECT',reason:s.comment})
+    const prev=result.at(-1)
+    if(s.stepNo===2&&r.managerId===r.hodId&&s.status==='APPROVED'&&prev?.actorId===s.decidedById&&prev.isOverride===s.isOverride&&prev.overrideScope===s.overrideScope&&prev.reason===s.comment){prev.stages.push(label);continue}
+    result.push({actorId:s.decidedById,actorName:actor?fullName(actor):'Unavailable',stages:[label],at:s.decidedAt.toISOString(),action:s.status==='APPROVED'?'APPROVE':s.status==='SENT_BACK'?'RETURN':'REJECT',reason:s.comment,isOverride:s.isOverride,overrideScope:s.overrideScope})
   }
   return result
 }

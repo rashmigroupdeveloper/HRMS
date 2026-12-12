@@ -104,7 +104,7 @@ export function ApprovedPositionForm({position,onDone}:{position?:ApprovedPositi
     onClose={onDone}
     width={800}
     bodyClassName="border-t bg-surface-2/50"
-    title={<span className="flex items-center gap-1">{position?'Edit approved vacancy':'Record approved vacancy'}<InfoTip label="What an approved vacancy is">A vacancy already approved outside HRMS (a manpower request, a management e-mail...). Recording it here lets HR start candidates against it; each candidate's own terms still go through the hiring review.</InfoTip></span>}
+    title={<span className="flex items-center gap-1">{position?'Edit approved vacancy':'Record approved vacancy'}<InfoTip label="What an approved vacancy is">A vacancy already approved outside RashmiOne (a manpower request, a management e-mail...). Recording it here lets HR start candidates against it; each candidate's own terms still go through the hiring review.</InfoTip></span>}
     dirty={JSON.stringify(values)!==JSON.stringify(initial)}
     busy={busy}
     footer={<>

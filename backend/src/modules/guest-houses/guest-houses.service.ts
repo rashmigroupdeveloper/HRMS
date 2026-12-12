@@ -1,13 +1,15 @@
 import { hasLevelAt, scopeOf } from '#core/auth/scope'
 import { prisma, type ActorId, type DbClient } from '#core/db/prisma'
+import { readUploadedSheet } from '#core/excel/workbook'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { employeesService, jobHistoryService } from '#modules/employees'
 import { salaryComponentsService } from '#modules/organization'
 import { today } from '#shared/utils/dates'
 import { fromPaise, toPaise } from '#shared/utils/money'
+import { amountOf, cellText, columnsOf, columnUseProblems, dayOf, isNumberHeading, plainHeading } from '#shared/utils/sheets'
 import { ORPCError } from '@orpc/server'
 import * as guestHousesRepository from './guest-houses.repository.js'
-import type { ListInput, SaveInput } from './guest-houses.schema.js'
+import { IMPORT_FIELDS, MAX_IMPORT_ROWS, saveInput, type CheckImportInput, type ImportUse, type ListInput, type ReadImportInput, type ReleaseManyInput, type SaveInput } from './guest-houses.schema.js'
 
 export const DEDUCTION_CODE = 'GUEST_HOUSE_DEDUCTION'
 const missing = () => new ORPCError('NOT_FOUND', { message: 'No guest-house charge or employee found in your scope' })
@@ -17,10 +19,10 @@ const checkNotOwn = (viewer: CurrentUser, employeeId: number) => {
 }
 
 export async function list(viewer: CurrentUser, input: ListInput) {
-  const { items, total } = await guestHousesRepository.list(scopeOf(viewer, 'GUEST_HOUSE'), input)
+  const { items, total, totalAmount } = await guestHousesRepository.list(scopeOf(viewer, 'GUEST_HOUSE'), input)
   const person = await employeesService.lookupPeople(items.map((charge) => charge.releasedById))
   return {
-    total,
+    total, totalAmount,
     items: items.map((charge) => ({
       id: charge.id, employeeCode: charge.employee.employeeCode, name: employeesService.fullName(charge.employee),
       company: charge.company.code, plant: charge.plant.name, department: charge.department.name,
@@ -42,26 +44,145 @@ async function chargeToChange(viewer: CurrentUser, id: number, expectedUpdatedAt
   return charge
 }
 
-export async function save(viewer: CurrentUser, input: SaveInput) {
-  const { existing, employeeCode, ...booking } = input
+async function resolveBooking(viewer: CurrentUser, { existing: _existing, employeeCode, ...booking }: SaveInput, db: DbClient) {
   if (booking.checkOut > today()) throw new ORPCError('BAD_REQUEST', { message: 'Record the charge after the guest checks out' })
+  const employee = await employeesService.findSummaryByCode(employeeCode, db)
+  const placement = employee && (await jobHistoryService.canteenPlacements([employee.id], booking.checkOut, db))[0]
+  if (!employee || !placement || !hasLevelAt(viewer, 'GUEST_HOUSE', placement, 'READ')) throw missing()
+  if (!hasLevelAt(viewer, 'GUEST_HOUSE', placement, 'WRITE')) throw new ORPCError('FORBIDDEN', { message: 'Guest house Edit is required at the checkout placement' })
+  checkNotOwn(viewer, employee.id)
+  const { companyId, plantId, departmentId } = placement
+  return { ...booking, companyId, plantId, departmentId, employeeId: employee.id }
+}
+
+export async function save(viewer: CurrentUser, input: SaveInput) {
+  const { existing } = input
   return prisma.$transaction(async (tx) => {
     await guestHousesRepository.lockSources(tx)
     if (existing && (await chargeToChange(viewer, existing.id, existing.expectedUpdatedAt, tx)).releasedAt) {
       throw conflict('Withdraw the release before editing this charge')
     }
-    const employee = await employeesService.findSummaryByCode(employeeCode, tx)
-    const placement = employee && (await jobHistoryService.canteenPlacements([employee.id], booking.checkOut, tx))[0]
-    if (!employee || !placement || !hasLevelAt(viewer, 'GUEST_HOUSE', placement, 'READ')) throw missing()
-    if (!hasLevelAt(viewer, 'GUEST_HOUSE', placement, 'WRITE')) throw new ORPCError('FORBIDDEN')
-    checkNotOwn(viewer, employee.id)
-    const duplicate = await guestHousesRepository.findBooking(employee.id, booking.bookingReference, tx)
+    const data = await resolveBooking(viewer, input, tx)
+    const duplicate = await guestHousesRepository.findBooking(data.employeeId, data.bookingReference, tx)
     if (duplicate && duplicate.id !== existing?.id) throw conflict('A guest-house charge already exists for this employee and booking reference')
-    const { companyId, plantId, departmentId } = placement
-    const data = { ...booking, companyId, plantId, departmentId, employeeId: employee.id }
     return existing
       ? guestHousesRepository.update(existing.id, data, viewer.employeeId, tx)
       : guestHousesRepository.create(data, viewer.employeeId, tx)
+  })
+}
+
+const importNames: Record<ImportUse, string> = {
+  EMPLOYEE_CODE: 'employee code', BOOKING_REFERENCE: 'booking reference', CHECK_IN: 'check-in date',
+  CHECK_OUT: 'checkout date', AMOUNT: 'approved employee-payable amount', IGNORE: 'unused column',
+}
+
+function suggestUse(heading: string): ImportUse | null {
+  if (isNumberHeading(heading)) return 'EMPLOYEE_CODE'
+  const label = plainHeading(heading)
+  if (/^(booking|stay|reservation) (ref(erence)?|no|number|id)$/.test(label)) return 'BOOKING_REFERENCE'
+  if (/^(check ?in|arrival)( date)?$/.test(label)) return 'CHECK_IN'
+  if (/^(check ?out|departure)( date)?$/.test(label)) return 'CHECK_OUT'
+  if (/^(approved )?(employee payable( amount)?|employee deduction( amount)?|employee recovery( amount)?)$/.test(label)) return 'AMOUNT'
+  return null
+}
+
+async function importGrid({ file, sheet }: ReadImportInput) {
+  const grid = await readUploadedSheet(file, sheet)
+  if (!grid.rows.length) throw new ORPCError('BAD_REQUEST', { message: 'The selected sheet has no booking rows' })
+  if (grid.rows.length > MAX_IMPORT_ROWS || grid.headings.length > 500 || grid.rows.some(({ cells }) => cells.length > 500)) {
+    throw new ORPCError('BAD_REQUEST', { message: `Use at most ${MAX_IMPORT_ROWS} rows and 500 columns per import` })
+  }
+  return grid
+}
+
+export async function readImport(input: ReadImportInput) {
+  const grid = await importGrid(input)
+  return {
+    sheets: grid.sheets, sheet: grid.sheet, headingRow: grid.headingRow, rows: grid.rows.length,
+    columns: columnsOf(grid).filter(({ filled }) => filled > 0).map((column) => ({ ...column, suggested: suggestUse(column.heading) })),
+  }
+}
+
+type ImportRow = { rowNumber: number; employeeCode: string; bookingReference: string; outcome: 'READY' | 'DUPLICATE' | 'ERROR'; note: string; amount: number | null }
+type Booking = guestHousesRepository.ChargeData
+const sameBooking = (a: Booking, b: Pick<Booking, 'checkIn' | 'checkOut' | 'amount'>) =>
+  a.checkIn.getTime() === b.checkIn.getTime() && a.checkOut.getTime() === b.checkOut.getTime() && toPaise(a.amount) === toPaise(b.amount)
+
+export async function checkImport(viewer: CurrentUser, input: CheckImportInput) {
+  const grid = await importGrid(input)
+  const fileProblems = columnUseProblems(grid, input.columns, { once: [...IMPORT_FIELDS], atMostOnce: [], names: importNames })
+  if (fileProblems.length) return { items: [] as ImportRow[], fileProblems, saved: null, totalAmount: 0, ready: 0 }
+  const columns = new Map(input.columns.map(({ index, use }) => [use, index]))
+
+  const plan = async (db: DbClient) => {
+    const items: ImportRow[] = []
+    const drafts = new Map<string, Booking>()
+    for (const { rowNumber, cells } of grid.rows) {
+      const cell = (use: ImportUse) => cells[columns.get(use)!] ?? null
+      const employeeCode = cellText(cell('EMPLOYEE_CODE')).slice(0, 40)
+      const bookingReference = cellText(cell('BOOKING_REFERENCE')).slice(0, 100)
+      const row = (outcome: ImportRow['outcome'], note: string, amount: number | null = null) =>
+        items.push({ rowNumber, employeeCode, bookingReference, outcome, note, amount })
+      const from = dayOf(cell('CHECK_IN'))
+      const through = dayOf(cell('CHECK_OUT'))
+      const amount = amountOf(cell('AMOUNT'))
+      if ('problem' in from || 'problem' in through || 'problem' in amount) {
+        row('ERROR', 'problem' in from ? `Check-in ${from.problem}` : 'problem' in through ? `Checkout ${through.problem}` : `Amount ${'problem' in amount ? amount.problem : ''}`)
+        continue
+      }
+      const parsed = saveInput.safeParse({
+        employeeCode: cellText(cell('EMPLOYEE_CODE')), bookingReference: cellText(cell('BOOKING_REFERENCE')),
+        checkIn: from.day, checkOut: through.day, amount: fromPaise(amount.paise),
+      })
+      if (!parsed.success) {
+        row('ERROR', parsed.error.issues.map(({ path, message }) => `${path.join('.')}: ${message}`).join(' · '))
+        continue
+      }
+      try {
+        const booking = await resolveBooking(viewer, parsed.data, db)
+        const key = JSON.stringify([booking.employeeId, booking.bookingReference])
+        const earlier = drafts.get(key)
+        const stored = earlier ? null : await guestHousesRepository.findBooking(booking.employeeId, booking.bookingReference, db)
+        if (stored && !hasLevelAt(viewer, 'GUEST_HOUSE', stored, 'READ')) {
+          row('ERROR', 'Booking reference unavailable for this employee')
+        } else if (earlier || stored) {
+          const previous = earlier ?? { ...stored!, amount: stored!.amount.toNumber() }
+          if (sameBooking(booking, previous)) row('DUPLICATE', earlier ? 'Repeated in this workbook' : 'Already recorded')
+          else row('ERROR', 'This booking reference has different dates or amount')
+        } else {
+          drafts.set(key, booking)
+          row('READY', 'Ready to save as draft', booking.amount)
+        }
+      } catch (error) {
+        if (!(error instanceof ORPCError)) throw error
+        row('ERROR', error.message)
+      }
+    }
+    const ready = drafts.size
+    const totalAmount = fromPaise([...drafts.values()].reduce((total, booking) => total + toPaise(booking.amount), 0))
+    const saved = input.save && ready && !items.some(({ outcome }) => outcome === 'ERROR')
+      ? (await guestHousesRepository.createDrafts([...drafts.values()], viewer.employeeId, db)).count : null
+    return { items, fileProblems, saved, totalAmount, ready }
+  }
+
+  if (!input.save) return plan(prisma)
+  return prisma.$transaction(async (tx) => {
+    await guestHousesRepository.lockSources(tx)
+    return plan(tx)
+  }, { timeout: 30_000 })
+}
+
+export function releaseMany(viewer: CurrentUser, { charges }: ReleaseManyInput) {
+  return prisma.$transaction(async (tx) => {
+    await guestHousesRepository.lockSources(tx)
+    for (const { id, expectedUpdatedAt } of charges) {
+      const charge = await chargeToChange(viewer, id, expectedUpdatedAt, tx)
+      if (charge.releasedAt) throw conflict('Only drafts can be released in a batch')
+      if (!charge.company.isIndiaPayroll) throw conflict('Guest-house deductions require an India payroll company')
+    }
+    const component = await deductionComponent()
+    for (const { id } of charges) await guestHousesRepository.setReleased(id, component.id, viewer.employeeId, tx)
+    return { released: charges.length }
   })
 }
 

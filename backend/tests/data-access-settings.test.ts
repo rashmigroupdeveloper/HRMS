@@ -42,6 +42,18 @@ describe('shared settings, attendance and the change history', () => {
   })
   afterAll(() => prisma.$disconnect())
 
+  it('keeps one department across concurrent spelling variants, renames and retirement', async () => {
+    const first = { code: `MK${companyA}`, name: `Workshop Cell ${companyA}` }
+    const second = { code: `MKX${companyA}`, name: `WORKSHOP-CELL-${companyA}` }
+    const result = await Promise.allSettled([first, second].map(input => departmentsService.createDepartment(input, 0)))
+    expect(result.filter(r => r.status === 'fulfilled')).toHaveLength(1)
+    expect(result.find(r => r.status === 'rejected')?.reason).toMatchObject({ code: 'CONFLICT' })
+    const winner = result.find(r => r.status === 'fulfilled')!.value
+    await departmentsService.updateDepartment({ id: winner.id, name: first.name, isActive: false }, 0)
+    const other = await departmentsService.createDepartment({ code: `MKY${companyA}`, name: `Workshop + Cell ${companyA}` }, 0)
+    await expect(departmentsService.updateDepartment({ id: other.id, name: second.name }, 0)).rejects.toMatchObject({ code: 'CONFLICT' })
+  })
+
   it("changes a company's own things only with Edit for the whole company", async () => {
     await expect(companiesService.updateCompanyFor(adminForA, { id: companyA, address: 'New street 2' })).resolves.toBeDefined()
     await expect(companiesService.updateCompanyFor(adminForA, { id: companyB, address: 'New street 2' })).rejects.toThrow('whole company')

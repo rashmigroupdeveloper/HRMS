@@ -628,29 +628,7 @@ export function OrganizationPage() {
             sort={(a, b) => a.company.name.localeCompare(b.company.name) || a.code.localeCompare(b.code)}
             groupBy={(cc) => ({ key: cc.company.id, label: <CompanyHeading code={cc.company.code} name={cc.company.name} /> })}
             searchText={(cc) => `${cc.code} ${cc.name} ${cc.company.code} ${cc.company.name} ${cc.plant?.plantCode ?? ''} ${cc.plant?.name ?? ''}`}
-            columns={[
-              {
-                label: 'Cost centre',
-                wrap: true,
-                value: (cc) => (
-                  <span>
-                    <span className="mr-1.5 text-muted-foreground tabular-nums">{cc.code}</span>
-                    <span className="font-medium">{cc.name}</span>
-                  </span>
-                ),
-              },
-              {
-                label: 'Plant',
-                value: (cc) =>
-                  cc.plant ? (
-                    <span className="text-xs">
-                      <span className="text-muted-foreground tabular-nums">{cc.plant.plantCode}</span> {cc.plant.name}
-                    </span>
-                  ) : (
-                    <span className="text-muted-foreground">—</span>
-                  ),
-              },
-            ]}
+            directory={(cc) => ({ name: cc.name, code: cc.code, company: cc.company, plant: cc.plant })}
             fields={[
               {
                 name: 'companyId',
@@ -707,11 +685,9 @@ export function OrganizationPage() {
             rows={departments.data ?? []}
             loading={departments.isPending}
             sort={(a, b) => a.name.localeCompare(b.name)}
-            dense
+            directory={(d) => ({ name: d.name, code: d.code })}
             preview={(v) => ({ title: v.name ?? '', subtitle: v.code })}
             searchText={(d) => `${d.code} ${d.name}`}
-            // the code only when it says something the name does not (many VBMS departments have code = name)
-            item={(d) => ({ title: d.name, subtitle: d.code.toLowerCase() === d.name.toLowerCase() ? undefined : d.code })}
             fields={[
               { name: 'code', label: 'Code', required: true, hint: 'As in SAP / VBMS, e.g. ELEC.MAINT' },
               { name: 'name', label: 'Name', required: true },

@@ -102,7 +102,7 @@ export async function payslipsOf(run: Run, personIds?: number[], db?: DbClient) 
         // the monthly amount of the salary at the period's end - none for a typed input
         earnings: mine.filter((l) => l.component.kind === 'EARNING').map((l) => ({ name: nameOf(l), monthly: l.arrearsFor ? null : (monthlyOf.get(l.component.id) ?? null), amount: l.amount })),
         // (a deduction worked out as nothing - e.g. professional tax below the first slab - is not printed)
-        deductions: mine.filter((l) => l.component.kind === 'DEDUCTION' && l.amount !== 0).map((l) => ({ name: nameOf(l), amount: l.amount })),
+        deductions: mine.filter((l) => l.component.kind === 'DEDUCTION' && l.amount !== 0).map((l) => ({ name: nameOf(l), amount: l.amount, ...(l.loanLinked && { loanLinked: true }) })),
         leave: (leave.get(person.employeeId) ?? []).map(({ name, opening, earned, taken, other, closing }) => ({ name, opening, earned, taken, other, closing })),
         madeOn,
       },

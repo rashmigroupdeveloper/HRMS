@@ -607,7 +607,7 @@ export async function review(viewer: CurrentUser, { employeeCode, taxYearFrom, c
 const PEOPLE_AT_ONCE = 250
 const MONTH = new Intl.DateTimeFormat('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' })
 const total = (amounts: number[]) => fromPaise(amounts.reduce((sum, a) => sum + toPaise(a), 0))
-const WORKED_OUT = "Worked out by the HRMS today - with today's settings and what counts of the declaration today - on what the approved pay runs have paid so far. Not a figure a pay run saved."
+const WORKED_OUT = "Worked out by RashmiOne today - with today's settings and what counts of the declaration today - on what the approved pay runs have paid so far. Not a figure a pay run saved."
 
 // One company's Excel workpapers for the tax year.
 // - Salary payments: the approved run's earnings and tax for completed salary payments in the payment-date tax year.

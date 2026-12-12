@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 578**
+**Total APIs: 583**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -327,6 +327,8 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 219 | `approvals.listDecided` | Logged in, same in both portals | The requests I approved or rejected, and where they stand now |
 | 220 | `approvals.get` | The request's people (or as the feature allows) | One request with its steps |
 | 221 | `approvals.decide` | The step's approver (a named step in self-service, a role step with that role active) | Approve, or reject with a reason |
+| 582 | `approvals.listAllPending` | Active Super Admin or verified Master Control | Group-wide queue of pending & held requests for approval override |
+| 583 | `approvals.override` | Active Super Admin (others' requests) or verified Master Control (including own) | Override a missed/held step or full approval chain with a mandatory reason |
 | 222 | `approvals.cancel` | The requester (or as the feature allows), in either portal | Take back a request still waiting |
 | 223 | `approvals.listHeld` | Approval chains: Edit | Requests nobody can decide - routing to repair |
 | 224 | `approvals.retryRouting` | Approval chains: Edit | Send a held request through its chain again |
@@ -581,6 +583,9 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 576 | `guestHouses.save` | Guest house: Edit | Record or edit a reviewed-amount draft |
 | 577 | `guestHouses.setReleased` | Guest house: Edit | Release a charge to regular payroll or withdraw an unreserved charge |
 | 578 | `guestHouses.discard` | Guest house: Edit | Remove a draft charge |
+| 579 | `guestHouses.readImport` | Guest house: Edit | Inspect a custom guest-house workbook |
+| 580 | `guestHouses.checkImport` | Guest house: Edit | Preview a mapped workbook or save checked drafts |
+| 581 | `guestHouses.releaseMany` | Guest house: Edit | Release selected drafts to regular payroll together |
 | 461 | `loans.types` | Logged in (every type with its settings: Payroll View) | The loan types an employee may ask for, or all of them with HR's settings |
 | 462 | `loans.typeSetup` | Payroll: View | The components a loan type can use and whether the caller may change the types |
 | 463 | `loans.saveType` | Payroll: Edit for all companies | Add or change a loan type (HR's lending settings) |
@@ -1464,6 +1469,10 @@ client, and completed actions retain their ordinary audit behavior.
   no company lists every authorized departmental slice, including partial companies alongside whole ones.
   The HOD-only scope takes precedence over view. Unknown fields are refused.
 - **Returns:** `{ level: 'COMPANY' | 'DEPARTMENT' | 'NONE', company: { id, code, name } | null, slices: [{ companyId, plantId, departmentId, code, name, place, headcount, active, onNotice, joined, left, employmentType, workforceCategory, joiningType, salesClassification, tenure, gender, ageBand, grade, designation }], totals, period: { from, to }, breakdowns: [{ key: 'gender' | 'ageBand' | 'tenure' | 'grade' | 'designation', label, values: [{ key, label }] }] }` of the same counts. Headcount and classifications count people working now only (active and on notice); `joined` / `left` count joining / leaving dates from the first of this month to today (India), whatever the status now, by current placement - the Joiners & leavers report's rule. A department row with no one working but a joiner or leaver this month is still listed. Every employment / workforce / joining / tenure / sales key is present, including zeros. `gender`: `{ MALE, FEMALE, TRANSGENDER, NONE }` or `null`; `ageBand`: `{ UNDER_25, A25_34, A35_44, A45_54, A55_PLUS, NONE }` or `null` (not shown, see Scope); `grade` / `designation`: counts by id, `NONE` = not recorded. `breakdowns` lists the extra groups with their labels: gender & age band (only when permitted), tenure bands, grades by seniority and designations biggest first, only those someone holds, then "Not recorded". The page can group a company's department rows by plant (added up in the browser, no extra call).
+  For a single company, optional `departmentTotals` groups scoped slices by reviewed department name, preserving
+  masking and keeping unassigned rows separate. Each total has the same counts and companyId, a reporting name,
+  blank code, null plantId and departmentId, plant count in place and distinct source `departmentIds` (including
+  null for unassigned). Open the original slices for plant details and people links.
 - **What it does:** the organisation board (2026-11-28, demographics updated 2026-11-30). Payroll Admin and HR Head, and a Super Admin, see a company and open its departments. An HOD sees departments. A plant or department row never becomes a company total. Payroll partial rows are not stitched into a company.
 - **QA correction (2026-12-04):** unrestricted Employee directory View alone counts all covered employees and month
   movements in both bases; no Payroll grant is required. The export and Master Control workforce reader share this
@@ -1478,7 +1487,7 @@ client, and completed actions retain their ordinary audit behavior.
   role is active; a requested company without a held post is NOT_FOUND. `view: DEPARTMENTS` lists all permitted
   departmental slices without widening any grant. Counts only — no names, employee codes or salary.
 - **Input:** the same strict `companyId`, `scope`, `basis`, `view` and `salesGroup` object as `employees.organisationBoard`.
-- **Returns:** a file `organisation.xlsx` (companies) or `organisation-<company code>.xlsx` (one company's departments): one row per company / department (code, name, plant for departments), working now, active, on notice, joined and left this month (the period in the heading), then one column per employment type, workforce, joining type and sales classification value, then one per value of each of the board's `breakdowns` including tenure and permitted gender / age bands ("not shown" on a row the role does not cover for personal details), and a Total row.
+- **Returns:** a file `organisation.xlsx` (companies) or `organisation-<company code>.xlsx` (one company's departments): one row per company / department (code, name, plant for departments), working now, active, on notice, joined and left this month (the period in the heading), then one column per employment type, workforce, joining type and sales classification value, then one per value of each of the board's `breakdowns` including tenure and permitted gender / age bands ("not shown" on a row the role does not cover for personal details), and a Total row. A single-company workbook also includes a Department totals sheet alongside the original plant assignments.
 - **What it does:** the organisation board as Excel (2026-11-28), for review and printing.
 - **Errors:** `401`; `403` when the role covers no company or department and the caller heads none; `404` / `400` as `employees.organisationBoard`.
 
@@ -3169,6 +3178,7 @@ site can be used by several companies.
   `ELEC.MAINT`), `name` 1-100 chars.
 - **Returns:** `{ id, code, name, isActive }`
 - **What it does:** adds a department.
+  Name uniqueness includes retired departments and ignores case, spaces and hyphens.
 - **Errors:** `400` invalid input · `409 CONFLICT` code or name already exists.
 
 ### `organization.departments.update`
@@ -3178,6 +3188,7 @@ site can be used by several companies.
 - **Input:** `{ id: number, code?: string, name?: string, isActive?: boolean }`
 - **Returns:** `{ id, code, name, isActive }`
 - **What it does:** changes code / name, or retires / re-activates a department.
+  Name uniqueness includes retired departments and ignores case, spaces and hyphens.
 - **Errors:** `400` invalid input · `404 NOT_FOUND` unknown id · `409 CONFLICT` code or name already used.
 
 ### `organization.designations.list`
@@ -3408,9 +3419,12 @@ Allowed nodes: `doc`, `paragraph` (`attrs.textAlign` left / center / right / jus
 `Cousine`, `Inter`, `"Source Sans 3"`, `"Source Serif 4"`, `"JetBrains Mono"` (quoted as stored) and `attrs.fontSize`
 1 - 400 pt with at most one decimal, e.g. `10.7pt` - without them the default Roboto 10 pt; only Roboto prints ₹), `hardBreak`, `orderedList` / `bulletList` / `listItem` (a list inside an item = sub-points 4.1, 4.2),
 `splitLine` (two paragraphs on one line, left and right - e.g. Ref ... Date), `pageBreak`, `field` (`attrs.name`: a
-candidate detail, list in `placeholders`) and `letterBlock` (`attrs.name`: `ctc_table` the Annexure-I salary breakup,
+value for the selected kind, list in `placeholders`) and `letterBlock` (`attrs.name`: `ctc_table` the Annexure-I salary breakup,
 `signature` the company's stamp + signature - list in `blocks`). Anything else is refused (`400`). A field marked
-`optional` (the e-mail) with no value takes its line out; an unknown font or size is refused (`400`); any other empty field stops the letter with "The letter
+`optional` with no value takes its line out, except when a payslip line contains multiple fields.
+There the missing optional value prints as a dash so the other fields remain visible.
+Pay and leave tables repeat headings across pages and keep individual rows together.
+An unknown font or size is refused (`400`); any other empty field stops the letter with "The letter
 needs: ...". Templates saved before the editor existed held text with `{{placeholders}}`; they are converted when read
 and stored as a document when saved again. A table (the salary table) is kept on one page - if it does not fit below
 the text it starts on the next page. Layout: `backend/src/core/pdf/letter-pdf.ts`.
@@ -3438,9 +3452,11 @@ the text it starts on the next page. Layout: `backend/src/core/pdf/letter-pdf.ts
 - **Input:** none
 - **Returns:** `[{ kind, placeholders: [{ name, label, optional? }], blocks: [{ name, label, example }] }]` - every kind
   of letter with the fields and blocks its templates may use (as in `list`). `PAYSLIP` (payroll stage 6, 2026-11-27):
-  the pay month and period, company and address, the employee's details, days, bank account and PAN in full, UAN, PF
+  the pay month and period (also `pay_from`, `pay_to`), company and address, the employee's details, days, bank account and PAN in full, UAN, PF
   and ESIC numbers, totals, net pay in figures and words; blocks `employee_details`, `pay_table`, `leave_table` - no
-  signature block.
+  signature block. The payslip catalog also includes `monthly_earnings` (sum of monthly amounts shown in the
+  earnings table) and `loan_deductions` (total of loan-linked deduction lines, already included in total deductions).
+  The same fields are available through list, get, create, update and preview.
 - **What it does:** what the editor offers for a new template of a kind (`/letter-templates/new?kind=...`).
 - **Errors:** `403 FORBIDDEN`.
 
@@ -3492,6 +3508,7 @@ the text it starts on the next page. Layout: `backend/src/core/pdf/letter-pdf.ts
 - **What it does:** the given (possibly unsaved) wording filled with example values, on the letterhead of template
   `id` when given - the template being edited - or, for a template not created yet, on the images picked for it
   (`imageIds`). Missing images are left out; a grey note stands in for the signature. Nothing is stored.
+  Preview names are Demo Employee or Demo Candidate. The default payslip header fits the logo within 126 × 68 pt.
   Selected artwork (including retained images and default company logos) is validated before PDF rendering; damaged
   image data returns a recoverable error instead of entering the asynchronous PNG decoder.
 - **Errors:** `400` invalid input or an unknown field / block (as `create`) · `404 NOT_FOUND` unknown template or
@@ -4547,7 +4564,7 @@ already raised go on.
 - **Access:** any logged-in employee. The same in both portals (the user, 2026-12-09 - was per portal since 2026-11-25): every decision of the viewer, on named and role steps.
 - **Scope:** Every decision of the viewer, in both portals (2026-12-09). the viewer's own decisions - requests in which they approved or rejected a step (they could see each when deciding); not limited by data access otherwise.
 - **Input:** none.
-- **Returns:** the latest 200 (by when raised), as in `listToDecide`, each with `decision: { status (APPROVED | REJECTED), decidedAt, comment }` - the viewer's own (the last, if they decided several steps); the latest decision first.
+- **Returns:** the latest 200 (by when raised), as in `listToDecide`, each with `decision: { status (APPROVED | REJECTED), decidedAt, comment, isOverride, overrideScope }` - the viewer's own (the last, if they decided several steps); the latest decision first.
 - **What it does:** the Approvals page's "Decided by me" (the user, 2026-11-22): what the viewer approved or rejected and where each request stands now.
 - **Errors:** `401`.
 
@@ -4556,12 +4573,12 @@ already raised go on.
 ### `approvals.get`
 - **HTTP:** `POST /api/rpc/approvals/get` · **Code:** `backend/src/modules/approvals/`
 - **Access:** any logged-in employee who may see it (checked in the service).
-- **Scope:** the requester, someone who decided or is named to a step, someone who may decide the open step, someone who may repair it while held (Approval chains Edit covering the employee - a company request: the whole company), or as the feature allows (job changes: Employees View covering the employee; pay runs: Payroll View covering the whole company) - else `404`. Also (2026-12-09) whoever decides the open step in the other portal - their named step opened with a role active, or a role step they may decide with another of their roles - read here only (never through `canSeeRequest`, which the features' own reads use), with no confidential part until opened where it is decided.
+- **Scope:** the requester, someone who decided or is named to a step, someone who may decide the open step, someone who may repair it while held (Approval chains Edit covering the employee - a company request: the whole company), active Super Admin or verified Master Control while `PENDING` (2026-12-12), or as the feature allows (job changes: Employees View covering the employee; pay runs: Payroll View covering the whole company) - else `404`. Also (2026-12-09) whoever decides the open step in the other portal - their named step opened with a role active, or a role step they may decide with another of their roles - read here only (never through `canSeeRequest`, which the features' own reads use), with no confidential part until opened where it is decided.
 - **Input:** `{ id: number }`
 - **Returns:** `{ id, feature, label (as in listToDecide), kinds [{kind, label}], status, summary, employee | null, company | null, requestedBy, raisedAt, closedAt, closedBy,
   cancelReason, held {at, reason} | null, steps [{ stepNo, who, approverType, status, byFallback, note, seesConfidential, approver,
-  openedAt, decidedAt, decidedBy, comment, slaHours, onBreach, escalateRoleName, dueAt, breachedAt, autoDecided, late }],
-  canDecide, decideInSelfService, decideWith [{ id, name }], canSendBack, canResubmit, resubmitInSelfService, canCancel, canRetry, seesConfidential, link }`.
+  openedAt, decidedAt, decidedBy, comment, slaHours, onBreach, escalateRoleName, dueAt, breachedAt, autoDecided, isOverride, overrideScope, overriddenFor, late }],
+  canDecide, canOverride, overrideBlockedOwn, decideInSelfService, decideWith [{ id, name }], canSendBack, canResubmit, resubmitInSelfService, canCancel, canRetry, seesConfidential, link }`.
   `decideInSelfService` (2026-12-09): one's named step opened with a role active - decided after switching to Employee
   self-service; `decideWith`: the roles to switch to for deciding the open role step (empty when `canDecide` or not theirs);
   `resubmitInSelfService`: one's own sent-back request opened with a role active - corrected after switching to Employee
@@ -4590,6 +4607,24 @@ already raised go on.
 - **Since 2026-11-23 (the review):** approving a leave cancel of a year whose year end has passed is refused (`409`); an approved comp-off uses the expiry rule of `leave.compOff.claim`.
 - **Errors:** `400` no reason to reject · `403` not this step's approver · `404` · `409 CONFLICT` already decided, held, or
   decided by someone a moment before.
+
+### `approvals.listAllPending`
+- **HTTP:** `POST /api/rpc/approvals/listAllPending` · **Code:** `backend/src/modules/approvals/`
+- **Access:** Active `Super Admin` role (`isSuperAdmin`) or verified `Master Control` (`canUseMasterControl`, including Employee self-service) (added 2026-12-12).
+- **Scope:** Group-wide pending and held approval requests across every company and workflow, gated to active Super Admin or verified Master Control (`403 FORBIDDEN` otherwise); rows indicate `isOwn` and `canOverride` (`isMaster || !isOwn`).
+- **Input:** Optional `{ feature? (ApprovalFeature), filter ('ALL' | 'LATE' | 'HELD', default 'ALL'), search? (1-100 chars: #id, summary, employee/candidate/company), page (default 1), pageSize (1-100, default 50) }`.
+- **Returns:** `{ items: [...row, isOwn, canOverride, late], total, page, pageSize, counts: { all, late, held, byFeature } }`.
+- **What it does:** Lists all pending and held requests across all companies and features so Super Admin or Master Control can inspect and override missed or stuck approvals.
+- **Errors:** `400 BAD_REQUEST` · `401` · `403 FORBIDDEN`.
+
+### `approvals.override`
+- **HTTP:** `POST /api/rpc/approvals/override` · **Code:** `backend/src/modules/approvals/`
+- **Access:** Active `Super Admin` role or verified `Master Control` (added 2026-12-12).
+- **Scope:** Covers every workflow and company for active `Super Admin` and verified `Master Control`; active `Super Admin` is refused (`403 FORBIDDEN`) on own requests (`employeeId === viewer.employeeId` or `requestedById === viewer.employeeId`) — only verified `Master Control` may override own requests.
+- **Input:** `{ id: number, approve: boolean, scope: 'STEP' | 'FULL_REQUEST' (default 'STEP'), reason: string (3-500 chars), expectedStepId?: positive integer }`.
+- **Returns:** the updated request (as `approvals.get`).
+- **What it does:** Overrides a pending or held approval request when an approver missed or routing held it. `STEP` decides the open step (or releases a held request and decides its stuck step) and advances the chain; `FULL_REQUEST` approves or rejects the remaining chain at once. Marks overridden steps with `isOverride`, `overrideScope`, and `overriddenForId`, records the mandatory reason in `comment`, and still enforces each owning feature's `onApproved`/`onRejected` data-integrity preconditions.
+- **Errors:** `400` missing/short reason · `401` · `403 FORBIDDEN` not Super Admin/Master Control, or Super Admin overriding own/raised request · `404` · `409 CONFLICT` sent back, already decided, stale `expectedStepId`, or feature precondition failure.
 
 ### `approvals.cancel`
 - **HTTP:** `POST /api/rpc/approvals/cancel` · **Code:** `backend/src/modules/approvals/`
@@ -5037,10 +5072,10 @@ leave year is the calendar year.
 
 ### `approvals.export`
 - **HTTP:** `POST /api/rpc/approvals/export` · **Code:** `backend/src/modules/approvals/`
-- **Access:** Logged in; held mode additionally Approval chains: Edit. The waiting / decided / mine lists are as
+- **Access:** Logged in; held mode additionally Approval chains: Edit; override mode active Super Admin or verified Master Control. The waiting / decided / mine lists are as
   `listToDecide` / `listDecided` / `listMine` - the same in both portals (2026-12-09).
-- **Scope:** Same readers as the corresponding inbox tab: named relationships, selected-role approver pools, own requests or held requests within Approval chains Edit data access.
-- **Input:** `{ mode, feature? }`: mode waiting/decided/mine/held; feature optional string up to 50 characters.
+- **Scope:** Same readers as the corresponding inbox tab: named relationships, selected-role approver pools, own requests, held requests within Approval chains Edit data access, or group-wide pending requests in `override` mode for active Super Admin or verified Master Control.
+- **Input:** `{ mode, feature? }`: mode waiting/decided/mine/held/override; feature optional string up to 50 characters.
 - **Returns:** Excel File with report data and Review notes. Request identifiers, employee, kind, summary, status, raised-by/time, open step, due date, hold and close details, plus your decision status/time/comment where present. Mine is latest 100; decided latest 200, then narrowed by feature, matching the page. Other modes export their complete authorized list.
 - **What it does:** generates a review/print workbook through the existing authorized service readers and shared report writer; exporting has no write or approval side effects.
 - **Errors:** `400 BAD_REQUEST` invalid input/range or documented export size limit; `401` no session; `403` insufficient access; `404` for an inaccessible employee where the underlying reader uses not-found semantics. Same additional reader errors as the corresponding list.
@@ -6535,7 +6570,7 @@ scope (`wholeCompanyScopeOf`) - outside it NOT_FOUND or an empty list; changes n
 - **Input:** `{ id }`; strict.
 - **Returns:** an Excel file `payment-list-<company>-batch-<id>.xlsx`: employee code, name, bank, account number IN FULL
   (decrypted from the payment's copy), IFSC, amount, narration ("Salary <Mon yyyy>") of the payments still waiting, and the
-  review notes - a plain list made by the HRMS, not the bank's upload format (the user approved it until finance gives one).
+  review notes - a plain list made by RashmiOne, not the bank's upload format (the user approved it until finance gives one).
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; BAD_REQUEST not a bank batch, or nothing waits.
 
 ### `payroll.payments.hold`
@@ -8425,9 +8460,9 @@ Closing a candidate through candidates.close (including expiry jobs) atomically 
 ### `guestHouses.list`
 - **HTTP:** `POST /api/rpc/guestHouses/list` · **Code:** `backend/src/modules/guest-houses/`
 - **Access:** Guest house: View.
-- **Scope:** Active-role Guest house View at the employee's stored legal placement at checkout. Search and status narrow that scope. No Salary or Payroll permission or salary data.
-- **Input:** Optional search (employee code/name or booking reference), status (ALL, DRAFT, RELEASED, IN_PAYROLL; defaults to ALL), page (defaults to 1).
-- **Returns:** Up to 50 charges, newest checkout first, and matching total. Each row includes employee code and name, legal placement, reference, stay dates, INR amount, release actor and date, version timestamp, linked payroll month/status, and edit capability within scope.
+- **Scope:** Active-role Guest house View at the employee's stored legal placement at checkout. Search, status and checkout month narrow that scope. No Salary or Payroll permission or salary data.
+- **Input:** Optional search (employee code/name or booking reference), status (ALL, DRAFT, RELEASED, IN_PAYROLL; defaults to ALL), checkout month (first calendar day of the month), page (defaults to 1).
+- **Returns:** Up to 50 charges, newest checkout first, with the matching count and INR total across all pages. Each row includes employee code and name, legal placement, reference, stay dates, INR amount, release actor and date, version timestamp, linked payroll month/status, and edit capability within scope.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST.
 
 ### `guestHouses.save`
@@ -8456,3 +8491,30 @@ Closing a candidate through candidates.close (including expiry jobs) atomically 
 - **Returns:** Charge id.
 - **What it does:** Removes a draft charge and retains its change history.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST, CONFLICT for stale, released or reserved charges.
+
+### `guestHouses.readImport`
+- **HTTP:** `POST /api/rpc/guestHouses/readImport` · **Code:** `backend/src/modules/guest-houses/`
+- **Access:** Guest house: Edit.
+- **Scope:** Parses only the supplied workbook and does not read employee records.
+- **Input:** XLSX file up to 5 MB, optional worksheet name.
+- **Returns:** Visible worksheets, selected worksheet, header row, row count, populated columns with suggested mappings.
+- **What it does:** Reads up to 500 booking rows and 500 columns without saving the workbook.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST for unreadable, empty or oversized sheets.
+
+### `guestHouses.checkImport`
+- **HTTP:** `POST /api/rpc/guestHouses/checkImport` · **Code:** `backend/src/modules/guest-houses/`
+- **Access:** Guest house: Edit.
+- **Scope:** Non-self Edit at each employee's legal placement on checkout. Unknown and outside-View employees receive the same row error. Stored duplicate details are used only inside View at the stored placement.
+- **Input:** Same file and worksheet, column mapping by position for employee code, booking reference, check-in, checkout and approved employee-payable amount, optional save flag.
+- **Returns:** Mapping errors, per-row outcomes, ready count and INR total, and saved count or null.
+- **What it does:** Preview writes nothing. An exact repeat is skipped and a conflicting repeat is an error. Save rechecks under the guest-house source lock and saves all ready rows as drafts in one transaction only if every row passes or is an exact repeat.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST for invalid files, with validation and placement errors reported by row.
+
+### `guestHouses.releaseMany`
+- **HTTP:** `POST /api/rpc/guestHouses/releaseMany` · **Code:** `backend/src/modules/guest-houses/`
+- **Access:** Guest house: Edit.
+- **Scope:** Non-self Edit at each draft's saved legal placement. Outside View returns NOT_FOUND.
+- **Input:** One to 50 distinct charge ids with expectedUpdatedAt.
+- **Returns:** Released count.
+- **What it does:** Checks all drafts and the configured deduction component before releasing in one transaction under the guest-house source lock.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST, CONFLICT for stale, released, reserved or unconfigured charges.

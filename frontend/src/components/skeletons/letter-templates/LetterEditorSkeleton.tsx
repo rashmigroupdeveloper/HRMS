@@ -106,7 +106,7 @@ export function LetterEditorSkeleton({
       <p className="text-xs text-muted-foreground lg:hidden">The letter is shown at its real size - scroll sideways, or edit on a computer.</p>
       <div className="space-y-3">
         {canChange && (
-          <div className="flex flex-wrap items-center gap-1 rounded-2xl border bg-card/95 p-1.5 shadow-card">
+          <div className="flex flex-wrap items-center gap-1 rounded-2xl border bg-card/95 p-1.5 shadow-card max-sm:[&>span:not(.contents)]:min-h-9">
             <span className="flex h-8 w-[10.5rem] items-center justify-between rounded-lg border border-input px-2.5 text-sm opacity-50">
               Default font <ChevronDown className="size-4 text-muted-foreground" />
             </span>
@@ -130,7 +130,12 @@ export function LetterEditorSkeleton({
             <span className="flex h-8 w-40 items-center justify-between rounded-lg border border-input px-2.5 text-sm opacity-50">
               + Insert field… <ChevronDown className="size-4 text-muted-foreground" />
             </span>
-            {[Table, Stamp, Columns2, SeparatorHorizontal].map((Icon, i) => (
+            {(kind === 'PAYSLIP' || kind === 'CTC_STATEMENT') && (
+              <span className="flex h-8 w-36 items-center justify-between rounded-lg border border-input px-2.5 text-sm opacity-50">
+                + Insert table… <ChevronDown className="size-4" />
+              </span>
+            )}
+            {(kind === 'PAYSLIP' ? [Columns2, SeparatorHorizontal] : [Table, Stamp, Columns2, SeparatorHorizontal]).map((Icon, i) => (
               <span key={i} className={tool}>
                 <Icon />
               </span>

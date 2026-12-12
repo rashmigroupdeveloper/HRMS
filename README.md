@@ -1,6 +1,6 @@
-# HRMS
+# RashmiOne
 
-Human Resource Management System, rebuilt step by step with a simple, conventional stack.
+Rashmi Group’s human resource management system, rebuilt step by step with a simple, conventional stack.
 The database schema is added **one model at a time**; every feature is built on top of it.
 
 ## Stack
@@ -385,7 +385,7 @@ taps. HR can also upload reviewed Excel/CSV exports.
 | `npm run rename-stored-files` | Gives files stored before the readable names (2026-11-13) their readable name (`<area>/<owner>/<what>/<date>_<random>.<ext>`) and updates their keys (safe to run again) |
 | `npm run backfill-job-records -w backend` | Gives employees added before the job timeline (2026-11-19) their first entry - their details now, from the date of joining (safe to run again; once per database that has employees) |
 | `npm run import:vbms -- <path to vbms backend/.env> [--dry-run]` | Imports companies, plants and departments from the VBMS database (safe to run again) |
-| `npm run import:employee-master -w backend -- "../private/Employee Master Report.xlsx" [--top <code>] [--dry-run]` | **Test data only - never on the live database.** Imports every employee of HR's Employee Master Excel and makes up what it lacks (gender, birth date, plant from the cost centre, employment type, reporting manager = someone more senior in the same company); adds missing departments, designations and grades; every login gets the password `test@12345`, not to be changed at sign-in. `--top <code>`: each company's most senior people report to that employee, so the org chart is one tree. Safe to run again |
+| `npm run import:employee-master -w backend -- "../private/Employee Master Report.xlsx" [--top <code>] [--dry-run]` | **Test data only - never on the live database.** Imports every employee of HR's Employee Master Excel and makes up what it lacks (gender, birth date, plant from the cost centre, employment type, reporting manager = someone more senior in the same company); adds missing departments, designations and grades; every login gets the password `test@12345`, not to be changed at sign-in. `--top <code>`: each company's most senior people report to that employee, so the org chart is one tree. Safe to run again. Department names match the shared master ignoring case, spaces and hyphens. |
 | `npm run keep:test-employees -w backend [-- --database <name> --delete] [--keep <n>]` | **Test data only - never on the live database.** Cuts a development database down to a small set of test employees (default 100) in one reporting tree: everyone somebody signs in as or has records for stays, with the managers above them, then a mix of contract staff, consultants, trainees, overseas staff and white / blue collar; everyone else is deleted with their login, attendance and job timeline. Then gives everyone without a salary one by the rule an offer follows (the matching salary structure works out the breakup from a made-up CTC, from the day of joining). Without `--delete` it is a rehearsal that rolls everything back; `--delete` needs `--database` naming the database the environment points at. Take a backup first (`pg_dump`). Prints codes and counts only. |
 | `npm run fill:test-payroll -w backend [-- --database <name> --fill] [--month <yyyy-mm> --attendance --pay]` | **Test data only - never on the live database.** Makes a development database ready for a practice pay month, with MADE-UP values only, through the same APIs the pages call (the work location alone is written directly, on the employee and the job timeline rows that have none), and only where something is empty: `--fill` marks the statutory salary components ("PF wages" on Basic, each statutory amount's component), enters made-up rates, slabs and limits (each marked "MADE UP for testing"), and gives the people of the India-payroll companies a work location, PF / ESIC answers, a PAN and a salary bank account (plainly made-up numbers); `--attendance` imports made-up punches for that attendance month and LOCKS it; `--pay` makes each company's draft run of the month and works the pay out. Without `--database` it only says what it would do. Take a backup first. Prints codes and counts only. |
 | `npm run set:test-passwords -w backend [-- --database <name> --password <password>]` | **Test data only - never on the live database.** Gives every enabled login of an active or on-notice employee the same password (not temporary, unlocked; everyone's sessions end) and writes the list into `frontend/.env.development.local` (`VITE_TEST_PASSWORD`, `VITE_TEST_EMPLOYEES`, `VITE_TEST_ACCOUNTS` = the Super Admin role holders), so the login page's employee picker can sign in as anyone. Without `--database` it only lists how many logins it would change. Restart the frontend dev server afterwards. Prints codes and counts only. |
@@ -574,15 +574,17 @@ account, no PAN, a big change from last month, a PF member without UAN, leaving,
 acknowledged with a comment (several at once). **Send for approval** works the pay out once more and sends the run along
 the **Pay run** approval chain - set it up first on Approvals › Approval rules with roles only, each having Payroll View
 and Salary View over the whole company (e.g. Payroll head, then Finance head). Sending is refused while anyone's pay is
-held or a warning is open. While it waits nothing in the run changes; the sender never approves it; it can be withdrawn.
+held or a warning is open. While it waits nothing in the run changes; the sender never approves it (except via verified Master Control approval override, 2026-12-12); it can be withdrawn.
 On the last approval the run is **Final** and never changes (a correction comes later as arrears); rejected or withdrawn,
 it is a draft again. **Run settings** on Statutory settings hold the tolerances: whether earlier months' TDS counts draft
 runs (default: finalised only), the big-change % (20) and the EPS warning months (2).
 
 **Stage 6, salary register and payslips (2026-11-27):** **Salary register** on a run downloads Excel with every person's
 days and amounts and the totals per component (before the run is final it is marked DRAFT). Set up a payslip layout first
-on **Letter templates › Payslip** - a new one starts like HR's greytHR payslip (details, earnings and deductions, net pay in
-words, leave); move, add or remove anything, and add a header image if wanted. On a final run, **Release payslips** with a
+on **Letter templates › Payslip**. Choosing a company suggests its full name followed by “Monthly payslip”.
+Use **Insert field** for values such as pay dates, monthly earnings and loan deductions. Use **Insert table** to
+restore employee details, earnings and deductions, or leave balances. Issuing requires exactly one earnings and
+deductions table and a numeric Net pay field. A custom header overrides the company logo and address. On a final run, **Release payslips** with a
 template (open a person and **Preview payslip** to check first): the worker makes each payslip within minutes, keeps it
 (it never changes) and e-mails the employee a link; employees open theirs in **Pay & career › Payslips**. Payslips show the
 full bank account number and PAN, so they are never attached to e-mails. The background worker must be running (`npm run
@@ -789,7 +791,7 @@ as `RML033903`. Set `MASTER_CONTROL_ACCOUNT_ID` in the backend environment to th
 not employee id. Verify the employee's current work email, enabled login and ACTIVE/ON_NOTICE status first; the backend
 checks all of these every request. Restart API processes after changing environment configuration. With no pin it is
 disabled for everyone. Role grants, including Super Admin, cannot grant it; changing someone else's email does not
-transfer the pinned identity. It works in either portal and grants no HR access. `accounts.me.canMasterControl`
+transfer the pinned identity. It works in either portal and grants no HR access (except approval override via `approvals.listAllPending` / `approvals.override`, 2026-12-12, where Master Control is also the only actor permitted to override its own requests). `accounts.me.canMasterControl`
 controls menu visibility; direct API requests are independently protected. Optional `APP_RELEASE` supplies the actual
 release/commit label; without it the UI says "Not supplied".
 
@@ -934,6 +936,10 @@ The header image control offers **Use company default** to clear an override; ot
 Edit** for each company or plant it serves in **Roles & access**. In **More → Guest house**, record a completed stay
 with the employee code, booking reference, stay dates and approved employee deduction. Select **Review & release**
 to make it available to a regular payroll run. Another authorised operator handles the provider's own charges.
+Use **Import bookings** to map those fields from an XLSX workbook, check row errors and repeats, and save the valid
+batch as drafts once all errors are fixed. The **Draft** filter supports reviewing and releasing the current page's
+selected charges together. Importing uses the approved employee-payable amount from Administration.
+Filter by checkout month to review the matching charge count and rupee total across all pages.
 **Work out pay** includes eligible releases once and shows **From guest house** on the person's deduction line. The
 salary register and payslip use the saved component label. To correct an unreserved charge, withdraw it, edit it,
 and release it again.
@@ -989,6 +995,14 @@ Legal versus working allocation (confirmed 2026-12-04): cost centre/OUMIS can be
 Several working departments can use the same cost centre, with HR choosing each employee’s OUMIS post. Payroll,
 PF billing and payslip employer identity continue to use the legal company: legal RML + working RDL still prints
 RML on the payslip. The working allocation is not a company transfer and does not change the employee code.
+
+In Organization, filter Departments by initial or Cost centres by company and plant. Search by name or code
+within those results. Export includes the matching rows only.
+
+In Workforce, open a company for department totals, then a department for the original plant assignments.
+Assignment rows show the plant first. Their percentages use the selected department headcount.
+The workbook includes both views. Reviewed spelling variants affect reporting only. Template previews use
+demo identities. Issued payslips fill the employee name from payroll and use the legal employer’s branding.
 
 ### Hiring approvals (2026-12-04)
 

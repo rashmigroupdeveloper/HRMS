@@ -66,7 +66,13 @@ export async function mine(viewer: CurrentUser) {
 async function visible(viewer: CurrentUser, id: number) {
   const record = await repository.findCase(id)
   if (!record) throw missing()
-  if (record.employeeId !== viewer.employeeId && !hasLevelAt(viewer, 'EXIT_MANAGEMENT', record.employee, 'READ') && !(record.approvalRequestId && await approvalsService.canSeeRequest(viewer, record.approvalRequestId)) && !record.clearances.some(c => c.roleId === viewer.activeRoleId && hasLevelAt(viewer, 'EXIT_CLEARANCE', record.employee, 'READ'))) throw missing()
+  if (
+    record.employeeId !== viewer.employeeId &&
+    !hasLevelAt(viewer, 'EXIT_MANAGEMENT', record.employee, 'READ') &&
+    !(record.approvalRequestId && await approvalsService.canSeeRequest(viewer, record.approvalRequestId)) &&
+    !(record.waiverApprovalRequestId && await approvalsService.canSeeRequest(viewer, record.waiverApprovalRequestId)) &&
+    !record.clearances.some(c => c.roleId === viewer.activeRoleId && hasLevelAt(viewer, 'EXIT_CLEARANCE', record.employee, 'READ'))
+  ) throw missing()
   return record
 }
 async function decorate(rows: Awaited<ReturnType<typeof repository.listOwn>>, viewer: CurrentUser) {

@@ -8,18 +8,15 @@ import { Button } from '@/components/ui/button'
 import { RequestContextSkeleton } from '@/components/skeletons/approvals/RequestContextSkeleton'
 import { orpc } from '@/lib/orpc'
 import { cn, errorMessage, formatDate, initialsOf } from '@/lib/utils'
-import { type ApprovalRow, kindOf, type ListMode, refreshAfterDecision, ROW_GRID } from './request-kinds'
+import { type ApprovalRow, kindOf, type ListMode, refreshAfterDecision, ROW_GRID, subjectOf } from './request-kinds'
 import { SwitchToDecide, SwitchToSelfServiceToDecide } from './SwitchToDecide'
-
-// who a request is about: the employee - or, for a pay run, its company (payroll stage 5)
-const subjectOf = (r: ApprovalRow) => r.candidate ? {employeeCode:'Candidate',name:r.candidate.name} : r.employee ?? { employeeCode: r.company?.code ?? '', name: r.company?.name ?? '' }
 
 // The requests of one Approvals tab (redesigned with the user 2026-11-22 - was a plain table): one row per request with
 // its kind, what is asked, where its steps stand and how long it waits; "Waiting for me" rows have Approve / Reject
 // right on the row (the user: "so that I don't have to open it when I already know what it is for"). A click elsewhere
 // on the row opens the whole request.
 
-export type Decided = { name: string; label: string; approved: boolean }
+export type Decided = { name: string; label: string; approved: boolean; override?: boolean }
 
 
 const DAY = 86_400_000
@@ -28,26 +25,26 @@ const waited = (since: Date) => {
   return days < 1 ? 'since today' : days === 1 ? '1 day' : `${days} days`
 }
 
-export function RequestList({ rows, mode, onOpen, onDecided }: { rows: ApprovalRow[]; mode: ListMode; onOpen: (id: number) => void; onDecided?: (d: Decided) => void }) {
+export function RequestList({ rows, mode, onOpen, onDecided, onOverride }: { rows: ApprovalRow[]; mode: ListMode; onOpen: (id: number) => void; onDecided?: (d: Decided) => void; onOverride?: (r: ApprovalRow) => void }) {
   return (
     <ul className="divide-y divide-border/70 overflow-hidden surface-card shadow-card">
       {rows.map((r) => (
-        <RequestRow key={r.id} r={r} mode={mode} onOpen={() => onOpen(r.id)} onDecided={onDecided} />
+        <RequestRow key={r.id} r={r} mode={mode} onOpen={() => onOpen(r.id)} onDecided={onDecided} onOverride={onOverride ? () => onOverride(r) : undefined} />
       ))}
     </ul>
   )
 }
 
-function RequestRow({ r, mode, onOpen, onDecided }: { r: ApprovalRow; mode: ListMode; onOpen: () => void; onDecided?: (d: Decided) => void }) {
+function RequestRow({ r, mode, onOpen, onDecided, onOverride }: { r: ApprovalRow; mode: ListMode; onOpen: () => void; onDecided?: (d: Decided) => void; onOverride?: () => void }) {
   const kind = kindOf(r.feature)
   const Icon = kind.icon
-  const late = r.step?.late
+  const late = r.step?.late || r.late
   return (
     <li
       className={cn(
         'group relative grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-3 transition-colors hover:bg-surface-2/50 lg:gap-x-5',
         ROW_GRID,
-        late && mode === 'decide' && 'before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-destructive/70',
+        late && (mode === 'decide' || mode === 'override') && 'before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-destructive/70',
       )}
       onClick={onOpen}
     >
@@ -77,7 +74,10 @@ function RequestRow({ r, mode, onOpen, onDecided }: { r: ApprovalRow; mode: List
         ) : mode === 'mine' && r.status !== 'PENDING' ? (
           <ApprovalStatusPill status={r.status} />
         ) : r.held ? (
-          <Pill tone="warning">Held</Pill>
+          <div className="min-w-0 space-y-1">
+            <Pill tone="warning">Held</Pill>
+            {mode === 'override' && <p className="truncate text-xs text-warning-ink">{r.held.reason}</p>}
+          </div>
         ) : r.step ? (
           <StepProgress step={r.step} />
         ) : null}
@@ -95,6 +95,19 @@ function RequestRow({ r, mode, onOpen, onDecided }: { r: ApprovalRow; mode: List
       <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
         {mode === 'decide' ? (
           <DecideButtons r={r} onDecided={onDecided} />
+        ) : mode === 'override' ? (
+          r.canOverride && onOverride ? (
+            <Button variant="secondary" size="sm" onClick={onOverride}>
+              Override
+            </Button>
+          ) : (
+            <span className="flex items-center gap-1.5">
+              {r.isOwn && <span className="text-xs text-muted-foreground">Own request</span>}
+              <Button variant="ghost" size="icon-sm" aria-label="Open the request" onClick={onOpen}>
+                <ChevronRight />
+              </Button>
+            </span>
+          )
         ) : (
           <Button variant="ghost" size="icon-sm" aria-label="Open the request" onClick={onOpen}>
             <ChevronRight />
@@ -129,6 +142,7 @@ function MyDecision({ r }: { r: ApprovalRow }) {
     <div className="min-w-0 space-y-1">
       <p className="flex flex-wrap items-center gap-1.5">
         <Pill tone={approved ? 'positive' : 'negative'}>{approved ? 'You approved' : 'You rejected'}</Pill>
+        {d.isOverride && <Pill tone="gold">{d.overrideScope === 'FULL_REQUEST' ? 'Full override' : 'Override'}</Pill>}
         <span className="text-xs text-muted-foreground tabular-nums">{formatDate(d.decidedAt)}</span>
       </p>
       {!approved && d.comment ? (

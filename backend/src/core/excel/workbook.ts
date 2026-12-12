@@ -247,7 +247,7 @@ function addReviewSheet(workbook: ExcelJS.Workbook, sheets: ExcelSheet[], report
     ...(report.filters ?? []).map((f) => [f.label, f.value]),
     ...sheets.map((s) => [`${s.name} — rows`, String(s.rows.length)]),
     ['Reviewed by', ''], ['Review date', ''], ['Review outcome', 'Approved / Changes requested (mark one)'],
-    ['Agreed changes / remarks', ''], ['Next step', 'Record agreed changes through the usual HRMS forms. This printout does not change records or approve requests in HRMS.'],
+    ['Agreed changes / remarks', ''], ['Next step', 'Record agreed changes through the usual RashmiOne forms. This printout does not change records or approve requests in RashmiOne.'],
   ]) {
     const row = ws.addRow([label, value])
     row.alignment = { vertical: 'top', wrapText: true }
