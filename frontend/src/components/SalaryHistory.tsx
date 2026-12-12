@@ -33,6 +33,7 @@ export function SalaryHistory({ employeeCode }: { employeeCode: string }) {
               {row.upcoming && <Pill tone="info">From a later day</Pill>}
               {row.approvedBy && <span className="ml-auto text-xs text-muted-foreground">approved by {row.approvedBy.name}</span>}
             </button>
+            {row.note && <p className="mt-1 text-xs text-muted-foreground sm:pl-27">{row.note}</p>}
             <table className={cn('mt-2 w-full text-xs', open !== row.id && 'hidden')}>
               <tbody>
                 {row.performancePayAnnual ? (

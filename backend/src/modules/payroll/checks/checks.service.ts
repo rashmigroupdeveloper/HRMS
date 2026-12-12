@@ -1,7 +1,7 @@
 import { canteenService } from '#modules/canteen'
 import { ORPCError } from '@orpc/server'
 import { levelOver } from '#core/auth/scope'
-import { prisma, type DbClient, type EmploymentType, type PayWarning } from '#core/db/prisma'
+import { prisma, type DbClient, type EmploymentType, type PayWarning, type PayrollRunKind } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { employeesService } from '#modules/employees'
 import { salaryComponentsService } from '#modules/organization'
@@ -58,6 +58,7 @@ export type CheckContext = {
   epsAgeLimit: number | null
   bigChangePercent: number
   epsAgeSoonMonths: number
+  offCycle?: boolean
 }
 
 const addMonths = (date: Date, months: number) => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + months, date.getUTCDate()))
@@ -68,14 +69,14 @@ export function warningsOf(p: CheckPerson, ctx: CheckContext): PayWarning[] {
   if (p.status === 'WORKED_OUT' && p.net === 0) out.push('NET_ZERO')
   if (!p.salaryAccount) out.push('NO_BANK_ACCOUNT')
   else if (!p.salaryAccount.complete) out.push('BANK_INCOMPLETE')
-  if (p.status === 'WORKED_OUT' && p.net !== null && p.previousNet !== null && p.previousNet > 0) {
+  if (!ctx.offCycle && p.status === 'WORKED_OUT' && p.net !== null && p.previousNet !== null && p.previousNet > 0) {
     if (Math.abs(toPaise(p.net) - toPaise(p.previousNet)) * 100 > ctx.bigChangePercent * toPaise(p.previousNet)) out.push('BIG_CHANGE')
   }
   if (p.dateOfLeaving && p.dateOfLeaving <= ctx.periodTo) out.push('LEAVING')
-  if (p.allAbsent) out.push('ABSENT_THROUGHOUT')
+  if (!ctx.offCycle && p.allAbsent) out.push('ABSENT_THROUGHOUT')
   const seen = new Set<string>()
   if (p.inputs.some((i) => (seen.has(`${i.salaryComponentId}:${toPaise(i.amount)}`) ? true : (seen.add(`${i.salaryComponentId}:${toPaise(i.amount)}`), false)))) out.push('DUPLICATE_INPUT')
-  if (p.monthlyGross > 0 && p.inputs.some((i) => i.amount > p.monthlyGross)) out.push('LARGE_INPUT')
+  if (!ctx.offCycle && p.monthlyGross > 0 && p.inputs.some((i) => i.amount > p.monthlyGross)) out.push('LARGE_INPUT')
   if (!p.hasPan) out.push('NO_PAN')
   if (pf && !p.statutory?.uan) out.push('NO_UAN')
   if (pf && !p.hasAadhaar) out.push('NO_AADHAAR')
@@ -93,15 +94,16 @@ export function warningsOf(p: CheckPerson, ctx: CheckContext): PayWarning[] {
 
 // --- The run's warnings, from its records ---
 
-type Run = { id: number; companyId: number; payMonth: Date; attendanceFrom: Date; attendanceTo: Date }
+type Run = { id: number; kind?: PayrollRunKind; companyId: number; payMonth: Date; attendanceFrom: Date; attendanceTo: Date }
 
 // Every person of a draft run (in the pay period) with their warnings - empty when they have none
 export async function currentWarnings(run: Run, db?: DbClient) {
   const { to } = peopleService.payPeriodOf(run)
+  const offCycle = run.kind === 'BONUS' || run.kind === 'SUPPLEMENTARY'
   const taxYearFrom = taxYearOf(run.payMonth)
   const previousMonth = new Date(Date.UTC(run.payMonth.getUTCFullYear(), run.payMonth.getUTCMonth() - 1, 1))
   const [people, sources, settings, options, totals, esic, pfWages, previous, runLines, components] = await Promise.all([
-    peopleService.payPeopleOf(run.id, db),
+    peopleService.payPeopleOf(run.id, offCycle, db),
     calculationRepository.listPaySources(run.id, db),
     statutoryService.loadSettings(db),
     statutoryService.runSettings(db),
@@ -140,13 +142,14 @@ export async function currentWarnings(run: Run, db?: DbClient) {
     epsAgeLimit: statutoryService.valueOn(settings.rates, 'EPS_AGE_LIMIT', to),
     bigChangePercent: options.bigChangePercent,
     epsAgeSoonMonths: options.epsAgeSoonMonths,
+    ...(offCycle && { offCycle: true }),
   }
   const out = new Map<number, PayWarning[]>()
   for (const source of sources) {
-    if (!source.segments.length) continue
     const person = people.get(source.id)!
+    if (offCycle ? !source.inputs.length && person.status === null : !source.segments.length) continue
     const fact = factsOf.get(source.employeeId)!
-    const last = source.segments.at(-1)!
+    const last = source.segments.at(-1)
     const total = totals.get(source.id)
     out.set(
       source.id,
@@ -155,8 +158,8 @@ export async function currentWarnings(run: Run, db?: DbClient) {
           status: person.status,
           net: person.status === 'WORKED_OUT' && total ? (toPaise(total.earned) - toPaise(total.deducted)) / 100 : null,
           previousNet: previousNets.get(source.employeeId) ?? null,
-          employmentType: last.employmentType,
-          monthlyGross: last.lines.filter((l) => l.kind === 'EARNING').reduce((sum, l) => sum + l.monthlyAmount, 0),
+          employmentType: last?.employmentType ?? 'PERMANENT',
+          monthlyGross: last ? last.lines.filter((l) => l.kind === 'EARNING').reduce((sum, l) => sum + l.monthlyAmount, 0) : 0,
           inputs: source.inputs,
           allAbsent: person.allAbsent,
           dateOfBirth: fact.dateOfBirth,
@@ -175,8 +178,10 @@ export async function currentWarnings(run: Run, db?: DbClient) {
       ),
     )
   }
-  const pending = new Set((await canteenService.pendingForPayroll(run.companyId, ids, to, db)).map(p => p.employeeId))
-  for (const source of sources) if (pending.has(source.employeeId)) out.set(source.id, [...(out.get(source.id) ?? []), 'CANTEEN_PENDING'])
+  if (!offCycle) {
+    const pending = new Set((await canteenService.pendingForPayroll(run.companyId, ids, to, db)).map(p => p.employeeId))
+    for (const source of sources) if (pending.has(source.employeeId)) out.set(source.id, [...(out.get(source.id) ?? []), 'CANTEEN_PENDING'])
+  }
   return out
 }
 
@@ -211,7 +216,7 @@ export async function listChecks(viewer: CurrentUser, { runId }: { runId: number
   const run = await peopleService.runFor(viewer, runId)
   const draft = run.status === 'DRAFT'
   const [acks, members] = await Promise.all([checksRepository.listAcks(run.id), checksRepository.listMembers(run.id)])
-  const warnings = draft ? await currentWarnings({ id: run.id, companyId: run.company.id, payMonth: run.payMonth, attendanceFrom: run.attendanceFrom, attendanceTo: run.attendanceTo }) : null
+  const warnings = draft ? await currentWarnings({ id: run.id, kind: run.kind, companyId: run.company.id, payMonth: run.payMonth, attendanceFrom: run.attendanceFrom, attendanceTo: run.attendanceTo }) : null
   const ackOf = new Map(acks.map((a) => [`${a.payrollRunEmployeeId}:${a.warning}`, a]))
   const pairs = warnings
     ? [...warnings].flatMap(([personId, list]) => list.map((warning) => ({ personId, warning })))
@@ -250,7 +255,7 @@ export async function acknowledge(viewer: CurrentUser, { runId, items, comment }
     async (tx) => {
       const run = await peopleService.draftRunFor(viewer, runId, 'Acknowledging payroll warnings', tx)
       const [warnings, members] = await Promise.all([
-        currentWarnings({ id: run.id, companyId: run.company.id, payMonth: run.payMonth, attendanceFrom: run.attendanceFrom, attendanceTo: run.attendanceTo }, tx),
+        currentWarnings({ id: run.id, kind: run.kind, companyId: run.company.id, payMonth: run.payMonth, attendanceFrom: run.attendanceFrom, attendanceTo: run.attendanceTo }, tx),
         checksRepository.listMembers(run.id, tx),
       ])
       const employeeOf = new Map(members.map((m) => [m.id, m.employeeId]))

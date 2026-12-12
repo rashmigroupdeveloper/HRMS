@@ -1,3 +1,4 @@
+import { guestHousesRouter } from '#modules/guest-houses'
 import { canteenRouter } from '#modules/canteen'
 import { assetsRouter } from '#modules/assets'
 import { overtimeRouter } from '#modules/overtime'
@@ -27,6 +28,7 @@ profileRequestsService.ensureFeatureRegistered()
 // The frontend imports the *type* of this object, so it always knows every input and output.
 export const router = {
   canteen: canteenRouter,
+  guestHouses: guestHousesRouter,
   assets: assetsRouter,
   masterControl: masterControlsRouter,
   health: healthRouter,

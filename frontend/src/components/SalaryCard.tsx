@@ -79,6 +79,7 @@ export function SalaryCard({ s, tiles: showTiles = true, wageRule = false }: { s
               </tr>
             </tbody>
           </table>
+          {s.note && <p className="mt-3 border-t border-dashed border-border/80 pt-2.5 text-xs text-muted-foreground">{s.note}</p>}
           {wageRule && <WageRuleNote lines={s.lines.map((l) => ({ salaryComponentId: l.salaryComponent.id, monthlyAmount: l.monthlyAmount }))} on={s.effectiveFrom} currency={s.currency} className="mt-3" />}
         </InfoCard>
       )}

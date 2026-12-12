@@ -118,6 +118,7 @@ export const router = createBrowserRouter([
               { path: 'probation-reviews', lazy: async () => ({ Component: (await import('@/pages/probation-reviews/ProbationReviewsPage')).ProbationReviewsPage }) },
               { path: 'overtime', lazy: async () => { const { WorkBenefitsPage } = await import('@/pages/work-benefits/WorkBenefitsPage'); return { Component: () => <WorkBenefitsPage kind="overtime" /> } } },
               { path: 'leave-encashments', lazy: async () => { const { WorkBenefitsPage } = await import('@/pages/work-benefits/WorkBenefitsPage'); return { Component: () => <WorkBenefitsPage kind="encashment" /> } } },
+              { element: <RequireAccess area="GUEST_HOUSE" />, children: [{ path: 'guest-house', lazy: async () => ({ Component: (await import('@/pages/guest-houses/GuestHouseChargesPage')).GuestHouseChargesPage }) }] },
               { element: <RequireAccess area="CANTEEN" />, children: [{ path: 'canteen', lazy: async () => ({ Component: (await import('@/pages/canteen/CanteenPage')).CanteenPage }) }] },
               // loans and advances of the companies the role covers in full with Payroll (payroll stage 7)
               { element: <RequireAccess area="PAYROLL" />, children: [{ path: 'loans', lazy: async () => ({ Component: (await import('@/pages/loans/LoansPage')).LoansPage }) }] },
@@ -131,6 +132,7 @@ export const router = createBrowserRouter([
               { element: <RequireAccess area="STATUTORY_DEPOSITS" />, children: [{ path: 'statutory-deposits', lazy: async () => ({ Component: (await import('@/pages/payroll/StatutoryDepositsPage')).StatutoryDepositsPage }) }, { path: 'statutory-deposits/:companyId/:month', lazy: async () => ({ Component: (await import('@/pages/payroll/DepositMonthPage')).DepositMonthPage }) }] },
               { path: 'employees', lazy: async () => ({ Component: (await import('@/pages/employees/PeoplePage')).PeoplePage }) },
               { path: 'employees/:employeeCode', lazy: async () => ({ Component: (await import('@/pages/employees/EmployeeProfilePage')).EmployeeProfilePage }) },
+              { element: <RequireAccess area="EMPLOYEES" />, children: [{ path: 'layoffs', lazy: async () => ({ Component: (await import('@/pages/employees/LayoffsPage')).LayoffsPage }) }] },
               { path: 'joining-tasks', lazy: async () => ({ Component: (await import('@/pages/joining-tasks/JoiningTasksPage')).JoiningTasksPage }) },
               { path: 'team-attendance', lazy: async () => ({ Component: (await import('@/pages/attendance/TeamAttendancePage')).TeamAttendancePage }) },
               { path: 'attendance-reports', lazy: async () => ({ Component: (await import('@/pages/attendance/AttendanceReportsPage')).AttendanceReportsPage }) },

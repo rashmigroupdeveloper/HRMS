@@ -117,7 +117,8 @@ describe('Payroll stage 7: the tax year - regime, declarations, the old regime',
     await prisma.incomeTaxSlab.create({ data: { regime: 'OLD', taxYearFrom: current, incomeFrom: 0, ratePercent: 10, reference: 'made up for tests', ...by } })
 
     // --- the pay run of June 2115: Basic 30,000 (PF wage, the "salary" of the rent rule) + HRA 20,000 ---
-    await madeUpSettings(2115, 'ZW', { taxRatePercent: 10 })
+    // (no-PAN floor rate kept at 0 in this 2115 fixture so q without PAN still exercises regular 10% marginal relief & empty PAN export)
+    await madeUpSettings(2115, 'ZW', { taxRatePercent: 10, rates: { TAX_NO_PAN_MIN_RATE: 0 } })
     const roles = await roleComponents()
     // made-up old-regime slabs: nothing up to 2 lakh, 10% above
     await prisma.incomeTaxSlab.deleteMany({ where: { regime: 'OLD', taxYearFrom: y2115 } })

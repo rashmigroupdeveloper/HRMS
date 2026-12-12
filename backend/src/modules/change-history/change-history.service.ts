@@ -199,7 +199,7 @@ export async function listChangeHistory(viewer: CurrentUser, input: z.infer<type
           .map(([field, [before, after]]) => {
           const access = neededAccess(row.model, field)
           const ownerArea = row.model === 'OvertimeEntry' ? 'OVERTIME' : row.model === 'LeaveEncashment' ? 'LEAVE_ENCASHMENT' : row.model === 'ProbationReview' || row.model === 'ProbationReviewSalaryLine' ? 'PROBATION_REVIEWS' : null
-          const hide = hidePayroll || row.model === 'ExitInterview' || row.model === 'ExitAssetResolution' || (access !== null && !seesArea(access)) || (ownerArea !== null && !seesArea(ownerArea))
+          const hide = hidePayroll || (row.model === 'GuestHouseCharge' && !levelOver(viewer, 'GUEST_HOUSE', ALL_OF_GROUP)) || row.model === 'ExitInterview' || row.model === 'ExitAssetResolution' || (access !== null && !seesArea(access)) || (ownerArea !== null && !seesArea(ownerArea))
           const show = (value: unknown) => (hide && value !== null ? HIDDEN : named(field, value, names, person))
           return { field, label: fieldLabel(field), before: show(before), after: show(after) }
         }),

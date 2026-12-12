@@ -94,7 +94,7 @@ function MonthBooks({ month: m, mayEdit }: { month: Month; mayEdit: boolean }) {
             {m.runs.map((r, i) => (
               <span key={r.id}>
                 {i > 0 && ' · '}
-                <Link to={`/manage/payroll/${r.id}${r.kind === 'SETTLEMENT' ? '?tab=settlement' : ''}`} className="underline underline-offset-4">{r.kind === 'SETTLEMENT' ? 'Settlement' : 'Regular'} #{r.id}</Link>{' '}
+                <Link to={`/manage/payroll/${r.id}${r.kind === 'SETTLEMENT' ? '?tab=settlement' : ''}`} className="underline underline-offset-4">{r.kind === 'SETTLEMENT' ? 'Settlement' : r.kind === 'BONUS' ? 'Bonus' : r.kind === 'SUPPLEMENTARY' ? 'Supplementary' : 'Regular'} #{r.id}</Link>{' '}
                 {RUN_STATUS[r.status as keyof typeof RUN_STATUS] ?? r.status}
               </span>
             ))}

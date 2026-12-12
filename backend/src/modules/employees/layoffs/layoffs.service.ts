@@ -1,10 +1,12 @@
+import { hasLevelAt, scopeOf } from '#core/auth/scope'
 import { prisma, type DbClient } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
+import { today } from '#shared/utils/dates'
 import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
-import { assertCanChange, canSeeEmployee, getEmployeeFor, lookupPeople } from '../employees.service.js'
+import { assertCanChange, canSeeEmployee, fullName, getEmployeeFor, lookupPeople, placementOf } from '../employees.service.js'
 import * as layoffsRepository from './layoffs.repository.js'
-import type { createLayoffInput, updateLayoffInput } from './layoffs.schema.js'
+import type { createLayoffInput, registerLayoffsInput, updateLayoffInput } from './layoffs.schema.js'
 
 // Business rules for an employee's lay offs (the user, 2026-11-19): a history HR keeps - each from a day until the day
 // the employee is back at work. Seen by the employee themselves and by "Employee · Directory & job" View covering them;
@@ -45,6 +47,52 @@ async function checkRules(employeeId: number, dateOfJoining: Date, layoff: { sta
 export async function listLayoffs(viewer: CurrentUser, employeeCode: string) {
   const employee = await getEmployeeFor(viewer, employeeCode)
   return withPeople(await layoffsRepository.list(employee.id))
+}
+
+// HR's lay-off register across employees covered by Employee · Directory & job: View (2026-12-12).
+export async function listRegister(viewer: CurrentUser, input: z.infer<typeof registerLayoffsInput>) {
+  const scope = scopeOf(viewer, 'EMPLOYEES', 'READ')
+  const asOf = today()
+  const [{ rows, total, summary }, optionRows] = await Promise.all([
+    layoffsRepository.register(scope, input, asOf),
+    layoffsRepository.listRegisterOptions(scope),
+  ])
+  const person = await lookupPeople(rows.flatMap((l) => [l.createdById, l.updatedById]))
+
+  const companyMap = new Map<number, { id: number; code: string; name: string }>()
+  const plantMap = new Map<number, { id: number; plantCode: string; name: string; companyId: number }>()
+  for (const row of optionRows) {
+    companyMap.set(row.company.id, row.company)
+    plantMap.set(row.plant.id, row.plant)
+  }
+
+  return {
+    items: rows.map(({ createdById, updatedById, employee, ...l }) => ({
+      ...l,
+      status: l.startDate > asOf ? 'SCHEDULED' as const : l.rejoinDate && l.rejoinDate <= asOf ? 'RETURNED' as const : 'ACTIVE' as const,
+      addedBy: person(createdById),
+      changedBy: person(updatedById),
+      canChange: hasLevelAt(viewer, 'EMPLOYEES', placementOf(employee), 'WRITE'),
+      employee: {
+        employeeCode: employee.employeeCode,
+        name: fullName(employee),
+        status: employee.status,
+        dateOfJoining: employee.dateOfJoining,
+        company: employee.company,
+        plant: employee.plant,
+        department: employee.department,
+      },
+    })),
+    total,
+    asOf,
+    page: input.page,
+    pageSize: input.pageSize,
+    summary,
+    options: {
+      companies: [...companyMap.values()].sort((a, b) => a.code.localeCompare(b.code)),
+      plants: [...plantMap.values()].sort((a, b) => a.plantCode.localeCompare(b.plantCode)),
+    },
+  }
 }
 
 // --- HR enters them (Employees Edit covering the employee - the router and here) ---

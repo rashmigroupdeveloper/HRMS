@@ -46,7 +46,7 @@ async function booksOf(companyId: number, payMonth: Date, db?: DbClient) {
   const [payments, deposits] = await Promise.all([final.length ? paymentsService.monthBooks(final.map((r) => r.id), db) : null, final.length ? depositsService.monthBooks(companyId, payMonth) : null])
   const blockers = [
     !runs.length ? 'There is no pay run of this month' : '',
-    ...notFinal.map((r) => `The ${r.kind === 'SETTLEMENT' ? 'settlement' : 'regular'} run #${r.id} is ${r.status === 'DRAFT' ? 'still a draft' : 'waiting for approval'}`),
+    ...notFinal.map((r) => `The ${r.kind === 'SETTLEMENT' ? 'settlement' : r.kind === 'BONUS' ? 'bonus' : r.kind === 'SUPPLEMENTARY' ? 'supplementary' : 'regular'} run #${r.id} is ${r.status === 'DRAFT' ? 'still a draft' : 'waiting for approval'}`),
     payments && !payments.matches ? 'The salary payments do not add up to the net pay' : '',
     payments && payments.mismatches.length ? `${payments.mismatches.length} ${payments.mismatches.length === 1 ? 'person was' : 'people were'} paid an amount other than their net pay` : '',
     payments && payments.count.inBatch ? `${payments.count.inBatch} ${payments.count.inBatch === 1 ? 'payment is' : 'payments are'} in a batch, not marked paid yet` : '',

@@ -92,6 +92,7 @@ model Company {
   @@map("companies")
   canteenPolicies CanteenPolicy[]
   canteenBookings CanteenBooking[]
+  guestHouseCharges GuestHouseCharge[]
 
 }
 
@@ -179,6 +180,7 @@ model Department {
   @@map("departments")
   canteenPolicies CanteenPolicy[]
   canteenBookings CanteenBooking[]
+  guestHouseCharges GuestHouseCharge[]
 
 }
 
@@ -295,6 +297,7 @@ model Plant {
   @@unique([id, companyId])
   @@map("plants")
   canteenBookings CanteenBooking[]
+  guestHouseCharges GuestHouseCharge[]
 
 }
 
@@ -486,6 +489,7 @@ model SalaryComponent {
 
   @@map("salary_components")
   canteenPolicies CanteenPolicy[]
+  guestHouseCharges GuestHouseCharge[]
 
 }
 

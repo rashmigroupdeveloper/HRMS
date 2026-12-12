@@ -164,6 +164,7 @@ export async function workOutArrears(run: { id: number; kind: PayrollRunKind; co
   const asPaySource = (employeeId: number, segments: ReturnType<typeof peopleService.buildPeople>[number]['segments'], inputs: PaySource['inputs']): PaySource => ({
     id: 0,
     employeeId,
+    manualHoldReason: null,
     segments: segments.map((s) => ({
       fromDate: s.fromDate,
       toDate: s.toDate,

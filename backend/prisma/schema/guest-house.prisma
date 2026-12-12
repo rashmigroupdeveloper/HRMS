@@ -1,0 +1,33 @@
+// Administration's approved employee-payable amount for one completed guest-house booking, in INR.
+// Placement is the employee's legal placement on checkout. A payroll member reserves a released charge once.
+model GuestHouseCharge {
+  id                   Int       @id @default(autoincrement())
+  employeeId           Int       @map("employee_id")
+  companyId            Int       @map("company_id")
+  plantId              Int       @map("plant_id")
+  departmentId         Int       @map("department_id")
+  bookingReference     String    @map("booking_reference")
+  checkIn              DateTime  @map("check_in") @db.Date
+  checkOut             DateTime  @map("check_out") @db.Date
+  amount               Decimal   @db.Decimal(14, 2)
+  salaryComponentId    Int?      @map("salary_component_id")
+  releasedAt           DateTime? @map("released_at") @db.Timestamptz(3)
+  releasedById         Int?      @map("released_by_id")
+  payrollRunEmployeeId Int?      @map("payroll_run_employee_id")
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById          Int       @map("created_by_id")
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById          Int       @map("updated_by_id")
+
+  employee   Employee            @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  company    Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  plant      Plant               @relation(fields: [plantId], references: [id], onDelete: Restrict)
+  department Department          @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  salaryComponent SalaryComponent? @relation(fields: [salaryComponentId], references: [id], onDelete: Restrict)
+  payrollRunEmployee PayrollRunEmployee? @relation(fields: [payrollRunEmployeeId], references: [id], onDelete: SetNull)
+
+  @@unique([employeeId, bookingReference])
+  @@index([companyId, checkOut])
+  @@index([payrollRunEmployeeId])
+  @@map("guest_house_charges")
+}

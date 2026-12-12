@@ -1,15 +1,16 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { FileText, Plus } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { FileText, PauseCircle, PlayCircle, Plus } from 'lucide-react'
 import { FormDialog, DialogCancel } from '@/components/FormDialog'
 import { FormError } from '@/components/FormError'
+import { ReasonDialog } from '@/components/ReasonDialog'
 import { PersonDetailsSkeleton } from '@/components/skeletons/payroll/PersonDetailsSkeleton'
 import { Button } from '@/components/ui/button'
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { EMPLOYMENT_TYPE, SALARY_REASON, WORKFORCE } from '@/lib/choices'
 import { client, orpc } from '@/lib/orpc'
-import { cn, formatDate, formatMoney, openPdf } from '@/lib/utils'
+import { cn, errorMessage, formatDate, formatDateTime, formatMoney, openPdf } from '@/lib/utils'
 import { InputDrawer } from './InputDrawer'
 import { AGAIN_NOTE, ALL_ABSENT_NOTE, DAYS_LEGEND, DAYS_NOT_WORKED_OUT, DAY_TOTAL_LABELS, DEDUCTIONS_TITLE, EMPLOYER_TITLE, HOLD_REASON, PAY_TITLE, SALARY_HIDDEN_NOTE, STATUS_CODE, dayCount } from './payroll-labels'
 
@@ -54,6 +55,7 @@ type PayLine = {
   base: number | null
   fromInput: boolean
   fromCanteen: boolean
+  fromGuestHouse: boolean
   // stage 7: an arrear line - the earlier month it pays the difference of, what that month had and what it comes to
   arrears: { forRunId: number; payMonth: Date; was: number; now: number } | null
 }
@@ -99,12 +101,17 @@ function PayLines({ title, lines, note, total, muted = false }: { title: string;
 // only - the salary changes through job changes, the days in attendance; the copy follows on the next refresh / working
 // out)
 export function PersonDetails({ runId, personId, canChange, close }: { runId: number; personId: number; canChange: boolean; close: () => void }) {
+  const queryClient = useQueryClient()
   const query = useQuery(orpc.payroll.people.get.queryOptions({ input: { runId, personId } }))
   // the run (already loaded by the page): whether its payslips are released, and the templates to preview one with
   const payslips = useQuery(orpc.payroll.get.queryOptions({ input: { id: runId } })).data?.payslips ?? null
   const [adding, setAdding] = useState(false)
+  const [holding, setHolding] = useState(false)
   const [templateId, setTemplateId] = useState<number | null>(null)
   const [payslipError, setPayslipError] = useState<string | null>(null)
+  const reload = () => void queryClient.invalidateQueries({ queryKey: orpc.payroll.key() })
+  const hold = useMutation({ ...orpc.payroll.people.hold.mutationOptions(), onSuccess: () => { setHolding(false); reload() } })
+  const releaseHold = useMutation({ ...orpc.payroll.people.releaseHold.mutationOptions(), onSuccess: reload })
   const p = query.data
   // stage 6: a final run's payslip - as made (released), or a preview with a payslip template (before the release); only
   // with the salaries in view and the pay worked out
@@ -131,7 +138,15 @@ export function PersonDetails({ runId, personId, canChange, close }: { runId: nu
                   ))}
                 </dl>
               ) : p.segments.length > 0 && <p className="text-xs text-muted-foreground">{DAYS_NOT_WORKED_OUT}</p>}
-              {p.pay && p.pay.status !== 'WORKED_OUT' && (
+              {p.manualHold && (
+                <p role="status" className="rounded-xl bg-warning/10 px-3 py-2 text-xs text-warning-ink">
+                  <span className="font-medium">Manual salary hold: </span>
+                  {p.manualHold.reason}
+                  {p.manualHold.by ? ` · placed by ${p.manualHold.by.name}` : ''}
+                  {p.manualHold.at ? `, ${formatDateTime(p.manualHold.at)}` : ''}
+                </p>
+              )}
+              {p.pay && p.pay.status !== 'WORKED_OUT' && !(p.manualHold && p.pay.heldFor.length === 1 && p.pay.heldFor[0] === 'MANUAL_HOLD') && (
                 <p className="rounded-xl bg-warning/10 px-3 py-2 text-xs text-warning-ink">
                   {p.pay.status === 'AGAIN' ? AGAIN_NOTE : <><span className="font-medium">Pay held - {p.pay.heldFor.map((reason) => HOLD_REASON[reason]).join(', ')}.</span>{p.pay.heldNote && <> {p.pay.heldNote}.</>}</>}
                 </p>
@@ -155,7 +170,7 @@ export function PersonDetails({ runId, personId, canChange, close }: { runId: nu
                       total={['Earned gross', p.pay.earnedGross]}
                     />
                     <div className="space-y-2">
-                      <PayLines title={DEDUCTIONS_TITLE} lines={p.pay.lines.filter((l) => l.component.kind === 'DEDUCTION')} note={(l) => (l.fromCanteen ? 'From canteen' : l.fromInput ? 'input' : null)} total={['Total deducted', p.pay.deductions]} />
+                      <PayLines title={DEDUCTIONS_TITLE} lines={p.pay.lines.filter((l) => l.component.kind === 'DEDUCTION')} note={(l) => (l.fromCanteen ? 'From canteen' : l.fromGuestHouse ? 'From guest house' : l.fromInput ? 'input' : null)} total={['Total deducted', p.pay.deductions]} />
                       <PayLines title={EMPLOYER_TITLE} lines={p.pay.lines.filter((l) => l.component.kind === 'EMPLOYER_CONTRIBUTION')} note={() => null} total={['Total', p.pay.employerContributions]} muted />
                     </div>
                   </div>
@@ -214,6 +229,7 @@ export function PersonDetails({ runId, personId, canChange, close }: { runId: nu
           ) : <FormError error={query.error} />}
         </div>
         {payslipError && <p role="alert" className="text-xs text-negative-ink">{payslipError}</p>}
+        <FormError error={releaseHold.error} />
         <DialogFooter>
           {withPay && payslips?.releasedAt && (
             <Button variant="secondary" className="gap-1.5" onClick={() => void openPdf(() => client.payroll.payslips.download({ runId, personId }), setPayslipError)}>
@@ -232,11 +248,36 @@ export function PersonDetails({ runId, personId, canChange, close }: { runId: nu
               </Button>
             </>
           )}
+          {canChange && p && !p.own && (
+            p.manualHold ? (
+              <Button variant="secondary" className="gap-1.5" disabled={releaseHold.isPending} onClick={() => releaseHold.mutate({ runId, personId: p.id })}>
+                <PlayCircle className="size-4" aria-hidden />{releaseHold.isPending ? 'Releasing…' : 'Release hold'}
+              </Button>
+            ) : (
+              <Button variant="secondary" className="gap-1.5" onClick={() => setHolding(true)}>
+                <PauseCircle className="size-4" aria-hidden />Hold salary
+              </Button>
+            )
+          )}
           {canChange && p && <Button variant="secondary" className="gap-1.5" onClick={() => setAdding(true)}><Plus className="size-4" aria-hidden />Add input</Button>}
           <DialogCancel>Close</DialogCancel>
         </DialogFooter>
       </FormDialog>
       {adding && p && <InputDrawer runId={runId} person={{ id: p.id, employeeCode: p.employeeCode, name: p.name }} close={() => setAdding(false)} />}
+      {holding && p && (
+        <ReasonDialog
+          title={`Hold salary for ${p.name || p.employeeCode}?`}
+          description="Pay will not be worked out or sent for approval for this employee in this draft run until the hold is released."
+          label="Reason for holding salary"
+          confirm="Place hold"
+          required
+          destructive={false}
+          pending={hold.isPending}
+          error={hold.error ? errorMessage(hold.error) : null}
+          onConfirm={(reason) => { if (reason) hold.mutate({ runId, personId: p.id, reason }) }}
+          onClose={() => setHolding(false)}
+        />
+      )}
     </>
   )
 }

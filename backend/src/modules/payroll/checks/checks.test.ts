@@ -65,4 +65,8 @@ describe('the warnings of a person', () => {
     expect(w({ aboveWageLimit: true })).toEqual(['ALLOWANCES_ABOVE_LIMIT'])
     expect(w({ dateOfBirth: d('2037-06-01') })).toEqual([])
   })
+  it('off-cycle runs suppress BIG_CHANGE, LARGE_INPUT and ABSENT_THROUGHOUT while keeping critical warnings', () => {
+    const offCycle = { ...ctx, offCycle: true }
+    expect(warningsOf({ ...ok, net: 0, inputs: [{ salaryComponentId: 9, amount: 90000 }], allAbsent: true, hasPan: false }, offCycle)).toEqual(['NET_ZERO', 'NO_PAN'])
+  })
 })

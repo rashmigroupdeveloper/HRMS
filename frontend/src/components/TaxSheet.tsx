@@ -89,6 +89,7 @@ export function TaxSheet({ sheets, regime }: { sheets: TaxSheets; regime: Regime
             ))}
           </ul>
           <p className="text-xs text-muted-foreground">{own.monthsLeft ? SHEET_ESTIMATE : SHEET_FINAL} Green months show the tax deducted in them.</p>
+          {own.noPanMinApplied && <p className="text-xs text-warning-ink">Missing-PAN minimum TDS rate (s.206AA) applied because no PAN is recorded on file.</p>}
         </>
       )}
     </div>

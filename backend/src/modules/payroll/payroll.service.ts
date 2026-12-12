@@ -1,3 +1,4 @@
+import { guestHousesService } from '#modules/guest-houses'
 import { canteenService } from '#modules/canteen'
 import * as calculationRepository from './calculation/calculation.repository.js'
 import * as checksRepository from './checks/checks.repository.js'
@@ -24,6 +25,12 @@ import * as paymentsService from './payments/payments.service.js'
 import * as settlementsService from './settlements/settlements.service.js'
 import * as statutoryService from './statutory/statutory.service.js'
 import type { CreateInput, ListInput, SendInput } from './payroll.schema.js'
+
+const noOffCycleEarnings = 'Enter earnings for at least one person before sending this off-cycle run'
+
+function isOffCycle(kind: string) {
+  return kind === 'BONUS' || kind === 'SUPPLEMENTARY'
+}
 
 const companySlice = (companyId: number) => ({ companyId, plantId: null, departmentId: null })
 const monthName = (date: Date) => new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(date)
@@ -99,11 +106,11 @@ export async function getRun(viewer: CurrentUser, { id }: { id: number }) {
     inputsService.countInputs(run.id),
     daysService.lockStateOf(run),
     // stage 3: unpaid days, people to look at, pay held or to work out again, the earned gross - null until worked out
-    classificationsVerified ? peopleService.runCountsOf(run, showSalary) : null,
+    classificationsVerified ? peopleService.runCountsOf({ id: run.id, kind: run.kind, computedAt: run.computedAt }, showSalary) : null,
     // stage 5: where its approval request stands
     run.approvalRequestId ? approvalsService.statusOf([run.approvalRequestId]).then((m) => m.get(run.approvalRequestId!) ?? null) : null,
     // stage 5: warnings not acknowledged yet - worked out while it is a draft only
-    draft && run.computedAt && classificationsVerified ? checksService.openWarningsCount({ id: run.id, companyId: run.company.id, payMonth: run.payMonth, attendanceFrom: run.attendanceFrom, attendanceTo: run.attendanceTo }) : 0,
+    draft && run.computedAt && classificationsVerified ? checksService.openWarningsCount({ id: run.id, kind: run.kind, companyId: run.company.id, payMonth: run.payMonth, attendanceFrom: run.attendanceFrom, attendanceTo: run.attendanceTo }) : 0,
     // stage 6: where its payslips stand (a final run)
     payslipsService.statusOf(viewer, run),
     // stage 6 slice 2: where its payments stand (a final run, for a viewer with Payroll payments over the company)
@@ -128,6 +135,7 @@ export async function getRun(viewer: CurrentUser, { id }: { id: number }) {
         leavingDateChanged ? 'The leaving date changed - remove this settlement and make it again' : '',
         pay && pay.held ? `${pay.held} ${pay.held === 1 ? 'person is' : 'people are'} held` : '',
         pay && pay.again ? `${pay.again} to work out again` : '',
+        isOffCycle(run.kind) && pay?.workedOut === 0 && !pay.held && !pay.again ? noOffCycleEarnings : '',
         openWarnings ? `${openWarnings} ${openWarnings === 1 ? 'warning is' : 'warnings are'} not acknowledged` : '',
       ].filter(Boolean)
     : []
@@ -195,6 +203,7 @@ export async function sendRun(viewer: CurrentUser, { runId }: SendInput) {
   const sent = await prisma.$transaction(
     async (tx) => {
       await canteenService.lockSources(tx)
+      await guestHousesService.lockSources(tx)
       const run = await peopleService.draftRunFor(viewer, runId, 'Sending a payroll run for approval', tx)
       // (the user, 2026-12-09: nothing typed changes once the run is sent - its inputs are closed first)
       if (!run.inputsClosedAt) throw new ORPCError('CONFLICT', { message: 'Close the inputs first (Inputs) - the run is sent with its inputs closed' })
@@ -204,15 +213,19 @@ export async function sendRun(viewer: CurrentUser, { runId }: SendInput) {
       const settlement = run.kind === 'SETTLEMENT' ? await settlementsService.forWorkOut(run, tx) : null
       if (settlement && !settlement.cleared) throw new ORPCError('CONFLICT', { message: 'Record the leaver\'s clearance first (Settlement) - a settlement is sent only once it is cleared' })
       await calculationService.workOutRun(run, viewer.employeeId, tx)
-      const pay = await peopleService.runCountsOf({ id: run.id, computedAt: new Date() }, false, tx)
+      const pay = await peopleService.runCountsOf({ id: run.id, kind: run.kind, computedAt: new Date() }, false, tx)
       if (pay && (pay.held || pay.again)) {
         throw new ORPCError('CONFLICT', { message: `${pay.held + pay.again} ${pay.held + pay.again === 1 ? 'person' : 'people'} with pay not worked out - fix them first (Show: Pay not worked out)` })
       }
-      const open = await checksService.openWarningsCount({ id: run.id, companyId: run.company.id, payMonth: run.payMonth, attendanceFrom: run.attendanceFrom, attendanceTo: run.attendanceTo }, tx)
+      const paidPeople = pay?.workedOut ?? 0
+      if (isOffCycle(run.kind) && paidPeople === 0) throw new ORPCError('CONFLICT', { message: noOffCycleEarnings })
+      const open = await checksService.openWarningsCount({ id: run.id, kind: run.kind, companyId: run.company.id, payMonth: run.payMonth, attendanceFrom: run.attendanceFrom, attendanceTo: run.attendanceTo }, tx)
       if (open) throw new ORPCError('CONFLICT', { message: `${open} ${open === 1 ? 'warning is' : 'warnings are'} not acknowledged yet (Checks) - the pay was worked out again just now` })
-      const counts = await peopleRepository.countPeople(run.id, tx)
+      const people = isOffCycle(run.kind) ? paidPeople : (await peopleRepository.countPeople(run.id, tx)).people
       const leaver = settlement ? (await employeesService.lookupPeople([settlement.employeeId]))(settlement.employeeId) : null
-      const summary = leaver ? `Final settlement · ${leaver.name} (${leaver.employeeCode}) · ${run.company.code} · ${monthName(run.payMonth)}` : `Pay run ${monthName(run.payMonth)} · ${run.company.code} · ${counts.people} people`
+      const summary = leaver
+        ? `Final settlement · ${leaver.name} (${leaver.employeeCode}) · ${run.company.code} · ${monthName(run.payMonth)}`
+        : `${run.kind === 'BONUS' ? 'Bonus run' : run.kind === 'SUPPLEMENTARY' ? 'Supplementary run' : 'Pay run'} ${monthName(run.payMonth)} · ${run.company.code} · ${people} ${people === 1 ? 'person' : 'people'}`
       // (a settlement is approved like a pay run - the pay-run chain, the sender never approves; catalogue L16)
       const { id, outcome } = await approvalsService.raiseRequest({ feature: 'PAYROLL', kinds: ['PAY_RUN'], companyId: run.company.id, requestedById: viewer.employeeId, summary }, tx)
       if (!(await payrollRepository.markSent(run.id, id, viewer.employeeId, tx))) throw new ORPCError('CONFLICT', { message: 'This run was sent a moment ago - reload it' })
@@ -229,15 +242,16 @@ export async function createRun(viewer: CurrentUser, input: CreateInput) {
   // Check scope before looking up the company, so outside-range IDs reveal nothing.
   if (!levelOver(viewer, 'PAYROLL', { companyId: input.companyId, plantId: null, departmentId: null })) throw new ORPCError('NOT_FOUND', { message: 'No payroll company found' })
   assertWholeSlice(viewer, 'PAYROLL', { companyId: input.companyId, plantId: null, departmentId: null }, 'Creating payroll')
+  const kind = input.kind ?? 'REGULAR'
   const run = await prisma.$transaction(async tx => {
     const company = await companiesService.getCompany(input.companyId, tx)
     if (!company.isActive || !company.isIndiaPayroll) throw new ORPCError('BAD_REQUEST', { message: 'Choose an active company enabled for India payroll' })
     const period = await attendanceService.getPayrollPeriod(input.payMonth.getUTCFullYear(), input.payMonth.getUTCMonth() + 1, tx)
     if (period.from.getTime() !== input.expectedAttendanceFrom.getTime() || period.to.getTime() !== input.expectedAttendanceTo.getTime()) throw new ORPCError('CONFLICT', { message: 'The attendance cycle changed. Close and reopen New payroll run to review its dates.' })
-    if (await payrollRepository.findMonth(input.companyId, input.payMonth, tx)) throw new ORPCError('CONFLICT', { message: 'A payroll run already exists for this company and month. Open it from Payroll runs.' })
-    const created = await payrollRepository.create({ companyId: input.companyId, kind: 'REGULAR', payMonth: input.payMonth, attendanceFrom: period.from, attendanceTo: period.to }, viewer.employeeId, tx)
+    if (kind === 'REGULAR' && await payrollRepository.findMonth(input.companyId, input.payMonth, tx)) throw new ORPCError('CONFLICT', { message: 'A regular payroll run already exists for this company and month. Open it from Payroll runs.' })
+    const created = await payrollRepository.create({ companyId: input.companyId, kind, payMonth: input.payMonth, attendanceFrom: period.from, attendanceTo: period.to }, viewer.employeeId, tx)
     // stage 2: the people and their salary copy, in the same transaction (stage 7: leavers settled in the month left out)
-    await peopleService.rebuildCopy({ id: created.id, kind: 'REGULAR', companyId: input.companyId, payMonth: input.payMonth, attendanceFrom: created.attendanceFrom, attendanceTo: created.attendanceTo }, viewer.employeeId, tx)
+    await peopleService.rebuildCopy({ id: created.id, kind: created.kind, companyId: input.companyId, payMonth: input.payMonth, attendanceFrom: created.attendanceFrom, attendanceTo: created.attendanceTo }, viewer.employeeId, tx)
     return created
   }, { timeout: 120_000 })
   return { id: run.id }

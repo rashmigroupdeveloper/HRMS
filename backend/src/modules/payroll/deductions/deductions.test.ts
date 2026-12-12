@@ -42,6 +42,7 @@ const RATES = [
   rate('TAX_REBATE_INCOME_LIMIT', 500000, '2090-04-01'),
   rate('TAX_REBATE_MAX', 20000, '2090-04-01'),
   rate('TAX_CESS_RATE', 4, '2090-04-01'),
+  rate('TAX_NO_PAN_MIN_RATE', 20, '2090-04-01'),
   rate('TAX_SURCHARGE_FROM', 5000000, '2090-04-01'),
   // the old regime and the house-rent rule (stage 7, the tax year) - made up as well
   rate('TAX_OLD_STANDARD_DEDUCTION', 30000, '2090-04-01'),
@@ -366,7 +367,7 @@ describe('the tax year: regimes, claims and house rent (stage 7)', () => {
       line({ amount: 1000, kind: 'EMPLOYER_CONTRIBUTION', statutoryRole: 'PF_EMPLOYER' }),
     ])
     expect(unverified).toBe(false)
-    expect(earlierOf.get(7)!.get('2090-05')).toEqual({ taxable: 50000, tds: 2600, workedOut: true, rentAllowance: 20000, rentSalary: 30000, taxableUnverified: false, byRole: { PF_EMPLOYEE: 1000, PROFESSIONAL_TAX: 150 } })
+    expect(earlierOf.get(7)!.get('2090-05')).toEqual({ taxable: 50000, tds: 2600, workedOut: true, offCycleOnly: false, rentAllowance: 20000, rentSalary: 30000, taxableUnverified: false, byRole: { PF_EMPLOYEE: 1000, PROFESSIONAL_TAX: 150 } })
     // a line from before the classification snapshots is never counted - the caller is told
     expect(earlierMonthsOf([line({ kind: null, amount: 100 })])).toMatchObject({ unverified: true })
     const legacy = earlierMonthsOf([line({ amount: 100, taxable: null })])
@@ -426,6 +427,77 @@ describe('the limit and the rest', () => {
     const roles = new Map(ROLES.filter((r) => r !== 'EDLI').map((role) => [role, roleId(role)]))
     expect(workOutDeductions(person(), ctx({ roleComponent: roles })).heldFor).toEqual(['NO_COMPONENT'])
   })
+})
+
+describe('missing-PAN 20% TDS and off-cycle bonus/supplementary deductions', () => {
+  it('enforces the missing-PAN minimum rate only when regular annual tax is above zero, and holds if unset', () => {
+    // 50,000 a month -> 5,50,000 taxable; regular tax is 26,000 (~4.7%), so 20% floor raises annual tax to 1,10,000 -> 11,000/month over 10 months
+    const taxableNoPan = person({ hasPan: false, earnings: [{ salaryComponentId: BASIC, amount: 50000 }], monthlyTaxable: 50000, statutory: null })
+    const res = workOutDeductions(taxableNoPan, ctx())
+    expect(res.heldFor).toEqual([])
+    expect(res.taxSheet).toMatchObject({ yearTax: 110000, monthly: 11000, noPanMinApplied: true })
+    expect(byRole(res.lines).INCOME_TAX).toEqual([11000, 550000])
+
+    // Below rebate limit: regular tax is 0 -> missing-PAN floor does NOT apply (₹0 tax)
+    const belowRebate = person({ hasPan: false, earnings: [{ salaryComponentId: BASIC, amount: 40000 }], monthlyTaxable: 40000, statutory: null })
+    const zeroTax = workOutDeductions(belowRebate, ctx())
+    expect(zeroTax.heldFor).toEqual([])
+    expect(zeroTax.taxSheet).toMatchObject({ yearTax: 0, monthly: 0, noPanMinApplied: false })
+
+    // The missing rate holds positive-tax calculations without PAN. A zero-tax result needs no minimum.
+    const noRateCtx = ctx({ settings: { ...SETTINGS, rates: RATES.filter((r) => r.parameter !== 'TAX_NO_PAN_MIN_RATE') } })
+    expect(workOutDeductions(belowRebate, noRateCtx)).toMatchObject({ heldFor: [], taxSheet: { yearTax: 0, noPanMinApplied: false } })
+    expect(workOutDeductions(taxableNoPan, noRateCtx)).toMatchObject({ heldFor: ['NO_RATE'], notes: [expect.stringContaining('missing-PAN TDS minimum rate')] })
+    expect(workOutDeductions(person({ hasPan: true, earnings: [{ salaryComponentId: BASIC, amount: 50000 }], monthlyTaxable: 50000, statutory: null }), noRateCtx).heldFor).toEqual([])
+  })
+
+  it('off-cycle BONUS / SUPPLEMENTARY skips PF, ESIC, PT, LWF while still computing TDS and the wage limit', () => {
+    const offCycle = workOutDeductions(
+      person({ earnings: [{ salaryComponentId: BASIC, amount: 50000 }], monthlyTaxable: 50000 }),
+      ctx({ offCycle: true }),
+    )
+    expect(offCycle.heldFor).toEqual([])
+    const map = byRole(offCycle.lines)
+    expect(map.PF_EMPLOYEE).toBeUndefined()
+    expect(map.PF_EMPLOYER).toBeUndefined()
+    expect(map.ESIC_EMPLOYEE).toBeUndefined()
+    expect(map.PROFESSIONAL_TAX).toBeUndefined()
+    expect(map.LWF_EMPLOYEE).toBeUndefined()
+    expect(map.INCOME_TAX).toBeDefined()
+
+    // Code on Wages 50% cap still applies on off-cycle runs
+    const overCap = workOutDeductions(
+      person({ earnings: [{ salaryComponentId: BASIC, amount: 10000 }], deductionInputs: [{ salaryComponentId: CANTEEN, amount: 6000 }], monthlyTaxable: 0 }),
+      ctx({ offCycle: true }),
+    )
+    expect(overCap.heldFor).toEqual(['OVER_HALF'])
+  })
+
+  it('accumulates same-month regular and bonus earnings & TDS accurately without double counting or dropping regular salary', () => {
+    // Same month (June 2090): REGULAR run already worked out 50,000 & deducted 2,600 TDS; now BONUS pays extra 50,000 taxable in June
+    const line = (extra: Partial<Parameters<typeof earlierMonthsOf>[0][number]>) => ({ employeeId: 1, runKind: 'REGULAR' as const, payMonth: d('2090-06-01'), amount: 0, kind: 'EARNING' as const, taxable: true, taxRole: null, loanBenefit: 0, statutoryRole: null, ...extra })
+    const { earlierOf } = earlierMonthsOf([line({ amount: 50000 }), line({ amount: 2600, kind: 'DEDUCTION', statutoryRole: 'INCOME_TAX' })])
+    const afterRegular = workOutDeductions(
+      person({ earnings: [{ salaryComponentId: BASIC, amount: 50000 }], monthlyTaxable: 50000, statutory: null, earlier: earlierOf.get(1)! }),
+      ctx({ offCycle: true }),
+    )
+    // Total annual taxable = 6,50,000 - 50,000 = 6,00,000; new regime slabs (0..3L 0%, 3..6L 10%) = 30,000 + 4% cess = 31,200; deducted 2,600 = 28,600 over 10 months -> 2,860
+    expect(afterRegular.taxSheet).toMatchObject({ income: 650000, taxableIncome: 600000, deducted: 2600, monthly: 2860 })
+  })
+
+  it('adds an off-cycle payout to projected regular salary until the month has a salary-bearing run', () => {
+    const bonus = { employeeId: 1, runKind: 'BONUS' as const, payMonth: d('2090-05-01'), amount: 20000, kind: 'EARNING' as const, taxable: true, taxRole: null, loanBenefit: 0, statutoryRole: null }
+    const salary = { ...bonus, runKind: 'REGULAR' as const, amount: 45000 }
+    const compute = (lines: Parameters<typeof earlierMonthsOf>[0]) => workOutDeductions(
+      person({ earnings: [{ salaryComponentId: BASIC, amount: 50000 }], monthlyTaxable: 50000, statutory: null, earlier: earlierMonthsOf(lines).earlierOf.get(1)! }),
+      ctx(),
+    ).taxSheet
+    expect(compute([bonus])).toMatchObject({ income: 620000 })
+    expect(compute([bonus])?.months[1]).toMatchObject({ kind: 'ESTIMATE', taxable: 70000 })
+    expect(compute([salary, bonus])).toMatchObject({ income: 615000 })
+    expect(compute([bonus, salary])?.months[1]).toMatchObject({ kind: 'PAID', taxable: 65000 })
+  })
+
 })
 
 function toPaiseOf(rupees: number) {

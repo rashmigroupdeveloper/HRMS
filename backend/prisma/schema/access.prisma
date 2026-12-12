@@ -207,6 +207,7 @@ model UserAccountRoleScope {
 // modules/accounts/roles/roles.service.ts).
 enum AccessArea {
   CANTEEN
+  GUEST_HOUSE
   ASSETS
   EXIT_INTERVIEWS
   EXIT_TERMINATIONS

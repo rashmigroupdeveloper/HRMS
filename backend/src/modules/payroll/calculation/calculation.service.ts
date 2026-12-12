@@ -1,3 +1,4 @@
+import { guestHousesService } from '#modules/guest-houses'
 import { canteenService } from '#modules/canteen'
 import { overtimeService } from '#modules/overtime'
 import { loansService } from '#modules/loans'
@@ -50,9 +51,18 @@ export function nearestRupee(numerator: number, denominator: number) {
   return Math.floor((2 * numerator + 100 * denominator) / (200 * denominator))
 }
 
-// What one person earned: the earning lines, or why their pay is held. `itemsOnly`: a settlement in the month after the
-// leaving month has no salary days (stage 7) - only its inputs are paid, which is not a hold.
-export function workOutPay(person: PaySource, days: Day[], periodDays: number, itemsOnly = false): { heldFor: PayHold[]; lines: { salaryComponentId: number; amount: number }[] } {
+// What one person earned: the earning lines, or why their pay is held.
+// `mode`: `'ITEMS_ONLY'` (or `true`) for a settlement in the month after leaving (no salary days); `'OFF_CYCLE'` for
+// BONUS / SUPPLEMENTARY runs (pay entered inputs only, no attendance pro-rata or salary requirement).
+export function workOutPay(person: Pick<PaySource, 'segments' | 'inputs'>, days: Day[], periodDays: number, mode: boolean | 'ITEMS_ONLY' | 'OFF_CYCLE' = false): { heldFor: PayHold[]; lines: { salaryComponentId: number; amount: number }[] } {
+  if (mode === 'OFF_CYCLE') {
+    const paise = new Map<number, number>()
+    for (const input of person.inputs) {
+      if (input.kind === 'EARNING') paise.set(input.salaryComponentId, (paise.get(input.salaryComponentId) ?? 0) + toPaise(input.amount))
+    }
+    return { heldFor: [], lines: [...paise].map(([salaryComponentId, p]) => ({ salaryComponentId, amount: p / 100 })) }
+  }
+  const itemsOnly = mode === true || mode === 'ITEMS_ONLY'
   const unclear = days.reduce((n, d) => n + (d.firstHalf === 'UNCLEAR' ? 1 : 0) + (d.secondHalf === 'UNCLEAR' ? 1 : 0), 0) / 2
   const heldFor = peopleService.holdReasonsOf(person.segments, unclear).filter((h) => !(itemsOnly && h === 'NOT_IN_PERIOD'))
   if (heldFor.length) return { heldFor, lines: [] }
@@ -105,6 +115,7 @@ export async function compute(viewer: CurrentUser, { runId, expectedComputedAt }
   return prisma.$transaction(
     async (tx) => {
       await canteenService.lockSources(tx)
+      await guestHousesService.lockSources(tx)
       const run = await peopleService.draftRunFor(viewer, runId, 'Working out a payroll run', tx)
       if ((run.computedAt?.getTime() ?? null) !== (expectedComputedAt?.getTime() ?? null)) {
         throw new ORPCError('CONFLICT', { message: 'Someone worked out this run in the meantime - reload it to see the latest pay' })
@@ -121,6 +132,7 @@ export async function compute(viewer: CurrentUser, { runId, expectedComputedAt }
 export async function workOutRun(run: { id: number; kind: PayrollRunKind; company: { id: number }; payMonth: Date; attendanceFrom: Date; attendanceTo: Date }, actorId: ActorId, tx: DbClient) {
   // stage 7: a settlement - refused when the leaving date changed since it was made
   const settlement = run.kind === 'SETTLEMENT' ? await settlementsService.forWorkOut(run, tx) : null
+  const offCycle = run.kind === 'BONUS' || run.kind === 'SUPPLEMENTARY'
   const holdNotes = settlement ? SETTLEMENT_HOLD_NOTES : HOLD_NOTES
   const rows = await daysService.takeDays(run, actorId, tx)
   const { from, to } = peopleService.payPeriodOf(run)
@@ -143,8 +155,8 @@ export async function workOutRun(run: { id: number; kind: PayrollRunKind; compan
     employeesService.listPayrollFacts(ids, to, tx),
     workLocationsService.listWorkLocations({ includeInactive: true }),
     openingsService.openingsFor(ids, taxYearFrom, tx),
-    // earlier months of the tax year: finalised runs only, unless the payroll setting counts drafts too (stage 5)
-    deductionsRepository.listEarlierTaxLines(ids, taxYearFrom, run.payMonth, { exceptRunId: run.id, finalisedOnly: !options.tdsCountsDraftRuns }, tx),
+    // earlier months (and other runs in this payMonth) of the tax year: finalised runs only, unless the payroll setting counts drafts too
+    deductionsRepository.listEarlierTaxLines(ids, taxYearFrom, run.payMonth, { exceptRunId: run.id, throughPayMonth: true, finalisedOnly: !options.tdsCountsDraftRuns }, tx),
     // stage 7, the tax year: the regime each person chose for the tax year and what they declared
     taxDeclarationsService.declarationsFor(ids, taxYearFrom, tx),
   ])
@@ -155,15 +167,17 @@ export async function workOutRun(run: { id: number; kind: PayrollRunKind; compan
   const openingOf = new Map(openings.map((o) => [o.employeeId, o]))
   const { earlierOf, unverified } = deductionsService.earlierMonthsOf(earlierLines)
   if (unverified) throw new ORPCError('CONFLICT', { message: peopleService.UNVERIFIED_CLASSIFICATIONS })
-  const context: deductionsService.Context = { from, to, payMonth: run.payMonth, settings, components: componentInfo, roleComponent }
-  // stage 7: the arrears of earlier approved months - worked out first, as this month's TDS and limit count them
-  const arrears = await arrearsService.workOutArrears(
-    run,
-    people.map((p) => ({ id: p.id, employeeId: p.employeeId })),
-    { components: new Map(components.map((c) => [c.id, c])), componentInfo, roleComponent, settings, stateOf },
-    { workOutPay },
-    tx,
-  )
+  const context: deductionsService.Context = { from, to, payMonth: run.payMonth, settings, components: componentInfo, roleComponent, ...(offCycle && { offCycle: true }) }
+  // stage 7: the arrears of earlier approved months - skipped on off-cycle BONUS / SUPPLEMENTARY runs
+  const arrears: Awaited<ReturnType<typeof arrearsService.workOutArrears>> = offCycle
+    ? { lines: [], perPerson: new Map(), notes: [] }
+    : await arrearsService.workOutArrears(
+        run,
+        people.map((p) => ({ id: p.id, employeeId: p.employeeId })),
+        { components: new Map(components.map((c) => [c.id, c])), componentInfo, roleComponent, settings, stateOf },
+        { workOutPay },
+        tx,
+      )
 
   const arrearLinesByPerson = new Map<number, calculationRepository.LineRow[]>()
   for (const line of arrears.lines) {
@@ -172,31 +186,45 @@ export async function workOutRun(run: { id: number; kind: PayrollRunKind; compan
     else arrearLinesByPerson.set(line.payrollRunEmployeeId, [line])
   }
 
-  // stage 7, loans and advances: what this run pays out and takes back, person by person
-  const loansOf = await loansService.forRun(
-    run,
-    people.map((p) => ({ id: p.id, employeeId: p.employeeId })),
-    { benchmarkPercent: statutoryService.valueOn(settings.rates, 'LOAN_BENCHMARK_RATE', to), exemptLimit: statutoryService.valueOn(settings.rates, 'LOAN_BENEFIT_EXEMPT_LIMIT', to) },
-    actorId,
-    tx,
-  )
-  const canteenSources = await canteenService.takeDeductions(run.company.id, people, to, actorId, tx)
-  const benefitSources = [...await overtimeService.takePayables(run.company.id, people, to, actorId, tx), ...await leaveBenefitsService.takePayables(run.company.id, people, to, actorId, tx)]
+  // stage 7, loans, canteen, overtime & leave encashments: regular & settlement runs only (off-cycle pays entered inputs)
+  const loansOf: Awaited<ReturnType<typeof loansService.forRun>> = offCycle
+    ? new Map()
+    : await loansService.forRun(
+        run,
+        people.map((p) => ({ id: p.id, employeeId: p.employeeId })),
+        { benchmarkPercent: statutoryService.valueOn(settings.rates, 'LOAN_BENCHMARK_RATE', to), exemptLimit: statutoryService.valueOn(settings.rates, 'LOAN_BENEFIT_EXEMPT_LIMIT', to) },
+        actorId,
+        tx,
+      )
+  const canteenSources = offCycle ? [] : await canteenService.takeDeductions(run.company.id, people, to, actorId, tx)
+  const guestHouseSources = run.kind === 'REGULAR' ? await guestHousesService.takeDeductions(run.company.id, people, to, actorId, tx) : []
+  const guestHouseByPerson = new Map<number, typeof guestHouseSources>()
+  for (const source of guestHouseSources) {
+    const items = guestHouseByPerson.get(source.personId) ?? []
+    items.push(source)
+    guestHouseByPerson.set(source.personId, items)
+  }
+  const benefitSources = offCycle ? [] : [...await overtimeService.takePayables(run.company.id, people, to, actorId, tx), ...await leaveBenefitsService.takePayables(run.company.id, people, to, actorId, tx)]
   const lines: calculationRepository.LineRow[] = []
   const held: { id: number; heldFor: PayHold[]; heldNote: string | null }[] = []
   for (const person of people) {
-    const pay = workOutPay(person, daysOf.get(person.id) ?? [], periodDays, settlement !== null)
-    // (a settlement without salary days: the leaver's placement on the leaving date)
+    if (person.manualHoldReason) {
+      held.push({ id: person.id, heldFor: ['MANUAL_HOLD'], heldNote: person.manualHoldReason })
+      continue
+    }
+    if (offCycle && !person.inputs.length) continue
+    const pay = workOutPay(person, daysOf.get(person.id) ?? [], periodDays, offCycle ? 'OFF_CYCLE' : settlement !== null)
+    // (a settlement without salary days: the leaver's placement on the leaving date; an off-cycle input-only row may have no segment)
     const last = person.segments.at(-1) ?? settlement?.placement
-    if (!last && !pay.heldFor.length) pay.heldFor.push('NOT_IN_PERIOD')
-    if (pay.heldFor.length || !last) {
+    if (!offCycle && !last && !pay.heldFor.length) pay.heldFor.push('NOT_IN_PERIOD')
+    if (pay.heldFor.length || (!offCycle && !last)) {
       held.push({ id: person.id, heldFor: pay.heldFor, heldNote: pay.heldFor.map((h) => holdNotes[h]).join('; ') })
       continue
     }
     for (const source of benefitSources.filter(s => s.personId === person.id)) {
       const component = componentInfo.get(source.salaryComponentId)
       if (!component || component.kind !== 'EARNING' || !component.enteredMonthly || component.statutoryRole) throw new ORPCError('CONFLICT', { message: 'An approved overtime or encashment earning component is no longer a variable earning. Restore it before computing payroll.' })
-      if (source.currency !== last.currency) throw new ORPCError('CONFLICT', { message: 'An approved benefit currency differs from the salary currency. Resolve it before computing payroll.' })
+      if (!last || source.currency !== last.currency) throw new ORPCError('CONFLICT', { message: 'An approved benefit currency differs from the salary currency. Resolve it before computing payroll.' })
       if (person.inputs.some(i => i.salaryComponentId === source.salaryComponentId)) throw new ORPCError('CONFLICT', { message: 'A manual input uses the same component as an approved overtime or encashment source. Remove the duplicate input before computing payroll.' })
       const existing = pay.lines.find(l => l.salaryComponentId === source.salaryComponentId)
       if (existing) existing.amount = fromPaise(toPaise(existing.amount) + toPaise(source.amount))
@@ -206,14 +234,18 @@ export async function workOutRun(run: { id: number; kind: PayrollRunKind; compan
     for (const source of canteenSources.filter(s => s.personId === person.id)) {
       const component = componentInfo.get(source.salaryComponentId)
       if (!component || !component.isActive || component.kind !== 'DEDUCTION' || !component.enteredMonthly || component.statutoryRole || component.loanRole || component.settlementRole) throw new ORPCError('CONFLICT', { message: 'Restore the released canteen charge’s active monthly deduction component before computing payroll' })
-      if (source.currency !== last.currency) throw new ORPCError('CONFLICT', { message: 'Canteen charge and salary currencies differ' })
+      if (!last || source.currency !== last.currency) throw new ORPCError('CONFLICT', { message: 'Canteen charge and salary currencies differ' })
       if (person.inputs.some(i => i.salaryComponentId === source.salaryComponentId)) throw new ORPCError('CONFLICT', { message: 'Remove the manual input on the canteen component to avoid charging twice' })
       const existing = canteenInputs.find(i => i.salaryComponentId === source.salaryComponentId)
       if (existing) existing.amount = fromPaise(toPaise(existing.amount) + toPaise(source.amount))
       else canteenInputs.push({ salaryComponentId: source.salaryComponentId, amount: source.amount })
     }
+    const guestHouseInputs = guestHouseByPerson.get(person.id) ?? []
+    if (guestHouseInputs.some((charge) => person.inputs.some((input) => input.salaryComponentId === charge.salaryComponentId))) {
+      throw new ORPCError('CONFLICT', { message: 'Remove the manual guest-house input before deducting the released charge' })
+    }
     const fact = factsOf.get(person.employeeId)!
-    const stateCode = last.workLocationId === null ? null : (stateOf.get(last.workLocationId) ?? null)
+    const stateCode = !last || last.workLocationId === null ? null : (stateOf.get(last.workLocationId) ?? null)
     // Every output line captures the classifications used in this same calculation, even held earnings.
     const snapshot = (salaryComponentId: number) => {
       const component = componentInfo.get(salaryComponentId)
@@ -237,20 +269,22 @@ export async function workOutRun(run: { id: number; kind: PayrollRunKind; compan
     const typedNotice = noticeRecovery === null ? 0 : person.inputs
       .filter((i) => i.kind === 'DEDUCTION' && i.salaryComponentId === noticeRecovery)
       .reduce((sum, i) => sum + toPaise(i.amount), 0)
+    const lastLines = last?.lines ?? []
     const deductions = deductionsService.workOutDeductions(
       {
         earnings: pay.lines,
-        deductionInputs: [...person.inputs.filter((i) => i.kind === 'DEDUCTION' && !(settlement && i.salaryComponentId === noticeRecovery)), ...canteenInputs],
-        employmentType: last.employmentType,
-        stateCode: last.workLocationId === null ? undefined : (stateOf.get(last.workLocationId) ?? null),
-        monthlyTaxable: last.lines.reduce((sum, l) => (componentInfo.get(l.salaryComponentId)?.kind === 'EARNING' && componentInfo.get(l.salaryComponentId)?.taxable ? sum + l.monthlyAmount : sum), 0),
-        monthlyRentAllowance: last.lines.reduce((sum, l) => (componentInfo.get(l.salaryComponentId)?.taxRole === 'HOUSE_RENT_ALLOWANCE' ? sum + l.monthlyAmount : sum), 0),
-        monthlyRentSalary: last.lines.reduce((sum, l) => (componentInfo.get(l.salaryComponentId)?.taxRole === 'HOUSE_RENT_SALARY' ? sum + l.monthlyAmount : sum), 0),
+        deductionInputs: [...person.inputs.filter((i) => i.kind === 'DEDUCTION' && !(settlement && i.salaryComponentId === noticeRecovery)), ...canteenInputs, ...guestHouseInputs],
+        employmentType: last?.employmentType ?? 'PERMANENT',
+        stateCode: !last || last.workLocationId === null ? undefined : (stateOf.get(last.workLocationId) ?? null),
+        monthlyTaxable: lastLines.reduce((sum, l) => (componentInfo.get(l.salaryComponentId)?.kind === 'EARNING' && componentInfo.get(l.salaryComponentId)?.taxable ? sum + l.monthlyAmount : sum), 0),
+        monthlyRentAllowance: lastLines.reduce((sum, l) => (componentInfo.get(l.salaryComponentId)?.taxRole === 'HOUSE_RENT_ALLOWANCE' ? sum + l.monthlyAmount : sum), 0),
+        monthlyRentSalary: lastLines.reduce((sum, l) => (componentInfo.get(l.salaryComponentId)?.taxRole === 'HOUSE_RENT_SALARY' ? sum + l.monthlyAmount : sum), 0),
         dateOfBirth: fact.dateOfBirth,
         gender: fact.gender,
         isPhysicallyDisabled: fact.isPhysicallyDisabled,
         dateOfJoining: fact.dateOfJoining,
         dateOfLeaving: fact.dateOfLeaving,
+        hasPan: fact.hasPan,
         statutory: fact.statutory,
         tax: declarations.get(person.employeeId) ?? deductionsService.NO_DECLARATION,
         salaries: fact.salaries,
@@ -262,7 +296,7 @@ export async function workOutRun(run: { id: number; kind: PayrollRunKind; compan
         ...(loans && !settlement && { loans: { taxableBenefit: loans.benefit } }),
       },
       // (a settlement in the month after the leaving month: no day in this pay period)
-      settlement && !person.segments.length ? { ...context, noDaysInPeriod: true } : context,
+      !offCycle && settlement && !person.segments.length ? { ...context, noDaysInPeriod: true } : context,
     )
     // the earnings are kept even when the deductions hold the person (the user, 2026-11-27: show what they earned)
     for (const line of pay.lines) lines.push({ payrollRunEmployeeId: person.id, ...line, base: null, ...snapshot(line.salaryComponentId) })

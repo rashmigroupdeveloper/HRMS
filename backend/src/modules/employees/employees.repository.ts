@@ -401,6 +401,7 @@ const salaryRowSelect = {
   jobChangeRequestId: true,
   approvedAt: true,
   approvedById: true,
+  note: true,
   lines: {
     select: { monthlyAmount: true, salaryComponent: { select: { id: true, name: true, kind: true } } },
     orderBy: [{ salaryComponent: { displayOrder: 'asc' } }, { salaryComponent: { name: 'asc' } }],
@@ -434,6 +435,7 @@ export type SalaryInput = {
   jobChangeRequestId: number | null
   approvedAt: Date | null
   approvedById: number | null
+  note?: string | null
   lines: { salaryComponentId: number; monthlyAmount: number }[]
 }
 
@@ -747,6 +749,7 @@ export async function findCurrentSalary(employeeId: number, db: DbClient = prism
       annualCtc: true,
       performancePayAnnual: true,
       currency: true,
+      note: true,
       lines: {
         select: { monthlyAmount: true, salaryComponent: { select: { id: true, name: true, kind: true } } },
         orderBy: [{ salaryComponent: { displayOrder: 'asc' } }, { salaryComponent: { name: 'asc' } }],

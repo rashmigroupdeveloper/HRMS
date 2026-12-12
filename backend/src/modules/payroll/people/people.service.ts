@@ -1,3 +1,4 @@
+import { guestHousesService } from '#modules/guest-houses'
 import { ORPCError } from '@orpc/server'
 import { assertAccess } from '#core/auth/access'
 import { assertWholeSlice, levelOver, wholeCompanyScopeOf } from '#core/auth/scope'
@@ -123,6 +124,9 @@ async function peopleOf(run: { id: number; kind: PayrollRunKind; companyId: numb
   if (run.kind === 'REGULAR') {
     const settled = (await settlementsRepository.listSettledIn(run.companyId, [run.payMonth], tx)).get(run.payMonth.getTime()) ?? new Set<number>()
     return buildPeople(run.companyId, from, to, await employeesService.listForPayrollRun(run.companyId, from, to, null, tx)).filter((p) => !settled.has(p.employeeId))
+  }
+  if (run.kind === 'BONUS' || run.kind === 'SUPPLEMENTARY') {
+    return buildPeople(run.companyId, from, to, await employeesService.listForPayrollRun(run.companyId, from, to, null, tx))
   }
   const settlement = await settlementsRepository.findByRun(run.id, tx)
   if (!settlement) throw new ORPCError('NOT_FOUND', { message: 'No settlement found for this run' })
@@ -275,7 +279,15 @@ export function holdReasonsOf(segments: { annualCtc: number | null; currency: st
 export type PayStatus = 'WORKED_OUT' | 'HELD' | 'AGAIN'
 type PayState = { status: PayStatus; heldFor: PayHold[]; heldNote: string | null; earned: number | null; deducted: number | null; net: number | null; employer: number | null }
 
-const stateOf = (heldFor: PayHold[], heldNote: string | null, totals: { lines: number; earned: number; deducted: number; employer: number } | undefined): PayState => {
+const isOffCycle = (kind: PayrollRunKind | undefined) => kind === 'BONUS' || kind === 'SUPPLEMENTARY'
+
+const stateOf = (
+  heldFor: PayHold[],
+  heldNote: string | null,
+  totals: { lines: number; earned: number; deducted: number; employer: number } | undefined,
+  options: { offCycle?: boolean; hasInputs?: boolean } = {},
+): PayState | null => {
+  if (!heldFor.length && !totals?.lines && options.offCycle && !options.hasInputs) return null
   const status: PayStatus = heldFor.length ? 'HELD' : totals?.lines ? 'WORKED_OUT' : 'AGAIN'
   if (status === 'HELD') return { status, heldFor, heldNote, earned: totals?.lines ? totals.earned : null, deducted: null, net: null, employer: null }
   if (status === 'AGAIN') return { status, heldFor, heldNote, earned: null, deducted: null, net: null, employer: null }
@@ -283,51 +295,60 @@ const stateOf = (heldFor: PayHold[], heldNote: string | null, totals: { lines: n
 }
 
 // Every person's pay state in a worked-out run, from their stored reasons and their lines
-async function payStatesOf(runId: number, people: { id: number; heldFor: PayHold[]; heldNote: string | null }[], db?: DbClient) {
+async function payStatesOf(
+  runId: number,
+  people: { id: number; heldFor: PayHold[]; heldNote: string | null; _count?: { inputs: number } }[],
+  offCycle = false,
+  db?: DbClient,
+) {
   await assertClassifiedRun(runId, db)
   const totals = await calculationRepository.totalsByPerson(runId, db)
-  return new Map<number, PayState>(people.map((p) => [p.id, stateOf(p.heldFor, p.heldNote, totals.get(p.id))]))
+  return new Map<number, PayState | null>(
+    people.map((p) => [p.id, stateOf(p.heldFor, p.heldNote, totals.get(p.id), { offCycle, hasInputs: (p._count?.inputs ?? 0) > 0 })]),
+  )
 }
 
 // Each person's pay status and "absent throughout" in a worked-out run (the run's checks, stage 5)
-export async function payPeopleOf(runId: number, db?: DbClient) {
+export async function payPeopleOf(runId: number, offCycle = false, db?: DbClient) {
   const [dayTotals, people] = await Promise.all([dayTotalsOf(runId, db), peopleRepository.listPeople(runId, db)])
-  const pay = await payStatesOf(runId, people, db)
-  return new Map(people.map((p) => [p.id, { status: pay.get(p.id)!.status as PayStatus | null, allAbsent: dayTotals.get(p.id)?.allAbsent ?? false }]))
+  const pay = await payStatesOf(runId, people, offCycle, db)
+  return new Map(people.map((p) => [p.id, { status: (pay.get(p.id)?.status ?? null) as PayStatus | null, allAbsent: dayTotals.get(p.id)?.allAbsent ?? false }]))
 }
 
 // For the run's header: how many people have unpaid days, how many need a look (unclear days, absent throughout, or
 // pay not worked out), how many have their pay held or to work out again, and the totals - earned gross, deductions,
 // net pay, employer contributions (null when the viewer may not see salaries) - null as a whole until worked out
-export async function runCountsOf(run: { id: number; computedAt: Date | null }, showSalary: boolean, db?: DbClient) {
+export async function runCountsOf(run: { id: number; kind?: PayrollRunKind; computedAt: Date | null }, showSalary: boolean, db?: DbClient) {
   if (!run.computedAt) return null
+  const offCycle = isOffCycle(run.kind)
   const [dayTotals, people, inPf] = await Promise.all([dayTotalsOf(run.id, db), peopleRepository.listPeople(run.id, db), calculationRepository.peopleWithRole(run.id, 'PF_EMPLOYEE', db)])
-  const pay = await payStatesOf(run.id, people, db)
+  const pay = await payStatesOf(run.id, people, offCycle, db)
   const zero = { paidDays: 0, unpaidDays: 0, unclearDays: 0, allAbsent: false }
-  const states = people.map((p) => ({ days: dayTotals.get(p.id) ?? zero, pay: pay.get(p.id)! }))
+  const states = people.map((p) => ({ days: dayTotals.get(p.id) ?? zero, pay: pay.get(p.id) ?? null }))
   return {
     unpaidDays: states.filter((s) => s.days.unpaidDays > 0).length,
-    toCheck: states.filter((s) => s.days.unclearDays > 0 || s.days.allAbsent || s.pay.status !== 'WORKED_OUT').length,
-    held: states.filter((s) => s.pay.status === 'HELD').length,
-    again: states.filter((s) => s.pay.status === 'AGAIN').length,
-    earnedGross: showSalary ? total(states.map((s) => s.pay.earned)) : null,
-    deductions: showSalary ? total(states.map((s) => s.pay.deducted)) : null,
-    netPay: showSalary ? total(states.map((s) => s.pay.net)) : null,
-    employerContributions: showSalary ? total(states.map((s) => s.pay.employer)) : null,
-    // stage 4: PF is worked out only for people whose statutory details say "PF applicable" - how many worked-out people
-    // have none, so a missing tick is not a silent zero
-    withoutPf: people.filter((p) => pay.get(p.id)!.status === 'WORKED_OUT' && !inPf.has(p.id)).length,
+    toCheck: states.filter((s) => s.days.unclearDays > 0 || s.days.allAbsent || (s.pay !== null && s.pay.status !== 'WORKED_OUT')).length,
+    workedOut: states.filter((s) => s.pay?.status === 'WORKED_OUT').length,
+    held: states.filter((s) => s.pay?.status === 'HELD').length,
+    again: states.filter((s) => s.pay?.status === 'AGAIN').length,
+    earnedGross: showSalary ? total(states.map((s) => s.pay?.earned ?? null)) : null,
+    deductions: showSalary ? total(states.map((s) => s.pay?.deducted ?? null)) : null,
+    netPay: showSalary ? total(states.map((s) => s.pay?.net ?? null)) : null,
+    employerContributions: showSalary ? total(states.map((s) => s.pay?.employer ?? null)) : null,
+    // stage 4: PF is worked out only for people whose statutory details say "PF applicable" - off-cycle runs skip PF
+    withoutPf: offCycle ? 0 : people.filter((p) => pay.get(p.id)?.status === 'WORKED_OUT' && !inPf.has(p.id)).length,
   }
 }
 
 export async function listPeople(viewer: CurrentUser, input: PeopleListInput) {
   const run = await runFor(viewer, input.runId)
+  const offCycle = isOffCycle(run.kind)
   const showSalary = seesSalaries(viewer, run.company.id)
   const computed = run.computedAt !== null
   const [rows, dayTotals] = await Promise.all([peopleRepository.listPeople(run.id), computed ? dayTotalsOf(run.id) : null])
   const [person, pay, inPf] = await Promise.all([
-    employeesService.lookupPeople(rows.map((r) => r.employeeId)),
-    dayTotals ? payStatesOf(run.id, rows) : null,
+    employeesService.lookupPeople([...rows.map((r) => r.employeeId), ...rows.map((r) => r.manualHeldById)]),
+    dayTotals ? payStatesOf(run.id, rows, offCycle) : null,
     dayTotals ? calculationRepository.peopleWithRole(run.id, 'PF_EMPLOYEE') : null,
   ])
   const all = rows.map((row) => {
@@ -345,8 +366,9 @@ export async function listPeople(viewer: CurrentUser, input: PeopleListInput) {
       allAbsent: !!days && days.allAbsent,
       // stage 3: pay worked out but not for this person (held, or their inputs changed since)
       payNotWorkedOut: !!state && state.status !== 'WORKED_OUT',
-      // stage 4: pay worked out with no PF (their statutory details do not say "PF applicable")
-      noPf: !!state && state.status === 'WORKED_OUT' && !inPf?.has(row.id),
+      manualHold: row.manualHoldReason !== null,
+      // stage 4: pay worked out with no PF (off-cycle BONUS / SUPPLEMENTARY never computes PF)
+      noPf: !offCycle && !!state && state.status === 'WORKED_OUT' && !inPf?.has(row.id),
     }
     return {
       id: row.id,
@@ -363,11 +385,12 @@ export async function listPeople(viewer: CurrentUser, input: PeopleListInput) {
       inputs: row._count.inputs,
       annualCtc: showSalary ? (latest?.annualCtc ?? null) : null,
       monthlyGross: showSalary && latest && latest.annualCtc !== null ? grossOf(latest.lines) : null,
+      manualHold: row.manualHoldReason ? { reason: row.manualHoldReason, by: person(row.manualHeldById), at: row.manualHeldAt } : null,
       // stages 3-4: whether the pay is worked out (null until "Work out pay"), why it is held, what they earned in the
       // period and their net pay (salary figures: null when hidden or not worked out)
-      payStatus: state?.status ?? null,
-      heldFor: state?.heldFor ?? [],
-      heldNote: state?.heldNote ?? null,
+      payStatus: state?.status ?? (row.manualHoldReason ? ('HELD' as const) : null),
+      heldFor: state?.heldFor ?? (row.manualHoldReason ? (['MANUAL_HOLD'] as PayHold[]) : []),
+      heldNote: state?.heldNote ?? row.manualHoldReason ?? null,
       earnedGross: showSalary ? (state?.earned ?? null) : null,
       deductions: showSalary ? (state?.deducted ?? null) : null,
       netPay: showSalary ? (state?.net ?? null) : null,
@@ -384,9 +407,10 @@ export async function listPeople(viewer: CurrentUser, input: PeopleListInput) {
     unclearDays: all.filter((p) => p.flags.unclearDays).length,
     allAbsent: all.filter((p) => p.flags.allAbsent).length,
     payNotWorkedOut: all.filter((p) => p.flags.payNotWorkedOut).length,
+    manualHold: all.filter((p) => p.flags.manualHold).length,
     noPf: all.filter((p) => p.flags.noPf).length,
   }
-  const flagKey = { NO_SALARY: 'noSalary', CHANGED: 'changed', HAS_INPUTS: 'hasInputs', NOT_IN_PERIOD: 'notInPeriod', UNPAID_DAYS: 'unpaidDays', UNCLEAR_DAYS: 'unclearDays', ALL_ABSENT: 'allAbsent', PAY_NOT_WORKED_OUT: 'payNotWorkedOut', NO_PF: 'noPf' } as const
+  const flagKey = { NO_SALARY: 'noSalary', CHANGED: 'changed', HAS_INPUTS: 'hasInputs', NOT_IN_PERIOD: 'notInPeriod', UNPAID_DAYS: 'unpaidDays', UNCLEAR_DAYS: 'unclearDays', ALL_ABSENT: 'allAbsent', PAY_NOT_WORKED_OUT: 'payNotWorkedOut', MANUAL_HOLD: 'manualHold', NO_PF: 'noPf' } as const
   const text = input.search?.toLowerCase()
   const matching = all.filter(
     (p) => (!input.flag || p.flags[flagKey[input.flag]]) && (!text || p.employeeCode.toLowerCase().includes(text) || p.name.toLowerCase().includes(text)),
@@ -397,21 +421,24 @@ export async function listPeople(viewer: CurrentUser, input: PeopleListInput) {
 
 export async function getPerson(viewer: CurrentUser, { runId, personId }: { runId: number; personId: number }) {
   const run = await runFor(viewer, runId)
+  const offCycle = isOffCycle(run.kind)
   const showSalary = seesSalaries(viewer, run.company.id)
   const row = await peopleRepository.findPerson(run.id, personId)
   if (!row) throw new ORPCError('NOT_FOUND', { message: 'This person is not in the payroll run' })
-  const [person, days, rawLines, canteenComponents] = await Promise.all([
-    employeesService.lookupPeople([row.employeeId]),
+  const [person, days, rawLines, canteenComponents, guestHouseComponents, inputsCount] = await Promise.all([
+    employeesService.lookupPeople([row.employeeId, row.manualHeldById]),
     run.computedAt ? daysRepository.listPersonDays(row.id) : null,
     run.computedAt ? calculationRepository.listPersonLines(row.id) : null,
     run.computedAt && showSalary ? peopleRepository.canteenDeductionComponents(row.id) : null,
+    run.computedAt && showSalary ? guestHousesService.componentsForPerson(row.id) : null,
+    offCycle ? prisma.payrollInput.count({ where: { payrollRunEmployeeId: row.id } }) : 0,
   ])
   const lines = rawLines === null ? null : classifiedLines(rawLines)
   const dayTotals = days ? totalsOf(days.map((d) => ({ ...d, days: 1 }))) : null
   // stages 3-4: the pay worked out for them - null until "Work out pay"; the amounts are salary figures (hidden without
   // Salary View over the whole company), whether it is worked out and why not is shown to every Payroll viewer
   const sumOf = (kind: string) => fromPaise((lines ?? []).filter((l) => l.component.kind === kind).reduce((sum, l) => sum + toPaise(l.amount), 0))
-  const state = lines && dayTotals ? stateOf(row.heldFor, row.heldNote, { lines: lines.filter((l) => l.component.kind === 'EARNING').length, earned: sumOf('EARNING'), deducted: sumOf('DEDUCTION'), employer: sumOf('EMPLOYER_CONTRIBUTION') }) : null
+  const state = lines && dayTotals ? stateOf(row.heldFor, row.heldNote, { lines: lines.filter((l) => l.component.kind === 'EARNING').length, earned: sumOf('EARNING'), deducted: sumOf('DEDUCTION'), employer: sumOf('EMPLOYER_CONTRIBUTION') }, { offCycle, hasInputs: inputsCount > 0 }) : null
   const pay = state
     ? {
         status: state.status,
@@ -420,7 +447,8 @@ export async function getPerson(viewer: CurrentUser, { runId, personId }: { runI
         periodDays: daysIn(payPeriodOf(run).from, payPeriodOf(run).to),
         lines: showSalary ? lines!.map((l) => {
           const fromCanteen = l.arrears === null && l.component.kind === 'DEDUCTION' && (canteenComponents?.has(l.component.id) ?? false)
-          return { ...l, fromCanteen, fromInput: !fromCanteen && l.component.enteredMonthly }
+          const fromGuestHouse = l.arrears === null && l.component.kind === 'DEDUCTION' && (guestHouseComponents?.has(l.component.id) ?? false)
+          return { ...l, fromCanteen, fromGuestHouse, fromInput: !fromCanteen && !fromGuestHouse && l.component.enteredMonthly }
         }) : null,
         earnedGross: showSalary ? state.earned : null,
         deductions: showSalary ? state.deducted : null,
@@ -432,7 +460,9 @@ export async function getPerson(viewer: CurrentUser, { runId, personId }: { runI
     id: row.id,
     employeeCode: row.employeeCode,
     name: person(row.employeeId)?.name ?? '',
+    own: row.employeeId === viewer.employeeId,
     salaryHidden: !showSalary,
+    manualHold: row.manualHoldReason ? { reason: row.manualHoldReason, by: person(row.manualHeldById), at: row.manualHeldAt } : null,
     // stage 3: each day as the run took it from the locked attendance, and the totals - null until worked out
     days,
     dayTotals,
@@ -471,4 +501,31 @@ export async function refresh(viewer: CurrentUser, { runId, expectedRefreshedAt 
     },
     { timeout: 120_000 },
   )
+}
+
+// Places a manual salary hold on a person in a draft run (never self; prevents send until released)
+export async function holdPerson(viewer: CurrentUser, { runId, personId, reason }: { runId: number; personId: number; reason: string }) {
+  return prisma.$transaction(async (tx) => {
+    const run = await draftRunFor(viewer, runId, 'Placing a manual salary hold', tx)
+    const row = await peopleRepository.findPerson(run.id, personId, tx)
+    if (!row) throw new ORPCError('NOT_FOUND', { message: 'This person is not in the payroll run' })
+    if (row.employeeId === viewer.employeeId) throw new ORPCError('FORBIDDEN', { message: 'Nobody puts a salary hold on their own pay - ask a colleague with Payroll access' })
+    await peopleRepository.setManualHold(run.id, row.id, reason, viewer.employeeId, tx)
+    await checksRepository.deleteAcksOf([row.id], tx)
+    return { held: true }
+  })
+}
+
+// Releases a manual salary hold on a person in a draft run; clears computed state so Work out pay computes their lines
+export async function releaseHoldPerson(viewer: CurrentUser, { runId, personId }: { runId: number; personId: number }) {
+  return prisma.$transaction(async (tx) => {
+    const run = await draftRunFor(viewer, runId, 'Releasing a manual salary hold', tx)
+    const row = await peopleRepository.findPerson(run.id, personId, tx)
+    if (!row) throw new ORPCError('NOT_FOUND', { message: 'This person is not in the payroll run' })
+    if (row.employeeId === viewer.employeeId) throw new ORPCError('FORBIDDEN', { message: 'Nobody releases a salary hold on their own pay - ask a colleague with Payroll access' })
+    const released = await peopleRepository.clearManualHold(run.id, row.id, viewer.employeeId, tx)
+    if (!released) throw new ORPCError('CONFLICT', { message: 'No manual salary hold is placed on this person' })
+    await checksRepository.deleteAcksOf([row.id], tx)
+    return { released: true }
+  })
 }

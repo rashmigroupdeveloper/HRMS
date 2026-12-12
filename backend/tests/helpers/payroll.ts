@@ -40,6 +40,7 @@ export const MADE_UP: Record<StatutoryParameter, number> = {
   LOAN_BENCHMARK_RATE: 12,
   // the wage rule (B1): the least share of wages - made up as well
   WAGES_MIN_SHARE: 50,
+  TAX_NO_PAN_MIN_RATE: 20,
   LOAN_BENEFIT_EXEMPT_LIMIT: 20000,
 }
 
