@@ -5,7 +5,7 @@ import { prisma, type DbClient, type Gender, type StatutoryParameter, type Statu
 import type { CurrentUser } from '#core/rpc/procedures'
 import { employeesService } from '#modules/employees'
 import { salaryComponentsService } from '#modules/organization'
-import { formatDate, today } from '#shared/utils/dates'
+import { formatDate, today, yearsOld } from '#shared/utils/dates'
 import { fromPaise, toPaise } from '#shared/utils/money'
 import type { z } from 'zod'
 import * as statutoryRepository from './statutory.repository.js'
@@ -171,6 +171,50 @@ export function valueOver(rates: Rate[], parameter: StatutoryParameter, from: Da
 }
 
 // The professional-tax slabs of a State in force on a day (its latest set starting on or before it), or null
+// --- EPS membership on joining PF (the user, 2026-12-12 - a trainee's move into probation, and every joining) ---
+// The EPS scheme's rule (para 6A, GSR 609(E) of 22 Aug 2014), as the old HRMS worked it out; the CA to confirm. In order:
+// at the EPS age limit or older - no EPS; a PF member since before 1 Sep 2014 (Form 11) - EPS; an earlier PF member - not
+// when Form 11 says they were not in EPS, else by their PF wages at first enrolment against the ceiling then (Form 11), else
+// EPS as they had it; a new PF member - EPS only when the PF wages they join on are within the PF wage ceiling. The ceiling
+// and the age limit are the dated Statutory settings; none in force - the rule cannot say (HR chooses).
+const EPS_CUTOFF = new Date(Date.UTC(2014, 8, 1))
+export type EpsFacts = {
+  onDate: Date
+  dateOfBirth: Date | null
+  wasEpfMember: boolean | null
+  wasEpsMember: boolean | null
+  firstEpfEnrolledOn: Date | null
+  // Form 11: a PF member before 1 Sep 2014, and the PF wages (whole rupees a month) at first enrolment
+  memberBeforeSep2014: boolean | null
+  firstEpfWages: number | null
+  // the PF wage ceiling in force on the first enrolment (null: not known - today's is used)
+  firstCeiling: number | null
+  // a UAN already known (an earlier PF membership)
+  hasUan: boolean
+  // the monthly PF wages of the salary they join PF on
+  pfWagesMonthly: number
+  ceiling: number | null
+  ageLimit: number | null
+}
+export function epsMembership(f: EpsFacts): { member: boolean; reason: string } | null {
+  if (f.dateOfBirth && f.ageLimit !== null && yearsOld(f.dateOfBirth, f.onDate) >= f.ageLimit) return { member: false, reason: `${f.ageLimit} or older` }
+  if (f.memberBeforeSep2014 || (f.firstEpfEnrolledOn && f.firstEpfEnrolledOn < EPS_CUTOFF)) return { member: true, reason: 'a PF member since before 1 Sep 2014' }
+  if (f.wasEpfMember || (f.wasEpfMember === null && f.hasUan)) {
+    if (f.wasEpsMember === false) return { member: false, reason: 'not an EPS member in the earlier PF membership' }
+    const ceilingThen = f.firstCeiling ?? f.ceiling
+    if (f.firstEpfWages !== null && ceilingThen !== null) {
+      return f.firstEpfWages > ceilingThen
+        ? { member: false, reason: 'PF wages at first PF enrolment above the ceiling then' }
+        : { member: true, reason: 'PF wages at first PF enrolment within the ceiling then' }
+    }
+    return { member: true, reason: 'an EPS member in the earlier PF membership' }
+  }
+  if (f.ceiling === null) return null
+  return f.pfWagesMonthly > f.ceiling
+    ? { member: false, reason: 'a new PF member with PF wages above the PF wage ceiling' }
+    : { member: true, reason: 'a new PF member with PF wages within the PF wage ceiling' }
+}
+
 export function ptSlabsOn<T extends PtSlabRow & { stateCode: string; effectiveFrom: Date }>(slabs: T[], stateCode: string, day: Date): T[] | null {
   let start: number | undefined
   for (const s of slabs) if (s.stateCode === stateCode && s.effectiveFrom <= day && (start === undefined || s.effectiveFrom.getTime() > start)) start = s.effectiveFrom.getTime()

@@ -4,6 +4,14 @@
 // Manager evaluation and HR proposal are distinct; proposed salaries are explicit, never a guessed confirmation hike.
 // Reminder checkpoints record enqueue attempts accepted by the mail system, not proof of delivery.
 
+// Which stage a review closes (the user, 2026-12-12): a trainee's TRAINING (CONFIRM = move into probation) or PROBATION
+enum ReviewStage {
+  TRAINING
+  PROBATION
+
+  @@map("review_stage")
+}
+
 enum ProbationOutcome {
   CONFIRM
   EXTEND
@@ -15,6 +23,9 @@ enum ProbationOutcome {
 model ProbationReview {
   id Int @id @default(autoincrement())
   employeeId Int @map("employee_id")
+  // the stage it closes - every review before 2026-12-12 is PROBATION
+  stage ReviewStage @default(PROBATION)
+  // the PLANNED day the stage ends (kept, so a late move can be judged for arrears)
   dueDate DateTime @map("due_date") @db.Date
   // Manager assigned to this cycle; changing the employee's manager must not rewrite an earlier evaluation.
   managerId Int? @map("manager_id")
@@ -30,6 +41,18 @@ model ProbationReview {
   decisionNotes String? @map("decision_notes")
   effectiveFrom DateTime? @map("effective_from") @db.Date
   extendedUntil DateTime? @map("extended_until") @db.Date
+  // the day the new salary starts (2026-12-12) - may be earlier than effectiveFrom, back to the first day of the stage
+  // reviewed (arrears, paid by the next pay run); null = from effectiveFrom
+  salaryFrom DateTime? @map("salary_from") @db.Date
+  // a training review's move: the planned end of the probation that follows (null for a probation review)
+  probationEndDate DateTime? @map("probation_end_date") @db.Date
+  // A training move's PF (the user, 2026-12-12; null on a probation review): PF from the move - false leaves PF off (an
+  // "excluded employee": PF wages above the ceiling and never a PF member before); the UAN when already known (else HR
+  // records it later on the PF & ESIC tab - PF is deducted meanwhile and deposited once it comes); EPS membership as decided
+  // when proposed (HR's choice, or the EPS rule worked out then). Applied with the move
+  pfApplicable Boolean? @map("pf_applicable")
+  uan String?
+  epsMember Boolean? @map("eps_member")
   // Null salary = retain the salary already in force. Same units as EmployeeSalary.
   annualCtc Int? @map("annual_ctc")
   performancePayAnnual Int? @map("performance_pay_annual")
@@ -56,8 +79,10 @@ model ProbationReview {
   letterTemplate LetterTemplate? @relation(fields: [letterTemplateId], references: [id], onDelete: Restrict)
   confirmationLetter EmployeeLetter?
   salaryLines ProbationReviewSalaryLine[]
+  // the reporting manager's ratings with the evaluation (the user, 2026-12-13)
+  ratings ProbationReviewRating[]
 
-  @@unique([employeeId, dueDate])
+  @@unique([employeeId, stage, dueDate])
   @@index([managerId, dueDate])
   @@index([appliedAt, dueDate])
   @@map("probation_reviews")
@@ -78,4 +103,39 @@ model ProbationReviewSalaryLine {
 
   @@unique([probationReviewId, salaryComponentId])
   @@map("probation_review_salary_lines")
+}
+
+// What the reporting manager rates when evaluating a training / probation cycle (the user, 2026-12-13: a 1-10 scale on the
+// standard criteria - the old HRMS's evaluation had ratings too). Changing the list is a schema change.
+enum EvaluationCriterion {
+  JOB_KNOWLEDGE
+  QUALITY_OF_WORK
+  PRODUCTIVITY
+  LEARNING_ABILITY
+  INITIATIVE
+  TEAMWORK
+  COMMUNICATION
+  DEPENDABILITY
+  ATTENDANCE_PUNCTUALITY
+  CONDUCT_SAFETY
+
+  @@map("evaluation_criterion")
+}
+
+// One rating of a manager's evaluation: every criterion is rated with the evaluation (evaluations before 2026-12-13 have none)
+model ProbationReviewRating {
+  id                Int                 @id @default(autoincrement())
+  probationReviewId Int                 @map("probation_review_id")
+  criterion         EvaluationCriterion
+  // 1 (far below expectations) to 10 (outstanding) - checked by the database too
+  score             Int                 @db.SmallInt
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById       Int                 @map("created_by_id")
+  updatedAt         DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById       Int                 @map("updated_by_id")
+
+  review ProbationReview @relation(fields: [probationReviewId], references: [id], onDelete: Cascade)
+
+  @@unique([probationReviewId, criterion])
+  @@map("probation_review_ratings")
 }

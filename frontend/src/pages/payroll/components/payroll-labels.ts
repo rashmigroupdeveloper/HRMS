@@ -64,7 +64,8 @@ export const ARREAR_NOTE = {
   MONTH_OPEN: ['Month open', 'Its attendance is open again - its arrears come once it is locked'],
   MONTH_UNVERIFIED: ['Before classifications', 'Approved before pay runs saved each line\'s classification - not worked out again'],
   NOT_WORKED_OUT: ['Not worked out', 'Cannot be worked out again (e.g. no salary in force on a day now) - look at it'],
-  OLDER: ['Older', 'A salary changed from a month older than the look-back - handle it by hand'],
+  // (2026-12-12: older approved months are otherwise worked out again for the person and paid)
+  OLDER: ['Older', 'A salary changed from a month paid before this system, or an older month that cannot be worked out again now - handle it by hand'],
 } as const
 // an "Older" note's month when the change starts before the company's first approved run here
 export const BEFORE_THIS_SYSTEM = 'From before this system'
@@ -86,6 +87,7 @@ export const RELEASE_NOTE = 'Each person’s payslip is made with this template 
 // The warnings (backend PayWarning - change both together): what it is, and why it matters
 export const WARNING = {
   CANTEEN_PENDING: ['Canteen usage needs review', 'Unreleased bookings are excluded from deductions; review them in Canteen or acknowledge why they wait'],
+  MOVE_PF_PENDING: ['PF details of the move not recorded', 'Moved into probation, but the PF details of the move are not recorded - no PF is deducted until HR records them in the training review'],
   NET_ZERO: ['Net pay is zero', 'Nothing to pay this month'],
   NO_BANK_ACCOUNT: ['No salary bank account', 'Their pay cannot go by bank transfer'],
   BANK_INCOMPLETE: ['Salary account incomplete', 'No IFSC or account holder - the transfer may fail'],

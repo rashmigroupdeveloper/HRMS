@@ -21,6 +21,8 @@ export const KIND_INFO: Record<ApprovalKind, { label: string; confidential: stri
   TERMINATION: { label: 'HR-initiated termination', confidential: null },
   EXIT_CLEARANCE: { label: 'Exit clearance', confidential: null },
   PROBATION_REVIEW: { label: 'Probation review', confidential: 'the proposed salary figures' },
+  // a trainee's move into probation (the user, 2026-12-12 - its own chain)
+  TRAINING_REVIEW: { label: 'Training review', confidential: 'the proposed salary figures' },
   OVERTIME: { label: 'Working-day overtime', confidential: 'the overtime pay valuation' },
   LEAVE_ENCASHMENT: { label: 'Leave encashment', confidential: 'the encashment valuation' },
   SEPARATION: { label: 'Resignation', confidential: null },

@@ -92,7 +92,7 @@ function LineView({ line, payMonth, canRecord }: { line: Line; payMonth: Date; c
     [inr(line.due), `${line.people} ${line.people === 1 ? 'person' : 'people'}`],
     [inr(line.deposited), line.otherCharges ? `+ ${inr(line.otherCharges)} other charges` : line.lastPaidOn ? `last paid ${formatDate(line.lastPaidOn)}` : 'nothing paid yet'],
     [inr(line.filedUnpaid), line.deposits.filter((d) => !d.paidOn).length ? 'waiting for payment' : ' '],
-    [String(line.leftOut.count), line.leftOut.count ? inr(line.leftOut.amount) : line.takenIn ? `${line.takenIn} taken in later` : ' '],
+    [String(line.leftOut.count), line.leftOut.numberReceived ? `${line.leftOut.numberReceived} ready to deposit` : line.leftOut.count ? inr(line.leftOut.amount) : line.takenIn ? `${line.takenIn} taken in later` : ' '],
     [line.dueOn ? formatDate(line.dueOn) : 'Not set', line.daysOverdue ? `overdue ${days(line.daysOverdue)}` : line.daysLate ? `paid ${days(line.daysLate)} late` : line.dueOn ? ' ' : 'Statutory settings › Due dates'],
   ] as const
   return (

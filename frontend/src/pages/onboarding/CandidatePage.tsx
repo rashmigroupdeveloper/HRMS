@@ -495,6 +495,8 @@ const OFFER_GROUPS: OfferGroup[] = [
       ['Joining date', (c) => formatDate(c.proposedJoiningDate)],
       ['Offer valid until', (c) => formatDate(c.offerValidUntil)],
       ['Contract end', (c) => formatDate(c.contractEndDate)],
+      // a trainee's offer: training first (employment stages, 2026-12-12)
+      ['Training', (c) => (c.employmentType === 'TRAINEE' && c.trainingMonths !== null ? `${months(c.trainingMonths)} · notice ${months(c.noticeMonthsTraining)}` : '—')],
       ['Probation', (c) => months(c.probationMonths)],
       ['Notice (probation / confirmed)', (c) => `${months(c.noticeMonthsProbation)} / ${months(c.noticeMonthsConfirmed)}`, true],
     ],
@@ -590,6 +592,23 @@ function OfferDetails({ c }: { c: Candidate }) {
                 </tr>
               </tbody>
             </table>
+          )}
+          {/* the planned pay of the later stages (2026-12-12): the figures above are the first stage's */}
+          {c.stagePays.length > 0 && (
+            <dl className="mt-4 grid gap-3 border-t border-dashed pt-3 sm:grid-cols-2">
+              <div className="flex min-w-0 flex-col">
+                <dt className="text-xs text-muted-foreground">{c.employmentType === 'TRAINEE' ? 'During training' : 'During probation'}</dt>
+                <dd className="text-sm font-medium tabular-nums">{money(c.annualCtc)} a year</dd>
+              </div>
+              {c.stagePays.map((s) => (
+                <div key={s.stage} className="flex min-w-0 flex-col">
+                  <dt className="text-xs text-muted-foreground">{s.stage === 'PROBATION' ? 'During probation' : 'After confirmation'}</dt>
+                  <dd className="text-sm font-medium tabular-nums">
+                    {money(s.annualCtc)} a year{s.performancePayAnnual ? ` + ${money(s.performancePayAnnual)} performance pay` : ''}
+                  </dd>
+                </div>
+              ))}
+            </dl>
           )}
         </DetailCard>
       </div>

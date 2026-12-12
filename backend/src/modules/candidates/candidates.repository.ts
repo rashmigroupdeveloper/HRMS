@@ -39,6 +39,9 @@ const candidateSelect = {
   probationMonths: true,
   noticeMonthsProbation: true,
   noticeMonthsConfirmed: true,
+  // employment stages (2026-12-12)
+  trainingMonths: true,
+  noticeMonthsTraining: true,
   offerNumber: true,
   // the Letter of Intent sent before the full offer (2026-11-16)
   loiNumber: true,
@@ -93,6 +96,19 @@ const candidateDetailSelect = {
     select: { monthlyAmount: true, salaryComponent: { select: { id: true, name: true, kind: true } } },
     orderBy: [{ salaryComponent: { displayOrder: 'asc' } }, { salaryComponent: { name: 'asc' } }],
   },
+  // the planned pay of the later stages (2026-12-12), probation before confirmed
+  stagePays: {
+    select: {
+      stage: true,
+      annualCtc: true,
+      performancePayAnnual: true,
+      lines: {
+        select: { monthlyAmount: true, salaryComponent: { select: { id: true, name: true, kind: true } } },
+        orderBy: [{ salaryComponent: { displayOrder: 'asc' } }, { salaryComponent: { name: 'asc' } }],
+      },
+    },
+    orderBy: { stage: 'asc' },
+  },
 } satisfies Prisma.CandidateSelect
 
 
@@ -121,7 +137,11 @@ export function list(
 
 // The salary breakup's amounts as numbers (2 decimals - 2026-11-24)
 type DetailRecord = Prisma.CandidateGetPayload<{ select: typeof candidateDetailSelect }>
-const withAmounts = (row: DetailRecord) => ({ ...row, salaryLines: linesAsNumbers(row.salaryLines) })
+const withAmounts = (row: DetailRecord) => ({
+  ...row,
+  salaryLines: linesAsNumbers(row.salaryLines),
+  stagePays: row.stagePays.map((s) => ({ ...s, lines: linesAsNumbers(s.lines) })),
+})
 const maybeWithAmounts = (row: DetailRecord | null) => (row ? withAmounts(row) : null)
 
 // The candidate with this id, or null.
@@ -163,6 +183,29 @@ export async function replaceSalaryLines(
   await db.candidateSalaryLine.deleteMany({ where: { candidateId } })
   if (lines.length) {
     await db.candidateSalaryLine.createMany({ data: lines.map((line) => ({ ...line, candidateId, ...createdBy(actorId) })) })
+  }
+}
+
+// Replaces the offer's planned stage pay (2026-12-12) with `stages`
+export async function replaceStagePays(
+  candidateId: number,
+  stages: { stage: 'PROBATION' | 'CONFIRMED'; annualCtc: number; performancePayAnnual?: number | null | undefined; salaryLines?: { salaryComponentId: number; monthlyAmount: number }[] | undefined }[],
+  actorId: ActorId,
+  db: DbClient = prisma,
+) {
+  await db.candidateStagePay.deleteMany({ where: { candidateId } })
+  for (const s of stages) {
+    await db.candidateStagePay.create({
+      data: {
+        candidateId,
+        stage: s.stage,
+        annualCtc: s.annualCtc,
+        performancePayAnnual: s.performancePayAnnual ?? null,
+        ...createdBy(actorId),
+        lines: { create: (s.salaryLines ?? []).map((l) => ({ ...l, ...createdBy(actorId) })) },
+      },
+      select: { id: true },
+    })
   }
 }
 

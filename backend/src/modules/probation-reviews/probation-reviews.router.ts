@@ -9,4 +9,6 @@ export const probationReviewsRouter = {
  evaluate:authedProcedure.input(schema.evaluationInput).handler(({context,input})=>service.evaluate(context.user,input)),
  propose:authedProcedure.input(schema.proposalInput).handler(({context,input})=>service.propose(context.user,input)),
  retry:authedProcedure.input(schema.reviewInput).handler(({context,input})=>service.retry(context.user,input.id)),
+ // the PF details of an approved move into probation (2026-12-13)
+ recordPf:authedProcedure.input(schema.pfInput).handler(({context,input})=>service.recordPf(context.user,input)),
 }

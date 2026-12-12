@@ -51,6 +51,8 @@ enum SalaryReason {
   INCREMENT
   PROMOTION
   CONFIRMATION
+  // a trainee's pay on moving into probation (the training review - 2026-12-12)
+  PROBATION_START
   CORRECTION
   OTHER
 
@@ -911,6 +913,9 @@ model TaxRentClaim {
 // the run and the employee's records each time (payroll/checks); the texts never carry an amount
 enum PayWarning {
   CANTEEN_PENDING
+  // moved into probation (an approved training review) with the move's PF details not recorded yet - PF is not deducted
+  // until HR records them (the user, 2026-12-13)
+  MOVE_PF_PENDING
   // this month's payment
   NET_ZERO
   NO_BANK_ACCOUNT
@@ -1302,7 +1307,9 @@ enum ArrearNoteReason {
   MONTH_UNVERIFIED
   // working it out again holds (e.g. no salary in force on a day now) - HR looks at it
   NOT_WORKED_OUT
-  // a salary changed for a month older than the look-back (PayrollSetting.arrearsMonths), or paid before the HRMS
+  // a salary changed for a month paid before the HRMS (no month), or for a month older than the look-back
+  // (PayrollSetting.arrearsMonths) that cannot be worked out again now (unverified, or its attendance open) - since
+  // 2026-12-12 (the user: no time limit) older approved months are otherwise worked out again for that person and paid
   OLDER
 
   @@map("arrear_note_reason")
@@ -1516,4 +1523,46 @@ model CtcStatementBatch {
 
   @@index([companyId, taxYearFrom])
   @@map("ctc_statement_batches")
+}
+
+// The planned pay of an employee's stages still ahead (approved by the user 2026-12-12): PROBATION for a trainee,
+// CONFIRMED - copied from the offer on the joining day; HR may change it (Salary Edit). It only pre-fills the stage's
+// review, never applies by itself; each stage's fixed CTC is at least the one before (the salary in force for the first).
+model EmployeeStagePay {
+  id                   Int             @id @default(autoincrement())
+  employeeId           Int             @map("employee_id")
+  stage                EmploymentStage
+  // Annual FIXED cost to company in whole units of the currency; a breakup (lines) adds up to it / 12
+  annualCtc            Int             @map("annual_ctc")
+  performancePayAnnual Int?            @map("performance_pay_annual")
+  currency             String          @default("INR") @db.Char(3)
+  createdAt            DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById          Int             @map("created_by_id")
+  updatedAt            DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById          Int             @map("updated_by_id")
+
+  employee Employee               @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  lines    EmployeeStagePayLine[]
+
+  @@unique([employeeId, stage])
+  @@map("employee_stage_pays")
+}
+
+model EmployeeStagePayLine {
+  id                 Int      @id @default(autoincrement())
+  employeeStagePayId Int      @map("employee_stage_pay_id")
+  salaryComponentId  Int      @map("salary_component_id")
+  // per month in the currency, to the paisa / cent
+  monthlyAmount      Decimal  @map("monthly_amount") @db.Decimal(12, 2)
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById        Int      @map("created_by_id")
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById        Int      @map("updated_by_id")
+
+  stagePay        EmployeeStagePay @relation(fields: [employeeStagePayId], references: [id], onDelete: Cascade)
+  salaryComponent SalaryComponent  @relation(fields: [salaryComponentId], references: [id], onDelete: Restrict)
+
+  @@unique([employeeStagePayId, salaryComponentId])
+  @@index([salaryComponentId])
+  @@map("employee_stage_pay_lines")
 }

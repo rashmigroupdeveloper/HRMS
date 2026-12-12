@@ -46,6 +46,9 @@ model JobChangeRequest {
   functionalManagerId Int?               @map("functional_manager_id")
   employmentType      EmploymentType?    @map("employment_type")
   workforceCategory   WorkforceCategory? @map("workforce_category")
+  // kind ARREARS (2026-12-12): the start of the salary moved earlier - that salary's current first day (an employee's
+  // salary is one per day); effectiveFrom is its new first day
+  arrearsSalaryFrom   DateTime?          @map("arrears_salary_from") @db.Date
   // approved, but its day came and it could not be applied (e.g. the new manager has left since) - why; cleared when
   // applied
   applyError          String?            @map("apply_error")

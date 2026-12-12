@@ -3,6 +3,7 @@ import {
   ArrowRight,
   BadgeCheck,
   Building2,
+  History,
   Lock,
   LogIn,
   PencilLine,
@@ -42,6 +43,7 @@ const JOB_CHANGE_KIND_ICON: Record<JobChangeKind, LucideIcon> = {
   COMPANY_TRANSFER: Building2,
   SALARY_REVISION: Wallet,
   SALARY_CORRECTION: PencilLine,
+  ARREARS: History,
   OTHER: Shuffle,
 }
 
@@ -115,6 +117,19 @@ export function JobChangeDetails({ change, meta = true }: { change: JobChange; m
               </li>
             ))}
           </ul>
+        </section>
+      )}
+      {change.kind === 'ARREARS' && change.arrearsSalaryFrom && (
+        <section>
+          <h4 className="mb-1 text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase">What changes</h4>
+          <p className="grid gap-x-3 gap-y-0.5 rounded-2xl border px-3 py-2 sm:grid-cols-[8rem_minmax(0,1fr)]">
+            <span className="text-xs text-muted-foreground sm:pt-0.5">Salary starts</span>
+            <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <span className="text-muted-foreground line-through decoration-border tabular-nums">{formatDate(change.arrearsSalaryFrom)}</span>
+              <ArrowRight aria-label="becomes" className="size-3.5 shrink-0 text-gold" />
+              <span className="rounded-md bg-gold-soft px-1.5 font-medium tabular-nums">{formatDate(change.effectiveFrom)}</span>
+            </span>
+          </p>
         </section>
       )}
       {change.salaryHidden && (

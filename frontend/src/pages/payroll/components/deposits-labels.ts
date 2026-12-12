@@ -51,7 +51,9 @@ export const DEPOSIT_COLUMNS = ['Return / challan', 'Filed', 'Contributions', 'O
 export const DEPOSIT_WIDTHS = ['22%', '13%', '15%', '13%', '22%', '15%'] as const
 export const PEOPLE_COLUMNS = ['', 'Employee', 'UAN / ESIC number', 'Wages', 'Employee share', 'Employer share', 'Left out of the return'] as const
 export const PEOPLE_WIDTHS = ['4%', '22%', '15%', '11%', '11%', '11%', '26%'] as const
-export const PEOPLE_SHOW = { ALL: 'Everyone', LEFT_OUT: 'Left out', NO_NUMBER: 'No number yet' } as const
+export const PEOPLE_SHOW = { ALL: 'Everyone', LEFT_OUT: 'Left out', NO_NUMBER: 'No number yet', NUMBER_RECEIVED: 'Number received - ready to deposit' } as const
+// someone left out for want of their UAN / ESIC number, which has come since (2026-12-12)
+export const NUMBER_RECEIVED = 'Number received - ready to deposit'
 export const CHARGES_NOTE = 'Admin charges, interest, damages or a late fee on the same challan - the company’s own cost, never the employee’s.'
 
 // why a person is left out of a PF / ESIC return

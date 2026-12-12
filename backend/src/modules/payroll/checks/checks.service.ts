@@ -25,6 +25,14 @@ import type { AcknowledgeInput } from './checks.schema.js'
 // records while the run is a draft; once sent, the acknowledgements are the record of what was looked at. The warnings
 // carry no amounts (Payroll alone may read them); the tolerances are the payroll settings (statutoryService.runSettings).
 
+// A move into probation approved with its PF details not recorded yet (the user, 2026-12-13): the probation-reviews module,
+// which uses payroll (its EPS rule), registers who they are - payroll never imports it back
+type MovePfPending = (employeeIds: number[], to: Date, db?: DbClient) => Promise<Set<number>>
+let movePfPending: MovePfPending | undefined
+export function registerMovePfPending(provider: MovePfPending) {
+  movePfPending = provider
+}
+
 // --- The rules (pure - unit tested) ---
 
 export type CheckPerson = {
@@ -181,6 +189,11 @@ export async function currentWarnings(run: Run, db?: DbClient) {
   if (!offCycle) {
     const pending = new Set((await canteenService.pendingForPayroll(run.companyId, ids, to, db)).map(p => p.employeeId))
     for (const source of sources) if (pending.has(source.employeeId)) out.set(source.id, [...(out.get(source.id) ?? []), 'CANTEEN_PENDING'])
+  }
+  // moved into probation, PF details not recorded: PF not deducted yet (2026-12-13)
+  if (!offCycle && movePfPending && ids.length) {
+    const pending = await movePfPending(ids, to, db)
+    for (const source of sources) if (pending.has(source.employeeId)) out.set(source.id, [...(out.get(source.id) ?? []), 'MOVE_PF_PENDING'])
   }
   return out
 }

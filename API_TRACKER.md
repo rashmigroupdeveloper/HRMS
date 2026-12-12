@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 583**
+**Total APIs: 586**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -683,6 +683,9 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 558 | `accounts.bulkLogins.sheetCheck` | Roles & access: Edit | Who of an Excel list can get a login, who is left out and why |
 | 559 | `POST /v2/attendance/asca/swipes` | Signed Kent Lambda request | Receive device-selected In/Out punches |
 | 560 | `POST /api/v2/attendance/kent/webhook` | Kent bearer secret and configured account | Convert Kent recognition events to swipe rows |
+| 561 | `employees.stagePay` | Own record; others: Employee · Salary: View | An employee's employment stage, its dates and the planned pay of the stages ahead |
+| 562 | `employees.saveStagePay` | Employee · Salary: Edit (never one's own) | Change the planned pay of an employee's stages still ahead |
+| 563 | `probationReviews.recordPf` | Probation reviews: Edit (never one's own); a UAN also IDs, bank & statutory: Edit | Record the PF details of an approved move into probation |
 
 ---
 
@@ -1005,6 +1008,34 @@ client, and completed actions retain their ordinary audit behavior.
 - **What it does:** the salary history (the user, 2026-11-20): the offer's salary from the joining, then every approved
   revision (`jobChanges.create` with a salary) from its day; a correction changes the figures of its day's row.
 - **Errors:** `400` invalid input · `403` without the salary access · `404 NOT_FOUND` unknown employee or outside the data access.
+- **2026-12-12:** `reason` also `PROBATION_START` (a trainee's pay on moving into probation - the training review).
+
+### `employees.stagePay`
+- **HTTP:** `POST /api/rpc/employees/stagePay` · **Code:** `backend/src/modules/employees/`
+- **Access:** any logged-in employee for their own code; anyone else's: Employee · Directory & job View + Employee · Salary View.
+- **Scope:** one's own record; anyone else's: both areas covering the employee (outside Employees View `404`, without the salary access `403`) - as `employees.salaryHistory`.
+- **Input:** `{ employeeCode: string }`
+- **Returns:** `{ stage: TRAINEE | PROBATION | CONFIRMED, trainingEndDate | null, probationStartDate | null, probationEndDate | null,
+  confirmationDate | null, stagesAhead: (PROBATION | CONFIRMED)[], stages: [{ stage, annualCtc, performancePayAnnual | null, currency,
+  updatedAt, updatedBy {employeeCode, name} | null, lines[] {monthlyAmount, salaryComponent {id, name, kind}} }], canChange }`.
+- **What it does:** employment stages (approved by the user 2026-12-12): the stage read from the dates (a planned training end
+  and no probation start = Trainee; no confirmation date = Probation; else Confirmed) and the planned pay of the stages still
+  ahead - copied from the offer on the joining day, it only pre-fills the training / probation review. `canChange`: Salary Edit
+  covering them, not one's own, and a stage still ahead.
+- **Errors:** `400` invalid input · `403` without the salary access · `404 NOT_FOUND` unknown employee or outside the data access.
+
+### `employees.saveStagePay`
+- **HTTP:** `POST /api/rpc/employees/saveStagePay` · **Code:** `backend/src/modules/employees/`
+- **Access:** Employee · Directory & job View + Employee · Salary Edit (checked in the service); never one's own record.
+- **Scope:** the employee inside the caller's Employees View (`404` outside); Salary Edit covering them (`403`); one's own `403`.
+- **Input:** `{ employeeCode, stages: [{ stage: PROBATION | CONFIRMED, annualCtc (int > 0), performancePayAnnual (int > 0 | null),
+  lines [{ salaryComponentId, monthlyAmount }] (0-50, each component once) }] (0-2, each stage once) }` - the whole list ([] removes it).
+- **Returns:** as `employees.stagePay`.
+- **What it does:** HR changes the planned pay of the stages still ahead (a trainee: probation and confirmed; on probation:
+  confirmed). Each stage's fixed CTC is at least the one before (the salary in force for the first - the user, 2026-12-12); a
+  breakup adds up to the CTC / 12 (`checkBreakup`); in the salary's currency. It never pays anything by itself.
+- **Errors:** `400` a stage not ahead, a CTC less than the stage before, a breakup rule · `403` no Salary Edit, or one's own ·
+  `404` unknown employee or outside the data access · `409` the employee has left.
 
 ### `employees.documents.list`
 - **HTTP:** `POST /api/rpc/employees/documents/list` · **Code:** `backend/src/modules/employees/documents/`
@@ -2012,6 +2043,7 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
 ## Approved positions (2026-12-08)
 
 On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/approved-vacancies`); the API, code and table names keep "approved position", and the error messages say "approved vacancy".
+- **2026-12-12:** also returns `trainingMonths`, `noticeMonthsTraining` and `stagePays` [{ stage, annualCtc, performancePayAnnual, lines[] {monthlyAmount, salaryComponent {id, name, kind}} }] (employment stages).
 
 ### `candidates.approvedPositions.list`
 - **HTTP:** `POST /api/rpc/candidates/approvedPositions/list` · **Code:** `backend/src/modules/candidates/approved-positions/`
@@ -2122,6 +2154,13 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 - **Errors:** `400` invalid input, a date / location rule above, a plant / department rule above, an employment type that
   does not fit the joining type, a missing (or, for permanent, an unwanted) contract end date, or a breakup that does not
   add up to the CTC · `409 CONFLICT` unknown company or master id.
+- **Employment stages (approved by the user 2026-12-12):** input also `trainingMonths` (int 1-36 - a `TRAINEE` offer only, and
+  required for one; it replaces the contract end date, which a trainee offer no longer has), `noticeMonthsTraining` (0-24, a
+  trainee offer only) and `stagePays` ([{ stage: PROBATION | CONFIRMED, annualCtc, performancePayAnnual?, salaryLines? }], each
+  stage once; PROBATION only on a trainee offer; the whole list replaces). The offer's own salary is the first stage's (training
+  for a trainee, else probation); each stage's fixed CTC is at least the one before (`400`). The approved vacancy's CTC range is
+  checked against the pay the offer finally reaches (the confirmed pay, else the last stage given). Stage pay is an offer term:
+  it moves a sent offer back to Draft and changes the hiring review's terms.
 
 ### `candidates.update`
 - **HTTP:** `POST /api/rpc/candidates/update` · **Code:** `backend/src/modules/candidates/`
@@ -2153,6 +2192,14 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
     new plant keeps the department only if it runs there.
 - **Errors:** `400` invalid input, a date / location rule, a plant / department rule, or the type / end-date rules · `404 NOT_FOUND` unknown id · `409 CONFLICT` the
   candidate is closed or JOINED, a term of an accepted offer was sent, or an unknown company / master id. Â· `409` "This offer was changed a moment ago" - the status changed since it was read (a candidate's answer and HR's change at the same moment - 2026-11-23)
+- **Employment stages (approved by the user 2026-12-12):** input also `trainingMonths` (int 1-36 - a `TRAINEE` offer only, and
+  required for one; it replaces the contract end date, which a trainee offer no longer has), `noticeMonthsTraining` (0-24, a
+  trainee offer only) and `stagePays` ([{ stage: PROBATION | CONFIRMED, annualCtc, performancePayAnnual?, salaryLines? }], each
+  stage once; PROBATION only on a trainee offer; the whole list replaces). The offer's own salary is the first stage's (training
+  for a trainee, else probation); each stage's fixed CTC is at least the one before (`400`). The approved vacancy's CTC range is
+  checked against the pay the offer finally reaches (the confirmed pay, else the last stage given). Stage pay is an offer term:
+  it moves a sent offer back to Draft and changes the hiring review's terms.
+  An offer no longer a trainee's drops its training months, training notice and probation pay when saved.
 
 ### `candidates.recruitment.view`
 - **HTTP:** `POST /api/rpc/candidates/recruitment/view` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.router.ts`
@@ -2189,6 +2236,7 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 - **Returns:** Current authorized review queue: per request the candidate, company, site, department, designation, grade, proposed start, employment type, terms (work location, offer valid until, contract end, probation and notice months), `pay` (annual CTC, performance pay, currency, monthly breakup - `null` without Salary View), `canViewCandidate` (show an "Open candidate" link) and prior decisions (who and which step, never reasons).
 - **What it does:** List assigned open hiring requests, including approved position title/reference, hiring reason and nullable `replacementComparison` with captured/asOf/effective dates, old identity, old/new annual fixed CTC/performance/monthly lines and nullable same-currency difference/percentage. Unassigned users never receive comparison evidence.
 - **Errors:** 401/403 for login/access.
+- **2026-12-12:** `pay` also has `stages` [{ stage, annual, performance, lines }] and `terms` also `trainingMonths`, `noticeTraining` (employment stages); the replacement salary comparison is against the pay the offer finally reaches (the confirmed pay when given).
 
 ### `candidates.recruitment.decide`
 - **HTTP:** `POST /api/rpc/candidates/recruitment/decide` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.router.ts`
@@ -2840,6 +2888,13 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
   of the task's role covering the employee, a left-out task that is not one of the joining type's, `noJoiningTasks` missing
   with no task type / sent when there are some, a retired holiday list or another company's (2026-11-24) · `404 NOT_FOUND` (also an
   unknown holiday list) · `409 CONFLICT` candidate not `ACCEPTED`, work e-mail / identity number already used. Â· `409` "This offer was changed a moment ago" - the status changed since it was read (a candidate's answer and HR's change at the same moment - 2026-11-23)
+- **Employment stages (2026-12-12):** input also `trainingEndDate?` (a trainee offer only - left out: the offer's training months
+  from the date of joining); for a trainee `probationEndDate` left out is the offer's probation months from the day after the
+  training end. The employee gets the planned training end, the training notice and the offer's planned stage pay
+  (`employees.stagePay`).
+- **EPS at joining (the user, 2026-12-13):** with PF applicable on the joining form, EPS membership is worked out by the EPS
+  rule (`payrollService.epsMembershipFor`) from the joining form's Form 11 answers and the offer's breakup; HR may change it
+  on the PF & ESIC tab. No PF ceiling in force: the default (an EPS member).
 
 ### `candidates.backgroundChecks.list`
 - **HTTP:** `POST /api/rpc/candidates/backgroundChecks/list` · **Code:** `backend/src/modules/candidates/background-checks/`
@@ -3424,7 +3479,11 @@ Allowed nodes: `doc`, `paragraph` (`attrs.textAlign` left / center / right / jus
 1 - 400 pt with at most one decimal, e.g. `10.7pt` - without them the default Roboto 10 pt; only Roboto prints ₹), `hardBreak`, `orderedList` / `bulletList` / `listItem` (a list inside an item = sub-points 4.1, 4.2),
 `splitLine` (two paragraphs on one line, left and right - e.g. Ref ... Date), `pageBreak`, `field` (`attrs.name`: a
 value for the selected kind, list in `placeholders`) and `letterBlock` (`attrs.name`: `ctc_table` the Annexure-I salary breakup,
-`signature` the company's stamp + signature - list in `blocks`). Anything else is refused (`400`). A field marked
+`signature` the company's stamp + signature - list in `blocks`; employment stages, 2026-12-12: the offer letter and the
+Letter of Intent also `stage_pay_table` - each stage's pay - and `confirmed_ctc_table` - the confirmed pay's breakup - and the
+fields `training_months`, `notice_training`, `training_/probation_/confirmed_monthly_ctc` and `..._annual_ctc` and
+`probation_pay_percent` (probation pay / confirmed pay, worked out); the LOI also the probation, notice, monthly CTC,
+performance pay and `ctc_table`, as HR's own LOIs print them). Anything else is refused (`400`). A field marked
 `optional` with no value takes its line out, except when a payslip line contains multiple fields.
 There the missing optional value prints as a dash so the other fields remain visible.
 Pay and leave tables repeat headings across pages and keep individual rows together.
@@ -4752,6 +4811,12 @@ salary figures). One open change per employee at a time (waiting for approval, o
 - **Errors:** `400` invalid input, a day rule, nothing changes, a plant / department / cost-centre / manager / salary rule ·
   `403` (see Scope), or a change of one's own job / salary · `404` unknown employee or outside the data access · `409 CONFLICT` the employee already has an open change,
   or the approval chain of its kind (job change / salary revision) is switched off for the employee's company. Â· `400` "<master> X is no longer in use - choose one that is" - a retired company, department, work location, designation, grade or position chosen anew (one the employee already has is kept - 2026-11-23)
+- **Arrears (`ARREARS`, the user 2026-12-12):** `kind` also `ARREARS` - moves a saved salary's start earlier; no job details
+  or figures. Access: the salary part's areas. Input also `arrearsSalaryFrom` (Date, for `ARREARS`): the first day of a salary
+  already saved; `effectiveFrom` is its new, earlier first day - after the start of the salary before it, not before joining.
+  Raised through the salary revision chain; once approved the salary's start moves to `effectiveFrom` (checked again) and the
+  next pay run pays the difference as arrears, however old the months. Errors also `400` "Pick the salary…", "There is no salary
+  from …", "…pick a day before …", "The salary before it starts on …", "Arrears only move a salary's start…".
 
 ### `jobChanges.get`
 - **HTTP:** `POST /api/rpc/jobChanges/get` · **Code:** `backend/src/modules/job-changes/`
@@ -4766,6 +4831,7 @@ salary figures). One open change per employee at a time (waiting for approval, o
   `REJECTED` | `CANCELLED`. `from`: in force just before it applied (while not applied: now).
 - **What it does:** one job change - the Approvals page, the Pay & career page (all three sections) and the employee's Job tab show it.
 - **Errors:** `400` · `404`.
+- **2026-12-12:** also returns `arrearsSalaryFrom` (Date | null - for `ARREARS`, the moved salary's first day before the move).
 
 ### `jobChanges.list`
 - **HTTP:** `POST /api/rpc/jobChanges/list` · **Code:** `backend/src/modules/job-changes/`
@@ -6319,7 +6385,7 @@ changes); rejected, withdrawn or expired = `DRAFT` again.
 - **Input:** `{ runId: positive int }`; strict.
 - **Returns:** `{ items: [{ personId, employeeCode, name, warning: NET_ZERO | NO_BANK_ACCOUNT | BANK_INCOMPLETE | BIG_CHANGE |
   LEAVING | ABSENT_THROUGHOUT | DUPLICATE_INPUT | LARGE_INPUT | NO_PAN | NO_UAN | NO_AADHAAR | NO_ESIC_NUMBER |
-  NO_PF_UNDER_CEILING | NO_TAX_OPENING | EPS_AGE_SOON | ALLOWANCES_ABOVE_LIMIT | CANTEEN_PENDING, own, acknowledgement: { comment, by, at } | null }], total, open,
+  NO_PF_UNDER_CEILING | NO_TAX_OPENING | EPS_AGE_SOON | ALLOWANCES_ABOVE_LIMIT | CANTEEN_PENDING | MOVE_PF_PENDING (2026-12-13: moved into probation by an approved training review on or before the period's end, the move's PF details not recorded - no PF deducted until `probationReviews.recordPf`), own, acknowledgement: { comment, by, at } | null }], total, open,
   frozen, canAcknowledge }` - `own`: the warning is about the viewer's own pay, which a colleague must acknowledge (the
   page does not offer it for picking).
 - **Does:** a draft: every warning about its people worked out now from the run and their records (presence of PAN,
@@ -6646,6 +6712,8 @@ left out, not taken in yet), `FILED_NOT_PAID` (a return / challan filed and not 
   `INCOME_TAX_FEES` (the consultants' TDS) since 2026-12-07. For salary only, `payMonth` is the month of payment.
   Salary challans with no matching completed payment stay visible for reconciliation.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST.
+- **2026-12-12:** each line's `leftOut` also has `numberReceived` (left out "No UAN" / "No ESIC number" whose number has
+  been recorded since - ready to deposit with a later challan) and `counts.numberReceived` (open lines).
 
 ### `payroll.deposits.month`
 - **HTTP:** `POST /api/rpc/payroll/deposits/month` · **Code:** `backend/src/modules/payroll/deposits/`
@@ -6661,6 +6729,7 @@ left out, not taken in yet), `FILED_NOT_PAID` (a return / challan filed and not 
   seesAmounts }` - totals per statutory role (company
   figures); `seesAmounts`: Salary View over the whole company too.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; CONFLICT an approved run of the month from before the classification snapshots.
+- **2026-12-12:** each PF / ESIC line's `leftOut` also has `numberReceived` (as `payroll.deposits.list`).
 
 ### `payroll.deposits.people`
 - **HTTP:** `POST /api/rpc/payroll/deposits/people` · **Code:** `backend/src/modules/payroll/deposits/`
@@ -6674,6 +6743,8 @@ left out, not taken in yet), `FILED_NOT_PAID` (a return / challan filed and not 
   counts { all, leftOut, takenIn, noNumber }, canMark, seesAmounts }`.
 - **Does:** everyone of the month's approved runs with an amount of the scheme, by employee code.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST; CONFLICT an approved run of the month from before the classification snapshots.
+- **2026-12-12:** `show` also `NUMBER_RECEIVED`; each `gap` also `numberReceived` (left out for want of the number, which
+  has come since) and `counts.numberReceived`.
 
 ### `payroll.deposits.figures`
 - **HTTP:** `POST /api/rpc/payroll/deposits/figures` · **Code:** `backend/src/modules/payroll/deposits/`
@@ -6823,8 +6894,10 @@ count as its own, and each side's deductions are worked out on its earnings - so
 amounts follow only the new difference in wages. PF, ESIC (the month's own coverage), professional tax and LWF follow by that
 month's rules; income tax is never carried back - this month's TDS counts arrears as one-off income. An overpaid month, a
 person no longer in the run, a month open again, a month approved before the line classifications, a person who cannot be
-worked out again and salary changes older than the look-back (made since the last approved run was worked out) are listed
-(`PayrollArrearNote`), never paid or deducted. Arrear lines
+worked out again are listed (`PayrollArrearNote`), never paid or deducted. No time limit (the user, 2026-12-12): a salary
+change older than the look-back, made since the last approved run was worked out, has every approved month from its start
+worked out again for that person alone and paid; only months paid before the HRMS, or an older month that cannot be worked
+out again now, are listed (OLDER). Arrear lines
 count in the net pay, the payments, the deposits and the payslip ("Basic - arrears Oct 2026") like the month's own lines.
 
 ### `payroll.arrears.list`
@@ -6835,8 +6908,8 @@ count in the net pay, the payments, the deposits and the payslip ("Basic - arrea
 - **Input:** `{ runId: positive int }`; strict.
 - **Returns:** `{ people: [{ personId, employeeCode, name, net (earnings less the employee's deductions) | null, months: [{
   forRunId, payMonth, lines: [{ component { id, name }, kind, was | null, now | null, amount | null }] }] }], notes: [{
-  employee { employeeCode, name } | null (the whole month), forMonth (for OLDER the month the change starts in) | null (an
-  OLDER change starting before the company's first approved run), reason: OVERPAID | NOT_IN_THIS_RUN | MONTH_OPEN |
+  employee { employeeCode, name } | null (the whole month), forMonth (for OLDER the older month that could not be worked out
+  again now) | null (an OLDER change starting before the company's first approved run - a month paid before the HRMS), reason: OVERPAID | NOT_IN_THIS_RUN | MONTH_OPEN |
   MONTH_UNVERIFIED | NOT_WORKED_OUT | OLDER, forRunId (the earlier month's run) | null, amount | null }], arrearsMonths,
   seesAmounts, canRecover (Payroll Edit and Salary View over the whole company) }`. An OVERPAID amount is what is not
   already being recovered (2026-12-09); a month fully being recovered is not listed.
@@ -7473,6 +7546,11 @@ permission is implied. The movement export adds the readable current classificat
 - **Returns:** Scoped due cycles and recorded reviews, manager/proposal/application/letter state; salary values separately gated.
 - **What it does:** Scoped due cycles and recorded reviews, manager/proposal/application/letter state; salary values separately gated.
 - **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+- **Employment stages (approved by the user 2026-12-12):** each review has a `stage`: `TRAINING` (a trainee's, due on the
+  planned training end - kind `TRAINING_REVIEW`, its own approval chain; `CONFIRM` = move into probation) or `PROBATION` (as
+  before, kind `PROBATION_REVIEW`). A trainee is not "probation due" until moved.
+  Rows also carry `stage`.
+- **2026-12-13:** each review also has `ratings` and `averageRating`.
 
 ### `probationReviews.export`
 - **HTTP:** `POST /api/rpc/probationReviews/export` · **Code:** `backend/src/modules/probation-reviews/`
@@ -7482,6 +7560,8 @@ permission is implied. The movement export adds the readable current classificat
 - **Returns:** Matching scoped Excel workbook without unauthorized salary data.
 - **What it does:** Matching scoped Excel workbook without unauthorized salary data.
 - **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+- **2026-12-12:** a Review column (Training / Probation).
+- **2026-12-13:** a column per rating criterion and the average.
 
 ### `probationReviews.start`
 - **HTTP:** `POST /api/rpc/probationReviews/start` · **Code:** `backend/src/modules/probation-reviews/`
@@ -7491,6 +7571,7 @@ permission is implied. The movement export adds the readable current classificat
 - **Returns:** Idempotently opened employee/cycle review; only unevaluated manager assignments may be refreshed.
 - **What it does:** Idempotently opened employee/cycle review; only unevaluated manager assignments may be refreshed.
 - **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+- **2026-12-12:** opens the cycle the employee is in now - training for a trainee, else probation.
 
 ### `probationReviews.get`
 - **HTTP:** `POST /api/rpc/probationReviews/get` · **Code:** `backend/src/modules/probation-reviews/`
@@ -7500,6 +7581,18 @@ permission is implied. The movement export adds the readable current classificat
 - **Returns:** Review facts, visible evaluation/proposal/salary, eligible company/shared confirmation templates and available controls.
 - **What it does:** Review facts, visible evaluation/proposal/salary, eligible company/shared confirmation templates and available controls.
 - **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+- **Employment stages (approved by the user 2026-12-12):** each review has a `stage`: `TRAINING` (a trainee's, due on the
+  planned training end - kind `TRAINING_REVIEW`, its own approval chain; `CONFIRM` = move into probation) or `PROBATION` (as
+  before, kind `PROBATION_REVIEW`). A trainee is not "probation due" until moved.
+  Also returns `stage`, `salaryFrom`, `probationEndDate` (a training move's planned probation end), `stageStart` (the first day of
+  the stage reviewed) and `plannedPay` {annualCtc, performancePayAnnual, currency, lines} | null - the planned pay of the stage it
+  moves into, with the salary access only; confirmation letter templates only for a probation review.
+- **2026-12-12/13:** also `pfApplicable`, `epsMember`, `uan` (only with IDs, bank & statutory View - else null), `uanGiven`,
+  `canEnterUan`, `needsPf` (an approved move into probation whose PF details are not recorded yet), `canRecordPf`; for such a
+  move `pfNow` {applicable, hasUan} and `epsByRule` {member, reason} | null (with the salary access only - the reason tells the
+  PF wages against the ceiling).
+- **2026-12-13:** also `ratings` [{criterion, score}] (in the criteria's order) and `averageRating` (one decimal) | null - seen by
+  whoever sees the review.
 
 ### `probationReviews.evaluate`
 - **HTTP:** `POST /api/rpc/probationReviews/evaluate` · **Code:** `backend/src/modules/probation-reviews/`
@@ -7509,6 +7602,9 @@ permission is implied. The movement export adds the readable current classificat
 - **Returns:** Saved current manager evaluation, before an approval proposal.
 - **What it does:** Saved current manager evaluation, before an approval proposal.
 - **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+- **Ratings (the user, 2026-12-13):** input also `ratings: [{ criterion, score: 1-10 }]` - every criterion once
+  (JOB_KNOWLEDGE, QUALITY_OF_WORK, PRODUCTIVITY, LEARNING_ABILITY, INITIATIVE, TEAMWORK, COMMUNICATION, DEPENDABILITY,
+  ATTENDANCE_PUNCTUALITY, CONDUCT_SAFETY), else `400`; replaced with each evaluation.
 
 ### `probationReviews.propose`
 - **HTTP:** `POST /api/rpc/probationReviews/propose` · **Code:** `backend/src/modules/probation-reviews/`
@@ -7518,6 +7614,17 @@ permission is implied. The movement export adds the readable current classificat
 - **Returns:** Existing approval request for a non-self reviewed proposal; confirmation requires template, extension requires a later end; salary requires Salary Edit.
 - **What it does:** Existing approval request for a non-self reviewed proposal; confirmation requires template, extension requires a later end; salary requires Salary Edit.
 - **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+- **Employment stages (approved by the user 2026-12-12):** each review has a `stage`: `TRAINING` (a trainee's, due on the
+  planned training end - kind `TRAINING_REVIEW`, its own approval chain; `CONFIRM` = move into probation) or `PROBATION` (as
+  before, kind `PROBATION_REVIEW`). A trainee is not "probation due" until moved.
+  Input also `probationEndDate?` (a training move only, required - after `effectiveFrom`) and `salaryFrom?` (with a salary: the
+  day the new salary starts - not after `effectiveFrom`, not before the stage's first day, after the latest saved salary;
+  earlier than `effectiveFrom` = arrears paid by the next pay run). A training move needs no letter template (`400` if given); a
+  confirmation still does. The new salary is at least the salary in force (`400`). Applying a training move sets the probation
+  start and end, makes the employee Permanent on the job timeline from `effectiveFrom` and saves the salary with reason
+  `PROBATION_START`; extending training moves the planned probation end by as much.
+- **A training move's PF:** not part of the proposal (the user, 2026-12-13) - recorded after the approval with
+  `probationReviews.recordPf`; a new proposal clears any.
 
 ### `probationReviews.retry`
 - **HTTP:** `POST /api/rpc/probationReviews/retry` · **Code:** `backend/src/modules/probation-reviews/`
@@ -7527,6 +7634,24 @@ permission is implied. The movement export adds the readable current classificat
 - **Returns:** Retry of an approved due application or unique confirmation-letter issuance; changed cycle/placement/salary pauses application.
 - **What it does:** Retry of an approved due application or unique confirmation-letter issuance; changed cycle/placement/salary pauses application.
 - **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
+- **2026-12-12:** also applies an approved training review (no letter).
+
+
+### `probationReviews.recordPf`
+- **HTTP:** `POST /api/rpc/probationReviews/recordPf` · **Code:** `backend/src/modules/probation-reviews/`
+- **Access:** Logged in; Probation reviews Edit covering the employee, never one's own; a UAN also Employee · IDs, bank &
+  statutory Edit covering them (checked in the service).
+- **Scope:** the review found within the PROBATION_REVIEWS scope (or its approval's people) - else `404`; then Edit as above (`403`).
+- **Input:** `{ id, pf: { applicable: boolean, uan?: 12 digits, epsMember: boolean | null } }`.
+- **Returns:** the review, as `probationReviews.get`.
+- **What it does:** the user, 2026-12-13 - HR records the PF details of a move into probation AFTER its approval, for the
+  approved employee only (a rejected move asks for none): PF from the move or not; the UAN when known (else recorded later on
+  the PF & ESIC tab - PF is deducted meanwhile and deposited once it comes: Statutory deposits' "Number received - ready to
+  deposit"); EPS - `null` = by the EPS rule (`payrollService.epsMembershipFor` on the move's salary). Once only; applied at once
+  when the move has applied, else with the move (PF on, the EPS decision, the UAN).
+- **Errors:** `400` invalid input, or the EPS rule cannot say (no PF wage ceiling in force - choose) · `403` no Edit, one's own,
+  or a UAN without IDs, bank & statutory Edit · `404` not found or outside scope · `409` not an approved move into probation,
+  already recorded, another employee's UAN or a different UAN already recorded.
 
 ### `overtime.setup`
 - **HTTP:** `POST /api/rpc/overtime/setup` · **Code:** `backend/src/modules/overtime/`

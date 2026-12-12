@@ -20,8 +20,9 @@ import { row, userWith } from './helpers/users.js'
 // Payroll stage 7, arrears (approved by the user 2026-11-28): an approved month worked out again from today's records
 // against its own saved copy, both with today's settings - only a changed salary, days or dates raise arrears; the
 // difference comes into the next draft run as lines marked with their month (and so into the net, the payments, the
-// register, the payslip and the deposits); an overpayment, a person no longer in the run, an open month and a change older
-// than the look-back are listed, never paid or deducted. Made-up rates from 2107 for runs of August 2107 and March - June
+// register, the payslip and the deposits); an overpayment, a person no longer in the run and an open month are listed, never
+// paid or deducted. No time limit (the user, 2026-12-12): a salary change older than the look-back has its older approved
+// months worked out again for that person alone, once; only months paid before the HRMS are listed (OLDER). Made-up rates from 2107 for runs of August 2107 and March - June
 // 2108, made-up State ZN. Made-up data only.
 
 const by = { createdById: SYSTEM_ACTOR, updatedById: SYSTEM_ACTOR }
@@ -202,7 +203,7 @@ describe('Payroll stage 7: arrears', () => {
     expect((await arrearsOf(april)).people).toHaveLength(1)
   })
 
-  it('never paid twice - not by two open runs, not after a later rate edit; a change older than the look-back is listed once', async () => {
+  it('never paid twice - not by two open runs, not after a later rate edit; a change older than the look-back is paid once, for that person alone', async () => {
     locked()
     const months = (p: { months: { payMonth: Date }[] } | undefined) => p?.months.map((m) => m.payMonth)
     const linesOf = (runId: number, employeeId: number, forRunId: number) =>
@@ -221,38 +222,43 @@ describe('Payroll stage 7: arrears', () => {
     // new 500 is paid - the arrears already paid count as March's pay - with PF at 13% on the 500 alone (and PF wages of 500
     // for the return), never the rate edit on the earlier 1,000; April (its own copy at 9,000) the same
     await salary(raise, periods.get('2108-03')!.from, 9500, { correction: true })
-    // a raise for the steady person from August 2107 (outside May's look-back): March and April pay it; August is listed
+    // a raise for the steady person from August 2107 (outside May's look-back): August, March and April pay it - August
+    // worked out again for them alone (no time limit, 2026-12-12)
     await salary(steady, periods.get(AUGUST)!.from, 8200)
     await workOut(may)
     const mayArrears = await arrearsOf(may)
     const mayPeople = byCode(mayArrears.people)
     expect([...mayPeople.keys()].sort()).toEqual([raiseCode, steadyCode].sort())
     expect(months(mayPeople.get(raiseCode))).toEqual([month('2108-03'), month('2108-04')])
-    expect(months(mayPeople.get(steadyCode))).toEqual([month('2108-03'), month('2108-04')])
+    expect(months(mayPeople.get(steadyCode))).toEqual([month(AUGUST), month('2108-03'), month('2108-04')])
+    expect(mayPeople.get(steadyCode)!.months[0]!.lines.find((l) => l.component.id === basic)).toMatchObject({ was: 8000, now: 8200, amount: 200 })
     for (const m of mayPeople.get(raiseCode)!.months) expect(m.lines.find((l) => l.component.id === basic)).toMatchObject({ was: 9000, now: 9500, amount: 500 })
     for (const forRunId of [march, april]) {
       const pf = (await linesOf(may, raise, forRunId)).find((l) => l.statutoryRole === 'PF_EMPLOYEE')!
       expect([pf.amount.toNumber(), pf.base?.toNumber()]).toEqual([65, 500])
     }
-    expect(mayArrears.notes).toEqual(expect.arrayContaining([expect.objectContaining({ employee: expect.objectContaining({ employeeCode: steadyCode }), reason: 'OLDER', forMonth: month(AUGUST) })]))
+    expect(mayArrears.notes.some((n) => n.reason === 'OLDER')).toBe(false)
 
     // while May waits for approval (worked out already): the cut person's salary changed from August 2107 and the raise's
-    // from before the company's first approved run - neither seen by May, so June lists them (the raise with no month)
+    // from before the company's first approved run - neither seen by May, so June takes them: the cut's August comes out
+    // overpaid (listed), the raise's August is paid and the months before the HRMS listed (OLDER, no month)
     await salary(cut, periods.get(AUGUST)!.from, 7500)
     await salary(raise, new Date(Date.UTC(2107, 5, 1)), 8100)
-    // May approved (its own copy still had the old salaries - made before the raises): June pays May's difference only -
-    // never March's or April's again - and lists August once more only for the changes May did not see
+    // May approved (its own copy still had the old salaries - made before the raises): June pays May's difference - never
+    // March's or April's again, nor the steady person's August (taken by May) - and August only for the changes May did not see
     await approve(may)
     const june = await runOf('2108-06')
     await workOut(june)
     const juneArrears = await arrearsOf(june)
     const older = juneArrears.notes.filter((n) => n.reason === 'OLDER').map((n) => [n.employee?.employeeCode, n.forMonth?.toISOString() ?? null])
-    expect(older.sort()).toEqual([[cutCode, month(AUGUST).toISOString()], [raiseCode, null]].sort())
+    expect(older).toEqual([[raiseCode, null]])
+    expect(juneArrears.notes).toEqual(expect.arrayContaining([expect.objectContaining({ employee: expect.objectContaining({ employeeCode: cutCode }), reason: 'OVERPAID', forMonth: month(AUGUST), amount: 500 })]))
     const junePeople = byCode(juneArrears.people)
     expect([...junePeople.keys()].sort()).toEqual([raiseCode, steadyCode].sort())
-    expect(months(junePeople.get(raiseCode))).toEqual([month('2108-05')])
+    expect(months(junePeople.get(raiseCode))).toEqual([month(AUGUST), month('2108-05')])
     expect(months(junePeople.get(steadyCode))).toEqual([month('2108-05')])
-    expect(junePeople.get(raiseCode)!.months[0]!.lines.find((l) => l.component.id === basic)).toMatchObject({ was: 9000, now: 9500, amount: 500 })
+    expect(junePeople.get(raiseCode)!.months[0]!.lines.find((l) => l.component.id === basic)).toMatchObject({ was: 8000, now: 8100, amount: 100 })
+    expect(junePeople.get(raiseCode)!.months[1]!.lines.find((l) => l.component.id === basic)).toMatchObject({ was: 9000, now: 9500, amount: 500 })
     expect(junePeople.get(steadyCode)!.months[0]!.lines.find((l) => l.component.id === basic)).toMatchObject({ was: 8000, now: 8200, amount: 200 })
 
     // the steady person's salary reshuffled from May - Basic (PF wages) down, a Special allowance up, the month up overall:
@@ -277,13 +283,14 @@ describe('Payroll stage 7: arrears', () => {
     expect((await arrearsOf(june)).notes).toEqual(expect.arrayContaining([expect.objectContaining({ employee: null, reason: 'MONTH_OPEN', forMonth: month('2108-03') })]))
 
     // the raise taken back entirely (corrected to March's own 8,000): March's copy matches today's records again, yet the
-    // 1,500 already paid as its arrears (by April and May) is listed as overpaid - never left unseen, never deducted
+    // 1,500 already paid as its arrears (by April and May) is listed as overpaid - never left unseen, never deducted (the
+    // raise's August, taken by June, is still paid)
     vi.restoreAllMocks()
     locked()
     await salary(raise, periods.get('2108-03')!.from, 8000, { correction: true })
     await workOut(june)
     const takenBack = await arrearsOf(june)
-    expect(takenBack.people.some((p) => p.employeeCode === raiseCode)).toBe(false)
+    expect(months(byCode(takenBack.people).get(raiseCode))).toEqual([month(AUGUST)])
     const overpaid = takenBack.notes.filter((n) => n.employee?.employeeCode === raiseCode && n.reason === 'OVERPAID').map((n) => [n.forMonth?.toISOString(), n.amount])
     expect(overpaid).toEqual(expect.arrayContaining([[month('2108-03').toISOString(), 1500]]))
   })

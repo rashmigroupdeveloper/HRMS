@@ -45,7 +45,8 @@ export const peopleInput = z
     companyId: id,
     payMonth,
     scheme: z.enum(PERSON_SCHEMES),
-    show: z.enum(['ALL', 'LEFT_OUT', 'NO_NUMBER']).default('ALL'),
+    // NUMBER_RECEIVED (2026-12-12): left out for want of a UAN / ESIC number that has come since
+    show: z.enum(['ALL', 'LEFT_OUT', 'NO_NUMBER', 'NUMBER_RECEIVED']).default('ALL'),
     search: z.string().trim().max(100).optional(),
     page,
     pageSize,

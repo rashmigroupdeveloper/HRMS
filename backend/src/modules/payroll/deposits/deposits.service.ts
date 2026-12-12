@@ -128,17 +128,20 @@ const salaryKey = (row: SalaryPayment) => keyOf(row.run.company.id, row.periodMo
 
 // The company, reporting month and scheme (and State): due by statutory role, recorded deposits, people left out and
 // standing. Use completed payment months for salary tax and approved payroll months for other schemes.
+// the reasons a person is left out for want of their number (2026-12-12: "UAN received - ready to deposit" once it comes)
+const NUMBER_REASONS: string[] = ['NO_UAN', 'NO_ESIC_NUMBER']
+
 async function linesOf(runs: Run[], deposits: Deposit[], now: Date, salary: SalaryPayment[] = []) {
   const runIds = runs.map((r) => r.id)
   const [sums, gaps, dueDates] = await Promise.all([depositsRepository.sumStatutory(runIds), depositsRepository.listGaps(runIds, PERSON_ROLES), statutoryService.loadDueDates()])
   const runOf = new Map(runs.map((r) => [r.id, r]))
   const monthRun = new Map(runs.map((r) => [`${r.company.id}:${r.payMonth.getTime()}`, r]))
-  type Building = { paidEmployees: Set<number>; company: Run['company']; payMonth: Date; scheme: StatutoryScheme; stateCode: string | null; runs: Map<number, Run>; roles: Partial<Record<StatutoryRole, RoleSum>>; deposits: Deposit[]; leftOut: { count: number; amount: number }; takenIn: number }
+  type Building = { paidEmployees: Set<number>; company: Run['company']; payMonth: Date; scheme: StatutoryScheme; stateCode: string | null; runs: Map<number, Run>; roles: Partial<Record<StatutoryRole, RoleSum>>; deposits: Deposit[]; leftOut: { count: number; amount: number; numberReceived: number }; takenIn: number }
   const lines = new Map<string, Building>()
   const lineFor = (company: Run['company'], payMonth: Date, scheme: StatutoryScheme, stateCode: string | null) => {
     const key = keyOf(company.id, payMonth, scheme, stateCode)
     let line = lines.get(key)
-    if (!line) lines.set(key, (line = { paidEmployees: new Set(), company, payMonth, scheme, stateCode, runs: new Map(), roles: {}, deposits: [], leftOut: { count: 0, amount: 0 }, takenIn: 0 }))
+    if (!line) lines.set(key, (line = { paidEmployees: new Set(), company, payMonth, scheme, stateCode, runs: new Map(), roles: {}, deposits: [], leftOut: { count: 0, amount: 0, numberReceived: 0 }, takenIn: 0 }))
     return line
   }
   const addRole = (line: Building, run: Run, role: StatutoryRole, amount: number, base: number, people: number) => {
@@ -164,12 +167,22 @@ async function linesOf(runs: Run[], deposits: Deposit[], now: Date, salary: Sala
     if (unverifiedSalaryMonths.has(keyOf(d.companyId, d.payMonth, d.scheme, d.stateCode))) continue
     if (run || d.scheme === 'INCOME_TAX') lineFor(d.company, d.payMonth, d.scheme, d.stateCode).deposits.push(d)
   }
+  // left out for want of a UAN / ESIC number that has come since (2026-12-12): ready to deposit with a later challan
+  const waiting = gaps.filter((g) => !g.depositId && NUMBER_REASONS.includes(g.reason))
+  const numbers = waiting.length ? await employeesService.listStatutoryNumbers([...new Set(waiting.map((g) => g.person.employeeId))]) : new Map()
   for (const g of gaps) {
     const run = runOf.get(g.person.payrollRunId)
     if (!run) continue
     const line = lineFor(run.company, run.payMonth, g.scheme, null)
     if (g.depositId) line.takenIn++
-    else line.leftOut = { count: line.leftOut.count + 1, amount: sum([line.leftOut.amount, ...g.lines.filter((l) => ROLES[g.scheme].includes(l.role)).map((l) => l.amount)]) }
+    else {
+      const received = NUMBER_REASONS.includes(g.reason) && !!(g.scheme === 'PF' ? numbers.get(g.person.employeeId)?.uan : numbers.get(g.person.employeeId)?.esicIpNumber)
+      line.leftOut = {
+        count: line.leftOut.count + 1,
+        amount: sum([line.leftOut.amount, ...g.lines.filter((l) => ROLES[g.scheme].includes(l.role)).map((l) => l.amount)]),
+        numberReceived: line.leftOut.numberReceived + (received ? 1 : 0),
+      }
+    }
   }
   return [...lines.values()].map((l) => {
     const roleSums = Object.values(l.roles)
@@ -253,6 +266,8 @@ export async function listDeposits(viewer: CurrentUser, input: ListInput) {
       dueSoon: open.filter((l) => !l.daysOverdue && l.dueOn && l.dueOn.getTime() <= soon).length,
       filedNotPaid: open.filter((l) => l.state === 'FILED_NOT_PAID').length,
       peopleLeftOut: open.reduce((n, l) => n + l.leftOut.count, 0),
+      // left out for want of a UAN / ESIC number that has come since - ready to deposit (2026-12-12)
+      numberReceived: open.reduce((n, l) => n + l.leftOut.numberReceived, 0),
       noDueDate: open.filter((l) => !l.dueOn).length,
     },
     reminderDays: settings.depositReminderDays,
@@ -344,6 +359,8 @@ export async function listPeople(viewer: CurrentUser, input: PeopleInput) {
             note: p.gap.note,
             at: p.gap.createdAt,
             by: person(p.gap.createdById),
+            // left out for want of the number, which has come since: ready to deposit with a later challan (2026-12-12)
+            numberReceived: !p.gap.depositId && NUMBER_REASONS.includes(p.gap.reason) && number !== null,
             takenIn: p.gap.depositId ? { depositId: p.gap.depositId, reference: p.gap.deposit!.reference, paidOn: p.gap.deposit!.paidOn, at: p.gap.coveredAt, by: person(p.gap.coveredById) } : null,
           }
         : null,
@@ -359,13 +376,13 @@ export async function listPeople(viewer: CurrentUser, input: PeopleInput) {
   const text = input.search?.toLowerCase()
   const shown = rows.filter(
     (r) =>
-      (input.show === 'ALL' || (input.show === 'LEFT_OUT' ? !!r.gap : !r.gap && !r.number)) &&
+      (input.show === 'ALL' || (input.show === 'LEFT_OUT' ? !!r.gap : input.show === 'NUMBER_RECEIVED' ? !!r.gap?.numberReceived : !r.gap && !r.number)) &&
       (!text || r.employeeCode.toLowerCase().includes(text) || r.name.toLowerCase().includes(text) || (r.number ?? '').toLowerCase().includes(text)),
   )
   return {
     items: shown.slice((input.page - 1) * input.pageSize, input.page * input.pageSize),
     total: shown.length,
-    counts: { all: rows.length, leftOut: rows.filter((r) => r.gap && !r.gap.takenIn).length, takenIn: rows.filter((r) => r.gap?.takenIn).length, noNumber: rows.filter((r) => !r.gap && !r.number).length },
+    counts: { all: rows.length, leftOut: rows.filter((r) => r.gap && !r.gap.takenIn).length, takenIn: rows.filter((r) => r.gap?.takenIn).length, noNumber: rows.filter((r) => !r.gap && !r.number).length, numberReceived: rows.filter((r) => r.gap?.numberReceived).length },
     canMark: levelOver(viewer, 'STATUTORY_DEPOSITS', companySlice(input.companyId)) === 'WRITE',
     seesAmounts: sees,
   }

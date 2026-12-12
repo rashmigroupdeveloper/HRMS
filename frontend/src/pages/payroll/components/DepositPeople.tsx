@@ -19,7 +19,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { client, orpc } from '@/lib/orpc'
 import { formatDate, formatMoney } from '@/lib/utils'
 import type { Line } from './DepositRecords'
-import { GAP_REASON, GAP_REASONS_OF, PEOPLE_COLUMNS, PEOPLE_SHOW, PEOPLE_WIDTHS, type GapReason } from './deposits-labels'
+import { GAP_REASON, GAP_REASONS_OF, NUMBER_RECEIVED, PEOPLE_COLUMNS, PEOPLE_SHOW, PEOPLE_WIDTHS, type GapReason } from './deposits-labels'
 
 type People = Awaited<ReturnType<typeof client.payroll.deposits.people>>
 type Person = People['items'][number]
@@ -65,7 +65,7 @@ export function DepositPeople({ line, payMonth }: { line: Pick<Line, 'company' |
           <Label htmlFor="pp-show" className="text-xs text-muted-foreground">Show</Label>
           <NativeSelect id="pp-show" className="w-full [&_select]:h-9" value={show} onChange={(e) => { setShow(e.target.value as Show); reset() }}>
             {(Object.keys(PEOPLE_SHOW) as Show[]).map((s) => (
-              <NativeSelectOption key={s} value={s}>{PEOPLE_SHOW[s]}{data ? ` (${s === 'ALL' ? data.counts.all : s === 'LEFT_OUT' ? data.counts.leftOut + data.counts.takenIn : data.counts.noNumber})` : ''}</NativeSelectOption>
+              <NativeSelectOption key={s} value={s}>{PEOPLE_SHOW[s]}{data ? ` (${s === 'ALL' ? data.counts.all : s === 'LEFT_OUT' ? data.counts.leftOut + data.counts.takenIn : s === 'NUMBER_RECEIVED' ? data.counts.numberReceived : data.counts.noNumber})` : ''}</NativeSelectOption>
             ))}
           </NativeSelect>
         </div>
@@ -115,7 +115,7 @@ export function DepositPeople({ line, payMonth }: { line: Pick<Line, 'company' |
                     {p.gap ? (
                       <div className="flex items-start justify-between gap-1">
                         <div className="min-w-0">
-                          <Pill tone={p.gap.takenIn ? 'positive' : 'warning'} className="py-0.5">{p.gap.takenIn ? 'Taken in' : GAP_REASON[p.gap.reason]}</Pill>
+                          <Pill tone={p.gap.takenIn ? 'positive' : p.gap.numberReceived ? 'info' : 'warning'} className="py-0.5">{p.gap.takenIn ? 'Taken in' : p.gap.numberReceived ? NUMBER_RECEIVED : GAP_REASON[p.gap.reason]}</Pill>
                           <p className="mt-0.5 truncate text-xs text-muted-foreground" title={p.gap.note ?? undefined}>
                             {p.gap.takenIn ? `${p.gap.takenIn.reference}${p.gap.takenIn.paidOn ? ` · paid ${formatDate(p.gap.takenIn.paidOn)}` : ' · not paid yet'}` : `${p.gap.note ? `${p.gap.note} · ` : ''}${p.gap.by?.name ?? '—'}`}
                           </p>

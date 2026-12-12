@@ -66,6 +66,23 @@ const SALARY_PLACEHOLDERS: Placeholder[] = [
 ]
 const SIGNATURE_BLOCK = { name: 'signature', label: "Stamp + signature of the company's signatory" }
 const CTC_BLOCK = { name: 'ctc_table', label: 'Salary breakup table (Annexure-I)' }
+// Employment stages (the user, 2026-12-12): the pay of each stage the offer covers, and the confirmed pay's breakup - as
+// HR's LOIs print them (Internship / Probation / Post confirmation; the percentage LOI's full breakup)
+const STAGE_PAY_BLOCK = { name: 'stage_pay_table', label: 'Pay at each stage (training / probation / after confirmation)' }
+const CONFIRMED_CTC_BLOCK = { name: 'confirmed_ctc_table', label: 'Salary breakup after confirmation' }
+// The stages' fields, on the offer letter and the Letter of Intent (the offer's own salary is the first stage's: the
+// training pay of a trainee's offer, else the probation pay)
+const STAGE_PLACEHOLDERS: Placeholder[] = [
+  { name: 'training_months', label: "Training (months) - a trainee's offer" },
+  { name: 'notice_training', label: 'Notice period during training, e.g. "one month"' },
+  { name: 'training_monthly_ctc', label: 'Fixed CTC per month during training' },
+  { name: 'training_annual_ctc', label: 'Fixed CTC per year during training' },
+  { name: 'probation_monthly_ctc', label: 'Fixed CTC per month during probation' },
+  { name: 'probation_annual_ctc', label: 'Fixed CTC per year during probation' },
+  { name: 'confirmed_monthly_ctc', label: 'Fixed CTC per month after confirmation' },
+  { name: 'confirmed_annual_ctc', label: 'Fixed CTC per year after confirmation' },
+  { name: 'probation_pay_percent', label: 'Probation pay as a % of the confirmed pay, e.g. "80"' },
+]
 // B3, the annual CTC statement (approved by the user 2026-12-10): what the tax year's pay runs paid
 const PAID_BLOCK = { name: 'paid_table', label: "Paid in the tax year (the company's approved pay runs)" }
 const CTC_STATEMENT_PLACEHOLDERS: Placeholder[] = [
@@ -140,8 +157,10 @@ export const PLACEHOLDERS: Record<LetterKind, Placeholder[]> = {
     { name: 'monthly_ctc', label: 'Fixed CTC per month' },
     { name: 'performance_pay', label: 'Performance pay per year' },
     { name: 'total_ctc', label: 'Total CTC per year (fixed + performance pay)' },
+    ...STAGE_PLACEHOLDERS,
   ],
-  // Sent before the full offer (2026-11-16) - usually without the salary breakup
+  // Sent before the full offer (2026-11-16). HR's own LOIs (RML Regular, 2026-12-12) also state the probation, the
+  // notice period and the salary breakup (Annexure-I) - the same values the offer letter gets
   LETTER_OF_INTENT: [
     { name: 'loi_number', label: 'Letter of Intent number' },
     { name: 'letter_date', label: 'Date of the letter' },
@@ -160,8 +179,14 @@ export const PLACEHOLDERS: Record<LetterKind, Placeholder[]> = {
     { name: 'employment_type', label: 'Employment type' },
     { name: 'joining_date', label: 'Expected joining date' },
     { name: 'valid_until', label: 'Accept by (valid until)' },
+    { name: 'probation_months', label: 'Probation (months)' },
+    { name: 'notice_probation', label: 'Notice period during probation, e.g. "one month"' },
+    { name: 'notice_confirmed', label: 'Notice period after confirmation, e.g. "one month"' },
     { name: 'annual_ctc', label: 'Fixed CTC per year' },
+    { name: 'monthly_ctc', label: 'Fixed CTC per month' },
+    { name: 'performance_pay', label: 'Performance pay per year' },
     { name: 'total_ctc', label: 'Total CTC per year (fixed + performance pay)' },
+    ...STAGE_PLACEHOLDERS,
   ],
   APPOINTMENT_LETTER: [...EMPLOYEE_PLACEHOLDERS, ...SALARY_PLACEHOLDERS],
   CONFIRMATION_LETTER: [...EMPLOYEE_PLACEHOLDERS, { name: 'confirmation_date', label: 'Confirmed from (confirmation date)' }],
@@ -176,8 +201,8 @@ export const PLACEHOLDERS: Record<LetterKind, Placeholder[]> = {
 
 // The blocks a letter can show (whole-width parts filled in when the letter is written)
 export const BLOCKS: Record<LetterKind, { name: string; label: string }[]> = {
-  OFFER_LETTER: [CTC_BLOCK, SIGNATURE_BLOCK],
-  LETTER_OF_INTENT: [SIGNATURE_BLOCK],
+  OFFER_LETTER: [CTC_BLOCK, STAGE_PAY_BLOCK, CONFIRMED_CTC_BLOCK, SIGNATURE_BLOCK],
+  LETTER_OF_INTENT: [CTC_BLOCK, STAGE_PAY_BLOCK, CONFIRMED_CTC_BLOCK, SIGNATURE_BLOCK],
   APPOINTMENT_LETTER: [CTC_BLOCK, SIGNATURE_BLOCK],
   CONFIRMATION_LETTER: [SIGNATURE_BLOCK],
   EXPERIENCE_LETTER: [SIGNATURE_BLOCK],
@@ -277,6 +302,25 @@ export type CtcTableInput = {
   // so 12 x the monthly total can be a few paise off it - 2026-11-24)
   annualCtc: number
   performancePayAnnual: number | null
+}
+
+// The pay of each stage an offer covers (employment stages, 2026-12-12), as HR's trainee LOIs print it: "Internship (6
+// months) - Rs 20,000 per month"
+export type StagePayRow = { label: string; months: number | null; monthly: number; annual: number }
+export function stagePayTable(currency: string, stages: StagePayRow[]): PdfTable {
+  const head = (text: string, align: PdfCell['align'] = 'left'): PdfCell => ({ text, bold: true, shaded: true, align })
+  return {
+    kind: 'table',
+    widths: ['*', 120, 120],
+    rows: [
+      [head('Stage'), head(`Monthly (In ${currency})`, 'center'), head(`Annual (In ${currency})`, 'center')],
+      ...stages.map((s): PdfCell[] => [
+        { text: s.months ? `${s.label} (${s.months} months)` : s.label },
+        { text: money(s.monthly, currency), align: 'center' },
+        { text: money(s.annual, currency), align: 'center' },
+      ]),
+    ],
+  }
 }
 
 // Annexure-I of the offer letter: the salary breakup with its sub-totals, as on the printed RML letter
@@ -967,6 +1011,26 @@ const EXAMPLE_SALARY: LetterValues = {
   total_ctc: money(960000, 'INR'),
 }
 
+// A trainee's offer as an example (employment stages, 2026-12-12): 6 months' training at 50,000 a month, then probation at
+// 70,000, then 1,00,000 after confirmation
+const EXAMPLE_STAGE_VALUES: LetterValues = {
+  training_months: '6',
+  notice_training: 'one month',
+  training_monthly_ctc: money(50000, 'INR'),
+  training_annual_ctc: money(600000, 'INR'),
+  probation_monthly_ctc: money(70000, 'INR'),
+  probation_annual_ctc: money(840000, 'INR'),
+  confirmed_monthly_ctc: money(100000, 'INR'),
+  confirmed_annual_ctc: money(1200000, 'INR'),
+  probation_pay_percent: '70',
+}
+const EXAMPLE_STAGE_TABLE = () =>
+  stagePayTable('INR', [
+    { label: 'Training', months: 6, monthly: 50000, annual: 600000 },
+    { label: 'Probation', months: 6, monthly: 70000, annual: 840000 },
+    { label: 'After confirmation', months: null, monthly: 100000, annual: 1200000 },
+  ])
+
 const EXAMPLE_VALUES: Record<LetterKind, LetterValues> = {
   OFFER_LETTER: {
     offer_number: 'RML/OFFER/2026/0001',
@@ -993,6 +1057,7 @@ const EXAMPLE_VALUES: Record<LetterKind, LetterValues> = {
     monthly_ctc: money(70000, 'INR'),
     performance_pay: money(120000, 'INR'),
     total_ctc: money(960000, 'INR'),
+    ...EXAMPLE_STAGE_VALUES,
   },
   LETTER_OF_INTENT: {
     loi_number: 'RML/LOI/2026/0001',
@@ -1011,8 +1076,14 @@ const EXAMPLE_VALUES: Record<LetterKind, LetterValues> = {
     employment_type: 'Permanent',
     joining_date: '01 Dec 2026',
     valid_until: '20 Nov 2026',
+    probation_months: '6',
+    notice_probation: 'one month',
+    notice_confirmed: 'one month',
     annual_ctc: money(840000, 'INR'),
+    monthly_ctc: money(70000, 'INR'),
+    performance_pay: money(120000, 'INR'),
     total_ctc: money(960000, 'INR'),
+    ...EXAMPLE_STAGE_VALUES,
   },
   APPOINTMENT_LETTER: { ...EXAMPLE_EMPLOYEE('RML/APPT/2026/0001'), ...EXAMPLE_SALARY },
   CONFIRMATION_LETTER: { ...EXAMPLE_EMPLOYEE('RML/CONF/2027/0001'), confirmation_date: '01 Jun 2027' },
@@ -1035,8 +1106,8 @@ const EXAMPLE_LINES: CtcTableInput['lines'] = [
 // The example tables of each kind of letter (in the preview PDF and on the editor's page)
 const EXAMPLE_CTC = () => ctcTable({ name: 'Mr. Demo Employee', designation: 'Junior Graduate Engineer', currency: 'INR', lines: EXAMPLE_LINES, annualCtc: 840000, performancePayAnnual: 120000 })
 const EXAMPLE_TABLES: Record<LetterKind, Partial<Record<string, PdfTable>>> = {
-  OFFER_LETTER: { ctc_table: EXAMPLE_CTC() },
-  LETTER_OF_INTENT: {},
+  OFFER_LETTER: { ctc_table: EXAMPLE_CTC(), stage_pay_table: EXAMPLE_STAGE_TABLE(), confirmed_ctc_table: EXAMPLE_CTC() },
+  LETTER_OF_INTENT: { ctc_table: EXAMPLE_CTC(), stage_pay_table: EXAMPLE_STAGE_TABLE(), confirmed_ctc_table: EXAMPLE_CTC() },
   APPOINTMENT_LETTER: { ctc_table: EXAMPLE_CTC() },
   CONFIRMATION_LETTER: {},
   EXPERIENCE_LETTER: {},

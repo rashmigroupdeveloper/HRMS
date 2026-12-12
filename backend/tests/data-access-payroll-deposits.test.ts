@@ -200,7 +200,13 @@ describe('Payroll stage 6: statutory deposits', () => {
     expect(await depositsService.update(deposits(a), { id: regular.id, reference: `TRRN-${tag}`, filedOn: yesterday, contributions, otherCharges: 520, note: 'Admin charges corrected - made up' })).toEqual({ id: regular.id })
     await depositsService.markPaid(deposits(a), { id: regular.id, paidOn: yesterday, paymentReference: `CRN-${tag}` })
     await expect(depositsService.markPaid(deposits(a), { id: regular.id, paidOn: yesterday, paymentReference: 'again' })).rejects.toMatchObject({ code: 'CONFLICT' })
-    expect(await lineOf('PF')).toMatchObject({ state: 'PEOPLE_LEFT_OUT', difference: 0, otherCharges: 520 })
+    expect(await lineOf('PF')).toMatchObject({ state: 'PEOPLE_LEFT_OUT', difference: 0, otherCharges: 520, leftOut: { numberReceived: 0 } })
+    // m2's UAN comes (2026-12-12): left out for want of it - now ready to deposit with a later challan
+    await prisma.employeeStatutory.update({ where: { employeeId: m2 }, data: { uan: `7${digits}456`, ...by } })
+    expect(await lineOf('PF')).toMatchObject({ leftOut: { count: 1, numberReceived: 1 } })
+    const ready = await depositsService.listPeople(deposits(a, 'READ'), { companyId: a, payMonth, scheme: 'PF', show: 'NUMBER_RECEIVED', page: 1, pageSize: 50 })
+    expect(ready.counts.numberReceived).toBe(1)
+    expect(ready.items.map((p) => p.gap?.numberReceived)).toEqual([true])
 
     // a supplementary return for m2 takes them in in the same step: deposited in full, never "more than due" in between
     const gap = (await depositsService.listPeople(deposits(a, 'READ'), { companyId: a, payMonth, scheme: 'PF', show: 'LEFT_OUT', page: 1, pageSize: 50 })).items[0]!.gap!

@@ -7,6 +7,7 @@ import { EmployeePicker } from '@/components/EmployeePicker'
 import { DrawerCancel, FormDrawer } from '@/components/FormDrawer'
 import { FormError } from '@/components/FormError'
 import { FieldsGrid } from '@/components/FormFields'
+import { InfoTip } from '@/components/InfoTip'
 import { type JobChange, JobChangeKindIcon } from '@/components/JobChangeDetails'
 import { SalaryBreakupFields } from '@/components/SalaryBreakupFields'
 import { SalaryStructurePicker, SalaryStructureStatus } from '@/components/SalaryStructurePicker'
@@ -37,6 +38,8 @@ type CreateInput = Parameters<typeof client.jobChanges.create>[0]
 type Kind = CreateInput['kind']
 const { JOINING: _joining, ...KIND_CHOICES } = JOB_CHANGE_KIND
 const SALARY_KINDS: Kind[] = ['SALARY_REVISION', 'SALARY_CORRECTION']
+// arrears decided later (the user, 2026-12-12): a saved salary's start moved earlier - no details, no new figures
+const ARREARS_FIELD: FieldDef = { name: 'effectiveFrom', label: 'Salary starts from', type: 'date', required: true }
 // the kind buttons: job details only, and the job kinds that may come with a hike
 const JOB_ONLY: Kind[] = ['PROMOTION', 'TRANSFER', 'REDESIGNATION', 'MANAGER_CHANGE', 'COMPANY_TRANSFER', 'OTHER']
 const WITH_HIKE: Kind[] = ['PROMOTION', 'TRANSFER', 'REDESIGNATION', 'COMPANY_TRANSFER']
@@ -167,14 +170,22 @@ export function RequestChangeDrawer({ employee, returned, onClose }: { employee:
   const [annualCtc, setAnnualCtc] = useState(startCtc)
   const [performancePay, setPerformancePay] = useState(startPerformance)
   const [closed, setClosed] = useState(false)
+  // arrears: the salary whose start moves earlier (its current first day)
+  const [startArrearsFrom] = useState(() => (returned?.arrearsSalaryFrom ? toDateInput(returned.arrearsSalaryFrom) : ''))
+  const [arrearsFrom, setArrearsFrom] = useState(startArrearsFrom)
 
   const kind = values.kind as Kind
-  const salaryOnly = SALARY_KINDS.includes(kind)
+  const arrears = kind === 'ARREARS'
+  // (arrears change no job details either)
+  const salaryOnly = SALARY_KINDS.includes(kind) || arrears
   const companyTransfer = kind === 'COMPANY_TRANSFER'
   const transferBalances = useQuery({ ...orpc.leave.benefits.transferOptions.queryOptions({ input: { employeeCode: employee.employeeCode } }), enabled: companyTransfer && covers('LEAVE', 'READ', here) })
   const [confirmedBalances, setConfirmedBalances] = useState<string | null>(null)
   const balancesReady = !!transferBalances.data && confirmedBalances === JSON.stringify(transferBalances.data)
-  const salaryShown = salaryOnly || withSalary
+  const salaryShown = (salaryOnly && !arrears) || withSalary
+  // the salaries saved, newest first - the one whose start moves (not the first: it starts on the joining day)
+  const salaries = useQuery({ ...orpc.employees.salaryHistory.queryOptions({ input: { employeeCode: employee.employeeCode } }), enabled: arrears && canSalary })
+  const movable = (salaries.data ?? []).filter((row, index, rows) => index < rows.length - 1 || toDateInput(row.effectiveFrom) > toDateInput(employee.dateOfJoining))
   // the breakup worked out from the new CTC by a salary structure (2026-11-24, as on the offer): it starts from the salary
   // in force and fills in from the structure once a new CTC is typed (or "Recalculate" / a structure is picked); the
   // employment type and workforce are the ones after this change
@@ -348,7 +359,8 @@ export function RequestChangeDrawer({ employee, returned, onClose }: { employee:
     withSalary !== startWithSalary ||
     annualCtc !== startCtc ||
     performancePay !== startPerformance ||
-    JSON.stringify(lines) !== JSON.stringify(breakupLines(startBreakup))
+    JSON.stringify(lines) !== JSON.stringify(breakupLines(startBreakup)) ||
+    arrearsFrom !== startArrearsFrom
   const money = (amount: number) => formatMoney(amount, current?.currency ?? 'INR')
   // what is asked for, above the buttons: [what, from, to]
   const summary: [string, string, string][] = []
@@ -362,6 +374,7 @@ export function RequestChangeDrawer({ employee, returned, onClose }: { employee:
     if (managerChanged) summary.push(['Reporting manager', employee.reportingManager?.name ?? '—', managerName || '—'])
     if (functionalChanged) summary.push(['Functional manager', employee.functionalManager?.name ?? '—', functionalName || '—'])
   }
+  if (arrears && arrearsFrom && values.effectiveFrom) summary.push(['Salary starts', formatDate(fromDateInput(arrearsFrom)), formatDate(fromDateInput(values.effectiveFrom))])
   const newCtc = Number(annualCtc) || 0
   if (salaryShown && newCtc > 0 && newCtc !== current?.annualCtc) {
     const percent = current?.annualCtc ? Math.round(((newCtc - current.annualCtc) / current.annualCtc) * 1000) / 10 : null
@@ -374,12 +387,15 @@ export function RequestChangeDrawer({ employee, returned, onClose }: { employee:
       title: 'Salary change',
       note: 'with the new salary',
       salary: true,
-      choices: [...(canJob && canSalary ? WITH_HIKE.map((k) => ({ kind: k, hike: true })) : []), ...(canSalary ? SALARY_KINDS.map((k) => ({ kind: k, hike: false })) : [])],
+      choices: [
+        ...(canJob && canSalary ? WITH_HIKE.map((k) => ({ kind: k, hike: true })) : []),
+        ...(canSalary ? [...SALARY_KINDS, 'ARREARS' as Kind].map((k) => ({ kind: k, hike: false })) : []),
+      ],
     },
   ]
   const kindName = (k: Kind, hike: boolean) => (hike ? `${KIND_CHOICES[k]} with hike` : KIND_CHOICES[k])
   const oumisIncomplete = oumisShows && !activeCostCenter?.plant && !!values.oumisPlantId && !values.oumisDepartmentId
-  const missing = !values.effectiveFrom || !values.reason.trim() || shownDetails.some((f) => f.required && !(values[f.name] ?? '').trim()) || oumisIncomplete
+  const missing = !values.effectiveFrom || !values.reason.trim() || shownDetails.some((f) => f.required && !(values[f.name] ?? '').trim()) || oumisIncomplete || (arrears && !arrearsFrom)
 
   const save = useMutation(
     orpc.jobChanges.create.mutationOptions({
@@ -429,6 +445,7 @@ export function RequestChangeDrawer({ employee, returned, onClose }: { employee:
       ...(salaryShown && {
         salary: { annualCtc: Number(annualCtc), performancePayAnnual: performancePay ? Number(performancePay) : null, currency: current?.currency, lines },
       }),
+      ...(arrears && { arrearsSalaryFrom: fromDateInput(arrearsFrom)! }),
     } as CreateInput
     if (returned) resubmit.mutate({ id: returned.approvalRequestId, correction: payload })
     else save.mutate(payload)
@@ -449,7 +466,7 @@ export function RequestChangeDrawer({ employee, returned, onClose }: { employee:
       footer={
         <>
           <DrawerCancel />
-          <Button variant="gold" disabled={pending || missing || !salaryReady || (!changesJob && !salaryShown) || (companyTransfer && !balancesReady)} onClick={submit}>
+          <Button variant="gold" disabled={pending || missing || !salaryReady || (!changesJob && !salaryShown && !arrears) || (companyTransfer && !balancesReady)} onClick={submit}>
             {pending ? 'Sending…' : returned ? 'Resubmit for approval' : 'Send for approval'}
           </Button>
         </>
@@ -516,7 +533,7 @@ export function RequestChangeDrawer({ employee, returned, onClose }: { employee:
             ))}
         </div>
         <div className="grid gap-3 sm:grid-cols-[12rem_minmax(0,1fr)]">
-          <FieldsGrid fields={[DATE_FIELD]} values={values} onChange={set} />
+          <FieldsGrid fields={[arrears ? ARREARS_FIELD : DATE_FIELD]} values={values} onChange={set} />
           <FieldsGrid fields={[REASON_FIELD]} values={values} onChange={set} />
         </div>
       </section>
@@ -582,6 +599,38 @@ export function RequestChangeDrawer({ employee, returned, onClose }: { employee:
               />
             </div>
             )}
+          </div>
+        </section>
+      )}
+      {canSalary && arrears && (
+        <section className="space-y-3">
+          <h3 className={heading}>
+            <Wallet aria-hidden className="size-3.5" /> Salary that starts earlier
+            <InfoTip label="How arrears work">
+              The salary picked keeps its figures and counts from the day above instead - after the salary before it starts, never before joining.
+              Once approved, the next pay run works out every approved month it reaches again and pays the difference as arrears, however old the month.
+            </InfoTip>
+          </h3>
+          <FormError error={salaries.error} />
+          <div className="space-y-1">
+            <label htmlFor="request-arrears-salary" className="text-xs font-medium text-muted-foreground">
+              Salary <span className="text-destructive">*</span>
+            </label>
+            <select
+              id="request-arrears-salary"
+              className="min-h-10 w-full rounded-xl border bg-background px-3 text-sm"
+              value={arrearsFrom}
+              disabled={salaries.isPending}
+              onChange={(e) => setArrearsFrom(e.target.value)}
+            >
+              <option value="">{salaries.isPending ? 'Loading…' : 'Pick the salary'}</option>
+              {movable.map((row) => (
+                <option key={toDateInput(row.effectiveFrom)} value={toDateInput(row.effectiveFrom)}>
+                  From {formatDate(row.effectiveFrom)} · {formatMoney(row.annualCtc, row.currency)} / year
+                </option>
+              ))}
+            </select>
+            {salaries.data && movable.length === 0 && <p className="text-xs text-muted-foreground">No salary after the joining one to start earlier.</p>}
           </div>
         </section>
       )}

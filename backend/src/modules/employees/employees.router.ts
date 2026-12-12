@@ -14,6 +14,7 @@ import {
   getEmployeeByCodeInput,
   listEmployeesInput,
   salaryHistoryInput,
+  saveStagePayInput,
   searchEmployeesInput,
   updateEmployeeInput,
   updateOnboardingChecklistInput,
@@ -79,6 +80,10 @@ export const employeesRouter = {
     .handler(({ input, context }) => employeesService.updateOnboardingChecklist(input, context.user)),
   // the employee's salaries from each day (own record, or Employee · Salary View covering them - 2026-11-20)
   salaryHistory: authedProcedure.input(salaryHistoryInput).handler(({ input, context }) => employeesService.salaryHistory(context.user, input.employeeCode)),
+  // the employment stage and the planned pay of the stages ahead (2026-12-12): own record, or Employee · Salary View
+  stagePay: authedProcedure.input(salaryHistoryInput).handler(({ input, context }) => employeesService.stagePay(context.user, input.employeeCode)),
+  // HR changes the planned pay ahead: Employee · Salary Edit covering them (checked in the service), never one's own
+  saveStagePay: authedProcedure.input(saveStagePayInput).handler(({ input, context }) => employeesService.saveStagePay(context.user, input)),
   documents: employeeDocumentsRouter,
   layoffs: layoffsRouter,
   jobHistory: jobHistoryRouter,

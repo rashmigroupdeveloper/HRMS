@@ -3,6 +3,7 @@ import { FormError } from '@/components/FormError'
 import { JobTimeline } from '@/components/JobTimeline'
 import { SalaryCard } from '@/components/SalaryCard'
 import { SalaryHistory } from '@/components/SalaryHistory'
+import { EmploymentStage } from '@/components/EmploymentStage'
 import { PayOverviewSkeleton } from '@/components/skeletons/pay-career/PayOverviewSkeleton'
 import { orpc } from '@/lib/orpc'
 import { MyJobDetails } from './MyJobDetails'
@@ -29,6 +30,7 @@ export function OverviewView({ employeeCode }: { employeeCode: string }) {
           <SalaryCard s={e.salary} tiles={false} />
           <div className="space-y-3">
             <JobTimeline employee={e} canSeeChanges={false} />
+            <EmploymentStage employeeCode={e.employeeCode} salary={e.salary} />
             <SalaryHistory employeeCode={e.employeeCode} />
           </div>
         </div>

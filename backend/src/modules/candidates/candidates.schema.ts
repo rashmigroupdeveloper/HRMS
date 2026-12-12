@@ -26,6 +26,24 @@ const salaryLinesSchema = z
   .max(50)
   .refine((lines) => new Set(lines.map((l) => l.salaryComponentId)).size === lines.length, 'Each salary component can appear only once')
 
+// The planned pay of the stages after the offer's first (employment stages, approved by the user 2026-12-12): PROBATION
+// (a trainee's offer only) and CONFIRMED, each at most once - each optional. Sent as a whole: it replaces the offer's
+// stage pay ([] removes it). Each stage's fixed CTC is at least the one before (checked in the service)
+export const stagePaysSchema = z
+  .array(
+    z.object({
+      stage: z.enum(['PROBATION', 'CONFIRMED']),
+      annualCtc: annualCtcSchema,
+      performancePayAnnual: annualCtcSchema.nullable().optional(),
+      salaryLines: salaryLinesSchema.optional(),
+    }),
+  )
+  .max(2)
+  .refine((stages) => new Set(stages.map((s) => s.stage)).size === stages.length, 'Each stage can appear only once')
+
+// Training before probation, in months (a trainee's offer; 6 by default in the form)
+const trainingMonthsSchema = z.number().int().min(1).max(36)
+
 export const candidateIdInput = z.object({ id: idSchema })
 
 export const listCandidatesInput = z
@@ -70,7 +88,10 @@ export const createCandidateInput = z.object({
   probationMonths: monthsSchema.optional(),
   noticeMonthsProbation: monthsSchema.optional(),
   noticeMonthsConfirmed: monthsSchema.optional(),
+  trainingMonths: trainingMonthsSchema.optional(),
+  noticeMonthsTraining: monthsSchema.optional(),
   salaryLines: salaryLinesSchema.optional(),
+  stagePays: stagePaysSchema.optional(),
   // true = the joining form opens when the candidate accepts, its link e-mailed then; false (default) = HR sends the
   // link later (2026-11-20)
   joiningFormOnAcceptance: z.boolean().optional(),
@@ -111,7 +132,10 @@ export const updateCandidateInput = z.object({
   probationMonths: monthsSchema.nullable().optional(),
   noticeMonthsProbation: monthsSchema.nullable().optional(),
   noticeMonthsConfirmed: monthsSchema.nullable().optional(),
+  trainingMonths: trainingMonthsSchema.nullable().optional(),
+  noticeMonthsTraining: monthsSchema.nullable().optional(),
   salaryLines: salaryLinesSchema.optional(),
+  stagePays: stagePaysSchema.optional(),
   // not printed on the letter: changing it never sends the offer back to draft; locked once the offer is accepted
   joiningFormOnAcceptance: z.boolean().optional(),
   // not printed on the letter either; changeable until joining (2026-11-20). The whole list (`[]` = none)

@@ -107,7 +107,8 @@ model EmployeeStatutory {
   // PF on the whole PF wages, above the wage ceiling (the joint option of employee and employer); otherwise capped
   pfOnFullWages            Boolean     @default(false) @map("pf_on_full_wages")
   // in the pension scheme (EPS - Form 11 items 7-12): false for a member who is not (e.g. joined after 1 Sep 2014 above
-  // the ceiling); the EPS age limit stops it anyway
+  // the ceiling); the EPS age limit stops it anyway. Worked out by the EPS rule at joining and at a trainee's move into
+  // probation (statutoryService.epsMembership, 2026-12-12/13); HR may change it
   epsMember                Boolean     @default(true) @map("eps_member")
   // (the income-tax regime is kept per tax year since 2026-12-04: TaxRegimeChoice, payroll.prisma)
 

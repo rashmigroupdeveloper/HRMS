@@ -61,6 +61,7 @@ import { JobOverview } from '@/components/JobOverview'
 import { JobTimeline } from '@/components/JobTimeline'
 import { SalaryCard } from '@/components/SalaryCard'
 import { SalaryHistory } from '@/components/SalaryHistory'
+import { EmploymentStage } from '@/components/EmploymentStage'
 import { Layoffs } from './Layoffs'
 import { OnboardingChecklistDialog } from './OnboardingChecklistDialog'
 import { FamilyNomineeRequestsCard } from './FamilyNomineeRequestsCard'
@@ -711,6 +712,7 @@ export function EmployeeProfile({ employeeCode, self }: { employeeCode: string; 
           {e.salary ? (
             <div className="space-y-4">
               <SalaryCard s={e.salary} wageRule />
+              <EmploymentStage employeeCode={e.employeeCode} salary={e.salary} />
               <SalaryHistory employeeCode={e.employeeCode} />
             </div>
           ) : (

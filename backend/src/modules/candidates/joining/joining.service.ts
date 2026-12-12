@@ -8,7 +8,8 @@ import { employeeDocumentsService, employeesService } from '#modules/employees'
 import { employeeLettersService } from '#modules/employee-letters'
 import { joiningTasksService } from '#modules/joining-tasks'
 import { companiesService } from '#modules/organization'
-import { formatDate, today } from '#shared/utils/dates'
+import { payrollService } from '#modules/payroll'
+import { formatDate, periodEnd, today } from '#shared/utils/dates'
 import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
 import * as backgroundChecksService from '../background-checks/background-checks.service.js'
@@ -179,6 +180,18 @@ export async function completeJoining(input: z.infer<typeof completeJoiningInput
   if (candidate.contractEndDate && candidate.contractEndDate <= input.dateOfJoining) {
     throw new ORPCError('BAD_REQUEST', { message: `The contract ends on ${formatDate(candidate.contractEndDate)}, before the joining date` })
   }
+  // employment stages (2026-12-12): a trainee's offer starts with training - its planned end, then the planned probation
+  // end after it (each move is a review's decision later)
+  const trainee = candidate.employmentType === 'TRAINEE' && candidate.trainingMonths !== null
+  if (!trainee && input.trainingEndDate) throw new ORPCError('BAD_REQUEST', { message: 'Only a trainee offer has a training end date' })
+  const trainingEndDate = trainee ? (input.trainingEndDate ?? periodEnd(input.dateOfJoining, candidate.trainingMonths!)) : undefined
+  if (trainingEndDate && trainingEndDate <= input.dateOfJoining) throw new ORPCError('BAD_REQUEST', { message: 'trainingEndDate must be after dateOfJoining' })
+  const probationEndDate =
+    input.probationEndDate ??
+    (trainingEndDate && candidate.probationMonths ? periodEnd(new Date(trainingEndDate.getTime() + 24 * 60 * 60 * 1000), candidate.probationMonths) : undefined)
+  if (trainingEndDate && probationEndDate && probationEndDate <= trainingEndDate) {
+    throw new ORPCError('BAD_REQUEST', { message: 'probationEndDate must be after the training end date' })
+  }
   if (input.probationEndDate && input.probationEndDate <= input.dateOfJoining) {
     throw new ORPCError('BAD_REQUEST', { message: 'probationEndDate must be after dateOfJoining' })
   }
@@ -203,6 +216,23 @@ export async function completeJoining(input: z.infer<typeof completeJoiningInput
   const name = joiningFormService.nameOnForm(candidate, draft)
   const medicalConsent = await joiningFormService.getMedicalConsent(input.candidateId)
   const documents = await documentsService.listForJoining(input.candidateId)
+
+  // EPS on joining PF (the user, 2026-12-12 - as the old HRMS worked it out): by the EPS rule from the joining form's Form 11
+  // answers and the offer's breakup; HR may change it on the PF & ESIC tab. No PF, or the rule cannot say: the default
+  const pfForm = draft.statutory
+  const eps = pfForm?.pfApplicable
+    ? await payrollService.epsMembershipFor({
+        onDate: input.dateOfJoining,
+        dateOfBirth: draft.personal?.dateOfBirth ?? null,
+        wasEpfMember: pfForm.wasEpfMember ?? null,
+        wasEpsMember: pfForm.wasEpsMember ?? null,
+        firstEpfEnrolledOn: pfForm.firstEpfEnrolledOn ?? null,
+        memberBeforeSep2014: pfForm.isEpfMemberBeforeSep2014 ?? null,
+        firstEpfWages: pfForm.firstEpfWages ?? null,
+        hasUan: !!pfForm.uan,
+        lines: candidate.salaryLines.map((l) => ({ salaryComponentId: l.salaryComponent.id, monthlyAmount: l.monthlyAmount })),
+      })
+    : null
 
   // The documents' files are copied to the employee's folder inside the transaction; the candidate's originals are
   // deleted once it is saved, the copies if it fails - so a file is never missing.
@@ -242,8 +272,10 @@ export async function completeJoining(input: z.infer<typeof completeJoiningInput
             dateOfJoining: input.dateOfJoining,
             // a permanent employee has no end date (an offer made before that rule may still carry one)
             contractEndDate: candidate.employmentType === 'PERMANENT' ? undefined : (candidate.contractEndDate ?? undefined),
-            probationEndDate: input.probationEndDate,
+            trainingEndDate,
+            probationEndDate,
             // from the offer: notice periods (used when the employee leaves) and the salutation (letters)
+            noticeMonthsTraining: trainee ? (candidate.noticeMonthsTraining ?? undefined) : undefined,
             noticeMonthsProbation: candidate.noticeMonthsProbation ?? undefined,
             noticeMonthsConfirmed: candidate.noticeMonthsConfirmed ?? undefined,
             salutation: candidate.salutation ?? undefined,
@@ -297,6 +329,13 @@ export async function completeJoining(input: z.infer<typeof completeJoiningInput
             currency: candidate.ctcCurrency,
             lines: candidate.salaryLines.map((line) => ({ salaryComponentId: line.salaryComponent.id, monthlyAmount: line.monthlyAmount })),
           },
+          ...(eps && { epsMember: eps.member }),
+          // the planned pay of the later stages - pre-fills each stage's review (2026-12-12)
+          stagePays: candidate.stagePays.flatMap((s) =>
+            s.stage === 'TRAINEE'
+              ? []
+              : [{ stage: s.stage, annualCtc: s.annualCtc, performancePayAnnual: s.performancePayAnnual, currency: candidate.ctcCurrency, lines: s.lines.map((l) => ({ salaryComponentId: l.salaryComponent.id, monthlyAmount: l.monthlyAmount })) }],
+          ),
           // the pre-employment medical stays with the employee (its restrictions matter for placement)
           preEmploymentMedical: candidate.medicalResult
             ? {

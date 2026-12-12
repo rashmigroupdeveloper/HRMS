@@ -153,7 +153,7 @@ export async function checkJobChange(employeeId: number, companyId: number, base
 // once its transaction is saved). Inside the caller's transaction.
 export async function applyJobChange(
   employeeId: number,
-  change: { details: JobDetails; companyId?: number | null; effectiveFrom: Date; kind: JobChangeKind; note: string; jobChangeRequestId: number },
+  change: { details: JobDetails; companyId?: number | null; effectiveFrom: Date; kind: JobChangeKind; note: string; jobChangeRequestId: number | null },
   actorId: ActorId,
   tx: DbClient,
 ) {
@@ -198,6 +198,14 @@ export async function applyJobChange(
     tx,
   )
   return { before, employeeCode, codeChanged: employeeCode !== current.employeeCode, files }
+}
+
+// A trainee's move into probation (employment stages, the user 2026-12-12): the employment type changes from that day, as
+// a job-timeline entry with no job change request - the approved training review is the decision (probation-reviews)
+export async function applyEmploymentType(employeeId: number, employmentType: JobDetails['employmentType'], effectiveFrom: Date, note: string, actorId: ActorId, tx: DbClient) {
+  const now = await currentJob(employeeId, tx)
+  if (!now || now.details.employmentType === employmentType) return
+  await applyJobChange(employeeId, { details: { ...now.details, employmentType }, effectiveFrom, kind: 'OTHER', note, jobChangeRequestId: null }, actorId, tx)
 }
 
 // Internal dated eligibility for approved benefit policies; callers authorize the explicit employee first.

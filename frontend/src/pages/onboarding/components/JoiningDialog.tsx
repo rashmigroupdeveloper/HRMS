@@ -4,6 +4,7 @@ import { CircleAlert, CircleCheck, CircleX, FileText, ListChecks, UserPlus } fro
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { EmployeePicker } from '@/components/EmployeePicker'
+import { InfoTip } from '@/components/InfoTip'
 import { DrawerCancel, FormDrawer } from '@/components/FormDrawer'
 import { FormError } from '@/components/FormError'
 import { Button } from '@/components/ui/button'
@@ -59,9 +60,15 @@ function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: ()
   const [startDate] = useState(proposed > today ? today : proposed)
   const [dateOfJoining, setDateOfJoining] = useState(startDate)
   const [workEmail, setWorkEmail] = useState('')
-  // suggested from the offer's probation months and the joining date, until HR types another date
+  // a trainee's offer starts with training (employment stages, 2026-12-12): its planned end from the offer's training months,
+  // then probation from the day after
+  const trainee = candidate.employmentType === 'TRAINEE' && candidate.trainingMonths !== null
+  const [trainingTyped, setTrainingTyped] = useState<string | null>(null)
+  const trainingEndDate = trainee ? (trainingTyped ?? probationEnd(dateOfJoining, candidate.trainingMonths)) : ''
+  const probationStart = trainee && trainingEndDate ? toDateInput(new Date(Date.parse(`${trainingEndDate}T00:00:00Z`) + 86_400_000)) : dateOfJoining
+  // suggested from the offer's probation months and the joining date (a trainee's: the training end), until HR types another
   const [probationTyped, setProbationTyped] = useState<string | null>(null)
-  const probationEndDate = probationTyped ?? probationEnd(dateOfJoining, candidate.probationMonths)
+  const probationEndDate = probationTyped ?? probationEnd(probationStart, candidate.probationMonths)
   // the joining tasks this employee gets (the active ones for the joining type) and who does each: someone of the task's
   // team (role) whose data access covers the new employee - the default person, until HR picks another. Each task starts
   // ticked; HR unticks the ones this employee does not need. Every ticked task needs a person; with no task type at all HR
@@ -188,6 +195,7 @@ function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: ()
                 holidayListId: holidayListId ? Number(holidayListId) : undefined,
                 dateOfJoining: fromDateInput(dateOfJoining)!,
                 workEmail: workEmail.trim() || undefined,
+                trainingEndDate: trainee ? (fromDateInput(trainingEndDate) ?? undefined) : undefined,
                 probationEndDate: fromDateInput(probationEndDate) ?? undefined,
                 taskAssignees: tasks.filter((t) => !skipped.has(t.id) && personOf(t)).map((t) => ({ taskTypeId: t.id, assigneeCode: personOf(t) })),
                 skipTaskTypeIds: tasks.filter((t) => skipped.has(t.id)).map((t) => t.id),
@@ -296,12 +304,28 @@ function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: ()
             {holidayListId ? 'From the date of joining - HR can change it later on Attendance setup > Schedules.' : 'No holidays until HR gives a list.'}
           </p>
         </div>
+        {trainee && (
+          <div className="space-y-1.5">
+            <Label htmlFor="join-training" className="flex items-center gap-1.5">
+              Training ends
+              <InfoTip label="About the training end">
+                Suggested from the offer: {candidate.trainingMonths} months from the date of joining. It is the planned end - the move
+                into probation is a training review's decision.
+              </InfoTip>
+            </Label>
+            <Input id="join-training" type="date" value={trainingEndDate} onChange={(e) => setTrainingTyped(e.target.value)} />
+          </div>
+        )}
         <div className="space-y-1.5">
-          <Label htmlFor="join-probation">Probation ends</Label>
+          <Label htmlFor="join-probation" className="flex items-center gap-1.5">
+            Probation ends
+            {candidate.probationMonths ? (
+              <InfoTip label="About the probation end">
+                Suggested from the offer: {candidate.probationMonths} months from {trainee ? 'the day after the training ends' : 'the date of joining'}.
+              </InfoTip>
+            ) : null}
+          </Label>
           <Input id="join-probation" type="date" value={probationEndDate} onChange={(e) => setProbationTyped(e.target.value)} />
-          {candidate.probationMonths ? (
-            <p className="text-xs text-muted-foreground">Suggested from the offer: {candidate.probationMonths} months from the date of joining.</p>
-          ) : null}
         </div>
       </section>
 

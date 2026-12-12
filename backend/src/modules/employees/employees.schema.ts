@@ -18,7 +18,7 @@ import {
   Sport,
   WorkforceCategory,
 } from '#core/db/prisma'
-import { countryCodeSchema, emailSchema, idSchema, mobileSchema } from '#shared/schemas/common.schema'
+import { countryCodeSchema, emailSchema, idSchema, mobileSchema, monthlyAmountSchema } from '#shared/schemas/common.schema'
 import { isPersonalPan, isValidAadhaar } from '#shared/utils/identity'
 import { yearsOld } from '#shared/utils/dates'
 import { z } from 'zod'
@@ -240,12 +240,14 @@ const digits = (count: number, label: string) =>
     .string()
     .transform((v) => v.replace(/\s/g, ''))
     .pipe(z.string().regex(new RegExp(`^\\d{${count}}$`), `${label} has ${count} digits`))
+// a UAN (PF's Universal Account Number) - shared with the training review's PF (2026-12-12)
+export const uanSchema = digits(12, 'A UAN')
 
 // EPF Form 11 + ESIC Form 1 answers (employee_statutory)
 export const statutorySchema = z.object({
   // --- EPF ---
   pfApplicable: z.boolean().optional(),
-  uan: digits(12, 'A UAN').optional(),
+  uan: uanSchema.optional(),
   // Allotted by the employer after joining
   pfNumber: text(30).optional(),
   epfRelative: z.enum(EpfRelative).optional(),
@@ -348,7 +350,7 @@ export const updateOnboardingChecklistInput = z.object({
 // so the candidate's own pages cannot set them.
 export const updateStatutoryNumbersInput = z.object({
   employeeCode: employeeCodeSchema,
-  uan: digits(12, 'A UAN').nullable().optional(),
+  uan: uanSchema.nullable().optional(),
   pfNumber: z.string().trim().toUpperCase().min(1).max(30).nullable().optional(),
   esicIpNumber: digits(10, 'An ESIC IP number').nullable().optional(),
   pfOnFullWages: z.boolean().optional(),
@@ -481,8 +483,11 @@ export const createEmployeeInput = z.object({
   salesClassification: salesClassificationSchema.optional(),
   dateOfJoining: z.date(),
   contractEndDate: z.date().optional(),
+  // employment stages (2026-12-12): a trainee's planned end of training (null = joined straight into probation)
+  trainingEndDate: z.date().optional(),
   probationEndDate: z.date().optional(),
-  // notice either side gives, during probation / after confirmation (from the offer)
+  // notice during training (a trainee's offer) / during probation / after confirmation (from the offer)
+  noticeMonthsTraining: z.number().int().min(0).max(24).optional(),
   noticeMonthsProbation: z.number().int().min(0).max(24).optional(),
   noticeMonthsConfirmed: z.number().int().min(0).max(24).optional(),
   confirmationDate: z.date().optional(),
@@ -675,6 +680,26 @@ export const workforceOverviewInput = organisationBoardInput.extend({ history: z
 
 // An employee's salary history (2026-11-20)
 export const salaryHistoryInput = z.object({ employeeCode: employeeCodeSchema })
+
+// The planned pay of the stages still ahead (employment stages, 2026-12-12) - the whole list, [] removes it; each stage's
+// fixed CTC at least the one before (the salary in force for the first - checked in the service)
+export const saveStagePayInput = z.object({
+  employeeCode: employeeCodeSchema,
+  stages: z
+    .array(
+      z.object({
+        stage: z.enum(['PROBATION', 'CONFIRMED']),
+        annualCtc: z.number().int().positive().max(2_000_000_000),
+        performancePayAnnual: z.number().int().positive().max(2_000_000_000).nullable(),
+        lines: z
+          .array(z.object({ salaryComponentId: idSchema, monthlyAmount: monthlyAmountSchema }))
+          .max(50)
+          .refine((lines) => new Set(lines.map((l) => l.salaryComponentId)).size === lines.length, 'Each salary component can appear only once'),
+      }),
+    )
+    .max(2)
+    .refine((stages) => new Set(stages.map((s) => s.stage)).size === stages.length, 'Each stage can appear only once'),
+})
 
 export const exportEmployeesInput = listEmployeesInput.unwrap().omit({ page: true, pageSize: true }).optional()
 

@@ -117,3 +117,45 @@ export function breakupLines(values: BreakupValues) {
     .filter(([, v]) => v !== '' && AMOUNT_PATTERN.test(v))
     .map(([id, v]) => ({ salaryComponentId: Number(id), monthlyAmount: Number(v) }))
 }
+
+// ---- Employment stages (2026-12-12): the planned pay of the later stages ----
+// Employment stages (approved by the user 2026-12-12): the planned pay of the stages after the one an offer starts at -
+// probation (a trainee's offer only) and after confirmation. Each optional ("can be left"); each stage's fixed CTC at least
+// the one before (the backend checks it too). Edited with StagePayFields (an offer, and an employee's planned pay).
+export type StageKey = 'PROBATION' | 'CONFIRMED'
+export type StagePayValue = { annualCtc: string; performancePayAnnual: string; breakup: BreakupValues }
+export type StagePayValues = Record<StageKey, StagePayValue>
+
+export const EMPTY_STAGE: StagePayValue = { annualCtc: '', performancePayAnnual: '', breakup: {} }
+export const STAGE_TITLE: Record<StageKey, string> = { PROBATION: 'Pay during probation', CONFIRMED: 'Pay after confirmation' }
+
+type Saved = { stage: 'TRAINEE' | 'PROBATION' | 'CONFIRMED'; annualCtc: number; performancePayAnnual: number | null; lines: { monthlyAmount: number; salaryComponent: { id: number } }[] }
+// The form's values from what the offer has saved
+export function stagePayValuesOf(saved: Saved[] | undefined): StagePayValues {
+  const of = (stage: StageKey): StagePayValue => {
+    const row = saved?.find((s) => s.stage === stage)
+    return row
+      ? {
+          annualCtc: String(row.annualCtc),
+          performancePayAnnual: row.performancePayAnnual ? String(row.performancePayAnnual) : '',
+          breakup: Object.fromEntries(row.lines.map((l) => [l.salaryComponent.id, String(l.monthlyAmount)])),
+        }
+      : EMPTY_STAGE
+  }
+  return { PROBATION: of('PROBATION'), CONFIRMED: of('CONFIRMED') }
+}
+
+// The stages an offer plans after its first: a trainee's offer probation and confirmed, any other confirmed alone
+export const stagesAfterFirst = (trainee: boolean): StageKey[] => (trainee ? ['PROBATION', 'CONFIRMED'] : ['CONFIRMED'])
+// What the API takes: only the stages given, with a CTC typed
+export function stagePaysInput(values: StagePayValues, stages: StageKey[]) {
+  return stages
+    .filter((stage) => Number(values[stage].annualCtc) > 0)
+    .map((stage) => ({
+      stage,
+      annualCtc: Number(values[stage].annualCtc),
+      performancePayAnnual: Number(values[stage].performancePayAnnual) > 0 ? Number(values[stage].performancePayAnnual) : null,
+      salaryLines: breakupLines(values[stage].breakup),
+    }))
+}
+

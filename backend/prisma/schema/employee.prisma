@@ -35,6 +35,18 @@ model Employee {
   // copied from the offer on the joining day (2026-11-15); used when the employee leaves
   noticeMonthsProbation Int?              @map("notice_months_probation") @db.SmallInt
   noticeMonthsConfirmed Int?              @map("notice_months_confirmed") @db.SmallInt
+  // Employment stages (approved by the user 2026-12-12): Trainee -> Probation -> Confirmed, read from the dates - a
+  // training end date and no probation start = Trainee; no confirmation date = Probation; else Confirmed. Each move is a
+  // review's decision, never automatic; the planned dates stay, so a late move can be judged for arrears.
+  // PLANNED end of training (joining date + the offer's training months; HR may adjust it, and a training review that
+  // extends it). Null = joined straight into probation (everyone before 2026-12-12)
+  trainingEndDate       DateTime?         @map("training_end_date") @db.Date
+  // ACTUAL day a trainee moved into probation (the training review); null while training and for a direct joiner
+  probationStartDate    DateTime?         @map("probation_start_date") @db.Date
+  // Notice during training (the offer's, copied on the joining day)
+  noticeMonthsTraining  Int?              @map("notice_months_training") @db.SmallInt
+  // PLANNED end of probation - for a trainee, the planned training end + the offer's probation months until the training
+  // review sets it from the actual move
   probationEndDate      DateTime?         @map("probation_end_date") @db.Date
   // Actual confirmation (can differ from probationEndDate)
   confirmationDate      DateTime?         @map("confirmation_date") @db.Date
@@ -163,6 +175,8 @@ model Employee {
   backgroundChecks  BackgroundCheck[]
   // Salary from a date on - the first is the offer's, copied on the joining day (payroll.prisma)
   salaries          EmployeeSalary[]
+  // the planned pay of the stages still ahead (copied from the offer; pre-fills the stage's review)
+  stagePays         EmployeeStagePay[]
   // the pay runs they are in (stage 2)
   payrollRuns       PayrollRunEmployee[]
   // income tax paid earlier in a tax year outside this system (payroll stage 4)
@@ -353,6 +367,15 @@ model EmployeeFormerCode {
 
 // What kind of change a job-timeline entry is (the user, 2026-11-19: fixed kinds + a note, for reports such as "all
 // promotions this year")
+// An employee's employment stage (approved by the user 2026-12-12) - the stages of an offer's planned pay
+enum EmploymentStage {
+  TRAINEE
+  PROBATION
+  CONFIRMED
+
+  @@map("employment_stage")
+}
+
 enum JobChangeKind {
   // the first entry - the details they joined with
   JOINING
@@ -367,6 +390,9 @@ enum JobChangeKind {
   SALARY_REVISION
   // fixing a salary already in force, for the same day (requests only - 2026-11-20)
   SALARY_CORRECTION
+  // arrears decided later (the user, 2026-12-12): an existing salary's start moved earlier - never before the salary
+  // before it; the next pay run pays the difference (requests only, no timeline entry)
+  ARREARS
   OTHER
 
   @@map("job_change_kind")

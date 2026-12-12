@@ -24,6 +24,16 @@ export function yearsOld(birth: Date, on: Date = today()): number {
   return years
 }
 
+// The last day of a period of `months` calendar months starting on `start` (a day clamped at a shorter month's end):
+// 6 months from 01 Jan 2027 = 30 Jun 2027 - a training or probation period's planned end (2026-12-12; the joining form
+// suggests the probation end the same way)
+export function periodEnd(start: Date, months: number): Date {
+  const year = start.getUTCFullYear()
+  const month = start.getUTCMonth() + months
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
+  return new Date(Date.UTC(year, month, Math.min(start.getUTCDate(), lastDay)) - 24 * 60 * 60 * 1000)
+}
+
 // "2026-11-11" - for messages.
 export function formatDate(date: Date): string {
   return date.toISOString().slice(0, 10)

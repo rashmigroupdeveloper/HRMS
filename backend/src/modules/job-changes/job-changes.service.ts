@@ -56,6 +56,7 @@ export const KIND_LABEL: Record<JobChangeKind, string> = {
   MANAGER_CHANGE: 'Change of manager',
   SALARY_REVISION: 'Salary revision',
   SALARY_CORRECTION: 'Salary correction',
+  ARREARS: 'Arrears',
   OTHER: 'Other',
 }
 const STATUS_LABEL = { PENDING: 'Waiting for approval', APPROVED: 'Approved', APPLIED: 'In force', REJECTED: 'Rejected', CANCELLED: 'Cancelled' } as const
@@ -86,6 +87,22 @@ async function checkSalary(employeeId: number, kind: JobChangeKind, effectiveFro
     }
   }
   await salaryComponentsService.checkBreakup(salary.lines, salary.annualCtc)
+}
+
+// Arrears decided later (the user, 2026-12-12 - kind ARREARS): the salary from `from` starts earlier, on `to` - never on or
+// before the start of the salary before it, nor before joining; no new figures. Asked, and again when it applies.
+async function checkArrearsMove(employeeId: number, from: Date, to: Date, dateOfJoining: Date, db?: DbClient) {
+  const salaries = await employeesService.listSalaries(employeeId, db)
+  if (!salaries.some((row) => row.effectiveFrom.getTime() === from.getTime())) {
+    throw new ORPCError('BAD_REQUEST', { message: `There is no salary from ${day(from)} to start earlier` })
+  }
+  if (to >= from) throw new ORPCError('BAD_REQUEST', { message: `Arrears move the salary's start earlier - pick a day before ${day(from)}` })
+  if (to < dateOfJoining) throw new ORPCError('BAD_REQUEST', { message: `The salary cannot start before the date of joining (${day(dateOfJoining)})` })
+  // (newest first: the first one before it is the salary before it)
+  const previous = salaries.find((row) => row.effectiveFrom < from)
+  if (previous && to <= previous.effectiveFrom) {
+    throw new ORPCError('BAD_REQUEST', { message: `The salary before it starts on ${day(previous.effectiveFrom)} - pick a day after it` })
+  }
 }
 
 // A shown value: the two kinds are codes - in words
@@ -168,6 +185,19 @@ async function prepareJobChange(input: z.infer<typeof createJobChangeInput>, vie
   if (toCompany !== null && input.costCenterId === undefined) next.costCenterId = null
   if (toCompany !== null && input.oumisPlantId === undefined) next.oumisPostId = null
   const changedFields = JOB_FIELDS.filter((f) => next[f] !== base[f])
+  if (input.kind === 'ARREARS') {
+    // a salary's start moved earlier: no job details, no new figures - the same access as asking for a salary change
+    if (changedFields.length || toCompany !== null || input.salary) throw new ORPCError('BAD_REQUEST', { message: 'Arrears only move a salary\'s start earlier - ask for other changes separately' })
+    if (!input.arrearsSalaryFrom) throw new ORPCError('BAD_REQUEST', { message: 'Pick the salary whose start moves earlier' })
+    const at = employeesService.placementOf(employee)
+    if (!hasLevelAt(viewer, 'SALARY_CHANGE_REQUEST', at, 'WRITE') || !hasLevelAt(viewer, 'SALARY', at, 'READ')) {
+      throw new ORPCError('FORBIDDEN', { message: 'Asking for arrears needs "Request salary changes": Edit and Employee · Salary: View for the employee' })
+    }
+    await checkArrearsMove(employee.id, input.arrearsSalaryFrom, input.effectiveFrom, now.dateOfJoining)
+    const summary = `${KIND_LABEL.ARREARS}: the salary from ${day(input.arrearsSalaryFrom)} starts from ${day(input.effectiveFrom)}`
+    return { employee, toCompany, next, changedFields, moves: false, target: employeesService.placementOf(employee), salary: null, kinds: ['SALARY_REVISION'] as ApprovalKind[], summary }
+  }
+  if (input.arrearsSalaryFrom) throw new ORPCError('BAD_REQUEST', { message: 'Only arrears move a salary\'s start' })
   const salaryKind = SALARY_KINDS.includes(input.kind)
   if (!changedFields.length && !input.salary && toCompany === null) throw new ORPCError('BAD_REQUEST', { message: 'Nothing changes - pick at least one new detail' })
   if (salaryKind && changedFields.length) throw new ORPCError('BAD_REQUEST', { message: `A ${KIND_LABEL[input.kind].toLowerCase()} changes the salary only - ask for job details as a promotion or another kind` })
@@ -229,6 +259,7 @@ export async function createJobChange(input: z.infer<typeof createJobChangeInput
         reason: input.reason,
         companyId: prep.toCompany,
         changedFields: prep.changedFields,
+        arrearsSalaryFrom: input.kind === 'ARREARS' ? input.arrearsSalaryFrom! : null,
         ...Object.fromEntries(prep.changedFields.map((f) => [f, prep.next[f]])),
       },
       viewer.employeeId,
@@ -295,6 +326,7 @@ approvalsService.registerFeature('JOB_CHANGE', {
         reason: r.reason,
         companyId: r.companyId,
         changedFields: r.changedFields,
+        arrearsSalaryFrom: r.arrearsSalaryFrom,
         ...(r.salary
           ? {
               salary: {
@@ -323,6 +355,7 @@ approvalsService.registerFeature('JOB_CHANGE', {
           reason: parsed.reason,
           companyId: prep.toCompany,
           changedFields: prep.changedFields,
+          arrearsSalaryFrom: parsed.kind === 'ARREARS' ? parsed.arrearsSalaryFrom! : null,
           ...resetFields,
         },
         viewer.employeeId,
@@ -410,6 +443,11 @@ export async function applyNow(id: number, actorId: ActorId) {
         }
         before = result.before
       }
+      if (record.kind === 'ARREARS' && record.arrearsSalaryFrom) {
+        // arrears (2026-12-12): the salary's start moves earlier - checked again; the next pay run pays the difference
+        await checkArrearsMove(record.employeeId, record.arrearsSalaryFrom, record.effectiveFrom, now.dateOfJoining, tx)
+        await employeesService.moveSalaryStart(record.employeeId, record.arrearsSalaryFrom, record.effectiveFrom, actorId, tx)
+      }
       if (record.salary) {
         const salary = { annualCtc: record.salary.annualCtc, lines: record.salary.lines.map((l) => ({ salaryComponentId: l.salaryComponent.id, monthlyAmount: l.monthlyAmount })) }
         await checkSalary(record.employeeId, record.kind, record.effectiveFrom, now.dateOfJoining, salary)
@@ -480,6 +518,9 @@ async function notifyEmployee(id: number) {
     ...changes.map((c) => `${c.label}: ${c.from ?? '-'} -> ${c.to ?? '-'}`),
     // never the figures by e-mail
     ...(record.salary ? [`Your salary is revised from ${day(record.effectiveFrom)} - see the Salary tab of your profile.`] : []),
+    ...(record.kind === 'ARREARS' && record.arrearsSalaryFrom
+      ? [`Your salary from ${day(record.arrearsSalaryFrom)} now counts from ${day(record.effectiveFrom)} - the difference is paid as arrears with a coming salary.`]
+      : []),
   ]
   await sendMail({
     to,
@@ -565,6 +606,8 @@ export async function getJobChange(viewer: CurrentUser, id: number) {
     kindLabel: KIND_LABEL[record.kind],
     reason: record.reason,
     status: record.status,
+    // kind ARREARS (2026-12-12): the moved salary's first day before the move (its new one is effectiveFrom)
+    arrearsSalaryFrom: record.arrearsSalaryFrom,
     statusLabel: STATUS_LABEL[record.status],
     changes: await changesOf(record),
     ...(await salaryOf(viewer, record)),

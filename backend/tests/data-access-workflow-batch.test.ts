@@ -1,7 +1,7 @@
 import * as calculationRepository from '../src/modules/payroll/calculation/calculation.repository.js'
 import {compOffToExpire} from '../src/modules/leave/balances/balances.service.js'
 import {afterAll,beforeAll,describe,expect,it,vi} from 'vitest'
-import {prisma,SYSTEM_ACTOR} from '#core/db/prisma'
+import {EvaluationCriterion,prisma,SYSTEM_ACTOR} from '#core/db/prisma'
 import {decrypt} from '#core/crypto/encryption'
 import {today} from '#shared/utils/dates'
 import {addDays} from '#shared/utils/time'
@@ -97,7 +97,7 @@ describe('approved workflow batch: scope, revisions and single money/leave outco
   await expect(probationReviewsService.get(outside,{id:r.id})).rejects.toMatchObject({code:'NOT_FOUND'})
   const proposal={id:r.id,outcome:'CONFIRM' as const,notes:'Confirmed after the documented manager evaluation',effectiveFrom:today(),templateId,salary:{annualCtc:132000,performancePayAnnual:null,currency:'INR',lines:[{salaryComponentId:basisId,monthlyAmount:11000}]}}
   await expect(probationReviewsService.propose(hr,proposal)).rejects.toThrow('manager')
-  await probationReviewsService.evaluate(manager,{id:r.id,recommendation:'CONFIRM',notes:'Consistent work and successful completion of training'})
+  await probationReviewsService.evaluate(manager,{id:r.id,recommendation:'CONFIRM',notes:'Consistent work and successful completion of training',ratings:(Object.keys(EvaluationCriterion) as (keyof typeof EvaluationCriterion)[]).map(criterion=>({criterion,score:8}))})
   const submitted=await probationReviewsService.propose(hr,proposal)
   await approvalsService.decide(reviewer,{id:submitted.approvalRequestId!,approve:true})
   const applied=await probationReviewsService.get(hr,{id:r.id})

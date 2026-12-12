@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { BriefcaseBusiness, CalendarRange, Check, FileCheck2, Lock, type LucideIcon, PenLine, Send, TriangleAlert, UserRound, Wallet } from 'lucide-react'
+import { BriefcaseBusiness, CalendarRange, Check, FileCheck2, Lock, type LucideIcon, PenLine, Send, TrendingUp, TriangleAlert, UserRound, Wallet } from 'lucide-react'
 import { Link } from 'react-router'
 import { OfferDialogSkeleton } from '@/components/skeletons/onboarding/OfferDialogSkeleton'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -14,9 +14,10 @@ import { useStructureBreakup } from '@/hooks/useStructureBreakup'
 import { client, orpc } from '@/lib/orpc'
 import { cn, formatMoney, monthlyOf, sumMoney } from '@/lib/utils'
 import { FieldsGrid } from '@/components/FormFields'
-import { type BreakupValues, breakupLines, changedValues, type FieldDef, type FormValues, fromFormValues, isShown, toFormValues } from '@/lib/form-values'
+import { type BreakupValues, breakupLines, changedValues, type FieldDef, type FormValues, fromFormValues, isShown, type StagePayValues, stagePaysInput, stagePayValuesOf, stagesAfterFirst, toFormValues } from '@/lib/form-values'
 import { type Candidate, DOCUMENT_TYPE, EMPLOYMENT_TYPE, EMPLOYMENT_TYPES_FOR, FIXED_PERIOD, fullName, JOINING_TYPE, type Option, SALUTATION, STATUS_TONE, statusLabel, toOptions, WORKFORCE } from './labels'
 import { SalaryBreakupFields } from '@/components/SalaryBreakupFields'
+import { StagePayFields } from '@/components/StagePayFields'
 import { SalaryStructurePicker, SalaryStructureStatus } from '@/components/SalaryStructurePicker'
 
 type CreateInput = Parameters<typeof client.candidates.create>[0]
@@ -80,8 +81,11 @@ const SECTIONS: { id: string; title: string; short: string; icon: LucideIcon; hi
     fields: [
       { name: 'proposedJoiningDate', label: 'Joining date', type: 'date', required: true },
       { name: 'offerValidUntil', label: 'Offer valid until', type: 'date', required: true },
-      // shown for every employment type but permanent; required for the fixed-period ones (see prepare)
-      { name: 'contractEndDate', label: 'Contract / engagement end', type: 'date', showIf: (v) => !!v.employmentType && v.employmentType !== 'PERMANENT' },
+      // shown for every employment type but permanent and trainee; required for the fixed-period ones (see prepare)
+      { name: 'contractEndDate', label: 'Contract / engagement end', type: 'date', showIf: (v) => !!v.employmentType && v.employmentType !== 'PERMANENT' && v.employmentType !== 'TRAINEE' },
+      // a trainee's offer: training first, then probation (employment stages, 2026-12-12)
+      { name: 'trainingMonths', label: 'Training (months)', type: 'number', required: true, placeholder: 'e.g. 6', showIf: (v) => v.employmentType === 'TRAINEE' },
+      { name: 'noticeMonthsTraining', label: 'Notice during training (months)', type: 'number', placeholder: 'e.g. 1', showIf: (v) => v.employmentType === 'TRAINEE' },
       { name: 'probationMonths', label: 'Probation (months)', type: 'number', placeholder: 'e.g. 6' },
       { name: 'noticeMonthsProbation', label: 'Notice during probation (months)', type: 'number', placeholder: 'e.g. 1' },
       { name: 'noticeMonthsConfirmed', label: 'Notice after confirmation (months)', type: 'number', placeholder: 'e.g. 1' },
@@ -99,6 +103,8 @@ const SECTIONS: { id: string; title: string; short: string; icon: LucideIcon; hi
       { name: 'ctcCurrency', label: 'CTC currency', placeholder: 'INR' },
     ],
   },
+  // the planned pay of the later stages (2026-12-12) - its own editor below, no plain fields
+  { id: 'stages', title: 'Pay at the next stages', short: 'Stage pay', icon: TrendingUp, fields: [] },
   {
     id: 'documents',
     title: 'Documents needed',
@@ -167,11 +173,14 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
             designationId: candidate.designation.id,
             gradeId: candidate.grade?.id,
           }
-        : { salutation: 'MR', probationMonths: 6, noticeMonthsProbation: 1, noticeMonthsConfirmed: 1,hiringReason:'NEW_POSITION',...(initialPosition&&{approvedPositionId:initialPosition.id,companyId:initialPosition.companyId,plantId:initialPosition.plantId,departmentId:initialPosition.departmentId,workLocationId:initialPosition.workLocationId,gradeId:initialPosition.gradeId,annualCtc:initialPosition.annualCtcMin,ctcCurrency:initialPosition.currency}) },
+        : { salutation: 'MR', trainingMonths: 6, noticeMonthsTraining: 1, probationMonths: 6, noticeMonthsProbation: 1, noticeMonthsConfirmed: 1,hiringReason:'NEW_POSITION',...(initialPosition&&{approvedPositionId:initialPosition.id,companyId:initialPosition.companyId,plantId:initialPosition.plantId,departmentId:initialPosition.departmentId,workLocationId:initialPosition.workLocationId,gradeId:initialPosition.gradeId,annualCtc:initialPosition.annualCtcMin,ctcCurrency:initialPosition.currency}) },
     ),
   )
   const [values, setValues] = useState(initial)
   const [initialBreakup] = useState(() => breakupOf(candidate))
+  // the planned pay of the later stages (2026-12-12)
+  const [initialStages] = useState(() => stagePayValuesOf(candidate?.stagePays))
+  const [stages, setStages] = useState(initialStages)
 
   const approvedPositions = useQuery(orpc.candidates.approvedPositions.list.queryOptions({input:{includeClosed:!!candidate}}))
   const selectedPosition = approvedPositions.data?.find(p=>String(p.id)===values.approvedPositionId) ?? (initialPosition && String(initialPosition.id)===values.approvedPositionId ? initialPosition : undefined)
@@ -235,6 +244,8 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
     ...(accepted&&!candidate?.approvedPositionId&&['approvedPositionId','hiringReason'].includes(field.name)&&{required:false}),
     options: masterOptions[field.name] ?? (field.name === 'employmentType' ? employmentOptions : undefined) ?? field.options,
     ...(field.name === 'contractEndDate' && { required: FIXED_PERIOD.includes(values.employmentType as Candidate['employmentType']) }),
+    // the offer's own salary is the first stage's (2026-12-12): training for a trainee, else probation
+    ...(field.name === 'annualCtc' && { label: values.employmentType === 'TRAINEE' ? 'Annual CTC during training (fixed)' : 'Annual CTC during probation (fixed)' }),
     ...(field.name === 'plantId' && !companyId && { placeholder: 'Choose the company first' }),
     ...(field.name === 'departmentId' && !plantId && { placeholder: 'Choose the plant first' }),
     // Accepted offer: the terms are locked (except the joining date and the documents asked for)
@@ -255,17 +266,20 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
   const update = useMutation(orpc.candidates.update.mutationOptions({ onSuccess: (c) => done(c.id) }))
   const pending = create.isPending || update.isPending
   const breakupChanged = !sameBreakup(initialBreakup, breakup)
-  const dirty = fields.some((f) => (values[f.name] ?? '') !== (initial[f.name] ?? '')) || breakupChanged
+  const trainee = values.employmentType === 'TRAINEE'
+  const stagesKey = (s: StagePayValues) => JSON.stringify(stagePaysInput(s, stagesAfterFirst(trainee)))
+  const stagesChanged = stagesKey(stages) !== stagesKey(initialStages)
+  const dirty = fields.some((f) => (values[f.name] ?? '') !== (initial[f.name] ?? '')) || breakupChanged || stagesChanged
 
   // Editing: what changed in each section (Pay counts the breakup too), and the sections an accepted offer locks
   const changedFields = fields.filter((f) => (values[f.name] ?? '') !== (initial[f.name] ?? '')).map((f) => f.name)
   const changedCount: Record<string, number> = Object.fromEntries(
-    SECTIONS.map((s) => [s.id, s.fields.filter((f) => changedFields.includes(f.name)).length + (s.id === 'pay' && breakupChanged ? 1 : 0)]),
+    SECTIONS.map((s) => [s.id, s.fields.filter((f) => changedFields.includes(f.name)).length + (s.id === 'pay' && breakupChanged ? 1 : 0) + (s.id === 'stages' && stagesChanged ? 1 : 0)]),
   )
   const totalChanges = Object.values(changedCount).reduce((a, b) => a + b, 0)
-  const locked = (id: string) => SECTIONS.find((s) => s.id === id)!.fields.every((f) => prepare(f).disabled)
+  const locked = (id: string) => (id === 'stages' ? accepted : SECTIONS.find((s) => s.id === id)!.fields.every((f) => prepare(f).disabled))
   // a sent letter goes back to Draft when an offer term changes (the backend decides; this only warns)
-  const termsChanged = candidate?.status === 'OFFERED' && (breakupChanged || changedFields.some((name) => !PERSON.includes(name)))
+  const termsChanged = candidate?.status === 'OFFERED' && (breakupChanged || stagesChanged || changedFields.some((name) => !PERSON.includes(name)))
 
   // The id selects hold strings; the API wants numbers
   const withIds = (payload: Record<string, unknown>) => {
@@ -276,7 +290,8 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
   function submit() {
     if (!candidate) {
       const lines = breakupLines(breakup)
-      create.mutate({ ...withIds(fromFormValues(fields, values)), ...(lines.length && { salaryLines: lines }) } as CreateInput)
+      const stagePays = stagePaysInput(stages, stagesAfterFirst(trainee))
+      create.mutate({ ...withIds(fromFormValues(fields, values)), ...(lines.length && { salaryLines: lines }), ...(stagePays.length && { stagePays }) } as CreateInput)
       return
     }
     const changes = withIds(changedValues(fields, initial, values))
@@ -290,6 +305,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
     // every box unticked = no extra documents
     if (changes.extraRequiredDocuments === null) changes.extraRequiredDocuments = []
     if (breakupChanged && candidate.status !== 'ACCEPTED') changes.salaryLines = breakupLines(breakup)
+    if (stagesChanged && candidate.status !== 'ACCEPTED') changes.stagePays = stagePaysInput(stages, stagesAfterFirst(trainee))
     if (Object.keys(changes).length === 0) return onDone()
     update.mutate({ id: candidate.id, ...changes } as UpdateInput)
   }
@@ -560,6 +576,17 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
                   disabled={accepted}
                 />
               </div>
+            )}
+            {section.id === 'stages' && (
+              <StagePayFields
+                stages={stagesAfterFirst(trainee)}
+                values={stages}
+                onChange={setStages}
+                components={components}
+                currency={currency}
+                firstAnnual={ctc}
+                disabled={accepted}
+              />
             )}
           </div>
         </section>

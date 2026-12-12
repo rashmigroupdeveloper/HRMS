@@ -497,9 +497,13 @@ frontend/src/
   `EmployeeLoan.overpaidRunId`, asked for through the approval service - kind OVERPAYMENT_RECOVERY, feature LOANS, its own
   chain - running from its last approval; one open recovery per person and month; what is being recovered is not listed
   again; PF, ESIC and tax of the month are not corrected - the CA to confirm); a person no longer in the run, a month whose attendance is open again (its arrears wait -
-  the run can still be sent), a month approved before the line classifications and salary changes older than the look-back
-  (each listed once, in the run after the change; with no month when it starts before the company's first approved run) are
-  listed too (`PayrollArrearNote`). A late incentive for a past
+  the run can still be sent) and a month approved before the line classifications are listed too (`PayrollArrearNote`).
+  **No time limit (the user, 2026-12-12 - replaces "salary changes older than the look-back are listed"):** a salary change
+  older than the look-back, made since the company's last approved run was worked out, has every approved month from its start
+  worked out again for that person alone, however old, and the difference paid - taken once, by the run after it; only a change
+  starting before the company's first approved run (months paid before the HRMS) and an older month that cannot be worked out
+  again now are listed (OLDER) for HR. Arrears decided later go through a job change of kind ARREARS (a saved salary's start
+  moved earlier, the salary revision chain). A late incentive for a past
   month is typed as this month's input.
   **Stage 7, the final settlement (built 2026-11-29, `payroll/settlements/`, "New settlement" on Payroll, the run's
   Settlement tab):** decided by the user - run kinds came with it: `PayrollRun.kind` REGULAR (one per company and month) or
@@ -715,6 +719,45 @@ frontend/src/
   no `enum`, no `namespace`, no constructor parameter properties.
 - ESM with `nodenext`: relative imports end in `.js`.
 - Read config only through `#core/config/env`.
+
+### Employment stages — approved by the user and built 2026-12-12
+
+Trainee → Probation → Confirmed. About 15-20% join as trainees, most straight into probation, nobody straight into
+confirmed. The stage is read from the dates, never stored: `Employee.trainingEndDate` (PLANNED end of training) and no
+`probationStartDate` (the ACTUAL move) = Trainee; no `confirmationDate` = Probation; else Confirmed
+(`employeesService.stageOf`). Everyone before 2026-12-12 counts as joined straight into probation. **Each move is a
+review's decision, never automatic** - the durations are a minimum; the planned dates stay, so a late move can be judged
+for arrears. An offer whose employment type is Trainee has `trainingMonths` (typed per offer, 6 by default) and a training
+notice (1 month by default) instead of a contract end date; its own salary is the training pay, every other offer's the
+probation pay. **The pay of each later stage is fixed on the offer** (`CandidateStagePay`: PROBATION for a trainee,
+CONFIRMED - each optional, changeable later): each stage's fixed CTC is at least the one before; the approved vacancy's
+range is checked against the confirmed pay (else the last stage given); it is a hiring-review term and is printed on the
+letters (fields and the `stage_pay_table` / `confirmed_ctc_table` blocks). Joining copies it to `EmployeeStagePay` (HR with
+Salary Edit may change it, never their own - `employees.saveStagePay`), where it only pre-fills the review. The training
+review (`ProbationReview.stage` TRAINING, approval kind TRAINING_REVIEW, its own chain) moves a trainee into probation
+(probation start and planned end, Permanent on the job timeline, salary reason `PROBATION_START`), extends the training or
+refers to exit; the probation review confirms as before. The review's new salary may start earlier than its decision -
+back to the first day of the stage reviewed (`salaryFrom`) - and the next pay run pays the difference as arrears; arrears
+decided later use the job change kind ARREARS; payroll's arrears have no time limit (Stage 7, arrears). HR's percentage
+LOIs (X% of the confirmed CTC during probation, the rest released on confirmation) stay as HR wrote them: the % is the
+probation pay / the confirmed pay, and the rest is paid as arrears by starting the confirmed salary on the probation start.
+**PF at the move (the user, 2026-12-12; after the approval since 2026-12-13):** once a move into probation is approved,
+HR records its PF details for that employee only (`probationReviews.recordPf`; a rejected move asks for none): PF from the
+move or not, the UAN when known (Employee · IDs, bank & statutory Edit) and EPS - HR's choice or the EPS rule
+(`statutoryService.epsMembership`: none from the EPS age limit; a member since before 1 Sep 2014 or an earlier member keeps
+EPS as they had it; a new member only with PF wages within the PF wage ceiling - the old HRMS's rule, the CA to confirm);
+the review shows "PF details needed" until then, and a pay run warns about them (`MOVE_PF_PENDING`, acknowledged like any
+warning - registered by probation-reviews with `payrollService.registerMovePfPending`, so payroll never imports it); applied
+at once (or with the move when it has not applied yet). A trainee usually has no UAN yet (Aadhaar mismatches delay it): PF is
+deducted from the move all the same, the person is left out of the PF return "No UAN", and once HR records the UAN
+Statutory deposits shows them "Number received - ready to deposit" for a later challan to take in.
+**EPS at joining (the user, 2026-12-13):** the same EPS rule decides every PF joiner's EPS membership from the joining
+form's Form 11 answers (member before Sep 2014, earlier membership, PF wages at first enrolment) and the offer's breakup
+- replacing "an EPS member unless HR unticks it"; existing employees keep what they have.
+**Evaluation ratings (the user, 2026-12-13):** the reporting manager rates every criterion 1-10 with the evaluation
+(`ProbationReviewRating`; the criteria are the `EvaluationCriterion` enum - job knowledge, quality, productivity, learning
+ability, initiative, teamwork, communication, dependability, attendance & punctuality, conduct/discipline/safety); the
+review shows them with their average, and the export has a column each. Evaluations before have none.
 
 ### Approval delegation — implemented 2026-12-01
 
@@ -1232,7 +1275,8 @@ Grade is a separate classification. Grade masters currently have no salary
 amounts, so the approved vacancy range is entered explicitly rather than inferred from grade/rank.
 New candidate creation requires the approved position and New position/Replacement reason. Replacement requires an
 exact HRMS employee code inside the recruiter's Onboarding Edit scope and the same legal company. Legal placement,
-specified grade/location and annual fixed CTC/currency must match the approval. Performance pay
+specified grade/location and annual fixed CTC/currency must match the approval (the CTC the offer finally reaches - its
+confirmed pay when it has stages, the user 2026-12-12). Performance pay
 is separate. Used approved terms are immutable: close and record a revised approval rather than altering history.
 Closing requires issued-letter candidates to complete or withdraw first. Closing/reopening has optimistic version
 checks; ordinary candidate contact/date edits do not revalidate vacancy intake. An issued letter cannot be reassigned

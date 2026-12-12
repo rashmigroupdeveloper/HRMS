@@ -473,6 +473,8 @@ model SalaryComponent {
 
   candidateLines CandidateSalaryLine[]
   employeeLines  EmployeeSalaryLine[]
+  candidateStagePayLines CandidateStagePayLine[]
+  employeeStagePayLines  EmployeeStagePayLine[]
   // lines of salaries proposed by job changes
   jobChangeLines JobChangeSalaryLine[]
   // how salary structures calculate it (2026-11-24)

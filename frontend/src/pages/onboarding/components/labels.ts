@@ -114,7 +114,8 @@ export const EMPLOYMENT_TYPES_FOR: Record<Candidate['joiningType'], Candidate['e
   OVERSEAS: ['PERMANENT', 'CONTRACT', 'CONSULTANT', 'TRAINEE'],
 }
 // Fixed-period engagements: the offer needs a contract end date (a consultant's is optional, a permanent one has none)
-export const FIXED_PERIOD: Candidate['employmentType'][] = ['CONTRACT', 'TRAINEE', 'APPRENTICE']
+// (a trainee's offer has training months instead of a contract end - employment stages, 2026-12-12)
+export const FIXED_PERIOD: Candidate['employmentType'][] = ['CONTRACT', 'APPRENTICE']
 export const WORKFORCE: Record<Candidate['workforceCategory'], string> = {
   WHITE_COLLAR: 'White collar (staff)',
   BLUE_COLLAR: 'Blue collar (plant)',

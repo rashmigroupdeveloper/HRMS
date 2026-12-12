@@ -16,7 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Textarea } from '@/components/ui/textarea'
 import { client, orpc } from '@/lib/orpc'
 import { formatDate, formatMoney, fromDateInput, toDateInput, todayDay } from '@/lib/utils'
-import { CHARGES_NOTE, DEPOSIT_COLUMNS, DEPOSIT_WIDTHS, GAP_REASON, MONTH_LABEL, REFERENCE_HINT, TAX_CHARGES_NOTE, isTax, schemeName } from './deposits-labels'
+import { CHARGES_NOTE, DEPOSIT_COLUMNS, DEPOSIT_WIDTHS, GAP_REASON, MONTH_LABEL, NUMBER_RECEIVED, REFERENCE_HINT, TAX_CHARGES_NOTE, isTax, schemeName } from './deposits-labels'
 
 export type Month = Awaited<ReturnType<typeof client.payroll.deposits.month>>
 export type Line = Month['lines'][number]
@@ -202,7 +202,7 @@ function DepositDrawer({ line, payMonth, existing, close }: { line: Line; payMon
                 open.map((p) => (
                   <label key={p.gap!.id} className="flex items-center gap-2 text-sm">
                     <Checkbox checked={takeIn.includes(p.gap!.id)} onCheckedChange={(on) => setTakeIn(on === true ? [...takeIn, p.gap!.id] : takeIn.filter((g) => g !== p.gap!.id))} />
-                    <span className="min-w-0 truncate">{p.name || p.employeeCode} <span className="text-xs text-muted-foreground">{p.employeeCode} · {GAP_REASON[p.gap!.reason]}</span></span>
+                    <span className="min-w-0 truncate">{p.name || p.employeeCode} <span className="text-xs text-muted-foreground">{p.employeeCode} · {p.gap!.numberReceived ? NUMBER_RECEIVED : GAP_REASON[p.gap!.reason]}</span></span>
                   </label>
                 ))
               )}

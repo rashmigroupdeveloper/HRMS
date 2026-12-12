@@ -10,7 +10,7 @@ import type { CurrentUser } from '#core/rpc/procedures'
 import { approvalsService } from '#modules/approvals'
 import { loansService } from '#modules/loans'
 import { attendanceService } from '#modules/attendance'
-import { companiesService } from '#modules/organization'
+import { companiesService, salaryComponentsService } from '#modules/organization'
 import { employeesService } from '#modules/employees'
 import * as payrollRepository from './payroll.repository.js'
 import * as calculationService from './calculation/calculation.service.js'
@@ -27,6 +27,26 @@ import * as statutoryService from './statutory/statutory.service.js'
 import type { CreateInput, ListInput, SendInput } from './payroll.schema.js'
 
 const noOffCycleEarnings = 'Enter earnings for at least one person before sending this off-cycle run'
+
+// EPS membership of someone joining PF on `onDate` with this monthly breakup (a trainee's move into probation, the user
+// 2026-12-12): the EPS rule (statutoryService.epsMembership) with the dated Statutory settings and the components marked
+// "PF wages". No viewer check: the probation-reviews service checked the review first. Null: the rule cannot say (no PF
+// wage ceiling in force)
+export async function epsMembershipFor(
+  f: Omit<statutoryService.EpsFacts, 'pfWagesMonthly' | 'ceiling' | 'ageLimit' | 'firstCeiling'> & { lines: { salaryComponentId: number; monthlyAmount: number }[] },
+  db?: DbClient,
+) {
+  const [{ rates }, components] = await Promise.all([statutoryService.loadSettings(db), salaryComponentsService.listSalaryComponents(true)])
+  const pfWage = new Set(components.filter((c) => c.pfWage).map((c) => c.id))
+  const { lines, ...facts } = f
+  return statutoryService.epsMembership({
+    ...facts,
+    pfWagesMonthly: lines.filter((l) => pfWage.has(l.salaryComponentId)).reduce((total, l) => total + l.monthlyAmount, 0),
+    ceiling: statutoryService.valueOn(rates, 'PF_WAGE_CEILING', f.onDate),
+    firstCeiling: f.firstEpfEnrolledOn ? statutoryService.valueOn(rates, 'PF_WAGE_CEILING', f.firstEpfEnrolledOn) : null,
+    ageLimit: statutoryService.valueOn(rates, 'EPS_AGE_LIMIT', f.onDate),
+  })
+}
 
 function isOffCycle(kind: string) {
   return kind === 'BONUS' || kind === 'SUPPLEMENTARY'
@@ -258,6 +278,8 @@ export async function createRun(viewer: CurrentUser, input: CreateInput) {
 }
 
 export const registerExitLifecycle = settlementsService.registerExitLifecycle
+// who moved into probation with the move's PF details not recorded - a pay-run warning (probation-reviews, 2026-12-13)
+export const registerMovePfPending = checksService.registerMovePfPending
 export const exitSettlementStatus = settlementsService.exitStatus
 
 // A released charge can change only while its reserved run is still a draft. Clear stale pay and warning acknowledgements.

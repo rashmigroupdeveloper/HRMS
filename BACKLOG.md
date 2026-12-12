@@ -1718,6 +1718,16 @@ See items 3, 15 and 18.
   one)?
 - **Previous-employment table:** what is the unlabeled column on the joining form?
 - **Overseas employees' bank:** do we need SWIFT / IBAN for salary paid abroad?
+- **Overseas and foreign employees' data (asked 2026-12-13 - HR has not given it yet):**
+  - Overseas companies (Bahrain, UK and the others): is pay one monthly amount, or components of their own (basic,
+    housing, transport...)? HR's "CTC Structure" sheet (private/) covers only Rashmi Metaliks Limited in India; HR's overseas
+    LOIs state one "overall CTC per month". Until then an overseas salary is typed on one line, and no overseas salary
+    structure is set up.
+  - Foreign nationals on the Indian companies' payroll: who they are. The user (2026-12-13): no PF for international
+    workers - so HR leaves "PF applicable" off for them (payroll deducts PF only when it is ticked; the joining form's
+    "international worker" answer, Form 11 item 10a, is recorded and used for nothing). The CA to confirm: PF law normally
+    covers an international worker from the first day on the full wages, except one with a Certificate of Coverage from a
+    country with a social security agreement.
 - **Reporting manager — settled:** stored on the employee since phase 1 (2026-11-16, item 0); this is no longer
   an open HR question (status corrected 2026-11-24).
 
@@ -2294,3 +2304,22 @@ A3 waits for the meeting with the finance team. Then C, D, E.
 
 - [ ] **E1. Engagement** - item 31 "Helpdesk, engagement and policies": announcements, surveys / polls, birthdays and
   work anniversaries, recognition.
+
+### 33. Employment stages: to confirm (built 2026-12-12)
+
+Chosen while building, to confirm with the user / HR:
+- PF at a trainee's move (built 2026-12-12): the CA to confirm the EPS rule (statutoryService.epsMembership) and when a
+  trainee's stipend counts as PF wages; ESIC is not switched on by the move (it follows the ESIC period's salary as before).
+- The PF return file (ECR) is still not produced - it waits for a sample file from finance (the old HRMS made it).
+- A trainee who joins through the Consultant & Intern pack keeps that joining type after the move (only the employment type
+  changes).
+- A training review writes no letter; a probation review's confirmation letter as before. HR's "Appointment Letter (For
+  Trainee)" and the other letters of the archive are not templates yet.
+- The planned probation end of a trainee is the offer's probation months from the day after the planned training end; the
+  training review sets it again from the actual move (typed by HR, not worked out).
+- A review's new salary must be at least the salary in force, and may start no earlier than the stage's first day and after
+  the latest saved salary.
+- Arrears with no time limit: an older month that cannot be worked out again when its change is first seen (unverified, or
+  attendance open) is listed OLDER once and not retried by itself; attendance or joining / leaving date corrections in months
+  older than the look-back still raise nothing - only salary changes reach them.
+- The "Add employee" form has no training fields (the API accepts `trainingEndDate`).

@@ -25,6 +25,8 @@ const changeSelect = {
   reason: true,
   status: true,
   changedFields: true,
+  // kind ARREARS (2026-12-12): the moved salary's first day before the move
+  arrearsSalaryFrom: true,
   companyId: true,
   plantId: true,
   departmentId: true,

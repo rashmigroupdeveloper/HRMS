@@ -18,6 +18,10 @@ export const completeJoiningInput = z.object({
   // The day the person actually joined (usually the proposed joining date)
   dateOfJoining: z.date(),
   workEmail: emailSchema.optional(),
+  // a trainee's planned end of training (employment stages, 2026-12-12) - left out: the offer's training months from
+  // the date of joining
+  trainingEndDate: z.date().optional(),
+  // left out for a trainee: the offer's probation months from the day after the training end
   probationEndDate: z.date().optional(),
   // who does each joining task (2026-11-16) - left out: the task's default person; every task needs one (2026-11-20)
   taskAssignees: joiningTasksSchemas.taskAssigneesSchema.optional(),

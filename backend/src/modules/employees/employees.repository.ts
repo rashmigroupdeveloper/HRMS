@@ -1553,7 +1553,52 @@ export async function listOrganisationChart(db: DbClient = prisma) {
 }
 
 // Internal approved probation application: explicit employee identity supplied by the review workflow.
-export function findProbationDates(id:number,db:DbClient=prisma) {return db.employee.findUnique({where:{id},select:{status:true,employmentType:true,dateOfJoining:true,dateOfLeaving:true,probationEndDate:true,confirmationDate:true,contractEndDate:true}})}
+export function findProbationDates(id:number,db:DbClient=prisma) {return db.employee.findUnique({where:{id},select:{status:true,employmentType:true,dateOfJoining:true,dateOfLeaving:true,trainingEndDate:true,probationStartDate:true,probationEndDate:true,confirmationDate:true,contractEndDate:true}})}
+
+// --- Employment stages (2026-12-12): the planned pay of the stages still ahead ---
+const stagePaySelect = {
+  stage: true,
+  annualCtc: true,
+  performancePayAnnual: true,
+  currency: true,
+  updatedAt: true,
+  updatedById: true,
+  lines: {
+    select: { monthlyAmount: true, salaryComponent: { select: { id: true, name: true, kind: true } } },
+    orderBy: [{ salaryComponent: { displayOrder: 'asc' } }, { salaryComponent: { name: 'asc' } }],
+  },
+} satisfies Prisma.EmployeeStagePaySelect
+export async function listStagePays(employeeId: number, db: DbClient = prisma) {
+  const rows = await db.employeeStagePay.findMany({ where: { employeeId }, select: stagePaySelect, orderBy: { stage: 'asc' } })
+  return rows.map((row) => ({ ...row, lines: linesAsNumbers(row.lines) }))
+}
+// Replaces the planned pay of the stages named in `stages` (others are kept unless `replaceAll`)
+export async function replaceStagePays(
+  employeeId: number,
+  stages: { stage: 'PROBATION' | 'CONFIRMED'; annualCtc: number; performancePayAnnual: number | null; currency: string; lines: { salaryComponentId: number; monthlyAmount: number }[] }[],
+  actorId: ActorId,
+  db: DbClient = prisma,
+  replaceAll = false,
+) {
+  await db.employeeStagePay.deleteMany({ where: { employeeId, ...(!replaceAll && { stage: { in: stages.map((s) => s.stage) } }) } })
+  for (const s of stages) {
+    await db.employeeStagePay.create({
+      data: {
+        employeeId,
+        stage: s.stage,
+        annualCtc: s.annualCtc,
+        performancePayAnnual: s.performancePayAnnual,
+        currency: s.currency,
+        ...createdBy(actorId),
+        lines: { create: s.lines.map((l) => ({ ...l, ...createdBy(actorId) })) },
+      },
+      select: { id: true },
+    })
+  }
+}
+export function deleteStagePay(employeeId: number, stage: 'PROBATION' | 'CONFIRMED', db: DbClient = prisma) {
+  return db.employeeStagePay.deleteMany({ where: { employeeId, stage } })
+}
 
 // data access: lifecycle writer for the already-authorised approval subject; never a browse API.
 export function applyExitNotice(id: number, companyId: number, lwd: Date, actorId: ActorId, db: DbClient = prisma) {
@@ -1562,4 +1607,25 @@ export function applyExitNotice(id: number, companyId: number, lwd: Date, actorI
 
 export function closeExitEmployment(id: number, lwd: Date, actorId: ActorId, db: DbClient = prisma) {
   return db.employee.updateMany({ where: { id, status: 'ON_NOTICE', dateOfLeaving: lwd }, data: { status: 'EXITED', ...updatedBy(actorId) } })
+}
+
+// Moves a salary's first day (an approved ARREARS job change - 2026-12-12)
+// data access: one employee's salary, written for an approved request the job-changes service checked
+export function moveSalaryStart(employeeId: number, from: Date, to: Date, actorId: ActorId, db: DbClient = prisma) {
+  return db.employeeSalary.updateMany({ where: { employeeId, effectiveFrom: from }, data: { effectiveFrom: to, ...updatedBy(actorId) } })
+}
+
+// --- A training move's PF (employment stages, 2026-12-12) ---
+// The PF details in force and the Form 11 facts the EPS rule needs
+// data access: one employee, for a training review the probation-reviews service found within its scope
+export function findPfFacts(employeeId: number, db: DbClient = prisma) {
+  return db.employee.findUnique({
+    where: { id: employeeId },
+    select: { id: true, dateOfBirth: true, statutory: { select: { pfApplicable: true, uan: true, epsMember: true, wasEpfMember: true, wasEpsMember: true, firstEpfEnrolledOn: true, isEpfMemberBeforeSep2014: true, firstEpfWages: true } } },
+  })
+}
+// PF from the move: PF applicable, the EPS decision and the UAN when known (their PF row is created if they have none)
+export function setPfFromMove(employeeId: number, pf: { uan: string | null; epsMember: boolean }, actorId: ActorId, db: DbClient = prisma) {
+  const data = { pfApplicable: true, epsMember: pf.epsMember, ...(pf.uan && { uan: pf.uan }) }
+  return db.employeeStatutory.upsert({ where: { employeeId }, create: { employeeId, ...data, ...createdBy(actorId) }, update: { ...data, ...updatedBy(actorId) }, select: { id: true } })
 }

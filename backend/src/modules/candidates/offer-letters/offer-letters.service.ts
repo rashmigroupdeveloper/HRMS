@@ -96,11 +96,24 @@ const fileNameOf = (offerNumber: string, revision: number, kind: string = 'OFFER
 
 // The letter PDF of this candidate - the full offer, or the Letter of Intent - with this number
 async function writeOfferLetter(candidate: Candidate, offerNumber: string, templateId: number, kind: SentKind = 'OFFER_LETTER') {
-  const { money, monthsInWords, letterDate, ctcTable } = letterTemplatesService
+  const { money, monthsInWords, letterDate, ctcTable, stagePayTable } = letterTemplatesService
   const currency = candidate.ctcCurrency
   const name = fullName(candidate)
   const salutation = candidate.salutation ? SALUTATION[candidate.salutation] : undefined
   const totalCtc = candidate.annualCtc + (candidate.performancePayAnnual ?? 0)
+  // Employment stages (2026-12-12): the offer's own salary is the first stage's - a trainee's training pay, else the
+  // probation pay; the later stages' planned pay as the offer has it (a field a template uses but the offer lacks stops the
+  // letter with "The letter needs: ...")
+  const trainee = candidate.employmentType === 'TRAINEE' && candidate.trainingMonths !== null
+  const own = { annualCtc: candidate.annualCtc, lines: candidate.salaryLines, performancePayAnnual: candidate.performancePayAnnual }
+  const probation = trainee ? (candidate.stagePays.find((s) => s.stage === 'PROBATION') ?? null) : own
+  const confirmed = candidate.stagePays.find((s) => s.stage === 'CONFIRMED') ?? null
+  const perMonth = (annual: number) => money(annual / 12, currency)
+  const stageRows = [
+    ...(trainee ? [{ label: 'Training', months: candidate.trainingMonths, monthly: candidate.annualCtc / 12, annual: candidate.annualCtc }] : []),
+    ...(probation ? [{ label: 'Probation', months: candidate.probationMonths, monthly: probation.annualCtc / 12, annual: probation.annualCtc }] : []),
+    ...(confirmed ? [{ label: 'After confirmation', months: null, monthly: confirmed.annualCtc / 12, annual: confirmed.annualCtc }] : []),
+  ]
   return letterTemplatesService.writeLetter({
     templateId,
     companyId: candidate.company.id,
@@ -132,19 +145,41 @@ async function writeOfferLetter(candidate: Candidate, offerNumber: string, templ
       monthly_ctc: money(candidate.annualCtc / 12, currency),
       performance_pay: candidate.performancePayAnnual ? money(candidate.performancePayAnnual, currency) : undefined,
       total_ctc: money(totalCtc, currency),
+      training_months: trainee ? candidate.trainingMonths!.toString() : undefined,
+      notice_training: trainee ? monthsInWords(candidate.noticeMonthsTraining) : undefined,
+      training_monthly_ctc: trainee ? perMonth(candidate.annualCtc) : undefined,
+      training_annual_ctc: trainee ? money(candidate.annualCtc, currency) : undefined,
+      probation_monthly_ctc: probation ? perMonth(probation.annualCtc) : undefined,
+      probation_annual_ctc: probation ? money(probation.annualCtc, currency) : undefined,
+      confirmed_monthly_ctc: confirmed ? perMonth(confirmed.annualCtc) : undefined,
+      confirmed_annual_ctc: confirmed ? money(confirmed.annualCtc, currency) : undefined,
+      // HR's percentage LOIs: "X% of your approved Fixed CTC during probation" - worked out, never stored
+      probation_pay_percent: probation && confirmed && confirmed.annualCtc > 0 ? String(Math.round((probation.annualCtc / confirmed.annualCtc) * 10000) / 100) : undefined,
     },
-    blocks: candidate.salaryLines.length
-      ? {
-          ctc_table: ctcTable({
-            name: [salutation, name].filter(Boolean).join(' '),
-            designation: candidate.designation.name,
-            currency,
-            lines: candidate.salaryLines.map((l) => ({ name: l.salaryComponent.name, kind: l.salaryComponent.kind, monthlyAmount: l.monthlyAmount })),
-            annualCtc: candidate.annualCtc,
-            performancePayAnnual: candidate.performancePayAnnual,
-          }),
-        }
-      : {},
+    blocks: {
+      ...(candidate.salaryLines.length && {
+        ctc_table: ctcTable({
+          name: [salutation, name].filter(Boolean).join(' '),
+          designation: candidate.designation.name,
+          currency,
+          lines: candidate.salaryLines.map((l) => ({ name: l.salaryComponent.name, kind: l.salaryComponent.kind, monthlyAmount: l.monthlyAmount })),
+          annualCtc: candidate.annualCtc,
+          performancePayAnnual: candidate.performancePayAnnual,
+        }),
+      }),
+      // the pay of each stage the offer covers, and the confirmed pay's breakup (2026-12-12)
+      ...(stageRows.length > 1 && { stage_pay_table: stagePayTable(currency, stageRows) }),
+      ...(confirmed?.lines.length && {
+        confirmed_ctc_table: ctcTable({
+          name: [salutation, name].filter(Boolean).join(' '),
+          designation: candidate.designation.name,
+          currency,
+          lines: confirmed.lines.map((l) => ({ name: l.salaryComponent.name, kind: l.salaryComponent.kind, monthlyAmount: l.monthlyAmount })),
+          annualCtc: confirmed.annualCtc,
+          performancePayAnnual: confirmed.performancePayAnnual,
+        }),
+      }),
+    },
   })
 }
 

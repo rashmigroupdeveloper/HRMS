@@ -5,7 +5,7 @@ import { hasLevelAt, scopeOf } from '#core/auth/scope'
 import { prisma, type DbClient } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { ORPCError } from '@orpc/server'
-import type { getCandidate } from '../candidates.service.js'
+import { finalPayOf, type getCandidate } from '../candidates.service.js'
 
 const line = z.object({ name: z.string(), monthlyAmount: z.number() })
 const comparisonSchema = z.object({
@@ -22,14 +22,16 @@ export async function capture(c: Candidate, viewer: CurrentUser, db: DbClient) {
   const employee = await employeesService.findHiringReplacement(c.replacementEmployee.employeeCode, scopeOf(viewer, 'ONBOARDING', 'WRITE'), db)
   if (!employee || employee.company.id !== c.company.id) throw new ORPCError('NOT_FOUND', { message: 'Replacement employee not found within the legal company and your access' })
   const salary = employee.salary
+  // the pay the offer finally reaches - the confirmed pay when the offer has stages (2026-12-12)
+  const pay = finalPayOf(c)
   const comparable = salary && salary.currency === c.ctcCurrency
-  const difference = comparable ? c.annualCtc - salary.annualCtc : null
+  const difference = comparable ? pay.annualCtc - salary.annualCtc : null
   return comparisonSchema.parse({ capturedAt: new Date().toISOString(), employeeCode: employee.employeeCode, name: employee.name,
     company: employee.company.name, department: employee.department, designation: employee.designation, grade: employee.grade,
     asOf: (salary?.asOf ?? employee.salaryAsOf).toISOString(), effectiveFrom: salary?.effectiveFrom.toISOString() ?? null,
     oldAnnualCtc: salary?.annualCtc ?? null, oldPerformance: salary?.performancePayAnnual ?? null, oldCurrency: salary?.currency ?? null,
-    oldLines: salary?.lines ?? [], newAnnualCtc: c.annualCtc, newPerformance: c.performancePayAnnual, newCurrency: c.ctcCurrency,
-    newLines: c.salaryLines.map(l => ({ name: l.salaryComponent.name, monthlyAmount: l.monthlyAmount })),
+    oldLines: salary?.lines ?? [], newAnnualCtc: pay.annualCtc, newPerformance: pay.performancePayAnnual, newCurrency: c.ctcCurrency,
+    newLines: pay.lines.map(l => ({ name: l.salaryComponent.name, monthlyAmount: l.monthlyAmount })),
     differenceAnnual: difference, changePercent: comparable && salary.annualCtc > 0 ? Math.round(difference! / salary.annualCtc * 10000) / 100 : null,
   })
 }

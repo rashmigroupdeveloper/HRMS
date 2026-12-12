@@ -5,7 +5,7 @@ import { type DataScope, hasLevelAt, levelOver, type Placement, scopeAllows, sco
 import { decrypt, encrypt, fingerprint, last4 } from '#core/crypto/encryption'
 import { prisma, SYSTEM_ACTOR, type AccessArea, type AccessLevel, type ActorId, type EmployeeStatus, type DbClient, type EmploymentType, type IdentityDocumentType, type MedicalResult, type Prisma } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
-import { companiesService, costCentersService, departmentsService, designationsService, gradesService, plantsService, positionsService, workLocationsService } from '#modules/organization'
+import { companiesService, costCentersService, departmentsService, designationsService, gradesService, plantsService, positionsService, salaryComponentsService, workLocationsService } from '#modules/organization'
 import { formatDate, today } from '#shared/utils/dates'
 import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
@@ -13,6 +13,7 @@ import * as hodsService from './hods/hods.service.js'
 import { boardFile, boardForViewer } from './organisation/organisation.service.js'
 import * as employeesRepository from './employees.repository.js'
 import * as jobHistoryRepository from './job-history/job-history.repository.js'
+import * as jobHistoryService from './job-history/job-history.service.js'
 import { JOB_FIELDS, type JobField, jobDetailsOf } from './job-history/job-history.repository.js'
 import {
   type addEmployeeInput,
@@ -47,6 +48,7 @@ import {
   type updateEmployeeInput,
   type updateOnboardingChecklistInput,
   type updateStatutoryNumbersInput,
+  type saveStagePayInput,
 } from './employees.schema.js'
 
 // Business rules for employees. All database access goes through employees.repository.ts.
@@ -464,6 +466,11 @@ export type JoiningInput = {
   preEmploymentMedical: PreEmploymentMedical | null
   // the salary agreed in the offer - the employee's first salary, effective from the date of joining
   salary: JoiningSalary
+  // the offer's planned pay of the later stages (employment stages, 2026-12-12) - kept to pre-fill each stage's review
+  stagePays: (JoiningSalary & { stage: 'PROBATION' | 'CONFIRMED' })[]
+  // EPS membership by the EPS rule (2026-12-12; payroll's statutory rule, worked out by the candidates module) - left out:
+  // the default (an EPS member); never on the joining form, which records only the Form 11 facts
+  epsMember?: boolean
 }
 export type JoiningSalary = {
   annualCtc: number
@@ -499,7 +506,7 @@ export async function createFromJoining(input: JoiningInput, actorId: ActorId, d
   }
   const bank = input.bankAccount && bankAccountSchema.parse(input.bankAccount)
 
-  return employeesRepository.createWithJoiningRecords(
+  const created = await employeesRepository.createWithJoiningRecords(
     {
       employee,
       addresses: addressesSchema.parse(input.addresses),
@@ -524,7 +531,7 @@ export async function createFromJoining(input: JoiningInput, actorId: ActorId, d
             },
           ]
         : [],
-      statutory: input.statutory ? statutorySchema.parse(input.statutory) : null,
+      statutory: input.statutory ? { ...statutorySchema.parse(input.statutory), ...(input.epsMember !== undefined && { epsMember: input.epsMember }) } : null,
       qualifications: input.qualifications.map((row) => qualificationSchema.parse(row)),
       certifications: input.certifications.map((row) => certificationSchema.parse(row)),
       previousJobs: input.previousJobs.map((row) => previousEmploymentSchema.parse(row)),
@@ -549,6 +556,8 @@ export async function createFromJoining(input: JoiningInput, actorId: ActorId, d
     actorId,
     db,
   )
+  if (input.stagePays.length) await employeesRepository.replaceStagePays(created.id, input.stagePays, actorId, db)
+  return created
 }
 
 // Validates here as well as in the router, so scripts and other modules get the same rules (throws ZodError).
@@ -681,6 +690,8 @@ export type EmploymentDates = {
   dateOfJoining: Date
   employmentType: EmploymentType
   contractEndDate?: Date | null | undefined
+  trainingEndDate?: Date | null | undefined
+  probationStartDate?: Date | null | undefined
   probationEndDate?: Date | null | undefined
   confirmationDate?: Date | null | undefined
 }
@@ -695,6 +706,11 @@ export function checkEmploymentDates(d: EmploymentDates) {
   if (d.employmentType === 'PERMANENT' && d.contractEndDate) bad('A permanent employee has no contract end date')
   if (d.contractEndDate && d.contractEndDate <= d.dateOfJoining) bad('The contract end date must be after the date of joining')
   if (d.probationEndDate && d.probationEndDate <= d.dateOfJoining) bad('The probation end date must be after the date of joining')
+  // employment stages (2026-12-12): training, then probation
+  if (d.trainingEndDate && d.trainingEndDate <= d.dateOfJoining) bad('The training end date must be after the date of joining')
+  if (d.probationStartDate && d.probationStartDate < d.dateOfJoining) bad('Probation cannot start before the date of joining')
+  if (d.trainingEndDate && d.probationEndDate && !d.probationStartDate && d.probationEndDate <= d.trainingEndDate) bad('The probation end date must be after the training end date')
+  if (d.probationStartDate && d.probationEndDate && d.probationEndDate <= d.probationStartDate) bad('The probation end date must be after the day probation starts')
   if (d.confirmationDate && d.confirmationDate < d.dateOfJoining) bad('The confirmation date cannot be before the date of joining')
 }
 
@@ -1531,9 +1547,110 @@ function employeeExportFilters(input: z.infer<typeof exportEmployeesInput>, rows
 // Internal probation workflow write. The caller owns the approved review and serializes the employee/cycle.
 export async function applyProbationDates(employeeId: number, expectedDue: Date, outcome: 'CONFIRM' | 'EXTEND', effectiveFrom: Date, extendedUntil: Date | null, actorId: ActorId, tx: DbClient) {
   const current = await employeesRepository.findProbationDates(employeeId, tx)
-  if (!current || current.confirmationDate || current.probationEndDate?.getTime() !== expectedDue.getTime() || current.status === 'EXITED') throw new ORPCError('CONFLICT', { message: 'The employee probation dates changed. Review the decision before applying it.' })
+  if (!current || current.confirmationDate || current.probationEndDate?.getTime() !== expectedDue.getTime() || current.status === 'EXITED' || stageOf(current) !== 'PROBATION') throw new ORPCError('CONFLICT', { message: 'The employee probation dates changed. Review the decision before applying it.' })
   checkEmploymentDates({ ...current, ...(outcome === 'CONFIRM' ? { confirmationDate: effectiveFrom } : { probationEndDate: extendedUntil }) })
   await employeesRepository.update(employeeId, outcome === 'CONFIRM' ? { confirmationDate: effectiveFrom } : { probationEndDate: extendedUntil }, actorId, tx)
+  // the confirmed stage is reached: its planned pay is no longer ahead
+  if (outcome === 'CONFIRM') await employeesRepository.deleteStagePay(employeeId, 'CONFIRMED', tx)
+}
+
+// --- Employment stages (approved by the user 2026-12-12) ---
+// The planned pay of the stages still ahead, as saved (no viewer check: the caller checks Salary access first - the
+// probation-reviews service shows it only with Salary View or the review's confidential part)
+export function listStagePays(employeeId: number, db?: DbClient) {
+  return employeesRepository.listStagePays(employeeId, db)
+}
+const STAGES_AHEAD: Record<EmploymentStage, ('PROBATION' | 'CONFIRMED')[]> = { TRAINEE: ['PROBATION', 'CONFIRMED'], PROBATION: ['CONFIRMED'], CONFIRMED: [] }
+const STAGE_WORD: Record<EmploymentStage, string> = { TRAINEE: 'training', PROBATION: 'probation', CONFIRMED: 'confirmed' }
+// The employee's stage, its dates and the planned pay ahead - one's own, or Employee · Salary View covering them
+export async function stagePay(viewer: CurrentUser, employeeCode: string) {
+  const employee = await getEmployeeFor(viewer, employeeCode)
+  assertPart(viewer, employee, 'SALARY')
+  const dates = (await employeesRepository.findProbationDates(employee.id))!
+  const rows = await employeesRepository.listStagePays(employee.id)
+  const person = await lookupPeople(rows.map((r) => r.updatedById))
+  return {
+    stage: stageOf(dates),
+    trainingEndDate: dates.trainingEndDate,
+    probationStartDate: dates.probationStartDate,
+    probationEndDate: dates.probationEndDate,
+    confirmationDate: dates.confirmationDate,
+    stagesAhead: STAGES_AHEAD[stageOf(dates)],
+    stages: rows.map(({ updatedById, ...row }) => ({ ...row, updatedBy: person(updatedById) })),
+    canChange: seesPart(viewer, employee, 'SALARY', 'WRITE') && employee.id !== viewer.employeeId && STAGES_AHEAD[stageOf(dates)].length > 0,
+  }
+}
+// HR changes the planned pay ahead (Employee · Salary Edit covering them, never one's own): only stages still ahead, each
+// at least the one before - the salary in force for the first; in the salary's currency. It only pre-fills the review.
+export async function saveStagePay(viewer: CurrentUser, input: z.infer<typeof saveStagePayInput>) {
+  const employee = await getEmployeeFor(viewer, input.employeeCode)
+  assertPart(viewer, employee, 'SALARY', 'WRITE')
+  if (employee.id === viewer.employeeId) throw new ORPCError('FORBIDDEN', { message: 'Someone else changes your planned pay' })
+  await prisma.$transaction(async (tx) => {
+    const dates = (await employeesRepository.findProbationDates(employee.id, tx))!
+    if (dates.status === 'EXITED') throw new ORPCError('CONFLICT', { message: 'The employee has left' })
+    const stage = stageOf(dates)
+    for (const s of input.stages) {
+      if (!STAGES_AHEAD[stage].includes(s.stage)) throw new ORPCError('BAD_REQUEST', { message: `The ${STAGE_WORD[s.stage]} stage is not ahead - the employee is in ${STAGE_WORD[stage]}` })
+    }
+    const latest = (await employeesRepository.listSalaries(employee.id, tx))[0]
+    let previous = { label: 'the salary in force', annualCtc: latest?.annualCtc ?? 0 }
+    for (const ahead of ['PROBATION', 'CONFIRMED'] as const) {
+      const row = input.stages.find((s) => s.stage === ahead)
+      if (!row) continue
+      if (row.annualCtc < previous.annualCtc) {
+        throw new ORPCError('BAD_REQUEST', { message: `The ${STAGE_WORD[ahead]} pay (${row.annualCtc} a year) cannot be less than ${previous.label} (${previous.annualCtc} a year)` })
+      }
+      await salaryComponentsService.checkBreakup(row.lines, row.annualCtc)
+      previous = { label: `the ${STAGE_WORD[ahead]} pay`, annualCtc: row.annualCtc }
+    }
+    const currency = latest?.currency ?? 'INR'
+    await employeesRepository.replaceStagePays(employee.id, input.stages.map((s) => ({ ...s, currency })), viewer.employeeId, tx, true)
+  })
+  return stagePay(viewer, input.employeeCode)
+}
+
+// Trainee -> Probation -> Confirmed, read from the dates: a training end date and no probation start = Trainee; no
+// confirmation date = Probation; else Confirmed. Each move is a review's decision (probation-reviews), never automatic.
+export type EmploymentStage = 'TRAINEE' | 'PROBATION' | 'CONFIRMED'
+export function stageOf(e: { trainingEndDate: Date | null; probationStartDate: Date | null; confirmationDate: Date | null }): EmploymentStage {
+  if (e.confirmationDate) return 'CONFIRMED'
+  if (e.trainingEndDate && !e.probationStartDate) return 'TRAINEE'
+  return 'PROBATION'
+}
+// The first day of the stage someone is in (a review's new salary may go back as far as it - arrears)
+export function stageStartOf(e: { dateOfJoining: Date; trainingEndDate: Date | null; probationStartDate: Date | null; confirmationDate: Date | null }) {
+  const stage = stageOf(e)
+  return stage === 'CONFIRMED' ? e.confirmationDate! : stage === 'PROBATION' ? (e.probationStartDate ?? e.dateOfJoining) : e.dateOfJoining
+}
+
+// An approved training review (the probation-reviews service checked the authority and locked the employee): MOVE
+// (CONFIRM) - probation starts on `effectiveFrom`, ends on `probationEndDate`, and the employee becomes Permanent on the job
+// timeline from that day; EXTEND - a new planned end of training, the planned probation end moved by as much.
+export async function applyTrainingDates(
+  employeeId: number,
+  expectedDue: Date,
+  outcome: 'CONFIRM' | 'EXTEND',
+  dates: { effectiveFrom: Date; extendedUntil: Date | null; probationEndDate: Date | null },
+  actorId: ActorId,
+  tx: DbClient,
+) {
+  const current = await employeesRepository.findProbationDates(employeeId, tx)
+  if (!current || stageOf(current) !== 'TRAINEE' || current.trainingEndDate?.getTime() !== expectedDue.getTime() || current.status === 'EXITED') {
+    throw new ORPCError('CONFLICT', { message: "The employee's training dates changed. Review the decision before applying it." })
+  }
+  if (outcome === 'CONFIRM') {
+    const next = { probationStartDate: dates.effectiveFrom, probationEndDate: dates.probationEndDate }
+    checkEmploymentDates({ ...current, ...next })
+    await employeesRepository.update(employeeId, next, actorId, tx)
+    await jobHistoryService.applyEmploymentType(employeeId, 'PERMANENT', dates.effectiveFrom, 'Moved from training into probation (training review)', actorId, tx)
+    await employeesRepository.deleteStagePay(employeeId, 'PROBATION', tx)
+    return
+  }
+  const shift = dates.extendedUntil!.getTime() - expectedDue.getTime()
+  const next = { trainingEndDate: dates.extendedUntil, probationEndDate: current.probationEndDate && new Date(current.probationEndDate.getTime() + shift) }
+  checkEmploymentDates({ ...current, ...next })
+  await employeesRepository.update(employeeId, next, actorId, tx)
 }
 
 // Internal exit approval boundary. The calling lifecycle feature owns authority and subject locking.
@@ -1546,4 +1663,34 @@ export async function closeExitEmployment(id: number, lwd: Date, actorId: ActorI
   if (!p || p.dateOfLeaving?.getTime() !== lwd.getTime() || !['ON_NOTICE', 'EXITED'].includes(p.status)) throw new ORPCError('CONFLICT', { message: 'Employment no longer matches the approved exit date' })
   await hodsService.closeForExit(id, lwd, actorId, tx)
   await employeesRepository.closeExitEmployment(id, lwd, actorId, tx)
+}
+
+// Arrears decided later (kind ARREARS job change, the user 2026-12-12): the salary from `from` starts on `to` instead -
+// inside the job-changes service's transaction, after it checked the authority and the rules (never before the salary
+// before it). CONFLICT when that salary is no longer there.
+export async function moveSalaryStart(employeeId: number, from: Date, to: Date, actorId: ActorId, tx: DbClient) {
+  const result = await employeesRepository.moveSalaryStart(employeeId, from, to, actorId, tx)
+  if (result.count !== 1) throw new ORPCError('CONFLICT', { message: `The salary from ${formatDate(from)} changed - review the request` })
+}
+
+// --- A training move's PF (employment stages, the user 2026-12-12) ---
+// The PF details in force and the Form 11 facts (no viewer check: the probation-reviews service checked the review's
+// scope - the UAN it shows only with IDs, bank & statutory View)
+export function pfFactsOf(employeeId: number, db?: DbClient) {
+  return employeesRepository.findPfFacts(employeeId, db)
+}
+// A UAN another employee already has - CONFLICT naming them (as updateStatutoryNumbers)
+export async function assertUanFree(employeeId: number, uan: string, db?: DbClient) {
+  const owner = await employeesRepository.findStatutoryNumberOwner({ uan }, db)
+  if (owner && owner.employeeId !== employeeId) throw new ORPCError('CONFLICT', { message: `This UAN already belongs to employee ${owner.employee.employeeCode}` })
+}
+// An approved training move's PF, applied with the move (the probation-reviews service locked the employee): PF on from
+// the move, the EPS decision, the UAN when known - a different UAN already recorded is never overwritten
+export async function applyPfFromMove(employeeId: number, pf: { uan: string | null; epsMember: boolean }, actorId: ActorId, tx: DbClient) {
+  const facts = await employeesRepository.findPfFacts(employeeId, tx)
+  if (pf.uan && facts?.statutory?.uan && facts.statutory.uan !== pf.uan) {
+    throw new ORPCError('CONFLICT', { message: `The employee already has UAN ${facts.statutory.uan} - correct the proposal or the PF & ESIC details` })
+  }
+  if (pf.uan) await assertUanFree(employeeId, pf.uan, tx)
+  await employeesRepository.setPfFromMove(employeeId, pf, actorId, tx)
 }

@@ -16,6 +16,9 @@ enum ApprovalKind {
   SEPARATION
   NOTICE_WAIVER
   PROBATION_REVIEW
+  // a trainee's training review - move to probation, extend the training or separate (the user, 2026-12-12: its own
+  // chain); feature PROBATION_REVIEW
+  TRAINING_REVIEW
   // a change of an employee's job details: promotion, transfer, redesignation, manager... (job-changes module)
   JOB_CHANGE
   // a change of an employee's salary, alone or with a job change

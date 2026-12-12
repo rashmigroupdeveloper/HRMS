@@ -227,6 +227,7 @@ export const SALARY_REASON: Record<Awaited<ReturnType<typeof client.employees.sa
   INCREMENT: 'Increment',
   PROMOTION: 'Promotion',
   CONFIRMATION: 'Confirmation',
+  PROBATION_START: 'Start of probation',
   CORRECTION: 'Correction',
   OTHER: 'Other',
 }
@@ -242,5 +243,6 @@ export const JOB_CHANGE_KIND: Record<JobChangeKind, string> = {
   COMPANY_TRANSFER: 'Company transfer',
   SALARY_REVISION: 'Salary revision',
   SALARY_CORRECTION: 'Salary correction',
+  ARREARS: 'Arrears',
   OTHER: 'Other',
 }

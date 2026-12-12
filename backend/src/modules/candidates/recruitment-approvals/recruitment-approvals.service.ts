@@ -9,7 +9,7 @@ import { prisma, type DbClient, type Prisma } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { approvalsService } from '#modules/approvals'
 import { employeesService } from '#modules/employees'
-import { assertCanSend, getCandidate, getCandidateFor, viewerHasAt } from '../candidates.service.js'
+import { assertCanSend, finalPayOf, getCandidate, getCandidateFor, viewerHasAt } from '../candidates.service.js'
 import * as recruitmentRepository from './recruitment-approvals.repository.js'
 
 type Candidate = Awaited<ReturnType<typeof getCandidate>>
@@ -31,6 +31,11 @@ export function approvalTermsHash(c: Candidate) {
     c.annualCtc, c.performancePayAnnual, c.ctcCurrency,
     ...(c.approvedPositionId ? [c.approvedPositionId, c.hiringReason, c.replacementEmployeeId] : []),
     c.salaryLines.map(l => [l.salaryComponent.id, l.monthlyAmount]).sort((a, b) => a[0]! - b[0]!),
+    // employment stages (2026-12-12) - only when the offer has them, so the terms of offers made before keep their hash
+    ...(c.trainingMonths !== null || c.noticeMonthsTraining !== null || c.stagePays.length ? [[
+      c.trainingMonths, c.noticeMonthsTraining,
+      c.stagePays.map(s => [s.stage, s.annualCtc, s.performancePayAnnual, s.lines.map(l => [l.salaryComponent.id, l.monthlyAmount]).sort((a, b) => a[0]! - b[0]!)]),
+    ]] : []),
   ])).digest('hex')
 }
 
@@ -115,7 +120,7 @@ export async function submitApproval(id:number,managerId:number,hodId:number,vie
     if(c.updatedAt.toISOString()!==expectedCandidate)conflict('The candidate changed. Reload and review the updated terms before submitting.')
     if(!draft(c))conflict('Only a draft or LOI-accepted candidate can be submitted.')
     const approved = await validateCandidate(viewer, { approvedPositionId:c.approvedPositionId, companyId:c.company.id, plantId:c.plant.id,
-      departmentId:c.department?.id, designationId:c.designation.id, gradeId:c.grade?.id, workLocationId:c.workLocation?.id, annualCtc:c.annualCtc, ctcCurrency:c.ctcCurrency,
+      departmentId:c.department?.id, designationId:c.designation.id, gradeId:c.grade?.id, workLocationId:c.workLocation?.id, annualCtc:finalPayOf(c).annualCtc, ctcCurrency:c.ctcCurrency,
       hiringReason:c.hiringReason, replacementEmployeeCode:c.replacementEmployee?.employeeCode }, tx)
     if (managerId !== approved.position.managerId) conflict('The reporting manager must match the approved vacancy')
     const comparison = await replacementComparison.capture(c, viewer, tx)
@@ -177,8 +182,10 @@ export async function recruitmentInbox(viewer:CurrentUser) {
     const caseComparison = c.hiringReason === 'REPLACEMENT' && (stage >= 1 || r.managerId === r.hodId || replacementComparison.canSeeBySalary(viewer,c)) ? await replacementComparison.read(r.requestId) : null
     const seesPay=viewerHasAt(viewer,c,'SALARY','READ') || caseComparison !== null
     output.push({id:r.id,requestId:r.requestId,stage,createdAt:r.createdAt,revision:r.revision,candidateId:c.id,name:fullName(c),stageLabel:stage===0&&r.managerId===r.hodId?'Reporting Manager + HOD':stage>=2?r.request.steps[stage]?.roleName??names[stage]!:names[stage]!,approvedPosition:c.approvedPosition?{id:c.approvedPosition.id,title:c.approvedPosition.title,reference:c.approvedPosition.approvalReference}:null,hiringReason:c.hiringReason,replacementComparison:caseComparison,company:c.company.name,site:c.plant.name,designation:c.designation.name,department:c.department?.name??null,joiningDate:c.proposedJoiningDate,employmentType:c.employmentType,grade:c.grade?.name??null,
-      pay:seesPay?{annual:c.annualCtc,performance:c.performancePayAnnual,currency:c.ctcCurrency,lines:c.salaryLines.map(l=>({name:l.salaryComponent.name,monthly:l.monthlyAmount}))}:null,
-      terms:{location:c.workLocation?.name??null,validUntil:c.offerValidUntil,contractEnd:c.contractEndDate,probationMonths:c.probationMonths,noticeProbation:c.noticeMonthsProbation,noticeConfirmed:c.noticeMonthsConfirmed},
+      // (2026-12-12) the later stages' planned pay too - the offer's own is the first stage's
+      pay:seesPay?{annual:c.annualCtc,performance:c.performancePayAnnual,currency:c.ctcCurrency,lines:c.salaryLines.map(l=>({name:l.salaryComponent.name,monthly:l.monthlyAmount})),
+        stages:c.stagePays.map(s=>({stage:s.stage,annual:s.annualCtc,performance:s.performancePayAnnual,lines:s.lines.map(l=>({name:l.salaryComponent.name,monthly:l.monthlyAmount}))}))}:null,
+      terms:{location:c.workLocation?.name??null,validUntil:c.offerValidUntil,contractEnd:c.contractEndDate,trainingMonths:c.trainingMonths,noticeTraining:c.noticeMonthsTraining,probationMonths:c.probationMonths,noticeProbation:c.noticeMonthsProbation,noticeConfirmed:c.noticeMonthsConfirmed},
       canViewCandidate:hasLevelAt(viewer,'ONBOARDING',place(c),'READ'),decisions:(await decisionView(r)).map(({actorName,stages,at,action})=>({actorName,stages,at,action})),
     })
   }

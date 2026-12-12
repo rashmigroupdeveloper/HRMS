@@ -45,6 +45,9 @@ export const createJobChangeInput = z.object({
   workforceCategory: z.enum(WorkforceCategory).optional(),
   // the new salary: alone (an increment / a correction) or with a job change (a promotion's hike) - Employee · Salary: Edit
   salary: salarySchema.optional(),
+  // kind ARREARS (the user, 2026-12-12): the first day of the salary whose start moves earlier - to `effectiveFrom`; the
+  // next pay run pays the difference as arrears
+  arrearsSalaryFrom: z.date().optional(),
 }).refine((v) => (v.oumisPlantId === undefined) === (v.oumisDepartmentId === undefined) && ((v.oumisPlantId === null) === (v.oumisDepartmentId === null)), {
   message: 'Send both OUMIS plant and OUMIS department together (or clear both with null)',
   path: ['oumisDepartmentId'],

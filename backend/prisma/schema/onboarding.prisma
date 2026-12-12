@@ -65,6 +65,12 @@ model Candidate {
   // Notice either side must give to end the employment, during probation / after confirmation (letter 4.1 / 4.2)
   noticeMonthsProbation Int?              @map("notice_months_probation") @db.SmallInt
   noticeMonthsConfirmed Int?              @map("notice_months_confirmed") @db.SmallInt
+  // Employment stages (approved by the user 2026-12-12): an offer whose employment type is Trainee starts at the trainee
+  // stage - training of these months (typed per offer, 6 by default; a minimum, never a move by itself), then probation;
+  // every other offer starts at probation. Replaces the contract end date for trainees (HR's LOIs RML/GET/DET/ITI)
+  trainingMonths        Int?              @map("training_months") @db.SmallInt
+  // Notice to end the engagement during training (HR's trainee LOIs) - per offer, 1 month by default
+  noticeMonthsTraining  Int?              @map("notice_months_training") @db.SmallInt
 
   // --- Offer letter ---
   // Given on the first send, e.g. RML/OFFER/2026/0001 (company e-code prefix / year / running number); kept by
@@ -160,6 +166,8 @@ model Candidate {
   documents        CandidateDocument[]
   backgroundChecks BackgroundCheck[]
   salaryLines      CandidateSalaryLine[]
+  // the planned pay of the stages after the first (the offer's own salary is the first stage's)
+  stagePays        CandidateStagePay[]
   offerLetters     OfferLetter[]
   sessions         CandidateSession[]
 
@@ -558,4 +566,48 @@ model RecruitmentApproval {
   updatedById Int @map("updated_by_id")
   @@unique([candidateId, revision])
   @@map("recruitment_approvals")
+}
+
+// The planned pay of a later employment stage on an offer (approved by the user 2026-12-12): the offer's own salary
+// (annualCtc + salaryLines) is the pay of the stage it starts at; these rows are the stages after it - PROBATION (a
+// trainee's offer only) and CONFIRMED. Each optional ("can be left"); each stage's fixed CTC is at least the one before
+// (the user). In the offer's currency. Printed on the letters (HR's LOIs: Internship / Probation / Post confirmation);
+// copied to the employee on the joining day, where it only pre-fills the stage's review.
+model CandidateStagePay {
+  id                   Int             @id @default(autoincrement())
+  candidateId          Int             @map("candidate_id")
+  stage                EmploymentStage
+  // Annual FIXED cost to company in whole units of the offer's currency; a breakup (lines) adds up to it / 12
+  annualCtc            Int             @map("annual_ctc")
+  // "Performance pay (Target Oriented Earnings)" per year in this stage, on top of the fixed CTC
+  performancePayAnnual Int?            @map("performance_pay_annual")
+  createdAt            DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById          Int             @map("created_by_id")
+  updatedAt            DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById          Int             @map("updated_by_id")
+
+  candidate Candidate               @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  lines     CandidateStagePayLine[]
+
+  @@unique([candidateId, stage])
+  @@map("candidate_stage_pays")
+}
+
+model CandidateStagePayLine {
+  id                  Int      @id @default(autoincrement())
+  candidateStagePayId Int      @map("candidate_stage_pay_id")
+  salaryComponentId   Int      @map("salary_component_id")
+  // per month in the currency, to the paisa / cent
+  monthlyAmount       Decimal  @map("monthly_amount") @db.Decimal(12, 2)
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById         Int      @map("created_by_id")
+  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById         Int      @map("updated_by_id")
+
+  stagePay        CandidateStagePay @relation(fields: [candidateStagePayId], references: [id], onDelete: Cascade)
+  salaryComponent SalaryComponent   @relation(fields: [salaryComponentId], references: [id], onDelete: Restrict)
+
+  @@unique([candidateStagePayId, salaryComponentId])
+  @@index([salaryComponentId])
+  @@map("candidate_stage_pay_lines")
 }

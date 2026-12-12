@@ -22,6 +22,7 @@ import type {
   listCandidatesInput,
   exportCandidatesInput,
   recordMedicalInput,
+  stagePaysSchema,
   updateCandidateInput,
 } from './candidates.schema.js'
 
@@ -82,8 +83,11 @@ const EMPLOYMENT_TYPES_FOR: Record<JoiningType, EmploymentType[]> = {
   CONSULTANT_INTERN: ['CONSULTANT', 'TRAINEE', 'APPRENTICE'],
   OVERSEAS: ['PERMANENT', 'CONTRACT', 'CONSULTANT', 'TRAINEE'],
 }
-// Engagements for a fixed period - the offer must say when it ends (a consultant's may be open-ended)
-const FIXED_PERIOD: EmploymentType[] = ['CONTRACT', 'TRAINEE', 'APPRENTICE']
+// Engagements for a fixed period - the offer must say when it ends (a consultant's may be open-ended). A trainee's offer
+// has training months instead (employment stages, the user 2026-12-12 - training, then probation, then confirmation)
+const FIXED_PERIOD: EmploymentType[] = ['CONTRACT', 'APPRENTICE']
+// No contract end date: a permanent offer, and a trainee's (2026-12-12)
+const NO_CONTRACT_END: EmploymentType[] = ['PERMANENT', 'TRAINEE']
 // "a Regular ..." / "an Overseas ..."
 const withArticle = (name: string) => `${/^[AEIOU]/i.test(name) ? 'An' : 'A'} ${name}`
 const JOINING_TYPE_NAME: Record<JoiningType, string> = { REGULAR: 'Regular', CONSULTANT_INTERN: 'Consultant & Intern', OVERSEAS: 'Overseas' }
@@ -118,6 +122,7 @@ async function checkTerms(terms: Terms, options: { checkLocation: boolean; accep
       )
     }
     if (terms.employmentType === 'PERMANENT' && terms.contractEndDate) badRequest('A permanent offer has no contract end date')
+    if (terms.employmentType === 'TRAINEE' && terms.contractEndDate) badRequest('A trainee offer has training months instead of a contract end date')
     if (FIXED_PERIOD.includes(terms.employmentType) && !terms.contractEndDate) {
       badRequest(`${withArticle(EMPLOYMENT_TYPE_NAME[terms.employmentType])} offer needs a contract end date`)
     }
@@ -133,6 +138,48 @@ async function checkTerms(terms: Terms, options: { checkLocation: boolean; accep
 function checkSalaryLines(lines: SalaryLineInput[], annualCtc: number) {
   return salaryComponentsService.checkBreakup(lines, annualCtc)
 }
+
+// --- Employment stages (approved by the user 2026-12-12) ---
+// A trainee's offer starts at the trainee stage (its own salary is the training pay), then probation, then confirmation;
+// every other offer starts at probation (its own salary is the probation pay). The later stages' planned pay is optional
+// and each stage's fixed CTC is at least the one before.
+type StagePayInput = z.infer<typeof stagePaysSchema>[number]
+const STAGE_PAY_NAME = { PROBATION: 'probation', CONFIRMED: 'confirmed' } as const
+async function checkStages(t: { employmentType: EmploymentType; trainingMonths: number | null | undefined; annualCtc: number; stagePays: StagePayInput[] }) {
+  const trainee = t.employmentType === 'TRAINEE'
+  if (!trainee && t.trainingMonths != null) badRequest('Only a trainee offer has training months')
+  if (!trainee && t.stagePays.some((s) => s.stage === 'PROBATION')) {
+    badRequest("Only a trainee offer has a probation pay of its own - this offer starts at probation, on the offer's salary")
+  }
+  if (trainee && t.trainingMonths == null) badRequest('A trainee offer needs the training months')
+  let previous = { label: trainee ? 'the training pay' : 'the probation pay', annualCtc: t.annualCtc }
+  for (const stage of ['PROBATION', 'CONFIRMED'] as const) {
+    const row = t.stagePays.find((s) => s.stage === stage)
+    if (!row) continue
+    if (row.annualCtc < previous.annualCtc) {
+      badRequest(`The ${STAGE_PAY_NAME[stage]} pay (${row.annualCtc} a year) cannot be less than ${previous.label} (${previous.annualCtc} a year)`)
+    }
+    await checkSalaryLines(row.salaryLines ?? [], row.annualCtc)
+    previous = { label: `the ${STAGE_PAY_NAME[stage]} pay`, annualCtc: row.annualCtc }
+  }
+}
+// The pay the offer finally reaches - the confirmed pay, else the last stage given, else the offer's own (2026-12-12): the
+// approved vacancy's CTC range and a replacement's salary comparison are about it
+export function finalPayOf<L>(c: { annualCtc: number; performancePayAnnual: number | null; salaryLines: L[]; stagePays: { stage: string; annualCtc: number; performancePayAnnual: number | null; lines: L[] }[] }) {
+  const last = c.stagePays.find((s) => s.stage === 'CONFIRMED') ?? c.stagePays.find((s) => s.stage === 'PROBATION')
+  return last ? { annualCtc: last.annualCtc, performancePayAnnual: last.performancePayAnnual, lines: last.lines } : { annualCtc: c.annualCtc, performancePayAnnual: c.performancePayAnnual, lines: c.salaryLines }
+}
+const finalAnnualOf = (annualCtc: number, stagePays: StagePayInput[]) =>
+  (stagePays.find((s) => s.stage === 'CONFIRMED') ?? stagePays.find((s) => s.stage === 'PROBATION'))?.annualCtc ?? annualCtc
+// The stage pay as the offer has it now, as input
+const stagePaysAsInput = (rows: { stage: 'TRAINEE' | 'PROBATION' | 'CONFIRMED'; annualCtc: number; performancePayAnnual: number | null; lines: { monthlyAmount: number; salaryComponent: { id: number } }[] }[]): StagePayInput[] =>
+  rows.flatMap((s) => (s.stage === 'TRAINEE' ? [] : [{ stage: s.stage, annualCtc: s.annualCtc, performancePayAnnual: s.performancePayAnnual, salaryLines: s.lines.map((l) => ({ salaryComponentId: l.salaryComponent.id, monthlyAmount: l.monthlyAmount })) }]))
+const stagesKey = (stages: StagePayInput[]) =>
+  JSON.stringify(
+    [...stages]
+      .sort((a, b) => a.stage.localeCompare(b.stage))
+      .map((s) => [s.stage, s.annualCtc, s.performancePayAnnual ?? null, (s.salaryLines ?? []).map((l) => `${l.salaryComponentId}:${toPaise(l.monthlyAmount)}`).sort()]),
+  )
 
 // Same lines (in any order) as the offer has now
 function sameLines(current: { monthlyAmount: number; salaryComponent: { id: number } }[], next: SalaryLineInput[]) {
@@ -352,19 +399,23 @@ export async function getCandidateDetails(id: number, viewer: CurrentUser) {
 }
 
 // A new offer, as a DRAFT.
-export async function createCandidate({ salaryLines = [], replacementEmployeeCode, ...input }: z.infer<typeof createCandidateInput>, viewer: CurrentUser) {
+export async function createCandidate({ salaryLines = [], stagePays = [], replacementEmployeeCode, ...input }: z.infer<typeof createCandidateInput>, viewer: CurrentUser) {
   const actorId = viewer.employeeId
   assertCanPlace(viewer, { companyId: input.companyId, plantId: input.plantId, departmentId: input.departmentId ?? null })
   await checkTerms(input, { checkLocation: true, accepted: false })
   await plantsService.assertPlacement(input, { plant: true, department: true })
   await checkSalaryLines(salaryLines, input.annualCtc)
+  if (input.employmentType !== 'TRAINEE' && input.noticeMonthsTraining != null) badRequest('Only a trainee offer has a notice period during training')
+  await checkStages({ employmentType: input.employmentType, trainingMonths: input.trainingMonths, annualCtc: input.annualCtc, stagePays })
   if (input.extraRequiredDocuments) input.extraRequiredDocuments = [...new Set(input.extraRequiredDocuments)]
   const created = await prisma.$transaction(async (tx) => {
     await serializeAuditedDecision(tx)
-    const approved = await approvedPositionsService.validateCandidate(viewer, { ...input, replacementEmployeeCode }, tx)
+    // the vacancy's CTC range is about the pay the offer finally reaches (2026-12-12)
+    const approved = await approvedPositionsService.validateCandidate(viewer, { ...input, annualCtc: finalAnnualOf(input.annualCtc, stagePays), replacementEmployeeCode }, tx)
     const candidate = await candidatesRepository.create({ ...input, replacementEmployeeId: approved.replacementEmployeeId }, actorId, tx)
-    if (salaryLines.length === 0) return candidate
-    await candidatesRepository.replaceSalaryLines(candidate.id, salaryLines, actorId, tx)
+    if (salaryLines.length === 0 && stagePays.length === 0) return candidate
+    if (salaryLines.length) await candidatesRepository.replaceSalaryLines(candidate.id, salaryLines, actorId, tx)
+    if (stagePays.length) await candidatesRepository.replaceStagePays(candidate.id, stagePays, actorId, tx)
     return getCandidate(candidate.id, tx)
   })
   return withPeople(created)
@@ -372,7 +423,7 @@ export async function createCandidate({ salaryLines = [], replacementEmployeeCod
 
 // DRAFT: anything can change. OFFERED: changing any offer term moves it back to DRAFT (it must be sent again).
 // ACCEPTED: only the joining date and the person's details can change. Closed: nothing.
-export async function updateCandidate({ id, salaryLines, replacementEmployeeCode, ...changes }: z.infer<typeof updateCandidateInput>, viewer: CurrentUser) {
+export async function updateCandidate({ id, salaryLines, stagePays, replacementEmployeeCode, ...changes }: z.infer<typeof updateCandidateInput>, viewer: CurrentUser) {
   const actorId = viewer.employeeId
   const current = await getCandidateFor(viewer, id, 'WRITE')
   // a move (company / plant / department) needs Edit where the offer goes as well
@@ -385,11 +436,24 @@ export async function updateCandidate({ id, salaryLines, replacementEmployeeCode
   }
   if (changes.extraRequiredDocuments) changes.extraRequiredDocuments = [...new Set(changes.extraRequiredDocuments)]
   const linesChanged = salaryLines !== undefined && !sameLines(current.salaryLines, salaryLines)
+  // An offer that is no longer a trainee's has no training months, training notice or probation pay of its own: left
+  // from before, they are dropped when it is saved (2026-12-12)
+  const traineeAfter = (changes.employmentType ?? current.employmentType) === 'TRAINEE'
+  const currentStages = stagePaysAsInput(current.stagePays)
+  const stagesAfter = (stagePays ?? currentStages).filter((s) => traineeAfter || s.stage !== 'PROBATION')
+  const stagesChanged = stagesKey(stagesAfter) !== stagesKey(currentStages)
+  const staleTraining = !traineeAfter && (current.trainingMonths !== null || current.noticeMonthsTraining !== null)
+  if (staleTraining) {
+    if (changes.trainingMonths === undefined) changes.trainingMonths = null
+    if (changes.noticeMonthsTraining === undefined) changes.noticeMonthsTraining = null
+  }
+  if (!traineeAfter && changes.noticeMonthsTraining != null) badRequest('Only a trainee offer has a notice period during training')
   const changed = [
     ...Object.entries(changes)
       .filter(([, value]) => value !== undefined)
       .map(([field]) => field),
     ...(linesChanged ? ['salaryLines'] : []),
+    ...(stagesChanged ? ['stagePays'] : []),
     ...(replacementEmployeeCode !== undefined ? ['replacementEmployeeId'] : []),
   ]
   const changedTerms = changed.filter((field) => !PERSON_FIELDS.has(field))
@@ -415,7 +479,7 @@ export async function updateCandidate({ id, salaryLines, replacementEmployeeCode
   // A permanent offer has no contract end date: one left on it from before that rule (2026-11-14) is dropped when the
   // offer is saved, so it neither blocks the save nor stays on the record
   const employmentTypeAfter = changes.employmentType ?? current.employmentType
-  const staleContractEnd = employmentTypeAfter === 'PERMANENT' && changes.contractEndDate === undefined && current.contractEndDate !== null
+  const staleContractEnd = NO_CONTRACT_END.includes(employmentTypeAfter) && changes.contractEndDate === undefined && current.contractEndDate !== null
 
   await checkTerms(
     {
@@ -446,6 +510,12 @@ export async function updateCandidate({ id, salaryLines, replacementEmployeeCode
     linesChanged ? salaryLines : current.salaryLines.map((l) => ({ salaryComponentId: l.salaryComponent.id, monthlyAmount: l.monthlyAmount })),
     changes.annualCtc ?? current.annualCtc,
   )
+  await checkStages({
+    employmentType: employmentTypeAfter,
+    trainingMonths: changes.trainingMonths === undefined ? current.trainingMonths : changes.trainingMonths,
+    annualCtc: changes.annualCtc ?? current.annualCtc,
+    stagePays: stagesAfter,
+  })
 
   // A sent letter no longer matches - the offer must be sent again (as a new revision of the letter). The joining-form
   // choice is not on the letter, so it alone never does.
@@ -461,18 +531,19 @@ export async function updateCandidate({ id, salaryLines, replacementEmployeeCode
     const fresh = await getCandidateFor(viewer, id, 'WRITE', tx)
     if (fresh.updatedAt.getTime() !== current.updatedAt.getTime()) conflict('This candidate changed. Reload the draft before saving.')
     if (changes.approvedPositionId && changes.approvedPositionId !== fresh.approvedPositionId && fresh.loiNumber) conflict('An issued letter reserves its approved vacancy. Withdraw this candidate and create a new candidate for a different vacancy.')
-    const vacancyTermsChanged = ['approvedPositionId', 'companyId', 'plantId', 'departmentId', 'designationId', 'gradeId', 'workLocationId', 'annualCtc', 'ctcCurrency', 'hiringReason'].some(k => k in changes) || replacementEmployeeCode !== undefined
+    const vacancyTermsChanged = ['approvedPositionId', 'companyId', 'plantId', 'departmentId', 'designationId', 'gradeId', 'workLocationId', 'annualCtc', 'ctcCurrency', 'hiringReason'].some(k => k in changes) || replacementEmployeeCode !== undefined || stagesChanged
     const approved = vacancyTermsChanged && (changes.approvedPositionId || fresh.approvedPositionId) ? await approvedPositionsService.validateCandidate(viewer, {
       approvedPositionId: changes.approvedPositionId ?? fresh.approvedPositionId,
       companyId: changes.companyId ?? fresh.company.id, plantId: changes.plantId ?? fresh.plant.id,
       departmentId: changes.departmentId === undefined ? fresh.department?.id : changes.departmentId,
       designationId: changes.designationId ?? fresh.designation.id, gradeId: changes.gradeId === undefined ? fresh.grade?.id : changes.gradeId,
       workLocationId: changes.workLocationId === undefined ? fresh.workLocation?.id : changes.workLocationId,
-      annualCtc: changes.annualCtc ?? fresh.annualCtc, ctcCurrency: changes.ctcCurrency ?? fresh.ctcCurrency,
+      annualCtc: finalAnnualOf(changes.annualCtc ?? fresh.annualCtc, stagesAfter), ctcCurrency: changes.ctcCurrency ?? fresh.ctcCurrency,
       hiringReason: changes.hiringReason ?? fresh.hiringReason,
       replacementEmployeeCode: changes.hiringReason === 'NEW_POSITION' ? null : replacementEmployeeCode === undefined ? fresh.replacementEmployee?.employeeCode : replacementEmployeeCode,
     }, tx) : null
     if (linesChanged) await candidatesRepository.replaceSalaryLines(id, salaryLines, actorId, tx)
+    if (stagesChanged) await candidatesRepository.replaceStagePays(id, stagesAfter, actorId, tx)
     // only while the status is the one checked above (a withdrawal at the same moment wins - nothing is changed)
     const next = await changeIfStatus(
       id,
