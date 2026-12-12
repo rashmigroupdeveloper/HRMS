@@ -34,13 +34,15 @@ it('validates and stores PRAN (12 digits) alongside other identity documents', a
     }),
   ).rejects.toThrow('A PRAN is 12 digits')
 
+  const uniqueDigits = String(900_000_000_000 + employee.id)
+  const formattedPran = `${uniqueDigits.slice(0, 4)}-${uniqueDigits.slice(4, 8)}-${uniqueDigits.slice(8)}`
   await formService.saveForm(hr, {
     employeeCode: employee.employeeCode,
-    identityDocuments: [{ type: 'PRAN', number: '1100-2712-5928', nameOnDocument: 'TEST EMPLOYEE' }],
+    identityDocuments: [{ type: 'PRAN', number: formattedPran, nameOnDocument: 'TEST EMPLOYEE' }],
   })
   const saved = await prisma.employeeIdentityDocument.findUnique({
     where: { employeeId_type: { employeeId: employee.id, type: 'PRAN' } },
     select: { type: true, numberLast4: true, nameOnDocument: true },
   })
-  expect(saved).toEqual({ type: 'PRAN', numberLast4: '5928', nameOnDocument: 'TEST EMPLOYEE' })
+  expect(saved).toEqual({ type: 'PRAN', numberLast4: uniqueDigits.slice(-4), nameOnDocument: 'TEST EMPLOYEE' })
 })

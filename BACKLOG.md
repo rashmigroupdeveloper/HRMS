@@ -1233,6 +1233,7 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     held), the wage classification of every earning (Organization › Salary components), and six salary components HR's sheet has and the system has not (Telephone Reimbursement,
     Personal Development, City Compensatory, Internet, Telephone and Other allowance). The salary sheet on this machine
     may be old (a sibling workbook carries a 2022 export stamp): HR to confirm which sheet is current.
+  - **Payroll readiness & missing-records audit: built 2026-12-11** (`payroll/readiness/`, `payroll.readiness.{get,export}`, Payroll › Payroll tools › Readiness & missing data): highlights unconfigured statutory rates, PT/LWF state coverage, tax slabs/window/claim heads, due dates, salary component flags, approval chains, attendance lock, holidays, and loan types, plus field-level scoped follow-up rows and Excel export (`payroll-readiness-YYYY-MM-DD.xlsx`) for active employees missing salary, work location/state, PAN, Aadhaar, UAN, DOB, or bank account.
   - **The register comparison: built 2026-12-08** (`payroll/comparison/`, three APIs, the pay run's Compare tab;
     comparing stores nothing - keeping a comparison came 2026-12-09, below). Chosen while building - to confirm:
     - [ ] A register row is matched only to a person of the run (the run's copy of the code, the code today, or with
