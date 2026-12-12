@@ -3482,7 +3482,8 @@ value for the selected kind, list in `placeholders`) and `letterBlock` (`attrs.n
 `signature` the company's stamp + signature - list in `blocks`; employment stages, 2026-12-12: the offer letter and the
 Letter of Intent also `stage_pay_table` - each stage's pay - and `confirmed_ctc_table` - the confirmed pay's breakup - and the
 fields `training_months`, `notice_training`, `training_/probation_/confirmed_monthly_ctc` and `..._annual_ctc` and
-`probation_pay_percent` (probation pay / confirmed pay, worked out); the LOI also the probation, notice, monthly CTC,
+`probation_pay_percent` (probation pay / confirmed pay, worked out) and `probation_withheld_percent` (100 less it - Reach
+Dredging's LOI, 2026-12-13); the LOI also the probation, notice, monthly CTC,
 performance pay and `ctc_table`, as HR's own LOIs print them). Anything else is refused (`400`). A field marked
 `optional` with no value takes its line out, except when a payslip line contains multiple fields.
 There the missing optional value prints as a dash so the other fields remain visible.

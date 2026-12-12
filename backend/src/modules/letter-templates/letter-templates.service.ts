@@ -82,6 +82,8 @@ const STAGE_PLACEHOLDERS: Placeholder[] = [
   { name: 'confirmed_monthly_ctc', label: 'Fixed CTC per month after confirmation' },
   { name: 'confirmed_annual_ctc', label: 'Fixed CTC per year after confirmation' },
   { name: 'probation_pay_percent', label: 'Probation pay as a % of the confirmed pay, e.g. "80"' },
+  // Reach Dredging's LOI (2026-12-13): the share held back during probation, released on confirmation
+  { name: 'probation_withheld_percent', label: 'Share of the confirmed pay held back during probation, e.g. "20"' },
 ]
 // B3, the annual CTC statement (approved by the user 2026-12-10): what the tax year's pay runs paid
 const PAID_BLOCK = { name: 'paid_table', label: "Paid in the tax year (the company's approved pay runs)" }
@@ -1023,6 +1025,7 @@ const EXAMPLE_STAGE_VALUES: LetterValues = {
   confirmed_monthly_ctc: money(100000, 'INR'),
   confirmed_annual_ctc: money(1200000, 'INR'),
   probation_pay_percent: '70',
+  probation_withheld_percent: '30',
 }
 const EXAMPLE_STAGE_TABLE = () =>
   stagePayTable('INR', [

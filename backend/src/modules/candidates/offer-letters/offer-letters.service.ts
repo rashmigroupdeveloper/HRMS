@@ -155,6 +155,7 @@ async function writeOfferLetter(candidate: Candidate, offerNumber: string, templ
       confirmed_annual_ctc: confirmed ? money(confirmed.annualCtc, currency) : undefined,
       // HR's percentage LOIs: "X% of your approved Fixed CTC during probation" - worked out, never stored
       probation_pay_percent: probation && confirmed && confirmed.annualCtc > 0 ? String(Math.round((probation.annualCtc / confirmed.annualCtc) * 10000) / 100) : undefined,
+      probation_withheld_percent: probation && confirmed && confirmed.annualCtc > 0 ? String(Math.round((1 - probation.annualCtc / confirmed.annualCtc) * 10000) / 100) : undefined,
     },
     blocks: {
       ...(candidate.salaryLines.length && {
