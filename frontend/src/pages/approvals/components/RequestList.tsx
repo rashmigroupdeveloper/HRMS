@@ -25,7 +25,7 @@ const waited = (since: Date) => {
   return days < 1 ? 'since today' : days === 1 ? '1 day' : `${days} days`
 }
 
-export function RequestList({ rows, mode, onOpen, onDecided, onOverride }: { rows: ApprovalRow[]; mode: ListMode; onOpen: (id: number) => void; onDecided?: (d: Decided) => void; onOverride?: (r: ApprovalRow) => void }) {
+export function RequestList<Row extends ApprovalRow>({ rows, mode, onOpen, onDecided, onOverride }: { rows: Row[]; mode: ListMode; onOpen: (id: number) => void; onDecided?: (d: Decided) => void; onOverride?: (r: Row) => void }) {
   return (
     <ul className="divide-y divide-border/70 overflow-hidden surface-card shadow-card">
       {rows.map((r) => (

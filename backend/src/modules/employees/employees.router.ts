@@ -9,6 +9,7 @@ import {
   exportDirectoryInput,
   orgChartInput,
   organisationBoardInput,
+  workforceOverviewInput,
   exportEmployeesInput,
   getEmployeeByCodeInput,
   listEmployeesInput,
@@ -44,7 +45,7 @@ export const employeesRouter = {
   // The whole group reporting chart across companies; optional employee focus, basic directory fields only.
   orgChart: authedProcedure.input(orgChartInput).handler(({ input, context }) => employeesService.orgChart(context.user, input)),
   // Company cards, or one company's departments, for the active role; an HOD without that access gets their departments.
-  organisationBoard: authedProcedure.input(organisationBoardInput).handler(({ input, context }) => employeesService.organisationBoard(context.user, input)),
+  organisationBoard: authedProcedure.input(workforceOverviewInput).handler(({ input, context }) => employeesService.organisationBoard(context.user, input)),
   // The same board as an Excel file.
   exportOrganisationBoard: authedProcedure.input(organisationBoardInput).handler(({ input, context }) => employeesService.exportOrganisationBoard(context.user, input)),
   // The directory (same filters) as an Excel file.

@@ -32,6 +32,27 @@ describe('organisation board', () => {
   })
   afterAll(() => prisma.$disconnect())
 
+  it('counts six calendar months only inside the requested workforce scope without changing current totals', async () => {
+    const local = await createCompany()
+    const plant = await createPlant(local.id)
+    const other = await createCompany()
+    const otherPlant = await createPlant(other.id)
+    const now = today()
+    const previous = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1))
+    for (const place of [{ companyId: local.id, plantId: plant.id }, { companyId: other.id, plantId: otherPlant.id }]) {
+      const person = await createEmployee(place)
+      await prisma.employee.update({ where: { id: person.id }, data: { dateOfJoining: previous, dateOfLeaving: now, status: 'EXITED' } })
+    }
+    const viewer = userWith(colleague, [{ access: { EMPLOYEES: 'READ' }, rows: [row(local.id, null, null)] }])
+    const board = await employeesService.organisationBoard(viewer, { history: true })
+    expect(board.history).toHaveLength(6)
+    expect(board.history?.[4]).toEqual({ month: previous, joined: 1, left: 0 })
+    expect(board.history?.[5]).toMatchObject({ joined: 0, left: 1 })
+    expect(board.totals).toMatchObject({ joined: 0, left: 1, headcount: 0 })
+    expect((await employeesService.organisationBoard(viewer, {})).history).toBeUndefined()
+    await expect(employeesService.organisationBoard(viewer, { companyId: other.id, history: true })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+  })
+
   it('shows whole companies to directory and payroll access, and departments after a company is opened', async () => {
     const hr = userWith(colleague, [{ access: { EMPLOYEES: 'READ' }, rows: [row(companyA, null, null)] }])
     const companies = await employeesService.organisationBoard(hr, {})

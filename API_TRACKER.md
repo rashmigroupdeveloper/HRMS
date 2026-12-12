@@ -1463,7 +1463,11 @@ client, and completed actions retain their ordinary audit behavior.
 - **Scope:** company cards when `directoryScopeWhere` / `scopeOf` Employee directory & job View, or `wholeCompanyScopeOf` Payroll View, covers at least one whole company (a Super Admin: every company). Opening a company (`companyId`) returns that company's departments inside the same access; a company outside it is not found. With no whole company, department cards for the places those rows cover. An HOD with no such rows gets the places they head now, excluding themselves (the HOD relationship, section 8 rule 7). `level: NONE` reveals no company. Gender and age band count only where the active role's Employee · Personal details View + Employee View cover every person's **legal placement** (`seesPersonal` by `row.companyId, row.plantId, row.departmentId`); otherwise any slice containing a cross-company MIS or uncovered person returns `gender: null` and `ageBand: null` - never a partial count - and with no Personal details View anywhere neither breakdown appears at all (`dateOfBirth` is not queried); the HOD relationship alone gives neither. `scope: DEPARTMENT` restricts both counts and export to current HOD posts and excludes the caller even when a broad
   role is active; a requested company without a held post is NOT_FOUND. `view: DEPARTMENTS` lists all permitted
   departmental slices without widening any grant. Counts only — no names, employee codes, birth dates or salary.
-- **Input:** strict object `{ companyId?: positive integer, scope?: 'ROLE' | 'DEPARTMENT', basis?: 'MIS' | 'LEGAL', view?: 'AUTO' | 'DEPARTMENTS', salesGroup?: 'SALES' | 'NON_SALES' | 'NONE' }`.
+- **Input:** strict object `{ history?: boolean, companyId?: positive integer, scope?: 'ROLE' | 'DEPARTMENT', basis?: 'MIS' | 'LEGAL', view?: 'AUTO' | 'DEPARTMENTS', salesGroup?: 'SALES' | 'NON_SALES' | 'NONE' }`.
+  With `history: true` the response also includes `history: { month: Date, joined: number, left: number }[]`
+  for the last six calendar months, oldest first, through today in India. Uses current placement and the same access
+  and filters as the board. Monthly totals and slices remain current-month only. History defaults off and is
+  unavailable on export and Master Control.
   Omitted scope = ROLE, omitted view = AUTO. `companyId` drills into an authorized company; `scope: DEPARTMENT`
   uses only current HOD appointments and excludes the caller, regardless of active role. `view: DEPARTMENTS` with
   no company lists every authorized departmental slice, including partial companies alongside whole ones.
@@ -4578,7 +4582,7 @@ already raised go on.
 - **Returns:** `{ id, feature, label (as in listToDecide), kinds [{kind, label}], status, summary, employee | null, company | null, requestedBy, raisedAt, closedAt, closedBy,
   cancelReason, held {at, reason} | null, steps [{ stepNo, who, approverType, status, byFallback, note, seesConfidential, approver,
   openedAt, decidedAt, decidedBy, comment, slaHours, onBreach, escalateRoleName, dueAt, breachedAt, autoDecided, isOverride, overrideScope, overriddenFor, late }],
-  canDecide, canOverride, overrideBlockedOwn, decideInSelfService, decideWith [{ id, name }], canSendBack, canResubmit, resubmitInSelfService, canCancel, canRetry, seesConfidential, link }`.
+  canDecide, canOverride, overrideBlockedOwn, isOwn, expectedStepId (open step id or null), decideInSelfService, decideWith [{ id, name }], canSendBack, canResubmit, resubmitInSelfService, canCancel, canRetry, seesConfidential, link }`.
   `decideInSelfService` (2026-12-09): one's named step opened with a role active - decided after switching to Employee
   self-service; `decideWith`: the roles to switch to for deciding the open role step (empty when `canDecide` or not theirs);
   `resubmitInSelfService`: one's own sent-back request opened with a role active - corrected after switching to Employee
@@ -4613,7 +4617,7 @@ already raised go on.
 - **Access:** Active `Super Admin` role (`isSuperAdmin`) or verified `Master Control` (`canUseMasterControl`, including Employee self-service) (added 2026-12-12).
 - **Scope:** Group-wide pending and held approval requests across every company and workflow, gated to active Super Admin or verified Master Control (`403 FORBIDDEN` otherwise); rows indicate `isOwn` and `canOverride` (`isMaster || !isOwn`).
 - **Input:** Optional `{ feature? (ApprovalFeature), filter ('ALL' | 'LATE' | 'HELD', default 'ALL'), search? (1-100 chars: #id, summary, employee/candidate/company), page (default 1), pageSize (1-100, default 50) }`.
-- **Returns:** `{ items: [...row, isOwn, canOverride, late], total, page, pageSize, counts: { all, late, held, byFeature } }`.
+- **Returns:** `{ items: [...row, isOwn, canOverride, expectedStepId (open step id or null), late], total, page, pageSize, counts: { all, late, held, byFeature } }`.
 - **What it does:** Lists all pending and held requests across all companies and features so Super Admin or Master Control can inspect and override missed or stuck approvals.
 - **Errors:** `400 BAD_REQUEST` · `401` · `403 FORBIDDEN`.
 
@@ -4621,7 +4625,7 @@ already raised go on.
 - **HTTP:** `POST /api/rpc/approvals/override` · **Code:** `backend/src/modules/approvals/`
 - **Access:** Active `Super Admin` role or verified `Master Control` (added 2026-12-12).
 - **Scope:** Covers every workflow and company for active `Super Admin` and verified `Master Control`; active `Super Admin` is refused (`403 FORBIDDEN`) on own requests (`employeeId === viewer.employeeId` or `requestedById === viewer.employeeId`) — only verified `Master Control` may override own requests.
-- **Input:** `{ id: number, approve: boolean, scope: 'STEP' | 'FULL_REQUEST' (default 'STEP'), reason: string (3-500 chars), expectedStepId?: positive integer }`.
+- **Input:** `{ id: number, approve: boolean, scope: 'STEP' | 'FULL_REQUEST' (default 'STEP'), reason: string (3-500 chars), expectedStepId?: positive integer or null (no open step) }`.
 - **Returns:** the updated request (as `approvals.get`).
 - **What it does:** Overrides a pending or held approval request when an approver missed or routing held it. `STEP` decides the open step (or releases a held request and decides its stuck step) and advances the chain; `FULL_REQUEST` approves or rejects the remaining chain at once. Marks overridden steps with `isOverride`, `overrideScope`, and `overriddenForId`, records the mandatory reason in `comment`, and still enforces each owning feature's `onApproved`/`onRejected` data-integrity preconditions.
 - **Errors:** `400` missing/short reason · `401` · `403 FORBIDDEN` not Super Admin/Master Control, or Super Admin overriding own/raised request · `404` · `409 CONFLICT` sent back, already decided, stale `expectedStepId`, or feature precondition failure.

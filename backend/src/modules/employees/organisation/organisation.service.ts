@@ -6,7 +6,7 @@ import { companiesService, costCentersService, designationsService, gradesServic
 import { formatDate, today, yearsOld } from '#shared/utils/dates'
 import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
-import { EMPLOYMENT_TYPE_LABEL, GENDER_LABEL, JOINING_TYPE_LABEL, WORKFORCE_LABEL, SALES_CLASSIFICATION_LABEL, type organisationBoardInput } from '../employees.schema.js'
+import { EMPLOYMENT_TYPE_LABEL, GENDER_LABEL, JOINING_TYPE_LABEL, WORKFORCE_LABEL, SALES_CLASSIFICATION_LABEL, type workforceOverviewInput } from '../employees.schema.js'
 import * as employeesRepository from '../employees.repository.js'
 
 // Organisation board (the user, 2026-11-28). Counts of people working now (active and on notice), classified by the
@@ -102,6 +102,7 @@ export type OrganisationBoard = {
   company: { id: number; code: string; name: string } | null
   slices: OrganisationSlice[]
   departmentTotals?: DepartmentTotal[]
+  history?: { month: Date; joined: number; left: number }[]
   totals: Counts
   // the days `joined` / `left` cover: the first of this month to today (India), both included
   period: { from: Date; to: Date }
@@ -273,8 +274,14 @@ async function present(args: {
   seesPersonal?: (place: { companyId: number; plantId: number; departmentId: number | null }) => boolean
   // grade and designation breakdowns follow the board’s workforce scope
   jobDetails: boolean
+  history?: boolean | undefined
 }): Promise<OrganisationBoard> {
   const period = periodOf()
+  const history = Array.from({ length: args.history ? 6 : 0 }, (_, i) => ({
+    month: new Date(Date.UTC(period.from.getUTCFullYear(), period.from.getUTCMonth() - 5 + i, 1)),
+    joined: 0, left: 0,
+  }))
+  const byMonth = new Map(history.map(row => [row.month.toISOString().slice(0, 7), row]))
   const withPersonal = args.seesPersonal !== undefined
   const seesPersonal = (row: PlaceRow) => !!args.seesPersonal && row.plantId !== null && args.seesPersonal({ companyId: row.companyId, plantId: row.plantId, departmentId: row.departmentId })
   const fresh = () => blank(withPersonal)
@@ -283,7 +290,7 @@ async function present(args: {
     employeesRepository.countOrganisation(filter),
     employeesRepository.countOrganisationTenure(filter),
     withPersonal ? employeesRepository.countOrganisationAge(filter) : ([] as AgeRow[]),
-    employeesRepository.countOrganisationMovements({ ...filter, ...period }),
+    employeesRepository.countOrganisationMovements({ ...filter, from: history[0]?.month ?? period.from, to: period.to }),
     companiesService.listCompanies(true),
     plantsService.listAllPlantDepartments(),
     args.basis === 'MIS' ? costCentersService.listCostCenters({ includeInactive: true }) : [],
@@ -293,7 +300,7 @@ async function present(args: {
   const finish = (slices: OrganisationSlice[]) => {
     const totals = totalsOf(slices, withPersonal)
     if (!args.jobDetails) for (const slice of [...slices, totals]) Object.assign(slice, { grade: {}, designation: {} })
-    return { totals, breakdowns: breakdownsOf(totals, withPersonal, args.jobDetails ? { grades, designations } : null) }
+    return { ...(args.history && { history }), totals, breakdowns: breakdownsOf(totals, withPersonal, args.jobDetails ? { grades, designations } : null) }
   }
   const moved = (counts: Counts | undefined) => !!counts && (counts.headcount > 0 || counts.joined > 0 || counts.left > 0)
   const linkById = new Map(links.map((link) => [link.id, link]))
@@ -330,14 +337,22 @@ async function present(args: {
     for (const row of ageRows) if (!allowed || allowed(row)) addAge(pick(row), row, period.to, seesPersonal)
   }
   // joiners and leavers into the buckets, by the same key as the headcount
-  type Moved = (typeof movements.joined)[number]
+  type Moved = (typeof movements.joined)[number] | (typeof movements.left)[number]
   const addMovements = <K>(buckets: Map<K, Counts>, keyOf: (row: Moved) => K, allowed?: (row: Moved) => boolean) => {
-    for (const [field, list] of [['joined', movements.joined], ['left', movements.left]] as const) {
+    // Use the board's placement and visibility rules before adding either a historical or current event.
+    for (const list of [movements.joined, movements.left]) {
       for (const row of list) {
         if (allowed && !allowed(row)) continue
-        const bucket = buckets.get(keyOf(row)) ?? fresh()
+        const field = 'dateOfJoining' in row ? 'joined' : 'left'
+        const date = 'dateOfJoining' in row ? row.dateOfJoining : row.dateOfLeaving
+        if (!date) continue
+        const month = byMonth.get(date.toISOString().slice(0, 7))
+        if (month) month[field] += row._count._all
+        if (date < period.from) continue
+        const key = keyOf(row)
+        const bucket = buckets.get(key) ?? fresh()
         bucket[field] += row._count._all
-        buckets.set(keyOf(row), bucket)
+        buckets.set(key, bucket)
       }
     }
   }
@@ -362,7 +377,12 @@ async function present(args: {
   }
   const byPlace = new Map<string, Counts>()
   fillBuckets(byPlace, misPlaceKeyOf)
-  addMovements(byPlace, misPlaceKeyOf)
+  addMovements(byPlace, misPlaceKeyOf, row => {
+    const key = misPlaceKeyOf(row)
+    if (key.startsWith('unassigned:')) return !args.company || misCompanyOf(row) === args.company.id
+    const link = linkByPlace.get(key)
+    return !!link && (!args.company || link.plant.company.id === args.company.id)
+  })
   const showCompany = args.company === null
   const sliceOf = (link: Link, counts: Counts): OrganisationSlice => ({
     companyId: link.plant.company.id,
@@ -416,7 +436,7 @@ async function present(args: {
 }
 
 // The caller's board. `postIds` are the posts they head now (worked out by the employees service).
-export async function boardForViewer(viewer: CurrentUser, input: z.infer<typeof organisationBoardInput>, postIds: number[]): Promise<OrganisationBoard> {
+export async function boardForViewer(viewer: CurrentUser, input: z.infer<typeof workforceOverviewInput>, postIds: number[]): Promise<OrganisationBoard> {
   const basis = input.basis ?? 'MIS'
   const people = scopeOf(viewer, 'EMPLOYEES', 'READ')
   const payroll = wholeCompanyScopeOf(viewer, 'PAYROLL', 'READ')
@@ -426,7 +446,7 @@ export async function boardForViewer(viewer: CurrentUser, input: z.infer<typeof 
   const seesPersonal = personal.slices === 'ALL' || personal.slices.length > 0
     ? (place: Parameters<typeof hasLevelAt>[2]) => hasLevelAt(viewer, 'EMPLOYEES', place, 'READ') && hasLevelAt(viewer, 'EMPLOYEE_PERSONAL_DETAILS', place, 'READ')
     : undefined
-  const shows = { seesPersonal, jobDetails: true, salesGroup: input.salesGroup, basis }
+  const shows = { history: input.history, seesPersonal, jobDetails: true, salesGroup: input.salesGroup, basis }
   const covers = (companyId: number) => whole === 'ALL' || whole.includes(companyId)
   if (input.scope === 'DEPARTMENT') {
     const posts = input.companyId === undefined ? postIds : await postsOfCompany(postIds, input.companyId)

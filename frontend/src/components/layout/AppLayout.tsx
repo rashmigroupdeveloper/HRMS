@@ -254,7 +254,7 @@ export function AppLayout() {
               <div className="min-w-0 xl:hidden">
                 <DropdownMenu>
                   <DropdownMenuTrigger aria-label={`Switch role: ${activeRole}`} className="nav-control nav-dropdown flex h-10 max-w-44 items-center gap-1.5 rounded-full bg-card px-3 text-sm shadow-card outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                    <ArrowRightLeft aria-hidden className="size-4 shrink-0" /><span className="truncate">Workspace</span><ChevronDown aria-hidden className="size-4 shrink-0" />
+                    <ArrowRightLeft aria-hidden className="size-4 shrink-0" /><span className="hidden min-[440px]:inline">Workspace</span><ChevronDown aria-hidden className="size-4 shrink-0" />
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" sideOffset={8} className="nav-popup w-60 max-w-[calc(100vw-2rem)] rounded-2xl p-1.5 shadow-float ring-0">
                     <RoleOptions />

@@ -54,7 +54,7 @@ const PARTS: Record<BaseGroup, { key: string; color: string }[]> = {
     { key: 'PERMANENT', color: 'bg-chart-3' },
     { key: 'CONTRACT', color: 'bg-chart-4' },
     { key: 'TRAINEE', color: 'bg-chart-1' },
-    { key: 'CONSULTANT', color: 'bg-chart-2' },
+    { key: 'CONSULTANT', color: 'bg-chart-2 workforce-stripe' },
     { key: 'APPRENTICE', color: 'bg-chart-5' },
   ],
   workforceCategory: [
@@ -112,6 +112,12 @@ const recordOf = (group: Group, counts: Counts): Record<string, number> | null =
 const linkable = (group: Group, key: string) => PARAM[group] !== null && (key !== NONE || group === 'salesClassification')
 
 const count = (n: number) => n.toLocaleString('en-IN')
+const percentage = (part: number, total: number) => {
+  const value = total ? 100 * part / total : 0
+  if (value > 0 && value < 0.1) return '<0.1%'
+  if (value < 100 && value > 99.9) return '>99.9%'
+  return Number(value.toFixed(1)) + '%'
+}
 const share = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0)
 
 // the values with someone (null: not shown here); the values outside `top` added up as "Other"
@@ -133,9 +139,9 @@ const describe = (parts: NonNullable<ReturnType<typeof partsOf>>) => parts.map((
 
 function SplitBar({ parts, total, className }: { parts: NonNullable<ReturnType<typeof partsOf>>; total: number; className?: string }) {
   return (
-    <div className={cn('flex h-2 w-full gap-0.5 overflow-hidden rounded-full', className)}>
-      {parts.map((p) => <span key={p.key} className={cn('crextio-bar-fill h-full min-w-1 first:rounded-l-full last:rounded-r-full', p.color)} style={{ width: `${(p.value / total) * 100}%` }} />)}
-    </div>
+    <span className={cn('flex h-2 w-full overflow-hidden rounded-full', className)}>
+      {parts.map((p) => <span key={p.key} title={p.label + ' · ' + percentage(p.value, total)} className={cn('crextio-bar-fill h-full', p.color)} style={{ width: `${(p.value / total) * 100}%` }} />)}
+    </span>
   )
 }
 
@@ -204,6 +210,7 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
   const [detail, setDetail] = useState<{ companyId: number; name: string } | null>(null)
   const [grouping, setGrouping] = useState<Grouping>('department')
   const [sort, setSort] = useState<Sort>('people')
+  const [showAll, setShowAll] = useState(false)
   const [search, setSearch] = useState('')
   if (board.level === 'NONE') return null
   const isCompanies = board.level === 'COMPANY' && !board.company
@@ -228,7 +235,7 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
   })) : [...source]).sort(SORTERS[sort])
   const query = search.trim().toLowerCase()
   const sorted = query ? all.filter((s) => [s.name, s.code, s.place].some((v) => v?.toLowerCase().includes(query))) : all
-  const rows = limit ? sorted.slice(0, limit) : sorted
+  const rows = limit && !showAll && !query ? sorted.slice(0, limit) : sorted
   const totals = board.totals
   const everyoneHref = peopleHref?.(null)
   const select = summary ? (slice: Slice) => {
@@ -239,8 +246,8 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
   const rowsLabel = selected ? 'Plant assignments' : isCompanies ? 'Companies' : byPlants ? 'Plants' : 'Departments'
   const nameColumn = selected ? 'Plant / department' : isCompanies ? COLUMNS.companies : byPlants ? COLUMNS.plants : COLUMNS.departments
   const lensParts = partsOf(lensGroup, totals)
-  const searchable = !limit && (all.length > SEARCH_FROM || !!query)
-  const sortable = !limit && all.length > 1
+  const searchable = all.length > SEARCH_FROM || !!query
+  const sortable = all.length > 1
   const lensParam = PARAM[lensGroup.key]
   return (
     <section className="space-y-4" aria-labelledby="organisation-board-title">
@@ -256,7 +263,7 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
             </nav>
           )}
           <Title id="organisation-board-title" className={heading === 'h1' ? 'page-title' : 'text-xl font-medium tracking-tight'}>
-            <span className="flex items-center gap-3">{board.company && <CompanyLogo companyId={board.company.id} code={board.company.code} className="h-12 w-16 bg-card" />}<span>{board.company?.name ?? BOARD_TITLE}</span></span>
+            <span className="flex items-center gap-3">{board.company && <CompanyLogo companyId={board.company.id} code={board.company.code} className="brand-mark h-14 w-24" />}<span>{board.company?.name ?? BOARD_TITLE}</span></span>
           </Title>
           <p className="mt-1 text-sm text-muted-foreground">{caption}</p>
         </div>
@@ -274,7 +281,7 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
       {toolbar}
 
       {/* the summary: the people working now, and how the month moved them */}
-      <div className={cn('grid grid-cols-2 gap-3', compact ? 'lg:grid-cols-5' : 'lg:grid-cols-[1.5fr_1fr_1fr_1fr_1fr]')}>
+      {!compact && <div className="grid grid-cols-2 gap-3 lg:grid-cols-[1.5fr_1fr_1fr_1fr_1fr]">
         <div className="col-span-2 grid lg:col-span-1">
           <Tile dark={!light} label={STAT_LABELS.working} value={totals.headcount} href={everyoneHref} linkLabel="Everyone working now: view people"
             hint={<p><span className="tabular-nums">{count(totals.active)}</span> active · <span className={cn('tabular-nums', totals.onNotice > 0 && (light ? 'text-warning-ink' : 'text-gold'))}>{count(totals.onNotice)}</span> on notice</p>}
@@ -290,32 +297,36 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
           href={totals.joined > 0 ? movementHref?.(null, 'JOINER') : undefined} linkLabel="Joined this month: view them" hint={<p>{MONTH_LABEL}</p>} />
         <Tile label={STAT_LABELS.left} value={totals.left} tone={totals.left > 0 ? 'text-negative-ink' : undefined}
           href={totals.left > 0 ? movementHref?.(null, 'LEAVER') : undefined} linkLabel="Left this month: view them" hint={<p>{MONTH_LABEL}</p>} />
-      </div>
+      </div>}
 
       {/* the composition: one classification at a time, big enough to read - it also colours every row below */}
       <section className="surface-card p-4 sm:p-6" aria-labelledby="organisation-composition-title">
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
           <div className="min-w-0">
             <Sub id="organisation-composition-title" className="text-base font-medium">{COMPOSITION_TITLE}</Sub>
-            <p className="mt-0.5 text-xs text-muted-foreground">{lensLabel} of the <span className="tabular-nums">{count(totals.headcount)}</span> people working now</p>
+            <p className="mt-0.5 text-xs text-muted-foreground"><span className="tabular-nums">{count(totals.headcount)}</span> people · By {lensLabel.toLowerCase()}</p>
           </div>
           <SegmentedControl label={SPLIT_LABEL} tone="hero" value={lensGroup.key} onChange={setLens} options={lenses.map((g) => ({ value: g.key, label: g.label }))} />
         </div>
         {lensParts === null ? <p className="mt-5 text-sm text-muted-foreground">{NOT_SHOWN}</p> : lensParts.length === 0 ? <p className="mt-5 text-sm text-muted-foreground">Nobody yet</p> : (
           <>
-            <SplitBar parts={lensParts} total={totals.headcount} className="mt-5 h-3 bg-surface-2" />
-            <ul className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-3" aria-label={`${lensLabel}: ${describe(lensParts)}`}>
+            <SplitBar parts={lensParts} total={totals.headcount} className="mt-4 h-4 bg-surface-2" />
+            <ul className="workforce-figures" aria-label={`${lensLabel}: ${describe(lensParts)}`}>
               {lensParts.map((p) => {
                 const href = lensParam && linkable(lensGroup.key, p.key) && !p.other ? peopleHref?.(null, { param: lensParam, value: p.key }) : undefined
                 const body = (
                   <>
-                    <span aria-hidden className={cn('size-2.5 shrink-0 rounded-full', p.color)} />
-                    <span className="min-w-0 flex-1 truncate text-sm">{p.label}</span>
-                    <span className="text-base font-medium tabular-nums">{count(p.value)}</span>
-                    <span className="w-10 text-right text-xs text-muted-foreground tabular-nums">{share(p.value, totals.headcount)}%</span>
+                    <span className="flex items-center gap-2 text-sm">
+                      <span aria-hidden className={cn('size-2.5 shrink-0 rounded-full', p.color)} />{p.label}
+                      {href && <ArrowUpRight aria-hidden className="size-3.5 text-muted-foreground" />}
+                    </span>
+                    <span className="flex items-baseline gap-2 tabular-nums">
+                      <span className="text-2xl font-medium tracking-tight">{count(p.value)}</span>
+                      <span className="text-sm text-muted-foreground">{percentage(p.value, totals.headcount)}</span>
+                    </span>
                   </>
                 )
-                const tile = 'flex min-h-12 items-center gap-3 rounded-2xl bg-surface-2/60 px-4 py-2.5 outline-none'
+                const tile = 'flex h-full flex-wrap items-center justify-between gap-x-2 rounded-xl px-2 py-1.5 outline-none sm:flex-col sm:items-start'
                 return (
                   <li key={p.key}>
                     {href
@@ -329,14 +340,14 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
         )}
       </section>
 
-      <section className="surface-card" aria-labelledby="organisation-rows-title">
+      <section className="surface-card workforce-directory" aria-labelledby="organisation-rows-title">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 pt-4 pb-3 sm:px-6 sm:pt-5">
           <Sub id="organisation-rows-title" className="text-base font-medium">
             {selected && <button type="button" className="mr-2 inline-flex min-h-9 items-center rounded-full bg-surface-2 px-3 text-sm" onClick={() => { setDetail(null); setSearch('') }}><ChevronLeft className="size-4" />All departments</button>}
             {selected?.name ?? rowsLabel}
             <span className={cn('text-muted-foreground tabular-nums', selected ? 'mt-1 block text-sm font-normal' : 'ml-1')}>
               {selected && <><strong className="font-semibold text-foreground">{count(selected.headcount)} people</strong> · {selected.place} · </>}
-              {query ? `${count(sorted.length)} of ${count(all.length)}` : count(all.length)}
+              {query || rows.length < all.length ? `${count(rows.length)} of ${count(all.length)}` : count(all.length)}
               {selected && (all.length === 1 ? ' assignment' : ' assignments')}
             </span>
           </Sub>
@@ -366,13 +377,55 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
             <SegmentedControl label="View" value={view} onChange={setView} options={VIEWS.map((v) => ({ value: v.key, label: v.label }))} />
           </div>
         </div>
-        {view === 'overview' && rows.length > 0 && <p className="px-4 pb-3 text-xs text-muted-foreground sm:px-6">Bars show <span className="text-foreground">{lensLabel.toLowerCase()}</span> - change it in {COMPOSITION_TITLE.toLowerCase()} above.</p>}
         {rows.length === 0 ? (
           <div className="flex flex-wrap items-center gap-3 border-t border-border/60 px-4 py-8 text-sm text-muted-foreground sm:px-6">
             {query ? <><span>No {rowsLabel.toLowerCase()} match “{search.trim()}”.</span><button type="button" onClick={() => setSearch('')} className="inline-flex min-h-9 items-center gap-1 rounded-full bg-surface-2 px-3 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"><X aria-hidden className="size-3.5" />Clear search</button></> : 'Nobody is working here now.'}
           </div>
         ) : view === 'table' ? (
           <BoardTable groups={groups} rows={rows} totals={selected ?? totals} nameColumn={nameColumn} rowHref={rowHref} onSelect={select} peopleHref={summary ? undefined : peopleHref} movementHref={summary ? undefined : movementHref} detail={!!selected} />
+        ) : isCompanies ? (
+          <ul className="company-gallery">
+            {rows.map(slice => {
+              const parts = partsOf(lensGroup, slice)
+              const href = rowHref(slice)
+              const content = <>
+                <span className="flex items-center gap-3">
+                  <CompanyLogo companyId={slice.companyId} code={slice.code} className="brand-mark h-14 w-24" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-xs text-muted-foreground">{slice.code}</span>
+                    <span className="block text-sm leading-snug font-medium [overflow-wrap:anywhere]">{slice.name}</span>
+                  </span>
+                  {(href || select) && <ArrowUpRight aria-hidden className="company-open size-7 shrink-0 rounded-full bg-surface-2 p-1.5" />}
+                </span>
+                <span className="flex flex-wrap items-baseline gap-x-2 tabular-nums">
+                  <strong className="text-3xl font-medium tracking-tight">{count(slice.headcount)}</strong>
+                  <span className="text-xs text-muted-foreground">{percentage(slice.headcount, totals.headcount)} of total</span>
+                  <span className="ml-auto flex flex-wrap gap-x-2 text-xs">
+                    {slice.joined > 0 && <span className="text-positive-ink">{count(slice.joined)} joined</span>}
+                    {slice.left > 0 && <span className="text-negative-ink">{count(slice.left)} left</span>}
+                    {slice.onNotice > 0 && <span className="text-warning-ink">{count(slice.onNotice)} on notice</span>}
+                  </span>
+                </span>
+                <span className="block">
+                  <span className="sr-only">{lensLabel}</span>
+                  {!parts ? <span className="text-xs text-muted-foreground">{NOT_SHOWN}</span> : !parts.length ? <span className="text-xs text-muted-foreground">No employees</span> : <>
+                    <SplitBar parts={parts} total={slice.headcount} className="h-2.5" />
+                    <span className="mt-2.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                      {parts.map(p => <span key={p.key} className="inline-flex items-center gap-1.5">
+                        <span aria-hidden className={cn('size-2 shrink-0 rounded-full', p.color)} />
+                        <span className="font-medium text-foreground tabular-nums">{count(p.value)}</span> {p.label}
+                      </span>)}
+                    </span>
+                  </>}
+                </span>
+              </>
+              return <li key={keyOf(slice)}>
+                {href ? <Link className="company-panel" to={href}>{content}</Link>
+                  : select ? <button className="company-panel" type="button" onClick={() => select(slice)}>{content}</button>
+                  : <div className="company-panel">{content}</div>}
+              </li>
+            })}
+          </ul>
         ) : (
           <div className="px-3 pb-3 sm:px-4 sm:pb-4">
             {/* one tile per company or department */}
@@ -392,9 +445,7 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
                   <li key={keyOf(slice)}>
                     <Row href={href} onClick={select ? () => select(slice) : undefined} label={label}>
                       <span className="flex min-w-0 items-center gap-3">
-                        {isCompanies
-                          ? <CompanyLogo companyId={slice.companyId} code={slice.code} className="h-10 w-14 bg-card" />
-                          : <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-xl bg-card text-xs font-semibold text-foreground">{selected ? <Factory className="size-4" /> : initials(slice.name)}</span>}
+                        <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-xl bg-card text-xs font-semibold text-foreground">{selected ? <Factory className="size-4" /> : initials(slice.name)}</span>
                         <span className="min-w-0">
                           <span className={cn('block text-sm font-medium', selected ? '[overflow-wrap:anywhere]' : 'truncate')}>{slice.name}</span>
                           <span className="block truncate text-xs text-muted-foreground">
@@ -435,9 +486,12 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
         )}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 px-4 py-3 sm:px-6">
           <p className="text-xs text-muted-foreground">{COUNT_NOTE}</p>
+          {limit && !query && all.length > limit && <button type="button" aria-expanded={showAll} onClick={() => setShowAll(!showAll)} className="min-h-10 rounded-full bg-surface-2 px-4 text-sm hover:bg-gold-soft">
+            {showAll ? 'Show fewer' : `Show all ${count(all.length)} ${rowsLabel.toLowerCase()}`}
+          </button>}
           {moreHref && (
             <Link to={moreHref} className="inline-flex min-h-9 items-center gap-1 rounded-md text-xs outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
-              {limit && sorted.length > limit ? `All ${count(sorted.length)}` : 'Open the dashboard'} <ArrowRight aria-hidden className="size-3.5" />
+              Open Workforce <ArrowRight aria-hidden className="size-3.5" />
             </Link>
           )}
         </div>

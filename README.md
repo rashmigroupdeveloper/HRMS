@@ -196,11 +196,18 @@ every day in order) gets no tile, only a check in the calm line under the grid. 
 reporting tree and the HOD department stay on Team attendance / Team leave and in the role portal. The role home (`/manage`) shows the role's decisions, open joining tasks and accepted offers (Onboarding), and the
 role's numbers, each only with the access its reader needs (2026-11-27): the attendance month to close (Attendance setup
 Edit for every company), payroll runs (Payroll View, no amounts), joiners & leavers (Employees View) and who is away
-(Leave View); then People today in its access, the requests raised for others and the role's pages. Since 2026-11-27 it
-has the same headline numbers as `/ess`, from the role's access. Who is in today is read once, on the attendance
-cycle under that header (Attendance setup's start day; on leave includes on duty, and absent stays separate). Below it,
-one regular tile grid, most urgent first: decisions waiting, a month over and not locked, open joining tasks, a pay
-month without a run; what needs nothing gets a check in the calm line; the role's pages complete the last row.
+(Leave View); then People today in its access, the requests raised for others and the role's pages. Since 2026-12-12 roles with a Workforce board open on a scoped overview. Choose a month to inspect six months of
+recorded joins and departures by current placement. The last month runs through today. Search companies or
+departments and sort by people, joins, exits or notice. Select a company in the distribution strip or table to inspect its movement, composition and departments
+on Home. Select a consolidated department for its plant assignments, or use By plant for all assignments.
+The right column shows pending decisions or length of service. Daily work covers the full active role. Attendance, hiring and payroll open their own filtered lists within the reader's access. Attendance uses
+employment dates, so its roster can differ from current headcount. Coming up links to the next 30 days in the separate employee movement register. Other roles
+keep the operational header. The Brief tab links the largest contributor to new joins to its departments or plants.
+Tasks and deadlines groups upcoming changes by recorded date, shows payroll status without amounts, and opens
+attendance on a selected past day. Pin up to two pages per role in this browser for quick access in Daily work.
+Employment mix follows the same company and placement selection as the overview. Select an employment type
+to rank companies or department and plant rows by people or by their share of each unit. Where directory access
+allows, open the filtered employees from a row. The full Workforce breakdown remains available below.
 **Group organisation chart (2026-12-04):** People → Org chart opens the whole current group, following saved primary
 reporting managers across company boundaries. Every card shows its legal-company code. Any designation can report to
 any other; there is no assumed CEO → business head → manager sequence. The chart is drawn top-down (2026-12-10): a
@@ -247,9 +254,9 @@ Motion on the homes
 only tells something (a changed number glows once, bars grow to their value, the "now" marker slides) and stops under
 reduced motion. The cream/charcoal/gold tiles follow Crextio's composition. Self-service keeps its regular-height
 grid; the role portal uses content-height tiles, with its compact attendance cycle and operational work before the
-organisation breakdown (2026-12-07). The organisation board (home summary and the Workforce page, redesigned
-2026-12-10) shows five figure tiles and a Composition card with one classification at a time (chips; the home offers the
-first three), which also draws the bar on every company / department row; the Table view shows all of them. The
+detailed composition. The full Workforce page shows five figure tiles. Both views include a Composition card with one classification at a time (chips; the home offers the
+first three), which also draws the bar on every company / department row. Company cards show uploaded logos or company codes, workforce shares and monthly movement.
+  The home preview shows six companies with search, sorting and expansion across the full scoped list; the Table view shows all of them. The
 Workforce page's filters are one card of segmented switches and its list is searchable and sortable.
 Business priorities come from main. Both reuse existing typed APIs, without schema changes, role-name
 checks or invented payroll/KPI values. Switching reloads once at the new portal.

@@ -290,6 +290,8 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
           <OverrideDialog
             target={{
               id,
+              isOwn: r.isOwn,
+              expectedStepId: r.expectedStepId,
               label: r.label,
               subjectName: subjectOf(r).name,
               summary: r.summary,

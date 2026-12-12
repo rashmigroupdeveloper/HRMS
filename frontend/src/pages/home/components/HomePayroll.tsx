@@ -1,3 +1,4 @@
+import { CompanyLogo } from '@/components/CompanyLogo'
 import { ArrowRight, ArrowUpRight } from 'lucide-react'
 import { Link } from 'react-router'
 import { FormError } from '@/components/FormError'
@@ -24,7 +25,7 @@ export function HomePayroll({ overview }: { overview: Overview | undefined }) {
         <h2 className="text-xl leading-tight font-light tracking-tight">{PAYROLL_TITLE}</h2>
         <Link to="/manage/payroll" aria-label="Open payroll" className="grid size-9 place-items-center rounded-full bg-surface-2 outline-none hover:bg-surface-2/70 focus-visible:ring-2 focus-visible:ring-ring"><ArrowUpRight aria-hidden className="size-4" /></Link>
       </div>
-      <div className="mt-1 text-xs text-muted-foreground">{pending ? <Skeleton className="inline-block h-3 w-44 rounded" /> : latest ? `${monthLabel(latest)} · ${waiting ? `${waiting} ${waiting === 1 ? 'company' : 'companies'} still to work out pay` : 'pay worked out'}` : 'Monthly draft runs by company'}</div>
+      <div className="mt-1 text-xs text-muted-foreground">{pending ? <Skeleton className="inline-block h-3 w-44 rounded" /> : latest ? `${monthLabel(latest)} · ${waiting ? `${waiting} ${waiting === 1 ? 'company' : 'companies'} awaiting calculation` : 'Payroll calculated'}` : 'Monthly draft runs by company'}</div>
       <FormError error={error} />
       {pending && <HomePayrollSkeleton />}
       {!pending && ofLatest.length === 0 && <p className="py-3 text-sm text-muted-foreground">No company payroll runs within your access yet. Runs cover a whole company.</p>}
@@ -32,19 +33,20 @@ export function HomePayroll({ overview }: { overview: Overview | undefined }) {
         {ofLatest.slice(0, 3).map((r) => (
           <li key={r.id}>
             <Link to={`/manage/payroll/${r.id}`} className="group flex min-h-14 items-center justify-between gap-3 rounded-xl py-2 outline-none hover:bg-surface-2/50 focus-visible:ring-2 focus-visible:ring-ring">
-              <div className="min-w-0">
+              <CompanyLogo companyId={r.company.id} code={r.company.code} className="brand-mark hidden h-10 w-16 sm:grid" />
+              <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">{r.company.name}</p>
-                <p className="text-xs text-muted-foreground tabular-nums">{r.people} people · {r.computedAt ? `pay worked out ${formatDate(r.computedAt)}` : 'pay not worked out yet'}</p>
+                <p className="text-xs text-muted-foreground tabular-nums">{r.people} people · {r.computedAt ? `Payroll calculated ${formatDate(r.computedAt)}` : 'calculation pending'}</p>
               </div>
               <span className="flex shrink-0 items-center gap-2">
-                <Pill tone={runState(r).tone}>{runState(r).label}</Pill>
+                <Pill tone={runState(r).tone}>{r.status === 'DRAFT' ? (r.computedAt ? 'Calculated' : 'Draft') : runState(r).label}</Pill>
                 <ArrowRight aria-hidden className="size-4 transition-transform group-hover:translate-x-0.5 motion-reduce:transform-none" />
               </span>
             </Link>
           </li>
         ))}
       </ul>
-      {ofLatest.length > 4 && <Link to="/manage/payroll" className="flex min-h-9 items-center text-xs underline underline-offset-4">All {ofLatest.length} runs of {monthLabel(latest!)}</Link>}
+      {ofLatest.length > 3 && <Link to="/manage/payroll" className="flex min-h-9 items-center text-xs underline underline-offset-4">All {ofLatest.length} runs of {monthLabel(latest!)}</Link>}
       {dueMissing && <p className="mt-2 text-xs text-warning-ink">No run for {monthLabel(due!)} yet.</p>}
     </section>
   )

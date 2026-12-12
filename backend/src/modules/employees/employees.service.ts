@@ -33,6 +33,7 @@ import {
   type exportDirectoryInput,
   type orgChartInput,
   type organisationBoardInput,
+  type workforceOverviewInput,
   familyMemberSchema,
   identityDocumentSchema,
   type listEmployeesInput,
@@ -1469,7 +1470,7 @@ export async function exportDirectory(viewer:CurrentUser,input:z.infer<typeof ex
 }
 
 // Organisation board for the active role, plus the places the caller heads (2026-11-28).
-export async function organisationBoard(viewer: CurrentUser, input: z.infer<typeof organisationBoardInput>) {
+export async function organisationBoard(viewer: CurrentUser, input: z.infer<typeof workforceOverviewInput>) {
   return boardForViewer(viewer, input, await hodsService.listHeldPostIds(viewer.employeeId))
 }
 

@@ -170,17 +170,17 @@ export function HomePayrollSkeleton() {
 }
 
 // "Joiners & leavers": the two month tiles and the next rows
-export function HomeMovementsSkeleton() {
+export function HomeMovementsSkeleton({ upcomingOnly = false }: { upcomingOnly?: boolean }) {
   return (
     <div role="status" aria-label="Loading joiners and leavers">
-      <dl className="mt-4 grid grid-cols-2 gap-x-6">
+      {!upcomingOnly && <dl className="mt-4 grid grid-cols-2 gap-x-6">
         {MOVEMENT_TILES.map((label) => (
           <div key={label}>
             <dt className="text-xs text-muted-foreground">{label}</dt>
             <dd className="mt-2"><Skeleton className="h-10 w-10 rounded" /></dd>
           </div>
         ))}
-      </dl>
+      </dl>}
       <h3 className="mt-3 text-sm font-medium">Next 30 days</h3>
       <div className="divide-y divide-border/60">
         {Array.from({ length: 2 }, (_, i) => (

@@ -670,6 +670,9 @@ export const organisationBoardInput = z.object({
   view: z.enum(['AUTO', 'DEPARTMENTS']).optional(),
 }).strict()
 
+// Only the interactive board requests movement history. Exports keep their current-month contract.
+export const workforceOverviewInput = organisationBoardInput.extend({ history: z.boolean().optional() })
+
 // An employee's salary history (2026-11-20)
 export const salaryHistoryInput = z.object({ employeeCode: employeeCodeSchema })
 

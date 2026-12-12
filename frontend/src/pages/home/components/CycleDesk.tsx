@@ -24,7 +24,7 @@ export function CycleDesk({ overview, date }: { overview: Overview; date: Date }
   const { year, month } = overview.currentMonth
   const { from, to: end } = cycleBounds(year, month, overview.cycleStartDay)
   const monthName = new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
-  const board = useQuery({ ...orpc.attendance.days.board.queryOptions({ input: { scope, date } }), refetchInterval: 120_000 })
+  const board = useQuery({ ...orpc.attendance.days.board.queryOptions({ input: { scope, date, page: 1, pageSize: 1 } }), refetchInterval: 120_000 })
   const summary = board.data?.summary
   const onLeave = summary ? summary.leave + summary.onDuty : 0
   const counts = summary ? [summary.in, onLeave, summary.notIn] : []

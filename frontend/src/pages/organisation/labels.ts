@@ -1,6 +1,6 @@
 // Shared by the organisation board (Workforce) and its skeleton. Change both together.
 export const BOARD_TITLE = 'Workforce'
-export const BOARD_CAPTION = 'Headcount of each company this role covers. Open a company to see its departments.'
+export const BOARD_CAPTION = 'Compare companies or open one to explore its departments.'
 export const DEPARTMENT_CAPTION = 'Headcount within your authorized departments.'
 export const DRILL_CAPTION = 'Company headcount by department. Open a department for its plant assignments.'
 export const COUNT_NOTE = 'Counts people working now - active and on notice. Exited people are not included.'

@@ -1,5 +1,8 @@
+import { Link } from 'react-router'
+import { ArrowUpRight } from 'lucide-react'
+import { hiringState } from '@/pages/onboarding/components/labels'
 import { useQuery } from '@tanstack/react-query'
-import { Building2, CalendarCog, CircleAlert, FileText, Fingerprint, HandCoins, History, Inbox, Landmark, ListChecks, ShieldCheck, UserPlus, Users, Workflow } from 'lucide-react'
+import { BedDouble, Utensils, Building2, CalendarCog, CircleAlert, FileText, Fingerprint, HandCoins, History, Inbox, Landmark, ListChecks, ShieldCheck, UserPlus, Users, Workflow } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
 import { FormError } from '@/components/FormError'
 import { OrganisationBoardSkeleton } from '@/components/skeletons/organisation/OrganisationBoardSkeleton'
@@ -12,6 +15,10 @@ import { useAccess } from '@/hooks/useAccess'
 import { orpc } from '@/lib/orpc'
 import { cn, todayDay } from '@/lib/utils'
 import { HomeAttendance } from './components/HomeAttendance'
+import { ExecutiveOverview } from './components/ExecutiveOverview'
+import { usePinnedPages } from './components/usePinnedPages'
+import { EmploymentMix } from './components/EmploymentMix'
+import { TaskDesk } from './components/TaskDesk'
 import { CycleDesk } from './components/CycleDesk'
 import { HomeAwayWeekContent } from './components/HomeAwayWeek'
 import { useHomeAwayWeek } from './components/useHomeAwayWeek'
@@ -31,13 +38,10 @@ import { usePayrollRuns } from './components/usePayrollRuns'
 // numbers (the attendance month to close, payroll runs, joiners & leavers, who is away) and its pages - each shown only
 // with the access its reader needs (a role switch reloads the page with the new role's). One's own attendance, leave and
 // details are on Employee self-service's home (/ess), never here.
-// 2026-11-27 (the user), as /ess: big headline numbers from the role's access, then the attendance cycle (the start day
-// from Attendance setup) as the one reading of who is in today. Under that, a content-height grid prioritises tasks before organisation details
-// (one or two columns wide, four to a row), most urgent first - decisions waiting, a month over and not locked, a pay
-// month without a run, open joining tasks - and a calm line of checks for what needs nothing; the role's pages complete
-// a full-width row that grows to fit every link. The people tile is the names worth a look.
+// Workforce readers get the briefing and decision queue first. Operational work stays in urgency order below.
 export function ManageHomePage() {
   const { me, can, coversGroup, ready } = useAccess()
+  const pinned = usePinnedPages(me?.activeRoleId)
   const [now] = useState(() => new Date())
   const [date] = useState(todayDay)
   const overview = useQuery(orpc.attendance.overview.queryOptions())
@@ -49,18 +53,26 @@ export function ManageHomePage() {
   const locks = coversGroup('ATTENDANCE_SETUP')
   const canPayroll = can('PAYROLL')
   const maySeeOrg = can('EMPLOYEES') || canPayroll || (me?.hodPosts ?? 0) > 0 || !!me?.isSuperAdmin
-  const org = useQuery({ ...orpc.employees.organisationBoard.queryOptions({ input: {} }), enabled: ready && maySeeOrg })
-  const orgLinks = useOrganisationLinks(org.isError ? undefined : org.data)
+  const [placement, setPlacement] = useState<'MIS' | 'LEGAL'>('MIS')
+  const basis = can('EMPLOYEES') ? placement : canPayroll ? 'LEGAL' : 'MIS'
+  const org = useQuery({ ...orpc.employees.organisationBoard.queryOptions({ input: { basis, history: true } }), enabled: ready && maySeeOrg })
+  const [selected, select] = useState<number>()
+  const companyId = org.data?.level === 'COMPANY' && org.data.slices.some(r => r.companyId === selected) ? selected : undefined
+  const detail = useQuery({ ...orpc.employees.organisationBoard.queryOptions({ input: { basis, companyId, history: true } }), enabled: ready && maySeeOrg && companyId !== undefined })
+  const activeBoard = companyId && detail.data ? detail.data : org.data
+  const orgLinks = useOrganisationLinks(org.isError ? undefined : activeBoard, undefined, basis)
   const away = useHomeAwayWeek({ enabled: ready && can('LEAVE') })
   const showAway = away.pending || !!away.error || away.rows.length > 0 || away.selected !== null
   // the readers behind the numbers and the order - the same queries the tiles read (shared, so nothing loads twice)
   const toDecide = useQuery({ ...orpc.approvals.listToDecide.queryOptions(), enabled: ready })
   const raised = useQuery({ ...orpc.approvals.listMine.queryOptions(), enabled: ready })
-  const board = useQuery({ ...orpc.attendance.days.board.queryOptions({ input: { scope: 'ALL', date } }), enabled: ready && can('ATTENDANCE') })
+  const briefing = ready && maySeeOrg && !org.isError && (org.isPending || org.data?.level !== 'NONE')
+  const board = useQuery({ ...orpc.attendance.days.board.queryOptions({ input: { scope: 'ALL', date, page: 1, pageSize: 1 } }), enabled: ready && !briefing && can('ATTENDANCE') })
+  const applicants = useQuery({ ...orpc.candidates.list.queryOptions(), enabled: !!briefing && isHR })
   const tasks = useQuery({ ...orpc.joiningTasks.list.queryOptions({ input: { scope: 'ALL', status: 'OPEN' } }), enabled: ready && joining })
   const offers = useQuery({ ...orpc.candidates.list.queryOptions({ input: { status: 'ACCEPTED' } }), enabled: ready && isHR })
   const first = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1))
-  const movements = useQuery({ ...orpc.employees.movements.list.queryOptions({ input: { from: first, to: date, pageSize: 1 } }), enabled: ready && can('EMPLOYEES') })
+  const movements = useQuery({ ...orpc.employees.movements.list.queryOptions({ input: { from: first, to: date, pageSize: 1 } }), enabled: ready && !briefing && can('EMPLOYEES') })
   const month = useMonthClose(o, ready && locks)
   const payroll = usePayrollRuns(o, ready && canPayroll)
   const openTasks = tasks.data ? tasks.data.teams.reduce((n, t) => n + t.open, 0) : null
@@ -86,6 +98,11 @@ export function ManageHomePage() {
     ...(can('EMPLOYEES') ? [{ icon: UserPlus, label: 'Joined this month', value: movements.data?.summary.joiners ?? null, to: '/manage/employees?view=movements' }] : []),
   ].slice(0, 3)
   const work: Shortcut[] = [
+    { to: '/manage/approvals', icon: Inbox, title: 'Approvals', text: 'Decisions and history' },
+    ...(briefing ? [{ to: `/manage/organisation-dashboard?basis=${basis}`, icon: Building2, title: 'Workforce', text: 'Explore headcount' }] : []),
+    ...(canPayroll ? [{ to: '/manage/payroll/readiness', icon: HandCoins, title: 'Payroll readiness', text: 'Review pending checks' }] : []),
+    ...(can('GUEST_HOUSE') ? [{ to: '/manage/guest-house', icon: BedDouble, title: 'Guest house', text: 'Stays and charges' }] : []),
+    ...(can('CANTEEN') ? [{ to: '/manage/canteen', icon: Utensils, title: 'Canteen', text: 'Usage and deductions' }] : []),
     ...(can('ONBOARDING') ? [{ to: '/manage/onboarding', icon: UserPlus, title: 'Onboarding', text: 'Offers & joining' }] : []),
     ...(can('EMPLOYEES') ? [{ to: '/manage/employees?view=records', icon: Users, title: 'Employee records', text: 'Find a colleague' }] : []),
     ...(can('JOINING_TASKS') || can('ONBOARDING') || can('JOINING_TASK_TYPES') ? [{ to: '/manage/joining-tasks', icon: ListChecks, title: 'Joining checklist', text: 'Tasks for new joiners' }] : []),
@@ -98,33 +115,56 @@ export function ManageHomePage() {
     ...(can('APPROVAL_CHAINS') ? [{ to: '/manage/approval-chains', icon: Workflow, title: 'Approval rules', text: 'Who approves what' }] : []),
     ...(can('CHANGE_HISTORY') ? [{ to: '/manage/change-history', icon: History, title: 'Change history', text: 'Who changed what' }] : []),
   ]
-  // the tiles, most urgent first. One dark tile: the joining work for HR, otherwise the people today.
+  const shortcuts = [...pinned.pins.flatMap(url => work.filter(item => item.to === url)),
+    ...work.filter(item => item.title !== 'Workforce' && !pinned.pins.includes(item.to))]
+  // Keep a single charcoal focus when the briefing is present.
   const late = toDecide.data?.some((r) => r.step?.late) ?? false
   const peopleTile = overview.isPending
-    ? <section className={cn(TILE, !isHR && 'home-panel-dark home-people-dark text-hero-foreground')}><h2 className="text-xl leading-tight font-light tracking-tight">People today</h2><HomeAttendanceSkeleton dark={!isHR} figures={false} /></section>
-    : <HomeAttendance overview={o!} date={date} dark={!isHR} figures={false} />
+    ? <section className={cn(TILE, !briefing && !isHR && 'home-panel-dark home-people-dark text-hero-foreground')}><h2 className="text-xl leading-tight font-light tracking-tight">People today</h2><HomeAttendanceSkeleton dark={!briefing && !isHR} figures={false} /></section>
+    : <HomeAttendance overview={o!} date={date} dark={!briefing && !isHR} figures={false} />
   const tiles: { key: string; score: number; span: 1 | 2; node: ReactNode }[] = [
-    ...(decisionsWaiting ? [{ key: 'decisions', score: late ? 50 : 40, span: 2 as const, node: <HomeDecisions light /> }] : []),
+    ...(!briefing && decisionsWaiting ? [{ key: 'decisions', score: late ? 50 : 40, span: 2 as const, node: <HomeDecisions light /> }] : []),
     ...(locks ? [{ key: 'month', score: monthUrgent ? 35 : 8, span: 1 as const, node: <HomeMonthClose overview={o} /> }] : []),
-    ...(joining && openTasks !== 0 ? [{ key: 'joining', score: 28, span: 1 as const, node: <HomeJoiningWork /> }] : []),
+    ...(joining && openTasks !== 0 ? [{ key: 'joining', score: 28, span: 1 as const, node: <HomeJoiningWork light={briefing} /> }] : []),
     ...(canPayroll ? [{ key: 'payroll', score: payrollUrgent ? 26 : 6, span: 1 as const, node: <HomePayroll overview={o} /> }] : []),
-    ...(overview.isPending || hasPeople ? [{ key: 'people', score: 15, span: 1 as const, node: peopleTile }] : []),
+    ...((overview.isPending || hasPeople) && (!briefing || !!o?.teamSize || !!o?.departmentSize || !can('ATTENDANCE')) ? [{ key: 'people', score: 15, span: 1 as const, node: peopleTile }] : []),
     ...(isHR && anyOffers ? [{ key: 'offers', score: 7, span: 1 as const, node: <HomePreJoining /> }] : []),
     ...(anyRaised ? [{ key: 'raised', score: 5, span: 1 as const, node: <HomeMyRequests /> }] : []),
-    ...(can('EMPLOYEES') ? [{ key: 'movements', score: 4, span: 1 as const, node: <HomeMovements /> }] : []),
+    ...(can('EMPLOYEES') ? [{ key: 'movements', score: 4, span: 1 as const, node: <HomeMovements upcomingOnly={briefing} /> }] : []),
     ...(can('LEAVE') && showAway ? [{ key: 'away', score: 3, span: 2 as const, node: <HomeAwayWeekContent state={away} /> }] : []),
   ].sort((x, y) => y.score - x.score)
+  // Operational work follows the role, independently of the workforce drill-down.
+  const lateCount = toDecide.data?.filter(r => r.step?.late).length ?? 0
+  const attention = isHR ? applicants.data?.filter(r => hiringState(r) === 'attention').length : 0
+  const uncalculated = canPayroll ? payroll.ofLatest.filter(r => !r.computedAt) : []
+  const priorities = [
+    ...(lateCount ? [{ icon: Inbox, to: '/manage/approvals', text: lateCount + (lateCount===1?' overdue approval':' overdue approvals') }] : []),
+    ...(locks && month.overdue ? [{ icon: CalendarCog, to: '/manage/attendance-setup?part=lock', text: month.overdue.name + ' lock pending' }] : []),
+    ...(attention ? [{ icon: UserPlus, to: '/manage/onboarding?approval=attention', text: attention + (attention===1?' candidate needs HR review':' candidates need HR review') }] : []),
+    ...(uncalculated.length ? [{ icon: HandCoins, to: uncalculated.length===1 ? '/manage/payroll/'+uncalculated[0].id : '/manage/payroll',
+      text: uncalculated.length === 1 ? uncalculated[0].company.code+' payroll pending · '+uncalculated[0].people.toLocaleString('en-IN')+' people' : uncalculated.length+' companies awaiting payroll calculation' }] : []),
+  ]
+  const pairWithPages = tiles.length === 1 && tiles[0].span === 1
   // what needs nothing: a check in the calm line instead of a tile
   const clear = [
     ...(can('LEAVE') && !showAway && !away.noScope ? [{ label: 'No leave waiting or approved in this week’s view', to: `/manage/team-leave?view=${away.view}` }] : []),
-    ...(toDecide.data && !decisionsWaiting ? [{ label: 'No decisions waiting', to: '/manage/approvals' }] : []),
+    ...(!briefing && toDecide.data && !decisionsWaiting ? [{ label: 'No decisions waiting', to: '/manage/approvals' }] : []),
     ...(joining && openTasks === 0 ? [{ label: 'No open joining tasks', to: '/manage/joining-tasks?tab=all' }] : []),
     ...(isHR && offers.data && !anyOffers ? [{ label: 'No accepted offers waiting to join', to: '/manage/onboarding' }] : []),
     ...(raised.data && !anyRaised ? [{ label: 'Nothing raised for others', to: '/manage/approvals?tab=mine' }] : []),
   ]
   return (
     <div className="home-dashboard home-role-dashboard space-y-4">
-      {/* one compact band, as /ess: greeting and numbers on one row; who is in today is the cycle under this */}
+      {briefing ? <>
+        <p className="mb-1! text-xs text-muted-foreground">{now.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long' })} · {role}</p>
+        <ExecutiveOverview date={date} basis={basis} onBasis={setPlacement} work={shortcuts} allowBasis={can('EMPLOYEES')} board={activeBoard} select={select} group={me?.dataAccess.EMPLOYEES?.READ === 'ALL' || me?.dataAccess.PAYROLL?.READ === 'ALL'}
+          decisions={toDecide.data?.length} priorities={priorities.length > 0 && <nav className="role-priorities" aria-label="Priorities across your role">
+            <span><CircleAlert className="size-4" />Across your role</span>
+            {priorities.map(({icon:Icon,to,text})=><Link to={to} key={to}><Icon className="size-4 shrink-0"/>{text}<ArrowUpRight className="size-3.5 shrink-0" /></Link>)}
+          </nav>} />
+        {companyId && detail.isPending && <p role="status">Loading departments…</p>}
+        <FormError error={detail.error} />
+      </> : (
       <header className="home-arrive space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
           <div className="min-w-0">
@@ -134,23 +174,27 @@ export function ManageHomePage() {
           {ready && <HeadlineStats stats={headlines.map((h) => ({ ...h, value: h.value ?? '—' }))} loading={headlines.some((h) => h.value === null)} />}
         </div>
       </header>
-      {can('ATTENDANCE') && overview.isPending && <CycleDeskSkeleton />}
-      {can('ATTENDANCE') && hasPeople && o && <CycleDesk overview={o} date={date} />}
+      )}
+      {briefing && <TaskDesk date={date} overview={can('ATTENDANCE') && hasPeople ? o : undefined} tiles={tiles} work={work} pinned={pinned} clear={clear} />}
+      {!briefing && can('ATTENDANCE') && overview.isPending && <CycleDeskSkeleton />}
+      {!briefing && can('ATTENDANCE') && hasPeople && o && <CycleDesk overview={o} date={date} />}
       <FormError error={overview.error} />
       <FormError error={org.error} />
-      {!ready ? <ManageWorkspaceSkeleton label="Loading your role's pages" /> : (
+      {!ready ? <ManageWorkspaceSkeleton label="Loading your role's pages" /> : !briefing && (
         <div className="grid min-w-0 grid-flow-row-dense gap-4 md:grid-cols-2 xl:grid-cols-4">
-          {tiles.map((t) => <div key={t.key} className={cn('home-tile min-w-0', t.span === 2 && 'md:col-span-2')}>{t.node}</div>)}
-          <div className="min-w-0 md:col-span-2 xl:col-span-4">
+          {tiles.map((t) => <div key={t.key} className={cn('home-tile min-w-0', t.span === 2 && 'md:col-span-2', tiles.length === 1 && t.span === 2 && 'xl:col-span-4', (tiles.length === 2 || pairWithPages) && 'xl:col-span-2')}>{t.node}</div>)}
+          <div className={cn('min-w-0', pairWithPages ? 'xl:col-span-2' : 'md:col-span-2 xl:col-span-4')}>
             <RolePages work={work} />
           </div>
         </div>
       )}
-      {maySeeOrg && org.isPending && <OrganisationBoardSkeleton compact light={can('ATTENDANCE')} breakdowns={breakdownsFor(can('EMPLOYEE_PERSONAL_DETAILS'))} kind={can('EMPLOYEES') || canPayroll || me?.isSuperAdmin ? 'companies' : 'departments'} />}
-      {!org.isError && org.data && org.data.level !== 'NONE' && (
-        <OrganisationBoard compact light={can('ATTENDANCE')} board={org.data} limit={5} {...orgLinks} moreHref="/manage/organisation-dashboard" companyHref={org.data.level === 'COMPANY' ? (id) => `/manage/organisation-dashboard?company=${id}` : undefined} />
+      {maySeeOrg && org.isPending && <OrganisationBoardSkeleton compact light breakdowns={breakdownsFor(can('EMPLOYEE_PERSONAL_DETAILS'))} kind={can('EMPLOYEES') || canPayroll || me?.isSuperAdmin ? 'companies' : 'departments'} />}
+      {!org.isError && activeBoard && activeBoard.level !== 'NONE' && (
+        <EmploymentMix board={activeBoard} basis={basis} peopleHref={orgLinks.peopleHref}>
+          <OrganisationBoard key={activeBoard.company?.id ?? 0} compact light board={activeBoard} limit={activeBoard.level === 'COMPANY' ? 6 : 5} {...orgLinks} moreHref={`/manage/organisation-dashboard?basis=${basis}${activeBoard.company ? '&company='+activeBoard.company.id : ''}`} companyHref={activeBoard.level === 'COMPANY' ? (id) => `/manage/organisation-dashboard?company=${id}&basis=${basis}` : undefined} />
+        </EmploymentMix>
       )}
-      {ready && <AllClear items={clear} />}
+      {ready && !briefing && <AllClear items={clear} />}
     </div>
   )
 }
@@ -158,13 +202,11 @@ export function ManageHomePage() {
 // Workspace navigation grows with the role's links; it must never inherit the fixed height of summary widgets.
 function RolePages({ work }: { work: Shortcut[] }) {
   return (
-    <section className="home-panel min-w-0 p-5">
+    <section className="home-panel h-full min-w-0 p-5 @container">
       <CardTitle title="Your role's pages" />
-      {work.length === 0 ? <p className="mt-2 text-sm text-muted-foreground">This role gives no set-up pages - its approvals and people are above.</p> : (
-        <nav aria-label="Your role's pages" className="mt-2 grid min-w-0 gap-x-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+      <nav id="role-pages" aria-label="Your role's pages" className="mt-2 grid min-w-0 gap-x-4 grid-cols-1 @md:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4">
           {work.map(item => <QuickLink key={item.to} {...item} />)}
-        </nav>
-      )}
+      </nav>
     </section>
   )
 }

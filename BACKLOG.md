@@ -358,7 +358,13 @@ Compared with an employee-profile screen from another HR system (2026-11-14); th
   regular tile grid (one tile height, packed four to a row, details completing the last row) with a calm line of checks
   for what needs nothing (the user: "irregular", then "too compact" - settled on 316px tiles). **Revised 2026-12-07
   (shared Crextio refinement requested by the user):** self-service keeps that grid; the role home now uses
-  content-height tiles, a compact attendance cycle and operational tasks before the organisation breakdown.
+  content-height tiles, a compact attendance cycle and operational tasks before the detailed organisation breakdown.
+  **Revised 2026-12-12:** Workforce readers see a scoped briefing and decisions first. The compact board below
+  omits repeated figure tiles. The six-month trend counts recorded events by current placement.
+  Historical staffing and attrition still require snapshots and agreed definitions. Check missing leaving dates
+  when reconciling attendance with headcount. Hiring shows candidates and approved openings separately.
+  Tasks and deadlines now includes a date-linked attendance calendar, grouped movement dates and role page pins.
+  Employment mix follows the selected company and placement. Rank by count or share and expand for the compact board.
   Empty self-service holiday states move to the calm line instead of occupying a full tile. The shared Inter,
   translucent panels and compact headings apply across pages and loading layouts; payroll summaries and its tools
   navigation were compacted in the same pass.

@@ -1537,8 +1537,8 @@ export function countOrganisationAge(filter: OrganisationCountFilter, db: DbClie
 export async function countOrganisationMovements(filter: OrganisationCountFilter & { from: Date; to: Date }, db: DbClient = prisma) {
   const by = ['companyId', 'plantId', 'departmentId', 'oumisPostId', 'costCenterId'] as const
   const [joined, left] = await Promise.all([
-    db.employee.groupBy({ by: [...by], where: organisationWhere(filter, { dateOfJoining: { gte: filter.from, lte: filter.to } }), _count: { _all: true } }),
-    db.employee.groupBy({ by: [...by], where: organisationWhere(filter, { dateOfLeaving: { gte: filter.from, lte: filter.to } }), _count: { _all: true } }),
+    db.employee.groupBy({ by: [...by, 'dateOfJoining'], where: organisationWhere(filter, { dateOfJoining: { gte: filter.from, lte: filter.to } }), _count: { _all: true } }),
+    db.employee.groupBy({ by: [...by, 'dateOfLeaving'], where: organisationWhere(filter, { dateOfLeaving: { gte: filter.from, lte: filter.to } }), _count: { _all: true } }),
   ])
   return { joined, left }
 }

@@ -64,11 +64,18 @@ export function PeopleView({ scope, canEdit }: { scope: Scope; canEdit: boolean 
   const [companyId, setCompanyId] = useState<number | undefined>(() => { const value = Number(params.get('company')); return Number.isSafeInteger(value) && value > 0 ? value : undefined })
   const [plantId, setPlantId] = useState<number | undefined>(undefined)
   const [departmentId, setDepartmentId] = useState<number | undefined>(undefined)
-  const [stateFilter, setStateFilter] = useState<BoardStateFilter | undefined>(undefined)
+  const [stateFilter, setStateFilter] = useState<BoardStateFilter | undefined>(() => {
+    const state = params.get('state')
+    return state && Object.hasOwn(STATE_FILTER_META, state) ? state as BoardStateFilter : undefined
+  })
   // the team view starts with the direct reports (as the People directory's "My team")
   const [reach, setReach] = useState<Reach>('DIRECT')
   const [person, setPerson] = useState<string | null>(null)
-  const [date, setDate] = useState(toDateInput(todayDay()))
+  const [date, setDate] = useState(() => {
+    const raw = params.get('date') ?? ''
+    const parsed = /^20\d{2}-\d{2}-\d{2}$/.test(raw) ? fromDateInput(raw) : undefined
+    return parsed && Number.isFinite(parsed.getTime()) && parsed <= todayDay() && toDateInput(parsed) === raw ? raw : toDateInput(todayDay())
+  })
   const defaultMonth = useAttendanceMonth()
   const [ym, setYm] = useState(() => { const year = Number(params.get('year')), month = Number(params.get('month')); return year >= 2000 && year <= 2200 && month >= 1 && month <= 12 ? { year, month } : defaultMonth })
 

@@ -32,10 +32,13 @@ const OPEN: CandidateStatus[] = ['DRAFT', 'OFFERED', 'LOI_ACCEPTED', 'ACCEPTED']
 // and the candidate table; a candidate opens on its own page (CandidatePage).
 export function OnboardingPage() {
   const candidates = useQuery(orpc.candidates.list.queryOptions())
-  const [filter, setFilter] = useState<string | null>(null)
-  const [search, setSearch] = useState('')
-  const [approvalFilter, setApprovalFilter] = useState<'review' | 'attention' | 'ready' | null>(null)
   const [params, setParams] = useSearchParams()
+  const [filter, setFilter] = useState<string | null>(() => STAGES.find(stage => stage.key === params.get('stage'))?.key ?? null)
+  const [search, setSearch] = useState('')
+  const [approvalFilter, setApprovalFilter] = useState<'review' | 'attention' | 'ready' | null>(() => {
+    const key = params.get('approval')
+    return key === 'attention' || key === 'review' || key === 'ready' ? key : null
+  })
   const initialPositionId = Number(params.get('approvedPosition')) || undefined
   const [creating, setCreating] = useState(!!initialPositionId)
   const navigate = useNavigate()

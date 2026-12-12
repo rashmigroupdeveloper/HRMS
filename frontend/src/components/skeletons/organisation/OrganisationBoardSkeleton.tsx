@@ -29,7 +29,7 @@ export function OrganisationBoardSkeleton({ kind, heading = 'h2', label = 'Loadi
   const caption = kind === 'drill' ? DRILL_CAPTION : kind === 'departments' ? DEPARTMENT_CAPTION : BOARD_CAPTION
   const Title = heading
   const Sub = heading === 'h1' ? 'h2' : 'h3'
-  const count = rows ?? (kind === 'companies' ? 3 : 5)
+  const count = rows ?? (kind === 'companies' ? 6 : 5)
   const dark = !light
   const bar = dark ? 'bg-hero-foreground/10' : undefined
   const stats = [STAT_LABELS.active, STAT_LABELS.notice, STAT_LABELS.joined, STAT_LABELS.left]
@@ -43,7 +43,7 @@ export function OrganisationBoardSkeleton({ kind, heading = 'h2', label = 'Loadi
             </div>
           )}
           {kind === 'drill'
-            ? <div className="flex items-center gap-3"><Skeleton className="h-12 w-16 shrink-0 rounded-xl" /><Skeleton className={cn('rounded', heading === 'h1' ? 'h-8 w-56' : 'h-6 w-44', 'max-w-full')} /></div>
+            ? <div className="flex items-center gap-3"><Skeleton className="h-14 w-24 shrink-0 rounded-xl" /><Skeleton className={cn('rounded', heading === 'h1' ? 'h-8 w-56' : 'h-6 w-44', 'max-w-full')} /></div>
             : <Title className={heading === 'h1' ? 'page-title' : 'text-xl font-medium tracking-tight'}>{BOARD_TITLE}</Title>}
           <p className="mt-1 text-sm text-muted-foreground">{caption}</p>
         </div>
@@ -58,7 +58,7 @@ export function OrganisationBoardSkeleton({ kind, heading = 'h2', label = 'Loadi
 
       {toolbar}
 
-      <div className={cn('grid grid-cols-2 gap-3', compact ? 'lg:grid-cols-5' : 'lg:grid-cols-[1.5fr_1fr_1fr_1fr_1fr]')}>
+      {!compact && <div className="grid grid-cols-2 gap-3 lg:grid-cols-[1.5fr_1fr_1fr_1fr_1fr]">
         <div className="col-span-2 grid lg:col-span-1">
           <div className={cn(TILE, dark && 'crextio-dark-surface bg-hero! text-hero-foreground')}>
             <p className={cn('text-xs font-medium', dark ? 'text-hero-muted' : 'text-muted-foreground')}>{STAT_LABELS.working}</p>
@@ -76,7 +76,7 @@ export function OrganisationBoardSkeleton({ kind, heading = 'h2', label = 'Loadi
             <p className="text-xs text-muted-foreground">{stat === STAT_LABELS.joined || stat === STAT_LABELS.left ? MONTH_LABEL : <Skeleton className="h-3 w-24 rounded" />}</p>
           </div>
         ))}
-      </div>
+      </div>}
 
       <section className="surface-card p-4 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
@@ -86,14 +86,12 @@ export function OrganisationBoardSkeleton({ kind, heading = 'h2', label = 'Loadi
           </div>
           <SegmentedControl label={SPLIT_LABEL} tone="hero" value={lenses[0]!.key} onChange={() => undefined} options={lenses.map((g) => ({ value: g.key, label: g.label }))} />
         </div>
-        <Skeleton className="mt-5 h-3 w-full rounded-full" />
-        <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-          {Array.from({ length: 3 }, (_, i) => (
-            <div key={i} className="flex min-h-12 items-center gap-3 rounded-2xl bg-surface-2/60 px-4 py-2.5">
-              <Skeleton className="size-2.5 rounded-full" />
-              <Skeleton className={cn('h-3.5 rounded', i === 0 ? 'w-24' : 'w-16')} />
-              <Skeleton className="ml-auto h-4 w-9 rounded" />
-              <Skeleton className="h-3 w-8 rounded" />
+        <Skeleton className="mt-4 h-4 w-full rounded-full" />
+        <div className="workforce-figures">
+          {Array.from({ length: 5 }, (_, i) => (
+            <div key={i} className="flex justify-between gap-2 p-2 sm:flex-col">
+              <Skeleton className="h-4 w-24 rounded" />
+              <Skeleton className="h-6 w-20 rounded" />
             </div>
           ))}
         </div>
@@ -103,14 +101,23 @@ export function OrganisationBoardSkeleton({ kind, heading = 'h2', label = 'Loadi
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 pt-4 pb-3 sm:px-6 sm:pt-5">
           <Sub className="flex items-center gap-1.5 text-base font-medium">{kind === 'companies' ? 'Companies' : 'Departments'} <Skeleton className="h-4 w-5 rounded" /></Sub>
           <div className="flex flex-wrap items-center gap-2">
+            <Skeleton className="h-10 w-44 rounded-full" /><Skeleton className="h-10 w-28 rounded-full" />
             {kind !== 'companies' && <SegmentedControl label="Group by" value={GROUPINGS[0].key} onChange={() => undefined} options={GROUPINGS.map((g) => ({ value: g.key, label: g.label }))} />}
             <SegmentedControl label="View" value={VIEWS[0].key} onChange={() => undefined} options={VIEWS.map((v) => ({ value: v.key, label: v.label }))} />
           </div>
         </div>
-        <p className="px-4 pb-3 text-xs text-muted-foreground sm:px-6">Bars show <span className="text-foreground">{lenses[0]!.label.toLowerCase()}</span> - change it in {COMPOSITION_TITLE.toLowerCase()} above.</p>
+        {kind === 'companies' ? <ul className="company-gallery">
+          {Array.from({ length: count }, (_, i) => (
+            <li className="company-panel" key={i}>
+              <div className="flex items-center gap-3"><Skeleton className="h-14 w-24 rounded-xl" /><Skeleton className="h-6 flex-1" /></div>
+              <Skeleton className="h-8 w-28" />
+              <div><Skeleton className="h-2.5 rounded-full" /><Skeleton className="mt-3 h-8 w-4/5" /></div>
+            </li>
+          ))}
+        </ul> :
         <div className="px-3 pb-3 sm:px-4 sm:pb-4">
           <div className={cn(ROW, ROW_PAD, 'hidden py-2 text-xs text-muted-foreground md:grid')}>
-            <span>{kind === 'companies' ? COLUMNS.companies : COLUMNS.departments}</span>
+            <span>{COLUMNS.departments}</span>
             <span className="text-right">{COLUMNS.people}</span>
             <span>{CLASS_GROUPS[0].label}</span>
             <span />
@@ -119,7 +126,7 @@ export function OrganisationBoardSkeleton({ kind, heading = 'h2', label = 'Loadi
             {Array.from({ length: count }, (_, i) => (
               <li key={i} className={cn(ROW, ROW_PAD, 'rounded-2xl bg-surface-2/50 py-3.5')}>
                 <span className="flex min-w-0 items-center gap-3">
-                  <Skeleton className={cn('shrink-0 rounded-xl', kind === 'companies' ? 'h-10 w-14' : 'size-10')} />
+                  <Skeleton className="size-10 shrink-0 rounded-xl" />
                   <span className="min-w-0 flex-1">
                     <Skeleton className={cn('h-4 rounded', i % 2 ? 'w-32' : 'w-44', 'max-w-full')} />
                     <Skeleton className="mt-1.5 h-3 w-20 rounded" />
@@ -137,7 +144,7 @@ export function OrganisationBoardSkeleton({ kind, heading = 'h2', label = 'Loadi
               </li>
             ))}
           </ul>
-        </div>
+        </div>}
         <div className="border-t border-border/60 px-4 py-3 sm:px-6">
           <p className="text-xs text-muted-foreground">{COUNT_NOTE}</p>
         </div>

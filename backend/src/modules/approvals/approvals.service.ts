@@ -242,6 +242,9 @@ async function overrideAuthority(viewer: CurrentUser) {
   const isSuperAdmin = viewer.isSuperAdmin
   return { isMaster, isSuperAdmin, allowed: isMaster || isSuperAdmin }
 }
+const blocksOwnOverride = (authority: Awaited<ReturnType<typeof overrideAuthority>>, isOwn: boolean) =>
+  authority.allowed && isOwn && !authority.isMaster
+
 const isOwnRequest = (viewer: CurrentUser, request: Pick<RequestRow, 'employeeId' | 'requestedById'>) =>
   request.employeeId === viewer.employeeId || request.requestedById === viewer.employeeId
 
@@ -661,7 +664,8 @@ export async function getRequest(viewer: CurrentUser, id: number) {
   const ownCorrection = request.employeeId === viewer.employeeId
   const authority = await overrideAuthority(viewer)
   const isOwn = isOwnRequest(viewer, request)
-  const canOverride = request.status === 'PENDING' && authority.allowed
+  const overrideBlockedOwn = request.status === 'PENDING' && blocksOwnOverride(authority, isOwn)
+  const canOverride = request.status === 'PENDING' && authority.allowed && !overrideBlockedOwn
   const person = await employeesService.lookupPeople([request.requestedById, request.closedById, route?.approverId, route?.delegation?.fromEmployeeId, ...[...request.historySteps, ...request.steps].flatMap((s) => [s.approverId, s.decidedById, s.delegatedFromId, s.overriddenForId])])
   return {
     id: request.id,
@@ -711,6 +715,7 @@ export async function getRequest(viewer: CurrentUser, id: number) {
     })),
     canDecide,
     canOverride,
+    overrideBlockedOwn,
     isOwn,
     expectedStepId: open?.id ?? null,
     // where to switch to for deciding it (none when it is decided here or is not the viewer's): Employee self-service for
@@ -830,7 +835,7 @@ export async function listAllPending(viewer: CurrentUser, input?: z.infer<typeof
     items: rows.map((row, n) => {
       const req = items[n]!
       const isOwn = isOwnRequest(viewer, req)
-      return { ...row, isOwn, canOverride: authority.allowed, expectedStepId: req.steps.find(s => s.status === 'OPEN')?.id ?? null, late: req.steps.some((s) => isLate(s)) }
+      return { ...row, isOwn, canOverride: authority.allowed && !blocksOwnOverride(authority, isOwn), expectedStepId: req.steps.find(s => s.status === 'OPEN')?.id ?? null, late: req.steps.some((s) => isLate(s)) }
     }),
     total,
     page: filter.page,
@@ -898,6 +903,7 @@ export async function override(viewer: CurrentUser, { id, approve, scope, reason
     const request = await approvalsRepository.findRequest(id, tx)
     if (!request) throw new ORPCError('NOT_FOUND', { message: `No approval request found with id ${id}` })
     const isOwn = isOwnRequest(viewer, request)
+    if (blocksOwnOverride(authority, isOwn)) throw new ORPCError('FORBIDDEN', { message: 'Only Master Control can override requests about you or raised by you.' })
     if (request.status === 'SENT_BACK') {
       throw new ORPCError('CONFLICT', { message: 'This request was sent back for correction and is waiting for the requester to resubmit' })
     }

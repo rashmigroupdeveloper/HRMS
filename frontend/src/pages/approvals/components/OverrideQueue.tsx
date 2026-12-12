@@ -8,11 +8,11 @@ import { Pager } from '@/components/Pager'
 import { RequestsSkeleton } from '@/components/skeletons/approvals/RequestsSkeleton'
 import { Input } from '@/components/ui/input'
 import { useSettled } from '@/hooks/useSettled'
-import { orpc } from '@/lib/orpc'
+import { type client, orpc } from '@/lib/orpc'
 import { cn } from '@/lib/utils'
 import { KindTabs } from './KindTabs'
 import { OverrideDialog } from './OverrideDialog'
-import { type ApprovalFeature, type ApprovalRow, REQUEST_KINDS, subjectOf } from './request-kinds'
+import { type ApprovalFeature, REQUEST_KINDS, subjectOf } from './request-kinds'
 import { type Decided, RequestList } from './RequestList'
 
 export type OverrideFilter = 'ALL' | 'LATE' | 'HELD'
@@ -40,7 +40,7 @@ export function OverrideQueue({
 }) {
   const [search, setSearch] = useState('')
   const settledSearch = useSettled(search.trim(), 250)
-  const [target, setTarget] = useState<ApprovalRow | null>(null)
+  const [target, setTarget] = useState<Awaited<ReturnType<typeof client.approvals.listAllPending>>['items'][number] | null>(null)
 
   const chosen = kind && REQUEST_KINDS.some((k) => k.feature === kind) ? (kind as ApprovalFeature) : null
   const query = useQuery(

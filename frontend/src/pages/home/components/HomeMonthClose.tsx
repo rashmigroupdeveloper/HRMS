@@ -34,7 +34,7 @@ export function HomeMonthClose({ overview }: { overview: Overview | undefined })
         <>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <p className="text-xl font-light">{focus.name}</p>
-            {overdue ? <Pill tone="warning">Over - not locked</Pill> : <Pill tone="neutral">Running</Pill>}
+            {overdue ? <Pill tone="warning">Lock pending</Pill> : <Pill tone="neutral">Running</Pill>}
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
             {formatDate(focus.from)} – {formatDate(focus.to)}
@@ -45,7 +45,7 @@ export function HomeMonthClose({ overview }: { overview: Overview | undefined })
               <span className="home-grow block h-full rounded-full bg-foreground/60" style={{ width: `${(gone / length) * 100}%` }} />
             </div>
           )}
-          <dl className="mt-3 grid grid-cols-3 gap-2">
+          <dl className="close-counts mt-3 grid grid-cols-3 gap-2">
             {MONTH_CLOSE_COUNTS.map((label, i) => (
               <Link key={label} to={links[i]!} className="rounded-2xl bg-surface-2/60 px-3 py-2.5 outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring">
                 <dt className="text-xs leading-tight text-muted-foreground">{label}</dt>
@@ -56,7 +56,7 @@ export function HomeMonthClose({ overview }: { overview: Overview | undefined })
           {!overdue && before?.locked && <p className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground"><Lock aria-hidden className="size-3.5" />{before.name} locked on {formatDate(before.locked.at)}</p>}
           {overdue && (
             <Link to="/manage/attendance-setup?part=lock" className="home-cta mt-3 flex min-h-9 items-center gap-1.5 text-sm font-medium">
-              {counts.some(Boolean) ? 'Clear these, then lock the month' : `Lock ${overdue.name}`} <ArrowRight aria-hidden className="size-4" />
+              {counts.some(Boolean) ? 'Clear these, then lock the month' : `Review ${overdue.name} lock`} <ArrowRight aria-hidden className="size-4" />
             </Link>
           )}
         </>
