@@ -73,7 +73,10 @@ describe('hiring approval: draft to CEO sign-off', () => {
     return submitApproval(id,same ? hod.id : manager.id,hod.id,hr,expected,view.candidateUpdatedAt)
   }
   it('requires all four configured human checks and refuses an automatic or shortened chain', async () => {
-    await expect(saveChain(hr,{kind:'HIRING',companyId:company.id,steps:[{approverType:'HOD'}]})).rejects.toThrow('Configure Hiring')
+    await expect(saveChain(hr,{kind:'HIRING',companyId:company.id,steps:[{approverType:'HOD'}]})).rejects.toThrow('It has 1 step. Hiring / LOI needs exactly 4 steps')
+    const steps=(overrides:Record<number,object>)=>[{approverType:'REPORTING_MANAGER'},{approverType:'HOD'},{approverType:'ROLE',roleId:hrHead.activeRoleId},{approverType:'ROLE',roleId:ceo.activeRoleId}].map((s,n)=>({...s,...overrides[n]})) as Parameters<typeof saveChain>[1]['steps']
+    await expect(saveChain(hr,{kind:'HIRING',companyId:company.id,steps:steps({3:{roleId:hrHead.activeRoleId}})})).rejects.toThrow('Steps 3 and 4 use the same role')
+    await expect(saveChain(hr,{kind:'HIRING',companyId:company.id,steps:steps({0:{allowDelegation:true}})})).rejects.toThrow('Step 1: untick "Allow dated delegation"')
   })
   it('blocks both letter types, then requires CEO before LOI and reuses approval for unchanged full offer', async () => {
     const c = await candidate(true)
@@ -217,7 +220,12 @@ describe('hiring approval: draft to CEO sign-off', () => {
     const sender = userWith(hod,[],{isSuperAdmin:true})
     expect((await approverOptions(c.id,'manager','',sender)).people.map(p=>p.id)).toContain(hod.id)
     expect((await approverOptions(c.id,'hod','',sender)).suggested?.id).toBe(hod.id)
+    // the timeline's chain (2026-12-12): the company's own Hiring / LOI chain with its real role names, and the vacancy's
+    // manager and the post's HOD before anything is sent
+    expect((await approvalView(c.id,sender)).proposed).toMatchObject({manager:{id:hod.id},hod:{id:hod.id}})
+    expect((await approvalView(c.id,sender)).route).toMatchObject({source:'COMPANY',isActive:true,usable:true,roles:['HR Head','CEO'],approvers:[null,null],companyName:company.name})
     const r = await submitApproval(c.id,hod.id,hod.id,sender,null,(await approvalView(c.id,sender)).candidateUpdatedAt)
+    expect((await approvalView(c.id,sender)).row).toMatchObject({roles:['HR Head','CEO'],approvers:[null,null]})
     const self = userWith(hod,[])
     expect((await recruitmentInbox(self)).find(x=>x.id===r.id)?.stageLabel).toBe('Reporting Manager + HOD')
     await expect(decideApproval(r.id,0,'APPROVE',undefined,{...self,activeRoleId:managerRoleId})).rejects.toThrow('not assigned')

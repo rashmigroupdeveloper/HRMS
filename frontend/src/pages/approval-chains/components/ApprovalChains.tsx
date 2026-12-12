@@ -393,7 +393,8 @@ function ChainDrawer({
     })
   const incomplete = steps.some((s) => (s.approverType === 'ROLE' && !s.roleId) || (s.approverType === 'ACCESS' && !s.accessArea) || (!s.silent && s.slaHours === null))
   // "wait - no reminder" is sent as WAIT without hours
-  const toSave = steps.map(({ silent, ...s }) => ({ ...s, slaHours: silent ? null : s.slaHours }))
+  // hiring steps are never delegated (the server refuses it) - the tick is not offered there, and an old one is dropped
+  const toSave = steps.map(({ silent, ...s }) => ({ ...s, slaHours: silent ? null : s.slaHours, ...(kind.kind === 'HIRING' && { allowDelegation: false }) }))
 
   return (
     <FormDrawer
@@ -538,7 +539,7 @@ function ChainDrawer({
                   )
                 })()}
 
-                {isNamedType(step.approverType) && !step.seesConfidential && <label className="flex min-h-9 items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-foreground" checked={step.allowDelegation} onChange={e => change(index, {allowDelegation:e.target.checked})}/>Allow dated delegation for this step</label>}
+                {kind.kind !== 'HIRING' && isNamedType(step.approverType) && !step.seesConfidential && <label className="flex min-h-9 items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-foreground" checked={step.allowDelegation} onChange={e => change(index, {allowDelegation:e.target.checked})}/>Allow dated delegation for this step</label>}
               {kind.confidential && (
                   <button
                     type="button"

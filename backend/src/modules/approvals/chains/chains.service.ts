@@ -262,7 +262,43 @@ export async function exportChains(viewer:CurrentUser){
     coverage:'Shared and company approval-chain settings visible on this page; one row per configured step, with explicit rows for empty or unconfigured chains. Exporting does not decide requests.'},'approval-chains')
 }
 
-export function assertHiringChain(steps: { approverType: ApproverType; roleId?: number | null; approverId?: number | null; onBreach?: string; allowDelegation?: boolean }[]): asserts steps is typeof steps {
-  if (steps.length !== 4 || steps[0]?.approverType !== 'REPORTING_MANAGER' || steps[1]?.approverType !== 'HOD' || steps[2]?.approverType !== 'ROLE' || steps[3]?.approverType !== 'ROLE' || !steps[2].roleId || !steps[3].roleId || steps[2].roleId === steps[3].roleId || steps.some(s => s.onBreach && s.onBreach !== 'WAIT' || s.allowDelegation))
-    throw new ORPCError('BAD_REQUEST', { message: 'Configure Hiring / LOI as Reporting Manager → HOD → HR Head role → CEO role. Use separate final roles, Wait only and no delegation.' })
+// Which Hiring / LOI chain a company's reviews follow - its own, else the shared one - for the candidate page's timeline
+// (the user, 2026-12-12: show the real flow, and ask to set the chain up when there is none). `usable` = a review can be
+// sent with it (on, and of the fixed shape); `roles` = the two final role steps' names, in order, and `approvers` = the
+// person each is named to, when the chain names one (null = anyone holding the role).
+export async function hiringRouteOf(companyId: number) {
+  const chains = await chainsRepository.listFor(['HIRING'], companyId)
+  const chain = chains.find((c) => c.companyId === companyId) ?? chains.find((c) => c.companyId === null)
+  if (!chain) return { source: 'NONE' as const, isActive: false, usable: false, roles: [] as string[], approvers: [] as ({ employeeCode: string | null; name: string } | null)[] }
+  const steps = toSteps(chain)
+  let shaped = true
+  try { assertHiringChain(steps) } catch { shaped = false }
+  return {
+    source: chain.companyId === null ? ('SHARED' as const) : ('COMPANY' as const),
+    isActive: chain.isActive,
+    usable: chain.isActive && shaped,
+    roles: steps.filter((s) => s.approverType === 'ROLE').map((s) => s.roleName ?? 'A removed role'),
+    approvers: await namedOf(steps.filter((s) => s.approverType === 'ROLE').map((s) => s.approverId)),
+  }
 }
+async function namedOf(ids: (number | null)[]) {
+  const person = await employeesService.lookupPeople(ids)
+  return ids.map((id) => person(id))
+}
+export function assertHiringChain(steps: { approverType: ApproverType; roleId?: number | null; approverId?: number | null; onBreach?: string; allowDelegation?: boolean }[]): asserts steps is typeof steps {
+  // the fixed shape of a hiring review - refused with the exact step and what is wrong (the user, 2026-12-12: the one
+  // general message did not say why)
+  const shape = 'Hiring / LOI needs exactly 4 steps: Reporting manager → HOD → a role → a different role (e.g. HR Head, then CEO).'
+  const refuse = (problem: string): never => { throw new ORPCError('BAD_REQUEST', { message: `${problem} ${shape}` }) }
+  if (steps.length !== 4) refuse(`It has ${steps.length} step${steps.length === 1 ? '' : 's'}.`)
+  if (steps[0]?.approverType !== 'REPORTING_MANAGER') refuse('Step 1 must be Reporting manager.')
+  if (steps[1]?.approverType !== 'HOD') refuse('Step 2 must be HOD.')
+  if (steps[2]?.approverType !== 'ROLE' || !steps[2].roleId) refuse('Step 3 must be "Anyone with a role", with the role picked.')
+  if (steps[3]?.approverType !== 'ROLE' || !steps[3].roleId) refuse('Step 4 must be "Anyone with a role", with the role picked.')
+  if (steps[2]!.roleId === steps[3]!.roleId) refuse('Steps 3 and 4 use the same role - pick two different roles.')
+  steps.forEach((s, n) => {
+    if (s.allowDelegation) refuse(`Step ${n + 1}: untick "Allow dated delegation" - hiring steps are never delegated.`)
+    if (s.onBreach && s.onBreach !== 'WAIT') refuse(`Step ${n + 1}: set "If not decided" to Wait - hiring steps never act on a time limit.`)
+  })
+}
+

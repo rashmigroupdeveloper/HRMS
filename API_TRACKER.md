@@ -2130,7 +2130,7 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 - **Access:** Onboarding: View.
 - **Scope:** Candidate placement within Onboarding View.
 - **Input:** `{id: positive integer}`
-- **Returns:** Shared approval state, requestId, revision history, candidateStatus/offerNumber, heldReason, ready/changed/canSubmit flags, candidateUpdatedAt and online LOI confirmation; no letter secrets.
+- **Returns:** Shared approval state, requestId, revision history, candidateStatus/offerNumber, heldReason, ready/changed/canSubmit flags, candidateUpdatedAt and online LOI confirmation; no letter secrets. `route` (2026-12-12): `{source: COMPANY | SHARED | NONE, isActive, usable, roles: [two final role names], approvers: [{employeeCode, name} | null for each role step - the person the chain names, null = any holder], companyName}` - the Hiring / LOI chain a new review would follow (the candidate's company's own, else the shared one); the current row adds `roles` and `approvers` as copied onto the sent review. `proposed` (2026-12-12): `{manager, hod}` as `{id, name, code} | null` - the approved vacancy's reporting manager while still eligible and the HOD currently appointed to the post, i.e. who a review sent now would go to (names and codes only, the same people `candidates.recruitment.people` suggests). Decision `stages` and the inbox `stageLabel` name the real role for steps 3-4.
 - **What it does:** Read the current approval version and history; current row includes replacementComparison only when normal Salary View covers both candidate and replaced employee placements. The reviewer-specific exception belongs to inbox, not this recruiter projection.
 - **Errors:** 401, 403 or 404 for access or missing candidate.
 

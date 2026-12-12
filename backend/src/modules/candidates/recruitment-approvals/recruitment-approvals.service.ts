@@ -8,6 +8,7 @@ import * as replacementComparison from './replacement-comparison.service.js'
 import { prisma, type DbClient, type Prisma } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { approvalsService } from '#modules/approvals'
+import { employeesService } from '#modules/employees'
 import { assertCanSend, getCandidate, getCandidateFor, viewerHasAt } from '../candidates.service.js'
 import * as recruitmentRepository from './recruitment-approvals.repository.js'
 
@@ -71,15 +72,22 @@ async function allowed(db:DbClient,c:Candidate,r:Review,viewer:CurrentUser) {
 }
 async function decisionView(r:Review,db:DbClient=prisma) {
   const people=await recruitmentRepository.listPeople(r.request.steps.flatMap(s=>s.decidedById===null?[]:[s.decidedById]),db)
-  const result:{actorId:number;actorName:string;stages:typeof names[number][];at:string;action:'APPROVE'|'RETURN'|'REJECT';reason:string|null}[]=[]
+  const result:{actorId:number;actorName:string;stages:string[];at:string;action:'APPROVE'|'RETURN'|'REJECT';reason:string|null}[]=[]
   for(const s of r.request.steps) {
     if(!s.decidedAt||s.decidedById===null||!['APPROVED','SENT_BACK','REJECTED'].includes(s.status))continue
     const actor=people.find(p=>p.id===s.decidedById)
-    const label=names[s.stepNo-1]!
+    const label=s.stepNo>2?s.roleName??names[s.stepNo-1]!:names[s.stepNo-1]!
     if(s.stepNo===2&&r.managerId===r.hodId&&s.status==='APPROVED'&&result.at(-1)?.actorId===s.decidedById){result.at(-1)!.stages.push(label);continue}
     result.push({actorId:s.decidedById,actorName:actor?fullName(actor):'Unavailable',stages:[label],at:s.decidedAt.toISOString(),action:s.status==='APPROVED'?'APPROVE':s.status==='SENT_BACK'?'RETURN':'REJECT',reason:s.comment})
   }
   return result
+}
+// the person a sent review's role step is named to (null = anyone holding the role) - names and codes only
+async function namedApprovers(ids:(number|null)[]) {const person=await employeesService.lookupPeople(ids);return ids.map(id=>person(id))}
+async function proposedApprovers(c:Candidate) {
+  const view=(p:{id:number;employeeCode:string}&Parameters<typeof fullName>[0]|null|undefined)=>p?{id:p.id,name:fullName(p),code:p.employeeCode}:null
+  const manager=c.approvedPosition?(await recruitmentRepository.listEligiblePeople({AND:[active,belongs(c),{id:c.approvedPosition.managerId}]}))[0]:null
+  return {manager:view(manager),hod:view(await activeHod(prisma,c))}
 }
 export async function approvalView(id:number,viewer:CurrentUser) {
   const c=await getCandidateFor(viewer,id)
@@ -87,10 +95,15 @@ export async function approvalView(id:number,viewer:CurrentUser) {
   const people=r?await recruitmentRepository.listPeople([r.managerId,r.hodId]):[]
   const person=(id:number)=>{const p=people.find(p=>p.id===id);return{id,name:p?fullName(p):'Unavailable',code:p?.employeeCode??''}}
   return {
+    // the chain a new review follows (2026-12-12); a sent review keeps the steps copied onto it (row.roles)
+    route:{...await approvalsService.hiringRoute(c.company.id),companyName:c.company.name},
+    // before a review is sent (2026-12-12): who its manager / HOD steps will be - the approved vacancy's reporting manager
+    // (while eligible) and the HOD appointed to the post now; the same people "Choose approvers" suggests
+    proposed:await proposedApprovers(c),
     candidateUpdatedAt:c.updatedAt.toISOString(),candidateStatus:c.status,offerNumber:c.offerNumber,
     loiConfirmed:await hasOnlineLoi(c,prisma),ready:!!r&&r.request.status==='APPROVED'&&(r.termsHash===approvalTermsHash(c)||['ACCEPTED','JOINED'].includes(c.status)),
     changed:!!r&&draft(c)&&r.termsHash!==approvalTermsHash(c),canSubmit:draft(c)&&hasLevelAt(viewer,'ONBOARDING',place(c),'WRITE'),
-    row:r?{id:r.id,requestId:r.requestId,revision:r.revision,status:statusOf(r),stage:stageOf(r),submittedAt:r.createdAt,heldReason:r.request.heldReason,manager:person(r.managerId),hod:person(r.hodId),decisions:await decisionView(r),replacementComparison:replacementComparison.canSeeBySalary(viewer,c)?await replacementComparison.read(r.requestId):null}:null,
+    row:r?{id:r.id,requestId:r.requestId,revision:r.revision,status:statusOf(r),stage:stageOf(r),submittedAt:r.createdAt,heldReason:r.request.heldReason,manager:person(r.managerId),hod:person(r.hodId),roles:r.request.steps.filter(s=>s.approverType==='ROLE').map(s=>s.roleName??'A removed role'),approvers:await namedApprovers(r.request.steps.filter(s=>s.approverType==='ROLE').map(s=>s.approverId)),decisions:await decisionView(r),replacementComparison:replacementComparison.canSeeBySalary(viewer,c)?await replacementComparison.read(r.requestId):null}:null,
     history:await Promise.all((await recruitmentRepository.listHistory(id)).map(async r=>({revision:r.revision,status:statusOf(r),decisions:await decisionView(r)}))),
   }
 }
@@ -162,7 +175,7 @@ export async function recruitmentInbox(viewer:CurrentUser) {
     const stage=stageOf(r)
     const caseComparison = c.hiringReason === 'REPLACEMENT' && (stage >= 1 || r.managerId === r.hodId || replacementComparison.canSeeBySalary(viewer,c)) ? await replacementComparison.read(r.requestId) : null
     const seesPay=viewerHasAt(viewer,c,'SALARY','READ') || caseComparison !== null
-    output.push({id:r.id,requestId:r.requestId,stage,createdAt:r.createdAt,revision:r.revision,candidateId:c.id,name:fullName(c),stageLabel:stage===0&&r.managerId===r.hodId?'Reporting Manager + HOD':names[stage]!,approvedPosition:c.approvedPosition?{id:c.approvedPosition.id,title:c.approvedPosition.title,reference:c.approvedPosition.approvalReference}:null,hiringReason:c.hiringReason,replacementComparison:caseComparison,company:c.company.name,site:c.plant.name,designation:c.designation.name,department:c.department?.name??null,joiningDate:c.proposedJoiningDate,employmentType:c.employmentType,grade:c.grade?.name??null,
+    output.push({id:r.id,requestId:r.requestId,stage,createdAt:r.createdAt,revision:r.revision,candidateId:c.id,name:fullName(c),stageLabel:stage===0&&r.managerId===r.hodId?'Reporting Manager + HOD':stage>=2?r.request.steps[stage]?.roleName??names[stage]!:names[stage]!,approvedPosition:c.approvedPosition?{id:c.approvedPosition.id,title:c.approvedPosition.title,reference:c.approvedPosition.approvalReference}:null,hiringReason:c.hiringReason,replacementComparison:caseComparison,company:c.company.name,site:c.plant.name,designation:c.designation.name,department:c.department?.name??null,joiningDate:c.proposedJoiningDate,employmentType:c.employmentType,grade:c.grade?.name??null,
       pay:seesPay?{annual:c.annualCtc,performance:c.performancePayAnnual,currency:c.ctcCurrency,lines:c.salaryLines.map(l=>({name:l.salaryComponent.name,monthly:l.monthlyAmount}))}:null,
       terms:{location:c.workLocation?.name??null,validUntil:c.offerValidUntil,contractEnd:c.contractEndDate,probationMonths:c.probationMonths,noticeProbation:c.noticeMonthsProbation,noticeConfirmed:c.noticeMonthsConfirmed},
       canViewCandidate:hasLevelAt(viewer,'ONBOARDING',place(c),'READ'),decisions:(await decisionView(r)).map(({actorName,stages,at,action})=>({actorName,stages,at,action})),

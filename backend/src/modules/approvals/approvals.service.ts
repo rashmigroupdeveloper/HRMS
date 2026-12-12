@@ -1228,6 +1228,7 @@ export async function restartClearance(requestId: number, roleId: number, summar
 export async function featureSnapshot(requestId: number, tx: DbClient) { const row = await approvalsRepository.submission(requestId, tx); return row ? JSON.parse(decrypt(row.snapshotEncrypted)) as unknown : null }
 
 // Hiring uses the ordinary engine with four mandatory human checks. Role IDs come from configuration, never names.
+export function hiringRoute(companyId: number) { return chainsService.hiringRouteOf(companyId) }
 export async function hiringChain(companyId: number) {
   const steps = await chainsService.stepsFor(['HIRING'], companyId)
   chainsService.assertHiringChain(steps)
