@@ -712,7 +712,9 @@ frontend/src/
 ### Approval delegation — implemented 2026-12-01
 
 `ApprovalDelegation` supplies dated, revocable, company-limited authority for opted-in manager, functional-manager and
-HOD steps only. `allowDelegation` defaults false on existing chains/requests and is copied when a request is raised;
+HOD steps only. One form may cover several companies or all of them, saved as one row per company, all or none (the user,
+2026-12-12); "All companies" is the companies that exist then. The delegate may be any active colleague with a login in
+the group, not only one of the company covered (the user, 2026-12-12 - replaces "a colleague in the selected company"). `allowDelegation` defaults false on existing chains/requests and is copied when a request is raised;
 merged chains require every merged step to allow it. Confidential, role/access/fallback and escalation steps retain
 their existing authority. Delegations never grant roles, expand salary visibility, allow self-approval or forward again.
 Own changes use ESS; administration needs whole-company Approval chains Edit plus View over the original approver.

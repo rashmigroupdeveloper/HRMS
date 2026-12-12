@@ -7289,10 +7289,10 @@ permission is implied. The movement export adds the readable current classificat
 ### `approvals.delegations.save`
 - **HTTP:** `POST /api/rpc/approvals/delegations/save` · **Code:** `backend/src/modules/approvals/delegations/`
 - **Access:** Logged in (`authedProcedure`: self-service for own delegation, or `APPROVAL_CHAINS` Edit covering whole company + `READ` over grantor).
-- **Scope:** own `viewer.employeeId` in self-service, or `assertWholeSlice(..., 'APPROVAL_CHAINS', { companyId, plantId: null, departmentId: null })` with `hasLevelAt(..., owner, 'READ')`; target must be a different active employee in the same active company with sign-in access.
-- **Input:** `{ companyId, fromEmployeeCode?, toEmployeeCode, fromDate, toDate }`.
-- **Returns:** `{ id, saved: true }`.
-- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST (invalid window or ineligible target), CONFLICT (existing active/scheduled delegation or inactive company).
+- **Scope:** own `viewer.employeeId` in self-service, or `assertWholeSlice(..., 'APPROVAL_CHAINS', { companyId, plantId: null, departmentId: null })` with `hasLevelAt(..., owner, 'READ')`; checked for EVERY company in `companyIds` (all or none); target must be a different active employee with sign-in access in any group company (2026-12-12 - no longer the same company).
+- **Input:** `{ companyIds: id[] (1-200, each once), fromEmployeeCode?, toEmployeeCode, fromDate, toDate }` - several companies (or all) at once, 2026-12-12.
+- **Returns:** `{ ids, saved: true }` - one delegation per company, saved in one transaction (a conflict or refusal in any company saves none).
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST (invalid window or ineligible target), CONFLICT (existing active/scheduled delegation in a chosen company - named in the message - or an inactive company).
 
 ### `approvals.delegations.export`
 - **HTTP:** `POST /api/rpc/approvals/delegations/export` · **Code:** `backend/src/modules/approvals/delegations/`

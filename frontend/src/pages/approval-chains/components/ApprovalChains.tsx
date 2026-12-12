@@ -224,6 +224,25 @@ export function ApprovalChains({ canChange }: { canChange: boolean }) {
               )}
             </div>
             <div className="divide-y divide-dashed border-t border-dashed">
+              {/* no shared chain yet: a row to set one up for every company - otherwise only "Company chain" was offered */}
+              {!shared && (
+                <div className="grid items-center gap-x-4 gap-y-2 py-3 sm:grid-cols-[9.5rem_1fr_auto]">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium">Every company</p>
+                    <p className="text-xs text-muted-foreground">{own.length ? 'All other companies' : 'Shared chain'}</p>
+                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    No chain yet{own.length ? ' - companies without their own chain have none' : ''}
+                  </p>
+                  {mayChange(null) && (
+                    <div className="flex sm:justify-end">
+                      <Button size="sm" variant="outline" className="rounded-full max-sm:h-9" onClick={() => setEditing({ kind, companyId: null, isActive: true, steps: [] })}>
+                        <Plus /> Set up
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
               {[...(shared ? [shared] : []), ...own].map((chain) => (
                 <div key={chain.companyId ?? 'shared'} className="grid items-center gap-x-4 gap-y-2 py-3 sm:grid-cols-[9.5rem_1fr_auto]">
                   <div className="min-w-0">
@@ -300,7 +319,7 @@ export function ApprovalChains({ canChange }: { canChange: boolean }) {
                               disabled={remove.isPending}
                               onClick={() => remove.mutate({ kind: kind.kind, companyId: chain.companyId! }, { onSettled: () => setRemoving(null) })}
                             >
-                              Yes, use the shared chain
+                              {shared ? 'Yes, use the shared chain' : 'Yes, remove it'}
                             </Button>
                           ) : (
                             <Button size="icon-sm" variant="ghost" className="max-sm:size-9" aria-label="Remove this company's own chain" onClick={() => setRemoving(`${kind.kind}:${chain.companyId}`)}>

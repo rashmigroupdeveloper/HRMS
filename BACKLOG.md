@@ -1983,7 +1983,7 @@ do not rebuild it from stale inventory entries. The source-checked remaining-gap
 verification in `docs/test-runs/2026-12-01-approval-delegation.md`.
 
 Delegation implementation: one unrevoked window per owner/company (expired windows close when replaced), active eligible
-colleague, copied per-step opt-in, fresh authority checks, revocation/decision serialization, participant-only ESS lists,
+colleague (any group company, and several companies in one form - 2026-12-12), copied per-step opt-in, fresh authority checks, revocation/decision serialization, participant-only ESS lists,
 whole-company administrative lists and matching bounded Excel. Browser schedule/policy/approve/revoke/export/retry checks
 passed at desktop/phone widths. No existing staff grants or approval-chain opt-ins are changed automatically.
 

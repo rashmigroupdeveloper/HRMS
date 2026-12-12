@@ -33,19 +33,29 @@ async function assertChange(viewer: CurrentUser, owner: { id: number; companyId:
 export async function save(viewer: CurrentUser, input: z.infer<typeof saveDelegationInput>) {
   const owner = await employeesService.findSummaryByCode(input.fromEmployeeCode ?? viewer.employeeCode)
   if (!owner) throw missing()
-  await assertChange(viewer, owner, input.companyId)
-  const company = await companiesService.getCompany(input.companyId)
-  if (!company.isActive) throw new ORPCError('CONFLICT', { message: 'Choose an active company' })
+  // several companies at once (the user, 2026-12-12): one delegation per company, each checked as before, saved all or none
+  const companies: Awaited<ReturnType<typeof companiesService.getCompany>>[] = []
+  for (const companyId of input.companyIds) {
+    await assertChange(viewer, owner, companyId)
+    const company = await companiesService.getCompany(companyId)
+    if (!company.isActive) throw new ORPCError('CONFLICT', { message: `${company.name} is not active - leave it out` })
+    companies.push(company)
+  }
   if (input.fromDate > input.toDate || input.toDate < today()) throw new ORPCError('BAD_REQUEST', { message: 'Choose an ordered date window ending today or later (India time)' })
+  // the delegate may work in any group company (the user, 2026-12-12 - replaces "a colleague in the selected company")
   const target = await employeesService.findSummaryByCode(input.toEmployeeCode)
-  if (!target || target.id === owner.id || target.companyId !== input.companyId || target.status !== 'ACTIVE' || owner.status !== 'ACTIVE' || (await accountsService.listSignInIds([owner.id, target.id])).size !== 2) throw new ORPCError('BAD_REQUEST', { message: 'Choose a different active colleague in the selected company. Both people need an available login.' })
-  const result = await prisma.$transaction(async tx => {
-    const existing = await repository.findUnrevoked(owner.id, input.companyId, tx)
-    if (existing && existing.toDate >= today()) throw new ORPCError('CONFLICT', { message: 'End the existing delegation for this company before scheduling another' })
-    if (existing) await repository.revoke(existing.id, viewer.employeeId, tx)
-    return repository.create({ fromEmployeeId: owner.id, toEmployeeId: target.id, companyId: input.companyId, fromDate: input.fromDate, toDate: input.toDate }, viewer.employeeId, tx)
+  if (!target || target.id === owner.id || target.status !== 'ACTIVE' || owner.status !== 'ACTIVE' || (await accountsService.listSignInIds([owner.id, target.id])).size !== 2) throw new ORPCError('BAD_REQUEST', { message: 'Choose a different active colleague. Both people need an available login.' })
+  const ids = await prisma.$transaction(async tx => {
+    const made: number[] = []
+    for (const company of companies) {
+      const existing = await repository.findUnrevoked(owner.id, company.id, tx)
+      if (existing && existing.toDate >= today()) throw new ORPCError('CONFLICT', { message: `End the existing delegation for ${company.name} before scheduling another` })
+      if (existing) await repository.revoke(existing.id, viewer.employeeId, tx)
+      made.push((await repository.create({ fromEmployeeId: owner.id, toEmployeeId: target.id, companyId: company.id, fromDate: input.fromDate, toDate: input.toDate }, viewer.employeeId, tx)).id)
+    }
+    return made
   })
-  return { id: result.id, saved: true }
+  return { ids, saved: true }
 }
 export async function revoke(viewer: CurrentUser, id: number) {
   const record = await repository.find(id)
@@ -57,7 +67,7 @@ export async function revoke(viewer: CurrentUser, id: number) {
 // Internal routing of a named step. The caller must first check live original ownership and the step's opt-in.
 export async function routeFor(fromEmployeeId: number, companyId: number, employeeId: number, requestedById: number, db?: DbClient) {
   const row = await repository.findCurrent(fromEmployeeId, companyId, today(), db)
-  if (!row || row.toEmployeeId === employeeId || row.toEmployeeId === requestedById || row.toEmployee.companyId !== companyId || row.toEmployee.status !== 'ACTIVE' || row.fromEmployee.status !== 'ACTIVE') return null
+  if (!row || row.toEmployeeId === employeeId || row.toEmployeeId === requestedById || row.toEmployee.status !== 'ACTIVE' || row.fromEmployee.status !== 'ACTIVE') return null
   if ((await accountsService.listSignInIds([row.fromEmployeeId, row.toEmployeeId])).size !== 2) return null
   return { id: row.id, fromEmployeeId: row.fromEmployeeId, toEmployeeId: row.toEmployeeId }
 }
