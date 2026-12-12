@@ -22,7 +22,7 @@ const addDays = (date: Date, n: number) => new Date(date.getTime() + n * 86_400_
 type Line = PaySource['segments'][number]['lines'][number]
 const earning = (salaryComponentId: number, monthlyAmount: number, cutForUnpaidDays = true): Line => ({ salaryComponentId, monthlyAmount, kind: 'EARNING', cutForUnpaidDays })
 const segment = (fromDate: string, toDate: string, lines: Line[], annualCtc: number | null = 600000, currency: string | null = 'INR') => ({ fromDate: d(fromDate), toDate: d(toDate), annualCtc, currency, lines, employmentType: 'PERMANENT' as const, workLocationId: null })
-const person = (segments: PaySource['segments'], inputs: PaySource['inputs'] = []): PaySource => ({ id: 1, employeeId: 1, segments, inputs })
+const person = (segments: PaySource['segments'], inputs: PaySource['inputs'] = []): PaySource => ({ id: 1, employeeId: 1, manualHoldReason: null, segments, inputs })
 // every day from..to, paid unless `classOf(i)` says otherwise (i = 0 on the first day)
 const days = (from: string, to: string, classOf: (i: number) => [PayClass, PayClass] = () => ['PAID', 'PAID']) => {
   const out: { date: Date; firstHalf: PayClass; secondHalf: PayClass }[] = []
@@ -116,5 +116,13 @@ describe('what a person earned', () => {
     expect(workOutPay(person([segment(FROM, TO, lines, 600000, 'USD')]), days(FROM, TO), PERIOD)).toEqual({ heldFor: ['OTHER_CURRENCY'], lines: [] })
     expect(workOutPay(person([segment(FROM, TO, lines)]), days(FROM, TO, (i) => (i === 2 ? ['UNCLEAR', 'PAID'] : ['PAID', 'PAID'])), PERIOD)).toEqual({ heldFor: ['DAYS_MISSING'], lines: [] })
     expect(workOutPay(person([], [{ salaryComponentId: INCENTIVE, amount: 500, kind: 'EARNING' }]), [], PERIOD)).toEqual({ heldFor: ['NOT_IN_PERIOD'], lines: [] })
+  })
+  it('pays only entered earning inputs in an off-cycle bonus or supplementary run, without base salary or attendance holds', () => {
+    const pay = workOutPay(person([segment(FROM, TO, [earning(BASIC, 30000)])], [{ salaryComponentId: INCENTIVE, amount: 15000, kind: 'EARNING' }, { salaryComponentId: CANTEEN, amount: 500, kind: 'DEDUCTION' }]), [], PERIOD, 'OFF_CYCLE')
+    expect(pay.heldFor).toEqual([])
+    expect(amounts(pay)).toEqual({ [INCENTIVE]: 15000 })
+    const noSegment = workOutPay(person([], [{ salaryComponentId: INCENTIVE, amount: 8000, kind: 'EARNING' }]), [], PERIOD, 'OFF_CYCLE')
+    expect(noSegment.heldFor).toEqual([])
+    expect(amounts(noSegment)).toEqual({ [INCENTIVE]: 8000 })
   })
 })

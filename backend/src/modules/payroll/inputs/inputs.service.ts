@@ -1,3 +1,4 @@
+import { guestHousesService } from '#modules/guest-houses'
 import { canteenService } from '#modules/canteen'
 import { ORPCError } from '@orpc/server'
 import { prisma, type DbClient } from '#core/db/prisma'
@@ -25,13 +26,16 @@ import { MAX_INPUT_PAISE, MAX_SHEET_ROWS, type InputsListInput, type SheetCheckI
 
 // Why an input cannot be typed on this (active) component, or null - ONE copy: the single entry refuses with it, a sheet's
 // column is not offered / refused with it
-type TypableComponent = { id: number; name: string; enteredMonthly: boolean; statutoryRole: string | null; loanRole: string | null }
-async function whyNotTyped(component: TypableComponent): Promise<string | null> {
+type TypableComponent = { id: number; name: string; code: string | null; enteredMonthly: boolean; statutoryRole: string | null; loanRole: string | null }
+async function whyNotTyped(component: TypableComponent, guestHouseComponents?: Set<number>): Promise<string | null> {
   if (!component.enteredMonthly) return `${component.name} comes from the salary - only components entered each month can be typed here`
   // (stage 4: of the statutory amounts only income tax is typed - it replaces the worked-out TDS)
   if (component.statutoryRole && component.statutoryRole !== 'INCOME_TAX') return `${component.name} is worked out from the statutory rates - it is not typed`
   // (stage 7: a loan is paid out and recovered from the loan itself, never typed)
   if (component.loanRole) return `${component.name} belongs to loans and advances - it comes from the loan, it is not typed`
+  if (component.code === guestHousesService.DEDUCTION_CODE || (guestHouseComponents ?? await guestHousesService.listReleasedComponents([component.id])).has(component.id)) {
+    return 'This component comes from reviewed charges. Use Guest house to change the source.'
+  }
   if (await canteenService.isManagedComponent(component.id)) return 'This component comes from reviewed canteen charges. Use Canteen to change the source.'
   return null
 }
@@ -146,8 +150,9 @@ const bad = (message: string) => new ORPCError('BAD_REQUEST', { message })
 // The components an input can be typed on, for the sheet's columns
 async function typableComponents() {
   const all = await salaryComponentsService.listSalaryComponents()
+  const guestHouseComponents = await guestHousesService.listReleasedComponents(all.map((component) => component.id))
   const out = []
-  for (const component of all) if (!(await whyNotTyped(component))) out.push(component)
+  for (const component of all) if (!(await whyNotTyped(component, guestHouseComponents))) out.push(component)
   return out
 }
 

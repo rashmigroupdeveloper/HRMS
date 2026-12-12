@@ -26,6 +26,8 @@ model EmployeeSalary {
   // when it was approved and by whom (the last approver) - empty for the offer's
   approvedAt           DateTime? @map("approved_at") @db.Timestamptz(3)
   approvedById         Int?      @map("approved_by_id")
+  // historical remarks / revision note (e.g. greytHR Employee Remarks & modifier) - empty when none
+  note                 String?   @map("note")
   createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   createdById          Int      @map("created_by_id")
   updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -155,6 +157,10 @@ enum PayrollRunKind {
   REGULAR
   // one leaver's final settlement: their last salary up to the leaving date and the leaving items
   SETTLEMENT
+  // off-cycle bonus payout (annual bonus, Diwali bonus, performance payout); pays entered items with TDS & wage-cap checks
+  BONUS
+  // off-cycle supplementary adjustment run; pays entered items with TDS & wage-cap checks
+  SUPPLEMENTARY
 
   @@map("payroll_run_kind")
 }
@@ -229,9 +235,12 @@ model PayrollRunEmployee {
   // Why their pay could not be worked out the last time "Work out pay" ran (stage 4, approved 2026-11-27) - empty when
   // it was; emptied with their lines when their inputs change. heldNote: the detail for HR ("No PF wage ceiling in
   // force on 26 Feb 2027").
-  heldFor      PayHold[] @default([]) @map("held_for")
-  heldNote     String?   @map("held_note")
-  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  heldFor          PayHold[] @default([]) @map("held_for")
+  heldNote         String?   @map("held_note")
+  manualHoldReason String?   @map("manual_hold_reason")
+  manualHeldById   Int?      @map("manual_held_by_id")
+  manualHeldAt     DateTime? @map("manual_held_at") @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   createdById  Int      @map("created_by_id")
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
   updatedById  Int      @map("updated_by_id")
@@ -261,6 +270,7 @@ model PayrollRunEmployee {
   @@index([employeeId])
   @@map("payroll_run_employees")
   canteenCharges CanteenCharge[]
+  guestHouseCharges GuestHouseCharge[]
 
 }
 
@@ -499,6 +509,8 @@ enum PayHold {
   // income tax needs a typed figure: a consultant, or income above the surcharge limit (the old regime too until
   // 2026-12-04 - it is worked out since the tax year, stage 7)
   TAX_TO_TYPE
+  // draft salary hold placed manually by Payroll/HR before calculation & approval (released via payroll.people.releaseHold)
+  MANUAL_HOLD
 
   @@map("pay_hold")
 }
@@ -569,6 +581,8 @@ enum StatutoryParameter {
   // percent, that must be wages (Code on Wages s.2(y) proviso - 50, "or such percentage as may be notified"); the
   // payments outside wages above the rest count as wages. Read by the half-of-wages deduction limit and by the warnings.
   WAGES_MIN_SHARE
+  // minimum Income Tax TDS % when the employee has no PAN on file and annual regular tax is > 0 (s.206AA)
+  TAX_NO_PAN_MIN_RATE
 
   @@map("statutory_parameter")
 }

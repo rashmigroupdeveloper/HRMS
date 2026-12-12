@@ -43,6 +43,7 @@ async function paySources(payrollRunId: number, includeBenefits: boolean, db: Db
     select: {
       id: true,
       employeeId: true,
+      manualHoldReason: true,
       segments: {
         orderBy: { fromDate: 'asc' },
         select: {
@@ -64,6 +65,7 @@ async function paySources(payrollRunId: number, includeBenefits: boolean, db: Db
   return rows.map((row) => ({
     id: row.id,
     employeeId: row.employeeId,
+    manualHoldReason: row.manualHoldReason,
     segments: row.segments.map(({ lines, ...segment }) => ({
       ...segment,
       lines: lines.map((l) => ({ salaryComponentId: l.salaryComponentId, monthlyAmount: l.monthlyAmount.toNumber(), kind: l.salaryComponent.kind, cutForUnpaidDays: l.salaryComponent.cutForUnpaidDays })),
@@ -86,21 +88,21 @@ export type PaySource = Awaited<ReturnType<typeof listPaySources>>[number]
 // again)
 export async function clearLines(payrollRunId: number, actorId: ActorId, db: DbClient) {
   await db.payrollRunLine.deleteMany({ where: { runEmployee: { payrollRunId } } })
-  // (and the arrears it could not pay - stage 7: worked out again with the pay)
+  // (and the arrears it could not pay - stage 7: worked out again with the pay; manual draft holds stay until released)
   await db.payrollArrearNote.deleteMany({ where: { payrollRunId } })
-  await db.payrollRunEmployee.updateMany({ where: { payrollRunId, NOT: { heldFor: { isEmpty: true } } }, data: { heldFor: [], heldNote: null, ...updatedBy(actorId) } })
+  await db.payrollRunEmployee.updateMany({ where: { payrollRunId, manualHoldReason: null, NOT: { heldFor: { isEmpty: true } } }, data: { heldFor: [], heldNote: null, ...updatedBy(actorId) } })
 }
 
 // Removes what was worked out for one person of the run, and why they were held (their inputs changed: their pay is
-// worked out again)
+// worked out again; a manual draft hold stays until released)
 export async function clearPersonLines(payrollRunEmployeeId: number, actorId: ActorId, db: DbClient) {
   await db.payrollRunLine.deleteMany({ where: { payrollRunEmployeeId } })
-  await db.payrollRunEmployee.update({ where: { id: payrollRunEmployeeId }, data: { heldFor: [], heldNote: null, ...updatedBy(actorId) }, select: { id: true } })
+  await db.payrollRunEmployee.updateMany({ where: { id: payrollRunEmployeeId, manualHoldReason: null }, data: { heldFor: [], heldNote: null, ...updatedBy(actorId) } })
 }
 
 // Why each held person of the run could not be paid (everyone else: nothing), inside the caller's transaction
 export async function writeHolds(payrollRunId: number, held: { id: number; heldFor: PayHold[]; heldNote: string | null }[], actorId: ActorId, db: DbClient) {
-  await db.payrollRunEmployee.updateMany({ where: { payrollRunId, NOT: { heldFor: { isEmpty: true } } }, data: { heldFor: [], heldNote: null, ...updatedBy(actorId) } })
+  await db.payrollRunEmployee.updateMany({ where: { payrollRunId, manualHoldReason: null, NOT: { heldFor: { isEmpty: true } } }, data: { heldFor: [], heldNote: null, ...updatedBy(actorId) } })
   for (const h of held) await db.payrollRunEmployee.update({ where: { id: h.id }, data: { heldFor: h.heldFor, heldNote: h.heldNote, ...updatedBy(actorId) }, select: { id: true } })
 }
 

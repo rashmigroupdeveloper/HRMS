@@ -479,7 +479,7 @@ frontend/src/
   month changes later, "Work out pay" of the next draft run pays the difference as arrear lines
   (`PayrollRunLine.arrearsOfRunId / arrearsWas / arrearsNow`, marked with their month - "Basic - arrears Oct 2026"); the
   approved month never changes. Only a changed salary, days or joining / leaving dates raise arrears, never a settings edit:
-  each approved month within `PayrollSetting.arrearsMonths` (default 6) is worked out twice with today's settings - from its
+  each approved regular or settlement run within `PayrollSetting.arrearsMonths` (default 6) is worked out twice with today's settings - from its
   own saved copy and from today's records - and only the difference is paid: the arrear earnings other runs already have for
   the month count as its own, and each side's deductions are worked out on its earnings, so the statutory amounts follow only
   the new difference in wages, never a rate edited since. PF, ESIC (that month's coverage), professional tax and LWF follow
@@ -1118,6 +1118,19 @@ be retired). The migration gave every existing shift "Standard", the company's r
 two days later. Several days in one request: each newly asked day inside its own window. A request sent back keeps its
 days (or fewer of them) after their windows closed. Once closed, only HR's correction changes the day ("contact HR").
 Only asking is limited - an approver may decide later. Not dated: a change applies to requests asked from then on.
+
+### Guest-house charges — Administration provider workflow
+
+Administration records the approved employee-payable INR amount and booking reference for a completed stay.
+Guest House View/Edit applies to the saved legal placement on checkout, covering the companies or plants the provider
+serves. It grants no payroll or salary access. Nobody edits or releases their own charge. A charge is unique per
+employee and booking reference. Releasing freezes the amount and deduction component. Edit and removal are draft actions.
+Withdrawal is allowed until payroll reserves the charge. General change history masks charge values without group-wide Guest house View.
+
+Regular payroll reserves released charges once through its existing deduction engine. The saved legal employer pays,
+and the calculation and send paths take the same source lock. Draft member removal releases the reservation.
+The monthly deduction component is configured in Organization under code GUEST_HOUSE_DEDUCTION. Manual entries on the
+managed component are refused, and an older manual entry on a charge's component holds calculation until resolved.
 
 ### Canteen usage and payroll deductions — approved 2026-12-03
 

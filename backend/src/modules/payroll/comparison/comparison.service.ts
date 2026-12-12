@@ -462,8 +462,8 @@ export async function save(viewer: CurrentUser, input: CompareInput) {
   const done = await work(viewer, input)
   const run = done.run
   assertWholeSlice(viewer, 'PAYROLL', companySlice(run.company.id), 'Keeping a register comparison')
-  // (a register is one company's month: a leaver's final settlement is a run of its own - and can be removed)
-  if (run.kind !== 'REGULAR') throw bad("A final settlement is not compared with a register - keep the comparison of the company's regular run")
+  // (a register is one company's month: settlements and off-cycle bonus/supplementary runs are not compared with the monthly register)
+  if (run.kind !== 'REGULAR') throw bad("Only a company's regular monthly run can be compared with a register")
   if (done.fileProblems.length) throw bad('Say what each column is first - nothing is compared yet')
   const rows = rowsToKeep(done)
   if (rows.length > MAX_KEPT) throw bad(`${rows.length} differences are too many to keep - check the columns and the tolerance first (at most ${MAX_KEPT})`)

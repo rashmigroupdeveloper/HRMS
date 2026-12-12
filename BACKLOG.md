@@ -648,15 +648,9 @@ The approved seven-model exit/assets batch is recorded in the design and verific
 - External device/access integrations, inventory reconciliation and warranty reminders need actual IT contracts and
   explicit reminder recipients/timing. No fake connector, depreciation, wage deduction or seeded financial policy.
 
-### 26. A page for lay offs and resignations (the user, 2026-11-21)
-- **Why it waits:** the user moved the changes off the employee profile, which now only shows the record (the job
-  timeline, and lay offs only when there are any); job and salary changes are asked for on the Job changes page, and "we
-  will make a different page for layoff and resignation" later.
-- **Until then:** lay offs cannot be recorded from any screen - the APIs stay (`employees.layoffs.create` / `update` /
-  `delete`, Employees: Edit, recorded directly without approval); the old add / edit / remove dialog is in the git history
-  (`pages/employees/components/Layoffs.tsx` before 2026-11-21).
-- **Needs:** the layoff page (list + record a lay off / the day back at work). Resignation submission, register, notice snapshot/resolution and shared approval are built (2026-11-30); ordered exit clearance, notice waivers, employment/access closure and payroll handoff are implemented (2026-12-02). Temporary layoff/return-to-work is distinct and still needs its own screen. Ask the user whether a lay off should go through
-  approval (today it does not) and which access area it needs (today Employees: Edit).
+### 26. A page for lay offs and resignations — built (2026-12-12)
+- **Built:** Resignation submission, register, notice snapshot/resolution, approval, ordered clearance and F&F exit handoff are built (`2026-11-30`–`2026-12-02`, `/manage/exits` and `/ess/exits`). Dedicated HR **Lay offs & return to work** screen (`frontend/src/pages/employees/LayoffsPage.tsx`, `/manage/layoffs`, nav menu under `Employees: View`) and scoped register endpoint `employees.layoffs.register` built `2026-12-12`, reusing `employees.layoffs.create` / `update` / `delete` (`Employees: Edit` per employee placement) while keeping Employee Profile › Job tab read-only. The register separates scheduled, active and returned entries by their effective dates on the India calendar.
+- **Remaining decision:** Ask HR if lay offs should stay direct HR entry under `Employees: Edit` or move through an approval chain later (today direct entry with overlap/date guards).
 ### 27. Photos on the People directory and org chart (the user, 2026-11-21)
 - **Why it waits:** the directory card and the org chart show initials for now - the user: "for now leave it".
 - **Needs:** use the photograph the joining documents already ask for (document type `PHOTO`, `employee_documents`) as
@@ -1181,7 +1175,7 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     month's figures of its components for its people (people not in the sheet keep theirs).
   - [ ] A sheet uploaded twice without the tick doubles the amounts - the check warns about each person concerned.
   - [ ] The uploaded file is not kept; each input is in the change history.
-- [ ] Salary holds and releases, with the effect on calculation/payment defined.
+- [x] **Draft calculation salary holds and releases — built 2026-12-11** (`MANUAL_HOLD` + `payroll.people.{hold,releaseHold}` with non-self guard; off-cycle `BONUS` and `SUPPLEMENTARY` pay runs also built 2026-12-11 alongside `REGULAR` & `SETTLEMENT`). Payment-stage holds remain on `/manage/salary-payments`.
 - [ ] Run output bundles: bank payment files and SAP GL/JV mapping/exports (payslips and one's own payslips: stage 6
   slice 1, built 2026-11-27; month-over-month regular run variance report + Excel export: stage 7 slice 3, built
   2026-11-30, `payroll.variance.*`, run **Variance** tab).
@@ -1192,7 +1186,7 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
   data sheets are built: part 4, 2026-12-08, below); agree tax residential status (item 11). Proofs and HR's review
   (part 2) and the challans (part 3) are built. (New-regime monthly TDS and opening figures: stage 4, built 2026-11-27; the regime per tax year, employee
   declarations and the old regime worked out: stage 7, the tax year part 1, built 2026-12-04 - below.)
-- [ ] Annual bonus true-up and retroactive arrears scheduling (**bulk annual increments from Excel built 2026-12-11** via `jobChanges.bulkRevisions.*` in Pay & career › Raise a change, routing valid rows through existing per-employee `SALARY_REVISION` approval chains).
+- [ ] Annual bonus true-up and retroactive arrears scheduling (**bulk annual increments from Excel built 2026-12-11** via `jobChanges.bulkRevisions.*` in Pay & career › Raise a change, routing valid rows through existing per-employee `SALARY_REVISION` approval chains; historical CTC `Employee Remarks`, probation-hold/stipend targets and greytHR modifier attribution preserved in `EmployeeSalary.note` on `2026-12-12`).
 - [ ] **The cut-over (stage 7, started 2026-12-08).** Decided by the user: opening salaries are loaded once from
   HR's sheet with no approval per person; a practice (parallel) month stays a draft and is never approved.
   - **Opening salaries: built 2026-12-08** (`employees/opening-salaries/`, three APIs, no schema change). Chosen while
@@ -1352,8 +1346,8 @@ See items 5, 24 and 26; reuse employee dates, letters, HOD appointments and appr
 - [ ] External applications and other assignment types require their owning integration rules; HRMS does not pretend to revoke external IT accounts.
 - [ ] Scheduled joiner/leaver email/configuration remains (item 32); recorded-date report + Excel are built 2026-11-25.
   HR Head receives it, Super Admin configures others; agree time/coverage and schema before enabling delivery.
-- **PRESENT:** manual confirmation-date editing, manual issue of employee letters, job changes/transfers and layoff APIs.
-  Dedicated resignation ESS/register/policy screens are built (2026-11-30); the layoff page still waits under item 26. Avoid rebuilding existing APIs.
+- **PRESENT:** manual confirmation-date editing, manual issue of employee letters, job changes/transfers and dedicated lay-off register/entry screens (`/manage/layoffs`, 2026-12-12).
+  Dedicated resignation ESS/register/policy screens are built (2026-11-30); avoid rebuilding existing APIs.
 
 #### Attendance and biometric devices — DEFERRED extensions
 
@@ -1557,7 +1551,7 @@ may still correct the regime and declaration of the tax year just ended (employe
   under (someone already on the old regime whose figures are removed is held: "A rate or slab not in force").
   HR marks the house rent allowance and the salary of the rent rule on the salary components, and writes the listed
   cities into the house-rent head's help text (employees tick whether their house is in one).
-- [ ] Not handled: surcharge (TDS still typed above the limit, both regimes); the 20% for a missing / inoperative PAN; a
+- [ ] Not handled: surcharge (TDS still typed above the limit, both regimes); inoperative PAN sync (20% missing-PAN TDS minimum `TAX_NO_PAN_MIN_RATE` s.206AA built 2026-12-11 — applies when `!hasPan` and regular annual tax > 0, a zero-tax calculation does not require this rate, while a positive-tax calculation needs the rate configured for its tax year); a
   lower / nil deduction certificate; relief for arrears of earlier years (Form 39); leave travel and the children's
   education / hostel allowances; employer NPS in the new regime; limits that depend on the person (a senior citizen's own
   medical insurance, disability amounts) - one head per case meanwhile; exemptions on gratuity / leave encashment at exit
@@ -2035,6 +2029,11 @@ mapping, health heartbeat and cross-plant checks; retained
 original-file/archive and durable per-row import diagnostics need an agreed retention/schema contract; automatic durable background retry would require an agreed job contract. Explicit scoped retry of a failed
 post-import recalculation is built (result action and Earlier uploads), without creating duplicate raw punches. No automatic feed
 was enabled and no real sample punches were committed to the app database.
+
+- [ ] Guest-house charge Excel intake and tariff calculation. The manual provider register accepts the approved
+  employee-payable amount and hands released charges to regular payroll. Excel intake needs Administration's booking
+  sheet with column definitions. Automatic calculation needs the approved rate and exemption rules. Confirm the
+  treatment of uncollected guest-house charges at transfer or final settlement before automating those cases.
 
 Canteen implementation note (2026-12-03): approved raw usage, dated policy discounts/free meals, scoped review and
 once-only payroll deductions are built. Deployment must apply the canteen migration and HR must configure the

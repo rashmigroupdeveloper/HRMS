@@ -23,7 +23,7 @@ import { RunSettlement } from './components/RunSettlement'
 import { RunCompare } from './components/RunCompare'
 import { RunVariance } from './components/RunVariance'
 import { PayslipsLine, RegisterButton } from './components/RunPayslips'
-import { COMPUTE_LABEL, FINAL_NOTE, NOT_LOCKED_NOTE, NO_PF_NOTE, OUTDATED_NOTE, PAY_RULE_NOTE, REFRESH_LABEL, RUN_FACT_LABELS, RUN_STATUS, RUN_TABS, SALARY_HIDDEN_NOTE, SEND_LABEL, SEND_NOTE, SETTLEMENT_RUN_TABS, SETTLEMENT_TITLE, monthLabel } from './components/payroll-labels'
+import { COMPUTE_LABEL, FINAL_NOTE, NOT_LOCKED_NOTE, NO_PF_NOTE, OFFCYCLE_RUN_TABS, OUTDATED_NOTE, PAY_RULE_NOTE, PAY_RULE_OFFCYCLE_NOTE, REFRESH_LABEL, RUN_FACT_LABELS, RUN_KIND, RUN_STATUS, RUN_TABS, SALARY_HIDDEN_NOTE, SEND_LABEL, SEND_NOTE, SETTLEMENT_RUN_TABS, SETTLEMENT_TITLE, monthLabel } from './components/payroll-labels'
 
 // One pay run: its people with the salary in force on each day of the pay period (a copy, refreshed from the employee
 // records while it is a draft), the month's inputs (stage 2), and "Work out pay" (stage 3): each person's paid and unpaid
@@ -62,7 +62,7 @@ export function PayrollRunPage() {
   const r = run.data
   // stage 7: a settlement's tabs start with Settlement (its links ask for that tab, so its page loads it at once); a regular
   // run's People loads with the header, never after it
-  const tabs = r?.kind === 'SETTLEMENT' ? SETTLEMENT_RUN_TABS : RUN_TABS
+  const tabs = r?.kind === 'SETTLEMENT' ? SETTLEMENT_RUN_TABS : r?.kind === 'BONUS' || r?.kind === 'SUPPLEMENTARY' ? OFFCYCLE_RUN_TABS : RUN_TABS
   const asked = params.get('tab')
   // (while the run loads, any tab of either kind of run is taken as asked - Variance and Compare are a regular run's
   // only - so the page opens on the tab the address names, never on People first)
@@ -84,6 +84,7 @@ export function PayrollRunPage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <h1 className="page-title">{r.settlement ? `${SETTLEMENT_TITLE} · ${r.settlement.employee?.name ?? '—'}` : `${monthLabel(r.payMonth)} · ${r.company.code}`}</h1>
+              {(r.kind === 'BONUS' || r.kind === 'SUPPLEMENTARY') && <Pill tone="gold">{RUN_KIND[r.kind]}</Pill>}
               <Pill tone={r.status === 'FINALISED' ? 'positive' : r.status === 'IN_APPROVAL' ? 'gold' : 'neutral'}>{RUN_STATUS[r.status]}</Pill>
             </div>
             <div className="flex flex-wrap items-start gap-2">
@@ -180,7 +181,7 @@ export function PayrollRunPage() {
               </div>
             ))}
           </dl>
-              {r.computedAt && <p className="text-xs text-muted-foreground">{PAY_RULE_NOTE}</p>}
+              {r.computedAt && <p className="text-xs text-muted-foreground">{r.kind === 'BONUS' || r.kind === 'SUPPLEMENTARY' ? PAY_RULE_OFFCYCLE_NOTE : PAY_RULE_NOTE}</p>}
               {r.salaryHidden && <p className="text-xs text-muted-foreground">{SALARY_HIDDEN_NOTE}</p>}
             </div>
           </details>
@@ -195,7 +196,7 @@ export function PayrollRunPage() {
           <TabsContent value="settlement" className="mt-3"><RunSettlement runId={id} /></TabsContent>
           <TabsContent value="people" className="mt-3">{r?.classificationsVerified !== false && <RunPeople runId={id} canChange={r ? r.canChange : ready && can('PAYROLL', 'WRITE')} />}</TabsContent>
           <TabsContent value="inputs" className="mt-3"><RunInputs runId={id} canChange={r ? r.canChange : ready && can('PAYROLL', 'WRITE')} inputsClosedAt={r?.inputsClosedAt} inputsClosedBy={r?.inputsClosedBy} reopenReason={r?.inputsReopenReason} /></TabsContent>
-          <TabsContent value="arrears" className="mt-3"><RunArrears runId={id} /></TabsContent>
+          <TabsContent value="arrears" className="mt-3">{r?.kind !== 'BONUS' && r?.kind !== 'SUPPLEMENTARY' && <RunArrears runId={id} />}</TabsContent>
           <TabsContent value="variance" className="mt-3">{r?.kind !== 'SETTLEMENT' && <RunVariance runId={id} computed={!!r?.computedAt} />}</TabsContent>
           {/* the cut-over: the old payroll's salary register against what this run worked out */}
           <TabsContent value="compare" className="mt-3">{r?.kind !== 'SETTLEMENT' && <RunCompare runId={id} computed={r ? !!r.computedAt : null} canChange={!!r?.canChange} />}</TabsContent>

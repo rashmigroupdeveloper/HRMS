@@ -78,6 +78,9 @@ export async function listPeople(payrollRunId: number, db: DbClient = prisma) {
       salesClassification: true,
       heldFor: true,
       heldNote: true,
+      manualHoldReason: true,
+      manualHeldById: true,
+      manualHeldAt: true,
       _count: { select: { inputs: true } },
       segments: {
         orderBy: { fromDate: 'asc' },
@@ -118,6 +121,9 @@ export async function findPerson(payrollRunId: number, personId: number, db: DbC
       salesClassification: true,
       heldFor: true,
       heldNote: true,
+      manualHoldReason: true,
+      manualHeldById: true,
+      manualHeldAt: true,
       segments: {
         orderBy: { fromDate: 'asc' },
         select: {
@@ -160,4 +166,24 @@ export async function countPeople(payrollRunId: number, db: DbClient = prisma) {
     db.payrollRunEmployee.count({ where: { payrollRunId, segments: { some: { annualCtc: null } } } }),
   ])
   return { people, withoutSalary }
+}
+
+// Places a manual salary hold on one draft run member and clears any calculated lines
+export async function setManualHold(payrollRunId: number, personId: number, reason: string, actorId: ActorId, db: DbClient) {
+  await db.payrollRunLine.deleteMany({ where: { payrollRunEmployeeId: personId, runEmployee: { payrollRunId } } })
+  const { count } = await db.payrollRunEmployee.updateMany({
+    where: { id: personId, payrollRunId },
+    data: { manualHoldReason: reason, manualHeldById: actorId, manualHeldAt: new Date(), heldFor: ['MANUAL_HOLD'], heldNote: reason, ...updatedBy(actorId) },
+  })
+  return count > 0
+}
+
+// Releases a manual salary hold on one draft run member so Work out pay can calculate them again
+export async function clearManualHold(payrollRunId: number, personId: number, actorId: ActorId, db: DbClient) {
+  await db.payrollRunLine.deleteMany({ where: { payrollRunEmployeeId: personId, runEmployee: { payrollRunId } } })
+  const { count } = await db.payrollRunEmployee.updateMany({
+    where: { id: personId, payrollRunId, manualHoldReason: { not: null } },
+    data: { manualHoldReason: null, manualHeldById: null, manualHeldAt: null, heldFor: [], heldNote: null, ...updatedBy(actorId) },
+  })
+  return count > 0
 }

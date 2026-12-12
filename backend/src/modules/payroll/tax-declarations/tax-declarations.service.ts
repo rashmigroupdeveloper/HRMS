@@ -172,10 +172,11 @@ async function sheetsOf(employee: { id: number; companyId: number }, taxYearFrom
     const m = new Date(Date.UTC(taxYearFrom.getUTCFullYear(), 3 + i, 1))
     const monthEnd = new Date(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() + 1, 0))
     if (opening && m <= opening.throughPayMonth) continue
-    if (earlier.get(deductionsService.monthKey(m))?.workedOut) continue
+    const recorded = earlier.get(deductionsService.monthKey(m))
+    if (recorded?.workedOut && !recorded.offCycleOnly) continue
     if (fact.dateOfJoining <= monthEnd && (fact.dateOfLeaving === null || fact.dateOfLeaving >= m)) asOf = m
   }
-  const base = { dateOfBirth: fact.dateOfBirth, dateOfJoining: fact.dateOfJoining, dateOfLeaving: fact.dateOfLeaving, opening, earlier }
+  const base = { dateOfBirth: fact.dateOfBirth, dateOfJoining: fact.dateOfJoining, dateOfLeaving: fact.dateOfLeaving, hasPan: fact.hasPan, opening, earlier }
   const view = (result: { sheet: deductionsService.TaxSheet } | { hold: unknown; note: string }): SheetView => ('sheet' in result ? { sheet: result.sheet, problem: null } : { sheet: null, problem: audience === 'HR' ? result.note : NOT_YET })
 
   if (!asOf) {

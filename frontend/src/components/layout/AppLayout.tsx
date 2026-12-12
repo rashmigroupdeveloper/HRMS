@@ -115,11 +115,13 @@ export function AppLayout() {
           ...(can('ORGANIZATION') || can('HOD_APPOINTMENTS') ? [{ to: '/manage/organization', label: 'Organization' }] : []),
           ...(can('PAYROLL') ? [{ to: '/manage/loans', label: 'Loans & advances', short: 'Loans' }] : []),
           ...(can('PROBATION_REVIEWS') ? [{ to: '/manage/probation-reviews', label: 'Probation reviews', short: 'Probation' }] : []),
+          ...(can('GUEST_HOUSE') ? [{ to: '/manage/guest-house', label: 'Guest house', short: 'Guest house' }] : []),
           ...(can('CANTEEN') ? [{ to: '/manage/canteen', label: 'Canteen' }] : []),
           ...(can('OVERTIME') ? [{ to: '/manage/overtime', label: 'Working-day overtime', short: 'Overtime' }] : []),
           ...(can('LEAVE_ENCASHMENT') ? [{ to: '/manage/leave-encashments', label: 'Leave encashment', short: 'Encashment' }] : []),
           ...(can('EXIT_INTERVIEWS') ? [{ to: '/manage/exit-feedback', label: 'Private exit feedback', short: 'Feedback' }] : []),
           ...(can('ASSETS') ? [{ to: '/manage/assets', label: 'Assets & custody', short: 'Assets' }] : []),
+          ...(can('EMPLOYEES') ? [{ to: '/manage/layoffs', label: 'Lay offs & return', short: 'Lay offs' }] : []),
           ...(can('EXIT_MANAGEMENT') ? [{ to: '/manage/exits', label: 'Exits & handovers', short: 'Exits' }] : []),
           // paying the approved runs (payroll stage 6 slice 2) - often finance's, apart from payroll
           ...(can('PAYROLL_PAYMENTS') ? [{ to: '/manage/salary-payments', label: 'Salary payments', short: 'Payments' }] : []),

@@ -623,7 +623,7 @@ stage 7: `payroll_stage7_arrears`, `payroll_stage7_settlement`).
 **Stage 7, arrears (2026-11-28):** apply `payroll_stage7_arrears` with `npm run db:migrate`. When a salary revision is
 approved with an earlier date, attendance or leave is corrected after a month was approved, or a joining / leaving date
 is corrected, **Work out pay** on the next draft run pays the difference as arrears - see the run's **Arrears** tab (what
-each month had, what it comes to, the difference) and "Basic - arrears Oct 2026" on the payslip. It looks 6 months back
+each month had, what it comes to, the difference) and "Basic - arrears Oct 2026" on the payslip. It looks 6 months back at approved regular and settlement runs
 (**Arrears look-back** on Payroll › Statutory settings › Run settings). An overpaid month, someone who left, a month whose
 attendance is open again and older changes are listed there, never paid or deducted by themselves.
 
@@ -928,6 +928,15 @@ PDF previews use that company's actual identity with synthetic employee values; 
 whole-company Letter templates View validation. Shared templates resolve identity from the recipient/run at issuance.
 
 The header image control offers **Use company default** to clear an override; other selected parts offer **Remove image**. Assets stay in the catalogue for reuse. These controls use the existing scoped `letterTemplates.setImage` API with nullable imageId.
+
+**Guest house:** Create an active monthly deduction named **Guest House Deduction** with code
+`GUEST_HOUSE_DEDUCTION` in **Organization → Salary components**. Grant the Administration provider role **Guest house
+Edit** for each company or plant it serves in **Roles & access**. In **More → Guest house**, record a completed stay
+with the employee code, booking reference, stay dates and approved employee deduction. Select **Review & release**
+to make it available to a regular payroll run. Another authorised operator handles the provider's own charges.
+**Work out pay** includes eligible releases once and shows **From guest house** on the person's deduction line. The
+salary register and payslip use the saved component label. To correct an unreserved charge, withdraw it, edit it,
+and release it again.
 
 Canteen (2026-12-03): **More → Canteen** imports the original Canteen Report workbook, reviews missing prices/possible
 duplicates, and releases full-actual-cost deductions after dated company/department discounts or explicit Free rules.

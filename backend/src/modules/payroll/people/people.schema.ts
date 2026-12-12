@@ -4,7 +4,7 @@ const id = z.number().int().positive()
 
 // What the people list can be narrowed to (payroll stage 2; stage 3: unpaid days, days to look at, absent throughout,
 // pay not worked out; stage 4: no PF)
-export const PEOPLE_FLAGS = ['NO_SALARY', 'CHANGED', 'HAS_INPUTS', 'NOT_IN_PERIOD', 'UNPAID_DAYS', 'UNCLEAR_DAYS', 'ALL_ABSENT', 'PAY_NOT_WORKED_OUT', 'NO_PF'] as const
+export const PEOPLE_FLAGS = ['NO_SALARY', 'CHANGED', 'HAS_INPUTS', 'NOT_IN_PERIOD', 'UNPAID_DAYS', 'UNCLEAR_DAYS', 'ALL_ABSENT', 'PAY_NOT_WORKED_OUT', 'MANUAL_HOLD', 'NO_PF'] as const
 
 export const peopleListInput = z
   .object({
@@ -18,6 +18,16 @@ export const peopleListInput = z
   .strict()
 
 export const personInput = z.object({ runId: id, personId: id }).strict()
+
+export const holdPersonInput = z
+  .object({
+    runId: id,
+    personId: id,
+    reason: z.string().trim().min(3, 'Enter why this salary is held (at least 3 characters)').max(300),
+  })
+  .strict()
+
+export const releaseHoldInput = z.object({ runId: id, personId: id }).strict()
 
 // The screen sends back the refresh time it showed (null = never refreshed), so a stale screen cannot rebuild over a
 // newer copy

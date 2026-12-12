@@ -28,6 +28,8 @@ export const VARIANCE_KINDS = [
 
 // Stage 7, the final settlement (approved by the user 2026-11-29) - a run of its own with a Settlement tab first
 export const SETTLEMENT_RUN_TABS = [{ value: 'settlement', label: 'Settlement' }, ...RUN_TABS.filter(tab => tab.value !== 'variance' && tab.value !== 'compare')] as const
+export const OFFCYCLE_RUN_TABS = RUN_TABS.filter(tab => tab.value !== 'arrears' && tab.value !== 'variance' && tab.value !== 'compare')
+export const RUN_KIND = { REGULAR: 'Regular monthly', SETTLEMENT: 'Final settlement', BONUS: 'Bonus run', SUPPLEMENTARY: 'Supplementary run' } as const
 export const SETTLEMENT_TITLE = 'Final settlement'
 export const NEW_SETTLEMENT_LABEL = 'New settlement'
 export const SETTLEMENT_NOTE = 'Pays the salary up to the leaving date with its PF, ESIC, professional tax and LWF - from the leaver’s days as attendance has them now (check them) - with the leaving items typed below. That month’s regular run leaves the leaver out. Sent for approval once the clearance is recorded.'
@@ -110,6 +112,7 @@ export const NOT_LOCKED_NOTE = 'Attendance for this pay period is not locked yet
 export const OUTDATED_NOTE = 'Attendance was opened or locked again after the pay was worked out. Work out pay again.'
 // the rule (backend payroll/calculation and payroll/deductions, decided by the user 2026-11-27 - change both together)
 export const PAY_RULE_NOTE = 'A day is worth the monthly amount ÷ the days of the pay period; each line is rounded to the nearest rupee. Deductions follow the dated rates and slabs on Statutory settings.'
+export const PAY_RULE_OFFCYCLE_NOTE = 'Off-cycle runs pay only the inputs entered for each person, with Income tax (TDS) and wage-rule checks (no attendance cut, PF, ESIC, PT or LWF).'
 // why a person's pay is not worked out (backend PayHold - change both together); the run also stores the detail
 export const HOLD_REASON = {
   NOT_IN_PERIOD: 'No days in this pay period',
@@ -121,6 +124,7 @@ export const HOLD_REASON = {
   NO_COMPONENT: 'A statutory component not set',
   OVER_HALF: 'Deductions over half of statutory wages',
   TAX_TO_TYPE: 'Income tax to type',
+  MANUAL_HOLD: 'Manual salary hold',
 } as const
 export const AGAIN_NOTE = 'Their inputs changed after the pay was worked out. Work out pay again.'
 export const PAY_TITLE = 'Earned in the pay period'
@@ -134,6 +138,7 @@ export const PEOPLE_WIDTHS = ['19%', '5%', '5%', '6%', '16%', '10%', '10%', '10%
 export const PEOPLE_FLAGS = [
   { value: '', label: 'Everyone' },
   { value: 'PAY_NOT_WORKED_OUT', label: 'Pay not worked out' },
+  { value: 'MANUAL_HOLD', label: 'Manual hold' },
   { value: 'NO_PF', label: 'No PF' },
   { value: 'UNPAID_DAYS', label: 'With unpaid days' },
   { value: 'UNCLEAR_DAYS', label: 'Days to check' },

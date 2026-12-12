@@ -5,11 +5,11 @@ import { prisma, createdBy, type ActorId, type ArrearNoteReason, type DbClient, 
 // pay. The run being worked out is found by the payroll service with whole-company Payroll scope first; the earlier runs
 // are of the same company, so these reads stay inside it.
 
-// The company's approved runs of pay months before `beforeMonth` (from `fromMonth` on, when given), oldest first
+// The company's approved salary-bearing runs before `beforeMonth`, oldest first. Off-cycle runs have no attendance snapshot.
 // data access: runs of the one company whose run the service found with whole-company Payroll scope
 export function listFinalRuns(companyId: number, beforeMonth: Date, db: DbClient = prisma) {
   return db.payrollRun.findMany({
-    where: { companyId, status: 'FINALISED', payMonth: { lt: beforeMonth } },
+    where: { companyId, status: 'FINALISED', kind: { in: ['REGULAR', 'SETTLEMENT'] }, payMonth: { lt: beforeMonth } },
     orderBy: { payMonth: 'asc' },
     select: { id: true, kind: true, payMonth: true, attendanceFrom: true, attendanceTo: true, computedAt: true, finalisedAt: true },
   })

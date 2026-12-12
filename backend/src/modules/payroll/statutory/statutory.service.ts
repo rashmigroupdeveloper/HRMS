@@ -34,6 +34,7 @@ const PERCENT = new Set<StatutoryParameter>([
   'TAX_RENT_OTHER_CITY_PERCENT',
   'TAX_RENT_OVER_SALARY_PERCENT',
   'WAGES_MIN_SHARE',
+  'TAX_NO_PAN_MIN_RATE',
 ])
 
 // --- The payroll settings (stage 5, approved by the user 2026-11-27: "nothing should be hardcoded") ---

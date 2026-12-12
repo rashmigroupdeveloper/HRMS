@@ -54,6 +54,7 @@ const HOLD_SHORT: Record<PayHold, string> = {
   NO_COMPONENT: 'missing component',
   OVER_HALF: 'deductions > 50%',
   TAX_TO_TYPE: 'TDS pending',
+  MANUAL_HOLD: 'manual hold',
 }
 
 const sumMoney = (amounts: (number | null)[]) => fromPaise(amounts.reduce<number>((acc, v) => acc + toPaise(v ?? 0), 0))

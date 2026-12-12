@@ -17,7 +17,7 @@ import { HOLD_REASON, PEOPLE_COLUMNS, PEOPLE_FLAGS, PEOPLE_WIDTHS, dayCount } fr
 
 const PAGE = 50
 type Flag = Exclude<(typeof PEOPLE_FLAGS)[number]['value'], ''>
-type Counts = { noSalary: number; changed: number; hasInputs: number; notInPeriod: number; unpaidDays: number; unclearDays: number; allAbsent: number; payNotWorkedOut: number; noPf: number }
+type Counts = { noSalary: number; changed: number; hasInputs: number; notInPeriod: number; unpaidDays: number; unclearDays: number; allAbsent: number; payNotWorkedOut: number; manualHold: number; noPf: number }
 
 // The people of a run: who is paid, for how many days - in the run, paid and unpaid once the pay is worked out from
 // the locked attendance (stage 3) - with what salary, what they earned and their net pay (if the viewer may see salaries)
@@ -79,7 +79,7 @@ export function RunPeople({ runId, canChange }: { runId: number; canChange: bool
                     <div className="flex flex-wrap gap-1">
                       {p.payStatus === 'HELD' && <Pill tone="warning">Pay held</Pill>}
                       {p.payStatus === 'AGAIN' && <Pill tone="warning">Work out again</Pill>}
-                      {p.payStatus === 'HELD' && p.heldFor.filter((r) => !['NO_SALARY', 'DAYS_MISSING', 'NOT_IN_PERIOD'].includes(r)).map((r) => <Pill key={r} tone="warning">{HOLD_REASON[r]}</Pill>)}
+                      {p.payStatus === 'HELD' && p.heldFor.filter((r) => !['NO_SALARY', 'DAYS_MISSING', 'NOT_IN_PERIOD'].includes(r)).map((r) => <Pill key={r} tone="warning"><span title={r === 'MANUAL_HOLD' ? (p.heldNote ?? undefined) : undefined}>{HOLD_REASON[r]}</span></Pill>)}
                       {p.flags.noPf && <Pill tone="neutral">No PF</Pill>}
                       {p.flags.allAbsent && <Pill tone="warning">Absent throughout</Pill>}
                       {p.flags.unclearDays && <Pill tone="warning">Check {dayCount(p.unclearDays ?? 0)} {p.unclearDays === 1 ? 'day' : 'days'}</Pill>}
@@ -110,5 +110,5 @@ export function RunPeople({ runId, canChange }: { runId: number; canChange: bool
 }
 
 function countOf(counts: Counts, flag: Flag) {
-  return { NO_SALARY: counts.noSalary, CHANGED: counts.changed, HAS_INPUTS: counts.hasInputs, NOT_IN_PERIOD: counts.notInPeriod, UNPAID_DAYS: counts.unpaidDays, UNCLEAR_DAYS: counts.unclearDays, ALL_ABSENT: counts.allAbsent, PAY_NOT_WORKED_OUT: counts.payNotWorkedOut, NO_PF: counts.noPf }[flag]
+  return { NO_SALARY: counts.noSalary, CHANGED: counts.changed, HAS_INPUTS: counts.hasInputs, NOT_IN_PERIOD: counts.notInPeriod, UNPAID_DAYS: counts.unpaidDays, UNCLEAR_DAYS: counts.unclearDays, ALL_ABSENT: counts.allAbsent, PAY_NOT_WORKED_OUT: counts.payNotWorkedOut, MANUAL_HOLD: counts.manualHold, NO_PF: counts.noPf }[flag]
 }

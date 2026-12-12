@@ -83,6 +83,10 @@ export async function lockStateOf(run: { kind: PayrollRunKind; attendanceFrom: D
 // of leaving - HR checks them, an unclear day holds the pay; a later correction shows in the next run's arrears, listed as
 // owed or overpaid). The caller has checked the run is a draft the viewer may change. Returns the rows written.
 export async function takeDays(run: { id: number; kind: PayrollRunKind; attendanceFrom: Date; attendanceTo: Date }, actorId: ActorId, tx: DbClient) {
+  if (run.kind === 'BONUS' || run.kind === 'SUPPLEMENTARY') {
+    await daysRepository.clearDays(run.id, tx)
+    return []
+  }
   const { from, to } = peopleService.payPeriodOf(run)
   const lock = await attendanceService.payrollLockOf(from, to, tx)
   if (run.kind === 'REGULAR' && !lock.locked) {

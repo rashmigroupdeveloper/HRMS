@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 571**
+**Total APIs: 578**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -402,9 +402,9 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 291 | `payroll.setup` | Payroll: View | Eligible whole-company India payroll choices and current attendance window |
 | 292 | `payroll.list` | Payroll: View | Scoped company/month draft runs and matching pagination totals |
 | 293 | `payroll.get` | Payroll: View covering whole company | Run header, pay and attendance periods, people / inputs counts, last refresh |
-| 294 | `payroll.create` | Payroll: Edit covering whole company | Create a regular monthly India draft and copy its people and salaries |
-| 295 | `payroll.people.list` | Payroll: View covering whole company | The run's people: days (in the run, paid, unpaid, to check), pay worked out or held, stretches, flags; salary and earned figures only with Salary: View |
-| 296 | `payroll.people.get` | Payroll: View covering whole company | One person's copied stretches, placement, each day as taken from attendance, whether their pay is worked out and (with Salary: View) salary and earned lines |
+| 294 | `payroll.create` | Payroll: Edit covering whole company | Create a regular monthly or off-cycle (`BONUS`, `SUPPLEMENTARY`) draft and copy its people and salaries |
+| 295 | `payroll.people.list` | Payroll: View covering whole company | The run's people: days (in the run, paid, unpaid, to check), pay worked out or held, manual holds, stretches, flags; salary and earned figures only with Salary: View |
+| 296 | `payroll.people.get` | Payroll: View covering whole company | One person's copied stretches, placement, each day as taken from attendance, manual hold, whether their pay is worked out and (with Salary: View) salary and earned lines |
 | 297 | `payroll.people.refresh` | Payroll: Edit covering whole company | Rebuild a draft's people and salary copy from the employee records |
 | 298 | `payroll.inputs.list` | Payroll: View covering whole company | The run's monthly inputs, searchable and paged |
 | 299 | `payroll.inputs.create` | Payroll: Edit covering whole company | Type one input (incentive, canteen...) for a person of a draft run |
@@ -574,6 +574,13 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 566 | `payroll.variablePay.export` | Same as `payroll.variablePay.get` | Downloadable Excel workbook for variable pay / incentive inputs |
 | 570 | `payroll.readiness.get` | Payroll: View (+ Employees / Salary / IDs & bank / Personal per field) | Pre-payroll configuration readiness checklist and scoped missing employee records follow-up |
 | 571 | `payroll.readiness.export` | Same as `payroll.readiness.get` | Excel workbook of setup gaps and employee missing-record follow-up (no amounts or secrets) |
+| 572 | `payroll.people.hold` | Payroll: Edit covering whole company | Place a manual salary hold (`MANUAL_HOLD`) with a reason on one person of a draft run (never self) |
+| 573 | `payroll.people.releaseHold` | Payroll: Edit covering whole company | Release a manual salary hold on one person of a draft run so pay can be worked out again |
+| 574 | `employees.layoffs.register` | Employees: View | Scoped HR lay-off & return-to-work register with status summary counts and filter options |
+| 575 | `guestHouses.list` | Guest house: View | Scoped guest-house booking deductions and payroll status |
+| 576 | `guestHouses.save` | Guest house: Edit | Record or edit a reviewed-amount draft |
+| 577 | `guestHouses.setReleased` | Guest house: Edit | Release a charge to regular payroll or withdraw an unreserved charge |
+| 578 | `guestHouses.discard` | Guest house: Edit | Remove a draft charge |
 | 461 | `loans.types` | Logged in (every type with its settings: Payroll View) | The loan types an employee may ask for, or all of them with HR's settings |
 | 462 | `loans.typeSetup` | Payroll: View | The components a loan type can use and whether the caller may change the types |
 | 463 | `loans.saveType` | Payroll: Edit for all companies | Add or change a loan type (HR's lending settings) |
@@ -759,7 +766,7 @@ client, and completed actions retain their ordinary audit behavior.
   `hobbies`, `isPhysicallyDisabled`, `disabilityType`, `disabilityPercent`) and contact (`workEmail`, `personalEmail`, `mobile`, `alternateMobile`);
   `medicalInfo` (the medical information as in `joiningForm.save` + `consentAt`, `consentById`) only for the employee
   themselves or **Medical information: View** - else null, with `medicalInfoHidden: true` when there is some;
-  `salary` (the salary in effect today: `effectiveFrom`, `annualCtc`, `performancePayAnnual`, `currency`, `lines[]` of
+  `salary` (the salary in effect today: `effectiveFrom`, `annualCtc`, `performancePayAnnual`, `currency`, `note | null`, `lines[]` of
   `{ monthlyAmount, salaryComponent { id, name, kind } }` in the components' order) only for the employee themselves or
   **Salary: View** - else null, with `salaryHidden: true` when there is one (2026-11-15);
   `joining` also has the office-use checklist `joiningFormalitiesCompletedAt` / `joiningFormalitiesCompletedBy` (HR's
@@ -986,7 +993,7 @@ client, and completed actions retain their ordinary audit behavior.
 - **Scope:** one's own record; anyone else's: both areas covering the employee (outside Employees View `404`, without the salary access `403`).
 - **Input:** `{ employeeCode: string }`
 - **Returns:** `[{ id, effectiveFrom, annualCtc, performancePayAnnual, currency, reason, jobChangeRequestId, approvedAt, approvedById,
-  approvedBy {employeeCode, name} | null, inForce, upcoming, changePercent, lines[] {monthlyAmount, salaryComponent {id, name, kind}} }]`,
+  approvedBy {employeeCode, name} | null, note | null, inForce, upcoming, changePercent, lines[] {monthlyAmount, salaryComponent {id, name, kind}} }]`,
   latest first. `reason`: `JOINING` | `INCREMENT` | `PROMOTION` | `CONFIRMATION` | `CORRECTION` | `OTHER`. `changePercent`: the
   fixed CTC against the salary before it (one decimal; null for the first). `inForce`: the one that applies today;
   `upcoming`: approved, from a later day.
@@ -1087,6 +1094,15 @@ client, and completed actions retain their ordinary audit behavior.
 - **What it does:** the employee's lay offs (the user, 2026-11-19) - each from its first day until the day they are back
   at work (`rejoinDate` empty = still laid off). The employee's status does not change with a lay off.
 - **Errors:** `400` invalid input · `404 NOT_FOUND` unknown employee or outside the data access.
+
+### `employees.layoffs.register`
+- **HTTP:** `POST /api/rpc/employees/layoffs/register` · **Code:** `backend/src/modules/employees/layoffs/`
+- **Access:** Employees: View.
+- **Scope:** lay-off records of employees inside the caller's Employee · Directory & job View data access (`scopeWhere` on legal `employee`; company and plant filter options include only covered entities with lay-off records; `canChange` reflects `Employees: Edit` covering each row's placement).
+- **Input:** `{ search?: string (0-100 chars matching employee code, name or reason), status?: 'ALL' | 'SCHEDULED' | 'ACTIVE' | 'RETURNED' (default 'ALL'), companyId?: int, plantId?: int, page?: int 1-100000 (default 1), pageSize?: int 1-100 (default 50) }`; strict.
+- **Returns:** `{ items: [{ id, startDate, rejoinDate | null, status: SCHEDULED | ACTIVE | RETURNED, reason, createdAt, updatedAt, addedBy {employeeCode, name} | null, changedBy | null, canChange: boolean, employee: { employeeCode, name, status, dateOfJoining, company {id, code, name}, plant {id, plantCode, name}, department {id, name} | null } }], total, asOf (India calendar date), page, pageSize, summary: { all, scheduled, active, returned }, options: { companies: [{id, code, name}], plants: [{id, plantCode, name, companyId}] } }`, latest `startDate` first.
+- **What it does:** powers HR's dedicated **Lay offs & return to work** screen (`/manage/layoffs`), listing temporary lay offs with pre-status summary counts and scoped placement filters. A lay off is scheduled before its start date, active from its start until the return date, and returned from the return date onward, on the India calendar; creating, marking returned/updating and deleting reuse `employees.layoffs.create` / `update` / `delete`.
+- **Errors:** `400` invalid input · `401 UNAUTHORIZED` · `403 FORBIDDEN` without Employees: View.
 
 ### `employees.layoffs.create`
 - **HTTP:** `POST /api/rpc/employees/layoffs/create` · **Code:** `backend/src/modules/employees/layoffs/`
@@ -5360,7 +5376,7 @@ history. Component labels, PF-wage flags and registrations are outside these sna
   run's leaver; their leaving date changed since it was made; clearance recorded). For a settlement `attendanceLocked` does
   not block (its days are taken before the lock; `daysOutdated` is false) and `blockers` add "Record the clearance first"
   and "The leaving date changed - remove this settlement and make it again".
-- **Does:** read-only run header detail for `/manage/payroll/:id`.
+- **Does:** read-only run header detail for `/manage/payroll/:id`. A computed off-cycle draft with no earning lines and no other pay holds or pending calculations shows the blocker to enter earnings.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST.
 - **Classification snapshots (2026-11-28):** also returns `classificationsVerified` (no stored line has a missing kind) and `classificationNotice: string | null`. An unverified run stays readable; classified pay totals and payment summary are null, draft warning calculation is skipped and sending is blocked until recalculated. The notice does not certify numerical accuracy.
 
@@ -5370,16 +5386,10 @@ history. Component labels, PF-wage flags and registrations are outside these sna
 - **Access:** Payroll WRITE on the active role, plus `assertWholeSlice` for the company.
 - **Scope:** checks whole-company visibility before company lookup (outside range/partial-only grants = NOT_FOUND);
   whole-company View with insufficient Edit = FORBIDDEN. Never grants access through Salary/Organization or a team.
-- **Input:** required companyId positive integer, payMonth as setup; expectedAttendanceFrom/expectedAttendanceTo Date
-  values from the reviewed setup response. Strict object rejects status, actor IDs and stored attendance dates.
+- **Input:** required `companyId` positive integer, optional `kind` (`'REGULAR' | 'BONUS' | 'SUPPLEMENTARY'`, default `'REGULAR'`), `payMonth` as setup; `expectedAttendanceFrom`/`expectedAttendanceTo` Date values from the reviewed setup response. Strict object rejects status, actor IDs and stored attendance dates.
 - **Returns:** `{ id }`.
 - **Does:** transaction validates active India payroll company, rereads current attendance dates via attendance service,
-  compares the reviewed window, then creates DRAFT with session actor. Stored dates come from the server. Company/month
-  database uniqueness prevents duplicate/racing submissions - one REGULAR run per company and month (stage 7: settlement
-  runs are made with `payroll.settlements.create`; leavers settled in the month are left out of the copy). In the same transaction (stage 2, 2026-11-26) it copies
-  the run's people and their salary stretches - see `payroll.people.refresh` for the rules. The captured attendance
-  dates are the run's pay period (2026-11-27) and never move with a later change of the cycle. No computation, money
-  calculation, approvals or payments.
+  compares the reviewed window, then creates DRAFT with session actor. Stored dates come from the server. At most one `REGULAR` run per company and month is enforced by database partial unique index (stage 7: settlement runs are made with `payroll.settlements.create`, leaving settled leavers out of the `REGULAR` copy); multiple off-cycle `BONUS` and `SUPPLEMENTARY` runs may exist alongside `REGULAR` in the same month without an attendance lock, paying entered `PayrollInput` items with Income Tax (TDS) and Code on Wages 50% deduction cap checks only (no attendance cut, PF, ESIC, PT, LWF, arrears, loans, canteen, or overtime/leave benefits).
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; BAD_REQUEST for input/inactive/non-India company; CONFLICT for a changed
   attendance preview or duplicate company/month (central Prisma mapping).
 
@@ -5391,16 +5401,16 @@ history. Component labels, PF-wage flags and registrations are outside these sna
   over the whole company as well (`levelOver(viewer, SALARY, company)`; the user, 2026-11-26) - otherwise they are null
   and `salaryHidden` is true. No team or HOD fallback.
 - **Input:** `{ runId: positive int, search?: string (max 100; code or name), flag?: 'NO_SALARY' | 'CHANGED' |
-  'HAS_INPUTS' | 'NOT_IN_PERIOD' | 'UNPAID_DAYS' | 'UNCLEAR_DAYS' | 'ALL_ABSENT' | 'PAY_NOT_WORKED_OUT' | 'NO_PF', page (1-100000, default 1), pageSize
+  'HAS_INPUTS' | 'NOT_IN_PERIOD' | 'UNPAID_DAYS' | 'UNCLEAR_DAYS' | 'ALL_ABSENT' | 'PAY_NOT_WORKED_OUT' | 'MANUAL_HOLD' | 'NO_PF', page (1-100000, default 1), pageSize
   (1-200, default 50) }`; strict.
 - **Returns:** `{ items: [{ id (the person in the run), employeeCode (as in this company in the period), name, days,
   paidDays | null, unpaidDays | null, unclearDays | null (in days, a half = 0.5; null until the days are worked out),
-  from, to, segments, inputs, annualCtc | null, monthlyGross | null, payStatus: 'WORKED_OUT' | 'HELD' | 'AGAIN' | null,
+  from, to, segments, inputs, annualCtc | null, monthlyGross | null, manualHold: { reason, by, at } | null, payStatus: 'WORKED_OUT' | 'HELD' | 'AGAIN' | null,
   heldFor: ('NOT_IN_PERIOD' | 'NO_SALARY' | 'OTHER_CURRENCY' | 'DAYS_MISSING' | 'NO_WORK_LOCATION' | 'NO_RATE' |
-  'NO_COMPONENT' | 'OVER_HALF' | 'TAX_TO_TYPE')[], heldNote | null, earnedGross | null, deductions | null, netPay | null,
-  flags: { noSalary, changed, hasInputs, notInPeriod, unpaidDays, unclearDays, allAbsent, payNotWorkedOut, noPf } }],
+  'NO_COMPONENT' | 'OVER_HALF' | 'TAX_TO_TYPE' | 'MANUAL_HOLD')[], heldNote | null, earnedGross | null, deductions | null, netPay | null,
+  flags: { noSalary, changed, hasInputs, notInPeriod, unpaidDays, unclearDays, allAbsent, payNotWorkedOut, manualHold, noPf } }],
   total, counts: { all, noSalary, changed, hasInputs, notInPeriod, unpaidDays, unclearDays, allAbsent, payNotWorkedOut,
-  noPf }, salaryHidden, daysWorkedOut }`. Sorted by code. `payStatus` null until the pay is worked out; `AGAIN` = their inputs changed since.
+  manualHold, noPf }, salaryHidden, daysWorkedOut }`. Sorted by code. `payStatus` null until the pay is worked out (and stays null for off-cycle `BONUS`/`SUPPLEMENTARY` members with 0 inputs and no hold); `AGAIN` = their inputs changed since.
 - **Does:** lists who the run pays and, per person, how many days, how many stretches (a mid-period salary or placement
   change makes two), days with no salary, inputs, and people kept only because they have inputs. Stage 3 (2026-11-27):
   the paid, unpaid and unclear days from the run's own day rows (the days are not money - no salary access needed);
@@ -5452,7 +5462,8 @@ history. Component labels, PF-wage flags and registrations are outside these sna
   joining and leaving dates (every employment type, consultants included). Their days are cut at every salary change and
   every job-timeline change of plant, department, cost centre, employment type or category; days in another company are
   left out. Stage 7 (2026-11-29): a regular run leaves out the leavers whose final settlement is in its month (any
-  status); a settlement run holds its leaver alone - their days up to the leaving date, or none when it is in the month
+  left out. Stage 7 (2026-11-29): a regular run leaves out the leavers whose final settlement is in its month (any
+  status); an off-cycle `BONUS` / `SUPPLEMENTARY` run includes all period staff; a settlement run holds its leaver alone - their days up to the leaving date, or none when it is in the month
   after (that month's regular run paid the salary). People who no longer belong are removed unless they have inputs (they
   stay, with no days). The days taken
   from attendance and the pay worked out from them (stage 3) belong to the old stretches: they are removed and
@@ -5460,6 +5471,25 @@ history. Component labels, PF-wage flags and registrations are outside these sna
   on the run (`peopleRefreshedAt` / `ById` - in the change history); the copy rows themselves are not recorded
   (`core/audit` SKIP_MODELS, decided 2026-11-26).
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST; CONFLICT if the run is not a draft or was refreshed by
+  someone else meanwhile.
+
+### `payroll.people.hold`
+- **HTTP:** `POST /api/rpc/payroll/people/hold` · **Code:** `backend/src/modules/payroll/people/`
+- **Access:** Payroll WRITE on the active role, plus `assertWholeSlice` for the run's company. Never places a hold on the viewer's own pay (`FORBIDDEN`).
+- **Scope:** run found with `wholeCompanyScopeOf(viewer, PAYROLL)` first (outside range / partial rows = NOT_FOUND); person must belong to that run.
+- **Input:** `{ runId: positive int, personId: positive int, reason: string (3–300 chars) }`; strict.
+- **Returns:** `{ held: true }`.
+- **Does:** while `DRAFT`, sets `manualHoldReason`, `manualHeldById`, `manualHeldAt`, clears existing calculated `PayrollRunLine`s and `PayrollCheckAck`s for that person, and marks `heldFor: ['MANUAL_HOLD']`, `heldNote: reason`. Prevented from sending until released via `payroll.people.releaseHold`.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, CONFLICT, BAD_REQUEST.
+
+### `payroll.people.releaseHold`
+- **HTTP:** `POST /api/rpc/payroll/people/releaseHold` · **Code:** `backend/src/modules/payroll/people/`
+- **Access:** Payroll WRITE on the active role, plus `assertWholeSlice` for the run's company. Never releases a hold on the viewer's own pay (`FORBIDDEN`).
+- **Scope:** run found with `wholeCompanyScopeOf(viewer, PAYROLL)` first (outside range / partial rows = NOT_FOUND); person must belong to that run.
+- **Input:** `{ runId: positive int, personId: positive int }`; strict.
+- **Returns:** `{ released: true }`.
+- **Does:** while `DRAFT`, clears `manualHoldReason` / `manualHeldById` / `manualHeldAt`, clears `heldFor` / `heldNote`, removes calculated lines / acks so `"Work out pay"` recalculates them.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, CONFLICT, BAD_REQUEST.
   someone else since the screen loaded.
 
 ### `payroll.inputs.list`
@@ -5536,7 +5566,7 @@ history. Component labels, PF-wage flags and registrations are outside these sna
   totals: [{ salaryComponentId, component, kind, people, total }], items: up to 2,000 rows that are not simply added
   [{ rowNumber, typed, employee | null, outcome, notes }], itemsLeftOut, saved: { people, inputs, removed } | null }`.
 - **Does:** each amount by the single entry's rules (one copy, `whyNotTyped`): a component entered each month - never one
-  worked out from rates, a loan's or the canteen's. A blank or 0 cell is nothing; an amount above 1 crore, below zero or
+  worked out from rates or supplied by loans, canteen or guest house. A blank or 0 cell is nothing; an amount above 1 crore, below zero or
   with more than 2 decimals is to correct; the same person twice is to correct. Decided by the user: not ticked, the
   sheet's amounts are ADDED next to the inputs there (each such person listed with a warning); with `replaceExisting`, for
   each person of the sheet the inputs of the sheet's components are removed and the sheet's put in their place - a blank
@@ -5610,6 +5640,8 @@ history. Component labels, PF-wage flags and registrations are outside these sna
   worked out, the settlement takes the amount it can within the statutory deduction allowance left after all other
   deductions and loan recovery (one line on that component). The rest is owed (`payroll.settlements.get`). Its arrears
   are the leaver's only.
+- **Guest-house deductions:** Regular payroll reserves released charges for current members of the billing company up through the pay-period end. Recomputing reuses its reservations. A conflicting older manual input must be removed before calculation. The saved deduction is included in the register and payslip.
+- **Tax projection:** A recorded bonus or supplementary payout adds to projected salary in an employed month until regular or settlement earnings are on record. Missing-PAN minimum settings are required only when the projected tax is positive.
 - **Does:** "Work out pay" - stage 3 (approved 2026-11-27). In one transaction, while the run is DRAFT and every day of its pay
   period lies in a locked attendance month (a regular run): replaces the run's day rows (`PayrollRunDay`) - one per person and day inside
   their stretches - with each half classed from attendance: PAID (present, on duty, weekly off, holiday, leave of a paid
@@ -5967,6 +5999,7 @@ out, no longer typed. The tax sheet is the pay run's own calculator. Code: `payr
   reveals the employee exists). The tax sheet holds salary figures: returned only with Salary View covering the
   employee's company as well (`sheets: null`, `sheetHidden` otherwise).
 - **Input:** `{ employeeCode, taxYearFrom: 1 April }`; strict.
+- **Forecast:** HR and employee sheets keep the projected salary for any employed month that has only an off-cycle payout. A zero-tax sheet can be shown without a configured missing-PAN rate.
 - **Returns:** as `payroll.taxDeclarations.mine`, plus `{ employee: { employeeCode, name }, sheetHidden, canEdit }` -
   `canEdit`: Payroll Edit over the whole company, not one's own record, and the current tax year, the next one or the
   one just ended (HR may still correct that one - the user, 2026-12-04). The sheets
@@ -6228,14 +6261,15 @@ changes); rejected, withdrawn or expired = `DRAFT` again.
 - **Returns:** the run (as `payroll.get`).
 - **Does:** in one transaction, while the run is DRAFT: refuses while its inputs are not closed (`payroll.inputs.close` -
   the user, 2026-12-09); works its pay out once more (as `payroll.calculation.compute`, from
-  the locked attendance); refuses while anyone is held or to work out again, or any warning is not acknowledged (the
+  locked attendance for regular runs); refuses an off-cycle run with no worked-out earnings, and counts only the recipients in its approval summary. It also refuses while anyone is held or to work out again, or any warning is not acknowledged (the
   user, 2026-11-27); raises the approval request (summary "Pay run <month> · <company> · N people" - no amounts) and marks
   the run IN_APPROVAL - only if it is still a draft (a double click sends once). With no pay-run chain for the company it
   is refused (no fallback approver). E-mails go to the first approvers after the transaction. Stage 7 (2026-11-29): a
   settlement is refused until its clearance is recorded and while its leaving date changed; it goes along the same pay-run
   chain (catalogue L16) with the summary "Final settlement · <name> (<code>) · <company> · <month>".
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST; CONFLICT not a draft, attendance not locked, people held,
-  warnings open, no pay-run chain, sent a moment ago, a settlement not cleared or its leaving date changed.
+  warnings open, no off-cycle earnings, no pay-run chain, sent a moment ago, a settlement not cleared or its leaving date changed.
+- **Guest-house deductions:** Recalculation picks up eligible released charges before sending a regular run. The source lock serializes releases and reservations during calculation and send.
 - **Classification snapshots:** recalculation captures the line classifications, including taxable and HRA markers. Unverified kinds remain a CONFLICT; unverified earlier taxable earnings can hold automatic withholding. Final approval refuses pending runs missing a taxable snapshot for nonzero earnings. Withdraw and recalculate before sending again.
 - **2026-12-02:** For a settlement with a lifecycle case, rechecks HR finalisation under the subject lock, links the case and copies authoritative clearance/notice into the existing settlement before calculation/approval. This does not mark payment collected or paid; mismatched case/date is refused.
 
@@ -6306,7 +6340,7 @@ company transfer. The register can be downloaded before the run is final, marked
 - **Returns:** a PDF file `Payslip <Mon yyyy> <code> (preview).pdf` - nothing is stored.
 - **Does:** the payslip as it would be made with this active payslip template, from the run's own copy and lines, the
   days, the employee's records (designation on the period's last day, salary account and PAN in full, UAN, PF / ESIC
-  numbers) and their paid leave in the pay period (`leaveBalancesService.periodLeaveOf`). Released canteen charges are ordinary saved deduction lines, using the configured component name and net employee amount after policy support.
+  numbers) and their paid leave in the pay period (`leaveBalancesService.periodLeaveOf`). Released canteen and guest-house charges are ordinary saved deduction lines using the configured component name and the final employee-payable amount.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; BAD_REQUEST not an active payslip template, not exactly one Earnings and deductions block, or missing Net pay field; CONFLICT the run is not
   final.
 
@@ -6743,7 +6777,7 @@ Approved by the user 2026-11-28 (stage 7 starts with arrears): when an approved 
 an earlier date, attendance or leave corrected after the lock, a joining or leaving date corrected - "Work out pay"
 (`payroll.calculation.compute`, and "Send for approval", which works the pay out again) pays the difference in the draft run
 as arrear lines (`PayrollRunLine.arrearsOfRunId / arrearsWas / arrearsNow`), marked with their month; the approved month
-never changes. Each approved month of the same company within the look-back (`PayrollSetting.arrearsMonths`, default 6) is
+never changes. Each approved regular or settlement run of the same company within the look-back (`PayrollSetting.arrearsMonths`, default 6) is
 worked out twice with today's settings - from its own saved copy and from today's records - so only a changed salary, days
 or dates raise arrears, never a settings edit. The arrear earnings other runs (approved or drafts) already have for a month
 count as its own, and each side's deductions are worked out on its earnings - so nothing is paid twice and the statutory
@@ -8384,3 +8418,41 @@ stored PDF downloads remain unchanged. Scope/access checks and document ownershi
 Hiring approval integration (2026-12-04): approvals.listToDecide/countToDecide/listMine/listDecided/get/export now include HIRING candidate requests under the same identity/placement rules as the dedicated hiring queue; responses add nullable `candidate: {id,name}` alongside employee/company subjects. No salary enters these generic rows. approvals.decide and approvals.sendBack accept optional `expectedStepId` to reject a stale decision screen, including callers using the shared APIs directly. Hiring send-back retains encrypted terms; correction/resubmission happens through the scoped candidate-page submit API and creates a fresh reviewed revision. Generic resubmit refuses HIRING to avoid bypassing candidate validation. Shared notices and held-route maintenance apply; mandatory hiring signatures never use fallback or automatic decisions.
 
 Closing a candidate through candidates.close (including expiry jobs) atomically cancels its unfinished shared hiring review; completed signatures remain retained. A concurrent candidate answer/decision is serialized with closing and cannot be overwritten.
+
+
+## Guest house charges
+
+### `guestHouses.list`
+- **HTTP:** `POST /api/rpc/guestHouses/list` · **Code:** `backend/src/modules/guest-houses/`
+- **Access:** Guest house: View.
+- **Scope:** Active-role Guest house View at the employee's stored legal placement at checkout. Search and status narrow that scope. No Salary or Payroll permission or salary data.
+- **Input:** Optional search (employee code/name or booking reference), status (ALL, DRAFT, RELEASED, IN_PAYROLL; defaults to ALL), page (defaults to 1).
+- **Returns:** Up to 50 charges, newest checkout first, and matching total. Each row includes employee code and name, legal placement, reference, stay dates, INR amount, release actor and date, version timestamp, linked payroll month/status, and edit capability within scope.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST.
+
+### `guestHouses.save`
+- **HTTP:** `POST /api/rpc/guestHouses/save` · **Code:** `backend/src/modules/guest-houses/`
+- **Access:** Guest house: Edit.
+- **Scope:** Non-self Guest house Edit at the employee's dated legal placement on checkout. If editing, also requires Edit over the stored old placement. Outside View returns NOT_FOUND.
+- **Input:** Employee code, unique booking reference per employee, check-in and checkout dates, positive INR employee deduction to the paisa, and optional existing id and expectedUpdatedAt.
+- **Returns:** Charge id.
+- **What it does:** Records a charge for a completed stay or edits a draft. Administration enters the approved employee-payable amount from the bill. Duplicate references, stale versions and edits after release conflict.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST, CONFLICT.
+
+### `guestHouses.setReleased`
+- **HTTP:** `POST /api/rpc/guestHouses/setReleased` · **Code:** `backend/src/modules/guest-houses/`
+- **Access:** Guest house: Edit.
+- **Scope:** Non-self Guest house Edit at the saved legal placement. Outside View returns NOT_FOUND.
+- **Input:** id, expectedUpdatedAt, release (boolean).
+- **Returns:** Charge id.
+- **What it does:** Releases the reviewed amount to regular India payroll using the active monthly deduction component with code GUEST_HOUSE_DEDUCTION. The component is saved with the release. Withdrawal allows correction until a payroll member reserves the charge.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST, CONFLICT for stale, reserved, or unconfigured charges.
+
+### `guestHouses.discard`
+- **HTTP:** `POST /api/rpc/guestHouses/discard` · **Code:** `backend/src/modules/guest-houses/`
+- **Access:** Guest house: Edit.
+- **Scope:** Non-self Guest house Edit at the saved legal placement. Outside View returns NOT_FOUND.
+- **Input:** id, expectedUpdatedAt.
+- **Returns:** Charge id.
+- **What it does:** Removes a draft charge and retains its change history.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST, CONFLICT for stale, released or reserved charges.

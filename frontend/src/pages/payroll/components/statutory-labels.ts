@@ -46,6 +46,7 @@ export const PARAMETERS = {
   TAX_REBATE_INCOME_LIMIT: { label: 'Rebate income limit (new regime)', unit: '₹ a year', group: 'Income tax' },
   TAX_REBATE_MAX: { label: 'Largest rebate (new regime)', unit: '₹ a year', group: 'Income tax' },
   TAX_CESS_RATE: { label: 'Health and education cess', unit: '%', group: 'Income tax' },
+  TAX_NO_PAN_MIN_RATE: { label: 'Missing-PAN TDS minimum rate (s.206AA)', unit: '%', group: 'Income tax' },
   TAX_SURCHARGE_FROM: { label: 'Surcharge from (TDS typed above it)', unit: '₹ a year', group: 'Income tax' },
   // the tax year (stage 7): the old regime's figures and the house-rent rule
   TAX_OLD_STANDARD_DEDUCTION: { label: 'Standard deduction (old regime)', unit: '₹ a year', group: 'Income tax' },
