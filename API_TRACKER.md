@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 586**
+**Total APIs: 587**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -619,6 +619,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 494 | `candidates.recruitment.view` | Onboarding: View | Read the current approval version and history. |
 | 495 | `candidates.recruitment.people` | Onboarding: Edit | Confirm the approved manager and current appointed HOD. |
 | 496 | `candidates.recruitment.submit` | Onboarding: Edit | Submit terms and route for mandatory sequential review. |
+| 564 | `candidates.recruitment.loiPreview` | Anyone who sees the hiring review | The LOI a hiring review was sent with, as a PDF |
 | 497 | `candidates.recruitment.inbox` | Logged-in employee | List assigned open hiring requests. |
 | 498 | `candidates.recruitment.decide` | Assigned approval reviewer | Approve, return or reject a request at the current step. |
 | 499 | `candidates.recruitment.approveBatch` | Assigned approval reviewer | Approve selected current steps as a single transaction. |
@@ -2209,6 +2210,7 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 - **Returns:** Shared approval state, requestId, revision history, candidateStatus/offerNumber, heldReason, ready/changed/canSubmit flags, candidateUpdatedAt and online LOI confirmation; no letter secrets. `route` (2026-12-12): `{source: COMPANY | SHARED | NONE, isActive, usable, roles: [two final role names], approvers: [{employeeCode, name} | null for each role step - the person the chain names, null = any holder], companyName}` - the Hiring / LOI chain a new review would follow (the candidate's company's own, else the shared one); the current row adds `roles` and `approvers` as copied onto the sent review. `proposed` (2026-12-12): `{manager, hod}` as `{id, name, code} | null` - the approved vacancy's reporting manager while still eligible and the HOD currently appointed to the post, i.e. who a review sent now would go to (names and codes only, the same people `candidates.recruitment.people` suggests). Decision `stages` and the inbox `stageLabel` name the real role for steps 3-4.
 - **What it does:** Read the current approval version and history; current row includes replacementComparison only when normal Salary View covers both candidate and replaced employee placements. The reviewer-specific exception belongs to inbox, not this recruiter projection.
 - **Errors:** 401, 403 or 404 for access or missing candidate.
+- **2026-12-13:** `row.loi` {templateId, name, ready} | null - the LOI the review was sent with (null: sent before).
 
 ### `candidates.recruitment.people`
 - **HTTP:** `POST /api/rpc/candidates/recruitment/people` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.router.ts`
@@ -2227,6 +2229,9 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 - **Returns:** New review id and revision; existing approvals retained in history.
 - **What it does:** Revalidate approved-position linkage, approved terms and fixed manager. For replacement, freeze old salary as of past leaving date/today and proposed salary, separate performance pay and monthly lines in the encrypted submission; matching-currency fixed difference and percent (only positive old CTC) are calculated. Return preserves the captured evidence; resubmit captures a new revision. Save encrypted terms in the shared ApprovalSubmission, link review metadata to a candidate-subject ApprovalRequest, and route via configured Hiring / LOI chain. Mandatory checks never skip, delegate, auto-decide or use fallback. Changes supersede the prior shared request; history remains retained.
 - **Errors:** 409 incomplete route, stale version, absent email, or duplicate review.
+- **The LOI of the review (the user, 2026-12-13):** input also `loiTemplateId` - an active Letter of Intent template of the
+  candidate's company or a shared one (`400` otherwise; one without its stamp / signature may be chosen, it must have them
+  before sending). Kept in the round's encrypted submission snapshot; once approved it is the only LOI that can be sent.
 
 ### `candidates.recruitment.inbox`
 - **HTTP:** `POST /api/rpc/candidates/recruitment/inbox` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.router.ts`
@@ -2237,6 +2242,7 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 - **What it does:** List assigned open hiring requests, including approved position title/reference, hiring reason and nullable `replacementComparison` with captured/asOf/effective dates, old identity, old/new annual fixed CTC/performance/monthly lines and nullable same-currency difference/percentage. Unassigned users never receive comparison evidence.
 - **Errors:** 401/403 for login/access.
 - **2026-12-12:** `pay` also has `stages` [{ stage, annual, performance, lines }] and `terms` also `trainingMonths`, `noticeTraining` (employment stages); the replacement salary comparison is against the pay the offer finally reaches (the confirmed pay when given).
+- **2026-12-13:** each row also `loi` {templateId, name, ready} | null - the LOI the review was sent with.
 
 ### `candidates.recruitment.decide`
 - **HTTP:** `POST /api/rpc/candidates/recruitment/decide` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.router.ts`
@@ -2255,6 +2261,20 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 - **Returns:** `{count}`; never sends letters.
 - **What it does:** Approve selected current steps as a single transaction.
 - **Errors:** 403 wrong reviewer; 409 stale or duplicate request.
+
+
+### `candidates.recruitment.loiPreview`
+- **HTTP:** `POST /api/rpc/candidates/recruitment/loiPreview` · **Code:** `backend/src/modules/candidates/recruitment-approvals/`
+- **Access:** any logged-in employee who sees the hiring review (`approvalsService.canSeeRequest`: the requester, the
+  reviewers of its steps, those who may decide its open step, or Onboarding View covering the candidate) - checked in the service.
+- **Scope:** the review's own people and the candidate's Onboarding View scope; anyone else `404`.
+- **Input:** `{ requestId: number }` - the review's approval request.
+- **Returns:** a PDF file - the LOI as it would be sent now, from the template the review was sent with (the number reads
+  "(given when sent)" until it is given).
+- **What it does:** the user, 2026-12-13 - every reviewer opens the LOI they are approving, Annexure-I (the pay) included
+  (the user's decision: all reviewers, not only those who see salaries).
+- **Errors:** `400` invalid input or the letter needs a missing field · `404 NOT_FOUND` no such review, outside it, or a
+  review sent before LOIs were part of it.
 
 ### `candidates.send`
 - **HTTP:** `POST /api/rpc/candidates/send` · **Code:** `backend/src/modules/candidates/`
@@ -2279,6 +2299,8 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
   / not an offer letter or Letter of Intent / has no complete letterhead, or "The letter needs: ..." (missing offer
   fields) · `404 NOT_FOUND` candidate or template · `409 CONFLICT` a Letter of Intent not from a `DRAFT`, or after the
   LOI was accepted or a full offer was sent; an offer not from `DRAFT` / `LOI_ACCEPTED`. Â· `409` "This offer was changed a moment ago" - the status changed since it was read (a candidate's answer and HR's change at the same moment - 2026-11-23)
+- **2026-12-13:** a Letter of Intent whose hiring review was approved with an LOI template goes out from that template
+  only - another is `409` "This LOI was approved with another template" (send the review again to use another).
 
 ### `candidates.accept`
 - **HTTP:** `POST /api/rpc/candidates/accept` · **Code:** `backend/src/modules/candidates/`
@@ -2331,6 +2353,8 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
   `canSendLoi`: a Letter of Intent can be sent now (a draft with no accepted LOI and no full offer sent).
 - **What it does:** what HR picks from when sending the offer or the Letter of Intent (the send dialog).
 - **Errors:** `400` invalid input · `404 NOT_FOUND`.
+- **2026-12-13:** also `approvedTemplateId` - for a Letter of Intent, the template its approved hiring review was sent
+  with (the only one it may be sent from) | null.
 
 ### `candidates.offerLetters.preview`
 - **HTTP:** `POST /api/rpc/candidates/offerLetters/preview` · **Code:** `backend/src/modules/candidates/offer-letters/`

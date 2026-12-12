@@ -1,6 +1,6 @@
 import { serializeAuditedDecision } from '#core/audit/capture'
 import { assertCapacity } from '../approved-positions/approved-positions.service.js'
-import { hasRecruitmentApproval, hasOnlineLoi, requireApprovedOffer } from '../recruitment-approvals/recruitment-approvals.service.js'
+import { approvedLoiTemplate, hasRecruitmentApproval, hasOnlineLoi, requireApprovedOffer, reviewLoiFor } from '../recruitment-approvals/recruitment-approvals.service.js'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { env } from '#core/config/env'
@@ -188,8 +188,10 @@ async function writeOfferLetter(candidate: Candidate, offerNumber: string, templ
 export async function listTemplatesForOffer(candidateId: number, kind: SentKind = 'OFFER_LETTER', viewer: CurrentUser) {
   const candidate = await candidatesService.getCandidateFor(viewer, candidateId)
   const list = await letterTemplatesService.listTemplatesToSend(kind, candidate.joiningType, candidate.company.id)
+  // the LOI the approved hiring review was sent with - the only one it may be sent from (2026-12-13)
+  const approvedTemplateId = kind === 'LETTER_OF_INTENT' ? await approvedLoiTemplate(candidate) : null
   // a Letter of Intent only before the full offer: from a draft whose LOI was not accepted yet
-  return { ...list, canSendLoi: candidate.status === 'DRAFT' && !candidate.loiAcceptedAt && !candidate.offerNumber }
+  return { ...list, approvedTemplateId, canSendLoi: candidate.status === 'DRAFT' && !candidate.loiAcceptedAt && !candidate.offerNumber }
 }
 
 // The kind of letter a template writes (only the full offer and the Letter of Intent are sent to candidates)
@@ -207,6 +209,15 @@ export async function previewOfferLetter(candidateId: number, templateId: number
   const number = (kind === 'LETTER_OF_INTENT' ? candidate.loiNumber : candidate.offerNumber) ?? '(given when sent)'
   const pdf = await writeOfferLetter(candidate, number, templateId, kind)
   return pdfFile(pdf, `${kind === 'LETTER_OF_INTENT' ? 'Letter of Intent' : 'Offer letter'} preview.pdf`)
+}
+
+// The LOI a hiring review was sent with, as it would be sent now (the user, 2026-12-13: everyone who sees the review may
+// open it - its Annexure shows the pay). NOT_FOUND outside the review.
+export async function previewReviewLoi(requestId: number, viewer: CurrentUser) {
+  const { candidateId, templateId } = await reviewLoiFor(viewer, requestId)
+  const candidate = await candidatesService.getCandidate(candidateId)
+  const pdf = await writeOfferLetter(candidate, candidate.loiNumber ?? '(given when sent)', templateId, 'LETTER_OF_INTENT')
+  return pdfFile(pdf, 'Letter of Intent preview.pdf')
 }
 
 // --- E-mails ---
@@ -268,6 +279,13 @@ export async function sendOffer(candidateId: number, templateId: number, viewer:
         const candidate = await candidatesService.getCandidateFor(viewer, candidateId, 'WRITE', tx)
         candidatesService.assertCanSend(candidate, kind)
         await requireApprovedOffer(candidate, tx)
+        // the LOI goes out from the template its hiring review was approved with (the user, 2026-12-13)
+        if (kind === 'LETTER_OF_INTENT') {
+          const approvedTemplateId = await approvedLoiTemplate(candidate, tx)
+          if (approvedTemplateId !== null && approvedTemplateId !== templateId) {
+            conflict('This LOI was approved with another template - send that one, or send the hiring review again to use another.')
+          }
+        }
         await assertCapacity(candidate.approvedPositionId, candidate.id, tx)
         if (!candidate.personalEmail) conflict('A candidate email is required for online acceptance.')
         if (kind === 'OFFER_LETTER' && !(await hasOnlineLoi(candidate, tx))) {

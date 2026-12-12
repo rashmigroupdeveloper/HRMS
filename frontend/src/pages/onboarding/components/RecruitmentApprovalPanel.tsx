@@ -11,8 +11,10 @@ import { HiringApprovalSkeleton } from '@/components/skeletons/onboarding/Hiring
 import { FormError } from '@/components/FormError'
 import { InfoTip } from '@/components/InfoTip'
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from '@/components/ui/combobox'
-import { orpc, type client } from '@/lib/orpc'
-import { cn, formatDateTime } from '@/lib/utils'
+import { client, orpc } from '@/lib/orpc'
+import { cn, formatDateTime, openPdf } from '@/lib/utils'
+import { Label } from '@/components/ui/label'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 
 type View = Awaited<ReturnType<typeof client.candidates.recruitment.view>>
 type Pick = { id: number; name: string; code: string }
@@ -65,6 +67,10 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, onR
   const [editing, setEditing] = useState(false)
   const [manager, setManager] = useState<Pick | null>(null)
   const [hod, setHod] = useState<Pick | null>(null)
+  // the LOI the review is sent with (the user, 2026-12-13): reviewers open it; once approved it is the one sent
+  const [loi, setLoi] = useState<number | null>(null)
+  const [loiError, setLoiError] = useState<string | null>(null)
+  const loiTemplates = useQuery({ ...orpc.candidates.offerLetters.templates.queryOptions({ input: { id, kind: 'LETTER_OF_INTENT' } }), enabled: editing })
   const cache = useQueryClient()
   const { can } = useAccess()
   const row = view?.row
@@ -96,7 +102,7 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, onR
   const last = row?.decisions.at(-1)
   const open = () => {
     // a first review starts from the vacancy's manager and the post's current HOD (2026-12-12)
-    setManager(row?.manager ?? view?.proposed.manager ?? null); setHod(row?.hod ?? view?.proposed.hod ?? null)
+    setManager(row?.manager ?? view?.proposed.manager ?? null); setHod(row?.hod ?? view?.proposed.hod ?? null); setLoi(null); setLoiError(null)
     send.reset()
     setEditing(true)
   }
@@ -105,7 +111,10 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, onR
     onError: () => void cache.invalidateQueries({ queryKey: orpc.candidates.recruitment.view.key({ input: { id } }) }),
   }))
   const canSubmit = !!view?.canSubmit
-  const changed = (row?.manager.id ?? null) !== (manager?.id ?? null) || (row?.hod.id ?? null) !== (hod?.id ?? null)
+  // the LOI chosen, else the one sent before, else the template suggested for the company and joining type
+  const loiId = loi ?? row?.loi?.templateId ?? loiTemplates.data?.suggestedId ?? loiTemplates.data?.templates[0]?.id ?? null
+  const loiChosen = loiTemplates.data?.templates.find((t) => t.id === loiId)
+  const changed = (row?.manager.id ?? null) !== (manager?.id ?? null) || (row?.hod.id ?? null) !== (hod?.id ?? null) || (row?.loi?.templateId ?? null) !== loiId
   if (loading) return <HiringApprovalSkeleton />
   if (error) return <section id="hiring-approval" role="alert" className="surface-card p-5 shadow-card"><h2 className="text-base font-semibold">Hiring approval couldn’t load</h2><FormError error={error} /><Button variant="secondary" className="mt-2 rounded-full" onClick={onRetry}>Try again</Button></section>
   if (!row && !canSubmit) return null
@@ -191,6 +200,9 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, onR
             <span className="grid size-8 shrink-0 place-items-center rounded-full border border-border/60 bg-card"><NextIcon className="size-4" aria-hidden /></span>
             <p className="text-xs font-medium text-muted-foreground">Next action</p>
           </div>
+          {/* the LOI the review was sent with (2026-12-13) */}
+          {row?.loi && !needsNew && <p className="flex flex-wrap items-center gap-x-2 text-xs"><span className="text-muted-foreground">LOI</span><span className="font-medium">{row.loi.name}</span><Button variant="ghost" size="sm" className="h-8 px-2" onClick={() => { setLoiError(null); void openPdf(() => client.candidates.recruitment.loiPreview({ requestId: row.requestId }), setLoiError) }}>View LOI</Button></p>}
+          {loiError && !editing && <p className="text-xs text-negative-ink">{loiError}</p>}
           {/* what it means goes behind the (i) - CLAUDE.md section 5, explanations behind an info icon */}
           <p className="flex items-center gap-1.5 text-base leading-snug font-semibold">{nextTitle}<InfoTip label={`About: ${nextTitle}`}>{nextText}</InfoTip></p>
           {!loading && action && view?.ready && !error && <Button className="mt-1 w-fit rounded-full" variant="gold" onClick={action.run}>{action.label}<ArrowRight aria-hidden /></Button>}
@@ -203,17 +215,33 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, onR
         <DialogHeader><DialogTitle className="flex items-center gap-2 text-xl font-light tracking-tight">{prefilled ? 'Confirm approvers' : 'Choose approvers'}<InfoTip label="About the approvers">{prefilled ? 'Filled in from the approved vacancy and the post’s current HOD - change either if needed, then send.' : 'Pick the approved reporting manager and the current appointed HOD.'} Submitting starts the internal review; it does not contact the candidate.</InfoTip></DialogTitle></DialogHeader>
         <form id={`hiring-approvers-${id}`} className="space-y-4" onSubmit={(e) => {
           e.preventDefault()
-          if (manager && hod && view && !send.isPending && (needsNew || changed)) send.mutate({ id, managerId: manager.id, hodId: hod.id, expected: row?.id ?? null, expectedCandidate: view.candidateUpdatedAt })
+          if (manager && hod && view && !send.isPending && (needsNew || changed)) send.mutate({ id, managerId: manager.id, hodId: hod.id, loiTemplateId: loiId!, expected: row?.id ?? null, expectedCandidate: view.candidateUpdatedAt })
         }}>
           <div className="grid items-start gap-3 sm:grid-cols-2">
             <div className="rounded-2xl border border-border/55 bg-surface-2/55 p-3"><ApproverPicker candidateId={id} kind="manager" picked={manager} onPick={setManager} /></div>
             <div className="rounded-2xl border border-border/55 bg-surface-2/55 p-3"><ApproverPicker candidateId={id} kind="hod" picked={hod} onPick={setHod} /></div>
           </div>
+          <div className="space-y-1.5 rounded-2xl border border-border/55 bg-surface-2/55 p-3">
+            <Label htmlFor={`hiring-loi-${id}`} className="flex items-center gap-1.5">
+              Letter of Intent
+              <InfoTip label="About the LOI of the review">Every reviewer can open this LOI. Once the review is approved it is the LOI sent - another one needs sending the review again.</InfoTip>
+            </Label>
+            <div className="flex gap-2">
+              <NativeSelect id={`hiring-loi-${id}`} className="min-w-0 flex-1 [&_select]:h-10 [&_select]:rounded-xl" value={loiId ? String(loiId) : ''} disabled={loiTemplates.isPending} onChange={(e) => setLoi(Number(e.target.value) || null)}>
+                <NativeSelectOption value="">{loiTemplates.isPending ? 'Loading…' : 'Choose the LOI'}</NativeSelectOption>
+                {loiTemplates.data?.templates.map((t) => <NativeSelectOption key={t.id} value={String(t.id)}>{t.name}</NativeSelectOption>)}
+              </NativeSelect>
+              <Button type="button" variant="secondary" className="h-10 rounded-xl" disabled={!loiId} onClick={() => { setLoiError(null); void openPdf(() => client.candidates.offerLetters.preview({ id, templateId: loiId! }), setLoiError) }}>View LOI</Button>
+            </div>
+            {loiChosen && !loiChosen.ready && <p className="text-xs text-warning-ink">This template has no stamp / signature yet - upload it on Letter templates before the LOI can be sent.</p>}
+            {loiTemplates.data && loiTemplates.data.templates.length === 0 && <p className="text-xs text-negative-ink">No active Letter of Intent template for this company - add one on Letter templates.</p>}
+            {loiError && <p className="text-xs text-negative-ink">{loiError}</p>}
+          </div>
           {manager && hod && manager.id === hod.id && <p className="flex items-center gap-2 rounded-xl bg-gold-soft/55 p-3 text-sm"><UserRoundCheck className="size-4 shrink-0" /> {manager.name} will approve once for both steps.</p>}
           {row && !needsNew && <p className="text-xs text-muted-foreground">Changing approvers restarts the review and locks letter sending again.</p>}
           <FormError error={send.error} />
         </form>
-        <DialogFooter><DialogCancel disabled={send.isPending} /><Button type="submit" form={`hiring-approvers-${id}`} variant="gold" disabled={!manager || !hod || send.isPending || (!needsNew && !changed)}>{send.isPending ? 'Submitting…' : 'Submit for approval'} <ChevronRight aria-hidden /></Button></DialogFooter>
+        <DialogFooter><DialogCancel disabled={send.isPending} /><Button type="submit" form={`hiring-approvers-${id}`} variant="gold" disabled={!manager || !hod || !loiId || send.isPending || (!needsNew && !changed)}>{send.isPending ? 'Submitting…' : 'Submit for approval'} <ChevronRight aria-hidden /></Button></DialogFooter>
       </FormDialog>}
     </section>
   )

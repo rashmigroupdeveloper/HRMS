@@ -1,4 +1,4 @@
-import { createApprovedCandidate } from './helpers/candidates.js'
+import { createApprovedCandidate, testLoiTemplateId } from './helpers/candidates.js'
 import { createHash } from 'node:crypto'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { createdBy, prisma, SYSTEM_ACTOR } from '#core/db/prisma'
@@ -70,7 +70,7 @@ describe('hiring approval: draft to CEO sign-off', () => {
   }
   async function submit(id: number, same: boolean, expected: number | null = null) {
     const view = await approvalView(id,hr)
-    return submitApproval(id,same ? hod.id : manager.id,hod.id,hr,expected,view.candidateUpdatedAt)
+    return submitApproval(id,same ? hod.id : manager.id,hod.id,loi,hr,expected,view.candidateUpdatedAt)
   }
   it('requires all four configured human checks and refuses an automatic or shortened chain', async () => {
     await expect(saveChain(hr,{kind:'HIRING',companyId:company.id,steps:[{approverType:'HOD'}]})).rejects.toThrow('It has 1 step. Hiring / LOI needs exactly 4 steps')
@@ -88,6 +88,11 @@ describe('hiring approval: draft to CEO sign-off', () => {
       .toEqual({status:'PENDING',stage:0,heldReason:null})
     const holder = userWith(hod,[])
     expect((await recruitmentInbox(holder)).find(x=>x.id===r.id)?.stageLabel).toBe('Reporting Manager + HOD')
+    // the LOI the review was sent with (the user, 2026-12-13): every reviewer may open it, nobody outside the review
+    const requestId = (await approvalView(c.id,hr)).row!.requestId
+    expect((await recruitmentInbox(holder)).find(x=>x.id===r.id)?.loi).toMatchObject({ templateId: loi })
+    await expect(offerLettersService.previewReviewLoi(requestId,holder)).resolves.toBeDefined()
+    await expect(offerLettersService.previewReviewLoi(requestId,outside)).rejects.toMatchObject({ code: 'NOT_FOUND' })
     expect((await recruitmentInbox(holder)).find(x=>x.id===r.id)?.pay).toBeNull()
     await expect(decideApproval(r.id,0,'APPROVE',undefined,hr)).rejects.toThrow('not assigned')
     await decideApproval(r.id,0,'APPROVE',undefined,holder)
@@ -101,6 +106,9 @@ describe('hiring approval: draft to CEO sign-off', () => {
     expect((await approvalView(c.id,hr)).ready).toBe(true)
     expect((await approvalsService.listDecided(ceo)).some(r=>r.feature==='HIRING'&&r.candidate?.id===c.id)).toBe(true)
     await expect(offerLettersService.sendOffer(c.id,offer,hr)).rejects.toThrow('accept the Letter of Intent online')
+    // the approved LOI only: another template needs a new review (2026-12-13)
+    expect((await offerLettersService.listTemplatesForOffer(c.id,'LETTER_OF_INTENT',hr)).approvedTemplateId).toBe(loi)
+    await expect(offerLettersService.sendOffer(c.id,await testLoiTemplateId(),hr)).rejects.toThrow('approved with another template')
     const sent = await offerLettersService.sendOffer(c.id,loi,hr)
     expect(sent.candidate.loiNumber).toBeTruthy()
     await expect(offerLettersService.acceptOnPaper(c.id,hr)).rejects.toThrow('must accept this letter online')
@@ -153,7 +161,7 @@ describe('hiring approval: draft to CEO sign-off', () => {
     const impostor = await createEmployee(place)
     await giveLogin(impostor.id, [{ roleId: hodRole.id, companyId: company.id }])
     const view = await approvalView(c.id, hr)
-    await expect(submitApproval(c.id, manager.id, impostor.id, hr, null, view.candidateUpdatedAt)).rejects.toThrow('current appointed HOD')
+    await expect(submitApproval(c.id, manager.id, impostor.id, await testLoiTemplateId(), hr, null, view.candidateUpdatedAt)).rejects.toThrow('current appointed HOD')
     expect((await approverOptions(c.id, 'hod', '', hr)).people.map(p => p.id)).toEqual([hod.id])
     const r = await submit(c.id, false)
     // The named manager acting with a role active is refused: named steps are decided in self-service only.
@@ -224,7 +232,7 @@ describe('hiring approval: draft to CEO sign-off', () => {
     // manager and the post's HOD before anything is sent
     expect((await approvalView(c.id,sender)).proposed).toMatchObject({manager:{id:hod.id},hod:{id:hod.id}})
     expect((await approvalView(c.id,sender)).route).toMatchObject({source:'COMPANY',isActive:true,usable:true,roles:['HR Head','CEO'],approvers:[null,null],companyName:company.name})
-    const r = await submitApproval(c.id,hod.id,hod.id,sender,null,(await approvalView(c.id,sender)).candidateUpdatedAt)
+    const r = await submitApproval(c.id,hod.id,hod.id,await testLoiTemplateId(),sender,null,(await approvalView(c.id,sender)).candidateUpdatedAt)
     expect((await approvalView(c.id,sender)).row).toMatchObject({roles:['HR Head','CEO'],approvers:[null,null]})
     const self = userWith(hod,[])
     expect((await recruitmentInbox(self)).find(x=>x.id===r.id)?.stageLabel).toBe('Reporting Manager + HOD')

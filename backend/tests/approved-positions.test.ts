@@ -1,3 +1,4 @@
+import { testLoiTemplateId } from './helpers/candidates.js'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { createdBy, prisma } from '#core/db/prisma'
 import { serializeAuditedDecision } from '#core/audit/capture'
@@ -63,7 +64,7 @@ describe('approved positions linked to onboarding',()=>{
   it('freezes old/new annual fixed CTC for assigned HOD, HR Head and CEO and retains it on return',async()=>{
     const p=await positions.createPosition(hr,input)
     const c=await candidatesService.createCandidate({...candidateInput(p.id),hiringReason:'REPLACEMENT',replacementEmployeeCode:old.employeeCode},hr)
-    const v=await approvalView(c.id,hr),r=await submitApproval(c.id,manager.id,hod.id,hr,null,v.candidateUpdatedAt)
+    const v=await approvalView(c.id,hr),r=await submitApproval(c.id,manager.id,hod.id,await testLoiTemplateId(),hr,null,v.candidateUpdatedAt)
     expect((await approvalView(c.id,hr)).row?.replacementComparison).toBeNull()
     const managerView=(await recruitmentInbox(userWith(manager,[]))).find(x=>x.id===r.id)!
     expect(managerView.replacementComparison).toBeNull();expect(managerView.pay).toBeNull()
@@ -74,7 +75,7 @@ describe('approved positions linked to onboarding',()=>{
     expect((await recruitmentInbox(userWith(hod,[]))).find(x=>x.id===r.id)!.replacementComparison).toEqual(frozen)
     await decideApproval(r.id,1,'RETURN','Review the proposed pay.',userWith(hod,[]))
     expect(await comparison.read(v.row?.requestId??(await approvalView(c.id,hr)).row!.requestId)).toEqual(frozen)
-    const next=await approvalView(c.id,hr),second=await submitApproval(c.id,manager.id,hod.id,hr,r.id,next.candidateUpdatedAt)
+    const next=await approvalView(c.id,hr),second=await submitApproval(c.id,manager.id,hod.id,await testLoiTemplateId(),hr,r.id,next.candidateUpdatedAt)
     await decideApproval(second.id,0,'APPROVE',undefined,userWith(manager,[]));await decideApproval(second.id,1,'APPROVE',undefined,userWith(hod,[]))
     expect((await recruitmentInbox(hrHead)).find(x=>x.id===second.id)?.replacementComparison?.oldAnnualCtc).toBe(650000)
     await decideApproval(second.id,2,'APPROVE',undefined,hrHead)

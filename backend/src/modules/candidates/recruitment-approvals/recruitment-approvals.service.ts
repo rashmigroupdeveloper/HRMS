@@ -9,6 +9,8 @@ import { prisma, type DbClient, type Prisma } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { approvalsService } from '#modules/approvals'
 import { employeesService } from '#modules/employees'
+import { letterTemplatesService } from '#modules/letter-templates'
+import { z } from 'zod'
 import { assertCanSend, finalPayOf, getCandidate, getCandidateFor, viewerHasAt } from '../candidates.service.js'
 import * as recruitmentRepository from './recruitment-approvals.repository.js'
 
@@ -47,8 +49,18 @@ async function activeHod(db:DbClient,c:Candidate) {
   return c.department ? recruitmentRepository.findCurrentHod(c.plant.id,c.department.id,active,new Date(),db) : null
 }
 const belongs = (c:Candidate) => ({companyId:c.company.id,plantId:c.plant.id})
+// The holders of a role who may decide its hiring step: Edit data access covering the candidate's placement - the Super
+// Admin role covers every placement by itself, with no rows (2026-12-13: it was never counted)
 async function rolePeople(db:DbClient,c:Candidate,roleId:number,excluded:number[]) {
-  return recruitmentRepository.listRolePeople({AND:[active,{id:{notIn:excluded},account:{is:{disabledAt:null,roles:{some:{roleId,scopes:{some:{level:'WRITE',AND:[{OR:[{companyId:null},{companyId:c.company.id}]},{OR:[{plantId:null},{plantId:c.plant.id}]},{OR:c.department?[{departmentId:null},{departmentId:c.department.id}]:[{departmentId:null}]}]}}}}}}}]},db)
+  return recruitmentRepository.listRolePeople({AND:[active,{id:{notIn:excluded},account:{is:{disabledAt:null,roles:{some:{roleId,OR:[{role:{isSuperAdmin:true}},{scopes:{some:{level:'WRITE',AND:[{OR:[{companyId:null},{companyId:c.company.id}]},{OR:[{plantId:null},{plantId:c.plant.id}]},{OR:c.department?[{departmentId:null},{departmentId:c.department.id}]:[{departmentId:null}]}]}}}]}}}}}]},db)
+}
+// Why nobody can decide a role step: each holder of the role and what keeps them out (2026-12-13)
+async function whyNobody(db:DbClient,c:Candidate,roleId:number,step:number,roleName:string|null,sender:number,managerId:number,hodId:number) {
+  const holderIds=(await recruitmentRepository.listRolePeople({AND:[active,{account:{is:{disabledAt:null,roles:{some:{roleId}}}}}]},db)).map(p=>p.id)
+  const holders=holderIds.length?await recruitmentRepository.listPeople(holderIds,db):[]
+  const covering=new Set((await rolePeople(db,c,roleId,[])).map(p=>p.id))
+  const reasons=holders.map(p=>`${fullName(p)} · ${p.employeeCode} is ${p.id===sender?'you, sending the review':p.id===managerId?'this review\'s Reporting Manager':p.id===hodId?'this review\'s HOD':covering.has(p.id)?'already deciding the other role step':'without Edit data access covering this candidate\'s company, plant and department'}`)
+  return `Nobody can decide step ${step} (${roleName??'role'}): ${reasons.length?`${reasons.join('; ')}.`:'nobody active holds the role.'} The person sending, the Reporting Manager and the HOD never decide it - give the role to someone else on Roles & access.`
 }
 export async function approverOptions(id:number,kind:'manager'|'hod',q:string,viewer:CurrentUser) {
   const c=await getCandidateFor(viewer,id,'WRITE')
@@ -95,6 +107,34 @@ async function proposedApprovers(c:Candidate) {
   const manager=c.approvedPosition?(await recruitmentRepository.listEligiblePeople({AND:[active,belongs(c),{id:c.approvedPosition.managerId}]}))[0]:null
   return {manager:view(manager),hod:view(await activeHod(prisma,c))}
 }
+// --- The LOI of a review (the user, 2026-12-13) ---
+// HR picks the LOI template when sending the review; it is kept in the round's encrypted snapshot (no column of its own),
+// every reviewer may open the LOI (its Annexure shows the pay - the user's decision), and once approved it is the one sent.
+export async function loiTemplateOf(requestId:number,db:DbClient=prisma) {
+  const parsed=z.object({loiTemplateId:z.number().int()}).safeParse(await approvalsService.featureSnapshot(requestId,db))
+  return parsed.success?parsed.data.loiTemplateId:null
+}
+async function loiView(requestId:number,c:Candidate) {
+  const id=await loiTemplateOf(requestId)
+  if(id===null)return null
+  const listed=(await letterTemplatesService.listTemplatesToSend('LETTER_OF_INTENT',c.joiningType,c.company.id)).templates.find(t=>t.id===id)
+  return {templateId:id,name:listed?.name??(await letterTemplatesService.getTemplate(id)).name,ready:!!listed?.ready}
+}
+// the LOI template the approved review was sent with - the only one the LOI may be sent from (null: approved before
+// 2026-12-13, any template)
+export async function approvedLoiTemplate(c:Candidate,db:DbClient=prisma) {
+  const row=await recruitmentRepository.findCurrent(c.id,db)
+  return row&&row.request.status==='APPROVED'?loiTemplateOf(row.requestId,db):null
+}
+// the candidate and LOI template of a review, for someone who sees the review (else NOT_FOUND)
+export async function reviewLoiFor(viewer:CurrentUser,requestId:number) {
+  const row=await recruitmentRepository.findByRequest(requestId)
+  if(!row||!(await approvalsService.canSeeRequest(viewer,requestId)))throw new ORPCError('NOT_FOUND',{message:'No hiring review found'})
+  const templateId=await loiTemplateOf(requestId)
+  if(templateId===null)throw new ORPCError('NOT_FOUND',{message:'No LOI was chosen for this review - it was sent before LOIs were part of the review'})
+  return {candidateId:row.candidateId,templateId}
+}
+
 export async function approvalView(id:number,viewer:CurrentUser) {
   const c=await getCandidateFor(viewer,id)
   const r=await recruitmentRepository.findCurrent(id)
@@ -109,11 +149,11 @@ export async function approvalView(id:number,viewer:CurrentUser) {
     candidateUpdatedAt:c.updatedAt.toISOString(),candidateStatus:c.status,offerNumber:c.offerNumber,
     loiConfirmed:await hasOnlineLoi(c,prisma),ready:!!r&&r.request.status==='APPROVED'&&(r.termsHash===approvalTermsHash(c)||['ACCEPTED','JOINED'].includes(c.status)),
     changed:!!r&&draft(c)&&r.termsHash!==approvalTermsHash(c),canSubmit:draft(c)&&hasLevelAt(viewer,'ONBOARDING',place(c),'WRITE'),
-    row:r?{id:r.id,requestId:r.requestId,revision:r.revision,status:statusOf(r),stage:stageOf(r),submittedAt:r.createdAt,heldReason:r.request.heldReason,manager:person(r.managerId),hod:person(r.hodId),roles:r.request.steps.filter(s=>s.approverType==='ROLE').map(s=>s.roleName??'A removed role'),approvers:await namedApprovers(r.request.steps.filter(s=>s.approverType==='ROLE').map(s=>s.approverId)),decisions:await decisionView(r),replacementComparison:replacementComparison.canSeeBySalary(viewer,c)?await replacementComparison.read(r.requestId):null}:null,
+    row:r?{id:r.id,requestId:r.requestId,revision:r.revision,status:statusOf(r),stage:stageOf(r),submittedAt:r.createdAt,heldReason:r.request.heldReason,manager:person(r.managerId),hod:person(r.hodId),roles:r.request.steps.filter(s=>s.approverType==='ROLE').map(s=>s.roleName??'A removed role'),approvers:await namedApprovers(r.request.steps.filter(s=>s.approverType==='ROLE').map(s=>s.approverId)),loi:await loiView(r.requestId,c),decisions:await decisionView(r),replacementComparison:replacementComparison.canSeeBySalary(viewer,c)?await replacementComparison.read(r.requestId):null}:null,
     history:await Promise.all((await recruitmentRepository.listHistory(id)).map(async r=>({revision:r.revision,status:statusOf(r),decisions:await decisionView(r)}))),
   }
 }
-export async function submitApproval(id:number,managerId:number,hodId:number,viewer:CurrentUser,expected:number|null,expectedCandidate:string) {
+export async function submitApproval(id:number,managerId:number,hodId:number,loiTemplateId:number,viewer:CurrentUser,expected:number|null,expectedCandidate:string) {
   const result=await prisma.$transaction(async tx=>{
     await serializeAuditedDecision(tx)
     const c=await getCandidateFor(viewer,id,'WRITE',tx)
@@ -126,19 +166,24 @@ export async function submitApproval(id:number,managerId:number,hodId:number,vie
     const comparison = await replacementComparison.capture(c, viewer, tx)
     if(!c.personalEmail)conflict('Enter the candidate’s personal email so they can confirm the LOI and offer online.')
     if(!c.department)conflict('Set the candidate’s department before submitting.')
+    // the LOI it is sent with: an active LOI template of the candidate's company or a shared one (2026-12-13)
+    if(!(await letterTemplatesService.listTemplatesToSend('LETTER_OF_INTENT',c.joiningType,c.company.id)).templates.some(t=>t.id===loiTemplateId))throw new ORPCError('BAD_REQUEST',{message:'Choose an active Letter of Intent template of the candidate’s company'})
     assertCanSend(c)
     const hod=await activeHod(tx,c)
     if(hod?.id!==hodId||!await recruitmentRepository.findEligiblePerson({AND:[active,belongs(c),{id:managerId}]},tx))conflict('Select an active Reporting Manager at this site and the current appointed HOD. Configure a missing HOD in Organization.')
     const steps=await approvalsService.hiringChain(c.company.id)
     const excluded=[viewer.employeeId,managerId,hodId]
     const [hr,ceo]=await Promise.all([rolePeople(tx,c,steps[2]!.roleId!,excluded),rolePeople(tx,c,steps[3]!.roleId!,excluded)])
-    if(!hr.some(h=>ceo.some(x=>x.id!==h.id)))conflict('Assign separate HR Head and CEO approvers with access to this placement before submitting.')
+    // say which step has nobody and why, holder by holder (2026-12-13 - "Assign separate approvers" left HR guessing)
+    if(!hr.length)conflict(await whyNobody(tx,c,steps[2]!.roleId!,3,steps[2]!.roleName,viewer.employeeId,managerId,hodId))
+    if(!ceo.length)conflict(await whyNobody(tx,c,steps[3]!.roleId!,4,steps[3]!.roleName,viewer.employeeId,managerId,hodId))
+    if(!hr.some(h=>ceo.some(x=>x.id!==h.id)))conflict(`Steps 3 (${steps[2]!.roleName??'role'}) and 4 (${steps[3]!.roleName??'role'}) need two different people, but the only one who can decide them is the same person. Give one of the roles to someone else on Roles & access.`)
     const row=await recruitmentRepository.findCurrent(id,tx)
     if((row?.id??null)!==expected)conflict('This approval changed. Reload before submitting again.')
     const termsHash=approvalTermsHash(c)
     if(row&&row.termsHash===termsHash&&row.managerId===managerId&&row.hodId===hodId&&['APPROVED','PENDING'].includes(row.request.status)&&!row.request.heldReason)conflict('This version is already submitted or approved.')
     if(row)await approvalsService.supersedeRequest(row.requestId,viewer.employeeId,tx)
-    const raised=await approvalsService.raiseRequest({feature:'HIRING',kinds:['HIRING'],candidateId:id,requestedById:viewer.employeeId,summary:`Hiring review for ${fullName(c)} · ${c.designation.name}`,namedApprovers:{managerId,hodId},submissionSnapshot:{...c,replacementComparison:comparison}},tx)
+    const raised=await approvalsService.raiseRequest({feature:'HIRING',kinds:['HIRING'],candidateId:id,requestedById:viewer.employeeId,summary:`Hiring review for ${fullName(c)} · ${c.designation.name}`,namedApprovers:{managerId,hodId},submissionSnapshot:{...c,replacementComparison:comparison,loiTemplateId}},tx)
     const review=await recruitmentRepository.create({candidateId:id,revision:(row?.revision??0)+1,termsHash,managerId,hodId,requestId:raised.id},viewer.employeeId,tx)
     return {...review,requestId:raised.id,outcome:raised.outcome}
   })
@@ -181,7 +226,7 @@ export async function recruitmentInbox(viewer:CurrentUser) {
     const stage=stageOf(r)
     const caseComparison = c.hiringReason === 'REPLACEMENT' && (stage >= 1 || r.managerId === r.hodId || replacementComparison.canSeeBySalary(viewer,c)) ? await replacementComparison.read(r.requestId) : null
     const seesPay=viewerHasAt(viewer,c,'SALARY','READ') || caseComparison !== null
-    output.push({id:r.id,requestId:r.requestId,stage,createdAt:r.createdAt,revision:r.revision,candidateId:c.id,name:fullName(c),stageLabel:stage===0&&r.managerId===r.hodId?'Reporting Manager + HOD':stage>=2?r.request.steps[stage]?.roleName??names[stage]!:names[stage]!,approvedPosition:c.approvedPosition?{id:c.approvedPosition.id,title:c.approvedPosition.title,reference:c.approvedPosition.approvalReference}:null,hiringReason:c.hiringReason,replacementComparison:caseComparison,company:c.company.name,site:c.plant.name,designation:c.designation.name,department:c.department?.name??null,joiningDate:c.proposedJoiningDate,employmentType:c.employmentType,grade:c.grade?.name??null,
+    output.push({id:r.id,requestId:r.requestId,loi:await loiView(r.requestId,c),stage,createdAt:r.createdAt,revision:r.revision,candidateId:c.id,name:fullName(c),stageLabel:stage===0&&r.managerId===r.hodId?'Reporting Manager + HOD':stage>=2?r.request.steps[stage]?.roleName??names[stage]!:names[stage]!,approvedPosition:c.approvedPosition?{id:c.approvedPosition.id,title:c.approvedPosition.title,reference:c.approvedPosition.approvalReference}:null,hiringReason:c.hiringReason,replacementComparison:caseComparison,company:c.company.name,site:c.plant.name,designation:c.designation.name,department:c.department?.name??null,joiningDate:c.proposedJoiningDate,employmentType:c.employmentType,grade:c.grade?.name??null,
       // (2026-12-12) the later stages' planned pay too - the offer's own is the first stage's
       pay:seesPay?{annual:c.annualCtc,performance:c.performancePayAnnual,currency:c.ctcCurrency,lines:c.salaryLines.map(l=>({name:l.salaryComponent.name,monthly:l.monthlyAmount})),
         stages:c.stagePays.map(s=>({stage:s.stage,annual:s.annualCtc,performance:s.performancePayAnnual,lines:s.lines.map(l=>({name:l.salaryComponent.name,monthly:l.monthlyAmount}))}))}:null,
