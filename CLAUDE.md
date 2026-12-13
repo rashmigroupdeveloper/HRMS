@@ -1075,7 +1075,7 @@ Letter templates Edit; company wording/images require that capability over the e
 are visible only with whole-company Letter templates View. The editor and register show ownership; document pickers
 and final offer/employee-letter/probation/payslip writers enforce the recipient/run company. A template
 cannot change ownership after creation; create a new one instead. Existing shared templates and stored PDFs are retained. Letterhead
-images remain a shared asset catalogue; the company logo/name/address provide a default header; custom headers override it. Footer/signature remain explicitly configured for letters.
+images remain a shared asset catalogue; the company logo/name/address provide a default header; custom headers override it. The stamp + signature remains explicitly configured for letters; the footer is optional (the user, 2026-12-14 - several companies' own letters have none): a letter is ready with a header (its own or the company logo) and a stamp + signature, and the Letter templates page names what is missing.
 
 Company document defaults (user request, 2026-12-01): LOIs, offers, employee letters and salary slips use the target
 company's uploaded logo, name and recorded address when no custom template header is selected. A custom header wins;

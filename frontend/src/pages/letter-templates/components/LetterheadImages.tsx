@@ -20,7 +20,8 @@ type Field = keyof ImageIds
 
 const PARTS: { part: ImagePart; field: Field; label: string; hint: string; height: string }[] = [
   { part: 'HEADER', field: 'header', label: 'Header', hint: 'Top of every page - logo, company name, office, CIN. A wide image, e.g. 2000 × 250 px.', height: 'h-14' },
-  { part: 'FOOTER', field: 'footer', label: 'Footer', hint: 'Bottom of every page - e.g. the factory address. A wide, short image.', height: 'h-9' },
+  // optional (the user, 2026-12-14): several companies' own letters have no footer
+  { part: 'FOOTER', field: 'footer', label: 'Footer (optional)', hint: 'Bottom of every page - e.g. the factory address. A wide, short image.', height: 'h-9' },
   { part: 'SIGNATURE', field: 'signature', label: 'Stamp + signature', hint: "The signatory's signature with the company stamp (white or transparent background).", height: 'h-20' },
 ]
 
@@ -41,7 +42,9 @@ export function LetterheadImages({
   optional?: boolean
   companyHeader?: boolean
 }) {
-  const ready = (imageIds.header !== null || companyHeader) && imageIds.footer !== null && imageIds.signature !== null
+  // ready to send: a header (its own or the company logo) and a stamp + signature - the footer is optional
+  const lacks = [imageIds.header === null && !companyHeader && 'a header (custom or company logo)', imageIds.signature === null && 'a stamp + signature'].filter(Boolean)
+  const ready = lacks.length === 0
   return (
     <div className="space-y-3">
       <p className="text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase">Letterhead</p>
@@ -51,7 +54,7 @@ export function LetterheadImages({
         <p className="rounded-xl bg-gold-soft px-3 py-2 text-xs">
           {templateId === null
             ? 'Choose images uploaded before, or create the template first and then upload new ones.'
-            : 'Letters need a header (custom or company logo), footer and stamp + signature.'}
+            : `Add ${lacks.join(' and ')} before letters can be sent.`}
         </p>
       )}
       {!optional && <p className="text-xs text-muted-foreground">Without a custom header, the company logo, name and address are used.</p>}

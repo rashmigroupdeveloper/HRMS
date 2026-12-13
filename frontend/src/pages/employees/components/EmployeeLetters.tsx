@@ -184,7 +184,7 @@ function IssueLetterDialog({
               {options.data?.templates.map((t) => (
                 <NativeSelectOption key={t.id} value={String(t.id)} disabled={!t.ready}>
                   {t.name}
-                  {t.ready ? '' : ' - letterhead missing'}
+                  {t.ready ? '' : ' - not ready (header or stamp + signature missing)'}
                 </NativeSelectOption>
               ))}
             </NativeSelect>

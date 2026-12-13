@@ -97,8 +97,13 @@ describe('letter image safety', () => {
     for (const part of ['HEADER', 'FOOTER', 'SIGNATURE'] as const) {
       await expect(letterTemplatesService.uploadImageFor(hr, { id: template.id, part, file: file(damaged) })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
     }
-    expect((await letterTemplatesService.getTemplateFor(hr, template.id)).ready).toBe(false)
-    for (const part of ['HEADER', 'FOOTER', 'SIGNATURE'] as const) await letterTemplatesService.uploadImageFor(hr, { id: template.id, part, file: file(valid) })
+    expect((await letterTemplatesService.getTemplateFor(hr, template.id))).toMatchObject({ ready: false, missing: ['HEADER', 'SIGNATURE'] })
+    // the footer is optional (the user, 2026-12-14): a header and a stamp + signature make it ready
+    await letterTemplatesService.uploadImageFor(hr, { id: template.id, part: 'HEADER', file: file(valid) })
+    expect((await letterTemplatesService.getTemplateFor(hr, template.id))).toMatchObject({ ready: false, missing: ['SIGNATURE'] })
+    await letterTemplatesService.uploadImageFor(hr, { id: template.id, part: 'SIGNATURE', file: file(valid) })
+    expect((await letterTemplatesService.getTemplateFor(hr, template.id))).toMatchObject({ ready: true, missing: [], images: { footer: false } })
+    await letterTemplatesService.uploadImageFor(hr, { id: template.id, part: 'FOOTER', file: file(valid) })
     const ready = await letterTemplatesService.getTemplateFor(hr, template.id)
     expect(ready.ready).toBe(true)
     const image = await prisma.letterheadImage.findUniqueOrThrow({ where: { id: ready.imageIds.header! } })

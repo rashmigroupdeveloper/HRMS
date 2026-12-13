@@ -7,7 +7,7 @@ export const ONE_TITLE = 'One employee'
 export const COMPANY_TITLE = 'Whole company'
 export const BATCHES_TITLE = 'Issued to the whole company'
 export const BATCHES_EMPTY = 'No statements issued to the whole company yet.'
-export const NOT_READY = '(not ready - finish its letterhead on Letter templates)'
+export const NOT_READY = '(not ready - add its header or stamp + signature on Letter templates)'
 
 // the columns of an issue to the whole company, and the grid they sit on from tablet width up
 export const BATCH_COLUMNS = ['Tax year', 'Letter date', 'Template', 'Asked', 'Status', 'Made'] as const

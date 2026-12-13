@@ -39,6 +39,12 @@ export const KIND_HINT: Record<LetterKind, string> = {
   CTC_STATEMENT: "Issued by payroll once a year (one employee or the whole company): the salary in force and what the tax year's approved pay runs paid.",
 }
 export const KIND_ORDER = Object.keys(KIND_HINT) as LetterKind[]
+// The kinds as the templates page's side list groups them (in KIND_ORDER's order; every kind in one group)
+export const KIND_GROUPS: readonly { title: string; kinds: readonly LetterKind[] }[] = [
+  { title: 'To candidates', kinds: ['LETTER_OF_INTENT', 'OFFER_LETTER'] },
+  { title: 'To employees', kinds: ['APPOINTMENT_LETTER', 'CONFIRMATION_LETTER', 'EXPERIENCE_LETTER', 'RELIEVING_LETTER', 'SALARY_CERTIFICATE'] },
+  { title: 'Payroll', kinds: ['PAYSLIP', 'CTC_STATEMENT'] },
+]
 export const isLetterKind = (value: string | null): value is LetterKind => value !== null && value in KIND
 
 // Keep company branding in the automatic header. The fields below resolve separately for each run and employee.

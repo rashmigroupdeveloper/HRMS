@@ -2361,7 +2361,8 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 - **Scope:** Onboarding View covering the candidate's company / plant / department (else `404` "No candidate found").
 - **Input:** `{ id: number, kind?: 'OFFER_LETTER' | 'LETTER_OF_INTENT' }` (the candidate; default the offer letter)
 - **Returns:** `{ templates: [{ id, name, joiningType, ready }], suggestedId, canSendLoi }` - the active templates of that kind by name
-  (`ready` = its letterhead is complete, so it can be sent) and the one to pre-select: a ready one suggested for the
+  (`ready` = it has a header - its own or the candidate's company logo - and a stamp + signature, so it can be sent; the
+  footer is optional since 2026-12-14) and the one to pre-select: a ready one suggested for the
   offer's joining type, else a ready one for any joining type, else the first ready one (`null` if none is ready).
   `canSendLoi`: a Letter of Intent can be sent now (a draft with no accepted LOI and no full offer sent).
 - **What it does:** what HR picks from when sending the offer or the Letter of Intent (the send dialog).
@@ -3523,7 +3524,7 @@ The wording of the letters the system writes, by `kind` (2026-11-16): to candida
 `paid_table`, numbered RML/CTC/<year>/0001). Each kind has its own fields
 and blocks (`letterTemplates.kinds`). HR edits it on the "Letter templates" pages (`/letter-templates/<id>`) in a page-like editor (TipTap). A
 template is a complete letter: wording **and letterhead** (header, footer, stamp + signature images -
-`letterTemplates.uploadImage`), e.g. "RML offer letter". HR picks the template when sending an offer
+`letterTemplates.uploadImage`; the footer is optional since 2026-12-14), e.g. "RML offer letter". HR picks the template when sending an offer
 (`candidates.send`); its `joiningType` only pre-selects it, and any number of templates can be active. Seeded with the
 wording of the RML appointment letter (Oct 2025). Letters already sent never change (stored as PDFs).
 
@@ -3557,8 +3558,9 @@ the text it starts on the next page. Layout: `backend/src/core/pdf/letter-pdf.ts
 - **Returns:** `[{ id, kind, joiningType, name, images { header, footer, signature }, imageIds { header, footer,
   signature }, ready, isActive, updatedAt, updatedBy, placeholders: [{ name, label, optional? }], blocks: [{ name,
   label, example }] }]` (without the letter), by kind and name. `images` says which letterhead images the template has
-  (booleans), `imageIds` which ones (`null` = none; show one with `letterTemplates.image`); `ready` = footer and signature plus a custom header or the owner company logo (offers
-  can be sent with it) - always true for a `PAYSLIP` template, which needs no letterhead (payroll stage 6, 2026-11-27). This flag describes letterhead readiness; payslip preview/release separately require an Earnings and deductions block and Net pay field.
+  (booleans), `imageIds` which ones (`null` = none; show one with `letterTemplates.image`); `missing` (2026-12-14):
+  `('HEADER' | 'SIGNATURE')[]`, what keeps it from being ready - the page's badge names it ("Stamp + signature missing"); `ready` = a stamp + signature plus a custom header or the owner company logo (offers
+  can be sent with it; the footer is optional - the user, 2026-12-14, replacing "footer and signature") - always true for a `PAYSLIP` template, which needs no letterhead (payroll stage 6, 2026-11-27). This flag describes letterhead readiness; payslip preview/release separately require an Earnings and deductions block and Net pay field.
   `example` is, for a table block (`ctc_table`; a payslip's `employee_details`, `pay_table`, `leave_table`), the example table the preview PDF prints -
   `{ kind: 'table', widths: (points | '*')[], rows: [[{ text, bold?, align?, colSpan?, shaded? }]] }` - so the editor
   can show it on the page; `null` for other blocks.
