@@ -19,6 +19,7 @@ type Employee = Awaited<ReturnType<typeof client.employees.getByCode>>
 export function JobOverview({ employee: e, self }: { employee: Employee; self: boolean }) {
   const { covers } = useAccess()
   const [configuringHod, setConfiguringHod] = useState(false)
+  const [showAll, setShowAll] = useState(false)
   const manager = e.reportingManager
   const functional = e.functionalManager
   // the HOD of their working OUMIS or legal plant + department (BACKLOG 3e) - none when nobody heads it (HR approves)
@@ -33,103 +34,108 @@ export function JobOverview({ employee: e, self }: { employee: Employee; self: b
     ...orpc.attendance.holidayLists.ofEmployee.queryOptions({ input: { employeeCode: e.employeeCode } }),
     enabled: self || e.legalView,
   })
+  const placement: LineRow[] = [
+    ['Employee code', <span key="code" className="tabular-nums">{e.employeeCode}</span>],
+    ['Company', `${e.company.name} (${e.company.code})`],
+    ['Plant', `${e.plant.plantCode} · ${e.plant.name}`],
+    ['Work location', e.workLocation && `${e.workLocation.name} (${e.workLocation.countryCode})`],
+    ['Region', e.workLocation?.region?.name],
+    ['Location address', e.workLocation?.address && [e.workLocation.address, e.workLocation.postalCode].filter(Boolean).join(' - ')],
+    ['Department', e.department?.name],
+    ['Designation', e.designation?.name],
+    ['Grade', e.grade?.name],
+    ['Position', e.position?.name],
+    ['Cost centre', e.costCenter && `${e.costCenter.company.code} · ${e.costCenter.code} · ${e.costCenter.name}`],
+    ['OUMIS (working)', e.oumis && `${e.oumis.company.code} · ${e.oumis.plant.plantCode} ${e.oumis.plant.name} · ${e.oumis.department.name}`],
+    ...(self || e.legalView
+      ? ([
+          [
+            'Holiday list',
+            holidayList.isPending ? (
+              <HolidayListValueSkeleton key="holidays" />
+            ) : (
+              (holidayList.data?.holidayList?.name ?? (holidayList.data ? <span key="holidays" className="font-normal text-muted-foreground">None - no holidays</span> : null))
+            ),
+          ],
+        ] satisfies LineRow[])
+      : []),
+    [
+      'Reports to',
+      manager &&
+        (self ? (
+          <Link key="manager" className="underline decoration-gold underline-offset-4" to={'/ess/employees?' + new URLSearchParams({ view: 'chart', code: manager.employeeCode })}>{manager.name}</Link>
+        ) : (
+          <Link key="manager" to={`/manage/employees/${manager.employeeCode}`} className="underline-offset-4 hover:underline">
+            {manager.name} <span className="font-normal text-muted-foreground">{manager.employeeCode}</span>
+          </Link>
+        )),
+    ],
+    [
+      'Functional manager',
+      functional &&
+        (self ? (
+          <Link key="functional" className="underline decoration-gold underline-offset-4" to={'/ess/employees?' + new URLSearchParams({ view: 'chart', code: functional.employeeCode })}>{functional.name}</Link>
+        ) : (
+          <Link key="functional" to={`/manage/employees/${functional.employeeCode}`} className="underline-offset-4 hover:underline">
+            {functional.name} <span className="font-normal text-muted-foreground">{functional.employeeCode}</span>
+          </Link>
+        )),
+    ],
+    [
+      'HOD',
+      // who heads it now (until a planned end) and who is appointed next
+      <span key="hod">
+        {!hod?.holder ? (
+          'None yet - HR approves'
+        ) : headsOwnPlace ? (
+          `${self ? 'You head' : 'Heads'} ${hod.department} here`
+        ) : (
+          <>
+            {hod.holder.name} <span className="font-normal text-muted-foreground">{hod.holder.employeeCode}</span>
+          </>
+        )}
+        {hod?.holder?.until && <span className="font-normal text-muted-foreground"> · until {formatLastDay(hod.holder.until, true)}</span>}
+        {hod?.next && (
+          <span className="block text-xs font-normal text-muted-foreground">
+            Next: {hod.next.employeeCode === e.employeeCode ? (self ? 'you' : 'themselves') : hod.next.name} from{' '}
+            {formatMoment(hod.next.from, true)}
+          </span>
+        )}
+        {canConfigureHod && hod && (
+          <button
+            type="button"
+            onClick={() => setConfiguringHod(true)}
+            className="ml-2 inline-flex rounded-full border border-border px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
+          >
+            Configure
+          </button>
+        )}
+      </span>,
+    ],
+    ['Joining type', JOINING_TYPE[e.joiningType]],
+    ['Employment type', EMPLOYMENT_TYPE[e.employmentType]],
+    ['Workforce', WORKFORCE[e.workforceCategory]],
+    ['Sales classification', SALES_CLASSIFICATION[e.salesClassification ?? 'NONE']],
+  ]
+  const populated = placement.filter(([, value]) => value !== null && value !== undefined && value !== '')
+  const missing = placement.length - populated.length
   return (
-    <div className="grid gap-4 lg:grid-cols-5">
-      <InfoCard icon={BriefcaseBusiness} title="Job & placement" className="lg:col-span-3">
-        <Lines
-          columns={2}
-          rows={[
-            ['Employee code', <span key="code" className="tabular-nums">{e.employeeCode}</span>],
-            ['Company', `${e.company.name} (${e.company.code})`],
-            ['Plant', `${e.plant.plantCode} · ${e.plant.name}`],
-            ['Work location', e.workLocation && `${e.workLocation.name} (${e.workLocation.countryCode})`],
-            ['Region', e.workLocation?.region?.name],
-            ['Location address', e.workLocation?.address && [e.workLocation.address, e.workLocation.postalCode].filter(Boolean).join(' - ')],
-            ['Department', e.department?.name],
-            ['Designation', e.designation?.name],
-            ['Grade', e.grade?.name],
-            ['Position', e.position?.name],
-            ['Cost centre', e.costCenter && `${e.costCenter.company.code} · ${e.costCenter.code} · ${e.costCenter.name}`],
-            ['OUMIS (working)', e.oumis && `${e.oumis.company.code} · ${e.oumis.plant.plantCode} ${e.oumis.plant.name} · ${e.oumis.department.name}`],
-            ...(self || e.legalView
-              ? ([
-                  [
-                    'Holiday list',
-                    holidayList.isPending ? (
-                      <HolidayListValueSkeleton key="holidays" />
-                    ) : (
-                      (holidayList.data?.holidayList?.name ?? (holidayList.data ? <span key="holidays" className="font-normal text-muted-foreground">None - no holidays</span> : null))
-                    ),
-                  ],
-                ] satisfies LineRow[])
-              : []),
-            [
-              'Reports to',
-              manager &&
-                (self ? (
-                  manager.name
-                ) : (
-                  <Link key="manager" to={`/manage/employees/${manager.employeeCode}`} className="underline-offset-4 hover:underline">
-                    {manager.name} <span className="font-normal text-muted-foreground">{manager.employeeCode}</span>
-                  </Link>
-                )),
-            ],
-            [
-              'Functional manager',
-              functional &&
-                (self ? (
-                  functional.name
-                ) : (
-                  <Link key="functional" to={`/manage/employees/${functional.employeeCode}`} className="underline-offset-4 hover:underline">
-                    {functional.name} <span className="font-normal text-muted-foreground">{functional.employeeCode}</span>
-                  </Link>
-                )),
-            ],
-            [
-              'HOD',
-              // who heads it now (until a planned end) and who is appointed next
-              <span key="hod">
-                {!hod?.holder ? (
-                  'None yet - HR approves'
-                ) : headsOwnPlace ? (
-                  `${self ? 'You head' : 'Heads'} ${hod.department} here`
-                ) : (
-                  <>
-                    {hod.holder.name} <span className="font-normal text-muted-foreground">{hod.holder.employeeCode}</span>
-                  </>
-                )}
-                {hod?.holder?.until && <span className="font-normal text-muted-foreground"> · until {formatLastDay(hod.holder.until, true)}</span>}
-                {hod?.next && (
-                  <span className="block text-xs font-normal text-muted-foreground">
-                    Next: {hod.next.employeeCode === e.employeeCode ? (self ? 'you' : 'themselves') : hod.next.name} from{' '}
-                    {formatMoment(hod.next.from, true)}
-                  </span>
-                )}
-                {canConfigureHod && hod && (
-                  <button
-                    type="button"
-                    onClick={() => setConfiguringHod(true)}
-                    className="ml-2 inline-flex rounded-full border border-border px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
-                  >
-                    Configure
-                  </button>
-                )}
-              </span>,
-            ],
-            ['Joining type', JOINING_TYPE[e.joiningType]],
-            ['Employment type', EMPLOYMENT_TYPE[e.employmentType]],
-            ['Workforce', WORKFORCE[e.workforceCategory]],
-            ['Sales classification', SALES_CLASSIFICATION[e.salesClassification ?? 'NONE']],
-          ]}
-        />
+    <div className={cn('grid gap-4 lg:grid-cols-5', self && 'profile-job')}>
+      <InfoCard icon={BriefcaseBusiness} title="Job & placement" className="lg:col-span-3"
+        aside={self && missing > 0 && (
+          <button type="button" className="profile-fields" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+            {showAll ? 'Hide empty fields' : 'All fields'}
+          </button>
+        )}>
+        <Lines columns={2} rows={self && !showAll ? populated : placement} />
       </InfoCard>
 
       <InfoCard icon={Mail} title="Contact" className="lg:col-span-2">
           <ul className="space-y-1">
-            <ContactLine icon={Mail} label="Work e-mail" value={e.workEmail} />
-            <ContactLine icon={AtSign} label="Personal e-mail" value={e.personalEmail} />
-            <ContactLine icon={Phone} label="Mobile" value={e.mobile} />
-            <ContactLine icon={Smartphone} label="Alternate mobile" value={e.alternateMobile} />
+            <ContactLine self={self} icon={Mail} label="Work e-mail" value={e.workEmail} />
+            <ContactLine self={self} icon={AtSign} label="Personal e-mail" value={e.personalEmail} />
+            <ContactLine self={self} icon={Phone} label="Mobile" value={e.mobile} />
+            <ContactLine self={self} icon={Smartphone} label="Alternate mobile" value={e.alternateMobile} />
           </ul>
         </InfoCard>
 
@@ -152,7 +158,7 @@ export function JobOverview({ employee: e, self }: { employee: Employee; self: b
   )
 }
 
-function ContactLine({ icon: Icon, label, value }: { icon: LucideIcon; label: string; value: string | null }) {
+function ContactLine({ self, icon: Icon, label, value }: { self: boolean; icon: LucideIcon; label: string; value: string | null }) {
   return (
     <li className="flex items-center gap-3 rounded-2xl px-1 py-1.5">
       <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-surface-2 text-muted-foreground">
@@ -160,7 +166,9 @@ function ContactLine({ icon: Icon, label, value }: { icon: LucideIcon; label: st
       </span>
       <div className="min-w-0">
         <p className="text-xs text-muted-foreground">{label}</p>
-        <p className={cn('truncate text-sm', value ? 'font-medium' : 'text-muted-foreground')}>{value ?? 'Not given'}</p>
+        {self && value ? (
+          <a className="text-sm font-medium [overflow-wrap:anywhere] hover:underline" href={(value.includes('@') ? 'mailto:' : 'tel:') + value}>{value}</a>
+        ) : <p className={cn('truncate text-sm', value ? 'font-medium' : 'text-muted-foreground')}>{value ?? 'Not given'}</p>}
       </div>
     </li>
   )

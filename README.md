@@ -219,6 +219,12 @@ People includes a work email copy button and a team chart. A focused chart shows
 or their manager and peers when they have no reports. The full chart remains available.
 Approval queue counts describe the loaded lists before local filtering.
 
+My profile (`/ess/me`) shares the home photo picker and shows a riverfront illustration. Employees can copy their
+code, open their reporting line and search profile sections by topic. The job overview shows populated placement
+fields first. All fields expands the list. Salary, IDs and bank, PF and ESIC, and medical details require a reveal
+on the employee screen. This display preference does not change access. Documents can be filtered by review status
+across versions. Motion respects the device's reduced-motion setting.
+
 **Self-service covers oneself and one's direct reports only** (the user,
 2026-11-27): the home's team cards and numbers use the `DIRECT` scope (`attendance.overview` `directReports`); the whole
 reporting tree and the HOD department stay on Team attendance / Team leave and in the role portal. The role home (`/manage`) shows the role's decisions, open joining tasks and accepted offers (Onboarding), and the

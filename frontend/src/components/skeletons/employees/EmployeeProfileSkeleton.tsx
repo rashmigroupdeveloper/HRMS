@@ -83,6 +83,16 @@ export function EmployeeProfileSkeleton({
 }) {
   return (
     <div role="status" aria-label={label} className={cn('space-y-6', className)}>
+      {self ? (
+        <div className="profile-cover flex items-center gap-5 p-6">
+          <Skeleton className="size-24 shrink-0 rounded-full bg-white/15" />
+          <div className="min-w-0 flex-1 space-y-3">
+            <Skeleton className="h-4 w-24 rounded-full bg-white/15" />
+            <Skeleton className="h-9 w-2/3 rounded-xl bg-white/15" />
+            <Skeleton className="h-4 w-1/2 rounded-full bg-white/15" />
+          </div>
+        </div>
+      ) : (
       <header className="u-grain relative overflow-hidden rounded-3xl bg-hero px-4 py-4 text-hero-foreground shadow-card sm:px-5">
         <span aria-hidden className="pointer-events-none absolute -top-24 -right-20 size-64 rounded-full bg-gold/15 blur-3xl" />
         <div className="relative flex flex-wrap items-center gap-x-4 gap-y-3">
@@ -115,6 +125,7 @@ export function EmployeeProfileSkeleton({
           </Fact>
         </ul>
       </header>
+      )}
 
       <Tabs value={active} onValueChange={(value) => onTab(String(value))} className="xl:grid xl:grid-cols-[13rem_minmax(0,1fr)] xl:items-start xl:gap-x-5">
         <PillTabsList className="xl:hidden">

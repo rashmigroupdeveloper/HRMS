@@ -1,3 +1,4 @@
+import { ProfileCover, ProfileNavigator, PrivateProfileSection } from './SelfProfile'
 import { EssContours } from '@/components/EssContours'
 import { DOCUMENT_UPLOAD_NOTE } from './document-labels'
 import { DocumentReasonDialog } from './DocumentReasonDialog'
@@ -250,7 +251,7 @@ export function EmployeeProfile({ employeeCode, self }: { employeeCode: string; 
     (tab === 'salary' && !seesSalary) ||
     (tab === 'medical' && !seesMedical) ||
     (tab === 'history' && !seesHistory)
-  const shownTab = hiddenTab ? 'job' : tab
+  const shownTab = hiddenTab || !PROFILE_TABS.some(t => t.value === tab) ? 'job' : tab
   // the tabs the viewer may see (each part with an area of its own shows only with it - split 2026-11-16, the server
   // leaves it empty)
   const sees: Partial<Record<AccessArea, boolean>> = {
@@ -273,67 +274,70 @@ export function EmployeeProfile({ employeeCode, self }: { employeeCode: string; 
         : null
 
   return (
-    <div className="space-y-6">
+    <div data-profile-section={self ? shownTab : undefined} className={self ? 'self-profile space-y-4' : 'space-y-6'}>
       {back}
 
       {/* the header (compact, 2026-11-17): initials tile, name with status and code, the position, then the key facts as
           small chips; the one edit button for the open tab on the right */}
-      <header className="ess-identity u-grain relative overflow-hidden rounded-3xl bg-hero px-4 py-4 text-hero-foreground shadow-card sm:px-5">
-        <EssContours />
-      <span aria-hidden className="pointer-events-none absolute -top-24 -right-20 size-64 rounded-full bg-gold/15 blur-3xl" />
-        <div className="relative flex flex-wrap items-center gap-x-4 gap-y-3">
-          <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-2xl bg-gold text-base font-semibold text-gold-foreground shadow-card sm:size-14 sm:text-lg">
-            {`${e.firstName.charAt(0)}${e.lastName?.charAt(0) ?? ''}`.toUpperCase()}
-          </span>
-          <div className="min-w-48 flex-1">
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-              <h1 className="page-title sm:leading-9">{fullName(e)}</h1>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-hero-foreground/10 px-2 py-0.5 text-xs font-medium">
-                <span aria-hidden className={cn('size-1.5 rounded-full', STATUS_DOT[e.status])} />
-                {STATUS_LABEL[e.status]}
-              </span>
-              <span className="rounded-full border border-hero-foreground/15 px-2 py-0.5 text-xs font-medium text-hero-foreground/80 tabular-nums">{e.employeeCode}</span>
-              {self && <span className="rounded-full bg-gold/20 px-2 py-0.5 text-xs font-medium text-gold">My profile</span>}
-              {!self && !e.legalView && (
-                <span className="rounded-full bg-hero-foreground/15 px-2 py-0.5 text-xs font-medium text-hero-foreground/85">Read-only MIS · legal {e.company.code}</span>
-              )}
+      {self ? (
+        <ProfileCover key={e.employeeCode} employee={e} tenure={joinedText(e.dateOfJoining)} />
+      ) : (
+        <header className="ess-identity u-grain relative overflow-hidden rounded-3xl bg-hero px-4 py-4 text-hero-foreground shadow-card sm:px-5">
+          <EssContours />
+          <span aria-hidden className="pointer-events-none absolute -top-24 -right-20 size-64 rounded-full bg-gold/15 blur-3xl" />
+          <div className="relative flex flex-wrap items-center gap-x-4 gap-y-3">
+            <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-2xl bg-gold text-base font-semibold text-gold-foreground shadow-card sm:size-14 sm:text-lg">
+              {`${e.firstName.charAt(0)}${e.lastName?.charAt(0) ?? ''}`.toUpperCase()}
+            </span>
+            <div className="min-w-48 flex-1">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                <h1 className="page-title sm:leading-9">{fullName(e)}</h1>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-hero-foreground/10 px-2 py-0.5 text-xs font-medium">
+                  <span aria-hidden className={cn('size-1.5 rounded-full', STATUS_DOT[e.status])} />
+                  {STATUS_LABEL[e.status]}
+                </span>
+                <span className="rounded-full border border-hero-foreground/15 px-2 py-0.5 text-xs font-medium text-hero-foreground/80 tabular-nums">{e.employeeCode}</span>
+                {!self && !e.legalView && (
+                  <span className="rounded-full bg-hero-foreground/15 px-2 py-0.5 text-xs font-medium text-hero-foreground/85">Read-only MIS · legal {e.company.code}</span>
+                )}
+              </div>
+              <p className="mt-0.5 text-sm text-hero-foreground/70">
+                {e.designation?.name ? <span className="font-medium text-hero-foreground/90">{e.designation.name}</span> : 'No designation yet'}
+                {e.department?.name && ` · ${e.department.name}`}
+              </p>
             </div>
-            <p className="mt-0.5 text-sm text-hero-foreground/70">
-              {e.designation?.name ? <span className="font-medium text-hero-foreground/90">{e.designation.name}</span> : 'No designation yet'}
-              {e.department?.name && ` · ${e.department.name}`}
-            </p>
+            {edit && (
+              <Button variant="gold" size="sm" className="shrink-0" onClick={edit.open}>
+                <Pencil /> {edit.label}
+              </Button>
+            )}
           </div>
-          {edit && (
-            <Button variant="gold" size="sm" className="shrink-0" onClick={edit.open}>
-              <Pencil /> {edit.label}
-            </Button>
-          )}
-        </div>
-        <ul className="relative mt-3 flex flex-wrap gap-1.5 border-t border-hero-foreground/10 pt-3 text-xs text-hero-foreground/80">
-          <Fact icon={Building2}>{e.company.name}</Fact>
-          {e.oumis && (
-            <Fact icon={MapPin}>
-              OUMIS: {e.oumis.company.code} · {e.oumis.plant.plantCode} · {e.oumis.department.name}
-            </Fact>
-          )}
-          {e.workLocation && <Fact icon={MapPin}>{e.workLocation.name}</Fact>}
-          <Fact icon={CalendarDays}>{joinedText(e.dateOfJoining)}</Fact>
-          {e.reportingManager && (
-            <Fact icon={UserRound}>
-              Reports to{' '}
-              {can('EMPLOYEES') ? (
-                <Link to={`/manage/employees/${e.reportingManager.employeeCode}`} className="font-medium text-hero-foreground underline-offset-2 hover:underline">
-                  {e.reportingManager.name}
-                </Link>
-              ) : (
-                <span className="font-medium text-hero-foreground">{e.reportingManager.name}</span>
-              )}
-            </Fact>
-          )}
-          {e.workEmail && <Fact icon={Mail}>{e.workEmail}</Fact>}
-          {e.mobile && <Fact icon={Phone}>{e.mobile}</Fact>}
-        </ul>
-      </header>
+          <ul className="relative mt-3 flex flex-wrap gap-1.5 border-t border-hero-foreground/10 pt-3 text-xs text-hero-foreground/80">
+            <Fact icon={Building2}>{e.company.name}</Fact>
+            {e.oumis && (
+              <Fact icon={MapPin}>
+                OUMIS: {e.oumis.company.code} · {e.oumis.plant.plantCode} · {e.oumis.department.name}
+              </Fact>
+            )}
+            {e.workLocation && <Fact icon={MapPin}>{e.workLocation.name}</Fact>}
+            <Fact icon={CalendarDays}>{joinedText(e.dateOfJoining)}</Fact>
+            {e.reportingManager && (
+              <Fact icon={UserRound}>
+                Reports to{' '}
+                {can('EMPLOYEES') ? (
+                  <Link to={`/manage/employees/${e.reportingManager.employeeCode}`} className="font-medium text-hero-foreground underline-offset-2 hover:underline">
+                    {e.reportingManager.name}
+                  </Link>
+                ) : (
+                  <span className="font-medium text-hero-foreground">{e.reportingManager.name}</span>
+                )}
+              </Fact>
+            )}
+            {e.workEmail && <Fact icon={Mail}>{e.workEmail}</Fact>}
+            {e.mobile && <Fact icon={Phone}>{e.mobile}</Fact>}
+          </ul>
+        </header>
+      )}
       {editingDetails && <EmployeeDetailsDrawer employee={e} onClose={() => setEditingDetails(false)} />}
       {editingTab && (
         <EmployeeSectionsDrawer
@@ -349,43 +353,47 @@ export function EmployeeProfile({ employeeCode, self }: { employeeCode: string; 
       {/* The tabs: a menu on the left on a wide screen (2026-11-21 - twelve tabs did not fit in one row; grouped, it stays in
           view while the tab scrolls), the pill row on top below that (narrower screens keep the whole width for the cards) */}
       <Tabs value={shownTab} onValueChange={(value) => openTab(String(value))} className="xl:grid xl:grid-cols-[13rem_minmax(0,1fr)] xl:items-start xl:gap-x-5">
-        <PillTabsList className="xl:hidden">
-          {tabs.map((t) => (
-            <PillTabsTrigger key={t.value} value={t.value}>
-              {t.label}
-            </PillTabsTrigger>
-          ))}
-        </PillTabsList>
-        <nav aria-label="Profile sections" className="sticky top-4 col-start-1 row-start-1 space-y-2 surface-card p-2 shadow-card max-xl:hidden">
-          {TAB_GROUPS.map((group) => {
-            const items = tabs.filter((t) => t.group === group)
-            return (
-              items.length > 0 && (
-                <div key={group || 'top'}>
-                  {group && items.length > 1 && <p className="px-3 pt-1 pb-1 text-xs font-medium text-muted-foreground">{group}</p>}
-                  <ul className="space-y-0.5">
-                    {items.map((t) => (
-                      <li key={t.value}>
-                        <button
-                          type="button"
-                          aria-current={shownTab === t.value ? 'page' : undefined}
-                          onClick={() => openTab(t.value)}
-                          className={cn(
-                            'flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-left text-sm transition-colors',
-                            shownTab === t.value ? 'bg-hero font-medium text-hero-foreground shadow-card' : 'text-muted-foreground hover:bg-surface-2 hover:text-foreground',
-                          )}
-                        >
-                          <t.icon className="size-4 shrink-0" />
-                          <span className="truncate">{t.label}</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )
-            )
-          })}
-        </nav>
+        {self ? <ProfileNavigator tabs={tabs} active={shownTab} open={openTab} /> : (
+          <>
+            <PillTabsList className="xl:hidden">
+              {tabs.map((t) => (
+                <PillTabsTrigger key={t.value} value={t.value}>
+                  {t.label}
+                </PillTabsTrigger>
+              ))}
+            </PillTabsList>
+            <nav aria-label="Profile sections" className="sticky top-4 col-start-1 row-start-1 space-y-2 surface-card p-2 shadow-card max-xl:hidden">
+              {TAB_GROUPS.map((group) => {
+                const items = tabs.filter((t) => t.group === group)
+                return (
+                  items.length > 0 && (
+                    <div key={group || 'top'}>
+                      {group && items.length > 1 && <p className="px-3 pt-1 pb-1 text-xs font-medium text-muted-foreground">{group}</p>}
+                      <ul className="space-y-0.5">
+                        {items.map((t) => (
+                          <li key={t.value}>
+                            <button
+                              type="button"
+                              aria-current={shownTab === t.value ? 'page' : undefined}
+                              onClick={() => openTab(t.value)}
+                              className={cn(
+                                'flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-left text-sm transition-colors',
+                                shownTab === t.value ? 'bg-hero font-medium text-hero-foreground shadow-card' : 'text-muted-foreground hover:bg-surface-2 hover:text-foreground',
+                              )}
+                            >
+                              <t.icon className="size-4 shrink-0" />
+                              <span className="truncate">{t.label}</span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )
+                )
+              })}
+            </nav>
+          </>
+        )}
 
         <TabsContent value="job" className="mt-4 xl:col-start-2 xl:row-start-1 xl:mt-0">
           <JobOverview employee={e} self={self} />
@@ -497,66 +505,70 @@ export function EmployeeProfile({ employeeCode, self }: { employeeCode: string; 
         </TabsContent>
 
         <TabsContent value="ids" className="mt-4 xl:col-start-2 xl:row-start-1 xl:mt-0">
-          <div className="grid gap-4 lg:grid-cols-2">
-            <InfoCard icon={IdCard} title="Identity documents" aside={<span className="text-xs text-muted-foreground">Stored encrypted · last 4 digits shown</span>}>
-              {e.identityDocuments.length === 0 ? (
-                <EmptyNote />
-              ) : (
-                <ItemList>
-                  {e.identityDocuments.map((d) => (
-                    <ItemRow
-                      key={d.type}
-                      icon={IdCard}
-                      title={IDENTITY_TYPE[d.type]}
-                      chips={
-                        d.validUntil &&
-                        (isPast(d.validUntil) ? <Chip tone="negative">Expired {formatDate(d.validUntil)}</Chip> : <Chip>Valid until {formatDate(d.validUntil)}</Chip>)
-                      }
-                      details={[
-                        <span key="n" className="font-medium text-foreground tabular-nums">
-                          {masked(d.numberLast4)}
-                        </span>,
-                        d.nameOnDocument,
-                        d.issuingCountry,
-                      ]}
-                    />
-                  ))}
-                </ItemList>
-              )}
-            </InfoCard>
-            <InfoCard icon={Landmark} title="Bank accounts">
-              {e.bankAccounts.length === 0 ? (
-                <EmptyNote />
-              ) : (
-                <div className="grid gap-3">
-                  {e.bankAccounts.map((b, i) => (
-                    <BankCard key={i} b={b} />
-                  ))}
-                </div>
-              )}
-            </InfoCard>
-          </div>
+          <PrivateProfileSection self={self} label="IDs & bank">
+            <div className="grid gap-4 lg:grid-cols-2">
+              <InfoCard icon={IdCard} title="Identity documents" aside={<span className="text-xs text-muted-foreground">Stored encrypted · last 4 digits shown</span>}>
+                {e.identityDocuments.length === 0 ? (
+                  <EmptyNote />
+                ) : (
+                  <ItemList>
+                    {e.identityDocuments.map((d) => (
+                      <ItemRow
+                        key={d.type}
+                        icon={IdCard}
+                        title={IDENTITY_TYPE[d.type]}
+                        chips={
+                          d.validUntil &&
+                          (isPast(d.validUntil) ? <Chip tone="negative">Expired {formatDate(d.validUntil)}</Chip> : <Chip>Valid until {formatDate(d.validUntil)}</Chip>)
+                        }
+                        details={[
+                          <span key="n" className="font-medium text-foreground tabular-nums">
+                            {masked(d.numberLast4)}
+                          </span>,
+                          d.nameOnDocument,
+                          d.issuingCountry,
+                        ]}
+                      />
+                    ))}
+                  </ItemList>
+                )}
+              </InfoCard>
+              <InfoCard icon={Landmark} title="Bank accounts">
+                {e.bankAccounts.length === 0 ? (
+                  <EmptyNote />
+                ) : (
+                  <div className="grid gap-3">
+                    {e.bankAccounts.map((b, i) => (
+                      <BankCard key={i} b={b} />
+                    ))}
+                  </div>
+                )}
+              </InfoCard>
+            </div>
+          </PrivateProfileSection>
         </TabsContent>
 
         <TabsContent value="statutory" className="mt-4 xl:col-start-2 xl:row-start-1 xl:mt-0">
-          {e.statutory ? (
-            <Statutory s={e.statutory} onEditNumbers={mayChange('EMPLOYEE_IDS_BANK') ? () => setEditingNumbers(true) : undefined} />
-          ) : (
-            <InfoCard
-              icon={ShieldCheck}
-              title="PF and ESIC"
-              aside={
-                mayChange('EMPLOYEE_IDS_BANK') && (
-                  <Button variant="ghost" size="sm" onClick={() => setEditingNumbers(true)}>
-                    <Pencil /> Edit numbers
-                  </Button>
-                )
-              }
-            >
-              <EmptyNote>No PF / ESIC details recorded.</EmptyNote>
-            </InfoCard>
-          )}
-          {editingNumbers && <StatutoryNumbersDialog employeeCode={e.employeeCode} current={e.statutory} onClose={() => setEditingNumbers(false)} />}
+          <PrivateProfileSection self={self} label="PF & ESIC">
+            {e.statutory ? (
+              <Statutory s={e.statutory} onEditNumbers={mayChange('EMPLOYEE_IDS_BANK') ? () => setEditingNumbers(true) : undefined} />
+            ) : (
+              <InfoCard
+                icon={ShieldCheck}
+                title="PF and ESIC"
+                aside={
+                  mayChange('EMPLOYEE_IDS_BANK') && (
+                    <Button variant="ghost" size="sm" onClick={() => setEditingNumbers(true)}>
+                      <Pencil /> Edit numbers
+                    </Button>
+                  )
+                }
+              >
+                <EmptyNote>No PF / ESIC details recorded.</EmptyNote>
+              </InfoCard>
+            )}
+            {editingNumbers && <StatutoryNumbersDialog employeeCode={e.employeeCode} current={e.statutory} onClose={() => setEditingNumbers(false)} />}
+          </PrivateProfileSection>
         </TabsContent>
 
         <TabsContent value="background" className="mt-4 xl:col-start-2 xl:row-start-1 xl:mt-0">
@@ -702,7 +714,7 @@ export function EmployeeProfile({ employeeCode, self }: { employeeCode: string; 
         </TabsContent>
 
         <TabsContent value="documents" className="mt-4 xl:col-start-2 xl:row-start-1 xl:mt-0">
-          <Documents employeeCode={e.employeeCode} canManage={mayChange('EMPLOYEE_DOCUMENTS')} canUpload={self || mayChange('EMPLOYEE_DOCUMENTS')} />
+          <Documents self={self} employeeCode={e.employeeCode} canManage={mayChange('EMPLOYEE_DOCUMENTS')} canUpload={self || mayChange('EMPLOYEE_DOCUMENTS')} />
         </TabsContent>
 
         {/* letters issued to the employee (appointment, confirmation, experience, relieving) - with the documents' access */}
@@ -711,27 +723,31 @@ export function EmployeeProfile({ employeeCode, self }: { employeeCode: string; 
         </TabsContent>
 
         <TabsContent value="salary" className="mt-4 xl:col-start-2 xl:row-start-1 xl:mt-0">
-          {e.salary ? (
-            <div className="space-y-4">
-              <SalaryCard s={e.salary} wageRule />
-              <EmploymentStage employeeCode={e.employeeCode} salary={e.salary} kind={{ joiningType: e.joiningType, employmentType: e.employmentType, workforceCategory: e.workforceCategory }} />
-              <SalaryHistory employeeCode={e.employeeCode} />
-            </div>
-          ) : (
-            <InfoCard icon={Wallet} title="Salary">
-              <EmptyNote>No salary saved yet.</EmptyNote>
-            </InfoCard>
-          )}
+          <PrivateProfileSection self={self} label="Salary">
+            {e.salary ? (
+              <div className="space-y-4">
+                <SalaryCard s={e.salary} wageRule />
+                <EmploymentStage employeeCode={e.employeeCode} salary={e.salary} kind={{ joiningType: e.joiningType, employmentType: e.employmentType, workforceCategory: e.workforceCategory }} />
+                <SalaryHistory employeeCode={e.employeeCode} />
+              </div>
+            ) : (
+              <InfoCard icon={Wallet} title="Salary">
+                <EmptyNote>No salary saved yet.</EmptyNote>
+              </InfoCard>
+            )}
+          </PrivateProfileSection>
         </TabsContent>
 
         <TabsContent value="medical" className="mt-4 xl:col-start-2 xl:row-start-1 xl:mt-0">
-          {e.medicalInfo ? (
-            <MedicalInfo m={e.medicalInfo} heightCm={e.heightCm} weightKg={e.weightKg} />
-          ) : (
-            <InfoCard icon={HeartPulse} title="Medical information">
-              <EmptyNote>No medical information yet.</EmptyNote>
-            </InfoCard>
-          )}
+          <PrivateProfileSection self={self} label="Medical information">
+            {e.medicalInfo ? (
+              <MedicalInfo m={e.medicalInfo} heightCm={e.heightCm} weightKg={e.weightKg} />
+            ) : (
+              <InfoCard icon={HeartPulse} title="Medical information">
+                <EmptyNote>No medical information yet.</EmptyNote>
+              </InfoCard>
+            )}
+          </PrivateProfileSection>
         </TabsContent>
 
         <TabsContent value="record" className="mt-4 xl:col-start-2 xl:row-start-1 xl:mt-0 space-y-4">
@@ -987,7 +1003,8 @@ function Check({ label, done, pending = 'Not yet' }: { label: string; done: stri
   )
 }
 
-function Documents({ employeeCode, canManage, canUpload }: { employeeCode: string; canManage: boolean; canUpload: boolean }) {
+function Documents({ self, employeeCode, canManage, canUpload }: { self: boolean; employeeCode: string; canManage: boolean; canUpload: boolean }) {
+  const [filter, setFilter] = useState('ALL')
   const queryClient = useQueryClient()
   const documents = useQuery(orpc.employees.documents.list.queryOptions({ input: { employeeCode } }))
   const [error, setError] = useState<string | null>(null)
@@ -1042,6 +1059,7 @@ function Documents({ employeeCode, canManage, canUpload }: { employeeCode: strin
   // the current documents by status, for the counts next to the title
   const currentDocs = documents.data.filter((d) => current.get(d.type) === d.id)
   const count = (status: EmployeeDocument['verificationStatus']) => (status === 'PENDING' ? documents.data.filter(d => !d.isDeleted) : currentDocs).filter(d => d.verificationStatus === status).length
+  const visible = filter === 'ALL' ? rows : rows.filter(d => !d.isDeleted && d.verificationStatus === filter)
   return (
     <InfoCard
       icon={FileText}
@@ -1064,10 +1082,19 @@ function Documents({ employeeCode, canManage, canUpload }: { employeeCode: strin
       {(error || review.error || remove.error || restore.error) && (
         <p className="text-sm text-negative-ink">{error ?? errorMessage(review.error ?? remove.error ?? restore.error)}</p>
       )}
-      {rows.length === 0 ? (
-        <EmptyNote>No documents.</EmptyNote>
+      {self && (rows.length > 1 || filter !== 'ALL') && (
+        <div className="profile-doc-filters" role="group" aria-label="Filter by review status">
+          {(['ALL', 'VERIFIED', 'PENDING', 'REJECTED'] as const).map(status => (
+            <button key={status} type="button" aria-pressed={filter === status} onClick={() => setFilter(status)}>
+              {status === 'ALL' ? 'All versions' : VERIFICATION[status].label}
+            </button>
+          ))}
+        </div>
+      )}
+      {visible.length === 0 ? (
+        <EmptyNote>{filter === 'ALL' ? 'No documents.' : 'No documents with this status.'}</EmptyNote>
       ) : (
-        <Table>
+        <Table className={self ? 'profile-files' : undefined}>
           <TableHeader>
             <TableRow>
               <TableHead>Type</TableHead>
@@ -1078,7 +1105,7 @@ function Documents({ employeeCode, canManage, canUpload }: { employeeCode: strin
             </TableRow>
           </TableHeader>
           <TableBody>
-            {rows.map((d) => {
+            {visible.map((d) => {
               const earlier = !d.isDeleted && d.verificationStatus !== 'PENDING' && current.get(d.type) !== d.id
               return (
                 <TableRow key={d.id} className={d.isDeleted || earlier ? 'text-muted-foreground' : undefined}>
@@ -1149,7 +1176,7 @@ function Documents({ employeeCode, canManage, canUpload }: { employeeCode: strin
           </TableBody>
         </Table>
       )}
-      {adding && <AddDocumentDialog employeeCode={employeeCode} onClose={() => setAdding(false)} onAdded={refresh} />}
+      {adding && <AddDocumentDialog employeeCode={employeeCode} onClose={() => setAdding(false)} onAdded={() => { setFilter('ALL'); refresh() }} />}
       {asking && (
         <DocumentReasonDialog
           title={asking.action === 'reject' ? `Reject ${DOCUMENT_TYPE[asking.doc.type]}?` : `Delete ${DOCUMENT_TYPE[asking.doc.type]}?`}
