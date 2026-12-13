@@ -93,7 +93,8 @@ describe('hiring approval: draft to CEO sign-off', () => {
     expect((await recruitmentInbox(holder)).find(x=>x.id===r.id)?.loi).toMatchObject({ templateId: loi })
     await expect(offerLettersService.previewReviewLoi(requestId,holder)).resolves.toBeDefined()
     await expect(offerLettersService.previewReviewLoi(requestId,outside)).rejects.toMatchObject({ code: 'NOT_FOUND' })
-    expect((await recruitmentInbox(holder)).find(x=>x.id===r.id)?.pay).toBeNull()
+    // every reviewer sees the proposed pay of the review in front of them, Salary access or not (2026-12-13)
+    expect((await recruitmentInbox(holder)).find(x=>x.id===r.id)?.pay).toMatchObject({annual:2_400_000})
     await expect(decideApproval(r.id,0,'APPROVE',undefined,hr)).rejects.toThrow('not assigned')
     await decideApproval(r.id,0,'APPROVE',undefined,holder)
     await expect(decideApproval(r.id,0,'APPROVE',undefined,holder)).rejects.toThrow('changed')
@@ -195,12 +196,12 @@ describe('hiring approval: draft to CEO sign-off', () => {
     await decideApproval(r.id,0,'APPROVE',undefined,userWith(manager,[]))
     expect((await approvalsService.listDecided(userWith(manager,[]))).some(x=>x.id===view.row!.requestId)).toBe(true)
   })
-  it('requires the appointed HOD, masks compensation and rejects stale decisions on either API', async () => {
+  it('requires the appointed HOD, shows the proposed pay and rejects stale decisions on either API', async () => {
     const c=await candidate(true), r=await submit(c.id,true)
     expect((await approverOptions(c.id,'hod','',hr)).people.map(p=>p.id)).toEqual([hod.id])
     const view=await approvalView(c.id,hr)
     const row=(await recruitmentInbox(userWith(hod,[]))).find(x=>x.id===r.id)!
-    expect(row.pay).toBeNull()
+    expect(row.pay).toMatchObject({annual:2_400_000,currency:'INR'})
     expect(row.site).toBe(plant.name)
     expect(row.terms).toHaveProperty('noticeConfirmed')
     const before=await approvalsService.getRequest(userWith(hod,[]),view.row!.requestId)
@@ -221,8 +222,8 @@ describe('hiring approval: draft to CEO sign-off', () => {
     expect((await approvalView(c.id,hr)).row?.status).toBe('CANCELLED')
     expect((await recruitmentInbox(userWith(manager,[]))).some(r=>r.id===review.id)).toBe(false)
   })
-  // the user, 2026-12-11: a hiring manager may hire under themselves - the sender may be the named manager / HOD, signs
-  // that step in self-service, and is never the HR Head / CEO approver
+  // the user, 2026-12-11: a hiring manager may hire under themselves - the sender may be the named manager / HOD and signs
+  // that step in self-service (a role step with that role active only - 2026-12-13, below)
   it('lets the sender be the reporting manager and HOD, signing those steps in self-service only', async () => {
     const c = await candidate(true)
     const sender = userWith(hod,[],{isSuperAdmin:true})
@@ -240,6 +241,67 @@ describe('hiring approval: draft to CEO sign-off', () => {
     await decideApproval(r.id,0,'APPROVE',undefined,self)
     await expect(decideApproval(r.id,2,'APPROVE',undefined,{...self,activeRoleId:hrHead.activeRoleId})).rejects.toThrow('not assigned')
     await decideApproval(r.id,2,'APPROVE',undefined,hrHead)
+  })
+  // the user, 2026-12-13: a CEO / HR Head may be the Reporting Manager or HOD - one approval signs both steps
+  async function managedBy(roleId: number, bossSends = false) {
+    const boss = await createEmployee(place)
+    await giveLogin(boss.id,[{roleId,companyId:company.id}])
+    const c = await createApprovedCandidate({
+      firstName:'QA candidate',lastName:company.code,mobile:'9000000500',personalEmail:'candidate-loi@demo.example',companyId:company.id,plantId:plant.id,departmentId:department.id,designationId:designation.id,
+      joiningType:'OVERSEAS',employmentType:'PERMANENT',workforceCategory:'WHITE_COLLAR',annualCtc:2_400_000,
+      proposedJoiningDate:new Date('2099-01-15'),offerValidUntil:new Date('2099-01-10'),
+    },hr,{managerId:boss.id,hodId:hod.id})
+    const sender = bossSends ? userWith(boss,[],{isSuperAdmin:true}) : hr
+    const r = await submitApproval(c.id,boss.id,hod.id,loi,sender,null,(await approvalView(c.id,hr)).candidateUpdatedAt)
+    return { c, r, boss: userWith(boss,[]) }
+  }
+  it('lets a CEO who is the Reporting Manager sign both steps with one approval', async () => {
+    const { c, r, boss } = await managedBy(ceo.activeRoleId!)
+    expect((await recruitmentInbox(boss)).find(x=>x.id===r.id)?.stageLabel).toBe('Reporting Manager + CEO')
+    expect((await approvalView(c.id,hr)).row?.signedWith).toEqual([null,'Reporting Manager'])
+    // still decided in self-service, never with the role active
+    await expect(decideApproval(r.id,0,'APPROVE',undefined,{...boss,activeRoleId:ceo.activeRoleId})).rejects.toThrow('not assigned')
+    await decideApproval(r.id,0,'APPROVE',undefined,boss)
+    expect((await approvalView(c.id,hr)).row).toMatchObject({stage:1,signed:[true,false,false,true]})
+    await decideApproval(r.id,1,'APPROVE',undefined,userWith(hod,[]))
+    // the step is signed: no other CEO gets it
+    expect((await recruitmentInbox(ceo)).some(x=>x.id===r.id)).toBe(false)
+    await decideApproval(r.id,2,'APPROVE',undefined,hrHead)
+    const view = await approvalView(c.id,hr)
+    expect(view.ready).toBe(true)
+    expect(view.row?.decisions.map(d=>d.stages)).toEqual([['Reporting Manager','CEO'],['HOD'],['HR Head']])
+    const steps = await prisma.approvalRequestStep.findMany({where:{requestId:view.row!.requestId},orderBy:{stepNo:'asc'},select:{decidedById:true,note:true}})
+    expect(steps[3]).toMatchObject({decidedById:boss.employeeId,note:'One decision covers Reporting manager and CEO.'})
+  })
+  it('lets an HR Head who is the Reporting Manager sign the HR Head step, the CEO still deciding', async () => {
+    const { c, r, boss } = await managedBy(hrHead.activeRoleId!)
+    expect((await recruitmentInbox(boss)).find(x=>x.id===r.id)?.stageLabel).toBe('Reporting Manager + HR Head')
+    await decideApproval(r.id,0,'APPROVE',undefined,boss)
+    await decideApproval(r.id,1,'APPROVE',undefined,userWith(hod,[]))
+    expect((await approvalView(c.id,hr)).row).toMatchObject({stage:3,signed:[true,true,true,false]})
+    expect((await recruitmentInbox(hrHead)).some(x=>x.id===r.id)).toBe(false)
+    await decideApproval(r.id,3,'APPROVE',undefined,ceo)
+    expect((await approvalView(c.id,hr)).ready).toBe(true)
+  })
+  // the user, 2026-12-13: "allow the person to send the review even though they are in approval chain"
+  it('lets a CEO send the review naming themselves as the Reporting Manager, one approval signing both steps', async () => {
+    const { c, r, boss } = await managedBy(ceo.activeRoleId!,true)
+    expect((await recruitmentInbox(boss)).find(x=>x.id===r.id)?.stageLabel).toBe('Reporting Manager + CEO')
+    await decideApproval(r.id,0,'APPROVE',undefined,boss)
+    expect((await approvalView(c.id,hr)).row?.signed).toEqual([true,false,false,true])
+  })
+  it('lets the HR Head send the review and decide the HR Head step', async () => {
+    const c = await candidate()
+    const sender = { ...hrHead, isSuperAdmin: true }
+    const r = await submitApproval(c.id,manager.id,hod.id,loi,sender,null,(await approvalView(c.id,hr)).candidateUpdatedAt)
+    await decideApproval(r.id,0,'APPROVE',undefined,userWith(manager,[]))
+    await decideApproval(r.id,1,'APPROVE',undefined,userWith(hod,[]))
+    expect((await recruitmentInbox(hrHead)).find(x=>x.id===r.id)?.stageLabel).toBe('HR Head')
+    const requestId = (await approvalView(c.id,hr)).row!.requestId
+    expect((await approvalsService.listToDecide(hrHead)).some(x=>x.id===requestId)).toBe(true)
+    await decideApproval(r.id,2,'APPROVE',undefined,hrHead)
+    await decideApproval(r.id,3,'APPROVE',undefined,ceo)
+    expect((await approvalView(c.id,hr)).ready).toBe(true)
   })
 
 })

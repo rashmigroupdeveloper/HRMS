@@ -161,8 +161,10 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, onR
             {workflow.map((label,i) => {
               const step = i-1
               const current = i === 0 ? !submitted : pending && (step === doneCount || combined && doneCount === 0 && step === 1)
-              const complete = i === 0 ? submitted : step < doneCount && !needsNew
-              const who = i === 0 ? row && 'HR team' : i === 1 ? personText(row?.manager ?? view?.proposed.manager) : i === 2 ? personText(row?.hod ?? view?.proposed.hod) : noRoute && i > 2 ? 'Not set up' : named[i - 3] ?? (i === 3 ? 'Any holder of this role' : 'Any holder - final sign-off')
+              // a role step can be signed ahead with the Reporting Manager's / HOD's own approval (2026-12-13)
+              const complete = i === 0 ? submitted : (step < doneCount || !!row?.signed[step]) && !needsNew
+              const signer = i > 2 && !needsNew ? row?.signedWith[i - 3] : null
+              const who = i === 0 ? row && 'HR team' : i === 1 ? personText(row?.manager ?? view?.proposed.manager) : i === 2 ? personText(row?.hod ?? view?.proposed.hod) : noRoute && i > 2 ? 'Not set up' : signer ? `${personText(signer === 'HOD' ? row?.hod : row?.manager)} · one approval as ${signer}` : named[i - 3] ?? (i === 3 ? 'Any holder of this role' : 'Any holder - final sign-off')
               return (
                 <li key={label} aria-current={current && (i === 0 || step === doneCount) ? 'step' : undefined} className="relative flex min-h-11 min-w-0 items-center gap-3 sm:block">
                   {i < workflow.length-1 && <span aria-hidden className={cn('absolute top-1/2 left-3.5 h-[calc(100%+2px)] w-px sm:top-3.5 sm:left-4 sm:h-px sm:w-[calc(100%+0.5rem)]', complete ? 'bg-positive/40' : 'bg-border')} />}

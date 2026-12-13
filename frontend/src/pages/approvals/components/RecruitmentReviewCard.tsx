@@ -36,7 +36,7 @@ export function RecruitmentReviewCard({ row, available = true, onDecisionStart, 
       </div><p className="mt-1 break-words text-sm font-medium">{row.designation}</p><p className="mt-1 break-words text-xs leading-relaxed text-muted-foreground">{row.company} · {row.site} · {row.department??'Department not set'}</p></div>
     </header>
     <div className="space-y-4 px-5 py-3 sm:px-6">
-      <dl className="grid grid-cols-2 gap-x-5 gap-y-4 sm:grid-cols-4">{HIRING_FACT_LABELS.map((label,i)=><div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className={`mt-1 break-words text-sm font-medium tabular-nums ${i===1?'capitalize':''}`}>{facts[i]}</dd>{i===3&&!!row.pay?.performance&&<dd className="mt-1 text-xs text-muted-foreground">+ {hiringMoney(row.pay.performance,row.pay.currency)} performance</dd>}</div>)}</dl>
+      <dl className="grid grid-cols-2 gap-x-5 gap-y-4 sm:grid-cols-4">{HIRING_FACT_LABELS.map((label,i)=><div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className={`mt-1 break-words text-sm font-medium tabular-nums ${i===1?'capitalize':''}`}>{facts[i]}</dd>{i===3&&!!row.pay.performance&&<dd className="mt-1 text-xs text-muted-foreground">+ {hiringMoney(row.pay.performance,row.pay.currency)} performance</dd>}</div>)}</dl>
       <HiringTerms row={row} />
       <p className="text-sm leading-relaxed text-muted-foreground">{checklist}</p>
     </div>

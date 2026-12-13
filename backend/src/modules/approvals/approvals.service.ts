@@ -47,6 +47,9 @@ export type FeatureHandler = {
   poolArea?: (kinds: ApprovalKind[]) => AccessArea
   lockSubject?: (employeeId: number, tx: DbClient) => Promise<unknown>
   canDecide?: (viewer: CurrentUser, requestId: number, db?: DbClient) => Promise<boolean>
+  // the later steps (numbers) a named approver's approval also signs, inside the deciding transaction - hiring (the user,
+  // 2026-12-13): a Reporting Manager / HOD who also holds the HR Head or CEO role approves once
+  alsoSigns?: (requestId: number, deciderId: number, tx: DbClient) => Promise<number[]>
   // the final decision, inside the deciding transaction - throwing undoes the decision too
   onApproved: (requestId: number, actorId: ActorId, tx: DbClient) => Promise<void>
   onRejected: (requestId: number, actorId: ActorId, tx: DbClient) => Promise<void>
@@ -219,7 +222,7 @@ async function poolsOf(items: { step: Pick<StepRow, 'approverType' | 'roleId' | 
     const named = !(step.approverType === 'FALLBACK' || step.byFallback) && step.approverId ? step.approverId : null
     const prior = request.feature === 'HIRING' ? request.steps.filter(s => s.status === 'APPROVED').map(s => s.decidedById) : []
     const namedReviewers = request.feature === 'HIRING' ? request.steps.filter(s => isNamed(s)).map(s => s.approverId) : []
-    return ids.filter((id) => id !== request.employeeId && id !== request.requestedById && !prior.includes(id) && !namedReviewers.includes(id) && (named === null || id === named))
+    return ids.filter((id) => id !== request.employeeId && (id !== request.requestedById || requesterMaySign(request)) && !prior.includes(id) && !namedReviewers.includes(id) && (named === null || id === named))
   })
 }
 
@@ -257,14 +260,15 @@ async function overriddenFor(request: RequestRow, step: StepRow, db: DbClient): 
   return step.approverId ?? null
 }
 
-// Hiring (the user, 2026-12-11): the HR person who sends a hiring review may be its named Reporting Manager / HOD - a
-// hiring manager hires under themselves - and decides that step in Employee self-service like anyone; the HR Head and
-// CEO role steps never take the sender (poolsOf)
-const requesterMaySign = (request: Pick<RequestRow, 'feature'>, step: StepRow) => request.feature === 'HIRING' && isNamed(step)
+// Hiring: the person who sends a hiring review may be in its chain and decides their step like anyone - the named
+// Reporting Manager / HOD in Employee self-service (the user, 2026-12-11: a hiring manager hires under themselves), and
+// since 2026-12-13 (the user: "allow the person to send the review even though they are in approval chain") the HR Head /
+// CEO role step too, with that role active (poolsOf keeps them in its pool)
+const requesterMaySign = (request: Pick<RequestRow, 'feature'>) => request.feature === 'HIRING'
 
 // The viewer may decide this open step - here, as they are now (a named step only in Employee self-service)
 async function mayDecide(viewer: CurrentUser, request: RequestRow, step: StepRow, db?: DbClient) {
-  if (viewer.employeeId === request.employeeId || (viewer.employeeId === request.requestedById && !requesterMaySign(request, step))) return false
+  if (viewer.employeeId === request.employeeId || (viewer.employeeId === request.requestedById && !requesterMaySign(request))) return false
   if (handlerOf(request.feature).canDecide && !await handlerOf(request.feature).canDecide!(viewer, request.id, db)) return false
   if (isNamed(step)) return inSelfService(viewer) && (await routeOf(request, step, db)).approverId === viewer.employeeId
   if (!activeRoleCoversStep(viewer, request, step)) return false
@@ -771,7 +775,7 @@ async function waitingFor(viewer: CurrentUser) {
     .filter((r) => !r.heldAt && r.employeeId !== viewer.employeeId)
     .flatMap((request) => {
       const step = request.steps.find((s) => s.status === 'OPEN')
-      return step && (request.requestedById !== viewer.employeeId || requesterMaySign(request, step)) ? [{ request, step }] : []
+      return step && (request.requestedById !== viewer.employeeId || requesterMaySign(request)) ? [{ request, step }] : []
     })
   const origins = await delegationsService.originsFor(viewer.employeeId)
   const candidates = open.filter(({ request, step }) => isNamed(step) && (step.approverId === viewer.employeeId || origins.some(d => d.fromEmployeeId === step.approverId && d.companyId === request.employee?.companyId)))
@@ -878,6 +882,11 @@ export async function decide(viewer: CurrentUser, { id, approve, comment, expect
     if (approve && request.feature === 'HIRING' && step.stepNo === 1) {
       const hod = request.steps.find(s => s.stepNo === 2 && s.status === 'WAITING' && s.approverId === viewer.employeeId)
       if (hod) await approvalsRepository.updateStep(hod.id, { status: 'APPROVED', openedAt: new Date(), openedById: viewer.employeeId, decidedAt: new Date(), decidedById: viewer.employeeId, comment: comment ?? null, note: 'One decision covers Reporting Manager and HOD.' }, viewer.employeeId, tx)
+    }
+    // a later step this approval also signs (hiring, 2026-12-13); it stays signed while the steps before it are decided
+    if (approve && isNamed(step)) for (const stepNo of await handlerOf(request.feature).alsoSigns?.(id, viewer.employeeId, tx) ?? []) {
+      const later = request.steps.find(s => s.stepNo === stepNo && s.status === 'WAITING')
+      if (later) await approvalsRepository.updateStep(later.id, { status: 'APPROVED', openedAt: new Date(), openedById: viewer.employeeId, decidedAt: new Date(), decidedById: viewer.employeeId, comment: comment ?? null, note: `One decision covers ${stepLabel(step)} and ${stepLabel(later)}.` }, viewer.employeeId, tx)
     }
     if (approve) return advance(id, viewer.employeeId, tx)
     await approvalsRepository.cancelOpenSteps(id, viewer.employeeId, tx)

@@ -67,7 +67,8 @@ describe('approved positions linked to onboarding',()=>{
     const v=await approvalView(c.id,hr),r=await submitApproval(c.id,manager.id,hod.id,await testLoiTemplateId(),hr,null,v.candidateUpdatedAt)
     expect((await approvalView(c.id,hr)).row?.replacementComparison).toBeNull()
     const managerView=(await recruitmentInbox(userWith(manager,[]))).find(x=>x.id===r.id)!
-    expect(managerView.replacementComparison).toBeNull();expect(managerView.pay).toBeNull()
+    // the old employee's salary needs Salary scope; the candidate's proposed pay every reviewer sees (2026-12-13)
+    expect(managerView.replacementComparison).toBeNull();expect(managerView.pay?.annual).toBe(720000)
     await decideApproval(r.id,0,'APPROVE',undefined,userWith(manager,[]))
     const frozen=(await recruitmentInbox(userWith(hod,[]))).find(x=>x.id===r.id)!.replacementComparison!
     expect(frozen).toMatchObject({oldAnnualCtc:600000,newAnnualCtc:720000,differenceAnnual:120000,changePercent:20,oldPerformance:50000,newPerformance:60000})

@@ -2207,7 +2207,7 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 - **Access:** Onboarding: View.
 - **Scope:** Candidate placement within Onboarding View.
 - **Input:** `{id: positive integer}`
-- **Returns:** Shared approval state, requestId, revision history, candidateStatus/offerNumber, heldReason, ready/changed/canSubmit flags, candidateUpdatedAt and online LOI confirmation; no letter secrets. `route` (2026-12-12): `{source: COMPANY | SHARED | NONE, isActive, usable, roles: [two final role names], approvers: [{employeeCode, name} | null for each role step - the person the chain names, null = any holder], companyName}` - the Hiring / LOI chain a new review would follow (the candidate's company's own, else the shared one); the current row adds `roles` and `approvers` as copied onto the sent review. `proposed` (2026-12-12): `{manager, hod}` as `{id, name, code} | null` - the approved vacancy's reporting manager while still eligible and the HOD currently appointed to the post, i.e. who a review sent now would go to (names and codes only, the same people `candidates.recruitment.people` suggests). Decision `stages` and the inbox `stageLabel` name the real role for steps 3-4.
+- **Returns:** Shared approval state, requestId, revision history, candidateStatus/offerNumber, heldReason, ready/changed/canSubmit flags, candidateUpdatedAt and online LOI confirmation; no letter secrets. `route` (2026-12-12): `{source: COMPANY | SHARED | NONE, isActive, usable, roles: [two final role names], approvers: [{employeeCode, name} | null for each role step - the person the chain names, null = any holder], companyName}` - the Hiring / LOI chain a new review would follow (the candidate's company's own, else the shared one); the current row adds `roles` and `approvers` as copied onto the sent review. `proposed` (2026-12-12): `{manager, hod}` as `{id, name, code} | null` - the approved vacancy's reporting manager while still eligible and the HOD currently appointed to the post, i.e. who a review sent now would go to (names and codes only, the same people `candidates.recruitment.people` suggests). Decision `stages` and the inbox `stageLabel` name the real role for steps 3-4. (2026-12-13) The current row also has `signed` (one boolean per step - a role step can be signed ahead with the Reporting Manager's / HOD's approval) and `signedWith` (per role step: `'Reporting Manager' | 'HOD' | 'Reporting Manager + HOD' | null` - whose approval signs it, or will while the review is pending); a decision's `stages` include the role step it signed.
 - **What it does:** Read the current approval version and history; current row includes replacementComparison only when normal Salary View covers both candidate and replaced employee placements. The reviewer-specific exception belongs to inbox, not this recruiter projection.
 - **Errors:** 401, 403 or 404 for access or missing candidate.
 - **2026-12-13:** `row.loi` {templateId, name, ready} | null - the LOI the review was sent with (null: sent before).
@@ -2224,7 +2224,7 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 ### `candidates.recruitment.submit`
 - **HTTP:** `POST /api/rpc/candidates/recruitment/submit` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.router.ts`
 - **Access:** Onboarding: Edit.
-- **Scope:** Candidate placement within Onboarding Edit. Requires the named eligible employees and separate scoped HR Head and CEO role holders.
+- **Scope:** Candidate placement within Onboarding Edit. Requires the named eligible employees and separate scoped HR Head and CEO role holders (since 2026-12-13 anyone in the chain counts, the sender too; the Reporting Manager / HOD sign a role step with their own approval).
 - **Input:** `{id, managerId, hodId, expected: approval id or null, expectedCandidate: ISO datetime}` with positive integer IDs.
 - **Returns:** New review id and revision; existing approvals retained in history.
 - **What it does:** Revalidate approved-position linkage, approved terms and fixed manager. For replacement, freeze old salary as of past leaving date/today and proposed salary, separate performance pay and monthly lines in the encrypted submission; matching-currency fixed difference and percent (only positive old CTC) are calculated. Return preserves the captured evidence; resubmit captures a new revision. Save encrypted terms in the shared ApprovalSubmission, link review metadata to a candidate-subject ApprovalRequest, and route via configured Hiring / LOI chain. Mandatory checks never skip, delegate, auto-decide or use fallback. Changes supersede the prior shared request; history remains retained.
@@ -2232,25 +2232,35 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 - **The LOI of the review (the user, 2026-12-13):** input also `loiTemplateId` - an active Letter of Intent template of the
   candidate's company or a shared one (`400` otherwise; one without its stamp / signature may be chosen, it must have them
   before sending). Kept in the round's encrypted submission snapshot; once approved it is the only LOI that can be sent.
+- **Anyone in the chain may send (the user, 2026-12-13):** the HR Head / CEO steps need someone who may decide them (the
+  person a role step is named to, when the chain names one) and two different people - the sender, the Reporting Manager
+  and the HOD no longer stay out: the sender decides their step like anyone, and a Reporting Manager / HOD who also holds
+  the role signs that step with their own approval (`decide`). The `409` when a step has nobody lists each holder and why:
+  not the person the step is named to, or without Edit data access covering the placement.
 
 ### `candidates.recruitment.inbox`
 - **HTTP:** `POST /api/rpc/candidates/recruitment/inbox` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.router.ts`
 - **Access:** Logged-in employee.
-- **Scope:** Current named Reporting Manager/HOD (decided in Employee self-service only - nothing is listed while a role is active; `approvals.listToDecide` lists it there with the switch, 2026-12-09) or the active HR Head/CEO role with Write scope for the placement; Salary View over the placement normally gates compensation. For REPLACEMENT only, assigned HOD/HR Head/CEO reviewers receive the frozen case comparison and proposed pay for their current step; a manager requires Salary View at both legal placements unless also the assigned HOD. This grants no broader employee salary/profile permission; Onboarding View over the placement gates `canViewCandidate`.
+- **Scope:** Current named Reporting Manager/HOD (decided in Employee self-service only - nothing is listed while a role is active; `approvals.listToDecide` lists it there with the switch, 2026-12-09) or the active HR Head/CEO role with Write scope for the placement; every such reviewer receives the candidate's proposed pay for their current step, Salary access or not (the user, 2026-12-13). For REPLACEMENT only, assigned HOD/HR Head/CEO reviewers receive the frozen case comparison and proposed pay for their current step; a manager requires Salary View at both legal placements unless also the assigned HOD. This grants no broader employee salary/profile permission; Onboarding View over the placement gates `canViewCandidate`.
 - **Input:** No input.
-- **Returns:** Current authorized review queue: per request the candidate, company, site, department, designation, grade, proposed start, employment type, terms (work location, offer valid until, contract end, probation and notice months), `pay` (annual CTC, performance pay, currency, monthly breakup - `null` without Salary View), `canViewCandidate` (show an "Open candidate" link) and prior decisions (who and which step, never reasons).
+- **Returns:** Current authorized review queue: per request the candidate, company, site, department, designation, grade, proposed start, employment type, terms (work location, offer valid until, contract end, probation and notice months), `pay` (annual CTC, performance pay, currency, monthly breakup - for every reviewer since 2026-12-13, never `null`), `canViewCandidate` (show an "Open candidate" link) and prior decisions (who and which step, never reasons).
 - **What it does:** List assigned open hiring requests, including approved position title/reference, hiring reason and nullable `replacementComparison` with captured/asOf/effective dates, old identity, old/new annual fixed CTC/performance/monthly lines and nullable same-currency difference/percentage. Unassigned users never receive comparison evidence.
 - **Errors:** 401/403 for login/access.
 - **2026-12-12:** `pay` also has `stages` [{ stage, annual, performance, lines }] and `terms` also `trainingMonths`, `noticeTraining` (employment stages); the replacement salary comparison is against the pay the offer finally reaches (the confirmed pay when given).
-- **2026-12-13:** each row also `loi` {templateId, name, ready} | null - the LOI the review was sent with.
+- **2026-12-13:** each row also `loi` {templateId, name, ready} | null - the LOI the review was sent with. `stageLabel`
+  also names the role step the viewer's approval signs too ("Reporting Manager + CEO" - see `decide`).
 
 ### `candidates.recruitment.decide`
 - **HTTP:** `POST /api/rpc/candidates/recruitment/decide` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.router.ts`
 - **Access:** Assigned approval reviewer.
-- **Scope:** Matches current named manager/HOD or scoped active role, never the submitting actor; CEO independent.
+- **Scope:** Matches current named manager/HOD or scoped active role - the sender too (named steps 2026-12-11, role steps 2026-12-13); HR Head and CEO two different people.
 - **Input:** `{id: positive integer, stage: 0..3, action: APPROVE | RETURN | REJECT, reason?: string (max 1000)}`. Reason required for return/reject.
 - **Returns:** New approval status.
-- **What it does:** Approve, return or reject a request at the current step.
+- **What it does:** Approve, return or reject a request at the current step. **One approval for several steps (the user,
+  2026-12-13):** a Reporting Manager / HOD (the sender too) who may also decide the HR Head or CEO step - its role, Edit data
+  access covering the candidate, the person the step is named to - signs that role step with the same approval (engine hook
+  `alsoSigns`; the step's note "One decision covers Reporting manager and CEO."); one role step a person, the CEO's first
+  when the HR Head's is still left to someone else. The signed step stays signed while the steps before it are decided.
 - **Errors:** 403 wrong reviewer; 409 stale review or missing reason.
 
 ### `candidates.recruitment.approveBatch`
