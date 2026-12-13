@@ -287,12 +287,14 @@ export function EmployeeRecordsView() {
   return (
     <div className="space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <p className="max-w-2xl text-sm text-muted-foreground max-sm:hidden">
-            {summary
-              ? `${summary.active.toLocaleString('en-IN')} working now${summary.onNotice ? `, ${summary.onNotice} on notice` : ''}. Search by name or employee code, filter by where they work, open a profile.`
-              : 'Everyone employed - search by name or employee code, filter by where they work, open a profile.'}
-          </p>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm tabular-nums">
+          {summary ? (
+            <>
+              <span className="text-xs text-muted-foreground">Before filters</span>
+              <span>{summary.active.toLocaleString('en-IN')} active + {summary.onNotice.toLocaleString('en-IN')} on notice</span>
+              <span className="font-medium">= {(summary.active + summary.onNotice).toLocaleString('en-IN')} working now</span>
+            </>
+          ) : list.isPending && <Skeleton className="h-5 w-80 max-w-full max-sm:h-10" />}
         </div>
         {(can('EMPLOYEES', 'WRITE') || maySalaries) && (
           <div className="flex flex-wrap gap-2 max-sm:w-full">
@@ -320,7 +322,7 @@ export function EmployeeRecordsView() {
           tone="hero"
           label="Active"
           value={summary?.active}
-          hint="working now"
+          hint="excludes people on notice"
           selected={status === 'ACTIVE' && !numbersPending && !joinedThisMonth}
           onClick={tile({ status: null })}
         />
@@ -341,7 +343,7 @@ export function EmployeeRecordsView() {
       <section className="space-y-3 surface-card p-4 shadow-card sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-light tracking-tight">
-            Directory {list.data && <span className="text-sm text-muted-foreground tabular-nums">· {total.toLocaleString('en-IN')}</span>}
+            Directory {list.data && <span className="text-sm text-muted-foreground tabular-nums">· {total.toLocaleString('en-IN')} {total === 1 ? 'match' : 'matches'}</span>}
             {list.isPending && <Skeleton className="ml-1 inline-block h-3 w-6 rounded-full align-middle" />}
           </h2>
           <SegmentedControl

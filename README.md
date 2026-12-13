@@ -181,6 +181,20 @@ whole-company Payroll access and have no team/HOD fallback. One's own actions (l
 regularizations, shift changes, own documents) are refused there. Each browser tab keeps its own choice; a page of the
 other portal shows a switch screen and comes back to it, and the old addresses redirect.
 
+**Find a page or task** opens from the header magnifier or Ctrl+K / ⌘K outside text fields and dialogs.
+Type a task, use the arrow keys and press Enter, or select a result. Escape closes search.
+Results follow the current workspace menu and permissions. Search runs locally over navigation labels and keywords.
+It never looks up people or sends a request on the user's behalf. In self-service, “salary slip” finds Payslips and
+“Apply for leave” opens the usual form. In the role portal, “cost center” opens the Cost centres tab when permitted.
+
+**Approvals** keeps Waiting for me, Hiring approvals, Decided by me and My requests visible on desktop.
+More views lists the remaining permitted queues. On smaller screens one queue picker lists them all.
+Filter by request type or search the loaded requests by name, code, request number or summary.
+Overdue narrows Waiting for me to late steps. Clear filters returns to the whole queue. Choosing a different
+queue starts a fresh view. Existing links with a queue and request type still open that selection.
+Standard queue exports follow the request type across the queue, independent of local search and urgency.
+Team requests has its own report filters and export.
+
 The self-service home (`/ess`, redesigned 2026-11-27 after Crextio's composition - `crextio-ref/NOTES.md`) opens with the
 greeting, the attendance month as a segmented strip and big headline numbers (a team: its size, punched in today, decisions
 waiting; otherwise: leave days left, days to fix, days present). Below: "Today" as a ring (the shift so far by the clock,
@@ -258,6 +272,14 @@ detailed composition. The full Workforce page shows five figure tiles. Both view
 first three), which also draws the bar on every company / department row. Company cards show uploaded logos or company codes, workforce shares and monthly movement.
   The home preview shows six companies with search, sorting and expansion across the full scoped list; the Table view shows all of them. The
 Workforce page's filters are one card of segmented switches and its list is searchable and sortable.
+
+**Reading employee counts (2026-12-13)**
+
+- Employees shows the directory totals within your access before filters. **Working now** adds **Active** and **On notice**. The directory match count reflects the selected filters.
+- Home and Workforce include people on notice in **Working now**. MIS uses working assignments and Legal uses the current legal employer. Both follow the selected scope.
+- Payroll summarises regular runs for the latest regular month on the current page. It adds the people saved in those runs. Settlements, bonus and supplementary runs appear separately in the list.
+- Plant headcount & salary uses employee and salary access for **Current workforce**. Missing salary records still count towards headcount. **Monthly payroll** counts people in calculated regular runs, including held pay, within whole-company payroll and salary access.
+
 Business priorities come from main. Both reuse existing typed APIs, without schema changes, role-name
 checks or invented payroll/KPI values. Switching reloads once at the new portal.
 
@@ -1018,8 +1040,10 @@ See [configuration and testing](RECRUITMENT_APPROVAL_SETUP.md). The candidate pa
 
 Hiring / LOI uses the shared candidate-subject approval engine (2026-12-04). Configure its four-step chain in Approval rules; named manager/HOD reviews use ESS and HR Head/CEO steps require the configured active roles. The shared count/history/notices and the dedicated Hiring approvals queue use the same requests. Salary scope normally controls compensation; assigned HOD/HR Head/CEO reviewers additionally see the frozen old/new comparison for their current replacement case, without broader salary/profile access. See [configuration and rollout](RECRUITMENT_APPROVAL_SETUP.md).
 
-Hiring workspace improvements (2026-12-08): Home opens pending hiring reviews in the dedicated terms/sign-off workspace, selecting the linked candidate. Shared history drawers name candidate subjects and route decisions into that workspace. Onboarding shows the latest internal review stage with Needs attention / In review / Ready to send filters; Excel follows the displayed IDs and existing Onboarding scope. Phone lifecycle stages retain readable labels. Individual decisions announce their outcome; batch confirmation includes start, grade, fixed CTC and expandable terms/sign-offs. Background refresh failures preserve an open review and unsaved note and disable confirmation until refreshed; a request leaving the queue preserves its open draft for explicit discard. Access loss still hides protected data.
+Hiring workspace improvements (2026-12-08): Home opens pending hiring reviews in the dedicated terms/sign-off workspace, selecting the linked candidate. Shared history drawers name candidate subjects and route decisions into that workspace. Onboarding shows the latest internal review stage with Needs attention / In review / Approved filters; Excel follows the displayed IDs and existing Onboarding scope. Phone lifecycle stages retain readable labels. Individual decisions announce their outcome; batch confirmation includes start, grade, fixed CTC and expandable terms/sign-offs. Background refresh failures preserve an open review and unsaved note and disable confirmation until refreshed; a request leaving the queue preserves its open draft for explicit discard. Access loss still hides protected data.
 
+
+Onboarding list (2026-12-13). Each open candidate shows who acts next and what to check. Pending approvals use the stage label when available. The candidate page verifies the latest terms and online LOI acceptance before sending a formal offer. Search includes roles, tasks and pause reasons. Select a joining count to see the matching accepted candidates across all stages, keeping any search text. Select the same count again to clear it. Excel uses the visible candidate IDs.
 
 Approved positions and onboarding (2026-12-08): open **Onboarding → Approved vacancies** (called "Approved positions" in the code and APIs; renamed on screen 2026-12-11) to record an already-approved
 vacancy with its reference, HRMS placement/reviewers, separate grade, annual fixed CTC range and

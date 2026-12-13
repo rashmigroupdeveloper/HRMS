@@ -81,7 +81,7 @@ function Hiring() {
       <p className="text-sm"><span className="mr-2 text-3xl font-light">{fmt(rows.length)}</span>candidate records</p>
       <CornerLink to={url} label="Open onboarding" />
     </div>
-    {([['attention','Needs HR attention'],['review','In approval'],['ready','Ready to send']] as const).map(([key,label]) =>
+    {([['attention','Needs HR attention'],['review','In approval'],['ready','Approved hiring terms']] as const).map(([key,label]) =>
       <Line key={key} to={url + '?approval=' + key} label={label} count={rows.filter(r=>hiringState(r) === key).length} />)}
     <Line to={url + '?stage=prejoining'} label="Accepted · awaiting joining" count={rows.filter(r=>r.status === 'ACCEPTED').length} />
     <Link to="/manage/approved-vacancies" className="mt-3 flex items-center justify-between gap-2 rounded-2xl bg-surface-2 px-3 py-2 text-xs">

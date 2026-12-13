@@ -43,7 +43,7 @@ export function ExecutiveOverview({ board, select, decisions, group, basis, onBa
   const choose = (id?: number) => { select(id); setSubset(undefined); setPlants(false); setDepartment(undefined); showNotice(0) }
   const toggle = allowBasis && <SegmentedControl label="Workforce placement" value={basis} options={basisOptions} onChange={value => { choose(); onBasis(value) }} />
   const focus = decisions !== 0 ? <HomeDecisions compact /> : board && <Tenure board={board} basis={basis} />
-  if (!board) return <ExecutiveOverviewSkeleton label="Loading workforce overview" toggle={toggle} focus={focus} />
+  if (!board) return <ExecutiveOverviewSkeleton label="Loading workforce overview" toggle={toggle} focus={focus} urgent={!!decisions} priorities={priorities} columns={columns} />
   const { totals, level, period } = board
   const combined = board.company ? board.departmentTotals : undefined
   const selectedDepartment = combined?.find(r => r.name === department)
@@ -58,8 +58,8 @@ export function ExecutiveOverview({ board, select, decisions, group, basis, onBa
   }
   const url = workforce + '?basis=' + basis + (board.company ? '&company=' + board.company.id : '')
   const stats = [
-    { label: 'Headcount', icon: Users, value: number(totals.headcount), to: url },
-    { label: 'On notice', icon: Clock3, value: number(totals.onNotice), to: '#comparison' },
+    { label: 'Working now', icon: Users, value: number(totals.headcount), to: url },
+    { label: 'Of those, on notice', icon: Clock3, value: number(totals.onNotice), to: '#comparison' },
     { label: 'Decisions', icon: Inbox, value: decisions === undefined ? '—' : number(decisions), to: '/manage/approvals' },
   ]
   return <>

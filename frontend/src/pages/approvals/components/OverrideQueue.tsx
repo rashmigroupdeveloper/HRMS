@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input'
 import { useSettled } from '@/hooks/useSettled'
 import { type client, orpc } from '@/lib/orpc'
 import { cn } from '@/lib/utils'
-import { KindTabs } from './KindTabs'
+import { RequestTypeFilter } from './RequestTypeFilter'
 import { OverrideDialog } from './OverrideDialog'
 import { type ApprovalFeature, REQUEST_KINDS, subjectOf } from './request-kinds'
 import { type Decided, RequestList } from './RequestList'
@@ -131,7 +131,7 @@ export function OverrideQueue({
         </div>
       </div>
 
-      <KindTabs counts={featureCounts} total={counts ? filteredTotal : undefined} chosen={chosen} onKind={onKind} />
+      <RequestTypeFilter counts={featureCounts} total={counts ? filteredTotal : undefined} chosen={chosen} onKind={onKind} />
 
       <FormError error={query.error} />
 

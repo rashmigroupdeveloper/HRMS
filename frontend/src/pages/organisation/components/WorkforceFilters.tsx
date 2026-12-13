@@ -24,7 +24,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 const EXPLAIN = {
   DEPARTMENT: 'Your current HOD appointments (OUMIS); you are excluded.',
   MIS: 'MIS / OUMIS working placement (cost centre & OUMIS department).',
-  LEGAL: 'Legal / billing company placement.',
+  LEGAL: 'Grouped by current legal employer. Payroll counts follow saved runs.',
 } as const
 
 // The Workforce page's filters in one card: whose people, on which basis, how to group, which sales classification.
@@ -47,7 +47,7 @@ export function WorkforceFilters({ heads, scope, basis, show, sales, onChange }:
         )}
         {scope === 'ROLE' && (
           <Field label={FILTER_LABELS.basis}>
-            <SegmentedControl label="Reporting basis" value={basis} onChange={(value) => onChange('basis', value)} options={[{ value: 'MIS', label: 'MIS / OUMIS' }, { value: 'LEGAL', label: 'Legal / Payroll' }]} />
+            <SegmentedControl label="Reporting basis" value={basis} onChange={(value) => onChange('basis', value)} options={[{ value: 'MIS', label: 'MIS / OUMIS' }, { value: 'LEGAL', label: 'Legal' }]} />
           </Field>
         )}
         {scope === 'ROLE' && (

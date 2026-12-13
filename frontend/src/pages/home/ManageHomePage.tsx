@@ -5,9 +5,8 @@ import { useQuery } from '@tanstack/react-query'
 import { BedDouble, Utensils, Building2, CalendarCog, CircleAlert, FileText, Fingerprint, HandCoins, History, Inbox, Landmark, ListChecks, ShieldCheck, UserPlus, Users, Workflow } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
 import { FormError } from '@/components/FormError'
-import { OrganisationBoardSkeleton } from '@/components/skeletons/organisation/OrganisationBoardSkeleton'
+import { EmploymentMixSkeleton } from '@/components/skeletons/home/ExecutiveOverviewSkeleton'
 import { OrganisationBoard } from '@/pages/organisation/components/OrganisationBoard'
-import { breakdownsFor } from '@/pages/organisation/labels'
 import { useOrganisationLinks } from '@/hooks/useOrganisationLinks'
 import { CycleDeskSkeleton, HomeAttendanceSkeleton } from '@/components/skeletons/home/HomePanelsSkeleton'
 import { ManageWorkspaceSkeleton } from '@/components/skeletons/home/ManageWorkspaceSkeleton'
@@ -59,7 +58,7 @@ export function ManageHomePage() {
   const [selected, select] = useState<number>()
   const companyId = org.data?.level === 'COMPANY' && org.data.slices.some(r => r.companyId === selected) ? selected : undefined
   const detail = useQuery({ ...orpc.employees.organisationBoard.queryOptions({ input: { basis, companyId, history: true } }), enabled: ready && maySeeOrg && companyId !== undefined })
-  const activeBoard = companyId && detail.data ? detail.data : org.data
+  const activeBoard = companyId !== undefined && !detail.isError ? detail.data : org.data
   const orgLinks = useOrganisationLinks(org.isError ? undefined : activeBoard, undefined, basis)
   const away = useHomeAwayWeek({ enabled: ready && can('LEAVE') })
   const showAway = away.pending || !!away.error || away.rows.length > 0 || away.selected !== null
@@ -124,7 +123,7 @@ export function ManageHomePage() {
     : <HomeAttendance overview={o!} date={date} dark={!briefing && !isHR} figures={false} />
   const tiles: { key: string; score: number; span: 1 | 2; node: ReactNode }[] = [
     ...(!briefing && decisionsWaiting ? [{ key: 'decisions', score: late ? 50 : 40, span: 2 as const, node: <HomeDecisions light /> }] : []),
-    ...(locks ? [{ key: 'month', score: monthUrgent ? 35 : 8, span: 1 as const, node: <HomeMonthClose overview={o} /> }] : []),
+    ...(locks && !overview.isError ? [{ key: 'month', score: monthUrgent ? 35 : 8, span: 1 as const, node: <HomeMonthClose overview={o} /> }] : []),
     ...(joining && openTasks !== 0 ? [{ key: 'joining', score: 28, span: 1 as const, node: <HomeJoiningWork light={briefing} /> }] : []),
     ...(canPayroll ? [{ key: 'payroll', score: payrollUrgent ? 26 : 6, span: 1 as const, node: <HomePayroll overview={o} /> }] : []),
     ...((overview.isPending || hasPeople) && (!briefing || !!o?.teamSize || !!o?.departmentSize || !can('ATTENDANCE')) ? [{ key: 'people', score: 15, span: 1 as const, node: peopleTile }] : []),
@@ -162,7 +161,6 @@ export function ManageHomePage() {
             <span><CircleAlert className="size-4" />Across your role</span>
             {priorities.map(({icon:Icon,to,text})=><Link to={to} key={to}><Icon className="size-4 shrink-0"/>{text}<ArrowUpRight className="size-3.5 shrink-0" /></Link>)}
           </nav>} />
-        {companyId && detail.isPending && <p role="status">Loading departments…</p>}
         <FormError error={detail.error} />
       </> : (
       <header className="home-arrive space-y-3">
@@ -188,7 +186,7 @@ export function ManageHomePage() {
           </div>
         </div>
       )}
-      {maySeeOrg && org.isPending && <OrganisationBoardSkeleton compact light breakdowns={breakdownsFor(can('EMPLOYEE_PERSONAL_DETAILS'))} kind={can('EMPLOYEES') || canPayroll || me?.isSuperAdmin ? 'companies' : 'departments'} />}
+      {briefing && !activeBoard && <EmploymentMixSkeleton label="Loading employment mix" />}
       {!org.isError && activeBoard && activeBoard.level !== 'NONE' && (
         <EmploymentMix board={activeBoard} basis={basis} peopleHref={orgLinks.peopleHref}>
           <OrganisationBoard key={activeBoard.company?.id ?? 0} compact light board={activeBoard} limit={activeBoard.level === 'COMPANY' ? 6 : 5} {...orgLinks} moreHref={`/manage/organisation-dashboard?basis=${basis}${activeBoard.company ? '&company='+activeBoard.company.id : ''}`} companyHref={activeBoard.level === 'COMPANY' ? (id) => `/manage/organisation-dashboard?company=${id}&basis=${basis}` : undefined} />

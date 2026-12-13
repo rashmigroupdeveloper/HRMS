@@ -80,7 +80,9 @@ export function PlantReportPage() {
           </Link>
           <h1 className="page-title mt-1">Plant headcount &amp; salary</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Headcount and salary totals by plant — compare working MIS / OUMIS plants against legal billing companies.
+            {isPayroll
+              ? 'Counts people in calculated regular runs, including held pay. Only companies with full payroll and salary access are shown.'
+              : 'Counts active employees and people on notice within your employee and salary access, including those without a salary record.'}
           </p>
         </div>
         <ExportButton
@@ -105,7 +107,7 @@ export function PlantReportPage() {
                 aria-pressed={source === 'PAYROLL'}
                 onClick={() => setParam({ source: 'PAYROLL', runId: null })}
                 className={cn(
-                  'min-h-8 rounded-full px-3 text-xs font-medium transition-colors',
+                  'min-h-9 rounded-full px-3 text-xs font-medium transition-colors',
                   source === 'PAYROLL' ? 'bg-hero text-hero-foreground shadow-card' : 'text-muted-foreground hover:text-foreground',
                 )}
               >
@@ -118,11 +120,11 @@ export function PlantReportPage() {
                 aria-pressed={source === 'ACTIVE'}
                 onClick={() => setParam({ source: 'ACTIVE', runId: null, month: null })}
                 className={cn(
-                  'min-h-8 rounded-full px-3 text-xs font-medium transition-colors',
+                  'min-h-9 rounded-full px-3 text-xs font-medium transition-colors',
                   source === 'ACTIVE' ? 'bg-hero text-hero-foreground shadow-card' : 'text-muted-foreground hover:text-foreground',
                 )}
               >
-                Active workforce salaries
+                Current workforce
               </button>
             )}
           </div>
@@ -141,7 +143,7 @@ export function PlantReportPage() {
               aria-pressed={basis === val}
               onClick={() => setParam({ basis: val })}
               className={cn(
-                'min-h-8 rounded-full px-3 text-xs font-medium transition-colors',
+                'min-h-9 rounded-full px-3 text-xs font-medium transition-colors',
                 basis === val ? 'bg-card text-foreground shadow-card' : 'text-muted-foreground hover:text-foreground',
               )}
             >
@@ -229,7 +231,7 @@ export function PlantReportPage() {
       )}
 
       {query.isPending ? (
-        <PlantReportSkeleton />
+        <PlantReportSkeleton isPayroll={isPayroll} />
       ) : data && (
         <div className="space-y-5">
           {/* 4-card KPI strip: Warm Editorial dark hero + quiet paper tiles */}
@@ -247,13 +249,13 @@ export function PlantReportPage() {
               <p className="mt-1.5 text-xs text-hero-foreground/70 tabular-nums">
                 {isPayroll
                   ? `Earned ${moneyText(data.totals.earnedGross, data.totals.currency, data.totals.mixedCurrency)} · Ded. ${moneyText(data.totals.deductions, data.totals.currency, data.totals.mixedCurrency)}`
-                  : `${data.totals.primaryCount.toLocaleString('en-IN')} with active salary`}
+                  : `Current salaries · ${basis === 'MIS' ? 'Working plant' : 'Billing plant'}`}
               </p>
             </div>
 
             <div className="surface-card p-4 shadow-card sm:p-5">
               <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                <span>Total headcount</span>
+                <span>{isPayroll ? 'People in runs' : 'Working now'}</span>
                 <Users className="size-3.5" aria-hidden />
               </div>
               <p className="mt-2.5 text-2xl font-light tracking-[-0.03em] tabular-nums sm:text-3xl">
@@ -262,7 +264,7 @@ export function PlantReportPage() {
               <p className="mt-1.5 text-xs text-muted-foreground tabular-nums">
                 {isPayroll
                   ? `${data.totals.primaryCount} worked out${data.totals.secondaryCount > 0 ? ` · ${data.totals.secondaryCount} held` : ''}`
-                  : `${data.totals.primaryCount} active${data.totals.secondaryCount > 0 ? ` · ${data.totals.secondaryCount} without salary` : ''}`}
+                  : `${data.totals.primaryCount} with salary${data.totals.secondaryCount > 0 ? ` · ${data.totals.secondaryCount} without salary` : ''}`}
               </p>
             </div>
 
@@ -296,7 +298,7 @@ export function PlantReportPage() {
               <p className="mt-1.5 text-xs text-muted-foreground">
                 {crossRows.length > 0
                   ? `${crossRows.length} cross-company deployment${crossRows.length === 1 ? '' : 's'}`
-                  : 'All staff billed to working company'}
+                  : data.plants.length ? 'No cross-company rows shown' : 'No plants in this selection'}
               </p>
             </div>
           </div>
@@ -317,8 +319,8 @@ export function PlantReportPage() {
                 <p className="text-sm font-medium">No plant salary records match these filters.</p>
                 <p className="mt-1 text-xs text-muted-foreground">
                   {isPayroll
-                    ? 'Work out pay in a payroll run or switch to Active workforce salaries.'
-                    : 'No working employees with readable salary exist under this scope.'}
+                    ? canActive ? 'Choose a month with calculated pay or switch to Current workforce.' : 'Choose a month with calculated pay.'
+                    : 'Check the company, classification and your access to employee and salary records.'}
                 </p>
               </div>
             ) : (

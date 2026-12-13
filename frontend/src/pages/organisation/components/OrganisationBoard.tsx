@@ -118,7 +118,7 @@ const percentage = (part: number, total: number) => {
   if (value < 100 && value > 99.9) return '>99.9%'
   return Number(value.toFixed(1)) + '%'
 }
-const share = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0)
+const share = (part: number, whole: number) => (whole > 0 ? (part / whole) * 100 : 0)
 
 // the values with someone (null: not shown here); the values outside `top` added up as "Other"
 function partsOf(group: BoardGroup, counts: Counts) {
@@ -291,8 +291,8 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
             </div>
           </Tile>
         </div>
-        <Tile label={STAT_LABELS.active} value={totals.active} hint={<p>{share(totals.active, totals.headcount)}% of working now</p>} />
-        <Tile label={STAT_LABELS.notice} value={totals.onNotice} tone={totals.onNotice > 0 ? 'text-warning-ink' : undefined} hint={<p>{totals.onNotice > 0 ? 'Serving notice before leaving' : 'Nobody serving notice'}</p>} />
+        <Tile label={STAT_LABELS.active} value={totals.active} hint={<p>{percentage(totals.active, totals.headcount)} of working now</p>} />
+        <Tile label={STAT_LABELS.notice} value={totals.onNotice} tone={totals.onNotice > 0 ? 'text-warning-ink' : undefined} hint={<p>{totals.onNotice > 0 ? 'Included in working now' : 'Nobody serving notice'}</p>} />
         <Tile label={STAT_LABELS.joined} value={totals.joined} tone={totals.joined > 0 ? 'text-positive-ink' : undefined}
           href={totals.joined > 0 ? movementHref?.(null, 'JOINER') : undefined} linkLabel="Joined this month: view them" hint={<p>{MONTH_LABEL}</p>} />
         <Tile label={STAT_LABELS.left} value={totals.left} tone={totals.left > 0 ? 'text-negative-ink' : undefined}
@@ -439,7 +439,7 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
               {rows.map((slice) => {
                 const href = rowHref(slice)
                 const parts = partsOf(lensGroup, slice)
-                const percent = share(slice.headcount, selected?.headcount ?? totals.headcount)
+                const percent = percentage(slice.headcount, selected?.headcount ?? totals.headcount)
                 const label = `${slice.name}${slice.place ? `, ${slice.place}` : ''}: ${count(slice.headcount)} working now. ${lensLabel}: ${parts ? describe(parts) || 'nobody' : 'not shown'}`
                 return (
                   <li key={keyOf(slice)}>
@@ -458,7 +458,7 @@ export function OrganisationBoard({ board, companyHref, peopleHref, movementHref
                       <span className="text-right">
                         <span className="block text-xl leading-none font-medium tabular-nums">{count(slice.headcount)}</span>
                         <span className={cn('mt-1 block text-xs tabular-nums', slice.onNotice > 0 ? 'text-warning-ink' : 'text-muted-foreground')}>
-                          {slice.onNotice > 0 ? `${count(slice.onNotice)} on notice` : `${percent === 0 && slice.headcount ? '<1' : percent}% of ${selected ? 'department' : 'all'}`}
+                          {slice.onNotice > 0 ? `${count(slice.onNotice)} on notice` : `${percent} of ${selected ? 'department' : 'all'}`}
                         </span>
                       </span>
                       <span className="col-span-2 min-w-0 md:col-span-1">

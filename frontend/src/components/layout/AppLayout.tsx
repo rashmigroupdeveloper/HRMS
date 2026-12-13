@@ -1,3 +1,4 @@
+import { WorkspaceSearch } from './WorkspaceSearch'
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useQuery } from '@tanstack/react-query'
@@ -171,7 +172,7 @@ export function AppLayout() {
       )}
     <div inert={!!switchingRole} className="flex min-h-svh flex-col">
       <header className="app-header sticky top-0 z-30 bg-background/90 backdrop-blur-sm">
-        <div className="flex w-full items-center gap-3 px-4 py-3 sm:px-6 lg:px-8 lg:py-4">
+        <div className="flex w-full items-center gap-2 px-4 py-3 sm:gap-3 sm:px-6 lg:px-8 lg:py-4">
           <Link to={home} aria-label="RashmiOne Home" className="flex shrink-0 items-center gap-2.5 rounded-full">
             <span aria-hidden className="relative grid size-9 place-items-center rounded-full bg-hero text-sm font-bold text-hero-foreground">
               R
@@ -181,7 +182,7 @@ export function AppLayout() {
           </Link>
 
           {/* narrow screens: the brand only - the page's own title is right below */}
-          <span className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-tight xl:hidden">RashmiOne</span>
+          <span className="min-w-0 flex-1 truncate text-[15px] max-[365px]:invisible font-semibold tracking-tight xl:hidden">RashmiOne</span>
 
           <nav ref={navRef} aria-label="Primary" className="relative mx-auto hidden min-w-0 items-center gap-0.5 overflow-x-auto rounded-full bg-card p-1.5 shadow-float [scrollbar-width:none] xl:flex [&::-webkit-scrollbar]:hidden">
             {/* the items follow the access - bars until accounts.me answers (the page below loads at the same time) */}
@@ -197,7 +198,7 @@ export function AppLayout() {
             ))}
             {menuReady && menuItems.length > 0 && (
               <DropdownMenu>
-                <DropdownMenuTrigger className={cn(pill(Boolean(currentMore)), 'nav-dropdown w-[7.5rem] justify-between')} title={currentMore?.label}>
+                <DropdownMenuTrigger className={cn(pill(Boolean(currentMore)), 'nav-dropdown min-w-[6rem] justify-between')} title={currentMore?.label}>
                   {currentMore && activeSurface}
                   <span className="min-w-0 truncate">{currentMore ? (currentMore.short ?? currentMore.label) : 'More'}</span>
                   <ChevronDown className="size-4 opacity-70" aria-hidden />
@@ -217,6 +218,7 @@ export function AppLayout() {
             )}
           </nav>
 
+          {menuReady && <WorkspaceSearch key={me.data?.activeRoleId ?? 'ess'} pages={[...mainItems, ...moreItems]} workspace={activeRole} team={team} />}
           {!me.data && <AccountSkeleton />}
           {me.data && (
             <>

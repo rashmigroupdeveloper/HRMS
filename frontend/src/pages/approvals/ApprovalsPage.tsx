@@ -1,32 +1,33 @@
 import { RecruitmentInbox } from './components/RecruitmentInbox'
 import { useRecruitmentInbox } from '@/hooks/useRecruitmentApproval'
 import { DelegationPanel } from './components/DelegationPanel'
-import { KindTabs } from './components/KindTabs'
+import { RequestTypeFilter } from './components/RequestTypeFilter'
 import { type OverrideFilter, OverrideQueue } from './components/OverrideQueue'
 import { TeamRequests } from './components/TeamRequests'
 import { ExportButton } from '@/components/ExportButton'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowRight, BriefcaseBusiness, CircleCheck, CircleX, X } from 'lucide-react'
+import { ArrowRight, BriefcaseBusiness, CircleCheck, CircleX, Search, X } from 'lucide-react'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { EmptyState } from '@/components/EmptyState'
 import { FormError } from '@/components/FormError'
-import { PillTabsList, PillTabsTrigger } from '@/components/PillTabs'
+import { InfoTip } from '@/components/InfoTip'
+import { Input } from '@/components/ui/input'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { RequestsSkeleton } from '@/components/skeletons/approvals/RequestsSkeleton'
 import { Button } from '@/components/ui/button'
-import { Tabs, TabsContent } from '@/components/ui/tabs'
 import { useAccess } from '@/hooks/useAccess'
 import { usePortal } from '@/hooks/usePortal'
 import { client, orpc } from '@/lib/orpc'
 import { cn } from '@/lib/utils'
 import { ApprovalDrawer } from './components/ApprovalDrawer'
-import { type ApprovalRow, type ListMode, REQUEST_KINDS } from './components/request-kinds'
+import { type ApprovalRow, type ListMode, REQUEST_KINDS, subjectOf } from './components/request-kinds'
 import { type Decided, RequestList } from './components/RequestList'
 
 // Approvals (/approvals - the user, 2026-11-20; redesigned 2026-11-22): everything waiting for the logged-in employee's
 // decision, of every kind (job changes, salary revisions, shift changes, leave and its cancelling, regularization and on
 // duty, comp off), what they approved or rejected before (Decided by me), the requests they raised, and - for those who can repair approval routing (Approval chains: Edit) -
-// the requests held because nobody can decide them. Each list has a tab per kind (?kind=LEAVE), with its count.
+// the requests held because nobody can decide them. Each list has a request type filter (?kind=LEAVE), with its count.
 // The same in both portals (the user, 2026-12-09 - replaces the split of 2026-11-25): the steps named to them (manager,
 // HOD) decided in Employee self-service; the steps of any role they hold, decided with that role active (a row offers the switch); all
 // the requests they raised, their own and for others. Held and the company delegation register follow the active role.
@@ -49,8 +50,10 @@ export function ApprovalsPage() {
     ...orpc.approvals.listAllPending.queryOptions({ input: { feature: undefined, filter: 'ALL', search: undefined, page: 1 } }),
     enabled: canOverride,
   })
+  // Hiring decisions have a dedicated inbox. Keep requests that require a workspace switch here.
+  const waiting = toDecide.data?.filter(r => r.feature !== 'HIRING' || r.switchToSelfService || r.switchTo.length)
   const tabs: [string, string, number | undefined][] = [
-    ['waiting', 'Waiting for me', toDecide.data?.filter(r=>r.feature!=='HIRING'||r.switchToSelfService||!!r.switchTo.length).length],
+    ['waiting', 'Waiting for me', waiting?.length],
     ['hiring', 'Hiring approvals', hiring.data?.length],
     ...(canOverride ? ([['override', 'All pending', allPending.data?.counts.all]] as [string, string, number | undefined][]) : []),
     ['decided', 'Decided by me', undefined],
@@ -60,7 +63,10 @@ export function ApprovalsPage() {
     ...(canRepair ? ([['held', 'Held', held.data?.length]] as [string, string, number | undefined][]) : []),
   ]
   const asked = params.get('tab')
-  const tab = (asked === 'delegations' || asked === 'override') && !ready ? asked : tabs.some(([value]) => value === asked) ? asked! : 'waiting'
+  const tab = tabs.find(([value]) => value === asked)?.[0] ?? 'waiting'
+  const primary = ['waiting', 'hiring', 'mine', 'decided']
+  const additional = tabs.filter(([value]) => !primary.includes(value))
+  const changeQueue = (next: string) => setParams(next === 'waiting' ? {} : { tab: next }, { replace: true })
   const kind = params.get('kind')
   const filterParam = params.get('filter')
   const filter: OverrideFilter = filterParam === 'LATE' || filterParam === 'HELD' ? filterParam : 'ALL'
@@ -77,33 +83,54 @@ export function ApprovalsPage() {
     if (p > 1) nextParams.set('page', String(p)); else nextParams.delete('page')
     setParams(nextParams, { replace: true })
   }
-  const late = toDecide.data?.filter((r) => r.step?.late).length ?? 0
+  const late = waiting?.filter(r => r.step?.late).length ?? 0
+  const options = (items: typeof tabs) => items.map(([value, label, count]) => (
+    <NativeSelectOption key={value} value={value}>{label}{count ? ' · ' + count : ''}</NativeSelectOption>
+  ))
+  const loadingAccess = !ready && ['held', 'override', 'delegations'].includes(asked ?? '')
+  if (loadingAccess) return <div className="space-y-4">
+    <h1 className="page-title">Approvals</h1>
+    <RequestsSkeleton mode={asked === 'override' ? 'override' : 'held'} label="Loading approvals" />
+  </div>
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
+    <div className="space-y-3">
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1">
           <h1 className="page-title">Approvals</h1>
-          {tab !== 'team' && tab !== 'delegations' && tab !== 'hiring' && <p className="mt-1 max-w-2xl text-sm text-muted-foreground max-sm:hidden">
-            Each request goes through its approval chain one step at a time, and applies on its day once the last step approves it.
-          </p>}
+          <InfoTip label="About approvals" className="size-9">
+            Waiting for me shows requests you can review. Hiring has its own queue.
+            Use My requests to track what you submitted. Export includes the selected request type across the queue,
+            regardless of search or urgency.
+          </InfoTip>
         </div>
-        {(portal === 'ess' || can('APPROVAL_CHAINS')) && tab !== 'delegations' && <Button variant="secondary" className="rounded-full" onClick={() => go({tab:'delegations',kind:null})}>Approval delegation</Button>}
-        {tab !== 'team' && tab !== 'delegations' && tab !== 'hiring' && <ExportButton load={() => client.approvals.export({ mode: tab as 'waiting' | 'decided' | 'mine' | 'held' | 'override', feature: REQUEST_KINDS.some((k) => k.feature === kind) ? kind! : undefined })} />}
-        {tab === 'waiting' && late > 0 && (
-          <p className="rounded-full bg-destructive/10 px-3 py-1.5 text-sm font-medium text-negative-ink">
-            {late} {late === 1 ? 'request is' : 'requests are'} past the time limit
-          </p>
-        )}
-      </div>
-      <Tabs value={tab} onValueChange={(value) => go({ tab: String(value) })}>
-        <PillTabsList>
-          {tabs.map(([value, label, count]) => (
-            <PillTabsTrigger key={value} value={value}>
-              {label} {count !== undefined && count > 0 && <span className="text-xs opacity-70">{count}</span>}
-            </PillTabsTrigger>
+        {tab !== 'team' && tab !== 'delegations' && tab !== 'hiring' && <ExportButton title="Export the queue for this request type, including all search and urgency results" load={() => client.approvals.export({ mode: tab as 'waiting' | 'decided' | 'mine' | 'held' | 'override', feature: REQUEST_KINDS.some((k) => k.feature === kind) ? kind! : undefined })} />}
+      </header>
+      <nav aria-label="Approval queues" className="flex items-center gap-2">
+        <NativeSelect aria-label="Approval queue" value={tab} onChange={e => changeQueue(e.target.value)}
+          className="w-full rounded-full bg-card font-medium shadow-card lg:hidden [&_select]:h-11 [&_select]:rounded-full [&_select]:border-0 [&_select]:pl-4">
+          {options(tabs)}
+        </NativeSelect>
+        <div className="hidden items-center gap-1 rounded-full bg-card p-1 shadow-card lg:flex">
+          {tabs.filter(([value]) => primary.includes(value)).map(([value, label, count]) => (
+            <button key={value} type="button" aria-current={tab === value ? 'page' : undefined}
+              onClick={() => changeQueue(value)}
+              className={cn('flex h-9 items-center gap-2 rounded-full px-4 text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring',
+                tab === value ? 'bg-hero text-hero-foreground' : 'text-muted-foreground hover:bg-surface-2')}>
+              {label}
+              {!!count && <span className={cn('rounded-full px-2 py-0.5 text-xs tabular-nums', tab === value ? 'bg-gold text-gold-foreground' : 'bg-surface-2 text-foreground')}>{count}</span>}
+            </button>
           ))}
-        </PillTabsList>
+        </div>
+        <NativeSelect aria-label="More approval queues" value={primary.includes(tab) ? '' : tab}
+          onChange={e => changeQueue(e.target.value)}
+          className={cn('hidden rounded-full shadow-card lg:block [&_select]:h-10 [&_select]:rounded-full [&_select]:border-0 [&_select]:pl-4',
+            primary.includes(tab) ? 'bg-card' : 'bg-hero text-hero-foreground')}>
+          <NativeSelectOption disabled value="">More views</NativeSelectOption>
+          {options(additional)}
+        </NativeSelect>
+      </nav>
+      <div key={tab} className="space-y-3">
         {decided && (
           <div
             role="status"
@@ -125,29 +152,28 @@ export function ApprovalsPage() {
             </Button>
           </div>
         )}
-        <TabsContent value="delegations" className="mt-4"><DelegationPanel/></TabsContent>
-        <TabsContent value="waiting" className="mt-4">
-          {!!hiring.data?.length && <button type="button" onClick={() => go({tab:'hiring',kind:null})} className="mb-3 flex min-h-12 w-full items-center gap-3 rounded-2xl border border-border/50 bg-card px-3 text-left shadow-card hover:bg-surface-2">
+        {tab === 'delegations' && <section><DelegationPanel/></section>}
+        {tab === 'waiting' && <section>
+          {!!hiring.data?.length && <button type="button" onClick={() => changeQueue('hiring')} className="mb-3 flex min-h-12 w-full items-center gap-3 rounded-2xl border border-border/50 bg-card px-3 text-left shadow-card hover:bg-surface-2">
             <BriefcaseBusiness className="size-4 shrink-0" aria-hidden />
             <span className="min-w-0 flex-1 text-sm font-medium">{hiring.data.length} hiring {hiring.data.length === 1 ? 'request' : 'requests'} waiting for you</span>
             <ArrowRight className="size-4 shrink-0" aria-hidden />
           </button>}
-          <FormError error={toDecide.error} />
+          <FormError error={toDecide.error ?? hiring.error} />
           <Requests
-            rows={toDecide.data?.filter(r=>r.feature!=='HIRING'||r.switchToSelfService||!!r.switchTo.length)}
+            rows={waiting}
             loading={toDecide.isPending}
             mode="decide"
             kind={kind}
             onKind={(k) => go({ kind: k })}
-            empty="Nothing waits for your decision."
+            empty={hiring.data?.length ? 'No other requests waiting for you.' : 'No requests waiting for you.'}
+            late={late}
             onOpen={setOpen}
             onDecided={setDecided}
           />
-        </TabsContent>
-        <TabsContent value="hiring" className="mt-3"><RecruitmentInbox /></TabsContent>
-        {(canOverride || (asked === 'override' && !ready)) && (
-          <TabsContent value="override" className="mt-4">
-            {canOverride ? (
+        </section>}
+        {tab === 'hiring' && <section><RecruitmentInbox /></section>}
+        {canOverride && tab === 'override' && (
               <OverrideQueue
                 kind={kind}
                 filter={filter}
@@ -158,12 +184,8 @@ export function ApprovalsPage() {
                 onOpen={setOpen}
                 onDecided={setDecided}
               />
-            ) : (
-              <RequestsSkeleton mode="override" label="Loading pending approvals" />
-            )}
-          </TabsContent>
         )}
-        <TabsContent value="decided" className="mt-4">
+        {tab === 'decided' && <section>
           <FormError error={decidedList.error} />
           <Requests
             rows={decidedList.data}
@@ -174,14 +196,14 @@ export function ApprovalsPage() {
             empty="You have not approved or rejected a request yet."
             onOpen={setOpen}
           />
-        </TabsContent>
-        <TabsContent value="mine" className="mt-4">
+        </section>}
+        {tab === 'mine' && <section>
           <FormError error={mine.error} />
           <Requests rows={mine.data} loading={mine.isPending} mode="mine" kind={kind} onKind={(k) => go({ kind: k })} empty="You have not raised a request." onOpen={setOpen} />
-        </TabsContent>
-        <TabsContent value="team" className="mt-4"><TeamRequests /></TabsContent>
-        {canRepair && (
-          <TabsContent value="held" className="mt-4">
+        </section>}
+        {tab === 'team' && <section><TeamRequests /></section>}
+        {canRepair && tab === 'held' && (
+          <section>
             <FormError error={held.error} />
             <Requests
               rows={held.data}
@@ -192,9 +214,9 @@ export function ApprovalsPage() {
               empty="No request is held - every one has someone to decide it."
               onOpen={setOpen}
             />
-          </TabsContent>
+          </section>
         )}
-      </Tabs>
+      </div>
       {open !== null && <ApprovalDrawer id={open} onClose={() => setOpen(null)} />}
     </div>
   )
@@ -207,6 +229,7 @@ function Requests({
   kind,
   onKind,
   empty,
+  late,
   onOpen,
   onDecided,
 }: {
@@ -216,20 +239,48 @@ function Requests({
   kind: string | null
   onKind: (kind: string | null) => void
   empty: string
+  late?: number
   onOpen: (id: number) => void
   onDecided?: (d: Decided) => void
 }) {
   const counts = new Map<string, number>()
   for (const r of rows ?? []) counts.set(r.feature, (counts.get(r.feature) ?? 0) + 1)
   const chosen = kind && REQUEST_KINDS.some((k) => k.feature === kind) ? kind : null
-  const shown = chosen ? (rows ?? []).filter((r) => r.feature === chosen) : rows
+  const [search, setSearch] = useState('')
+  const [lateOnly, setLateOnly] = useState(false)
+  const query = search.trim().toLowerCase()
+  const shown = rows?.filter(r => {
+    if (chosen && r.feature !== chosen) return false
+    if (lateOnly && !r.step?.late) return false
+    if (!query) return true
+    const subject = subjectOf(r)
+    return [subject.name, subject.employeeCode, r.summary, r.label, '#' + r.id].join(' ').toLowerCase().includes(query)
+  })
+  const filtered = chosen || query || lateOnly
   return (
     <div className="space-y-3">
-      <KindTabs counts={counts} total={rows?.length} chosen={chosen} onKind={onKind} />
+      <div className="flex flex-wrap items-center gap-2">
+        <RequestTypeFilter counts={counts} total={rows?.length} chosen={chosen} onKind={onKind} />
+        <label className="relative min-w-0 flex-1 basis-52 sm:max-w-sm">
+          <Search aria-hidden className="absolute top-3 left-3 size-4 text-muted-foreground" />
+          <Input type="search" className="h-10 rounded-full bg-card pl-9" aria-label="Search requests"
+            placeholder="Name, code, #ID or summary" value={search} onChange={e => setSearch(e.target.value)} />
+        </label>
+        {(!!late || lateOnly) && <button type="button" aria-pressed={lateOnly} onClick={() => setLateOnly(!lateOnly)}
+          className={cn('min-h-9 rounded-full px-3 text-sm font-medium', lateOnly ? 'bg-hero text-hero-foreground' : 'bg-destructive/10 text-negative-ink')}>
+          Overdue · {late}
+        </button>}
+        {filtered && <>
+          <span role="status" className="text-xs text-muted-foreground tabular-nums">{rows && shown?.length + ' of ' + rows.length}</span>
+          <Button variant="ghost" size="sm" className="min-h-9" onClick={() => { setSearch(''); setLateOnly(false); onKind(null) }}>
+            <X aria-hidden />Clear filters
+          </Button>
+        </>}
+      </div>
       {loading ? (
         <RequestsSkeleton mode={mode} label="Loading requests" />
-      ) : !shown?.length ? (
-        <EmptyState title={chosen ? `No ${REQUEST_KINDS.find((k) => k.feature === chosen)!.tab.toLowerCase()} requests here.` : empty} />
+      ) : !shown ? null : !shown.length ? (
+        <EmptyState title={filtered ? 'No requests match these filters.' : empty} />
       ) : (
         <RequestList rows={shown} mode={mode} onOpen={onOpen} onDecided={onDecided} />
       )}

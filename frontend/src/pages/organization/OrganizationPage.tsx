@@ -1,3 +1,5 @@
+import { useSearchParams } from 'react-router'
+import { organizationTabs } from './components/organization-tabs'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { FormError } from '@/components/FormError'
@@ -96,10 +98,9 @@ export function OrganizationPage() {
   // the masters (with the retired ones) need Organization: View; the HOD posts their own area
   const canSeeMasters = can('ORGANIZATION')
   const canSeeHods = can('HOD_APPOINTMENTS')
-  // the open tab: the first one the access gives until one is picked - worked out on every render, so it follows
-  // accounts.me when that answers after the page showed (a default value was fixed before)
-  const [pickedTab, setPickedTab] = useState<string | null>(null)
-  const tab = pickedTab ?? (canSeeMasters ? 'companies' : 'department-heads')
+  const [params, setParams] = useSearchParams()
+  const tabs = organizationTabs(canSeeMasters, canSeeHods)
+  const tab = tabs.find(([key]) => key === params.get('part'))?.[0] ?? tabs[0]?.[0] ?? ''
   const companies = useQuery({ ...orpc.organization.companies.list.queryOptions({ input: ALL }), enabled: canSeeMasters })
   const workLocations = useQuery({ ...orpc.organization.workLocations.list.queryOptions({ input: ALL }), enabled: canSeeMasters })
   const plants = useQuery({ ...orpc.organization.plants.list.queryOptions({ input: ALL }), enabled: canSeeMasters })
@@ -124,6 +125,12 @@ export function OrganizationPage() {
   // regions to put a work location in - a retired one is listed (marked) so a location that has it still shows it; the
   // backend refuses choosing it anew
   const regionOptions = (regions.data ?? []).map((r) => ({ value: String(r.id), label: r.isActive ? r.name : `${r.name} (retired)` }))
+  const lists: Record<string, { isActive: boolean }[] | undefined> = {
+    companies: companies.data, plants: plants.data, departments: departments.data,
+    'cost-centres': costCenters.data, 'work-locations': workLocations.data, regions: regions.data,
+    designations: designations.data, positions: positions.data, grades: grades.data,
+    'salary-components': salaryComponents.data, 'salary-structures': salaryStructures.data,
+  }
   // companies in use that miss employer details or their employee code series - a dot on the tab
   const companiesNeedingWork = (companies.data ?? []).filter((c) => c.isActive && (lacksEmployerDetails(c) || c.nextEmployeeNumber === null)).length
 
@@ -160,33 +167,13 @@ export function OrganizationPage() {
         }
       />
 
-      <Tabs value={tab} onValueChange={(value) => setPickedTab(String(value))}>
-        <PillTabsList>
-          {(
-            [
-              ...(canSeeMasters
-                ? [
-                    ['companies', 'Companies', companies.data, companiesNeedingWork > 0],
-                    ...(canSeeHods ? [['department-heads', 'Department heads']] : []),
-                    ['plants', 'Plants', plants.data],
-                    ['departments', 'Departments', departments.data],
-                    ['cost-centres', 'Cost centres', costCenters.data],
-                    ['work-locations', 'Work locations', workLocations.data],
-                    ['regions', 'Regions', regions.data],
-                    ['designations', 'Designations', designations.data],
-                    ['positions', 'Positions', positions.data],
-                    ['grades', 'Grades', grades.data],
-                    ['salary-components', 'Salary components', salaryComponents.data],
-                    ['salary-structures', 'Salary structures', salaryStructures.data],
-                  ]
-                : []),
-              ...(canSeeHods && !canSeeMasters ? [['department-heads', 'Department heads']] : []),
-            ] as [string, string, { isActive: boolean }[]?, boolean?][]
-          ).map(([value, label, list, attention]) => (
+      <Tabs value={tab} onValueChange={(value) => setParams({ part: String(value) }, { replace: true })}>
+        <PillTabsList key={tab}>
+          {tabs.map(([value, label]) => (
             <PillTabsTrigger key={value} value={value} className="gap-1.5">
               {label}
-              {list && <span className="text-xs tabular-nums opacity-60">{list.filter((r) => r.isActive).length}</span>}
-              {attention && <span aria-label="needs attention" className="size-1.5 rounded-full bg-warning" />}
+              {lists[value] && <span className="text-xs tabular-nums opacity-60">{lists[value].filter((r) => r.isActive).length}</span>}
+              {value === 'companies' && companiesNeedingWork > 0 && <span aria-label="needs attention" className="size-1.5 rounded-full bg-warning" />}
             </PillTabsTrigger>
           ))}
         </PillTabsList>

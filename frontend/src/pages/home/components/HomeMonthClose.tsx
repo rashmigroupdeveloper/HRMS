@@ -29,8 +29,8 @@ export function HomeMonthClose({ overview }: { overview: Overview | undefined })
         <Link to="/manage/attendance-setup?part=lock" aria-label="Open the month lock" className="grid size-9 place-items-center rounded-full bg-surface-2 outline-none hover:bg-surface-2/70 focus-visible:ring-2 focus-visible:ring-ring"><ArrowUpRight aria-hidden className="size-4" /></Link>
       </div>
       <FormError error={error} />
-      {pending && <HomeMonthCloseSkeleton />}
-      {!pending && focus && (
+      {!error && pending && <HomeMonthCloseSkeleton />}
+      {!error && !pending && focus && c && (
         <>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <p className="text-xl font-light">{focus.name}</p>
@@ -49,7 +49,7 @@ export function HomeMonthClose({ overview }: { overview: Overview | undefined })
             {MONTH_CLOSE_COUNTS.map((label, i) => (
               <Link key={label} to={links[i]!} className="rounded-2xl bg-surface-2/60 px-3 py-2.5 outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring">
                 <dt className="text-xs leading-tight text-muted-foreground">{label}</dt>
-                <dd className={`mt-1 text-2xl font-light tabular-nums ${counts[i] ? 'text-warning-ink' : ''}`}><LiveCount value={counts[i] ?? 0} /></dd>
+                <dd className={`mt-1 text-2xl font-light tabular-nums ${counts[i] ? 'text-warning-ink' : ''}`}><LiveCount value={counts[i]!} /></dd>
               </Link>
             ))}
           </dl>

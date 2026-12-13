@@ -2,7 +2,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { BriefcaseBusiness, CalendarDays, CalendarPlus, Clock3, Fingerprint, Landmark, Users, Wallet, type LucideIcon } from 'lucide-react'
 import { type client, orpc } from '@/lib/orpc'
 
-// The Approvals page's kind tabs and the look of each kind of request (the user, 2026-11-22: "add tabs for different
+// The Approvals page's request type filter and the look of each kind of request (the user, 2026-11-22: "add tabs for different
 // approvals") - one per approval feature, in the order HR meets them. Shared with the page's skeleton.
 
 // a request of any of the page's lists - "Decided by me" adds the viewer's own decision; "Waiting for me" where to switch

@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router'
 import { ApprovalDrawer } from '@/pages/approvals/components/ApprovalDrawer'
 import { ExportButton } from '@/components/ExportButton'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -30,6 +31,8 @@ export function LeavePage() {
   // comp-off claims for work on a weekly off / holiday (2026-11-22) - claimed from My attendance
   const claims = useQuery(orpc.leave.compOff.mine.queryOptions())
   const withdrawClaim = useMutation(orpc.leave.compOff.cancel.mutationOptions({ onSuccess: refreshLater }))
+  const [params, setParams] = useSearchParams()
+  const fromSearch = params.get('apply') === '1'
   const [applying, setApplying] = useState<{ typeId?: number } | null>(null)
   const [cancelling, setCancelling] = useState<Application | null>(null)
   const [correctingClaim, setCorrectingClaim] = useState<CompOffClaim | null>(null)
@@ -182,7 +185,13 @@ export function LeavePage() {
           ))}
       </section>
 
-      {applying && b && <ApplyLeaveDialog balances={b.balances} initialTypeId={applying.typeId} onClose={() => setApplying(null)} />}
+      {(applying || fromSearch) && b && <ApplyLeaveDialog balances={b.balances} initialTypeId={applying?.typeId} onClose={() => {
+        setApplying(null)
+        if (fromSearch) setParams(previous => {
+          previous.delete('apply')
+          return previous
+        }, { replace: true })
+      }} />}
       {cancelling && (
         <ReasonDialog
           title="Cancel this leave?"

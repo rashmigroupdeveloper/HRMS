@@ -2323,3 +2323,7 @@ Chosen while building, to confirm with the user / HR:
   attendance open) is listed OLDER once and not retried by itself; attendance or joining / leaving date corrections in months
   older than the look-back still raise nothing - only salary changes reach them.
 - The "Add employee" form has no training fields (the API accepts `trainingEndDate`).
+
+### Workspace usability review · 2026-12-13
+
+Shared navigation, Approvals queue controls, the Onboarding candidate list and workforce and payroll count labels are complete.

@@ -11,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
 import { cn, errorMessage, formatDate, initialsOf, relativeDay } from '@/lib/utils'
-import { type CandidateRow, type CandidateStatus, CLOSED_STATUSES, fullName, hiringState, hiringStatus, JOINING_TYPE, progressOf, PROGRESS_STEPS, statusLabel, STATUS_TONE } from './components/labels'
+import { type CandidateRow, type CandidateStatus, CLOSED_STATUSES, candidateNextStep, fullName, hiringState, hiringStatus, JOINING_TYPE, progressOf, PROGRESS_STEPS, statusLabel, STATUS_TONE } from './components/labels'
 import { OfferDialog } from './components/OfferDialog'
 import { EmptyState } from '@/components/EmptyState'
 import { Pill } from '@/components/Pill'
@@ -33,12 +33,23 @@ const OPEN: CandidateStatus[] = ['DRAFT', 'OFFERED', 'LOI_ACCEPTED', 'ACCEPTED']
 export function OnboardingPage() {
   const candidates = useQuery(orpc.candidates.list.queryOptions())
   const [params, setParams] = useSearchParams()
-  const [filter, setFilter] = useState<string | null>(() => STAGES.find(stage => stage.key === params.get('stage'))?.key ?? null)
+  const filter = params.get('stage')
   const [search, setSearch] = useState('')
-  const [approvalFilter, setApprovalFilter] = useState<'review' | 'attention' | 'ready' | null>(() => {
-    const key = params.get('approval')
-    return key === 'attention' || key === 'review' || key === 'ready' ? key : null
-  })
+  const approval = params.get('approval')
+  const approvalFilter = approval === 'attention' || approval === 'review' || approval === 'ready' ? approval : null
+  function selectFilter(key: 'stage' | 'approval' | 'joining', value: string | null) {
+    const next = new URLSearchParams(params)
+    if (key === 'joining') {
+      next.delete('stage')
+      next.delete('approval')
+    } else {
+      next.delete('joining')
+      if (key === 'stage' && value && value !== 'draft' && value !== 'offered') next.delete('approval')
+    }
+    if (value) next.set(key, value)
+    else next.delete(key)
+    setParams(next, { replace: true })
+  }
   const initialPositionId = Number(params.get('approvedPosition')) || undefined
   const [creating, setCreating] = useState(!!initialPositionId)
   const navigate = useNavigate()
@@ -50,22 +61,27 @@ export function OnboardingPage() {
   const statuses = stage?.statuses
   const inStage = statuses ? rows.filter((r) => statuses.includes(r.status)) : rows
   const words = search.trim().toLowerCase()
-  const approvalRows = approvalFilter ? inStage.filter(r => hiringState(r) === approvalFilter) : inStage
-  const shown = words
-    ? approvalRows.filter((r) => [fullName(r), r.mobile, r.designation.name, r.company.name, r.plant.name, r.loiNumber ?? '', r.offerNumber ?? '', hiringStatus(r)].join(' ').toLowerCase().includes(words))
-    : approvalRows
   const [now] = useState(() => Date.parse(`${new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())}T00:00:00Z`))
   // null while the list loads (a bar where the number goes)
   const count = (fn: (r: CandidateRow) => boolean) => (candidates.data ? rows.filter(fn).length : null)
   const stageCounts = STAGES.map((s) => count((r) => s.statuses.includes(r.status)))
 
-  const prejoining = (r: CandidateRow) => r.status === 'ACCEPTED'
   const actions = [
-    { label: 'Joining in 7 days', icon: CalendarClock, value: count((r) => prejoining(r) && r.proposedJoiningDate.getTime() >= now && r.proposedJoiningDate.getTime() < now + 7 * DAY) },
-    { label: 'Joining overdue', icon: CalendarClock, value: count((r) => prejoining(r) && r.proposedJoiningDate.getTime() < now) },
-    { label: 'Joining forms pending', icon: FileSignature, value: count((r) => prejoining(r) && !r.joiningFormSubmittedAt) },
-    { label: 'Joining not confirmed', icon: PhoneCall, value: count((r) => prejoining(r) && !r.joiningConfirmedAt) },
+    { key: 'soon', label: 'Joining in 7 days', icon: CalendarClock, matches: (r: CandidateRow) => r.proposedJoiningDate.getTime() >= now && r.proposedJoiningDate.getTime() < now + 7 * DAY },
+    { key: 'overdue', label: 'Joining overdue', icon: CalendarClock, matches: (r: CandidateRow) => r.proposedJoiningDate.getTime() < now },
+    { key: 'forms', label: 'Joining forms pending', icon: FileSignature, matches: (r: CandidateRow) => !r.joiningFormSubmittedAt },
+    { key: 'unconfirmed', label: 'Joining not confirmed', icon: PhoneCall, matches: (r: CandidateRow) => !r.joiningConfirmedAt },
   ]
+  const prejoining = rows.filter(r => r.status === 'ACCEPTED')
+  const joining = !stage && !approvalFilter ? actions.find(a => a.key === params.get('joining')) : undefined
+  const filtered = joining ? prejoining.filter(joining.matches)
+    : approvalFilter ? inStage.filter(r => hiringState(r) === approvalFilter) : inStage
+  const shown = words ? filtered.filter(r => {
+    const { owner, action } = candidateNextStep(r)
+    return [fullName(r), r.mobile, r.designation.name, r.company.name, r.company.code, r.plant.name, r.loiNumber,
+      r.offerNumber, statusLabel(r), hiringState(r) && hiringStatus(r), owner, action, r.hiringApproval?.heldReason]
+      .join(' ').toLowerCase().includes(words)
+  }) : filtered
 
   return (
     <div className="space-y-5">
@@ -103,7 +119,7 @@ export function OnboardingPage() {
                 type="button"
                 aria-pressed={selected}
                 title={selected ? 'Show every stage' : `Show only: ${s.label}`}
-                onClick={() => setFilter(selected ? null : s.key)}
+                onClick={() => selectFilter('stage', selected ? null : s.key)}
                 className="group min-w-0 text-left"
               >
                 <span className={cn('block px-1 pb-1.5 text-xs', selected ? 'font-medium text-foreground' : 'text-muted-foreground group-hover:text-foreground')}>
@@ -113,7 +129,7 @@ export function OnboardingPage() {
                   className={cn(
                     'flex h-10 items-center rounded-full px-3 text-sm font-medium tabular-nums transition sm:px-4',
                     s.tone,
-                    filter && !selected && 'opacity-40 group-hover:opacity-70',
+                    stage && !selected && 'opacity-40 group-hover:opacity-70',
                     selected && 'ring-2 ring-foreground ring-offset-2 ring-offset-background',
                   )}
                 >
@@ -124,41 +140,39 @@ export function OnboardingPage() {
           })}
         </div>
 
-        {/* what needs action: big light numbers */}
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4 sm:gap-6">
-          {actions.map(({ label, icon: Icon, value }) => (
-            <div key={label} className="flex flex-col-reverse">
-              <dt className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Icon className="size-3.5 shrink-0" />
-                {label}
-              </dt>
-              <dd className="flex h-8 items-end text-2xl sm:h-10 sm:text-3xl leading-none font-light tracking-tight tabular-nums">
-                {value === null ? <Skeleton className="mb-1 h-6 w-8 sm:h-8 rounded-lg" /> : value}
-              </dd>
-            </div>
+        <div role="group" aria-label="Joining filters" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {actions.map(({ key, label, icon: Icon, matches }) => (
+            <button key={key} type="button" aria-pressed={joining?.key === key}
+              onClick={() => selectFilter('joining', joining?.key === key ? null : key)}
+              className="flex items-center gap-2 rounded-xl bg-card px-3 py-2 text-left text-xs hover:bg-gold-soft aria-pressed:bg-hero aria-pressed:text-hero-foreground sm:max-w-36">
+              <Icon className="size-4 shrink-0" aria-hidden />
+              <span className="flex-1">{label}</span>
+              <span className="text-lg font-medium tabular-nums">{candidates.data ? prejoining.filter(matches).length : <Skeleton className="h-5 w-4" />}</span>
+            </button>
           ))}
-        </dl>
+        </div>
       </div>
 
       <div role="group" aria-label="Internal hiring approval" className="flex flex-wrap items-center gap-2">
         <span className="mr-1 text-xs font-medium text-muted-foreground">Internal approval</span>
-        {([['attention', 'Needs attention'], ['review', 'In review'], ['ready', 'Ready to send']] as const).map(([value, label]) => (
-          <Button key={value} variant={approvalFilter === value ? 'default' : 'secondary'} size="sm" className="rounded-full" aria-pressed={approvalFilter === value} onClick={() => setApprovalFilter(approvalFilter === value ? null : value)}>
+        {([['attention', 'Needs attention'], ['review', 'In review'], ['ready', 'Approved']] as const).map(([value, label]) => (
+          <Button key={value} variant={approvalFilter === value ? 'default' : 'secondary'} size="sm" className="rounded-full" aria-pressed={approvalFilter === value} onClick={() => selectFilter('approval', approvalFilter === value ? null : value)}>
             {label} {candidates.isPending ? <Skeleton className="h-3 w-4" /> : <span className="tabular-nums">{inStage.filter(r => hiringState(r) === value).length}</span>}
           </Button>
         ))}
-        {approvalFilter && <Button variant="ghost" size="sm" className="rounded-full" onClick={() => setApprovalFilter(null)}>Clear approval filter <X aria-hidden /></Button>}
+        {approvalFilter && <Button variant="ghost" size="sm" className="rounded-full" onClick={() => selectFilter('approval', null)}>Clear approval filter <X aria-hidden /></Button>}
       </div>
 
       <section className="space-y-3 surface-card p-4 shadow-card sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-2.5">
             <h2 className="text-lg font-light tracking-tight">Candidates</h2>
             {candidates.data && <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">{shown.length}</span>}
+            {joining && <Button size="sm" onClick={() => selectFilter('joining', null)}>{joining.label}<X aria-hidden /><span className="sr-only">Clear joining filter</span></Button>}
             {stage && (
               <button
                 type="button"
-                onClick={() => setFilter(null)}
+                onClick={() => selectFilter('stage', null)}
                 className="flex items-center gap-1 rounded-full bg-hero py-1 pr-2 pl-3 text-xs font-medium text-hero-foreground"
               >
                 {stage.label}
@@ -171,11 +185,12 @@ export function OnboardingPage() {
             <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               aria-label="Find a candidate"
-              placeholder="Name, company or stage"
+              placeholder="Name, role or task"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="h-9 rounded-full pl-9"
+              className="h-9 rounded-full pr-9 pl-9"
             />
+            {search && <button type="button" aria-label="Clear search" className="absolute inset-y-0 right-0 grid w-9 place-items-center" onClick={() => setSearch('')}><X className="size-4" /></button>}
           </div>
         </div>
 
@@ -187,17 +202,17 @@ export function OnboardingPage() {
           <EmptyState
             className="py-8"
             title={words ? 'No candidate matches' : 'No candidates here yet'}
-            hint={words ? 'Check the spelling, or clear the search.' : approvalFilter ? 'Clear the approval filter or choose another lifecycle stage.' : stage ? 'No candidate is at this stage - click it again to see everyone.' : 'Start with “New candidate”.'}
+            hint={words ? 'Check the spelling, or clear the search.' : joining ? 'Clear the joining filter to see all candidates.' : approvalFilter ? 'Clear the approval filter or choose another lifecycle stage.' : stage ? 'No candidate is at this stage - click it again to see everyone.' : canChange ? 'Start with “New candidate”.' : 'No candidates are available in your view.'}
           />
         ) : (
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Candidate</TableHead>
+                <TableHead>Candidate<span className="sm:hidden"> &amp; next step</span></TableHead>
                 <TableHead className="hidden md:table-cell">Position</TableHead>
                 <TableHead className="hidden sm:table-cell">Joining date</TableHead>
                 <TableHead className="hidden lg:table-cell">Progress</TableHead>
-                <TableHead>Status</TableHead>
+                <TableHead className="hidden sm:table-cell">Status &amp; next step</TableHead>
                 <TableHead className="hidden w-12 sm:table-cell">
                   <span className="sr-only">Open</span>
                 </TableHead>
@@ -208,9 +223,11 @@ export function OnboardingPage() {
                 const name = fullName(r)
                 const progress = progressOf(r)
                 const closed = CLOSED_STATUSES.includes(r.status)
+                const state = hiringState(r)
+                const { owner, action } = candidateNextStep(r)
                 return (
-                  <TableRow key={r.id} className="group cursor-pointer" onClick={() => open(r.id)}>
-                    <TableCell className="max-sm:whitespace-normal">
+                  <TableRow key={r.id} className="group cursor-pointer max-sm:grid" onClick={() => open(r.id)}>
+                    <TableCell className="whitespace-normal [overflow-wrap:anywhere]">
                       <div className="flex items-center gap-3">
                         <span
                           aria-hidden
@@ -227,12 +244,13 @@ export function OnboardingPage() {
                           {/* narrow screens: the columns that are hidden */}
                           <p className="text-xs text-muted-foreground md:hidden">
                             {r.designation.name}
-                            <span className="sm:hidden"> · joining {formatDate(r.proposedJoiningDate)}</span>
+                            <span className="sm:hidden"> · {r.company.code}</span>
+                            <span className="block sm:hidden">Joining {formatDate(r.proposedJoiningDate)}</span>
                           </p>
                         </div>
                       </div>
                     </TableCell>
-                    <TableCell className="hidden md:table-cell">
+                    <TableCell className="hidden whitespace-normal [overflow-wrap:anywhere] md:table-cell">
                       <p>{r.designation.name}</p>
                       <p className="text-xs text-muted-foreground">{[r.company.code, r.workLocation?.name, JOINING_TYPE[r.joiningType]].filter(Boolean).join(' · ')}</p>
                     </TableCell>
@@ -253,13 +271,15 @@ export function OnboardingPage() {
                             />
                           ))}
                         </div>
-                        <p className="mt-1.5 truncate text-xs text-muted-foreground">{progress.next}</p>
+                        <p className="mt-1.5 text-xs text-muted-foreground">{progress.done} of {PROGRESS_STEPS.length} steps done</p>
                       </div>
                     </TableCell>
-                    <TableCell className="max-sm:whitespace-normal">
-                      <Pill tone={hiringState(r) === 'attention' ? 'warning' : hiringState(r) === 'ready' ? 'positive' : STATUS_TONE[r.status]}>{hiringState(r) === 'review' ? 'In review' : hiringState(r) ? hiringStatus(r) : statusLabel(r)}</Pill>
-                      {/* below lg the progress column is hidden: its next step under the status */}
-                      <p className="mt-1 text-xs text-muted-foreground lg:hidden">{progress.next}</p>
+                    <TableCell className="whitespace-normal [overflow-wrap:anywhere] max-sm:pt-0 sm:w-1/3">
+                      <Pill tone={state === 'attention' ? 'warning' : state === 'ready' ? 'positive' : STATUS_TONE[r.status]}>
+                        {state === 'review' ? 'In review' : state ? hiringStatus(r) : statusLabel(r)}
+                      </Pill>
+                      <p className="mt-1 text-xs">{owner && <strong className="font-semibold">{owner} · </strong>}{action}</p>
+                      {state === 'attention' && r.hiringApproval?.heldReason && <p className="mt-1 text-xs text-muted-foreground">{r.hiringApproval.heldReason}</p>}
                     </TableCell>
                     <TableCell className="hidden sm:table-cell">
                       <span

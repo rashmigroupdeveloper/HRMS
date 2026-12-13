@@ -1,21 +1,21 @@
 import { ArrowUpRight, Building2, Users, ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { PAYROLL_DESK_TITLE, PAYROLL_STATE_LABELS } from '@/pages/payroll/components/payroll-labels'
+import { PAYROLL_DESK_COUNTS, PAYROLL_DESK_SCOPE, PAYROLL_DESK_TITLE, PAYROLL_STATE_LABELS } from '@/pages/payroll/components/payroll-labels'
 
 // The two sections of PayrollDesk with only its month, counts and period replaced. Change both together.
 export function PayrollDeskSkeleton() {
   return <section role="status" aria-label="Loading this pay period" className="grid gap-3 md:grid-cols-2">
     <div className="surface-card min-w-0 p-4">
       <div className="flex items-center justify-between gap-3"><Skeleton className="h-7 w-48" /><span className="rounded-full bg-surface-2 px-3 py-1 text-xs">{PAYROLL_DESK_TITLE}</span></div>
-      <p className="mt-1 text-xs text-muted-foreground">Latest month on this page</p>
-      <dl className="mt-3 flex flex-wrap gap-x-8 gap-y-2">{[Building2, Users].map((Icon,i) => <div key={i} className="flex flex-col"><dt className="order-2 mt-1 text-xs text-muted-foreground">{i === 0 ? 'Companies' : 'People in these runs'}</dt><dd className="order-1 flex h-8 items-center gap-2"><Icon className="size-4 text-muted-foreground" aria-hidden /><Skeleton className="h-8 w-14" /></dd></div>)}</dl>
+      <p className="mt-1 text-xs text-muted-foreground">{PAYROLL_DESK_SCOPE}</p>
+      <dl className="mt-3 flex flex-wrap gap-x-8 gap-y-2">{[Building2, Users].map((Icon,i) => <div key={i} className="flex flex-col"><dt className="order-2 mt-1 text-xs text-muted-foreground">{PAYROLL_DESK_COUNTS[i]}</dt><dd className="order-1 flex h-8 items-center gap-2"><Icon className="size-4 text-muted-foreground" aria-hidden /><Skeleton className="h-8 w-14" /></dd></div>)}</dl>
       <p className="mt-3 flex items-center gap-1 text-xs text-muted-foreground">Pay period · <Skeleton className="h-4 w-44" /></p>
     </div>
     <div className="flex min-w-0 flex-col justify-between rounded-[24px] bg-hero p-4 text-hero-foreground shadow-card">
       <div className="flex flex-wrap items-start justify-between gap-3"><h2 className="text-lg font-medium">Keep pay moving</h2><span className="inline-flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-full bg-hero-foreground px-4 text-sm font-medium text-hero">Open next run<ArrowUpRight className="size-4" aria-hidden /></span></div>
       <div className="mt-3"><Skeleton className="h-2 w-full rounded-full bg-hero-foreground/10" /><dl className="mt-3 grid grid-cols-3 gap-3">{PAYROLL_STATE_LABELS.map(label => <div key={label} className="flex flex-col"><dt className="order-2 mt-1 text-xs text-hero-foreground/70">{label}</dt><dd className="order-1"><Skeleton className="h-6 w-10 bg-hero-foreground/10" /></dd></div>)}</dl></div>
-      <p className="mt-3 text-xs text-hero-foreground/70">Status of the latest month’s runs on this page</p>
+      <p className="mt-3 text-xs text-hero-foreground/70">Status of these regular runs</p>
     </div>
   </section>
 }

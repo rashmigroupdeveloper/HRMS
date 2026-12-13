@@ -26,8 +26,8 @@ export function hiringStatus(c: Pick<CandidateRow, 'status' | 'hiringApproval'>)
   const a = c.hiringApproval
   if (a?.heldReason) return 'Approval paused'
   if (!a) return 'Approval not submitted'
-  if (a.status === 'PENDING') return `Awaiting ${HIRING_STAGES[a.stage ?? 0] ?? 'approval'}`
-  if (a.status === 'APPROVED') return 'Approved to send'
+  if (a.status === 'PENDING') return `Awaiting ${HIRING_STAGES[a.stage ?? -1] ?? 'approval'}`
+  if (a.status === 'APPROVED') return 'Approved'
   if (a.status === 'SENT_BACK') return 'Returned for changes'
   if (a.status === 'REJECTED') return 'Approval rejected'
   return 'New review needed'
@@ -89,6 +89,40 @@ export function progressOf(r: ProgressOf): { done: number; next: string } {
   if (!r.joiningFormSubmittedAt) return { done, next: r.joiningFormReturnedAt ? 'Joining form sent back' : 'Next: joining form' }
   if (!r.joiningConfirmedAt) return { done, next: 'Next: confirm the joining' }
   return { done, next: 'Ready to join' }
+}
+
+// The list has the latest review stage, but only the detail page can verify the terms and online acceptance.
+export function candidateNextStep(r: CandidateRow) {
+  const approval = r.hiringApproval
+  const hr = (action: string) => ({ owner: 'HR', action })
+  const candidate = (action: string) => ({ owner: 'Candidate', action })
+  if (r.status === 'DRAFT' || r.status === 'LOI_ACCEPTED') {
+    if (!approval) return hr('Choose approvers and submit the terms')
+    if (approval.heldReason) return hr('Check the approval route')
+    if (approval.status === 'PENDING') {
+      const owner = HIRING_STAGES[approval.stage ?? -1]
+      return owner ? { owner, action: 'Review hiring terms' } : { owner: '', action: 'Reviewer unavailable · Check approval details' }
+    }
+    if (approval.status === 'APPROVED') {
+      return hr(r.status === 'LOI_ACCEPTED' || r.loiAcceptedAt || r.offerNumber
+        ? 'Verify LOI acceptance and formal offer terms'
+        : 'Check terms before sending the Letter of Intent (LOI)')
+    }
+    if (approval.status === 'REJECTED') return hr('Review the rejection reason')
+    if (approval.status === 'SENT_BACK') return hr('Address feedback and resubmit')
+    return hr('Check terms and request a new review')
+  }
+  if (r.status === 'OFFERED') return candidate(loiOut(r) ? 'Respond to the LOI' : 'Respond to the formal offer')
+  if (r.status === 'ACCEPTED') {
+    if (!r.joiningFormSubmittedAt) {
+      if (!r.personalEmail) return hr('Complete the joining form and collect a paper signature')
+      if (r.joiningFormReturnedAt) return candidate('Correct and resubmit the joining form')
+      if (!r.joiningFormOpenedAt) return hr('Send the joining form link')
+      return candidate('Complete and sign the joining form')
+    }
+    return hr(r.joiningConfirmedAt ? 'Review the joining checklist' : 'Verify documents and confirm joining')
+  }
+  return { owner: '', action: progressOf(r).next }
 }
 
 export const SENT_KIND: Record<SentKind, string> = { LETTER_OF_INTENT: 'Letter of Intent', OFFER_LETTER: 'Offer letter' }

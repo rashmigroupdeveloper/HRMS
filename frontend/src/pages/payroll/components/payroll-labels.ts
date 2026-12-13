@@ -1,4 +1,6 @@
 // Texts shared by the payroll pages and their skeletons - change both together.
+export const PAYROLL_DESK_SCOPE = 'Latest regular runs on this page · Settlements excluded'
+export const PAYROLL_DESK_COUNTS = ['Regular runs', 'People saved in runs'] as const
 export const PAYROLL_NOTE = 'Prepare, review and approve monthly pay, one company at a time.'
 export const PAYROLL_DESK_TITLE = 'This pay period'
 export const PAYROLL_STATE_LABELS = ['Final', 'In approval', 'Draft'] as const

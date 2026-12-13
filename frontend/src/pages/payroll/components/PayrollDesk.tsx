@@ -2,7 +2,7 @@ import { ArrowUpRight, Building2, Users } from 'lucide-react'
 import { Link } from 'react-router'
 import type { client } from '@/lib/orpc'
 import { formatDate } from '@/lib/utils'
-import { PAYROLL_DESK_TITLE, PAYROLL_STATE_LABELS, monthLabel } from './payroll-labels'
+import { PAYROLL_DESK_COUNTS, PAYROLL_DESK_SCOPE, PAYROLL_DESK_TITLE, PAYROLL_STATE_LABELS, monthLabel } from './payroll-labels'
 
 type Run = Awaited<ReturnType<typeof client.payroll.list>>['items'][number]
 
@@ -21,10 +21,10 @@ export function PayrollDesk({ items }: { items: Run[] }) {
   return <section aria-label={PAYROLL_DESK_TITLE} className="grid gap-3 md:grid-cols-2">
     <div className="surface-card min-w-0 p-4">
       <div className="flex items-center justify-between gap-3"><h2 className="text-xl font-medium tracking-tight sm:text-2xl">{monthLabel(latest)}</h2><span className="rounded-full bg-surface-2 px-3 py-1 text-xs">{PAYROLL_DESK_TITLE}</span></div>
-      <p className="mt-1 text-xs text-muted-foreground">Latest month on this page</p>
+      <p className="mt-1 text-xs text-muted-foreground">{PAYROLL_DESK_SCOPE}</p>
       <dl className="mt-3 flex flex-wrap gap-x-8 gap-y-2">
-        <div className="flex flex-col"><dt className="order-2 mt-1 text-xs text-muted-foreground">{runs.length === 1 ? 'Company' : 'Companies'}</dt><dd className="order-1 flex items-baseline gap-2 text-[32px] font-medium leading-none tracking-[-0.03em] tabular-nums"><Building2 className="size-4 self-center text-muted-foreground" aria-hidden />{runs.length}</dd></div>
-        <div className="flex flex-col"><dt className="order-2 mt-1 text-xs text-muted-foreground">People in these runs</dt><dd className="order-1 flex items-baseline gap-2 text-[32px] font-medium leading-none tracking-[-0.03em] tabular-nums"><Users className="size-4 self-center text-muted-foreground" aria-hidden />{people}</dd></div>
+        <div className="flex flex-col"><dt className="order-2 mt-1 text-xs text-muted-foreground">{PAYROLL_DESK_COUNTS[0]}</dt><dd className="order-1 flex items-baseline gap-2 text-[32px] font-medium leading-none tracking-[-0.03em] tabular-nums"><Building2 className="size-4 self-center text-muted-foreground" aria-hidden />{runs.length}</dd></div>
+        <div className="flex flex-col"><dt className="order-2 mt-1 text-xs text-muted-foreground">{PAYROLL_DESK_COUNTS[1]}</dt><dd className="order-1 flex items-baseline gap-2 text-[32px] font-medium leading-none tracking-[-0.03em] tabular-nums"><Users className="size-4 self-center text-muted-foreground" aria-hidden />{people.toLocaleString('en-IN')}</dd></div>
       </dl>
       {shared ? <p className="mt-3 text-xs text-muted-foreground tabular-nums">Pay period · {formatDate(first.attendanceFrom)} – {formatDate(first.attendanceTo)}</p> : <p className="mt-3 text-xs text-muted-foreground">Each run below has its own pay period.</p>}
     </div>
@@ -34,7 +34,7 @@ export function PayrollDesk({ items }: { items: Run[] }) {
         <div className="flex h-2 gap-1 overflow-hidden rounded-full" role="img" aria-label={PAYROLL_STATE_LABELS.map((label,i) => `${counts[i]} ${label}`).join(', ')}>{counts.map((count,i) => count > 0 && <span key={PAYROLL_STATE_LABELS[i]} className={`min-w-3 rounded-full ${colors[i]}`} style={{flex:count}} />)}</div>
         <dl className="mt-3 grid grid-cols-3 gap-3">{PAYROLL_STATE_LABELS.map((label,i) => <div key={label} className="flex flex-col"><dt className="order-2 mt-1 flex items-center gap-1.5 text-xs text-hero-foreground/70"><span className={`size-1.5 shrink-0 rounded-full ${colors[i]}`} aria-hidden />{label}</dt><dd className="order-1 text-2xl font-medium leading-none tabular-nums">{counts[i]}</dd></div>)}</dl>
       </div>
-      <p className="mt-3 text-xs text-hero-foreground/70">Status of the latest month’s runs on this page</p>
+      <p className="mt-3 text-xs text-hero-foreground/70">Status of these regular runs</p>
     </div>
   </section>
 }
