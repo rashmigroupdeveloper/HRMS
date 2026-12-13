@@ -1,3 +1,4 @@
+import { useAccess } from '@/hooks/useAccess'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronRight, ChevronsDownUp, ChevronsUpDown, Expand, Minimize2, Minus, Plus, ScanSearch, Search, TriangleAlert, X } from 'lucide-react'
 import { Fragment, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -17,7 +18,7 @@ type Graph = { people: Map<string, ChartPerson>; children: Map<string, ChartPers
 type Baseline = 'default' | 'all' | 'none'
 type Shared = {
   graph: Graph; path: Set<string>; focusCode: string | null; company: string; picked: string | null
-  expandAll: boolean
+  rowCapacity: number; expandAll: boolean
   isOpen: (person: ChartPerson, depth: number) => boolean; toggle: (code: string, open: boolean) => void; onPick: (code: string) => void
   keep: (selector: string) => void
 }
@@ -46,6 +47,8 @@ const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)'
 export function OrgChartView({ title, tabs, employeeCode, onMove }: {
   title: React.ReactNode; tabs: React.ReactNode; employeeCode: string | null; onMove: (employeeCode: string | null) => void
 }) {
+  const { me } = useAccess()
+  const [branchOnly, setBranchOnly] = useState(true)
   const query = useQuery(orpc.employees.orgChart.queryOptions({ input: undefined }))
   const [company, setCompany] = useState('')
   const [zoom, setZoom] = useState(1)
@@ -66,6 +69,7 @@ export function OrgChartView({ title, tabs, employeeCode, onMove }: {
   const before = useRef<Map<Element, DOMRect> | null>(null)
   const revealed = useRef(false)
   // The chart fills the window below its own top edge (no box of a fixed height); measured as the tools above it change.
+  const [rowCapacity, setRowCapacity] = useState(0)
   const [top, setTop] = useState(0)
   const graph = useMemo(() => {
     const people = new Map<string, ChartPerson>()
@@ -98,8 +102,14 @@ export function OrgChartView({ title, tabs, employeeCode, onMove }: {
     return codes.reverse()
   }, [employeeCode, graph])
   const path = useMemo(() => new Set(chain), [chain])
-  const lines = graph.roots.filter((p) => p.directReports > 0 || p.issue)
-  const unassigned = graph.roots.filter((p) => !p.directReports && !p.issue)
+  const self = me && graph.people.get(me.employeeCode)
+  const focusPerson = employeeCode && graph.people.get(employeeCode)
+  // Include peers when focusing on someone without direct reports.
+  const branch = branchOnly && focusPerson
+    ? (!focusPerson.directReports && focusPerson.parentCode ? graph.people.get(focusPerson.parentCode) : focusPerson)
+    : undefined
+  const lines = branch ? [branch] : graph.roots.filter((p) => p.directReports > 0 || p.issue)
+  const unassigned = branch ? [] : graph.roots.filter((p) => !p.directReports && !p.issue)
   const selected = picked ? graph.people.get(picked) : undefined
   const issueCount = [...graph.people.values()].filter((p) => p.issue).length
 
@@ -120,8 +130,8 @@ export function OrgChartView({ title, tabs, employeeCode, onMove }: {
     const behavior: ScrollBehavior = revealed.current && !reducedMotion() ? 'smooth' : 'instant'
     revealed.current = true
     if (!view.contains(card)) { card.scrollIntoView({ block: 'center', behavior }); return }
-    revealCard(view, card, Boolean(focus), behavior)
-  }, [employeeCode, graph, focusRequest])
+    revealCard(view, card, Boolean(focus && focus !== branch?.employeeCode), behavior)
+  }, [employeeCode, graph, focusRequest, branchOnly, branch, rowCapacity])
   // Keep the clicked control where it was after its team opened, closed or showed more (runs after every render).
   useLayoutEffect(() => {
     const view = box.current
@@ -143,7 +153,11 @@ export function OrgChartView({ title, tabs, employeeCode, onMove }: {
     const view = box.current
     const page = frame.current
     if (!view || !page) return
-    const update = () => setTop(Math.round(view.getBoundingClientRect().top + window.scrollY))
+    const update = () => {
+      setTop(Math.round(view.getBoundingClientRect().top + window.scrollY))
+      // A card and both branch gutters occupy 248px at full detail.
+      setRowCapacity(Math.floor((view.clientWidth - 24) / 248))
+    }
     const observer = new ResizeObserver(update)
     for (const part of page.children) observer.observe(part)
     update()
@@ -263,6 +277,7 @@ export function OrgChartView({ title, tabs, employeeCode, onMove }: {
   }
   const move = (code: string | null) => {
     resetZoom()
+    setBranchOnly(true)
     setPicked(null)
     setBaseline('default')
     setChoices(new Map())
@@ -272,6 +287,7 @@ export function OrgChartView({ title, tabs, employeeCode, onMove }: {
   }
   const shared: Shared = {
     graph, path, focusCode: employeeCode, company, picked, onPick: setPicked, keep,
+    rowCapacity: branch ? rowCapacity : 0,
     expandAll: baseline === 'all',
     isOpen: (person, depth) => choices.get(person.employeeCode) ?? (baseline === 'all' || (baseline === 'default' && (depth === 0 || path.has(person.employeeCode)))),
     toggle: (code, open) => {
@@ -288,9 +304,6 @@ export function OrgChartView({ title, tabs, employeeCode, onMove }: {
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <div className="flex min-w-0 flex-1 items-baseline gap-3">
             {title}
-            <span className="hidden truncate text-xs text-muted-foreground lg:inline">{query.data
-              ? `${graph.people.size.toLocaleString('en-IN')} people · ${graph.companies.length} companies · ${lines.length} reporting ${lines.length === 1 ? 'line' : 'lines'}`
-              : 'Reporting lines across all companies'}</span>
           </div>
           {/* on a phone the title and tabs share the first line, the tools go under them */}
           <div className="flex w-full flex-wrap items-center gap-2 max-sm:order-1 sm:contents">
@@ -305,13 +318,34 @@ export function OrgChartView({ title, tabs, employeeCode, onMove }: {
             {graph.companies.map((c) => <NativeSelectOption key={c.code} value={c.code}>{c.code} · {c.name} ({graph.companyCounts.get(c.code) ?? 0})</NativeSelectOption>)}
           </NativeSelect>}
           <Jump people={graph.people} onPick={move} />
-          {employeeCode && <Button variant="secondary" className="min-h-9" onClick={() => move(null)}>Show whole group</Button>}
+          {employeeCode && <Button variant="secondary" className="min-h-9" onClick={() => move(null)}>Clear focus</Button>}
           </div>
           {tabs}
         </div>
         <FormError error={query.error} />
         {query.isError && <Button variant="secondary" onClick={() => void query.refetch()}>Try again</Button>}
         {query.data && employeeCode && !graph.people.has(employeeCode) && <p role="alert" className="text-sm text-negative-ink">This employee is no longer available in the current chart. Choose someone else or show the whole group.</p>}
+        {query.data && graph.people.size > 0 && (
+          <div className="org-compass">
+            <div className="min-w-0">
+              <h2>{branch ? branch.name : 'Whole group'}</h2>
+              <p>{branch ? `${branch.directReports} direct · ${branch.totalReports} in reporting line` : `${graph.people.size.toLocaleString('en-IN')} people · ${graph.companies.length} ${graph.companies.length === 1 ? 'company' : 'companies'} · ${lines.length} reporting ${lines.length === 1 ? 'line' : 'lines'}`}</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {self && <button type="button" onClick={() => { setCompany(''); move(self.employeeCode) }}>Find me</button>}
+              {branch?.parentCode && graph.people.has(branch.parentCode) && (
+                <button type="button" onClick={() => move(branch.parentCode)}>Go to manager</button>
+              )}
+              {focusPerson && <button type="button" onClick={() => {
+                resetZoom()
+                setChoices(new Map())
+                setBaseline('default')
+                setPicked(null)
+                setBranchOnly(!branchOnly)
+              }}>{branchOnly ? 'See in whole group' : 'Focus on team'}</button>}
+            </div>
+          </div>
+        )}
       </section>
 
       <div className={cn('relative flex min-w-0 flex-col', full && 'min-h-0 flex-1')}>
@@ -341,7 +375,7 @@ export function OrgChartView({ title, tabs, employeeCode, onMove }: {
               {graph.people.size === 0 && <p className="py-6 text-sm text-muted-foreground">No current employees to show.</p>}
               {lines.length > 0 && <ul key={employeeCode ?? 'group'} aria-label="Reporting lines" className="org-forest">
                 {lines.map((p) => <li key={p.employeeCode} className="org-root">
-                  <span className="org-root-label">{p.issue ? 'Needs HR review' : 'Top of reporting line'}</span>
+                  <span className="org-root-label">{p.issue ? 'Needs HR review' : branch ? 'Team view' : 'Top of reporting line'}</span>
                   <Node person={p} depth={0} s={shared} />
                 </li>)}
               </ul>}
@@ -375,7 +409,7 @@ export function OrgChartView({ title, tabs, employeeCode, onMove }: {
         </div>}
         {selected && <div key={selected.employeeCode} className="org-panel absolute inset-x-2 bottom-2 z-20 max-h-[min(75%,32rem)] overflow-y-auto overscroll-contain rounded-[24px] bg-card shadow-float sm:inset-x-auto sm:top-3 sm:right-3 sm:bottom-auto sm:max-h-[calc(100%-1.5rem)] sm:w-[clamp(18rem,36%,26rem)] [&_header]:pr-10"
           onKeyDown={(e) => { if (e.key === 'Escape') setPicked(null) }}>
-          <Button variant="ghost" size="icon-lg" aria-label="Close colleague details" className="absolute top-2 right-2 z-10" onClick={() => setPicked(null)}><X /></Button>
+          <Button variant="ghost" size="icon-lg" aria-label="Close colleague details" className="absolute top-3 right-3 z-10 bg-card" onClick={() => setPicked(null)}><X /></Button>
           <ColleagueCard c={selected} onPick={move} onChart={selected.directReports ? (code) => { move(code); setChoices(new Map([[code, true]])) } : undefined} />
         </div>}
       </div>
@@ -383,7 +417,7 @@ export function OrgChartView({ title, tabs, employeeCode, onMove }: {
       {unassigned.length > 0 && <details key={`unassigned-${employeeCode}`} open={lines.length === 0 || (employeeCode !== null && unassigned.some((p) => p.employeeCode === employeeCode))} className="surface-card px-3 sm:px-4">
         <summary className="min-h-12 cursor-pointer py-3 text-sm font-medium">No reporting manager · {unassigned.length}</summary>
         <p className="mb-3 max-w-xl text-xs text-muted-foreground">These people have no manager or direct reports recorded. No place in the hierarchy is assumed.</p>
-        <ul className="grid gap-2 pb-4 [grid-template-columns:repeat(auto-fill,minmax(16rem,1fr))]">
+        <ul className="grid gap-2 pb-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,16rem),1fr))]">
           {unassigned.map((p) => <li key={p.employeeCode}><PersonCard person={p} s={shared} wide /></li>)}
         </ul>
       </details>}
@@ -401,7 +435,7 @@ function Node({ person, depth, s }: { person: ChartPerson; depth: number; s: Sha
   const visible = reports.filter((p, index) => index < limit || s.path.has(p.employeeCode))
   const managers = visible.filter((p) => s.graph.children.has(p.employeeCode))
   const leaves = visible.filter((p) => !s.graph.children.has(p.employeeCode))
-  const hang = leaves.length >= LEAF_COLUMNS_FROM
+  const hang = leaves.length >= LEAF_COLUMNS_FROM && (depth !== 0 || visible.length > s.rowCapacity)
   const blocks: ChartPerson[][] = []
   for (let i = 0; i < leaves.length; i += LEAF_BLOCK) blocks.push(leaves.slice(i, i + LEAF_BLOCK))
   const label = `${person.name}'s direct reports`
@@ -445,7 +479,7 @@ function PersonCard({ person: p, s, wide = false }: { person: ChartPerson; s: Sh
   const issue = p.issue === 'REPORTING_LOOP' ? 'Loop' : p.issue === 'MANAGER_UNAVAILABLE' ? 'Manager missing' : null
   const issueText = p.issue === 'REPORTING_LOOP' ? 'Reporting loop — HR review needed'
     : p.issue === 'MANAGER_UNAVAILABLE' ? `Manager unavailable${p.reportingManager ? ` · ${p.reportingManager.name}` : ''} — HR review needed` : undefined
-  return <button type="button" data-code={p.employeeCode} data-interactive="true" data-active={focus} data-issue={p.issue !== null}
+  return <button type="button" data-code={p.employeeCode} data-interactive="true" data-in-path={s.path.has(p.employeeCode)} data-active={focus} data-issue={p.issue !== null}
     aria-label={`${p.name}, ${p.designation ?? 'designation not recorded'}, ${p.company.code}${issueText ? `, ${issueText}` : ''}`}
     aria-current={focus ? 'true' : undefined} onClick={() => s.onPick(p.employeeCode)}
     title={p.name}

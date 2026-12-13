@@ -4,11 +4,7 @@ import { CardTitle, CornerLink, TILE } from './HomeParts'
 import { MY_DAY_NOTE, MY_DAY_TILES, shortDay, span } from './home-labels'
 import { useNow } from './useNow'
 
-// "Today" on the self-service home (2026-11-27, the redesign - Crextio's time tracker as a ring, made thick with a
-// dotted outer scale 2026-11-28): the ring is the shift
-// from its start to its end, filled up to the clock now (time, not presence - punches arrive by upload); in its middle
-// the first punch; beside it the last punch, the time worked and how late. A weekly off, holiday, leave or a person whose
-// attendance is not tracked says so in the middle instead.
+// Shift progress uses scheduled hours. On days without a shift the dial shows the IST clock.
 type Today = Overview['today']
 
 // approved leave / on duty for the whole day
@@ -26,17 +22,17 @@ function headline(t: Today): { label: string; tone: Tone } {
   return { label: 'Not in yet', tone: 'neutral' }
 }
 
-// what the middle of the ring says on a day that is not a working day for the person
 function dayOff(t: Today) {
-  if (notTracked(t)) return { big: 'Present', small: 'not tracked' }
+  if (t.inAt || t.outAt) return null
+  if (notTracked(t)) return 'Attendance is not tracked'
   const away = awayAllDay(t)
-  if (away && !t.inAt) return { big: away.status === 'LEAVE' ? 'Leave' : 'On duty', small: away.label }
-  if (t.planned === 'HOLIDAY' && !t.inAt) return { big: 'Holiday', small: t.holiday ?? '' }
-  if (t.planned === 'WEEKLY_OFF' && !t.inAt) return { big: 'Off', small: 'weekly off' }
+  if (away) return away.label || (away.status === 'LEAVE' ? 'On leave' : 'On duty')
+  if (t.planned === 'HOLIDAY') return t.holiday || 'Holiday'
+  if (t.planned === 'WEEKLY_OFF') return 'No shift scheduled'
   return null
 }
 
-const R = 50
+const R = 67
 const CIRCUMFERENCE = 2 * Math.PI * R
 
 export function HomeToday({ overview }: { overview: Overview }) {
@@ -44,11 +40,15 @@ export function HomeToday({ overview }: { overview: Overview }) {
   const now = useNow()
   const top = headline(t)
   const off = dayOff(t)
-  const shift = !off ? t.shiftHours : null
+  const shift = !off && !notTracked(t) ? t.shiftHours : null
   const start = shift?.startsAt.getTime() ?? 0
   const end = shift?.endsAt.getTime() ?? 0
-  const share = shift ? Math.min(1, Math.max(0, (now.getTime() - start) / (end - start))) : 0
+  const share = shift && end > start ? Math.min(1, Math.max(0, (now.getTime() - start) / (end - start))) : 0
   const where = !shift ? null : now.getTime() < start ? `starts in ${span((start - now.getTime()) / 60_000)}` : now.getTime() < end ? `ends in ${span((end - now.getTime()) / 60_000)}` : 'over for today'
+  const time = now.toLocaleTimeString('en-GB', { timeZone:'Asia/Kolkata', hour:'2-digit', minute:'2-digit' })
+  const [hour, minute] = time.split(':').map(Number)
+  const clock = ((hour! % 12) * 60 + minute!) / 720
+  const arc = shift ? share : clock
   const facts = [
     [MY_DAY_TILES[1], t.outAt ?? '—'],
     [MY_DAY_TILES[2], t.outAt ? hours(t.workedMinutes) : '—'],
@@ -56,32 +56,31 @@ export function HomeToday({ overview }: { overview: Overview }) {
   ] as const
   return (
     <section className={TILE}>
-      {/* the status pill only when the ring does not already say it ("not in yet") */}
-      <CardTitle title="Today" sub={shortDay(t.date)} action={<div className="flex items-center gap-2">{(off || t.inAt || t.status === 'MISSED_PUNCH') && <Pill tone={top.tone}>{top.label}</Pill>}<CornerLink to="/ess/attendance" label="Open my attendance" /></div>} />
-      <div className="mt-2 flex flex-1 items-center gap-4">
-        <div className="relative size-32 shrink-0">
-          <svg viewBox="0 0 128 128" className="size-full -rotate-90" aria-hidden>
-            <circle cx="64" cy="64" r={R + 8} fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray="1 5" className="text-foreground/25" />
-            <circle cx="64" cy="64" r={R} fill="none" stroke="currentColor" strokeWidth="10" className="text-foreground/[0.07]" />
-            {share > 0 && <circle cx="64" cy="64" r={R} fill="none" stroke="var(--color-gold)" strokeWidth="10" strokeLinecap="round" strokeDasharray={`${CIRCUMFERENCE * share} ${CIRCUMFERENCE}`} className="home-ring" />}
-          </svg>
-          <div className="absolute inset-0 grid place-content-center text-center">
-            <span className="text-[30px] leading-none font-light tabular-nums">{off ? off.big : (t.inAt ?? '—')}</span>
-            <span className="mt-1 max-w-20 truncate text-xs text-muted-foreground">{off ? off.small : t.inAt ? MY_DAY_TILES[0] : t.status === 'MISSED_PUNCH' ? 'review punches' : 'not in yet'}</span>
-          </div>
+      <CardTitle title="Today" sub={shortDay(t.date)} action={<div className="flex items-center gap-2">{(!shift || off || t.inAt || t.status === 'MISSED_PUNCH') && <Pill tone={top.tone}>{top.label}</Pill>}<CornerLink to="/ess/attendance" label="Open my attendance" /></div>} />
+      <div className="ess-clock">
+        <svg viewBox="0 0 176 176" aria-hidden className="size-full">
+          {Array.from({length:60},(_,i) => <path key={i} transform={`rotate(${i*6} 88 88)`} d={i%5 ? 'M88 5v4' : 'M88 3v8'} stroke="currentColor" strokeWidth={i%5 ? 1 : 2} opacity={i%5 ? .25 : .65} />)}
+          <circle cx="88" cy="88" r={R} fill="none" stroke="currentColor" strokeWidth="12" opacity=".06" />
+          <g transform="rotate(-90 88 88)">
+            <circle cx="88" cy="88" r={R} fill="none" stroke="var(--gold)" strokeWidth="12" strokeLinecap="round" strokeDasharray={`${CIRCUMFERENCE * arc} ${CIRCUMFERENCE}`} className="home-ring" />
+            <circle cx={88 + R * Math.cos(2*Math.PI*arc)} cy={88 + R * Math.sin(2*Math.PI*arc)} r="4" fill="var(--hero)" className="ess-marker" />
+          </g>
+        </svg>
+        <div className="absolute inset-0 grid place-content-center text-center">
+          <span className="text-[32px] font-light leading-none tracking-tight tabular-nums">{!shift ? time : t.inAt ?? '—'}</span>
+          <span className="mt-1 text-xs text-muted-foreground">{!shift ? 'Time in India' : t.inAt ? MY_DAY_TILES[0] : top.label}</span>
         </div>
-        <dl className="min-w-0 flex-1 divide-y divide-border/60">
-          {facts.map(([label, value]) => (
-            <div key={label} className="flex items-baseline justify-between gap-3 py-2">
-              <dt className="text-xs text-muted-foreground">{label}</dt>
-              <dd className={`text-base font-light tabular-nums ${label === 'Late' && t.lateMinutes > 0 ? 'text-warning-ink' : ''}`}>{value}</dd>
-            </div>
-          ))}
-        </dl>
       </div>
-      <p className="mt-auto truncate pt-2 text-xs text-muted-foreground">
-        {shift ? <><span className="text-foreground">{t.shift?.name ?? 'Shift'} {shift.start} – {shift.end}</span> · shift {where}</> : t.planned === 'WORK' && t.holidayHalf && t.holiday ? `${t.holiday}: half day off` : MY_DAY_NOTE}
-      </p>
+      {off ? <p className="text-center text-sm">{off}</p> :
+        <dl className="grid grid-cols-3 divide-x divide-border text-center">
+          {facts.map(([label,value]) => <div key={label}>
+            <dt className="text-xs text-muted-foreground">{label}</dt>
+            <dd className="text-sm font-medium tabular-nums">{value}</dd>
+          </div>)}
+        </dl>}
+      {!off && <p className="mt-2 text-center text-xs text-muted-foreground">
+        {shift ? <>{t.shift?.name ?? 'Shift'} {shift.start} – {shift.end} · {where}</> : t.inAt ? MY_DAY_TILES[0] + ' · ' + t.inAt : t.holidayHalf && t.holiday ? t.holiday : MY_DAY_NOTE}
+      </p>}
     </section>
   )
 }

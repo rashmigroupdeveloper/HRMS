@@ -198,14 +198,28 @@ Team requests has its own report filters and export.
 The self-service home (`/ess`, redesigned 2026-11-27 after Crextio's composition - `crextio-ref/NOTES.md`) opens with the
 greeting, the attendance month as a segmented strip and big headline numbers (a team: its size, punched in today, decisions
 waiting; otherwise: leave days left, days to fix, days present). Below: "Today" as a ring (the shift so far by the clock,
-the first punch in the middle, last out / worked / late beside it), "My week" as bars of hours worked, "Needs your
+the first punch in the middle, last out / worked / late below it, or the IST clock without a shift), "My week" as selectable bars of hours worked, "Needs your
 attention" (the days of the last 30 still to fix: a missed punch while its regularization window is open, opening its
 regularization at `/ess/attendance?regularize=<date>`; an absence also after it, opening leave - 2026-12-11),
 leave, coming holidays, recent requests and details - for a manager also the decisions named to them, People today (in /
-total, refreshing every 2 minutes) and who is away this week. **What needs the employee comes first** (the user,
-2026-11-27): the home is one regular grid of tiles of one height, one or two columns wide, four to a row; decisions
-waiting (past due first) and days to fix are the first tiles; what needs nothing (no decisions, nobody away, no requests,
-every day in order) gets no tile, only a check in the calm line under the grid. **Self-service covers oneself and one's direct reports only** (the user,
+total, refreshing every 2 minutes) and who is away this week. Since 13 December 2026 the self-service home pairs the weekly chart with an interactive attendance calendar.
+Select a weekday or calendar date to see its status and available punches. Today resets the selection. The calendar uses
+the existing attendance cycle. The profile shows a sunrise illustration until a photo is available. Reduced motion
+disables its entrance animation. Cards fit their content, with decisions first and corrections prioritised on phones.
+Quiet items such as an empty requests list use a short check below the grid.
+
+In self-service, My attendance links the daily hours chart to the selected calendar day. Gold dots show hours relative
+to the longest day in the cycle. My leave shows available days alongside pending and taken days. The gold arc represents
+available days as a share of those three figures. Unpaid leave has no arc. Holidays highlights the next date on the
+employee’s own list and filters by upcoming or optional dates. Payslips can be filtered by year and month. Pay & career opens with pay hidden.
+Show pay reveals annual compensation, the breakup, salary history, planned pay and salary change details.
+Leaving Overview or hiding the browser tab resets disclosure. This controls presentation only.
+Income tax distinguishes a missing sheet from zero, with recorded TDS and estimates selectable by month.
+People includes a work email copy button and a team chart. A focused chart shows the employee's own branch
+or their manager and peers when they have no reports. The full chart remains available.
+Approval queue counts describe the loaded lists before local filtering.
+
+**Self-service covers oneself and one's direct reports only** (the user,
 2026-11-27): the home's team cards and numbers use the `DIRECT` scope (`attendance.overview` `directReports`); the whole
 reporting tree and the HOD department stay on Team attendance / Team leave and in the role portal. The role home (`/manage`) shows the role's decisions, open joining tasks and accepted offers (Onboarding), and the
 role's numbers, each only with the access its reader needs (2026-11-27): the attendance month to close (Attendance setup
@@ -266,8 +280,7 @@ never changes a finalised run. A new nullable-field migration is required on oth
 
 Motion on the homes
 only tells something (a changed number glows once, bars grow to their value, the "now" marker slides) and stops under
-reduced motion. The cream/charcoal/gold tiles follow Crextio's composition. Self-service keeps its regular-height
-grid; the role portal uses content-height tiles, with its compact attendance cycle and operational work before the
+reduced motion. The cream/charcoal/gold tiles follow Crextio's composition. Self-service groups personal time in a responsive grid; the role portal uses content-height tiles, with its compact attendance cycle and operational work before the
 detailed composition. The full Workforce page shows five figure tiles. Both views include a Composition card with one classification at a time (chips; the home offers the
 first three), which also draws the bar on every company / department row. Company cards show uploaded logos or company codes, workforce shares and monthly movement.
   The home preview shows six companies with search, sorting and expansion across the full scoped list; the Table view shows all of them. The

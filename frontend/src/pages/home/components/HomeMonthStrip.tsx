@@ -9,6 +9,7 @@ import { useMyDays } from './useMyDays'
 export function HomeMonthStrip({ overview }: { overview: Overview | undefined }) {
   const my = useMyDays(overview)
   const month = my.month
+  if (my.error && !month) return null
   if (!overview || my.pending || !month) return <HomeStripSkeleton />
   const t = month.totals
   const toCome = month.days.filter((d) => d.employed && d.date > overview.today.date).length

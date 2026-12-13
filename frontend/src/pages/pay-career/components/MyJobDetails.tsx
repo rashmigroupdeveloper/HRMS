@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { BriefcaseBusiness } from 'lucide-react'
 import { InfoCard } from '@/components/ProfileCards'
 import { EMPLOYMENT_TYPE, JOINING_TYPE, WORKFORCE } from '@/lib/choices'
@@ -11,11 +12,12 @@ import type { EmployeeProfile } from '../../employees/components/labels'
 type Cell = [label: string, value: React.ReactNode, sub?: string | null]
 
 export function MyJobDetails({ e }: { e: EmployeeProfile }) {
+  const [section, setSection] = useState('People')
   const hod = e.hod
   const headsOwnPlace = !!hod?.holder && hod.holder.employeeCode === e.employeeCode
   const groups: [string, Cell[]][] = [
     [
-      'Where',
+      'Workplace',
       [
         ['Plant', `${e.plant.plantCode} · ${e.plant.name}`],
         ['Department', e.department?.name],
@@ -53,18 +55,21 @@ export function MyJobDetails({ e }: { e: EmployeeProfile }) {
   ]
   return (
     <InfoCard icon={BriefcaseBusiness} title="Job details">
-      <div className="grid gap-x-6 gap-y-3 lg:grid-cols-[5fr_6fr_4fr]">
-        {groups.map(([title, cells], i) => (
-          <section key={title} className={cn('min-w-0', i > 0 && 'lg:border-l lg:border-dashed lg:pl-6')}>
-            <h4 className="mb-1 text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase">{title}</h4>
-            <dl className={cn('grid grid-cols-2 gap-x-4 gap-y-1.5', title === 'People' && 'lg:grid-cols-1')}>
-              {cells.map(([label, value, sub]) => (
+      <div className="career-tabs">
+        {groups.map(([title]) => <button key={title} type="button" aria-pressed={section === title} onClick={() => setSection(title)}>{title}</button>)}
+      </div>
+      <div>
+        {groups.map(([title, cells]) => section === title && (
+          <section key={title} className="ess-reveal">
+            <dl className="career-facts">
+              {cells.filter(([, value]) => value).map(([label, value, sub]) => (
                 <div key={label} className="min-w-0">
                   <dt className="text-xs text-muted-foreground">{label}</dt>
                   <dd className={cn('text-sm break-words', value ? 'font-medium' : 'text-muted-foreground')}>{value || '—'}</dd>
                   {value && sub && <dd className="truncate text-xs text-muted-foreground" title={sub}>{sub}</dd>}
                 </div>
               ))}
+              {!cells.some(([, value]) => value) && <div><dt>{title}</dt><dd>No details recorded</dd></div>}
             </dl>
           </section>
         ))}

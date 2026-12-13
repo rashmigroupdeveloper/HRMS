@@ -7,7 +7,12 @@ import { DECLARATION_CARD, DECLARATION_NOTE, REGIME_CARD, SHEET_CARD } from '@/p
 // note and the tax-year switch stay real above it.
 export function MyTaxSkeleton({ label = 'Loading' }: { label?: string }) {
   return (
-    <div role="status" aria-label={label} className="grid items-start gap-3 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+    <div role="status" aria-label={label} className="space-y-4">
+      <div className="tax-top">
+        <div className="tax-total"><Skeleton className="h-8 w-32 rounded-full bg-white/10" /><Skeleton className="h-16 rounded-2xl bg-white/10" /></div>
+        <Skeleton className="min-h-56 rounded-3xl" />
+      </div>
+      <div className="tax-content">
       <div className="min-w-0 space-y-3">
         <div className="space-y-1.5 rounded-xl bg-surface-2/50 p-3">
           <h3 className="text-xs font-medium text-muted-foreground">{REGIME_CARD}</h3>
@@ -34,6 +39,7 @@ export function MyTaxSkeleton({ label = 'Loading' }: { label?: string }) {
       <div className="min-w-0 space-y-2 rounded-xl bg-surface-2/50 p-3">
         <h3 className="text-xs font-medium text-muted-foreground">{SHEET_CARD}</h3>
         <TaxSheetSkeleton />
+      </div>
       </div>
     </div>
   )

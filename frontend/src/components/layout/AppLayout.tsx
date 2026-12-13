@@ -171,7 +171,7 @@ export function AppLayout() {
         </div>
       )}
     <div inert={!!switchingRole} className="flex min-h-svh flex-col">
-      <header className="app-header sticky top-0 z-30 bg-background/90 backdrop-blur-sm">
+      <header data-portal={portal} className="app-header sticky top-0 z-30 bg-background/90 backdrop-blur-sm">
         <div className="flex w-full items-center gap-2 px-4 py-3 sm:gap-3 sm:px-6 lg:px-8 lg:py-4">
           <Link to={home} aria-label="RashmiOne Home" className="flex shrink-0 items-center gap-2.5 rounded-full">
             <span aria-hidden className="relative grid size-9 place-items-center rounded-full bg-hero text-sm font-bold text-hero-foreground">
@@ -188,12 +188,10 @@ export function AppLayout() {
             {/* the items follow the access - bars until accounts.me answers (the page below loads at the same time) */}
             {!menuReady && <NavItemsSkeleton />}
             {menuReady && pillItems.map((item) => (
-              <NavLink key={item.to} to={item.to} viewTransition end={item.end} className={({ isActive }) => pill(isActive)}>
-                {({ isActive }) => <>
-                  {isActive && activeSurface}
-                  {item.label}
-                  {!!item.count && <span className="rounded-full bg-gold px-1.5 text-xs font-semibold text-gold-foreground tabular-nums">{item.count}</span>}
-                </>}
+              <NavLink key={item.to} to={item.to} viewTransition end={item.end} className={pill(isCurrent(item, pathname))}>
+                {isCurrent(item, pathname) && activeSurface}
+                {item.label}
+                {!!item.count && <span className="rounded-full bg-gold px-1.5 text-xs font-semibold text-gold-foreground tabular-nums">{item.count}</span>}
               </NavLink>
             ))}
             {menuReady && menuItems.length > 0 && (
@@ -290,7 +288,7 @@ export function AppLayout() {
             </SheetHeader>
             <nav aria-label="All pages" className="flex flex-col gap-1 px-3 pb-3">
               {[...mainItems, ...moreItems].map((item) => (
-                <NavLink key={item.to} to={item.to} viewTransition end={item.end} onClick={() => setMenuOpen(false)} className={({ isActive }) => sheetLink(isActive)}>
+                <NavLink key={item.to} to={item.to} viewTransition end={item.end} onClick={() => setMenuOpen(false)} className={sheetLink(isCurrent(item, pathname))}>
                   {item.label}
                 {!!item.count && <span className="ml-auto rounded-full bg-gold px-1.5 text-xs font-semibold text-gold-foreground tabular-nums">{item.count}</span>}
                 </NavLink>
@@ -313,7 +311,7 @@ export function AppLayout() {
         </Sheet>
       )}
 
-      <main className="w-full min-w-0 flex-1 px-4 pt-4 pb-12 sm:px-6 lg:px-8 lg:pt-5">
+      <main data-ess={portal === 'ess' && pathname !== home && pathname !== home + '/' ? 'workspace' : undefined} className="w-full min-w-0 flex-1 px-4 pt-4 pb-12 sm:px-6 lg:px-8 lg:pt-5">
         <Outlet />
       </main>
     </div>

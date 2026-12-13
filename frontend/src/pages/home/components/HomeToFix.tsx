@@ -37,6 +37,9 @@ export function HomeToFix({ overview, dark = false }: { overview: Overview | und
       </div>
       <FormError error={fix.error} />
       {fix.pending && <HomeToFixSkeleton />}
+      {fix.days.length === 1 && <p className="mt-4 text-sm leading-relaxed">
+        {fix.days[0]!.open ? 'Check the recorded punches before requesting a correction.' : 'The correction window has closed. If you were on leave, check your leave record.'}
+      </p>}
       <ul className="mt-2 space-y-0.5">
         {fix.days.slice(0, 3).map((d) => {
           const missed = problemOf(d) === 'MISSED_PUNCH'

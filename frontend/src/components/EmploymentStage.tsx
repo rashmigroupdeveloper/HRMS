@@ -32,7 +32,7 @@ const TITLE = (
 )
 
 // `kind`: the employee's joining type, employment type and workforce - the salary structure of the planned pay
-export function EmploymentStage({ employeeCode, salary, kind }: { employeeCode: string; salary: { annualCtc: number; currency: string } | null; kind: StageKind }) {
+export function EmploymentStage({ employeeCode, salary, kind, hidePay = false }: { hidePay?: boolean; employeeCode: string; salary: { annualCtc: number; currency: string } | null; kind: StageKind }) {
   const q = useQuery(orpc.employees.stagePay.queryOptions({ input: { employeeCode } }))
   const [editing, setEditing] = useState(false)
   if (q.isPending) {
@@ -56,7 +56,7 @@ export function EmploymentStage({ employeeCode, salary, kind }: { employeeCode: 
       icon={Milestone}
       title={TITLE}
       aside={
-        s.canChange ? (
+        !hidePay && s.canChange ? (
           <Button variant="secondary" size="sm" onClick={() => setEditing(true)}>
             <PenLine /> Planned pay
           </Button>
@@ -72,7 +72,7 @@ export function EmploymentStage({ employeeCode, salary, kind }: { employeeCode: 
           </div>
         ))}
       </dl>
-      {s.stages.length > 0 && (
+      {!hidePay && s.stages.length > 0 && (
         <dl className="mt-3 space-y-1 border-t border-dashed pt-2 text-sm">
           {s.stages.map((p) => (
             <div key={p.stage} className="flex flex-wrap justify-between gap-x-3">
@@ -85,7 +85,7 @@ export function EmploymentStage({ employeeCode, salary, kind }: { employeeCode: 
           ))}
         </dl>
       )}
-      {editing && <PlannedPayDrawer employeeCode={employeeCode} data={s} salary={salary} kind={kind} onClose={() => setEditing(false)} />}
+      {!hidePay && editing && <PlannedPayDrawer employeeCode={employeeCode} data={s} salary={salary} kind={kind} onClose={() => setEditing(false)} />}
     </InfoCard>
   )
 }

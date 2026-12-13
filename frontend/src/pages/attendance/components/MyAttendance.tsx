@@ -12,7 +12,7 @@ import { useRegularizationWindows } from '@/hooks/useRegularizationWindows'
 import { formatDate, formatDateTime, fromDateInput, todayDay } from '@/lib/utils'
 import { compOffDays, cycleRange, type MonthDay, REQUEST_STATUS, type Regularization, type ShiftChange } from './labels'
 import { useAttendanceMonth, useCycleStartDay } from './useAttendanceMonth'
-import { MonthCalendar, MonthPicker, MonthTotals } from './MonthCalendar'
+import { MonthCalendar, MonthPicker } from './MonthCalendar'
 import { CompOffDialog } from './CompOffDialog'
 import { RegularizationDialog } from './RegularizationDialog'
 import { ShiftChangeDialog } from './ShiftChangeDialog'
@@ -120,11 +120,10 @@ export function MyAttendance() {
           </p>
         )}
         <div key={`${ym.year}-${ym.month}`} data-direction={direction ?? undefined} className="attendance-month-content space-y-3">
-        {month.isPending && <MonthSkeleton year={ym.year} month={ym.month} range={range} label="Loading the month" />}
+        {month.isPending && <MonthSkeleton personal year={ym.year} month={ym.month} range={range} label="Loading the month" />}
         {month.data && (
           <>
-            <MonthTotals totals={month.data.totals} />
-            <MonthCalendar
+            <MonthCalendar personal
                 data={month.data}
                 actions={(day) => {
                 // A comp-off claim credits leave; it does not correct the saved attendance day.

@@ -1,3 +1,4 @@
+import { EssContours } from '@/components/EssContours'
 import { DOCUMENT_UPLOAD_NOTE } from './document-labels'
 import { DocumentReasonDialog } from './DocumentReasonDialog'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -277,8 +278,9 @@ export function EmployeeProfile({ employeeCode, self }: { employeeCode: string; 
 
       {/* the header (compact, 2026-11-17): initials tile, name with status and code, the position, then the key facts as
           small chips; the one edit button for the open tab on the right */}
-      <header className="u-grain relative overflow-hidden rounded-3xl bg-hero px-4 py-4 text-hero-foreground shadow-card sm:px-5">
-        <span aria-hidden className="pointer-events-none absolute -top-24 -right-20 size-64 rounded-full bg-gold/15 blur-3xl" />
+      <header className="ess-identity u-grain relative overflow-hidden rounded-3xl bg-hero px-4 py-4 text-hero-foreground shadow-card sm:px-5">
+        <EssContours />
+      <span aria-hidden className="pointer-events-none absolute -top-24 -right-20 size-64 rounded-full bg-gold/15 blur-3xl" />
         <div className="relative flex flex-wrap items-center gap-x-4 gap-y-3">
           <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-2xl bg-gold text-base font-semibold text-gold-foreground shadow-card sm:size-14 sm:text-lg">
             {`${e.firstName.charAt(0)}${e.lastName?.charAt(0) ?? ''}`.toUpperCase()}

@@ -1,3 +1,4 @@
+import { WorkRhythm } from './WorkRhythm'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, Fingerprint, Lock, Pencil } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -160,7 +161,7 @@ function firstChoice(days: MonthDay[], today: Date) {
   return days.find((d) => sameDay(d.date, today) && d.employed) ?? days.findLast((d) => d.employed && d.status) ?? days.find((d) => d.employed) ?? null
 }
 
-export function MonthCalendar({ data, actions }: { data: Month; actions?: (day: MonthDay) => React.ReactNode }) {
+export function MonthCalendar({ data, actions, personal }: { personal?: boolean; data: Month; actions?: (day: MonthDay) => React.ReactNode }) {
   const today = todayDay()
   const [picked, setPicked] = useState<Date | null>(null)
   const panelRef = useRef<HTMLElement>(null)
@@ -210,6 +211,12 @@ export function MonthCalendar({ data, actions }: { data: Month; actions?: (day: 
   }, [openDate])
   return (
     <div className="@container">
+      {personal && (
+        <div className="mb-4 grid items-center gap-4 @5xl:grid-cols-[1fr_minmax(0,1.8fr)]">
+          <MonthTotals totals={data.totals} />
+          {open && <WorkRhythm days={data.days} open={open} pick={pick} />}
+        </div>
+      )}
       {data.days.length > 0 && !data.days.some((day) => day.employed) && <p className="mb-3 rounded-xl bg-surface-2 px-3 py-2 text-sm text-muted-foreground">This period is outside your employment dates. Choose another month to see attendance.</p>}
       <div className="grid gap-3 @4xl:grid-cols-[minmax(0,1fr)_20rem] @4xl:items-start @4xl:gap-5">
         <div className="relative z-10 min-w-0 space-y-2">

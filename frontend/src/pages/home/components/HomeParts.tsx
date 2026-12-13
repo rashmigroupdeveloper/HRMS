@@ -6,10 +6,9 @@ import { cn } from '@/lib/utils'
 
 // The home pages' small building blocks (2026-11-27, after Crextio's composition - crextio-ref/NOTES.md): light titles
 // with a round arrow link, big light headline numbers with a tiny icon, a segmented strip, the calm "all clear" line, and
-// the class every tile of the self-service grid shares (one height, footer at the bottom).
+// the class every tile of the self-service grid shares (height follows the row, footer at the bottom).
 
-// every card of the home's tile grid: content as a column so a footer sits at the bottom (`mt-auto`); the grid cell
-// (.home-tile) gives every tile the same height from md up, so the rows stay regular
+// every card of the home's tile grid: content as a column so a footer sits at the bottom (`mt-auto`); each row fits its tallest tile
 export const TILE = 'home-panel flex h-full min-w-0 flex-col overflow-hidden p-5'
 
 // The round arrow button at a card's top right - opens the card's page

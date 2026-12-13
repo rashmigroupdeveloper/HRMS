@@ -10,7 +10,7 @@ import { MonthLegend } from '@/pages/attendance/components/MonthCalendar'
 // Without a `label` (inside another skeleton) it is not a status of its own. `actions`: the day panel's buttons, disabled.
 // `range`: the attendance month's first and last day (RML: 26 Oct - 25 Nov - 2026-11-22), as the real calendar draws it;
 // without it the calendar month of year / month.
-export function MonthSkeleton({ year, month, range, label, actions }: { year?: number; month?: number; range?: { from: Date; to: Date }; label?: string; actions?: React.ReactNode }) {
+export function MonthSkeleton({ personal, year, month, range, label, actions }: { personal?: boolean; year?: number; month?: number; range?: { from: Date; to: Date }; label?: string; actions?: React.ReactNode }) {
   const today = todayDay()
   const y = year ?? today.getUTCFullYear()
   const m = month ?? today.getUTCMonth() + 1
@@ -24,6 +24,7 @@ export function MonthSkeleton({ year, month, range, label, actions }: { year?: n
   const open = thisMonth ? today : first
   return (
     <div role={label ? 'status' : undefined} aria-label={label} className="space-y-3">
+      {personal && <Skeleton className="h-32 rounded-3xl" />}
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         <div className="flex h-6 shrink-0 items-end gap-1.5">
           <Skeleton className="h-6 w-20 rounded-md" />

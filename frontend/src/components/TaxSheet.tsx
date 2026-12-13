@@ -13,7 +13,7 @@ type Sheet = NonNullable<TaxSheets[Regime]['sheet']>
 const inr = (amount: number) => formatMoney(amount, 'INR')
 const REGIMES: Regime[] = ['NEW', 'OLD']
 
-export function TaxSheet({ sheets, regime }: { sheets: TaxSheets; regime: Regime }) {
+export function TaxSheet({ sheets, regime, separateCalendar = false }: { sheets: TaxSheets; regime: Regime; separateCalendar?: boolean }) {
   const own = sheets[regime].sheet
   // every head that counts in either regime, in the order the settings list them
   const heads = [...new Map(REGIMES.flatMap((r) => sheets[r].sheet?.heads ?? []).map((h) => [h.headId, h])).values()]
@@ -79,7 +79,7 @@ export function TaxSheet({ sheets, regime }: { sheets: TaxSheets; regime: Regime
       )}
       {own && (
         <>
-          <ul aria-label="The months of the tax year" className="flex flex-wrap gap-1.5">
+          {!separateCalendar && <ul aria-label="The months of the tax year" className="flex flex-wrap gap-1.5">
             {own.months.map((m) => (
               <li key={m.month.getTime()}>
                 <Pill tone={m.kind === 'PAID' ? 'positive' : m.kind === 'THIS' ? 'gold' : 'neutral'} className="py-0.5">
@@ -87,8 +87,8 @@ export function TaxSheet({ sheets, regime }: { sheets: TaxSheets; regime: Regime
                 </Pill>
               </li>
             ))}
-          </ul>
-          <p className="text-xs text-muted-foreground">{own.monthsLeft ? SHEET_ESTIMATE : SHEET_FINAL} Green months show the tax deducted in them.</p>
+          </ul>}
+          {!separateCalendar && <p className="text-xs text-muted-foreground">{own.monthsLeft ? SHEET_ESTIMATE : SHEET_FINAL} Green months show the tax deducted in them.</p>}
           {own.noPanMinApplied && <p className="text-xs text-warning-ink">Missing-PAN minimum TDS rate (s.206AA) applied because no PAN is recorded on file.</p>}
         </>
       )}

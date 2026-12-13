@@ -1,3 +1,4 @@
+import { TaxYearOverview } from './TaxYearOverview'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil } from 'lucide-react'
@@ -31,16 +32,16 @@ export function MyTaxView() {
   const view = query.data
   const other = view?.regime === 'OLD' ? 'NEW' : 'OLD'
   return (
-    <section className="space-y-3 surface-card p-3 shadow-card sm:p-4">
+    <section className="income-tax min-w-0 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <div className="min-w-0">
-          <h2 className="text-base font-medium">{MY_TAX_TITLE}</h2>
+          <h2 className="text-2xl tracking-tight">{MY_TAX_TITLE}</h2>
           <p className="text-xs text-muted-foreground">{MY_TAX_NOTE}</p>
         </div>
         <SegmentedControl
-          label="Tax year"
+          label="Tax year" tone="hero"
           value={which}
-          onChange={(value) => { choose.reset(); setWhich(value) }}
+          onChange={(value) => { if (!choose.isPending && !attach.isPending && !detach.isPending) { choose.reset(); setWhich(value) } }}
           options={[{ value: 'current', label: taxYearLabel(current) }, { value: 'next', label: taxYearLabel(nextTaxYear(current)) }]}
         />
       </div>
@@ -48,58 +49,63 @@ export function MyTaxView() {
       {query.isPending ? (
         <MyTaxSkeleton label="Loading your income tax" />
       ) : view ? (
-        <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-          <div className="min-w-0 space-y-3">
-            <div className="space-y-1.5 rounded-xl bg-surface-2/50 p-3">
-              <h3 className="text-xs font-medium text-muted-foreground">{REGIME_CARD}</h3>
-              <p className="text-lg leading-6">{REGIME_NAME[view.regime]}</p>
-              <p className="text-xs break-words text-muted-foreground">
-                {view.regimeChoice
-                  ? view.regimeChoice.byEmployee
-                    ? `Chosen by you, ${formatDoneBy(view.regimeChoice.at, null)}`
-                    : `Set by HR, ${formatDoneBy(view.regimeChoice.at, view.regimeChoice.by)}${view.regimeChoice.note ? ` - ${view.regimeChoice.note}` : ''}`
-                  : 'No choice made - the new regime applies, as the law says.'}
-              </p>
-              {view.canDeclare &&
-                (view.choice.open && other === 'OLD' && !view.ready.oldRegime ? (
-                  // (choosing it before its figures exist would only get the pay held)
-                  <p className="text-xs text-muted-foreground">The old regime cannot be chosen for this tax year yet - HR has to enter its figures first.</p>
-                ) : view.choice.open ? (
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-1">
-                    <Button variant="secondary" size="sm" className="rounded-full" disabled={choose.isPending} onClick={() => choose.mutate({ taxYearFrom, regime: other })}>
-                      {choose.isPending ? 'Saving…' : `Switch to the ${REGIME_NAME[other].toLowerCase()}`}
-                    </Button>
-                    <p className="text-xs text-muted-foreground">You can change it until {formatDate(view.choice.to)}.</p>
-                  </div>
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    {view.choice.from ? `The period for choosing was ${formatDate(view.choice.from)} to ${formatDate(view.choice.to)} - ask HR if it has to change.` : 'HR has not opened the period for choosing yet.'}
-                  </p>
-                ))}
-            </div>
-            <div className="space-y-2 rounded-xl bg-surface-2/50 p-3">
-              <div className="flex items-center justify-between gap-3">
-                <h3 className="text-xs font-medium text-muted-foreground">{DECLARATION_CARD}</h3>
-                {view.canDeclare && !view.proof.locked && view.heads.some((h) => h.kind !== 'PAYROLL_ONLY') && <Button variant="secondary" size="sm" className="gap-1.5 rounded-full" onClick={() => { save.reset(); setEditing(true) }}><Pencil className="size-3.5" aria-hidden />Edit</Button>}
+        <div key={which} className="ess-reveal space-y-4">
+          <TaxYearOverview sheets={view.sheets} regime={view.regime} />
+          <div className={view.sheets && (view.sheets.NEW.sheet || view.sheets.OLD.sheet) ? 'tax-content' : 'tax-content tax-no-sheet'}>
+            <div className="min-w-0 space-y-3">
+              <div className="tax-regime surface-card space-y-3">
+                <h3 className="text-sm text-muted-foreground">{REGIME_CARD}</h3>
+                <p className="text-2xl tracking-tight">{REGIME_NAME[view.regime]}</p>
+                <p className="text-xs break-words text-muted-foreground">
+                  {view.regimeChoice
+                    ? view.regimeChoice.byEmployee
+                      ? `Chosen by you, ${formatDoneBy(view.regimeChoice.at, null)}`
+                      : `Set by HR, ${formatDoneBy(view.regimeChoice.at, view.regimeChoice.by)}${view.regimeChoice.note ? ` - ${view.regimeChoice.note}` : ''}`
+                    : 'Default regime. You have not selected a regime for this year.'}
+                </p>
+                {view.canDeclare &&
+                  (view.choice.open && other === 'OLD' && !view.ready.oldRegime ? (
+                    // (choosing it before its figures exist would only get the pay held)
+                    <p className="text-xs text-muted-foreground">The old regime cannot be chosen for this tax year yet - HR has to enter its figures first.</p>
+                  ) : view.choice.open ? (
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-1">
+                      <Button variant="secondary" size="sm" className="rounded-full" disabled={choose.isPending} onClick={() => choose.mutate({ taxYearFrom, regime: other })}>
+                        {choose.isPending ? 'Saving…' : `Switch to the ${REGIME_NAME[other].toLowerCase()}`}
+                      </Button>
+                      <p className="text-xs text-muted-foreground">You can change it until {formatDate(view.choice.to)}.</p>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      {view.choice.from ? `The period for choosing was ${formatDate(view.choice.from)} to ${formatDate(view.choice.to)} - ask HR if it has to change.` : 'HR has not opened the period for choosing yet.'}
+                    </p>
+                  ))}
               </div>
-              <TaxDeclarationSummary
-                view={view}
-                actions={view.proof.open ? { attach: (line, file) => attach.mutate({ ...line, file }), remove: (id) => detach.mutate({ id }), removable: (line) => line.review.status === 'PENDING', busy: attach.isPending || detach.isPending } : {}}
-              />
-              <p className="text-xs text-muted-foreground">
-                {view.proof.due
-                  ? `The proof period ended on ${formatDate(view.proof.to)} - only what HR accepted counts in your tax now.`
-                  : view.proof.open
-                    ? `Proof period until ${formatDate(view.proof.to)}: attach a proof (PDF, JPG or PNG) to each line. Your declaration is locked - ask HR to correct a line. After that day only what HR accepted counts.`
-                    : view.proof.from
-                      ? `${DECLARATION_NOTE} Proofs are attached from ${formatDate(view.proof.from)} to ${formatDate(view.proof.to)}.`
-                      : DECLARATION_NOTE}
-              </p>
+              <div className="tax-declaration surface-card space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <h3 className="text-lg tracking-tight">{DECLARATION_CARD}</h3>
+                  {view.canDeclare && !view.proof.locked && view.heads.some((h) => h.kind !== 'PAYROLL_ONLY') && <Button variant="secondary" size="sm" className="gap-1.5 rounded-full" onClick={() => { save.reset(); setEditing(true) }}><Pencil className="size-3.5" aria-hidden />Edit declaration</Button>}
+                </div>
+                <TaxDeclarationSummary
+                  view={view}
+                  actions={view.proof.open ? { attach: (line, file) => attach.mutate({ ...line, file }), remove: (id) => detach.mutate({ id }), removable: (line) => line.review.status === 'PENDING', busy: attach.isPending || detach.isPending } : {}}
+                />
+                <p className="text-xs text-muted-foreground">
+                  {view.proof.due
+                    ? `The proof period ended on ${formatDate(view.proof.to)} - only what HR accepted counts in your tax now.`
+                    : view.proof.open
+                      ? `Proof period until ${formatDate(view.proof.to)}: attach a proof (PDF, JPG or PNG) to each line. Your declaration is locked - ask HR to correct a line. After that day only what HR accepted counts.`
+                      : view.proof.from
+                        ? `${DECLARATION_NOTE} Proofs are attached from ${formatDate(view.proof.from)} to ${formatDate(view.proof.to)}.`
+                        : DECLARATION_NOTE}
+                </p>
+              </div>
             </div>
-          </div>
-          <div className="min-w-0 space-y-2 rounded-xl bg-surface-2/50 p-3">
-            <h3 className="text-xs font-medium text-muted-foreground">{SHEET_CARD}</h3>
-            {view.sheets && <TaxSheet sheets={view.sheets} regime={view.regime} />}
+            {view.sheets && (view.sheets.NEW.sheet || view.sheets.OLD.sheet) && (
+              <div className="tax-comparison surface-card min-w-0 space-y-3">
+                <h3 className="text-lg tracking-tight">{SHEET_CARD}</h3>
+                <TaxSheet sheets={view.sheets} regime={view.regime} separateCalendar />
+              </div>
+            )}
           </div>
         </div>
       ) : null}

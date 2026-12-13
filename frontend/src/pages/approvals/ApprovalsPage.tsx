@@ -56,8 +56,8 @@ export function ApprovalsPage() {
     ['waiting', 'Waiting for me', waiting?.length],
     ['hiring', 'Hiring approvals', hiring.data?.length],
     ...(canOverride ? ([['override', 'All pending', allPending.data?.counts.all]] as [string, string, number | undefined][]) : []),
-    ['decided', 'Decided by me', undefined],
-    ['mine', 'My requests', undefined],
+    ['decided', 'Decided by me', portal === 'ess' ? decidedList.data?.length : undefined],
+    ['mine', 'My requests', portal === 'ess' ? mine.data?.length : undefined],
     ['team', 'Team requests', undefined],
     ...(portal === 'ess' || can('APPROVAL_CHAINS') ? [['delegations', 'Delegation', undefined] as [string, string, undefined]] : []),
     ...(canRepair ? ([['held', 'Held', held.data?.length]] as [string, string, number | undefined][]) : []),
@@ -111,14 +111,14 @@ export function ApprovalsPage() {
           className="w-full rounded-full bg-card font-medium shadow-card lg:hidden [&_select]:h-11 [&_select]:rounded-full [&_select]:border-0 [&_select]:pl-4">
           {options(tabs)}
         </NativeSelect>
-        <div className="hidden items-center gap-1 rounded-full bg-card p-1 shadow-card lg:flex">
+        <div className="ess-queues hidden items-center gap-1 rounded-full bg-card p-1 shadow-card lg:flex">
           {tabs.filter(([value]) => primary.includes(value)).map(([value, label, count]) => (
             <button key={value} type="button" aria-current={tab === value ? 'page' : undefined}
               onClick={() => changeQueue(value)}
               className={cn('flex h-9 items-center gap-2 rounded-full px-4 text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring',
                 tab === value ? 'bg-hero text-hero-foreground' : 'text-muted-foreground hover:bg-surface-2')}>
               {label}
-              {!!count && <span className={cn('rounded-full px-2 py-0.5 text-xs tabular-nums', tab === value ? 'bg-gold text-gold-foreground' : 'bg-surface-2 text-foreground')}>{count}</span>}
+              {(portal === 'ess' ? count !== undefined : !!count) && <span className={cn('rounded-full px-2 py-0.5 text-xs tabular-nums', tab === value ? 'bg-gold text-gold-foreground' : 'bg-surface-2 text-foreground')}>{count}</span>}
             </button>
           ))}
         </div>

@@ -1,3 +1,6 @@
+import { useState } from 'react'
+import { Copy } from 'lucide-react'
+import { EssContours } from '@/components/EssContours'
 import { Building2, Cake, Droplet, Mail, MapPin, Network, UserRound } from 'lucide-react'
 import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
@@ -5,6 +8,19 @@ import { useAccess } from '@/hooks/useAccess'
 import type { client } from '@/lib/orpc'
 import { cn, formatDate, initialsOf } from '@/lib/utils'
 import { BLOOD } from './labels'
+
+function CopyEmail({ email }: { email: string }) {
+  const [label, setLabel] = useState('Copy email')
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(email)
+      setLabel('Copied')
+    } catch {
+      setLabel('Select the address to copy')
+    }
+  }
+  return <Button variant="secondary" size="sm" onClick={copy}><Copy /><span aria-live="polite">{label}</span></Button>
+}
 
 export type Colleague = Awaited<ReturnType<typeof client.employees.directory>>['items'][number]
 
@@ -57,7 +73,8 @@ export function ColleagueCard({ c, onPick, onChart }: { c: Colleague; onPick: (e
     // the directory's card is wider) - below 24rem a label sits above its value and the three facts stack as rows,
     // from 24rem the label column and the three fact tiles are drawn side by side. Change ColleagueCardSkeleton with it.
     <article className="@container surface-card p-4 shadow-card">
-      <header className="flex items-center gap-3">
+      <header key={c.employeeCode} className="ess-person ess-reveal relative flex items-center gap-3">
+        <EssContours />
         <span aria-hidden className="grid size-14 shrink-0 place-items-center rounded-2xl bg-gold text-lg font-semibold text-gold-foreground">
           {initialsOf(c.name)}
         </span>
@@ -90,6 +107,7 @@ export function ColleagueCard({ c, onPick, onChart }: { c: Colleague; onPick: (e
         ))}
       </dl>
       <div className="mt-4 flex flex-wrap gap-2">
+        {c.workEmail && <CopyEmail key={c.workEmail} email={c.workEmail} />}
         {onChart && (
           <Button variant="secondary" size="sm" onClick={() => onChart(c.employeeCode)}>
             <Network /> Org chart{c.directReports ? ` · ${c.directReports} report${c.directReports === 1 ? '' : 's'}` : ''}

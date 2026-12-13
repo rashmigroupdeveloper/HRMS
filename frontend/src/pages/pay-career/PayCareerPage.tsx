@@ -1,3 +1,4 @@
+import { BriefcaseBusiness, FileText, Landmark, Calculator } from 'lucide-react'
 import { AccessDenied } from '@/components/RouteGuards'
 import { useSearchParams } from 'react-router'
 import { ChangeListSkeleton } from '@/components/skeletons/pay-career/ChangeListSkeleton'
@@ -32,13 +33,13 @@ export function PayCareerPage() {
   const { portal } = usePortal()
   const [params, setParams] = useSearchParams()
   const sections = [
-    { key: 'mine', label: 'Overview', show: portal === 'ess' },
+    { key: 'mine', icon: BriefcaseBusiness, label: 'Overview', show: portal === 'ess' },
     // one's own payslips (payroll stage 6) - self-service only
-    { key: 'payslips', label: 'Payslips', show: portal === 'ess' },
+    { key: 'payslips', icon: FileText, label: 'Payslips', show: portal === 'ess' },
     // whether one's own deductions were deposited (payroll stage 6 slice 3) - self-service only
-    { key: 'deposits', label: 'Statutory deposits', show: portal === 'ess' },
+    { key: 'deposits', icon: Landmark, label: 'Statutory deposits', show: portal === 'ess' },
     // one's tax regime, declaration and tax sheet (payroll stage 7, the tax year) - self-service only
-    { key: 'tax', label: 'Income tax', show: portal === 'ess' },
+    { key: 'tax', icon: Calculator, label: 'Income tax', show: portal === 'ess' },
     { key: 'raise', label: 'Raise a change', show: can('JOB_CHANGE_REQUEST', 'WRITE') || can('SALARY_CHANGE_REQUEST', 'WRITE') },
     { key: 'register', label: 'Change register', show: can('EMPLOYEES') },
   ].filter((s) => s.show)
@@ -54,7 +55,7 @@ export function PayCareerPage() {
   return (
     <div className="space-y-3">
       <h1 className="page-title">Pay &amp; career</h1>
-      <div className="grid items-start gap-3 lg:grid-cols-[11.5rem_minmax(0,1fr)]">
+      <div className={portal === 'ess' ? 'career-layout' : 'grid items-start gap-3 lg:grid-cols-[11.5rem_minmax(0,1fr)]'}>
         <nav aria-label="Pay & career" className="flex gap-1 overflow-x-auto [scrollbar-width:none] lg:sticky lg:top-4 lg:flex-col lg:gap-0.5 lg:rounded-2xl lg:bg-card lg:p-1.5 lg:shadow-card">
           {sections.map((s) => (
             <button
@@ -69,7 +70,7 @@ export function PayCareerPage() {
                   : 'bg-card text-muted-foreground shadow-card hover:text-foreground lg:bg-transparent lg:shadow-none lg:hover:bg-surface-2',
               )}
             >
-              {s.label}
+              {s.icon && <s.icon aria-hidden className="mr-2 inline size-4" />}{s.label}
             </button>
           ))}
           {/* the other sections follow the access - bars until accounts.me answers */}
@@ -80,7 +81,7 @@ export function PayCareerPage() {
               </span>
             ))}
         </nav>
-        <section className="min-w-0">
+        <section key={view} className="ess-reveal min-w-0">
           {view === 'raise' ? (
             <RaiseChangeView />
           ) : view === 'payslips' ? (
@@ -95,7 +96,7 @@ export function PayCareerPage() {
             // the role portal before accounts.me answers: its sections are lists of changes
             <ChangeListSkeleton label="Loading the changes" />
           ) : me ? (
-            <OverviewView employeeCode={me.employeeCode} />
+            <OverviewView key={me.employeeCode} employeeCode={me.employeeCode} />
           ) : (
             <PayOverviewSkeleton label="Loading your job and pay" />
           )}

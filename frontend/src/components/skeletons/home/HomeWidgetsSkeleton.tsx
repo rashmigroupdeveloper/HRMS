@@ -5,7 +5,7 @@ import { MONTH_CLOSE_COUNTS, MONTH_STRIP, MOVEMENT_TILES, MY_DAY_TILES, WEEKDAY_
 // The home widgets' bodies while they load (2026-11-27) - each widget keeps its real title and links; these draw its
 // rows, tiles and grid in the same places, with the fixed labels real and only the values as bars.
 
-// HomeToday's card before attendance.overview answers (the page's first read): the title, the ring, the facts beside it
+// HomeToday's card before attendance.overview answers (the page's first read): the title, the ring, the facts below it
 export function HomeTodaySkeleton() {
   return (
     <section role="status" aria-label="Loading your day" className={TILE}>
@@ -13,14 +13,14 @@ export function HomeTodaySkeleton() {
         <div><h2 className="text-xl leading-tight font-light tracking-tight">Today</h2><Skeleton className="mt-0.5 h-4 w-20 rounded" /></div>
         <span className="size-9 rounded-full bg-surface-2" />
       </div>
-      <div className="mt-2 flex flex-1 items-center gap-4">
-        <div className="grid size-32 shrink-0 place-items-center rounded-full border-2 border-dotted border-foreground/15 p-1.5"><div className="grid size-full place-items-center rounded-full border-[10px] border-foreground/[0.07]"><Skeleton className="h-7 w-16 rounded" /></div></div>
-        <dl className="min-w-0 flex-1 divide-y divide-border/60">
-          {[MY_DAY_TILES[1], MY_DAY_TILES[2], 'Late'].map((label) => (
-            <div key={label} className="flex items-baseline justify-between gap-3 py-2"><dt className="text-xs text-muted-foreground">{label}</dt><dd><Skeleton className="h-4 w-10 rounded" /></dd></div>
-          ))}
-        </dl>
+      <div className="ess-clock grid aspect-square place-items-center rounded-full border-2 border-dotted border-foreground/15 p-3">
+        <div className="grid size-full place-items-center rounded-full border-[10px] border-foreground/[0.07]"><Skeleton className="h-7 w-16 rounded" /></div>
       </div>
+      <dl className="grid grid-cols-3 text-center">
+        {[MY_DAY_TILES[1], MY_DAY_TILES[2], 'Late'].map(label => (
+          <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd><Skeleton className="mx-auto h-4 w-10 rounded" /></dd></div>
+        ))}
+      </dl>
       <div className="mt-auto pt-2"><Skeleton className="h-4 w-48 max-w-full rounded" /></div>
     </section>
   )
@@ -30,7 +30,7 @@ export function HomeTodaySkeleton() {
 // and code pill as bars where they sit
 export function HomeMeSkeleton() {
   return (
-    <section role="status" aria-label="Loading your card" className={`${TILE} home-me-blank relative min-h-72 p-0`}>
+    <section role="status" aria-label="Loading your card" className={`${TILE} home-me home-me-blank relative min-h-72 p-0`}>
       <div className="flex justify-end p-4"><span className="home-me-glass size-9 rounded-full" /></div>
       <div className="mt-auto px-5 pb-5">
         <Skeleton className="h-7 w-40 rounded bg-white/35" />
@@ -44,12 +44,13 @@ export function HomeMeSkeleton() {
 // "My week": the bars of seven days (also inside HomeWeek while the days load)
 export function HomeWeekBarsSkeleton() {
   return (
-    <div role="status" aria-label="Loading your week" className="mt-auto grid grid-cols-7 items-end gap-1 pt-4">
+    <div role="status" aria-label="Loading your week" className="mt-auto grid grid-cols-7 items-end gap-1 pt-3">
+      <div className="col-span-full mb-2 flex justify-between"><Skeleton className="h-5 w-20" /><Skeleton className="h-5 w-16 rounded-full" /></div>
       {WEEKDAY_SHORT.map((d, i) => (
         <div key={d} className="flex flex-col items-center gap-1.5">
           <div className="flex h-24 w-full items-end justify-center"><span className="home-hatch flex h-full w-3 items-end overflow-hidden rounded-full opacity-60"><Skeleton className="w-full rounded-full" style={{ height: `${[70, 82, 64, 90, 40, 0, 0][i]}%` }} /></span></div>
           <span className="size-1.5 rounded-full bg-foreground/15" />
-          <span className="text-xs text-muted-foreground">{d[0]}</span>
+          <span className="text-xs text-muted-foreground">{d}</span>
         </div>
       ))}
     </div>

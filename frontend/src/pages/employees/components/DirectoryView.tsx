@@ -1,6 +1,6 @@
 import { ExportButton } from '@/components/ExportButton'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { ArrowLeft, ChevronLeft, ChevronRight, Search, SlidersHorizontal } from 'lucide-react'
+import { ArrowLeft, Network, ChevronLeft, ChevronRight, Search, SlidersHorizontal } from 'lucide-react'
 import { useDeferredValue, useEffect, useRef, useState } from 'react'
 import { EmptyState } from '@/components/EmptyState'
 import { FormError } from '@/components/FormError'
@@ -56,6 +56,7 @@ export function DirectoryView({ onChart }: { onChart: (employeeCode: string) => 
   })
   const items = list.data?.items ?? []
   const shown = items.find((c) => c.employeeCode === picked) ?? pickedQuery.data?.items.find((c) => c.employeeCode === picked) ?? (picked ? undefined : items[0])
+  const index = items.findIndex(c => c.employeeCode === shown?.employeeCode)
   const pages = Math.max(1, Math.ceil((list.data?.total ?? 0) / PAGE_SIZE))
   const groups: [Group, string][] = [['TEAM', 'My team'], ...(isHod ? [['DEPARTMENT', 'My department'] as [Group, string]] : []), ['ALL', 'Everyone']]
   const empty =
@@ -66,9 +67,28 @@ export function DirectoryView({ onChart }: { onChart: (employeeCode: string) => 
         : { title: 'Nobody found', hint: 'Try another name or code, or clear the filter.' }
 
   return (
-    <div className="grid items-start gap-3 lg:grid-cols-[24rem_minmax(0,1fr)]">
+    <div className="people-layout grid items-start gap-4 lg:grid-cols-[minmax(22rem,34%)_minmax(0,1fr)]">
 
-      <section className={cn('space-y-2 surface-card p-2 shadow-card', picked && 'max-lg:hidden')}>
+      {group === 'TEAM' && me && (
+        <header className="team-lead lg:col-span-2" data-picked={!!picked}>
+          <div>
+            <h2>My team</h2>
+            <p>{deferred || place.companyId ? 'Filtered list' : 'Direct reports'} · {list.isFetching ? 'Loading' : list.data?.total ?? '—'}</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="team-faces">
+              {items.slice(0, 5).map(c => (
+                <button key={c.employeeCode} type="button" title={c.name} aria-label={'View ' + c.name}
+                  aria-pressed={shown?.employeeCode === c.employeeCode} onClick={() => setPicked(c.employeeCode)}>{initialsOf(c.name)}</button>
+              ))}
+            </div>
+            <button type="button" className="career-link" onClick={() => onChart(me.employeeCode)}>
+              <Network aria-hidden className="size-4" /> Team chart
+            </button>
+          </div>
+        </header>
+      )}
+      <section className={cn('space-y-2 surface-card p-3 shadow-card', picked && 'max-lg:hidden')}>
         <div role="tablist" aria-label="Whose list" className="flex gap-0.5 rounded-xl bg-surface-2/70 p-0.5">
           {groups.map(([value, label]) => (
             <button
@@ -103,6 +123,7 @@ export function DirectoryView({ onChart }: { onChart: (employeeCode: string) => 
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value)
+                setPicked(null)
                 setPage(1)
               }}
             />
@@ -111,6 +132,7 @@ export function DirectoryView({ onChart }: { onChart: (employeeCode: string) => 
             value={place}
             onChange={(next) => {
               setPlace(next)
+              setPicked(null)
               setPage(1)
             }}
           />
@@ -131,7 +153,7 @@ export function DirectoryView({ onChart }: { onChart: (employeeCode: string) => 
               <li key={c.employeeCode}>
                 <button
                   type="button"
-                  aria-current={shown?.employeeCode === c.employeeCode ? 'true' : undefined}
+                  data-colleague="" aria-current={shown?.employeeCode === c.employeeCode ? 'true' : undefined}
                   onClick={() => setPicked(c.employeeCode)}
                   className={cn(
                     'flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left',
@@ -155,13 +177,13 @@ export function DirectoryView({ onChart }: { onChart: (employeeCode: string) => 
         )}
         {pages > 1 && (
           <div className="flex items-center justify-between px-1 text-xs text-muted-foreground">
-            <Button variant="ghost" size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)} aria-label="Previous page">
+            <Button variant="ghost" size="sm" disabled={page <= 1} onClick={() => { setPage(page - 1); setPicked(null) }} aria-label="Previous page">
               <ChevronLeft />
             </Button>
             <span className="tabular-nums">
               {page} / {pages}
             </span>
-            <Button variant="ghost" size="sm" disabled={page >= pages} onClick={() => setPage(page + 1)} aria-label="Next page">
+            <Button variant="ghost" size="sm" disabled={page >= pages} onClick={() => { setPage(page + 1); setPicked(null) }} aria-label="Next page">
               <ChevronRight />
             </Button>
           </div>
@@ -172,6 +194,13 @@ export function DirectoryView({ onChart }: { onChart: (employeeCode: string) => 
           <Button variant="ghost" size="sm" className="-ml-2 lg:hidden" onClick={() => setPicked(null)}>
             <ArrowLeft /> Back to the list
           </Button>
+        )}
+        {index >= 0 && items.length > 1 && (
+          <div className="flex items-center justify-end gap-2 text-sm tabular-nums">
+            <span className="mr-auto text-muted-foreground">Person {((page - 1) * PAGE_SIZE + index + 1)} of {list.data?.total}</span>
+            <Button variant="secondary" size="icon-lg" aria-label="Previous colleague" disabled={!index} onClick={() => setPicked(items[index - 1]!.employeeCode)}><ChevronLeft /></Button>
+            <Button variant="secondary" size="icon-lg" aria-label="Next colleague" disabled={index === items.length - 1} onClick={() => setPicked(items[index + 1]!.employeeCode)}><ChevronRight /></Button>
+          </div>
         )}
         {shown ? <ColleagueCard c={shown} onPick={setPicked} onChart={onChart} /> : (picked || list.isPending) && <ColleagueCardSkeleton chart={!!onChart} label="Loading the card" />}
       </section>

@@ -1,10 +1,12 @@
+import { ShareRing } from '@/components/ShareRing'
+import { ArrowUpRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { Balance } from './labels'
 
 // One tile per leave type: what can still be asked for (the balance less what waits for approval), with the balance, what
 // waits and what was taken in the year beneath; leave without pay has no balance - its tile shows the days taken. A click
 // picks the type (e.g. to apply for it).
-export const TILES_GRID = 'grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6'
+export const TILES_GRID = 'grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(13rem,1fr))]'
 
 export function BalanceTiles({ balances, year, onPick }: { balances: Balance[]; year: number; onPick?: (typeId: number) => void }) {
   return (
@@ -18,17 +20,21 @@ export function BalanceTiles({ balances, year, onPick }: { balances: Balance[]; 
             type="button"
             disabled={!onPick}
             onClick={() => onPick?.(b.leaveType.id)}
-            className="min-w-0 rounded-2xl bg-surface-2/60 px-3 py-2.5 text-left transition-shadow enabled:hover:shadow-card disabled:cursor-default"
+            className="ess-balance flex min-w-0 flex-col rounded-3xl bg-surface-2/60 p-3 sm:p-4 text-left transition-shadow enabled:hover:shadow-card disabled:cursor-default"
           >
-            <p className="flex items-baseline gap-1.5 text-xs">
-              <span className="font-semibold">{b.leaveType.code}</span>
-              <span className="truncate text-muted-foreground">{b.leaveType.name}</span>
+            <p className="flex w-full flex-wrap items-center gap-1.5 text-xs">
+              <span className="rounded-full bg-card px-2 py-1 font-semibold text-foreground">{b.leaveType.code}</span>
+              <span className="min-w-0 [overflow-wrap:anywhere]">{b.leaveType.name}</span>
+              {onPick && <ArrowUpRight aria-hidden className="ml-auto size-4" />}
             </p>
-            <p className={cn('mt-0.5 text-2xl leading-8 font-light tabular-nums', low && 'text-muted-foreground')}>
-              {paid ? b.available : b.taken}
-              <span className="ml-1 text-xs text-muted-foreground">{paid ? 'available' : `taken in ${year}`}</span>
-            </p>
-            <p className="truncate text-xs text-muted-foreground tabular-nums">
+            <div className="my-3 flex w-full flex-1 flex-wrap items-center justify-between gap-1">
+              <p className={cn('text-4xl leading-10 font-light tabular-nums', low && 'text-muted-foreground')}>
+                {paid ? b.available : b.taken}
+                <span className="block text-xs text-muted-foreground">{paid ? 'available' : `taken in ${year}`}</span>
+              </p>
+              {paid && <ShareRing value={b.available!} rest={b.pending + b.taken} size={52} />}
+            </div>
+            <p className="text-xs text-muted-foreground tabular-nums">
               {paid ? [`${b.balance} balance`, b.pending ? `${b.pending} waiting` : null, b.taken ? `${b.taken} taken` : null].filter(Boolean).join(' · ') : 'No balance - unpaid'}
             </p>
           </button>

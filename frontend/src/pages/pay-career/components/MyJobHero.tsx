@@ -1,55 +1,74 @@
+import { ArrowUpRight, Eye, EyeOff, Network } from 'lucide-react'
+import { Link } from 'react-router'
 import { EmploymentTimeline, NoticePeriod } from '@/components/JobOverview'
-import { formatMoney } from '@/lib/utils'
+import { formatDate, formatMoney } from '@/lib/utils'
 import { type EmployeeProfile, fullName } from '../../employees/components/labels'
 
-// The top of the "Mine" tab (redesigned 2026-11-21 - the user: "boring"): a charcoal strip with who they are and where,
-// their employment milestones (joined -> probation ends -> confirmed...) with the notice period, and the total CTC as
-// the one big gold figure. It replaces the separate "Dates and terms" card and the CTC tiles.
-export function MyJobHero({ e }: { e: EmployeeProfile }) {
+// Decorative engraving, independent of compensation even when figures are visible.
+function Seal() {
+  return (
+    <svg aria-hidden className="pay-seal" viewBox="-128 -128 256 256" fill="none" stroke="currentColor">
+      {Array.from({ length: 64 }, (_, i) => (
+        <ellipse key={i} cx="27" rx="92" ry="47" transform={`rotate(${i * 360 / 64})`} strokeWidth=".65" />
+      ))}
+      <circle r="123" strokeDasharray="1 3" strokeWidth="4" />
+    </svg>
+  )
+}
+
+export function MyJobHero({ e, visible, toggle }: { e: EmployeeProfile; visible: boolean; toggle: () => void }) {
   const s = e.salary
   const money = (amount: number) => formatMoney(amount, s?.currency ?? 'INR')
-  const name = fullName(e)
-  const role = [e.designation?.name, e.grade?.name, e.department?.name].filter(Boolean).join(' · ')
-  const place = [e.company.name, `${e.plant.plantCode} ${e.plant.name}`, e.workLocation?.name].filter(Boolean).join(' · ')
   return (
-    <header className="u-grain relative overflow-hidden rounded-2xl bg-hero px-4 py-3 text-hero-foreground shadow-card">
-      <span aria-hidden className="pointer-events-none absolute -top-24 -right-20 size-64 rounded-full bg-gold/15 blur-3xl" />
-      <div className="relative grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)_auto] lg:items-center lg:gap-5">
-        <div className="flex min-w-0 items-center gap-3">
-          <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-xl bg-gold text-sm font-semibold text-gold-foreground">
-            {`${e.firstName.charAt(0)}${e.lastName?.charAt(0) ?? ''}`.toUpperCase()}
-          </span>
-          <div className="min-w-0">
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-              <span className="text-base leading-tight font-medium">{name}</span>
-              <span className="rounded-full border border-hero-foreground/15 px-2 py-0.5 text-xs font-medium text-hero-foreground/80 tabular-nums">{e.employeeCode}</span>
-            </p>
-            <p className="mt-0.5 truncate text-sm text-hero-foreground/80">{role || 'No designation yet'}</p>
-            <p className="truncate text-xs text-hero-foreground/60">{place}</p>
-          </div>
+    <div className="career-pair">
+      <section className="pay-cover" aria-label="Compensation">
+        <Seal />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-medium">Annual compensation</h2>
+          <button type="button" onClick={toggle} aria-controls="pay-figures" className="pay-privacy">
+            {visible ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+            {visible ? 'Hide pay' : 'Show pay'}
+          </button>
         </div>
-
-        {/* the milestones with the notice period beside them - one row less (the user, 2026-11-21: compact) */}
-        <div className="flex min-w-0 flex-wrap items-end gap-x-6 gap-y-1 border-t border-hero-foreground/10 pt-3 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-5">
-          <div className="min-w-0 flex-1">
-            <EmploymentTimeline employee={e} dark />
-          </div>
-          <p className="text-xs text-hero-foreground/60">
-            Notice period
-            <span className="block text-sm text-hero-foreground/90"><NoticePeriod probation={e.noticeMonthsProbation} confirmed={e.noticeMonthsConfirmed} /></span>
+        <div id="pay-figures" aria-live="polite">
+          {!visible ? (
+            <>
+              <p className="pay-total" aria-hidden>••••••</p>
+              <p className="text-sm">Pay figures are hidden on this overview.</p>
+            </>
+          ) : s ? (
+            <>
+              <p className="pay-total ess-reveal">{money(s.annualCtc + (s.performancePayAnnual ?? 0))}</p>
+              <p className="text-sm">Total CTC · Effective {formatDate(s.effectiveFrom)}</p>
+              <dl className="mt-4 flex flex-wrap gap-x-8 gap-y-2 border-t border-white/20 pt-3 tabular-nums">
+                <div><dt>Fixed</dt><dd>{money(s.annualCtc)}</dd></div>
+                <div><dt>Performance pay</dt><dd>{s.performancePayAnnual ? money(s.performancePayAnnual) : '—'}</dd></div>
+              </dl>
+            </>
+          ) : <p>No current salary on record.</p>}
+        </div>
+        <Link to="/ess/pay-career?view=payslips" className="inline-flex w-fit items-center gap-2 text-sm hover:underline">
+          View payslips <ArrowUpRight aria-hidden className="size-4" />
+        </Link>
+      </section>
+      <section className="career-identity surface-card">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-muted-foreground">{e.employeeCode} · {e.company.name}</p>
+          <Link className="career-link" to={'/ess/employees?' + new URLSearchParams({ view: 'chart', code: e.employeeCode })}>
+            <Network aria-hidden className="size-4" /> My reporting line
+          </Link>
+        </div>
+        <div>
+          <h2>{fullName(e)}</h2>
+          <p className="text-sm">{[e.designation?.name, e.grade?.name, e.department?.name].filter(Boolean).join(' · ')}</p>
+        </div>
+        <div className="flex flex-wrap items-end gap-4 border-t pt-4">
+          <div className="min-w-0 flex-[1_1_14rem]"><EmploymentTimeline employee={e} /></div>
+          <p className="text-xs text-muted-foreground">Notice period
+            <span className="block text-sm text-foreground"><NoticePeriod probation={e.noticeMonthsProbation} confirmed={e.noticeMonthsConfirmed} /></span>
           </p>
         </div>
-
-        {s && (
-          <div className="border-t border-hero-foreground/10 pt-3 lg:border-t-0 lg:pt-0 lg:text-right">
-            <p className="text-xs text-hero-foreground/60">Total CTC / year</p>
-            <p className="text-2xl leading-tight font-semibold tracking-tight text-gold tabular-nums">{money(s.annualCtc + (s.performancePayAnnual ?? 0))}</p>
-            <p className="text-xs text-hero-foreground/60 tabular-nums">
-              {money(s.annualCtc)} fixed{s.performancePayAnnual ? ` + ${money(s.performancePayAnnual)} performance pay` : ''}
-            </p>
-          </div>
-        )}
-      </div>
-    </header>
+      </section>
+    </div>
   )
 }
