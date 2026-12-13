@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 587**
+**Total APIs: 588**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -204,6 +204,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 103 | `candidates.offerLetters.list` | Onboarding: View | Every letter sent for an offer, with the candidate's online answer |
 | 104 | `candidates.offerLetters.download` | Onboarding: View | One sent letter, exactly as sent |
 | 105 | `candidates.offerLetters.newLink` | Onboarding: Edit | A new link for the candidate (the old one stops), e-mailed again - after acceptance the joining-form link |
+| 584 | `candidates.offerLetters.skipOffer` | Onboarding: Edit | Skip the optional formal offer after the accepted LOI and e-mail the joining-form link |
 | 106 | `candidates.offerResponse.view` | Public (secret link) | What the candidate's offer page shows |
 | 107 | `candidates.offerResponse.download` | Public (secret link) | The candidate downloads their letter |
 | 108 | `candidates.offerResponse.sendCode` | Public (secret link) | E-mail the candidate a one-time code |
@@ -1968,11 +1969,12 @@ checks (`candidates.backgroundChecks.*`), records the medical result and the joi
 ```
 DRAFT -> OFFERED -> ACCEPTED -> JOINED (joining day: the employee is created and linked)
 DRAFT -> OFFERED (Letter of Intent) -> LOI_ACCEPTED -> OFFERED (full offer) -> ACCEPTED -> JOINED   (with an LOI, 2026-11-16)
+DRAFT -> OFFERED (Letter of Intent) -> LOI_ACCEPTED -> ACCEPTED (formal offer skipped) -> JOINED   (2026-12-13, candidates.offerLetters.skipOffer)
   ends: DECLINED (refused the offer / LOI)   EXPIRED (no answer by offerValidUntil)
         WITHDRAWN (company cancelled)        BACKED_OUT (accepted the LOI or the offer, then won't join)   NO_SHOW (did not turn up)
 ```
 
-**Mandatory hiring approval and Letter of Intent (2026-12-04):** HR submits a candidate draft; Reporting Manager → HOD → HR Head → CEO must review it. One person can record the first two checks in one decision, never HR Head or CEO. Following CEO sign-off, HR issues the LOI. Candidate online acceptance of the LOI unlocks the separate formal offer. Candidate online acceptance of that offer and their signed joining form are mandatory to join. Material changes invalidate approval; before the first formal offer they also require a revised LOI if the original was already accepted. Existing legacy letters can still be answered.
+**Mandatory hiring approval and Letter of Intent (2026-12-04):** HR submits a candidate draft; Reporting Manager → HOD → HR Head → CEO must review it. One person can record the first two checks in one decision, never HR Head or CEO. Following CEO sign-off, HR issues the LOI. Candidate online acceptance of the LOI unlocks the formal offer, which is optional since 2026-12-13: HR sends it, or skips it and sends the joining form (`candidates.offerLetters.skipOffer`). The online LOI acceptance, the online acceptance of the offer when one was sent, and the signed joining form are mandatory to join. Material changes invalidate approval; before the first formal offer they also require a revised LOI if the original was already accepted. Existing legacy letters can still be answered.
 
 **The offer letter:** `candidates.send` writes the letter from the template HR picks (`letterTemplates.*` - its wording
 and letterhead; `candidates.offerLetters.templates` lists them), gives the offer its number (`RML/OFFER/2026/0001` - company e-code prefix / year / running
@@ -2318,7 +2320,8 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 - **Scope:** Onboarding Edit covering the candidate (outside the View data access `404`, View only `403`).
 - **Input:** `{ id: number }`
 - **Returns:** the candidate, status `ACCEPTED`, `acceptedAt` / `acceptedBy` set - or, when the newest letter is a
-  Letter of Intent, `LOI_ACCEPTED` with `loiAcceptedAt` / `loiAcceptedBy` (then send the full offer).
+  Letter of Intent, `LOI_ACCEPTED` with `loiAcceptedAt` / `loiAcceptedBy` (then send the full offer, or skip it -
+  `candidates.offerLetters.skipOffer`, 2026-12-13).
 - **What it does:** for historical offers outside the hiring approval workflow only, records paper acceptance of the newest letter. Upload the signed letter first
   (`candidates.documents.upload` with type `SIGNED_OFFER_LETTER`, uploaded after that letter was sent - a signed LOI does
   not accept the full offer). Accepting the offer starts pre-joining; with `joiningFormOnAcceptance` it also opens the
@@ -2413,6 +2416,23 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
   shows the letter only (2026-11-23).
 - **Errors:** `404 NOT_FOUND` · `409 CONFLICT` the offer is not `OFFERED` / `ACCEPTED`, or has expired.
 
+### `candidates.offerLetters.skipOffer`
+- **HTTP:** `POST /api/rpc/candidates/offerLetters/skipOffer` · **Code:** `backend/src/modules/candidates/offer-letters/`
+- **Access:** Onboarding: Edit.
+- **Scope:** Onboarding Edit covering the candidate (`getCandidateFor(..., 'WRITE')` - outside the View data access `404`,
+  View only `403`).
+- **Input:** `{ id: number }` (the candidate)
+- **Returns:** `{ link, emailedTo, emailError }` - the joining-form link, as `candidates.offerLetters.newLink` after acceptance.
+- **What it does:** the formal offer is optional (the user, 2026-12-13). For a candidate whose Letter of Intent was accepted
+  online (`LOI_ACCEPTED`) and who was never sent an offer (no offer number), HR skips the offer: with the same checks as
+  sending it (the approved hiring terms still current, the LOI accepted online, a personal e-mail), the candidate becomes
+  `ACCEPTED` (`acceptedAt` / `acceptedBy` = the HR person - the accepted LOI is what they agreed to; the terms lock as for an
+  accepted offer), then the joining-form link is e-mailed from the LOI's link (`sendPortalLink`: it opens the joining form
+  and ends any open portal session). "Skipped" is read from the record - accepted with an LOI number and no offer number;
+  joining then needs the online LOI acceptance and the signed joining form, no offer.
+- **Errors:** `404 NOT_FOUND` · `409 CONFLICT` not `LOI_ACCEPTED`, an offer was already sent, the hiring terms are not
+  approved as they stand, the LOI not accepted online, or no personal e-mail.
+
 ### `candidates.offerResponse.view`
 - **HTTP:** `POST /api/rpc/candidates/offerResponse/view` · **Code:** `backend/src/modules/candidates/offer-letters/`
 - **Access:** **public** - the secret link token is the key.
@@ -2472,7 +2492,8 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
   the same for `decline` and `portal.signIn`) and their full name typed as on the letter (case and spaces ignored). In one transaction the letter records
   the answer and its proof (typed name, time, IP, browser) - the used code is cleared and the count of codes sent starts
   again (2026-11-20), so the codes asked for while answering do not use up the joining form's - and the candidate becomes `ACCEPTED` by System (a Letter of
-  Intent: `LOI_ACCEPTED` - the e-mail then says the full offer follows, with no joining-form link). Then the
+  Intent: `LOI_ACCEPTED` - the e-mail then says only that we proceed with the next steps, never that an offer letter follows
+  (the user, 2026-12-13), with no joining-form link). Then the
   candidate is e-mailed their record of the acceptance: the accepted PDF attached, with the offer number / revision,
   time, typed name, IP, the address the code went to and the letter's SHA-256 - a copy outside our system, so a later
   change to the stored letter would show - and the next step: with `joiningFormOnAcceptance` the joining form opens now

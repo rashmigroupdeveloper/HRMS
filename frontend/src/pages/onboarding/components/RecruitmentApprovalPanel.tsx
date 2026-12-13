@@ -57,7 +57,7 @@ function ApproverPicker({ candidateId, kind, picked, onPick }: {
 }
 
 
-export function RecruitmentApprovalPanel({ id, view, error, loading, action, onRetry, unsetStages = [] }: {
+export function RecruitmentApprovalPanel({ id, view, error, loading, action, secondaryAction, onRetry, unsetStages = [] }: {
   id: number
   // the later stages the offer has no planned pay for - sending warns (optional - the user, 2026-12-13)
   unsetStages?: StageKey[]
@@ -66,6 +66,8 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, onR
   loading: boolean
   onRetry: () => void
   action?: { label: string; run: () => void } | undefined
+  // a second way forward next to it - skipping the formal offer for the joining form (2026-12-13)
+  secondaryAction?: { label: string; run: () => void } | undefined
 }) {
   const [editing, setEditing] = useState(false)
   const [manager, setManager] = useState<Pick | null>(null)
@@ -130,12 +132,16 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, onR
       ? noRoute ? { title: 'Set up the approval chain', text: 'On Approval rules, Hiring / LOI: Reporting Manager → HOD → two different roles, for this company or every company.' } : { title: prefilled ? 'Confirm the approvers' : 'Prepare the approval route', text: prefilled ? `Check the manager and HOD above, change them if needed, and send. ${stages[2]} and ${stages[3]} then approve.` : `Choose the manager and HOD. ${stages[2]} and ${stages[3]} then approve.` }
       : { title: 'Letter sending is locked', text: `${stages[3]} gives the final approval. Nothing goes to the candidate automatically.` }
     if (status === 'JOINED') return { title: 'Joined', text: 'The candidate has joined. Nothing further is needed from this approval.' }
-    if (status === 'ACCEPTED') return { title: 'Offer accepted', text: 'The candidate accepted the formal offer online. Joining formalities come next.' }
+    if (status === 'ACCEPTED') return view.offerNumber
+      ? { title: 'Offer accepted', text: 'The candidate accepted the formal offer online. Joining formalities come next.' }
+      : { title: 'Joining form sent', text: 'The formal offer was skipped - the candidate accepted the LOI online. Joining formalities come next.' }
     if (closed) return { title: 'Candidate process closed', text: 'No further letters can go out for this candidate.' }
     if (status === 'OFFERED') return view.loiConfirmed
       ? { title: 'Formal offer sent', text: 'Waiting for the candidate to accept the formal offer online.' }
       : { title: 'Letter of Intent sent', text: 'Waiting for the candidate to accept the LOI online. HR can resend the link from the candidate header.' }
-    if (view.loiConfirmed) return { title: 'Formal offer unlocked', text: 'The candidate accepted the LOI online. The formal offer is next.' }
+    if (view.loiConfirmed) return view.offerNumber
+      ? { title: 'Revised offer to send', text: 'The candidate accepted the LOI online. Send the revised formal offer.' }
+      : { title: 'LOI accepted', text: 'The candidate accepted the LOI online. Send the formal offer, or skip it and send the joining form - the offer is optional.' }
     return action
       ? { title: 'Letter of Intent unlocked', text: 'The candidate must accept the LOI before the formal offer opens.' }
       : { title: 'Waiting for candidate', text: 'The candidate must accept the LOI online. HR can resend the link from the candidate header.' }
@@ -211,6 +217,7 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, onR
           {/* what it means goes behind the (i) - CLAUDE.md section 5, explanations behind an info icon */}
           <p className="flex items-center gap-1.5 text-base leading-snug font-semibold">{nextTitle}<InfoTip label={`About: ${nextTitle}`}>{nextText}</InfoTip></p>
           {!loading && action && view?.ready && !error && <Button className="mt-1 w-fit rounded-full" variant="gold" onClick={action.run}>{action.label}<ArrowRight aria-hidden /></Button>}
+          {!loading && secondaryAction && view?.ready && !error && <Button className="w-fit rounded-full" variant="secondary" onClick={secondaryAction.run}>{secondaryAction.label}</Button>}
           {!loading && canSubmit && noRoute && can('APPROVAL_CHAINS', 'WRITE') && <Button variant="gold" className="mt-1 w-fit rounded-full" nativeButton={false} render={<Link to="/manage/approval-chains" />}>Set up approval chain <ChevronRight aria-hidden /></Button>}
           {!loading && canSubmit && needsNew && !noRoute && <Button variant="gold" className="mt-1 w-fit rounded-full" onClick={open}>{row ? 'Prepare resubmission' : prefilled ? 'Confirm approvers' : 'Choose approvers'} <ChevronRight aria-hidden /></Button>}
           {!loading && canSubmit && !needsNew && route?.usable && <Button variant="ghost" className="mt-0.5 w-fit rounded-full px-0 text-xs hover:bg-transparent hover:underline" onClick={open}>Change approvers</Button>}

@@ -5,16 +5,17 @@ import { cn } from '@/lib/utils'
 import { DetailCard } from '@/pages/onboarding/components/DetailCard'
 import { BackgroundChecksTableSkeleton } from './BackgroundChecksTableSkeleton'
 import { DocumentsTableSkeleton } from './DocumentsTableSkeleton'
+import { HiringApprovalSkeleton } from './HiringApprovalSkeleton'
 import { JoiningFormSkeleton } from './JoiningFormSkeleton'
 
 const VALUE = ['w-36', 'w-44', 'w-28', 'w-40', 'w-32', 'w-24']
 
 // a card of the offer tab as the page describes it (the values are not used here)
-type Group = { title: string; icon: LucideIcon; columns: string; rows: readonly (readonly [label: string, value: unknown, wide?: boolean])[] }
+type Group = { title: string; icon: LucideIcon; columns: string; rows: readonly (readonly [label: string, value: unknown, wide?: boolean, applies?: unknown])[] }
 
 // Loading placeholder for a candidate's page (CandidatePage): the dark header - the initials tile, the name and status,
-// the line of details with its icons, the onboarding steps (`steps`) - and the real stage tabs along its bottom (usable:
-// `onTab` opens another one), then the open tab's body: the offer's cards with their real titles and labels and bars for
+// the line of details with its icons, the actions, the onboarding steps (`steps`) - and the real stage tabs along its
+// bottom (usable: `onTab` opens another one), the hiring approval panel (HiringApprovalSkeleton), then the open tab's body: the offer's cards with their real titles and labels and bars for
 // the values (`groups`, `pay`, `timeline`), the joining form's sections, the documents, the medical or the background
 // checks. `back` is the real link above it.
 export function CandidatePageSkeleton({
@@ -86,6 +87,15 @@ export function CandidatePageSkeleton({
               </span>
             </div>
           </div>
+          {/* the actions - Edit, then closing the offer after a rule (on a phone a line of their own); which ones follow
+              the status and the viewer's access */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Skeleton className={cn('h-8 w-16 rounded-full', light)} />
+            <div className="flex items-center gap-0.5 max-sm:-mx-2 max-sm:w-[calc(100%+1rem)] sm:ml-2 sm:border-l sm:border-hero-foreground/20 sm:pl-2">
+              <Skeleton className={cn('h-8 w-24 rounded-full max-sm:h-9', light)} />
+              <Skeleton className={cn('h-8 w-20 rounded-full max-sm:h-9', light)} />
+            </div>
+          </div>
         </div>
         <div className="flex flex-wrap items-end gap-x-6 gap-y-2 pt-1">
           <ol className="grid min-w-0 flex-1 grid-cols-7 gap-1.5">
@@ -117,6 +127,9 @@ export function CandidatePageSkeleton({
         </TabsList>
       </header>
 
+      {/* the hiring approval panel stands above every tab, as on the page */}
+      <HiringApprovalSkeleton />
+
       {tab === 'joining' ? (
         <JoiningFormSkeleton medical={medical} />
       ) : tab === 'documents' ? (
@@ -144,7 +157,7 @@ export function CandidatePageSkeleton({
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_19rem]">
           <div className="space-y-4">
             {groupCard(groups[0]!)}
-            <div className="grid items-start gap-4 md:grid-cols-2">{groups.slice(1).map(groupCard)}</div>
+            <div className="grid gap-4 md:grid-cols-2">{groups.slice(1).map(groupCard)}</div>
             <DetailCard title="Pay" icon={Wallet}>
               <dl className="grid grid-cols-3 gap-4">
                 {pay.map((label) => (

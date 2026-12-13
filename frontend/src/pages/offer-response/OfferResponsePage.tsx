@@ -18,7 +18,8 @@ import { candidateMessage } from './components/candidate-message'
 // They read the letter and accept it (typing their full name) or decline it; both need a one-time code e-mailed to
 // them. The backend keeps the proof (time, IP, browser, the exact PDF's fingerprint). After acceptance it points to
 // their joining form, a page of its own (JoiningFormPage). Errors show only candidate-safe messages (CandidateError).
-// The letter may be a Letter of Intent (2026-11-16): accepted the same way, then the full offer follows by e-mail.
+// The letter may be a Letter of Intent (2026-11-16): accepted the same way; the candidate is never promised an offer letter
+// next, only that we go on (the user, 2026-12-13).
 
 type View = Awaited<ReturnType<typeof client.candidates.offerResponse.view>>
 type Choice = 'accept' | 'decline'
@@ -69,7 +70,7 @@ function Offer({ token, view }: { token: string; view: View }) {
           {view.company} is pleased to {view.kind === 'LETTER_OF_INTENT' ? 'tell you of its intent to offer you' : 'offer you'} the position of{' '}
           <strong>{view.designation}</strong>, joining on <strong>{formatDate(view.joiningDate)}</strong>. Please read the {letterName(view)} carefully before
           you answer.
-          {view.kind === 'LETTER_OF_INTENT' && ' Once you accept it, we will send you the full offer letter with all the terms.'}
+          {view.kind === 'LETTER_OF_INTENT' && ' Once you accept it, we will proceed with the next steps.'}
         </p>
         <dl className="mt-5 grid grid-cols-2 gap-3 text-sm">
           <div className="rounded-2xl bg-surface-2/70 px-4 py-3">
@@ -103,7 +104,7 @@ function Closed({ view }: { view: View }) {
           : view.joiningFormNext === 'FROM_HR'
             ? 'Next step: HR will send you the link to your joining form by e-mail.'
             : view.kind === 'LETTER_OF_INTENT'
-            ? 'Next step: we will e-mail you the full offer letter with all the terms.'
+            ? 'We will now proceed with the next steps and get in touch with you.'
             : 'HR will contact you about the next steps.'
       }`,
     },

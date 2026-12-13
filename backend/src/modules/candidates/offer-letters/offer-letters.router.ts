@@ -15,6 +15,8 @@ export const offerLettersRouter = {
   list: viewProcedure.input(candidateIdInput).handler(({ input, context }) => offerLettersService.listOfferLetters(input.id, context.user)),
   download: viewProcedure.input(offerLetterIdInput).handler(({ input, context }) => offerLettersService.downloadOfferLetter(input.id, context.user)),
   newLink: changeProcedure.input(candidateIdInput).handler(({ input, context }) => offerLettersService.newLink(input.id, context.user)),
+  // the formal offer is optional (2026-12-13): straight to the joining form once the Letter of Intent is accepted online
+  skipOffer: changeProcedure.input(candidateIdInput).handler(({ input, context }) => offerLettersService.skipOffer(input.id, context.user)),
 }
 
 // candidates.offerResponse.* - the candidate's page. PUBLIC (no login): the secret link token is the key, and

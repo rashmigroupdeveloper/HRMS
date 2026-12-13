@@ -239,7 +239,8 @@ async function emailLetter(candidate: Candidate, letter: LetterRow, offerNumber:
         '',
         `Please find attached our ${wordOf(letter)} (${offerNumber}) for the position of ${candidate.designation.name} at ${candidate.company.name}.` +
           (rev > 0 ? ' It replaces the letter sent to you earlier.' : ''),
-        ...(isLoi(letter) ? ['', 'Once you accept it, we will send you the full offer letter with all the terms.'] : []),
+        // never promise the candidate an offer letter next (the user, 2026-12-13) - only that we go on
+        ...(isLoi(letter) ? ['', 'Once you accept it, we will proceed with the next steps.'] : []),
         '',
         `To accept or decline ${isLoi(letter) ? 'it' : 'the offer'}, open this link:`,
         linkOf(token),
@@ -377,6 +378,25 @@ export async function newLink(candidateId: number, viewer: CurrentUser) {
   const pdf = new Uint8Array(await readStoredFile(updated.storageKey))
   const email = await emailLetter(candidate, updated, numberOf(updated, candidate), token, pdf, actorId)
   return { link: linkOf(token), ...email }
+}
+
+// Straight to the joining form, without a formal offer (the user, 2026-12-13 - the offer letter is optional): once the
+// candidate accepted the Letter of Intent online and while no offer was sent, HR may skip the offer - with the same checks
+// as sending it (the approved terms, the LOI accepted online, an e-mail address); the candidate becomes ACCEPTED and the
+// joining form link is e-mailed at once (from the Letter of Intent's link, the newest letter)
+export async function skipOffer(candidateId: number, viewer: CurrentUser) {
+  const actorId = viewer.employeeId
+  await prisma.$transaction(async (tx) => {
+    await serializeAuditedDecision(tx)
+    const candidate = await candidatesService.getCandidateFor(viewer, candidateId, 'WRITE', tx)
+    if (candidate.status !== 'LOI_ACCEPTED') conflict(`The formal offer can be skipped only once the Letter of Intent is accepted; this candidate is ${candidate.status}`)
+    if (candidate.offerNumber) conflict('A formal offer was already sent - continue with the offer')
+    await requireApprovedOffer(candidate, tx)
+    if (!candidate.personalEmail) conflict('A candidate email is required - the joining form link goes there.')
+    if (!(await hasOnlineLoi(candidate, tx))) conflict('The candidate must accept the Letter of Intent online before the joining form is sent.')
+    await candidatesService.recordOfferSkipped(candidateId, actorId, tx)
+  })
+  return sendPortalLink(candidateId, actorId)
 }
 
 // After acceptance: a new link to the candidate's joining form (the old one stops working), e-mailed to them -
@@ -596,7 +616,8 @@ export async function sendCode(token: string) {
   )
   void sendMail({
     to: candidate.personalEmail,
-    subject: forJoiningForm ? `Your code for your joining form - ${candidate.company.name}` : `Your code to answer the offer from ${candidate.company.name}`,
+    // the letter as sent - a Letter of Intent is not called an offer (2026-12-13)
+    subject: forJoiningForm ? `Your code for your joining form - ${candidate.company.name}` : `Your code to answer the ${isLoi(letter) ? 'Letter of Intent' : 'offer'} from ${candidate.company.name}`,
     text: [
       `Your one-time code is ${code}`,
       '',
@@ -644,7 +665,7 @@ function codeUsed(letterId: number) {
 export async function checkJoiningFormCode(token: string, code: string) {
   const { letter, candidate, state, isLatest } = await findByToken(token)
   if (!isPortalOpen(state, candidate, isLatest)) {
-    conflict(state === 'OPEN' ? 'The joining form opens once you have accepted the offer.' : 'Your joining form is closed. Please contact HR.')
+    conflict(state === 'OPEN' ? `The joining form opens once you have accepted the ${isLoi(letter) ? 'Letter of Intent' : 'offer'}.` : 'Your joining form is closed. Please contact HR.')
   }
   await checkCode(letter, code)
   await codeUsed(letter.id)
@@ -741,7 +762,7 @@ async function emailAcceptance(candidate: Candidate, letter: LetterRow, token: s
       'The SHA-256 is the fingerprint of the attached PDF: any change to the file would change it.',
       '',
       ...(loi
-        ? ['Next step: we will send you the full offer letter with all the terms.', 'If you did not accept this Letter of Intent, reply to this e-mail at once.']
+        ? ['We will now proceed with the next steps and get in touch with you.', 'If you did not accept this Letter of Intent, reply to this e-mail at once.']
         : [
             `Your joining date is ${letterTemplatesService.letterDate(candidate.proposedJoiningDate)}.`,
             '',

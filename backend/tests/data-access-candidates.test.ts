@@ -1,7 +1,7 @@
 import { createApprovedCandidate } from './helpers/candidates.js'
 import ExcelJS from 'exceljs'
 import { prisma, SYSTEM_ACTOR } from '#core/db/prisma'
-import { candidatesService } from '#modules/candidates'
+import { candidatesService, offerLettersService } from '#modules/candidates'
 import { designationsService } from '#modules/organization'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createCompany, createPlant } from './helpers/organization.js'
@@ -89,5 +89,8 @@ describe('candidates inside and outside the data access', () => {
     await expect(candidatesService.updateCandidate({ id: inA, companyId: companyB, plantId: plantB }, hrForA)).rejects.toThrow('inside your data access')
     // View only: no change
     await expect(candidatesService.updateCandidate({ id: inA, firstName: 'Again' }, viewerOfA)).rejects.toThrow('do not have access to change')
+    // skipping the formal offer (2026-12-13): outside the data access the candidate is not found, View only cannot
+    await expect(offerLettersService.skipOffer(inB, hrForA)).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    await expect(offerLettersService.skipOffer(inA, viewerOfA)).rejects.toMatchObject({ code: 'FORBIDDEN' })
   })
 })

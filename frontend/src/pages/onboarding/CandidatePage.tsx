@@ -25,6 +25,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { FormError } from '@/components/FormError'
 import { CandidatePageSkeleton } from '@/components/skeletons/onboarding/CandidatePageSkeleton'
 import { Button } from '@/components/ui/button'
@@ -48,6 +49,7 @@ import {
   loiOut,
   loiSent,
   offerSent,
+  offerSkipped,
   progressOf,
   PROGRESS_STEPS,
   SALUTATION,
@@ -157,6 +159,17 @@ function CandidatePanel({ id }: { id: number }) {
       },
     }),
   )
+  // straight to the joining form, without the formal offer (optional - the user, 2026-12-13)
+  const [skipping, setSkipping] = useState(false)
+  const skipOffer = useMutation(
+    orpc.candidates.offerLetters.skipOffer.mutationOptions({
+      onSuccess: (result) => {
+        setSkipping(false)
+        setLinkResult({ title: 'Joining form sent - formal offer skipped', result })
+        void refresh()
+      },
+    }),
+  )
   const close = useMutation(orpc.candidates.close.mutationOptions({ onSuccess: () => { setClosing(null); void refresh() } }))
   const [searchParams, setSearchParams] = useSearchParams()
   // the stage tabs' progress: the joining checklist (form, documents, medical) and the background checks
@@ -221,6 +234,8 @@ function CandidatePanel({ id }: { id: number }) {
   // a Letter of Intent only before the full offer
   const canSendLoi = c.status === 'DRAFT' && !c.loiAcceptedAt && !c.offerNumber
   const canSendFullOffer = (c.status === 'DRAFT' || c.status === 'LOI_ACCEPTED') && !!approval.data?.loiConfirmed
+  // or skip it and send the joining form - only before any offer was sent (2026-12-13)
+  const canSkipOffer = c.status === 'LOI_ACCEPTED' && !c.offerNumber && !!approval.data?.loiConfirmed
   // Action buttons: only while the candidate is still open, and only with edit access
   const showActions = closeButtons.length > 0 && canChange
 
@@ -383,7 +398,8 @@ function CandidatePanel({ id }: { id: number }) {
       <RecruitmentApprovalPanel key={approval.data?.row?.id ?? 'new'} id={id} view={approval.data} error={approval.error} loading={approval.isPending} onRetry={()=>void approval.refetch()}
         unsetStages={unsetStages({ trainee: c.employmentType === 'TRAINEE', probationMonths: c.probationMonths, given: c.stagePays.map((s) => s.stage) })}
         action={!canChange ? undefined : canSendLoi ? { label: c.loiNumber ? 'Send revised Letter of Intent' : 'Send Letter of Intent', run: () => setSending('LETTER_OF_INTENT') }
-          : canSendFullOffer ? { label: c.offerNumber ? 'Send revised offer' : 'Send full offer', run: () => setSending('OFFER_LETTER') } : undefined} />
+          : canSendFullOffer ? { label: c.offerNumber ? 'Send revised offer' : 'Send full offer', run: () => setSending('OFFER_LETTER') } : undefined}
+        secondaryAction={canChange && canSkipOffer ? { label: 'Skip offer · send joining form', run: () => setSkipping(true) } : undefined} />
       <div>
           <TabsContent value="offer" className="space-y-4">
             <OfferDetails c={c} />
@@ -421,6 +437,19 @@ function CandidatePanel({ id }: { id: number }) {
         />
       )}
       {linkResult && <LinkDialog title={linkResult.title} result={linkResult.result} onClose={() => setLinkResult(null)} />}
+      {skipping && (
+        <ConfirmDialog
+          title="Send the joining form without an offer?"
+          description="The candidate accepted the Letter of Intent online. The formal offer is skipped and the joining form link is e-mailed now - no offer letter can be sent afterwards, and the terms are locked."
+          confirm={skipOffer.isPending ? 'Sending…' : 'Send joining form'}
+          cancel="Cancel"
+          tone="gold"
+          pending={skipOffer.isPending}
+          feedback={<FormError error={skipOffer.error} />}
+          onConfirm={() => skipOffer.mutate({ id: c.id })}
+          onClose={() => { setSkipping(false); skipOffer.reset() }}
+        />
+      )}
       {closing && (
         <ReasonDialog
           open
@@ -457,9 +486,10 @@ function StageBadge({ progress }: { progress: Progress }) {
 
 const months = (n: number | null) => (n === null ? '—' : `${n} month${n === 1 ? '' : 's'}`)
 
-// The offer's details in cards: label, value, and whether it takes a whole line. The titles and labels are also the
-// loading skeleton's (CandidatePageSkeleton gets OFFER_GROUPS, PAY_LABELS and TIMELINE_LABELS).
-type OfferRow = readonly [label: string, value: (c: Candidate) => React.ReactNode, wide?: boolean]
+// The offer's details in cards: label, value, whether it takes a whole line, and whether it applies to this offer (a
+// row that does not is left out, not shown as a dash). The titles and labels are also the loading skeleton's
+// (CandidatePageSkeleton gets OFFER_GROUPS, PAY_LABELS and TIMELINE_LABELS).
+type OfferRow = readonly [label: string, value: (c: Candidate) => React.ReactNode, wide?: boolean, applies?: (c: Candidate) => boolean]
 type OfferGroup = { title: string; icon: LucideIcon; columns: string; rows: OfferRow[] }
 const OFFER_GROUPS: OfferGroup[] = [
   {
@@ -499,11 +529,12 @@ const OFFER_GROUPS: OfferGroup[] = [
     rows: [
       ['Joining date', (c) => formatDate(c.proposedJoiningDate)],
       ['Offer valid until', (c) => formatDate(c.offerValidUntil)],
-      ['Contract end', (c) => formatDate(c.contractEndDate)],
+      // where the offer form asks for it (OfferDialog: not Permanent, not Trainee), or a date was recorded anyway
+      ['Contract end', (c) => formatDate(c.contractEndDate), false, (c) => !!c.contractEndDate || (c.employmentType !== 'PERMANENT' && c.employmentType !== 'TRAINEE')],
       // a trainee's offer: training first (employment stages, 2026-12-12)
-      ['Training', (c) => (c.employmentType === 'TRAINEE' && c.trainingMonths !== null ? `${months(c.trainingMonths)} · notice ${months(c.noticeMonthsTraining)}` : '—')],
+      ['Training', (c) => (c.trainingMonths !== null ? `${months(c.trainingMonths)} · notice ${months(c.noticeMonthsTraining)}` : '—'), false, (c) => c.employmentType === 'TRAINEE'],
       ['Probation', (c) => months(c.probationMonths)],
-      ['Notice (probation / confirmed)', (c) => `${months(c.noticeMonthsProbation)} / ${months(c.noticeMonthsConfirmed)}`, true],
+      ['Notice (probation / confirmed)', (c) => `${months(c.noticeMonthsProbation)} / ${months(c.noticeMonthsConfirmed)}`],
     ],
   },
 ]
@@ -523,8 +554,10 @@ function momentsOf(c: Candidate, loi: { sentAt: Date; sentBy: { name: string } |
       { label: 'Letter of Intent sent', done: loiSent(c), when: loiSent(c) && loiTime?.sentAt ? formatDoneBy(loiTime.sentAt, loiTime.sentBy) : '', note: c.loiNumber },
       at('Letter of Intent accepted', c.loiAcceptedAt, c.loiAcceptedBy),
     ] : []),
-    at('Offer sent', offerSent(c) ? c.offerSentAt : null, c.offerSentBy, c.offerNumber),
-    at('Offer accepted', c.acceptedAt, c.acceptedBy),
+    // the formal offer is optional (2026-12-13): skipped, one line - who sent the joining form instead
+    ...(offerSkipped(c)
+      ? [at('Formal offer skipped · joining form sent', c.acceptedAt, c.acceptedBy)]
+      : [at('Offer sent', offerSent(c) ? c.offerSentAt : null, c.offerSentBy, c.offerNumber), at('Offer accepted', c.acceptedAt, c.acceptedBy)]),
     at('Joining confirmed', c.joiningConfirmedAt, c.joiningConfirmedBy),
     closed ? at('Closed', c.closedAt, c.closedBy, c.closeReason) : { label: 'Joined', done: !!c.employee, when: c.employee ? `as ${c.employee.employeeCode}` : '' },
   ]
@@ -547,7 +580,7 @@ function OfferDetails({ c }: { c: Candidate }) {
   const group = ({ title, icon, columns, rows }: OfferGroup) => (
     <DetailCard key={title} title={title} icon={icon}>
       <dl className={cn('grid gap-x-6 gap-y-3', columns)}>
-        {rows.map(([label, value, wide]) => {
+        {rows.filter(([, , , applies]) => !applies || applies(c)).map(([label, value, wide]) => {
           const shown = value(c)
           return (
             <div key={label} className={cn('flex min-w-0 flex-col gap-0.5', wide && 'col-span-full')}>
@@ -563,7 +596,8 @@ function OfferDetails({ c }: { c: Candidate }) {
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_19rem]">
       <div className="space-y-4">
         {group(OFFER_GROUPS[0]!)}
-        <div className="grid items-start gap-4 md:grid-cols-2">{OFFER_GROUPS.slice(1).map(group)}</div>
+        {/* side by side, both cards as tall as the taller one */}
+        <div className="grid gap-4 md:grid-cols-2">{OFFER_GROUPS.slice(1).map(group)}</div>
 
         <DetailCard title="Pay" icon={Wallet}>
           {/* the figures the letter prints, big and light */}
