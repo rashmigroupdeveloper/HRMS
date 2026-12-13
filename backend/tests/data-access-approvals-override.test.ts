@@ -256,9 +256,10 @@ describe('approval overrides: Super Admin and Master Control', () => {
       proposedJoiningDate: new Date('2099-02-01'), offerValidUntil: new Date('2099-01-25'),
     }, superViewer, { managerId: managerEmp.id, hodId: hodEmp.id })
     const initialView = await approvalView(cand.id, hrViewer)
-    await submitApproval(cand.id, managerEmp.id, hodEmp.id, hrViewer, null, initialView.candidateUpdatedAt)
-    const submitted = await approvalView(cand.id, hrViewer)
+    // the review is sent with the LOI it later sends (2026-12-13)
     const loi = (await prisma.letterTemplate.create({ data: { kind: 'LETTER_OF_INTENT', name: `LOI OVR ${tag}`, body: '{}', ...by } })).id
+    await submitApproval(cand.id, managerEmp.id, hodEmp.id, loi, hrViewer, null, initialView.candidateUpdatedAt)
+    const submitted = await approvalView(cand.id, hrViewer)
 
     const hireOverridden = await call(approvalsRouter.override, { id: submitted.row!.requestId, approve: true, scope: 'FULL_REQUEST', reason: 'Urgent executive override' }, { context: contextOf(superViewer) })
     expect(hireOverridden.status).toBe('APPROVED')

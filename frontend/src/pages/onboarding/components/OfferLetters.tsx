@@ -39,7 +39,9 @@ export function SendOfferDialog({
   const loi = kind === 'LETTER_OF_INTENT'
   const revised = loi ? !!candidate.loiNumber : !!candidate.offerNumber
   const [picked, setPicked] = useState<string | null>(null)
-  const templateId = picked ?? (options.data?.suggestedId ? String(options.data.suggestedId) : '')
+  // the LOI goes out from the template its hiring review was approved with (the user, 2026-12-13)
+  const approvedId = options.data?.approvedTemplateId ?? null
+  const templateId = approvedId !== null ? String(approvedId) : (picked ?? (options.data?.suggestedId ? String(options.data.suggestedId) : ''))
   const chosen = options.data?.templates.find((t) => String(t.id) === templateId)
   const [previewError, setPreviewError] = useState<string | null>(null)
   const send = useMutation(
@@ -69,7 +71,7 @@ export function SendOfferDialog({
             id="offer-template"
             className="w-full [&_select]:h-10 [&_select]:rounded-xl"
             value={templateId}
-            disabled={options.isPending}
+            disabled={options.isPending || approvedId !== null}
             onChange={(e) => setPicked(e.target.value)}
           >
             <NativeSelectOption value="">{options.isPending ? 'Loading…' : 'Choose a template'}</NativeSelectOption>
@@ -81,6 +83,7 @@ export function SendOfferDialog({
               </NativeSelectOption>
             ))}
           </NativeSelect>
+          {approvedId !== null && <p className="text-xs text-muted-foreground">The LOI its hiring review was approved with - another one needs a new review.</p>}
           {options.data && options.data.templates.length === 0 && (
             <p className="text-xs text-negative-ink">There is no active {SENT_KIND[kind].toLowerCase()} template - add one on the Letter templates page.</p>
           )}

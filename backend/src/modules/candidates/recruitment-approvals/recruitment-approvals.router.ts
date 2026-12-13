@@ -1,4 +1,5 @@
 import * as recruitment from './recruitment-approvals.service.js'
+import * as offerLetters from '../offer-letters/offer-letters.service.js'
 import * as schemas from './recruitment-approvals.schema.js'
 import {accessProcedure,authedProcedure} from '#core/rpc/procedures'
 const viewProcedure=accessProcedure('ONBOARDING','READ')
@@ -8,7 +9,9 @@ export const recruitmentApprovalsRouter = {
     people: changeProcedure.input(schemas.people)
       .handler(({ input, context }) => recruitment.approverOptions(input.id, input.kind, input.q, context.user)),
     submit: changeProcedure.input(schemas.submit)
-      .handler(({ input, context }) => recruitment.submitApproval(input.id, input.managerId, input.hodId, context.user, input.expected, input.expectedCandidate)),
+      .handler(({ input, context }) => recruitment.submitApproval(input.id, input.managerId, input.hodId, input.loiTemplateId, context.user, input.expected, input.expectedCandidate)),
+    // the LOI a review was sent with (2026-12-13): anyone who sees the review (checked in the service)
+    loiPreview: authedProcedure.input(schemas.loiPreview).handler(({ input, context }) => offerLetters.previewReviewLoi(input.requestId, context.user)),
     inbox: authedProcedure.handler(({ context }) => recruitment.recruitmentInbox(context.user)),
     approveBatch: authedProcedure.input(schemas.batch)
       .handler(({ input, context }) => recruitment.approveHiringBatch(input.items, context.user)),

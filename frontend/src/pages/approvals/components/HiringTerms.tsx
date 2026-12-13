@@ -1,12 +1,16 @@
 import { ReplacementComparison } from '@/pages/onboarding/components/ReplacementComparison'
-import { Check, LockKeyhole } from 'lucide-react'
-import { formatDate, formatDateTime } from '@/lib/utils'
+import { Check, FileText, LockKeyhole } from 'lucide-react'
+import { useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { client } from '@/lib/orpc'
+import { formatDate, formatDateTime, openPdf } from '@/lib/utils'
 import { hiringMoney, type HiringReview } from './hiring-review'
 
 const months = (value: number | null) => value === null ? 'Not set' : `${value} ${value === 1 ? 'month' : 'months'}`
 
 // The same permission-filtered terms are reviewed individually and in a selected batch.
 export function HiringTerms({ row }: { row: HiringReview }) {
+  const [loiError, setLoiError] = useState<string | null>(null)
   const terms = [
     ['Work location', row.terms.location ?? 'Not set'], ['Offer valid until', formatDate(row.terms.validUntil)],
     ...(row.terms.trainingMonths !== null ? [['Training', months(row.terms.trainingMonths)], ['Notice · training', months(row.terms.noticeTraining)]] : []),
@@ -14,6 +18,8 @@ export function HiringTerms({ row }: { row: HiringReview }) {
     ['Notice · probation', months(row.terms.noticeProbation)], ['Notice · confirmed', months(row.terms.noticeConfirmed)],
   ]
   return <>
+    {/* the LOI the review was sent with (the user, 2026-12-13: every reviewer may open it) */}
+    {row.loi&&<div className="flex flex-wrap items-center gap-2 rounded-xl bg-surface-2 px-3 py-2 text-sm"><FileText className="size-4 shrink-0" aria-hidden /><span className="min-w-0 flex-1 break-words"><span className="text-xs text-muted-foreground">Letter of Intent · </span>{row.loi.name}</span><Button variant="secondary" size="sm" onClick={()=>{setLoiError(null);void openPdf(()=>client.candidates.recruitment.loiPreview({requestId:row.requestId}),setLoiError)}}>View LOI</Button>{loiError&&<p className="w-full text-xs text-negative-ink">{loiError}</p>}</div>}
     {row.approvedPosition&&<p className="text-xs text-muted-foreground">{row.approvedPosition.title} · {row.approvedPosition.reference} · {row.hiringReason==='REPLACEMENT'?'Replacement':'New position'}</p>}
     {row.replacementComparison&&<ReplacementComparison comparison={row.replacementComparison}/>}
     <section><h3 className="mb-3 text-sm font-semibold">Employment terms</h3><dl className="grid grid-cols-2 gap-x-5 gap-y-3 sm:grid-cols-3">{terms.map(([label, value]) => <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-0.5 break-words text-sm">{value}</dd></div>)}</dl></section>
