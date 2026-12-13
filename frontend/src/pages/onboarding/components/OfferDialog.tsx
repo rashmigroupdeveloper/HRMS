@@ -585,7 +585,14 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
                 components={components}
                 currency={currency}
                 firstAnnual={ctc}
+                // the structure of the later stages: a trainee's are Permanent (the move out of training makes them so)
+                kind={{
+                  joiningType: values.joiningType as Candidate['joiningType'] | '',
+                  employmentType: trainee ? 'PERMANENT' : (values.employmentType as Candidate['employmentType'] | ''),
+                  workforceCategory: values.workforceCategory as Candidate['workforceCategory'] | '',
+                }}
                 disabled={accepted}
+                warnUnset={trainee || !!Number(values.probationMonths)}
               />
             )}
           </div>

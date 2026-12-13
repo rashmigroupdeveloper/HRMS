@@ -7585,7 +7585,7 @@ permission is implied. The movement export adds the readable current classificat
   planned training end - kind `TRAINING_REVIEW`, its own approval chain; `CONFIRM` = move into probation) or `PROBATION` (as
   before, kind `PROBATION_REVIEW`). A trainee is not "probation due" until moved.
   Rows also carry `stage`.
-- **2026-12-13:** each review also has `ratings` and `averageRating`.
+- **2026-12-13:** each review also has `ratings` and `averageRating`, and `salaryKind` (as on `probationReviews.get`).
 
 ### `probationReviews.export`
 - **HTTP:** `POST /api/rpc/probationReviews/export` · **Code:** `backend/src/modules/probation-reviews/`
@@ -7627,7 +7627,9 @@ permission is implied. The movement export adds the readable current classificat
   move `pfNow` {applicable, hasUan} and `epsByRule` {member, reason} | null (with the salary access only - the reason tells the
   PF wages against the ceiling).
 - **2026-12-13:** also `ratings` [{criterion, score}] (in the criteria's order) and `averageRating` (one decimal) | null - seen by
-  whoever sees the review.
+  whoever sees the review. Also `salaryKind` {joiningType, employmentType, workforceCategory} - the kind of employee the new
+  salary is for (a training review's move makes them `PERMANENT`), so the proposal can work its breakup out (again) from the
+  salary structure (`organization.salaryStructures.calculate`) - "Recalculate from CTC" after a rule change; no salary figure.
 
 ### `probationReviews.evaluate`
 - **HTTP:** `POST /api/rpc/probationReviews/evaluate` · **Code:** `backend/src/modules/probation-reviews/`

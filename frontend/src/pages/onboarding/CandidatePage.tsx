@@ -30,6 +30,7 @@ import { CandidatePageSkeleton } from '@/components/skeletons/onboarding/Candida
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useAccess } from '@/hooks/useAccess'
+import { stagesAfterFirst, UNSET_STAGE, unsetStages } from '@/lib/form-values'
 import { client, orpc } from '@/lib/orpc'
 import { cn, errorMessage, formatDate, formatDoneBy, formatMoney, sumMoney } from '@/lib/utils'
 import { BackgroundChecksTab } from './components/BackgroundChecksTab'
@@ -45,12 +46,15 @@ import {
   JOINING_TYPE,
   joiningDatePassed,
   loiOut,
+  loiSent,
+  offerSent,
   progressOf,
   PROGRESS_STEPS,
   SALUTATION,
   type SentKind,
   statusLabel,
   STATUS_TONE,
+  viaLoi,
   WORKFORCE,
 } from './components/labels'
 import { MedicalTab } from './components/MedicalTab'
@@ -309,8 +313,8 @@ function CandidatePanel({ id }: { id: number }) {
         </div>
         {/* the way from the offer to the joining day (as on the onboarding list): steps done, the next one in gold */}
         <div className="flex flex-wrap items-end gap-x-6 gap-y-2 pt-1">
-          <ol aria-label="Onboarding progress" className="grid min-w-0 flex-1 grid-cols-5 gap-1.5">
-            {PROGRESS_STEPS.map((step, i) => {
+          <ol aria-label="Onboarding progress" className={cn('grid min-w-0 flex-1 gap-1.5', journey.steps.length === PROGRESS_STEPS.length ? 'grid-cols-7' : 'grid-cols-5')}>
+            {journey.steps.map((step, i) => {
               const done = i < journey.done
               return (
                 <li key={step} className="min-w-0" aria-current={i === journey.done && !closed ? 'step' : undefined}>
@@ -377,6 +381,7 @@ function CandidatePanel({ id }: { id: number }) {
       </header>
 
       <RecruitmentApprovalPanel key={approval.data?.row?.id ?? 'new'} id={id} view={approval.data} error={approval.error} loading={approval.isPending} onRetry={()=>void approval.refetch()}
+        unsetStages={unsetStages({ trainee: c.employmentType === 'TRAINEE', probationMonths: c.probationMonths, given: c.stagePays.map((s) => s.stage) })}
         action={!canChange ? undefined : canSendLoi ? { label: c.loiNumber ? 'Send revised Letter of Intent' : 'Send Letter of Intent', run: () => setSending('LETTER_OF_INTENT') }
           : canSendFullOffer ? { label: c.offerNumber ? 'Send revised offer' : 'Send full offer', run: () => setSending('OFFER_LETTER') } : undefined} />
       <div>
@@ -506,14 +511,20 @@ const PAY_LABELS = ['Annual CTC (fixed)', 'Performance pay', 'Total CTC']
 
 // The offer's history, oldest first: what happened, when and by whom; a step not reached yet is shown hollow
 type Moment = { label: string; done: boolean; when: string; note?: string | null }
-function momentsOf(c: Candidate): Moment[] {
+// `loi`: the newest Letter of Intent sent (offerLetters.list) - once the full offer is out, offerSentAt is the offer's
+function momentsOf(c: Candidate, loi: { sentAt: Date; sentBy: { name: string } | null } | undefined): Moment[] {
   const at = (label: string, date: Date | null, by: { name: string } | null, note?: string | null): Moment => ({ label, done: !!date, when: formatDoneBy(date, by), note })
   const closed = CLOSED_STATUSES.includes(c.status)
+  // the Letter of Intent and the full offer are two letters (2026-12-13 - the LOI showed as "Offer sent")
+  const loiTime = loi ?? (c.offerNumber ? null : { sentAt: c.offerSentAt, sentBy: c.offerSentBy })
   const moments = [
     at('Created', c.createdAt, c.createdBy),
-    ...(c.loiNumber ? [at('Letter of Intent accepted', c.loiAcceptedAt, c.loiAcceptedBy, c.loiNumber)] : []),
-    at('Offer sent', c.offerSentAt, c.offerSentBy, c.offerNumber),
-    at('Accepted', c.acceptedAt, c.acceptedBy),
+    ...(viaLoi(c) ? [
+      { label: 'Letter of Intent sent', done: loiSent(c), when: loiSent(c) && loiTime?.sentAt ? formatDoneBy(loiTime.sentAt, loiTime.sentBy) : '', note: c.loiNumber },
+      at('Letter of Intent accepted', c.loiAcceptedAt, c.loiAcceptedBy),
+    ] : []),
+    at('Offer sent', offerSent(c) ? c.offerSentAt : null, c.offerSentBy, c.offerNumber),
+    at('Offer accepted', c.acceptedAt, c.acceptedBy),
     at('Joining confirmed', c.joiningConfirmedAt, c.joiningConfirmedBy),
     closed ? at('Closed', c.closedAt, c.closedBy, c.closeReason) : { label: 'Joined', done: !!c.employee, when: c.employee ? `as ${c.employee.employeeCode}` : '' },
   ]
@@ -521,15 +532,18 @@ function momentsOf(c: Candidate): Moment[] {
   // not "not yet"
   return moments.map((m, i) => (!m.done && moments.slice(i + 1).some((later) => later.done) ? { ...m, when: 'Skipped' } : m))
 }
-// the timeline's labels as the skeleton shows them (an open offer without a Letter of Intent)
-const TIMELINE_LABELS = ['Created', 'Offer sent', 'Accepted', 'Joining confirmed', 'Joined']
+// the timeline's labels as the skeleton shows them (an open candidate - Letter of Intent first); change with momentsOf
+const TIMELINE_LABELS = ['Created', 'Letter of Intent sent', 'Letter of Intent accepted', 'Offer sent', 'Offer accepted', 'Joining confirmed', 'Joined']
 
 function OfferDetails({ c }: { c: Candidate }) {
   const money = (n: number) => formatMoney(n, c.ctcCurrency)
   const gross = sumMoney(c.salaryLines.filter((l) => l.salaryComponent.kind === 'EARNING').map((l) => l.monthlyAmount))
   const total = sumMoney(c.salaryLines.map((l) => l.monthlyAmount))
   const figures = [money(c.annualCtc), c.performancePayAnnual ? money(c.performancePayAnnual) : '—', money(sumMoney([c.annualCtc, c.performancePayAnnual ?? 0]))]
-  const moments = momentsOf(c)
+  // the newest Letter of Intent's sending, for the timeline (the same query as the letters card)
+  const letters = useQuery(orpc.candidates.offerLetters.list.queryOptions({ input: { id: c.id } }))
+  const moments = momentsOf(c, letters.data?.find((l) => l.kind === 'LETTER_OF_INTENT'))
+  const unset = unsetStages({ trainee: c.employmentType === 'TRAINEE', probationMonths: c.probationMonths, given: c.stagePays.map((s) => s.stage) })
   const group = ({ title, icon, columns, rows }: OfferGroup) => (
     <DetailCard key={title} title={title} icon={icon}>
       <dl className={cn('grid gap-x-6 gap-y-3', columns)}>
@@ -593,21 +607,30 @@ function OfferDetails({ c }: { c: Candidate }) {
               </tbody>
             </table>
           )}
-          {/* the planned pay of the later stages (2026-12-12): the figures above are the first stage's */}
-          {c.stagePays.length > 0 && (
+          {/* the planned pay of the later stages (2026-12-12): the figures above are the first stage's; a stage left
+              without one is shown with a warning (optional - the user, 2026-12-13) */}
+          {(c.stagePays.length > 0 || unset.length > 0) && (
             <dl className="mt-4 grid gap-3 border-t border-dashed pt-3 sm:grid-cols-2">
               <div className="flex min-w-0 flex-col">
                 <dt className="text-xs text-muted-foreground">{c.employmentType === 'TRAINEE' ? 'During training' : 'During probation'}</dt>
                 <dd className="text-sm font-medium tabular-nums">{money(c.annualCtc)} a year</dd>
               </div>
-              {c.stagePays.map((s) => (
-                <div key={s.stage} className="flex min-w-0 flex-col">
-                  <dt className="text-xs text-muted-foreground">{s.stage === 'PROBATION' ? 'During probation' : 'After confirmation'}</dt>
-                  <dd className="text-sm font-medium tabular-nums">
-                    {money(s.annualCtc)} a year{s.performancePayAnnual ? ` + ${money(s.performancePayAnnual)} performance pay` : ''}
-                  </dd>
-                </div>
-              ))}
+              {stagesAfterFirst(c.employmentType === 'TRAINEE').map((stage) => {
+                const s = c.stagePays.find((p) => p.stage === stage)
+                if (!s && !unset.includes(stage)) return null
+                return (
+                  <div key={stage} className="flex min-w-0 flex-col">
+                    <dt className="text-xs text-muted-foreground">{stage === 'PROBATION' ? 'During probation' : 'After confirmation'}</dt>
+                    {s ? (
+                      <dd className="text-sm font-medium tabular-nums">
+                        {money(s.annualCtc)} a year{s.performancePayAnnual ? ` + ${money(s.performancePayAnnual)} performance pay` : ''}
+                      </dd>
+                    ) : (
+                      <dd className="text-sm text-warning-ink">{UNSET_STAGE[stage]}</dd>
+                    )}
+                  </div>
+                )
+              })}
             </dl>
           )}
         </DetailCard>

@@ -30,7 +30,7 @@ export function OverviewView({ employeeCode }: { employeeCode: string }) {
           <SalaryCard s={e.salary} tiles={false} />
           <div className="space-y-3">
             <JobTimeline employee={e} canSeeChanges={false} />
-            <EmploymentStage employeeCode={e.employeeCode} salary={e.salary} />
+            <EmploymentStage employeeCode={e.employeeCode} salary={e.salary} kind={{ joiningType: e.joiningType, employmentType: e.employmentType, workforceCategory: e.workforceCategory }} />
             <SalaryHistory employeeCode={e.employeeCode} />
           </div>
         </div>

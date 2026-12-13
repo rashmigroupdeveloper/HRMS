@@ -11,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
 import { cn, errorMessage, formatDate, initialsOf, relativeDay } from '@/lib/utils'
-import { type CandidateRow, type CandidateStatus, CLOSED_STATUSES, candidateNextStep, fullName, hiringState, hiringStatus, JOINING_TYPE, progressOf, PROGRESS_STEPS, statusLabel, STATUS_TONE } from './components/labels'
+import { type CandidateRow, type CandidateStatus, CLOSED_STATUSES, candidateNextStep, fullName, hiringState, hiringStatus, JOINING_TYPE, progressOf, statusLabel, STATUS_TONE } from './components/labels'
 import { OfferDialog } from './components/OfferDialog'
 import { EmptyState } from '@/components/EmptyState'
 import { Pill } from '@/components/Pill'
@@ -19,7 +19,8 @@ import { Pill } from '@/components/Pill'
 // The stages of the strip on top - each one also filters the table (click again for everyone). `tone` draws its bar.
 const STAGES: { key: string; label: string; statuses: CandidateStatus[]; tone: string }[] = [
   { key: 'draft', label: 'Draft', statuses: ['DRAFT'], tone: 'border border-foreground/25 text-foreground' },
-  { key: 'offered', label: 'Offer sent', statuses: ['OFFERED', 'LOI_ACCEPTED'], tone: 'bg-gold text-gold-foreground' },
+  // a letter is out - the Letter of Intent or the full offer, waiting for an answer or for the full offer (2026-12-13)
+  { key: 'offered', label: 'LOI / offer sent', statuses: ['OFFERED', 'LOI_ACCEPTED'], tone: 'bg-gold text-gold-foreground' },
   { key: 'prejoining', label: 'Pre-joining', statuses: ['ACCEPTED'], tone: 'bg-hero text-hero-foreground' },
   { key: 'joined', label: 'Joined', statuses: ['JOINED'], tone: 'bg-positive text-white' },
   { key: 'closed', label: 'Did not join', statuses: CLOSED_STATUSES, tone: 'u-hatch border border-foreground/10 text-foreground' },
@@ -259,9 +260,9 @@ export function OnboardingPage() {
                       {OPEN.includes(r.status) && <p className="text-xs text-muted-foreground">{relativeDay(r.proposedJoiningDate.getTime(), now)}</p>}
                     </TableCell>
                     <TableCell className="hidden lg:table-cell">
-                      <div className="w-40" title={`${progress.done} of ${PROGRESS_STEPS.length} steps done`}>
+                      <div className="w-40" title={`${progress.done} of ${progress.steps.length} steps done`}>
                         <div className="flex gap-1">
-                          {PROGRESS_STEPS.map((step, i) => (
+                          {progress.steps.map((step, i) => (
                             <span
                               key={step}
                               className={cn(
@@ -271,7 +272,7 @@ export function OnboardingPage() {
                             />
                           ))}
                         </div>
-                        <p className="mt-1.5 text-xs text-muted-foreground">{progress.done} of {PROGRESS_STEPS.length} steps done</p>
+                        <p className="mt-1.5 text-xs text-muted-foreground">{progress.done} of {progress.steps.length} steps done</p>
                       </div>
                     </TableCell>
                     <TableCell className="whitespace-normal [overflow-wrap:anywhere] max-sm:pt-0 sm:w-1/3">

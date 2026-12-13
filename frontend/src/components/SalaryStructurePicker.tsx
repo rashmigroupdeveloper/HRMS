@@ -6,12 +6,13 @@ import { errorMessage } from '@/lib/utils'
 
 // Which salary structure fills a breakup in (2026-11-24 - the offer form and the salary revision): automatic (by the
 // employee type), one HR picks, or none; "Recalculate from CTC" after a hand change. `Status` says what happened.
-export function SalaryStructurePicker({ s }: { s: StructureBreakup }) {
+// `id`: one of its own where a form has several (the offer's stage pay, 2026-12-13)
+export function SalaryStructurePicker({ s, id = 'salary-structure' }: { s: StructureBreakup; id?: string }) {
   return (
     <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-      <label htmlFor="salary-structure" className="flex w-full min-w-0 items-center gap-2 text-xs text-muted-foreground sm:w-auto">
+      <label htmlFor={id} className="flex w-full min-w-0 items-center gap-2 text-xs text-muted-foreground sm:w-auto">
         <span className="shrink-0">Salary structure</span>
-        <NativeSelect id="salary-structure" className="min-w-0 flex-1 sm:flex-none [&_select]:h-8 [&_select]:rounded-full" value={s.choice} onChange={(e) => s.choose(e.target.value as StructureChoice)}>
+        <NativeSelect id={id} className="min-w-0 flex-1 sm:flex-none [&_select]:h-8 [&_select]:rounded-full" value={s.choice} onChange={(e) => s.choose(e.target.value as StructureChoice)}>
           <NativeSelectOption value="auto">{s.choice === 'auto' && s.result?.structure ? `Auto: ${s.result.structure.name}` : 'Automatic (by the employee type)'}</NativeSelectOption>
           {s.structures.map((structure) => (
             <NativeSelectOption key={structure.id} value={String(structure.id)}>

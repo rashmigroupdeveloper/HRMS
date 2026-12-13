@@ -730,10 +730,15 @@ review's decision, never automatic** - the durations are a minimum; the planned 
 for arrears. An offer whose employment type is Trainee has `trainingMonths` (typed per offer, 6 by default) and a training
 notice (1 month by default) instead of a contract end date; its own salary is the training pay, every other offer's the
 probation pay. **The pay of each later stage is fixed on the offer** (`CandidateStagePay`: PROBATION for a trainee,
-CONFIRMED - each optional, changeable later): each stage's fixed CTC is at least the one before; the approved vacancy's
+CONFIRMED - each optional, changeable later; one left unset - when the offer has a probation, or is a trainee's - is shown
+with a warning on the offer form, the candidate page, when sending the hiring review and to every reviewer, who sees each
+stage's CTC whatever the LOI prints - the user, 2026-12-13): each stage's fixed CTC is at least the one before; the approved vacancy's
 range is checked against the confirmed pay (else the last stage given); it is a hiring-review term and is printed on the
 letters (fields and the `stage_pay_table` / `confirmed_ctc_table` blocks). Joining copies it to `EmployeeStagePay` (HR with
-Salary Edit may change it, never their own - `employees.saveStagePay`), where it only pre-fills the review. The training
+Salary Edit may change it, never their own - `employees.saveStagePay`), where it only pre-fills the review. Each stage's
+breakup fills in from the salary structure as the offer's own pay does, any line changeable (the user, 2026-12-13); the review
+keeps the planned breakup and can work it out again from today's structure ("Recalculate from CTC" - a rule may have changed,
+e.g. the basic percentage), for the kind of employee after the move (a trainee's later stages are Permanent). The training
 review (`ProbationReview.stage` TRAINING, approval kind TRAINING_REVIEW, its own chain) moves a trainee into probation
 (probation start and planned end, Permanent on the job timeline, salary reason `PROBATION_START`), extends the training or
 refers to exit; the probation review confirms as before. The review's new salary may start earlier than its decision -

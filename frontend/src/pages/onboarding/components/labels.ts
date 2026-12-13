@@ -63,19 +63,32 @@ export const statusLabel = (c: { status: CandidateStatus; offerNumber: string | 
 
 // The two letters sent to a candidate
 export type SentKind = 'LETTER_OF_INTENT' | 'OFFER_LETTER'
-// A candidate's way from the offer to the joining day - the progress bar of each row on the onboarding page (and its
-// skeleton)
-export const PROGRESS_STEPS = ['Offer sent', 'Accepted', 'Joining form signed', 'Joining confirmed', 'Joined'] as const
+// A candidate's way from the Letter of Intent to the joining day - the progress bar of each row on the onboarding page, of
+// the candidate's page (and their skeletons). The Letter of Intent is not the offer (2026-12-13 - "Offer sent" showed once
+// the LOI went out): each has its own sent / accepted steps
+export const PROGRESS_STEPS = ['LOI sent', 'LOI accepted', 'Offer sent', 'Offer accepted', 'Joining form signed', 'Joining confirmed', 'Joined'] as const
+// an offer sent straight, before Letters of Intent (no LOI number, an offer number), has no LOI steps
+export const viaLoi = (r: { loiNumber: string | null; offerNumber: string | null }) => !!r.loiNumber || !r.offerNumber
+// a letter is out while the candidate is past DRAFT - a material edit sends it back to draft, to be sent again; the offer
+// once it has its number (given when sent) and a sending time (the Letter of Intent's sending fills offerSentAt too)
+export const loiSent = (r: { loiNumber: string | null; status: CandidateStatus }) => !!r.loiNumber && r.status !== 'DRAFT'
+export const offerSent = (r: { offerNumber: string | null; offerSentAt: Date | null }) => !!r.offerNumber && !!r.offerSentAt
 
-// How far a candidate is on PROGRESS_STEPS, and what comes next in words (the onboarding list and the candidate's page)
+// How far a candidate is on their steps (PROGRESS_STEPS, without the LOI's for an offer sent straight), and what comes
+// next in words (the onboarding list and the candidate's page)
 type ProgressOf = Pick<
   CandidateRow,
-  'status' | 'offerNumber' | 'offerSentAt' | 'acceptedAt' | 'joiningFormSubmittedAt' | 'joiningFormReturnedAt' | 'joiningConfirmedAt' | 'closedAt' | 'employee'
+  'status' | 'loiNumber' | 'loiAcceptedAt' | 'offerNumber' | 'offerSentAt' | 'acceptedAt' | 'joiningFormSubmittedAt' | 'joiningFormReturnedAt' | 'joiningConfirmedAt' | 'closedAt' | 'employee'
 > & { hiringApproval?: CandidateRow['hiringApproval'] }
-export function progressOf(r: ProgressOf): { done: number; next: string } {
-  if (r.status === 'JOINED') return { done: PROGRESS_STEPS.length, next: r.employee ? `Employee ${r.employee.employeeCode}` : 'Joined' }
-  const reached = [!!r.offerSentAt, !!r.acceptedAt, !!r.joiningFormSubmittedAt, !!r.joiningConfirmedAt]
-  const done = reached.indexOf(false) === -1 ? reached.length : reached.indexOf(false)
+export function progressOf(r: ProgressOf): { steps: readonly string[]; done: number; next: string } {
+  const steps = viaLoi(r) ? PROGRESS_STEPS : PROGRESS_STEPS.slice(2)
+  if (r.status === 'JOINED') return { steps, done: steps.length, next: r.employee ? `Employee ${r.employee.employeeCode}` : 'Joined' }
+  const reached = [...(viaLoi(r) ? [loiSent(r), !!r.loiAcceptedAt] : []), offerSent(r), !!r.acceptedAt, !!r.joiningFormSubmittedAt, !!r.joiningConfirmedAt]
+  const found = reached.indexOf(false)
+  const done = found === -1 ? reached.length : found
+  return { steps, ...nextOf(r, done) }
+}
+function nextOf(r: ProgressOf, done: number): { done: number; next: string } {
   if (CLOSED_STATUSES.includes(r.status)) return { done, next: `Closed ${r.closedAt ? formatDate(r.closedAt) : ''}`.trim() }
   if ((r.status === 'DRAFT' || r.status === 'LOI_ACCEPTED') && 'hiringApproval' in r) {
     const state = hiringState({ status: r.status, hiringApproval: r.hiringApproval ?? null })

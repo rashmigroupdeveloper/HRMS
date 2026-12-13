@@ -147,6 +147,16 @@ export function stagePayValuesOf(saved: Saved[] | undefined): StagePayValues {
 
 // The stages an offer plans after its first: a trainee's offer probation and confirmed, any other confirmed alone
 export const stagesAfterFirst = (trainee: boolean): StageKey[] => (trainee ? ['PROBATION', 'CONFIRMED'] : ['CONFIRMED'])
+// The later stages an offer leaves without a planned pay - optional, shown with a warning (the user, 2026-12-13): a trainee's
+// probation and confirmed pay, another offer's confirmed pay when it has a probation (nothing to confirm without one)
+export function unsetStages(o: { trainee: boolean; probationMonths: number | null; given: string[] }): StageKey[] {
+  return o.trainee || o.probationMonths ? stagesAfterFirst(o.trainee).filter((s) => !o.given.includes(s)) : []
+}
+// what an unset stage means, in a few words
+export const UNSET_STAGE: Record<StageKey, string> = {
+  PROBATION: 'Not set - stays at the training pay unless the training review changes it',
+  CONFIRMED: 'Not set - stays as it is unless the confirmation review changes it',
+}
 // What the API takes: only the stages given, with a CTC typed
 export function stagePaysInput(values: StagePayValues, stages: StageKey[]) {
   return stages

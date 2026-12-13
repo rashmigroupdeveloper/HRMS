@@ -1,14 +1,24 @@
+import { type Dispatch, type SetStateAction, useEffect } from 'react'
 import { InfoTip } from '@/components/InfoTip'
 import { SalaryBreakupFields } from '@/components/SalaryBreakupFields'
+import { SalaryStructurePicker, SalaryStructureStatus } from '@/components/SalaryStructurePicker'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { useStructureBreakup } from '@/hooks/useStructureBreakup'
 import { formatMoney, monthlyOf } from '@/lib/utils'
-import { STAGE_TITLE, type StageKey, type StagePayValue, type StagePayValues } from '@/lib/form-values'
+import { STAGE_TITLE, type StageKey, type StagePayValue, type StagePayValues, UNSET_STAGE } from '@/lib/form-values'
 
 // Employment stages (approved by the user 2026-12-12): the editor of the planned pay of the stages after the one an offer
 // starts at, or an employee's stages still ahead (values and helpers in lib/form-values.ts). The stage before the first
 // shown is `firstAnnual`: the offer's own pay, or the employee's salary in force.
+// Each stage's breakup fills in from the salary structure, as the offer's own pay does (the user, 2026-12-13): a stage
+// with no CTC yet follows the structure as its CTC is typed; a saved stage keeps its breakup until "Recalculate from CTC";
+// any line can be changed.
 type Component = Parameters<typeof SalaryBreakupFields>[0]['components'][number]
+type Kind = Parameters<typeof useStructureBreakup>[0]
+// the kind of employee the later stages' salary is for - the structure their breakup comes from (a trainee's later stages
+// are Permanent: the move out of training makes them so)
+export type StageKind = Pick<Kind, 'joiningType' | 'employmentType' | 'workforceCategory'>
 
 export function StagePayFields({
   stages,
@@ -17,77 +27,139 @@ export function StagePayFields({
   components,
   currency,
   firstAnnual,
+  kind,
   disabled,
+  warnUnset,
 }: {
   stages: StageKey[]
   values: StagePayValues
-  onChange: (values: StagePayValues) => void
+  // a state setter: each stage updates its own part
+  onChange: Dispatch<SetStateAction<StagePayValues>>
   components: Component[]
   currency: string
   // the fixed CTC of the stage before the first shown
   firstAnnual: number
+  kind: StageKind
   disabled?: boolean
+  // an offer: a stage left empty says what that means (optional, with a warning - the user, 2026-12-13)
+  warnUnset?: boolean
 }) {
-  const set = (stage: StageKey, change: Partial<StagePayValue>) => onChange({ ...values, [stage]: { ...values[stage], ...change } })
   return (
     <div className="space-y-4">
-      {stages.map((stage, index) => {
-        const value = values[stage]
-        const annual = Number(value.annualCtc) || 0
-        // the stage before: the first's, or the probation pay typed above
-        const previous = index === 0 ? firstAnnual : Number(values[stages[index - 1]!].annualCtc) || firstAnnual
-        const tooLow = annual > 0 && annual < previous
-        return (
-          <div key={stage} className="space-y-3 rounded-xl border border-border/70 p-3">
-            <p className="flex items-center gap-1.5 text-sm font-medium">
-              {STAGE_TITLE[stage]}
-              <InfoTip label={`About ${STAGE_TITLE[stage].toLowerCase()}`}>
-                Optional - leave it empty if it is not decided. It is printed on the letter where the template asks for it, and
-                pre-fills the {stage === 'PROBATION' ? 'training' : 'probation'} review; it is never paid by itself. It cannot be
-                less than the stage before.
-              </InfoTip>
-            </p>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor={`stage-${stage}-ctc`}>Annual CTC (fixed)</Label>
-                <Input
-                  id={`stage-${stage}-ctc`}
-                  inputMode="numeric"
-                  value={value.annualCtc}
-                  disabled={disabled}
-                  placeholder="optional"
-                  aria-invalid={tooLow || undefined}
-                  onChange={(e) => set(stage, { annualCtc: e.target.value.replace(/\D/g, '').slice(0, 10) })}
-                />
-                {annual > 0 && !tooLow && <p className="text-xs text-muted-foreground">{formatMoney(monthlyOf(annual), currency)} a month</p>}
-                {tooLow && <p className="text-xs text-negative-ink">At least {formatMoney(previous, currency)} - the stage before</p>}
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor={`stage-${stage}-perf`}>Performance pay per year</Label>
-                <Input
-                  id={`stage-${stage}-perf`}
-                  inputMode="numeric"
-                  value={value.performancePayAnnual}
-                  disabled={disabled || !annual}
-                  placeholder="optional"
-                  onChange={(e) => set(stage, { performancePayAnnual: e.target.value.replace(/\D/g, '').slice(0, 10) })}
-                />
-              </div>
+      {stages.map((stage, index) => (
+        <StageBlock
+          key={stage}
+          stage={stage}
+          value={values[stage]}
+          // the stage before: the first's, or the probation pay typed above
+          previous={index === 0 ? firstAnnual : Number(values[stages[index - 1]!].annualCtc) || firstAnnual}
+          onChange={(change) => onChange((v) => ({ ...v, [stage]: { ...v[stage], ...change } }))}
+          components={components}
+          currency={currency}
+          kind={kind}
+          disabled={disabled}
+          warnUnset={warnUnset}
+        />
+      ))}
+    </div>
+  )
+}
+
+function StageBlock({
+  stage,
+  value,
+  previous,
+  onChange,
+  components,
+  currency,
+  kind,
+  disabled,
+  warnUnset,
+}: {
+  stage: StageKey
+  value: StagePayValue
+  previous: number
+  onChange: (change: Partial<StagePayValue>) => void
+  components: Component[]
+  currency: string
+  kind: StageKind
+  disabled?: boolean
+  warnUnset?: boolean
+}) {
+  const annual = Number(value.annualCtc) || 0
+  const tooLow = annual > 0 && annual < previous
+  const structure = useStructureBreakup({
+    annualCtc: annual,
+    ...kind,
+    start: value.breakup,
+    // no CTC when the form opened: fill in from the structure as it is typed
+    startFollowing: !value.annualCtc,
+    disabled,
+  })
+  // the form holds what the structure worked out, or the lines as changed
+  const shown = JSON.stringify(structure.breakup)
+  useEffect(() => {
+    if (shown !== JSON.stringify(value.breakup)) onChange({ breakup: structure.breakup })
+  })
+  return (
+    <div className="space-y-3 rounded-xl border border-border/70 p-3">
+      <p className="flex items-center gap-1.5 text-sm font-medium">
+        {STAGE_TITLE[stage]}
+        <InfoTip label={`About ${STAGE_TITLE[stage].toLowerCase()}`}>
+          Optional - leave it empty if it is not decided. It is printed on the letter where the template asks for it, and
+          pre-fills the {stage === 'PROBATION' ? 'training' : 'probation'} review, which can work the breakup out again from the
+          salary structure then; it is never paid by itself. It cannot be less than the stage before.
+        </InfoTip>
+      </p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <Label htmlFor={`stage-${stage}-ctc`}>Annual CTC (fixed)</Label>
+          <Input
+            id={`stage-${stage}-ctc`}
+            inputMode="numeric"
+            value={value.annualCtc}
+            disabled={disabled}
+            placeholder="optional"
+            aria-invalid={tooLow || undefined}
+            onChange={(e) => onChange({ annualCtc: e.target.value.replace(/\D/g, '').slice(0, 10) })}
+          />
+          {annual > 0 && !tooLow && <p className="text-xs text-muted-foreground">{formatMoney(monthlyOf(annual), currency)} a month</p>}
+          {tooLow && <p className="text-xs text-negative-ink">At least {formatMoney(previous, currency)} - the stage before</p>}
+          {warnUnset && !annual && <p className="text-xs text-warning-ink">{UNSET_STAGE[stage]}</p>}
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor={`stage-${stage}-perf`}>Performance pay per year</Label>
+          <Input
+            id={`stage-${stage}-perf`}
+            inputMode="numeric"
+            value={value.performancePayAnnual}
+            disabled={disabled || !annual}
+            placeholder="optional"
+            onChange={(e) => onChange({ performancePayAnnual: e.target.value.replace(/\D/g, '').slice(0, 10) })}
+          />
+        </div>
+      </div>
+      {annual > 0 && (
+        <>
+          {!disabled && (
+            <div className="space-y-1.5">
+              <SalaryStructurePicker s={structure} id={`stage-${stage}-structure`} />
+              <SalaryStructureStatus s={structure} needs="Choose the joining type, employment type and workforce" />
             </div>
-            {annual > 0 && (
-              <SalaryBreakupFields
-                components={components}
-                values={value.breakup}
-                onChange={(breakup) => set(stage, { breakup })}
-                annualCtc={annual}
-                currency={currency}
-                onUseTotal={(total) => set(stage, { annualCtc: String(total) })}
-                disabled={disabled}
-              />
-            )}
-          </div>
-        )
-      })}
+          )}
+          <SalaryBreakupFields
+            components={components}
+            values={structure.breakup}
+            onChange={structure.change}
+            // a saved stage with no breakup shows every line to type (or "Recalculate from CTC")
+            hideEmpty={!!structure.result?.structure && Object.keys(structure.breakup).length > 0}
+            annualCtc={annual}
+            currency={currency}
+            onUseTotal={(total) => onChange({ annualCtc: String(total) })}
+            disabled={disabled}
+          />
+        </>
+      )}
     </div>
   )
 }

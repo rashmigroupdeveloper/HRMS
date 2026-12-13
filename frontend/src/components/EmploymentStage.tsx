@@ -5,7 +5,7 @@ import { DrawerCancel, FormDrawer } from '@/components/FormDrawer'
 import { FormError } from '@/components/FormError'
 import { InfoTip } from '@/components/InfoTip'
 import { PairsSkeleton } from '@/components/skeletons/common/PairsSkeleton'
-import { StagePayFields } from '@/components/StagePayFields'
+import { type StageKind, StagePayFields } from '@/components/StagePayFields'
 import { Button } from '@/components/ui/button'
 import { client, orpc } from '@/lib/orpc'
 import { STAGE_TITLE, type StagePayValues, stagePaysInput, stagePayValuesOf } from '@/lib/form-values'
@@ -31,7 +31,8 @@ const TITLE = (
   </span>
 )
 
-export function EmploymentStage({ employeeCode, salary }: { employeeCode: string; salary: { annualCtc: number; currency: string } | null }) {
+// `kind`: the employee's joining type, employment type and workforce - the salary structure of the planned pay
+export function EmploymentStage({ employeeCode, salary, kind }: { employeeCode: string; salary: { annualCtc: number; currency: string } | null; kind: StageKind }) {
   const q = useQuery(orpc.employees.stagePay.queryOptions({ input: { employeeCode } }))
   const [editing, setEditing] = useState(false)
   if (q.isPending) {
@@ -84,12 +85,12 @@ export function EmploymentStage({ employeeCode, salary }: { employeeCode: string
           ))}
         </dl>
       )}
-      {editing && <PlannedPayDrawer employeeCode={employeeCode} data={s} salary={salary} onClose={() => setEditing(false)} />}
+      {editing && <PlannedPayDrawer employeeCode={employeeCode} data={s} salary={salary} kind={kind} onClose={() => setEditing(false)} />}
     </InfoCard>
   )
 }
 
-function PlannedPayDrawer({ employeeCode, data, salary, onClose }: { employeeCode: string; data: StagePay; salary: { annualCtc: number; currency: string } | null; onClose: () => void }) {
+function PlannedPayDrawer({ employeeCode, data, salary, kind, onClose }: { employeeCode: string; data: StagePay; salary: { annualCtc: number; currency: string } | null; kind: StageKind; onClose: () => void }) {
   const queryClient = useQueryClient()
   const [initial] = useState<StagePayValues>(() => stagePayValuesOf(data.stages.map((p) => ({ ...p, stage: p.stage }))))
   const [values, setValues] = useState(initial)
@@ -131,7 +132,17 @@ function PlannedPayDrawer({ employeeCode, data, salary, onClose }: { employeeCod
       }
     >
       <FormError error={save.error ?? components.error} />
-      <StagePayFields stages={data.stagesAhead} values={values} onChange={setValues} components={components.data ?? []} currency={currency} firstAnnual={salary?.annualCtc ?? 0} disabled={save.isPending} />
+      <StagePayFields
+        stages={data.stagesAhead}
+        values={values}
+        onChange={setValues}
+        components={components.data ?? []}
+        currency={currency}
+        firstAnnual={salary?.annualCtc ?? 0}
+        // a trainee's stages ahead are Permanent (the move out of training makes them so)
+        kind={{ ...kind, employmentType: data.stage === 'TRAINEE' ? 'PERMANENT' : kind.employmentType }}
+        disabled={save.isPending}
+      />
     </FormDrawer>
   )
 }

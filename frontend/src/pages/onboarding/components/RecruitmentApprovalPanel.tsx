@@ -12,6 +12,7 @@ import { FormError } from '@/components/FormError'
 import { InfoTip } from '@/components/InfoTip'
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from '@/components/ui/combobox'
 import { client, orpc } from '@/lib/orpc'
+import { STAGE_TITLE, type StageKey } from '@/lib/form-values'
 import { cn, formatDateTime, openPdf } from '@/lib/utils'
 import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
@@ -56,8 +57,10 @@ function ApproverPicker({ candidateId, kind, picked, onPick }: {
 }
 
 
-export function RecruitmentApprovalPanel({ id, view, error, loading, action, onRetry }: {
+export function RecruitmentApprovalPanel({ id, view, error, loading, action, onRetry, unsetStages = [] }: {
   id: number
+  // the later stages the offer has no planned pay for - sending warns (optional - the user, 2026-12-13)
+  unsetStages?: StageKey[]
   view: View | undefined
   error: unknown
   loading: boolean
@@ -240,6 +243,7 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, onR
             {loiError && <p className="text-xs text-negative-ink">{loiError}</p>}
           </div>
           {manager && hod && manager.id === hod.id && <p className="flex items-center gap-2 rounded-xl bg-gold-soft/55 p-3 text-sm"><UserRoundCheck className="size-4 shrink-0" /> {manager.name} will approve once for both steps.</p>}
+          {unsetStages.length > 0 && <p className="flex items-start gap-2 rounded-xl bg-gold-soft/55 p-3 text-sm text-warning-ink"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />{unsetStages.map((s) => STAGE_TITLE[s]).join(' and ')} not set on the offer - reviewers see it as not set. Add it with Edit → Stage pay if it is decided.</p>}
           {row && !needsNew && <p className="text-xs text-muted-foreground">Changing approvers restarts the review and locks letter sending again.</p>}
           <FormError error={send.error} />
         </form>

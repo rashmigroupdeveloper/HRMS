@@ -88,7 +88,7 @@ export function CandidatePageSkeleton({
           </div>
         </div>
         <div className="flex flex-wrap items-end gap-x-6 gap-y-2 pt-1">
-          <ol className="grid min-w-0 flex-1 grid-cols-5 gap-1.5">
+          <ol className="grid min-w-0 flex-1 grid-cols-7 gap-1.5">
             {steps.map((step) => (
               <li key={step} className="min-w-0">
                 <span className="block h-1.5 rounded-full bg-hero-foreground/15" />
@@ -153,6 +153,34 @@ export function CandidatePageSkeleton({
                     <dd className="flex h-8 items-center sm:h-9">
                       <Skeleton className="h-6 w-28 max-w-full rounded-lg" />
                     </dd>
+                  </div>
+                ))}
+              </dl>
+              {/* the salary breakup and the CTC of each stage, as OfferDetails draws them - change both together */}
+              <table className="mt-4 w-full border-t border-dashed text-sm">
+                <caption className="caption-top pt-3 pb-1 text-left text-xs text-muted-foreground">Salary breakup - Annexure-I of the letter</caption>
+                <thead className="text-xs text-muted-foreground">
+                  <tr>
+                    <th className="py-1 text-left font-medium">Component</th>
+                    <th className="py-1 text-right font-medium">Monthly</th>
+                    <th className="py-1 text-right font-medium">Annual</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...Array.from({ length: 8 }, (_, i) => i), 'Monthly gross', 'Total (fixed CTC)'].map((row) => (
+                    <tr key={row} className={typeof row === 'string' ? 'border-t' : ''}>
+                      <td className="py-1">{typeof row === 'string' ? <span className="text-muted-foreground">{row}</span> : <Skeleton className="h-3 w-28 rounded-full" />}</td>
+                      <td className="py-1"><Skeleton className="ml-auto h-3 w-16 rounded-full" /></td>
+                      <td className="py-1"><Skeleton className="ml-auto h-3 w-20 rounded-full" /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <dl className="mt-4 grid gap-3 border-t border-dashed pt-3 sm:grid-cols-2">
+                {['During probation', 'After confirmation'].map((label) => (
+                  <div key={label} className="flex min-w-0 flex-col">
+                    <dt className="text-xs text-muted-foreground">{label}</dt>
+                    <dd className="flex h-5 items-center"><Skeleton className="h-3 w-32 rounded-full" /></dd>
                   </div>
                 ))}
               </dl>

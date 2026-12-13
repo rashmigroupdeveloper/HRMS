@@ -712,7 +712,7 @@ export function EmployeeProfile({ employeeCode, self }: { employeeCode: string; 
           {e.salary ? (
             <div className="space-y-4">
               <SalaryCard s={e.salary} wageRule />
-              <EmploymentStage employeeCode={e.employeeCode} salary={e.salary} />
+              <EmploymentStage employeeCode={e.employeeCode} salary={e.salary} kind={{ joiningType: e.joiningType, employmentType: e.employmentType, workforceCategory: e.workforceCategory }} />
               <SalaryHistory employeeCode={e.employeeCode} />
             </div>
           ) : (
