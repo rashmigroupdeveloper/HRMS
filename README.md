@@ -464,7 +464,7 @@ git push origin hrms-new:release      # refused unless it is a fast-forward
    or `HRMS_FREEZE_FILE`), without Node 22.12+, pm2 or rsync, or without a new-HRMS `backend/.env`
    (`NODE_ENV=production` and `DATA_ENCRYPTION_KEY`); then checks out the tested commit (every file or folder not in it - e.g. the old system's leftovers - is archived
    to `~/hrms-deploy-leftovers/` and removed; files the `.gitignore` ignores, such as `backend/.env`, stay), `npm ci`, `npm run build`,
-   `prisma db push --accept-data-loss` (below), copies `frontend/dist` to `~/public_html` (`HRMS_PUBLIC_HTML`), restarts PM2's
+   `prisma db push` (below - stops the deploy on any change that would lose data), copies `frontend/dist` to `~/public_html` (`HRMS_PUBLIC_HTML`), restarts PM2's
    `hrms-api` (`dist/server.js`, one process) and `hrms-worker` (`dist/worker.js`) from `backend/`, and checks
    `POST /api/rpc/health/check` on the `.env`'s `PORT`.
 
@@ -473,18 +473,18 @@ Secrets (GitHub environment `production`): `CPANEL_HOST`, `CPANEL_PORT`, `CPANEL
 go-live - main's old workflow would put the old system back. Backups and the restore drill are still to do (BACKLOG A1).
 
 **The database** (the user, 2026-12-10): the new HRMS takes over the old one's database (`DATABASE_URL` in the
-server's `backend/.env` = the old system's; its data is not needed) and the deploy builds it with
-**`prisma db push --accept-data-loss`, not the migrations**, while the deployed system is still in development:
+server's `backend/.env` = the old system's) and the deploy builds it with **`prisma db push`, not the migrations**.
+**Since 2026-12-14 the server holds production data** (the user), so it runs **without `--accept-data-loss`**:
 
-- It makes the `public` schema match `prisma/schema/` and **drops whatever does not fit, with its data** - on the
-  first deploy the old system's tables in `public`, later any table or column removed from the schema. The old
-  system's own schemas (`core`, `att`, `pay`...) are left alone; to remove them, by hand once (deletes their data):
-  `DROP SCHEMA IF EXISTS ast, att, cmp, core, doc, eng, hd, ird, lv, med, pay, prv, reporting, sec, te, wf CASCADE;`
+- It makes the `public` schema match `prisma/schema/`. A change that would drop a table or column holding data, or
+  cannot be applied to the rows there (e.g. a new required column without a default), makes `db push` refuse and the
+  deploy stop before the web app is copied and the API restarted - nothing is dropped. Such a change needs a planned
+  data step on the server first (copy or move the data), then the deploy again. Never add `--accept-data-loss` or
+  `--force-reset` back.
+- The old system's own schemas (`core`, `att`, `pay`...) are left alone.
 - What exists only in the migration SQL is **not** created there: the partial unique indexes (one open request per
   person, one payment per person...), the HOD overlap constraint and the CHECK constraints. Development and the tests
   keep using the migrations (`npm run db:migrate`).
-- **Before production:** take `--accept-data-loss` out of the workflow, so a change that would lose data stops the
-  deploy instead (BACKLOG A1).
 
 ## API
 

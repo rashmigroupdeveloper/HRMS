@@ -14,12 +14,13 @@
 #     the public https address, STORAGE_DIR, SMTP_*, and PORT = the port the web server forwards /api to.
 #   - Node 22.12 or newer and pm2 on the PATH; rsync.
 #
-# The database is built with `prisma db push --accept-data-loss`, not the migrations (the user, 2026-12-10, while the
-# deployed system is still in development and its data does not matter): it makes the `public` schema match the
-# Prisma schema and DROPS whatever does not fit - the old system's tables in `public`, and any column or table removed
-# from the schema, with its data. The old system's own schemas (core, att, pay...) are left alone. What exists only in
-# the migration SQL (partial unique indexes, the HOD overlap constraint, CHECK constraints) is NOT created.
-# Before production: remove --accept-data-loss (then a change that would lose data stops the deploy) - BACKLOG A1.
+# The database is built with `prisma db push`, not the migrations (the user, 2026-12-10). Since 2026-12-14 (the user:
+# the server now holds production data) it runs WITHOUT --accept-data-loss: a schema change that would drop a table or
+# column holding data, or cannot be applied to the rows there, makes `db push` refuse and the deploy stop before the
+# web app is copied and the API restarted - nothing is dropped. Such a change needs a planned data step on the server first
+# (copy or move the data, then deploy). The old system's own schemas (core, att, pay...) are left alone. What exists
+# only in the migration SQL (partial unique indexes, the HOD overlap constraint, CHECK constraints) is NOT created
+# (BACKLOG A1).
 # Secrets (environment `production`, the same ones the old deploy used): CPANEL_HOST, CPANEL_PORT, CPANEL_USER,
 # CPANEL_SSH_KEY, CPANEL_APP_DIR. Optional: the web folder defaults to ~/public_html (HRMS_PUBLIC_HTML on the server).
 # Deploys are refused while the freeze file exists (payroll days): /var/hrms/DEPLOY_FREEZE, or HRMS_FREEZE_FILE.
@@ -137,11 +138,16 @@ jobs:
             echo "── Build"
             npm run build
 
-            # ── Database: match the Prisma schema (see the top of this file). DEVELOPMENT ONLY: --accept-data-loss drops
-            # tables and columns the schema no longer has, with their data - remove it before production (BACKLOG A1).
+            # ── Database: match the Prisma schema (see the top of this file). PRODUCTION DATA: never --accept-data-loss
+            # or --force-reset here (the user, 2026-12-14) - a change that would lose data stops the deploy instead.
             # --no-install: the Prisma installed by npm ci, never a downloaded newer one.
-            echo "── Database (db push)"
-            (cd backend && npx --no-install prisma db push --accept-data-loss)
+            echo "── Database (db push - refuses any change that would lose data)"
+            (cd backend && npx --no-install prisma db push) || {
+              echo "prisma db push refused the schema change (it would lose data, or cannot apply to the rows there)." >&2
+              echo "Nothing was dropped; the web app and the PM2 processes were not replaced (the app folder already holds" >&2
+              echo "the new build: a PM2 restart before the next deploy would start it). Plan the data step, then deploy again." >&2
+              exit 1
+            }
 
             # ── Web app: static files
             echo "── Frontend → $PUBLIC_HTML"
@@ -171,8 +177,8 @@ jobs:
             if [[ -z "$ok" || -z "$WORKER_PID" || "$WORKER_PID" == "0" ]]; then
               echo "Health check failed (API on port $PORT: ${ok:-not ok}, worker pid: ${WORKER_PID:-none})" >&2
               pm2 logs hrms-api hrms-worker --lines 60 --nostream || true
-              # going back = re-running the last good release's deploy job (its db push may drop what the newer
-              # schema added)
+              # going back = re-running the last good release's deploy job (its db push refuses to drop what the
+              # newer schema added if it holds data - then the older code must run on the newer schema)
               echo "Rollback: Actions -> the last good Deploy run -> Re-run jobs (deploys that commit again; was $PREVIOUS)." >&2
               exit 1
             fi

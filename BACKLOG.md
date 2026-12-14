@@ -2174,14 +2174,14 @@ A3 waits for the meeting with the finance team. Then C, D, E.
   - [x] **CI + deploy workflow - built 2026-12-10** (`.github/workflows/deploy.yml`, README "Deploying"). Decided by
     the user: a push to the `release` branch deploys; the new HRMS **replaces the old one** in the same app folder and
     web folder (the same `production` environment secrets) **and the same database** - the old data is not needed;
-    the database is built with **`prisma db push --accept-data-loss`, not the migrations**, while the deployed
-    system is in development (it drops the old system's tables in `public` and anything later removed from the schema,
+    the database is built with **`prisma db push`, not the migrations** (with `--accept-data-loss` until 2026-12-14,
+    while the deployed system was in development: it dropped the old system's tables in `public` and anything later removed from the schema,
     with the data; the old schemas `core`, `att`, `pay`... stay unless dropped by hand); the section 6 checks run first
     and must pass, except the tests (~4.5 min - the user, 2026-12-10: run them locally before moving `release`); all steps inline in the one workflow file. Chosen while building, to confirm: the API runs as ONE
     PM2 process (the login rate limit is kept in memory), API and worker are deleted and started afresh each deploy (a
     few seconds' gap), the payroll freeze file of the old system is kept, rollback = re-run the last good deploy.
-  - [ ] **Before production (the user, 2026-12-10): remove `--accept-data-loss`** from the workflow's `db push`, so a
-    change that would lose data stops the deploy. Known with `db push` (told to the user when they chose it): the
+  - [x] **`--accept-data-loss` removed - done 2026-12-14** (the user: the server holds production data). The workflow's
+    `db push` now refuses a change that would lose data and the deploy stops before anything is replaced. Still known with `db push` (told to the user when they chose it): the
     database lacks what exists only in the migration SQL - 26 partial unique indexes (one open request / case per
     person, one payment per person in a batch or paid, one unsigned comparison per run...), the HOD-appointment
     overlap constraint (`btree_gist`) and about 97 CHECK constraints - so concurrent duplicates are not stopped there;
