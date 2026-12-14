@@ -55,7 +55,7 @@ export function Coverage({ summary: s, title, to, loading, approvals, overdue, a
   return <div className="rw-grid">
     <Feature icon={attendance ? Fingerprint : Users} title={title} value={s?.atWork} loading={loading}
       label={s ? 'At work now · '+count(s.total)+' people' : 'At work now'} to={to} action="View attendance"
-      scene={attendance ? 'city' : title === 'Direct reports' ? 'coast' : 'river'}
+      scene={attendance ? 'city' : title === 'Full team' ? 'coast' : 'river'}
       percentage={s?.total ? 100*s.atWork/s.total : undefined}/>
     <Rows title={attendance ? 'Today’s exceptions' : 'Coverage today'} rows={attendance ? exceptions : coverage} loading={loading}/>
     <Rows title={attendance ? 'Coverage today' : 'Needs attention'} loading={loading} rows={attendance ? coverage : [
@@ -80,7 +80,7 @@ export function LeaveOutlook({ department, date }: { department: boolean; date: 
     return {day,approved:approved.size,pending:pending.size}
   })
   return <section className="rw-week">
-    <div><Link to={'/ess/team-leave?view='+(department?'department':'team')}>Leave · next 7 days <ArrowUpRight aria-hidden/></Link>
+    <div><Link to={'/ess/team-leave?view='+(department?'department':'team')}>{department ? 'Leave' : 'Direct reports’ leave'} · next 7 days <ArrowUpRight aria-hidden/></Link>
       <p>Approved <span>+ waiting</span></p></div>
     <FormError error={leave.error}/>
     {!leave.isError && <div className="rw-days">{days.map(({day,approved,pending},i)=>

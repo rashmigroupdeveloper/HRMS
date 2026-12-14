@@ -231,12 +231,15 @@ fields first. All fields expands the list. Salary, IDs and bank, PF and ESIC, an
 on the employee screen. This display preference does not change access. Documents can be filtered by review status
 across versions. Motion respects the device's reduced-motion setting.
 
-**Self-service covers oneself and one's direct reports only** (the user,
-2026-11-27): the home's team cards and numbers use the `DIRECT` scope (`attendance.overview` `directReports`); the whole
-reporting tree and the HOD department stay on Team attendance / Team leave and in the role portal. The role home (`/manage`) shows the role's decisions, open joining tasks and accepted offers (Onboarding), and the
+**Manager attendance (2026-12-14):** Full team includes direct and indirect reports through the existing reporting tree.
+The home briefing, Team attendance day board and month muster default to Full team. Choose Direct reports to narrow the list.
+The Direct reports today card opens that narrower view. The seven-day leave outlook still covers direct reports or the
+selected HOD department. These views do not grant correction or approval rights.
+
+The role home (`/manage`) shows the role's decisions, open joining tasks and accepted offers (Onboarding), and the
 role's numbers, each only with the access its reader needs (2026-11-27): the attendance month to close (Attendance setup
 Edit for every company), payroll runs (Payroll View, no amounts), joiners & leavers (Employees View) and who is away
-(Leave View); then People today in its access, the requests raised for others and the role's pages. Since 2026-12-12 roles with a Workforce board open on a scoped overview. Choose a month to inspect six months of
+(Leave View); then People today in its access, the requests raised for others and the role's pages. Where Workforce is available, Super Admin and Access readers start there; other roles start on My work. Choose a month to inspect six months of
 recorded joins and departures by current placement. The last month runs through today. Search companies or
 departments and sort by people, joins, exits or notice. Select a company in the distribution strip or table to inspect its movement, composition and departments
 on Home. Select a consolidated department for its plant assignments, or use By plant for all assignments.
@@ -245,6 +248,12 @@ employment dates, so its roster can differ from current headcount. Coming up lin
 keep the operational header. The Brief tab links the largest contributor to new joins to its departments or plants.
 Tasks and deadlines groups upcoming changes by recorded date, shows payroll status without amounts, and opens
 attendance on a selected past day. Pin up to two pages per role in this browser for quick access in Daily work.
+
+Admin Head can review canteen usage and guest house charges (not live occupancy). Attendance HR can open filtered
+exceptions, approvals and month muster. Access Admin can search logins or review account states. Master control
+readers see worker, storage, email queue and job status. Links and imports follow the active role’s permissions.
+
+
 Employment mix follows the same company and placement selection as the overview. Select an employment type
 to rank companies or department and plant rows by people or by their share of each unit. Where directory access
 allows, open the filtered employees from a row. The full Workforce breakdown remains available below.
