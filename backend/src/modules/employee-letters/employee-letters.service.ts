@@ -34,6 +34,18 @@ const fileNameOf = (kind: WrittenKind, number: string) => `${KIND_NAME[kind]} ${
 const pdfFile = (bytes: Uint8Array, name: string) => new File([new Uint8Array(bytes)], name, { type: 'application/pdf' })
 
 type Details = Awaited<ReturnType<typeof employeesService.getForLetter>>
+// The whole months from `from` to the end of `to` (01 Dec 2026 to 31 May 2027 is "6") - the appointment letter's
+// probation / training months (2026-12-14); undefined without both days
+function monthsBetween(from: Date | null, to: Date | null) {
+  if (!from || !to) return undefined
+  const end = new Date(to.getTime() + 86_400_000)
+  const months = (end.getUTCFullYear() - from.getUTCFullYear()) * 12 + end.getUTCMonth() - from.getUTCMonth() + (end.getUTCDate() - from.getUTCDate()) / 30
+  return String(Math.max(0, Math.round(months)))
+}
+// The employee's details for a letter - a confirmation letter with the salary of its own date, the confirmation's
+// (HR's "with salary revision": the probation review saved it just before), every other the salary in force today
+const detailsFor = (employeeCode: string, kind: WrittenKind, letterDate: Date | undefined) =>
+  employeesService.getForLetter(employeeCode, undefined, kind === 'CONFIRMATION_LETTER' ? (letterDate ?? today()) : undefined)
 type WriteInput = z.infer<typeof writeEmployeeLetterInput>
 
 // What the kind of letter needs before it can be written
@@ -53,10 +65,40 @@ function checkCanWrite(kind: WrittenKind, details: Details, lastWorkingDay: Date
 
 // The letter PDF: the template filled with the employee's details (a CTC statement: with what the year paid - `paid`)
 async function writePdf(kind: WrittenKind, templateId: number, details: Details, letterNumber: string, letterDate: Date, lastWorkingDay: Date | undefined, paid?: letterTemplatesService.PaidTableInput) {
-  const { money, monthsInWords, letterDate: inWords, ctcTable, paidTable } = letterTemplatesService
+  const { money, monthsInWords, letterDate: inWords, ctcTable, paidTable, stagePayTable } = letterTemplatesService
   const e = details.employee
   const s = details.salary
+  const d = details.dates
   const salutation = e.salutation ? employeesSchemas.SALUTATION_LABEL[e.salutation] : undefined
+  // HR's appointment letters (2026-12-14): the probation and training in months, from the saved dates; a trainee's
+  // probation starts the day after the training's planned end
+  const nextDay = (date: Date) => new Date(date.getTime() + 86_400_000)
+  const probationFrom = d.probationStartDate ?? (d.trainingEndDate ? nextDay(d.trainingEndDate) : e.dateOfJoining)
+  const trainee = d.trainingEndDate !== null && d.probationStartDate === null
+  // the pay of each stage, as on the offer: the salary in force is the first stage's (a trainee's training pay, else the
+  // probation pay); the later stages' planned pay as the employee's record has it
+  const own = s && { annualCtc: s.annualCtc, performancePayAnnual: s.performancePayAnnual, lines: s.lines }
+  const probation = trainee ? (details.stagePays.find((p) => p.stage === 'PROBATION') ?? null) : own
+  const confirmed = details.stagePays.find((p) => p.stage === 'CONFIRMED') ?? null
+  const currency = s?.currency ?? 'INR'
+  const perMonth = (annual: number) => money(annual / 12, currency)
+  const share = (part: number, whole: number) => String(Math.round((part / whole) * 10000) / 100)
+  const trainingMonths = trainee ? monthsBetween(e.dateOfJoining, d.trainingEndDate) : undefined
+  const probationMonths = monthsBetween(probationFrom, e.probationEndDate)
+  const stageRows = [
+    ...(trainee && s ? [{ label: 'Training', months: trainingMonths ? Number(trainingMonths) : null, monthly: s.annualCtc / 12, annual: s.annualCtc }] : []),
+    ...(probation ? [{ label: 'Probation', months: probationMonths ? Number(probationMonths) : null, monthly: probation.annualCtc / 12, annual: probation.annualCtc }] : []),
+    ...(confirmed ? [{ label: 'After confirmation', months: null, monthly: confirmed.annualCtc / 12, annual: confirmed.annualCtc }] : []),
+  ]
+  const tableOf = (pay: { annualCtc: number; performancePayAnnual: number | null; lines: { monthlyAmount: number; salaryComponent: { name: string; kind: Parameters<typeof ctcTable>[0]['lines'][number]['kind'] } }[] }) =>
+    ctcTable({
+      name: [salutation, details.name].filter(Boolean).join(' '),
+      designation: e.designation?.name ?? '',
+      currency,
+      lines: pay.lines.map((l) => ({ name: l.salaryComponent.name, kind: l.salaryComponent.kind, monthlyAmount: l.monthlyAmount })),
+      annualCtc: pay.annualCtc,
+      performancePayAnnual: pay.performancePayAnnual,
+    })
   return letterTemplatesService.writeLetter({
     templateId,
     companyId: e.company.id,
@@ -87,24 +129,37 @@ async function writePdf(kind: WrittenKind, templateId: number, details: Details,
       monthly_ctc: s ? money(s.annualCtc / 12, s.currency) : undefined,
       performance_pay: s?.performancePayAnnual ? money(s.performancePayAnnual, s.currency) : undefined,
       total_ctc: s ? money(s.annualCtc + (s.performancePayAnnual ?? 0), s.currency) : undefined,
+      salary_from: s ? inWords(s.effectiveFrom) : undefined,
+      currency: s?.currency,
+      probation_months: probationMonths,
+      position: e.position?.name,
+      email: e.workEmail ?? e.personalEmail ?? undefined,
+      permanent_address: details.permanentAddress,
+      training_months: trainingMonths,
+      notice_training: trainee ? monthsInWords(d.noticeMonthsTraining) : undefined,
+      training_monthly_ctc: trainee && s ? perMonth(s.annualCtc) : undefined,
+      training_annual_ctc: trainee && s ? money(s.annualCtc, currency) : undefined,
+      probation_monthly_ctc: probation ? perMonth(probation.annualCtc) : undefined,
+      probation_annual_ctc: probation ? money(probation.annualCtc, currency) : undefined,
+      confirmed_monthly_ctc: confirmed ? perMonth(confirmed.annualCtc) : undefined,
+      confirmed_annual_ctc: confirmed ? money(confirmed.annualCtc, currency) : undefined,
+      // HR's percentage letters: "X% of your approved Fixed CTC during probation" - worked out, never stored
+      probation_pay_percent: probation && confirmed && confirmed.annualCtc > 0 ? share(probation.annualCtc, confirmed.annualCtc) : undefined,
+      probation_withheld_percent: probation && confirmed && confirmed.annualCtc > 0 ? share(confirmed.annualCtc - probation.annualCtc, confirmed.annualCtc) : undefined,
       tax_year: paid?.taxYear,
       paid_months: paid ? String(paid.months) : undefined,
       paid_total: paid ? money(paid.lines.reduce((sum, l) => sum + Math.round(l.amount * 100), 0) / 100, paid.currency) : undefined,
     },
-    blocks:
-      (kind === 'APPOINTMENT_LETTER' || kind === 'SALARY_CERTIFICATE' || kind === 'CTC_STATEMENT') && s?.lines.length
-        ? {
-            ...(paid && { paid_table: paidTable(paid) }),
-            ctc_table: ctcTable({
-              name: [salutation, details.name].filter(Boolean).join(' '),
-              designation: e.designation?.name ?? '',
-              currency: s.currency,
-              lines: s.lines.map((l) => ({ name: l.salaryComponent.name, kind: l.salaryComponent.kind, monthlyAmount: l.monthlyAmount })),
-              annualCtc: s.annualCtc,
-              performancePayAnnual: s.performancePayAnnual,
-            }),
-          }
-        : {},
+    blocks: {
+      // the salary breakup - a confirmation letter's is the salary of its confirmation date (HR's "with salary revision")
+      ...((kind === 'APPOINTMENT_LETTER' || kind === 'SALARY_CERTIFICATE' || kind === 'CTC_STATEMENT' || kind === 'CONFIRMATION_LETTER') && s?.lines.length && {
+        ...(paid && { paid_table: paidTable(paid) }),
+        ctc_table: tableOf(s),
+      }),
+      // the appointment letter: the pay of each stage, and the confirmed pay's breakup (2026-12-14)
+      ...(kind === 'APPOINTMENT_LETTER' && stageRows.length > 1 && { stage_pay_table: stagePayTable(currency, stageRows) }),
+      ...(kind === 'APPOINTMENT_LETTER' && confirmed?.lines.length && { confirmed_ctc_table: tableOf(confirmed) }),
+    },
   })
 }
 
@@ -127,7 +182,7 @@ async function templatesOf(employeeCode: string, kind: EmployeeLetterKind) {
 export async function previewLetter({ employeeCode, kind, templateId, letterDate, lastWorkingDay }: WriteInput, viewer: CurrentUser) {
   await assertMayWrite(viewer, employeeCode)
   await checkExitLetter({ employeeCode, kind, templateId, letterDate, lastWorkingDay })
-  const details = await employeesService.getForLetter(employeeCode)
+  const details = await detailsFor(employeeCode, kind, letterDate)
   checkCanWrite(kind, details, lastWorkingDay)
   const pdf = await writePdf(kind, templateId, details, '(given when issued)', letterDate ?? today(), lastWorkingDay)
   return pdfFile(pdf, `${KIND_NAME[kind]} (preview).pdf`)
@@ -163,7 +218,7 @@ export async function moveFilesToCode(employeeId: number, employeeCode: string, 
 type IssueInput = Omit<WriteInput, 'kind'> & { kind: WrittenKind }
 type Statement = { paid: letterTemplatesService.PaidTableInput; ctcStatementBatchId?: number }
 async function issue({ employeeCode, kind, templateId, letterDate, lastWorkingDay }: IssueInput, actorId: ActorId, probationReviewId?: number, statement?: Statement) {
-  const details = await employeesService.getForLetter(employeeCode)
+  const details = await detailsFor(employeeCode, kind, letterDate)
   checkCanWrite(kind, details, lastWorkingDay)
   const e = details.employee
   let storageKey: string | undefined
@@ -281,11 +336,13 @@ export const countStatements = (batchIds: number[], db?: DbClient) => lettersRep
 
 // The joining day: issues the appointment letter from the template for the employee's joining type - never stops the
 // joining: without a ready template (or with a missing detail) it says why and HR issues it from the profile later.
-export async function issueAppointmentOnJoining(employeeCode: string, actorId: ActorId = SYSTEM_ACTOR) {
+// `templateId`: the one HR picked in Complete joining (2026-12-14) - null: HR issues it later; left out: the suggested one
+export async function issueAppointmentOnJoining(employeeCode: string, actorId: ActorId = SYSTEM_ACTOR, templateId?: number | null) {
   try {
-    const { suggestedId } = await templatesOf(employeeCode, 'APPOINTMENT_LETTER')
-    if (!suggestedId) return { issued: false as const, reason: 'No ready appointment letter template (Letter templates page) - issue it from the profile later' }
-    const letter = await issue({ employeeCode, kind: 'APPOINTMENT_LETTER', templateId: suggestedId }, actorId)
+    if (templateId === null) return { issued: false as const, reason: 'HR chose to issue it later from the profile' }
+    const chosen = templateId ?? (await templatesOf(employeeCode, 'APPOINTMENT_LETTER')).suggestedId
+    if (!chosen) return { issued: false as const, reason: 'No ready appointment letter template (Letter templates page) - issue it from the profile later' }
+    const letter = await issue({ employeeCode, kind: 'APPOINTMENT_LETTER', templateId: chosen }, actorId)
     return { issued: true as const, letterNumber: letter.letterNumber, emailedTo: letter.emailedTo }
   } catch (error) {
     return { issued: false as const, reason: error instanceof Error ? error.message : String(error) }

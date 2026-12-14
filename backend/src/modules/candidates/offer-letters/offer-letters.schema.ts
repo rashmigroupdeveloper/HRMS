@@ -7,7 +7,8 @@ export const offerLetterIdInput = z.object({ id: idSchema })
 export const offerTemplateInput = z.object({ id: idSchema, templateId: idSchema })
 
 // The templates to pick from for this candidate: the full offer (default) or the Letter of Intent (2026-11-16)
-export const offerTemplatesInput = z.object({ id: idSchema, kind: z.enum(['OFFER_LETTER', 'LETTER_OF_INTENT']).optional() })
+// APPOINTMENT_LETTER (2026-12-14): the appointment letters HR picks from in Complete joining, with a guess
+export const offerTemplatesInput = z.object({ id: idSchema, kind: z.enum(['OFFER_LETTER', 'LETTER_OF_INTENT', 'APPOINTMENT_LETTER']).optional() })
 
 // --- The candidate's page (public, no login): the secret link token is the only key ---
 

@@ -84,7 +84,8 @@ enum LetterKind {
   OFFER_LETTER
   // Sent before the full offer (2026-11-16): accepted online like an offer, then the full offer follows
   LETTER_OF_INTENT
-  // Letters to employees (2026-11-16): the appointment letter is issued automatically on the joining day; experience
+  // Letters to employees (2026-11-16): the appointment letter is issued on the joining day (from the template HR picks -
+  // 2026-12-14); experience
   // and relieving letters by HR for now (later after the resignation module's approvals)
   APPOINTMENT_LETTER
   CONFIRMATION_LETTER
@@ -102,7 +103,7 @@ enum LetterKind {
   @@map("letter_kind")
 }
 
-// A letter issued to an employee (2026-11-16): appointment (automatically on the joining day), confirmation, experience,
+// A letter issued to an employee (2026-11-16): appointment (on the joining day, the template HR picks), confirmation, experience,
 // relieving - written from a template, numbered, kept exactly as issued (a later template change does not change it)
 // and e-mailed to the employee. The employee sees their own on /me.
 model EmployeeLetter {

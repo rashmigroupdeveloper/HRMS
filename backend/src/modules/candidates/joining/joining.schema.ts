@@ -29,4 +29,8 @@ export const completeJoiningInput = z.object({
   skipTaskTypeIds: z.array(idSchema).max(100).optional(),
   // HR says the employee gets no joining tasks - required when none is set up for the joining type, refused otherwise
   noJoiningTasks: z.boolean().optional(),
+  // the appointment letter HR picked (the user, 2026-12-14 - a company can have several: full, percentage, trainee...;
+  // `candidates.offerLetters.templates` with kind APPOINTMENT_LETTER lists them with a guess); null = HR issues it later
+  // from the profile; left out = the suggested one
+  appointmentTemplateId: idSchema.nullable().optional(),
 })

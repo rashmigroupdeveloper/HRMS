@@ -1145,13 +1145,21 @@ export async function listMailContacts(ids: number[], db?: DbClient) {
 
 // What a letter to the employee is filled with (employee-letters): the employee, their address as one line (present,
 // else permanent) and the salary in effect
-export async function getForLetter(employeeCode: string, db?: DbClient) {
+// `salaryOn`: the salary in force that day (default today). Also the stage dates (training / probation) and the planned pay
+// of the stages ahead - the appointment letter prints them (2026-12-14)
+export async function getForLetter(employeeCode: string, db?: DbClient, salaryOn?: Date) {
   const employee = await employeesRepository.findProfileByCode(employeeCode, db)
   if (!employee) throw new ORPCError('NOT_FOUND', { message: `No employee found with code ${employeeCode}` })
-  const salary = await employeesRepository.findCurrentSalary(employee.id, db)
-  const a = employee.addresses.find((x) => x.type === 'PRESENT') ?? employee.addresses.find((x) => x.type === 'PERMANENT')
-  const address = a ? [a.houseNo, a.locality, a.cityOrVillage, a.district, [a.state, a.postalCode].filter(Boolean).join(' - ')].filter(Boolean).join(', ') : null
-  return { employee, name: fullName(employee), address, salary }
+  const [salary, dates, stagePays] = await Promise.all([
+    employeesRepository.findCurrentSalary(employee.id, db, salaryOn),
+    employeesRepository.findProbationDates(employee.id, db),
+    employeesRepository.listStagePays(employee.id, db),
+  ])
+  const line = (a: (typeof employee.addresses)[number] | undefined) => a ? [a.houseNo, a.locality, a.cityOrVillage, a.district, [a.state, a.postalCode].filter(Boolean).join(' - ')].filter(Boolean).join(', ') : null
+  const address = line(employee.addresses.find((x) => x.type === 'PRESENT') ?? employee.addresses.find((x) => x.type === 'PERMANENT'))
+  // some of HR's appointment letters print the permanent address (2026-12-14)
+  const permanentAddress = line(employee.addresses.find((x) => x.type === 'PERMANENT'))
+  return { employee, name: fullName(employee), address, permanentAddress, salary, dates: dates!, stagePays }
 }
 
 // --- The job timeline (the user, 2026-11-19 - job-history/): "Edit details" and the Excel import fix a typing mistake

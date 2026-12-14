@@ -2364,7 +2364,11 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 - **HTTP:** `POST /api/rpc/candidates/offerLetters/templates` · **Code:** `backend/src/modules/candidates/offer-letters/`
 - **Access:** Onboarding: View.
 - **Scope:** Onboarding View covering the candidate's company / plant / department (else `404` "No candidate found").
-- **Input:** `{ id: number, kind?: 'OFFER_LETTER' | 'LETTER_OF_INTENT' }` (the candidate; default the offer letter)
+- **Input:** `{ id: number, kind?: 'OFFER_LETTER' | 'LETTER_OF_INTENT' | 'APPOINTMENT_LETTER' }` (the candidate; default the
+  offer letter). `APPOINTMENT_LETTER` (the user, 2026-12-14): the appointment letters HR picks from in Complete joining;
+  `suggestedId` is then a guess from the offer, by the template's name - a trainee's offer -> a trainee / intern / DET /
+  ITI / GET letter, an offer whose confirmed pay is above its own -> a "Percentage" one, else a "Full" (or plain) one;
+  ready ones of the joining type first; else the usual suggestion.
 - **Returns:** `{ templates: [{ id, name, joiningType, ready }], suggestedId, canSendLoi }` - the active templates of that kind by name
   (`ready` = it has a header - its own or the candidate's company logo - and a stamp + signature, so it can be sent; the
   footer is optional since 2026-12-14) and the one to pre-select: a ready one suggested for the
@@ -2912,6 +2916,7 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
   | `taskAssignees` | `{ taskTypeId, assigneeCode }[]` | no | who does each joining task (2026-11-16); each a holder of the task's team role whose data access covers the new employee (2026-11-20); a task left out goes to its default person (if they qualify) |
   | `skipTaskTypeIds` | number[] | no | the joining tasks HR unticked - not needed for this employee (2026-11-20); each must be one of the joining type's active task types; all of them may be left out |
   | `noJoiningTasks` | boolean | no | HR confirms the employee gets no joining tasks (2026-11-20) - required when no task type applies to the joining type, refused when one does |
+  | `appointmentTemplateId` | number \| null | no | the appointment letter HR picked (the user, 2026-12-14): an active, ready `APPOINTMENT_LETTER` template of the candidate's company or a shared one (`400` otherwise; listed with a guess by `candidates.offerLetters.templates`); `null` = HR issues it later from the profile; left out = the suggested one |
 
 - **Returns:** `{ employeeCode, candidate, login, appointmentLetter, joiningTasks }` (candidate shape, now `JOINED`;
   `login` below; `appointmentLetter` `{ issued: true, letterNumber, emailedTo }` or `{ issued: false, reason }`;
@@ -2941,9 +2946,10 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
   task may be left without a person. Leaving out every task is allowed. When no task type applies at all, HR must send
   `noJoiningTasks: true`. In the same transaction the tasks are made, due from the date of
   joining.
-- **Appointment letter (2026-11-16):** after the joining is saved, the appointment letter is issued from the suggested
-  ready appointment letter template and e-mailed (`employeeLetters.issue`); it never stops the joining - without a ready
-  template (or on an error) `appointmentLetter.reason` says why, and HR issues it later from the profile.
+- **Appointment letter (2026-11-16; HR picks it since 2026-12-14):** after the joining is saved, the appointment letter is
+  issued from the template HR picked (`appointmentTemplateId`; left out - the suggested ready one) and e-mailed
+  (`employeeLetters.issue`); it never stops the joining - "issue later" (`null`), no ready template or an error gives
+  `appointmentLetter.reason`, and HR issues it later from the profile.
 - **Errors:** `400` the checklist is not complete (lists what is missing), a date rule, the reporting manager is
   unknown / has left, a joining task without a person (or nobody of its role covers the employee), a picked person not
   of the task's role covering the employee, a left-out task that is not one of the joining type's, `noJoiningTasks` missing
@@ -3546,7 +3552,9 @@ Letter of Intent also `stage_pay_table` - each stage's pay - and `confirmed_ctc_
 fields `training_months`, `notice_training`, `training_/probation_/confirmed_monthly_ctc` and `..._annual_ctc` and
 `probation_pay_percent` (probation pay / confirmed pay, worked out) and `probation_withheld_percent` (100 less it - Reach
 Dredging's LOI, 2026-12-13); the LOI also the probation, notice, monthly CTC,
-performance pay and `ctc_table`, as HR's own LOIs print them). Anything else is refused (`400`). A field marked
+performance pay and `ctc_table`, as HR's own LOIs print them; both also `position` (2026-12-14) - the approved vacancy's
+position (Organization › Positions), next to the designation chosen on the offer: a template printing it stops with "The
+letter needs: Position" when the vacancy has none). Anything else is refused (`400`). A field marked
 `optional` with no value takes its line out, except when a payslip line contains multiple fields.
 There the missing optional value prints as a dash so the other fields remain visible.
 Pay and leave tables repeat headings across pages and keep individual rows together.
@@ -3748,8 +3756,8 @@ the text it starts on the next page. Layout: `backend/src/core/pdf/letter-pdf.ts
 
 ## employeeLetters
 
-Letters issued to an employee (2026-11-16): `APPOINTMENT_LETTER` (issued automatically on the joining day -
-`candidates.joining.complete`), `CONFIRMATION_LETTER`, `EXPERIENCE_LETTER`, `RELIEVING_LETTER`, `SALARY_CERTIFICATE` (on
+Letters issued to an employee (2026-11-16): `APPOINTMENT_LETTER` (issued on the joining day from the template HR picks in
+`candidates.joining.complete`, 2026-12-14), `CONFIRMATION_LETTER`, `EXPERIENCE_LETTER`, `RELIEVING_LETTER`, `SALARY_CERTIFICATE` (on
 the employee's request, e.g. for a bank loan - it states the salary in effect with its breakup) (HR for now; later the
 experience and relieving letters follow the resignation module's approvals). Written from a template of that kind
 (`letterTemplates.*`) with the employee's details (and, for the appointment letter, the current salary breakup),
@@ -3811,6 +3819,16 @@ profile's Letters tab (and on one's own `/ess/me`).
 - **Returns:** a PDF - the letter as `issue` would write it now (number "(given when issued)"). Nothing is stored.
 - **Errors:** as `issue`.
 - **2026-12-02:** Lifecycle relieving/experience previews require HR-finalised case and its exact approved LWD; historical no-case HR previews remain available.
+- **2026-12-14 (HR's appointment and confirmation letters):** an appointment letter also fills `probation_months` (from the
+  probation start - the joining, or the day after a trainee's training end - to its planned end), `position`, `email`
+  (work, else personal), `permanent_address`, `salary_from`, `currency` (the salary's, e.g. "USD" - amounts print as plain
+  numbers, so an overseas letter writes it before them) and the stages' fields and tables (`training_months`,
+  `notice_training`, the training / probation / confirmed CTC, `probation_pay_percent`, `probation_withheld_percent`,
+  `stage_pay_table`, `confirmed_ctc_table` - from the salary in force and the employee's planned stage pay, as an offer
+  does); a confirmation letter fills the salary fields, `salary_from` and `ctc_table` from the salary in force on its
+  `letterDate` (the confirmation date when a probation review issues it - HR's "with salary revision"). On an appointment
+  letter the notice periods are required (they are clauses of HR's letter): one not recorded stops it with "The letter
+  needs: ..." instead of dropping the clause.
 
 ### `employeeLetters.issue`
 - **HTTP:** `POST /api/rpc/employeeLetters/issue` · **Code:** `backend/src/modules/employee-letters/`

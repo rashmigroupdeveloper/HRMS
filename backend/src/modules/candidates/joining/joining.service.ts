@@ -7,6 +7,7 @@ import { attendanceService } from '#modules/attendance'
 import { employeeDocumentsService, employeesService } from '#modules/employees'
 import { employeeLettersService } from '#modules/employee-letters'
 import { joiningTasksService } from '#modules/joining-tasks'
+import { letterTemplatesService } from '#modules/letter-templates'
 import { workLocationsService, companiesService } from '#modules/organization'
 import { payrollService } from '#modules/payroll'
 import { localDay, dayKey } from '#shared/utils/time'
@@ -180,6 +181,13 @@ export async function completeJoining(input: z.infer<typeof completeJoiningInput
   const department = candidate.department
   if (!department) throw new ORPCError('BAD_REQUEST', { message: 'Joining cannot be completed yet: choose the department - every employee has one' })
   if (input.dateOfJoining > localDay(new Date(), checklist.timezone)) throw new ORPCError('BAD_REQUEST', { message: 'dateOfJoining cannot be in the future' })
+  // the appointment letter HR picked: an active, ready one of the candidate's company or a shared one (2026-12-14)
+  if (input.appointmentTemplateId) {
+    const { templates } = await letterTemplatesService.listTemplatesToSend('APPOINTMENT_LETTER', candidate.joiningType, candidate.company.id)
+    if (!templates.some((t) => t.id === input.appointmentTemplateId && t.ready)) {
+      throw new ORPCError('BAD_REQUEST', { message: "Choose a ready appointment letter template of the candidate's company" })
+    }
+  }
   if (candidate.contractEndDate && candidate.contractEndDate <= input.dateOfJoining) {
     throw new ORPCError('BAD_REQUEST', { message: `The contract ends on ${formatDate(candidate.contractEndDate)}, before the joining date` })
   }
@@ -378,7 +386,7 @@ export async function completeJoining(input: z.infer<typeof completeJoiningInput
   // password once and hands it over
   const { emailedTo } = await accountsService.emailNewLogin(employee.employeeCode, temporaryPassword)
   // the appointment letter (2026-11-16) - never stops the joining; without a ready template HR issues it later
-  const appointmentLetter = await employeeLettersService.issueAppointmentOnJoining(employee.employeeCode, actorId)
+  const appointmentLetter = await employeeLettersService.issueAppointmentOnJoining(employee.employeeCode, actorId, input.appointmentTemplateId)
   return {
     employeeCode: employee.employeeCode,
     appointmentLetter,

@@ -225,7 +225,7 @@ forgotten filters and grant hand-outs) on 2026-11-17. A role says WHAT (areas, V
 ### 5. Letters to employees (and the other offer letter wordings)
 - **Done (2026-11-12):** the offer letter - written from an editable template (wording + letterhead) HR picks when sending, numbered,
   e-mailed, accepted online or on paper.
-- **Done (2026-11-16, phase 6):** the appointment letter issued automatically on the joining day (mandatory under the
+- **Done (2026-11-16, phase 6; HR picks the template at joining since 2026-12-14):** the appointment letter issued on the joining day (mandatory under the
   OSH Code) and e-mailed; confirmation, experience and relieving letters issued by HR from the profile's Letters tab
   (`employeeLetters.*`), each numbered and kept as issued.
 - **Ask HR:** the wording of the appointment, confirmation, experience and relieving letters - no templates exist yet;

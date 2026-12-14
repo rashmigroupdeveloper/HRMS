@@ -61,6 +61,11 @@ function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: ()
   const [chosenDate, setDateOfJoining] = useState<string | null>(null)
   const dateOfJoining = chosenDate ?? startDate
   const [workEmail, setWorkEmail] = useState('')
+  // the appointment letter HR picks (the user, 2026-12-14 - a company can have several): pre-selected from the offer
+  // (trainee, percentage or full), or issued later from the profile
+  const appointment = useQuery(orpc.candidates.offerLetters.templates.queryOptions({ input: { id: candidate.id, kind: 'APPOINTMENT_LETTER' } }))
+  const [appointmentPicked, setAppointmentPicked] = useState<string | null>(null)
+  const appointmentValue = appointmentPicked ?? (appointment.data?.suggestedId ? String(appointment.data.suggestedId) : 'later')
   // a trainee's offer starts with training (employment stages, 2026-12-12): its planned end from the offer's training months,
   // then probation from the day after
   const trainee = candidate.employmentType === 'TRAINEE' && candidate.trainingMonths !== null
@@ -168,7 +173,7 @@ function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: ()
   const items = checklist.data?.items ?? []
   const ready = checklist.data?.ready ?? false
   // anything typed or picked that differs from what the form opened with
-  const dirty = !!salesClassification || !!managerCode.trim() || listPicked !== null || dateOfJoining !== startDate || !!workEmail.trim() || probationTyped !== null || Object.keys(picked).length > 0 || noTasks || skipped.size > 0
+  const dirty = !!salesClassification || !!managerCode.trim() || listPicked !== null || appointmentPicked !== null || dateOfJoining !== startDate || !!workEmail.trim() || probationTyped !== null || Object.keys(picked).length > 0 || noTasks || skipped.size > 0
   return (
     <FormDrawer
       onClose={onClose}
@@ -187,7 +192,7 @@ function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: ()
           <Button
             variant="gold"
             // (the holiday lists loaded: the plant's default is chosen, never "no list" by a slow or failed load)
-            disabled={!salesClassification || !ready || !today || !dateOfJoining || dateOfJoining > today || !tasksReady || !holidayLists.isSuccess || complete.isPending}
+            disabled={!salesClassification || !ready || !today || !dateOfJoining || dateOfJoining > today || !tasksReady || !holidayLists.isSuccess || appointment.isPending || complete.isPending}
             onClick={() =>
               salesClassification && complete.mutate({
                 salesClassification,
@@ -201,6 +206,7 @@ function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: ()
                 taskAssignees: tasks.filter((t) => !skipped.has(t.id) && personOf(t)).map((t) => ({ taskTypeId: t.id, assigneeCode: personOf(t) })),
                 skipTaskTypeIds: tasks.filter((t) => skipped.has(t.id)).map((t) => t.id),
                 noJoiningTasks: tasks.length ? undefined : noTasks,
+                appointmentTemplateId: appointmentValue === 'later' ? null : Number(appointmentValue),
               })
             }
           >
@@ -307,6 +313,22 @@ function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: ()
           <p className={cn('text-xs', holidayListId ? 'text-muted-foreground' : 'text-warning-ink')}>
             {holidayListId ? 'From the date of joining - HR can change it later on Attendance setup > Schedules.' : 'No holidays until HR gives a list.'}
           </p>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="join-appointment" className="flex items-center gap-1.5">
+            Appointment letter
+            <InfoTip label="About the appointment letter">Issued and e-mailed on joining from the template chosen here. It is pre-selected from the offer: a trainee letter for a trainee, a percentage letter when the confirmed pay is above the joining pay, else a full one.</InfoTip>
+          </Label>
+          <NativeSelect id="join-appointment" className="w-full" value={appointmentValue} disabled={appointment.isPending} onChange={(e) => setAppointmentPicked(e.target.value)}>
+            <NativeSelectOption value="later">{appointment.isPending ? 'Loading…' : 'Issue later from the profile'}</NativeSelectOption>
+            {(appointment.data?.templates ?? []).map((t) => (
+              <NativeSelectOption key={t.id} value={String(t.id)} disabled={!t.ready}>
+                {t.name}
+                {t.ready ? '' : ' - not ready (header or stamp + signature missing)'}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+          {appointmentValue === 'later' && !appointment.isPending && <p className="text-xs text-warning-ink">No appointment letter goes out on joining.</p>}
         </div>
         {trainee && (
           <div className="space-y-1.5">

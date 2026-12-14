@@ -131,6 +131,8 @@ async function writeOfferLetter(candidate: Candidate, offerNumber: string, templ
       mobile: candidate.mobile,
       company: candidate.company.name,
       designation: candidate.designation.name,
+      // the approved vacancy's position (HR's LOIs, 2026-12-14) - a template that prints it needs the vacancy to have one
+      position: candidate.approvedPosition?.position?.name,
       department: candidate.department?.name,
       grade: candidate.grade?.name,
       location: candidate.workLocation?.name,
@@ -185,13 +187,29 @@ async function writeOfferLetter(candidate: Candidate, offerNumber: string, templ
 }
 
 // The offer letter templates HR can pick for this offer, and the one to pre-select (a ready one for its joining type)
-export async function listTemplatesForOffer(candidateId: number, kind: SentKind = 'OFFER_LETTER', viewer: CurrentUser) {
+export async function listTemplatesForOffer(candidateId: number, kind: SentKind | 'APPOINTMENT_LETTER' = 'OFFER_LETTER', viewer: CurrentUser) {
   const candidate = await candidatesService.getCandidateFor(viewer, candidateId)
-  const list = await letterTemplatesService.listTemplatesToSend(kind, candidate.joiningType, candidate.company.id)
+  const found = await letterTemplatesService.listTemplatesToSend(kind, candidate.joiningType, candidate.company.id)
+  const list = kind === 'APPOINTMENT_LETTER' ? { ...found, suggestedId: appointmentGuess(candidate, found.templates) ?? found.suggestedId } : found
   // the LOI the approved hiring review was sent with - the only one it may be sent from (2026-12-13)
   const approvedTemplateId = kind === 'LETTER_OF_INTENT' ? await approvedLoiTemplate(candidate) : null
   // a Letter of Intent only before the full offer: from a draft whose LOI was not accepted yet
   return { ...list, approvedTemplateId, canSendLoi: candidate.status === 'DRAFT' && !candidate.loiAcceptedAt && !candidate.offerNumber }
+}
+
+// The appointment letter to pre-select in Complete joining (the user, 2026-12-14 - HR picks; a company may have several):
+// a guess from the offer, by the template's name - a trainee's -> a trainee letter, an offer whose confirmed pay is above
+// its own -> a percentage letter, else a full one - among the ready ones for the joining type first
+const NOT_FULL = /trainee|intern|\bDET\b|\bITI\b|\bGET\b|percentage/i
+function appointmentGuess(c: Candidate, templates: { id: number; name: string; ready: boolean; joiningType: string | null }[]) {
+  const ready = templates.filter((t) => t.ready).sort((a, b) => Number(b.joiningType === c.joiningType) - Number(a.joiningType === c.joiningType))
+  const confirmed = c.stagePays.find((s) => s.stage === 'CONFIRMED')
+  const trainee = c.employmentType === 'TRAINEE'
+  const percentage = !trainee && !!confirmed && confirmed.annualCtc > c.annualCtc
+  const pick = trainee ? ready.find((t) => /trainee|intern|\bDET\b|\bITI\b|\bGET\b/i.test(t.name))
+    : percentage ? ready.find((t) => /percentage/i.test(t.name))
+    : (ready.find((t) => /full/i.test(t.name) && !NOT_FULL.test(t.name)) ?? ready.find((t) => !NOT_FULL.test(t.name)))
+  return pick?.id ?? null
 }
 
 // The kind of letter a template writes (only the full offer and the Letter of Intent are sent to candidates)

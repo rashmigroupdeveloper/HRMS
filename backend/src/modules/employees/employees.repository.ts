@@ -741,9 +741,10 @@ export function listPans(employeeIds: number[], db: DbClient = prisma) {
 
 // The salary that applies today (the newest one already in effect), with its monthly breakup in the components'
 // order, or null - confidential: only for the employee and SALARY READ (checked in the service)
-export async function findCurrentSalary(employeeId: number, db: DbClient = prisma) {
+// the salary in force today - or on `on` (a confirmation letter prints the salary of its confirmation date, 2026-12-14)
+export async function findCurrentSalary(employeeId: number, db: DbClient = prisma, on: Date = new Date()) {
   const row = await db.employeeSalary.findFirst({
-    where: { employeeId, effectiveFrom: { lte: new Date() } },
+    where: { employeeId, effectiveFrom: { lte: on } },
     orderBy: { effectiveFrom: 'desc' },
     select: {
       effectiveFrom: true,
@@ -1554,7 +1555,7 @@ export async function listOrganisationChart(db: DbClient = prisma) {
 }
 
 // Internal approved probation application: explicit employee identity supplied by the review workflow.
-export function findProbationDates(id:number,db:DbClient=prisma) {return db.employee.findUnique({where:{id},select:{status:true,employmentType:true,dateOfJoining:true,dateOfLeaving:true,trainingEndDate:true,probationStartDate:true,probationEndDate:true,confirmationDate:true,contractEndDate:true}})}
+export function findProbationDates(id:number,db:DbClient=prisma) {return db.employee.findUnique({where:{id},select:{status:true,employmentType:true,dateOfJoining:true,dateOfLeaving:true,trainingEndDate:true,probationStartDate:true,probationEndDate:true,confirmationDate:true,contractEndDate:true,noticeMonthsTraining:true}})}
 
 // --- Employment stages (2026-12-12): the planned pay of the stages still ahead ---
 const stagePaySelect = {

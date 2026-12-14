@@ -87,6 +87,18 @@ const STAGE_PLACEHOLDERS: Placeholder[] = [
   // Reach Dredging's LOI (2026-12-13): the share held back during probation, released on confirmation
   { name: 'probation_withheld_percent', label: 'Share of the confirmed pay held back during probation, e.g. "20"' },
 ]
+// HR's appointment letters (the user, 2026-12-14): the probation in months, the position, the e-mail, the permanent address
+// and the day the salary counts from - with the stages' pay (STAGE_PLACEHOLDERS) for the percentage, trainee and overseas
+// letters
+const APPOINTMENT_PLACEHOLDERS: Placeholder[] = [
+  { name: 'probation_months', label: 'Probation (months)' },
+  { name: 'position', label: 'Position' },
+  { name: 'email', label: 'E-mail - work, else personal (its line is left out when there is none)', optional: true },
+  { name: 'permanent_address', label: 'Permanent address (its line is left out when there is none)', optional: true },
+  { name: 'salary_from', label: 'Salary from (the day the salary counts from)' },
+  // the amounts print as plain numbers: an overseas letter writes the salary's currency next to them (2026-12-14)
+  { name: 'currency', label: 'Salary currency, e.g. "USD"' },
+]
 // B3, the annual CTC statement (approved by the user 2026-12-10): what the tax year's pay runs paid
 const PAID_BLOCK = { name: 'paid_table', label: "Paid in the tax year (the company's approved pay runs)" }
 const CTC_STATEMENT_PLACEHOLDERS: Placeholder[] = [
@@ -147,6 +159,8 @@ export const PLACEHOLDERS: Record<LetterKind, Placeholder[]> = {
     { name: 'company', label: 'Company name' },
   { name: 'company_address', label: 'Company registered address', optional: true },
     { name: 'designation', label: 'Designation' },
+    // HR's LOIs: "post of Designation (Position) - Department" (the user, 2026-12-14) - the approved vacancy's position
+    { name: 'position', label: "Position (the approved vacancy's)" },
     { name: 'department', label: 'Department' },
     { name: 'grade', label: 'Grade' },
     { name: 'location', label: 'Work location (initial posting)' },
@@ -177,6 +191,8 @@ export const PLACEHOLDERS: Record<LetterKind, Placeholder[]> = {
     { name: 'company', label: 'Company name' },
   { name: 'company_address', label: 'Company registered address', optional: true },
     { name: 'designation', label: 'Designation' },
+    // HR's LOIs: "post of Designation (Position) - Department" (the user, 2026-12-14) - the approved vacancy's position
+    { name: 'position', label: "Position (the approved vacancy's)" },
     { name: 'department', label: 'Department' },
     { name: 'grade', label: 'Grade' },
     { name: 'location', label: 'Work location' },
@@ -192,8 +208,11 @@ export const PLACEHOLDERS: Record<LetterKind, Placeholder[]> = {
     { name: 'total_ctc', label: 'Total CTC per year (fixed + performance pay)' },
     ...STAGE_PLACEHOLDERS,
   ],
-  APPOINTMENT_LETTER: [...EMPLOYEE_PLACEHOLDERS, ...SALARY_PLACEHOLDERS],
-  CONFIRMATION_LETTER: [...EMPLOYEE_PLACEHOLDERS, { name: 'confirmation_date', label: 'Confirmed from (confirmation date)' }],
+  // the notice periods are clauses of HR's appointment letter: one not recorded stops the letter ("The letter needs: ...")
+  // rather than dropping its clause (2026-12-14)
+  APPOINTMENT_LETTER: [...EMPLOYEE_PLACEHOLDERS, ...SALARY_PLACEHOLDERS.map((p) => (p.name.startsWith('notice_') ? { name: p.name, label: p.label } : p)), ...APPOINTMENT_PLACEHOLDERS, ...STAGE_PLACEHOLDERS],
+  // with the salary of the confirmation date - HR's "with salary revision" letter (2026-12-14)
+  CONFIRMATION_LETTER: [...EMPLOYEE_PLACEHOLDERS, { name: 'confirmation_date', label: 'Confirmed from (confirmation date)' }, ...SALARY_PLACEHOLDERS, { name: 'salary_from', label: 'Salary from (the day the salary counts from)' }],
   EXPERIENCE_LETTER: [...EMPLOYEE_PLACEHOLDERS, { name: 'last_working_day', label: 'Last working day' }],
   RELIEVING_LETTER: [...EMPLOYEE_PLACEHOLDERS, { name: 'last_working_day', label: 'Last working day (relieved at the close of it)' }],
   // the salary in effect on the letter date (old HRMS, 2026-11-16)
@@ -207,8 +226,8 @@ export const PLACEHOLDERS: Record<LetterKind, Placeholder[]> = {
 export const BLOCKS: Record<LetterKind, { name: string; label: string }[]> = {
   OFFER_LETTER: [CTC_BLOCK, STAGE_PAY_BLOCK, CONFIRMED_CTC_BLOCK, SIGNATURE_BLOCK],
   LETTER_OF_INTENT: [CTC_BLOCK, STAGE_PAY_BLOCK, CONFIRMED_CTC_BLOCK, SIGNATURE_BLOCK],
-  APPOINTMENT_LETTER: [CTC_BLOCK, SIGNATURE_BLOCK],
-  CONFIRMATION_LETTER: [SIGNATURE_BLOCK],
+  APPOINTMENT_LETTER: [CTC_BLOCK, STAGE_PAY_BLOCK, CONFIRMED_CTC_BLOCK, SIGNATURE_BLOCK],
+  CONFIRMATION_LETTER: [CTC_BLOCK, SIGNATURE_BLOCK],
   EXPERIENCE_LETTER: [SIGNATURE_BLOCK],
   RELIEVING_LETTER: [SIGNATURE_BLOCK],
   SALARY_CERTIFICATE: [CTC_BLOCK, SIGNATURE_BLOCK],
@@ -1052,6 +1071,7 @@ const EXAMPLE_VALUES: Record<LetterKind, LetterValues> = {
     mobile: '0000000000',
     company: 'Rashmi Metaliks Limited',
     designation: 'Junior Graduate Engineer',
+    position: 'Process Engineer',
     department: 'Production',
     grade: 'M1',
     location: 'Kharagpur',
@@ -1079,6 +1099,7 @@ const EXAMPLE_VALUES: Record<LetterKind, LetterValues> = {
     mobile: '0000000000',
     company: 'Rashmi Metaliks Limited',
     designation: 'Junior Graduate Engineer',
+    position: 'Process Engineer',
     department: 'Production',
     grade: 'M1',
     location: 'Kharagpur',
@@ -1094,8 +1115,18 @@ const EXAMPLE_VALUES: Record<LetterKind, LetterValues> = {
     total_ctc: money(960000, 'INR'),
     ...EXAMPLE_STAGE_VALUES,
   },
-  APPOINTMENT_LETTER: { ...EXAMPLE_EMPLOYEE('RML/APPT/2026/0001'), ...EXAMPLE_SALARY },
-  CONFIRMATION_LETTER: { ...EXAMPLE_EMPLOYEE('RML/CONF/2027/0001'), confirmation_date: '01 Jun 2027' },
+  APPOINTMENT_LETTER: {
+    ...EXAMPLE_EMPLOYEE('RML/APPT/2026/0001'),
+    ...EXAMPLE_SALARY,
+    probation_months: '6',
+    position: 'Process Engineer',
+    email: 'demo@example.invalid',
+    permanent_address: '12 Park Street, Kolkata, West Bengal - 700016',
+    salary_from: '01 Dec 2026',
+    currency: 'INR',
+    ...EXAMPLE_STAGE_VALUES,
+  },
+  CONFIRMATION_LETTER: { ...EXAMPLE_EMPLOYEE('RML/CONF/2027/0001'), confirmation_date: '01 Jun 2027', ...EXAMPLE_SALARY, salary_from: '01 Jun 2027' },
   EXPERIENCE_LETTER: { ...EXAMPLE_EMPLOYEE('RML/EXP/2029/0001'), last_working_day: '31 Mar 2029' },
   RELIEVING_LETTER: { ...EXAMPLE_EMPLOYEE('RML/REL/2029/0001'), last_working_day: '31 Mar 2029' },
   SALARY_CERTIFICATE: { ...EXAMPLE_EMPLOYEE('RML/SAL/2027/0001'), ...EXAMPLE_SALARY },
@@ -1117,8 +1148,8 @@ const EXAMPLE_CTC = () => ctcTable({ name: 'Mr. Demo Employee', designation: 'Ju
 const EXAMPLE_TABLES: Record<LetterKind, Partial<Record<string, PdfTable>>> = {
   OFFER_LETTER: { ctc_table: EXAMPLE_CTC(), stage_pay_table: EXAMPLE_STAGE_TABLE(), confirmed_ctc_table: EXAMPLE_CTC() },
   LETTER_OF_INTENT: { ctc_table: EXAMPLE_CTC(), stage_pay_table: EXAMPLE_STAGE_TABLE(), confirmed_ctc_table: EXAMPLE_CTC() },
-  APPOINTMENT_LETTER: { ctc_table: EXAMPLE_CTC() },
-  CONFIRMATION_LETTER: {},
+  APPOINTMENT_LETTER: { ctc_table: EXAMPLE_CTC(), stage_pay_table: EXAMPLE_STAGE_TABLE(), confirmed_ctc_table: EXAMPLE_CTC() },
+  CONFIRMATION_LETTER: { ctc_table: EXAMPLE_CTC() },
   EXPERIENCE_LETTER: {},
   RELIEVING_LETTER: {},
   SALARY_CERTIFICATE: { ctc_table: EXAMPLE_CTC() },

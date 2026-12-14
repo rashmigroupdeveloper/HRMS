@@ -10,6 +10,8 @@ const candidateSelect = {
     positionId: true, costCenterId: true, oumisPostId: true, workLocationId: true, gradeId: true, managerId: true, hodId: true,
     annualCtcMin: true, annualCtcMax: true, currency: true, closedAt: true,
     manager: { select: { employeeCode: true } },
+    // the position the letters print (HR's LOIs: "post of Designation (Position) - Department", 2026-12-14)
+    position: { select: { name: true } },
   } },
   replacementEmployee: { select: { id: true, employeeCode: true, firstName: true, middleName: true, lastName: true, companyId: true, plantId: true, departmentId: true } },
   // person
