@@ -135,11 +135,12 @@ const profileSelect = {
     orderBy: { id: 'asc' },
   },
   identityDocuments: {
-    select: { type: true, numberLast4: true, nameOnDocument: true, issuingCountry: true, validFrom: true, validUntil: true },
+    select: { id: true, type: true, numberLast4: true, nameOnDocument: true, issuingCountry: true, validFrom: true, validUntil: true },
     orderBy: { type: 'asc' },
   },
   bankAccounts: {
     select: {
+      id: true,
       bankName: true,
       branch: true,
       accountHolderName: true,
@@ -778,6 +779,23 @@ export async function findProfileByCode(employeeCode: string, db: DbClient = pri
   if (byCode) return byCode
   const former = await db.employeeFormerCode.findUnique({ where: { employeeCode }, select: { employee: { select } } })
   return former?.employee ?? null
+}
+
+// Only an explicitly chosen number, after getEmployeeFor and assertPart. Recheck the legal placement in the
+// same read as the ciphertext, so a concurrent transfer cannot expose a number outside the checked placement.
+export async function findSensitiveNumber(
+  employee: { id: number; companyId: number; plantId: number; departmentId: number },
+  kind: 'IDENTITY' | 'BANK',
+  id: number,
+  db: DbClient = prisma,
+) {
+  const where = { id, employeeId: employee.id, employee: { companyId: employee.companyId, plantId: employee.plantId, departmentId: employee.departmentId } }
+  if (kind === 'IDENTITY') {
+    const row = await db.employeeIdentityDocument.findFirst({ where, select: { numberEncrypted: true } })
+    return row?.numberEncrypted ?? null
+  }
+  const row = await db.employeeBankAccount.findFirst({ where, select: { accountNumberEncrypted: true } })
+  return row?.accountNumberEncrypted ?? null
 }
 
 // The id of the employee using this work e-mail (lower case), or null.

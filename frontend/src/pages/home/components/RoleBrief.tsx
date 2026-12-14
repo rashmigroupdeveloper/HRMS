@@ -14,6 +14,7 @@ export type Focus = {
   to: string
   note?: string
   message?: string
+  panel?: ReactNode
   content?: ReactNode
   insight?: ReactNode
   rows: [string, number | string | undefined, string][]
@@ -49,7 +50,7 @@ export function RoleBrief({ groups, tools = [], selection, onSelect }: { groups:
     {groups.length>1 && <div className="rb-switch" role="group" aria-label="Work areas">
       {groups.map(g=><button key={g.title} aria-pressed={g===active} onClick={()=>(onSelect ?? choose)(g.title)}>{g.title}</button>)}
     </div>}
-    <div className={active.insight ? "rb-grid ri-grid" : "rb-grid"} key={active.title}>
+    {active.panel ?? <div className={active.insight ? "rb-grid ri-grid" : "rb-grid"} key={active.title}>
       {active.content ?? <>
       <section className="rb-feature">
         <Horizon variant={landscapes[active.title] ?? 2}/>
@@ -67,8 +68,8 @@ export function RoleBrief({ groups, tools = [], selection, onSelect }: { groups:
         <h2>Quick access</h2>
         {tools.map(({title,to,icon:Icon})=><Link key={to} to={to}><Icon/><span>{title}</span><ArrowUpRight/></Link>)}
       </nav>}
-    </div>
-    {active.insight && tools.length>0 && <nav className="ri-links" aria-label="Quick access">
+    </div>}
+    {(active.panel || active.insight) && tools.length>0 && <nav className="ri-links" aria-label="Quick access">
       {tools.map(({title,to,icon:Icon})=><Link key={to} to={to}><Icon/>{title}<ArrowUpRight/></Link>)}
     </nav>}
   </div>

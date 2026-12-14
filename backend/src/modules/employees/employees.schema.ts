@@ -30,6 +30,11 @@ export const getEmployeeByCodeInput = z.object({
   employeeCode: employeeCodeSchema,
 })
 
+export const revealNumberInput = getEmployeeByCodeInput.extend({
+  kind: z.enum(['IDENTITY', 'BANK']),
+  id: z.number().int().positive(),
+})
+
 // 'NONE' selects genuinely unclassified records, never Non-sales by default.
 export const salesClassificationSchema = z.enum(SalesClassification)
 export const salesGroupSchema = z.enum(['SALES', 'NON_SALES', 'NONE'])

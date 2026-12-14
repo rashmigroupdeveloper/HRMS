@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FileSpreadsheet, Plus } from 'lucide-react'
@@ -23,10 +24,11 @@ export function GuestHouseChargesPage() {
   const { can } = useAccess()
   const queryClient = useQueryClient()
   const [search, setSearch] = useState('')
-  const [status, setStatus] = useState<keyof typeof statuses>('ALL')
+  const [params] = useSearchParams()
+  const [status, setStatus] = useState<keyof typeof statuses>(() => params.get('status') === 'DRAFT' ? 'DRAFT' : params.get('status') === 'RELEASED' ? 'RELEASED' : 'ALL')
   const [checkoutMonth, setCheckoutMonth] = useState('')
   const [page, setPage] = useState(1)
-  const [importing, setImporting] = useState(false)
+  const [importing, setImporting] = useState(() => can('GUEST_HOUSE','WRITE') && params.get('open') === 'import')
   const [selected, setSelected] = useState<number[]>([])
   const [confirmMany, setConfirmMany] = useState(false)
   const [notice, setNotice] = useState('')

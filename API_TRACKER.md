@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 589**
+**Total APIs: 590**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -689,6 +689,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 561 | `employees.stagePay` | Own record; others: Employee · Salary: View | An employee's employment stage, its dates and the planned pay of the stages ahead |
 | 562 | `employees.saveStagePay` | Employee · Salary: Edit (never one's own) | Change the planned pay of an employee's stages still ahead |
 | 563 | `probationReviews.recordPf` | Probation reviews: Edit (never one's own); a UAN also IDs, bank & statutory: Edit | Record the PF details of an approved move into probation |
+| 564 | `employees.revealNumber` | Own record; others: scoped Directory + IDs & bank View | Reveal a single ID or bank account number on demand |
 
 ---
 
@@ -786,8 +787,8 @@ client, and completed actions retain their ordinary audit behavior.
   `inductionDate`, and the pre-employment medical copied from onboarding (`medicalResult`, `medicalExamDate`,
   `medicalExaminer`, `medicalRestrictions` - only with Medical covering the employee, else null with
   `medicalHidden: true` when one is recorded - 2026-11-23);
-  plus `addresses[]`, `emergencyContacts[]`, `identityDocuments[]` (`type`, **`numberLast4`**, `nameOnDocument`,
-  `issuingCountry`, `validFrom`, `validUntil`), `bankAccounts[]` (`bankName`, `branch`, `accountHolderName`,
+  plus `addresses[]`, `emergencyContacts[]`, `identityDocuments[]` (`id`, `type`, **`numberLast4`**, `nameOnDocument`,
+  `issuingCountry`, `validFrom`, `validUntil`), `bankAccounts[]` (`id`, `bankName`, `branch`, `accountHolderName`,
   **`accountNumberLast4`**, `ifsc`, `accountType`, `isSalaryAccount`), `statutory` (all EPF / ESIC answers, UAN, PF and
   ESIC numbers, or null), `qualifications[]` (`qualification`, `institute`, `yearOfPassing`, `specialization`, `score`),
   `certifications[]` (`name`, `issuedBy`, `certifiedOn`, `specialization`, `score`), `previousJobs[]` (`employerName`,
@@ -796,10 +797,19 @@ client, and completed actions retain their ordinary audit behavior.
   `nominees[]` (`scheme`, `name`, `relationship`, `dateOfBirth`, `address`, `sharePercent`, `guardianName`, `guardianAddress`), `createdAt` /
   `createdBy`, `updatedAt` / `updatedBy` (persons), `joining` (`{ completedAt, completedBy, formDate,
   declarationAcceptedAt }`, null for imported employees) and `candidateId` (the offer joined from, or null).
-  Identity and bank numbers are **never** returned in full - only the last 4 digits (decided 2026-11-12).
+  Identity and bank numbers remain masked in this response, with only the last 4 digits and record ID. An explicit eye action may reveal one number through `employees.revealNumber` (user approval, 2026-12-14).
 - **What it does:** the employee profile. A code the employee had before a company transfer finds them too (2026-11-20 - the answer has their code now).
 - **Errors:** `400` invalid input · `403 FORBIDDEN` someone else's code without Employees: View · `404 NOT_FOUND`
   "No employee found with code X".
+
+### `employees.revealNumber`
+- **HTTP:** `POST /api/rpc/employees/revealNumber` · **Code:** `backend/src/modules/employees/`
+- **Access:** own record; others: Employee · Directory & job View and Employee · IDs, bank & statutory View.
+- **Scope:** own record or both View permissions over the employee's legal placement; never destination MIS-only access. The selected record must belong to that employee.
+- **Input:** `employeeCode` (required, same normalization as getByCode), `kind` (required, IDENTITY or BANK), `id` (required, positive integer from the profile).
+- **Returns:** `{ number: string }`, only the requested decrypted number, with Cache-Control: no-store.
+- **What it does:** explicitly reveals one number on demand; logs actor, subject and record metadata without the number in server logs. Ordinary profile and joining-form reads stay masked.
+- **Errors:** 400 invalid input, 401 not signed in, 403 missing area permission, 404 outside legal access or record not found.
 
 ### `employees.export`
 - **Sales classification update:** Sales reporting (2026-11-30): same optional `salesGroups` filter as the list; adds readable Sales classification, Grade and Joining type columns. Filter notes use labels and scoped matching placement names, not JSON or database ids.

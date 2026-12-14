@@ -39,10 +39,10 @@ export function RolesPage() {
   const canChangeRoles = coversGroup('ACCESS')
   const roles = useQuery(orpc.accounts.roles.list.queryOptions())
   const accounts = useQuery(orpc.accounts.list.queryOptions())
-  const [tab, setTab] = useState(() => params.get('tab') === 'people' ? 'people' : 'roles')
+  const [tab, setTab] = useState(() => params.get('tab') === 'sessions' ? 'sessions' : params.get('tab') === 'people' ? 'people' : 'roles')
   const [editingRole, setEditingRole] = useState<Role | 'new' | null>(null)
   const [editingAccount, setEditingAccount] = useState<Account | null>(null)
-  const [search, setSearch] = useState(() => params.get('newLogin') ?? '')
+  const [search, setSearch] = useState(() => params.get('newLogin') ?? params.get('q') ?? '')
   const [securityDirty, setSecurityDirty] = useState(false)
   const blocker = useBlocker(securityDirty)
   useEffect(() => {
@@ -67,9 +67,14 @@ export function RolesPage() {
 
   const areas = roles.data?.areas ?? []
   const roleList = roles.data?.roles ?? []
+  const [filter, setFilter] = useState(() => {
+    const value = params.get('filter')
+    return value === 'locked' || value === 'temporary' || value === 'disabled' ? value : ''
+  })
   const term = search.trim().toLowerCase()
   const people = (accounts.data ?? []).filter(
-    (a) => !term || a.name.toLowerCase().includes(term) || a.employeeCode.toLowerCase().includes(term),
+    (a) => (!term || a.name.toLowerCase().includes(term) || a.employeeCode.toLowerCase().includes(term)) &&
+      (!filter || (filter === 'locked' ? a.lockedUntil : filter === 'temporary' ? a.mustChangePassword : a.disabled)),
   )
 
   const accountActions = (account: Account) => <>
@@ -158,6 +163,9 @@ export function RolesPage() {
                 </p>
               </div>
               <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                <select aria-label="Login status" className="h-9 rounded-full bg-surface-2 px-3 text-sm" value={filter} onChange={event=>setFilter(event.target.value)}>
+                  <option value="">All logins</option><option value="locked">Locked</option><option value="temporary">Temporary password</option><option value="disabled">Disabled</option>
+                </select>
                 <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-none">
                   <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
                   <Input aria-label="Search logins by name or code" className="h-9 rounded-full pl-9" placeholder="Search name or code" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -178,7 +186,7 @@ export function RolesPage() {
             {accounts.isPending ? (
               <LoginsTableSkeleton canChange={canChange} label="Loading logins" />
             ) : accounts.isError ? null : people.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{term ? 'Nobody matches.' : 'Nobody has a login yet.'}</p>
+              <p className="text-sm text-muted-foreground">{term || filter ? 'Nobody matches.' : 'Nobody has a login yet.'}</p>
             ) : (
               <>
               <ul className="divide-y divide-border sm:hidden">

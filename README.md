@@ -327,6 +327,8 @@ Scoped operators see only their own upload history; legacy unplaced-code queues/
 
 ## Employee submissions (documents 2026-11-25; family & nominees 2026-12-01)
 
+In **My profile → IDs & bank**, an eye reveals one encrypted identity or account number for 30 seconds. The employee can reveal their own numbers; other viewers need Directory and IDs & bank View over legal placement. Ordinary profile responses stay masked. The server logs reveal metadata, not the number.
+
 Employees can add a PDF/JPG/PNG up to 5 MB in **My profile → Documents**, and submit family details or nominees & Form F change requests in **My profile → Family & nominees** (`employees.profileRequests.*`, one open request per section, withdrawn/rejected history kept). Documents remain pending until another scoped HR reviewer verifies or rejects them; verified copies stay current while a replacement waits. Family/nominee change requests keep encrypted before/proposed snapshots (`beforeHash` stale guard + Aadhaar masked to last 4 digits in diffs) and route through shared Approvals (`FAMILY_NOMINEE_CHANGE` chain) where HR reviews the field-by-field before/after diff in `ApprovalDrawer`; canonical `EmployeeFamilyMember`, `EmployeeNominee` and Form F declarations only update atomically upon approval. Scheduled report emails, additional imports and biometric stages remain in BACKLOG item 32.
 
 ## Recorded joiners and leavers (2026-11-25)

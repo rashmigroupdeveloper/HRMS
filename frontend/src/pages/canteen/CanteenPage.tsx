@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router'
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCheck, ChevronLeft, ChevronRight, Coffee, History, Search, Settings2, SlidersHorizontal, Upload } from 'lucide-react'
@@ -22,12 +23,14 @@ export type CanteenSetup = Awaited<ReturnType<typeof client.canteen.setup>>
 const selectClass = 'h-10 min-w-0 rounded-xl border bg-card px-3 text-sm'
 export function CanteenPage() {
   const { can, ready } = useAccess(), qc = useQueryClient()
+  const [params] = useSearchParams()
   const [from, setFrom] = useState(() => toDateInput(new Date(Date.UTC(todayDay().getUTCFullYear(), todayDay().getUTCMonth() - 1, 26))))
   const [to, setTo] = useState(() => toDateInput(todayDay()))
-  const [company, setCompany] = useState(''), [department, setDepartment] = useState(''), [search, setSearch] = useState('')
-  const [status, setStatus] = useState<keyof typeof STATUS>('ALL'), [page, setPage] = useState(1)
+  const [company, setCompany] = useState(''), [department, setDepartment] = useState(() => /^[1-9]\d{0,8}$/.test(params.get('department') ?? '') ? params.get('department')! : ''), [search, setSearch] = useState('')
+  const [status, setStatus] = useState<keyof typeof STATUS>(() => params.get('status') === 'REVIEW' ? 'REVIEW' : 'ALL'), [page, setPage] = useState(1)
   const [filtersOpen, setFiltersOpen] = useState(false)
-  const [selected, setSelected] = useState<number[]>([]), [drawer, setDrawer] = useState<'import' | 'policy' | 'release' | 'history' | null>(null)
+  const [selected, setSelected] = useState<number[]>([]), [drawer, setDrawer] = useState<'import' | 'policy' | 'release' | 'history' | null>(() =>
+    params.get('open') === 'history' ? 'history' : params.get('open') === 'import' && can('CANTEEN','WRITE') ? 'import' : null)
   const [booking, setBooking] = useState<CanteenRow | null>(null)
   const valid = !!fromDateInput(from) && !!fromDateInput(to) && from <= to
   const filters = { from: fromDateInput(from) ?? todayDay(), to: fromDateInput(to) ?? todayDay(), companyId: company ? Number(company) : undefined, departmentId: department ? Number(department) : undefined, search: search || undefined, status, page }

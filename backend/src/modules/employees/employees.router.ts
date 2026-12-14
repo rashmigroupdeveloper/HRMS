@@ -12,6 +12,7 @@ import {
   workforceOverviewInput,
   exportEmployeesInput,
   getEmployeeByCodeInput,
+  revealNumberInput,
   listEmployeesInput,
   salaryHistoryInput,
   saveStagePayInput,
@@ -70,6 +71,11 @@ export const employeesRouter = {
   getByCode: authedProcedure
     .input(getEmployeeByCodeInput)
     .handler(({ input, context }) => employeesService.getByCodeFor(context.user, input.employeeCode)),
+  // Explicit single-number reveal; the normal profile always stays masked.
+  revealNumber: authedProcedure.input(revealNumberInput).handler(({ input, context }) => {
+    context.resHeaders?.set('Cache-Control', 'no-store')
+    return employeesService.revealNumber(context.user, input)
+  }),
   // HR records the PF / ESIC numbers given after joining (UAN, PF member number, ESIC IP number).
   updateStatutoryNumbers: accessAllProcedure(['EMPLOYEES', 'READ'], ['EMPLOYEE_IDS_BANK', 'WRITE'])
     .input(updateStatutoryNumbersInput)

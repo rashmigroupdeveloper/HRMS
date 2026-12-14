@@ -3,6 +3,7 @@ import { CalendarCheck, Inbox, Users, Palmtree } from 'lucide-react'
 import { FormError } from '@/components/FormError'
 import { orpc } from '@/lib/orpc'
 import { todayDay } from '@/lib/utils'
+import { Coverage, LeaveOutlook } from './RoleWorkspaces'
 import { RoleBrief, type Focus } from './RoleBrief'
 
 export function TeamBrief({ department, direct, directory=false }: { department:boolean, direct:boolean, directory?:boolean }) {
@@ -17,16 +18,12 @@ export function TeamBrief({ department, direct, directory=false }: { department:
     if (isDepartment ? !department : !direct) continue
     const s = (isDepartment ? dept : team).data?.summary
     const to=attendance+(isDepartment?'?view=department':'?view=team')
+    const title = isDepartment ? 'My department' : 'Direct reports'
     groups.push({
-      title:isDepartment?'My department':'Direct reports',
-      label:'At work now'+(s?' out of '+s.total:''),
-      value:s?.atWork,action:'View attendance',to,
-      note:'Coverage today',rows:[
-        ['On leave',s?.leave,to+'&state=LEAVE'],
-        ['On duty',s?.onDuty,to+'&state=ON_DUTY'],
-        ['Absent',s?.absent,to+'&state=ABSENT'],
-        ['My pending approvals',waiting.data?.length,approvals],
-      ],
+      title, label:'At work now', value:s?.atWork, action:'View attendance', to, rows:[],
+      panel:<><Coverage title={title} summary={s} to={to} loading={(isDepartment ? dept : team).isPending}
+        approvals={waiting.data?.length} overdue={waiting.data?.filter(row=>row.step?.late).length}/>
+        <LeaveOutlook department={isDepartment} date={date}/></>,
     })
   }
   return <>

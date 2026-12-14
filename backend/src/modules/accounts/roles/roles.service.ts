@@ -59,7 +59,7 @@ export const AREA_INFO: Record<AccessArea, { label: string; read: string; write:
   },
   EMPLOYEE_IDS_BANK: {
     label: 'Employee · IDs, bank & statutory',
-    read: 'The IDs & bank and PF & ESIC tabs: identity documents (last 4 digits), the salary bank account and the PF / ESIC details and numbers (with Employee · Directory & job: View)',
+    read: 'The IDs & bank and PF & ESIC tabs: identity documents and bank accounts (masked by default, individual reveal on demand), and the PF / ESIC details and numbers (with Employee · Directory & job: View)',
     write: 'Also change them, and record the UAN, PF and ESIC numbers given after joining',
   },
   EMPLOYEE_DOCUMENTS: {

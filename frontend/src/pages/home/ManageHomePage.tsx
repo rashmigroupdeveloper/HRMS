@@ -4,6 +4,7 @@ import { hiringState } from '@/pages/onboarding/components/labels'
 import { useQuery } from '@tanstack/react-query'
 import { BedDouble, Utensils, Building2, CalendarCog, CircleAlert, FileText, Fingerprint, HandCoins, History, Inbox, Landmark, ListChecks, ShieldCheck, UserPlus, Users, Workflow } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
+import { SegmentedControl } from '@/components/SegmentedControl'
 import { FormError } from '@/components/FormError'
 import { EmploymentMixSkeleton } from '@/components/skeletons/home/ExecutiveOverviewSkeleton'
 import { OrganisationBoard } from '@/pages/organisation/components/OrganisationBoard'
@@ -14,6 +15,7 @@ import { useAccess } from '@/hooks/useAccess'
 import { orpc } from '@/lib/orpc'
 import { cn, todayDay } from '@/lib/utils'
 import { Changes, Notice, PayChecks, Recruiting } from './components/RoleInsights'
+import { AccessWork, Coverage, Services, SystemStatus } from './components/RoleWorkspaces'
 import { RoleBrief, type Focus } from './components/RoleBrief'
 import { RunProgress, HiringWork, RecordsWork } from './components/SpecialistWork'
 import { ExecutiveDesk, Decisions, Movement } from './components/ExecutiveDesk'
@@ -52,6 +54,8 @@ export function ManageHomePage() {
   }
   return <OperationsHome />
 }
+
+const homeViews = [{ value: 'work', label: 'My work' }, { value: 'workforce', label: 'Workforce' }] as const
 
 function OperationsHome() {
   const { me, can, coversGroup, ready } = useAccess()
@@ -182,6 +186,17 @@ function OperationsHome() {
         ...(can('ATTENDANCE') ? [['Missed punches', board.data?.summary.missedPunch,attendance+'&state=MISSED_PUNCH'] as Focus['rows'][number]] : []),
       ] })
   }
+  if (can('ACCESS') && !me?.isSuperAdmin && groups[0]?.title === 'Administration') {
+    groups[0].panel = <AccessWork rules={can('APPROVAL_CHAINS')} history={can('CHANGE_HISTORY')}/>
+  }
+  if (can('CANTEEN') || can('GUEST_HOUSE')) {
+    const services: Focus = {
+      title:'Facilities', label:'Charges', value:undefined, action:'Open register', to:can('CANTEEN') ? '/manage/canteen' : '/manage/guest-house', rows:[],
+      panel:<Services date={date} meals={can('CANTEEN')} stays={can('GUEST_HOUSE')}/>,
+    }
+    if (me?.isSuperAdmin || can('ACCESS') || isHR || canPayroll) groups.push(services)
+    else groups.unshift(services)
+  }
   if (isHR && (can('APPROVAL_CHAINS') || can('JOB_CHANGE_APPROVAL'))) groups.push(decisions)
   if (canPayroll) {
     const checkMonth = payroll.dueMissing ? payroll.due ?? date : payroll.latest ?? payroll.due ?? date
@@ -216,12 +231,15 @@ function OperationsHome() {
       ...[...(tasks.data?.teams ?? [])].sort((a,b)=>b.open-a.open).slice(0,3).map(t=>[t.team,t.open,taskUrl] as Focus['rows'][number]),
       ['Decisions waiting',count,approvals],
     ]})
-  if (can('ATTENDANCE')) groups.push({title:'Attendance',value:board.data?.summary.atWork,label:'At work now',action:'Open attendance',to:attendance,
-    note:'Today’s exceptions',rows:[
-      ['Late arrivals',board.data?.summary.late,attendance+'&state=LATE'],
-      ['Absent',board.data?.summary.absent,attendance+'&state=ABSENT'],
-      ['Missed punches',board.data?.summary.missedPunch,attendance+'&state=MISSED_PUNCH'],
-    ]})
+  if (can('ATTENDANCE')) groups.push({title:'Attendance',value:board.data?.summary.atWork,label:'At work now',action:'Open attendance',to:attendance,rows:[],
+    panel:<><Coverage attendance title="Attendance today" summary={board.data?.summary} loading={board.isPending} to={attendance}/>
+      <nav aria-label="My attendance approvals" className="rw-actions">
+        <Link to={approvals+'?kind=REGULARIZATION'}>Regularization &amp; OD · {toDecide.data?.filter(r=>r.feature==='REGULARIZATION').length ?? '—'}<ArrowUpRight/></Link>
+        <Link to={approvals+'?kind=SHIFT_CHANGE'}>Shift changes · {toDecide.data?.filter(r=>r.feature==='SHIFT_CHANGE').length ?? '—'}<ArrowUpRight/></Link>
+        <Link to={attendance+'&display=muster'}>Month muster<ArrowUpRight/></Link>
+        {can('ATTENDANCE_SETUP') && <Link to="/manage/attendance-setup?part=lock">Attendance lock<ArrowUpRight/></Link>}
+      </nav></>,
+  })
   if (!groups.includes(decisions)) groups.push(decisions)
   const preferred = groups[0]?.title==='Administration' ? ['Master Control','Roles & access','Approval rules','Change history','Organization']
     : canPayroll ? ['Salary payments','Statutory deposits','Payroll readiness','Approvals']
@@ -235,8 +253,8 @@ function OperationsHome() {
   const repeat = !showAnalytics && active?.content && active.insight
     ? ({'Employee records':'joining', Payroll:'payroll', Decisions:'decisions'} as Record<string,string>)[active.title]
     : undefined
-  const tiles = allTiles.filter(t=>t.key!==repeat)
-  const showDirectory = !active?.insight || tiles.length>0 || work.some(item=>!tools.includes(item))
+  const tiles = allTiles.filter(t=>t.key!==repeat && !(!showAnalytics && active?.title==='Attendance' && t.key==='people' && !o?.teamSize && !o?.departmentSize))
+  const showDirectory = active?.panel ? work.some(item=>!tools.includes(item)) : !active?.insight || tiles.length>0 || work.some(item=>!tools.includes(item))
   const pairWithPages = tiles.length === 1 && tiles[0].span === 1
   // what needs nothing: a check in the calm line instead of a tile
   const clear = [
@@ -246,37 +264,50 @@ function OperationsHome() {
     ...(isHR && offers.data && !anyOffers ? [{ label: 'No accepted offers waiting to join', to: '/manage/onboarding' }] : []),
     ...(raised.data && !anyRaised ? [{ label: 'Nothing raised for others', to: '/manage/approvals?tab=mine' }] : []),
   ]
+  const welcome = <h1 className="page-title">{greeting(now)}{me?.name && ', '+me.name.trim().split(/\s+/)[0]}</h1>
   return (
-    <div className="home-dashboard home-role-dashboard space-y-4">
+    <div className="home-dashboard home-role-dashboard space-y-4" data-home-switch={briefing || undefined}>
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-sm text-muted-foreground">{role} · {now.toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',timeZone:'Asia/Kolkata'})}</p>
-          {!showAnalytics && <h1 className="page-title">{greeting(now)}{me?.name && ', '+me.name.trim().split(/\s+/)[0]}</h1>}
+          {!briefing && welcome}
         </div>
         {briefing && <div className="flex flex-wrap items-center gap-3">
           {me?.canMasterControl && <Link className="flex items-center gap-1.5 rounded-full px-3 py-2 text-sm hover:bg-card" to="/manage/master-control"><ShieldCheck className="size-4"/>Master Control</Link>}
-          <div className="flex rounded-full bg-card p-1 text-sm" role="group" aria-label="Home view">
-          {['My work','Workforce'].map((label,i)=><button key={label} className="rounded-full px-5 py-2.5 aria-pressed:bg-hero aria-pressed:text-hero-foreground" aria-pressed={analytics===!!i} onClick={()=>setAnalytics(!!i)}>{label}</button>)}
-          </div>
+          <SegmentedControl
+            label="Home view"
+            tone="hero"
+            className="home-view-switch bg-card"
+            options={homeViews}
+            value={analytics ? 'workforce' : 'work'}
+            onChange={view => {
+              const next = view === 'workforce'
+              if (next !== analytics) setAnalytics(next)
+            }}
+          />
         </div>}
       </header>
-      {showAnalytics ? <>
-        <ExecutiveOverview date={date} basis={basis} onBasis={setPlacement} work={shortcuts} allowBasis={can('EMPLOYEES')} board={activeBoard} select={select} group={me?.dataAccess.EMPLOYEES?.READ === 'ALL' || me?.dataAccess.PAYROLL?.READ === 'ALL'}
-          decisions={toDecide.data?.length} priorities={priorities.length > 0 && <nav className="role-priorities" aria-label="Priorities across your role">
-            <span><CircleAlert className="size-4" />Across your role</span>
-            {priorities.map(({icon:Icon,to,text})=><Link to={to} key={to}><Icon className="size-4 shrink-0"/>{text}<ArrowUpRight className="size-3.5 shrink-0" /></Link>)}
-          </nav>} />
-        <FormError error={detail.error} />
-      </> : (
-      ready && <>
-        <RoleBrief groups={groups} tools={tools} selection={selection} onSelect={selectArea}/>
-        {priorities.length>0 && <nav className="role-priorities" aria-label="Priorities">
-          <span><CircleAlert className="size-4"/>Needs attention</span>
-          {priorities.map(({icon:Icon,to,text})=><Link key={to} to={to}><Icon className="size-4"/>{text}<ArrowUpRight className="size-4"/></Link>)}
-        </nav>}
-        <FormError error={toDecide.error ?? applicants.error ?? board.error ?? tasks.error}/>
-      </>
-      )}
+      {me?.canMasterControl && <SystemStatus/>}
+      <div className="space-y-4" data-home-panel={briefing && selectedView !== undefined ? (showAnalytics ? 'workforce' : 'work') : undefined}>
+        {showAnalytics ? <>
+          <ExecutiveOverview date={date} basis={basis} onBasis={setPlacement} work={shortcuts} allowBasis={can('EMPLOYEES')} board={activeBoard} select={select} group={me?.dataAccess.EMPLOYEES?.READ === 'ALL' || me?.dataAccess.PAYROLL?.READ === 'ALL'}
+            decisions={toDecide.data?.length} priorities={priorities.length > 0 && <nav className="role-priorities" aria-label="Priorities across your role">
+              <span><CircleAlert className="size-4" />Across your role</span>
+              {priorities.map(({icon:Icon,to,text})=><Link to={to} key={to}><Icon className="size-4 shrink-0"/>{text}<ArrowUpRight className="size-3.5 shrink-0" /></Link>)}
+            </nav>} />
+          <FormError error={detail.error} />
+        </> : (
+        ready && <>
+          {briefing && welcome}
+          <RoleBrief groups={groups} tools={tools} selection={selection} onSelect={selectArea}/>
+          {priorities.length>0 && <nav className="role-priorities" aria-label="Priorities">
+            <span><CircleAlert className="size-4"/>Needs attention</span>
+            {priorities.map(({icon:Icon,to,text})=><Link key={to} to={to}><Icon className="size-4"/>{text}<ArrowUpRight className="size-4"/></Link>)}
+          </nav>}
+          <FormError error={toDecide.error ?? applicants.error ?? board.error ?? tasks.error}/>
+        </>
+        )}
+      </div>
       {briefing && <TaskDesk date={date} overview={can('ATTENDANCE') && hasPeople ? o : undefined} tiles={tiles} work={work} pinned={pinned} clear={clear} />}
       {!briefing && can('ATTENDANCE') && overview.isPending && <CycleDeskSkeleton />}
       {!briefing && can('ATTENDANCE') && hasPeople && o && <CycleDesk overview={o} date={date} />}

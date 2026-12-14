@@ -17,6 +17,7 @@ import * as jobHistoryService from './job-history/job-history.service.js'
 import { JOB_FIELDS, type JobField, jobDetailsOf } from './job-history/job-history.repository.js'
 import {
   type addEmployeeInput,
+  type revealNumberInput,
   type bulkUpdateMisInput,
   addressesSchema,
   addressSchema,
@@ -348,6 +349,19 @@ export async function updateOnboardingChecklist(
     },
     actorId,
   )
+}
+
+// Sensitive numbers are never part of the regular profile response. One explicit reveal uses the same
+// legal-placement authorization as IDs & bank and selects only the requested record's ciphertext.
+export async function revealNumber(viewer: CurrentUser, input: z.infer<typeof revealNumberInput>) {
+  const employee = await getEmployeeFor(viewer, input.employeeCode)
+  assertPart(viewer, employee, 'EMPLOYEE_IDS_BANK')
+  const encrypted = await employeesRepository.findSensitiveNumber(employee, input.kind, input.id)
+  if (!encrypted) throw new ORPCError('NOT_FOUND', { message: 'Number not found' })
+  const number = decrypt(encrypted)
+  // Security event in server logs; never record the number or ciphertext.
+  console.info('[security] sensitive number revealed', { actorId: viewer.employeeId, subjectId: employee.id, activeRoleId: viewer.activeRoleId, kind: input.kind, recordId: input.id })
+  return { number }
 }
 
 // HR records the PF / ESIC numbers given after joining (a first-job joiner has no UAN until the company registers

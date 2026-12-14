@@ -1,3 +1,4 @@
+import { encrypt, fingerprint, last4 } from '#core/crypto/encryption'
 import { prisma, SYSTEM_ACTOR } from '#core/db/prisma'
 import { employeesService } from '#modules/employees'
 import { costCentersService, departmentsService, plantsService } from '#modules/organization'
@@ -63,6 +64,38 @@ describe('employees inside and outside the data access', () => {
     const ref = { employeeCode: inA2.employeeCode, companyId: companyA, plantId: plantA2, departmentId: null }
     expect(employeesService.seesPart(hrForA, ref, 'SALARY')).toBe(true)
     expect(employeesService.seesPart(hrForA1, ref, 'SALARY')).toBe(false)
+  })
+
+  it('reveals only an explicitly selected ID or bank account with legal-placement access', async () => {
+    const identity = `TEST-${inA1.employeeCode}`
+    const number = `TEST-BANK-${inA1.employeeCode}`
+    const doc = await prisma.employeeIdentityDocument.create({ data: {
+      employeeId: inA1.id, type: 'FOREIGN_TAX_ID', numberEncrypted: encrypt(identity),
+      numberLast4: last4(identity), numberHash: fingerprint(identity), createdById: SYSTEM_ACTOR, updatedById: SYSTEM_ACTOR,
+    } })
+    const bank = await prisma.employeeBankAccount.create({ data: {
+      employeeId: inA1.id, bankName: 'Test Bank', accountHolderName: 'Test Employee',
+      accountNumberEncrypted: encrypt(number), accountNumberLast4: last4(number), accountType: 'SAVINGS',
+      createdById: SYSTEM_ACTOR, updatedById: SYSTEM_ACTOR,
+    } })
+    const own = userWith(inA1, [])
+    const scoped = userWith(inB, [{ access: { EMPLOYEES: 'READ', EMPLOYEE_IDS_BANK: 'READ' }, rows: [row(companyA, plantA1, null, 'READ')] }])
+    const wrongPlant = userWith(inB, [{ access: { EMPLOYEES: 'READ', EMPLOYEE_IDS_BANK: 'READ' }, rows: [row(companyA, plantA2, null, 'READ')] }])
+    const idInput = { employeeCode: inA1.employeeCode, kind: 'IDENTITY' as const, id: doc.id }
+    const bankInput = { employeeCode: inA1.employeeCode, kind: 'BANK' as const, id: bank.id }
+    const profile = await employeesService.getByCodeFor(own, inA1.employeeCode)
+    expect(profile.identityDocuments).toContainEqual(expect.objectContaining({ id: doc.id, numberLast4: last4(identity) }))
+    expect(profile.bankAccounts).toContainEqual(expect.objectContaining({ id: bank.id, accountNumberLast4: last4(number) }))
+    expect(JSON.stringify(profile)).not.toContain(identity)
+    expect(JSON.stringify(profile)).not.toContain(number)
+    for (const viewer of [own, scoped]) {
+      await expect(employeesService.revealNumber(viewer, idInput)).resolves.toEqual({ number: identity })
+      await expect(employeesService.revealNumber(viewer, bankInput)).resolves.toEqual({ number })
+    }
+    await expect(employeesService.revealNumber(hrForA, idInput)).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await expect(employeesService.revealNumber(wrongPlant, bankInput)).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    await expect(employeesService.revealNumber(userWith(inA2, []), { ...idInput, employeeCode: inA2.employeeCode })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    await expect(employeesService.revealNumber(userWith(inA2, []), { ...bankInput, employeeCode: inA2.employeeCode })).rejects.toMatchObject({ code: 'NOT_FOUND' })
   })
 
   it('changes, moves and adds only inside the data access', async () => {

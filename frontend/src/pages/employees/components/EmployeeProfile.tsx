@@ -14,6 +14,8 @@ import {
   CircleCheck,
   ClipboardCheck,
   Download,
+  Eye,
+  EyeOff,
   FileClock,
   FileText,
   GraduationCap,
@@ -23,6 +25,7 @@ import {
   House,
   IdCard,
   Landmark,
+  LoaderCircle,
   Lock,
   Mail,
   MapPin,
@@ -38,7 +41,7 @@ import {
   Wallet,
   type LucideIcon,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router'
 import type { JoiningFormSection } from '@/components/JoiningFormSections'
 import { Pill } from '@/components/Pill'
@@ -505,29 +508,24 @@ export function EmployeeProfile({ employeeCode, self }: { employeeCode: string; 
         </TabsContent>
 
         <TabsContent value="ids" className="mt-4 xl:col-start-2 xl:row-start-1 xl:mt-0">
-          <PrivateProfileSection self={self} label="IDs & bank">
+          {shownTab === 'ids' && <PrivateProfileSection key={`${e.employeeCode}:${access.me?.employeeCode}:${access.me?.activeRoleId}`} self={self} label="IDs & bank">
             <div className="grid gap-4 lg:grid-cols-2">
-              <InfoCard icon={IdCard} title="Identity documents" aside={<span className="text-xs text-muted-foreground">Stored encrypted · last 4 digits shown</span>}>
+              <InfoCard icon={IdCard} title="Identity documents" aside={<span className="text-xs text-muted-foreground">Hidden by default · tap eye to reveal</span>}>
                 {e.identityDocuments.length === 0 ? (
                   <EmptyNote />
                 ) : (
                   <ItemList>
                     {e.identityDocuments.map((d) => (
                       <ItemRow
-                        key={d.type}
+                        key={`${d.id}:${d.numberLast4}`}
                         icon={IdCard}
                         title={IDENTITY_TYPE[d.type]}
                         chips={
                           d.validUntil &&
                           (isPast(d.validUntil) ? <Chip tone="negative">Expired {formatDate(d.validUntil)}</Chip> : <Chip>Valid until {formatDate(d.validUntil)}</Chip>)
                         }
-                        details={[
-                          <span key="n" className="font-medium text-foreground tabular-nums">
-                            {masked(d.numberLast4)}
-                          </span>,
-                          d.nameOnDocument,
-                          d.issuingCountry,
-                        ]}
+                        details={[d.nameOnDocument, d.issuingCountry]}
+                        extra={<SensitiveNumber employeeCode={e.employeeCode} kind="IDENTITY" id={d.id} label={IDENTITY_TYPE[d.type]} mask={masked(d.numberLast4)} />}
                       />
                     ))}
                   </ItemList>
@@ -538,14 +536,14 @@ export function EmployeeProfile({ employeeCode, self }: { employeeCode: string; 
                   <EmptyNote />
                 ) : (
                   <div className="grid gap-3">
-                    {e.bankAccounts.map((b, i) => (
-                      <BankCard key={i} b={b} />
+                    {e.bankAccounts.map((b) => (
+                      <BankCard key={`${b.id}:${b.accountNumberLast4}`} b={b} employeeCode={e.employeeCode} />
                     ))}
                   </div>
                 )}
               </InfoCard>
             </div>
-          </PrivateProfileSection>
+          </PrivateProfileSection>}
         </TabsContent>
 
         <TabsContent value="statutory" className="mt-4 xl:col-start-2 xl:row-start-1 xl:mt-0">
@@ -932,8 +930,93 @@ function Statutory({ s, onEditNumbers }: { s: NonNullable<EmployeeProfile['statu
   )
 }
 
+// Full numbers live only in the mounted field, never in the shared profile/query cache.
+function SensitiveNumber({ employeeCode, kind, id, label, mask, bank = false }: {
+  employeeCode: string
+  kind: 'IDENTITY' | 'BANK'
+  id: number
+  label: string
+  mask: string
+  bank?: boolean
+}) {
+  const [number, setNumber] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const request = useRef<AbortController | null>(null)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    const clear = () => {
+      request.current?.abort()
+      request.current = null
+      if (timer.current !== null) clearTimeout(timer.current)
+    }
+    const hide = () => {
+      if (!document.hidden) return
+      clear()
+      setNumber(null)
+      setLoading(false)
+      setFailed(false)
+    }
+    document.addEventListener('visibilitychange', hide)
+    return () => {
+      clear()
+      document.removeEventListener('visibilitychange', hide)
+    }
+  }, [])
+
+  const toggle = async () => {
+    if (number !== null) {
+      if (timer.current !== null) clearTimeout(timer.current)
+      setNumber(null)
+      return
+    }
+    if (request.current || document.hidden) return
+    const controller = new AbortController()
+    request.current = controller
+    setLoading(true)
+    setFailed(false)
+    try {
+      const result = await client.employees.revealNumber({ employeeCode, kind, id }, { signal: controller.signal })
+      if (!controller.signal.aborted && !document.hidden) {
+        setNumber(result.number)
+        timer.current = setTimeout(() => setNumber(null), 30_000)
+      }
+    } catch {
+      if (!controller.signal.aborted) setFailed(true)
+    } finally {
+      if (request.current === controller) {
+        request.current = null
+        setLoading(false)
+      }
+    }
+  }
+  const action = number === null ? 'Show full' : 'Hide full'
+  return (
+    <div>
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <span className={cn('min-w-0 break-all font-mono font-medium tabular-nums', bank ? 'text-base sm:text-lg' : 'text-sm', number === null && bank && 'tracking-widest')}>
+          {number ?? mask}
+        </span>
+        <button
+          type="button"
+          disabled={loading}
+          aria-label={`${action} ${label} number`}
+          aria-pressed={number !== null}
+          title={number === null ? `Reveal ${label} for 30 seconds` : `Hide ${label}`}
+          onClick={() => void toggle()}
+          className={cn('grid size-9 shrink-0 place-items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-60', bank ? 'bg-white/10 text-hero-foreground hover:bg-white/20' : 'bg-surface-2 text-muted-foreground hover:bg-gold/20 hover:text-foreground', number !== null && 'bg-gold/20')}
+        >
+          {loading ? <LoaderCircle aria-hidden className="size-4 animate-spin" /> : number !== null ? <EyeOff aria-hidden className="size-4" /> : <Eye aria-hidden className="size-4" />}
+        </button>
+      </div>
+      {failed && <p role="status" className={cn('mt-1 text-xs', bank ? 'text-hero-foreground/80' : 'text-muted-foreground')}>Could not reveal. Tap the eye to retry.</p>}
+    </div>
+  )
+}
+
 // A bank account drawn like a card: the bank, the masked number, the holder, IFSC and type
-function BankCard({ b }: { b: EmployeeProfile['bankAccounts'][number] }) {
+function BankCard({ b, employeeCode }: { b: EmployeeProfile['bankAccounts'][number]; employeeCode: string }) {
   return (
     <div className="u-grain relative overflow-hidden rounded-2xl bg-hero p-4 text-hero-foreground">
       <span aria-hidden className="pointer-events-none absolute -top-16 -right-12 size-40 rounded-full bg-gold/20 blur-2xl" />
@@ -944,7 +1027,7 @@ function BankCard({ b }: { b: EmployeeProfile['bankAccounts'][number] }) {
         </div>
         {b.isSalaryAccount && <span className="shrink-0 rounded-full bg-gold px-2 py-0.5 text-xs font-semibold text-gold-foreground">Salary account</span>}
       </div>
-      <p className="relative mt-4 font-mono text-lg tracking-[0.18em] tabular-nums">•••• •••• {b.accountNumberLast4}</p>
+      <div className="relative mt-3"><SensitiveNumber employeeCode={employeeCode} kind="BANK" id={b.id} label={`${b.bankName} account ending ${b.accountNumberLast4}`} mask={`•••• •••• ${b.accountNumberLast4}`} bank /></div>
       <div className="relative mt-2 flex flex-wrap items-end justify-between gap-x-4 gap-y-1 text-xs text-hero-foreground/70">
         <span className="font-medium text-hero-foreground/90 uppercase">{b.accountHolderName}</span>
         <span className="tabular-nums">
