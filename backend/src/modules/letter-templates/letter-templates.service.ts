@@ -32,7 +32,9 @@ import {
 // The body is stored as the document's JSON; templates saved before the editor existed are plain text with a small
 // markup and are read with markupToDocument (they become JSON when saved again).
 // A template also carries its letterhead (header, footer, stamp + signature images): a template is a complete letter,
-// and HR picks one when sending an offer (decided 2026-11-13). Its joining type only pre-selects it.
+// and HR picks one when sending an offer (decided 2026-11-13). Its joining type only pre-selects it. Ready to send = a
+// header (or the company logo) and a stamp + signature; the footer is optional (the user, 2026-12-14 - several companies'
+// own letters have none).
 
 type Placeholder = { name: string; label: string; optional?: boolean }
 
@@ -433,11 +435,13 @@ const IMAGE_COLUMN = { HEADER: 'headerImageId', FOOTER: 'footerImageId', SIGNATU
 
 // For the API: the storage keys stay inside - whether each letterhead image is there, the image ids (to show them -
 // `letterTemplates.image`), and readiness includes the owner company logo as a default header; a payslip needs no images.
+// `missing`: what keeps it from being ready - the header (no image, no company logo) and / or the stamp + signature.
 function withImages<T extends TemplateImages & { kind: LetterKind }>(template: T) {
   const { headerImageId, footerImageId, signatureImageId, headerImage, footerImage, signatureImage, company, ...row } = template
   const images = { header: headerImageId !== null, footer: footerImageId !== null, signature: signatureImageId !== null }
   const imageIds = { header: headerImageId, footer: footerImageId, signature: signatureImageId }
-  return { ...row, company: company ? { id: company.id, code: company.code, name: company.name } : null, images, imageIds, ready: template.kind === 'PAYSLIP' || ((images.header || !!company?.logoStorageKey) && images.footer && images.signature) }
+  const missing: ('HEADER' | 'SIGNATURE')[] = template.kind === 'PAYSLIP' ? [] : [...(images.header || company?.logoStorageKey ? [] : ['HEADER' as const]), ...(images.signature ? [] : ['SIGNATURE' as const])]
+  return { ...row, company: company ? { id: company.id, code: company.code, name: company.name } : null, images, imageIds, missing, ready: missing.length === 0 }
 }
 
 async function getTemplateRow(id: number) {
@@ -603,13 +607,14 @@ export async function getImage({ imageId }: z.infer<typeof letterheadImageInput>
 
 // --- Sending: which template ---
 
-// The active templates of `kind` HR can pick from, and the one to pre-select: a ready one (all images) for the
-// joining type, else a ready one for any joining type, else the first ready one
+// The active templates of `kind` HR can pick from, and the one to pre-select: a ready one (a header - its own or the
+// recipient company's logo - and a stamp + signature) for the joining type, else a ready one for any joining type, else
+// the first ready one
 export async function listTemplatesToSend(kind: LetterKind, joiningType: JoiningType, companyId: number) {
   const company = await companiesService.getCompany(companyId)
   const templates = (await letterTemplatesRepository.listActive(kind)).filter(t => t.companyId === null || t.companyId === companyId).sort((a, b) => Number(b.companyId !== null) - Number(a.companyId !== null)).map((t) => {
     const { id, name, joiningType: type, ready, companyId } = withImages(t)
-    return { id, name, joiningType: type, ready: ready || (company.hasLogo && t.footerImageId !== null && t.signatureImageId !== null), companyId }
+    return { id, name, joiningType: type, ready: ready || (company.hasLogo && t.signatureImageId !== null), companyId }
   })
   const ready = templates.filter((t) => t.ready && (t.joiningType === joiningType || t.joiningType === null))
   const suggested = ready.find(t => t.companyId === companyId && t.joiningType === joiningType) ?? ready.find(t => t.companyId === companyId) ?? ready.find(t => t.joiningType === joiningType) ?? ready[0]
@@ -626,7 +631,7 @@ export async function listCtcStatementTemplates(companyId: number) {
     .sort((a, b) => Number(b.companyId !== null) - Number(a.companyId !== null))
     .map((t) => {
       const { id, name, ready } = withImages(t)
-      return { id, name, ready: ready || (company.hasLogo && t.footerImageId !== null && t.signatureImageId !== null) }
+      return { id, name, ready: ready || (company.hasLogo && t.signatureImageId !== null) }
     })
 }
 
@@ -707,15 +712,16 @@ async function render(options: {
   // the letterhead images used (none: no letterhead)
   images?: Letterhead | undefined
   companyIdentity?: Awaited<ReturnType<typeof companiesService.documentIdentity>> | undefined
-  // a real letter must have the full letterhead; a preview shows whatever there is
+  // a real letter must have its header (or the company logo) and stamp + signature - the footer is optional (2026-12-14);
+  // a preview shows whatever there is
   requireLetterhead: boolean
   title: string
 }) {
   const { kind, body, values, title } = options
   const blocks = { ...options.blocks }
   const letterhead = options.images ? await readImages(options.images) : undefined
-  if (options.requireLetterhead && !((letterhead?.header || options.companyIdentity?.logo) && letterhead?.footer && letterhead.signature)) {
-    badRequest("This template has no complete letterhead - upload its header, footer and stamp + signature on the Letter templates page")
+  if (options.requireLetterhead && !((letterhead?.header || options.companyIdentity?.logo) && letterhead?.signature)) {
+    badRequest("This template is not ready - upload its header (or the company logo) and its stamp + signature on the Letter templates page")
   }
   blocks.signature = letterhead?.signature
     ? { kind: 'image', data: letterhead.signature, width: SIGNATURE_WIDTH }

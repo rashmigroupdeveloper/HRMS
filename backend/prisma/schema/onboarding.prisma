@@ -359,7 +359,8 @@ enum CandidateStatus {
   DRAFT
   // a letter was sent - the Letter of Intent or the full offer (the latest offer letter's kind says which)
   OFFERED
-  // the Letter of Intent was accepted - the full offer is still to be sent (2026-11-16)
+  // the Letter of Intent was accepted - the full offer is still to be sent (2026-11-16), or HR skips it and sends the joining
+  // form (the offer is optional - 2026-12-13: then ACCEPTED with no offer number)
   LOI_ACCEPTED
   ACCEPTED
   // Joined on the joining day - the employee row exists (employeeId)

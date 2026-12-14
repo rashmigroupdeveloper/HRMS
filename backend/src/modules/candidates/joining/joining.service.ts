@@ -90,8 +90,9 @@ export async function getChecklist(candidateId: number) {
   const reviewed = await hasRecruitmentApproval(candidateId)
   if (reviewed) {
     const loi = await hasOnlineLoi(candidate, prisma)
-    const offer = await hasOnlineOffer(candidate, prisma)
-    items.push(item('online-loi', 'Letter of Intent accepted online', loi), item('online-offer','Formal offer accepted online',offer))
+    items.push(item('online-loi', 'Letter of Intent accepted online', loi))
+    // the formal offer is optional (2026-12-13): needed accepted online only when one was sent
+    if (candidate.offerNumber) items.push(item('online-offer', 'Formal offer accepted online', await hasOnlineOffer(candidate, prisma)))
   }
   // The new managed route always requires the candidate's online signature, even if HR edits their contact data later.
   if (reviewed || candidate.personalEmail) {
@@ -252,8 +253,8 @@ export async function completeJoining(input: z.infer<typeof completeJoiningInput
       if (fresh.approvedPositionId) await assertCapacity(fresh.approvedPositionId, fresh.id, tx)
       const reviewed = await hasRecruitmentApproval(fresh.id, tx)
       if (reviewed && (!fresh.joiningFormSubmittedAt || fresh.joiningFormSubmittedById !== SYSTEM_ACTOR ||
-        !(await hasOnlineLoi(fresh, tx)) || !(await hasOnlineOffer(fresh, tx))))
-        throw new ORPCError('CONFLICT', { message: 'The candidate must accept both letters online and sign the joining form before joining.' })
+        !(await hasOnlineLoi(fresh, tx)) || (!!fresh.offerNumber && !(await hasOnlineOffer(fresh, tx)))))
+        throw new ORPCError('CONFLICT', { message: 'The candidate must accept the Letter of Intent online (and the formal offer, when one was sent) and sign the joining form before joining.' })
 
       const approvedManagerCode = fresh.approvedPosition?.manager.employeeCode ?? input.reportingManagerCode
       const reportingManagerId = approvedManagerCode ? await employeesService.resolveReportingManager(approvedManagerCode, null, tx) : undefined

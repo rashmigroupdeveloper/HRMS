@@ -641,6 +641,17 @@ export async function recordOfferAccepted(id: number, actorId: ActorId, db?: DbC
   )
 }
 
+// LOI_ACCEPTED -> ACCEPTED without a formal offer (the user, 2026-12-13: the offer letter is optional - HR may go straight
+// to the joining form): the Letter of Intent the candidate accepted is what they agreed to; acceptedAt / By record HR's step,
+// and the terms lock as for an accepted offer. Only before any offer was sent (no offer number) - so "skipped" is read from
+// the record: accepted with a Letter of Intent number and no offer number
+export async function recordOfferSkipped(id: number, actorId: ActorId, db?: DbClient) {
+  const candidate = await getCandidate(id, db)
+  if (candidate.status !== 'LOI_ACCEPTED') conflict(`The formal offer can be skipped only once the Letter of Intent is accepted; this candidate is ${candidate.status}`)
+  if (candidate.offerNumber) conflict('A formal offer was already sent - continue with the offer')
+  return changeIfStatus(id, 'LOI_ACCEPTED', { status: 'ACCEPTED', acceptedAt: new Date(), acceptedById: actorId }, actorId, db)
+}
+
 // HR sent the joining-form link (offer-letters.sendPortalLink): the joining form is open from now on - the first time
 // only, so the record keeps when it was first opened
 export async function recordJoiningFormOpened(id: number, actorId: ActorId, db?: DbClient) {

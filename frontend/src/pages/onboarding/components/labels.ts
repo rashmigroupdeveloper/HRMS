@@ -44,7 +44,8 @@ export { type Option, toOptions } from '@/lib/form-values'
 export const STATUS_LABEL: Record<CandidateStatus, string> = {
   DRAFT: 'Draft',
   OFFERED: 'Offer sent',
-  LOI_ACCEPTED: 'LOI accepted · offer to send',
+  // the formal offer or, skipping it, the joining form comes next (2026-12-13)
+  LOI_ACCEPTED: 'LOI accepted',
   ACCEPTED: 'Accepted · pre-joining',
   JOINED: 'Joined',
   DECLINED: 'Declined',
@@ -73,6 +74,9 @@ export const viaLoi = (r: { loiNumber: string | null; offerNumber: string | null
 // once it has its number (given when sent) and a sending time (the Letter of Intent's sending fills offerSentAt too)
 export const loiSent = (r: { loiNumber: string | null; status: CandidateStatus }) => !!r.loiNumber && r.status !== 'DRAFT'
 export const offerSent = (r: { offerNumber: string | null; offerSentAt: Date | null }) => !!r.offerNumber && !!r.offerSentAt
+// HR went straight to the joining form after the accepted Letter of Intent (the offer is optional - the user, 2026-12-13):
+// accepted with an LOI number and no offer number
+export const offerSkipped = (r: { loiNumber: string | null; offerNumber: string | null; acceptedAt: Date | null }) => !!r.loiNumber && !r.offerNumber && !!r.acceptedAt
 
 // How far a candidate is on their steps (PROGRESS_STEPS, without the LOI's for an offer sent straight), and what comes
 // next in words (the onboarding list and the candidate's page)
@@ -81,24 +85,28 @@ type ProgressOf = Pick<
   'status' | 'loiNumber' | 'loiAcceptedAt' | 'offerNumber' | 'offerSentAt' | 'acceptedAt' | 'joiningFormSubmittedAt' | 'joiningFormReturnedAt' | 'joiningConfirmedAt' | 'closedAt' | 'employee'
 > & { hiringApproval?: CandidateRow['hiringApproval'] }
 export function progressOf(r: ProgressOf): { steps: readonly string[]; done: number; next: string } {
-  const steps = viaLoi(r) ? PROGRESS_STEPS : PROGRESS_STEPS.slice(2)
+  // a skipped offer has no offer steps (2026-12-13)
+  const skipped = offerSkipped(r)
+  const steps = !viaLoi(r) ? PROGRESS_STEPS.slice(2) : skipped ? [...PROGRESS_STEPS.slice(0, 2), ...PROGRESS_STEPS.slice(4)] : PROGRESS_STEPS
   if (r.status === 'JOINED') return { steps, done: steps.length, next: r.employee ? `Employee ${r.employee.employeeCode}` : 'Joined' }
-  const reached = [...(viaLoi(r) ? [loiSent(r), !!r.loiAcceptedAt] : []), offerSent(r), !!r.acceptedAt, !!r.joiningFormSubmittedAt, !!r.joiningConfirmedAt]
+  const reached = [...(viaLoi(r) ? [loiSent(r), !!r.loiAcceptedAt] : []), ...(skipped ? [] : [offerSent(r), !!r.acceptedAt]), !!r.joiningFormSubmittedAt, !!r.joiningConfirmedAt]
   const found = reached.indexOf(false)
   const done = found === -1 ? reached.length : found
   return { steps, ...nextOf(r, done) }
 }
+// after an accepted Letter of Intent: the formal offer, or the joining form instead - only while no offer was sent (2026-12-13)
+const afterLoi = (r: { offerNumber: string | null }) => (r.offerNumber ? 'Next: send the revised offer' : 'Next: send the offer or the joining form')
 function nextOf(r: ProgressOf, done: number): { done: number; next: string } {
   if (CLOSED_STATUSES.includes(r.status)) return { done, next: `Closed ${r.closedAt ? formatDate(r.closedAt) : ''}`.trim() }
   if ((r.status === 'DRAFT' || r.status === 'LOI_ACCEPTED') && 'hiringApproval' in r) {
     const state = hiringState({ status: r.status, hiringApproval: r.hiringApproval ?? null })
-    return { done, next: state === 'ready' ? r.status === 'LOI_ACCEPTED' ? 'Next: send formal offer' : 'Next: send Letter of Intent'
+    return { done, next: state === 'ready' ? r.status === 'LOI_ACCEPTED' ? afterLoi(r) : 'Next: send Letter of Intent'
       : state === 'review' ? hiringStatus({ status: r.status, hiringApproval: r.hiringApproval ?? null })
       : r.hiringApproval?.heldReason ? 'Next: repair approval route' : r.hiringApproval ? 'Next: review and resubmit' : 'Next: choose approvers' }
   }
   if (r.status === 'DRAFT') return { done, next: 'Next: complete hiring approval' }
   if (r.status === 'OFFERED') return { done, next: loiOut(r) ? 'Waiting for the LOI answer' : 'Waiting for the answer' }
-  if (r.status === 'LOI_ACCEPTED') return { done, next: 'Next: send the full offer' }
+  if (r.status === 'LOI_ACCEPTED') return { done, next: afterLoi(r) }
   if (!r.joiningFormSubmittedAt) return { done, next: r.joiningFormReturnedAt ? 'Joining form sent back' : 'Next: joining form' }
   if (!r.joiningConfirmedAt) return { done, next: 'Next: confirm the joining' }
   return { done, next: 'Ready to join' }
@@ -117,7 +125,8 @@ export function candidateNextStep(r: CandidateRow) {
       return owner ? { owner, action: 'Review hiring terms' } : { owner: '', action: 'Reviewer unavailable · Check approval details' }
     }
     if (approval.status === 'APPROVED') {
-      return hr(r.status === 'LOI_ACCEPTED' || r.loiAcceptedAt || r.offerNumber
+      return hr(r.status === 'LOI_ACCEPTED' && !r.offerNumber ? 'Send the formal offer, or skip it and send the joining form'
+        : r.status === 'LOI_ACCEPTED' || r.loiAcceptedAt || r.offerNumber
         ? 'Verify LOI acceptance and formal offer terms'
         : 'Check terms before sending the Letter of Intent (LOI)')
     }

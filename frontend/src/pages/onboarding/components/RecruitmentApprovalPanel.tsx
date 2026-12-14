@@ -1,7 +1,7 @@
 import { ReplacementComparison } from './ReplacementComparison'
 import { useEffect, useId, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, Check, ChevronRight, Clock3, GitBranch, LockKeyhole, MailCheck, TriangleAlert, UserRoundCheck } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, Check, ChevronRight, Clock3, GitBranch, LockKeyhole, MailCheck, Pencil, TriangleAlert, UserRoundCheck } from 'lucide-react'
 import { Link } from 'react-router'
 import { useAccess } from '@/hooks/useAccess'
 import { Button } from '@/components/ui/button'
@@ -57,7 +57,19 @@ function ApproverPicker({ candidateId, kind, picked, onPick }: {
 }
 
 
-export function RecruitmentApprovalPanel({ id, view, error, loading, action, onRetry, unsetStages = [] }: {
+// a person on a step: the name and the code as two pieces - a narrow step breaks between them ("Amit Kumar Ghosh" /
+// "· RML090002"), not inside the name or after the dot; a name too long for the step still wraps inside itself
+function person(p: { name: string; code: string | null } | null | undefined) {
+  return p ? <><span className="inline-block max-w-full">{p.name}</span>{p.code && <> <span className="inline-block whitespace-nowrap">· {p.code}</span></>}</> : null
+}
+
+// a text ending in an icon that stays with its last word (never alone on the next line)
+function withTrailing(text: string, icon: React.ReactNode) {
+  const cut = text.lastIndexOf(' ') + 1
+  return <>{text.slice(0, cut)}<span className="whitespace-nowrap">{text.slice(cut)}{icon}</span></>
+}
+
+export function RecruitmentApprovalPanel({ id, view, error, loading, action, secondaryAction, onRetry, unsetStages = [] }: {
   id: number
   // the later stages the offer has no planned pay for - sending warns (optional - the user, 2026-12-13)
   unsetStages?: StageKey[]
@@ -66,6 +78,8 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, onR
   loading: boolean
   onRetry: () => void
   action?: { label: string; run: () => void } | undefined
+  // a second way forward next to it - skipping the formal offer for the joining form (2026-12-13)
+  secondaryAction?: { label: string; run: () => void } | undefined
 }) {
   const [editing, setEditing] = useState(false)
   const [manager, setManager] = useState<Pick | null>(null)
@@ -88,12 +102,11 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, onR
   const noRoute = needsNew && !!route && !route.usable
   const roles = (row && !needsNew ? row.roles : route?.roles) ?? []
   // the person a role step is named to on the chain (or the sent review), else anyone holding the role
-  const named = ((row && !needsNew ? row.approvers : route?.approvers) ?? []).map(p => p ? (p.employeeCode ? `${p.name} · ${p.employeeCode}` : p.name) : null)
+  const named = ((row && !needsNew ? row.approvers : route?.approvers) ?? []).map(p => p ? person({ name: p.name, code: p.employeeCode }) : null)
   const stages = ['Reporting Manager', 'HOD', roles[0] ?? 'Role step', roles[1] ?? 'Final role step']
   const workflow = ['HR submission', ...stages]
   // the vacancy already names the manager and the post has an HOD: a first review only needs them confirmed (2026-12-12)
   const prefilled = !row && !!view?.proposed.manager && !!view.proposed.hod
-  const personText = (p: { name: string; code: string } | null | undefined) => p ? (p.code ? `${p.name} · ${p.code}` : p.name) : null
   const routeText = !route ? null : row && !needsNew ? 'Steps as copied when this review was sent' : route.source === 'COMPANY' ? `Follows ${route.companyName}'s Hiring / LOI chain` : route.source === 'SHARED' ? 'Follows the shared Hiring / LOI chain (every company)' : null
   const noRouteText = !route ? '' : (route.source === 'NONE' ? `No Hiring / LOI approval chain is set up for ${route.companyName} or for every company.` : !route.isActive ? 'The Hiring / LOI approval chain is switched off.' : 'The Hiring / LOI approval chain needs Reporting Manager → HOD → two different roles.')
     + (can('APPROVAL_CHAINS', 'WRITE') ? ' Set it up before choosing approvers.' : ' Ask someone with Approval rules access to set it up.')
@@ -137,8 +150,8 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, onR
           <details>
             <summary>View proposed approvers</summary>
             <dl>
-              <div><dt>Reporting manager</dt><dd>{personText(view?.proposed.manager) ?? 'Not assigned'}</dd></div>
-              <div><dt>HOD</dt><dd>{personText(view?.proposed.hod) ?? 'Not assigned'}</dd></div>
+              <div><dt>Reporting manager</dt><dd>{person(view?.proposed.manager) ?? 'Not assigned'}</dd></div>
+              <div><dt>HOD</dt><dd>{person(view?.proposed.hod) ?? 'Not assigned'}</dd></div>
             </dl>
           </details>
         </div>
@@ -155,56 +168,63 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, onR
       ? noRoute ? { title: 'Set up the approval chain', text: 'On Approval rules, Hiring / LOI: Reporting Manager → HOD → two different roles, for this company or every company.' } : { title: prefilled ? 'Confirm the approvers' : 'Prepare the approval route', text: prefilled ? `Check the manager and HOD above, change them if needed, and send. ${stages[2]} and ${stages[3]} then approve.` : `Choose the manager and HOD. ${stages[2]} and ${stages[3]} then approve.` }
       : { title: 'Letter sending is locked', text: `${stages[3]} gives the final approval. Nothing goes to the candidate automatically.` }
     if (status === 'JOINED') return { title: 'Joined', text: 'The candidate has joined. Nothing further is needed from this approval.' }
-    if (status === 'ACCEPTED') return { title: 'Offer accepted', text: 'The candidate accepted the formal offer online. Joining formalities come next.' }
-    if (closed) return { title: 'Candidate process closed', text: 'No further letters can go out for this candidate.' }
+    if (status === 'ACCEPTED') return view.offerNumber
+      ? { title: 'Offer accepted', text: 'The candidate accepted the formal offer online. Joining formalities come next.' }
+      : { title: 'Joining form sent', text: 'The formal offer was skipped - the candidate accepted the LOI online. Joining formalities come next.' }
     if (status === 'OFFERED') return view.loiConfirmed
       ? { title: 'Formal offer sent', text: 'Waiting for the candidate to accept the formal offer online.' }
       : { title: 'Letter of Intent sent', text: 'Waiting for the candidate to accept the LOI online. HR can resend the link from the candidate header.' }
-    if (view.loiConfirmed) return { title: 'Formal offer unlocked', text: 'The candidate accepted the LOI online. The formal offer is next.' }
+    if (view.loiConfirmed) return view.offerNumber
+      ? { title: 'Revised offer to send', text: 'The candidate accepted the LOI online. Send the revised formal offer.' }
+      : { title: 'LOI accepted', text: 'The candidate accepted the LOI online. Send the formal offer, or skip it and send the joining form - the offer is optional.' }
     return action
       ? { title: 'Letter of Intent unlocked', text: 'The candidate must accept the LOI before the formal offer opens.' }
       : { title: 'Waiting for candidate', text: 'The candidate must accept the LOI online. HR can resend the link from the candidate header.' }
   })()
   const nextTitle = next.title
   const nextText = next.text
-  const nextIcon = view?.ready ? MailCheck : LockKeyhole
-  const NextIcon = nextIcon
   const submitted = !!row && !needsNew
+  // something can be done now (a letter to send, approvers to choose, a chain to set up): the Next action column turns
+  // gold - waiting or locked, it stays grey
+  const canAct = !error && (view?.ready ? !!action || !!secondaryAction : canSubmit && needsNew && (!noRoute || can('APPROVAL_CHAINS', 'WRITE')))
+  const NextIcon = view?.ready ? MailCheck : canAct ? (noRoute ? GitBranch : UserRoundCheck) : LockKeyhole
 
   return (
-    <section id="hiring-approval" aria-labelledby={loading ? undefined : `approval-heading-${id}`} className="scroll-mt-6 rounded-3xl border border-border/45 bg-card shadow-card">
+    <section id="hiring-approval" aria-labelledby={loading ? undefined : `approval-heading-${id}`} className="scroll-mt-6 surface-card shadow-card">
       <div className="grid min-w-0 lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_19rem]">
         <div className="min-w-0 p-4 sm:p-5">
-          <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-            <div className="min-w-0">
-              <span className="sr-only">Hiring approval</span>
-              {<h2 id={`approval-heading-${id}`} className="mt-1 break-words text-[clamp(1.2rem,2.1vw,1.65rem)] leading-tight font-light tracking-tight">{heading}</h2>}
-            </div>
-            {row && <span className="rounded-full border border-border/60 bg-surface-2/60 px-2.5 py-1 text-xs font-medium text-muted-foreground">Review v{row.revision}</span>}
+          {/* the status, the review's version and changing the approvers (it is about the chain, not the next step) */}
+          <header className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <span className="sr-only">Hiring approval</span>
+            <h2 id={`approval-heading-${id}`} className="min-w-0 break-words text-lg leading-tight font-medium tracking-tight">{heading}</h2>
+            {row && <span className="rounded-full border border-border/60 bg-surface-2/60 px-2 py-0.5 text-xs font-medium text-muted-foreground">Review v{row.revision}</span>}
+            {/* on a phone the pencil alone, so the heading keeps one line */}
+            {!loading && canSubmit && !needsNew && route?.usable && <Button variant="ghost" size="sm" className="h-7 px-2 text-muted-foreground hover:text-foreground max-sm:ml-auto max-sm:size-9 max-sm:px-0" onClick={open}><Pencil aria-hidden /><span className="max-sm:sr-only">Change approvers</span></Button>}
           </header>
-          {routeText && <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground"><GitBranch className="size-3.5 shrink-0" aria-hidden />{routeText}{route?.source !== 'NONE' && can('APPROVAL_CHAINS') && <Link className="underline underline-offset-4 hover:text-foreground" to="/manage/approval-chains#hiring">Approval rules</Link>}</p>}
+          {routeText && <p className="mt-1 text-xs text-muted-foreground"><GitBranch className="mr-1.5 inline size-3.5 align-[-3px]" aria-hidden />{routeText}{route?.source !== 'NONE' && can('APPROVAL_CHAINS') && <Link className="ml-1.5 whitespace-nowrap underline underline-offset-4 hover:text-foreground" to="/manage/approval-chains#hiring">Approval rules</Link>}</p>}
           {noRoute && <p role="alert" className="mt-3 flex items-start gap-2 rounded-xl bg-gold-soft/55 px-3 py-2 text-sm"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />{noRouteText}</p>}
           <FormError error={error} />
-          <ol aria-label="Approval steps" className="relative mt-4 grid min-w-0 gap-0.5 sm:grid-cols-5 sm:gap-2">
+          {/* the steps as a track (as the onboarding progress in the header): green once signed, charcoal for the one
+              waiting, grey still to come; across on a wider screen, down the side on a phone */}
+          <ol aria-label="Approval steps" className="mt-3.5 grid min-w-0 gap-2 sm:grid-cols-5 sm:gap-3">
             {workflow.map((label,i) => {
               const step = i-1
               const current = i === 0 ? !submitted : pending && (step === doneCount || combined && doneCount === 0 && step === 1)
               // a role step can be signed ahead with the Reporting Manager's / HOD's own approval (2026-12-13)
               const complete = i === 0 ? submitted : (step < doneCount || !!row?.signed[step]) && !needsNew
               const signer = i > 2 && !needsNew ? row?.signedWith[i - 3] : null
-              const who = i === 0 ? row && 'HR team' : i === 1 ? personText(row?.manager ?? view?.proposed.manager) : i === 2 ? personText(row?.hod ?? view?.proposed.hod) : noRoute && i > 2 ? 'Not set up' : signer ? `${personText(signer === 'HOD' ? row?.hod : row?.manager)} · one approval as ${signer}` : named[i - 3] ?? (i === 3 ? 'Any holder of this role' : 'Any holder - final sign-off')
+              const who = i === 0 ? row && 'HR team' : i === 1 ? person(row?.manager ?? view?.proposed.manager) : i === 2 ? person(row?.hod ?? view?.proposed.hod) : noRoute && i > 2 ? 'Not set up' : signer ? <>{person(signer === 'HOD' ? row?.hod : row?.manager)} · one approval as {signer}</> : named[i - 3] ?? (i === 3 ? 'Any holder of this role' : 'Any holder - final sign-off')
               return (
-                <li key={label} aria-current={current && (i === 0 || step === doneCount) ? 'step' : undefined} className="relative flex min-h-11 min-w-0 items-center gap-3 sm:block">
-                  {i < workflow.length-1 && <span aria-hidden className={cn('absolute top-1/2 left-3.5 h-[calc(100%+2px)] w-px sm:top-3.5 sm:left-4 sm:h-px sm:w-[calc(100%+0.5rem)]', complete ? 'bg-positive/40' : 'bg-border')} />}
-                  <span className={cn('relative z-[1] grid size-7 shrink-0 place-items-center rounded-full text-xs font-medium',
-                    complete ? 'bg-positive/15 text-positive-ink' : current ? 'bg-foreground text-background' : 'border border-border bg-card text-muted-foreground')}>
-                    {complete ? <Check className="size-3.5" aria-label="Complete" /> : current ? <Clock3 className="size-3.5" aria-label="Current step" /> : String(i+1)}
-                  </span>
-                  <div className="min-w-0 flex-1 py-0.5 sm:mt-2 sm:py-0">
-                    <span className="block text-xs leading-snug font-semibold text-foreground">{label}</span>
-                    {<span className="mt-0.5 block break-words text-xs leading-snug text-muted-foreground">{who || (current ? 'Current step' : 'Not assigned')}</span>}
+                <li key={label} aria-current={current && (i === 0 || step === doneCount) ? 'step' : undefined} className="flex min-w-0 gap-3 sm:block">
+                  <span aria-hidden className={cn('w-1 shrink-0 self-stretch rounded-full sm:block sm:h-1.5 sm:w-full', complete ? 'bg-positive' : current ? 'bg-foreground' : 'bg-border')} />
+                  <div className="min-w-0 flex-1 sm:mt-2">
+                    <span className={cn('flex items-center gap-1 text-xs leading-snug font-semibold', complete || current ? 'text-foreground' : 'text-muted-foreground')}>
+                      {complete ? <Check className="size-3.5 shrink-0 text-positive-ink" strokeWidth={3} aria-hidden /> : current ? <Clock3 className="size-3.5 shrink-0" aria-hidden /> : null}
+                      {label}
+                      <span className="sr-only">{complete ? ' - done' : current ? ' - current step' : ''}</span>
+                    </span>
+                    <span className="mt-0.5 block break-words text-xs leading-snug text-muted-foreground">{who || (current ? 'Current step' : 'Not assigned')}</span>
                   </div>
-                  {complete && <span className="shrink-0 text-xs text-positive-ink sm:sr-only">Done</span>}
                 </li>
               )
             })}
@@ -214,7 +234,7 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, onR
           {needsNew && last?.reason && <p className="mt-3 break-words rounded-xl bg-gold-soft/45 px-3 py-2 text-sm"><strong>{last.actorName}:</strong> {last.reason}</p>}
           {row?.replacementComparison&&<div className="mt-4 border-t border-border/55 pt-4"><ReplacementComparison comparison={row.replacementComparison}/></div>}
           {row && <details className="mt-3 border-t border-border/55 pt-2.5">
-            <summary className="cursor-pointer text-xs font-medium text-foreground">Approval history</summary>
+            <summary className="cursor-pointer text-xs font-medium text-foreground max-sm:py-2.5">Approval history</summary>
             <p className="mt-2 text-xs text-muted-foreground">This version submitted {formatDateTime(row.submittedAt)}.</p>
             <ol className="mt-1 divide-y divide-border/55">{view?.history.flatMap(r => r.decisions.map((d,i) => (
               <li key={`${r.revision}-${i}`} className="py-2 text-sm">
@@ -225,20 +245,27 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, onR
             )))}</ol>
           </details>}
         </div>
-        <aside id="hiring-approval-lock" className="flex min-w-0 flex-col justify-center gap-2 rounded-b-3xl border-t border-border/45 bg-surface-2/75 p-4 sm:p-5 lg:rounded-r-3xl lg:rounded-bl-none lg:border-t-0 lg:border-l">
-          <div className="flex items-center gap-2">
-            <span className="grid size-8 shrink-0 place-items-center rounded-full border border-border/60 bg-card"><NextIcon className="size-4" aria-hidden /></span>
-            <p className="text-xs font-medium text-muted-foreground">Next action</p>
+        {/* its tile is charcoal when something can be done, so the button stays the one solid gold */}
+        <aside id="hiring-approval-lock" className={cn('flex min-w-0 flex-col gap-2.5 rounded-b-3xl border-t border-border/45 p-4 sm:p-5 lg:rounded-r-3xl lg:rounded-bl-none lg:border-t-0 lg:border-l', canAct ? 'bg-gold-soft/50' : 'bg-surface-2/75')}>
+          <div className="flex items-center gap-2.5">
+            <span className={cn('grid size-9 shrink-0 place-items-center rounded-xl', canAct ? 'bg-foreground text-background' : 'border border-border/60 bg-card')}><NextIcon className="size-4" aria-hidden /></span>
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-muted-foreground">Next action</p>
+              {/* what it means goes behind the (i) - CLAUDE.md section 5, explanations behind an info icon */}
+              <p className="text-base leading-snug font-semibold">{withTrailing(nextTitle, <InfoTip label={`About: ${nextTitle}`} className="-my-1.5 ml-0.5">{nextText}</InfoTip>)}</p>
+            </div>
           </div>
-          {/* the LOI the review was sent with (2026-12-13) */}
-          {row?.loi && !needsNew && <p className="flex flex-wrap items-center gap-x-2 text-xs"><span className="text-muted-foreground">LOI</span><span className="font-medium">{row.loi.name}</span><Button variant="ghost" size="sm" className="h-8 px-2" onClick={() => { setLoiError(null); void openPdf(() => client.candidates.recruitment.loiPreview({ requestId: row.requestId }), setLoiError) }}>View LOI</Button></p>}
+          {/* the LOI the review was sent with (2026-12-13) - its name opens it */}
+          {row?.loi && !needsNew && <div className="text-xs"><p className="text-muted-foreground">LOI</p><button type="button" aria-label={`View LOI: ${row.loi.name}`} className="rounded-sm text-left font-medium underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50 max-sm:py-2" onClick={() => { setLoiError(null); void openPdf(() => client.candidates.recruitment.loiPreview({ requestId: row.requestId }), setLoiError) }}>{withTrailing(row.loi.name, <ArrowUpRight className="ml-0.5 inline size-3.5 align-[-2px]" aria-hidden />)}</button></div>}
           {loiError && !editing && <p className="text-xs text-negative-ink">{loiError}</p>}
-          {/* what it means goes behind the (i) - CLAUDE.md section 5, explanations behind an info icon */}
-          <p className="flex items-center gap-1.5 text-base leading-snug font-semibold">{nextTitle}<InfoTip label={`About: ${nextTitle}`}>{nextText}</InfoTip></p>
-          {!loading && action && view?.ready && !error && <Button className="mt-1 w-fit rounded-full" variant="gold" onClick={action.run}>{action.label}<ArrowRight aria-hidden /></Button>}
-          {!loading && canSubmit && noRoute && can('APPROVAL_CHAINS', 'WRITE') && <Button variant="gold" className="mt-1 w-fit rounded-full" nativeButton={false} render={<Link to="/manage/approval-chains#hiring" />}>Set up approval chain <ChevronRight aria-hidden /></Button>}
-          {!loading && canSubmit && needsNew && !noRoute && <Button variant="gold" className="mt-1 w-fit rounded-full" onClick={open}>{row ? 'Prepare resubmission' : prefilled ? 'Confirm approvers' : 'Choose approvers'} <ChevronRight aria-hidden /></Button>}
-          {!loading && canSubmit && !needsNew && route?.usable && <Button variant="ghost" className="mt-0.5 w-fit rounded-full px-0 text-xs hover:bg-transparent hover:underline" onClick={open}>Change approvers</Button>}
+          {!loading && canAct && (
+            <div className="flex flex-wrap gap-2">
+              {!loading && action && view?.ready && !error && <Button className="rounded-full" variant="gold" onClick={action.run}>{action.label}<ArrowRight aria-hidden /></Button>}
+              {!loading && secondaryAction && view?.ready && !error && <Button className="rounded-full bg-card" variant="outline" onClick={secondaryAction.run}>{secondaryAction.label}</Button>}
+              {!loading && canSubmit && noRoute && can('APPROVAL_CHAINS', 'WRITE') && <Button variant="gold" className="rounded-full" nativeButton={false} render={<Link to="/manage/approval-chains#hiring" />}>Set up approval chain <ChevronRight aria-hidden /></Button>}
+              {!loading && canSubmit && needsNew && !noRoute && <Button variant="gold" className="rounded-full" onClick={open}>{row ? 'Prepare resubmission' : prefilled ? 'Confirm approvers' : 'Choose approvers'} <ChevronRight aria-hidden /></Button>}
+            </div>
+          )}
         </aside>
       </div>
       {editing && <FormDialog className="approver-dialog max-h-[90dvh] overflow-y-auto rounded-3xl sm:max-w-2xl" onOpenChange={open => { if (!open && !send.isPending) setEditing(false) }} dirty={dirty && !send.isSuccess}>
@@ -263,7 +290,7 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, onR
               </NativeSelect>
               <Button type="button" variant="secondary" className="h-10 rounded-xl" disabled={!loiId} onClick={() => { setLoiError(null); void openPdf(() => client.candidates.offerLetters.preview({ id, templateId: loiId! }), setLoiError) }}>View LOI</Button>
             </div>
-            {loiChosen && !loiChosen.ready && <p className="text-xs text-warning-ink">This template has no stamp / signature yet - upload it on Letter templates before the LOI can be sent.</p>}
+            {loiChosen && !loiChosen.ready && <p className="text-xs text-warning-ink">This template is not ready - add its header or stamp + signature on Letter templates before the LOI can be sent.</p>}
             {loiTemplates.data && loiTemplates.data.templates.length === 0 && <p className="text-xs text-negative-ink">No active Letter of Intent template for this company - add one on Letter templates.</p>}
             {loiError && <p className="text-xs text-negative-ink">{loiError}</p>}
           </div>

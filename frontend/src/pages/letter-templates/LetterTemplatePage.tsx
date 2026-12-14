@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { JSONContent } from '@tiptap/react'
 import { ArrowLeft, FileText } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router'
+import { Link, useBlocker, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { FormError } from '@/components/FormError'
 import { Pill } from '@/components/Pill'
 import { LetterEditorSkeleton } from '@/components/skeletons/letter-templates/LetterEditorSkeleton'
@@ -57,8 +57,11 @@ export function LetterTemplatePage() {
   // the editor's toolbar shows only for those who may change templates (as in TemplateForm)
   const canChange = useAccess().can('LETTER_TEMPLATES', 'WRITE')
 
+  // back to the list as it was left (its letter, search and filters - LetterTemplatesPage passes them), else the list
+  const from: unknown = (useLocation().state as { back?: unknown } | null)?.back
+  const backTo = typeof from === 'string' && from.startsWith('/manage/letter-templates') ? from : '/manage/letter-templates'
   const back = (
-    <Link to="/manage/letter-templates" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+    <Link to={backTo} className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
       <ArrowLeft className="size-4" /> Letter templates
     </Link>
   )
@@ -93,6 +96,7 @@ export function LetterTemplatePage() {
 function TemplateForm({ template, kind, lists, companies, back }: { template: Template | 'new'; kind: LetterKind; lists: Lists; companies: Awaited<ReturnType<typeof client.organization.companies.list>>; back: React.ReactNode }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  const location = useLocation()
   const access = useAccess()
   const isNew = template === 'new'
   // what is saved - anything different is an unsaved change (the letter: the editor's own form of it, set when ready)
@@ -132,8 +136,9 @@ function TemplateForm({ template, kind, lists, companies, back }: { template: Te
     ({ currentLocation, nextLocation }) => createdId === null && dirty && currentLocation.pathname !== nextLocation.pathname,
   )
   useEffect(() => {
-    if (createdId !== null) void navigate(`/manage/letter-templates/${createdId}`, { replace: true })
-  }, [createdId, navigate])
+    // (keeping where "back" goes)
+    if (createdId !== null) void navigate(`/manage/letter-templates/${createdId}`, { replace: true, state: location.state })
+  }, [createdId, navigate, location.state])
   useEffect(() => {
     if (!dirty) return
     const warn = (event: BeforeUnloadEvent) => event.preventDefault()

@@ -121,6 +121,8 @@ describe('hiring approval: draft to CEO sign-off', () => {
     expect((await approvalView(c.id,hr)).ready).toBe(true)
     const formal = await offerLettersService.sendOffer(c.id,offer,hr)
     expect(formal.candidate.offerNumber).toBeTruthy()
+    // the offer is out: it can no longer be skipped (2026-12-13)
+    await expect(offerLettersService.skipOffer(c.id,hr)).rejects.toThrow('only once the Letter of Intent is accepted')
     await expect(offerLettersService.acceptOnPaper(c.id,hr)).rejects.toThrow('must accept this letter online')
     const second = await prisma.offerLetter.findFirstOrThrow({where:{candidateId:c.id,kind:'OFFER_LETTER'}})
     await prisma.offerLetter.update({where:{id:second.id},data:{otpHash:createHash('sha256').update(`${second.id}:${code}`).digest('hex'),otpValidUntil:new Date(Date.now()+60000)}})
@@ -241,6 +243,36 @@ describe('hiring approval: draft to CEO sign-off', () => {
     await decideApproval(r.id,0,'APPROVE',undefined,self)
     await expect(decideApproval(r.id,2,'APPROVE',undefined,{...self,activeRoleId:hrHead.activeRoleId})).rejects.toThrow('not assigned')
     await decideApproval(r.id,2,'APPROVE',undefined,hrHead)
+  })
+  // the user, 2026-12-13: the formal offer is optional - HR may go straight to the joining form after the accepted LOI
+  it('skips the formal offer: the joining form opens from the accepted LOI and joining needs no offer', async () => {
+    const c = await candidate(true)
+    const r = await submit(c.id,true)
+    await decideApproval(r.id,0,'APPROVE',undefined,userWith(hod,[]))
+    await decideApproval(r.id,2,'APPROVE',undefined,hrHead)
+    await decideApproval(r.id,3,'APPROVE',undefined,ceo)
+    await expect(offerLettersService.skipOffer(c.id,hr)).rejects.toThrow('only once the Letter of Intent is accepted')
+    const sent = await offerLettersService.sendOffer(c.id,loi,hr)
+    await expect(offerLettersService.skipOffer(c.id,hr)).rejects.toThrow('only once the Letter of Intent is accepted')
+    const letter = await prisma.offerLetter.findFirstOrThrow({where:{candidateId:c.id,kind:'LETTER_OF_INTENT'}})
+    const code = '518204'
+    const withCode = () => prisma.offerLetter.update({where:{id:letter.id},data:{otpHash:createHash('sha256').update(`${letter.id}:${code}`).digest('hex'),otpValidUntil:new Date(Date.now()+60000)}})
+    await withCode()
+    await offerLettersService.acceptOnline({token:new URL(sent.link).pathname.split('/').at(-1)!,code,name:`QA candidate ${company.code}`},{ip:null,userAgent:null})
+    // outside the Onboarding Edit range: as if it did not exist
+    await expect(offerLettersService.skipOffer(c.id,outside)).rejects.toMatchObject({code:'NOT_FOUND'})
+    const skipped = await offerLettersService.skipOffer(c.id,hr)
+    const after = await candidatesService.getCandidate(c.id)
+    expect(after).toMatchObject({status:'ACCEPTED',offerNumber:null})
+    expect(after.joiningFormOpenedAt).toBeTruthy()
+    await expect(offerLettersService.skipOffer(c.id,hr)).rejects.toThrow('only once the Letter of Intent is accepted')
+    await expect(offerLettersService.sendOffer(c.id,offer,hr)).rejects.toThrow()
+    // the joining form link (from the LOI, the newest letter) signs the candidate in
+    await withCode()
+    expect(await offerLettersService.checkJoiningFormCode(new URL(skipped.link).pathname.split('/').at(-1)!,code)).toBe(c.id)
+    const items = (await getChecklist(c.id)).items
+    expect(items.find(x=>x.key==='online-loi')?.ok).toBe(true)
+    expect(items.some(x=>x.key==='online-offer')).toBe(false)
   })
   // the user, 2026-12-13: a CEO / HR Head may be the Reporting Manager or HOD - one approval signs both steps
   async function managedBy(roleId: number, bossSends = false) {

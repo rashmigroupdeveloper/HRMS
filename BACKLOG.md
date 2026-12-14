@@ -244,8 +244,8 @@ forgotten filters and grant hand-outs) on 2026-11-17. A role says WHAT (areas, V
   network blocks outgoing mail. Needs: send from the server (or IT to allow port 587 from this PC), then one test
   e-mail. **Ask HR / IT:** should offers come from an HR mailbox instead of the IT helpdesk one? Without `SMTP_HOST`,
   e-mails are saved in `backend/storage/outbox/` and HR shares the link by hand.
-- **Letterheads:** upload the header, footer and stamp + signature images on each letter template (Letters page) -
-  e.g. one offer letter template per company.
+- **Letterheads:** upload the header (or the company logo) and the stamp + signature images on each letter template
+  (Letters page; the footer is optional since 2026-12-14) - e.g. one offer letter template per company.
 - **When deployed:** the IP kept as proof of an online answer is right behind a proxy on the same machine (nginx /
   IIS - `trust proxy` is `loopback`, 2026-11-13). If the proxy / load balancer runs on another machine, add its
   address to `trust proxy` in `app.ts`, otherwise the proxy's IP is recorded.
