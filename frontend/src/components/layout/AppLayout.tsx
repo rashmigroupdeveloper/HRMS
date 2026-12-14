@@ -3,7 +3,7 @@ import { WorkspaceSearch } from './WorkspaceSearch'
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowRightLeft, ChevronDown, KeyRound, LogOut, Menu, Palette, UserRound } from 'lucide-react'
+import { ArrowRightLeft, Banknote, BedDouble, Building2, ChartColumn, ChevronDown, CirclePause, ClipboardCheck, Cpu, DoorOpen, FileText, GitBranch, HandCoins, History, KeyRound, Landmark, Laptop, ListChecks, LogOut, Menu, MessageSquareText, Palette, Settings2, ShieldCheck, Timer, UserRound, UtensilsCrossed, Wallet } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -14,19 +14,15 @@ import { orpc } from '@/lib/orpc'
 import { cn } from '@/lib/utils'
 import { portalOf, SELF_SERVICE, SELF_SERVICE_NAME, writeActiveRole } from '@/lib/active-role'
 import { RoleOptions } from './RoleOptions'
-
-// short: the name on the "More" button while that page is open (the page's title says the rest)
-type NavItem = { to: string; label: string; short?: string; count?: number; also?: string[]; end?: boolean }
-
-// `also`: other pages the item stands for (Leave: My leave, Holidays and Team leave); `end`: only its own address (Home)
-const isCurrent = (item: NavItem, pathname: string) =>
-  item.end ? pathname === item.to : [item.to, ...(item.also ?? [])].some((to) => pathname === to || pathname.startsWith(`${to}/`))
+import { MorePanel } from './MorePanel'
+import { byGroup, GROUP_TINT, isCurrent, type NavItem } from './nav'
 
 // App shell in the old HRMS style: brand left, pill navigation in the middle (dark pill = current page), the
 // logged-in employee on the right. Nothing is ever cut off:
-//   - wide screens (1280px and up - 2026-11-22, the menu got longer): the everyday pages in the pill, the set-up pages under "More" (which shows the current page's
-//     name when it is one of them); the employee's chip opens My profile / Change password / Log out;
-//   - narrow screens: the brand and a Menu button that opens every page in a side sheet.
+//   - wide screens (1280px and up - 2026-11-22, the menu got longer): the everyday pages in the pill, the others under
+//     "More" - a panel of them in groups with icons and a find box (MorePanel, 2026-12-14; dark while one of them is
+//     open); the employee's chip opens My profile / Change password / Log out;
+//   - narrow screens: the brand and a Menu button that opens every page in a side sheet (the More pages in their groups).
 export function AppLayout() {
   const me = useCurrentUser()
   const { can } = useAccess()
@@ -36,7 +32,7 @@ export function AppLayout() {
   const queryClient = useQueryClient()
   const [appearanceOpen, setAppearanceOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
-  const navRef = useRef<HTMLElement>(null)
+  const navRef = useRef<HTMLDivElement>(null)
   const activeRole = me.data?.availableRoles.find((role) => role.id === me.data.activeRoleId)?.name ?? SELF_SERVICE_NAME
   // the choice being switched to: Employee self-service (SELF_SERVICE) or one of the roles given
   const switchingRole = me.data && [{ id: SELF_SERVICE, name: SELF_SERVICE_NAME }, ...me.data.availableRoles].find(
@@ -107,40 +103,51 @@ export function AppLayout() {
           // the role's approval steps and the requests raised for others
           { to: '/manage/approvals', label: 'Approvals', count: waiting.data },
         ]
-  // the set-up pages - under "More" on wide screens
+  // the other pages - under "More" on wide screens, in groups (nav.ts), each with an icon and what it is for; inside a
+  // group the most used first (the user, 2026-12-14 - keep this order when adding a page)
   const moreItems: NavItem[] =
     portal === 'ess'
-      ? [{ to: '/ess/assets', label: 'My equipment', short: 'Equipment' }, { to: '/ess/overtime', label: 'Overtime' }, { to: '/ess/leave-encashments', label: 'Leave encashment', short: 'Encashment' }, { to: '/ess/loans', label: 'Loans & advances', short: 'Loans' }, ...(team ? [{ to: '/ess/probation-reviews', label: 'Probation reviews', short: 'Probation' }] : []), { to: '/ess/exits', label: 'My exit' }, ...(team ? [{ to: '/ess/attendance-reports', label: 'Attendance reports', short: 'Reports' }] : []), ...(me.data?.canMasterControl ? [{ to: '/ess/master-control', label: 'Master Control', short: 'Master' }] : [])]
+      ? [
+          { to: '/ess/overtime', label: 'Overtime', group: 'time', icon: Timer, hint: 'Your working-day overtime' },
+          { to: '/ess/loans', label: 'Loans & advances', short: 'Loans', group: 'money', icon: HandCoins, hint: 'Ask for a loan or an advance' },
+          { to: '/ess/leave-encashments', label: 'Leave encashment', short: 'Encashment', group: 'money', icon: Wallet, hint: 'Turn leave balance into pay' },
+          { to: '/ess/assets', label: 'My equipment', short: 'Equipment', group: 'facilities', icon: Laptop, hint: 'What the company issued to you' },
+          { to: '/ess/exits', label: 'My exit', group: 'lifecycle', icon: DoorOpen, hint: 'Resign and follow your exit' },
+          ...(team ? [
+            { to: '/ess/probation-reviews', label: 'Probation reviews', short: 'Probation', group: 'team' as const, icon: ClipboardCheck, hint: 'Evaluate your team' },
+            { to: '/ess/attendance-reports', label: 'Attendance reports', short: 'Reports', group: 'team' as const, icon: ChartColumn, hint: "Your team's attendance" },
+          ] : []),
+          ...(me.data?.canMasterControl ? [{ to: '/ess/master-control', label: 'Master Control', short: 'Master', group: 'setup' as const, icon: Cpu, hint: 'Technical health and jobs' }] : []),
+        ]
       : [
-          ...(can('ATTENDANCE') || team ? [{ to: '/manage/attendance-reports', label: 'Attendance reports', short: 'Reports' }] : []),
           // the tasks given to me (Joining tasks), or all of them (Onboarding)
-          ...(can('JOINING_TASKS') || can('ONBOARDING') || can('JOINING_TASK_TYPES') ? [{ to: '/manage/joining-tasks', label: 'Joining checklist', short: 'Checklist' }] : []),
-          ...(can('ORGANIZATION') || can('HOD_APPOINTMENTS') ? [{ to: '/manage/organization', label: 'Organization' }] : []),
-          ...(can('PAYROLL') ? [{ to: '/manage/loans', label: 'Loans & advances', short: 'Loans' }] : []),
-          ...(can('PROBATION_REVIEWS') ? [{ to: '/manage/probation-reviews', label: 'Probation reviews', short: 'Probation' }] : []),
-          ...(can('GUEST_HOUSE') ? [{ to: '/manage/guest-house', label: 'Guest house', short: 'Guest house' }] : []),
-          ...(can('CANTEEN') ? [{ to: '/manage/canteen', label: 'Canteen' }] : []),
-          ...(can('OVERTIME') ? [{ to: '/manage/overtime', label: 'Working-day overtime', short: 'Overtime' }] : []),
-          ...(can('LEAVE_ENCASHMENT') ? [{ to: '/manage/leave-encashments', label: 'Leave encashment', short: 'Encashment' }] : []),
-          ...(can('EXIT_INTERVIEWS') ? [{ to: '/manage/exit-feedback', label: 'Private exit feedback', short: 'Feedback' }] : []),
-          ...(can('ASSETS') ? [{ to: '/manage/assets', label: 'Assets & custody', short: 'Assets' }] : []),
-          ...(can('EMPLOYEES') ? [{ to: '/manage/layoffs', label: 'Lay offs & return', short: 'Lay offs' }] : []),
-          ...(can('EXIT_MANAGEMENT') ? [{ to: '/manage/exits', label: 'Exits & handovers', short: 'Exits' }] : []),
+          ...(can('JOINING_TASKS') || can('ONBOARDING') || can('JOINING_TASK_TYPES') ? [{ to: '/manage/joining-tasks', label: 'Joining checklist', short: 'Checklist', group: 'lifecycle' as const, icon: ListChecks, hint: 'Tasks before and after joining' }] : []),
+          ...(can('EXIT_MANAGEMENT') ? [{ to: '/manage/exits', label: 'Exits & handovers', short: 'Exits', group: 'lifecycle' as const, icon: DoorOpen, hint: 'Resignations, clearance, letters' }] : []),
+          ...(can('PROBATION_REVIEWS') ? [{ to: '/manage/probation-reviews', label: 'Probation reviews', short: 'Probation', group: 'lifecycle' as const, icon: ClipboardCheck, hint: 'Training and probation decisions' }] : []),
+          ...(can('EMPLOYEES') ? [{ to: '/manage/layoffs', label: 'Lay offs & return', short: 'Lay offs', group: 'lifecycle' as const, icon: CirclePause, hint: 'Lay-off periods and return to work' }] : []),
+          ...(can('EXIT_INTERVIEWS') ? [{ to: '/manage/exit-feedback', label: 'Private exit feedback', short: 'Feedback', group: 'lifecycle' as const, icon: MessageSquareText, hint: 'Exit interview answers' }] : []),
+          ...(can('ATTENDANCE') || team ? [{ to: '/manage/attendance-reports', label: 'Attendance reports', short: 'Reports', group: 'time' as const, icon: ChartColumn, hint: 'Muster, exceptions and exports' }] : []),
+          ...(can('OVERTIME') ? [{ to: '/manage/overtime', label: 'Working-day overtime', short: 'Overtime', group: 'time' as const, icon: Timer, hint: 'Overtime policy and register' }] : []),
           // paying the approved runs (payroll stage 6 slice 2) - often finance's, apart from payroll
-          ...(can('PAYROLL_PAYMENTS') ? [{ to: '/manage/salary-payments', label: 'Salary payments', short: 'Payments' }] : []),
+          ...(can('PAYROLL_PAYMENTS') ? [{ to: '/manage/salary-payments', label: 'Salary payments', short: 'Payments', group: 'money' as const, icon: Banknote, hint: 'Pay approved runs in batches' }] : []),
+          ...(can('PAYROLL') ? [{ to: '/manage/loans', label: 'Loans & advances', short: 'Loans', group: 'money' as const, icon: HandCoins, hint: 'Loans, instalments and recovery' }] : []),
           // what the approved runs must deposit to PF, ESIC, professional tax and LWF (payroll stage 6 slice 3)
-          ...(can('STATUTORY_DEPOSITS') ? [{ to: '/manage/statutory-deposits', label: 'Statutory deposits', short: 'Deposits' }] : []),
-          ...(can('LETTER_TEMPLATES') ? [{ to: '/manage/letter-templates', label: 'Letter templates', short: 'Templates' }] : []),
-          ...(can('ACCESS') ? [{ to: '/manage/access', label: 'Roles & access', short: 'Access' }] : []),
-          ...(can('ATTENDANCE_SETUP') ? [{ to: '/manage/attendance-setup', label: 'Attendance setup', short: 'Setup' }] : []),
-          ...(can('APPROVAL_CHAINS') ? [{ to: '/manage/approval-chains', label: 'Approval rules', short: 'Rules' }] : []),
-          ...(can('CHANGE_HISTORY') ? [{ to: '/manage/change-history', label: 'History' }] : []),
-          ...(me.data?.canMasterControl ? [{ to: '/manage/master-control', label: 'Master Control', short: 'Master' }] : []),
+          ...(can('STATUTORY_DEPOSITS') ? [{ to: '/manage/statutory-deposits', label: 'Statutory deposits', short: 'Deposits', group: 'money' as const, icon: Landmark, hint: 'PF, ESIC, PT, LWF and TDS challans' }] : []),
+          ...(can('LEAVE_ENCASHMENT') ? [{ to: '/manage/leave-encashments', label: 'Leave encashment', short: 'Encashment', group: 'money' as const, icon: Wallet, hint: 'Leave balance paid out' }] : []),
+          ...(can('ASSETS') ? [{ to: '/manage/assets', label: 'Assets & custody', short: 'Assets', group: 'facilities' as const, icon: Laptop, hint: 'Equipment issued and returned' }] : []),
+          ...(can('CANTEEN') ? [{ to: '/manage/canteen', label: 'Canteen', group: 'facilities' as const, icon: UtensilsCrossed, hint: 'Meal usage and deductions' }] : []),
+          ...(can('GUEST_HOUSE') ? [{ to: '/manage/guest-house', label: 'Guest house', short: 'Guest house', group: 'facilities' as const, icon: BedDouble, hint: 'Stay charges for payroll' }] : []),
+          ...(can('ORGANIZATION') || can('HOD_APPOINTMENTS') ? [{ to: '/manage/organization', label: 'Organization', group: 'setup' as const, icon: Building2, hint: 'Companies, plants, departments, HODs' }] : []),
+          ...(can('LETTER_TEMPLATES') ? [{ to: '/manage/letter-templates', label: 'Letter templates', short: 'Templates', group: 'setup' as const, icon: FileText, hint: 'LOI, offer, payslip and other letters' }] : []),
+          ...(can('ATTENDANCE_SETUP') ? [{ to: '/manage/attendance-setup', label: 'Attendance setup', short: 'Setup', group: 'setup' as const, icon: Settings2, hint: 'Shifts, policies, holidays, punches' }] : []),
+          ...(can('ACCESS') ? [{ to: '/manage/access', label: 'Roles & access', short: 'Access', group: 'setup' as const, icon: ShieldCheck, hint: 'Roles, data access and logins' }] : []),
+          ...(can('APPROVAL_CHAINS') ? [{ to: '/manage/approval-chains', label: 'Approval rules', short: 'Rules', group: 'setup' as const, icon: GitBranch, hint: 'Who approves each request' }] : []),
+          ...(can('CHANGE_HISTORY') ? [{ to: '/manage/change-history', label: 'History', group: 'setup' as const, icon: History, hint: 'Every change - who and when' }] : []),
+          ...(me.data?.canMasterControl ? [{ to: '/manage/master-control', label: 'Master Control', short: 'Master', group: 'setup' as const, icon: Cpu, hint: 'Technical health and jobs' }] : []),
         ]
   // a single set-up page needs no menu
   const pillItems = moreItems.length === 1 ? [...mainItems, ...moreItems] : mainItems
   const menuItems = moreItems.length === 1 ? [] : moreItems
-  const currentMore = menuItems.find((item) => isCurrent(item, pathname))
 
   const pill = (active: boolean) =>
     cn(
@@ -180,13 +187,17 @@ export function AppLayout() {
               R
               <span className="absolute right-1.5 bottom-1.5 size-1.5 rounded-full bg-gold" />
             </span>
-            <span className="hidden text-[15px] font-semibold tracking-tight xl:inline">RashmiOne</span>
+            {/* the name only where the page pills still fit beside it (a laptop shows the mark alone) */}
+            <span className="hidden text-[15px] font-semibold tracking-tight 2xl:inline">RashmiOne</span>
           </Link>
 
           {/* narrow screens: the brand only - the page's own title is right below */}
           <span className="min-w-0 flex-1 truncate text-[15px] max-[365px]:invisible font-semibold tracking-tight xl:hidden">RashmiOne</span>
 
-          <nav ref={navRef} aria-label="Primary" className="relative mx-auto hidden min-w-0 items-center gap-0.5 overflow-x-auto rounded-full bg-card p-1.5 shadow-float [scrollbar-width:none] xl:flex [&::-webkit-scrollbar]:hidden">
+          {/* the everyday pages scroll sideways when they do not fit; "More" stays whole at the end, never cut off */}
+          <nav aria-label="Primary" className="relative mx-auto hidden min-w-0 items-center gap-0.5 rounded-full bg-card p-1.5 shadow-float xl:flex">
+            {/* (relative: the pills' offsets, used to keep the current one in view, count from here) */}
+            <div ref={navRef} className="relative flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-full [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {/* the items follow the access - bars until accounts.me answers (the page below loads at the same time) */}
             {!menuReady && <NavItemsSkeleton />}
             {menuReady && pillItems.map((item) => (
@@ -196,25 +207,9 @@ export function AppLayout() {
                 {!!item.count && <span className="rounded-full bg-gold px-1.5 text-xs font-semibold text-gold-foreground tabular-nums">{item.count}</span>}
               </NavLink>
             ))}
+            </div>
             {menuReady && menuItems.length > 0 && (
-              <DropdownMenu>
-                <DropdownMenuTrigger className={cn(pill(Boolean(currentMore)), 'nav-dropdown min-w-[6rem] justify-between')} title={currentMore?.label}>
-                  {currentMore && activeSurface}
-                  <span className="min-w-0 truncate">{currentMore ? (currentMore.short ?? currentMore.label) : 'More'}</span>
-                  <ChevronDown className="size-4 opacity-70" aria-hidden />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" sideOffset={10} className="nav-popup w-52 rounded-2xl p-1.5 shadow-float ring-0">
-                  {menuItems.map((item) => (
-                    <DropdownMenuItem
-                      key={item.to}
-                      className={cn('rounded-xl px-3 py-2', item === currentMore && 'bg-surface-2 font-medium')}
-                      onClick={() => void navigate(item.to, { viewTransition: true })}
-                    >
-                      {item.label}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
+              <MorePanel items={menuItems} pathname={pathname} triggerClassName={pill(menuItems.some((item) => isCurrent(item, pathname)))} activeSurface={activeSurface} />
             )}
           </nav>
 
@@ -291,12 +286,28 @@ export function AppLayout() {
                 <SheetDescription>{me.data.employeeCode}</SheetDescription>
               </div>
             </SheetHeader>
+            {/* the everyday pages, then the others in their groups (as the More panel shows them) */}
             <nav aria-label="All pages" className="flex flex-col gap-1 px-3 pb-3">
-              {[...mainItems, ...moreItems].map((item) => (
+              {mainItems.map((item) => (
                 <NavLink key={item.to} to={item.to} viewTransition end={item.end} onClick={() => setMenuOpen(false)} className={sheetLink(isCurrent(item, pathname))}>
                   {item.label}
                 {!!item.count && <span className="ml-auto rounded-full bg-gold px-1.5 text-xs font-semibold text-gold-foreground tabular-nums">{item.count}</span>}
                 </NavLink>
+              ))}
+              {byGroup(moreItems).map((g) => (
+                <section key={g.key} aria-label={g.title} className="flex flex-col gap-1">
+                  <h3 className="px-4 pt-3 pb-0.5 text-xs font-medium tracking-wide text-muted-foreground uppercase">{g.title}</h3>
+                  {g.items.map((item) => {
+                    const Icon = item.icon
+                    const active = isCurrent(item, pathname)
+                    return (
+                      <NavLink key={item.to} to={item.to} viewTransition onClick={() => setMenuOpen(false)} className={cn(sheetLink(active), 'py-2')}>
+                        <span aria-hidden className={cn('grid size-8 shrink-0 place-items-center rounded-xl', active ? 'bg-hero-foreground/15' : GROUP_TINT[item.group ?? 'setup'])}>{Icon && <Icon className="size-4" />}</span>
+                        {item.label}
+                      </NavLink>
+                    )
+                  })}
+                </section>
               ))}
             </nav>
             <div className="mt-auto flex flex-col gap-1 border-t border-border px-3 py-3">
