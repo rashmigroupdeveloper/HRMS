@@ -19,7 +19,7 @@ import { PeopleView } from './components/PeopleView'
 // A switch between the views the viewer has (only when there are two or more); the open one is in the address
 // (?view=all). Nobody to see: explain the missing access. The backend checks every call.
 const SUBTITLE: Record<TeamView, string> = {
-  team: 'Who in your team is in today, and their month.',
+  team: 'Full team includes your direct reports and everyone who reports through them.',
   department: 'The employees whose HOD you are: who is in today, and their month.',
   all: 'Check daily punches or review an attendance cycle.',
 }

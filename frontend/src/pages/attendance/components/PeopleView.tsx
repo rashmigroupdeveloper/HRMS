@@ -64,7 +64,7 @@ function cycleFor(date: Date, start: number) {
 }
 
 export function PeopleView({ scope, canEdit }: { scope: Scope; canEdit: boolean }) {
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const { to } = usePortal()
   const [view, setView] = useState<'board' | 'muster'>(() => params.get('display') === 'muster' ? 'muster' : 'board')
   const [search, setSearch] = useState('')
@@ -73,8 +73,7 @@ export function PeopleView({ scope, canEdit }: { scope: Scope; canEdit: boolean 
   const [companyId, setCompanyId] = useState<number | undefined>(() => { const value = Number(params.get('company')); return Number.isSafeInteger(value) && value > 0 ? value : undefined })
   const [plantId, setPlantId] = useState<number | undefined>(undefined)
   const [departmentId, setDepartmentId] = useState<number | undefined>(undefined)
-  // the team view starts with the direct reports (as the People directory's "My team")
-  const [reach, setReach] = useState<Reach>('DIRECT')
+  const reach: Reach = params.get('reach') === 'direct' ? 'DIRECT' : 'TEAM'
   const [person, setPerson] = useState<{code: string; day?: Date} | null>(null)
   const [expanded, setExpanded] = useState(false)
   const placementCount = [companyId, plantId, departmentId, salesGroup].filter(Boolean).length
@@ -184,7 +183,12 @@ export function PeopleView({ scope, canEdit }: { scope: Scope; canEdit: boolean 
               <SegmentedControl
                 label="Whose attendance"
                 value={reach}
-                onChange={(v) => setReach(v)}
+                onChange={(v) => {
+                  const next = new URLSearchParams(params)
+                  if (v === 'DIRECT') next.set('reach', 'direct')
+                  else next.delete('reach')
+                  setParams(next, { replace: true, preventScrollReset: true })
+                }}
                 options={REACH.map(([value, label]) => ({ value, label }))}
               />
             )}

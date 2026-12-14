@@ -9,7 +9,7 @@ import { RoleBrief, type Focus } from './RoleBrief'
 export function TeamBrief({ department, direct, directory=false }: { department:boolean, direct:boolean, directory?:boolean }) {
   const date = todayDay()
   const dept = useQuery({...orpc.attendance.days.board.queryOptions({input:{scope:'DEPARTMENT',date,page:1,pageSize:1}}),enabled:department,refetchInterval:120000})
-  const team = useQuery({...orpc.attendance.days.board.queryOptions({input:{scope:'DIRECT',date}}),enabled:direct,refetchInterval:120000})
+  const team = useQuery({...orpc.attendance.days.board.queryOptions({input:{scope:'TEAM',date,page:1,pageSize:1}}),enabled:direct,refetchInterval:120000})
   const waiting = useQuery(orpc.approvals.listToDecide.queryOptions())
   const groups: Focus[] = []
   const approvals='/ess/approvals'
@@ -18,7 +18,7 @@ export function TeamBrief({ department, direct, directory=false }: { department:
     if (isDepartment ? !department : !direct) continue
     const s = (isDepartment ? dept : team).data?.summary
     const to=attendance+(isDepartment?'?view=department':'?view=team')
-    const title = isDepartment ? 'My department' : 'Direct reports'
+    const title = isDepartment ? 'My department' : 'Full team'
     groups.push({
       title, label:'At work now', value:s?.atWork, action:'View attendance', to, rows:[],
       panel:<><Coverage title={title} summary={s} to={to} loading={(isDepartment ? dept : team).isPending}

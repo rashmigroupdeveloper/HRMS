@@ -144,8 +144,8 @@ export function cycleRange(year: number, month: number, startDay: number) {
 // reporting tree (PeopleView and its skeleton)
 export type Reach = 'DIRECT' | 'TEAM'
 export const REACH: [Reach, string][] = [
+  ['TEAM', 'Full team'],
   ['DIRECT', 'Direct reports'],
-  ['TEAM', 'Everyone under me'],
 ]
 
 export const SEGMENTS = 'flex w-fit max-w-full gap-0.5 overflow-x-auto rounded-full bg-surface-2 p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'

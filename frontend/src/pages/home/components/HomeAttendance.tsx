@@ -30,6 +30,7 @@ export function HomeAttendance({ overview, date, dark = false, direct = false, f
   const data = board.data
   const review = data?.items.filter((r) => r.state === 'MISSED_PUNCH' || r.state === 'ABSENT' || r.lateMinutes > 0)
   const view = scope === 'DEPARTMENT' ? 'department' : scope === 'ALL' ? 'all' : 'team'
+  const attendanceUrl = to(`/team-attendance?view=${view}${scope === 'DIRECT' ? '&reach=direct' : ''}`)
   if (!scopes.length) return null
   const s = data?.summary
   const parts = s ? [s.in, s.leave + s.onDuty, s.notIn] : []
@@ -39,12 +40,12 @@ export function HomeAttendance({ overview, date, dark = false, direct = false, f
     <section className={cn(TILE, dark && 'home-panel-dark home-people-dark text-hero-foreground')}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-xl leading-tight font-light tracking-tight">People today</h2>
+          <h2 className="text-xl leading-tight font-light tracking-tight">{direct ? 'Direct reports today' : 'People today'}</h2>
           <p className={cn('mt-0.5 flex items-center gap-1.5 text-xs', muted)}>
             {isToday && board.dataUpdatedAt > 0 ? <><span aria-hidden className={cn('size-1.5 rounded-full bg-positive', board.isFetching && 'home-live')} />Updated {new Date(board.dataUpdatedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}</> : direct ? 'Your direct reports' : 'Attendance in this scope'}
           </p>
         </div>
-        <CornerLink to={to(`/team-attendance?view=${view}`)} label="Open team attendance" dark={dark} />
+        <CornerLink to={attendanceUrl} label="Open team attendance" dark={dark} />
       </div>
       {scopes.length > 1 && (
         <NativeSelect aria-label="People today scope" value={scope} onChange={(e) => setSelected(e.target.value as Scope)} className="mt-2 [&_select]:h-7 [&_select]:rounded-full [&_select]:text-xs [&_select]:text-foreground">
@@ -79,7 +80,7 @@ export function HomeAttendance({ overview, date, dark = false, direct = false, f
           <ul className="mt-1 space-y-0.5">
             {review?.slice(0, 2).map((r) => (
               <li key={r.employeeCode}>
-                <Link to={to(`/team-attendance?view=${view}`)} className={cn('flex min-h-10 items-center gap-2.5 rounded-xl py-1 outline-none focus-visible:ring-2', dark ? 'hover:bg-hero-foreground/5 focus-visible:ring-gold' : 'hover:bg-surface-2/60 focus-visible:ring-ring')}>
+                <Link to={attendanceUrl} className={cn('flex min-h-10 items-center gap-2.5 rounded-xl py-1 outline-none focus-visible:ring-2', dark ? 'hover:bg-hero-foreground/5 focus-visible:ring-gold' : 'hover:bg-surface-2/60 focus-visible:ring-ring')}>
                   <span className={cn('grid size-8 shrink-0 place-items-center rounded-full text-xs font-medium', dark ? 'bg-hero-foreground text-hero' : 'bg-surface-2')}>{initialsOf(r.name)}</span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{r.name}</span>
@@ -93,7 +94,7 @@ export function HomeAttendance({ overview, date, dark = false, direct = false, f
         </>
       )}
       <div className={cn('mt-auto flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-xs', dark ? 'border-hero-foreground/15' : 'border-border/60')}>
-        <Link to={to(`/team-attendance?view=${view}`)} className="home-cta flex min-h-8 items-center gap-1.5 font-medium">Open attendance <ArrowRight aria-hidden className="size-3.5" /></Link>
+        <Link to={attendanceUrl} className="home-cta flex min-h-8 items-center gap-1.5 font-medium">Open attendance <ArrowRight aria-hidden className="size-3.5" /></Link>
         <Link to={`/attendance-reports?scope=${scope}&from=${toDateInput(date)}&to=${toDateInput(date)}`} className="flex min-h-8 items-center underline underline-offset-4">Reports &amp; Excel</Link>
       </div>
     </section>

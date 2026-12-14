@@ -64,12 +64,12 @@ export function HomePage() {
   }, [o, toDecide.data, requests.data, fix.pending, fix.days.length, away.data])
   // the headline numbers: for a manager the direct reports, who of them punched in today and the decisions; for everyone
   // else the leave days left, the days to fix and the days present this attendance month
-  const board = useQuery({ ...orpc.attendance.days.board.queryOptions({ input: { scope: 'DIRECT', date } }), enabled: !!o && hasPeople })
+  const board = useQuery({ ...orpc.attendance.days.board.queryOptions({ input: { scope: 'TEAM', date, page: 1, pageSize: 1 } }), enabled: !!o && hasPeople })
   const balances = useQuery({ ...orpc.leave.balances.get.queryOptions(), enabled: ready && !hasPeople })
   const headlines: { icon: Headline['icon']; label: string; value: number | null; to: string }[] = hasPeople
     ? [
-        { icon: Users, label: 'Report to me', value: o ? o.directReports : null, to: '/ess/team-attendance' },
-        { icon: Fingerprint, label: 'Punched in today', value: board.data?.summary.in ?? null, to: '/ess/team-attendance' },
+        { icon: Users, label: 'Full team', value: o ? o.teamSize : null, to: '/ess/team-attendance' },
+        { icon: Fingerprint, label: 'Punched in today', value: board.data?.summary.in ?? null, to: '/ess/team-attendance?view=team&state=IN' },
         { icon: Inbox, label: 'Decisions waiting', value: toDecide.data?.length ?? null, to: '/ess/approvals' },
       ]
     : [
@@ -105,7 +105,7 @@ export function HomePage() {
     ...(!holidays.pending && !holidays.error && holidays.coming.length === 0 ? [{ label: holidays.noList ? 'No holiday list assigned yet' : 'No upcoming holidays', to: '/ess/holidays' }] : []),
     ...(hasPeople && toDecide.data && !decisionsWaiting ? [{ label: 'No decisions waiting', to: '/ess/approvals' }] : []),
     ...(!overview.isError && !fix.error && !fix.pending && !fixWaiting ? [{ label: 'Every working day of the last 30 in order', to: '/ess/attendance' }] : []),
-    ...(hasPeople && away.data && !someoneAway ? [{ label: 'Nobody away this week', to: '/ess/team-leave' }] : []),
+    ...(hasPeople && away.data && !someoneAway ? [{ label: 'No direct reports away this week', to: '/ess/team-leave' }] : []),
     ...(requests.data && !anyRequests ? [{ label: 'No requests raised', to: '/ess/approvals?tab=mine' }] : []),
   ]
   return <div className="home-dashboard ess-home space-y-4">
