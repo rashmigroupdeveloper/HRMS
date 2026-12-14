@@ -431,7 +431,7 @@ function DocumentsStep({ portal, onChange }: { portal: Portal; onChange: (p: Por
     <div className="space-y-4">
       <p className="flex items-start gap-2.5 surface-card px-4 py-3 text-xs text-muted-foreground shadow-card">
         <FileText className="mt-px size-4 shrink-0" />
-        PDF, JPG or PNG, up to 5 MB each. Several files of one kind are fine ({portal.candidate.joiningType === 'OVERSEAS' ? 'e.g. passport identity and address pages' : 'e.g. Aadhaar front and back'}). HR checks every document against the original on your
+        PDF, JPG or PNG (the photo: JPG or PNG), up to 5 MB each. Several files of one kind are fine ({portal.candidate.joiningType === 'OVERSEAS' ? 'e.g. passport identity and address pages' : 'e.g. Aadhaar front and back'}). HR checks every document against the original on your
         joining day.
       </p>
       <CandidateError error={upload.error ?? remove.error ?? viewError} />
@@ -466,7 +466,7 @@ function DocumentsStep({ portal, onChange }: { portal: Portal; onChange: (p: Por
                     <input
                       id={inputId}
                       type="file"
-                      accept="application/pdf,image/jpeg,image/png"
+                      accept={t.type === 'PHOTO' ? 'image/jpeg,image/png' : 'application/pdf,image/jpeg,image/png'}
                       className="sr-only"
                       onChange={(e) => {
                         const file = e.target.files?.[0]

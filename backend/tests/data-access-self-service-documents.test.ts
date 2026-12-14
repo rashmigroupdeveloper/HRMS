@@ -78,6 +78,8 @@ describe('employee self-submitted documents stay under HR review', () => {
 
   it('still checks the real file type, empty files and the 5 MB limit', async () => {
     await expect(documents.uploadDocument({ employeeCode: owner.employeeCode, type: 'PHOTO', file: new File(['not an image'], 'fake.png') }, self)).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    // a photo is an image only - a real PDF is refused (2026-12-14)
+    await expect(documents.uploadDocument({ employeeCode: owner.employeeCode, type: 'PHOTO', file: pdf() }, self)).rejects.toMatchObject({ code: 'BAD_REQUEST', message: 'A photo must be a JPG or PNG image, not a PDF' })
     expect(uploadEmployeeDocumentInput.safeParse({ employeeCode: owner.employeeCode, type: 'PHOTO', file: new File([], 'empty.pdf') }).success).toBe(false)
     expect(uploadEmployeeDocumentInput.safeParse({ employeeCode: owner.employeeCode, type: 'PHOTO', file: new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'large.pdf') }).success).toBe(false)
   })

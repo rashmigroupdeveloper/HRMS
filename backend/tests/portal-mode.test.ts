@@ -133,7 +133,7 @@ describe('employee portal and role portal', () => {
   it('refuses uploading one’s own document in the role portal, but withdraws one’s own request there', async () => {
     const own = { ...userWith(employee, [{ access: { EMPLOYEES: 'READ', EMPLOYEE_DOCUMENTS: 'WRITE' }, rows: [row(company, null, null)] }]), activeRoleId: roleId }
     await expect(documentsService.uploadDocument({ employeeCode: employee.employeeCode, type: 'PHOTO', file: pdf() }, own)).rejects.toMatchObject({ code: 'FORBIDDEN', data: { selfServiceOnly: true } })
-    expect(await documentsService.uploadDocument({ employeeCode: employee.employeeCode, type: 'PHOTO', file: pdf() }, userWith(employee, []))).toMatchObject({ verificationStatus: 'PENDING' })
+    expect(await documentsService.uploadDocument({ employeeCode: employee.employeeCode, type: 'PHOTO', file: new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], 'photo.png', { type: 'image/png' }) }, userWith(employee, []))).toMatchObject({ verificationStatus: 'PENDING' })
     const ownRequest = await prisma.$transaction((tx) =>
       approvalsService.raiseRequest({ feature: 'JOB_CHANGE', kinds: ['JOB_CHANGE'], employeeId: employee.id, requestedById: employee.id, summary: 'Portal test' }, tx),
     )

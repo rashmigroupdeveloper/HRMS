@@ -35,21 +35,21 @@ describe('pending employee documents queue', () => {
     const hrB = userWith(empB, [{ access: { EMPLOYEES: 'READ', EMPLOYEE_DOCUMENTS: 'WRITE', EMPLOYEE_IDS_BANK: 'READ' }, rows: [row(companyB, null, null)] }])
 
     // 1. Employee A1 submits Photo (non-sensitive) and Aadhaar (sensitive: EMPLOYEE_IDS_BANK)
-    docSelfPhotoId = (await documents.uploadDocument({ employeeCode: empA1.employeeCode, type: 'PHOTO', file: pdf('photo.pdf') }, userWith(empA1, []))).id
+    docSelfPhotoId = (await documents.uploadDocument({ employeeCode: empA1.employeeCode, type: 'PHOTO', file: new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], 'photo.png', { type: 'image/png' }) }, userWith(empA1, []))).id
     docSelfAadhaarId = (await documents.uploadDocument({ employeeCode: empA1.employeeCode, type: 'AADHAAR_COPY', file: pdf('aadhaar-front.pdf') }, userWith(empA1, []))).id
 
     // 2. HR uploads Degree certificate for A1 (also PENDING until reviewed by HR)
     docHrAddedId = (await documents.uploadDocument({ employeeCode: empA1.employeeCode, type: 'GRADUATION_CERTIFICATE', file: pdf('degree.pdf') }, hrGrant)).id
 
     // 3. Employee A2 submits Photo in Plant A2
-    docPlant2Id = (await documents.uploadDocument({ employeeCode: empA2.employeeCode, type: 'PHOTO', file: pdf('a2-photo.pdf') }, userWith(empA2, []))).id
+    docPlant2Id = (await documents.uploadDocument({ employeeCode: empA2.employeeCode, type: 'PHOTO', file: new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], 'a2-photo.png', { type: 'image/png' }) }, userWith(empA2, []))).id
 
     // 4. Verified & deleted & Company B docs must stay excluded from Company A queue
     const verified = await documents.uploadDocument({ employeeCode: empA1.employeeCode, type: 'CLASS_X_MARKSHEET', file: pdf('tenth.pdf') }, userWith(empA1, []))
     await documents.reviewDocument({ id: verified.id, status: 'VERIFIED' }, hrGrant)
     const deleted = await documents.uploadDocument({ employeeCode: empA1.employeeCode, type: 'PASSPORT_COPY', file: pdf('old.pdf') }, userWith(empA1, []))
     await documents.deleteDocument({ id: deleted.id, reason: 'Wrong file uploaded' }, hrGrant)
-    await documents.uploadDocument({ employeeCode: empB.employeeCode, type: 'PHOTO', file: pdf('b-photo.pdf') }, hrB)
+    await documents.uploadDocument({ employeeCode: empB.employeeCode, type: 'PHOTO', file: new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], 'b-photo.png', { type: 'image/png' }) }, hrB)
   })
 
   afterAll(() => prisma.$disconnect())

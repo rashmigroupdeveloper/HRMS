@@ -19,6 +19,7 @@ import {
   searchEmployeesInput,
   updateEmployeeInput,
   updateOnboardingChecklistInput,
+  recordMedicalReportInput,
   updateStatutoryNumbersInput,
 } from './employees.schema.js'
 import { employeeFormRouter } from './form/form.router.js'
@@ -81,6 +82,10 @@ export const employeesRouter = {
     .input(updateStatutoryNumbersInput)
     .handler(({ input, context }) => employeesService.updateStatutoryNumbers(input, context.user)),
   // HR's "For HR / Office Use Only" checklist after joining: payroll updated, ID card / access, induction date.
+  // the doctor's pre-employment medical report when it comes after joining (2026-12-14)
+  recordMedicalReport: accessAllProcedure(['EMPLOYEES', 'READ'], ['MEDICAL', 'WRITE'])
+    .input(recordMedicalReportInput)
+    .handler(({ input, context }) => employeesService.recordMedicalReport(input, context.user)),
   updateOnboardingChecklist: accessProcedure('EMPLOYEES', 'WRITE')
     .input(updateOnboardingChecklistInput)
     .handler(({ input, context }) => employeesService.updateOnboardingChecklist(input, context.user)),

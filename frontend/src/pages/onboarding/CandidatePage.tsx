@@ -108,7 +108,8 @@ function stageProgress(c: Candidate, items: { key: string; ok: boolean }[], bgv:
         ? 'done'
         : { done: bgv.filter((b) => b.status === 'CLEAR').length, total: bgv.length }
       : null,
-    medical: c.employee ? 'done' : count((k) => k === 'medical'),
+    // the fitness declaration and the doctor's report (2026-12-14)
+    medical: c.employee ? 'done' : count((k) => k === 'medical' || k === 'medicalReport'),
   }
 }
 

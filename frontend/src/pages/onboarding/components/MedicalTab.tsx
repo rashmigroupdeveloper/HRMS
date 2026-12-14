@@ -7,11 +7,19 @@ import { useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
 import { formatDate, formatDateTime } from '@/lib/utils'
 import { FieldsGrid, SectionTitle } from '@/components/FormFields'
+import { InfoTip } from '@/components/InfoTip'
 import { type FieldDef, fromFormValues, toFormValues } from '@/lib/form-values'
 import { type Candidate, candidatePlace, joiningDatePassed, joiningDayCome, MEDICAL_RESULT, toOptions } from './labels'
 import { Pill } from '@/components/Pill'
 
 type MedicalInput = Parameters<typeof client.candidates.recordMedical>[0]
+type DeclareInput = Parameters<typeof client.candidates.declareMedical>[0]
+
+// HR's fitness declaration from the joining form's medical answers (2026-12-14)
+const DECLARATION_FIELDS: FieldDef[] = [
+  { name: 'declaration', label: 'Declaration', type: 'select', required: true, options: toOptions(MEDICAL_RESULT) },
+  { name: 'note', label: 'Restrictions, or why unfit (required for those two)', type: 'textarea', wide: true },
+]
 
 const MEDICAL_FIELDS: FieldDef[] = [
   { name: 'result', label: 'Result', type: 'select', required: true, options: toOptions(MEDICAL_RESULT) },
@@ -27,6 +35,9 @@ export function MedicalTab({ candidate }: { candidate: Candidate }) {
   // Changes only before joining, and only with edit access to onboarding
   const canChange = useAccess().covers('ONBOARDING', 'WRITE', candidatePlace(candidate))
   const editable = candidate.status === 'ACCEPTED' && canChange
+  const seesMedical = useAccess().covers('MEDICAL', 'READ', candidatePlace(candidate))
+  const [declared, setDeclared] = useState(() => toFormValues(DECLARATION_FIELDS, { declaration: candidate.medicalDeclaration, note: candidate.medicalDeclarationNote }))
+  const declare = useMutation(orpc.candidates.declareMedical.mutationOptions({ onSuccess: () => void refresh() }))
   const [values, setValues] = useState(() =>
     toFormValues(MEDICAL_FIELDS, {
       result: candidate.medicalResult,
@@ -41,11 +52,54 @@ export function MedicalTab({ candidate }: { candidate: Candidate }) {
 
   return (
     <div className="space-y-4">
+      {!noMedical && (
+        <section className="space-y-4 surface-card p-5 shadow-card">
+          <div className="flex items-center gap-1.5">
+            <SectionTitle title="Fitness declaration" />
+            <InfoTip label="About the fitness declaration">
+              Read the candidate's answers in the Joining form tab (Medical information), then declare them fit, fit with restrictions or unfit.
+              Joining needs fit or fit with restrictions - unfit stops it. The doctor's report below can come later, even after joining.
+            </InfoTip>
+          </div>
+          {candidate.medicalDeclaration ? (
+            <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-surface-2 px-4 py-3 text-sm">
+              <Pill tone={candidate.medicalDeclaration === 'FIT' ? 'positive' : candidate.medicalDeclaration === 'UNFIT' ? 'negative' : 'warning'}>
+                {MEDICAL_RESULT[candidate.medicalDeclaration]}
+              </Pill>
+              <span>
+                {formatDateTime(candidate.medicalDeclaredAt)}
+                {candidate.medicalDeclaredBy && ` · ${candidate.medicalDeclaredBy.name}`}
+              </span>
+              {candidate.medicalDeclarationNote && <span className="text-muted-foreground">— {candidate.medicalDeclarationNote}</span>}
+            </div>
+          ) : (
+            <p className="text-sm text-negative-ink">Not declared yet - joining waits for it.</p>
+          )}
+          {editable && !seesMedical && <p className="text-sm text-muted-foreground">Declaring needs the "Employee · Medical" access.</p>}
+          {editable && seesMedical && (
+            <>
+              <FieldsGrid fields={DECLARATION_FIELDS} values={declared} onChange={(name, v) => setDeclared((s) => ({ ...s, [name]: v }))} />
+              <FormError error={declare.error} />
+              <div className="flex justify-end">
+                <Button disabled={declare.isPending} onClick={() => declare.mutate({ id: candidate.id, ...fromFormValues(DECLARATION_FIELDS, declared) } as DeclareInput)}>
+                  {declare.isPending ? 'Saving…' : candidate.medicalDeclaration ? 'Change declaration' : 'Declare'}
+                </Button>
+              </div>
+            </>
+          )}
+        </section>
+      )}
+
       <section className="space-y-4 surface-card p-5 shadow-card">
-        <SectionTitle
-          title="Pre-employment medical"
-          description={noMedical ? 'Not needed for the Overseas joining pack.' : 'Needed to join (Regular, Consultant & Intern). If the doctor gives a certificate, upload it on the Documents tab as "Medical fitness certificate" (optional).'}
-        />
+        <div className="flex items-center gap-1.5">
+          <SectionTitle title="Medical report" description={noMedical ? 'Not needed for the Overseas joining pack.' : undefined} />
+          {!noMedical && (
+            <InfoTip label="About the medical report">
+              The doctor's pre-employment medical. Not needed to join - it can also be recorded on the employee's profile after joining - but an
+              Unfit report stops joining. If the doctor gives a certificate, upload it on the Documents tab as "Medical fitness certificate".
+            </InfoTip>
+          )}
+        </div>
         {candidate.medicalResult ? (
           <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-surface-2 px-4 py-3 text-sm">
             <Pill tone={candidate.medicalResult === 'FIT' ? 'positive' : candidate.medicalResult === 'UNFIT' ? 'negative' : 'warning'}>
@@ -57,7 +111,7 @@ export function MedicalTab({ candidate }: { candidate: Candidate }) {
             {candidate.medicalRestrictions && <span className="text-muted-foreground">— {candidate.medicalRestrictions}</span>}
           </div>
         ) : (
-          <p className="text-sm text-muted-foreground">No result recorded yet.</p>
+          !noMedical && <Pill tone="warning">Awaiting medical report</Pill>
         )}
         {editable && (
           <>

@@ -57,13 +57,26 @@ async function deliverMail(mail: Mail): Promise<MailDelivery> {
   return 'SAVED_TO_OUTBOX'
 }
 
+// What went wrong, in words HR can read (the user, 2026-12-14: the mail server's own text is too technical). The
+// server's message stays in the log and as the error's cause, for IT.
+function plainReason(error: unknown) {
+  const code = (error as { code?: string } | null)?.code
+  if (code === 'EAUTH') return 'the mail server did not accept the sign-in set up for sending e-mails (IT needs to check it)'
+  if (code === 'EENVELOPE') return "the mail server did not accept the e-mail address it was sent to"
+  if (code && ['ECONNECTION', 'ETIMEDOUT', 'ESOCKET', 'ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'EDNS'].includes(code)) {
+    return 'the mail server could not be reached'
+  }
+  return 'the mail server refused it'
+}
+
 export async function sendMail(mail: Mail): Promise<MailDelivery> {
   try {
     return await deliverMail(mail)
   } catch (error) {
+    console.error(`[mail] e-mail to ${mail.to} ("${mail.subject}") failed:`, error)
     if (!env.SMTP_HOST) throw error
     await keepForRetry(mail, error).catch((keepError: unknown) => console.error('[mail] could not keep the e-mail for a retry:', keepError))
-    throw new Error(`${(error as Error).message} - it will be tried again automatically (up to ${MAX_TRIES} tries)`, { cause: error })
+    throw new Error(`${plainReason(error)}. It will be tried again automatically (up to ${MAX_TRIES} times).`, { cause: error })
   }
 }
 

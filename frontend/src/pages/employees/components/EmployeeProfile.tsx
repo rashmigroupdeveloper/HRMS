@@ -69,6 +69,7 @@ import { SalaryHistory } from '@/components/SalaryHistory'
 import { EmploymentStage } from '@/components/EmploymentStage'
 import { Layoffs } from './Layoffs'
 import { OnboardingChecklistDialog } from './OnboardingChecklistDialog'
+import { MedicalReportDialog } from './MedicalReportDialog'
 import { FamilyNomineeRequestsCard } from './FamilyNomineeRequestsCard'
 import { RequestProfileChangeDrawer } from './RequestProfileChangeDrawer'
 import { Chip, EmptyNote, InfoCard, ItemList, ItemRow, type LineRow, Lines } from '@/components/ProfileCards'
@@ -182,6 +183,7 @@ export function EmployeeProfile({ employeeCode, self }: { employeeCode: string; 
   const tab = params.get('tab') ?? 'job'
   const [editingNumbers, setEditingNumbers] = useState(false)
   const [editingChecklist, setEditingChecklist] = useState(false)
+  const [recordingMedical, setRecordingMedical] = useState(false)
   const [editingDetails, setEditingDetails] = useState(false)
   // the tab whose records HR is editing
   const [editingTab, setEditingTab] = useState<EditableTab | null>(null)
@@ -750,7 +752,18 @@ export function EmployeeProfile({ employeeCode, self }: { employeeCode: string; 
 
         <TabsContent value="record" className="mt-4 xl:col-start-2 xl:row-start-1 xl:mt-0 space-y-4">
           <div className="grid gap-4 lg:grid-cols-2">
-            <InfoCard icon={FileClock} title="Record">
+            <InfoCard
+              icon={FileClock}
+              title="Record"
+              aside={
+                // the doctor's report when it comes after joining (2026-12-14) - Employee · Medical Edit, never one's own
+                e.joining?.completedAt && mayChange('MEDICAL') && (
+                  <Button variant="ghost" size="sm" onClick={() => setRecordingMedical(true)}>
+                    <Pencil /> Medical report
+                  </Button>
+                )
+              }
+            >
               <Lines
                 rows={[
                   ['Created', formatDoneBy(e.createdAt, e.createdBy)],
@@ -760,6 +773,7 @@ export function EmployeeProfile({ employeeCode, self }: { employeeCode: string; 
                     'Joining form signed online',
                     e.joining?.declarationAcceptedAt && formatDoneBy(e.joining.declarationAcceptedAt, { name: 'the employee' }),
                   ],
+                  ['Fitness declared', fitnessDeclared(e.joining)],
                   ['Pre-employment medical', preEmploymentMedical(e.joining)],
                   // HR's own references - not shown to the employee on their own profile
                   ...(can('EMPLOYEES') ? ([['Joined from offer', e.candidateId && `Candidate #${e.candidateId}`]] as LineRow[]) : []),
@@ -791,6 +805,7 @@ export function EmployeeProfile({ employeeCode, self }: { employeeCode: string; 
               </InfoCard>
             )}
           </div>
+          {recordingMedical && <MedicalReportDialog employeeCode={e.employeeCode} current={e.joining} onClose={() => setRecordingMedical(false)} />}
           {editingChecklist && (
             <OnboardingChecklistDialog employeeCode={e.employeeCode} current={e.joining} onClose={() => setEditingChecklist(false)} />
           )}
@@ -1306,8 +1321,8 @@ function AddDocumentDialog({ employeeCode, onClose, onAdded }: { employeeCode: s
           </div>
           <label className="flex cursor-pointer items-center gap-3 rounded-2xl border border-dashed border-border bg-surface-2/50 px-4 py-3 text-sm hover:border-foreground/30">
             <Upload className="size-4 text-muted-foreground" />
-            <span className="min-w-0 flex-1 truncate">{file ? file.name : 'Choose a PDF, JPG or PNG (5 MB)'}</span>
-            <input type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" className="sr-only" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+            <span className="min-w-0 flex-1 truncate">{file ? file.name : type === 'PHOTO' ? 'Choose a JPG or PNG (5 MB)' : 'Choose a PDF, JPG or PNG (5 MB)'}</span>
+            <input type="file" accept={type === 'PHOTO' ? '.jpg,.jpeg,.png,image/jpeg,image/png' : '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png'} className="sr-only" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
           </label>
           {upload.error && <p className="text-sm text-negative-ink">{errorMessage(upload.error)}</p>}
         </div>
@@ -1321,10 +1336,19 @@ function AddDocumentDialog({ employeeCode, onClose, onAdded }: { employeeCode: s
   )
 }
 
-// "Fit with restrictions - 15 Nov 2026, City Clinic - no work at height"
+// HR's fitness declaration from the joining form's answers (2026-12-14): "Fit · 14 Dec 2026, Asha Rao"
+function fitnessDeclared(joining: EmployeeProfile['joining']) {
+  if (joining?.medicalHidden) return 'Recorded - needs Medical access to see'
+  if (!joining?.medicalDeclaration) return '—'
+  return [MEDICAL_RESULT[joining.medicalDeclaration], formatDoneBy(joining.medicalDeclaredAt, joining.medicalDeclaredBy), joining.medicalDeclarationNote]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+// "Fit with restrictions - 15 Nov 2026, City Clinic - no work at height"; declared fit but no report yet: awaited
 function preEmploymentMedical(joining: EmployeeProfile['joining']) {
   if (joining?.medicalHidden) return 'Recorded - needs Medical access to see'
-  if (!joining?.medicalResult) return '—'
+  if (!joining?.medicalResult) return joining?.medicalDeclaration ? 'Awaiting medical report' : '—'
   return [MEDICAL_RESULT[joining.medicalResult], formatDate(joining.medicalExamDate), joining.medicalExaminer, joining.medicalRestrictions]
     .filter((part) => part && part !== '—')
     .join(' · ')

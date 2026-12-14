@@ -252,6 +252,7 @@ export function SectionForm({
   disabled,
   bare,
   saveButtonText,
+  checkRequired,
 }: ShellProps & {
   fields: FieldDef[]
   data: Record<string, unknown> | null | undefined
@@ -263,11 +264,21 @@ export function SectionForm({
   // no card and title - the caller draws them
   bare?: boolean
   saveButtonText?: string
+  // refuse to save while a required field that is shown is empty, naming them (the joining form's medical answers,
+  // 2026-12-14) - the server checks them too
+  checkRequired?: boolean
 }) {
   const [values, setValues] = useState(() => toFormValues(fields, data))
+  const [unanswered, setUnanswered] = useState<string[]>([])
+  function submit() {
+    const missing = checkRequired ? fields.filter((f) => f.required && isShown(f, values) && !(values[f.name] ?? '').trim()).map((f) => f.label) : []
+    setUnanswered(missing)
+    if (!missing.length) onSave(fromFormValues(fields, values))
+  }
   return (
     <SectionShell bare={bare} title={title} description={description} icon={icon} badge={badge}>
       <FieldsGrid fields={fields} values={values} onChange={(name, v) => setValues((s) => ({ ...s, [name]: v }))} disabled={disabled} />
+      {unanswered.length > 0 && <p className="text-sm text-negative-ink">Answer every question marked *: {unanswered.join(' · ')}</p>}
       <FormError error={state.error} />
       {!disabled && (
         <div className="flex items-center justify-end gap-3">
@@ -277,7 +288,7 @@ export function SectionForm({
               Cancel
             </Button>
           )}
-          <Button disabled={state.pending} onClick={() => onSave(fromFormValues(fields, values))}>
+          <Button disabled={state.pending} onClick={submit}>
             {state.pending ? 'Saving…' : (saveButtonText ?? `Save ${saveLabel(title)}`)}
           </Button>
         </div>

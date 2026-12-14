@@ -59,11 +59,47 @@ export const joiningFormSchema = z.object({
   // Gratuity Form F declarations (Regular) - saved with the PF / ESIC answers on the joining day. "I have no family"
   // is not asked: it is worked out from the family details and these answers (gratuityNoFamilyOf, 2026-11-15)
   gratuity: employeesSchemas.gratuityDeclarationsSchema.omit({ gratuityNoFamily: true }),
-  // the "Employee Medical Information" pages (Regular and Consultant & Intern) - health data, given with consent
-  medical: employeesSchemas.medicalInfoSchema.extend({
-    consent: z.literal(true, { error: 'Please agree to share your medical information with the company' }),
-  }),
+  // the "Employee Medical Information" pages (Regular and Consultant & Intern) - health data, given with consent. Every
+  // yes / no question answered, its details when "Yes" (the user, 2026-12-14 - HR declares fitness from these answers);
+  // the condition ticks and the family history stay optional (left empty = none). Only on the joining form: the
+  // employee's own medical record keeps its optional fields.
+  medical: employeesSchemas.medicalInfoSchema
+    .extend({
+      consent: z.literal(true, { error: 'Please agree to share your medical information with the company' }),
+    })
+    .superRefine((medical, ctx) => {
+      for (const problem of medicalAnswersMissing(medical)) ctx.addIssue({ code: 'custom', path: [problem.field], message: problem.message })
+    }),
 })
+
+// The medical questions that must be answered on the joining form, with the details asked when the answer is "Yes" -
+// the questions as the form asks them (frontend JoiningFormSections MEDICAL - change both together)
+const MEDICAL_QUESTIONS = [
+  { question: 'takesMedication', details: 'medications', label: 'Taking any medication now?', detailsLabel: 'which medications' },
+  { question: 'hasPhysicalLimitations', details: 'physicalLimitations', label: 'Physical limitation that may affect your work?', detailsLabel: 'which limitations' },
+  { question: 'hadSurgery', details: 'surgeries', label: 'Surgery or major treatment in the past 5 years?', detailsLabel: 'the surgery / treatment' },
+  { question: 'hasAllergies', details: 'allergies', label: 'Any known allergies?', detailsLabel: 'which allergies' },
+  { question: 'hasHereditaryCondition', details: 'hereditaryCondition', label: 'Hereditary condition that could affect your health or work?', detailsLabel: 'which condition' },
+  { question: 'needsHealthLeave', details: 'healthLeave', label: 'A condition needing unplanned leave?', detailsLabel: 'the details' },
+  { question: 'smokes', details: null, label: 'Smoke or use tobacco?', detailsLabel: null },
+  { question: 'drinksAlcohol', details: null, label: 'Drink alcohol?', detailsLabel: null },
+  { question: 'exercisesRegularly', details: 'exerciseFrequency', label: 'Exercise regularly?', detailsLabel: 'how often' },
+  { question: 'needsEmergencyCare', details: 'emergencyCare', label: 'Need any specific emergency medical care?', detailsLabel: 'what care' },
+] as const
+
+// What is still to answer in the medical information: each unanswered question, and the details of a "Yes" (empty: all
+// answered). ONE copy: the joining form's validation and the joining checklist (checkForm) both use it.
+export function medicalAnswersMissing(medical: Partial<Record<string, unknown>>): { field: string; message: string }[] {
+  const problems: { field: string; message: string }[] = []
+  for (const q of MEDICAL_QUESTIONS) {
+    const answer = medical[q.question]
+    if (typeof answer !== 'boolean') problems.push({ field: q.question, message: `Answer "${q.label}"` })
+    else if (answer && q.details && !String(medical[q.details] ?? '').trim()) {
+      problems.push({ field: q.details, message: `"${q.label}" is Yes - write ${q.detailsLabel}` })
+    }
+  }
+  return problems
+}
 
 export const JOINING_FORM_SECTIONS = Object.keys(joiningFormSchema.shape) as (keyof typeof joiningFormSchema.shape)[]
 export type JoiningFormSection = (typeof JOINING_FORM_SECTIONS)[number]

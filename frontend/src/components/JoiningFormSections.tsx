@@ -470,17 +470,20 @@ const SPORT: Record<NonNullable<Medical['sports']>[number], string> = {
 const answeredYes = (name: string) => (v: FormValues) => v[name] === 'yes'
 const MEDICAL_SELF = 'Medical history - self'
 const MEDICAL_FAMILY = 'Medical history - family'
+// Every yes / no question is required, with its details when "Yes" (the user, 2026-12-14 - HR declares fitness from
+// these answers); the condition ticks and the family history stay optional. The same questions as MEDICAL_QUESTIONS in
+// backend joining-form.schema.ts - change both together.
 const MEDICAL: FieldDef[] = [
   { name: 'conditions', label: 'Do you have, or have you had, any of these?', type: 'checks', options: toOptions(MEDICAL_CONDITION), wide: true, group: MEDICAL_SELF },
   { name: 'otherConditions', label: 'Any other condition', wide: true, group: MEDICAL_SELF },
-  { name: 'takesMedication', label: 'Taking any medication now?', type: 'yesno', group: MEDICAL_SELF },
-  { name: 'medications', label: 'Which medications', showIf: answeredYes('takesMedication'), group: MEDICAL_SELF },
-  { name: 'hasPhysicalLimitations', label: 'Physical limitation that may affect your work?', type: 'yesno', group: MEDICAL_SELF },
-  { name: 'physicalLimitations', label: 'Which limitations', showIf: answeredYes('hasPhysicalLimitations'), group: MEDICAL_SELF },
-  { name: 'hadSurgery', label: 'Surgery or major treatment in the past 5 years?', type: 'yesno', group: MEDICAL_SELF },
-  { name: 'surgeries', label: 'Details of the surgery / treatment', showIf: answeredYes('hadSurgery'), group: MEDICAL_SELF },
-  { name: 'hasAllergies', label: 'Any known allergies?', type: 'yesno', group: MEDICAL_SELF },
-  { name: 'allergies', label: 'Which allergies', showIf: answeredYes('hasAllergies'), group: MEDICAL_SELF },
+  { name: 'takesMedication', required: true, label: 'Taking any medication now?', type: 'yesno', group: MEDICAL_SELF },
+  { name: 'medications', required: true, label: 'Which medications', showIf: answeredYes('takesMedication'), group: MEDICAL_SELF },
+  { name: 'hasPhysicalLimitations', required: true, label: 'Physical limitation that may affect your work?', type: 'yesno', group: MEDICAL_SELF },
+  { name: 'physicalLimitations', required: true, label: 'Which limitations', showIf: answeredYes('hasPhysicalLimitations'), group: MEDICAL_SELF },
+  { name: 'hadSurgery', required: true, label: 'Surgery or major treatment in the past 5 years?', type: 'yesno', group: MEDICAL_SELF },
+  { name: 'surgeries', required: true, label: 'Details of the surgery / treatment', showIf: answeredYes('hadSurgery'), group: MEDICAL_SELF },
+  { name: 'hasAllergies', required: true, label: 'Any known allergies?', type: 'yesno', group: MEDICAL_SELF },
+  { name: 'allergies', required: true, label: 'Which allergies', showIf: answeredYes('hasAllergies'), group: MEDICAL_SELF },
   { name: 'familyHeartDisease', label: 'Heart disease - who in the family', placeholder: 'e.g. Father', group: MEDICAL_FAMILY },
   { name: 'familyDiabetes', label: 'Diabetes - who', group: MEDICAL_FAMILY },
   { name: 'familyHighBloodPressure', label: 'High blood pressure - who', group: MEDICAL_FAMILY },
@@ -489,16 +492,16 @@ const MEDICAL: FieldDef[] = [
   { name: 'familyMentalHealth', label: 'Mental health disorder - who', group: MEDICAL_FAMILY },
   { name: 'familyGeneticDisorders', label: 'Genetic disorder - who', group: MEDICAL_FAMILY },
   { name: 'familyOther', label: 'Other condition - which, and who', group: MEDICAL_FAMILY },
-  { name: 'hasHereditaryCondition', label: 'Hereditary condition that could affect your health or work?', type: 'yesno', group: MEDICAL_FAMILY },
-  { name: 'hereditaryCondition', label: 'Which hereditary condition', showIf: answeredYes('hasHereditaryCondition'), group: MEDICAL_FAMILY },
-  { name: 'needsHealthLeave', label: 'A condition needing unplanned leave (your or family health)?', type: 'yesno', group: MEDICAL_FAMILY },
-  { name: 'healthLeave', label: 'Details', showIf: answeredYes('needsHealthLeave'), group: MEDICAL_FAMILY },
-  { name: 'smokes', label: 'Smoke or use tobacco?', type: 'yesno', group: 'Lifestyle' },
-  { name: 'drinksAlcohol', label: 'Drink alcohol?', type: 'yesno', group: 'Lifestyle' },
-  { name: 'exercisesRegularly', label: 'Exercise regularly?', type: 'yesno', group: 'Lifestyle' },
-  { name: 'exerciseFrequency', label: 'How often', placeholder: 'e.g. 3 times a week', showIf: answeredYes('exercisesRegularly'), group: 'Lifestyle' },
-  { name: 'needsEmergencyCare', label: 'Need any specific emergency medical care?', type: 'yesno', group: 'Emergency care' },
-  { name: 'emergencyCare', label: 'What care', showIf: answeredYes('needsEmergencyCare'), group: 'Emergency care' },
+  { name: 'hasHereditaryCondition', required: true, label: 'Hereditary condition that could affect your health or work?', type: 'yesno', group: MEDICAL_FAMILY },
+  { name: 'hereditaryCondition', required: true, label: 'Which hereditary condition', showIf: answeredYes('hasHereditaryCondition'), group: MEDICAL_FAMILY },
+  { name: 'needsHealthLeave', required: true, label: 'A condition needing unplanned leave (your or family health)?', type: 'yesno', group: MEDICAL_FAMILY },
+  { name: 'healthLeave', required: true, label: 'Details', showIf: answeredYes('needsHealthLeave'), group: MEDICAL_FAMILY },
+  { name: 'smokes', required: true, label: 'Smoke or use tobacco?', type: 'yesno', group: 'Lifestyle' },
+  { name: 'drinksAlcohol', required: true, label: 'Drink alcohol?', type: 'yesno', group: 'Lifestyle' },
+  { name: 'exercisesRegularly', required: true, label: 'Exercise regularly?', type: 'yesno', group: 'Lifestyle' },
+  { name: 'exerciseFrequency', required: true, label: 'How often', placeholder: 'e.g. 3 times a week', showIf: answeredYes('exercisesRegularly'), group: 'Lifestyle' },
+  { name: 'needsEmergencyCare', required: true, label: 'Need any specific emergency medical care?', type: 'yesno', group: 'Emergency care' },
+  { name: 'emergencyCare', required: true, label: 'What care', showIf: answeredYes('needsEmergencyCare'), group: 'Emergency care' },
   { name: 'sports', label: 'Sports you play', type: 'checks', options: toOptions(SPORT), wide: true, group: 'Physical activity' },
   { name: 'otherSports', label: 'Which other sport', showIf: (v) => (v.sports ?? '').split(',').includes('OTHER'), group: 'Physical activity' },
   { name: 'sportsFrequency', label: 'How often', showIf: (v) => !!v.sports, group: 'Physical activity' },
@@ -1204,7 +1207,7 @@ function SectionRow({
               {def.key === 'addresses' ? (
                 <AddressesForm bare title={def.title} data={items} disabled={false} state={state} onSave={save} onCancel={() => setEditing(false)} />
               ) : def.kind === 'one' ? (
-                <SectionForm bare title={def.title} fields={def.fields} data={editData as Record<string, unknown> | undefined} disabled={false} state={state} saveButtonText={saveButtonText} onSave={save} onCancel={() => setEditing(false)} />
+                <SectionForm bare title={def.title} fields={def.fields} data={editData as Record<string, unknown> | undefined} disabled={false} state={state} saveButtonText={saveButtonText} checkRequired={def.key === 'medical'} onSave={save} onCancel={() => setEditing(false)} />
               ) : (
                 <ListSectionForm
                   bare

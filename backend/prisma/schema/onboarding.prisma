@@ -129,8 +129,17 @@ model Candidate {
   joiningFormReturnedById  Int?      @map("joining_form_returned_by_id")
   joiningFormReturnReason  String?   @map("joining_form_return_reason")
 
-  // Pre-employment medical (the filled form is uploaded as a MEDICAL_FORM document).
-  // Needed to join for the Regular and Consultant & Intern packs, not for Overseas.
+  // HR's fitness declaration (the user, 2026-12-14): HR reads the joining form's medical answers and declares the
+  // candidate fit, fit with restrictions or unfit - joining needs fit or fit with restrictions (Regular, Consultant &
+  // Intern; not Overseas); the doctor's report below may come later, even after joining. The note: the restrictions
+  // (fit with restrictions), why (unfit), else optional.
+  medicalDeclaration     MedicalResult? @map("medical_declaration")
+  medicalDeclarationNote String?        @map("medical_declaration_note")
+  medicalDeclaredAt      DateTime?      @map("medical_declared_at") @db.Timestamptz(3)
+  medicalDeclaredById    Int?           @map("medical_declared_by_id")
+
+  // Pre-employment medical - the doctor's report (the filled form is uploaded as a MEDICAL_FORM document). Not needed
+  // to join (2026-12-14: the declaration above is), but an Unfit report blocks joining; awaited until recorded.
   medicalResult       MedicalResult? @map("medical_result")
   medicalExamDate     DateTime?      @map("medical_exam_date") @db.Date
   // Doctor / clinic, as written on the medical form

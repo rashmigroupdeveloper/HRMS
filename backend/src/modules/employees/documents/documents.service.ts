@@ -3,7 +3,7 @@ import { assertAccess, assertSelfService } from '#core/auth/access'
 import { scopeOf } from '#core/auth/scope'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { copyFile, deleteFile, isOldKey, readStoredFile, saveFile, type FilePlace } from '#core/storage/file-storage'
-import { cleanFileName, detectFileType, type DetectedFileType } from '#shared/utils/file-type'
+import { cleanFileName, detectFileType, documentFileRefusal, type DetectedFileType } from '#shared/utils/file-type'
 import type { z } from 'zod'
 import { ORPCError } from '@orpc/server'
 import { SALES_CLASSIFICATION_LABEL } from '../employees.schema.js'
@@ -223,7 +223,8 @@ export async function uploadDocument({ employeeCode, type, file }: z.infer<typeo
   assertMayOpen(viewer, employee, type)
   const bytes = new Uint8Array(await file.arrayBuffer())
   const mimeType = detectFileType(bytes)
-  if (!mimeType) throw new ORPCError('BAD_REQUEST', { message: 'Only PDF, JPG or PNG files can be uploaded' })
+  const refusal = documentFileRefusal(type, mimeType)
+  if (refusal || !mimeType) throw new ORPCError('BAD_REQUEST', { message: refusal ?? 'Only PDF, JPG or PNG files can be uploaded' })
   const storageKey = await saveFile(placeOf(employee.employeeCode, type), mimeType, bytes)
   try {
     const document = await documentsRepository.create(

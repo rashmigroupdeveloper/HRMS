@@ -21,6 +21,7 @@ import type {
   createCandidateInput,
   listCandidatesInput,
   exportCandidatesInput,
+  declareMedicalInput,
   recordMedicalInput,
   stagePaysSchema,
   updateCandidateInput,
@@ -357,6 +358,7 @@ async function withPeople(candidate: CandidateRow) {
     joiningFormSubmittedById,
     joiningFormReturnedById,
     joiningFormOpenedById,
+    medicalDeclaredById,
     ...rest
   } = candidate
   const person = await employeesService.lookupPeople([
@@ -369,6 +371,7 @@ async function withPeople(candidate: CandidateRow) {
     joiningConfirmedById,
     joiningFormReturnedById,
     joiningFormOpenedById,
+    medicalDeclaredById,
   ])
   return {
     ...rest,
@@ -383,6 +386,7 @@ async function withPeople(candidate: CandidateRow) {
     joiningFormReturnedBy: person(joiningFormReturnedById),
     // opened by the online acceptance itself (System) = "Candidate (online)"
     joiningFormOpenedBy: joiningFormOpenedById === SYSTEM_ACTOR ? CANDIDATE_ONLINE : person(joiningFormOpenedById),
+    medicalDeclaredBy: person(medicalDeclaredById),
   }
 }
 
@@ -706,7 +710,34 @@ export async function closeCandidate({ id, outcome, reason }: z.infer<typeof clo
   return withPeople(updated)
 }
 
-// The pre-employment medical result (a re-examination replaces it). Only while ACCEPTED.
+// HR's fitness declaration (the user, 2026-12-14): from the joining form's medical answers, HR declares the candidate
+// fit, fit with restrictions or unfit - joining needs fit or fit with restrictions; the doctor's report may come later.
+// Declaring again replaces it. Only while ACCEPTED, not for the Overseas pack (no medical pages). Onboarding Edit (the
+// procedure) covering the candidate, and Medical View covering them too - the answers it is made from are health data.
+// UNFIT does not withdraw the offer by itself - HR decides (close as WITHDRAWN).
+export async function declareMedical({ id, declaration, note }: z.infer<typeof declareMedicalInput>, viewer: CurrentUser) {
+  const actorId = viewer.employeeId
+  const candidate = await getCandidateFor(viewer, id, 'WRITE')
+  if (!viewerHasAt(viewer, candidate, 'MEDICAL', 'READ')) {
+    throw new ORPCError('FORBIDDEN', { message: 'Declaring fitness needs the "Employee · Medical" access - it is made from the medical answers' })
+  }
+  if (candidate.status !== 'ACCEPTED') {
+    conflict(`Fitness can be declared only after the offer is accepted; this candidate is ${candidate.status}`)
+  }
+  if (candidate.joiningType === 'OVERSEAS') badRequest('The Overseas joining pack has no medical')
+  if (declaration === 'FIT_WITH_RESTRICTIONS' && !note) badRequest('Describe the restrictions')
+  if (declaration === 'UNFIT' && !note) badRequest('Say why the candidate is unfit')
+  const updated = await changeIfStatus(
+    id,
+    'ACCEPTED',
+    { medicalDeclaration: declaration, medicalDeclarationNote: note ?? null, medicalDeclaredAt: new Date(), medicalDeclaredById: actorId },
+    actorId,
+  )
+  return withPeople(updated)
+}
+
+// The pre-employment medical result - the doctor's report (a re-examination replaces it). Only while ACCEPTED; after
+// joining it is recorded on the employee (employees.recordMedicalReport, 2026-12-14). An Unfit report blocks joining.
 // UNFIT does not withdraw the offer by itself - HR decides (close as WITHDRAWN).
 export async function recordMedical(
   { id, result, examDate, examiner, restrictions }: z.infer<typeof recordMedicalInput>,

@@ -23,9 +23,10 @@ import type { completeJoiningInput } from './joining.schema.js'
 import { assertCapacity } from '../approved-positions/approved-positions.service.js'
 
 // The joining day: an ACCEPTED candidate becomes an employee (status JOINED).
-// - The checklist must be complete: joining form, medical result, required documents verified (decided
-//   2026-11-12), and - when the candidate has an e-mail address - the form submitted and signed online by the
-//   candidate (2026-11-13; the paper signature on the joining day is the signed joining form document).
+// - The checklist's required items must be done (below: `required`): the accepted offer, the joining form filled in
+//   and - when the candidate has an e-mail address - submitted and signed online by the candidate (2026-11-13; the
+//   paper signature on the joining day is the signed joining form document), HR's fitness declaration (2026-12-14),
+//   the department and the code series. Verified documents and the doctor's medical report are reminders.
 //   Background checks are NOT required - people may join while they are running.
 // - In one transaction: the employee is created from the offer + joining-form draft (with addresses, emergency
 //   contacts, identity documents, bank account, PF / ESIC details, education, certifications, previous jobs,
@@ -38,9 +39,10 @@ import { assertCapacity } from '../approved-positions/approved-positions.service
 
 
 // `who` does it: the CANDIDATE (the joining form, their own document copies - HR may help) or HR on the joining day
-// (the medical result, the printed forms signed on paper). `required`: joining waits for it - as the old HRMS
-// (2026-11-16), only the accepted offer, the joining form (filled in and signed) and the code series; the medical result
-// and the verified documents are shown to HR but do not stop the joining.
+// (the medical, the printed forms signed on paper). `required`: joining waits for it - as the old HRMS (2026-11-16) the
+// accepted offer, the joining form (filled in and signed) and the code series, and since 2026-12-14 (the user) HR's
+// fitness declaration - fit or fit with restrictions; an Unfit declaration or report blocks. The doctor's report and
+// the verified documents are shown to HR but do not stop the joining.
 export type ChecklistItem = { key: string; label: string; ok: boolean; detail: string | null; who: 'CANDIDATE' | 'HR'; required: boolean }
 
 const item = (
@@ -108,14 +110,33 @@ export async function getChecklist(candidateId: number) {
   }
 
   // --- medical (not for the Overseas pack) ---
+  // The user, 2026-12-14: joining waits for HR's fitness declaration from the joining form's medical answers - fit or
+  // fit with restrictions; unfit (declared, or the doctor's report) blocks it. The doctor's report may come later,
+  // even after joining (recorded on the employee then) - a reminder only.
   if (pack !== 'OVERSEAS') {
-    const fit = candidate.medicalResult === 'FIT' || candidate.medicalResult === 'FIT_WITH_RESTRICTIONS'
+    const declaredFit = candidate.medicalDeclaration === 'FIT' || candidate.medicalDeclaration === 'FIT_WITH_RESTRICTIONS'
+    const reportUnfit = candidate.medicalResult === 'UNFIT'
     items.push(
       item(
         'medical',
-        'Medical: fit to join',
-        fit,
-        candidate.medicalResult === 'UNFIT' ? 'The medical result is Unfit' : fit ? null : 'Record the medical result on the "Medical & confirmation" tab',
+        'Medical: declared fit to join',
+        declaredFit && !reportUnfit,
+        reportUnfit
+          ? 'The medical report says Unfit'
+          : candidate.medicalDeclaration === 'UNFIT'
+            ? 'Declared Unfit'
+            : declaredFit
+              ? null
+              : 'Declare fit or unfit on the "Medical & confirmation" tab, from the joining form\'s medical answers',
+        'HR',
+      ),
+    )
+    items.push(
+      item(
+        'medicalReport',
+        'Medical report recorded',
+        !!candidate.medicalResult,
+        candidate.medicalResult ? null : 'Awaiting the medical report - it can also be recorded on the employee after joining',
         'HR',
         false,
       ),
@@ -347,7 +368,12 @@ export async function completeJoining(input: z.infer<typeof completeJoiningInput
               ? []
               : [{ stage: s.stage, annualCtc: s.annualCtc, performancePayAnnual: s.performancePayAnnual, currency: candidate.ctcCurrency, lines: s.lines.map((l) => ({ salaryComponentId: l.salaryComponent.id, monthlyAmount: l.monthlyAmount })) }],
           ),
-          // the pre-employment medical stays with the employee (its restrictions matter for placement)
+          // HR's fitness declaration and the pre-employment medical stay with the employee (restrictions matter for
+          // placement); a report not in yet is recorded on the employee later (2026-12-14)
+          medicalDeclaration:
+            candidate.medicalDeclaration && candidate.medicalDeclaredAt && candidate.medicalDeclaredById !== null
+              ? { declaration: candidate.medicalDeclaration, note: candidate.medicalDeclarationNote, declaredAt: candidate.medicalDeclaredAt, declaredById: candidate.medicalDeclaredById }
+              : null,
           preEmploymentMedical: candidate.medicalResult
             ? {
                 result: candidate.medicalResult,

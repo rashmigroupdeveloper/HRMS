@@ -65,6 +65,7 @@ export function DocumentsTab({ candidate }: { candidate: Candidate }) {
     if (!picked) return
     if (picked.size > MAX_BYTES) return setFileProblem('The file must be 5 MB or smaller.')
     if (!ALLOWED.includes(picked.type)) return setFileProblem('Only PDF, JPG or PNG files can be uploaded.')
+    if (type === 'PHOTO' && picked.type === 'application/pdf') return setFileProblem('A photo must be a JPG or PNG image, not a PDF.')
     setFile(picked)
   }
 
@@ -87,7 +88,7 @@ export function DocumentsTab({ candidate }: { candidate: Candidate }) {
       <PrintFormsCard candidate={candidate} />
       {editable && (
         <section className="space-y-4 surface-card p-5 shadow-card">
-          <SectionTitle title="Upload a document" description="PDF, JPG or PNG up to 5 MB. Several files of one type are fine (e.g. Aadhaar front and back)." />
+          <SectionTitle title="Upload a document" description="PDF, JPG or PNG (the photo: JPG or PNG) up to 5 MB. Several files of one type are fine (e.g. Aadhaar front and back)." />
           <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
             <NativeSelect className="w-full [&_select]:h-10 [&_select]:rounded-xl" value={type} onChange={(e) => setType(e.target.value as DocumentType | '')}>
               <NativeSelectOption value="">Document type…</NativeSelectOption>
@@ -97,7 +98,7 @@ export function DocumentsTab({ candidate }: { candidate: Candidate }) {
                 </NativeSelectOption>
               ))}
             </NativeSelect>
-            <Input key={inputKey} type="file" accept=".pdf,.jpg,.jpeg,.png" className="h-10 rounded-xl" onChange={(e) => pickFile(e.target.files?.[0])} />
+            <Input key={inputKey} type="file" accept={type === 'PHOTO' ? '.jpg,.jpeg,.png' : '.pdf,.jpg,.jpeg,.png'} className="h-10 rounded-xl" onChange={(e) => pickFile(e.target.files?.[0])} />
             <Button disabled={!type || !file || upload.isPending} onClick={() => type && file && upload.mutate({ candidateId: candidate.id, type, file })}>
               <Upload /> {upload.isPending ? 'Uploading…' : 'Upload'}
             </Button>

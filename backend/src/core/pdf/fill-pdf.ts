@@ -14,6 +14,8 @@ export type PdfMark =
   | { kind: 'tick'; page: number; x: number; y: number; size?: number }
   // a line through a printed statement that does not apply
   | { kind: 'strike'; page: number; x0: number; x1: number; y: number }
+  // a picture fitted inside a box (kept in proportion, centred) - e.g. the photo; the caller checks the image first
+  | { kind: 'image'; page: number; x0: number; y0: number; x1: number; y1: number; bytes: Uint8Array; type: 'image/png' | 'image/jpeg' }
 
 const INK = rgb(0.04, 0.12, 0.45)
 const MIN_SIZE = 5.5
@@ -64,7 +66,7 @@ function fit(font: PDFFont, text: string, size: number, width: number | undefine
   return { size: MIN_SIZE, rows }
 }
 
-function draw(page: PDFPage, mark: PdfMark, fonts: { regular: PDFFont; bold: PDFFont }) {
+function draw(page: PDFPage, mark: Exclude<PdfMark, { kind: 'image' }>, fonts: { regular: PDFFont; bold: PDFFont }) {
   const top = (y: number) => page.getHeight() - y
   switch (mark.kind) {
     case 'text': {
@@ -118,7 +120,19 @@ export async function fillPdf(template: Uint8Array, pages: number[], marks: PdfM
   for (let i = 0; i < extraPages; i++) byTemplatePage.set(EXTRA_PAGE + i, out.addPage([612, 792]))
   for (const mark of marks) {
     const page = byTemplatePage.get(mark.page)
-    if (page) draw(page, mark, fonts)
+    if (!page) continue
+    if (mark.kind !== 'image') {
+      draw(page, mark, fonts)
+      continue
+    }
+    // pdf-lib's JPEG reader uses the whole backing buffer, so a detached copy goes in
+    const image = mark.type === 'image/png' ? await out.embedPng(new Uint8Array(mark.bytes)) : await out.embedJpg(new Uint8Array(mark.bytes))
+    const scale = Math.min((mark.x1 - mark.x0) / image.width, (mark.y1 - mark.y0) / image.height)
+    const width = image.width * scale
+    const height = image.height * scale
+    const x = mark.x0 + (mark.x1 - mark.x0 - width) / 2
+    const y = mark.y0 + (mark.y1 - mark.y0 - height) / 2
+    page.drawImage(image, { x, y: page.getHeight() - y - height, width, height })
   }
   return out.save()
 }

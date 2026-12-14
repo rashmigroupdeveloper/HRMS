@@ -367,8 +367,7 @@ describe('job changes', () => {
     const transfer = { employeeCode: employee.employeeCode, effectiveFrom: date(2026, 2, 1), kind: 'COMPANY_TRANSFER' as const, leaveAllocations: [], reason: 'Group move', companyId: companyC.id, plantId: plantC.id, departmentId: department }
     // a document of theirs: its file moves to the folder of the new code
     const docsHr = userWith(hrEmployee, [{ access: { EMPLOYEES: 'READ', EMPLOYEE_DOCUMENTS: 'WRITE' }, rows: [row(companyA, null, null), row(companyC.id, null, null)] }])
-    const pdf = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a, 0x25, 0x25, 0x45, 0x4f, 0x46])], 'aadhaar.pdf', { type: 'application/pdf' })
-    await employeeDocumentsService.uploadDocument({ employeeCode: employee.employeeCode, type: 'PHOTO', file: pdf }, docsHr)
+    await employeeDocumentsService.uploadDocument({ employeeCode: employee.employeeCode, type: 'PHOTO', file: new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], 'photo.png', { type: 'image/png' }) }, docsHr)
     const keyBefore = (await prisma.employeeDocument.findFirst({ where: { employeeId: employee.id }, select: { storageKey: true } }))!.storageKey
 
     // the requester needs Edit where they are and where they go
@@ -405,7 +404,7 @@ describe('job changes', () => {
     // the document's file moved to the new code's folder; the old file is gone
     const keyAfter = (await prisma.employeeDocument.findFirst({ where: { employeeId: employee.id }, select: { storageKey: true } }))!.storageKey
     expect(keyAfter).toContain(`employees/${moved.employeeCode}/`)
-    expect((await readStoredFile(keyAfter)).subarray(0, 4).toString()).toBe('%PDF')
+    expect((await readStoredFile(keyAfter)).subarray(1, 4).toString()).toBe('PNG')
     await expect(readStoredFile(keyBefore)).rejects.toThrow()
     // the old code: signs them in, finds them, matches their punches
     expect((await employeesService.findSummaryByLogin(oldCode))?.employeeCode).toBe(moved.employeeCode)

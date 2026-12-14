@@ -89,6 +89,11 @@ const candidateDetailSelect = {
   joiningFormSignUserAgent: true,
   joiningFormReturnedById: true,
   joiningFormReturnReason: true,
+  // HR's fitness declaration (2026-12-14), then the doctor's report
+  medicalDeclaration: true,
+  medicalDeclarationNote: true,
+  medicalDeclaredAt: true,
+  medicalDeclaredById: true,
   medicalResult: true,
   medicalExamDate: true,
   medicalExaminer: true,

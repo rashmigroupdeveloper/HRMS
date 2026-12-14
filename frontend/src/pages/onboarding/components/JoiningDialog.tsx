@@ -182,8 +182,8 @@ function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: ()
       title={<>Complete joining</>}
       description={
         <>
-          {fullName(candidate)} becomes an employee. The items in red must be done first; the ones in amber (medical, verified documents) and the
-          background checks can still be done later.
+          {fullName(candidate)} becomes an employee. The items in red must be done first; the ones in amber (the medical report, verified
+          documents) and the background checks can still be done later.
         </>
       }
       footer={

@@ -229,6 +229,10 @@ const profileSelect = {
       idCardIssuedAt: true,
       idCardIssuedById: true,
       inductionDate: true,
+      medicalDeclaration: true,
+      medicalDeclarationNote: true,
+      medicalDeclaredAt: true,
+      medicalDeclaredById: true,
       medicalResult: true,
       medicalExamDate: true,
       medicalExaminer: true,
@@ -322,7 +326,8 @@ export type JoiningRows = {
   completedAt: Date
   // the employee's declaration (JF §10) signed with the joining form, and the form's date
   declaration: { acceptedAt: Date; acceptedById: ActorId; formDate: Date } | null
-  // the pre-employment medical recorded before joining
+  // HR's fitness declaration (2026-12-14) and the pre-employment medical recorded before joining
+  medicalDeclaration: { declaration: MedicalResult; note: string | null; declaredAt: Date; declaredById: ActorId } | null
   preEmploymentMedical: { result: MedicalResult; examDate: Date | null; examiner: string | null; restrictions: string | null } | null
   // the first salary (the offer's), from the date of joining, with its monthly breakup
   salary: {
@@ -375,6 +380,12 @@ export function createWithJoiningRecords(rows: JoiningRows, actorId: ActorId, db
             formDate: rows.declaration.formDate,
             declarationAcceptedAt: rows.declaration.acceptedAt,
             declarationAcceptedById: rows.declaration.acceptedById,
+          }),
+          ...(rows.medicalDeclaration && {
+            medicalDeclaration: rows.medicalDeclaration.declaration,
+            medicalDeclarationNote: rows.medicalDeclaration.note,
+            medicalDeclaredAt: rows.medicalDeclaration.declaredAt,
+            medicalDeclaredById: rows.medicalDeclaration.declaredById,
           }),
           ...(rows.preEmploymentMedical && {
             medicalResult: rows.preEmploymentMedical.result,
@@ -997,6 +1008,25 @@ export async function facets(filter: DirectoryFilter, db: DbClient = prisma) {
     }),
   )
   return Object.fromEntries(counts) as Record<DirectoryFacet, { value: string | number | null; count: number }[]>
+}
+
+// The pre-employment medical of an employee's joining record (null when they did not join through the system)
+export function findOnboardingMedical(employeeId: number, db: DbClient = prisma) {
+  return db.employeeOnboarding.findUnique({ where: { employeeId }, select: { id: true, medicalResult: true } })
+}
+
+// Records the doctor's report on the joining record (it exists - checked by the caller)
+export function updateOnboardingMedical(
+  employeeId: number,
+  data: { medicalResult: MedicalResult; medicalExamDate: Date; medicalExaminer: string; medicalRestrictions: string | null },
+  actorId: ActorId,
+  db: DbClient = prisma,
+) {
+  return db.employeeOnboarding.update({
+    where: { employeeId },
+    data: { ...data, ...updatedBy(actorId) },
+    select: { medicalResult: true, medicalExamDate: true, medicalExaminer: true, medicalRestrictions: true },
+  })
 }
 
 // The joining record's office-use checklist of an employee (null when they did not join through the system)

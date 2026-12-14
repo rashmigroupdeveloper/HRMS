@@ -221,6 +221,14 @@ forgotten filters and grant hand-outs) on 2026-11-17. A role says WHAT (areas, V
   signed on paper. Later: codes by SMS (needs an SMS provider).
 - **E-mails not yet sent:** to the candidate when HR rejects a document (they see it on their page); reminders to
   finish the form (needs background jobs - item 6).
+- **Medical fitness declaration (built 2026-12-14 - the user: "declare fit / unfit and wait for the medical report",
+  "unfit blocks joining", required answers "only the medical section").** Chosen while building, to confirm with the
+  user: declaring needs Onboarding Edit + Employee · Medical **View** (not Edit) covering the candidate; a doctor's report
+  saying Unfit before joining blocks joining like an Unfit declaration; an Unfit report recorded **after** joining is only
+  shown on the profile - **no e-mail to HR** and nothing else happens by itself (the user did not answer this question);
+  the condition ticks, family history and sports stay optional (left empty = none); the yes / no questions of the
+  employee's own medical record (profile) stay optional. Employees who joined before 2026-12-14 have no declaration and
+  are not shown as awaiting a report.
 
 ### 5. Letters to employees (and the other offer letter wordings)
 - **Done (2026-11-12):** the offer letter - written from an editable template (wording + letterhead) HR picks when sending, numbered,
@@ -393,7 +401,8 @@ in this backlog yet. `[x]` done, `[ ]` to do, `[?]` needs the user's / HR's answ
 Rule (the user, 2026-11-16): the old HRMS is inspiration only - its fields and screens are not copied; each need is
 designed the HRMS_NEW way, and a field without a clear purpose waits for an answer.
 Matched to the old HRMS in the same round (the user asked): grade rank (lower = more senior), joining no longer waits
-for the medical result and the verified documents (shown as reminders), "Add employee" needs only company, first name
+for the medical result and the verified documents (shown as reminders - since 2026-12-14 it waits for HR's fitness
+declaration instead, the doctor's report still a reminder; item 4), "Add employee" needs only company, first name
 and date of joining (future joining dates allowed, the three kinds default to Regular / Permanent / White collar), and a
 sign-in lasts 7 days from signing in (now a security rule).
 

@@ -9,7 +9,7 @@ import type { z } from 'zod'
 import * as candidatesService from '../candidates.service.js'
 import * as offerLettersService from '../offer-letters/offer-letters.service.js'
 import * as joiningFormRepository from './joining-form.repository.js'
-import type { JoiningForm, JoiningFormSection, saveJoiningFormInput, sendBackJoiningFormInput } from './joining-form.schema.js'
+import { medicalAnswersMissing, type JoiningForm, type JoiningFormSection, type saveJoiningFormInput, type sendBackJoiningFormInput } from './joining-form.schema.js'
 
 // Business rules for the joining form collected between acceptance and the joining day.
 // - One draft, filled by the candidate on their page and / or by HR. The whole draft is stored encrypted (it holds
@@ -141,7 +141,7 @@ export async function saveJoiningForm(
     if (owner) {
       throw new ORPCError('CONFLICT', {
         message: isCandidate
-          ? `This ${IDENTITY_LABEL[document.type]} is already registered with us. Please check it - if it is right, HR will contact you.`
+          ? `This ${IDENTITY_LABEL[document.type]} is already registered with us, so it was not saved. Please check the number - if it is correct, please contact the HR person who sent you this form.`
           : `This ${IDENTITY_LABEL[document.type]} already belongs to employee ${owner.employeeCode} (${owner.status})`,
       })
     }
@@ -338,7 +338,18 @@ export function checkForm(pack: JoiningType, form: JoiningForm): FormCheck[] {
 
   checks.push(check('bank', 'Joining form: salary bank account', !!form.bankAccount))
   // the medical pages are part of the Regular and Consultant & Intern forms
-  if (pack !== 'OVERSEAS') checks.push(check('medicalInfo', 'Joining form: medical information', !!form.medical))
+  // every yes / no question answered, with its details when "Yes" (2026-12-14) - a draft saved before then may lack them
+  if (pack !== 'OVERSEAS') {
+    const unanswered = form.medical ? medicalAnswersMissing(form.medical).length : 0
+    checks.push(
+      check(
+        'medicalInfo',
+        'Joining form: medical information',
+        !!form.medical && !unanswered,
+        form.medical && unanswered ? `${unanswered} ${unanswered === 1 ? 'question' : 'questions'} still to answer` : null,
+      ),
+    )
+  }
   if (pack === 'REGULAR') {
     // Gratuity Form F: whether the parents (and a married woman's husband's parents) depend on them - "I have no family"
     // is worked out from these and the family details (gratuityNoFamilyOf)

@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 590**
+**Total APIs: 592**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -229,7 +229,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 127 | `candidates.documents.delete` | Onboarding: Edit | Delete a wrong or rejected upload (kept, can be restored) |
 | 128 | `candidates.documents.restore` | Onboarding: Edit | Bring back a deleted document |
 | 129 | `candidates.documents.requirements` | Onboarding: View | The documents each joining type always needs, and those an offer may ask for (offer form checklist) |
-| 130 | `candidates.recordMedical` | Onboarding: Edit | Record the pre-employment medical result |
+| 130 | `candidates.recordMedical` | Onboarding: Edit | Record the doctor's pre-employment medical report (before joining) |
 | 131 | `candidates.confirmJoining` | Onboarding: Edit | Record that the candidate confirmed they are joining |
 | 132 | `candidates.joining.checklist` | Onboarding: View | What must be done before joining, item by item |
 | 133 | `candidates.joining.complete` | Onboarding: Edit | Joining day: create the employee from the candidate (+ joining tasks, appointment letter) |
@@ -690,6 +690,8 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 562 | `employees.saveStagePay` | Employee · Salary: Edit (never one's own) | Change the planned pay of an employee's stages still ahead |
 | 563 | `probationReviews.recordPf` | Probation reviews: Edit (never one's own); a UAN also IDs, bank & statutory: Edit | Record the PF details of an approved move into probation |
 | 564 | `employees.revealNumber` | Own record; others: scoped Directory + IDs & bank View | Reveal a single ID or bank account number on demand |
+| 565 | `candidates.declareMedical` | Onboarding: Edit + Employee · Medical: View | HR declares the candidate fit / fit with restrictions / unfit from the joining form's medical answers |
+| 566 | `employees.recordMedicalReport` | Employee · Directory View + Employee · Medical: Edit (never one's own) | Record the doctor's pre-employment medical report after joining |
 
 ---
 
@@ -784,9 +786,10 @@ client, and completed actions retain their ordinary audit behavior.
   `joining` also has the office-use checklist `joiningFormalitiesCompletedAt` / `joiningFormalitiesCompletedBy` (HR's
   tick that everything of the joining is done - not `completedAt`, the record being created), `payrollUpdatedAt` /
   `payrollUpdatedBy`, `idCardIssuedAt` / `idCardIssuedBy`,
-  `inductionDate`, and the pre-employment medical copied from onboarding (`medicalResult`, `medicalExamDate`,
-  `medicalExaminer`, `medicalRestrictions` - only with Medical covering the employee, else null with
-  `medicalHidden: true` when one is recorded - 2026-11-23);
+  `inductionDate`, HR's fitness declaration (`medicalDeclaration`, `medicalDeclarationNote`, `medicalDeclaredAt`,
+  `medicalDeclaredBy` - 2026-12-14) and the pre-employment medical report, copied from onboarding or recorded after joining
+  (`medicalResult`, `medicalExamDate`, `medicalExaminer`, `medicalRestrictions`) - only with Medical covering the
+  employee, else null with `medicalHidden: true` when either is recorded - 2026-11-23);
   plus `addresses[]`, `emergencyContacts[]`, `identityDocuments[]` (`id`, `type`, **`numberLast4`**, `nameOnDocument`,
   `issuingCountry`, `validFrom`, `validUntil`), `bankAccounts[]` (`id`, `bankName`, `branch`, `accountHolderName`,
   **`accountNumberLast4`**, `ifsc`, `accountType`, `isSalaryAccount`), `statutory` (all EPF / ESIC answers, UAN, PF and
@@ -988,6 +991,28 @@ client, and completed actions retain their ordinary audit behavior.
 - **Errors:** `400` invalid input · `403` without Employees: Edit · `404 NOT_FOUND` unknown employee code · `409
   CONFLICT` "This UAN / ESIC IP number already belongs to employee X".
 
+### `employees.recordMedicalReport`
+- **HTTP:** `POST /api/rpc/employees/recordMedicalReport` · **Code:** `backend/src/modules/employees/`
+- **Access:** Employee · Directory & job: View + **Employee · Medical: Edit**; never one's own report (`403`).
+- **Scope:** both areas covering the employee's legal company / plant / department (`404` outside the Directory View
+  data access, `403` when visible without Medical Edit).
+- **Input:**
+
+  | Field | Type | Required | Rules |
+  |---|---|---|---|
+  | `employeeCode` | string | yes | case-insensitive |
+  | `result` | `FIT` / `FIT_WITH_RESTRICTIONS` / `UNFIT` | yes | |
+  | `examDate` | Date | yes | not in the future |
+  | `examiner` | string | yes | doctor / clinic, 1-200 chars |
+  | `restrictions` | string | for `FIT_WITH_RESTRICTIONS` | 1-500 chars; not stored for other results |
+
+- **Returns:** `{ medicalResult, medicalExamDate, medicalExaminer, medicalRestrictions }` as saved.
+- **What it does:** (the user, 2026-12-14) the doctor's pre-employment medical report when it comes after joining - joining
+  waits only for HR's fitness declaration. Saved on the employee's joining record; a later report replaces the earlier
+  one. An `UNFIT` report is recorded and shown - what follows is HR's decision (nothing else happens by itself).
+- **Errors:** `400` invalid input, exam date in the future, no restrictions, or no joining record (the employee did not
+  join through onboarding) · `403` one's own, or without Medical Edit · `404 NOT_FOUND` unknown or outside-range employee.
+
 ### `employees.updateOnboardingChecklist`
 - **HTTP:** `POST /api/rpc/employees/updateOnboardingChecklist` · **Code:** `backend/src/modules/employees/`
 - **Access:** Employees: Edit.
@@ -1086,13 +1111,13 @@ client, and completed actions retain their ordinary audit behavior.
   Employee · Directory & job View + Employee · Documents & letters Edit, plus sensitive-type View as before.
 - **Scope:** own record is matched to the authenticated employee ID, never trusted from the employeeCode input;
   other records keep the scoped HR checks (`404` outside View, `403` when visible without required Edit/sensitive access).
-- **Input:** `{ employeeCode: string, type: DocumentType, file: File (PDF / JPG / PNG, 1 byte to 5 MB) }`.
+- **Input:** `{ employeeCode: string, type: DocumentType, file: File (PDF / JPG / PNG, 1 byte to 5 MB; a `PHOTO` JPG / PNG only - 2026-12-14) }`.
 - **Returns:** the new document with uploader attribution and `PENDING`; review fields are not accepted from the caller.
 - **What it does:** content-checks the file and stores it under `employees/<code>/<type>/<date>_<random>.<ext>`.
   Employee submissions wait for HR review; they cannot satisfy consent/evidence requirements until verified.
   Existing HR-uploaded evidence keeps its non-rejected/not-deleted rule. The profile keeps a verified copy current
   until another copy is verified; pending/rejected copies and earlier versions remain visible as history.
-- **Errors:** `400` invalid file/type/size · `401` no valid employee session · `403` missing other-record permissions ·
+- **Errors:** `400` invalid file/type/size, or a PDF as a `PHOTO` · `401` no valid employee session · `403` missing other-record permissions ·
   `404` unknown or outside-range employee. File storage is cleaned up if its row cannot be saved.
 
 ### `employees.documents.review`
@@ -1979,7 +2004,8 @@ employee row is created on the joining day (`candidates.joining.complete`), and 
 **candidate** fills the joining form and uploads their documents on their own page (`candidates.portal.*` - the same
 link as the offer, with a one-time code) and signs it online; HR sees and can correct the same form
 (`candidates.joiningForm.*`, stored encrypted), verifies the documents (`candidates.documents.*`), runs the background
-checks (`candidates.backgroundChecks.*`), records the medical result and the joining confirmation.
+checks (`candidates.backgroundChecks.*`), declares the candidate's fitness from the joining form's medical answers and
+records the doctor's medical report (2026-12-14), and the joining confirmation.
 
 ```
 DRAFT -> OFFERED -> ACCEPTED -> JOINED (joining day: the employee is created and linked)
@@ -2010,8 +2036,9 @@ null without one)); progress (`status`,
 signed the joining form online), `joiningFormReturnedAt` (HR sent it back), `createdAt`, `updatedAt`), and the
 employee created from it (`employeeId`, `employee { employeeCode }`, null until JOINED). Once JOINED nothing on the
 candidate changes; its joining form and documents now belong to the employee (`joiningForm.get` returns `{}`,
-`documents.list` returns `[]`), while background checks stay open. Single-candidate responses (everything except `list`) also contain the medical result (`medicalResult`,
-`medicalExamDate`, `medicalExaminer`, `medicalRestrictions`) - health data is kept out of lists - the salary breakup
+`documents.list` returns `[]`), while background checks stay open. Single-candidate responses (everything except `list`) also contain HR's fitness declaration
+(`medicalDeclaration`, `medicalDeclarationNote`, `medicalDeclaredAt`, `medicalDeclaredBy` - 2026-12-14) and the medical
+result (`medicalResult`, `medicalExamDate`, `medicalExaminer`, `medicalRestrictions`) - health data is kept out of lists - the salary breakup
 `salaryLines: [{ monthlyAmount, salaryComponent {id, name, kind} }]` in component order, the online signature of
 the joining form (`joiningFormSignedName`, `joiningFormDeclaration` - the exact text agreed to, `joiningFormSignIp`,
 `joiningFormSignUserAgent`) and HR's `joiningFormReturnReason`, and who did each
@@ -2600,7 +2627,7 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 - **What it does:** as `candidates.documents.upload` (PDF / JPG / PNG checked from the content, `PENDING` until HR
   verifies it), uploaded by "Candidate (online)". Also after submitting (e.g. a document HR rejected).
 - **Since 2026-11-23 (the review):** at most 10 of the candidate's own files per document type and 60 in all (removed files count - they are kept; HR's uploads do not count).
-- **Errors:** `400` invalid input / not PDF, JPG or PNG · `401` · `409 CONFLICT` the candidate is not `ACCEPTED`. Â· `400` over 10 files of a type / 60 in all
+- **Errors:** `400` invalid input / not PDF, JPG or PNG / a PDF as the `PHOTO` (JPG or PNG only, 2026-12-14) · `401` · `409 CONFLICT` the candidate is not `ACCEPTED`. Â· `400` over 10 files of a type / 60 in all
 
 ### `candidates.portal.removeDocument`
 - **HTTP:** `POST /api/rpc/candidates/portal/removeDocument` · **Code:** `backend/src/modules/candidates/portal/`
@@ -2685,7 +2712,7 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
   | `noFamilyMembers` | boolean - "I have no family members to list" (draft only; not stored on the employee) | `400` when ticked while family members are listed; saving family members unticks it |
   | `nominees` | list of `{ scheme: GENERAL/GRATUITY/ESIC, name, relationship, dateOfBirth?, address?, sharePercent?, guardianName?, guardianAddress? }` (JF §4, Gratuity Form F, ESIC Form 1) | max 10; `dateOfBirth` in the past; one `GENERAL` and one `ESIC` nominee at most; every `GRATUITY` nominee has a share (adding up to 100), a date of birth and a full address (Form F); a nominee **under 18** needs `guardianName` + `guardianAddress`, and only such a nominee may have them (2026-11-20 - printed under Form F's nominee table) |
   | `gratuity` | the Gratuity Form F declarations: `gratuityParentsNotDependent`, `gratuityHusbandsParentsNotDependent` (yes / no), `gratuityHusbandExcludedOn` (date) | Regular only (refused for the others); saved with the PF / ESIC answers on the joining day, with `gratuityNoFamily` **worked out** (not asked - 2026-11-15): no family unless married / separated, a son / daughter / spouse in `familyMembers`, parents dependent, or (married woman) husband's parents dependent |
-  | `medical` | the joining form's "Employee Medical Information" pages: `conditions` (list of ASTHMA/DIABETES/HEART_DISEASE/HIGH_BLOOD_PRESSURE/EPILEPSY/MENTAL_HEALTH), `otherConditions`, `takesMedication` + `medications`, `hasPhysicalLimitations` + `physicalLimitations`, `hadSurgery` + `surgeries`, `hasAllergies` + `allergies`, family history `familyHeartDisease` / `familyDiabetes` / `familyHighBloodPressure` / `familyCancer` / `familyStroke` / `familyMentalHealth` / `familyGeneticDisorders` / `familyOther` (who in the family), `hasHereditaryCondition` + `hereditaryCondition`, `needsHealthLeave` + `healthLeave`, `smokes`, `drinksAlcohol`, `exercisesRegularly` + `exerciseFrequency`, `needsEmergencyCare` + `emergencyCare`, `sports` (list of TENNIS/PADDLE_BALL/BADMINTON/FOOTBALL/BASKETBALL/OTHER), `otherSports`, `sportsFrequency`, **`consent: true`** | Regular and Consultant & Intern only (refused for Overseas); for HR only with **Medical information: Edit** (403); details up to 500 / family 200 characters |
+  | `medical` | the joining form's "Employee Medical Information" pages: `conditions` (list of ASTHMA/DIABETES/HEART_DISEASE/HIGH_BLOOD_PRESSURE/EPILEPSY/MENTAL_HEALTH), `otherConditions`, `takesMedication` + `medications`, `hasPhysicalLimitations` + `physicalLimitations`, `hadSurgery` + `surgeries`, `hasAllergies` + `allergies`, family history `familyHeartDisease` / `familyDiabetes` / `familyHighBloodPressure` / `familyCancer` / `familyStroke` / `familyMentalHealth` / `familyGeneticDisorders` / `familyOther` (who in the family), `hasHereditaryCondition` + `hereditaryCondition`, `needsHealthLeave` + `healthLeave`, `smokes`, `drinksAlcohol`, `exercisesRegularly` + `exerciseFrequency`, `needsEmergencyCare` + `emergencyCare`, `sports` (list of TENNIS/PADDLE_BALL/BADMINTON/FOOTBALL/BASKETBALL/OTHER), `otherSports`, `sportsFrequency`, **`consent: true`** | Regular and Consultant & Intern only (refused for Overseas); for HR only with **Medical information: Edit** (403); details up to 500 / family 200 characters; **every yes / no question answered and its details given when "Yes"** (the user, 2026-12-14 - `400` naming each; the condition ticks, the family history and sports stay optional) |
   | `loadedAt` | Date, optional - from `get` | a sent section someone else changed after it is refused (409) |
 
 - **Returns:** the whole draft after saving (same shape as `get`).
@@ -2727,7 +2754,9 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
   from the company; dates of appointment are the proposed joining date; "place" is the work location. Rows that do not
   fit a form's table go on a continuation sheet at the end. Left for the paper: signatures and their dates, Form F's
   witnesses and employer certificate, ESIC's counter-signature, Form 11's employer part, the office-use boxes. Text
-  is printed in Western characters only (others become "?").
+  is printed in Western characters only (others become "?"). **The photo (2026-12-14):** the candidate's newest
+  uploaded photo (JPG / PNG, not rejected or deleted) is fitted into page 1's photo box; with none (or an image the PDF
+  cannot take) the box stays empty for a paper photo.
 - **Errors:** `400` invalid input, or the joining form not complete yet (any required part of the joining checklist's
   form items missing - the message lists them; 2026-11-15) · `404 NOT_FOUND` unknown candidate · `409 CONFLICT` not
   `ACCEPTED` (the draft is only there between acceptance and joining).
@@ -2759,11 +2788,11 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
   |---|---|---|---|
   | `candidateId` | number | yes | candidate must be `ACCEPTED` (a `SIGNED_OFFER_LETTER` also while `OFFERED`) |
   | `type` | document type (see `list`) | yes | several files of one type are allowed (e.g. Aadhaar front + back) |
-  | `file` | File | yes | 1 byte - 5 MB; must really be a PDF, JPG or PNG (checked from the content, not the name) |
+  | `file` | File | yes | 1 byte - 5 MB; must really be a PDF, JPG or PNG (checked from the content, not the name) - a `PHOTO` JPG or PNG only (2026-12-14) |
 
 - **Returns:** the new document (shape of `list`), `verificationStatus: PENDING`.
 - **What it does:** stores the file in file storage (`STORAGE_DIR`, random name) and records it.
-- **Errors:** `400` invalid input, empty / too big file, or not a PDF / JPG / PNG · `404 NOT_FOUND` unknown candidate ·
+- **Errors:** `400` invalid input, empty / too big file, not a PDF / JPG / PNG, or a PDF as the `PHOTO` · `404 NOT_FOUND` unknown candidate ·
   `409 CONFLICT` candidate not `ACCEPTED` (review / delete follow the same status rule) · requests over 6 MB are refused before being read (`413`, or the
   connection is closed) - the frontend should check the 5 MB limit before uploading.
 
@@ -2836,6 +2865,30 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
   the others to tick.
 - **Errors:** none beyond access.
 
+### `candidates.declareMedical`
+- **HTTP:** `POST /api/rpc/candidates/declareMedical` · **Code:** `backend/src/modules/candidates/`
+- **Access:** Onboarding: Edit, and **Employee · Medical: View** covering the candidate (checked in the service - the
+  declaration is made from health answers; `403` without it).
+- **Scope:** Onboarding Edit covering the candidate (outside the View data access `404`, View only `403`), plus Medical
+  View covering the candidate's company / plant / department.
+- **Input:**
+
+  | Field | Type | Required | Rules |
+  |---|---|---|---|
+  | `id` | number | yes | candidate must be `ACCEPTED`; not the Overseas pack |
+  | `declaration` | `FIT` / `FIT_WITH_RESTRICTIONS` / `UNFIT` | yes | |
+  | `note` | string | for `FIT_WITH_RESTRICTIONS` and `UNFIT` | 1-500 chars: the restrictions, or why unfit; optional for `FIT` |
+
+- **Returns:** the candidate, with `medicalDeclaration`, `medicalDeclarationNote`, `medicalDeclaredAt`, `medicalDeclaredBy`.
+- **What it does:** (the user, 2026-12-14) HR reads the joining form's medical answers and declares the candidate fit,
+  fit with restrictions or unfit; declaring again replaces it (who and when recorded). Joining
+  (`candidates.joining.complete`) needs `FIT` or `FIT_WITH_RESTRICTIONS`; `UNFIT` blocks it but does not withdraw the
+  offer - HR decides. The doctor's report (`candidates.recordMedical`) may come later. Copied to the employee's joining
+  record on the joining day.
+- **Errors:** `400` invalid input, Overseas pack, or no note for fit with restrictions / unfit · `403` without Medical
+  View covering the candidate · `404 NOT_FOUND` · `409 CONFLICT` candidate not `ACCEPTED`, or the status changed since it
+  was read.
+
 ### `candidates.recordMedical`
 - **HTTP:** `POST /api/rpc/candidates/recordMedical` · **Code:** `backend/src/modules/candidates/`
 - **Access:** Onboarding: Edit.
@@ -2851,9 +2904,11 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
   | `restrictions` | string | for `FIT_WITH_RESTRICTIONS` | 1-500 chars, e.g. "no work at height"; not stored for other results |
 
 - **Returns:** the candidate (with the medical fields).
-- **What it does:** records the pre-employment medical; a re-examination replaces it. The filled medical form is
-  uploaded separately as a `MEDICAL_FORM` document. `UNFIT` does not withdraw the offer - HR decides. Joining
-  (`candidates.joining.complete`) needs `FIT` or `FIT_WITH_RESTRICTIONS` for the Regular and Consultant & Intern packs, not for Overseas.
+- **What it does:** records the doctor's pre-employment medical report; a re-examination replaces it. The filled medical
+  form is uploaded separately as a `MEDICAL_FORM` document. `UNFIT` does not withdraw the offer - HR decides. Since
+  2026-12-14 (the user) joining waits for HR's fitness declaration (`candidates.declareMedical`), not for this report: the
+  report may come later - after joining it is recorded on the employee (`employees.recordMedicalReport`) - but an `UNFIT`
+  report blocks joining (Regular and Consultant & Intern; not Overseas).
 - **Errors:** `400` invalid input, exam date in the future, or no restrictions · `404 NOT_FOUND` · `409 CONFLICT`
   candidate not `ACCEPTED`. Â· `409` "This offer was changed a moment ago" - the status changed since it was read (a candidate's answer and HR's change at the same moment - 2026-11-23)
 
@@ -2873,11 +2928,11 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 - **Scope:** Onboarding View covering the candidate's company / plant / department (else `404` "No candidate found").
 - **Input:** `{ candidateId: number }`
 - **Returns:** `{ ready: boolean, items: [{ key, label, ok, detail, who, required }], timezone, localToday (YYYY-MM-DD), siteName (nullable), radiusMeters (active fence or null), nextEmployeeCode }` - `required`:
-  joining waits for it (as the old HRMS, 2026-11-16: everything except the medical result and the verified documents,
-  which are shown as reminders); `ready` = every required item done. `nextEmployeeCode`: the
+  joining waits for it (as the old HRMS, 2026-11-16: everything except the verified documents and - since 2026-12-14 -
+  the doctor's medical report, which are shown as reminders); `ready` = every required item done. `nextEmployeeCode`: the
   code the employee will get (the next of the company's series), null when the series is not set; `detail` says what is missing (for HR's
-  items, what to do); `who` is `CANDIDATE` (joining form, their own document copies) or `HR` (the medical result and the
-  forms signed on paper on the joining day - 2026-11-15).
+  items, what to do); `who` is `CANDIDATE` (joining form, their own document copies) or `HR` (the fitness declaration, the medical
+  report and the forms signed on paper on the joining day - 2026-11-15).
 - **What it does:** what must be done before joining (decided 2026-11-12):
   - offer `ACCEPTED`;
   - a department chosen (HR, 2026-11-19 - every employee has one; the offer may be made without one);
@@ -2896,8 +2951,14 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
     and first EPF enrolment dates not in the future, the enrolment not after the exit, and "member before 1 Sep 2014"
     agreeing with the enrolment date - 2026-11-15); when the candidate has an e-mail address: **submitted and signed online by the candidate**
     (`portal.submit`, key `signed` - 2026-11-13; without an e-mail only the paper signature);
-  - joining form: the medical information (Regular and Consultant & Intern - key `medicalInfo`, 2026-11-15);
-  - medical result Fit / Fit with restrictions (not for Overseas) - **shown, not required** (2026-11-16);
+  - joining form: the medical information (Regular and Consultant & Intern - key `medicalInfo`, 2026-11-15), with every
+    yes / no question answered and its details when "Yes" (2026-12-14 - `detail` says how many are still to answer; a
+    draft saved before may lack them);
+  - HR's fitness declaration Fit / Fit with restrictions (key `medical`, `who` HR, not for Overseas) - **required** (the
+    user, 2026-12-14 - replaces "the medical result, shown, not required" of 2026-11-16): none or a declared Unfit blocks,
+    and so does a doctor's report saying Unfit;
+  - the doctor's medical report (key `medicalReport`, `who` HR, not for Overseas) - **shown, not required**: "Awaiting the
+    medical report" until recorded, before joining here or after joining on the employee;
   - documents uploaded **and verified** - **shown, not required** (2026-11-16) (deleted ones do not count): all packs Photo + Signed joining form; Regular + EPF Form 11, ESIC Form 1
     (only if ESIC applies), Gratuity Form F, Aadhaar copy, PAN copy, Bank proof, Medical form; Consultant & Intern +
     Aadhaar copy, PAN copy, Bank proof, Medical form; Overseas + Passport copy; plus the offer's own
@@ -2928,6 +2989,9 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
   | `noJoiningTasks` | boolean | no | HR confirms the employee gets no joining tasks (2026-11-20) - required when no task type applies to the joining type, refused when one does |
   | `appointmentTemplateId` | number \| null | no | the appointment letter HR picked (the user, 2026-12-14): an active, ready `APPOINTMENT_LETTER` template of the candidate's company or a shared one (`400` otherwise; listed with a guess by `candidates.offerLetters.templates`); `null` = HR issues it later from the profile; left out = the suggested one |
 
+- **Medical (2026-12-14):** HR's fitness declaration (`candidates.declareMedical`) is copied to the employee's joining
+  record with the doctor's report when there is one; a report still awaited is recorded later with
+  `employees.recordMedicalReport`.
 - **Returns:** `{ employeeCode, candidate, login, appointmentLetter, joiningTasks }` (candidate shape, now `JOINED`;
   `login` below; `appointmentLetter` `{ issued: true, letterNumber, emailedTo }` or `{ issued: false, reason }`;
   `joiningTasks` how many were made).
@@ -2941,7 +3005,7 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
   `employees/<code>/<type>/` and the candidate's copy removed once saved); marks the candidate `JOINED`, links it
   to the employee and deletes the encrypted draft (the data now lives in the employee records); the candidate's
   background checks get the employee (`employeeId`, 2026-11-15 - they may still be running); the employee also gets
-  the offer's `salutation` and notice periods, and the joining record the pre-employment medical result; the offer's
+  the offer's `salutation` and notice periods, and the joining record HR's fitness declaration and the pre-employment medical result (2026-12-14); the offer's
   salary (annual fixed CTC, performance pay, currency) and monthly breakup become the employee's first salary,
   effective from the date of joining (`employee_salaries` / `employee_salary_lines`, 2026-11-15).
 - **Login (2026-11-15):** in the same transaction the employee gets a login with a temporary password (changed at

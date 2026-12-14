@@ -500,9 +500,17 @@ model EmployeeOnboarding {
   idCardIssuedAt                  DateTime?      @map("id_card_issued_at") @db.Timestamptz(3)
   idCardIssuedById                Int?           @map("id_card_issued_by_id")
   inductionDate                   DateTime?      @map("induction_date") @db.Date
-  // The pre-employment medical recorded before joining - copied from the candidate on the joining day (2026-11-15),
-  // so the result and any restriction (e.g. "no work at height", which matters for job placement) stay with the
-  // employee. None for Overseas joiners and for employees who did not go through onboarding.
+  // HR's fitness declaration from the joining form's medical answers - copied from the candidate on the joining day
+  // (2026-12-14). None for Overseas joiners, for employees who did not go through onboarding, and for those who joined
+  // before 2026-12-14.
+  medicalDeclaration              MedicalResult? @map("medical_declaration")
+  medicalDeclarationNote          String?        @map("medical_declaration_note")
+  medicalDeclaredAt               DateTime?      @map("medical_declared_at") @db.Timestamptz(3)
+  medicalDeclaredById             Int?           @map("medical_declared_by_id")
+  // The pre-employment medical (the doctor's report) - copied from the candidate on the joining day (2026-11-15), or
+  // recorded on the employee when it comes after joining (2026-12-14), so the result and any restriction (e.g. "no
+  // work at height", which matters for job placement) stay with the employee. None for Overseas joiners and for
+  // employees who did not go through onboarding.
   medicalResult                   MedicalResult? @map("medical_result")
   medicalExamDate                 DateTime?      @map("medical_exam_date") @db.Date
   medicalExaminer                 String?        @map("medical_examiner")

@@ -152,6 +152,14 @@ export const closeCandidateInput = z.object({
   reason: z.string().trim().min(1).max(500).optional(),
 })
 
+// HR's fitness declaration from the joining form's medical answers (2026-12-14)
+export const declareMedicalInput = z.object({
+  id: idSchema,
+  declaration: z.enum(MedicalResult),
+  // the restrictions (fit with restrictions) or why (unfit) - required for those two (checked in the service)
+  note: z.string().trim().min(1).max(500).optional(),
+})
+
 export const recordMedicalInput = z.object({
   id: idSchema,
   result: z.enum(MedicalResult),

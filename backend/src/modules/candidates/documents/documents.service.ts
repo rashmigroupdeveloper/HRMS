@@ -1,9 +1,10 @@
 import type { CurrentUser } from '#core/rpc/procedures'
 import { SYSTEM_ACTOR, type ActorId, type CandidateStatus, type DbClient, type DocumentType, type JoiningType } from '#core/db/prisma'
 import { sendMail } from '#core/mail/mailer'
+import { validateLetterImage } from '#core/pdf/letter-images'
 import { copyFile, deleteFile, isOldKey, namedOwner, readStoredFile, saveFile, type FilePlace } from '#core/storage/file-storage'
 import { employeeDocumentsService, employeesService } from '#modules/employees'
-import { cleanFileName, detectFileType, type DetectedFileType } from '#shared/utils/file-type'
+import { cleanFileName, detectFileType, documentFileRefusal, type DetectedFileType } from '#shared/utils/file-type'
 import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
 import * as candidatesService from '../candidates.service.js'
@@ -130,6 +131,20 @@ export async function hasDocument(candidateId: number, type: DocumentType, since
   return (await documentsRepository.countNotRejected(candidateId, type, since)) > 0
 }
 
+// The candidate's photo for the printed joining form: the newest one not deleted or rejected, checked as an image
+// the PDF can take (the same check as letter images) - or null, and the form's photo box stays empty for a paper photo
+export async function printablePhotoOf(candidateId: number) {
+  const photo = await documentsRepository.findPrintablePhoto(candidateId)
+  if (!photo) return null
+  const bytes = new Uint8Array(await readStoredFile(photo.storageKey))
+  try {
+    return { bytes, type: await validateLetterImage(bytes) }
+  } catch (error) {
+    console.warn(`[printed forms] candidate ${candidateId}'s photo cannot be printed - the box is left empty:`, error)
+    return null
+  }
+}
+
 // The documents with their storage keys, for the joining day (moved to the employee).
 export function listForJoining(candidateId: number, db?: DbClient) {
   return documentsRepository.listForMove(candidateId, db)
@@ -192,7 +207,8 @@ export async function uploadDocument({ candidateId, type, file }: z.infer<typeof
 
   const bytes = new Uint8Array(await file.arrayBuffer())
   const mimeType = detectFileType(bytes)
-  if (!mimeType) throw new ORPCError('BAD_REQUEST', { message: 'Only PDF, JPG or PNG files can be uploaded' })
+  const refusal = documentFileRefusal(type, mimeType)
+  if (refusal || !mimeType) throw new ORPCError('BAD_REQUEST', { message: refusal ?? 'Only PDF, JPG or PNG files can be uploaded' })
 
   const storageKey = await saveFile(placeOf(candidate, type), mimeType, bytes)
   let document

@@ -7,6 +7,7 @@ import {
   createCandidateInput,
   listCandidatesInput,
   exportCandidatesInput,
+  declareMedicalInput,
   recordMedicalInput,
   updateCandidateInput,
 } from './candidates.schema.js'
@@ -48,6 +49,7 @@ export const candidatesRouter = {
   // the candidate's own joining-form page (offer link + one-time code -> candidate session)
   portal: portalRouter,
   // pre-joining (after acceptance)
+  declareMedical: changeProcedure.input(declareMedicalInput).handler(({ input, context }) => candidatesService.declareMedical(input, context.user)),
   recordMedical: changeProcedure.input(recordMedicalInput).handler(({ input, context }) => candidatesService.recordMedical(input, context.user)),
   confirmJoining: changeProcedure.input(candidateIdInput).handler(({ input, context }) => candidatesService.confirmJoining(input.id, context.user)),
   joiningForm: joiningFormRouter,

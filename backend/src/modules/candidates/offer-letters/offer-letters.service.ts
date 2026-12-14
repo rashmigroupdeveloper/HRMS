@@ -271,7 +271,7 @@ async function emailLetter(candidate: Candidate, letter: LetterRow, offerNumber:
       attachments: [{ filename: fileNameOf(offerNumber, rev, letter.kind), content: Buffer.from(pdf), contentType: 'application/pdf' }],
     })
   } catch (error) {
-    console.error(error)
+    // the mailer's message is plain words for HR (2026-12-14); the server's own text is in the log
     return { emailedTo: null, emailError: `The e-mail could not be sent: ${(error as Error).message}` }
   }
   if (result === 'SAVED_TO_OUTBOX') {
@@ -459,7 +459,7 @@ export async function sendPortalLink(candidateId: number, actorId: ActorId, sent
       ].join('\n'),
     })
   } catch (error) {
-    console.error(error)
+    // plain words for HR (the mailer, 2026-12-14); the server's own text is in the log
     return { link: joiningFormLinkOf(token), emailedTo: null, emailError: `The e-mail could not be sent: ${(error as Error).message}` }
   }
   if (result === 'SAVED_TO_OUTBOX') {

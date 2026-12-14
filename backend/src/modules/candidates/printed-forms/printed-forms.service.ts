@@ -7,6 +7,7 @@ import { today, yearsOld as ageOf } from '#shared/utils/dates'
 import { ORPCError } from '@orpc/server'
 import type { JoiningForm } from '../joining-form/joining-form.schema.js'
 import * as candidatesService from '../candidates.service.js'
+import * as documentsService from '../documents/documents.service.js'
 import * as joiningFormService from '../joining-form/joining-form.service.js'
 import * as printedFormsRepository from './printed-forms.repository.js'
 
@@ -14,7 +15,8 @@ import * as printedFormsRepository from './printed-forms.repository.js'
 // (docs/hr-forms) filled in from the joining form, the candidate signs them by hand, and HR uploads the scans as the
 // "signed" documents of the joining checklist. Nothing is copied by hand; left for the paper: the signatures, dates of
 // signing, Form F's witnesses and employer certificate, ESIC's counter-signature, Form 11's employer part and the
-// office-use boxes.
+// office-use boxes. The candidate's uploaded photo (JPG / PNG, not rejected or deleted) is printed in page 1's photo box
+// (2026-12-14); with none, the box stays empty for a paper photo.
 // The three packs are the same pages (checked 2026-11-15), so the Regular pack is the one template:
 //   Regular            joining form (4) + Gratuity Form F (2) + ESIC Form 1 (only when ESIC applies) + EPF Form 11
 //                      + medical information (2)
@@ -25,6 +27,12 @@ import * as printedFormsRepository from './printed-forms.repository.js'
 
 const TEMPLATE = fileURLToPath(new URL('../../../../../docs/hr-forms/joining-form-regular.pdf', import.meta.url))
 const PAGE = { JF1: 0, JF2: 1, JF3: 2, JF4: 3, FORM_F1: 4, FORM_F2: 5, ESIC: 6, EPF: 7, MED1: 8, MED2: 9 } as const
+// The joining form's own labels are printed at 11-12 pt, so what is filled in there is 11 pt (table cells 10) - at the
+// filler's 9 pt it looked too small next to them (the user, 2026-12-14). The statutory forms keep their smaller size:
+// their print and boxes are small. A value with a width still shrinks to fit it.
+const JOINING_FORM_PAGES: ReadonlySet<number> = new Set([PAGE.JF1, PAGE.JF2, PAGE.JF3, PAGE.JF4])
+const JOINING_FORM_SIZE = 11
+const JOINING_FORM_TABLE_SIZE = 10
 
 type Candidate = NonNullable<Awaited<ReturnType<typeof printedFormsRepository.findForPrint>>>
 type Address = NonNullable<JoiningForm['addresses']>[number]
@@ -86,7 +94,8 @@ class Sheet {
 
   text(page: number, x: number, y: number, value: Value, options: { width?: number; size?: number; lines?: number; bold?: boolean } = {}) {
     if (value === undefined || value === null || value === '') return
-    this.marks.push({ kind: 'text', page, x, y, text: String(value), ...options })
+    const size = options.size ?? (JOINING_FORM_PAGES.has(page) ? JOINING_FORM_SIZE : undefined)
+    this.marks.push({ kind: 'text', page, x, y, text: String(value), ...options, ...(size ? { size } : {}) })
   }
   circle(page: number, [x0, x1]: Range, [y0, y1]: Range) {
     this.marks.push({ kind: 'circle', page, x0, x1, y0, y1 })
@@ -179,6 +188,9 @@ export async function printForms(candidateId: number, viewer: { medical: boolean
   const sheet = new Sheet()
   const p = facts(candidate, form)
   joiningFormPages(sheet, p)
+  // the candidate's uploaded photo in the photo box of page 1 (inside its border); none -> left for a paper photo
+  const photo = await documentsService.printablePhotoOf(candidateId)
+  if (photo) sheet.marks.push({ kind: 'image', page: PAGE.JF1, x0: 468.5, y0: 82, x1: 569.5, y1: 205, ...photo })
   if (pages.includes(PAGE.FORM_F1)) formF(sheet, p)
   if (pages.includes(PAGE.ESIC)) esicForm1(sheet, p)
   if (pages.includes(PAGE.EPF)) epfForm11(sheet, p)
@@ -315,6 +327,7 @@ function joiningFormPages(s: Sheet, p: Facts) {
     31,
     (p.form.qualifications ?? []).map((q) => [q.qualification, q.institute, q.yearOfPassing, q.specialization, q.score]),
     '6. Educational qualification (continued): qualification | institute | year | specialization | % / CGPA',
+    JOINING_FORM_TABLE_SIZE,
   )
   s.table(
     page3,
@@ -323,6 +336,7 @@ function joiningFormPages(s: Sheet, p: Facts) {
     32,
     (p.form.certifications ?? []).map((c) => [c.name, c.issuedBy, dmy(c.certifiedOn), c.specialization, c.score]),
     '7. Additional certification (continued): name | issued by | date | specialization | grade / score',
+    JOINING_FORM_TABLE_SIZE,
   )
   s.table(
     page3,
@@ -331,6 +345,7 @@ function joiningFormPages(s: Sheet, p: Facts) {
     31,
     (p.form.previousJobs ?? []).map((j) => [j.employerName, '', j.designation, dmy(j.fromDate), dmy(j.toDate), j.reasonForLeaving]),
     '8. Previous employment (continued): employer | - | designation | from | to | reason for leaving',
+    JOINING_FORM_TABLE_SIZE,
   )
 
   // page 4: 6. Family details, 9. Emergency contact
@@ -351,7 +366,7 @@ function joiningFormPages(s: Sheet, p: Facts) {
       RELATION[m.relationship],
     ]),
     'Family details (continued): no. | name | age | gender | date of birth | Aadhaar | pre-existing disease | relation',
-    7.5,
+    9,
   )
   const contact = p.emergency
   if (contact) {

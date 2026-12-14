@@ -48,6 +48,7 @@ import {
   statutorySchema,
   type updateEmployeeInput,
   type updateOnboardingChecklistInput,
+  type recordMedicalReportInput,
   type updateStatutoryNumbersInput,
   type saveStagePayInput,
 } from './employees.schema.js'
@@ -246,6 +247,7 @@ export async function getByCodeFor(viewer: CurrentUser, employeeCode: string) {
     onboarding?.joiningFormalitiesCompletedById,
     onboarding?.payrollUpdatedById,
     onboarding?.idCardIssuedById,
+    onboarding?.medicalDeclaredById,
   ])
   // health data and the salary: the employee themselves, or the area (Employee · Medical / salary)
   const seesMedical = seesPart(viewer, ref, 'MEDICAL')
@@ -298,11 +300,16 @@ export async function getByCodeFor(viewer: CurrentUser, employeeCode: string) {
           inductionDate: onboarding.inductionDate,
           // the pre-employment medical (from onboarding) - health data: only with Medical (2026-11-23, before anyone who
           // saw the profile saw it)
+          // HR's fitness declaration from the joining form's answers (2026-12-14) - health data too
+          medicalDeclaration: seesMedical ? onboarding.medicalDeclaration : null,
+          medicalDeclarationNote: seesMedical ? onboarding.medicalDeclarationNote : null,
+          medicalDeclaredAt: seesMedical ? onboarding.medicalDeclaredAt : null,
+          medicalDeclaredBy: seesMedical ? person(onboarding.medicalDeclaredById) : null,
           medicalResult: seesMedical ? onboarding.medicalResult : null,
           medicalExamDate: seesMedical ? onboarding.medicalExamDate : null,
           medicalExaminer: seesMedical ? onboarding.medicalExaminer : null,
           medicalRestrictions: seesMedical ? onboarding.medicalRestrictions : null,
-          medicalHidden: !seesMedical && onboarding.medicalResult !== null,
+          medicalHidden: !seesMedical && (onboarding.medicalResult !== null || onboarding.medicalDeclaration !== null),
         }
       : null,
     // the offer this employee joined from
@@ -321,6 +328,31 @@ function pendingNumbers(s: { pfApplicable: boolean; uan: string | null; pfNumber
     ...(s.pfApplicable && !s.pfNumber ? ['PF member number'] : []),
     ...(s.esicApplicable && !s.esicIpNumber ? ['ESIC IP number'] : []),
   ]
+}
+
+// The doctor's pre-employment medical report when it comes after joining (2026-12-14; before joining it is recorded on
+// the candidate). Directory View + Medical Edit covering the employee (the procedure; assertPart here); never one's own
+// report. Only on a joining record (employees who joined through onboarding); a later report replaces the earlier one.
+// An Unfit report after joining is recorded and shown - what follows is HR's decision.
+export async function recordMedicalReport(
+  { employeeCode, result, examDate, examiner, restrictions }: z.infer<typeof recordMedicalReportInput>,
+  viewer: CurrentUser,
+) {
+  const employee = await getEmployeeFor(viewer, employeeCode)
+  if (viewer.employeeCode === employee.employeeCode) {
+    throw new ORPCError('FORBIDDEN', { message: 'Your own medical report is recorded by HR' })
+  }
+  assertPart(viewer, employee, 'MEDICAL', 'WRITE')
+  if (!(await employeesRepository.findOnboardingMedical(employee.id))) {
+    throw new ORPCError('BAD_REQUEST', { message: 'This employee did not join through onboarding - there is no pre-employment medical to record' })
+  }
+  if (examDate > today()) throw new ORPCError('BAD_REQUEST', { message: 'examDate cannot be in the future' })
+  if (result === 'FIT_WITH_RESTRICTIONS' && !restrictions) throw new ORPCError('BAD_REQUEST', { message: 'Describe the restrictions' })
+  return employeesRepository.updateOnboardingMedical(
+    employee.id,
+    { medicalResult: result, medicalExamDate: examDate, medicalExaminer: examiner, medicalRestrictions: result === 'FIT_WITH_RESTRICTIONS' ? restrictions! : null },
+    viewer.employeeId,
+  )
 }
 
 // HR's "For HR / Office Use Only" checklist after joining (JF §11): payroll updated and ID card / access created are
@@ -476,7 +508,9 @@ export type JoiningInput = {
   completedAt: Date
   // the declaration the candidate signed online with the joining form (null: signed on paper only)
   declaration: { acceptedAt: Date; acceptedById: ActorId; formDate: Date } | null
-  // the pre-employment medical recorded before joining (null: none - Overseas)
+  // HR's fitness declaration (2026-12-14; null: none - Overseas) and the doctor's report recorded before joining (null:
+  // none yet - it may come after joining - or Overseas)
+  medicalDeclaration: MedicalDeclaration | null
   preEmploymentMedical: PreEmploymentMedical | null
   // the salary agreed in the offer - the employee's first salary, effective from the date of joining
   salary: JoiningSalary
@@ -493,6 +527,7 @@ export type JoiningSalary = {
   lines: { salaryComponentId: number; monthlyAmount: number }[]
 }
 export type PreEmploymentMedical = { result: MedicalResult; examDate: Date | null; examiner: string | null; restrictions: string | null }
+export type MedicalDeclaration = { declaration: MedicalResult; note: string | null; declaredAt: Date; declaredById: ActorId }
 
 // Creates the employee on the joining day with all joining-form records and the joining record (completedById =
 // the actor). Identity and bank numbers are stored encrypted, with their last 4 digits and (identity) fingerprint.
@@ -564,6 +599,7 @@ export async function createFromJoining(input: JoiningInput, actorId: ActorId, d
         : null,
       completedAt: input.completedAt,
       declaration: input.declaration,
+      medicalDeclaration: input.medicalDeclaration,
       preEmploymentMedical: input.preEmploymentMedical,
       salary: { ...input.salary, effectiveFrom: employee.dateOfJoining },
     },

@@ -29,6 +29,16 @@ export function list(candidateId: number, db: DbClient = prisma) {
   })
 }
 
+// The candidate's newest photo image that is not deleted or rejected (for the printed joining form), or null.
+// A photo uploaded as a PDF before photos had to be images is left out.
+export function findPrintablePhoto(candidateId: number, db: DbClient = prisma) {
+  return db.candidateDocument.findFirst({
+    where: { candidateId, type: 'PHOTO', isDeleted: false, verificationStatus: { not: 'REJECTED' }, mimeType: { in: ['image/jpeg', 'image/png'] } },
+    orderBy: { createdAt: 'desc' },
+    select: { storageKey: true },
+  })
+}
+
 // The document with its owner and storage key (for service use only), or null.
 export function findById(id: number, db: DbClient = prisma) {
   return db.candidateDocument.findUnique({

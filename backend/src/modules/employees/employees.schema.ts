@@ -11,6 +11,7 @@ import {
   JoiningType,
   MaritalStatus,
   MedicalCondition,
+  MedicalResult,
   NominationScheme,
   Salutation,
   SalesClassification,
@@ -340,6 +341,16 @@ export const gratuityDeclarationsSchema = statutorySchema.pick({
 
 // HR's "For HR / Office Use Only" checklist (JF §11) after joining: payroll updated, ID card / access created,
 // induction date. Only the fields sent change; false / null clears one.
+// The doctor's pre-employment medical report, when it comes after joining (2026-12-14)
+export const recordMedicalReportInput = z.object({
+  employeeCode: employeeCodeSchema,
+  result: z.enum(MedicalResult),
+  examDate: z.date(),
+  examiner: z.string().trim().min(1).max(200),
+  // Required for FIT_WITH_RESTRICTIONS (checked in the service); not stored for other results
+  restrictions: z.string().trim().min(1).max(500).optional(),
+})
+
 export const updateOnboardingChecklistInput = z.object({
   employeeCode: employeeCodeSchema,
   // JF §11 "Joining Formalities Completed" - everything of the joining done
