@@ -34,7 +34,7 @@ const fields: FieldDef[] = [
   {name:'gradeId',label:'Grade',type:'search',group:'pay'},
   {name:'annualCtcMin',label:'Min annual fixed CTC',type:'number',required:true,group:'pay'},
   {name:'annualCtcMax',label:'Max annual fixed CTC',type:'number',required:true,group:'pay'},
-  {name:'currency',label:'Currency',required:true,group:'pay'},
+  {name:'currency',label:'Currency',type:'search',required:true,group:'pay',options:Intl.supportedValuesOf('currency').map(value=>({value,label:value}))},
 ]
 const ids = ['companyId','plantId','departmentId','costCenterId','oumisPostId','workLocationId','positionId','managerId','gradeId']
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('')
@@ -43,6 +43,7 @@ export function ApprovedPositionForm({position,onDone}:{position?:ApprovedPositi
   const queryClient = useQueryClient()
   // today in India, never toISOString (yesterday before 05:30)
   const [initial] = useState(() => toFormValues(fields,position ?? {approvedOn:todayDay(),openings:1,currency:'INR'}))
+  const [currencyChosen, setCurrencyChosen] = useState(!!position)
   const [values,setValues] = useState<FormValues>(initial)
   const [managerSearch,setManagerSearch] = useState('')
   const [chosenManager,setChosenManager] = useState<Option|null>(position?{value:String(position.managerId),label:`${position.manager.name} · ${position.manager.employeeCode}`}:null)
@@ -74,8 +75,15 @@ export function ApprovedPositionForm({position,onDone}:{position?:ApprovedPositi
   const busy = create.isPending||update.isPending
   const set = (name:string,value:string) => {
     if(name==='managerId')setChosenManager(options.managerId!.find(o=>o.value===value)??null)
+    if (name === 'currency') setCurrencyChosen(true)
+    const site = locations.data?.find(l => l.id === Number(name === 'workLocationId' ? value : values.workLocationId))
+    const company = companies.data?.find(c => c.id === Number(name === 'companyId' ? value : values.companyId))
+    const country = site?.countryCode ?? company?.countryCode ?? 'IN'
+    // Foreign postings can be contracted in INR or USD. Require HR to confirm the pay currency.
+    const currencyDefault: FormValues = !currencyChosen && (name === 'companyId' || name === 'workLocationId')
+      ? { currency: country === 'IN' ? 'INR' : '' } : {}
     if(name==='companyId'||name==='plantId')setChosenManager(null)
-    setValues(v=>({ ...v,[name]:value,...(name==='companyId'?{plantId:'',departmentId:'',managerId:'',oumisPostId:''}:{}),...(name==='plantId'?{departmentId:'',managerId:''}:{}),...(name==='costCenterId'?{oumisPostId:''}:{}) }))
+    setValues(v=>({ ...v,...currencyDefault,[name]:value,...(name==='companyId'?{plantId:'',departmentId:'',managerId:'',oumisPostId:''}:{}),...(name==='plantId'?{departmentId:'',managerId:''}:{}),...(name==='costCenterId'?{oumisPostId:''}:{}) }))
   }
   const prepared = fields.map(f=>({...f,options:options[f.name]??f.options,...(f.name==='plantId'&&{disabled:!companyId,...(!companyId&&{placeholder:'Choose the company first'})}),...(f.name==='departmentId'&&{disabled:!plantId,...(!plantId&&{placeholder:'Choose the plant first'})}),...(['managerId','oumisPostId'].includes(f.name)&&{disabled:!departmentId,...(!departmentId&&{placeholder:f.name==='managerId'?'Choose the department first':'After the department'})})}))
   const field = (name: string) => { const f = prepared.find((x) => x.name === name)!; return <FieldInput key={name} field={f} value={values[name] ?? ''} onChange={(v) => set(name, v)} disabled={busy} /> }
@@ -97,7 +105,7 @@ export function ApprovedPositionForm({position,onDone}:{position?:ApprovedPositi
 
   // the live preview reads the labels the pickers show
   const labelOf = (name: string) => options[name]?.find((o) => o.value === values[name])?.label ?? (name === 'managerId' ? chosenManager?.label : undefined)
-  const currency = /^[A-Za-z]{3}$/.test(values.currency ?? '') ? values.currency!.toUpperCase() : 'INR'
+  const currency = /^[A-Za-z]{3}$/.test(values.currency ?? '') ? values.currency!.toUpperCase() : ''
   const approvedOn = fromDateInput(values.approvedOn ?? '')
 
   return <FormDrawer
@@ -122,7 +130,7 @@ export function ApprovedPositionForm({position,onDone}:{position?:ApprovedPositi
         <p className="truncate text-xs text-hero-muted">{[values.approvalReference?.trim() || 'Approval reference', labelOf('companyId')?.split(' · ')[0], labelOf('departmentId'), approvedOn && `approved ${formatDate(approvedOn)}`].filter(Boolean).join(' · ')}</p>
       </div>
       <div className="hidden shrink-0 text-right sm:block">
-        <p className={cn('font-light tabular-nums', min || max ? 'text-gold' : 'text-hero-muted')}>{min || max ? `${min ? formatMoney(min, currency) : '…'} – ${max ? formatMoney(max, currency) : '…'}` : 'Pay range'}</p>
+        <p className={cn('font-light tabular-nums', min || max ? 'text-gold' : 'text-hero-muted')}>{!currency ? 'Choose currency' : min || max ? `${min ? formatMoney(min, currency) : '…'} – ${max ? formatMoney(max, currency) : '…'}` : 'Pay range'}</p>
         <p className="text-xs text-hero-muted">annual fixed CTC</p>
       </div>
       <div className="shrink-0 border-l border-hero-foreground/15 pl-4 text-right">

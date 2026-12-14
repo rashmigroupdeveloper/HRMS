@@ -32,7 +32,12 @@ const column = z
 export const readInput = z.object({ file, sheet }).strict()
 
 // Checks every row; `save`: true also saves - all the rows that can be loaded, or nothing while any row is to correct
-const check = { file, sheet, effectiveFrom: day, columns: z.array(column).min(1).max(500) }
+const currencies = new Set<string>(Intl.supportedValuesOf('currency'))
+const posting = z.strictObject({
+  country: z.string().regex(/^[A-Z]{2}$/).refine(code => code !== 'IN'),
+  currency: z.string().refine(code => currencies.has(code), 'Choose a supported salary currency'),
+})
+const check = { file, sheet, posting: posting.optional(), effectiveFrom: day, columns: z.array(column).min(1).max(500) }
 export const checkInput = z.object({ ...check, save: z.boolean().optional() }).strict()
 // Every row with what the import would do with it, as Excel
 export const reportInput = z.object(check).strict()

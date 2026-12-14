@@ -189,7 +189,7 @@ describe('Opening salaries at the cut-over', () => {
     const book = new ExcelJS.Workbook()
     await book.xlsx.load(await (await openingSalariesService.report(loader(a), { ...input, file })).arrayBuffer())
     const report = book.getWorksheet('Rows')!
-    expect((report.getRow(1).values as unknown[]).slice(1)).toEqual(['Row in the sheet', 'Employee number in the sheet', 'Employee code', 'Name', 'Number found', 'What happens', 'Why'])
+    expect((report.getRow(1).values as unknown[]).slice(1)).toEqual(['Row in the sheet', 'Employee number in the sheet', 'Employee code', 'Name', 'Number found', 'What happens', 'Why', 'Sheet country', 'Sheet currency'])
     expect((report.getRow(4).values as unknown[]).slice(1, 7)).toEqual([4, outside.employeeCode, '', '', '', 'Left out'])
     expect((report.getRow(3).values as unknown[]).slice(3, 7)).toEqual([zeros.employeeCode, zerosName, 'With the zeros apart', 'Will be loaded'])
 
@@ -237,5 +237,24 @@ describe('Opening salaries at the cut-over', () => {
     await prisma.employeeSalary.update({ where: { id: (await salariesOf(zeros.id))[0]!.id }, data: { approvedAt: new Date(), approvedById: SYSTEM_ACTOR, ...by } })
     const approved = await openingSalariesService.check(loader(a), { ...input, file: await sheetOf(headings, [line(1, zeros.employeeCode, 50000, 0, 0)]) })
     expect(approved.items[0]).toMatchObject({ outcome: 'SKIPPED', notes: [expect.stringContaining('Already has a salary from')] })
+  })
+
+  it.each(['ID:IDR','VN:VND','ES:EUR','BH:BHD','TZ:TZS','AE:AED','ET:ETB','GB:GBP','PH:PHP','NG:USD','ZW:ZWG','SA:SAR','MY:MYR','CI:XOF','IQ:IQD','CA:INR','KE:KES','MM:MMK','NP:NPR','TH:THB','TR:TRY','US:USD'])('matches overseas sheets by posting and keeps the contract currency %s', async pair => {
+    const [country, currency] = pair.split(':') as [string, string]
+    const site = await prisma.workLocation.create({ data: { name: letters(16), countryCode: country, ...by } })
+    const companyId = country === 'VN' ? a : overseas
+    const person = await createEmployee({ companyId, plantId: (await createPlant(companyId)).id })
+    await prisma.employee.update({ where: { id: person.id }, data: { workLocationId: site.id, updatedById: SYSTEM_ACTOR } })
+    const file = await sheetOf(headings, [line(1, person.employeeCode, 30000000, 0, 0)])
+    const input = { file, columns, effectiveFrom: from, save: true }
+    const user = loader(companyId)
+    const check = openingSalariesService.check
+    const posting = { country, currency }
+    expect((await check(user, input)).counts.skipped).toBe(1)
+    expect((await check(user, { ...input, posting: { country: 'FR', currency } })).counts.skipped).toBe(1)
+    expect(await check(user, { ...input, posting })).toMatchObject({ saved: 1, currency, monthlyTotal: 30000000, wageRule: null })
+    expect(await prisma.employeeSalary.findMany({ where: { employeeId: person.id } })).toMatchObject([{ annualCtc: 360000000, currency }])
+    expect((await check(user, { ...input, posting })).counts.same).toBe(1)
+    expect((await check(user, { ...input, posting: { country, currency: currency === 'USD' ? 'INR' : 'USD' } })).counts.problems).toBe(1)
   })
 })

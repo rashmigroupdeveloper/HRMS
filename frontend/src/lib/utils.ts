@@ -67,7 +67,8 @@ export function formatDoneBy(date: Date | null | undefined, person: { name: stri
 export function formatMoney(amount: number, currency: string): string {
   const digits = Number.isInteger(Math.round(amount * 100) / 100) ? 0 : 2
   try {
-    return new Intl.NumberFormat('en-IN', { style: 'currency', currency, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(amount)
+    const domestic = currency.toUpperCase() === 'INR'
+    return new Intl.NumberFormat(domestic ? 'en-IN' : 'en-US', { style: 'currency', currency, currencyDisplay: domestic ? 'symbol' : 'code', minimumFractionDigits: digits, maximumFractionDigits: digits }).format(amount)
   } catch {
     return `${currency} ${amount.toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`
   }

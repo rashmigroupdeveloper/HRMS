@@ -468,7 +468,7 @@ export function replaceSalary(id: number, data: Omit<SalaryInput, 'effectiveFrom
 // reads as "no such employee")
 export async function listCodesForMatching(db: DbClient = prisma) {
   // (one after the other: this also runs inside the saving transaction, on its one connection)
-  const employees = await db.employee.findMany({ select: { id: true, employeeCode: true, firstName: true, middleName: true, lastName: true, status: true, companyId: true, plantId: true, departmentId: true, dateOfJoining: true, dateOfLeaving: true } })
+  const employees = await db.employee.findMany({ select: { workLocation: { select: { countryCode: true } }, id: true, employeeCode: true, firstName: true, middleName: true, lastName: true, status: true, companyId: true, plantId: true, departmentId: true, dateOfJoining: true, dateOfLeaving: true } })
   const formerCodes = await db.employeeFormerCode.findMany({ select: { employeeCode: true, employeeId: true } })
   return { employees, formerCodes }
 }
@@ -486,6 +486,7 @@ export async function listSalariesForOpening(employeeIds: number[], db: DbClient
         employeeId: true,
         effectiveFrom: true,
         annualCtc: true,
+        currency: true,
         performancePayAnnual: true,
         reason: true,
         jobChangeRequestId: true,

@@ -1220,8 +1220,8 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
       paisa for the monthly total; the annual figure either as 12 x the monthly amounts or as the whole-rupee CTC.
     - [ ] Amounts are never rounded: a cell with more than 2 decimals is to correct in the sheet (a handful of rows of
       HR's sheet have formula results like that).
-    - [ ] A salary counts from the day HR types, or the day of joining when later; INR only - people of an
-      overseas-payroll company are left out; a leaver is left out.
+    - [ ] A salary counts from the day HR types, or the day of joining when later; one country and currency per sheet.
+      Overseas sheets require a matching work location. Other countries and leavers are skipped (2026-12-14).
     - [ ] A second upload replaces an opening salary an earlier upload loaded (a draft pay run's copy does not stop
       it; a run sent for approval or approved does). Anyone with a salary from an offer or a job change is never touched.
     - [ ] The uploaded file is not kept - each salary is in the change history. The full row list is an Excel

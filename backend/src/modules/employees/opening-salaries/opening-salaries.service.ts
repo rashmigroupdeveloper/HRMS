@@ -4,7 +4,7 @@ import { prisma, type DbClient } from '#core/db/prisma'
 import { reportFile, reportSheet } from '#core/excel/report'
 import { readUploadedSheet, type SheetGrid } from '#core/excel/workbook'
 import type { CurrentUser } from '#core/rpc/procedures'
-import { companiesService, salaryComponentsService } from '#modules/organization'
+import { companiesService, salaryComponentsService, workLocationsService } from '#modules/organization'
 import { formatDate } from '#shared/utils/dates'
 import { fromPaise } from '#shared/utils/money'
 import { amountOf, cellText, columnsOf, isNameHeading, isNumberHeading, plainHeading, whomRowsMean } from '#shared/utils/sheets'
@@ -83,6 +83,8 @@ export async function read(viewer: CurrentUser, input: ReadInput) {
   const grid = await gridOf(input.file, input.sheet)
   const components = await breakupComponents()
   return {
+    countries: [...new Set((await workLocationsService.listWorkLocations({})).map(w => w.countryCode).filter(c => c !== 'IN'))].sort(),
+    currencies: Intl.supportedValuesOf('currency'),
     sheets: grid.sheets,
     sheet: grid.sheet,
     headingRow: grid.headingRow,
@@ -205,14 +207,23 @@ async function work(viewer: CurrentUser, input: Omit<CheckInput, 'save'>, db: Db
       leftOut(employee.dateOfLeaving ? `Has left (${formatDate(employee.dateOfLeaving)})` : 'Has left')
       continue
     }
-    if (indiaPayroll.get(employee.companyId) === false) {
-      leftOut('Their company is not on India payroll - enter the salary by hand, in its currency')
+    const country = employee.workLocation?.countryCode
+    if (input.posting ? country !== input.posting.country : country && country !== 'IN') {
+      leftOut('Work location outside the selected country or missing for an overseas sheet')
+      continue
+    }
+    if (!input.posting && !indiaPayroll.get(employee.companyId)) {
+      leftOut('Their company is not on India payroll - check their overseas work location')
       continue
     }
     const existing = salaries.get(employee.id) ?? []
     const opening = existing.length === 1 && existing[0]!.reason === 'OTHER' && existing[0]!.jobChangeRequestId === null && existing[0]!.approvedAt === null ? existing[0]! : null
     if (existing.length && !opening) {
       leftOut(`Already has a salary from ${formatDate(existing.at(-1)!.effectiveFrom)} - not changed (a change goes through a job change request)`)
+      continue
+    }
+    if (opening && opening.currency !== (input.posting?.currency ?? 'INR')) {
+      toCorrect(`Existing salary is in ${opening.currency}. An import cannot change currency.`)
       continue
     }
     if (opening?.inSentRun) {
@@ -230,7 +241,7 @@ async function work(viewer: CurrentUser, input: Omit<CheckInput, 'save'>, db: Db
     }
     const variable = variableAt === undefined ? { paise: 0 } : amountOf(row.cells[variableAt] ?? null)
     if ('problem' in variable) toCorrect(`The annual variable pay ${variable.problem}`)
-    else if (variable.paise % 100) toCorrect('The annual variable pay is in whole rupees')
+    else if (variable.paise % 100) toCorrect('The annual variable pay is in whole currency units')
     if (plan.notes.length) continue
     if (!lines.length) {
       toCorrect('No amount under any salary component')
@@ -270,7 +281,7 @@ async function work(viewer: CurrentUser, input: Omit<CheckInput, 'save'>, db: Db
 type Done = Awaited<ReturnType<typeof work>>
 const SHOWN = 2000
 
-async function present(done: Done, saved: number | null, db?: DbClient) {
+async function present(done: Done, posting: CheckInput['posting'], saved: number | null, db?: DbClient) {
   const count = (outcome: Outcome) => done.plans.filter((p) => p.outcome === outcome).length
   const listed = done.plans.filter((p) => p.outcome !== 'READY')
   // to correct first, then left out, then the rest - in the sheet's order
@@ -279,7 +290,7 @@ async function present(done: Done, saved: number | null, db?: DbClient) {
   const loading = done.plans.filter((p) => p.outcome === 'READY' || p.outcome === 'REPLACES')
   // B1, the Labour Codes' wage rule (2026-12-10): the salaries to load whose allowances outside wages are above what it
   // allows on their day - a warning, they are loaded all the same (null: the rule is not available here)
-  const wages = await employeesService.checkWagesOf(loading.map((p) => ({ on: p.figures!.effectiveFrom, lines: p.figures!.lines })))
+  const wages = posting ? null : await employeesService.checkWagesOf(loading.map((p) => ({ on: p.figures!.effectiveFrom, lines: p.figures!.lines })))
   const above = wages ? loading.filter((_, i) => wages[i]!.above) : []
   const person = await employeesService.lookupPeople([...shown, ...above.slice(0, SHOWN)].map((p) => p.employee?.id), db)
   return {
@@ -290,6 +301,7 @@ async function present(done: Done, saved: number | null, db?: DbClient) {
     // how many employee numbers were found with their leading zeros apart, not as written
     matchedByNumber: done.plans.filter((p) => p.employee && p.byNumber).length,
     // what the rows to load add up to a month - a figure to check against the sheet's own total
+    currency: posting?.currency ?? 'INR',
     monthlyTotal: fromPaise(loading.reduce((sum, p) => sum + (p.figures?.monthlyPaise ?? 0), 0)),
     items: shown.map((p) => ({ rowNumber: p.rowNumber, typed: p.typed, employee: person(p.employee?.id), outcome: p.outcome, notes: p.notes })),
     itemsLeftOut: listed.length - shown.length,
@@ -307,22 +319,22 @@ async function present(done: Done, saved: number | null, db?: DbClient) {
 // Checks every row of the sheet against the chosen columns; with `save` also saves - all the rows that can be loaded,
 // in one transaction, or nothing while the columns or any row are still to correct
 export async function check(viewer: CurrentUser, { save, ...input }: CheckInput) {
-  if (!save) return present(await work(viewer, input, prisma), null)
+  if (!save) return present(await work(viewer, input, prisma), input.posting, null)
   return prisma.$transaction(
     async (tx) => {
       const done = await work(viewer, input, tx)
       const loading = done.plans.filter((p) => p.outcome === 'READY' || p.outcome === 'REPLACES')
-      if (done.fileProblems.length || done.plans.some((p) => p.outcome === 'PROBLEM') || !loading.length) return present(done, null, tx)
+      if (done.fileProblems.length || done.plans.some((p) => p.outcome === 'PROBLEM') || !loading.length) return present(done, input.posting, null, tx)
       for (const plan of loading) {
         const { monthlyPaise: _total, effectiveFrom, ...figures } = plan.figures!
-        const salary = { ...figures, currency: 'INR', reason: 'OTHER' as const, jobChangeRequestId: null, approvedAt: null, approvedById: null }
+        const salary = { ...figures, currency: input.posting?.currency ?? 'INR', reason: 'OTHER' as const, jobChangeRequestId: null, approvedAt: null, approvedById: null }
         if (plan.replaces?.sameDay) await employeesRepository.replaceSalary(plan.replaces.id, salary, viewer.employeeId, tx)
         else {
           if (plan.replaces) await employeesRepository.deleteSalary(plan.replaces.id, tx)
           await employeesRepository.createSalary(plan.employee!.id, { ...salary, effectiveFrom }, viewer.employeeId, tx)
         }
       }
-      return present(done, loading.length, tx)
+      return present(done, input.posting, loading.length, tx)
     },
     { timeout: 120_000, maxWait: 10_000 },
   )
@@ -344,6 +356,8 @@ export async function report(viewer: CurrentUser, input: ReportInput) {
         { header: 'Number found', width: 22, value: (p) => (!p.employee ? '' : p.byNumber ? 'With the zeros apart' : 'As written') },
         { header: 'What happens', width: 26, value: (p) => OUTCOME_NAME[p.outcome] },
         { header: 'Why', width: 80, value: (p) => p.notes.join('\n') },
+        { header: 'Sheet country', width: 16, value: () => input.posting?.country ?? 'IN' },
+        { header: 'Sheet currency', width: 16, value: () => input.posting?.currency ?? 'INR' },
       ]),
     ],
     {

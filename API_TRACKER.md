@@ -1286,10 +1286,10 @@ client, and completed actions retain their ordinary audit behavior.
 ### `employees.openingSalaries.read`
 - **HTTP:** `POST /api/rpc/employees/openingSalaries/read` · **Code:** `backend/src/modules/employees/opening-salaries/`
 - **Access:** Salary: Edit and Employees: View (`accessAllProcedure`).
-- **Scope:** not limited by data access: it reads only the uploaded file - its sheets, column headings and how many
+- **Scope:** not limited by data access: it reads master choices and the uploaded file - its sheets, column headings and how many
   rows have a value in each. Nobody is looked up.
 - **Input:** `{ file: .xlsx up to 5 MB, sheet?: a visible sheet's name (default: the first) }`; strict.
-- **Returns:** `{ sheets: string[], sheet, headingRow, rows, columns: [{ index (0 = first column), heading, filled,
+- **Returns:** `{ countries: active overseas work country codes, currencies: supported codes, sheets: string[], sheet, headingRow, rows, columns: [{ index (0 = first column), heading, filled,
   numeric, suggested: { use, salaryComponentId? } | null }], components: [{ id, name, kind }], maxRows }`.
 - **Does:** the cut-over's opening salaries (decided by the user 2026-12-08). Reads HR's own salary sheet as it is, by
   column position (the heading row is the first row with at least 3 filled cells). `suggested`: the employee number by
@@ -1305,11 +1305,11 @@ client, and completed actions retain their ordinary audit behavior.
   their placement); a number of someone outside reads exactly like a number nobody has ("No employee with this number
   (or outside your Salary access)") and nothing of them is returned. Nobody loads their own salary. Every employee's
   code is read to match the sheet's numbers (a documented `// data access:` read).
-- **Input:** `{ file, sheet?, effectiveFrom: a day, columns: [{ index, use: 'EMPLOYEE_CODE' | 'EMPLOYEE_NAME' |
+- **Input:** `{ file, sheet?, posting?: { country, currency }, effectiveFrom: a day, columns: [{ index, use: 'EMPLOYEE_CODE' | 'EMPLOYEE_NAME' |
   'COMPONENT' | 'MONTHLY_TOTAL' | 'ANNUAL_FIXED_CTC' | 'ANNUAL_VARIABLE' | 'IGNORE', salaryComponentId?: only with
   COMPONENT }] (1-500), save?: boolean }`; strict.
 - **Returns:** `{ sheet, rows, fileProblems: string[], counts: { ready, replaces, same, skipped, problems },
-  matchedByNumber, monthlyTotal, items: up to 2,000 rows that are not simply loaded [{ rowNumber, typed, employee:
+  matchedByNumber, currency, monthlyTotal, items: up to 2,000 rows that are not simply loaded [{ rowNumber, typed, employee:
   { employeeCode, name } | null, outcome: 'REPLACES' | 'SAME' | 'SKIPPED' | 'PROBLEM', notes }], itemsLeftOut, wageRule:
   { notEntered, above: up to 2,000 [{ rowNumber, employee }], aboveCount } | null, saved: number | null }` - `wageRule`
   (B1, 2026-12-10): of the salaries to load, how many have no WAGES_MIN_SHARE in force on their day, and those whose pay
@@ -1324,19 +1324,23 @@ client, and completed actions retain their ordinary audit behavior.
   and such a match loads only when the name in the sheet agrees with the name on record (the same words, a middle name
   or initials left out, or the first and last words): the sheet's name column must then be marked, and a row whose
   name differs is to correct - HR writes the full employee code. A salary never lands on someone on the number alone.
-  Left out and listed: no number, not found / outside access, the uploader's own row, someone who has left, an
-  overseas-payroll company, someone who already has a salary from an offer or an approved change (never overwritten),
+  Left out and listed: no number, not found / outside access, the uploader's own row, someone who has left, a
+  work country outside the sheet selection, someone who already has a salary from an offer or an approved change (never overwritten),
   an opening salary a pay run sent or approved has copied. To correct: an amount that is not a number, is below zero
   or has more than 2 decimals (never rounded here), a breakup failing the rule of every salary, a difference from the
   sheet's own total, the same employee twice, a number found with the zeros apart under another name. Saved as the
   person's salary from `effectiveFrom` - or their day of
-  joining when later - with annual fixed CTC = 12 x the monthly breakup, in INR, reason `OTHER` with no job change
+  joining when later - with annual fixed CTC = 12 x the monthly breakup, in the sheet currency, reason `OTHER` with no job change
   request and no approval (how an opening salary is told apart until it has a reason of its own). A second upload
   replaces what an earlier one loaded (unless a sent or approved pay run has it) and leaves the same figures alone.
   The file is not kept; each salary saved is in the change history.
 - **Errors:** UNAUTHORIZED, FORBIDDEN; BAD_REQUEST unreadable file, no rows, more than 5,000 rows.
 
+- Overseas sheets match assigned work country across employers. Choose a single contract currency. There is no conversion,
+  replacement across currencies or India wage check abroad. Without posting, India payroll in INR excludes overseas sites.
+
 ### `employees.openingSalaries.report`
+- The final two columns show the selected sheet country and currency.
 - **HTTP:** `POST /api/rpc/employees/openingSalaries/report` · **Code:** `backend/src/modules/employees/opening-salaries/`
 - **Access:** Salary: Edit and Employees: View (`accessAllProcedure`).
 - **Scope:** as `employees.openingSalaries.check`: a row about someone outside the uploader's access shows only the

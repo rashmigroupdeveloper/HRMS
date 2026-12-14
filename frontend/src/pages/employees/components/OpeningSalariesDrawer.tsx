@@ -31,6 +31,9 @@ export function OpeningSalariesDrawer({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient()
   const [file, setFile] = useState<File | null>(null)
   const [sheet, setSheet] = useState<string | undefined>(undefined)
+  const [country, setCountry] = useState('IN')
+  const [currency, setCurrency] = useState('')
+  const regions = new Intl.DisplayNames(['en'], { type: 'region' })
   const [from, setFrom] = useState('')
   const [choices, setChoices] = useState<Record<number, SheetChoice>>({})
   const [filter, setFilter] = useState<ItemFilter>('ALL')
@@ -54,6 +57,8 @@ export function OpeningSalariesDrawer({ onClose }: { onClose: () => void }) {
     setReportError(null)
   }
   const choose = (picked: File | null, sheetName?: string) => {
+    setCountry('IN')
+    setCurrency('')
     setFile(picked)
     setSheet(sheetName)
     setChoices({})
@@ -68,10 +73,11 @@ export function OpeningSalariesDrawer({ onClose }: { onClose: () => void }) {
   const input = () => ({
     file: file!,
     ...(sheet && { sheet }),
+    ...(country !== 'IN' && { posting: { country, currency } }),
     effectiveFrom: day!,
     columns: shown.map((c) => columnOf<PlainUse | 'COMPONENT'>(c.index, choices[c.index]!)),
   })
-  const ready = !!file && !!read.data && !!day && unsaid === 0 && shown.length > 0
+  const ready = (country === 'IN' || !!currency) && !!file && !!read.data && !!day && unsaid === 0 && shown.length > 0
   const toLoad = result ? result.counts.ready + result.counts.replaces : 0
   const canSave = !!result && !saved && result.fileProblems.length === 0 && result.counts.problems === 0 && toLoad > 0
   const items = (result?.items ?? []).filter((i) => filter === 'ALL' || i.outcome === filter)
@@ -121,6 +127,25 @@ export function OpeningSalariesDrawer({ onClose }: { onClose: () => void }) {
                   <Input id="os-from" type="date" className="h-9" value={from} disabled={busy || saved} onChange={(e) => { setFrom(e.target.value); again() }} />
                   <p className="text-xs text-muted-foreground">Someone who joined later gets their day of joining.</p>
                 </div>
+                {read.data && <>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="os-country">Work country</Label>
+                    <NativeSelect id="os-country" className="w-full" disabled={busy || saved} value={country}
+                      onChange={e => { setCountry(e.target.value); setCurrency(''); again() }}>
+                      <NativeSelectOption value="IN">India · INR</NativeSelectOption>
+                      {read.data.countries.map(c => <NativeSelectOption key={c} value={c}>{regions.of(c)}</NativeSelectOption>)}
+                    </NativeSelect>
+                    <p className="text-xs text-muted-foreground">Use one country and currency per sheet. Other countries are skipped.</p>
+                  </div>
+                  {country !== 'IN' && <div className="space-y-1.5">
+                    <Label htmlFor="os-currency">Contract currency</Label>
+                    <NativeSelect id="os-currency" className="w-full" value={currency} disabled={busy || saved}
+                      onChange={e => { setCurrency(e.target.value); again() }}>
+                      <NativeSelectOption value="">Choose currency</NativeSelectOption>
+                      {read.data.currencies.map(c => <NativeSelectOption key={c} value={c}>{c}</NativeSelectOption>)}
+                    </NativeSelect>
+                  </div>}
+                </>}
                 {read.data && read.data.sheets.length > 1 && (
                   <div className="space-y-1.5">
                     <Label htmlFor="os-sheet">Sheet of the workbook</Label>
@@ -193,7 +218,7 @@ export function OpeningSalariesDrawer({ onClose }: { onClose: () => void }) {
                       : result.counts.problems
                         ? `${plural(result.counts.problems, 'row is', 'rows are')} to correct - nothing can be saved until they are. Correct them in the sheet and choose the file again.`
                         : toLoad
-                          ? `${plural(toLoad, 'salary', 'salaries')} can be loaded - together ${formatMoney(result.monthlyTotal, 'INR')} a month${result.counts.replaces ? ` (${result.counts.replaces} replacing one loaded earlier)` : ''}. ${plural(result.counts.skipped, 'row is', 'rows are')} left out.`
+                          ? `${plural(toLoad, 'salary', 'salaries')} can be loaded - together ${formatMoney(result.monthlyTotal, result.currency)} a month${result.counts.replaces ? ` (${result.counts.replaces} replacing one loaded earlier)` : ''}. ${plural(result.counts.skipped, 'row is', 'rows are')} left out.`
                           : `Nothing to load${result.counts.same ? ` - ${plural(result.counts.same, 'salary is', 'salaries are')} already loaded with the same figures` : ''}.`}
                     {result.matchedByNumber > 0 && ` ${plural(result.matchedByNumber, 'employee number was', 'employee numbers were')} found with the leading zeros apart.`}
                   </span>
