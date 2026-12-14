@@ -742,21 +742,30 @@ export async function previewPunchDays(
   db?: DbClient,
 ) {
   const results: { employeeCode: string; employee: string; date: string; timezone: string; shift: string; inAt: string | null; outAt: string | null; outNextDay: boolean; workedMinutes: number | null; punchCount: number; status: 'READY' | 'REVIEW'; reason: string | null; locked: boolean; punches: { time: string; direction: PunchDirection | null; device: string | null }[]; evidenceKey: string }[] = []
-  const wanted = new Set(source.flatMap(r => r.employeeId === null ? [] : [r.employeeId]))
-  const matched = people.filter(p => wanted.has(p.id))
+  // Each person's rows grouped once: a file of 100,000 rows from a few thousand people must not be scanned per person.
+  const byPerson = <T extends { employeeId: number | null }>(rows: T[]) => {
+    const map = new Map<number, T[]>()
+    for (const r of rows) if (r.employeeId !== null) { const list = map.get(r.employeeId); if (list) list.push(r); else map.set(r.employeeId, [r]) }
+    return map
+  }
+  const sourceOf = byPerson(source), additionsOf = byPerson(additions)
+  const matched = people.filter(p => sourceOf.has(p.id))
   for (let i = 0; i < matched.length; i += 50) {
     const batch = matched.slice(i, i + 50), ids = new Set(batch.map(p => p.id))
-    const ownSource = source.filter(r => r.employeeId !== null && ids.has(r.employeeId))
-    const zones = new Map(batch.map(p => [p.id, p.timezone]))
-    const calendar = ownSource.map(r => localDay(r.punchedAt, zones.get(r.employeeId!)!).getTime())
-    const from = addDays(new Date(Math.min(...calendar)), -1), to = addDays(new Date(Math.max(...calendar)), 1)
+    let first = Infinity, last = -Infinity
+    for (const person of batch) for (const r of sourceOf.get(person.id)!) {
+      const day = localDay(r.punchedAt, person.timezone).getTime()
+      if (day < first) first = day
+      if (day > last) last = day
+    }
+    const from = addDays(new Date(first), -1), to = addDays(new Date(last), 1)
     const plans = await loadPlans(batch, from, to)
-    const stored = await daysRepository.listPunches([...ids], addDays(from, -1), addDays(to, 2), db)
+    const storedOf = byPerson(await daysRepository.listPunches([...ids], addDays(from, -1), addDays(to, 2), db))
     for (const person of batch) {
       const plan = plans.get(person.id)!
-      const sourceRows = ownSource.filter(r => r.employeeId === person.id)
-      const evidence = new Map(stored.filter(r => r.employeeId === person.id).map(r => [r.punchedAt.getTime(), { punchedAt: r.punchedAt, direction: r.direction, device: r.device }]))
-      for (const r of additions.filter(r => r.employeeId === person.id)) if (!evidence.has(r.punchedAt.getTime())) evidence.set(r.punchedAt.getTime(), r)
+      const sourceRows = sourceOf.get(person.id)!
+      const evidence = new Map((storedOf.get(person.id) ?? []).map(r => [r.punchedAt.getTime(), { punchedAt: r.punchedAt, direction: r.direction, device: r.device }]))
+      for (const r of additionsOf.get(person.id) ?? []) if (!evidence.has(r.punchedAt.getTime())) evidence.set(r.punchedAt.getTime(), r)
       const rows = [...evidence.values()]
       const directions = new Map(rows.map(r => [r.punchedAt.getTime(), r.direction]))
       const days = eachDay(from, to)

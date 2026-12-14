@@ -12,7 +12,8 @@ export const mobilePunchInput = z.strictObject({
 })
 
 export const MAX_PUNCH_FILE_BYTES = 10 * 1024 * 1024
-export const MAX_PUNCH_ROWS = 50_000
+// raised from 50,000 (the user, 2026-12-14): a Kent export of about 18 days for the group is ~76,000 rows
+export const MAX_PUNCH_ROWS = 100_000
 export const MAX_KENT_SWIPE_ROWS = 500
 
 export const kentSwipeForm = z.strictObject({

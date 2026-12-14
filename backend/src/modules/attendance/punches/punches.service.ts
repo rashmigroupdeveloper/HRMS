@@ -26,6 +26,16 @@ const DATE_HEADERS = ['date', 'punchdate', 'logdate', 'attendancedate']
 const TIME_HEADERS = ['time', 'punchtime', 'logtime', 'intime']
 const DIRECTION_HEADERS = ['attendancetype', 'direction', 'inout', 'punchtype', 'eventtype']
 const DEVICE_HEADERS = ['device', 'devicename', 'deviceid', 'door', 'terminal', 'machine', 'reader']
+const LOCATION_HEADERS = ['location', 'site']
+const SOURCE_HEADERS = ['source']
+
+// The earliest and latest of many values in one pass. Never Math.min(...values): spreading a file's rows as arguments
+// overflows the call stack near 100,000 values.
+function spanOf(values: number[]) {
+  let min = Infinity, max = -Infinity
+  for (const v of values) { if (v < min) min = v; if (v > max) max = v }
+  return { min, max }
+}
 
 // RFC-style quoted CSV, including multiline cells. Pick one delimiter from the header, never split all three.
 function parseCsv(text: string): { headers: string[]; rows: { rowNumber: number; values: Record<string, CellValue> }[] } {
@@ -101,8 +111,8 @@ function joinDateTime(date: CellValue, time: CellValue): { wall: Date } | null {
 }
 
 type ImportInput = z.infer<typeof uploadPunchesInput>
-type ImportRow = { rowNumber: number; employeeId: number | null; employeeCode: string; punchedAt: Date; device: string | null; direction: PunchDirection }
-type ReviewRow = { rowNumber: number; employeeCode: string | null; time: string | null; device: string | null; direction: PunchDirection | null; status: 'READY' | 'UNMATCHED' | 'DUPLICATE' | 'CONFLICT' | 'INVALID' | 'BLOCKED'; message: string }
+type ImportRow = { rowNumber: number; employeeId: number | null; employeeCode: string; punchedAt: Date; device: string | null; direction: PunchDirection; location: string | null; sourceLabel: string | null }
+type ReviewRow = { rowNumber: number; employeeCode: string | null; time: string | null; device: string | null; location: string | null; sourceLabel: string | null; direction: PunchDirection | null; status: 'READY' | 'UNMATCHED' | 'DUPLICATE' | 'CONFLICT' | 'INVALID' | 'BLOCKED'; message: string }
 const punchKey = (r: { employeeId: number | null; employeeCode: string; punchedAt: Date }) => `${r.employeeId === null ? `code:${r.employeeCode}` : `employee:${r.employeeId}`}|${r.punchedAt.getTime()}`
 const groupAccess = (viewer: CurrentUser, level: 'READ' | 'WRITE') => { const have = levelOver(viewer, 'ATTENDANCE_SETUP', ALL_OF_GROUP); return have === 'WRITE' || (have === 'READ' && level === 'READ') }
 
@@ -164,8 +174,8 @@ export async function ingestKentSwipes(swipes: string) {
   const ignored = rows.length - selected.length
   if (!selected.length) return { added: 0, duplicates: 0, ignored }
 
-  const times = selected.map(r => r.punchedAt.getTime())
-  if (Math.max(...times) - Math.min(...times) > 62 * DAY_MS) {
+  const times = spanOf(selected.map(r => r.punchedAt.getTime()))
+  if (times.max - times.min > 62 * DAY_MS) {
     throw new ORPCError('BAD_REQUEST', { message: 'Selected swipes must span at most 62 days per batch' })
   }
 
@@ -217,8 +227,8 @@ export async function ingestKentSwipes(swipes: string) {
         scope: SYSTEM_SCOPE, ids: employeeIds, from: new Date(Date.UTC(1950, 0, 1)), to: new Date(Date.UTC(2200, 0, 1)),
       }, tx)
       const zones = new Map(people.map(p => [p.id, p.timezone]))
-      const workDays = addedRows.map(r => localDay(r.punchedAt, zones.get(r.employeeId) ?? DEFAULT_ZONE).getTime())
-      await daysService.recompute(employeeIds, addDays(new Date(Math.min(...workDays)), -1), addDays(new Date(Math.max(...workDays)), 1), { db: tx })
+      const workDays = spanOf(addedRows.map(r => localDay(r.punchedAt, zones.get(r.employeeId) ?? DEFAULT_ZONE).getTime()))
+      await daysService.recompute(employeeIds, addDays(new Date(workDays.min), -1), addDays(new Date(workDays.max), 1), { db: tx })
     }
     return { added: addedRows.length, duplicates: candidates.length - addedRows.length, ignored }
   }, { timeout: 120_000 })
@@ -236,6 +246,7 @@ async function prepareImport({ file }: ImportInput, viewer: CurrentUser, db?: Db
   const codeHeader = find(CODE_HEADERS), dateTimeHeader = find(DATETIME_HEADERS), dateHeader = find(DATE_HEADERS)
   const timeHeader = dateHeader ? find(TIME_HEADERS, dateHeader) : undefined
   const deviceHeader = find(DEVICE_HEADERS), directionHeader = find(DIRECTION_HEADERS)
+  const locationHeader = find(LOCATION_HEADERS), sourceHeader = find(SOURCE_HEADERS)
   if (!codeHeader) throw new ORPCError('BAD_REQUEST', { message: 'No employee code column found. Use Employee ID, Employee code or Emp Code.' })
   if (!dateTimeHeader && !(dateHeader && timeHeader)) throw new ORPCError('BAD_REQUEST', { message: 'Use a Punch time column, or separate Date and Time columns.' })
   if (!sheet.rows.length || sheet.rows.length > MAX_PUNCH_ROWS) throw new ORPCError('BAD_REQUEST', { message: `Choose a file with 1 to ${MAX_PUNCH_ROWS.toLocaleString('en-IN')} punch rows` })
@@ -250,7 +261,7 @@ async function prepareImport({ file }: ImportInput, viewer: CurrentUser, db?: Db
   for (const { rowNumber, values } of sheet.rows) {
     const code = String(values[codeHeader] ?? '').trim().toUpperCase()
     const employeeId = ids.get(code) ?? null, person = employeeId === null ? undefined : personOf.get(employeeId)
-    const base: ReviewRow = { rowNumber, employeeCode: code || null, time: null, device: null, direction: null, status: 'INVALID', message: '' }
+    const base: ReviewRow = { rowNumber, employeeCode: code || null, time: null, device: null, location: null, sourceLabel: null, direction: null, status: 'INVALID', message: '' }
     if (!code || code.length > 50) { review.push({ ...base, message: 'Employee code is missing or too long' }); continue }
     // Outside scope and unknown identities have the same response for a scoped importer. Never expose other staff.
     if ((employeeId !== null && (!person || !hasLevelAt(viewer, 'ATTENDANCE_SETUP', daysService.placementOf(person), 'WRITE'))) || (employeeId === null && !keepUnmatched)) {
@@ -275,11 +286,18 @@ async function prepareImport({ file }: ImportInput, viewer: CurrentUser, db?: Db
     if (!direction) { review.push({ ...base, message: 'Attendance Type must be In, Out or blank. Numeric device codes need an explicit vendor mapping.' }); continue }
     const device = deviceHeader ? String(values[deviceHeader] ?? '').trim() || null : null
     if (device && device.length > 200) { review.push({ ...base, message: 'Device name must be 200 characters or less' }); continue }
+    const location = locationHeader ? String(values[locationHeader] ?? '').trim() || null : null
+    if (location && location.length > 200) { review.push({ ...base, message: 'Location must be 200 characters or less' }); continue }
+    const sourceLabel = sourceHeader ? String(values[sourceHeader] ?? '').trim() || null : null
+    if (sourceLabel && sourceLabel.length > 100) { review.push({ ...base, message: 'Source must be 100 characters or less' }); continue }
     let clock = clocks.get(zone)
     if (!clock) { clock = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }); clocks.set(zone, clock) }
-    candidates.push({ rowNumber, employeeId, employeeCode: code, punchedAt, device, direction })
-    review.push({ ...base, time: `${calendarDay.toISOString().slice(0, 10)} ${clock.format(punchedAt)} · ${zone}`, device, direction, status: 'READY', message: direction === 'UNKNOWN' ? 'Unknown tap retained in history and ignored when calculating In/Out pairs.' : 'Ready to import' })
+    candidates.push({ rowNumber, employeeId, employeeCode: code, punchedAt, device, direction, location, sourceLabel })
+    review.push({ ...base, time: `${calendarDay.toISOString().slice(0, 10)} ${clock.format(punchedAt)} · ${zone}`, device, location, sourceLabel, direction, status: 'READY', message: direction === 'UNKNOWN' ? 'Unknown tap retained in history and ignored when calculating In/Out pairs.' : 'Ready to import' })
   }
+  // before the stored punches are read: the duplicate check loads the people's punches across the file's span
+  const span = spanOf(candidates.map(r => r.punchedAt.getTime()))
+  if (candidates.length && span.max - span.min > 62 * DAY_MS) throw new ORPCError('BAD_REQUEST', { message: 'Use one attendance period per file (up to 62 days)' })
   const groups = new Map<string, ImportRow[]>()
   for (const r of candidates) { const key = punchKey(r); const group = groups.get(key); if (group) group.push(r); else groups.set(key, [r]) }
   const existing = await punchesRepository.findExisting([...groups.values()].map(group => group[0]!), db)
@@ -300,7 +318,6 @@ async function prepareImport({ file }: ImportInput, viewer: CurrentUser, db?: Db
       else rows.push(r)
     }
   }
-  if (candidates.length && Math.max(...candidates.map(r => r.punchedAt.getTime())) - Math.min(...candidates.map(r => r.punchedAt.getTime())) > 62 * DAY_MS) throw new ORPCError('BAD_REQUEST', { message: 'Use one attendance period per file (up to 62 days)' })
   const daily = await daysService.previewPunchDays(people, candidates.map(r => ({ employeeId: r.employeeId, punchedAt: r.punchedAt, rowNumber: r.rowNumber, conflict: rowOf.get(r.rowNumber)!.status === 'CONFLICT' })), rows, lock, db)
   const duplicates = review.filter(r => r.status === 'DUPLICATE').length
   const skipped = review.filter(r => ['INVALID', 'BLOCKED', 'CONFLICT', 'UNMATCHED'].includes(r.status)).length
@@ -337,7 +354,7 @@ export async function exportReview(input: ImportInput, viewer: CurrentUser) {
     { header: 'Review status', value: r => r.status === 'READY' ? 'Complete pair' : 'Needs review' }, { header: 'Reason', value: r => r.reason, width: 36 }, { header: 'Attendance locked', value: r => r.locked ? 'Yes' : 'No' },
   ]), reportSheet('Punch review', p.review, [
     { header: 'Source row', value: r => r.rowNumber }, { header: 'Employee code', text: true, value: r => r.employeeCode },
-    { header: 'Timestamp and zone', width: 42, value: r => r.time }, { header: 'Device', width: 28, value: r => r.device },
+    { header: 'Timestamp and zone', width: 42, value: r => r.time }, { header: 'Device', width: 28, value: r => r.device }, { header: 'Location', width: 20, value: r => r.location }, { header: 'Source', value: r => r.sourceLabel },
     { header: 'Direction', value: r => r.direction === 'IN' ? 'In' : r.direction === 'OUT' ? 'Out' : r.direction === 'UNKNOWN' ? 'Unknown' : '' }, { header: 'Result', value: r => ({ READY: 'Ready', UNMATCHED: 'Unmatched code', DUPLICATE: 'Duplicate', CONFLICT: 'Conflicting evidence', INVALID: 'Invalid row', BLOCKED: 'Blocked' })[r.status] }, { header: 'Review note', width: 75, value: r => r.message },
   ])], { title: 'Raw punch import review', preparedBy: `${viewer.name} (${viewer.employeeCode})`, coverage: 'All rows from this supplied file, revalidated against current Attendance setup Edit scope. Outside-scope identities and values are hidden. No punches are saved by this report.', filters: [{ label: 'File', value: input.file.name }] }, 'punch-import-review')
 }
@@ -359,9 +376,9 @@ export async function uploadPunches(input: ImportInput, viewer: CurrentUser) {
   let recalculated = true
   if (matched.length) {
     const matchedIds = [...new Set(matched.map(r => r.employeeId!))]
-    const days = matched.map(r => localDay(r.punchedAt, prepared.zoneOf.get(r.employeeId!) ?? DEFAULT_ZONE).getTime())
-    const from = addDays(new Date(Math.min(...days)), -1)
-    const to = addDays(new Date(Math.max(...days)), 1)
+    const days = spanOf(matched.map(r => localDay(r.punchedAt, prepared.zoneOf.get(r.employeeId!) ?? DEFAULT_ZONE).getTime()))
+    const from = addDays(new Date(days.min), -1)
+    const to = addDays(new Date(days.max), 1)
     const plantIds = [...new Set(matchedIds.map(id => prepared.plantOf.get(id)).filter((id): id is number => id !== undefined))]
     // Raw import is durable. A calculation failure must not encourage importing the file a second time.
     try {
@@ -382,9 +399,9 @@ export async function recalculateUpload(uploadId: number, viewer: CurrentUser) {
   if (ids.length) {
     const people = await employeesService.listAttendancePeople({ scope: scopeOf(viewer, 'ATTENDANCE_SETUP', 'WRITE'), ids, from: new Date(Date.UTC(1950, 0, 1)), to: new Date(Date.UTC(2200, 0, 1)) })
     const zones = new Map(people.map(p => [p.id, p.timezone]))
-    const dates = rows.map(r => localDay(r.punchedAt, zones.get(r.employeeId!) ?? DEFAULT_ZONE).getTime())
-    const from = addDays(new Date(Math.min(...dates)), -1)
-    const to = addDays(new Date(Math.max(...dates)), 1)
+    const dates = spanOf(rows.map(r => localDay(r.punchedAt, zones.get(r.employeeId!) ?? DEFAULT_ZONE).getTime()))
+    const from = addDays(new Date(dates.min), -1)
+    const to = addDays(new Date(dates.max), 1)
     const plantIds = [...new Set(people.map(p => p.plantId))]
     const targetIds = await expandPlantEmployeeIds(ids, plantIds, from, to, viewer)
     await daysService.recompute(targetIds, from, to)
@@ -436,8 +453,9 @@ export async function linkUnmatched({ code, employeeCode }: { code: string; empl
   daysService.assertAttendanceEdit(viewer, person, 'ATTENDANCE_SETUP')
   const times = await prisma.$transaction(async tx => { await punchesRepository.holdImport(tx); return punchesRepository.linkCode(code.toUpperCase(), employeeId, actorId, tx) })
   if (!times.length) throw new ORPCError('NOT_FOUND', { message: `No unmatched punches with code ${code}` })
-  const from = new Date(Math.min(...times.map((t) => t.getTime())) - DAY_MS)
-  const to = new Date(Math.max(...times.map((t) => t.getTime())) + DAY_MS)
+  const span = spanOf(times.map((t) => t.getTime()))
+  const from = new Date(span.min - DAY_MS)
+  const to = new Date(span.max + DAY_MS)
   await daysService.recompute([employeeId], new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate())), new Date(Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), to.getUTCDate())))
   return { linked: times.length }
 }

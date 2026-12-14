@@ -64,13 +64,31 @@ export async function linkCode(code: string, employeeId: number, actorId: ActorI
 // data access: uniqueness/conflict check limited to codes provided in the file after the service's per-row scope gate; never returned directly.
 export async function findExisting(keys: { employeeCode: string; employeeId: number | null; punchedAt: Date }[], db: DbClient = prisma) {
   const found = new Map<number, { employeeCode: string; employeeId: number | null; punchedAt: Date; direction: PunchDirection | null; device: string | null }>()
-  // Exact keys, in bounded batches: a wide date range must not load years of unrelated history or exceed bind limits.
-  for (let i = 0; i < keys.length; i += 500) {
+  // The people's punches inside the keys' time span, up to 1,000 people a query, then the exact keys picked in memory
+  // (2026-12-14: one OR condition per key took 55 s for a 100,000-row file). The callers refuse a span over 62 days
+  // first, so this never loads years of history; 1,000 codes + 1,000 ids stay far below the bind limit.
+  const wanted = new Set(keys.flatMap(k => [`code:${k.employeeCode}|${k.punchedAt.getTime()}`, ...(k.employeeId === null ? [] : [`employee:${k.employeeId}|${k.punchedAt.getTime()}`])]))
+  const byCode = new Map<string, typeof keys>()
+  for (const k of keys) { const list = byCode.get(k.employeeCode); if (list) list.push(k); else byCode.set(k.employeeCode, [k]) }
+  const codes = [...byCode.keys()]
+  for (let i = 0; i < codes.length; i += 1000) {
+    const chunk = codes.slice(i, i + 1000).flatMap(code => byCode.get(code)!)
+    let from = Infinity, to = -Infinity
+    for (const k of chunk) { const t = k.punchedAt.getTime(); if (t < from) from = t; if (t > to) to = t }
+    const ids = [...new Set(chunk.flatMap(k => k.employeeId === null ? [] : [k.employeeId]))]
     const rows = await db.punch.findMany({
-      where: { OR: keys.slice(i, i + 500).map(r => ({ punchedAt: r.punchedAt, OR: [{ employeeCode: r.employeeCode }, ...(r.employeeId === null ? [] : [{ employeeId: r.employeeId }])] })) },
+      where: {
+        AND: [
+          { punchedAt: { gte: new Date(from), lte: new Date(to) } },
+          { OR: [{ employeeCode: { in: codes.slice(i, i + 1000) } }, ...(ids.length ? [{ employeeId: { in: ids } }] : [])] },
+        ],
+      },
       select: { id: true, employeeCode: true, employeeId: true, punchedAt: true, direction: true, device: true },
     })
-    for (const { id, ...r } of rows) found.set(id, r)
+    for (const { id, ...r } of rows) {
+      const t = r.punchedAt.getTime()
+      if (wanted.has(`code:${r.employeeCode}|${t}`) || (r.employeeId !== null && wanted.has(`employee:${r.employeeId}|${t}`))) found.set(id, r)
+    }
   }
   return [...found.values()]
 }

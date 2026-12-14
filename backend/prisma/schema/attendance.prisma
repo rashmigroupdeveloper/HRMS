@@ -491,6 +491,10 @@ model Punch {
   device       String?
   direction    PunchDirection?
   source       PunchSource
+  // file uploads only (the user, 2026-12-14): the export's Location column (the machine's site, e.g. "RML6") and its
+  // Source column (e.g. "Device"), kept as written - a label only, never a placement or an access rule
+  location     String?
+  sourceLabel  String?     @map("source_label")
   uploadId     Int?        @map("upload_id")
   createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
   createdById  Int         @map("created_by_id")

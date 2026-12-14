@@ -1146,7 +1146,9 @@ ownership, keeps overnight Out on its shift day, and marks out-of-window evidenc
 be shown even when the missing In prevents worked hours. Search/review filter/pagination cover the same scoped
 daily projection, and the full Excel contains daily summaries plus all masked source diagnostics. No writes occur
 in preview; HR corrections, leave and payroll retain their own authority. The commit fingerprint includes daily
-evidence to refuse a changed review. One file covers at most 62 days and 50,000 raw rows.
+evidence to refuse a changed review. One file covers at most 62 days and 100,000 raw rows (raised from 50,000 by the user,
+2026-12-14). Each punch also keeps the file's Location and Source text as written (the user, 2026-12-14) - labels only,
+like the device name; S.No, name, department and company are not stored.
 
 Attendance punch-flow hardening (2026-12-03): calculations and HR correction writes share a transaction-level
 period guard; locking, unlocking and cycle-start changes take it exclusively. The final whole-month calculation and

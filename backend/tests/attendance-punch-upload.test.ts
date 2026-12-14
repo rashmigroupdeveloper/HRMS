@@ -82,6 +82,27 @@ describe('punch files', () => {
     expect(await punchesOf()).not.toContain('2026-01-12 09:00')
   })
 
+  // The Kent Recognition Logs export (the user, 2026-12-14): its Location and Source columns are kept on each punch as
+  // written; S.No, name, department and company are not read.
+  it('keeps the Location and Source columns of a Recognition Logs export', async () => {
+    const result = await importPunches(
+      { file: csv('recognition.csv', `S.No,Employee ID,Employee Name,Department,Company,Device Name,Source,Location,Date,Time,Attendance Type
+1,${employee.employeeCode},Someone Else,Nowhere,Other Co,Seamless-Plant_S6,Device,RML6,13/01/2026,08:37,in
+2,${employee.employeeCode},Someone Else,Nowhere,Other Co,Seamless-Plant_S6,,,13/01/2026,17:40,out
+`) },
+      hr,
+    )
+    expect(result).toMatchObject({ added: 2, skipped: 0 })
+    const saved = await prisma.punch.findMany({
+      where: { employeeId: employee.id, punchedAt: { gte: new Date('2026-01-13T00:00:00Z'), lt: new Date('2026-01-14T00:00:00Z') } },
+      select: { device: true, location: true, sourceLabel: true, direction: true }, orderBy: { punchedAt: 'asc' },
+    })
+    expect(saved).toEqual([
+      { device: 'Seamless-Plant_S6', location: 'RML6', sourceLabel: 'Device', direction: 'IN' },
+      { device: 'Seamless-Plant_S6', location: null, sourceLabel: null, direction: 'OUT' },
+    ])
+  })
+
   // A punch beside a locked month (2026-11-23, the review): judged by every day it may belong to, not its calendar day - a
   // 23:50 punch on the last locked day belongs to the next (open) day's early shift. (March 2023 is locked here only and
   // always opened again - the test database is shared.)
