@@ -1294,3 +1294,12 @@ currencies, percentages only for a positive old fixed CTC. Recruiter lookup requ
 Historical candidates retain nullable links and original approval hashes; existing factual history is not backfilled.
 Approved-position APIs use Onboarding scope at legal placement; group master choices and basic reviewer pickers never
 grant profile/salary access. Change history masks ApprovedPosition values without whole-group Onboarding View.
+
+### Self-service mobile attendance (2026-12-14)
+
+Group-wide Organization Edit sets or clears the entire WorkLocation fence. Joining uses the site's clock for the
+actual joining date and signed form day (IST fallback). An employee inherits the offer's work location.
+Mobile punches use that employee's current active site, never a client-chosen employee or site. Validate freshness
+and the entire accuracy circle server-side. Save server time, direction, MOBILE, site, distance and accuracy,
+never employee GPS coordinates or selfies. Recalculate under the import and attendance locks in one transaction.
+The attendance overview follows the employee's local day and cycle. Existing biometric sources remain independent.

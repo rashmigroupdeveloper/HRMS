@@ -6,6 +6,7 @@ const workLocationSelect = {
   countryCode: true,
   stateCode: true,
   timezone: true,
+  latitude: true, longitude: true, radiusMeters: true,
   address: true,
   postalCode: true,
   region: { select: { id: true, name: true } },

@@ -1,0 +1,179 @@
+.cycle-landscape { position:relative; isolation:isolate; height:9.5rem; border-radius:1rem; overflow:hidden; }
+.personal-attendance .attendance-day-content > div:first-child > div:first-child { background:var(--gold); color:var(--gold-foreground); }
+.personal-attendance .attendance-day-content > div:first-child > div:first-child span { color:inherit; font-weight:500; }
+.personal-attendance .attendance-day-content dd { margin-top:.2rem; font-size:1rem; font-weight:500; }
+[data-calendar=personal] {
+  .expanded-mark { display:none; }
+  [data-day=PRESENT] { background:color-mix(in srgb,var(--positive) 6%,var(--card)); }
+  [data-day=WORK] { background:transparent; box-shadow:inset 0 0 0 1px var(--border); }
+  [data-day=WEEKLY_OFF] { background:var(--surface-2); }
+  [data-day=HOLIDAY] { background:color-mix(in srgb,var(--info) 12%,var(--card)); }
+  button[aria-pressed=true]:not([style]) { background:var(--gold-soft); color:var(--foreground); }
+  button:enabled:hover { box-shadow:inset 0 0 0 1px currentColor; }
+}
+@container (min-width: 68rem) {
+
+  .personal-attendance .cycle-layout { grid-template-columns:minmax(0,1fr) 23rem; }
+}
+@container (min-width: 85rem) {
+  [data-calendar=personal] .expanded-mark { display:inline; font-size:.825rem; font-weight:500; }
+  [data-calendar=personal] .compact-mark { display:none; }
+}
+@container (min-width: 48rem) {
+  [data-calendar=personal] button { min-height:5rem; border-radius:1rem; padding:.6rem .75rem; }
+  [data-calendar=personal] button > span:first-child { color:var(--foreground); }
+  [data-calendar=personal] button > span:last-child:not(:first-child) { font-size:.82rem; }
+}
+@media (max-width:40rem) {
+  .personal-attendance > header > div { padding:.45rem .8rem; }
+  .personal-attendance > header > div > span { display:none; }
+  .personal-attendance section[aria-label="My attendance month"] > div:first-child { gap:.5rem; margin-bottom:0; }
+  .personal-attendance section[aria-label="My attendance month"] > div:first-child > div:first-child > div { width:100%; justify-content:space-between; }
+}
+.personal-attendance .attendance-day-content > dl {
+  grid-template-columns:1fr 1fr;
+  row-gap:1rem;
+}
+.personal-attendance .attendance-day-content > dl > div:nth-child(2) { text-align:right; }
+.personal-attendance .attendance-day-content > dl > div:nth-child(-n+2) dd {
+  font-size:1.6rem;
+  line-height:1.1;
+  letter-spacing:-.04em;
+}
+.personal-attendance .attendance-day-content > dl > div:nth-child(3) {
+  grid-column:1/-1;
+  display:flex;
+  align-items:center;
+  gap:.45rem;
+  color:var(--gold);
+}
+.personal-attendance .attendance-day-content > dl > div:nth-child(3) dd { margin:0; }
+.personal-attendance .attendance-day-content > dl > div:nth-child(3)::before,
+.personal-attendance .attendance-day-content > dl > div:nth-child(3)::after {
+  content:"";
+  height:1px;
+  flex:1;
+  background:currentColor;
+  opacity:.45;
+}
+.personal-attendance .attendance-day-content > dl > div:nth-child(n+4) {
+  grid-column:1/-1;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  margin-top:-.5rem;
+}
+@media (max-width:23rem) {
+  .personal-attendance > header { gap:.4rem; }
+  .personal-attendance > header > div { width:100%; padding:.25rem 0; background:transparent; box-shadow:none; }
+  .personal-attendance > header > div > div { display:flex; flex-wrap:wrap; align-items:baseline; gap:.5rem; }
+  .personal-attendance section[aria-label="My attendance month"] > div:first-child > div:last-child button { padding-inline:.55rem; }
+}
+.personal-attendance { max-width: 104rem; margin-inline:auto; }
+.personal-attendance section[aria-label="My attendance month"] { padding:clamp(.8rem,1.55vw,1.7rem); }
+.personal-attendance section[aria-label="My attendance month"] > div:first-child { margin-bottom:0; }
+.cycle-overview {
+  display:flex;
+  align-items:center;
+  gap:clamp(1rem,2vw,2.5rem);
+  border-block:1px solid var(--border);
+  padding:1.25rem 0;
+  margin:1.35rem 0;
+}
+.cycle-time { display:flex; align-items:center; gap:.9rem; }
+.cycle-time svg { background:var(--gold); color:var(--gold-foreground); width:3.25rem; height:3.25rem; padding:.83rem; border-radius:50%; }
+.cycle-overview strong,.cycle-counts dd { display:block; font-size:1.65rem; line-height:1.2; font-weight:500; letter-spacing:-.04em; font-variant-numeric:tabular-nums; }
+.cycle-overview strong { font-size:2rem; white-space:nowrap; }
+.cycle-counts { display:grid; grid-template-columns:repeat(3,1fr); flex:1; gap:1rem; }
+.cycle-counts div { border-left:1px solid var(--border); padding-left:clamp(.6rem,1.5vw,2rem); }
+.cycle-counts dt,.cycle-time span { display:block; color:var(--muted-foreground); font-size:.9rem; margin-bottom:.25rem; }
+.cycle-tools,.cycle-review { display:flex; align-items:center; gap:.7rem; flex-wrap:wrap; }
+.cycle-tools { margin-bottom:1rem; }
+.cycle-tools button,.cycle-toggle { border-radius:2rem; padding:.55rem 1rem; font-size:.875rem; font-weight:500; background:var(--surface-2); }
+.cycle-tools button:hover,.cycle-toggle:hover { background:var(--gold-soft); }
+.cycle-review { gap:0; background:var(--surface-2); border-radius:2rem; flex-wrap:nowrap; margin-left:auto; }
+.cycle-review button { padding:.6rem; }
+.cycle-review button:only-child { padding-inline:1rem; }
+.cycle-review svg { width:1.1rem; height:1.1rem; }
+.cycle-chart { margin-bottom:1rem; }
+.cycle-toggle { display:flex; align-items:center; gap:.5rem; }
+.cycle-tools .cycle-toggle[aria-expanded=true] { color:var(--hero-foreground); background:var(--hero); }
+.cycle-chart .ess-rhythm { margin-top:.6rem; }
+.personal-attendance .ess-rhythm .ess-column { height:3rem; }
+.personal-attendance .cycle-layout > section { padding:1.5rem; }
+.personal-attendance .cycle-landscape { height:11rem; }
+.personal-attendance .attendance-day-content > div:first-child { align-items:center; }
+.personal-attendance .attendance-day-content > div:first-child > div:first-child { width:3.6rem; padding:.5rem; }
+.personal-attendance .attendance-day-content > div:first-child > div:last-child > p:last-child { font-size:.875rem; }
+[data-calendar=personal] [data-day=ABSENT] { background:color-mix(in srgb,var(--destructive) 5%,var(--card)); }
+[data-calendar=personal] button[aria-pressed=true] { box-shadow:inset 0 0 0 2px var(--foreground); }
+@container (min-width: 70rem) {
+  .personal-attendance .cycle-layout { grid-template-columns:minmax(0,1fr) 25rem; gap:1.65rem; }
+  [data-calendar=personal] { gap:.5rem; }
+  [data-calendar=personal] button { min-height:5.7rem; padding:.75rem .9rem; justify-content:space-between; }
+  [data-calendar=personal] button > span:first-child > span:first-child { font-size:1rem; }
+  [data-calendar=personal] .day-mark { justify-content:flex-start; align-items:center; flex:0 0 auto; }
+  [data-calendar=personal] button > span:last-child { text-align:left; }
+  [data-calendar=personal] .expanded-mark { display:inline-flex; align-items:center; gap:.4rem; font-weight:500; font-size:.85rem; }
+  [data-calendar=personal] .compact-mark { display:none; }
+  [data-calendar=personal] .expanded-mark::before { content:""; width:.43rem; height:.43rem; border-radius:50%; background:currentColor; }
+}
+@container (max-width: 69.99rem) {
+  .cycle-overview { display:grid; grid-template-columns:auto 1fr; gap:1rem 2rem; }
+  .cycle-counts { gap:.5rem; }
+  .cycle-counts div { padding:0; border:0; text-align:center; }
+}
+@container (max-width: 48rem) {
+  .cycle-overview { grid-template-columns:1fr; gap:.65rem; margin:1rem 0; padding:1rem 0; }
+  .cycle-counts { grid-template-columns:repeat(3,1fr); }
+  .cycle-counts div { display:flex; flex-direction:column-reverse; justify-content:flex-end; text-align:left; }
+  .cycle-counts dt { font-size:.78rem; }
+  .cycle-counts dd { font-size:1.2rem; }
+  .cycle-tools { gap:.45rem; }
+  .cycle-tools h3 { display:none; }
+  .cycle-review button { padding:.55rem; }
+  [data-calendar=personal] button > span:first-child > span:nth-child(2) { display:none; }
+}
+.cycle-request[data-slot=dialog-content] {
+  padding:clamp(1rem,3vw,1.6rem);
+  gap:1.35rem;
+  border-radius:1.7rem;
+  background:var(--card);
+}
+.cycle-request [data-slot=dialog-header] { display:grid; grid-template-columns:auto 1fr; gap:.35rem .9rem; text-align:left; }
+.cycle-request .request-icon { grid-row:span 2; width:3rem; height:3rem; border-radius:1rem; background:var(--gold); color:var(--gold-foreground); padding:.75rem; }
+.cycle-request [data-slot=dialog-title] { font-size:1.35rem; font-weight:550; letter-spacing:-.035em; padding-right:1rem; }
+.cycle-request [data-slot=dialog-description] { line-height:1.45; }
+.cycle-request label { font-size:.875rem; font-weight:500; color:var(--foreground); }
+.cycle-request :is(input,select,textarea) { background:var(--panel); min-height:2.9rem; max-width:100%; font-size:.925rem; }
+.cycle-request textarea { min-height:5.5rem; }
+.cycle-request .grid:has(>button[aria-pressed]) { padding:.25rem; border-radius:1rem; }
+.cycle-request button[aria-pressed] { font-size:.85rem; min-height:2.6rem; padding:.5rem; border-radius:.8rem; }
+.cycle-request button[aria-pressed=true] { background:var(--hero); color:var(--hero-foreground); }
+.cycle-request [data-slot=dialog-footer] { margin:0; background:transparent; padding:1rem 0 0; flex-direction:row; justify-content:flex-end; flex-wrap:wrap; }
+.cycle-request [data-slot=dialog-footer] button { min-height:2.65rem; }
+@media (max-width:27rem) {
+  .cycle-request [data-slot=dialog-header] { display:block; }
+  .cycle-request .request-icon { width:2rem; height:2rem; padding:.4rem; margin-bottom:.6rem; }
+  .cycle-request [data-slot=dialog-description] { margin-top:.35rem; }
+  .cycle-request .grid:has(#rg-from) { grid-template-columns:1fr; }
+}
+
+.cycle-other { display:grid; grid-template-columns:1fr 1.25fr; column-gap:2rem; row-gap:.45rem; padding-left:2rem; border-left:1px solid var(--border); }
+.cycle-other div { display:flex; align-items:baseline; justify-content:space-between; gap:.8rem; font-size:.9rem; }
+.cycle-other dt { color:var(--muted-foreground); }
+.cycle-other dd { font-weight:550; font-variant-numeric:tabular-nums; }
+@container (max-width:69.99rem) {
+  .cycle-other { grid-column:1/-1; grid-template-columns:repeat(4,1fr); padding:0; border:none; }
+}
+@container (max-width:48rem) {
+  .cycle-other { grid-template-columns:1fr 1.3fr; gap:.25rem 1.25rem; }
+  .cycle-other div { font-size:.8rem; gap:.25rem; }
+  .cycle-time svg { width:2.7rem; height:2.7rem; padding:.7rem; }
+  .cycle-time span { margin-bottom:0; }
+  .cycle-time strong { font-size:1.65rem; }
+  .cycle-tools .cycle-review { margin-left:0; }
+}
+@media (min-width:64rem) {
+  .personal-attendance section[aria-label="My attendance month"] > div:first-child button { font-size:.95rem; min-height:2.7rem; }
+}

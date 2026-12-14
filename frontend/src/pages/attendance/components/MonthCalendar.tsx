@@ -1,6 +1,7 @@
+import { Landscape } from '@/components/layout/Landscape'
 import { WorkRhythm } from './WorkRhythm'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight, Fingerprint, Lock, Pencil } from 'lucide-react'
+import { ChartNoAxesColumn, ChevronLeft, ChevronRight, Clock3, Fingerprint, Lock, Pencil } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { FormError } from '@/components/FormError'
 import { Pill } from '@/components/Pill'
@@ -73,8 +74,7 @@ export function MonthTotals({ totals }: { totals: Month['totals'] }) {
     [TOTAL_LABELS[5], totals.onDuty],
     [TOTAL_LABELS[6], totals.late],
   ] as const
-  // one line on a laptop / desktop (the user, 2026-12-11 - it took three rows): hours, the three bars, the quiet counts;
-  // it wraps on a phone
+  // Personal attendance pairs these figures with the daily hours chart.
   return (
     <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
       <p className="flex shrink-0 items-baseline gap-1.5">
@@ -128,9 +128,9 @@ const LEGEND: [string, string, string, string?][] = [
 ]
 
 // What the marks in the cells mean (also under the loading placeholder's calendar)
-export function MonthLegend() {
+export function MonthLegend({ collapsed = false }: { collapsed?: boolean }) {
   return (
-    <details open className="group text-xs text-muted-foreground">
+    <details open={!collapsed} className="group text-xs text-muted-foreground">
       <summary className="min-h-9 cursor-pointer py-2 font-medium text-foreground focus-visible:rounded-md focus-visible:outline-2 focus-visible:outline-ring">Attendance key</summary>
       <ul className="flex flex-wrap gap-x-3 gap-y-2 pb-1">
       {LEGEND.map(([mark, label, cell, fill]) => (
@@ -161,17 +161,17 @@ function firstChoice(days: MonthDay[], today: Date) {
   return days.find((d) => sameDay(d.date, today) && d.employed) ?? days.findLast((d) => d.employed && d.status) ?? days.find((d) => d.employed) ?? null
 }
 
-export function MonthCalendar({ data, actions, personal }: { personal?: boolean; data: Month; actions?: (day: MonthDay) => React.ReactNode }) {
+export function MonthCalendar({ data, actions, personal, initialDay }: { initialDay?: Date; personal?: boolean; data: Month; actions?: (day: MonthDay) => React.ReactNode }) {
   const today = todayDay()
-  const [picked, setPicked] = useState<Date | null>(null)
+  const [picked, setPicked] = useState<Date | null>(initialDay ?? null)
   const panelRef = useRef<HTMLElement>(null)
   // the picked day of THIS month (after a month change it falls back to the first choice). A day before joining does not open.
   const open = data.days.find((d) => picked && sameDay(d.date, picked) && d.employed) ?? firstChoice(data.days, today)
   // on a phone the day's card sits under the month, so bring it up when a day is chosen
-  useEffect(() => {
-    if (!picked) return
+  const revealDay = () => {
     panelRef.current?.scrollIntoView({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
-  }, [picked])
+  }
+  useEffect(() => { if (picked) revealDay() }, [picked])
   // blank cells before the 1st (the grid starts on Monday)
   const lead = data.days[0] ? (data.days[0].date.getUTCDay() + 6) % 7 : 0
   const selectedIndex = open ? data.days.indexOf(open) + lead : -1
@@ -189,7 +189,10 @@ export function MonthCalendar({ data, actions, personal }: { personal?: boolean;
     return () => observer.disconnect()
   }, [])
   const pick = (date: Date) => {
-    if (open && sameDay(open.date, date)) return
+    if (open && sameDay(open.date, date)) {
+      if (personal) revealDay()
+      return
+    }
     previousSelection.current = selection.current?.getBoundingClientRect() ?? null
     movement.current?.cancel()
     setPicked(date)
@@ -209,23 +212,66 @@ export function MonthCalendar({ data, actions, personal }: { personal?: boolean;
     movement.current = animation
     return () => animation.cancel()
   }, [openDate])
+  const flagged = personal ? data.days.filter(day => day.employed && day.date <= today &&
+    [day.status, day.firstHalf, day.secondHalf].some(status => status === 'ABSENT' || status === 'MISSED_PUNCH')) : []
+  const todayRecord = personal && data.days.find(day => day.employed && sameDay(day.date, today))
+  const reviewIndex = open ? flagged.indexOf(open) : -1
+  const review = (step: number) => {
+    const start = reviewIndex < 0 && step < 0 ? 0 : reviewIndex
+    pick(flagged[(start + step + flagged.length) % flagged.length].date)
+  }
+  const totals = data.totals
+  const [showHours, setShowHours] = useState(false)
+  const hasHours = personal && !!open && data.days.some(day => day.workedMinutes > 0)
   return (
     <div className="@container">
       {personal && (
-        <div className="mb-4 grid items-center gap-4 @5xl:grid-cols-[1fr_minmax(0,1.8fr)]">
-          <MonthTotals totals={data.totals} />
-          {open && <WorkRhythm days={data.days} open={open} pick={pick} />}
+        <div className="cycle-overview">
+          <div className="cycle-time">
+            <Clock3 aria-hidden />
+            <div><span>Hours worked</span><strong>{totals.workedMinutes ? hours(totals.workedMinutes) : '0h'}</strong></div>
+          </div>
+          <dl className="cycle-counts">
+            <div><dt>Present</dt><dd>{totals.present}</dd></div>
+            <div><dt>Absent</dt><dd>{totals.absent}</dd></div>
+            <div><dt>Leave</dt><dd>{totals.leave}</dd></div>
+          </dl>
+          <dl className="cycle-other">
+            <div><dt>Half days</dt><dd>{totals.halfDay}</dd></div>
+            <div><dt>Missed punch</dt><dd>{totals.missedPunch}</dd></div>
+            <div><dt>On duty</dt><dd>{totals.onDuty}</dd></div>
+            <div><dt>Late</dt><dd>{totals.late}</dd></div>
+          </dl>
         </div>
       )}
+      {personal && open && (
+        <>
+          <div className="cycle-tools">
+            <h3 className="text-lg font-medium tracking-tight">Calendar</h3>
+            {todayRecord && <button type="button" onClick={() => pick(todayRecord.date)} aria-pressed={open === todayRecord}>Today</button>}
+            {hasHours && <button type="button" className="cycle-toggle" aria-expanded={showHours} onClick={() => setShowHours(!showHours)}>
+              <ChartNoAxesColumn className="size-4" /> Daily hours
+            </button>}
+            {flagged.length > 0 && <div className="cycle-review" role="group" aria-label="Review absences and missed punches">
+              {flagged.length > 1 && <button type="button" aria-label="Previous flagged day" onClick={() => review(-1)}><ChevronLeft /></button>}
+              <button type="button" onClick={() => review(1)}>
+                {reviewIndex < 0 ? `Review ${flagged.length} ${flagged.length === 1 ? 'day' : 'days'}` : `Review · ${reviewIndex + 1} of ${flagged.length}`}
+              </button>
+              {flagged.length > 1 && <button type="button" aria-label="Next flagged day" onClick={() => review(1)}><ChevronRight /></button>}
+            </div>}
+          </div>
+          {hasHours && showHours && <WorkRhythm days={data.days} open={open} pick={pick} />}
+        </>
+      )}
       {data.days.length > 0 && !data.days.some((day) => day.employed) && <p className="mb-3 rounded-xl bg-surface-2 px-3 py-2 text-sm text-muted-foreground">This period is outside your employment dates. Choose another month to see attendance.</p>}
-      <div className="grid gap-3 @4xl:grid-cols-[minmax(0,1fr)_20rem] @4xl:items-start @4xl:gap-5">
+      <div className="cycle-layout grid gap-3 @4xl:grid-cols-[minmax(0,1fr)_20rem] @4xl:items-start @4xl:gap-5">
         <div className="relative z-10 min-w-0 space-y-2">
           <div className="grid grid-cols-7 gap-1 text-center text-xs font-medium text-muted-foreground sm:gap-1.5">
             {WEEKDAYS.map((w) => (
               <span key={w.key}>{w.short}</span>
             ))}
           </div>
-          <div ref={calendarGrid} className="relative grid grid-cols-7 gap-1 sm:gap-1.5">
+          <div ref={calendarGrid} data-calendar={personal ? "personal" : undefined} className="relative grid grid-cols-7 gap-1 sm:gap-1.5">
             {selectedIndex >= 0 && <div ref={selection} aria-hidden className="pointer-events-none absolute inset-0 z-10 rounded-lg outline-2 -outline-offset-2 outline-foreground sm:rounded-xl" style={{ gridColumn: `${selectedIndex % 7 + 1} / ${selectedIndex % 7 + 2}`, gridRow: `${Math.floor(selectedIndex / 7) + 1} / ${Math.floor(selectedIndex / 7) + 2}`, transformOrigin: 'top left' }} />}
             {Array.from({ length: lead }, (_, i) => (
               <span key={`lead-${i}`} />
@@ -256,6 +302,7 @@ export function MonthCalendar({ data, actions, personal }: { personal?: boolean;
                 <button
                   key={day.date.toISOString()}
                   type="button"
+                  data-day={personal && !split && day.employed ? atWork ? 'PRESENT' : kind ?? 'WORK' : undefined}
                   disabled={!day.employed}
                   aria-pressed={isOpen}
                   aria-current={isToday ? 'date' : undefined}
@@ -297,10 +344,12 @@ export function MonthCalendar({ data, actions, personal }: { personal?: boolean;
                       <Pencil aria-label="Corrected by HR" className="size-3" />
                     </span>
                   )}
-                  <span className="flex min-w-0 flex-1 items-center justify-center gap-1">
+                  <span className="day-mark flex min-w-0 flex-1 items-center justify-center gap-1">
                     {mark && (
                       <>
-                        <span className="font-semibold sm:text-sm">{mark}</span>
+                        <span className="font-semibold sm:text-sm">{personal && !split && !atWork && (kind === 'PRESENT' || kind === 'WEEKLY_OFF' || kind === 'ABSENT' || kind === 'HOLIDAY' || kind === 'MISSED_PUNCH')
+                          ? <><span className="compact-mark">{mark}</span><span className="expanded-mark">{STATUS[kind].label}</span></>
+                          : mark}</span>
                         {day.lateMinutes > 0 && <span className="hidden font-medium text-negative-ink sm:inline">+{day.lateMinutes}m</span>}
                         {day.lateMinutes > 0 && <span aria-hidden className="size-1.5 rounded-full bg-destructive sm:hidden" />}
                       </>
@@ -312,26 +361,26 @@ export function MonthCalendar({ data, actions, personal }: { personal?: boolean;
               )
             })}
           </div>
-          <MonthLegend />
+          <MonthLegend collapsed={personal} />
         </div>
-        {open && <DayPanel ref={panelRef} day={open} employeeCode={data.employee.employeeCode} actions={actions?.(open)} />}
+        {open && <DayPanel personal={personal} ref={panelRef} day={open} employeeCode={data.employee.employeeCode} actions={actions?.(open)} />}
       </div>
     </div>
   )
 }
 
 // The chosen day: its shift with the times, the numbers, every punch and the machine it came from, HR's correction
-function DayPanel({ ref, day, employeeCode, actions }: { ref?: React.Ref<HTMLElement>; day: MonthDay; employeeCode: string; actions?: React.ReactNode }) {
+function DayPanel({ personal, ref, day, employeeCode, actions }: { personal?: boolean; ref?: React.Ref<HTMLElement>; day: MonthDay; employeeCode: string; actions?: React.ReactNode }) {
   return (
     <section ref={ref} aria-label="The day's details" className="pointer-events-none relative z-0 min-w-0 rounded-3xl bg-hero p-4 text-hero-foreground shadow-card sm:p-5 @4xl:sticky @4xl:top-[calc(6rem/var(--page-zoom,1))]">
       <div className="pointer-events-auto">
-        <DayDetails key={`${employeeCode}:${day.date.toISOString()}`} day={day} employeeCode={employeeCode} actions={actions} />
+        <DayDetails personal={personal} key={`${employeeCode}:${day.date.toISOString()}`} day={day} employeeCode={employeeCode} actions={actions} />
       </div>
     </section>
   )
 }
 
-function DayDetails({ day, employeeCode, actions }: { day: MonthDay; employeeCode: string; actions?: React.ReactNode }) {
+function DayDetails({ personal, day, employeeCode, actions }: { personal?: boolean; day: MonthDay; employeeCode: string; actions?: React.ReactNode }) {
   const punches = useQuery({ ...orpc.attendance.days.punches.queryOptions({ input: { employeeCode, date: day.date } }), enabled: day.punchCount > 0 })
   // the day carries the shift's name; the times come from the shift list (open to every employee)
   const shifts = useQuery(orpc.attendance.shifts.list.queryOptions({ input: {} }))
@@ -349,6 +398,8 @@ function DayDetails({ day, employeeCode, actions }: { day: MonthDay; employeeCod
   const halves = day.firstHalf && day.secondHalf && day.firstHalf !== day.secondHalf ? { first: STATUS[day.firstHalf], second: STATUS[day.secondHalf] } : null
   // approved leave / regularization / on duty on the day (2026-11-22)
   const covered = coversText(day)
+  const emptyDay = personal && !day.inAt && !day.outAt && !day.punchCount && !day.workedMinutes && !day.lateMinutes && !day.earlyMinutes
+  const restDay = emptyDay && !halves && (state === STATUS.WEEKLY_OFF || state === STATUS.HOLIDAY)
   const numbers: [string, string, string?][] = [
     ['First in', day.inAt ?? '—'],
     ['Last out', day.outAt ?? '—'],
@@ -385,8 +436,9 @@ function DayDetails({ day, employeeCode, actions }: { day: MonthDay; employeeCod
 
       <FormError error={shifts.error} />
 
+      {restDay && <div className="cycle-landscape"><Landscape /></div>}
       {/* the shift: what the day is measured against */}
-      <div className="rounded-xl bg-hero-foreground/5 px-3 py-2.5 text-sm">
+      {!(restDay && kind === state?.label) && <div className="rounded-xl bg-hero-foreground/5 px-3 py-2.5 text-sm">
         {kind ? (
           <p className="font-medium">{kind}</p>
         ) : (
@@ -408,16 +460,16 @@ function DayDetails({ day, employeeCode, actions }: { day: MonthDay; employeeCod
             </p>
           </>
         )}
-      </div>
+      </div>}
 
-      <dl className="grid grid-cols-3 gap-2 text-sm">
-        {numbers.map(([label, value, ink]) => (
+      {emptyDay ? (!restDay && !future && <p className="text-sm text-hero-foreground/80">No punches recorded.</p>) : <dl className="grid grid-cols-3 gap-2 text-sm">
+        {numbers.map(([label, value, ink], index) => personal && index >= 3 && value === '—' ? null : (
           <div key={label} className="min-w-0">
             <dt className="truncate text-xs text-hero-foreground/70">{label}</dt>
             <dd className={cn('tabular-nums', ink)}>{value}</dd>
           </div>
         ))}
-      </dl>
+      </dl>}
 
       {/* every punch of the day, with the machine it came from */}
       {day.punchCount > 0 && (

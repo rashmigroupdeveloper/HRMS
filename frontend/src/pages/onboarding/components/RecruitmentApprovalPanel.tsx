@@ -117,10 +117,35 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, onR
   // the LOI chosen, else the one sent before, else the template suggested for the company and joining type
   const loiId = loi ?? row?.loi?.templateId ?? loiTemplates.data?.suggestedId ?? loiTemplates.data?.templates[0]?.id ?? null
   const loiChosen = loiTemplates.data?.templates.find((t) => t.id === loiId)
+  const dirty = (row?.manager ?? view?.proposed.manager)?.id !== manager?.id
+    || (row?.hod ?? view?.proposed.hod)?.id !== hod?.id
+    || (loi !== null && loi !== (row?.loi?.templateId ?? loiTemplates.data?.suggestedId ?? loiTemplates.data?.templates[0]?.id))
   const changed = (row?.manager.id ?? null) !== (manager?.id ?? null) || (row?.hod.id ?? null) !== (hod?.id ?? null) || (row?.loi?.templateId ?? null) !== loiId
   if (loading) return <HiringApprovalSkeleton />
   if (error) return <section id="hiring-approval" role="alert" className="surface-card p-5 shadow-card"><h2 className="text-base font-semibold">Hiring approval couldn’t load</h2><FormError error={error} /><Button variant="secondary" className="mt-2 rounded-full" onClick={onRetry}>Try again</Button></section>
   if (!row && !canSubmit) return null
+  if (!row && noRoute) {
+    const editable = can('APPROVAL_CHAINS', 'WRITE')
+    return (
+      <section id="hiring-approval" className="approval-blocker" aria-labelledby="approval-needed">
+        <span className="approval-symbol"><GitBranch aria-hidden /></span>
+        <div>
+          <h2 id="approval-needed">Hiring approval required</h2>
+          <p>{route.source === 'NONE' ? `No hiring rule covers ${route.companyName}.`
+            : !route.isActive ? 'The hiring rule is switched off.' : 'The hiring rule needs a reporting manager, an HOD and two distinct role steps.'}
+            {' '}{editable ? 'Set up the rule before choosing approvers.' : 'Ask an approval rules administrator to set it up.'}</p>
+          <details>
+            <summary>View proposed approvers</summary>
+            <dl>
+              <div><dt>Reporting manager</dt><dd>{personText(view?.proposed.manager) ?? 'Not assigned'}</dd></div>
+              <div><dt>HOD</dt><dd>{personText(view?.proposed.hod) ?? 'Not assigned'}</dd></div>
+            </dl>
+          </details>
+        </div>
+        {editable && <Button variant="gold" nativeButton={false} render={<Link to="/manage/approval-chains#hiring" />}>Set up approval chain <ArrowRight /></Button>}
+      </section>
+    )
+  }
   // What happens next follows the candidate's real status, so it never says "formal offer is next" after it was sent.
   const status = view?.candidateStatus
   const closed = !!status && ['DECLINED', 'EXPIRED', 'WITHDRAWN', 'BACKED_OUT', 'NO_SHOW'].includes(status)
@@ -157,7 +182,7 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, onR
             </div>
             {row && <span className="rounded-full border border-border/60 bg-surface-2/60 px-2.5 py-1 text-xs font-medium text-muted-foreground">Review v{row.revision}</span>}
           </header>
-          {routeText && <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground"><GitBranch className="size-3.5 shrink-0" aria-hidden />{routeText}{route?.source !== 'NONE' && can('APPROVAL_CHAINS') && <Link className="underline underline-offset-4 hover:text-foreground" to="/manage/approval-chains">Approval rules</Link>}</p>}
+          {routeText && <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground"><GitBranch className="size-3.5 shrink-0" aria-hidden />{routeText}{route?.source !== 'NONE' && can('APPROVAL_CHAINS') && <Link className="underline underline-offset-4 hover:text-foreground" to="/manage/approval-chains#hiring">Approval rules</Link>}</p>}
           {noRoute && <p role="alert" className="mt-3 flex items-start gap-2 rounded-xl bg-gold-soft/55 px-3 py-2 text-sm"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />{noRouteText}</p>}
           <FormError error={error} />
           <ol aria-label="Approval steps" className="relative mt-4 grid min-w-0 gap-0.5 sm:grid-cols-5 sm:gap-2">
@@ -211,12 +236,12 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, onR
           {/* what it means goes behind the (i) - CLAUDE.md section 5, explanations behind an info icon */}
           <p className="flex items-center gap-1.5 text-base leading-snug font-semibold">{nextTitle}<InfoTip label={`About: ${nextTitle}`}>{nextText}</InfoTip></p>
           {!loading && action && view?.ready && !error && <Button className="mt-1 w-fit rounded-full" variant="gold" onClick={action.run}>{action.label}<ArrowRight aria-hidden /></Button>}
-          {!loading && canSubmit && noRoute && can('APPROVAL_CHAINS', 'WRITE') && <Button variant="gold" className="mt-1 w-fit rounded-full" nativeButton={false} render={<Link to="/manage/approval-chains" />}>Set up approval chain <ChevronRight aria-hidden /></Button>}
+          {!loading && canSubmit && noRoute && can('APPROVAL_CHAINS', 'WRITE') && <Button variant="gold" className="mt-1 w-fit rounded-full" nativeButton={false} render={<Link to="/manage/approval-chains#hiring" />}>Set up approval chain <ChevronRight aria-hidden /></Button>}
           {!loading && canSubmit && needsNew && !noRoute && <Button variant="gold" className="mt-1 w-fit rounded-full" onClick={open}>{row ? 'Prepare resubmission' : prefilled ? 'Confirm approvers' : 'Choose approvers'} <ChevronRight aria-hidden /></Button>}
           {!loading && canSubmit && !needsNew && route?.usable && <Button variant="ghost" className="mt-0.5 w-fit rounded-full px-0 text-xs hover:bg-transparent hover:underline" onClick={open}>Change approvers</Button>}
         </aside>
       </div>
-      {editing && <FormDialog className="max-h-[90dvh] overflow-y-auto rounded-3xl sm:max-w-2xl" onOpenChange={open => { if (!open && !send.isPending) setEditing(false) }} dirty={changed && !send.isSuccess}>
+      {editing && <FormDialog className="approver-dialog max-h-[90dvh] overflow-y-auto rounded-3xl sm:max-w-2xl" onOpenChange={open => { if (!open && !send.isPending) setEditing(false) }} dirty={dirty && !send.isSuccess}>
         <DialogHeader><DialogTitle className="flex items-center gap-2 text-xl font-light tracking-tight">{prefilled ? 'Confirm approvers' : 'Choose approvers'}<InfoTip label="About the approvers">{prefilled ? 'Filled in from the approved vacancy and the post’s current HOD - change either if needed, then send.' : 'Pick the approved reporting manager and the current appointed HOD.'} Submitting starts the internal review; it does not contact the candidate.</InfoTip></DialogTitle></DialogHeader>
         <form id={`hiring-approvers-${id}`} className="space-y-4" onSubmit={(e) => {
           e.preventDefault()

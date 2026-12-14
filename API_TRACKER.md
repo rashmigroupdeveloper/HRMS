@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 587**
+**Total APIs: 588**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -305,6 +305,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 478 | `attendance.punches.preview` | Attendance setup: Edit, per-row scope | Read-only raw punch review |
 | 479 | `attendance.punches.exportReview` | Same as preview | Complete masked row-by-row review Excel |
 | 480 | `attendance.punches.recalculate` | Attendance setup: Edit, every employee in source | Retry open-day calculation without importing again |
+| 588 | `attendance.punches.mobile` | Employee self-service | Punch In or Out inside the assigned site |
 | 201 | `attendance.punches.upload` | Attendance setup: Edit | Import a reviewed export from the biometric machines |
 | 202 | `attendance.punches.uploads` | Attendance setup: View | the earlier uploads |
 | 203 | `attendance.punches.unmatched` | Attendance setup: View | the codes on the machines that matched no employee |
@@ -2831,7 +2832,7 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 - **Access:** Onboarding: View.
 - **Scope:** Onboarding View covering the candidate's company / plant / department (else `404` "No candidate found").
 - **Input:** `{ candidateId: number }`
-- **Returns:** `{ ready: boolean, items: [{ key, label, ok, detail, who, required }], nextEmployeeCode }` - `required`:
+- **Returns:** `{ ready: boolean, items: [{ key, label, ok, detail, who, required }], timezone, localToday (YYYY-MM-DD), siteName (nullable), radiusMeters (active fence or null), nextEmployeeCode }` - `required`:
   joining waits for it (as the old HRMS, 2026-11-16: everything except the medical result and the verified documents,
   which are shown as reminders); `ready` = every required item done. `nextEmployeeCode`: the
   code the employee will get (the next of the company's series), null when the series is not set; `detail` says what is missing (for HR's
@@ -2879,7 +2880,7 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
   | `candidateId` | number | yes | |
   | `reportingManagerCode` | string | no | who the new employee reports to - an employee who has not left (2026-11-16) |
   | `holidayListId` | number | no | the holiday list followed from `dateOfJoining` (2026-11-24 - the plant's default offered on the page): in use, of the candidate's company or of every company; left out = no list, no holidays until HR gives one |
-  | `dateOfJoining` | Date | yes | not in the future; before the contract end date |
+  | `dateOfJoining` | Date | yes | not in the future at the assigned work location (IST if absent), also used for the signed form day. Before the contract end date |
   | `workEmail` | string | no | e-mail, lower-cased, unique |
   | `probationEndDate` | Date | no | after `dateOfJoining` |
   | `taskAssignees` | `{ taskTypeId, assigneeCode }[]` | no | who does each joining task (2026-11-16); each a holder of the task's team role whose data access covers the new employee (2026-11-20); a task left out goes to its default person (if they qualify) |
@@ -3084,7 +3085,7 @@ site can be used by several companies.
 - **Access:** any logged-in employee; `includeInactive: true` needs Organization: View.
 - **Scope:** not limited by data access (one list for every company).
 - **Input (optional):** `{ includeInactive?: boolean }`
-- **Returns:** `[{ id, name, countryCode, stateCode, timezone, address, postalCode, region {id, name} | null, isActive }]`, sorted by name.
+- **Returns:** `[{ id, name, countryCode, stateCode, timezone, latitude, longitude, radiusMeters (nullable, coordinates returned only with includeInactive), address, postalCode, region {id, name} | null, isActive }]`, sorted by name.
 - **What it does:** lists work locations - where employees / candidates are placed. One group-wide list: a site can be
   used by several companies (the employee / offer has its own company). Not linked to plants.
 - **Errors:** `400` invalid input · `403 FORBIDDEN` `includeInactive` without Organization: View.
@@ -3100,6 +3101,7 @@ site can be used by several companies.
   | `name` | string | yes | 1-100 chars, unique across the group |
   | `countryCode` | string | no | 2-letter ISO code, default `IN`; non-IN = overseas posting |
   | `stateCode` | string | for `IN` | 2-letter Indian state code, upper-cased (e.g. `WB`) - Professional Tax slab, LWF |
+  | `fence` | object | no | numeric latitude −90…90, longitude −180…180, positive integer radiusMeters up to 2147483647, all required together |
   | `timezone` | string | no | IANA time zone, default `Asia/Kolkata` (e.g. `Asia/Bahrain`) |
   | `address` | string | no | 1-500 chars - street / building (2026-11-19) |
   | `postalCode` | string | no | 3-12 chars; **6 digits for an Indian location** |
@@ -3115,7 +3117,7 @@ site can be used by several companies.
 - **Access:** Organization: Edit.
 - **Scope:** shared by every company - needs Organization Edit for **all companies** (`403`).
 - **Input:** `id` (required) plus any of `name`, `countryCode`, `stateCode`, `timezone`, `address`, `postalCode`,
-  `regionId`, `isActive`; `null` clears `address`, `postalCode` or `regionId`.
+  `regionId`, `isActive`, `fence` (complete object as on create). `null` clears `address`, `postalCode`, `regionId` or the entire fence.
 - **Returns:** the updated location.
 - **What it does:** renames, changes country / state / time zone / address / region, or retires / re-activates a work
   location. Moving it abroad clears its state code. A location made before state codes existed may stay without one
@@ -3944,8 +3946,8 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Access:** any logged-in employee.
 - **Scope:** not limited by data access - the caller's own (and the sizes of their reporting tree and of their HOD department).
 - **Input:** none
-- **Returns:** `{ today, teamSize, directReports, departmentSize, currentMonth {year, month} (the attendance month today is in - 26th to 25th, 2026-11-22), cycleStartDay (the day an attendance month starts, 1-28 - the month placeholder draws its real days), canSeeAll, canEdit }` - `today` the viewer's day (`{ date, employed, status, autoStatus, planned (WORK | WEEKLY_OFF | HOLIDAY), holiday, holidayHalf, rostered, shift {id, code, name}, inAt, outAt ("09:04", the work location's clock), punchCount, workedMinutes, lateMinutes, earlyMinutes, note, correction }` without the correction, plus `corrected` and `shiftHours` (2026-11-27, the home page's day card: `{ start, end ("09:00", the work location's clock), startsAt, endsAt (instants) }` - when the day's working part runs, a night shift ending the next day, a day of one half only to / from its split, as the punches are judged; null on a weekly off or holiday) and `notTracked` (2026-11-27: the person's attendance is not tracked on the day - from the marker itself, before the day is worked out)); `teamSize` the size of their reporting tree; `directReports` (2026-11-27) how many report to them directly - the self-service home shows only those; `departmentSize` (2026-11-18) how many employees they are the HOD of; the "Team attendance" menu item and page show when either is above 0 or `canSeeAll` (2026-11-22); (Shift changes to decide are on the Approvals page since 2026-11-22.)
-- **What it does:** what the attendance pages, the menu (whether "Team attendance" shows) and the home page's "Today" card need first.
+- **Returns:** `{ today, mobileSite (name, radiusMeters and timezone for eligible self-service users, otherwise null), teamSize, directReports, departmentSize, currentMonth {year, month} (the attendance month today is in - 26th to 25th, 2026-11-22), cycleStartDay (the day an attendance month starts, 1-28 - the month placeholder draws its real days), canSeeAll, canEdit }` - `today` the viewer's day (`{ date, employed, status, autoStatus, planned (WORK | WEEKLY_OFF | HOLIDAY), holiday, holidayHalf, rostered, shift {id, code, name}, inAt, outAt ("09:04", the work location's clock), punchCount, workedMinutes, lateMinutes, earlyMinutes, note, correction }` without the correction, plus `corrected` and `shiftHours` (2026-11-27, the home page's day card: `{ start, end ("09:00", the work location's clock), startsAt, endsAt (instants) }` - when the day's working part runs, a night shift ending the next day, a day of one half only to / from its split, as the punches are judged; null on a weekly off or holiday) and `notTracked` (2026-11-27: the person's attendance is not tracked on the day - from the marker itself, before the day is worked out)); `teamSize` the size of their reporting tree; `directReports` (2026-11-27) how many report to them directly - the self-service home shows only those; `departmentSize` (2026-11-18) how many employees they are the HOD of; the "Team attendance" menu item and page show when either is above 0 or `canSeeAll` (2026-11-22); (Shift changes to decide are on the Approvals page since 2026-11-22.)
+- **What it does:** Today and cycle use the assigned work-location clock. Supplies what the attendance pages, the menu (whether "Team attendance" shows) and the home page's "Today" card need first.
 - **Errors:** `401`.
 
 ### `attendance.days.myMonth`
@@ -4437,6 +4439,15 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Returns:** `[{code,punches,first,last}]`.
 - **What it does:** Legacy retained unmatched-code queue; new imports require a known employee first.
 - **Errors:** UNAUTHORIZED, FORBIDDEN area.
+
+### `attendance.punches.mobile`
+- **HTTP:** `POST /api/rpc/attendance/punches/mobile` · **Code:** `backend/src/modules/attendance/punches/`
+- **Access:** Employee self-service only.
+- **Scope:** the logged-in employee only, active or on notice and employed on the work-location day. No employee or site supplied by the client.
+- **Input:** all required. `direction` IN or OUT, numeric `latitude` −90…90 and `longitude` −180…180, positive number `accuracyMeters`, Date `capturedAt` within 60 seconds past to 5 seconds ahead.
+- **Returns:** `{ direction, time }` with local HH:mm.
+- **What it does:** checks the reported accuracy circle against the active assigned fence. Records server time, MOBILE source, site ID, distance and accuracy only, recalculating open attendance in the same transaction.
+- **Errors:** 400 invalid, stale or uncertain reading, closed attendance period per attendance lock rules, 401 signed out, 403 role portal, unavailable site or outside radius, 409 repeated direction within a minute or conflicting punch.
 
 ### `attendance.punches.addManual`
 - **HTTP:** `POST /api/rpc/attendance/punches/addManual` · **Code:** `backend/src/modules/attendance/punches/`

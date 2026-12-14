@@ -1,9 +1,13 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Navigate, useSearchParams } from 'react-router'
 import { FormError } from '@/components/FormError'
 import { TodayCardSkeleton } from '@/components/skeletons/common/TodayCardSkeleton'
 import { TodayCard } from '@/components/TodayCard'
-import { orpc } from '@/lib/orpc'
+import { Button } from '@/components/ui/button'
+import { InfoTip } from '@/components/InfoTip'
+import { MapPin } from 'lucide-react'
+import { client, orpc } from '@/lib/orpc'
+import './personal-attendance.css'
 import { MyAttendance } from './components/MyAttendance'
 
 // My attendance (everyone): one's own days from the biometric punches and one's shift changes. Others' attendance and the
@@ -25,16 +29,60 @@ export function MyAttendancePage() {
 
   return (
     // page-compact: drawn at 80% on a laptop / desktop (the user, 2026-12-11 - index.css)
-    <div className="page-compact space-y-5">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="page-title">My attendance</h1>
-          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">Your time, shifts and attendance requests.</p>
-        </div>
+    <div className="page-compact personal-attendance space-y-4">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="page-title">My attendance</h1>
         {overview.data ? <TodayCard today={overview.data.today} /> : !overview.error && <TodayCardSkeleton label="Loading today's attendance" />}
       </header>
+      {overview.data?.mobileSite && <MobileAttendance site={overview.data.mobileSite} />}
       <FormError error={overview.error} />
       <MyAttendance />
     </div>
+  )
+}
+
+function MobileAttendance({ site }: { site: NonNullable<Awaited<ReturnType<typeof client.attendance.overview>>['mobileSite']> }) {
+  const cache = useQueryClient()
+  const punch = useMutation({
+    mutationFn: async (direction: 'IN' | 'OUT') => {
+      if (!navigator.geolocation) throw new Error('Open this page over HTTPS in a browser with location support.')
+      const position = await new Promise<GeolocationPosition>((resolve, reject) =>
+        navigator.geolocation.getCurrentPosition(resolve, error => reject(new Error(error.code === 1
+          ? 'Allow location access in your browser settings and try again.'
+          : 'Location unavailable. Check GPS and try again.')), { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }),
+      )
+      const { latitude, longitude, accuracy } = position.coords
+      return client.attendance.punches.mobile({ direction, latitude, longitude, accuracyMeters: accuracy, capturedAt: new Date(position.timestamp) })
+    },
+    retry: false,
+    onSuccess: () => void cache.invalidateQueries({ queryKey: orpc.attendance.key() }),
+  })
+  return (
+    <section aria-label="Mobile attendance" className="surface-card px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <MapPin className="size-5 shrink-0" />
+          <div className="min-w-0">
+            <div className="flex items-center gap-1">
+              <span className="truncate font-medium">{site.name}</span>
+              <InfoTip label="How location is used" className="size-9">
+                Each punch checks your current location once. We save the site, distance and accuracy, without your coordinates.
+              </InfoTip>
+            </div>
+            <p className="text-xs text-muted-foreground">{site.radiusMeters} m radius · {site.timezone}</p>
+          </div>
+        </div>
+        <div className="flex gap-2 max-sm:w-full">
+          {(['IN', 'OUT'] as const).map(direction => (
+            <Button key={direction} className="min-h-10 flex-1" variant={direction === 'IN' ? 'gold' : 'outline'}
+              disabled={punch.isPending} onClick={() => punch.mutate(direction)}>
+              {punch.isPending && punch.variables === direction ? 'Locating…' : direction === 'IN' ? 'Punch in' : 'Punch out'}
+            </Button>
+          ))}
+        </div>
+      </div>
+      <FormError error={punch.error} />
+      {punch.data && <p role="status" className="mt-2 text-sm font-medium">{punch.data.direction === 'IN' ? 'In' : 'Out'} recorded at {punch.data.time}</p>}
+    </section>
   )
 }

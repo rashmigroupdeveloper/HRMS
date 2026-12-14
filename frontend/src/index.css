@@ -1272,7 +1272,7 @@
 
 .crextio-glass-card[data-active="true"] {
   background: color-mix(in srgb, var(--crextio-accent) 16%, var(--crextio-glass-strong));
-  box-shadow: 0 10px 26px -8px rgba(245, 197, 24, 0.28), inset 0 0 0 1.5px var(--crextio-accent);
+  box-shadow: 0 10px 26px -8px color-mix(in srgb, var(--gold) 28%, transparent), inset 0 0 0 1.5px var(--crextio-accent);
 }
 
 .crextio-dark-surface {
@@ -2137,7 +2137,7 @@ body:has(.ess-home)::before {
 .ess-grid .home-me h2 { font-weight:500; line-height:1.04; }
 .ess-grid .home-me-ink { color:#28221b; }
 .ess-grid .home-me-fade { background:linear-gradient(transparent 38%,rgb(22 18 12 / .78) 90%); }
-.ess-grid .home-panel-dark { background:linear-gradient(140deg,#343431,var(--hero) 76%); }
+.ess-grid .home-panel-dark { background:linear-gradient(140deg,var(--tint-glow,#343431),var(--hero) 76%); }
 .ess-grid [data-tile=fix] .home-panel-dark > div:first-child > span { color:var(--gold); }
 .ess-grid [data-tile=fix] .home-panel-dark li:first-child a > span:first-child { background:var(--gold); }
 .ess-grid [data-tile=leave] .home-cta { align-self:start; background:var(--gold); color:var(--gold-foreground); padding:.6rem 1rem; border:0; border-radius:99px; }
@@ -2313,7 +2313,7 @@ body:has(.app-header[data-portal=ess])::before {
   .pay-cover, .career-identity { display: flex; flex-direction: column; justify-content: space-between; gap: 1.25rem; padding: clamp(1.15rem,2vw,2rem); border-radius: 1.75rem; min-width: 0; }
   .pay-cover {
     isolation: isolate; position: relative; overflow: hidden; min-height: 16rem;
-    color: var(--hero-foreground); background: radial-gradient(ellipse at 100% 100%, #524834,transparent 65%),var(--hero);
+    color: var(--hero-foreground); background: radial-gradient(ellipse at 100% 100%, var(--tint-glow,#524834),transparent 65%),var(--hero);
     box-shadow: inset 0 1px 1px #ffffff1f, 0 12px 30px -18px #17120870;
   }
   .pay-seal { position: absolute; z-index: -1; width: 22rem; right: -6rem; bottom: -8rem; color: var(--gold); opacity: .55; mask-image: linear-gradient(100deg,transparent 12%,black 80%); }
@@ -2335,7 +2335,7 @@ body:has(.app-header[data-portal=ess])::before {
   .career-overview table td { padding-block: .7rem; }
   .team-lead, .org-compass {
     display: flex; gap: 1rem; justify-content: space-between; align-items: center; flex-wrap: wrap;
-    background: radial-gradient(ellipse at 75% 150%,#544932,transparent 65%),var(--hero);
+    background: radial-gradient(ellipse at 75% 150%,var(--tint-glow,#544932),transparent 65%),var(--hero);
     padding: 1.35rem 1.65rem; border-radius: 1.5rem; color: var(--hero-foreground);
   }
   .team-lead p, .org-compass p { font-size: .875rem; opacity: .8; margin-top: .35rem; }
@@ -2401,7 +2401,7 @@ body:has(.app-header[data-portal=ess])::before {
   }
   .tax-total, .tax-calendar { display: flex; flex-direction: column; gap: .85rem; justify-content: space-between; }
   .tax-total {
-    background: radial-gradient(ellipse at 95% 120%,#594d30,transparent 65%),var(--hero);
+    background: radial-gradient(ellipse at 95% 120%,var(--tint-glow,#594d30),transparent 65%),var(--hero);
     color: var(--hero-foreground); font-size: .875rem; font-variant-numeric: tabular-nums;
   }
   .tax-total h3 { font-size: clamp(1.85rem,3.4vw,3.5rem); line-height: 1.1; letter-spacing: -.045em; color: var(--gold); }

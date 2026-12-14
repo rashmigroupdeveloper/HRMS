@@ -1,3 +1,5 @@
+import { assertSelfService } from '#core/auth/access'
+import * as locksRepository from '../locks/locks.repository.js'
 import { ALL_OF_GROUP, assertGroupWide, hasLevelAt, levelOver, scopeOf, SYSTEM_SCOPE } from '#core/auth/scope'
 import { env, type KentWebhookProfile } from '#core/config/env'
 import type { CurrentUser } from '#core/rpc/procedures'
@@ -6,12 +8,12 @@ import { createHash } from 'node:crypto'
 import { reportFile, reportSheet } from '#core/excel/report'
 import { readFirstSheet, type CellValue } from '#core/excel/workbook'
 import { employeesService } from '#modules/employees'
-import { addDays, DAY_MS, localDay, wallClockToInstant, zonedInstant } from '#shared/utils/time'
+import { clockOf, addDays, DAY_MS, localDay, wallClockToInstant, zonedInstant } from '#shared/utils/time'
 import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
 import * as daysService from '../days/days.service.js'
 import * as punchesRepository from './punches.repository.js'
-import { kentSwipeRow, kentSwipeTimestamp, kentWebhookInput, MAX_KENT_SWIPE_ROWS, MAX_PUNCH_ROWS, type addManualPunchesInput, type uploadPunchesInput } from './punches.schema.js'
+import { kentSwipeRow, kentSwipeTimestamp, kentWebhookInput, MAX_KENT_SWIPE_ROWS, MAX_PUNCH_ROWS, type mobilePunchInput, type addManualPunchesInput, type uploadPunchesInput } from './punches.schema.js'
 
 // Reviewed biometric files (2026-12-03): scope before disclosure, preserve source direction, skip exact
 // duplicates, refuse conflicts, and revalidate a preview before committing. Never infer authority from Company text.
@@ -438,4 +440,57 @@ export async function linkUnmatched({ code, employeeCode }: { code: string; empl
   const to = new Date(Math.max(...times.map((t) => t.getTime())) + DAY_MS)
   await daysService.recompute([employeeId], new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate())), new Date(Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), to.getUTCDate())))
   return { linked: times.length }
+}
+
+
+async function assignedSite(viewer: CurrentUser, now: Date, db?: DbClient) {
+  const person = await punchesRepository.mobilePlacement(viewer.employeeId, db)
+  const site = person?.workLocation
+  if (!person || !site?.isActive || site.latitude === null || site.longitude === null || !site.radiusMeters) return null
+  const day = localDay(now, site.timezone)
+  if (!['ACTIVE', 'ON_NOTICE'].includes(person.status) || person.dateOfJoining > day || (person.dateOfLeaving && person.dateOfLeaving < day)) return null
+  return { ...site, latitude: site.latitude, longitude: site.longitude, radiusMeters: site.radiusMeters, day, employeeCode: person.employeeCode }
+}
+
+export async function mobileSite(viewer: CurrentUser, now: Date) {
+  if (viewer.activeRoleId !== null) return null
+  const site = await assignedSite(viewer, now)
+  return site && { name: site.name, radiusMeters: site.radiusMeters, timezone: site.timezone }
+}
+
+type Coordinates = { latitude: number; longitude: number }
+
+// Great-circle distance. The entire reported accuracy circle must fit inside the site's radius.
+function distanceBetween(a: Coordinates, b: Coordinates) {
+  const rad = Math.PI / 180
+  const h = Math.sin((b.latitude - a.latitude) * rad / 2) ** 2 +
+    Math.cos(a.latitude * rad) * Math.cos(b.latitude * rad) * Math.sin((b.longitude - a.longitude) * rad / 2) ** 2
+  return 12_742_000 * Math.asin(Math.sqrt(Math.min(1, h)))
+}
+
+export async function mobilePunch(input: z.infer<typeof mobilePunchInput>, viewer: CurrentUser) {
+  assertSelfService(viewer)
+  return prisma.$transaction(async tx => {
+    await punchesRepository.holdImport(tx)
+    await locksRepository.holdState(tx)
+    const punchedAt = new Date()
+    const age = punchedAt.getTime() - input.capturedAt.getTime()
+    if (age < -5000 || age > 60_000) throw new ORPCError('BAD_REQUEST', { message: 'Get a fresh location and check your phone clock.' })
+    const site = await assignedSite(viewer, punchedAt, tx)
+    if (!site) throw new ORPCError('FORBIDDEN', { message: 'Mobile attendance is unavailable at your assigned work location.' })
+    const distanceMeters = distanceBetween(site, input)
+    if (distanceMeters > site.radiusMeters) throw new ORPCError('FORBIDDEN', { message: 'Outside your assigned site. Move inside or contact HR.' })
+    if (distanceMeters + input.accuracyMeters > site.radiusMeters) throw new ORPCError('BAD_REQUEST', { message: 'Location is too uncertain. Enable precise location and try closer to the site centre.' })
+    await daysService.assertOpenDays([site.day], await daysService.loadLockState(tx))
+    const employeeId = viewer.employeeId
+    const recent = await punchesRepository.recentMobilePunch(employeeId, new Date(punchedAt.getTime() - 60_000), tx)
+    if (recent?.direction === input.direction) throw new ORPCError('CONFLICT', { message: 'Already recorded this punch in the last minute.' })
+    const added = await punchesRepository.addPunches([{
+      employeeId, employeeCode: site.employeeCode, source: 'MOBILE', punchedAt, direction: input.direction,
+      workLocationId: site.id, distanceMeters, accuracyMeters: input.accuracyMeters,
+    }], employeeId, tx)
+    if (!added) throw new ORPCError('CONFLICT', { message: 'A punch already exists at this time.' })
+    await daysService.recompute([employeeId], addDays(site.day, -1), addDays(site.day, 1), { db: tx, localToday: site.day })
+    return { direction: input.direction, time: clockOf(punchedAt, site.timezone) }
+  }, { timeout: 30_000 })
 }

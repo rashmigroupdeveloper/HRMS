@@ -153,7 +153,7 @@ export function OfferDialog({
 }) {
   const position = useQuery({...orpc.candidates.approvedPositions.get.queryOptions({input:{id:initialPositionId??0}}),enabled:open&&!!initialPositionId})
   if (!open) return null
-  if(initialPositionId && !position.data) return <FormDrawer onClose={()=>onOpenChange(false)} width={800} bodyClassName="border-t bg-surface-2/50" title="New offer" description="Saved as a draft. Submit the candidate for hiring review before issuing the LOI." footer={<DrawerCancel/>}><FormError error={position.error}/>{position.isPending&&<OfferDialogSkeleton/>}</FormDrawer>
+  if(initialPositionId && !position.data) return <FormDrawer onClose={()=>onOpenChange(false)} width={800} bodyClassName="border-t bg-surface-2/50" title="New candidate" description="Create a draft, then submit it for hiring approval before sending the Letter of Intent." footer={<DrawerCancel/>}><FormError error={position.error}/>{position.isPending&&<OfferDialogSkeleton/>}</FormDrawer>
   return <OfferForm initialPosition={position.data} candidate={candidate} onDone={() => onOpenChange(false)} onCreated={onCreated} />
 }
 
@@ -390,12 +390,12 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
             </Pill>
           </span>
         ) : (
-          'New offer'
+          'New candidate'
         )
       }
       description={
         <>
-          {!candidate && 'Saved as a draft. Submit the candidate for hiring review before issuing the LOI.'}
+          {!candidate && 'Create a draft, then submit it for hiring approval before sending the Letter of Intent.'}
           {candidate?.status === 'DRAFT' && 'Draft: everything can change.'}
           {candidate?.status === 'OFFERED' &&
             (candidate.loiAcceptedAt

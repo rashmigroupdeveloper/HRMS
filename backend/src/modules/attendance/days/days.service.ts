@@ -848,13 +848,13 @@ const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ([
 // Works out again the days from..to (up to today) of these employees and keeps the results - whole attendance months,
 // as the late penalty counts the month's lates in order (a day changed early in a month can move the later ones). The
 // days of a locked month are left as they are.
-export async function recompute(employeeIds: number[], fromDay: Date, toDay: Date, options?: { settleUntil?: Date; db?: DbClient }) {
+export async function recompute(employeeIds: number[], fromDay: Date, toDay: Date, options?: { settleUntil?: Date; db?: DbClient; localToday?: Date }) {
   // The month locker uses its exclusive transaction for the final calculation + lock. Ordinary batches share
   // the state gate, so unrelated employees can still calculate concurrently. Never reuse a pre-lock snapshot.
   const ids = [...new Set(employeeIds)].sort((a, b) => a - b)
   const run = async (tx: DbClient, batch: number[]) => {
     await locksRepository.holdState(tx)
-    const now = today()
+    const now = options?.localToday ?? today()
     const state = await loadLockState(tx)
     const firstCycle = cycleOf(fromDay, state.startDay)
     const lastCycle = cycleOf(toDay, state.startDay)

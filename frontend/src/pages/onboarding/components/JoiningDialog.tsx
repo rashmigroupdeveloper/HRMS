@@ -14,7 +14,7 @@ import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { SALES_CLASSIFICATION } from '@/lib/choices'
 import { orpc } from '@/lib/orpc'
-import { cn, errorMessage, fromDateInput, toDateInput, todayDay } from '@/lib/utils'
+import { cn, errorMessage, fromDateInput, toDateInput } from '@/lib/utils'
 import { JoiningChecklistSkeleton } from '@/components/skeletons/onboarding/JoiningChecklistSkeleton'
 import { type Candidate, CHECK_GROUPS, fullName } from './labels'
 import { PrintFormsButton } from './PrintForms'
@@ -42,7 +42,7 @@ function probationEnd(dateOfJoining: string, months: number | null): string {
 function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: () => void }) {
   const queryClient = useQueryClient()
   const checklist = useQuery({ ...orpc.candidates.joining.checklist.queryOptions({ input: { candidateId: candidate.id } }), staleTime: 0 })
-  const [today] = useState(() => toDateInput(todayDay()))
+  const today = checklist.data?.localToday
   const proposed = toDateInput(candidate.proposedJoiningDate)
   // who the new employee reports to (their employee code)
   const approved = useRecruitmentApproval(candidate.id)
@@ -57,8 +57,9 @@ function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: ()
   const plantDefault = usableLists.find((l) => l.defaultPlants.some((p) => p.id === candidate.plant.id))
   const [listPicked, setListPicked] = useState<string | null>(null)
   const holidayListId = listPicked ?? (plantDefault ? String(plantDefault.id) : '')
-  const [startDate] = useState(proposed > today ? today : proposed)
-  const [dateOfJoining, setDateOfJoining] = useState(startDate)
+  const startDate = today && proposed > today ? today : proposed
+  const [chosenDate, setDateOfJoining] = useState<string | null>(null)
+  const dateOfJoining = chosenDate ?? startDate
   const [workEmail, setWorkEmail] = useState('')
   // a trainee's offer starts with training (employment stages, 2026-12-12): its planned end from the offer's training months,
   // then probation from the day after
@@ -186,7 +187,7 @@ function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: ()
           <Button
             variant="gold"
             // (the holiday lists loaded: the plant's default is chosen, never "no list" by a slow or failed load)
-            disabled={!salesClassification || !ready || !dateOfJoining || !tasksReady || !holidayLists.isSuccess || complete.isPending}
+            disabled={!salesClassification || !ready || !today || !dateOfJoining || dateOfJoining > today || !tasksReady || !holidayLists.isSuccess || complete.isPending}
             onClick={() =>
               salesClassification && complete.mutate({
                 salesClassification,
@@ -279,7 +280,10 @@ function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: ()
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="join-date">Date of joining *</Label>
-          <Input id="join-date" type="date" value={dateOfJoining} max={today} onChange={(e) => setDateOfJoining(e.target.value)} />
+          <Input id="join-date" disabled={!today} type="date" value={dateOfJoining} max={today} onChange={(e) => setDateOfJoining(e.target.value)} />
+          {checklist.data && <p className="text-xs text-muted-foreground">
+            {checklist.data.siteName ?? 'No work location'} · {checklist.data.timezone} · {checklist.data.radiusMeters ? `Mobile punches within ${checklist.data.radiusMeters} m` : 'Mobile punches off'}
+          </p>}
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="join-email">Work e-mail</Label>

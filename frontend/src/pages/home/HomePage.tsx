@@ -1,3 +1,4 @@
+import { TeamBrief } from './components/TeamBrief'
 import { useQuery } from '@tanstack/react-query'
 import { CalendarCheck, CircleAlert, Fingerprint, FolderOpen, IdCard, Inbox, Palmtree, ShieldCheck, UserRound, Users, Wallet } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
@@ -120,6 +121,7 @@ export function HomePage() {
       </div>
       {!overview.isError && <HomeMonthStrip overview={o} />}
     </header>
+    {!!o && (o.departmentSize > 0 || o.directReports > 0) && <TeamBrief department={o.departmentSize > 0} direct={o.directReports > 0} />}
     {overview.isError && <section className="home-panel p-4"><h2 className="text-lg font-light">Attendance</h2><FormError error={overview.error} /><Link to="/ess/attendance" className="flex min-h-9 items-center text-sm underline underline-offset-4">Open attendance to retry</Link></section>}
     <div className="ess-grid grid min-w-0 grid-flow-row-dense gap-3 md:grid-cols-2 xl:grid-cols-4">
       {tiles.map((t) => <div key={t.key} data-tile={t.key} className={cn('home-tile min-w-0', t.span === 2 && 'md:col-span-2')}>{t.node}</div>)}

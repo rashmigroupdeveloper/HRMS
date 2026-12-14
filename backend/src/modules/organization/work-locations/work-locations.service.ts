@@ -15,9 +15,10 @@ export function listWorkLocations(input: z.infer<typeof listWorkLocationsInput>)
 }
 
 // For the API: active work locations are for everyone (every form needs them); inactive ones need ORGANIZATION READ.
-export function listWorkLocationsFor(viewer: CurrentUser, input: z.infer<typeof listWorkLocationsInput>) {
+export async function listWorkLocationsFor(viewer: CurrentUser, input: z.infer<typeof listWorkLocationsInput>) {
   if (input?.includeInactive) assertAccess(viewer.access, 'ORGANIZATION', 'READ')
-  return listWorkLocations(input)
+  const locations = await listWorkLocations(input)
+  return input?.includeInactive ? locations : locations.map(location => ({ ...location, latitude: null, longitude: null }))
 }
 
 // The work location with this id; throws NOT_FOUND.
@@ -48,17 +49,18 @@ async function assertRegion(regionId: number) {
   if (!region.isActive) throw new ORPCError('BAD_REQUEST', { message: `Region ${region.name} is no longer used` })
 }
 
-export async function createWorkLocation(input: z.infer<typeof createWorkLocationInput>, actorId: ActorId) {
+export async function createWorkLocation({ fence, ...input }: z.infer<typeof createWorkLocationInput>, actorId: ActorId) {
   const countryCode = input.countryCode ?? 'IN'
   assertState(countryCode, input.stateCode)
   assertPostalCode(countryCode, input.postalCode)
   if (input.regionId !== undefined) await assertRegion(input.regionId)
   // only Indian locations have an Indian state
-  return workLocationsRepository.create({ ...input, stateCode: countryCode === 'IN' ? input.stateCode : undefined }, actorId)
+  return workLocationsRepository.create({ ...input, ...fence, stateCode: countryCode === 'IN' ? input.stateCode : undefined }, actorId)
 }
 
 // A work location created before state codes existed may stay without one until its country or state is changed.
-export async function updateWorkLocation({ id, ...changes }: z.infer<typeof updateWorkLocationInput>, actorId: ActorId) {
+export async function updateWorkLocation({ id, fence, ...fields }: z.infer<typeof updateWorkLocationInput>, actorId: ActorId) {
+  const changes = { ...fields, ...(fence === null ? { latitude: null, longitude: null, radiusMeters: null } : fence) }
   if (changes.regionId != null) await assertRegion(changes.regionId)
   if (changes.countryCode !== undefined || changes.postalCode != null) {
     const current = await getWorkLocation(id)

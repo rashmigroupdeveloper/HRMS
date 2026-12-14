@@ -1,8 +1,9 @@
 import { ExportButton } from '@/components/ExportButton'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Calendar, ChevronLeft, ChevronRight, Lock, Pencil, RotateCcw, Search, Sparkles, X } from 'lucide-react'
+import { Calendar, ChevronLeft, ChevronRight, Lock, Pencil, RotateCcw, Search, RefreshCw, SlidersHorizontal, X } from 'lucide-react'
 import { useDeferredValue, useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
+import { usePortal } from '@/hooks/usePortal'
 import { EmptyState } from '@/components/EmptyState'
 import { FormDrawer } from '@/components/FormDrawer'
 import { FormError } from '@/components/FormError'
@@ -19,7 +20,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { client, orpc } from '@/lib/orpc'
 import { SALES_CLASSIFICATION } from '@/lib/choices'
 import { cn, formatDate, fromDateInput, initialsOf, toDateInput, todayDay } from '@/lib/utils'
-import { AttendanceRingGauge, OrgPulseBreakdown, PunchTimelineBar } from './CrextioAttendanceCharts'
+import { OrgPulseBreakdown, PunchTimelineBar } from './CrextioAttendanceCharts'
 import { CrextioErrorCard } from './CrextioErrorCard'
 import { BOARD_STATE, cycleRange, REACH, type Reach, HALF_STATUSES, type HalfStatus, hours, type MonthDay, MUSTER_TOTALS, STATUS, splitFill, statusOfCode } from './labels'
 import { useAttendanceMonth, useCycleStartDay } from './useAttendanceMonth'
@@ -42,7 +43,7 @@ type Paging = { page: number; onPage: (page: number) => void }
 const PAGE_SIZE = 50
 
 const STATE_FILTER_META: Record<BoardStateFilter, { label: string; dot: string }> = {
-  IN: { label: 'In today', dot: 'bg-positive' },
+  IN: { label: 'Checked in', dot: 'bg-positive' },
   AT_WORK: { label: 'At work now', dot: 'bg-positive' },
   LATE: { label: 'Late arrivals', dot: 'bg-warning' },
   NOT_IN: { label: 'Not in yet', dot: 'bg-muted-foreground/45' },
@@ -55,8 +56,16 @@ const STATE_FILTER_META: Record<BoardStateFilter, { label: string; dot: string }
   CORRECTED: { label: 'HR corrected', dot: 'bg-info' },
 }
 
+// A day from the 26th onward belongs to the following cycle when payroll starts on the 26th.
+function cycleFor(date: Date, start: number) {
+  const offset = start > 1 && date.getUTCDate() >= start ? 1 : 0
+  const end = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + offset, 1))
+  return { year: end.getUTCFullYear(), month: end.getUTCMonth() + 1 }
+}
+
 export function PeopleView({ scope, canEdit }: { scope: Scope; canEdit: boolean }) {
   const [params] = useSearchParams()
+  const { to } = usePortal()
   const [view, setView] = useState<'board' | 'muster'>(() => params.get('display') === 'muster' ? 'muster' : 'board')
   const [search, setSearch] = useState('')
   const deferredSearch = useDeferredValue(search)
@@ -64,19 +73,24 @@ export function PeopleView({ scope, canEdit }: { scope: Scope; canEdit: boolean 
   const [companyId, setCompanyId] = useState<number | undefined>(() => { const value = Number(params.get('company')); return Number.isSafeInteger(value) && value > 0 ? value : undefined })
   const [plantId, setPlantId] = useState<number | undefined>(undefined)
   const [departmentId, setDepartmentId] = useState<number | undefined>(undefined)
-  const [stateFilter, setStateFilter] = useState<BoardStateFilter | undefined>(() => {
-    const state = params.get('state')
-    return state && Object.hasOwn(STATE_FILTER_META, state) ? state as BoardStateFilter : undefined
-  })
   // the team view starts with the direct reports (as the People directory's "My team")
   const [reach, setReach] = useState<Reach>('DIRECT')
-  const [person, setPerson] = useState<string | null>(null)
+  const [person, setPerson] = useState<{code: string; day?: Date} | null>(null)
+  const [expanded, setExpanded] = useState(false)
+  const placementCount = [companyId, plantId, departmentId, salesGroup].filter(Boolean).length
   const [date, setDate] = useState(() => {
     const raw = params.get('date') ?? ''
     const parsed = /^20\d{2}-\d{2}-\d{2}$/.test(raw) ? fromDateInput(raw) : undefined
     return parsed && Number.isFinite(parsed.getTime()) && parsed <= todayDay() && toDateInput(parsed) === raw ? raw : toDateInput(todayDay())
   })
-  const defaultMonth = useAttendanceMonth()
+  const [stateFilter, setStateFilter] = useState<BoardStateFilter | undefined>(() => {
+    const state = params.get('state')
+    if (date !== toDateInput(todayDay()) && (state === 'AT_WORK' || state === 'NOT_IN')) return undefined
+    return state && Object.hasOwn(STATE_FILTER_META, state) ? state as BoardStateFilter : undefined
+  })
+  const cycleStartDay = useCycleStartDay()
+  const currentMonth = useAttendanceMonth()
+  const defaultMonth = date === toDateInput(todayDay()) ? currentMonth : cycleFor(fromDateInput(date)!, cycleStartDay)
   const [ym, setYm] = useState(() => { const year = Number(params.get('year')), month = Number(params.get('month')); return year >= 2000 && year <= 2200 && month >= 1 && month <= 12 ? { year, month } : defaultMonth })
 
   const filter: Filter = {
@@ -94,7 +108,13 @@ export function PeopleView({ scope, canEdit }: { scope: Scope; canEdit: boolean 
   const setPage = (p: number) => setPaging({ key: listKey, page: p })
 
   const todayStr = toDateInput(todayDay())
-  const moveDay = (step: number) => setDate(toDateInput(new Date(fromDateInput(date)!.getTime() + step * 86_400_000)))
+  const [cycleDate, setCycleDate] = useState(date)
+  const changeDate = (next: string) => {
+    if (!next || next > todayStr || next < '2000-01-01') return
+    if (next !== todayStr && (stateFilter === 'AT_WORK' || stateFilter === 'NOT_IN')) setStateFilter(undefined)
+    setDate(next)
+  }
+  const moveDay = (step: number) => changeDate(toDateInput(new Date(fromDateInput(date)!.getTime() + step * 86_400_000)))
   const hasFilters = Boolean(search.trim() || salesGroup || companyId || plantId || departmentId || (view === 'board' && stateFilter))
 
   const resetFilters = () => {
@@ -125,19 +145,36 @@ export function PeopleView({ scope, canEdit }: { scope: Scope; canEdit: boolean 
 
   const options = view === 'board' ? boardQuery.data?.options : musterQuery.data?.options
   const visiblePlants = options?.plants.filter((p) => !companyId || p.companyId === companyId) ?? []
-  const cycleStartDay = useCycleStartDay()
   const musterRange = cycleRange(ym.year, ym.month, cycleStartDay)
+  const exceptions = new URLSearchParams({
+    scope, mode: 'EXCEPTIONS',
+    from: view === 'board' ? date : toDateInput(musterRange.from),
+    to: view === 'board' ? date : toDateInput(musterRange.to),
+  })
+  if (companyId) exceptions.set('company', String(companyId))
+  if (departmentId) exceptions.set('department', String(departmentId))
+  if (plantId) exceptions.set('plant', String(plantId))
+  if (salesGroup) exceptions.set('sales', salesGroup)
+  if (search.trim()) exceptions.set('search', search.trim())
+  if (view === 'board' && stateFilter && ['LATE', 'ABSENT', 'MISSED_PUNCH'].includes(stateFilter)) {
+    exceptions.set('exception', stateFilter)
+  }
 
   return (
-    <div className="space-y-4">
-      {/* Unified Crextio glass command toolbar */}
+    <div className="attendance-desk space-y-3">
       <section className="crextio-glass p-3 sm:p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="attendance-toolbar flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <SegmentedControl
               label="Attendance view"
               value={view}
-              onChange={(v) => setView(v)}
+              onChange={(v) => {
+                if (v === 'muster' && cycleDate !== date) {
+                  setYm(cycleFor(fromDateInput(date)!, cycleStartDay))
+                  setCycleDate(date)
+                }
+                setView(v)
+              }}
               options={[
                 { value: 'board', label: 'Day board' },
                 { value: 'muster', label: 'Month muster' },
@@ -156,7 +193,7 @@ export function PeopleView({ scope, canEdit }: { scope: Scope; canEdit: boolean 
           <div className="flex flex-wrap items-center gap-2">
             {view === 'board' ? (
               <div className="inline-flex items-center gap-1 rounded-full bg-surface-2/80 p-1">
-                <Button variant="ghost" size="icon-sm" className="rounded-full" aria-label="Previous day" onClick={() => moveDay(-1)}>
+                <Button variant="ghost" size="icon-sm" className="rounded-full" disabled={date <= "2000-01-01"} aria-label="Previous day" onClick={() => moveDay(-1)}>
                   <ChevronLeft className="size-4" />
                 </Button>
                 <div className="relative flex items-center">
@@ -166,10 +203,10 @@ export function PeopleView({ scope, canEdit }: { scope: Scope; canEdit: boolean 
                     aria-label="Day"
                     className="h-7 w-36 rounded-full border-transparent bg-card pr-2 pl-7 text-xs font-medium shadow-xs"
                     value={date}
-                    onChange={(e) => e.target.value && setDate(e.target.value)}
+                    min="2000-01-01" max={todayStr} onChange={(e) => changeDate(e.target.value)}
                   />
                 </div>
-                <Button variant="ghost" size="icon-sm" className="rounded-full" aria-label="Next day" onClick={() => moveDay(1)}>
+                <Button variant="ghost" size="icon-sm" className="rounded-full" disabled={date >= todayStr} aria-label="Next day" onClick={() => moveDay(1)}>
                   <ChevronRight className="size-4" />
                 </Button>
                 {date !== todayStr && (
@@ -190,16 +227,21 @@ export function PeopleView({ scope, canEdit }: { scope: Scope; canEdit: boolean 
                   setYm({ year, month })
                   setPage(1)
                 }}
-                range={musterQuery.data ?? musterRange}
-                locked={musterQuery.data?.locked}
+                range={musterRange}
+                locked={!musterQuery.isPlaceholderData && musterQuery.data?.locked}
               />
             )}
-            <ExportButton
-              disabled={
+            <Button variant="ghost" size="icon-sm" aria-label="Refresh attendance" title="Refresh attendance"
+              disabled={view === 'board' ? boardQuery.isFetching : musterQuery.isFetching}
+              onClick={() => void (view === 'board' ? boardQuery : musterQuery).refetch()}>
+              <RefreshCw className={cn('size-4', (view === 'board' ? boardQuery.isFetching : musterQuery.isFetching) && 'animate-spin')} />
+            </Button>
+            <ExportButton className="board-export"
+              disabled={search !== deferredSearch || (
                 view === 'board'
                   ? !boardQuery.data?.items.length || boardQuery.isFetching
                   : !musterQuery.data?.rows.length || musterQuery.isFetching
-              }
+              )}
               load={() =>
                 view === 'board'
                   ? client.attendance.days.exportBoard({ ...filter, date: fromDateInput(date)!, state: stateFilter })
@@ -231,6 +273,17 @@ export function PeopleView({ scope, canEdit }: { scope: Scope; canEdit: boolean 
             )}
           </div>
 
+          {view === 'board' && (
+            <NativeSelect aria-label="Attendance status" value={stateFilter ?? ''} onChange={e => setStateFilter(e.target.value as BoardStateFilter || undefined)}>
+              <NativeSelectOption value="">All statuses</NativeSelectOption>
+              {Object.entries(STATE_FILTER_META).map(([key, meta]) =>
+                (date === todayStr || !['AT_WORK', 'NOT_IN'].includes(key)) && <NativeSelectOption key={key} value={key}>{meta.label}</NativeSelectOption>)}
+            </NativeSelect>
+          )}
+          <Button className="placement-toggle" variant="secondary" size="sm" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            <SlidersHorizontal /> Filters {placementCount || ''}
+          </Button>
+          <div className="attendance-placement" data-expanded={expanded}>
           <NativeSelect
             className="w-full sm:w-auto [&_select]:h-9 [&_select]:w-full [&_select]:rounded-full [&_select]:border-transparent [&_select]:bg-card/85 [&_select]:text-xs [&_select]:shadow-xs"
             aria-label="Sales classification"
@@ -299,20 +352,15 @@ export function PeopleView({ scope, canEdit }: { scope: Scope; canEdit: boolean 
             </NativeSelect>
           ) : null}
 
-          {view === 'board' && stateFilter && (
-            <button
-              type="button"
-              onClick={() => setStateFilter(undefined)}
-              className="crextio-accent-pill inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium"
-            >
-              <span className={cn('size-1.5 rounded-full bg-current')} />
-              {STATE_FILTER_META[stateFilter].label}
-              <X className="size-3.5" aria-hidden />
-            </button>
+          </div>
+          {scope === 'ALL' && (
+            <Link className="ml-auto rounded-full px-2 py-2 text-xs font-medium underline underline-offset-4 hover:bg-surface-2"
+              to={`${to('/attendance-reports')}?${exceptions}`}>
+              {exceptions.has('exception') && stateFilter ? STATE_FILTER_META[stateFilter].label + ' report' : 'Exception report'}
+            </Link>
           )}
-
           {hasFilters && (
-            <Button type="button" variant="ghost" size="sm" onClick={resetFilters} className="ml-auto h-8 rounded-full text-xs">
+            <Button type="button" variant="ghost" size="sm" onClick={resetFilters} className="h-8 rounded-full text-xs">
               <RotateCcw className="size-3.5" aria-hidden />
               Reset
             </Button>
@@ -337,7 +385,7 @@ export function PeopleView({ scope, canEdit }: { scope: Scope; canEdit: boolean 
           onSelectDepartment={setDepartmentId}
           page={page}
           onPage={setPage}
-          onOpen={setPerson}
+          onOpen={code => setPerson({code, day: fromDateInput(date)})}
           canEdit={canEdit}
         />
       ) : (
@@ -346,11 +394,11 @@ export function PeopleView({ scope, canEdit }: { scope: Scope; canEdit: boolean 
           range={musterRange}
           page={page}
           onPage={setPage}
-          onOpen={setPerson}
+          onOpen={(code, day) => setPerson({code, day})}
         />
       )}
 
-      {person && <PersonMonth employeeCode={person} canEdit={canEdit} onClose={() => setPerson(null)} />}
+      {person && <PersonMonth employeeCode={person.code} initialDay={person.day} initialMonth={person.day ? cycleFor(person.day, cycleStartDay) : ym} canEdit={canEdit} onClose={() => setPerson(null)} />}
     </div>
   )
 }
@@ -373,7 +421,7 @@ function DayBoard({
   onOpen,
   canEdit,
 }: {
-  board: { data?: BoardData; isPending: boolean; isFetching: boolean; error: unknown; refetch: () => Promise<unknown> }
+  board: { data?: BoardData; isPlaceholderData: boolean; isPending: boolean; isFetching: boolean; error: unknown; refetch: () => Promise<unknown> }
   date: string
   stateFilter?: BoardStateFilter
   onToggleState: (state: BoardStateFilter) => void
@@ -389,164 +437,35 @@ function DayBoard({
   if (board.error) {
     return <CrextioErrorCard error={board.error} onRetry={() => void board.refetch()} title="Could not load the day board" />
   }
-  if (board.isPending || !board.data) {
+  if (board.isPlaceholderData || board.isPending || !board.data) {
     return <DayBoardSkeleton label="Loading the day board" />
   }
 
   const data = board.data
   const s = data.summary
-  const expected = Math.max(0, s.total - s.off)
-  const inPct = expected > 0 ? Math.round((s.in / expected) * 100) : s.total > 0 ? 100 : 0
-  const dateObj = fromDateInput(date)
-
-  const kpis: { key: BoardStateFilter; label: string; value: number; dot: string; sub?: string }[] = [
-    { key: 'IN', label: 'In today', value: s.in, dot: 'bg-positive' },
-    { key: 'LATE', label: 'Late arrivals', value: s.late, dot: 'bg-warning' },
-    ...(data.isToday
-      ? [{ key: 'NOT_IN' as const, label: 'Not in yet', value: s.notIn, dot: 'bg-muted-foreground/45' }]
-      : [{ key: 'HALF_DAY' as const, label: 'Half days', value: s.halfDay, dot: 'bg-warning' }]),
-    { key: 'ABSENT', label: 'Absent', value: s.absent, dot: 'bg-destructive' },
-    { key: 'MISSED_PUNCH', label: 'Missed punch', value: s.missedPunch, dot: 'bg-warning' },
-    { key: 'LEAVE', label: 'On leave', value: s.leave, dot: 'bg-[var(--crextio-accent)]' },
-    { key: 'ON_DUTY', label: 'On duty', value: s.onDuty, dot: 'bg-info' },
-    { key: 'OFF', label: 'Off / Holiday', value: s.off, dot: 'bg-muted-foreground/30' },
+  const metrics: [BoardStateFilter, number][] = [
+    ['MISSED_PUNCH', s.missedPunch], ['ABSENT', s.absent], ['LATE', s.late],
+    data.isToday ? ['NOT_IN', s.notIn] : ['HALF_DAY', s.halfDay],
+    ['LEAVE', s.leave], ['ON_DUTY', s.onDuty], ['OFF', s.off], ['CORRECTED', s.corrected],
   ]
-
-  const barParts = [
-    { label: 'In', value: s.in, cls: 'bg-positive' },
-    { label: 'Leave / OD', value: s.leave + s.onDuty, cls: 'bg-[var(--crextio-accent)]' },
-    { label: 'Not in yet', value: s.notIn, cls: 'bg-muted-foreground/30' },
-    { label: 'Absent / MP', value: s.absent + s.missedPunch, cls: 'bg-destructive' },
-    { label: 'Off', value: s.off, cls: 'bg-surface-2' },
-  ].filter((p) => p.value > 0)
-
   return (
-    <div className="space-y-4">
-      {/* Crextio Gradient Border Shell Hero */}
-      <section className="crextio-shell crextio-enter">
-        <div className="grid gap-3 lg:grid-cols-12">
-          {/* Dark Hero Card */}
-          <div className="crextio-dark-surface flex flex-col justify-between gap-4 p-5 lg:col-span-4">
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-hero-foreground/10 px-2.5 py-1 text-xs font-medium text-hero-foreground">
-                {data.isToday && <span className="home-live size-1.5 rounded-full bg-positive" aria-hidden />}
-                {data.isToday ? 'Live today · IST' : formatDate(dateObj)}
-              </span>
-              <span className="text-xs text-hero-muted tabular-nums">{s.total} people</span>
-            </div>
-
-            <div className="flex items-center gap-4">
-              <AttendanceRingGauge
-                valueLabel={`${inPct}%`}
-                subLabel={`${s.in}/${expected || s.total} in`}
-                total={Math.max(s.total, 1)}
-                ariaLabel={`${s.in} of ${expected || s.total} expected employees punched in (${inPct}%)`}
-                segments={[
-                  { label: 'In', value: s.in, strokeClass: 'stroke-[var(--crextio-accent)]' },
-                  { label: 'Leave / OD', value: s.leave + s.onDuty, strokeClass: 'stroke-positive' },
-                  { label: 'Absent / MP', value: s.absent + s.missedPunch, strokeClass: 'stroke-destructive' },
-                  { label: 'Not in yet', value: s.notIn, strokeClass: 'stroke-hero-foreground/25' },
-                  { label: 'Off', value: s.off, strokeClass: 'stroke-hero-foreground/10' },
-                ]}
-              />
-              <div className="min-w-0 flex-1 space-y-1">
-                <p className="text-xs text-hero-muted">Checked in</p>
-                <p className="crextio-display text-hero-foreground">{s.in}</p>
-                <p className="text-xs text-hero-muted tabular-nums">
-                  {expected} scheduled · {s.off} off
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap gap-2 border-t border-hero-foreground/10 pt-3">
-              {data.isToday && (
-                <button
-                  type="button"
-                  onClick={() => onToggleState('AT_WORK')}
-                  className={cn(
-                    'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors',
-                    stateFilter === 'AT_WORK' ? 'crextio-accent-pill' : 'bg-hero-foreground/10 text-hero-foreground hover:bg-hero-foreground/20',
-                  )}
-                >
-                  <span className="size-1.5 rounded-full bg-positive" aria-hidden />
-                  <span className="tabular-nums">{s.atWork}</span> at work now
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => onToggleState('CORRECTED')}
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors',
-                  stateFilter === 'CORRECTED' ? 'crextio-accent-pill' : 'bg-hero-foreground/10 text-hero-foreground hover:bg-hero-foreground/20',
-                )}
-              >
-                <Pencil className="size-3" aria-hidden />
-                <span className="tabular-nums">{s.corrected}</span> corrected
-              </button>
-            </div>
-          </div>
-
-          {/* Right Glass KPI Grid + Live Split Bar */}
-          <div className="crextio-glass flex flex-col justify-between gap-4 p-4 sm:p-5 lg:col-span-8">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-sm font-semibold tracking-tight text-foreground">Daily attendance pulse</h2>
-                <p className="text-xs text-muted-foreground">
-                  {data.isToday
-                    ? 'Click any card to filter the board · “Not in yet” is never counted absent'
-                    : 'Click any card to inspect matching employees · Stored work-date results'}
-                </p>
-              </div>
-              {stateFilter && (
-                <button
-                  type="button"
-                  onClick={() => onToggleState(stateFilter)}
-                  className="inline-flex items-center gap-1 rounded-full bg-surface-2 px-2.5 py-1 text-xs font-medium text-foreground hover:bg-surface-2/80"
-                >
-                  Show all ({s.total})
-                </button>
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-              {kpis.map((k) => {
-                const active = stateFilter === k.key
-                return (
-                  <button
-                    key={k.key}
-                    type="button"
-                    aria-pressed={active}
-                    data-interactive="true"
-                    data-active={active}
-                    onClick={() => onToggleState(k.key)}
-                    className="crextio-glass-card flex flex-col justify-between gap-1.5 p-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                      <span className="truncate font-medium">{k.label}</span>
-                      <span className={cn('size-2 shrink-0 rounded-full', k.dot)} aria-hidden />
-                    </span>
-                    <span className="text-2xl leading-none font-medium tracking-tight text-foreground tabular-nums">{k.value}</span>
-                  </button>
-                )
-              })}
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="flex h-2.5 w-full gap-1 overflow-hidden rounded-full bg-surface-2" role="img" aria-label="Attendance distribution bar">
-                {barParts.map((p) => (
-                  <span key={p.label} className={cn('crextio-bar-fill h-full rounded-full', p.cls)} style={{ flex: `${p.value} 1 0%` }} />
-                ))}
-              </div>
-              <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                {barParts.map((p) => (
-                  <li key={p.label} className="inline-flex items-center gap-1.5">
-                    <span className={cn('size-2 rounded-full', p.cls)} aria-hidden />
-                    <span className="font-medium text-foreground tabular-nums">{p.value}</span> {p.label}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
+    <div className="space-y-3">
+      <section className="daily-summary" aria-label="Filter employees by status">
+        <div className="daily-count">
+          <button type="button" aria-pressed={stateFilter === 'IN'} onClick={() => onToggleState('IN')}>
+            <span>Checked in · {data.isToday ? 'Today' : formatDate(fromDateInput(date))}</span>
+            <strong>{s.in.toLocaleString('en-IN')}</strong>
+            <span>of {s.total.toLocaleString('en-IN')} people</span>
+          </button>
+          {data.isToday && <button type="button" aria-pressed={stateFilter === 'AT_WORK'} onClick={() => onToggleState('AT_WORK')}>{s.atWork} at work now</button>}
+        </div>
+        <div className="daily-metrics">
+          {metrics.map(([key, count]) => (
+            <button type="button" key={key} aria-pressed={stateFilter === key} onClick={() => onToggleState(key)}>
+              <span><i aria-hidden className={STATE_FILTER_META[key].dot} />{key === 'OFF' ? 'Off / holiday' : STATE_FILTER_META[key].label}</span>
+              <strong>{count.toLocaleString('en-IN')}</strong>
+            </button>
+          ))}
         </div>
       </section>
 
@@ -566,14 +485,13 @@ function DayBoard({
       <section className="crextio-glass crextio-enter overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-3 sm:px-5">
           <div className="flex items-center gap-2">
-            <h2 className="text-sm font-semibold text-foreground">Employee day board</h2>
+            <h2 className="text-sm font-semibold text-foreground">{stateFilter ? STATE_FILTER_META[stateFilter].label : 'Employees'}</h2>
             <span className="rounded-full bg-surface-2 px-2.5 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">
               {data.total} {data.total === 1 ? 'person' : 'people'}
             </span>
           </div>
           <p className="flex items-center gap-1 text-xs text-muted-foreground">
-            <Sparkles className="size-3.5 text-warning-ink" aria-hidden />
-            {canEdit ? 'Select any person to view month calendar or correct punches' : 'Select any person to open their month calendar'}
+            {canEdit ? 'Open a name to review or correct the selected day' : 'Open a name to review the selected day'}
           </p>
         </div>
 
@@ -596,7 +514,7 @@ function DayBoard({
               <TableBody>
                 {data.items.map((i) => {
                   const shift = i.holiday ?? i.shift?.code
-                  const atWork = data.isToday && i.planned === 'WORK' && !!i.inAt && !i.outAt
+                  const atWork = i.state !== 'MISSED_PUNCH' && i.state !== 'ABSENT' && data.isToday && i.planned === 'WORK' && !!i.inAt && !i.outAt
                   const mobileSummary = [
                     i.employeeCode,
                     shift,
@@ -622,14 +540,14 @@ function DayBoard({
                             {initialsOf(i.name)}
                           </span>
                           <div className="min-w-0 flex-1">
-                            <p className="truncate font-medium text-foreground group-hover:underline">{i.name}</p>
-                            <p className="hidden truncate text-xs text-muted-foreground sm:block">
+                            <button type="button" onClick={e => { e.stopPropagation(); onOpen(i.employeeCode) }} className="block max-w-full text-left font-medium whitespace-normal text-foreground group-hover:underline">{i.name}</button>
+                            <p className="hidden truncate text-xs text-muted-foreground md:block">
                               {i.employeeCode} · {i.company}
                               {i.plant && ` · ${i.plant}`}
                               {i.department && ` · ${i.department}`}
                               {` · ${i.salesClassification}`}
                             </p>
-                            <p className="truncate text-xs text-muted-foreground tabular-nums sm:hidden">{mobileSummary}</p>
+                            <p className="text-xs whitespace-normal text-muted-foreground tabular-nums md:hidden">{mobileSummary}</p>
                           </div>
                         </div>
                       </TableCell>
@@ -693,9 +611,9 @@ function Muster({
   onPage,
   onOpen,
 }: {
-  muster: { data?: MusterData; isPending: boolean; isFetching: boolean; error: unknown; refetch: () => Promise<unknown> }
+  muster: { data?: MusterData; isPlaceholderData: boolean; isPending: boolean; isFetching: boolean; error: unknown; refetch: () => Promise<unknown> }
   range: { from: Date; to: Date }
-  onOpen: (code: string) => void
+  onOpen: (code: string, date?: Date) => void
 } & Paging) {
   const todayStr = toDateInput(todayDay())
   const cellTone = (code: string) => Object.values(STATUS).find((s) => s.short === code)?.cell ?? (code ? STATUS.LEAVE.cell : 'text-muted-foreground')
@@ -703,10 +621,10 @@ function Muster({
   if (muster.error) {
     return <CrextioErrorCard error={muster.error} onRetry={() => void muster.refetch()} title="Could not load the month muster" />
   }
-  if (muster.isPending || !muster.data) {
+  if (muster.isPlaceholderData || muster.isPending || !muster.data) {
     return (
       <section className="crextio-glass space-y-3 p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-semibold">Month muster</h2><p className="text-xs text-muted-foreground">{formatDate(range.from)} – {formatDate(range.to)} · Totals before daily columns; scroll dates horizontally.</p></div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-semibold">Month muster</h2><p className="text-xs text-muted-foreground">{formatDate(range.from)} – {formatDate(range.to)} · Select a day to review it. Scroll across for later dates.</p></div>
         <MusterSkeleton
           days={Array.from({ length: Math.round((range.to.getTime() - range.from.getTime()) / 86_400_000) + 1 }, (_, i) => new Date(range.from.getTime() + i * 86_400_000))}
           label="Loading the month muster"
@@ -730,13 +648,13 @@ function Muster({
             </Pill>
           )}
         </div>
-        <p className="text-xs text-muted-foreground">{formatDate(range.from)} – {formatDate(range.to)} · Totals before daily columns; scroll dates horizontally.</p>
+        <p className="text-xs text-muted-foreground">{formatDate(range.from)} – {formatDate(range.to)} · Select a day to review it. Scroll across for later dates.</p>
       </div>
 
       {data.rows.length === 0 ? (
         <EmptyState className="py-8" title="Nobody to show" hint="Nobody matches the active filters in this cycle." />
       ) : (
-        <div className={cn('overflow-x-auto rounded-2xl border border-border/80 bg-card/80', muster.isFetching && 'opacity-60 transition-opacity')}>
+        <div className={cn('max-h-[68vh] overflow-auto rounded-2xl border border-border/80 bg-card/80', muster.isFetching && 'opacity-60 transition-opacity')}>
           <table className="w-full border-collapse text-xs">
             <thead className="bg-surface-2/80 text-muted-foreground">
               <tr>
@@ -792,6 +710,9 @@ function Muster({
                   <td className={cn('hidden sm:table-cell px-2 text-center tabular-nums', r.totals.late > 0 && 'font-semibold text-warning-ink')}>{r.totals.late}</td>
                   {r.cells.map((c, i) => (
                     <td key={i} className="px-0.5 py-1 text-center">
+                      {(c.code || c.unsettled) && <button type="button"
+                        aria-label={`${r.name}, ${formatDate(data.days[i])}, ${c.code || 'Not settled'}`}
+                        className="min-h-8 hover:underline" onClick={() => onOpen(r.employeeCode, data.days[i])}>
                       {c.code ? (
                         <span
                           style={c.first && c.second && c.first !== c.second ? { background: splitFill(statusOfCode(c.first), statusOfCode(c.second)) } : undefined}
@@ -813,6 +734,7 @@ function Muster({
                           NS
                         </span>
                       ) : null}
+                      </button>}
                     </td>
                   ))}
 
@@ -866,10 +788,11 @@ function Muster({
 }
 
 // One person's month in a drawer; HR (Attendance: Edit) corrects a day from its details
-export function PersonMonth({ employeeCode, canEdit, onClose }: { employeeCode: string; canEdit: boolean; onClose: () => void }) {
+export function PersonMonth({ employeeCode, initialDay, initialMonth, canEdit, onClose }: { initialDay?: Date; initialMonth?: {year:number;month:number}; employeeCode: string; canEdit: boolean; onClose: () => void }) {
   const now = todayDay()
-  const [ym, setYm] = useState(useAttendanceMonth())
-  const month = useQuery({ ...orpc.attendance.days.employeeMonth.queryOptions({ input: { employeeCode, ...ym } }), placeholderData: keepPreviousData })
+  const current = useAttendanceMonth()
+  const [ym, setYm] = useState(initialMonth ?? current)
+  const month = useQuery({ ...orpc.attendance.days.employeeMonth.queryOptions({ input: { employeeCode, ...ym } }) })
   // the attendance month's days before it answers (the picker's line and the skeleton)
   const range = cycleRange(ym.year, ym.month, useCycleStartDay())
   // a day correction typed and not saved - closing asks first
@@ -892,7 +815,7 @@ export function PersonMonth({ employeeCode, canEdit, onClose }: { employeeCode: 
         {month.data && (
           <>
             <MonthTotals totals={month.data.totals} />
-            <MonthCalendar data={month.data} actions={(day) => (canEdit && month.data.canCorrect && !month.data.locked && day.date <= now ? <CorrectDay key={day.date.toISOString()} employeeCode={employeeCode} day={day} onDirty={setUnsaved} /> : null)} />
+            <MonthCalendar initialDay={initialDay} data={month.data} actions={(day) => (canEdit && month.data.canCorrect && !month.data.locked && day.date <= now ? <CorrectDay key={day.date.toISOString()} employeeCode={employeeCode} day={day} onDirty={setUnsaved} /> : null)} />
           </>
         )}
       </div>

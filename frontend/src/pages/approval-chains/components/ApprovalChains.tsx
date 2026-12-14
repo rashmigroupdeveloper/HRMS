@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, Bell, BellOff, Briefcase, CalendarClock, CalendarMinus, CalendarPlus, CalendarOff, ChevronRight, CircleCheck, Clock, Eye, FileClock, MapPin, EyeOff, GitBranch, IndianRupee, Lock, Pencil, Plus, ShieldCheck, SkipForward, Trash2, UserX, Users, X } from 'lucide-react'
-import { useState } from 'react'
-import { Link } from 'react-router'
+import { useEffect, useState } from 'react'
+import { Link, useLocation } from 'react-router'
 import { DrawerCancel, FormDrawer } from '@/components/FormDrawer'
 import { FormError } from '@/components/FormError'
 import { Pill } from '@/components/Pill'
@@ -97,6 +97,15 @@ const TYPE_LABEL: Record<Step['approverType'], string> = {
 export function ApprovalChains({ canChange }: { canChange: boolean }) {
   const queryClient = useQueryClient()
   const chains = useQuery(orpc.approvals.chains.list.queryOptions())
+  const { hash } = useLocation()
+  const hasHiring = chains.data?.kinds.some(kind => kind.kind === 'HIRING')
+  useEffect(() => {
+    if (hash === '#hiring' && hasHiring) {
+      const rule = document.getElementById('hiring')
+      rule?.focus({ preventScroll: true })
+      rule?.scrollIntoView({ block: 'start' })
+    }
+  }, [hash, hasHiring])
   const roles = chains.data?.roles ?? []
   const areas = chains.data?.areas ?? []
   const companies = useQuery(orpc.organization.companies.list.queryOptions())
@@ -170,7 +179,7 @@ export function ApprovalChains({ canChange }: { canChange: boolean }) {
             return next
           })
         return (
-          <section key={kind.kind} className="surface-card px-4 pt-3 pb-1 shadow-card sm:px-5">
+          <section key={kind.kind} id={kind.kind === 'HIRING' ? 'hiring' : undefined} tabIndex={-1} className="scroll-mt-28 target:ring-2 target:ring-gold surface-card px-4 pt-3 pb-1 shadow-card sm:px-5">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pb-2">
               <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-surface-2">
                 <KindIcon className="size-4" />

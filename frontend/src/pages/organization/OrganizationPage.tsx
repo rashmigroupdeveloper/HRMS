@@ -30,6 +30,19 @@ const YES_NO = [
 const bool = (value: string | undefined) => (value === 'true' ? true : value === 'false' ? false : undefined)
 // a clearable field: '' (emptied) -> null, unchanged -> undefined
 const orNull = (value: string | undefined) => (value === undefined ? undefined : value.trim() === '' ? null : value.trim())
+const fenceFields = ['latitude', 'longitude', 'radiusMeters']
+const hasFence = (values: Record<string, string>) => fenceFields.some(k => !!values[k]?.trim())
+function siteFence(values: Record<string, string>) {
+  if (!hasFence(values)) return null
+  const latitude = Number(values.latitude)
+  const longitude = Number(values.longitude)
+  const radiusMeters = Number(values.radiusMeters)
+  if (!Number.isFinite(latitude) || Math.abs(latitude) > 90) throw new Error('Enter latitude between −90 and 90.')
+  if (!Number.isFinite(longitude) || Math.abs(longitude) > 180) throw new Error('Enter longitude between −180 and 180.')
+  if (!Number.isInteger(radiusMeters) || radiusMeters <= 0) throw new Error('Enter a positive whole radius in metres.')
+  return { latitude, longitude, radiusMeters }
+}
+
 const num = (value: string | undefined) => (value === undefined || value.trim() === '' ? undefined : Number(value))
 // State / region: Indian states to pick from when the country is India (stored by name, as SAP sends it);
 // a free text box abroad (e.g. Dubai, London)
@@ -404,6 +417,7 @@ export function OrganizationPage() {
               { label: 'Region', value: (l) => l.region?.name ?? '' },
               { label: 'Address', wrap: true, value: (l) => [l.address, l.postalCode].filter(Boolean).join(' - ') },
               { label: 'Time zone', value: (l) => l.timezone },
+              { label: 'Mobile attendance', value: (l) => l.radiusMeters ? `${l.radiusMeters} m` : 'Off' },
             ]}
             fields={[
               {
@@ -436,8 +450,12 @@ export function OrganizationPage() {
                 clearable: true,
                 hint: 'In India: 6 digits',
               },
+              { name: 'latitude', label: 'Latitude', section: 'Mobile attendance', placeholder: '−6.2088', clearable: true, requiredWhen: hasFence },
+              { name: 'longitude', label: 'Longitude', section: 'Mobile attendance', placeholder: '106.8456', clearable: true, requiredWhen: hasFence },
+              { name: 'radiusMeters', label: 'Radius (metres)', section: 'Mobile attendance', clearable: true, requiredWhen: hasFence, placeholder: '100', hint: 'Clear all three fields to turn off mobile punches for everyone assigned here.' },
             ]}
             toValues={(l) => ({
+              latitude: String(l.latitude ?? ''), longitude: String(l.longitude ?? ''), radiusMeters: String(l.radiusMeters ?? ''),
               name: l.name,
               countryCode: l.countryCode,
               stateCode: l.stateCode ?? '',
@@ -448,6 +466,7 @@ export function OrganizationPage() {
             })}
             create={(v) =>
               client.organization.workLocations.create({
+                fence: siteFence(v) ?? undefined,
                 name: v.name!.trim(),
                 countryCode: opt(v.countryCode ?? ''),
                 stateCode: opt(v.stateCode ?? ''),
@@ -457,8 +476,9 @@ export function OrganizationPage() {
                 postalCode: opt(v.postalCode ?? ''),
               })
             }
-            update={(id, c, isActive) =>
+            update={(id, c, isActive, values) =>
               client.organization.workLocations.update({
+                fence: values && fenceFields.some(k => k in c) ? siteFence(values) : undefined,
                 id,
                 name: opt(c.name ?? ''),
                 countryCode: opt(c.countryCode ?? ''),

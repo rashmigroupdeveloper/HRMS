@@ -92,7 +92,7 @@ export function MyAttendance() {
       <section aria-label="My attendance month" className="space-y-4 surface-card p-3 shadow-card sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:gap-4">
-            <h2 className="text-lg font-light tracking-tight">My month</h2>
+            <h2 className="max-sm:sr-only text-lg font-medium tracking-tight">Attendance cycle</h2>
             <MonthPicker year={ym.year} month={ym.month} onChange={showMonth} range={month.data ?? range} locked={month.data?.locked} />
             {chosenMonth && (chosenMonth.year !== currentMonth.year || chosenMonth.month !== currentMonth.month) && (
               <Button variant="ghost" size="sm" onClick={() => { showMonth(currentMonth.year, currentMonth.month); setYm(null) }}>

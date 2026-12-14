@@ -1,8 +1,9 @@
+import './onboarding.css'
 import { ExportButton } from '@/components/ExportButton'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowUpRight, CalendarClock, FileSignature, PhoneCall, Plus, Search, X } from 'lucide-react'
 import { useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { CandidatesTableSkeleton } from '@/components/skeletons/onboarding/CandidatesTableSkeleton'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -35,7 +36,8 @@ export function OnboardingPage() {
   const candidates = useQuery(orpc.candidates.list.queryOptions())
   const [params, setParams] = useSearchParams()
   const filter = params.get('stage')
-  const [search, setSearch] = useState('')
+  const location = useLocation()
+  const [search, setSearch] = useState<string>(() => location.state?.candidateSearch ?? '')
   const approval = params.get('approval')
   const approvalFilter = approval === 'attention' || approval === 'review' || approval === 'ready' ? approval : null
   function selectFilter(key: 'stage' | 'approval' | 'joining', value: string | null) {
@@ -54,7 +56,7 @@ export function OnboardingPage() {
   const initialPositionId = Number(params.get('approvedPosition')) || undefined
   const [creating, setCreating] = useState(!!initialPositionId)
   const navigate = useNavigate()
-  const open = (id: number) => void navigate(`/manage/onboarding/${id}`)
+  const open = (id: number) => void navigate(`/manage/onboarding/${id}`, { state: { candidateList: { filters: params.toString(), search } } })
   const canChange = useAccess().can('ONBOARDING', 'WRITE')
 
   const rows = candidates.data ?? []
@@ -85,7 +87,7 @@ export function OnboardingPage() {
   }) : filtered
 
   return (
-    <div className="space-y-5">
+    <div className="candidate-list space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="page-title">Onboarding</h1>
@@ -186,7 +188,7 @@ export function OnboardingPage() {
             <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               aria-label="Find a candidate"
-              placeholder="Name, role or task"
+              placeholder="Name, company, phone or task"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="h-9 rounded-full pr-9 pl-9"

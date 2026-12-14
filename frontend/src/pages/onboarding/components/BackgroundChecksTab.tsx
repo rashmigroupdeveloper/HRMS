@@ -32,12 +32,12 @@ const UPDATE_FIELDS: FieldDef[] = [
   { name: 'remarks', label: 'Remarks (required for discrepancy / failed)', type: 'textarea', wide: true },
 ]
 
-export function BackgroundChecksTab({ candidate }: { candidate: Candidate }) {
+export function BackgroundChecksTab({ candidate, openDocuments }: { candidate: Candidate; openDocuments: () => void }) {
   const queryClient = useQueryClient()
   const checks = useQuery(orpc.candidates.backgroundChecks.list.queryOptions({ input: { candidateId: candidate.id } }))
   const documents = useQuery(orpc.candidates.documents.list.queryOptions({ input: { candidateId: candidate.id } }))
   const refresh = () => queryClient.invalidateQueries({ queryKey: orpc.candidates.key() })
-  // Changes only before joining, and only with edit access to onboarding
+  // Joined employees have a separate document record. The server checks their consent there.
   const canChange = useAccess().covers('ONBOARDING', 'WRITE', candidatePlace(candidate))
   // People may join while checks are running, so checks stay open after joining
   const editable = (candidate.status === 'ACCEPTED' || candidate.status === 'JOINED') && canChange
@@ -63,16 +63,19 @@ export function BackgroundChecksTab({ candidate }: { candidate: Candidate }) {
             title="Start a check"
             description="Hand the case to the BGV agency, then record each result here. The candidate may join while checks are still running."
           />
-          {!hasConsent && (
+          {candidate.status === 'ACCEPTED' && documents.isPending && <p role="status">Checking consent…</p>}
+          {candidate.status === 'ACCEPTED' && documents.isError && <FormError error={documents.error} />}
+          {candidate.status === 'ACCEPTED' && documents.isSuccess && !hasConsent && (
             <p className="rounded-2xl bg-gold-soft px-4 py-3 text-sm">
-              Upload the candidate's signed <b>BGV consent form</b> in the Documents tab first - no check can start without it.
+              Upload the signed <b>BGV consent form</b> before starting a check.{' '}
+              <button type="button" className="font-medium underline underline-offset-4" onClick={openDocuments}>Open Documents</button>
             </p>
           )}
           <FieldsGrid fields={START_FIELDS} values={values} onChange={(name, v) => setValues((s) => ({ ...s, [name]: v }))} />
           <FormError error={start.error} />
           <div className="flex justify-end">
             <Button
-              disabled={start.isPending}
+              disabled={start.isPending || (candidate.status === 'ACCEPTED' && !hasConsent)}
               onClick={() => start.mutate({ candidateId: candidate.id, ...fromFormValues(START_FIELDS, values) } as CreateInput)}
             >
               {start.isPending ? 'Starting…' : 'Start check'}

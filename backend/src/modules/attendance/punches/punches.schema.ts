@@ -3,6 +3,14 @@ import { clockSchema, employeeCodeSchema } from '../attendance.schema.js'
 
 // HR can review and upload the machines' Excel or CSV export separately from the signed Kent feed.
 
+export const mobilePunchInput = z.strictObject({
+  direction: z.enum(['IN', 'OUT']),
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+  accuracyMeters: z.number().positive(),
+  capturedAt: z.date(),
+})
+
 export const MAX_PUNCH_FILE_BYTES = 10 * 1024 * 1024
 export const MAX_PUNCH_ROWS = 50_000
 export const MAX_KENT_SWIPE_ROWS = 500

@@ -1,8 +1,9 @@
+import { Appearance } from './Appearance'
 import { WorkspaceSearch } from './WorkspaceSearch'
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowRightLeft, ChevronDown, KeyRound, LogOut, Menu, UserRound } from 'lucide-react'
+import { ArrowRightLeft, ChevronDown, KeyRound, LogOut, Menu, Palette, UserRound } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -33,6 +34,7 @@ export function AppLayout() {
   const location = useLocation()
   const { pathname } = location
   const queryClient = useQueryClient()
+  const [appearanceOpen, setAppearanceOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const navRef = useRef<HTMLElement>(null)
   const activeRole = me.data?.availableRoles.find((role) => role.id === me.data.activeRoleId)?.name ?? SELF_SERVICE_NAME
@@ -241,6 +243,9 @@ export function AppLayout() {
                       <UserRound /> My profile
                     </DropdownMenuItem>
                   )}
+                  <DropdownMenuItem className="rounded-xl px-3 py-2" onClick={() => setAppearanceOpen(true)}>
+                    <Palette className="size-4" aria-hidden /> Appearance
+                  </DropdownMenuItem>
                   <DropdownMenuItem className="rounded-xl px-3 py-2" onClick={() => void navigate('/change-password')}>
                     <KeyRound /> Change password
                   </DropdownMenuItem>
@@ -300,6 +305,9 @@ export function AppLayout() {
                   <UserRound className="size-4" aria-hidden /> My profile
                 </NavLink>
               )}
+              <button type="button" className={sheetLink(false)} onClick={() => { setMenuOpen(false); setAppearanceOpen(true) }}>
+                <Palette className="size-4" aria-hidden /> Appearance
+              </button>
               <NavLink to="/change-password" onClick={() => setMenuOpen(false)} className={({ isActive }) => sheetLink(isActive)}>
                 <KeyRound className="size-4" aria-hidden /> Change password
               </NavLink>
@@ -312,7 +320,9 @@ export function AppLayout() {
       )}
 
       <main data-ess={portal === 'ess' && pathname !== home && pathname !== home + '/' ? 'workspace' : undefined} className="w-full min-w-0 flex-1 px-4 pt-4 pb-12 sm:px-6 lg:px-8 lg:pt-5">
-        <Outlet />
+        <Appearance key={me.data?.employeeCode} employeeCode={me.data?.employeeCode} open={appearanceOpen} onOpenChange={setAppearanceOpen}>
+          <Outlet />
+        </Appearance>
       </main>
     </div>
     </>

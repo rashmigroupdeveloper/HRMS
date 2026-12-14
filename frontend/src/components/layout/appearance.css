@@ -1,0 +1,149 @@
+:root[data-tint] {
+  --gold: var(--personal-accent);
+  --crextio-accent-deep: color-mix(in srgb, var(--gold) 82%, #29252c);
+  --chart-2: var(--crextio-accent-deep);
+  --hero: var(--personal-ink);
+  --gold-soft: color-mix(in srgb, var(--gold) 33%, white);
+  --canvas-glow: color-mix(in srgb, var(--gold) 48%, white);
+  --background: color-mix(in srgb, var(--gold) 12%, #f6f6f6);
+  --card: color-mix(in srgb, var(--gold) 6%, white);
+  --popover: var(--card);
+  --sidebar: var(--card);
+  --surface-2: color-mix(in srgb, var(--gold) 14%, #efeff1);
+  --muted: var(--surface-2);
+  --accent: var(--surface-2);
+  --secondary: var(--surface-2);
+  --sidebar-accent: var(--surface-2);
+  --border: color-mix(in srgb, var(--gold) 15%, #e0e0e3);
+  --input: color-mix(in srgb, var(--gold) 15%, #ceced2);
+  --shadow-card: 0 8px 32px color-mix(in srgb, var(--hero) 6%, transparent), inset 0 0 0 1px #fffc;
+}
+:root.dark[data-tint] {
+  --gold-soft: color-mix(in srgb, var(--gold) 22%, #141418);
+  --canvas-glow: color-mix(in srgb, var(--gold) 16%, #090910);
+  --background: #121214;
+  --card: #1c1c20;
+  --surface-2: #27272b;
+  --border: #39393e;
+  --input: #46464c;
+  --shadow-card: 0 2px 18px #0003;
+}
+.tint-print {
+  overflow: hidden;
+  border-radius: 1.15rem;
+  background: var(--card);
+  text-align: left;
+  font-weight: 600;
+  box-shadow: 0 0 0 1px var(--border);
+}
+.tint-print[aria-pressed=true] {
+  background: var(--gold-soft);
+  box-shadow: 0 0 0 2px var(--foreground);
+}
+.tint-print .ess-sunrise { transform: translateY(12%); height: 115%; top: -14%; }
+.tint-print .ess-sunrise * { animation: none; }
+[data-tint] .profile-cover { background: var(--personal-ink); }
+[data-tint] .profile-frame { background: linear-gradient(145deg,var(--gold-soft),#fff2 43%,var(--gold)); }
+[data-tint] .profile-frame > * {
+  border-color: var(--personal-ink);
+  background: linear-gradient(130deg,color-mix(in srgb,var(--gold) 42%,white),var(--gold));
+}
+/* The portrait caption must stay legible over pale clouds and water. */
+[data-tint] .ess-grid .home-me-fade {
+  background: linear-gradient(transparent 32%, rgb(12 15 24 / .55) 60%, rgb(12 15 24 / .84) 100%);
+}
+@keyframes landscape-dawn { from { transform: translateY(26px); opacity: .3; } }
+@keyframes balloon-rise { from { transform: translate(-3px,8px); } to { transform: translate(4px,-9px); } }
+@keyframes petal-fall {
+  0% { translate: 27px -42px; opacity: 0; }
+  20%, 75% { opacity: 1; }
+  50% { translate: -10px 9px; rotate: 100deg; }
+  100% { translate: -20px 64px; rotate: 220deg; opacity: 0; }
+}
+@keyframes shimmer { from { opacity: .35; } to { opacity: 1; } }
+@keyframes star-trail {
+  0%, 78% { stroke-dashoffset: 80; opacity: 0; }
+  80% { opacity: .85; }
+  88%, 100% { stroke-dashoffset: -80; opacity: 0; }
+}
+@keyframes glider-flight {
+  from { transform: translate(-18px,10px) rotate(-3deg); }
+  to { transform: translate(8px,-4px) rotate(2deg); }
+}
+@keyframes sailing { from { translate: -22px 0; } to { translate: 13px 0; } }
+@keyframes bobbing { to { transform: translateY(2px) rotate(1.8deg); } }
+@keyframes meadow-breeze {
+  from { translate: -14px 16px; opacity: 0; }
+  40% { opacity: .95; }
+  to { translate: 24px -28px; opacity: 0; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .tint-print svg { transition: scale .45s cubic-bezier(.2,.7,.2,1); }
+  .tint-print:is(:hover,:focus-visible) > span > svg { scale: 1.06; }
+  /* Keep the chooser still. Only the selected painting moves. */
+  :is(.profile-cover,.home-me,.rb-landscape) [data-landscape] {
+    .landscape-sun { animation: landscape-dawn 1.7s ease-out backwards; }
+    .balloon-rise { animation: balloon-rise 7s ease-in-out infinite alternate; }
+    .balloons > :nth-child(2) .balloon-rise { animation-delay: -4s; animation-duration: 9s; }
+    .balloons > :last-child .balloon-rise { animation-delay: -8s; }
+    .petals ellipse, .meadow-seeds ellipse { transform-box: fill-box; transform-origin: center; animation: petal-fall 8s ease-in-out infinite; }
+    .meadow-seeds ellipse { animation-name: meadow-breeze; animation-duration: 6s; }
+    :is(.petals,.meadow-seeds) ellipse:nth-child(2n) { animation-delay: -3.7s; }
+    :is(.petals,.meadow-seeds) ellipse:nth-child(3n) { animation-delay: -1.8s; animation-duration: 7s; }
+    :is(.petals,.meadow-seeds) ellipse:nth-child(5n) { animation-delay: -5s; }
+    .starlight, .ripples { animation: shimmer 2.7s ease-in-out infinite alternate; }
+    .moon-halo { animation: balloon-rise 8s ease-in-out infinite alternate; }
+    .meteor { stroke-dasharray: 80; animation: star-trail 11s linear -6s infinite; }
+    .glider, .forest-birds { transform-origin: 510px 90px; animation: glider-flight 6s ease-in-out infinite alternate; }
+    .sailboat { transform-origin: 532px 170px; animation: sailing 15s ease-in-out infinite alternate, bobbing 2.3s ease-in-out infinite alternate; }
+    .pine-mist, .meadow-cloud, .cloud-bank { animation: sailing 12s ease-in-out infinite alternate; }
+    .cloud-bank:nth-of-type(2) { animation-direction: alternate-reverse; }
+  }
+}
+
+/* Preserve semantic status colours. Tints apply to workspace surfaces and data series. */
+:root[data-tint] {
+  --tint-glow: color-mix(in srgb,var(--hero) 79%,var(--gold));
+  --tint-chart: color-mix(in srgb,var(--gold) 49%,var(--hero));
+  --chart-3: color-mix(in srgb,var(--hero) 55%,var(--card));
+  --chart-4: color-mix(in srgb,var(--gold) 28%,var(--card));
+  --chart-5: var(--hero);
+  --crextio-shell-bg: linear-gradient(125deg,var(--background),var(--gold-soft));
+  --crextio-surface-dark-border: var(--tint-glow);
+  --shadow-float: 0 3px 8px color-mix(in srgb,var(--hero) 7%,transparent),0 16px 38px -17px color-mix(in srgb,var(--hero) 30%,transparent);
+  --ring:var(--hero);
+  --sidebar-ring:var(--hero);
+  --sidebar-primary:var(--hero);
+  --sidebar-border:var(--border);
+}
+:root.dark[data-tint] {
+  --ring:var(--gold);
+  --sidebar-ring:var(--gold);
+  --sidebar-primary:var(--gold);
+  --chart-5:var(--foreground);
+  --tint-chart:var(--gold);
+}
+[data-tint] .app-header .nav-active-surface {
+  background:linear-gradient(135deg,var(--hero) 32%,var(--tint-glow));
+  box-shadow:inset 0 -2px 0 color-mix(in srgb,var(--gold) 72%,var(--hero));
+}
+[data-tint] .app-header nav[aria-label=Primary]{
+  background:linear-gradient(120deg,var(--card) 55%,color-mix(in srgb,var(--card) 80%,var(--gold-soft)));
+}
+[data-tint] .desk-layout td .home-grow,
+[data-tint] .ed-row i{background:var(--tint-chart)}
+[data-tint] .desk-dots button[aria-pressed=true]{background:var(--tint-glow)}
+[data-tint] .tax-months i:not([data-recorded]),
+[data-tint] .ess-bars button[aria-pressed=true] .ess-track>span,
+[data-tint] .ed-bars i:first-child {
+  background:linear-gradient(to top,var(--tint-chart),var(--gold) 85%);
+}
+[data-tint] .ed-bars button[aria-pressed=true]{background:var(--gold-soft)}
+[data-tint] .ed-dial path+path{stroke:var(--tint-chart)}
+[data-tint] .ed-panorama {
+  background:linear-gradient(105deg,var(--card) 22%,var(--gold-soft));
+}
+[data-tint] .rb .ri-panel{background:color-mix(in srgb,var(--gold-soft) 46%,var(--card))}
+[data-tint] .ed-dial path:first-child{opacity:.055}
+[data-tint] .ess-bars button[aria-pressed=true] .ess-track,
+[data-tint] .tax-months button[aria-pressed=true]{outline:1px solid var(--tint-chart)}

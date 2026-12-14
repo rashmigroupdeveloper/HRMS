@@ -90,7 +90,7 @@ function Hiring() {
   </>
 }
 
-function Readiness({ date }: { date: Date }) {
+export function Readiness({ date, compact }: { date: Date; compact?: boolean }) {
   const payMonth = new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),1))
   const query = useQuery(orpc.payroll.readiness.get.queryOptions({ input: { payMonth, page: 1, pageSize: 1 } }))
   if (query.isError) return <FormError error={query.error} />
@@ -105,7 +105,7 @@ function Readiness({ date }: { date: Date }) {
       {data.canAuditEmployees ? <p className="text-sm"><span className="text-3xl font-light">{fmt(data.employeesWithGaps)}</span> of {fmt(data.totalChecked)} staff with gaps</p> : <p className="text-sm">Configuration checks only</p>}
     </div><CornerLink to={url} label="Open payroll readiness" /></div>
     <Line to={url} label="Setup checks to review" count={issues.length} />
-    {data.canAuditEmployees && gaps.slice(0,4).map(k => <Line key={k} to={url + '&gap=' + k} label={GAP_LABELS[k]} count={data.counts[k]!} />)}
+    {data.canAuditEmployees && gaps.filter(k=>!compact || (data.counts[k] ?? 0)>0).slice(0,compact?2:4).map(k => <Line key={k} to={url + '&gap=' + k} label={GAP_LABELS[k]} count={data.counts[k]!} />)}
     {issues[0] && <Link to={url} className="mt-3 block text-xs text-warning-ink">{issues[0].title} · {issues[0].standing === 'MISSING' ? 'Missing' : 'Incomplete'}</Link>}
   </>
 }

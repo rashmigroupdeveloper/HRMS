@@ -7,7 +7,7 @@ import { type ProfileTab } from '@/components/skeletons/employees/EmployeeProfil
 import { cn, initialsOf } from '@/lib/utils'
 import { useMyPhoto } from '@/pages/home/components/useMyPhoto'
 import { fullName, STATUS_LABEL, type EmployeeProfile } from './labels'
-import { Riverfront } from './Riverfront'
+import { Landscape } from '@/components/layout/Landscape'
 
 export function ProfileCover({ employee: e, tenure }: { employee: EmployeeProfile; tenure: string }) {
   const photo = useMyPhoto(e.documentsHidden ? undefined : e.employeeCode)
@@ -28,7 +28,7 @@ export function ProfileCover({ employee: e, tenure }: { employee: EmployeeProfil
   }
   return (
     <header className="profile-cover">
-      <Riverfront />
+      <Landscape profile />
       <div className="profile-who">
         <div className="profile-portrait">
           <div className="profile-frame">

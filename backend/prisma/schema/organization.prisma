@@ -100,6 +100,11 @@ model Company {
 // One group-wide list - a site can be used by several companies; the employee / offer has its own company.
 // Only for placing people - not linked to plants (decided 2026-11-12).
 model WorkLocation {
+  // Optional self-service attendance fence. All three values are set together.
+  latitude      Float?
+  longitude     Float?
+  radiusMeters  Int? @map("radius_meters")
+  mobilePunches Punch[]
   approvedPositions ApprovedPosition[]
   id          Int      @id @default(autoincrement())
   name        String   @unique

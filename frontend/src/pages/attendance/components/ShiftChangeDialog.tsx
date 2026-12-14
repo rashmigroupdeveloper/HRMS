@@ -1,3 +1,4 @@
+import { CalendarSync } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { EmployeePicker, type PickedEmployee } from '@/components/EmployeePicker'
@@ -66,13 +67,14 @@ export function ShiftChangeDialog({
     reason !== initialReason
   const ready = !!date && reason.trim().length >= 3 && (kind === 'CHANGE' ? shift !== '' : !!colleague)
   return (
-    <FormDialog onOpenChange={(open) => !open && onClose()} dirty={dirty} className="attendance-request-dialog max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-3xl sm:max-w-md">
+    <FormDialog onOpenChange={(open) => !open && onClose()} dirty={dirty} className="attendance-request-dialog cycle-request max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-3xl sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{returned ? 'Correct & resubmit shift change' : 'Ask for a shift change'}</DialogTitle>
+          <CalendarSync className="request-icon" aria-hidden />
+          <DialogTitle>{returned ? 'Correct & resubmit shift change' : 'Request a shift change'}</DialogTitle>
           <DialogDescription>
             {returned
               ? 'Every approval step will restart. Earlier decisions remain in the history.'
-              : 'Your manager approves it, then HR. Your roster changes once both have approved.'}
+              : 'Your manager reviews first. HR gives final approval before your roster changes.'}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
@@ -103,10 +105,10 @@ export function ShiftChangeDialog({
           {kind === 'CHANGE' ? (
             <div className="space-y-1.5">
               <Label htmlFor="sc-shift" className="text-xs text-muted-foreground">
-                Work this shift instead
+                Requested shift
               </Label>
               <NativeSelect id="sc-shift" className="w-full [&_select]:h-10 [&_select]:rounded-xl" value={shift} onChange={(e) => setShift(e.target.value)}>
-                <NativeSelectOption value="">Choose…</NativeSelectOption>
+                <NativeSelectOption value="">Select a shift</NativeSelectOption>
                 <NativeSelectOption value="off">Off (no work that day)</NativeSelectOption>
                 {shifts.data?.map((s) => (
                   <NativeSelectOption key={s.id} value={String(s.id)}>
@@ -126,7 +128,7 @@ export function ShiftChangeDialog({
           )}
           <div className="space-y-1.5">
             <Label htmlFor="sc-reason" className="text-xs text-muted-foreground">
-              Why
+              Reason (at least 3 characters)
             </Label>
             <Textarea id="sc-reason" className="rounded-xl" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. covering for a colleague on leave" />
           </div>

@@ -11,9 +11,8 @@ import { hasAccess } from '#core/auth/access'
 import type { DbClient } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { employeesService, hodsService } from '#modules/employees'
-import { today } from '#shared/utils/dates'
 import { SYSTEM_SCOPE } from '#core/auth/scope'
-import { addDays, dayKey, eachDay } from '#shared/utils/time'
+import { localDay, addDays, dayKey, eachDay } from '#shared/utils/time'
 import * as daysService from './days/days.service.js'
 
 // Keep newly added / imported / joining-updated employees synced across open unlocked cycles (employees never imports attendance).
@@ -25,15 +24,19 @@ employeesService.registerAttendanceSync((entries) => daysService.syncEmployeeEmp
 
 export async function getOverview(viewer: CurrentUser) {
   const person = await daysService.getVisiblePerson(viewer, viewer.employeeCode)
-  const [todayView, team, direct, department, lock] = await Promise.all([
-    daysService.getDayOf(person, today()),
+  const instant = new Date()
+  const date = localDay(instant, person.timezone)
+  const [todayView, team, direct, department, lock, mobileSite] = await Promise.all([
+    daysService.getDayOf(person, date),
     employeesService.listReportingTreeIds(viewer.employeeId),
     employeesService.listDirectReportIds(viewer.employeeId),
     hodsService.listDepartmentIds(viewer.employeeId),
     daysService.loadLockState(),
+    punchesService.mobileSite(viewer, instant),
   ])
   return {
     today: todayView,
+    mobileSite,
     // the size of the viewer's reporting tree (0: no team tab)
     teamSize: team.length,
     // how many report to the viewer directly - the self-service home shows only them (the user, 2026-11-27)
@@ -41,7 +44,7 @@ export async function getOverview(viewer: CurrentUser) {
     // how many employees the viewer is the HOD of (0: no department tab - BACKLOG 3e)
     departmentSize: department.length,
     // the attendance month today is in (with RML's 26th start day, 26 Nov is already "December" - 2026-11-22)
-    currentMonth: daysService.cycleOf(today(), lock.startDay),
+    currentMonth: daysService.cycleOf(date, lock.startDay),
     // the day an attendance month starts (1-28; RML 26) - the month's loading placeholder draws its real days (2026-11-22)
     cycleStartDay: lock.startDay,
     canSeeAll: hasAccess(viewer.access, 'ATTENDANCE', 'READ'),

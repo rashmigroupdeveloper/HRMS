@@ -16,7 +16,11 @@ The database schema is added **one model at a time**; every feature is built on 
 | Frontend | React 19, Vite 8, TypeScript 7 |
 | UI | Tailwind CSS 4 + shadcn/ui (Base UI) + lucide icons |
 
-Shared Crextio styles (2026-12-07): the application uses Inter, a warm canvas, charcoal focus and gold accent.
+**Appearance** in the account menu (Menu on phones) previews eight colour tints across workspaces. Save remembers
+the choice per employee in this browser. Reset previews Marigold and Save confirms it. Each tint pairs the Home
+portrait with an illustrated My Profile cover. Uploaded photos keep their original colours.
+
+Shared Crextio styles default to Inter, a warm canvas, charcoal focus and a gold accent.
 `frontend/src/index.css` owns `page-title` (26–32px, weight 500) and `surface-card` (24px radius, translucent fill,
 20px blur and a warm shadow). Work panels and their loading placeholders share this recipe across modules;
 popovers stay opaque, semantic statuses keep their colours, and metadata stays at least 12px. The app uses the
@@ -204,15 +208,17 @@ regularization at `/ess/attendance?regularize=<date>`; an absence also after it,
 leave, coming holidays, recent requests and details - for a manager also the decisions named to them, People today (in /
 total, refreshing every 2 minutes) and who is away this week. Since 13 December 2026 the self-service home pairs the weekly chart with an interactive attendance calendar.
 Select a weekday or calendar date to see its status and available punches. Today resets the selection. The calendar uses
-the existing attendance cycle. The profile shows a sunrise illustration until a photo is available. Reduced motion
+the existing attendance cycle. The portrait appears over the selected landscape. Reduced motion
 disables its entrance animation. Cards fit their content, with decisions first and corrections prioritised on phones.
 Quiet items such as an empty requests list use a short check below the grid.
 
-In self-service, My attendance links the daily hours chart to the selected calendar day. Gold dots show hours relative
-to the longest day in the cycle. My leave shows available days alongside pending and taken days. The gold arc represents
+In self-service, My attendance links the daily hours chart to the selected calendar day. Daily bars show hours relative
+to the longest day in the cycle. Daily hours opens the chart when the cycle has recorded hours. The Review control steps through
+absences and missed punches, including half days. The selected date shows its existing correction options and deadlines. My leave shows available days alongside pending and taken days. The gold arc represents
 available days as a share of those three figures. Unpaid leave has no arc. Holidays highlights the next date on the
 employee’s own list and filters by upcoming or optional dates. Payslips can be filtered by year and month. Pay & career opens with pay hidden.
 Show pay reveals annual compensation, the breakup, salary history, planned pay and salary change details.
+Salary history lists effective dates, reasons, annual fixed CTC and changes. Open a row for the monthly breakdown and approval details.
 Leaving Overview or hiding the browser tab resets disclosure. This controls presentation only.
 Income tax distinguishes a missing sheet from zero, with recorded TDS and estimates selectable by month.
 People includes a work email copy button and a team chart. A focused chart shows the employee's own branch
@@ -863,6 +869,12 @@ Crextio reference's open numerals, warm surfaces, charcoal focus and round navig
 or invented performance figures. Desktop and phone loading layouts share the real labels and structure.
 
 
+Executive overview (2026-12-14). A role with only Employee directory and Attendance read access, with optional Salary read, opens the decision list, Hiring approvals, today's attendance and MIS workforce comparisons on the management home page. The queue prioritises past-due requests. Select a month to compare joiners and leavers over the last six months, or sort companies by headcount or net change. The check-in percentage uses the entire day-board population. Role titles have no authority. For group hiring approvals give the named executive a group-wide Write scope for signing, with only Read permissions on the directory and attendance. The active hiring reviewer sees proposed pay on that case. No payroll administration or salary-directory grant is required.
+
+Specialist roles configured locally are Recruitment HR (candidate and joining work), HR Operations (employee records, personal details, documents and joining tasks), Attendance HR (attendance and leave) and Payroll Executive (payroll processing with salary read access). These roles have no holders until explicitly assigned within a business scope. The local setup does not provision other databases.
+
+Attendance workspace (2026-12-13). On the day board, select a count to filter people and select it again to clear. Counts cover the selected population and can overlap. Compare groups opens company, plant and department details. The Everyone view links to the exception report with the date range, placement, search and supported exception type. Attendance tools appears in the management portal with Attendance setup access. Open a name on the day board or a marked day in the muster to review that date in its payroll cycle.
+
 Recorded movement, attendance and leave reporting update (2026-11-30): joiners/leavers list, totals and Excel; attendance day board, month muster, detail/exception reports and exports; and leave applications list, balances register and exports now accept optional
 Sales / Non-sales / Not classified (`salesGroup`) within existing Employee Directory / Attendance / reporting-tree / HOD scopes.
 The classification is current, not historical; dashboard movement links preserve it. No Salary or personal-detail
@@ -1064,6 +1076,8 @@ Hiring workspace improvements (2026-12-08): Home opens pending hiring reviews in
 
 Onboarding list (2026-12-13). Each open candidate shows who acts next and what to check. Pending approvals use the stage label when available. The candidate page verifies the latest terms and online LOI acceptance before sending a formal offer. Search includes roles, tasks and pause reasons. Select a joining count to see the matching accepted candidates across all stages, keeping any search text. Select the same count again to clear it. Excel uses the visible candidate IDs.
 
+Candidate review (2026-12-13). Open a candidate from a filtered list and use **Back to results** to retain the search and filters. Before acceptance the offer includes section shortcuts and explains when the later stages open. If no usable hiring rule exists, users with approval rule write access can jump to Hiring / LOI. Closing outcomes are under **More candidate actions**. For accepted candidates missing signed background check consent, **Open Documents** leads to the upload screen. The server checks employee documents after joining.
+
 Approved positions and onboarding (2026-12-08): open **Onboarding → Approved vacancies** (called "Approved positions" in the code and APIs; renamed on screen 2026-12-11) to record an already-approved
 vacancy with its reference, HRMS placement/reviewers, separate grade, annual fixed CTC range and
 headcount. No vacancy reapproval is created. Start onboarding from that record; placement and approved bounds carry
@@ -1071,3 +1085,16 @@ through, and HR chooses New position or Replacement. Replacement uses an HRMS em
 at hiring submission for the assigned HOD, HR Head and CEO. Missing salary is shown as unavailable. The LOI reserves
 an opening, joining fills it and withdrawal releases it. Used approved terms remain immutable; ATS connection remains
 future work. Legal employer is preserved when a working cost centre/OUMIS belongs to another group company.
+
+### Mobile attendance and overseas joining
+
+In Organization → Work locations, set the country and local time zone, then enter the site latitude, longitude and
+radius in metres. Group-wide Organization Edit is required. Clear all three to switch off mobile punches.
+Choose this work location on the vacancy or offer. Complete joining shows the site, time zone and active radius.
+Use Asia/Ho_Chi_Minh for Vietnam and select the appropriate Indonesian time zone for the site.
+The actual joining date follows that clock, with IST when no location is assigned.
+
+Employees open My attendance over HTTPS and tap Punch in or Punch out, then allow precise location.
+The server checks the browser reading once per punch. A reading whose accuracy extends beyond the site is refused.
+Browser GPS is self-reported and cannot prove physical presence. Raw punches keep site ID, distance and accuracy
+without employee coordinates. Machine punches remain available. VND and IDR offers do not enable foreign payroll.

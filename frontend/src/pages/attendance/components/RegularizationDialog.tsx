@@ -1,3 +1,4 @@
+import { CalendarClock } from 'lucide-react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { FormError } from '@/components/FormError'
@@ -110,15 +111,16 @@ export function RegularizationDialog({
   const dirty = kind !== initialKind || from !== initialFrom || to !== initialTo || portion !== initialPortion || reason !== initialReason
   const ready = !!from && !!to && to >= from && reason.trim().length >= 5 && !shut
   return (
-    <FormDialog onOpenChange={(open) => !open && onClose()} dirty={dirty} className="attendance-request-dialog max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-3xl sm:max-w-md">
+    <FormDialog onOpenChange={(open) => !open && onClose()} dirty={dirty} className="attendance-request-dialog cycle-request max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-3xl sm:max-w-lg">
       <DialogHeader>
+          <CalendarClock className="request-icon" aria-hidden />
         <DialogTitle>{returned ? 'Correct & resubmit request' : 'Regularize / on duty'}</DialogTitle>
         <DialogDescription>
           {returned
             ? 'Every approval step will restart. Earlier decisions remain in the history.'
             : kind === 'MISSED_PUNCH'
-              ? 'A day you worked but a punch is missing - it counts as present once your manager approves.'
-              : 'Work outside the office (a client, another site, travel) - the days show as on duty once your manager approves.'}
+              ? 'Report a missing punch for time you worked. Your manager’s approval marks it present.'
+              : 'Request on-duty attendance for travel, a site visit or client work. Your manager reviews the dates.'}
         </DialogDescription>
       </DialogHeader>
       <div className="space-y-4">
@@ -177,7 +179,7 @@ export function RegularizationDialog({
         <FormError error={windows.error} />
         <div className="space-y-1.5">
           <Label htmlFor="rg-reason" className="text-xs text-muted-foreground">
-            Why (required)
+            Reason (at least 5 characters)
           </Label>
           <Textarea
             id="rg-reason"

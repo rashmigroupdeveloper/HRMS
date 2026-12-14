@@ -1,7 +1,23 @@
 import { createdBy, prisma, updatedBy, type ActorId, type DbClient, type Prisma, type PunchDirection } from '#core/db/prisma'
 import { scopeWhere, type DataScope } from '#core/auth/scope'
 
-// Database access for punches and their uploads.
+// Self-service only. The service supplies the authenticated employee's id, never a submitted code.
+export function mobilePlacement(employeeId: number, db: DbClient = prisma) {
+  return db.employee.findUnique({
+    where: { id: employeeId },
+    select: {
+      employeeCode: true, status: true, dateOfJoining: true, dateOfLeaving: true,
+      workLocation: { select: { id: true, name: true, timezone: true, isActive: true, latitude: true, longitude: true, radiusMeters: true } },
+    },
+  })
+}
+
+export function recentMobilePunch(employeeId: number, since: Date, db: DbClient = prisma) {
+  return db.punch.findFirst({
+    where: { employeeId, source: 'MOBILE', punchedAt: { gte: since } },
+    select: { direction: true }, orderBy: { punchedAt: 'desc' },
+  })
+}
 
 export function createUpload(data: { fileName: string; rowCount: number }, actorId: ActorId, db: DbClient = prisma) {
   return db.punchUpload.create({ data: { ...data, addedCount: 0, duplicateCount: 0, unmatchedCount: 0, ...createdBy(actorId) }, select: { id: true } })

@@ -29,7 +29,14 @@ const addressSchema = z.string().trim().min(1).max(500)
 const postalCodeSchema = z.string().trim().min(3).max(12)
 
 // A work location is group-wide: not tied to a company (the employee / offer has its own company)
+const fence = z.strictObject({
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+  radiusMeters: z.number().int().positive().max(2_147_483_647),
+})
+
 export const createWorkLocationInput = z.object({
+  fence: fence.optional(),
   name: nameSchema,
   // default IN
   countryCode: countryCodeSchema.optional(),
@@ -45,6 +52,7 @@ export const createWorkLocationInput = z.object({
 
 export const updateWorkLocationInput = z.object({
   id: idSchema,
+  fence: fence.nullable().optional(),
   name: nameSchema.optional(),
   countryCode: countryCodeSchema.optional(),
   stateCode: stateCodeSchema.optional(),

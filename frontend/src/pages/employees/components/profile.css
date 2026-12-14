@@ -24,7 +24,7 @@
   padding: 1.8rem clamp(1.5rem,3vw,3.5rem);
   gap: clamp(1.2rem,2.5vw,2.6rem);
   width: 61%;
-  background: linear-gradient(90deg,#242524 54%,#242524dd 78%,transparent);
+  background: linear-gradient(90deg,var(--personal-ink,#242524) 54%,color-mix(in srgb,var(--personal-ink,#242524) 87%,transparent) 78%,transparent);
   overflow-wrap: anywhere;
 }
 .profile-who h1 {
@@ -127,7 +127,7 @@
   }
 }
 @media (max-width: 65rem) {
-  .profile-who { width: 70%; padding: 1.25rem 3.5rem 3rem 1.25rem; background: linear-gradient(90deg,#242524 48%,#242524de 82%,transparent); }
+  .profile-who { width: 70%; padding: 1.25rem 3.5rem 3rem 1.25rem; background: linear-gradient(90deg,var(--personal-ink,#242524) 48%,color-mix(in srgb,var(--personal-ink,#242524) 87%,transparent) 82%,transparent); }
   .profile-river { width: 65%; }
   .profile-tenure { bottom: .65rem; right: .65rem; font-size: .75rem; }
 }
@@ -188,7 +188,7 @@
   .self-profile:not([data-profile-section=job]) {
     .profile-cover { border-radius: 1.35rem; }
     .profile-river { width: 40%; height: 100%; mask-image: linear-gradient(90deg,transparent 4%,#000 90%); }
-    .profile-who { padding: 1rem 18% 1rem 1rem; display: flex; gap: .85rem; background: linear-gradient(90deg,#242524 52%,#242524b8 80%,transparent); }
+    .profile-who { padding: 1rem 18% 1rem 1rem; display: flex; gap: .85rem; background: linear-gradient(90deg,var(--personal-ink,#242524) 52%,color-mix(in srgb,var(--personal-ink,#242524) 72%,transparent) 80%,transparent); }
     .profile-portrait { width: 3rem; margin: 0; }
     .profile-frame { width: 3rem; padding: 2px; }
     .profile-frame > * { font-size: 1.05rem; border-width: 2px; }

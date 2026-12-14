@@ -435,6 +435,8 @@ model PlantDefaultHolidayList {
 }
 
 enum PunchSource {
+  // Employee self-service inside the assigned work location fence
+  MOBILE
   // a file of the biometric machines' export, uploaded by HR
   UPLOAD
   // the machines' automatic feed through the signed Kent Lambda endpoint
@@ -472,9 +474,14 @@ model PunchUpload {
   @@map("punch_uploads")
 }
 
-// One punch on a biometric machine. The same punch (code + time) is kept once. Raw data - not in the change history
+// One raw punch from a machine or self-service. The same punch (code + time) is kept once. Raw data - not in the change history
 // (the upload is). employeeId null: historical unplaced code; new imports require a known employee.
 model Punch {
+  // Self-service evidence only. Do not retain the employee's coordinates.
+  workLocationId Int? @map("work_location_id")
+  workLocation WorkLocation? @relation(fields: [workLocationId], references: [id], onDelete: Restrict)
+  distanceMeters Float? @map("distance_meters")
+  accuracyMeters Float? @map("accuracy_meters")
   id           Int         @id @default(autoincrement())
   employeeId   Int?        @map("employee_id")
   // the code as the machine sent it (the employee code)

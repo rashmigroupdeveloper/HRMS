@@ -1,0 +1,40 @@
+.rl-scene{
+  --sky:color-mix(in srgb,var(--gold) 57%,white);
+  --light:color-mix(in srgb,var(--gold) 21%,white);
+  --mid:color-mix(in srgb,var(--gold) 78%,#947859);
+  --far:color-mix(in srgb,var(--gold) 48%,#413741);
+  --ridge:color-mix(in srgb,var(--gold) 14%,#21212a);
+  display:block;width:100%;height:100%;pointer-events:none
+}
+@media(prefers-reduced-motion:no-preference){
+.rl-cloud{animation:rl-glide 20s ease-in-out infinite alternate}
+.rl-boat{animation:rl-glide 15s ease-in-out infinite alternate-reverse}
+.rl-car{animation:rl-cross 17s linear infinite}
+.rl-rotor{animation:rl-spin 16s linear infinite}
+.rl-balloon,.rl-birds{animation:rl-lift 6s ease-in-out infinite alternate}
+}
+@keyframes rl-glide{from{transform:translateX(-24px)}to{transform:translateX(19px)}}
+@keyframes rl-spin{to{transform:rotate(360deg)}}
+@keyframes rl-cross{from{transform:translateX(-100px)}to{transform:translateX(400px)}}
+@keyframes rl-lift{to{transform:translate(6px,-6px)}}
+
+.rl-scene:not([data-scenery="Marigold"]){
+  --sky:var(--personal-sky);
+  --light:var(--personal-haze);
+  --mid:color-mix(in srgb,var(--gold) 80%,var(--personal-ink));
+  --far:color-mix(in srgb,var(--gold) 45%,var(--personal-ink));
+  --ridge:var(--personal-ink);
+  --water:color-mix(in srgb,var(--gold) 64%,var(--light));
+}
+.rl-scene[data-scenery="Iris"]{--water:#685290;--far:#493574;--ridge:#1c1839}
+.rl-scene[data-scenery="Lagoon"]{--water:#35bbbc}
+.rl-star,.rl-petal,.rl-seed{opacity:0}
+@media(prefers-reduced-motion:no-preference){
+  .rl-star{stroke-dasharray:80;animation:star-trail 10s linear -6s infinite}
+  .rl-glint{animation:shimmer 3s ease-in-out infinite alternate}
+  .rl-petal,.rl-seed{transform-box:fill-box;transform-origin:center;animation:petal-fall 8s linear infinite}
+  .rl-seed{animation-name:meadow-breeze;animation-duration:6s}
+  .rl-plane,.rl-lift{animation:rl-lift 6s ease-in-out infinite alternate}
+  .rl-frond{transform-origin:-16px -48px;animation:rl-sway 4s ease-in-out infinite alternate}
+}
+@keyframes rl-sway{to{transform:rotate(5deg)}}

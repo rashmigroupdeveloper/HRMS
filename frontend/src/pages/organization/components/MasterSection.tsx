@@ -146,7 +146,7 @@ export function MasterSection<T extends MasterRow>({
   toValues: (row: T) => Values
   create: (values: Values) => Promise<unknown>
   // `changes` = only the fields that changed (empty strings left out); `isActive` to retire / re-activate
-  update: (id: number, changes: Values, isActive?: boolean) => Promise<unknown>
+  update: (id: number, changes: Values, isActive?: boolean, values?: Values) => Promise<unknown>
 }) {
   const queryClient = useQueryClient()
   const group = useAccess().coversGroup('ORGANIZATION')
@@ -439,7 +439,7 @@ export function MasterSection<T extends MasterRow>({
               const before = toValues(editing)
               const clearable = new Set(fields.filter((f) => f.clearable).map((f) => f.name))
               const changes = Object.fromEntries(Object.entries(values).filter(([k, v]) => v !== before[k] && (v !== '' || clearable.has(k))))
-              await update(editing.id, changes)
+              await update(editing.id, changes, undefined, values)
             }
             done()
           }}

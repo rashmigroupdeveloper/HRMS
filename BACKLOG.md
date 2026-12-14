@@ -2274,11 +2274,12 @@ A3 waits for the meeting with the finance team. Then C, D, E.
 
 #### Tier C - important, soon after go-live
 
-- [ ] **C1. Mobile attendance with a geo-fence** (the user: an important case). Punch from the phone inside a radius
-  of the plant / site; the punch kept as a raw punch with its source and location, then the same attendance rules.
-  Think with item 33 (the Capacitor app) - a phone browser can also give the location. **Ask HR:** who may punch from
-  the phone (field / site staff only?), each place's radius, a selfie or not (a face photo is sensitive personal data -
-  DPDP Act), what happens outside the fence.
+- [ ] **C1. Vietnam (VND) and Indonesia (IDR) payroll** (2026-12-14). Overseas onboarding and self-service site
+  punches use the work-location clock. Payroll and settlement remain India-only. Before enabling either jurisdiction,
+  agree local payroll inputs, effective-dated rules, rounding, bank/payment formats, statutory and final settlement
+  examples with payroll owners. Review annual CTC's 2 billion limit and approve wider fields and currency snapshots.
+  Include local payslips, exchange-rate history, consolidated reporting, benefits and work permit tracking.
+  Validate complete hiring through first pay with representative local data and physical phone GPS at each site.
 - [ ] **C2. E-mail (and SMS) wording and sender setup, editable** - HR edits the subject and text of each automatic
   e-mail (offer, reminders, payslip link, approvals...), with the fields that can be inserted, a preview and a reset to
   the standard wording; the sender name / address per company; for each e-mail, **whether the sender's own address is

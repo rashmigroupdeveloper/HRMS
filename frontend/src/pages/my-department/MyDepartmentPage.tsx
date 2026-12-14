@@ -1,15 +1,14 @@
+import { TeamBrief } from '../home/components/TeamBrief'
 import { ExportButton } from '@/components/ExportButton'
 import { breakdownsFor } from '@/pages/organisation/labels'
 import { useQuery } from '@tanstack/react-query'
-import { CalendarCheck, Search } from 'lucide-react'
+import { Search } from 'lucide-react'
 import { useState } from 'react'
-import { Link } from 'react-router'
 import { EmptyState } from '@/components/EmptyState'
 import { FormError } from '@/components/FormError'
 import { DepartmentTableSkeleton } from '@/components/skeletons/my-department/DepartmentTableSkeleton'
 import { OrganisationBoardSkeleton } from '@/components/skeletons/organisation/OrganisationBoardSkeleton'
 import { OrganisationBoard } from '@/pages/organisation/components/OrganisationBoard'
-import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { client, orpc } from '@/lib/orpc'
@@ -46,14 +45,8 @@ export function MyDepartmentPage() {
         <div>
           <p className="text-sm text-muted-foreground">Head of department</p>
           <h1 className="page-title mt-1">My department</h1>
-          <p className="mt-1 max-w-2xl text-sm text-muted-foreground max-sm:hidden">The employees whose HOD you are. View only - HR keeps their records.</p>
+          <p className="mt-1 max-w-2xl text-sm text-muted-foreground max-sm:hidden">View attendance and find people across the departments you lead.</p>
         </div>
-        <ExportButton disabled={!rows.length || department.isPending} load={() => client.employees.hods.export({ view: 'department', postId: postId ?? undefined, search: search.trim() || undefined })} />
-        {data && data.employees.length > 0 && (
-          <Button variant="secondary" nativeButton={false} render={<Link to="/ess/team-attendance?view=department" />}>
-            <CalendarCheck /> Their attendance
-          </Button>
-        )}
       </header>
 
       <FormError error={department.error} />
@@ -67,17 +60,12 @@ export function MyDepartmentPage() {
         <EmptyState title="You are not an HOD" hint="HR appoints HODs on the Organization page (Department heads)." />
       ) : (
         <>
-        {board.isPending ? <OrganisationBoardSkeleton kind="departments" exports breakdowns={breakdownsFor(false)} /> : !board.isError && board.data && board.data.level !== 'NONE' && (
-          <OrganisationBoard
-            board={board.data}
-            onExport={() => client.employees.exportOrganisationBoard({ scope: 'DEPARTMENT' })}
-            onSelect={(slice) => {
-              const post = data.posts.find((item) => item.department.id === slice.departmentId && item.plant.id === slice.plantId)
-              if (post) setPostId(post.id)
-            }}
-          />
-        )}
-        <section className="space-y-3 surface-card p-4 shadow-card sm:p-5">
+        {!!data.employees.length && <TeamBrief department direct={false} directory />}
+        <section id="department-directory" className="scroll-mt-24 space-y-3 surface-card p-4 shadow-card sm:p-5">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="mr-auto text-xl tracking-tight">Directory · {rows.length}</h2>
+        <ExportButton disabled={!rows.length || department.isPending} load={() => client.employees.hods.export({ view: 'department', postId: postId ?? undefined, search: search.trim() || undefined })} />
+          </div>
           <div className="flex flex-wrap items-center gap-2">
             {/* the posts the viewer holds - a filter when there are several */}
             {data.posts.map((post) => (
@@ -140,6 +128,21 @@ export function MyDepartmentPage() {
             </Table>
           )}
         </section>
+        {board.isPending ? <OrganisationBoardSkeleton kind="departments" exports breakdowns={breakdownsFor(false)} /> : !board.isError && board.data && board.data.level !== 'NONE' && (
+          <OrganisationBoard
+            board={board.data}
+            onExport={() => client.employees.exportOrganisationBoard({ scope: 'DEPARTMENT' })}
+            onSelect={(slice) => {
+              const post = data.posts.find((item) => item.department.id === slice.departmentId && item.plant.id === slice.plantId)
+              if (post) {
+                setPostId(post.id)
+                setSearch('')
+                document.getElementById('department-directory')?.scrollIntoView({block:'start'})
+              }
+            }}
+          />
+        )}
+
         </>
       )}
     </div>

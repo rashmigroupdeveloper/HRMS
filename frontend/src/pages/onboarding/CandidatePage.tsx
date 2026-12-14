@@ -1,3 +1,5 @@
+import './onboarding.css'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { RecruitmentApprovalPanel } from './components/RecruitmentApprovalPanel'
 import { useRecruitmentApproval } from '@/hooks/useRecruitmentApproval'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -9,6 +11,7 @@ import {
   CalendarDays,
   Check,
   ClipboardList,
+  Ellipsis,
   FileText,
   FolderOpen,
   HeartPulse,
@@ -24,7 +27,7 @@ import {
   Wallet,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router'
+import { Link, useLocation, useParams, useSearchParams } from 'react-router'
 import { FormError } from '@/components/FormError'
 import { CandidatePageSkeleton } from '@/components/skeletons/onboarding/CandidatePageSkeleton'
 import { Button } from '@/components/ui/button'
@@ -49,7 +52,6 @@ import {
   loiSent,
   offerSent,
   progressOf,
-  PROGRESS_STEPS,
   SALUTATION,
   type SentKind,
   statusLabel,
@@ -128,13 +130,15 @@ export function CandidatePage() {
 // "PS" for Prateek Singh - the badge in the header
 const initials = (c: { firstName: string; lastName: string | null }) => `${c.firstName.charAt(0)}${c.lastName?.charAt(0) ?? ''}`.toUpperCase()
 
-const back = (
-  <Link to="/manage/onboarding" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
-    <ArrowLeft className="size-4" /> Onboarding
-  </Link>
-)
-
 function CandidatePanel({ id }: { id: number }) {
+  const location = useLocation()
+  const list = location.state?.candidateList
+  const back = (
+    <Link to={{ pathname: '/manage/onboarding', search: list?.filters ?? '' }} state={{ candidateSearch: list?.search ?? '' }}
+      className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+      <ArrowLeft className="size-4" /> {list?.search || list?.filters ? 'Back to results' : 'Onboarding'}
+    </Link>
+  )
   const queryClient = useQueryClient()
   const query = useQuery(orpc.candidates.get.queryOptions({ input: { id } }))
   const approval = useRecruitmentApproval(id)
@@ -171,8 +175,8 @@ function CandidatePanel({ id }: { id: number }) {
       ? currentStage(query.data, stageProgress(query.data, checklist.data?.items ?? [], checks.data ?? []))
       : null
   useEffect(() => {
-    if (!asked && stage && stage !== 'offer') setSearchParams({ tab: stage }, { replace: true })
-  }, [asked, stage, setSearchParams])
+    if (!asked && stage && stage !== 'offer') setSearchParams({ tab: stage }, { replace: true, state: location.state })
+  }, [asked, stage, setSearchParams, location.state])
 
   if (query.isPending) {
     // the tab asked for in the address (a reload keeps it) - the stage tabs stay usable while the candidate loads
@@ -182,11 +186,10 @@ function CandidatePanel({ id }: { id: number }) {
         back={back}
         tabs={TABS}
         tab={loadingTab}
-        onTab={(value) => setSearchParams({ tab: value }, { replace: true })}
+        onTab={(value) => setSearchParams({ tab: value }, { replace: true, state: location.state })}
         groups={OFFER_GROUPS}
         pay={PAY_LABELS}
         timeline={TIMELINE_LABELS}
-        steps={PROGRESS_STEPS}
         medical={can('MEDICAL', 'READ')}
         label="Loading the candidate"
       />
@@ -207,7 +210,7 @@ function CandidatePanel({ id }: { id: number }) {
   // while that is still being worked out)
   const fallback = stage ?? (c.status === 'ACCEPTED' ? 'joining' : 'offer')
   const tab = TABS.some(([value]) => value === asked) && (asked === 'offer' || c.acceptedAt) ? asked! : fallback
-  const openTab = (value: string) => setSearchParams({ tab: value }, { replace: true })
+  const openTab = (value: string) => setSearchParams({ tab: value }, { replace: true, state: location.state })
   const closeButtons: Outcome[] =
     c.status === 'DRAFT'
       ? ['WITHDRAWN']
@@ -227,20 +230,23 @@ function CandidatePanel({ id }: { id: number }) {
   const progress = stageProgress(c, checklist.data?.items ?? [], checks.data ?? [])
   const journey = progressOf({ ...c, hiringApproval: approval.data?.row ?? null })
   const closed = CLOSED_STATUSES.includes(c.status)
-  const letterLocked = (c.status === 'DRAFT' || c.status === 'LOI_ACCEPTED') && (!approval.data?.ready || approval.isError)
+  const beforeAcceptance = !c.acceptedAt && !closed
 
   return (
-    <Tabs value={tab} onValueChange={(value) => openTab(String(value))} className="gap-4">
+    <Tabs value={tab} onValueChange={(value) => openTab(String(value))} className="candidate-record gap-4">
       {back}
       {/* Charcoal hero header - the one dark surface of the page: who, where it stands, the actions and the stages */}
-      <header className="u-grain relative space-y-3 overflow-hidden rounded-3xl bg-hero px-5 pt-4 text-hero-foreground shadow-card sm:px-6">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+      <header className="candidate-banner u-grain relative space-y-3 overflow-hidden rounded-3xl bg-hero px-5 pt-4 text-hero-foreground shadow-card sm:px-6">
+        <svg aria-hidden className="candidate-lines" viewBox="0 0 640 200" preserveAspectRatio="none">
+          {Array.from({ length: 18 }, (_, i) => <path key={i} d={`M0 ${192-i*5} C210 ${198+i*3} 290 ${-85+i*9} 460 ${36+i*6} S605 ${190-i*7} 670 ${124-i*7}`} />)}
+        </svg>
+        <div className="candidate-identity flex flex-wrap items-center gap-x-4 gap-y-3">
           <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-2xl bg-hero-foreground/10 text-base font-semibold">
             {initials(c)}
           </span>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="page-title truncate">{fullName(c)}</h1>
+              <h1 className="page-title [overflow-wrap:anywhere]">{fullName(c)}</h1>
               <Pill tone={STATUS_TONE[c.status]} className="bg-hero-foreground/10 text-hero-foreground">
                 {statusLabel(c)}
               </Pill>
@@ -266,7 +272,7 @@ function CandidatePanel({ id }: { id: number }) {
             </p>
           </div>
           {(showActions || c.employee) && (
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="candidate-actions flex flex-wrap items-center gap-1.5">
               {showActions && (
                 <>
                   {c.status === 'ACCEPTED' && (
@@ -287,20 +293,18 @@ function CandidatePanel({ id }: { id: number }) {
                   <Button variant="secondary" size="sm" onClick={() => setEditing(true)}>
                     <Pencil /> Edit
                   </Button>
-                  {/* closing the offer - apart from the main actions: after a rule, on a phone a line of their own */}
-                  <div className="flex items-center gap-0.5 max-sm:-mx-2 max-sm:w-[calc(100%+1rem)] sm:ml-2 sm:border-l sm:border-hero-foreground/20 sm:pl-2">
-                    {closeButtons.map((outcome) => (
-                      <Button
-                        key={outcome}
-                        variant="ghost"
-                        size="sm"
-                        className="text-hero-foreground/75 hover:bg-hero-foreground/10 hover:text-hero-foreground max-sm:h-9"
-                        onClick={() => setClosing(outcome)}
-                      >
-                        {OUTCOMES[outcome].label}
-                      </Button>
-                    ))}
-                  </div>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger aria-label="More candidate actions" className="grid size-9 place-items-center rounded-full bg-hero-foreground/10 hover:bg-hero-foreground/20">
+                      <Ellipsis className="size-5" />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      {closeButtons.map((outcome) => (
+                        <DropdownMenuItem key={outcome} onClick={() => setClosing(outcome)}>
+                          {OUTCOMES[outcome].label}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 </>
               )}
               {c.employee && (
@@ -311,29 +315,11 @@ function CandidatePanel({ id }: { id: number }) {
             </div>
           )}
         </div>
-        {/* the way from the offer to the joining day (as on the onboarding list): steps done, the next one in gold */}
-        <div className="flex flex-wrap items-end gap-x-6 gap-y-2 pt-1">
-          <ol aria-label="Onboarding progress" className={cn('grid min-w-0 flex-1 gap-1.5', journey.steps.length === PROGRESS_STEPS.length ? 'grid-cols-7' : 'grid-cols-5')}>
-            {journey.steps.map((step, i) => {
-              const done = i < journey.done
-              return (
-                <li key={step} className="min-w-0" aria-current={i === journey.done && !closed ? 'step' : undefined}>
-                  <span
-                    className={cn(
-                      'block h-1.5 rounded-full',
-                      done ? (closed ? 'bg-hero-foreground/40' : 'bg-hero-foreground') : i === journey.done && !closed ? 'bg-gold' : 'bg-hero-foreground/15',
-                    )}
-                  />
-                  <span className={cn('mt-1.5 block truncate text-xs', done ? 'text-hero-foreground/90' : 'text-hero-foreground/50')}>
-                    {done && <Check className="mr-1 inline size-3 align-[-1px]" strokeWidth={3} />}
-                    {step}
-                  </span>
-                </li>
-              )
-            })}
-          </ol>
-          <p className={cn('shrink-0 text-sm font-medium', closed ? 'text-hero-foreground/75' : 'text-gold')}>{letterLocked ? <a href="#hiring-approval" className="underline decoration-gold/50 underline-offset-4">Next: complete hiring approval</a> : journey.next}</p>
-        </div>
+        {beforeAcceptance ? (
+          <p className="candidate-gate"><Lock aria-hidden className="size-3.5 shrink-0" />
+            Joining forms, documents, medical and background checks open after offer acceptance.
+          </p>
+        ) : <p className="text-sm text-gold">{journey.next}</p>}
         <FormError error={newLink.error} />
         {/* employees with the same mobile or e-mail - a rehire, or an offer made twice (shown, never blocking) */}
         {c.possibleDuplicates.length > 0 && (
@@ -356,38 +342,46 @@ function CandidatePanel({ id }: { id: number }) {
         )}
 
         {/* The stages, as tabs along the bottom of the header (scroll sideways on a phone) */}
-        <TabsList
+        {c.acceptedAt && <TabsList
           variant="line"
           className="-mx-5 flex h-auto w-[calc(100%+2.5rem)] group-data-horizontal/tabs:h-auto flex-nowrap justify-start gap-0 overflow-x-auto border-t border-hero-foreground/10 px-2 py-0 [scrollbar-width:none] sm:-mx-6 sm:w-[calc(100%+3rem)] sm:px-3 [&::-webkit-scrollbar]:hidden"
         >
           {TABS.map(([value, label, Icon]) => {
-            const locked = value !== 'offer' && !c.acceptedAt
             return (
               <TabsTrigger
                 key={value}
                 value={value}
-                disabled={locked}
-                title={locked ? 'Opens once the candidate accepts the offer' : undefined}
                 onClick={(event) => event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })}
                 className="h-auto flex-none gap-2 rounded-none px-3 py-3 whitespace-nowrap text-hero-foreground/75 group-data-horizontal/tabs:after:bottom-0 after:h-[3px] after:rounded-full after:bg-gold hover:text-hero-foreground data-active:text-hero-foreground"
               >
-                {locked ? <Lock className="size-3.5" /> : <Icon className="size-4" />}
+                <Icon className="size-4" />
                 {label}
-                <StageBadge progress={locked ? null : progress[value]} />
+                <StageBadge progress={progress[value]} />
               </TabsTrigger>
             )
           })}
-        </TabsList>
+        </TabsList>}
       </header>
 
-      <RecruitmentApprovalPanel key={approval.data?.row?.id ?? 'new'} id={id} view={approval.data} error={approval.error} loading={approval.isPending} onRetry={()=>void approval.refetch()}
+      {tab === 'offer' && <RecruitmentApprovalPanel key={approval.data?.row?.id ?? 'new'} id={id} view={approval.data} error={approval.error} loading={approval.isPending} onRetry={()=>void approval.refetch()}
         unsetStages={unsetStages({ trainee: c.employmentType === 'TRAINEE', probationMonths: c.probationMonths, given: c.stagePays.map((s) => s.stage) })}
         action={!canChange ? undefined : canSendLoi ? { label: c.loiNumber ? 'Send revised Letter of Intent' : 'Send Letter of Intent', run: () => setSending('LETTER_OF_INTENT') }
-          : canSendFullOffer ? { label: c.offerNumber ? 'Send revised offer' : 'Send full offer', run: () => setSending('OFFER_LETTER') } : undefined} />
+          : canSendFullOffer ? { label: c.offerNumber ? 'Send revised offer' : 'Send full offer', run: () => setSending('OFFER_LETTER') } : undefined} />}
       <div>
           <TabsContent value="offer" className="space-y-4">
+            <nav aria-label="Offer details" className="offer-jumps">
+              {['Position', 'Candidate', 'Dates and terms', 'Pay', 'Timeline', 'Letters'].map((label, i) =>
+                <a key={label} href={`#offer-${i}`} onClick={event => {
+                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+                  const section = document.getElementById(`offer-${i}`)
+                  if (!section) return
+                  event.preventDefault()
+                  section.focus({ preventScroll: true })
+                  section.scrollIntoView({ block: 'start' })
+                }}>{label}</a>)}
+            </nav>
             <OfferDetails c={c} />
-            <OfferLettersCard candidate={c} />
+            <div id="offer-5" tabIndex={-1}><OfferLettersCard candidate={c} /></div>
           </TabsContent>
           <TabsContent value="joining">
             <JoiningFormTab candidate={c} />
@@ -399,7 +393,7 @@ function CandidatePanel({ id }: { id: number }) {
             <MedicalTab key={c.updatedAt.getTime()} candidate={c} />
           </TabsContent>
           <TabsContent value="bgv">
-            <BackgroundChecksTab candidate={c} />
+            <BackgroundChecksTab candidate={c} openDocuments={() => openTab('documents')} />
           </TabsContent>
       </div>
 
@@ -449,7 +443,7 @@ function StageBadge({ progress }: { progress: Progress }) {
     )
   }
   return (
-    <span className="rounded-full bg-hero-foreground/10 px-1.5 py-px text-xs text-hero-foreground/80 tabular-nums" title={`${progress.done} of ${progress.total} done`}>
+    <span className="shrink-0 whitespace-nowrap rounded-full bg-hero-foreground/10 px-1.5 py-px text-xs text-hero-foreground/80 tabular-nums" title={`${progress.done} of ${progress.total} done`}>
       {progress.done}/{progress.total}
     </span>
   )
@@ -544,10 +538,12 @@ function OfferDetails({ c }: { c: Candidate }) {
   const letters = useQuery(orpc.candidates.offerLetters.list.queryOptions({ input: { id: c.id } }))
   const moments = momentsOf(c, letters.data?.find((l) => l.kind === 'LETTER_OF_INTENT'))
   const unset = unsetStages({ trainee: c.employmentType === 'TRAINEE', probationMonths: c.probationMonths, given: c.stagePays.map((s) => s.stage) })
-  const group = ({ title, icon, columns, rows }: OfferGroup) => (
-    <DetailCard key={title} title={title} icon={icon}>
+  const group = ({ title, icon, columns, rows }: OfferGroup, index: number) => (
+    <DetailCard id={`offer-${index}`} key={title} title={title} icon={icon}>
       <dl className={cn('grid gap-x-6 gap-y-3', columns)}>
         {rows.map(([label, value, wide]) => {
+          if (label === 'Replaced employee ID' && c.hiringReason !== 'REPLACEMENT' && !c.replacementEmployee) return null
+          if (label === 'Training' && c.employmentType !== 'TRAINEE') return null
           const shown = value(c)
           return (
             <div key={label} className={cn('flex min-w-0 flex-col gap-0.5', wide && 'col-span-full')}>
@@ -562,10 +558,10 @@ function OfferDetails({ c }: { c: Candidate }) {
   return (
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_19rem]">
       <div className="space-y-4">
-        {group(OFFER_GROUPS[0]!)}
-        <div className="grid items-start gap-4 md:grid-cols-2">{OFFER_GROUPS.slice(1).map(group)}</div>
+        {group(OFFER_GROUPS[0]!, 0)}
+        <div className="grid items-start gap-4 md:grid-cols-2">{OFFER_GROUPS.slice(1).map((item, i) => group(item, i+1))}</div>
 
-        <DetailCard title="Pay" icon={Wallet}>
+        <DetailCard id="offer-3" title="Pay" icon={Wallet}>
           {/* the figures the letter prints, big and light */}
           <dl className="grid grid-cols-3 gap-4">
             {PAY_LABELS.map((label, i) => (
@@ -636,7 +632,7 @@ function OfferDetails({ c }: { c: Candidate }) {
         </DetailCard>
       </div>
 
-      <DetailCard title="Timeline" icon={History}>
+      <DetailCard id="offer-4" title="Timeline" icon={History}>
         <ol>
           {moments.map((m, i) => (
             <li key={m.label} className="relative flex gap-3 pb-4 last:pb-0">
@@ -647,7 +643,7 @@ function OfferDetails({ c }: { c: Candidate }) {
                   {m.label}
                   {m.note && <span className="font-normal text-muted-foreground"> · {m.note}</span>}
                 </p>
-                <p className="text-xs text-muted-foreground">{m.done || m.when === 'Skipped' ? m.when : 'Not yet'}</p>
+                {(m.done || m.when === 'Skipped') && <p className="text-xs text-muted-foreground">{m.when}</p>}
               </div>
             </li>
           ))}

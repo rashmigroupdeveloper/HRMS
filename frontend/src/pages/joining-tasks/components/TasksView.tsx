@@ -2,7 +2,7 @@ import { ExportButton } from '@/components/ExportButton'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, Search, Undo2 } from 'lucide-react'
 import { type CSSProperties, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { EmptyState } from '@/components/EmptyState'
 import { DialogCancel, FormDialog } from '@/components/FormDialog'
@@ -42,7 +42,8 @@ export function TasksView({ scope }: { scope: Scope }) {
   const queryClient = useQueryClient()
   const [status, setStatus] = useState<'OPEN' | 'DONE'>('OPEN')
   const [team, setTeam] = useState('')
-  const [search, setSearch] = useState('')
+  const { state } = useLocation()
+  const [search, setSearch] = useState((): string => scope === 'MINE' && typeof state?.joiningEmployee === 'string' ? state.joiningEmployee : '')
   const [quick, setQuick] = useState<Quick>(null)
   const input = team || search.trim() || status === 'DONE' ? { scope, status, team: team || undefined, search: search.trim() || undefined } : openTasksInput(scope)
   // keep showing the last answer while the next loads (no "Loading…" flash on every key typed in the search)

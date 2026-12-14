@@ -1,0 +1,79 @@
+.attendance-desk { min-width:0; font-variant-numeric:tabular-nums; }
+.attendance-desk > section:first-child { padding:.65rem .9rem; }
+.attendance-desk .placement-toggle { display:none; }
+.attendance-placement { display:contents; }
+.attendance-desk select { max-width:clamp(9rem,12vw,15rem); height:2.25rem; font-size:.82rem; text-overflow:ellipsis; border-radius:2rem; }
+.daily-summary { display:grid; grid-template-columns:minmax(14rem,1fr) 4fr; gap:.75rem; }
+.daily-count { display:flex; flex-direction:column; align-items:start; justify-content:center; position:relative; overflow:hidden; padding:.85rem 1.2rem; border-radius:1.65rem; color:var(--hero-foreground); background:var(--hero); }
+.daily-count:after { content:''; position:absolute; width:7.5rem; right:-.5rem; bottom:0; height:100%; pointer-events:none; background:radial-gradient(circle,var(--gold) 2px,transparent 2.5px) 0 0/12px 12px; mask-image:linear-gradient(125deg,transparent 28%,#0009); }
+.daily-count button { text-align:left; font-size:.8rem; z-index:1; }
+.daily-count button:first-child { width:100%; }
+.daily-count button:first-child span:first-child { display:block; }
+.daily-count strong { font-size:2.2rem; font-weight:400; letter-spacing:-.045em; margin-right:.5rem; color:var(--gold); }
+.daily-count button + button { padding:.25rem .65rem; border-radius:2rem; background:rgb(255 255 255/.13); }
+.daily-count button:is(:hover,[aria-pressed=true]) { text-decoration:underline; text-underline-offset:3px; }
+.daily-count button[aria-pressed=true] { color:var(--gold); }
+.daily-metrics { display:grid; grid-template-columns:repeat(4,1fr); background:var(--card); border-radius:1.65rem; padding:.35rem; gap:.2rem; }
+.daily-metrics button { display:flex; align-items:center; justify-content:space-between; text-align:left; gap:.4rem; padding:.65rem 1rem; border-radius:1.35rem; transition:background .18s; }
+.daily-metrics button:hover { background:var(--surface-2); }
+.daily-metrics button[aria-pressed=true] { background:var(--gold); color:var(--gold-foreground); }
+.daily-metrics span { display:flex; align-items:center; gap:.5rem; font-size:.85rem; }
+.daily-metrics i { width:.45rem; height:.45rem; flex:none; border-radius:100%; }
+.daily-metrics strong { font-size:1.45rem; font-weight:450; letter-spacing:-.04em; }
+.attendance-desk .daily-summary + section:has([aria-label="Breakdown level"]) { padding:.42rem 1rem; }
+.attendance-desk [data-slot=table-container] { max-height:68vh; }
+.attendance-desk thead { position:sticky; top:0; z-index:12; background:var(--card); }
+.attendance-desk [data-slot=table-cell] { padding-block:.6rem; }
+.attendance-desk [data-slot=table-cell]:first-child { max-width:clamp(14rem,35vw,36rem); }
+.attendance-desk [data-slot=table-row]:focus-within { background:var(--gold-soft); }
+@media (max-width:1150px) {
+  .daily-metrics button { flex-direction:column; align-items:start; gap:0; padding:.4rem .7rem; }
+  .daily-metrics span { font-size:.78rem; }
+  .attendance-desk .placement-toggle { display:inline-flex; }
+  .attendance-placement[data-expanded=false] { display:none; }
+  .attendance-placement[data-expanded=true] { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); width:100%; }
+  .attendance-placement select,.attendance-placement > div { max-width:100%; width:100%; min-width:0; }
+}
+@media (max-width:800px) {
+  .daily-summary { grid-template-columns:1fr; gap:.5rem; }
+  .daily-count { flex-direction:row; align-items:center; justify-content:space-between; padding:.6rem 1rem; }
+  .daily-count button:first-child { width:auto; }
+  .daily-count strong { font-size:1.5rem; }
+  .daily-count button + button { background:var(--hero); border:1px solid #ffffff55; }
+  .daily-metrics { grid-template-columns:repeat(2,1fr); }
+  .daily-metrics button { flex-direction:row; align-items:center; padding:.35rem .6rem; }
+  .daily-metrics strong { font-size:1.1rem; }
+  .attendance-desk [aria-label="Breakdown level"] { flex-wrap:wrap; border-radius:1rem; }
+  .attendance-desk [data-slot=table-cell]:first-child { max-width:0; }
+  .attendance-desk [data-slot=table-cell]:first-child button { overflow-wrap:anywhere; }
+  .attendance-desk [data-slot=table-cell]:first-child > div > span { display:none; }
+  .attendance-desk > section:first-child > div:first-child > div:last-child { width:100%; }
+  .attendance-desk > section:first-child > div:first-child > div:last-child > div:first-child { max-width:100%; flex-wrap:wrap; }
+}
+@media (max-width:800px) {
+  .attendance-desk [aria-expanded=false] { flex-shrink:0; }
+  .attendance-desk section:has(> div > button[aria-expanded=false]) [aria-label="Breakdown level"] { display:none; }
+  .attendance-toolbar { display:grid; grid-template-columns:1fr auto; }
+  .attendance-toolbar > div:last-child { display:contents; }
+  .attendance-toolbar > div:last-child > div:first-child { grid-row:2; grid-column:1; }
+  .attendance-toolbar .board-export { grid-column:2; grid-row:1; }
+  .attendance-toolbar .board-export button { min-width:2rem; padding-inline:.6rem; }
+  .attendance-toolbar button[aria-label="Refresh attendance"] { grid-column:2; grid-row:2; justify-self:end; }
+  .attendance-toolbar > div:first-child { min-width:0; }
+  .attendance-desk > section:first-child > .attendance-toolbar > div:last-child { display:contents; }
+}
+@media(max-width:430px) {
+  .attendance-toolbar .board-export button span { position:absolute; clip-path:inset(50%); }
+  .attendance-toolbar { gap:.35rem; }
+  .attendance-toolbar input[type=date] { width:8.5rem; }
+}
+@media (max-width:365px) {
+  .attendance-toolbar input[type=date] { width:7.75rem; padding-left:.5rem; }
+  .attendance-toolbar input[type=date] + svg, .attendance-toolbar .relative:has(input[type=date]) > svg { display:none; }
+  .attendance-toolbar button[aria-label$="day"] { width:1.65rem; }
+  .daily-count { padding:.55rem .75rem; }
+  .daily-count button { font-size:.72rem; }
+  .daily-count button + button { padding:.3rem .4rem; }
+  .daily-metrics button { padding:.4rem .35rem; min-height:2.5rem; }
+  .daily-metrics span { font-size:.73rem; gap:.25rem; }
+}

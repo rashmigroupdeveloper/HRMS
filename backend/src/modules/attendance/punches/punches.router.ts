@@ -1,13 +1,14 @@
 import { env } from '#core/config/env'
-import { accessProcedure } from '#core/rpc/procedures'
+import { accessProcedure, selfServiceProcedure } from '#core/rpc/procedures'
 import { ORPCError } from '@orpc/server'
 import express, { type ErrorRequestHandler, type RequestHandler, type Response } from 'express'
 import { timingSafeEqual, verify } from 'node:crypto'
-import { addManualPunchesInput, kentSwipeForm, linkUnmatchedInput, recalculatePunchesInput, uploadPunchesInput } from './punches.schema.js'
+import { addManualPunchesInput, mobilePunchInput, kentSwipeForm, linkUnmatchedInput, recalculatePunchesInput, uploadPunchesInput } from './punches.schema.js'
 import * as punchesService from './punches.service.js'
 
 // attendance.punches.* - the biometric machines' punches. Upload / link: Attendance setup: Edit; lists: Attendance setup: View.
 export const punchesRouter = {
+  mobile: selfServiceProcedure.input(mobilePunchInput).handler(({ input, context }) => punchesService.mobilePunch(input, context.user)),
   recalculate: accessProcedure('ATTENDANCE_SETUP', 'WRITE')
     .input(recalculatePunchesInput)
     .handler(({ input, context }) => punchesService.recalculateUpload(input.uploadId, context.user)),

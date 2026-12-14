@@ -1,6 +1,10 @@
 import { AccessDenied } from '@/components/RouteGuards'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowUpRight } from 'lucide-react'
+import './team-attendance.css'
+import { useAccess } from '@/hooks/useAccess'
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu'
+import { SETUP_ICONS, SETUP_PARTS } from './components/labels'
+import { ChevronDown, Settings2, ArrowUpRight } from 'lucide-react'
 import { Link, Navigate, useSearchParams } from 'react-router'
 import { SegmentedControl } from '@/components/SegmentedControl'
 import { usePortal } from '@/hooks/usePortal'
@@ -17,12 +21,13 @@ import { PeopleView } from './components/PeopleView'
 const SUBTITLE: Record<TeamView, string> = {
   team: 'Who in your team is in today, and their month.',
   department: 'The employees whose HOD you are: who is in today, and their month.',
-  all: 'Live headcount pulse, shift timelines, and month muster across your access.',
+  all: 'Check daily punches or review an attendance cycle.',
 }
 
 export function TeamAttendancePage() {
   const overview = useQuery(orpc.attendance.overview.queryOptions())
-  const { to } = usePortal()
+  const { to, portal } = usePortal()
+  const { can } = useAccess()
   const [params, setParams] = useSearchParams()
   const o = overview.data
   const views = o ? teamViews(o) : []
@@ -39,7 +44,7 @@ export function TeamAttendancePage() {
     <div className="crextio-page space-y-4">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="page-title">Team attendance</h1>
+          <h1 className="page-title">{portal === 'manage' ? 'Attendance' : 'Team attendance'}</h1>
           <p className="mt-0.5 max-w-2xl text-sm text-muted-foreground max-sm:hidden">{subtitle}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -52,12 +57,27 @@ export function TeamAttendancePage() {
               options={views.map(([value, label]) => ({ value, label }))}
             />
           )}
+          {portal === 'manage' && can('ATTENDANCE_SETUP') && (
+            <DropdownMenu>
+              <DropdownMenuTrigger className="inline-flex h-9 items-center gap-2 rounded-full bg-hero px-4 text-sm text-hero-foreground">
+                <Settings2 className="size-4" /> Attendance tools <ChevronDown className="size-4" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {SETUP_PARTS.map(([key, label]) => {
+                  const Icon = SETUP_ICONS[key]
+                  return <DropdownMenuItem key={key} render={<Link to={`/manage/attendance-setup?part=${key}`} />}>
+                    <Icon /> {key === 'punches' ? 'Punches & imports' : label}
+                  </DropdownMenuItem>
+                })}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           <Link
             to={to('/attendance-reports')}
             data-interactive="true"
             className="crextio-glass-card inline-flex min-h-9 items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            Attendance reports
+            <span className="hidden sm:inline">Attendance reports</span><span className="sm:hidden">Reports</span>
             <ArrowUpRight className="size-3.5 text-muted-foreground" aria-hidden />
           </Link>
         </div>

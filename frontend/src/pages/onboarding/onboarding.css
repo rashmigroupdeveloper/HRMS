@@ -1,0 +1,86 @@
+.candidate-record, .candidate-list, .vacancies {
+  width:100%;
+  max-width:94rem;
+  min-width:0;
+  margin-inline:auto;
+}
+.candidate-record > *, .candidate-record [data-slot=tabs-content] { min-width:0; }
+.candidate-banner {
+  isolation:isolate;
+  padding-block:1.6rem 1.25rem;
+  background:radial-gradient(ellipse at 78% 0%,color-mix(in srgb,var(--gold) 14%,transparent),transparent 60%),var(--hero);
+}
+.candidate-lines { position:absolute; inset:0 0 auto auto; width:56%; height:100%; stroke:var(--gold); stroke-width:1; opacity:.17; fill:none; pointer-events:none; z-index:-1; mask-image:linear-gradient(90deg,transparent,#000 60%,transparent); }
+.candidate-identity > span:first-child { width:3.75rem; height:3.75rem; font-size:1.15rem; border-radius:50%; background:var(--gold); color:var(--gold-foreground); }
+.candidate-identity h1 { font-size:clamp(1.55rem,2.2vw,2rem); line-height:1.12; font-weight:500; letter-spacing:-.045em; }
+.candidate-identity p { font-size:.875rem; margin-top:.55rem; }
+.candidate-actions button { min-height:2.5rem; }
+.candidate-gate { display:flex; align-items:center; gap:.55rem; color:color-mix(in srgb,var(--hero-foreground) 80%,transparent); font-size:.85rem; padding-top:.95rem; border-top:1px solid #ffffff24; }
+.candidate-banner:has([data-slot=tabs-list]) { padding-bottom:0; }
+.candidate-banner [data-slot=tabs-list] { display:flex; flex-wrap:wrap; max-width:none; overflow:visible; }
+.candidate-banner [data-slot=tabs-trigger][data-active] { color:var(--gold); }
+.candidate-record :is([id^=offer-],#hiring-approval) { scroll-margin-top:7rem; }
+.candidate-record [id^=offer-]:is(:target,:focus-visible) { outline:2px solid var(--gold); border-radius:1.5rem; }
+.approval-blocker {
+  display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:1rem; align-items:center;
+  background:linear-gradient(105deg,color-mix(in srgb,var(--gold) 14%,var(--card)),var(--card) 62%);
+  border-radius:1.5rem; padding:1.3rem 1.5rem; box-shadow:var(--shadow-card);
+}
+.approval-symbol { display:grid; place-items:center; align-self:start; width:2.8rem; height:2.8rem; background:var(--card); border-radius:1rem; }
+.approval-blocker h2, .candidate-record #hiring-approval h2 { font-size:1.2rem; letter-spacing:-.025em; font-weight:550; }
+.approval-blocker p { font-size:.9rem; margin-block:.2rem .5rem; }
+.approval-blocker summary { cursor:pointer; width:fit-content; color:var(--muted-foreground); font-size:.82rem; }
+.approval-blocker dl { display:flex; flex-wrap:wrap; gap:1rem 3rem; margin-top:.85rem; font-size:.875rem; }
+.approval-blocker dt { color:var(--muted-foreground); font-size:.8rem; }
+.approval-blocker dd { font-weight:500; }
+.offer-jumps { display:flex; flex-wrap:wrap; gap:.35rem; margin-block:.2rem .85rem; }
+.offer-jumps a { padding:.62rem 1rem; background:var(--panel); font-size:.875rem; border-radius:2rem; font-weight:500; }
+.offer-jumps a:is(:hover,:focus-visible) { background:var(--gold-soft); }
+.candidate-record section[id^=offer-] { padding:1.4rem; }
+.candidate-record section[id^=offer-] > header { margin-bottom:1.1rem; }
+.candidate-record section[id^=offer-] h3 { letter-spacing:-.03em; font-size:1.15rem; }
+.candidate-record section[id^=offer-] dt { font-size:.815rem; }
+.candidate-record section[id^=offer-] dd { overflow-wrap:anywhere; }
+.candidate-record #offer-3 dd { white-space:normal; text-overflow:clip; }
+.candidate-record #offer-4 { background:var(--card); }
+.candidate-record #offer-4 li:not(:last-child) { padding-bottom:1.25rem; }
+.candidate-record #offer-4 ol > li:first-child > span:nth-last-child(2) { background:var(--gold); border-color:var(--gold); }
+.candidate-record #hiring-approval button { height:auto; white-space:normal; min-height:2.5rem; }
+.candidate-record #hiring-approval [aria-label^="About"] { min-height:auto; }
+.candidate-record #hiring-approval ol[aria-label] li div span { overflow-wrap:anywhere; }
+.approver-dialog [data-slot=dialog-title] { font-weight:500; }
+.approver-dialog [data-slot=dialog-footer] { flex-wrap:wrap; }
+.candidate-list h2, .vacancies h2 { font-weight:500; }
+.candidate-list [aria-label="Candidates by stage"] button { min-height:3rem; }
+.candidate-list tbody tr:hover { background:color-mix(in srgb,var(--gold) 9%,var(--card)); }
+.vacancies li { overflow-wrap:anywhere; }
+.vacancies li details summary { min-height:2rem; padding-block:.5rem; }
+@media (max-width:48rem) {
+  .candidate-banner { padding:1.15rem; }
+  .candidate-identity > span:first-child { width:2.6rem; height:2.6rem; font-size:.875rem; }
+  .candidate-identity { align-items:start; gap:.8rem; }
+  .candidate-identity p { gap:.4rem .75rem; }
+  .candidate-identity p > span { overflow-wrap:anywhere; }
+  .candidate-actions { width:100%; }
+  .candidate-lines { height:11rem; width:75%; }
+  .candidate-banner [data-slot=tabs-list] { width:100%; margin-inline:0; padding:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .candidate-banner [data-slot=tabs-trigger] { width:100%; padding:.65rem .25rem; font-size:.8rem; white-space:normal; overflow-wrap:anywhere; gap:.35rem; }
+  .candidate-banner [data-slot=tabs-trigger]:last-child { grid-column:1/-1; }
+  .approval-blocker { grid-template-columns:minmax(0,1fr); padding:1.1rem; gap:.8rem; }
+  .approval-symbol { display:none; }
+  .approval-blocker summary { padding:.4rem 0; }
+  .offer-jumps { display:grid; grid-template-columns:repeat(3,1fr); }
+  .offer-jumps a { padding:.65rem .25rem; font-size:.8rem; text-align:center; border-radius:.95rem; display:grid; place-items:center; }
+  .candidate-record section[id^=offer-] { padding:1rem; }
+  .candidate-record #offer-3 dl:first-of-type { grid-template-columns:1fr; }
+  .candidate-record #offer-3 table { font-size:.8rem; }
+  .candidate-record #offer-3 { overflow-x:auto; }
+  .candidate-record #hiring-approval-lock { order:-1; border-radius:1.5rem 1.5rem 0 0; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .candidate-lines { animation:joining-lines .95s ease-out both; }
+  .candidate-record [data-slot=tabs-content][data-active] { animation:joining-in .28s ease-out both; }
+  .offer-jumps a,.candidate-list tbody tr { transition:background .2s; }
+}
+@keyframes joining-lines { from { opacity:0; transform:translateX(2rem); } }
+@keyframes joining-in { from { opacity:0; transform:translateY(.4rem); } }

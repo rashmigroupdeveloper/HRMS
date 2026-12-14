@@ -221,11 +221,11 @@ export function OrgPulseBreakdown({
 
   const defaultLevel: OrgLevel = companyCount > 1 ? 'companies' : plantCount > 1 ? 'plants' : 'departments'
   const [chosenLevel, setChosenLevel] = useState<OrgLevel | null>(null)
-  const [collapsed, setCollapsed] = useState(false)
+  const [collapsed, setCollapsed] = useState(mode === 'board')
 
   if (!source || (companyCount <= 1 && plantCount <= 1 && deptCount <= 1)) return null
 
-  const level: OrgLevel = chosenLevel ?? defaultLevel
+  const level: OrgLevel = chosenLevel && source[chosenLevel].length ? chosenLevel : defaultLevel
   const tabs: { key: OrgLevel; label: string; count: number; icon: typeof Building2 }[] = [
     ...(companyCount > 0 ? [{ key: 'companies' as const, label: 'Companies', count: companyCount, icon: Building2 }] : []),
     ...(plantCount > 0 ? [{ key: 'plants' as const, label: 'Plants', count: plantCount, icon: Factory }] : []),
@@ -250,7 +250,7 @@ export function OrgPulseBreakdown({
     <section className="crextio-glass crextio-enter p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-sm font-semibold tracking-tight text-foreground">Organization pulse</h2>
+          <h2 className="text-sm font-semibold tracking-tight text-foreground">Compare groups</h2>
           <div className="inline-flex rounded-full bg-surface-2/80 p-0.5" role="group" aria-label="Breakdown level">
             {tabs.map(({ key, label, count, icon: Icon }) => (
               <button
@@ -275,7 +275,7 @@ export function OrgPulseBreakdown({
         </div>
         <button
           type="button"
-          onClick={() => setCollapsed((c) => !c)}
+          aria-expanded={!collapsed} onClick={() => setCollapsed((c) => !c)}
           className="inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:bg-surface-2 hover:text-foreground"
         >
           {collapsed ? 'Show' : 'Hide'}
@@ -284,11 +284,11 @@ export function OrgPulseBreakdown({
       </div>
 
       {!collapsed && (
-        <div className="mt-3 grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="mt-3 grid max-h-80 gap-2.5 overflow-auto pb-2 sm:grid-cols-2 xl:grid-cols-4">
           {mode === 'board' &&
-            boardItems.slice(0, 8).map((item) => {
+            boardItems.map((item) => {
               const expected = Math.max(0, item.total - item.off)
-              const pct = expected > 0 ? Math.round((item.in / expected) * 100) : item.total > 0 ? 100 : 0
+              const pct = expected > 0 ? Math.round((item.in / expected) * 100) : null
               const active = isSelected(item.id)
               const problems = item.late + item.absent + item.missedPunch
               return (
@@ -310,19 +310,17 @@ export function OrgPulseBreakdown({
                       </p>
                     </div>
                     <span className="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-xs font-semibold tabular-nums">
-                      {pct}%
+                      {pct === null ? 'Off' : `${pct}%`}
                     </span>
                   </div>
-                  <div className="flex h-1.5 w-full gap-0.5 overflow-hidden rounded-full bg-surface-2">
-                    {item.in > 0 && <span className="crextio-bar-fill h-full bg-positive" style={{ flex: `${item.in} 1 0%` }} />}
-                    {item.leave + item.onDuty > 0 && <span className="crextio-bar-fill h-full bg-[var(--crextio-accent)]" style={{ flex: `${item.leave + item.onDuty} 1 0%` }} />}
-                    {item.notIn > 0 && <span className="crextio-bar-fill h-full bg-muted-foreground/30" style={{ flex: `${item.notIn} 1 0%` }} />}
-                    {item.absent + item.missedPunch > 0 && <span className="crextio-bar-fill h-full bg-destructive" style={{ flex: `${item.absent + item.missedPunch} 1 0%` }} />}
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
+                    <div className="crextio-bar-fill h-full bg-positive" style={{ width: `${Math.min(100, pct ?? 0)}%` }} />
                   </div>
                   <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
                     {item.notIn > 0 && <span>{item.notIn} not in</span>}
                     {item.late > 0 && <span className="text-warning-ink">{item.late} late</span>}
-                    {item.absent + item.missedPunch > 0 && <span className="text-negative-ink">{item.absent + item.missedPunch} absent/MP</span>}
+                    {item.absent > 0 && <span className="text-negative-ink">{item.absent} absent</span>}
+                    {item.missedPunch > 0 && <span>{item.missedPunch} missed punch</span>}
                     {problems === 0 && item.notIn === 0 && <span className="text-positive-ink">All accounted</span>}
                   </div>
                 </button>
@@ -330,7 +328,7 @@ export function OrgPulseBreakdown({
             })}
 
           {mode === 'report' &&
-            reportItems.slice(0, 8).map((item) => {
+            reportItems.map((item) => {
               const active = isSelected(item.id)
               const widthPct = Math.max(8, Math.round((item.days / maxReportDays) * 100))
               return (

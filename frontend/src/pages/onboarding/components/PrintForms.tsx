@@ -56,12 +56,11 @@ export function PrintFormsCard({ candidate }: { candidate: Candidate }) {
   const forms = (checklist.data?.items ?? []).filter((i) => i.who === 'HR' && i.key.startsWith('document:'))
   return (
     <section className="space-y-3 surface-card p-5 shadow-card">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-col items-start justify-between gap-3 sm:flex-row">
         <div className="min-w-0 flex-1">
           <h3 className="text-[15px] font-medium tracking-tight">Forms to sign on paper</h3>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            Print them filled in from the joining form and have {candidate.firstName} sign them on the joining day. Then upload one scan of the whole
-            signed pack as "Signed forms pack (all pages)" - it counts for every form below. A form can also be uploaded on its own.
+            Print the prefilled forms for {candidate.firstName} to sign on joining day. Upload all pages together as “Signed forms pack (all pages)” or upload each form separately.
             {candidate.joiningType !== 'OVERSEAS' && !canSeeMedical && ' The medical pages are not printed for you - they need the "Employee · Medical" access.'}
           </p>
         </div>

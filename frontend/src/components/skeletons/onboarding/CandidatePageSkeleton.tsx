@@ -13,7 +13,7 @@ const VALUE = ['w-36', 'w-44', 'w-28', 'w-40', 'w-32', 'w-24']
 type Group = { title: string; icon: LucideIcon; columns: string; rows: readonly (readonly [label: string, value: unknown, wide?: boolean])[] }
 
 // Loading placeholder for a candidate's page (CandidatePage): the dark header - the initials tile, the name and status,
-// the line of details with its icons, the onboarding steps (`steps`) - and the real stage tabs along its bottom (usable:
+// the line of details with its icons, the next step - and the real stage tabs along its bottom (usable:
 // `onTab` opens another one), then the open tab's body: the offer's cards with their real titles and labels and bars for
 // the values (`groups`, `pay`, `timeline`), the joining form's sections, the documents, the medical or the background
 // checks. `back` is the real link above it.
@@ -25,7 +25,6 @@ export function CandidatePageSkeleton({
   groups,
   pay,
   timeline,
-  steps,
   medical = true,
   label = 'Loading',
 }: {
@@ -37,8 +36,6 @@ export function CandidatePageSkeleton({
   groups: Group[]
   pay: readonly string[]
   timeline: readonly string[]
-  // the onboarding steps of the header's progress bar
-  steps: readonly string[]
   // the viewer may see the joining form's medical section
   medical?: boolean
   label?: string
@@ -63,7 +60,7 @@ export function CandidatePageSkeleton({
   return (
     <Tabs role="status" aria-label={label} value={tab} onValueChange={(value) => onTab?.(String(value))} className="gap-4">
       {back}
-      <header className="u-grain relative space-y-3 overflow-hidden rounded-3xl bg-hero px-5 pt-4 text-hero-foreground shadow-card sm:px-6">
+      <header className="candidate-banner u-grain relative space-y-3 overflow-hidden rounded-3xl bg-hero px-5 pt-4 text-hero-foreground shadow-card sm:px-6">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
           <span aria-hidden className="size-12 shrink-0 rounded-2xl bg-hero-foreground/10" />
           <div className="min-w-0 flex-1">
@@ -88,14 +85,6 @@ export function CandidatePageSkeleton({
           </div>
         </div>
         <div className="flex flex-wrap items-end gap-x-6 gap-y-2 pt-1">
-          <ol className="grid min-w-0 flex-1 grid-cols-7 gap-1.5">
-            {steps.map((step) => (
-              <li key={step} className="min-w-0">
-                <span className="block h-1.5 rounded-full bg-hero-foreground/15" />
-                <span className="mt-1.5 block truncate text-xs text-hero-foreground/50">{step}</span>
-              </li>
-            ))}
-          </ol>
           <div className="flex h-5 items-center">
             <Skeleton className={cn('h-3.5 w-32 rounded-full', light)} />
           </div>

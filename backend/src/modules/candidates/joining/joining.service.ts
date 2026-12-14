@@ -7,9 +7,10 @@ import { attendanceService } from '#modules/attendance'
 import { employeeDocumentsService, employeesService } from '#modules/employees'
 import { employeeLettersService } from '#modules/employee-letters'
 import { joiningTasksService } from '#modules/joining-tasks'
-import { companiesService } from '#modules/organization'
+import { workLocationsService, companiesService } from '#modules/organization'
 import { payrollService } from '#modules/payroll'
-import { formatDate, periodEnd, today } from '#shared/utils/dates'
+import { localDay, dayKey } from '#shared/utils/time'
+import { formatDate, periodEnd } from '#shared/utils/dates'
 import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
 import * as backgroundChecksService from '../background-checks/background-checks.service.js'
@@ -34,8 +35,6 @@ import { assertCapacity } from '../approved-positions/approved-positions.service
 //   (2026-11-24), and the candidate becomes JOINED and is linked to the employee.
 //   After it is saved the login is e-mailed to the employee's personal e-mail (else HR is shown the password once).
 
-// the Indian calendar day of a moment
-const dateOnly = (at: Date) => today(at)
 
 // `who` does it: the CANDIDATE (the joining form, their own document copies - HR may help) or HR on the joining day
 // (the medical result, the printed forms signed on paper). `required`: joining waits for it - as the old HRMS
@@ -156,7 +155,10 @@ export async function getChecklist(candidateId: number) {
   )
 
   // ready: everything joining waits for is done (the rest is still shown, as a reminder)
-  return { ready: items.every((i) => i.ok || !i.required), items, nextEmployeeCode }
+  const location = candidate.workLocation && await workLocationsService.getWorkLocation(candidate.workLocation.id)
+  const timezone = location?.timezone ?? 'Asia/Kolkata'
+  return { timezone, localToday: dayKey(localDay(new Date(), timezone)), siteName: location?.name ?? null,
+    radiusMeters: location?.isActive ? location.radiusMeters : null, ready: items.every((i) => i.ok || !i.required), items, nextEmployeeCode }
 }
 
 // Completes joining: creates the employee and turns the candidate into JOINED (see the top of this file).
@@ -176,7 +178,7 @@ export async function completeJoining(input: z.infer<typeof completeJoiningInput
   // (on the checklist too - this also tells the code the department is there)
   const department = candidate.department
   if (!department) throw new ORPCError('BAD_REQUEST', { message: 'Joining cannot be completed yet: choose the department - every employee has one' })
-  if (input.dateOfJoining > today()) throw new ORPCError('BAD_REQUEST', { message: 'dateOfJoining cannot be in the future' })
+  if (input.dateOfJoining > localDay(new Date(), checklist.timezone)) throw new ORPCError('BAD_REQUEST', { message: 'dateOfJoining cannot be in the future' })
   if (candidate.contractEndDate && candidate.contractEndDate <= input.dateOfJoining) {
     throw new ORPCError('BAD_REQUEST', { message: `The contract ends on ${formatDate(candidate.contractEndDate)}, before the joining date` })
   }
@@ -320,7 +322,7 @@ export async function completeJoining(input: z.infer<typeof completeJoiningInput
           completedAt: new Date(),
           // the declaration (JF §10) the candidate signed online; the form's date is the day they signed it
           declaration: candidate.joiningFormSubmittedAt
-            ? { acceptedAt: candidate.joiningFormSubmittedAt, acceptedById: SYSTEM_ACTOR, formDate: dateOnly(candidate.joiningFormSubmittedAt) }
+            ? { acceptedAt: candidate.joiningFormSubmittedAt, acceptedById: SYSTEM_ACTOR, formDate: localDay(candidate.joiningFormSubmittedAt, checklist.timezone) }
             : null,
           // the salary agreed in the offer, with its breakup - the employee's first salary (from the date of joining)
           salary: {
