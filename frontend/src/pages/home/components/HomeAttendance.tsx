@@ -57,7 +57,7 @@ export function HomeAttendance({ overview, date, dark = false, direct = false, f
       {s && (
         <>
           {figures && (
-            <>
+            <div className="home-punch-summary">
               <div className="mt-3 flex items-end justify-between gap-3">
                 <p className="leading-none font-light tabular-nums"><span className="text-[44px]"><LiveCount value={s.in} /></span><span className={cn('text-xl', muted)}>/{s.total}</span></p>
                 <p className={cn('pb-1 text-right text-xs', muted)}>punched in<br />“not in yet” is not absent</p>
@@ -68,29 +68,31 @@ export function HomeAttendance({ overview, date, dark = false, direct = false, f
               <p className={cn('mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs', muted)}>
                 {PEOPLE_LEGEND.map((label, i) => <span key={label} className="inline-flex items-center gap-1.5"><span aria-hidden className={cn('size-2 rounded-full', tones[i])} /><span className={dark ? 'text-hero-foreground' : 'text-foreground'}><LiveCount value={parts[i]!} /></span> {label}</span>)}
               </p>
-            </>
-          )}
-          <h3 className={cn('text-xs font-medium', figures ? 'mt-3' : 'mt-4')}>Worth a look{review && review.length > 2 ? ` · ${review.length}` : ''}</h3>
-          {review?.length === 0 && (
-            <div className="mt-1.5 flex items-center gap-2.5">
-              <span className={cn('grid size-8 shrink-0 place-items-center rounded-full', dark ? 'bg-gold text-gold-foreground' : 'bg-positive/15 text-positive-ink')}><Check aria-hidden className="size-4" /></span>
-              <p className="text-xs">{s.total === 0 ? 'Nobody in this scope today.' : 'Nobody late, missing a punch or absent.'}</p>
             </div>
           )}
-          <ul className="mt-1 space-y-0.5">
-            {review?.slice(0, 2).map((r) => (
-              <li key={r.employeeCode}>
-                <Link to={attendanceUrl} className={cn('flex min-h-10 items-center gap-2.5 rounded-xl py-1 outline-none focus-visible:ring-2', dark ? 'hover:bg-hero-foreground/5 focus-visible:ring-gold' : 'hover:bg-surface-2/60 focus-visible:ring-ring')}>
-                  <span className={cn('grid size-8 shrink-0 place-items-center rounded-full text-xs font-medium', dark ? 'bg-hero-foreground text-hero' : 'bg-surface-2')}>{initialsOf(r.name)}</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">{r.name}</span>
-                    <span className={cn('block truncate text-xs', muted)}>{r.department ?? r.employeeCode}{r.inAt ? ` · in ${r.inAt}` : ''}</span>
-                  </span>
-                  <Pill tone={r.lateMinutes > 0 ? 'warning' : BOARD_STATE[r.state].tone}>{r.lateMinutes > 0 ? `${r.lateMinutes}m late` : BOARD_STATE[r.state].label}</Pill>
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <div className="home-punch-review">
+            <h3 className={cn('text-xs font-medium', figures ? 'mt-3' : 'mt-4')}>Worth a look{review && review.length > 2 ? ` · ${review.length}` : ''}</h3>
+            {review?.length === 0 && (
+              <div className="mt-1.5 flex items-center gap-2.5">
+                <span className={cn('grid size-8 shrink-0 place-items-center rounded-full', dark ? 'bg-gold text-gold-foreground' : 'bg-positive/15 text-positive-ink')}><Check aria-hidden className="size-4" /></span>
+                <p className="text-xs">{s.total === 0 ? 'Nobody in this scope today.' : 'Nobody late, missing a punch or absent.'}</p>
+              </div>
+            )}
+            <ul className="mt-1 space-y-0.5">
+              {review?.slice(0, 2).map((r) => (
+                <li key={r.employeeCode}>
+                  <Link to={attendanceUrl} className={cn('flex min-h-10 items-center gap-2.5 rounded-xl py-1 outline-none focus-visible:ring-2', dark ? 'hover:bg-hero-foreground/5 focus-visible:ring-gold' : 'hover:bg-surface-2/60 focus-visible:ring-ring')}>
+                    <span className={cn('grid size-8 shrink-0 place-items-center rounded-full text-xs font-medium', dark ? 'bg-hero-foreground text-hero' : 'bg-surface-2')}>{initialsOf(r.name)}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium">{r.name}</span>
+                      <span className={cn('block truncate text-xs', muted)}>{r.department ?? r.employeeCode}{r.inAt ? ` · in ${r.inAt}` : ''}</span>
+                    </span>
+                    <Pill tone={r.lateMinutes > 0 ? 'warning' : BOARD_STATE[r.state].tone}>{r.lateMinutes > 0 ? `${r.lateMinutes}m late` : BOARD_STATE[r.state].label}</Pill>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
         </>
       )}
       <div className={cn('mt-auto flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-xs', dark ? 'border-hero-foreground/15' : 'border-border/60')}>

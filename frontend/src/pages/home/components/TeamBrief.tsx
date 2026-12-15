@@ -14,7 +14,7 @@ export function TeamBrief({ department, direct, directory=false }: { department:
   const groups: Focus[] = []
   const approvals='/ess/approvals'
   const attendance='/ess/team-attendance'
-  for (const isDepartment of [true,false]) {
+  for (const isDepartment of [false,true]) {
     if (isDepartment ? !department : !direct) continue
     const s = (isDepartment ? dept : team).data?.summary
     const to=attendance+(isDepartment?'?view=department':'?view=team')

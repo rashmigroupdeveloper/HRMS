@@ -20,6 +20,7 @@ Every file you create, edit, or move must fit the structure below.
 
 ```
 HRMS_NEW/
+├─ mobile/                      standalone Expo + React Native ESS preview, separate package and lockfile
 ├─ .github/workflows/deploy.yml   (added 2026-12-10) the only CI / deploy file: a push to the `release` branch runs the
 │                     section 6 checks except the tests (run those locally), then deploys that commit to the cPanel server over SSH (steps inline - no
 │                     deploy scripts or PM2 file in the repo); server addresses and keys are GitHub secrets only

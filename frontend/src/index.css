@@ -2133,6 +2133,24 @@ body:has(.ess-home)::before {
   background:radial-gradient(ellipse at 80% 32%, color-mix(in srgb,var(--gold) 23%,transparent), transparent 59%),radial-gradient(120% 120% at 100% 100%,var(--canvas-glow),transparent 42%);
 
 }
+.ess-welcome { display:flex; flex-wrap:wrap; align-items:center; gap:.55rem 1.35rem; margin-top:.25rem; }
+.ess-welcome h1 { overflow-wrap:anywhere; min-width:0; }
+.ess-welcome .ess-mode { background:var(--panel); box-shadow:var(--shadow-card); }
+.ess-pending { display:flex; gap:.65rem; align-items:center; background:var(--gold-soft); padding:.7rem 1rem; border-radius:1rem; font-size:.875rem; }
+.ess-pending span { margin-left:auto; font-weight:500; white-space:nowrap; }
+@container (min-width: 740px) {
+  .ess-direct .home-people-dark:has(.home-punch-summary) {
+    display:grid;
+    grid-template-columns: minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);
+    align-items:center;
+    gap:.5rem 2rem;
+  }
+  .ess-direct .home-punch-summary, .ess-direct .home-punch-review { grid-row:span 2; }
+  .ess-direct .home-punch-summary > div:first-child, .ess-direct .home-punch-review h3 { margin-top:0; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .ess-direct, .ess-home .rb { animation:ess-reveal .32s var(--ess-ease) backwards; }
+}
 .ess-heading { display:grid; align-items:end; gap:1rem; }
 .ess-heading > :first-child { display:contents; }
 .ess-heading .page-title { font-size:clamp(2rem,3.1vw,3.2rem); font-weight:400; letter-spacing:-.05em; line-height:1.16; }
@@ -2198,9 +2216,11 @@ body:has(.ess-home)::before {
   .ess-heading > div:not(:first-child) { grid-column:1; }
 }
 @media (max-width:767px) {
-  .ess-grid [data-tile=decisions] { order:-2; }
-  .ess-grid [data-tile=fix] { order:-1; }
-  .ess-grid .home-me { min-height:256px; }
+  .ess-grid .home-me { min-height:208px; }
+  .ess-grid .home-me-photo { width:3.5rem; height:3.5rem; margin-bottom:.45rem; }
+  .ess-grid .ess-links { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:.6rem; }
+  .ess-grid .ess-links a { min-height:44px; font-size:.8rem; gap:.35rem; }
+  .ess-grid [data-tile=details] a > span > span:last-child:not(:first-child) { display:none; }
   .ess-heading > div > ul { gap:.45rem; }
   .ess-day-detail { flex-flow:row wrap; align-items:center; }
   .ess-heading > div > ul a > span[aria-hidden] { display:none; }

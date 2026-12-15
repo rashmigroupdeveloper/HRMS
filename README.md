@@ -32,12 +32,29 @@ Types flow in one direction, with nothing written twice:
 Prisma schema -> Prisma client -> backend procedures -> frontend (`orpc.*`).
 Rename a field in the schema and every place that uses it shows a TypeScript error.
 
+## Native ESS preview
+
+Run `cd mobile && npm ci` once, then `npm run ios` (Mac with an iOS simulator), `npm run android` (Android emulator),
+or `npm start` for Expo Go. `npm run web` runs the same components in a browser. Run `npm run typecheck` inside mobile.
+The root workspace scripts still cover only the website and server. This standalone prototype uses a simulated
+15 December shift and example records; it never authenticates, calls the HRMS API or writes attendance.
+Swipe the illustration or use the palette icon to preview eight animated landscapes. Tap the running timer to switch
+between elapsed time and time until shift end. Neither represents approved hours. Use Attendance → Try another
+attendance scenario to reset the preview or test Punch In, Punch Out, biometric-only, outside-site and locked states.
+Site checks are simulated; no GPS is collected. Tap the initials to open My profile, flip the work card, or explore
+Overview, Career and Records. Swipe from the left edge to return. Changes last only for this session.
+Attendance follows three sample 26th–25th cycles. Select 11 Dec to try an exact-time correction (24-hour In and
+Out, same-day shift, reason, pending and withdrawal). This seven-day example window is not a company policy.
+Team lets managers inspect direct and indirect reports' calendars without editing them. Payslips shows three
+released samples, with figures hidden by default; no live PDFs. Leave, Inbox and Documents remain summary previews.
+
 ## Project structure
 
 The backend is a **modular monolith**: one app, split into self-contained business modules.
 
 ```
 HRMS_NEW/
+├─ mobile/                      standalone Expo + React Native ESS preview, separate package and lockfile
 ├─ .github/workflows/deploy.yml push to `release` -> checks -> deploy to the server (see "Deploying" below)
 ├─ package.json                 npm workspaces + root scripts (runs both apps)
 ├─ API_TRACKER.md               every API: access, input, output, behaviour
@@ -232,7 +249,9 @@ on the employee screen. This display preference does not change access. Document
 across versions. Motion respects the device's reduced-motion setting.
 
 **Manager attendance (2026-12-14):** Full team includes direct and indirect reports through the existing reporting tree.
-The home briefing, Team attendance day board and month muster default to Full team. Choose Direct reports to narrow the list.
+ESS Home opens on My day, with profile, today, week and leave together even when tasks are pending.
+My team (Department for HODs without reports) opens the separate briefing. Pending approvals remain accessible from My day.
+The My team briefing, Team attendance day board and month muster default to Full team. Choose Direct reports to narrow the list.
 The Direct reports today card opens that narrower view. The seven-day leave outlook still covers direct reports or the
 selected HOD department. These views do not grant correction or approval rights.
 

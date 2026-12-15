@@ -1,0 +1,21 @@
+{
+  "expo": {
+    "name": "RashmiOne",
+    "slug": "rashmione-ess",
+    "scheme": "rashmione",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#F8F6F0",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "in.rashmione.ess"
+    },
+    "android": {
+      "package": "in.rashmione.ess"
+    },
+    "plugins": [
+      "expo-font"
+    ]
+  }
+}

@@ -2,9 +2,9 @@ import { TeamBrief } from './components/TeamBrief'
 import { useQuery } from '@tanstack/react-query'
 import { CalendarCheck, CircleAlert, Fingerprint, FolderOpen, IdCard, Inbox, Palmtree, ShieldCheck, UserRound, Users, Wallet } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
+import { SegmentedControl } from '@/components/SegmentedControl'
 import { FormError } from '@/components/FormError'
-import { HomeAttendanceSkeleton } from '@/components/skeletons/home/HomePanelsSkeleton'
 import { HomeMeSkeleton, HomeTodaySkeleton, HomeWeekSkeleton } from '@/components/skeletons/home/HomeWidgetsSkeleton'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useAccess } from '@/hooks/useAccess'
@@ -30,8 +30,7 @@ import { useMyDays } from './components/useMyDays'
 import { useToFix } from './components/useToFix'
 import { useHomeHolidays } from './components/useHomeHolidays'
 
-// The first row keeps personal time together. Pending reviews lead the grid, and urgent
-// corrections move to the front on phones. Team cards only include direct reports.
+// Keep the personal row independent of team size and pending work.
 export function HomePage() {
   const { me, ready } = useAccess()
   const [now] = useState(() => new Date())
@@ -47,6 +46,9 @@ export function HomePage() {
   // only; the answers always come from the readers (2026-11-27)
   const [remembered] = useState(readRemembered)
   const hasPeople = o ? o.directReports > 0 : overview.isPending && remembered.team
+  const [params, setParams] = useSearchParams()
+  const canViewTeam = hasPeople || !!o?.departmentSize
+  const teamView = canViewTeam && params.get('home') === 'team'
   const fix = useToFix(o)
   const my = useMyDays(o)
   const [selected, choose] = useState(() => toDateInput(date))
@@ -62,14 +64,14 @@ export function HomePage() {
       remember({ team: o.directReports > 0, decisions: toDecide.data.length > 0, fix: fix.days.length > 0, away: (away.data?.length ?? 0) > 0, requests: requests.data.length > 0 })
     }
   }, [o, toDecide.data, requests.data, fix.pending, fix.days.length, away.data])
-  // the headline numbers: for a manager the direct reports, who of them punched in today and the decisions; for everyone
-  // else the leave days left, the days to fix and the days present this attendance month
-  const board = useQuery({ ...orpc.attendance.days.board.queryOptions({ input: { scope: 'TEAM', date, page: 1, pageSize: 1 } }), enabled: !!o && hasPeople })
-  const balances = useQuery({ ...orpc.leave.balances.get.queryOptions(), enabled: ready && !hasPeople })
-  const headlines: { icon: Headline['icon']; label: string; value: number | null; to: string }[] = hasPeople
+  // The personal view always reports the employee’s own numbers.
+  const board = useQuery({ ...orpc.attendance.days.board.queryOptions({ input: { scope: hasPeople ? 'TEAM' : 'DEPARTMENT', date, page: 1, pageSize: 1 } }), enabled: !!o && teamView, refetchInterval: 120_000 })
+  const balances = useQuery({ ...orpc.leave.balances.get.queryOptions(), enabled: ready && !teamView })
+  const attendanceUrl = '/ess/team-attendance?view=' + (hasPeople ? 'team' : 'department')
+  const headlines: { icon: Headline['icon']; label: string; value: number | null; to: string }[] = teamView
     ? [
-        { icon: Users, label: 'Full team', value: o ? o.teamSize : null, to: '/ess/team-attendance' },
-        { icon: Fingerprint, label: 'Punched in today', value: board.data?.summary.in ?? null, to: '/ess/team-attendance?view=team&state=IN' },
+        { icon: Users, label: hasPeople ? 'Full team' : 'Department', value: board.data?.summary.total ?? null, to: attendanceUrl },
+        { icon: Fingerprint, label: hasPeople ? 'Team punched in' : 'Punched in today', value: board.data?.summary.in ?? null, to: attendanceUrl + '&state=IN' },
         { icon: Inbox, label: 'Decisions waiting', value: toDecide.data?.length ?? null, to: '/ess/approvals' },
       ]
     : [
@@ -77,25 +79,23 @@ export function HomePage() {
         { icon: CircleAlert, label: 'Days to fix', value: fix.pending || fix.error ? null : fix.days.length, to: '/ess/attendance' },
         { icon: CalendarCheck, label: 'Present this month', value: my.month && !my.pending ? my.month.totals.present : null, to: '/ess/attendance' },
       ]
-  const loadingHeadlines = overview.isPending || (hasPeople ? board.isLoading || toDecide.isLoading : !overview.isError && (fix.pending || balances.isLoading))
-  // the tiles, most urgent first (decisions past due, decisions, days to fix), then the team, the day, the week, time off
-  const late = toDecide.data?.some((r) => r.step?.late) ?? false
-  const tiles: { key: string; score: number; span: 1 | 2; node: ReactNode }[] = [
-    ...(decisionsWaiting ? [{ key: 'decisions', score: late ? 50 : 40, span: 2 as const, node: <HomeDecisions light /> }] : []),
-    ...(fixWaiting ? [{ key: 'fix', score: hasPeople || decisionsWaiting ? 28 : 18, span: 1 as const, node: <HomeToFix overview={o} dark={!hasPeople} /> }] : []),
-    { key: 'me', score: 22, span: 1 as const, node: me && !profile.isPending ? <HomeMe name={me.name} employeeCode={me.employeeCode} job={[profile.data?.designation?.name, profile.data?.department?.name].filter(Boolean).join(' · ')} joined={profile.data?.dateOfJoining ?? null} /> : <HomeMeSkeleton /> },
-    ...(hasPeople && !overview.isError ? [{ key: 'people', score: 25, span: 1 as const, node: o ? <HomeAttendance overview={o} date={date} dark direct /> : <section className={cn(TILE, 'home-panel-dark home-people-dark text-hero-foreground')}><h2 className="text-xl leading-tight font-light tracking-tight">People today</h2><HomeAttendanceSkeleton dark /></section> }] : []),
-    ...(!overview.isError ? [{ key: 'today', score: 20, span: 1 as const, node: o ? <HomeToday overview={o} /> : <HomeTodaySkeleton /> },
-    { key: 'week', score: 21, span: 1 as const, node: o ? <HomeWeek overview={o} selected={selected} choose={choose} /> : <HomeWeekSkeleton /> }] : []),
-    ...(hasPeople && someoneAway ? [{ key: 'away', score: 12, span: 2 as const, node: <HomeAwayWeek directReports={o?.directReports ?? 0} /> }] : []),
-    { key: 'leave', score: 10, span: 1 as const, node: <HomeLeave /> },
+  const loadingHeadlines = overview.isPending || (teamView ? board.isLoading || toDecide.isLoading : !overview.isError && (fix.pending || balances.isLoading))
+  const tiles: { key: string; span: 1 | 2; node: ReactNode }[] = [
+    { key: 'me', span: 1 as const, node: me && !profile.isPending ? <HomeMe name={me.name} employeeCode={me.employeeCode} job={[profile.data?.designation?.name, profile.data?.department?.name].filter(Boolean).join(' · ')} joined={profile.data?.dateOfJoining ?? null} /> : <HomeMeSkeleton /> },
+    ...(!overview.isError ? [
+      { key: 'today', span: 1 as const, node: o ? <HomeToday overview={o} /> : <HomeTodaySkeleton /> },
+      { key: 'week', span: 1 as const, node: o ? <HomeWeek overview={o} selected={selected} choose={choose} /> : <HomeWeekSkeleton /> },
+    ] : []),
+    { key: 'leave', span: 1, node: <HomeLeave /> },
+    ...(decisionsWaiting || toDecide.isError ? [{ key: 'decisions', span: 2 as const, node: <HomeDecisions light /> }] : []),
     ...(!overview.isError && !my.error && (my.pending || my.month?.days.length) ? [{
-      key: 'calendar', score: 9.5, span: 2 as const,
+      key: 'calendar', span: 2 as const,
       node: <HomeCalendar days={my.month?.days} selectedDay={my.days.find(d => toDateInput(d.date) === selected)} today={o?.today.date ?? date} selected={selected} choose={choose} />,
     }] : []),
-    ...(holidays.pending || holidays.error || holidays.coming.length > 0 ? [{ key: 'holidays', score: 9, span: 1 as const, node: <HomeHolidays holidays={holidays} /> }] : []),
-    ...(anyRequests ? [{ key: 'requests', score: 8, span: 1 as const, node: <HomeMyRequests dark={!hasPeople && !fixWaiting} /> }] : []),
-  ].sort((x, y) => y.score - x.score)
+    ...(fixWaiting ? [{ key: 'fix', span: 1 as const, node: <HomeToFix overview={o} dark /> }] : []),
+    ...(holidays.pending || holidays.error || holidays.coming.length > 0 ? [{ key: 'holidays', span: 1 as const, node: <HomeHolidays holidays={holidays} /> }] : []),
+    ...(anyRequests ? [{ key: 'requests', span: 1 as const, node: <HomeMyRequests dark={!fixWaiting} /> }] : []),
+  ]
   // the details tile completes the last row (four columns wide, two from md), so the grid ends square
   const used = tiles.reduce((n, t) => n + t.span, 0)
   const detailsSpan = (4 - (used % 4)) as 1 | 2 | 3 | 4
@@ -103,9 +103,7 @@ export function HomePage() {
   // what needs nothing: a check in the calm line instead of a tile
   const clear = [
     ...(!holidays.pending && !holidays.error && holidays.coming.length === 0 ? [{ label: holidays.noList ? 'No holiday list assigned yet' : 'No upcoming holidays', to: '/ess/holidays' }] : []),
-    ...(hasPeople && toDecide.data && !decisionsWaiting ? [{ label: 'No decisions waiting', to: '/ess/approvals' }] : []),
     ...(!overview.isError && !fix.error && !fix.pending && !fixWaiting ? [{ label: 'Every working day of the last 30 in order', to: '/ess/attendance' }] : []),
-    ...(hasPeople && away.data && !someoneAway ? [{ label: 'No direct reports away this week', to: '/ess/team-leave' }] : []),
     ...(requests.data && !anyRequests ? [{ label: 'No requests raised', to: '/ess/approvals?tab=mine' }] : []),
   ]
   return <div className="home-dashboard ess-home space-y-4">
@@ -115,28 +113,48 @@ export function HomePage() {
       <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
         <div className="min-w-0">
           <p className="text-xs text-muted-foreground">{now.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long' })} · {SELF_SERVICE_NAME}</p>
-          <h1 className="page-title">{greeting(now)}{me ? `, ${me.name.split(' ')[0]}` : ''}</h1>
+          <div className="ess-welcome">
+            <h1 className="page-title">{greeting(now)}{me ? `, ${me.name.split(' ')[0]}` : ''}</h1>
+            {canViewTeam && <SegmentedControl label="Home view" tone="hero" className="ess-mode"
+              options={[{ value: 'me', label: 'My day' }, { value: 'team', label: hasPeople ? 'My team' : 'Department' }]}
+              value={teamView ? 'team' : 'me'}
+              onChange={value => {
+                const next = new URLSearchParams(params)
+                if (value === 'team') next.set('home', 'team')
+                else next.delete('home')
+                setParams(next, { replace: true, preventScrollReset: true })
+              }} />}
+          </div>
         </div>
         <HeadlineStats stats={headlines.map((h) => ({ ...h, value: h.value ?? '—' }))} loading={loadingHeadlines} />
       </div>
       {!overview.isError && <HomeMonthStrip overview={o} />}
     </header>
-    {!!o && (o.departmentSize > 0 || o.directReports > 0) && <TeamBrief department={o.departmentSize > 0} direct={o.directReports > 0} />}
-    {overview.isError && <section className="home-panel p-4"><h2 className="text-lg font-light">Attendance</h2><FormError error={overview.error} /><Link to="/ess/attendance" className="flex min-h-9 items-center text-sm underline underline-offset-4">Open attendance to retry</Link></section>}
-    <div className="ess-grid grid min-w-0 grid-flow-row-dense gap-3 md:grid-cols-2 xl:grid-cols-4">
-      {tiles.map((t) => <div key={t.key} data-tile={t.key} className={cn('home-tile min-w-0', t.span === 2 && 'md:col-span-2')}>{t.node}</div>)}
-      <div className={cn('min-w-0', detailsSpan < 4 && 'home-tile', MD_SPAN[detailsSpanMd], XL_SPAN[detailsSpan])}>
-        <PersonalLinks span={detailsSpan} hasSalary={!!profile.data?.salary} loading={profile.isPending} />
+    {teamView ? <div className="space-y-3">
+      {o && <TeamBrief department={o.departmentSize > 0} direct={hasPeople} />}
+      <div className="ess-grid grid gap-3 md:grid-cols-2">
+        {(decisionsWaiting || toDecide.isError) && <div className="md:col-span-2"><HomeDecisions light /></div>}
+        {o && hasPeople && <div className={cn(!someoneAway && 'ess-direct md:col-span-2')}><HomeAttendance overview={o} date={date} dark direct /></div>}
+        {o && hasPeople && someoneAway && <div><HomeAwayWeek directReports={o.directReports} /></div>}
       </div>
-    </div>
-    <AllClear items={clear} />
+    </div> : <>
+      {decisionsWaiting && !!toDecide.data?.length && <Link className="ess-pending" to="/ess/approvals"><Inbox aria-hidden className="size-4" />{toDecide.data.length} awaiting your decision{toDecide.data.some(r => r.step?.late) && ' · Overdue'}<span>Review →</span></Link>}
+      {overview.isError && <section className="home-panel p-4"><h2 className="text-lg font-light">Attendance</h2><FormError error={overview.error} /><Link to="/ess/attendance" className="flex min-h-9 items-center text-sm underline underline-offset-4">Open attendance to retry</Link></section>}
+      <div className="ess-grid grid min-w-0 grid-flow-row-dense gap-3 md:grid-cols-2 xl:grid-cols-4">
+        {tiles.map((t) => <div key={t.key} data-tile={t.key} className={cn('home-tile min-w-0', t.span === 2 && 'md:col-span-2')}>{t.node}</div>)}
+        <div data-tile="details" className={cn('min-w-0', detailsSpan < 4 && 'home-tile', MD_SPAN[detailsSpanMd], XL_SPAN[detailsSpan])}>
+          <PersonalLinks span={detailsSpan} hasSalary={!!profile.data?.salary} loading={profile.isPending} />
+        </div>
+      </div>
+      <AllClear items={clear} />
+    </>}
   </div>
 }
 
 // (literal class names, so the stylesheet keeps them)
 const MD_SPAN: Record<1 | 2, string> = { 1: 'md:col-span-1', 2: 'md:col-span-2' }
 const XL_SPAN: Record<1 | 2 | 3 | 4, string> = { 1: 'xl:col-span-1', 2: 'xl:col-span-2', 3: 'xl:col-span-3', 4: 'xl:col-span-4' }
-const LINK_COLUMNS: Record<1 | 2 | 3 | 4, string> = { 1: 'grid-cols-2', 2: 'grid-cols-2 sm:grid-cols-3', 3: 'grid-cols-2 sm:grid-cols-3', 4: 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-6' }
+const LINK_COLUMNS: Record<1 | 2 | 3 | 4, string> = { 1: 'grid-cols-2', 2: 'grid-cols-2 sm:grid-cols-3', 3: 'grid-cols-2 sm:grid-cols-3', 4: 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 xl:has-[a:nth-child(7)]:grid-cols-7' }
 
 function PersonalLinks({ hasSalary, loading, span }: { hasSalary: boolean; loading: boolean; span: 1 | 2 | 3 | 4 }) {
   const links: Shortcut[] = [{ to: '/ess/pay-career?view=payslips', icon: Wallet, title: 'Payslips', text: 'View and download monthly pay slips' }, { to: '/ess/me?tab=personal', icon: UserRound, title: 'Personal details', text: 'Family & contacts' }, { to: '/ess/me?tab=ids', icon: IdCard, title: 'IDs & bank', text: 'Your saved information' }, { to: '/ess/me?tab=documents', icon: FolderOpen, title: 'My documents', text: 'Joining documents' }, { to: '/ess/employees', icon: Users, title: 'People directory', text: 'Find a colleague' }, { to: '/ess/me?tab=statutory', icon: ShieldCheck, title: 'PF & ESIC', text: 'Your statutory numbers' }]

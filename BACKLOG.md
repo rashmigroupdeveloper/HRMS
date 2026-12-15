@@ -8,6 +8,10 @@ Work we decided **not** to do yet, so nothing is forgotten. Each item says why i
 
 ## To build later
 
+- [ ] **Native ESS preview (2026-12-15).** The mobile app is local only. After the server supports exact-time
+  regularisation, connect the employee session, site checks, per-shift windows, approvals, scoped team attendance
+  and released payslips. Do not translate times into day fractions or send preview records to HRMS.
+
 - [ ] **The test database keeps growing (found 2026-12-08).** It is never wiped, every test run adds made-up
   companies and people, and it now holds about 34,000 employees and 15,000 companies. Above 32,767 people five
   "everyone in the group" reads broke (one query carries at most 32,767 values): the attendance people, the group org
