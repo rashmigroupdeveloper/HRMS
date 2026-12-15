@@ -303,6 +303,7 @@ export function PrivateText({
   value: string
   style: import('react-native').StyleProp<import('react-native').TextStyle>
 }) {
+  const display = visible ? value : "•••• ••••"
   const progress = useRef(new Animated.Value(0)).current
   useEffect(() => {
     progress.setValue(0)
@@ -314,8 +315,8 @@ export function PrivateText({
     })
     anim.start()
     return () => anim.stop()
-  }, [visible, value, progress])
-  const characters = Array.from(visible ? value : '•••• ••••')
+  }, [visible, display, progress])
+  const characters = Array.from(display)
   return (
     <Animated.View
       accessible

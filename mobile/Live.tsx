@@ -11,7 +11,7 @@ import {
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Location from 'expo-location'
-import { login, rpc, configured, type Me } from './hrms'
+import { login, openWeb, rpc, configured, type Me } from './hrms'
 import { ink, paper, tints,type Tint } from './theme'
 import { Tap, Rise, feedback } from './Motion'
 import { ui as s,Panorama } from './Workspace'
@@ -146,6 +146,7 @@ export function Portal({ preview,Home }: Shared & { preview: () => void }) {
                   onSubmitEditing={enter}
                 />
                 {!!error && <Text style={[s.body, { color: '#943B2B' }]}>{error}</Text>}
+                <Tap label="Forgot password" onPress={()=>openWeb('/forgot-password')}><View style={s.button}><Text style={s.body}>Forgot password? ↗</Text></View></Tap>
                 <Button name={busy ? 'Signing in…' : 'Sign in'} run={enter} />
               </View>
               {!busy && (

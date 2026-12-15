@@ -1,3 +1,4 @@
+import {Services,ServicePage,type Service} from './Services'
 import { InboxPage } from './Approvals'
 import { useLayoutEffect, useCallback, useEffect, useRef, useState } from 'react'
 import { Animated, AppState, Modal, PanResponder, Platform, RefreshControl, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
@@ -144,6 +145,7 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
     stageMotion.play(0,()=>{navigate(null);inspect(undefined)})
   },[stageMotion])
   const [requests,update]=useState<Requests>({})
+  const [service,openService]=useState<Service>()
   const [person,inspect]=useState<Person>()
   const [focus,setFocus]=useState(15)
   const covered=profile||!!section
@@ -281,8 +283,8 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
         <Profile live={live} active={active&&!panel&&!section} tint={tint} progress={page} back={back} go={go} covered={!!section} stop={profileMotion.stop} claim={profileMotion.claim}/>
       </Animated.View>}
       {section&&<Workspace live={!!live} section={section} tint={tint} exit={closeSection} appearance={()=>open('Appearance')} motion={stageMotion}
-        coverKey={person?person.code??person.name:null} coverTitle={person?.name} onCoverClose={()=>inspect(undefined)}
-        cover={person?<Member live={live} person={person} tint={tint} day={attendance} active={active&&!panel}/>:null}>
+        coverKey={service??(person?person.code??person.name:null)} coverTitle={service??person?.name} onCoverClose={()=>{openService(undefined);inspect(undefined)}}
+        cover={service?<ServicePage key={service} name={service} live={live} tint={tint} active={active&&!panel}/>:person?<Member live={live} person={person} tint={tint} day={attendance} active={active&&!panel}/>:null}>
         {section==='Attendance'?<Calendar live={live} tint={tint} day={attendance} initial={focus} active={active&&!panel}
           requests={requests} update={update} settings={()=>open('Preview settings')} punch={()=>attendance&&open(action(attendance))}/>:
           section==='Inbox'?<InboxPage live={live} tint={tint} active={active&&!panel} done={demoDone} finish={()=>finishDemo(true)}/>:
@@ -296,10 +298,11 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
               {([['Profile',Users],...actions,['Appearance',Palette]] as const).filter(([name])=>canShow(name)).map(([name,Icon])=><Tap key={name} label={name} onPress={()=>go(name)}><View style={s.item}><Icon size={19} color={ink}/><Text style={[ui.body,{flex:1}]}>{name}</Text><ChevronRight size={16} color={muted}/></View></Tap>)}
               {live&&<Tap label="Refresh records" onPress={live.refresh}><View style={s.item}><Text style={ui.body}>Refresh records</Text></View></Tap>}
             </View>
+            {!former&&<Services live={live} tint={tint} open={openService}/>}
             <Tap label={live?'Sign out':'Employee sign-in'} onPress={signIn}><View style={[ui.button,{backgroundColor:ink}]}><Text style={[ui.body,{color:'white'}]}>{live?'Sign out':'Employee sign-in'}</Text></View></Tap>
           </>:section==='Team'?live&&!work?.overview.teamSize?<View style={ui.card}><Text style={ui.title}>{work?'No reporting employees':'Team unavailable'}</Text><Text style={ui.body}>{work?'Your direct and indirect reports will appear here.':'Refresh records from More to try again.'}</Text></View>:<Team live={live} inspect={inspect} tint={tint} active={active&&!panel}/>:section==='Payslips'?<Pay live={live} tint={tint} active={active&&!panel}/>:<Records live={live} tint={tint} active={active&&!panel} section={section}/>}
       </Workspace>}
-      {!profile&&!person&&selected>=0&&<>
+      {!profile&&!person&&!service&&selected>=0&&<>
       <View pointerEvents="none" style={{position:'absolute',bottom:0,width:'100%',height:bottom+66}}>
         <Svg width="100%" height="100%">
           <Defs><LinearGradient id="dock-fade" x2="0%" y2="100%">

@@ -1839,6 +1839,24 @@ Verification for each slice: outside-company/plant/department reads and writes, 
 isolation, stale/replayed/concurrent requests, invalid rows/files, true Excel scope/totals, UI loading/empty/error at
 1440/390, audit attribution and all CLAUDE.md section 6 commands. Do not mark later stages built because this plan exists.
 
+### Native ESS parity checklist (2026-12-15)
+
+React Native is now the active mobile client. The Capacitor notes below describe an earlier proposal.
+The following gaps remain relative to the website; a browser link is not native completion.
+
+- [ ] Attendance: exact-time requests need server storage, validation, approval and recalculation. Do not
+  map intervals to day fractions. Add shift changes, comp-off claims, reports and HOD attendance.
+- [ ] Leave: cancellation, resubmission, optional holiday applications and broader manager filters.
+- [ ] People: org chart, organisation dashboard, directory detail, HOD breakdowns, probation and separation.
+- [ ] Profile: photo, personal details and change requests, family/nominee, bank and ID workflows;
+  secure document upload, PDF viewing and downloads.
+- [ ] Pay: tax calculation, regime selection, declarations/proofs, salary history, job-change requests,
+  loan applications and schedules, overtime and encashment submissions. Registers alone are not workflows.
+- [ ] Account: native password reset/change, forced first-login and retained-access parity; device testing
+  of sessions, geofencing, approval revisions, role boundaries and notifications. Review privileged
+  master-control separately; never expose it to general employees.
+- [ ] Release: physical Android and iOS testing, production HTTPS configuration, signing and distribution.
+
 ### 33. Mobile app with Capacitor - later (the user, 2026-11-27)
 - **Why it waits:** the user chose to leave it for later after the research of 2026-11-27 (nothing installed).
 - **What was found:** Capacitor 8 (iOS 15+, Android 7+). Push notifications are the main gain - a Firebase project, an

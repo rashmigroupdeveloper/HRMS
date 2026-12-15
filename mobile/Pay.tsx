@@ -65,8 +65,8 @@ export function Pay({ tint, active,live }: { tint: Tint; active: boolean; live?:
           setTab(v)
         }}
       />}
-      <PageSwap page={tab*10000+index}>
-      {!available?<View style={s.card}><Text style={s.body}>{tab?'Salary structure unavailable':!live?.slips?'Payslips unavailable':!slip?'No released payslips':!slip.ready?'Payslip being prepared':'Breakdown unavailable'}</Text></View>:tab === 1 ? (
+      <PageSwap page={tab}>
+      {!available?<View style={[s.card, !tab && slips.length ? {minHeight:230,justifyContent:'center'} : null]}><Text style={s.body}>{tab?'Salary structure unavailable':!live?.slips?'Payslips unavailable':!slip?'No released payslips':!slip.ready?'Payslip being prepared':'Breakdown unavailable'}</Text></View>:tab === 1 ? (
         <View style={[s.card, { backgroundColor: ink, padding: 22 }]}>
           <View style={s.row}>
             <Text style={[s.body, { color: accent }]}>Annual CTC</Text>
@@ -147,6 +147,7 @@ export function Pay({ tint, active,live }: { tint: Tint; active: boolean; live?:
                 label={live?item.month:item.month.split(' ')[0]}
                 selected={index === i}
                 onPress={() => {
+                  if (i === index) return
                   select(i)
                   reveal(false)
                 }}

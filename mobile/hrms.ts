@@ -1,4 +1,4 @@
-import { NativeModules, Platform } from 'react-native'
+import { NativeModules, Platform, Alert, Linking } from 'react-native'
 import { createORPCClient } from '@orpc/client'
 import { RPCLink } from '@orpc/client/fetch'
 import type { RouterClient } from '@orpc/server'
@@ -42,9 +42,25 @@ export async function login(login: string, password: string) {
     throw new Error('Change your temporary password on the HRMS website before signing in here.')
   }
   const me = await rpc.accounts.me()
-  if (!me || me.employeeCode !== user.employeeCode) throw new Error('Session not established. Please sign in again.')
+  if (!me || me.employeeCode !== user.employeeCode)
+    throw new Error('Session not established. Please sign in again.')
   return me
 }
 export type Me = Awaited<ReturnType<typeof login>>
 export type Overview = Awaited<ReturnType<typeof rpc.attendance.overview>>
 export type Cycle = Awaited<ReturnType<typeof rpc.attendance.days.myMonth>>
+
+// Never put an API session, credentials or employee identifiers into browser links.
+const web = process.env.EXPO_PUBLIC_HRMS_WEB_URL?.replace(/\/$/, '')
+export const webOrigin = web?.startsWith('https://')
+  ? web
+  : __DEV__ && !explicit
+    ? devOrigin().replace(/:5200$/, ':5180')
+    : null
+export function openWeb(path: string) {
+  if (!webOrigin)
+    return Alert.alert('Website unavailable', 'Set EXPO_PUBLIC_HRMS_WEB_URL to your HTTPS HRMS website.')
+  void Linking.openURL(webOrigin + (path.startsWith('/') ? path : '/ess/' + path)).catch(() =>
+    Alert.alert('Could not open the HRMS website'),
+  )
+}

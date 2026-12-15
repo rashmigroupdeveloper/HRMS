@@ -55,6 +55,16 @@ The Home, Team, Inbox and More tabs stay visible on the main screens. Open a req
 submission history and approval steps. Select a listed role when required. That role applies only to the open
 review. HRMS determines whether you can approve, reject or send back the request. Rejections and returns
 need a reason. Hiring decisions use the recruitment workflow. Documents remain read-only.
+
+More → Find a service opens the directory, department, team leave, holidays, overtime, encashment,
+loans, statutory deposits, equipment and sessions. Team and department entries depend on the overview.
+Tap a colleague to expand their details or email them when a work address is available.
+My department filters by work location. Holidays shows the next holiday and filters by upcoming
+or optional dates. In Equipment, select an item to see its receipt; switching clears confirmation.
+Equipment receipts and ending another session require confirmation. Financial figures start masked.
+Website links open the system browser without forwarding credentials. Set EXPO_PUBLIC_HRMS_WEB_URL
+to the HTTPS website origin in release builds or when overriding the development API. Otherwise the
+development website defaults to the same host on port 5180. Browser sign-in may be required.
 More → Refresh records reloads the session. Use Appearance to choose a landscape for this session or
 swipe the sky on Home. Pull down on the gallery header to close it without changing the scene.
 Attendance → Week charts recorded minutes for the selected week within the attendance cycle. Review lists
