@@ -9,6 +9,9 @@
     "backgroundColor": "#F8F6F0",
     "ios": {
       "supportsTablet": true,
+      "infoPlist": {
+        "CADisableMinimumFrameDurationOnPhone": true
+      },
       "bundleIdentifier": "in.rashmione.ess"
     },
     "android": {

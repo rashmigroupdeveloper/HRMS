@@ -1,9 +1,9 @@
-import { useLayoutEffect, useRef, useState } from 'react'
-import { Animated, Easing, StyleSheet, View } from 'react-native'
+import {memo,useEffect,useState} from "react"
+import { AccessibilityInfo, Animated, StyleSheet, View } from 'react-native'
 import Svg, { Circle, Defs, G, Line, LinearGradient, Path, Rect, Stop } from 'react-native-svg'
 import { tints, type Tint } from './theme'
 
-import { useFloat } from './Motion'
+import { PageSwap,useFloat } from './Motion'
 import { Landscape } from './Landscapes'
 
 function Trees({ x, y, size }: { x:number; y:number; size:number }) {
@@ -14,8 +14,9 @@ function Trees({ x, y, size }: { x:number; y:number; size:number }) {
 
 function Marigold({ tint, active, scroll }: {tint: Tint; active:boolean; scroll:Animated.Value}) {
   const [,sky,light,mid,deep,shadow] = tints[tint]
-  const breeze = useFloat(5100,active)
-  const fly = useFloat(8500,active)
+  const breeze = useFloat(3000,active)
+  const fly = useFloat(5200,active)
+  const shimmer=useFloat(1550,active)
   const offset = scroll.interpolate({inputRange:[0,300],outputRange:[0,68],extrapolate:'clamp'})
   const zoom = scroll.interpolate({inputRange:[-180,0],outputRange:[1.58,1],extrapolate:'clamp'})
   return <View pointerEvents="none" style={StyleSheet.absoluteFill} accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
@@ -30,7 +31,7 @@ function Marigold({ tint, active, scroll }: {tint: Tint; active:boolean; scroll:
         <Rect width="400" height="360" fill="url(#sky)"/>
         {[110,91,75,63].map((r,i)=><Circle key={r} cx="303" cy="207" r={r} fill="#fff" fillOpacity={.03+i*.044} stroke="#fff" strokeOpacity=".48" strokeWidth=".65"/>)}
         <Circle cx="303" cy="207" r="53" fill="url(#sun)"/>
-        <Path fill="#fff" opacity=".55" d="M237 182h94q-6-4-16-3q-7-10-19-4q-14-17-32 1q-18-2-27 6M322 133h93v-12q-15-13-35 3q-11-4-19 5Z"/>
+
         <G transform="translate(0 35) scale(1 .857)">
         <Path fill={mid} opacity=".32" d="M0 216L31 221L49 217L103 229L134 226L148 223L186 196L201 201L218 199L248 213L268 209L302 223L363 193L376 197L400 180V360H0Z"/>
         <Path fill={mid} opacity=".6" d="M0 226Q43 226 74 232L138 235L199 216L211 218L238 210L280 226L327 230L400 195V360H0Z"/>
@@ -38,10 +39,20 @@ function Marigold({ tint, active, scroll }: {tint: Tint; active:boolean; scroll:
         </G>
         <Path fill={sky} d="M0 242H400V360H0Z"/>
         <Path fill={light} opacity=".6" d="M0 246H400V360H0Z"/>
-        {Array.from({length:18},(_,i)=><Line key={i} x1={286-(i*17)%41} x2={314+i*1.8+(i*23)%19} y1={244+i*3.5} y2={244+i*3.5} stroke="#FFFAE3" strokeWidth={i%3+1}/>)}
+
       </Svg>
+      <Animated.View style={[StyleSheet.absoluteFill,{transform:[{translateX:Animated.multiply(fly,-48)}]}]}>
+        <Svg width="100%" height="100%" viewBox="0 0 400 360" preserveAspectRatio="none">
+        <Path fill="#fff" opacity=".55" d="M237 182h94q-6-4-16-3q-7-10-19-4q-14-17-32 1q-18-2-27 6M322 133h150v-12q-15-13-35 3q-11-4-19 5Z"/>
+        </Svg>
+      </Animated.View>
+      <Animated.View style={[StyleSheet.absoluteFill,{opacity:shimmer.interpolate({inputRange:[0,1],outputRange:[.45,1]}),transform:[{translateX:Animated.multiply(shimmer,-14)}]}]}>
+        <Svg width="100%" height="100%" viewBox="0 0 400 360" preserveAspectRatio="none">
+        {Array.from({length:18},(_,i)=><Line key={i} x1={286-(i*17)%41} x2={314+i*1.8+(i*23)%19} y1={244+i*3.5} y2={244+i*3.5} stroke="#FFFAE3" strokeWidth={i%3+1}/>)}
+        </Svg>
+      </Animated.View>
     </Animated.View>
-    <Animated.View style={{position:'absolute',right:'10%',bottom:149,width:54,height:77,transform:[{translateY:Animated.multiply(breeze,-10)},{rotate:breeze.interpolate({inputRange:[0,1],outputRange:['-5deg','4deg']})}]}}>
+    <Animated.View style={{position:'absolute',right:'10%',bottom:138,width:54,height:77,transform:[{translateX:Animated.multiply(fly,-32)},{translateY:Animated.multiply(breeze,-23)},{rotate:breeze.interpolate({inputRange:[0,1],outputRange:['-5deg','4deg']})}]}}>
       <Svg viewBox="0 0 64 90" width="100%" height="100%">
         <Path d="M27 72L22 57H42L37 72Z" fill="none" stroke={deep} strokeWidth="1.1"/>
         <Path d="M26 72H38L36 80H28Z" fill={shadow}/>
@@ -52,7 +63,7 @@ function Marigold({ tint, active, scroll }: {tint: Tint; active:boolean; scroll:
         <Path d="M24 61H40L38 65H26Z" fill={shadow}/>
       </Svg>
     </Animated.View>
-    <Animated.View style={{position:'absolute',bottom:102,left:'41%',width:80,height:50,transform:[{translateX:Animated.multiply(fly,23)},{translateY:Animated.multiply(fly,-14)}]}}>
+    <Animated.View style={{position:'absolute',bottom:102,left:'41%',width:80,height:50,transform:[{translateX:Animated.multiply(fly,62)},{translateY:Animated.multiply(fly,-21)}]}}>
       <Svg viewBox="0 0 80 50" width="100%" height="100%">
         <Path fill={shadow} d="M5 22Q12 21 16 26Q19 20 29 20Q20 22 16 30Q12 24 5 22M34 10Q38 9 42 12Q44 8 50 8Q45 10 42 15Q39 11 34 10M38 34Q46 33 50 37Q54 32 61 33Q53 35 50 41Q46 36 38 34"/>
       </Svg>
@@ -73,22 +84,15 @@ function Artwork(props:ArtProps) {
   return props.tint==='Marigold' ? <Marigold {...props}/> : <Landscape {...props} tint={props.tint}/>
 }
 
-// Retain at most one outgoing scene, including when swipes interrupt the transition.
-export function Sky(props:ArtProps){
-  const [last,setLast]=useState(props.tint)
-  const transition=useRef(new Animated.Value(1)).current
-  const changing=last!==props.tint
-  useLayoutEffect(()=>{
-    if(!changing){transition.setValue(1);return}
-    transition.setValue(0)
-    const animation=Animated.timing(transition,{toValue:1,duration:590,easing:Easing.out(Easing.cubic),useNativeDriver:true})
-    animation.start(({finished})=>{if(finished)setLast(props.tint)})
-    return ()=>animation.stop()
-  },[transition,props.tint,changing])
-  return <View pointerEvents="none" style={[StyleSheet.absoluteFill,{overflow:'hidden'}]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-    {changing && <View style={StyleSheet.absoluteFill}><Artwork {...props} tint={last} active={false}/></View>}
-    <Animated.View style={[StyleSheet.absoluteFill,{opacity:transition,transform:[{scale:transition.interpolate({inputRange:[0,1],outputRange:[1.09,1]})}]}]}>
-      <Artwork {...props} key={props.tint}/>
-    </Animated.View>
+export const Sky=memo(function Sky(props:ArtProps){
+  const [reduced,setReduced]=useState(false)
+  useEffect(()=>{
+    void AccessibilityInfo.isReduceMotionEnabled().then(setReduced)
+    const sub=AccessibilityInfo.addEventListener('reduceMotionChanged',setReduced)
+    return ()=>sub.remove()
+  },[])
+  const page=Object.keys(tints).indexOf(props.tint)
+  return <View pointerEvents="none" style={StyleSheet.absoluteFill} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+    <PageSwap page={page} fill wrap={Object.keys(tints).length}><Artwork {...props} active={props.active&&!reduced}/></PageSwap>
   </View>
-}
+})

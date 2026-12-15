@@ -4,8 +4,8 @@ import { useState, useRef } from 'react'
 import { KeyboardAvoidingView, Modal, Platform, ScrollView, Text, TextInput, View } from 'react-native'
 import { ChevronLeft, ChevronRight, Clock3, ArrowRight, SlidersHorizontal, X } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Rise, Tap, feedback } from './Motion'
-import { ui as s, Panorama } from './Workspace'
+import { Rise, Tap, feedback, PageSwap } from './Motion'
+import { ui as s, Panorama, Segments } from './Workspace'
 import { action, time, pad, type Day } from './attendance'
 import { ink, paper, tints, fonts, type Tint } from './theme'
 
@@ -29,6 +29,9 @@ const statuses = {
   'No punch': '#CF592C',
   Recorded: '#34745A',
   'Leave pending': '#C08323',
+}
+function duration(minutes:number){
+  return Math.floor(minutes/60)+'h '+pad(minutes%60)+'m'
 }
 type Entry = { status: keyof typeof statuses; start?: string; end?: string }
 export type Member = { name: string; start?: string; status: string; code?:string }
@@ -78,9 +81,9 @@ export function Calendar(props:Props){
   const [offset,move]=useState(()=>work&&initial!==undefined?initial<work.cycle.from.getTime()?1:initial>work.cycle.to.getTime()?-1:0:0)
   const [version,reload]=useState(0)
   const {data,error}=useRead(work?[offset,person?.code,version].join(':'):null,()=>readCycle(work!,offset,person))
-  if(live&&!data)return <Loading screen="Attendance" tint={props.tint} error={error} retry={()=>reload(n=>n+1)}/>
-  if(data&&!data.result.days.length)return <Text style={s.body}>No attendance records in this cycle.</Text>
-  return <CycleView {...props} key={offset} remote={data} cycle={offset} move={move}/>
+  return <PageSwap page={-offset}>{live&&!data? <Loading screen="Attendance" tint={props.tint} error={error} retry={()=>reload(n=>n+1)}/>
+  :data&&!data.result.days.length? <Text style={s.body}>No attendance records in this cycle.</Text>
+  :<CycleView {...props} key={offset} remote={data} cycle={offset} move={move}/>}</PageSwap>
 }
 function CycleView({tint,day,requests,update,settings,punch,person,active,initial,live,remote,cycle,move}:Props & {
   remote?:Awaited<ReturnType<typeof readCycle>>;cycle:number;move:(n:number)=>void
@@ -90,6 +93,7 @@ function CycleView({tint,day,requests,update,settings,punch,person,active,initia
   const start=dates[0],finish=dates[dates.length-1]
   const today=live?live.work!.overview.today.date.getTime():15
   const [selected,select]=useState(initial!==undefined&&dates.includes(initial)?initial:dates.includes(today)?today:finish)
+  const [view,show]=useState(0)
   const [editing,edit]=useState(false)
   const [failure,fail]=useState('')
   const [confirmCancel,confirm]=useState<number>()
@@ -117,7 +121,33 @@ function CycleView({tint,day,requests,update,settings,punch,person,active,initia
   const isToday=selected===today
   const canEdit=live?window&&Date.now()>=window.opensAt.getTime()&&Date.now()<window.closesAt.getTime():
     !person&&selected<today&&selected>=8&&d.status!=='Weekly off'&&d.status!=='On leave'
-  const missing=dates.find(n=>read(n).status==='Missing punch'&&!requests[n])
+  // Only sample records infer hours from punch pairs. HRMS accounts for breaks and night shifts.
+  function worked(n:number){
+    if(live){const day=byDate.get(n);return day?.employed?day.workedMinutes:0}
+    const {start,end}=read(n)
+    const minutes=(v:string)=>Number(v.slice(0,2))*60+Number(v.slice(3))
+    return start&&end?Math.max(0,minutes(end)-minutes(start)):0
+  }
+  const sum=(days:number[])=>days.reduce((total,n)=>total+worked(n),0)
+  const cycleMinutes=result?.totals.workedMinutes??sum(dates)
+  const hoursLabel=(n:number)=>{
+    const value=worked(n)
+    if(value)return duration(value)
+    const item=read(n)
+    if(item.start&&!item.end&&n===today)return 'In progress'
+    return statusOf(n)
+  }
+  const weekIndex=Math.floor((lead+dates.indexOf(selected))/7)
+  const weekStart=weekIndex*7-lead
+  const week=dates.slice(Math.max(weekStart,0),weekStart+7)
+  const peak=Math.max(1,...week.map(worked))
+  const statusOf=(n:number)=>!person&&(live?remote?.items.some(item=>item.status==='PENDING'&&item.fromDate.getTime()<=n&&item.toDate.getTime()>=n):requests[n])?'Pending':read(n).status
+  const concerns=dates.filter(n=>['Pending','Missing punch','Absent','Half day'].includes(statusOf(n))||
+    (n<today&&statusOf(n)==='No punch')||(byDate.get(n)?.lateMinutes??0)>0||(byDate.get(n)?.earlyMinutes??0)>0)
+  const missing=concerns.find(n=>statusOf(n)==='Missing punch')
+  function chooseDate(n:number){
+    select(n);confirm(undefined);fail('')
+  }
   const valid=(step:number)=>live?step>=(live.work!.cycle.year===2100&&live.work!.cycle.month===12?0:-1)&&step<=live.work!.cycle.year*12+live.work!.cycle.month-2020*12-1:step>=0&&step<=2
   async function withdraw(id:number){
     if(saving)return
@@ -130,25 +160,22 @@ function CycleView({tint,day,requests,update,settings,punch,person,active,initia
     <>
       <View style={[s.card, { backgroundColor: soft, overflow: 'hidden' }]}>
         <Panorama active={active} tint={tint} />
-        <View style={{ alignSelf: 'flex-start', gap: 4 }}>
-          <Text style={[s.label, { color: deep }]}>Attendance cycle</Text>
-          <Text style={[s.title, { fontSize: 21 }]}>
-            {label(start)} – {label(finish)}
-          </Text>
-          <Text style={s.label}>{live?date(finish).getUTCFullYear()+(result?.locked?' · Locked':''):'2026 · Kolkata'}</Text>
+        <View style={{width:'65%',gap:2}}>
+          <Text style={[s.label,{color:deep}]}>Worked this cycle{result?.locked?' · Locked':''}</Text>
+          <Text style={[s.big,{fontFamily:fonts.medium,fontSize:36}]} numberOfLines={1} adjustsFontSizeToFit>{duration(cycleMinutes)}</Text>
+          <Text style={[s.label,{color:deep}]}>{label(start)} – {label(finish)} · {date(finish).getUTCFullYear()}</Text>
         </View>
-        <View style={[s.row, { borderRadius: 20, backgroundColor: ink, paddingVertical: 13 }]}>
-          {(['Present', 'On leave', 'Weekly off'] as const).map((key, i) => (
-            <View
-              key={key}
-              style={{ flex: 1, alignItems: 'center', borderLeftWidth: i ? 1 : 0, borderColor: '#454643' }}
-            >
-              <Text style={[s.title, { color: i ? 'white' : accent, fontSize: 23 }]}>{count(key)}</Text>
-              <Text style={[s.label, { color: '#E1DFD8' }]}>{key}</Text>
-            </View>
-          ))}
+        <View style={[s.row,{gap:5}]}>
+          {(['Present','On leave','Weekly off'] as const).map((key,i)=>
+            <View key={key} style={{flex:1,borderRadius:19,paddingVertical:10,alignItems:'center',backgroundColor:[accent,ink,'#FFFFFFDB'][i]}}>
+              <Text style={[s.title,{color:i===1?paper:ink}]}>{count(key)}</Text>
+              <Text style={[s.label,{color:i===1?paper:ink}]}>{key}</Text>
+            </View>)}
         </View>
       </View>
+      <Segments items={['Calendar','Week',concerns.length?'Review ('+concerns.length+')':'Review']} index={view} select={show} tint={tint}/>
+      <PageSwap page={view}>
+      {view===0?
       <View style={[s.card, { paddingHorizontal: 11, paddingTop: 9 }]}>
         <View style={s.row}>
           {[1, 0, -1].map((step) =>
@@ -176,7 +203,8 @@ function CycleView({tint,day,requests,update,settings,punch,person,active,initia
             ),
           )}
         </View>
-        <Rise key={cycle}>
+        <View style={{ overflow: 'hidden' }}>
+        <View>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
             {weekday.map((w) => (
               <Text key={w} style={[s.label, { width: '14.2857%', textAlign: 'center', marginBottom: 6 }]}>
@@ -185,7 +213,7 @@ function CycleView({tint,day,requests,update,settings,punch,person,active,initia
             ))}
             {lead > 0 && <View style={{ width: ((100 * lead) / 7 + '%') as `${number}%` }} />}
             {dates.map((n) => {
-              const status = !live&&!person && requests[n] ? 'Pending' : read(n).status
+              const status = statusOf(n)
               const chosen = selected === n
               return (
                 <Tap
@@ -193,15 +221,15 @@ function CycleView({tint,day,requests,update,settings,punch,person,active,initia
                   style={{ width: '14.2857%' }}
                   label={label(n) + ' · ' + status}
                   selected={chosen}
-                  onPress={() => select(n)}
+                  onPress={() => chooseDate(n)}
                 >
                   <View style={{ height: 44, alignItems: 'center', justifyContent: 'center' }}>
                     <View
                       style={{
                         width: '96%',
-                        maxWidth: 41,
+                        maxWidth: 48,
                         height: 41,
-                        borderRadius: 19,
+                        borderRadius: 14,
                         alignItems: 'center',
                         justifyContent: 'center',
                         gap: 3,
@@ -211,7 +239,7 @@ function CycleView({tint,day,requests,update,settings,punch,person,active,initia
                             ? soft
                             : status === 'Missing punch'
                               ? '#FFF0E7'
-                              : 'transparent',
+                              : status==='On leave'?'#F3EEF9':status==='Weekly off'?paper:status==='Pending'?soft:'#FAF9F6',
                       }}
                     >
                       <Text
@@ -236,9 +264,10 @@ function CycleView({tint,day,requests,update,settings,punch,person,active,initia
               )
             })}
           </View>
-        </Rise>
+        </View>
+        </View>
         {missing !== undefined && selected !== missing && (
-          <Tap label="Fix missing punch" onPress={() => select(missing)}>
+          <Tap label="Fix missing punch" onPress={() => chooseDate(missing)}>
             <View style={[s.row, { padding: 11, backgroundColor: '#FFF0E7', borderRadius: 16 }]}>
               <Text style={[s.body, { color: '#943A16' }]}>{label(missing)} · Missing punch</Text>
               <ChevronRight size={17} color="#943A16" />
@@ -246,7 +275,60 @@ function CycleView({tint,day,requests,update,settings,punch,person,active,initia
           </Tap>
         )}
       </View>
-      <Rise key={selected + ':' + !!pending}>
+      :view===1?<View style={s.card}>
+        <View style={s.row}>
+          {[-1,0,1].map(step=>{
+            if(!step)return <Text key={0} style={s.body}>{label(week[0])} – {label(week[week.length-1])}</Text>
+            const next=dates[step<0?weekStart-1:weekStart+7]
+            const Icon=step<0?ChevronLeft:ChevronRight
+            return next===undefined?<View key={step} style={[s.round,{backgroundColor:paper}]}><Icon size={18} color="#BBB9B0"/></View>:
+              <Tap key={step} label={step<0?'Previous week':'Next week'} onPress={()=>chooseDate(next)}><View style={[s.round,{backgroundColor:paper}]}><Icon size={18} color={ink}/></View></Tap>
+          })}
+        </View>
+        <PageSwap page={weekIndex}>
+          <View style={s.row}>
+            <View><Text style={s.label}>Hours this week</Text><Text style={s.big}>{duration(sum(week))}</Text></View>
+            <View style={{backgroundColor:soft,borderRadius:20,padding:10,flexShrink:1}}><Text style={[s.label,{color:deep}]}>{label(selected)} · {hoursLabel(selected)}</Text></View>
+          </View>
+          <View style={{flexDirection:'row'}}>
+            {weekday.map((name,i)=>{
+              const n=dates[weekStart+i]
+              if(n===undefined)return <View key={name} style={{flex:1}}/>
+              const value=worked(n)
+              return <Tap key={name} label={label(n)+' · '+hoursLabel(n)} selected={selected===n} style={{flex:1}} onPress={()=>chooseDate(n)}>
+                <View style={{alignItems:'center',gap:5}}>
+                  <View style={{height:82,width:11,borderRadius:9,backgroundColor:'#F0EEE7',justifyContent:'flex-end'}}>
+                    <View style={{height:value?Math.max(4,82*value/peak):0,borderRadius:9,backgroundColor:n===selected?accent:ink}}/>
+                  </View>
+                  <Text style={s.label}>{name}</Text>
+                  <View style={{width:30,height:30,alignItems:'center',justifyContent:'center',borderRadius:16,backgroundColor:n===selected?accent:paper}}>
+                    <Text style={s.body}>{date(n).getUTCDate()}</Text>
+                  </View>
+                </View>
+              </Tap>
+            })}
+          </View>
+        </PageSwap>
+      </View>:<View style={s.card}>
+        <Text style={s.title}>Days to review</Text>
+        {!concerns.length&&<Text style={s.label}>No exceptions or pending corrections this cycle.</Text>}
+        {concerns.map(n=>{
+          const item=byDate.get(n)
+          const status=statusOf(n)
+          return <Tap key={n} label={'Review '+label(n)} onPress={()=>{chooseDate(n);show(1)}}>
+            <View style={[s.row,s.rule,{paddingBottom:7}]}>
+              <View style={[s.round,{backgroundColor:soft}]}><Text style={s.body}>{date(n).getUTCDate()}</Text></View>
+              <View style={{flex:1,gap:3,marginHorizontal:5}}>
+                <Text style={s.body}>{status==='Pending'?'Pending correction':item?.lateMinutes?'Late arrival':item?.earlyMinutes?'Early departure':status}</Text>
+                <Text style={s.label}>{[label(n),item?.lateMinutes?item.lateMinutes+'m late':'',item?.earlyMinutes?item.earlyMinutes+'m early':''].filter(Boolean).join(' · ')}</Text>
+              </View>
+              <ChevronRight color={ink} size={17}/>
+            </View>
+          </Tap>
+        })}
+      </View>}
+      </PageSwap>
+      {view!==2&&<Rise key={selected + ':' + !!pending}>
         <View style={s.card}>
           <View style={s.row}>
             <Text style={s.title}>
@@ -298,6 +380,16 @@ function CycleView({tint,day,requests,update,settings,punch,person,active,initia
           {day && !person && isToday && !day.locked && (
             <Text style={s.label}>Time corrections open after the shift ends.</Text>
           )}
+          {selected<=today&&(worked(selected)>0||!!row?.punchCount)&&<View style={[s.row,s.rule]}>
+            <Text style={s.body}>Worked</Text>
+            <Text style={s.body}>{duration(worked(selected))}{row?' · '+row.punchCount+(row.punchCount===1?' punch':' punches'):''}</Text>
+          </View>}
+          {!!row?.lateMinutes&&<Text style={s.label}>Late arrival · {duration(row.lateMinutes)}</Text>}
+          {!!row?.earlyMinutes&&<Text style={s.label}>Early departure · {duration(row.earlyMinutes)}</Text>}
+          {row?.firstHalf&&row.secondHalf&&row.firstHalf!==row.secondHalf&&<Text style={s.body}>First half · {words(row.firstHalf)}{'\n'}Second half · {words(row.secondHalf)}</Text>}
+          {row?.covers.map((cover,i)=><Text key={i} style={s.label}>{words(cover.half)} · {cover.label}</Text>)}
+          {row?.correction&&<Text style={s.body}>Correction · {row.correction.reason}</Text>}
+          {canEdit&&window&&<Text style={s.label}>Corrections close {window.closesAt.toLocaleString()}</Text>}
           {!!row?.note&&<Text style={s.label}>{row.note}</Text>}
           {live&&!person&&isToday&&live.button&&<Tap label={'Attendance '+live.button} onPress={live.ask}><View style={[s.button,{backgroundColor:accent}]}><Text style={s.body}>{live.button}</Text></View></Tap>}
           {current.map(item=><View key={item.id} style={s.rule}><Text style={s.body}>{words(item.kind)} · {words(item.portion)} · {words(item.status)}</Text>
@@ -336,7 +428,7 @@ function CycleView({tint,day,requests,update,settings,punch,person,active,initia
             d.status === 'Present' && <Text style={s.label}>{window&&Date.now()<window.opensAt.getTime()?'Opens '+window.opensAt.toLocaleString():'Correction window closed'}</Text>
           )}
         </View>
-      </Rise>
+      </Rise>}
       {!live&&!person && (
         <Tap label="Preview settings" onPress={settings}>
           <View style={s.button}>

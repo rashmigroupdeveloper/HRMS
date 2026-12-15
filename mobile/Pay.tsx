@@ -3,7 +3,7 @@ import { dateText,type LiveData } from './Live'
 import { ScrollView,Animated, Text, View } from 'react-native'
 import { Eye, EyeOff, ShieldCheck } from 'lucide-react-native'
 import Svg, { Path } from 'react-native-svg'
-import { PrivateText, Rise, Tap, useFloat } from './Motion'
+import { PageSwap, PrivateText, Tap, useFloat } from './Motion'
 import { Segments, ui as s } from './Workspace'
 import { ink, paper, tints, type Tint } from './theme'
 
@@ -65,6 +65,7 @@ export function Pay({ tint, active,live }: { tint: Tint; active: boolean; live?:
           setTab(v)
         }}
       />}
+      <PageSwap page={tab*10000+index}>
       {!available?<View style={s.card}><Text style={s.body}>{tab?'Salary structure unavailable':!live?.slips?'Payslips unavailable':!slip?'No released payslips':!slip.ready?'Payslip being prepared':'Breakdown unavailable'}</Text></View>:tab === 1 ? (
         <View style={[s.card, { backgroundColor: ink, padding: 22 }]}>
           <View style={s.row}>
@@ -159,7 +160,7 @@ export function Pay({ tint, active,live }: { tint: Tint; active: boolean; live?:
             ))}
           </ScrollView>
       )}
-      {available&&<><Rise key={index + ':' + tab}>
+      {available&&<>
         <View style={s.card}>
           {tab === 0 ? (
             <>
@@ -209,7 +210,7 @@ export function Pay({ tint, active,live }: { tint: Tint; active: boolean; live?:
             </Text>
           )}
         </View>
-      </Rise>
+
       <Tap label={visible ? 'Conceal breakdown' : 'Reveal breakdown'} onPress={() => reveal(!visible)}>
         <View style={[s.button, { backgroundColor: soft }]}>
           <Icon size={17} color={ink} />
@@ -220,6 +221,7 @@ export function Pay({ tint, active,live }: { tint: Tint; active: boolean; live?:
         <ShieldCheck size={16} color={ink} />
         <Text style={s.label}>Amounts hide automatically after 15 seconds</Text>
       </View></>}
+      </PageSwap>
     </>
   )
 }

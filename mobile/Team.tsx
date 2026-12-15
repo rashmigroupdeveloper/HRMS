@@ -2,8 +2,8 @@ import { rpc } from './hrms'
 import { useRead,Loading,words,type LiveData } from './Live'
 import { useState,useEffect } from 'react'
 import { Text, TextInput, View } from 'react-native'
-import { ChevronRight, Search, X, ArrowLeft } from 'lucide-react-native'
-import { Rise, Tap } from './Motion'
+import { ChevronRight, Search, X } from 'lucide-react-native'
+import { PageSwap,Rise, Tap } from './Motion'
 import { Segments, ui as s, Panorama } from './Workspace'
 import { Calendar, type Member } from './Calendar'
 import { ink, tints, type Tint } from './theme'
@@ -25,18 +25,54 @@ const samplePeople: (Member & { role: string; manager?: string })[] = [
 const sampleStatuses = ['At work', 'On leave', 'On duty'] as const
 const colors = ['#317355', '#96567C', '#386792']
 export type Person = (typeof samplePeople)[number]
-export function Team({
-  tint, live,
+export function Member({
+  person,
+  live,
   day,
   active,
-  person,
+  tint,
+}: {
+  person: Person
+  live?: LiveData
+  day?: Day
+  active: boolean
+  tint: Tint
+}) {
+  const [accent] = tints[tint]
+  return (
+    <>
+      <Rise>
+        <View style={[s.card, { backgroundColor: ink }]}>
+          <Text style={[s.title, { color: 'white' }]}>{person.name}</Text>
+          <Text style={[s.label, { color: accent }]}>
+            {person.role}
+            {!live ? ' · Reports to ' + (person.manager ?? 'you') : ''}
+          </Text>
+        </View>
+      </Rise>
+      <Calendar
+        live={live}
+        day={day}
+        active={active}
+        tint={tint}
+        person={person}
+        requests={{}}
+        update={() => {}}
+        settings={() => {}}
+        punch={() => {}}
+      />
+    </>
+  )
+}
+export function Team({
+  tint,
+  live,
+  active,
   inspect,
 }: {
   tint: Tint
-  day?: Day
   live?: LiveData
   active: boolean
-  person?: Person
   inspect: (p?: Person) => void
 }) {
   const [scope, setScope] = useState(0)
@@ -64,35 +100,6 @@ export function Team({
   const list=live?group:group.filter(p=>(status<0||p.status===statuses[status])&&
     [p.name,p.role,p.manager].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
   const count=live?board?.summary.total:group.length
-  if (person)
-    return (
-      <>
-        <Tap label="Back to team" onPress={() => inspect(undefined)}>
-          <View style={[s.inline, { paddingVertical: 9 }]}>
-            <ArrowLeft size={18} color={ink} />
-            <Text style={s.body}>Team directory</Text>
-          </View>
-        </Tap>
-        <Rise>
-          <View style={[s.card, { backgroundColor: ink }]}>
-            <Text style={[s.title, { color: 'white' }]}>{person.name}</Text>
-            <Text style={[s.label, { color: accent }]}>
-              {person.role}{!live?' · Reports to '+(person.manager??'you'):''}
-            </Text>
-          </View>
-        </Rise>
-        <Calendar live={live}
-          day={day}
-          active={active}
-          tint={tint}
-          person={person}
-          requests={{}}
-          update={() => {}}
-          settings={() => {}}
-          punch={() => {}}
-        />
-      </>
-    )
   return (
     <>
       <View style={[s.card, { backgroundColor: soft, overflow: 'hidden', gap: 16 }]}>
@@ -180,7 +187,7 @@ export function Team({
           </Tap>
         )}
       </View>
-      {live&&!board?<Loading screen="Team" tint={tint} error={error} retry={()=>retry(v=>v+1)}/>:<Rise key={scope + ':' + status}>
+      <PageSwap page={scope*100000+page}>{live&&!board?<Loading screen="Team" tint={tint} error={error} retry={()=>retry(v=>v+1)}/>:<Rise key={scope + ':' + status}>
         <View style={s.card}>
           <View style={s.row}>
             <Text style={s.title}>{status < 0 ? 'Attendance' : statuses[status]}</Text>
@@ -221,7 +228,7 @@ export function Team({
             )
           })}
         </View>
-      </Rise>}
+      </Rise>}</PageSwap>
       {board&&board.total>40&&<View style={s.row}>
         {page>1&&<Tap label="Previous page" onPress={()=>turn(page-1)}><View style={s.button}><Text style={s.body}>Previous</Text></View></Tap>}
         <Text style={s.label}>Page {page}</Text>

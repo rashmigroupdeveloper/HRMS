@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Animated, BackHandler, Easing, PanResponder, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import { useEffect, useRef, useState } from 'react'
+import { Animated, BackHandler, Easing, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg'
 import { Sky } from './Sky'
 import { ArrowLeft, ArrowUpRight, BadgeCheck, BriefcaseBusiness, Building2, CalendarDays, Check, ChevronRight, Eye, EyeOff, FileText, Landmark, Mail, MapPin, Palette, RotateCw, ShieldCheck, UserRound, Users, Wallet } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { fonts, ink, muted, paper, tints, type Tint } from './theme'
-import { feedback, PrivateText, Rise, Tap } from './Motion'
+import { feedback, PageSwap, PrivateText, pushX, Rise, Tap, useEdge } from './Motion'
 
 const tabs=['Overview','Career','Records'] as const
 const sampleEmployee={
@@ -19,18 +19,28 @@ const sampleHistory=[
   ['Jun 2025','Software Developer','Technology'],
 ]
 type LinkTarget='Appearance'|'Team'|'Documents'|'Payslips'
-type Props={live?:import("./Live").LiveData;tint:Tint;active:boolean;progress:Animated.Value;back:()=>void;go:(name:LinkTarget)=>void}
+type Props={
+  live?:import("./Live").LiveData
+  tint:Tint
+  active:boolean
+  progress:Animated.Value
+  back:()=>void
+  go:(name:LinkTarget)=>void
+  covered?:boolean
+  stop:()=>void
+  claim:(anim:Animated.CompositeAnimation)=>void
+}
 
 export function Etching({tint,active}:{tint:Tint;active:boolean}){
   const scroll=useRef(new Animated.Value(0)).current
   return <View pointerEvents="none" style={[StyleSheet.absoluteFill,{overflow:'hidden',borderRadius:29,backgroundColor:ink}]}>
-    <View style={{position:'absolute',left:0,right:0,height:314,top:-99}}>
+    <View style={{position:'absolute',left:0,right:0,height:314,top:tint==='Iris'||tint==='Marigold'?-63:-99}}>
       <Sky tint={tint} active={active} scroll={scroll}/>
     </View>
-    <Svg width="100%" height="100%">
+    <Svg style={StyleSheet.absoluteFill} width="100%" height="100%">
       <Defs><LinearGradient id="passShade" x1="0%" y1="0%" x2="0%" y2="100%">
         <Stop offset="0%" stopColor={ink} stopOpacity={0}/><Stop offset="23%" stopColor={ink} stopOpacity={.07}/>
-        <Stop offset="42%" stopColor={ink} stopOpacity={.84}/><Stop offset="100%" stopColor={ink}/>
+        <Stop offset="54%" stopColor={ink} stopOpacity={.79}/><Stop offset="100%" stopColor={ink}/>
       </LinearGradient></Defs>
       <Rect width="100%" height="100%" fill="url(#passShade)"/>
     </Svg>
@@ -53,7 +63,7 @@ function PrivateRow({title,value,active}:{title:string;value:string;active:boole
   </View>
 }
 
-export function Profile({live,tint,active,progress,back,go}:Props){
+export function Profile({live,tint,active,progress,back,go,covered,stop,claim}:Props){
   const e=live?.profile
   const pan=e?.identityDocuments.find(doc=>doc.type==='PAN')?.numberLast4
   const bank=e?.bankAccounts.find(account=>account.isSalaryAccount)??e?.bankAccounts[0]
@@ -75,21 +85,13 @@ export function Profile({live,tint,active,progress,back,go}:Props){
   const slider=useRef(new Animated.Value(0)).current
   const turn=useRef(new Animated.Value(0)).current
   const scroll=useRef(new Animated.Value(0)).current
-  const travel=progress.interpolate({inputRange:[0,1],outputRange:[size,0]})
-  const pageBack=useCallback(()=>{feedback();back()},[back])
+  const travel=pushX(progress,size)
+  const swipe=useEdge(progress,size,()=>{feedback();back()},{stop,claim})
   useEffect(()=>{
-    const handler=BackHandler.addEventListener('hardwareBackPress',()=>{pageBack();return true})
+    if(covered)return
+    const handler=BackHandler.addEventListener('hardwareBackPress',()=>{feedback();back();return true})
     return ()=>handler.remove()
-  },[pageBack])
-  const edgeSwipe=PanResponder.create({
-    onMoveShouldSetPanResponder:(_,g)=>g.dx>7&&g.dx>Math.abs(g.dy)*2,
-    onPanResponderMove:(_,g)=>progress.setValue(1-Math.max(0,Math.min(1,g.dx/size))),
-    onPanResponderRelease:(_,g)=>{
-      if(g.dx>size*.28||g.vx>.65)pageBack()
-      else Animated.spring(progress,{toValue:1,damping:24,stiffness:270,overshootClamping:true,useNativeDriver:true}).start()
-    },
-    onPanResponderTerminate:()=>Animated.timing(progress,{toValue:1,duration:180,useNativeDriver:true}).start(),
-  })
+  },[covered,back])
   const switchTab=(n:number)=>{
     select(n)
     Animated.spring(slider,{toValue:n,damping:22,stiffness:250,useNativeDriver:true}).start()
@@ -140,7 +142,7 @@ export function Profile({live,tint,active,progress,back,go}:Props){
           <View style={s.tab}><Text style={[s.tabText,{color:index===i?'white':muted}]}>{name}</Text></View>
         </Tap>)}
       </View></Rise>
-      <Rise key={index} delay={index===0?170:0}>
+      <PageSwap page={index}>
         {index===0&&<>
           <View style={{flexDirection:'row',gap:11}}>
             <Tap label="Employment history" style={{flex:1}} onPress={()=>switchTab(1)}>
@@ -189,10 +191,10 @@ export function Profile({live,tint,active,progress,back,go}:Props){
             <FileText size={20} color={ink}/><Text style={[s.body,{flex:1}]}>My documents</Text><ArrowUpRight size={18} color={ink}/>
           </View></Tap>
         </>}
-      </Rise>
+      </PageSwap>
       <Text style={[s.caption,{textAlign:'center',marginTop:18}]}>{live?employee.code:'Sample profile · No live employee records'}</Text>
     </Animated.ScrollView>
-    <View {...edgeSwipe.panHandlers} style={{position:'absolute',top:top+55,left:0,bottom:0,width:18}}/>
+    <View {...swipe} style={{position:'absolute',top:top+55,left:0,bottom:0,width:22,zIndex:2}}/>
   </Animated.View>
 }
 

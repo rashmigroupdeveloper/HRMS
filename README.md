@@ -36,8 +36,9 @@ Rename a field in the schema and every place that uses it shows a TypeScript err
 
 Install root dependencies and generate the backend client as above, then run `cd mobile && npm ci`.
 Start the local API on port 5200 and use `npm run ios` or `npm run android` from mobile. Local development
-uses localhost on the iOS simulator and 10.0.2.2 on the Android emulator. For a physical device or release,
-set `EXPO_PUBLIC_HRMS_URL` to the trusted HTTPS API origin (no trailing slash or /api). Browser sign-in also
+uses localhost on the iOS simulator and 10.0.2.2 on the Android emulator. A phone in development calls that
+API on the same computer address Expo Go used to load the app, port 5200. A release build sets
+`EXPO_PUBLIC_HRMS_URL` to the trusted HTTPS API origin (no trailing slash or /api). Browser sign-in also
 requires an allowed credentialed CORS origin. From the root, type-check with `node_modules/.bin/tsc -p mobile --noEmit`.
 
 Employee sign-in uses the existing HRMS session and self-service scope. A temporary password must first be
@@ -46,10 +47,20 @@ today's recorded times, and can send a mobile punch. A punch needs an assigned g
 attendance.overview and an explicit confirmation. The app requests foreground location only at confirmation;
 the server checks eligibility, distance, accuracy and locks.
 
-After login the shared screens use self-service records only. Missing or inaccessible records never fall
+After login the shared screens start in employee self-service. Missing or inaccessible records never fall
 back to examples. Team members have read-only calendars. Leave uses preview and confirmation. Attendance
 requests use HRMS windows and full or half days. Generated payslips show saved classified earnings and
-deductions. Documents and inbox show status. More → Refresh records reloads the session.
+deductions. Leave and Documents open as full pages. Inbox opens Approvals with separate For review and My requests tabs.
+The Home, Team, Inbox and More tabs stay visible on the main screens. Open a request to review its details,
+submission history and approval steps. Select a listed role when required. That role applies only to the open
+review. HRMS determines whether you can approve, reject or send back the request. Rejections and returns
+need a reason. Hiring decisions use the recruitment workflow. Documents remain read-only.
+More → Refresh records reloads the session. Use Appearance to choose a landscape for this session or
+swipe the sky on Home. Pull down on the gallery header to close it without changing the scene.
+Attendance → Week charts recorded minutes for the selected week within the attendance cycle. Review lists
+missing punches, absences, half days, late arrivals, early departures and pending corrections. Open a day
+to see its records and any available actions. Team calendars stay read-only.
+Standalone iOS builds opt into higher frame rates on supported ProMotion devices. iOS selects the actual refresh rate.
 **Explore sample data** opens the same screens without a session. Use Attendance → 10 Dec → Regularise time to try 09:00–09:31 against the recorded 09:30
 arrival. More → Employee sign-in returns to the server login, and More → Sign out ends the session.
 No sample records are uploaded.

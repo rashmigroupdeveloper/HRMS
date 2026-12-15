@@ -1,22 +1,12 @@
-import { useState, useEffect, useRef, type ReactNode } from 'react'
-import {
-  Animated,
-  BackHandler,
-  Easing,
-  PanResponder,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-  useWindowDimensions,
-} from 'react-native'
+import { useState, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { Animated, BackHandler, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { ArrowLeft, Palette } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { fonts, ink, muted, paper, tints, type Tint } from './theme'
-import { Tap, useFloat } from './Motion'
+import { PageSwap, feedback, pushX, recedeStyle, Tap, useEdge, useFloat, usePush, type Push } from './Motion'
 import { Swatch } from './Landscapes'
 
-export type Section = 'Attendance' | 'Payslips' | 'Team'
+export type Section = 'More' | 'Attendance' | 'Payslips' | 'Team' | 'Inbox' | 'Leave' | 'Documents'
 export const ui = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
   inline: { flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -52,116 +42,129 @@ export const ui = StyleSheet.create({
     fontSize: 15,
   },
 })
+const edgeStrip = { position: 'absolute' as const, top: 52, left: 0, bottom: 0, width: 22, zIndex: 4 }
 export function Workspace({
   section,
-  live=false,
+  live = false,
   tint,
   exit,
   appearance,
-  detailBack,
+  motion,
+  coverKey,
+  coverTitle,
+  cover,
+  onCoverClose,
   children,
 }: {
-  section: Section|'My profile'|'Leave'|'Inbox'|'Documents'|'Appearance'
-  live?:boolean
+  section: Section
+  live?: boolean
   tint: Tint
   exit: () => void
   appearance: () => void
-  detailBack?: () => void
+  motion: Push
+  coverKey?: string | null
+  coverTitle?: string
+  cover?: ReactNode
+  onCoverClose?: () => void
   children: ReactNode
 }) {
   const { top, bottom } = useSafeAreaInsets()
   const { width } = useWindowDimensions()
-  const progress = useRef(new Animated.Value(0)).current
+  const depth = usePush()
   const w = Math.min(540, width)
   const edge = w < 360 ? 12 : 18
-  const goBack = useRef(exit)
-  goBack.current = exit
-  useEffect(() => {
-    const intro = Animated.timing(progress, {
-      toValue: 1,
-      duration: 395,
-      easing: Easing.bezier(0.18, 0.82, 0.22, 1),
-      useNativeDriver: true,
-    })
-    intro.start()
-    return () => intro.stop()
-  }, [progress])
-  const feed = useRef<React.ComponentRef<typeof ScrollView>>(null)
-  const detail = useRef(detailBack)
-  detail.current = detailBack
-  const nested = !!detailBack
-  useEffect(() => {
-    feed.current?.scrollTo({ y: 0, animated: false })
-  }, [nested])
-  const back = () => {
-    if (detail.current) {
-      progress.setValue(1)
-      detail.current()
-      return
-    }
-    Animated.timing(progress, {
-      toValue: 0,
-      duration: 235,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start(({ finished }) => {
-      if (finished) goBack.current()
-    })
+  const pad = Math.max(top, 16) + 4
+  const seen = useRef<string | null>(null)
+  if (!coverKey) seen.current = null
+  useLayoutEffect(() => {
+    if (!coverKey || seen.current === coverKey) return
+    seen.current = coverKey
+    depth.progress.setValue(0)
+    depth.play(1)
+  }, [coverKey, depth])
+  const popCover = () => depth.play(0, () => onCoverClose?.())
+  const back = () => (coverKey ? popCover() : exit())
+  const dismiss = () => {
+    feedback()
+    back()
   }
+  const dismissRef = useRef(dismiss)
+  dismissRef.current = dismiss
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      back()
+      dismissRef.current()
       return true
     })
     return () => sub.remove()
-  }, [progress])
-  const gesture = PanResponder.create({
-    onMoveShouldSetPanResponderCapture: (e, g) =>
-      e.nativeEvent.pageX - g.dx < 32 && g.dx > 8 && g.dx > Math.abs(g.dy) * 2,
-    onPanResponderMove: (_, g) => progress.setValue(Math.min(1, Math.max(0, 1 - g.dx / w))),
-    onPanResponderRelease: (_, g) =>
-      g.dx > w * 0.27 || g.vx > 0.55
-        ? back()
-        : Animated.spring(progress, { toValue: 1, useNativeDriver: true }).start(),
-    onPanResponderTerminate: () => progress.setValue(1),
-  })
+  }, [])
+  const bodyEdge = useEdge(motion.progress, w, dismiss, motion)
+  const coverEdge = useEdge(depth.progress, w, dismiss, depth)
+  const bar = (title: string, onBack: () => void) => (
+    <View style={[ui.row, { marginHorizontal: edge, marginBottom: 12 }]}>
+      <Tap label="Go back" onPress={onBack}>
+        <View style={ui.round}>
+          <ArrowLeft size={20} color={ink} />
+        </View>
+      </Tap>
+      <Text numberOfLines={1} style={[ui.title, { flex: 1, textAlign: 'center', marginHorizontal: 8 }]}>
+        {title}
+      </Text>
+      <Tap label="Page appearance" onPress={appearance}>
+        <View style={[ui.round, { backgroundColor: tints[tint][1] }]}>
+          <Palette size={20} color={ink} />
+        </View>
+      </Tap>
+    </View>
+  )
+  const footer = (
+    <Text style={[ui.label, { textAlign: 'center' }]}>
+      {live ? 'Employee self-service' : 'Sample records · No live HRMS changes'}
+    </Text>
+  )
   return (
-    <Animated.View
-      {...gesture.panHandlers}
-      style={[
-        StyleSheet.absoluteFill,
-        {
-          backgroundColor: paper,
-          paddingTop: Math.max(top, 16) + 4,
-          transform: [{ translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [w, 0] }) }],
-        },
-      ]}
-    >
-      <View style={[ui.row, { marginHorizontal: edge, marginBottom: 12 }]}>
-        <Tap label="Go back" onPress={back}>
-          <View style={ui.round}>
-            <ArrowLeft size={20} color={ink} />
-          </View>
-        </Tap>
-        <Text style={ui.title}>
-          {section === 'Team' ? 'My team' : section === 'Payslips' ? 'Salary & payslips' : section}
-        </Text>
-        <Tap label="Page appearance" onPress={appearance}>
-          <View style={[ui.round, { backgroundColor: tints[tint][1] }]}>
-            <Palette size={20} color={ink} />
-          </View>
-        </Tap>
-      </View>
-      <ScrollView
-        ref={feed}
-        showsVerticalScrollIndicator={false}
-        contentInsetAdjustmentBehavior="never"
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingHorizontal: edge, gap: 13, paddingBottom: bottom + 34 }}
+    <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: paper, transform: [{ translateX: pushX(motion.progress, w) }] }]}>
+      <Animated.View
+        pointerEvents={coverKey ? 'none' : 'auto'}
+        accessibilityElementsHidden={!!coverKey}
+        importantForAccessibility={coverKey ? 'no-hide-descendants' : 'auto'}
+        style={[{ flex: 1, paddingTop: pad }, recedeStyle(depth.progress)]}
       >
-        {children}
-        <Text style={[ui.label, { textAlign: 'center' }]}>{live?'Employee self-service':'Sample records · No live HRMS changes'}</Text>
-      </ScrollView>
+        <PageSwap fill page={['Team','Inbox','More'].indexOf(section)}>
+        {bar(section === 'Inbox' ? 'Approvals' : section === 'Team' ? 'My team' : section === 'Payslips' ? 'Salary & payslips' : section, back)}
+        <ScrollView
+          style={{ flex: 1 }}
+          showsVerticalScrollIndicator={false}
+          contentInsetAdjustmentBehavior="never"
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ paddingHorizontal: edge, gap: 13, paddingBottom: bottom + 108 }}
+        >
+          {children}
+          {footer}
+        </ScrollView>
+        </PageSwap>
+        <View {...bodyEdge} style={edgeStrip} />
+      </Animated.View>
+      {!!coverKey && (
+        <Animated.View
+          style={[
+            StyleSheet.absoluteFill,
+            { backgroundColor: paper, paddingTop: pad, transform: [{ translateX: pushX(depth.progress, w) }] },
+          ]}
+        >
+          {bar(coverTitle ?? section, popCover)}
+          <ScrollView
+            style={{ flex: 1 }}
+            showsVerticalScrollIndicator={false}
+            contentInsetAdjustmentBehavior="never"
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ paddingHorizontal: edge, gap: 13, paddingBottom: bottom + 34 }}
+          >
+            {cover}
+            {footer}
+          </ScrollView>
+          <View {...coverEdge} style={edgeStrip} />
+        </Animated.View>
+      )}
     </Animated.View>
   )
 }
@@ -184,8 +187,8 @@ export function Panorama({ tint, active }: { tint: Tint; active: boolean }) {
       <Animated.View
         key={tint}
         style={{
-          marginTop: 34,
-          transform: [{ scaleY: 2.45 }, { scaleX: 1.24 }, { translateX: Animated.multiply(drift, -10) }],
+          marginTop: 42,
+          transform: [{ scaleY: 2.12 }, { scaleX: 1.09 }, { translateX: Animated.multiply(drift, -10) }],
         }}
       >
         <Swatch tint={tint} />

@@ -42,7 +42,7 @@ async function dashboard(me:Me) {
     throw Error('Your session changed. Sign in again.')
   const employeeCode=account.employeeCode
   const active=!account.isFormerEmployee
-  const [work,profile,history,balances,applications,slips,documents,mine,waiting]=await Promise.all([
+  const [work,profile,history,balances,applications,slips,documents,waiting]=await Promise.all([
     active ? optional((async()=>{
       const overview=await rpc.attendance.overview()
       const cycle=await rpc.attendance.days.myMonth(overview.currentMonth)
@@ -54,11 +54,10 @@ async function dashboard(me:Me) {
     active ? optional(rpc.leave.applications.mine()) : undefined,
     optional(rpc.payroll.payslips.mine({breakdown:true})),
     optional(rpc.employees.documents.list({employeeCode})),
-    active ? optional(rpc.approvals.listMine()) : undefined,
     active ? optional(rpc.approvals.listToDecide()) : undefined,
   ])
   const paid=balances?.balances.filter(b=>b.available!==null)
-  return {me:account,work,profile,history,balances:balances?.balances,applications,slips,documents,mine,waiting,
+  return {me:account,work,profile,history,balances:balances?.balances,applications,slips,documents,waiting,
     leave:paid?.length?paid.reduce((sum,b)=>sum+(b.available??0),0):undefined,
     slip:slips?.find(p=>p.id)?.payMonth}
 }

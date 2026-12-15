@@ -59,7 +59,7 @@ export function PunchTimes({
                 height: 8,
                 width: 8,
                 borderRadius: 5,
-                backgroundColor: start && !end ? '#9EE3AD' : accent,
+                backgroundColor: accent,
                 transform: [{ scale: Animated.add(1, Animated.multiply(0.34, pulse)) }],
               }}
             />
@@ -70,20 +70,20 @@ export function PunchTimes({
           <ArrowUpRight size={18} color={accent} />
         </View>
       </Tap>
-      <View style={[s.line, { paddingTop: 6 }]}>
+      <View style={[s.line, { paddingVertical: 7, borderTopWidth: 1, borderColor: '#383936', marginTop: 3 }]}>
         {[start, end].map((v, i) => (
-          <View
-            key={i}
-            style={{ flex: 1, paddingLeft: i ? 19 : 0, borderLeftWidth: i ? 1 : 0, borderColor: '#464744' }}
-          >
+          <View key={i} style={{ flex: 1, alignItems: 'center', borderLeftWidth: i ? 1 : 0, borderColor: '#464744' }}>
             <Text style={s.small}>{i ? 'Punch Out' : 'Punch In'}</Text>
             <Rise key={v ?? 'none'}>
               <Text
                 numberOfLines={1}
                 adjustsFontSizeToFit
-                style={[s.clock, { color: v ? 'white' : '#AAAAA4', fontSize: 34 }]}
+                style={[
+                  s.clock,
+                  { color: v ? 'white' : '#AAAAA4', fontSize: 32, textAlign: 'center', letterSpacing: v ? -1 : 1 },
+                ]}
               >
-                {v ?? '––:––'}
+                {v ?? '--:--'}
               </Text>
             </Rise>
           </View>
@@ -114,7 +114,7 @@ const s = StyleSheet.create({
   line: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   live: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   status: { color: 'white', fontSize: 14, fontFamily: fonts.bold },
-  small: { color: '#C1C2BE', fontFamily: fonts.regular, fontSize: 12 },
+  small: { color: '#C1C2BE', fontFamily: fonts.medium, fontSize: 13 },
   clock: {
     fontSize: 39,
     color: 'white',

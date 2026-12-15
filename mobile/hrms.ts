@@ -1,19 +1,39 @@
-import { Platform } from 'react-native'
+import { NativeModules, Platform } from 'react-native'
 import { createORPCClient } from '@orpc/client'
 import { RPCLink } from '@orpc/client/fetch'
 import type { RouterClient } from '@orpc/server'
 import type { AppRouter } from '../backend/src/router'
 
-// Use the same HttpOnly employee session as the website. Never attach an elevated role.
-const local = Platform.OS === 'android' ? 'http://10.0.2.2:5200' : 'http://localhost:5200'
-const base = process.env.EXPO_PUBLIC_HRMS_URL || (__DEV__ ? local : '')
-export const configured = !!base && (base.startsWith('https://') || (__DEV__ && base === local))
-export const rpc: RouterClient<AppRouter> = createORPCClient(
-  new RPCLink({
-    url: (configured ? base : 'https://invalid.invalid') + '/api/rpc',
-    fetch: (request) => fetch(request, { credentials: 'include' }),
-  }),
-)
+// The phone loads this app from the Mac's Wi-Fi address. localhost on that phone is the phone,
+// so development calls the API on the same computer, port 5200. The simulator still uses localhost.
+function devOrigin() {
+  const script = (NativeModules as { SourceCode?: { scriptURL?: string } }).SourceCode?.scriptURL
+  let host = ''
+  if (script) {
+    try {
+      host = new URL(script).hostname
+    } catch {
+      host = ''
+    }
+  }
+  if (host && host !== 'localhost' && host !== '127.0.0.1') return `http://${host}:5200`
+  return Platform.OS === 'android' ? 'http://10.0.2.2:5200' : 'http://localhost:5200'
+}
+
+// Use the same HttpOnly employee session as the website. Only an explicit approval role selection gets a scoped client.
+const explicit = process.env.EXPO_PUBLIC_HRMS_URL?.replace(/\/$/, '')
+const base = explicit || (__DEV__ ? devOrigin() : '')
+export const configured = !!base && (base.startsWith('https://') || (__DEV__ && base.startsWith('http://')))
+export function approvalClient(role?: number): RouterClient<AppRouter> {
+  return createORPCClient(
+    new RPCLink({
+      url: (configured ? base : 'https://invalid.invalid') + '/api/rpc',
+      headers: role ? { 'x-hrms-role': String(role) } : {},
+      fetch: (request) => fetch(request, { credentials: 'include' }),
+    }),
+  )
+}
+export const rpc = approvalClient()
 export async function login(login: string, password: string) {
   if (!configured) throw new Error('Set EXPO_PUBLIC_HRMS_URL to the HTTPS server.')
   const user = await rpc.accounts.login({ login: login.trim(), password })
@@ -22,8 +42,7 @@ export async function login(login: string, password: string) {
     throw new Error('Change your temporary password on the HRMS website before signing in here.')
   }
   const me = await rpc.accounts.me()
-  if (!me || me.employeeCode !== user.employeeCode)
-    throw new Error('Session not established. Please sign in again.')
+  if (!me || me.employeeCode !== user.employeeCode) throw new Error('Session not established. Please sign in again.')
   return me
 }
 export type Me = Awaited<ReturnType<typeof login>>
