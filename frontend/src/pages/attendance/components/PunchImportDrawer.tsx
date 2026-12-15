@@ -1,6 +1,6 @@
 import { Fragment, useDeferredValue, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, FileSpreadsheet, RefreshCw, Search, ShieldCheck } from 'lucide-react'
+import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, FileSpreadsheet, LoaderCircle, RefreshCw, Search, ShieldCheck } from 'lucide-react'
 import { DrawerCancel, FormDrawer } from '@/components/FormDrawer'
 import { FormError } from '@/components/FormError'
 import { ExportButton } from '@/components/ExportButton'
@@ -26,19 +26,22 @@ export function PunchImportDrawer({ file, onClose }: { file: File; onClose: () =
   const searchTerm = useDeferredValue(search)
   const cache = useQueryClient()
   const preview = useQuery({ ...orpc.attendance.punches.preview.queryOptions({ input: { file, page, search: searchTerm, onlyReview } }), queryKey: [...orpc.attendance.punches.preview.key(), key, page, searchTerm, onlyReview], placeholderData: keepPreviousData, retry: false, staleTime: 0 })
-  const upload = useMutation(orpc.attendance.punches.upload.mutationOptions({ onSuccess: () => void cache.invalidateQueries({ queryKey: orpc.attendance.key(), refetchType: 'none' }) }))
-  const retry = useMutation(orpc.attendance.punches.recalculate.mutationOptions({ onSuccess: () => void cache.invalidateQueries({ queryKey: orpc.attendance.key(), refetchType: 'none' }) }))
+  // the background recalculation shows at the top of the page at once (2026-12-15)
+  const refresh = () => { void cache.invalidateQueries({ queryKey: orpc.attendance.key(), refetchType: 'none' }); void cache.invalidateQueries({ queryKey: orpc.attendance.recalculations.key() }) }
+  const upload = useMutation(orpc.attendance.punches.upload.mutationOptions({ onSuccess: refresh }))
+  const retry = useMutation(orpc.attendance.punches.recalculate.mutationOptions({ onSuccess: refresh }))
   const p = preview.data, saved = upload.data
+  const queued = saved?.queued || retry.data?.queued
   const calculated = saved?.recalculated || retry.data?.recalculated
-  return <FormDrawer title={saved ? 'Import complete' : 'Review daily In & Out'} description={file.name} width={1080} dirty={!saved} onClose={onClose}
-    footer={<><DrawerCancel>{saved ? 'Done' : 'Cancel'}</DrawerCancel>{!saved && <Button variant="gold" disabled={!p?.ready || preview.isFetching || upload.isPending} onClick={() => p && upload.mutate({ file, reviewToken: p.reviewToken })}>
-      {upload.isPending ? 'Importing…' : preview.isPending || preview.isFetching ? 'Checking file…' : p?.ready ? `Import ${number(p.ready)} punches` : 'No new punches'}<ArrowRight aria-hidden className="size-4" />
+  return <FormDrawer title={saved ? 'Import complete' : 'Review daily In & Out'} description={file.name} width={1080} dirty={!saved} busy={upload.isPending} onClose={onClose}
+    footer={<><DrawerCancel disabled={upload.isPending}>{saved ? 'Done' : 'Cancel'}</DrawerCancel>{!saved && <Button variant="gold" disabled={!p?.ready || preview.isFetching || upload.isPending} onClick={() => p && upload.mutate({ file, reviewToken: p.reviewToken })}>
+      {upload.isPending ? <><LoaderCircle aria-hidden className="size-4 animate-spin" />Importing…</> : preview.isPending || preview.isFetching ? 'Checking file…' : p?.ready ? `Import ${number(p.ready)} punches` : 'No new punches'}<ArrowRight aria-hidden className="size-4" />
     </Button>}</>}>
     <div className="space-y-4">
       <ol aria-label="Import progress" className="flex items-center gap-2 text-xs text-muted-foreground"><li className="flex items-center gap-1.5"><Check aria-hidden className="size-3.5" />Choose file</li><ArrowRight aria-hidden className="size-3.5" /><li aria-current={!saved ? 'step' : undefined} className={!saved ? 'font-medium text-foreground' : ''}>Review days</li><ArrowRight aria-hidden className="size-3.5" /><li aria-current={saved ? 'step' : undefined} className={saved ? 'font-medium text-foreground' : ''}>Import</li></ol>
       <FormError error={preview.error ?? upload.error ?? retry.error} />
       {preview.isPending && <PunchImportSkeleton />}
-      {saved && <section role="status" className="space-y-2 rounded-2xl bg-positive/10 p-3 text-sm"><p className="flex items-center gap-2 font-medium"><ShieldCheck aria-hidden className="size-4 text-positive-ink" />{number(saved.added)} punches stored. {number(saved.duplicates)} duplicates skipped.</p><p>{calculated ? 'Open attendance days recalculated; locked results were preserved.' : 'The raw rows are safe. Retry the attendance calculation; do not import again.'}</p>{!calculated && <Button variant="secondary" disabled={retry.isPending} onClick={() => retry.mutate({ uploadId: saved.uploadId })}><RefreshCw aria-hidden className="size-4" />{retry.isPending ? 'Recalculating…' : 'Retry attendance calculation'}</Button>}</section>}
+      {saved && <section role="status" className="space-y-2 rounded-2xl bg-positive/10 p-3 text-sm"><p className="flex items-center gap-2 font-medium"><ShieldCheck aria-hidden className="size-4 text-positive-ink" />{number(saved.added)} punches stored. {number(saved.duplicates)} duplicates skipped.</p><p>{queued ? 'Attendance is being recalculated in the background - its progress shows at the top of Attendance setup; you can close this.' : calculated ? 'Open attendance days recalculated; locked results were preserved.' : 'The raw rows are safe. Retry the attendance calculation; do not import again.'}</p>{!calculated && !queued && <Button variant="secondary" disabled={retry.isPending} onClick={() => retry.mutate({ uploadId: saved.uploadId })}><RefreshCw aria-hidden className="size-4" />{retry.isPending ? 'Recalculating…' : 'Retry attendance calculation'}</Button>}</section>}
       {p && <>
         <section className="rounded-2xl bg-linear-to-br from-hero via-hero to-foreground/90 p-4 text-hero-foreground">
           <div className="flex flex-wrap items-start justify-between gap-3"><div className="flex items-start gap-3"><FileSpreadsheet aria-hidden className="mt-0.5 size-5 shrink-0 text-hero-muted" /><div><p className="font-medium">{p.from ? `${dateLabel(p.from)} – ${dateLabel(p.to!)}` : 'No readable days within scope'}</p><p className="mt-1 text-xs text-hero-muted">{number(p.daily.all)} work days · {number(p.employees)} employee{p.employees === 1 ? '' : 's'} · {number(p.rowCount)} source rows</p></div></div></div>

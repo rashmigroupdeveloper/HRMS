@@ -1,6 +1,7 @@
 import { SetupSkeleton } from '@/components/skeletons/attendance/SetupSkeleton'
 import { useSearchParams } from 'react-router'
 import { useAccess } from '@/hooks/useAccess'
+import { RecalculationsBar } from './components/RecalculationsBar'
 import { SetupStats } from './components/SetupStats'
 import { SetupView } from './components/SetupView'
 
@@ -21,6 +22,8 @@ export function AttendanceSetupPage() {
         </div>
         <SetupStats />
       </header>
+      {/* days being worked out again in the background, and failures with a Retry (2026-12-15) */}
+      {ready && <RecalculationsBar />}
       {ready ? <SetupView /> : <SetupSkeleton part={params.get('part')} label="Loading the attendance setup" />}
     </div>
   )

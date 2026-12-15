@@ -99,7 +99,7 @@ export async function holdImport(db: DbClient) {
 }
 
 export function findUpload(id: number, db: DbClient = prisma) {
-  return db.punchUpload.findUnique({ where: { id }, select: { id: true, createdById: true } })
+  return db.punchUpload.findUnique({ where: { id }, select: { id: true, fileName: true, createdById: true } })
 }
 
 export function listUploadPunches(uploadId: number, scope: DataScope, db: DbClient = prisma) {

@@ -114,7 +114,7 @@ describe('reviewed raw punch imports', () => {
     try { result = await punches.uploadPunches({ file, reviewToken: preview.reviewToken }, scoped) } finally { failing.mockRestore() }
     expect(result!).toMatchObject({ added: 2, recalculated: false })
     const count = await prisma.punch.count({ where: { uploadId: result!.uploadId } })
-    expect(await punches.recalculateUpload(result!.uploadId, scoped)).toEqual({ recalculated: true })
+    expect(await punches.recalculateUpload(result!.uploadId, scoped)).toEqual({ recalculated: true, queued: false })
     expect(await prisma.punch.count({ where: { uploadId: result!.uploadId } })).toBe(count)
     const revoked = { ...scoped, grants: [] }
     await expect(punches.recalculateUpload(result!.uploadId, revoked)).rejects.toMatchObject({ code: 'FORBIDDEN' })

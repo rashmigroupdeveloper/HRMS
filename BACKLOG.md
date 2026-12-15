@@ -537,6 +537,12 @@ the HRMS_NEW way when picked up, not copied)
   employees when their roster is published; absence follow-up after several absent days in a row (the old HRMS opened a
   case at 4 days); reminders for shift changes waiting too long; heads of department seeing their department (with item
   3a).
+- **More recalculations in the background (2026-12-15).** Shifts, patterns, policies, schedules, rosters and punch files
+  now recalculate in the background (`attendance/recalculations/`). Still inside the request, for everyone: locking a
+  month (`locks.lockMonth` works the whole month out in its own transaction, timeout 2 minutes - it must stay atomic with
+  the lock, so it needs a "lock when the run is done" design), and holiday / holiday-list changes (`reworkWorkedOut`).
+  For the whole group these can also end in Bad Gateway. Also: the punch file's own save (reading, checking, storing
+  76,000 rows) still runs in the request - measure it on the server before a big upload. Waits: the user to choose.
 - **Skeletons inside the attendance pages (2026-11-22, left when attendance was split into My / Team / Setup pages):**
   the pages show a skeleton until they know what to show, but then the day board, the month muster, the roster grid and
   the setup's lists (shifts, policies, holidays, patterns, unmatched codes) show an empty area while their own data loads

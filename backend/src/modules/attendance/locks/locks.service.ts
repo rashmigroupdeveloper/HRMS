@@ -7,6 +7,7 @@ import { addDays, eachDay } from '#shared/utils/time'
 import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
 import * as daysService from '../days/days.service.js'
+import * as recalculationsService from '../recalculations/recalculations.service.js'
 import * as locksRepository from './locks.repository.js'
 import type { cycleStartInput, monthLockInput, unlockMonthInput } from './locks.schema.js'
 
@@ -56,13 +57,15 @@ export async function getChecklist(viewer: CurrentUser, { year, month }: z.infer
   assertGroupWide(viewer, 'ATTENDANCE_SETUP', WHAT)
   const startDay = await locksRepository.findCycleStartDay()
   const { from, to } = rangeOf(year, month, startDay)
-  const [missedPunches, pendingShiftChanges, unmatchedPunches, open] = await Promise.all([
+  const [missedPunches, pendingShiftChanges, unmatchedPunches, open, recalculations] = await Promise.all([
     locksRepository.countMissedPunches(from, to),
     locksRepository.countPendingShiftChanges(from, to),
     locksRepository.countUnmatchedPunches(from, addDays(to, 1)),
     locksRepository.findOpenLock(year, month),
+    // days of the month waiting to be worked out again in the background, or failed to be (2026-12-15) - these block
+    recalculationsService.countOpenOver(from, to),
   ])
-  return { year, month, name: daysService.monthName(year, month), from, to, locked: !!open, missedPunches, pendingShiftChanges, unmatchedPunches }
+  return { year, month, name: daysService.monthName(year, month), from, to, locked: !!open, missedPunches, pendingShiftChanges, unmatchedPunches, recalculations }
 }
 
 // Locks a month that is over: its days are worked out once more for everyone, then nothing in it changes
@@ -74,6 +77,8 @@ export async function lockMonth(viewer: CurrentUser, { year, month }: z.infer<ty
     const { from, to } = rangeOf(year, month, startDay)
     if (to >= today()) throw new ORPCError('BAD_REQUEST', { message: `${daysService.monthName(year, month)} is not over yet (it ends on ${to.toISOString().slice(0, 10)})` })
     if (await locksRepository.findOpenLock(year, month, tx)) throw new ORPCError('CONFLICT', { message: `${daysService.monthName(year, month)} is already locked` })
+    // not while days of it wait to be worked out again in the background (or failed to be) - 2026-12-15
+    await recalculationsService.assertNoneOpen(from, to, daysService.monthName(year, month), tx)
     // All final day rows and the lock commit together. Concurrent calculations/corrections wait at the state gate.
     const people = await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, from, to }, tx)
     await daysService.recompute(people.map(p => p.id), from, to, { db: tx })

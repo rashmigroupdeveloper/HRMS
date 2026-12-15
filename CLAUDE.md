@@ -1129,10 +1129,22 @@ never scope. Unknown employees must be corrected before import (no guessed timez
 evidence is blocked, exact repeats are skipped, existing rows are never overwritten. Commit revalidates the preview
 and serializes concurrent file imports/linking. Raw import remains saved if later recalculation fails; the response
 and UI distinguish that condition. Explicit recalculation retry uses the stored upload, requires Edit for every
-matched employee, is available immediately and in Earlier uploads, and never imports a second copy. Review Excel includes every row and masks outside-scope identity/device/time.
+matched employee, is available immediately and in Earlier uploads, and never imports a second copy. For more than
+100 people the recalculation is a background run saved with the punches (below, 2026-12-15). Review Excel includes every row and masks outside-scope identity/device/time.
 Upload history is own-source only unless group-wide View; old unmatched-code queues require group-wide View and
 linking requires group-wide Edit. These rules also apply to setup exports. Real source data stays outside committed
 fixtures; tests use synthetic Recognition-format rows. Reading Device Name grants no device mapping or location authority.
+
+**Background recalculation (approved by the user, 2026-12-15).** Saving a shift's times, a schedule pattern or a policy
+from a passed date, schedules, a published roster or a punch file works the passed days out again. Up to 100 people are
+worked out right after the save. More, or everyone, become an `AttendanceRecalculation` saved in the change's own
+transaction (`attendance/recalculations/`). For the whole group this used to run inside the request until the server's
+gateway gave up ("Bad Gateway"). The worker (`attendance.runRecalculations`, every minute, at most 4 minutes a run) works
+500 people at a time in id order and keeps its place. A run found RUNNING at the job's start was left by a stopped
+worker and counts as a failed try. A failure is retried by itself (3 tries), then stays FAILED, in red at the top of
+Attendance setup with the reason and a Retry (the maker, or group-wide Edit), until done; it is never silent. Unstarted
+waiting runs merge. A month cannot be locked while a waiting, running or failed run covers its days. Month lock and
+holiday reworks still recalculate inside the request (BACKLOG item 19).
 
 The Kent feed (2026-12-10) accepts device-selected In (`1`) and Out (`0`). The Rashmi webhook converts the Kent
 account's confirmed direction field and timestamp to the shared swipe format. Unselected taps are skipped.

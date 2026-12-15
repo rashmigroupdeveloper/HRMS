@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { DialogCancel, FormDialog } from '@/components/FormDialog'
+import { SavingLabel } from './SavingLabel'
 import { EmptyState } from '@/components/EmptyState'
 import { FormError } from '@/components/FormError'
 import { InfoTip } from '@/components/InfoTip'
@@ -186,7 +187,7 @@ function PolicyDialog({ policy, onClose }: { policy: Policy | null; onClose: () 
     </div>
   )
   return (
-    <FormDialog onOpenChange={(open) => !open && onClose()} dirty={dirty} className="rounded-3xl sm:max-w-lg">
+    <FormDialog onOpenChange={(open) => !open && onClose()} dirty={dirty} busy={create.isPending || update.isPending} className="rounded-3xl sm:max-w-lg">
       <DialogHeader>
         <DialogTitle className="flex items-center gap-1">
           {policy ? `Edit ${policy.name}` : 'Add a policy'}
@@ -220,7 +221,7 @@ function PolicyDialog({ policy, onClose }: { policy: Policy | null; onClose: () 
           </div>
           <Input id="po-from" type="date" className="h-9 w-48 rounded-xl" value={v.from} onChange={set('from')} />
           {/* what saving will do now stays on the screen */}
-          {past && <p className="text-xs text-warning-ink">The days from this date up to today are worked out again when you save.</p>}
+          {past && <p className="text-xs text-warning-ink">The days from this date up to today are worked out again after you save - for many people in the background, shown at the top of this page.</p>}
         </div>
       )}
       {policy && policy.versions.length > 1 && (
@@ -255,7 +256,7 @@ function PolicyDialog({ policy, onClose }: { policy: Policy | null; onClose: () 
             {policy.isActive ? 'Retire' : 'Re-activate'}
           </Button>
         )}
-        <DialogCancel />
+        <DialogCancel disabled={create.isPending || update.isPending} />
         <Button
           variant="gold"
           disabled={!v.name.trim() || !v.half || needsGrace || outTooShort || (rulesChanged && !v.from) || create.isPending || update.isPending}
@@ -266,7 +267,7 @@ function PolicyDialog({ policy, onClose }: { policy: Policy | null; onClose: () 
             update.mutate({ id: policy.id, name, ...(rulesChanged && { ...rules, effectiveFrom: fromDateInput(v.from)! }), ...(v.isDefault && !policy.isDefault && { isDefault: true as const }) })
           }}
         >
-          Save
+          <SavingLabel busy={create.isPending || update.isPending}>Save</SavingLabel>
         </Button>
       </DialogFooter>
     </FormDialog>
