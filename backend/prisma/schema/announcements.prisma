@@ -1,0 +1,77 @@
+// Announcements (approved by the user, 2026-12-16): a notice posted by someone with Announcements Edit for a group of
+// employees - shown in Employee self-service (the home tile and the Announcements page) from its first day to its last.
+// Who it is for: its audience rows. Posted directly - no approval step; not e-mailed (BACKLOG).
+model Announcement {
+  id            Int       @id @default(autoincrement())
+  // the heading employees see
+  title         String
+  // the message as plain text: line breaks kept, web links made clickable when shown - never HTML, so nothing posted
+  // can run in a reader's browser (the user chose plain text, 2026-12-16)
+  body          String
+  // the first day it shows (India's calendar day) - today or later when posted, so a notice can be prepared ahead
+  showFrom      DateTime  @map("show_from") @db.Date
+  // the last day it shows; empty = until it is withdrawn
+  showUntil     DateTime? @map("show_until") @db.Date
+  // taken down early: shown to nobody from then on, kept for the record (never deleted)
+  withdrawnAt   DateTime? @map("withdrawn_at") @db.Timestamptz(3)
+  withdrawnById Int?      @map("withdrawn_by_id")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById   Int       @map("created_by_id")
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById   Int       @map("updated_by_id")
+
+  audience AnnouncementAudience[]
+  files    AnnouncementFile[]
+
+  @@index([showFrom])
+  @@map("announcements")
+}
+
+// Who an announcement is for: company -> plant -> department, empty = all - the same shape as a role's data-access rows;
+// one row of all companies = the whole group. An employee is in it when their legal placement or their working placement
+// (OUMIS post, else cost centre) fits a row (the user, 2026-12-16), as they are placed today.
+model AnnouncementAudience {
+  id             Int      @id @default(autoincrement())
+  announcementId Int      @map("announcement_id")
+  companyId      Int?     @map("company_id")
+  // only with a company (checked when saving): a plant of that company
+  plantId        Int?     @map("plant_id")
+  departmentId   Int?     @map("department_id")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById    Int      @map("created_by_id")
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById    Int      @map("updated_by_id")
+
+  announcement Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  company      Company?     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  // (plant, company): the plant is always one of the row's company
+  plant        Plant?       @relation(fields: [plantId, companyId], references: [id, companyId], onDelete: Restrict)
+  department   Department?  @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+
+  @@index([announcementId])
+  @@map("announcement_audiences")
+}
+
+// A file attached to an announcement (the circular as a PDF, a picture) - PDF, JPG or PNG, at most 5 MB, at most 5 per
+// announcement (the user asked for attachments, 2026-12-16). Stored as announcements/<id>-<title>/FILE/<date>_<random>.<ext>.
+// Taking a file off deletes this row; the stored file is kept for recovery (as company logos and letterhead images).
+model AnnouncementFile {
+  id             Int      @id @default(autoincrement())
+  announcementId Int      @map("announcement_id")
+  storageKey     String   @unique @map("storage_key")
+  // the uploaded file's own name - shown, and used for the download
+  fileName       String   @map("file_name")
+  // application/pdf, image/jpeg or image/png - detected from the content, never the browser's word
+  mimeType       String   @map("mime_type")
+  // shown next to the name, so a reader on a phone knows the size before opening it
+  sizeBytes      Int      @map("size_bytes")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById    Int      @map("created_by_id")
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById    Int      @map("updated_by_id")
+
+  announcement Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+
+  @@index([announcementId])
+  @@map("announcement_files")
+}

@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 594**
+**Total APIs: 602**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -694,6 +694,14 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 564 | `employees.revealNumber` | Own record; others: scoped Directory + IDs & bank View | Reveal a single ID or bank account number on demand |
 | 565 | `candidates.declareMedical` | Onboarding: Edit + Employee · Medical: View | HR declares the candidate fit / fit with restrictions / unfit from the joining form's medical answers |
 | 566 | `employees.recordMedicalReport` | Employee · Directory View + Employee · Medical: Edit (never one's own) | Record the doctor's pre-employment medical report after joining |
+| 567 | `announcements.mine` | Logged in | The announcements addressed to me: showing today and ended in the last year |
+| 568 | `announcements.file` | Its readers; others: Announcements: View over the whole audience | Open a file attached to an announcement |
+| 569 | `announcements.list` | Announcements: View | Every announcement whose whole audience the View covers, with its status |
+| 570 | `announcements.create` | Announcements: Edit over the whole audience | Post an announcement for a group of employees |
+| 571 | `announcements.update` | Announcements: Edit over the old and new audience | Change an announcement's text, days or audience |
+| 572 | `announcements.withdraw` | Announcements: Edit over the whole audience | Take an announcement down early (kept for the record) |
+| 573 | `announcements.addFile` | Announcements: Edit over the whole audience | Attach a PDF / JPG / PNG to an announcement |
+| 574 | `announcements.removeFile` | Announcements: Edit over the whole audience | Take a file off an announcement (its stored copy is kept) |
 
 ---
 
@@ -8860,3 +8868,84 @@ Closing a candidate through candidates.close (including expiry jobs) atomically 
 - **Returns:** Released count.
 - **What it does:** Checks all drafts and the configured deduction component before releasing in one transaction under the guest-house source lock.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST, CONFLICT for stale, released, reserved or unconfigured charges.
+
+## announcements (2026-12-16)
+
+Announcements, approved by the user on 2026-12-16: a notice posted by someone with Announcements Edit for a group of
+employees, shown in Employee self-service (the home tile and `/ess/announcements`) from its first day to its last;
+managed on `/manage/announcements`. Who it is for: audience rows of company -> plant -> department ("all" at any level).
+An employee is in the audience when their legal placement or their working placement (OUMIS post, else cost centre with
+their own department) fits a row, as they are placed today. Plain text only (links made clickable when shown), files
+PDF / JPG / PNG, no approval step, no e-mail. Withdrawn = shown to nobody, kept for the record; nothing is deleted.
+
+### `announcements.mine`
+- **HTTP:** `POST /api/rpc/announcements/mine` · **Code:** `backend/src/modules/announcements/`
+- **Access:** Logged in (both portals).
+- **Scope:** Not limited by data access - the reader's own announcements: those whose audience fits the logged-in employee's own legal or working placement (`employeesService.workPlacesOf`), worked out in the service.
+- **Input:** none.
+- **Returns:** `{ showing, past }` - each `{ id, title, body, showFrom, showUntil, files: { id, fileName, mimeType, sizeBytes }[], postedBy: { employeeCode, name } }`. `showing`: started by today (India), not ended, not withdrawn, the latest first; `past`: ended in the last 365 days, the latest ended first.
+- **What it does:** Lists the announcements addressed to the reader; withdrawn and upcoming ones are never returned.
+- **Errors:** `401` not logged in.
+
+### `announcements.file`
+- **HTTP:** `POST /api/rpc/announcements/file` · **Code:** `backend/src/modules/announcements/`
+- **Access:** Logged in.
+- **Scope:** A reader opens the files of an announcement `announcements.mine` returns to them; anyone else needs Announcements View covering every audience row in full (`levelOver`). Otherwise not found.
+- **Input:** `id` - the file's id.
+- **Returns:** the file (`File`, its uploaded name and detected type).
+- **What it does:** Reads the stored file.
+- **Errors:** `401`; `404` unknown file, or not the viewer's to open.
+
+### `announcements.list`
+- **HTTP:** `POST /api/rpc/announcements/list` · **Code:** `backend/src/modules/announcements/`
+- **Access:** Announcements: View.
+- **Scope:** Only the announcements whose every audience row the active role's Announcements View covers in full (`levelOver`); the rest are left out (settings shaped like data-access rows, section 8 rule 6).
+- **Input:** none.
+- **Returns:** each `{ id, title, body, showFrom, showUntil, status: UPCOMING | SHOWING | ENDED | WITHDRAWN, audience: { companyId, plantId, departmentId, company: { code, name } | null, plant: { plantCode, name } | null, department: { name } | null }[], files, postedAt, postedBy, withdrawnAt, withdrawnBy, updatedAt, canChange }`, the latest first day first. `canChange`: not withdrawn and Edit over the whole audience.
+- **What it does:** The role portal's list of announcements, also ended and withdrawn ones.
+- **Errors:** `401`, `403` no Announcements View.
+
+### `announcements.create`
+- **HTTP:** `POST /api/rpc/announcements/create` · **Code:** `backend/src/modules/announcements/`
+- **Access:** Announcements: Edit.
+- **Scope:** Announcements Edit covering every audience row in full (`levelOver` = Edit; the whole group needs Edit for all companies).
+- **Input:** `title` (1-150 characters, trimmed), `body` (1-10,000 characters, plain text), `showFrom` (calendar date, today or later in India), `showUntil` (calendar date on or after `showFrom`, or null = until withdrawn), `audience` (1-20 rows of `{ companyId, plantId, departmentId }`, each id or null = all; a plant only with its company - a plant of that company; repeated rows are saved once).
+- **Returns:** `{ id, updatedAt }`.
+- **What it does:** Saves the announcement with its audience; it shows from `showFrom`. Posted directly - no approval, no e-mail.
+- **Errors:** `400` invalid input or a first day in the past (a plant not of its company / unknown ids: the central foreign-key error); `403` the Edit does not cover the whole audience.
+
+### `announcements.update`
+- **HTTP:** `POST /api/rpc/announcements/update` · **Code:** `backend/src/modules/announcements/`
+- **Access:** Announcements: Edit.
+- **Scope:** Announcements Edit covering the current audience and the new one in full; outside the View: not found.
+- **Input:** `id`, `expectedUpdatedAt` (the version the form opened), and the fields of `announcements.create`. A changed first or last day cannot be in the past; an unchanged one may.
+- **Returns:** `{ id, updatedAt }`.
+- **What it does:** Changes the text, days and audience (the audience rows are replaced only when they changed); the change history keeps the old values.
+- **Errors:** `400` invalid input or a changed day in the past; `403` Edit does not cover the old or new audience; `404` unknown or outside the View; `409` withdrawn, or changed by someone else meanwhile.
+
+### `announcements.withdraw`
+- **HTTP:** `POST /api/rpc/announcements/withdraw` · **Code:** `backend/src/modules/announcements/`
+- **Access:** Announcements: Edit.
+- **Scope:** Announcements Edit covering the whole audience; outside the View: not found.
+- **Input:** `id`, `expectedUpdatedAt`.
+- **Returns:** `{ id }`.
+- **What it does:** Records who withdrew it and when; from then on it is shown to nobody and cannot be changed. It stays in `announcements.list` as WITHDRAWN.
+- **Errors:** `403`; `404`; `409` already withdrawn or changed meanwhile.
+
+### `announcements.addFile`
+- **HTTP:** `POST /api/rpc/announcements/addFile` · **Code:** `backend/src/modules/announcements/`
+- **Access:** Announcements: Edit.
+- **Scope:** Announcements Edit covering the whole audience; outside the View: not found.
+- **Input:** `announcementId`, `file` (non-empty, at most 5 MB; PDF, JPG or PNG detected from its content).
+- **Returns:** `{ id }` of the file.
+- **What it does:** Stores the file as `announcements/<id>-<title>/FILE/<date>_<random>.<ext>` and attaches it; at most 5 files an announcement.
+- **Errors:** `400` empty, too big, another type or a sixth file; `403`; `404`; `409` withdrawn.
+
+### `announcements.removeFile`
+- **HTTP:** `POST /api/rpc/announcements/removeFile` · **Code:** `backend/src/modules/announcements/`
+- **Access:** Announcements: Edit.
+- **Scope:** Announcements Edit covering the whole audience of the file's announcement; outside the View: not found.
+- **Input:** `id` - the file's id.
+- **Returns:** `{ id }`.
+- **What it does:** Takes the file off the announcement; the stored copy is kept for recovery (the change history keeps its key).
+- **Errors:** `403`; `404` unknown file or outside the View; `409` withdrawn.

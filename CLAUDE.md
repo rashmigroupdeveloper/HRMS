@@ -1342,3 +1342,19 @@ Mobile punches use that employee's current active site, never a client-chosen em
 and the entire accuracy circle server-side. Save server time, direction, MOBILE, site, distance and accuracy,
 never employee GPS coordinates or selfies. Recalculate under the import and attendance locks in one transaction.
 The attendance overview follows the employee's local day and cycle. Existing biometric sources remain independent.
+
+### Announcements (the user, 2026-12-16)
+
+`modules/announcements/` (`Announcement`, `AnnouncementAudience`, `AnnouncementFile` in `announcements.prisma`; area
+`ANNOUNCEMENTS`). Someone with Announcements Edit posts a notice directly - no approval step, no e-mail - for audience
+rows of company -> plant -> department ("all" at any level), only rows the active role's Edit covers in full (`levelOver`;
+a change needs it over the old and the new audience). An employee sees it when their legal placement or their working
+placement (OUMIS post, else cost centre with their own department - `employeesService.workPlacesOf`) fits a row, as
+placed today: in Employee self-service (the home tile while one shows; `/ess/announcements`, with those ended in the last
+year) from its first day to its last, by India's calendar. **A new one pops up once on every device** (the user, same
+day): a dialog over any page of either portal (`components/layout/AnnouncementPopup.tsx`) that only "I have read it"
+closes - not Esc or a click outside; each browser remembers per employee which it has shown (localStorage, no table),
+and an open page looks for new ones every 5 minutes. Plain text only - line breaks kept, http(s) addresses made
+links when shown, never HTML. Up to 5 PDF / JPG / PNG files of 5 MB each. Withdrawn = shown to nobody and kept; nothing
+is deleted (a file taken off keeps its stored copy). The role portal's `/manage/announcements` lists those whose whole
+audience the View covers. What is left: BACKLOG item 41.

@@ -182,6 +182,8 @@ HRMS_NEW/
 │     │  ├─ separations/        separation approval, ordered clearance, HR closure, private interviews and LWD job
 │     │  ├─ assets/             scoped physical inventory, custody, returns/repairs and verified product photos
 │     │  ├─ daily-movement-reports/ group-wide email schedule and HR Head role settings; delivery follows later
+│     │  ├─ announcements/      notices for a group of employees (company / plant / department rows), their files;
+│     │  │                      shown in self-service, posted in the role portal (2026-12-16)
 │     │  └─ employees/          directory (+ Excel export), profile, "Add employee" / "Edit details", reporting manager,
 │     │     │                           creating the employee on the joining day, codes from the company's series
 │     │     ├─ movements/               recorded joining/leaving events, scoped summaries and Excel (no exit workflow)

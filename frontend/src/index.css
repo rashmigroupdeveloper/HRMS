@@ -2478,3 +2478,15 @@ body:has(.app-header[data-portal=ess])::before {
 @media (max-width: 639px) {
   [data-ess=workspace] .org-canvas + div:has(> .org-tools) { position: static; margin-top: .5rem; }
 }
+
+/* Announcements (2026-12-16): the charcoal notice block - its gold glow and fine gold lines, as the candidate banner -
+   shared by the new-announcement popup, the home tile's latest one and the page's latest one */
+.notice-hero {
+  background: radial-gradient(ellipse at 88% 0%, color-mix(in srgb, var(--gold) 16%, transparent), transparent 62%), var(--hero);
+  color: var(--hero-foreground);
+}
+.notice-lines {
+  position: absolute; inset: 0 0 auto auto; width: 62%; height: 100%; z-index: -1; pointer-events: none;
+  fill: none; stroke: var(--gold); stroke-width: 1; opacity: .16;
+  mask-image: linear-gradient(90deg, transparent, #000 55%, transparent);
+}

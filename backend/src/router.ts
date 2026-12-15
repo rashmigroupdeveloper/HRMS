@@ -9,6 +9,7 @@ import { masterControlsRouter } from '#modules/master-controls'
 import { dailyMovementReportsRouter } from '#modules/daily-movement-reports'
 import { payrollRouter } from '#modules/payroll'
 import { accountsRouter } from '#modules/accounts'
+import { announcementsRouter } from '#modules/announcements'
 import { approvalsRouter } from '#modules/approvals'
 import { attendanceRouter } from '#modules/attendance'
 import { leaveRouter } from '#modules/leave'
@@ -37,6 +38,7 @@ export const router = {
   probationReviews: probationReviewsRouter,
   separations: separationsRouter,
   accounts: accountsRouter,
+  announcements: announcementsRouter,
   payroll: payrollRouter,
   dailyMovementReports: dailyMovementReportsRouter,
   organization: organizationRouter,

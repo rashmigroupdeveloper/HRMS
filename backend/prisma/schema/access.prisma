@@ -291,6 +291,10 @@ enum AccessArea {
   // types; Edit also adjusts balances (opening balances, days given) and changes the leave types (Edit for all companies -
   // the types are shared). One's own leave needs none; a manager sees their reporting tree's, an HOD their department's.
   LEAVE
+  // Announcements (the user, 2026-12-16): View sees every announcement whose whole audience its data access covers (also
+  // ended and withdrawn ones); Edit also posts, changes and withdraws them - for places its data access covers in full.
+  // Reading the announcements addressed to oneself needs none.
+  ANNOUNCEMENTS
 
   @@map("access_area")
 }

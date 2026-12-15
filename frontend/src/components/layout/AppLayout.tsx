@@ -1,9 +1,10 @@
+import { AnnouncementPopup } from './AnnouncementPopup'
 import { Appearance } from './Appearance'
 import { WorkspaceSearch } from './WorkspaceSearch'
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowRightLeft, Banknote, BedDouble, Building2, ChartColumn, ChevronDown, CirclePause, ClipboardCheck, Cpu, DoorOpen, FileText, GitBranch, HandCoins, History, KeyRound, Landmark, Laptop, ListChecks, LogOut, Menu, MessageSquareText, Palette, Settings2, ShieldCheck, Timer, UserRound, UtensilsCrossed, Wallet } from 'lucide-react'
+import { ArrowRightLeft, Banknote, Megaphone, BedDouble, Building2, ChartColumn, ChevronDown, CirclePause, ClipboardCheck, Cpu, DoorOpen, FileText, GitBranch, HandCoins, History, KeyRound, Landmark, Laptop, ListChecks, LogOut, Menu, MessageSquareText, Palette, Settings2, ShieldCheck, Timer, UserRound, UtensilsCrossed, Wallet } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -112,6 +113,7 @@ export function AppLayout() {
           { to: '/ess/loans', label: 'Loans & advances', short: 'Loans', group: 'money', icon: HandCoins, hint: 'Ask for a loan or an advance' },
           { to: '/ess/leave-encashments', label: 'Leave encashment', short: 'Encashment', group: 'money', icon: Wallet, hint: 'Turn leave balance into pay' },
           { to: '/ess/assets', label: 'My equipment', short: 'Equipment', group: 'facilities', icon: Laptop, hint: 'What the company issued to you' },
+          { to: '/ess/announcements', label: 'Announcements', short: 'Notices', group: 'facilities', icon: Megaphone, hint: 'Notices for you from the company' },
           { to: '/ess/exits', label: 'My exit', group: 'lifecycle', icon: DoorOpen, hint: 'Resign and follow your exit' },
           ...(team ? [
             { to: '/ess/probation-reviews', label: 'Probation reviews', short: 'Probation', group: 'team' as const, icon: ClipboardCheck, hint: 'Evaluate your team' },
@@ -136,6 +138,7 @@ export function AppLayout() {
           ...(can('LEAVE_ENCASHMENT') ? [{ to: '/manage/leave-encashments', label: 'Leave encashment', short: 'Encashment', group: 'money' as const, icon: Wallet, hint: 'Leave balance paid out' }] : []),
           ...(can('ASSETS') ? [{ to: '/manage/assets', label: 'Assets & custody', short: 'Assets', group: 'facilities' as const, icon: Laptop, hint: 'Equipment issued and returned' }] : []),
           ...(can('CANTEEN') ? [{ to: '/manage/canteen', label: 'Canteen', group: 'facilities' as const, icon: UtensilsCrossed, hint: 'Meal usage and deductions' }] : []),
+          ...(can('ANNOUNCEMENTS') ? [{ to: '/manage/announcements', label: 'Announcements', short: 'Notices', group: 'facilities' as const, icon: Megaphone, hint: 'Post notices for employees' }] : []),
           ...(can('GUEST_HOUSE') ? [{ to: '/manage/guest-house', label: 'Guest house', short: 'Guest house', group: 'facilities' as const, icon: BedDouble, hint: 'Stay charges for payroll' }] : []),
           ...(can('ORGANIZATION') || can('HOD_APPOINTMENTS') ? [{ to: '/manage/organization', label: 'Organization', group: 'setup' as const, icon: Building2, hint: 'Companies, plants, departments, HODs' }] : []),
           ...(can('LETTER_TEMPLATES') ? [{ to: '/manage/letter-templates', label: 'Letter templates', short: 'Templates', group: 'setup' as const, icon: FileText, hint: 'LOI, offer, payslip and other letters' }] : []),
@@ -335,6 +338,8 @@ export function AppLayout() {
           <Outlet />
         </Appearance>
       </main>
+      {/* a new announcement, once on this device, before anything else (2026-12-16) */}
+      <AnnouncementPopup />
     </div>
     </>
   )

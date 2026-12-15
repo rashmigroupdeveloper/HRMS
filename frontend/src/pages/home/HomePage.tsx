@@ -12,6 +12,7 @@ import { orpc } from '@/lib/orpc'
 import { cn, toDateInput, todayDay } from '@/lib/utils'
 import { SELF_SERVICE_NAME } from '@/lib/active-role'
 import { HomeCalendar } from './components/HomeCalendar'
+import { HomeAnnouncements } from './components/HomeAnnouncements'
 import { HomeAttendance } from './components/HomeAttendance'
 import { HomeAwayWeek } from './components/HomeAwayWeek'
 import { HomeHolidays } from './components/HomeHolidays'
@@ -41,6 +42,8 @@ export function HomePage() {
   // Start the decision reader alongside overview: choosing a layout must not create a second loading sequence.
   const toDecide = useQuery({ ...orpc.approvals.listToDecide.queryOptions(), enabled: ready })
   const requests = useQuery({ ...orpc.approvals.listMine.queryOptions(), enabled: ready })
+  // the announcements showing to me (2026-12-16) - a tile only while one is showing
+  const announcements = useQuery(orpc.announcements.mine.queryOptions())
   const o = overview.data
   // what this browser showed last, so the loading state draws the tiles that will load - a per-browser convenience
   // only; the answers always come from the readers (2026-11-27)
@@ -59,11 +62,12 @@ export function HomePage() {
   const fixWaiting = !overview.isError && (!fix.pending ? !!fix.error || fix.days.length > 0 : remembered.fix)
   const someoneAway = away.data ? away.data.length > 0 : remembered.away
   const anyRequests = requests.data ? requests.data.length > 0 : remembered.requests
+  const anyAnnouncements = announcements.data ? announcements.data.showing.length > 0 : remembered.announcements
   useEffect(() => {
-    if (o && toDecide.data && requests.data && !fix.pending && (!(o.directReports > 0) || away.data)) {
-      remember({ team: o.directReports > 0, decisions: toDecide.data.length > 0, fix: fix.days.length > 0, away: (away.data?.length ?? 0) > 0, requests: requests.data.length > 0 })
+    if (o && toDecide.data && requests.data && announcements.data && !fix.pending && (!(o.directReports > 0) || away.data)) {
+      remember({ team: o.directReports > 0, decisions: toDecide.data.length > 0, fix: fix.days.length > 0, away: (away.data?.length ?? 0) > 0, requests: requests.data.length > 0, announcements: announcements.data.showing.length > 0 })
     }
-  }, [o, toDecide.data, requests.data, fix.pending, fix.days.length, away.data])
+  }, [o, toDecide.data, requests.data, announcements.data, fix.pending, fix.days.length, away.data])
   // The personal view always reports the employee’s own numbers.
   const board = useQuery({ ...orpc.attendance.days.board.queryOptions({ input: { scope: hasPeople ? 'TEAM' : 'DEPARTMENT', date, page: 1, pageSize: 1 } }), enabled: !!o && teamView, refetchInterval: 120_000 })
   const balances = useQuery({ ...orpc.leave.balances.get.queryOptions(), enabled: ready && !teamView })
@@ -87,6 +91,7 @@ export function HomePage() {
       { key: 'week', span: 1 as const, node: o ? <HomeWeek overview={o} selected={selected} choose={choose} /> : <HomeWeekSkeleton /> },
     ] : []),
     { key: 'leave', span: 1, node: <HomeLeave /> },
+    ...(anyAnnouncements || announcements.isError ? [{ key: 'announcements', span: 2 as const, node: <HomeAnnouncements showing={announcements.data?.showing} pending={announcements.isPending} error={announcements.error} /> }] : []),
     ...(decisionsWaiting || toDecide.isError ? [{ key: 'decisions', span: 2 as const, node: <HomeDecisions light /> }] : []),
     ...(!overview.isError && !my.error && (my.pending || my.month?.days.length) ? [{
       key: 'calendar', span: 2 as const,
@@ -164,13 +169,13 @@ function PersonalLinks({ hasSalary, loading, span }: { hasSalary: boolean; loadi
 }
 
 const REMEMBER_KEY = 'hrms.home.layout'
-type Remembered = { team: boolean; decisions: boolean; fix: boolean; away: boolean; requests: boolean }
+type Remembered = { team: boolean; decisions: boolean; fix: boolean; away: boolean; requests: boolean; announcements: boolean }
 function readRemembered(): Remembered {
   try {
     const v = JSON.parse(window.localStorage.getItem(REMEMBER_KEY) ?? '{}') as Partial<Remembered>
-    return { team: v.team === true, decisions: v.decisions === true, fix: v.fix === true, away: v.away === true, requests: v.requests !== false }
+    return { team: v.team === true, decisions: v.decisions === true, fix: v.fix === true, away: v.away === true, requests: v.requests !== false, announcements: v.announcements === true }
   } catch {
-    return { team: false, decisions: false, fix: false, away: false, requests: true }
+    return { team: false, decisions: false, fix: false, away: false, requests: true, announcements: false }
   }
 }
 function remember(value: Remembered) {

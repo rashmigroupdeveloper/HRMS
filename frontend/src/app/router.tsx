@@ -88,6 +88,7 @@ export const router = createBrowserRouter([
               { path: 'master-control', lazy: async () => ({ Component: (await import('@/pages/master-control/MasterControlPage')).MasterControlPage }) },
               { path: 'exits', lazy: async () => ({ Component: (await import('@/pages/separations/MyResignationPage')).MyResignationPage }) },
               { path: 'assets', lazy: async () => ({ Component: (await import('@/pages/assets/OwnAssetsPage')).OwnAssetsPage }) },
+              { path: 'announcements', lazy: async () => ({ Component: (await import('@/pages/announcements/AnnouncementsPage')).AnnouncementsPage }) },
               { path: 'probation-reviews', lazy: async () => ({ Component: (await import('@/pages/probation-reviews/ProbationReviewsPage')).ProbationReviewsPage }) },
               { path: 'overtime', lazy: async () => { const { WorkBenefitsPage } = await import('@/pages/work-benefits/WorkBenefitsPage'); return { Component: () => <WorkBenefitsPage kind="overtime" /> } } },
               { path: 'leave-encashments', lazy: async () => { const { WorkBenefitsPage } = await import('@/pages/work-benefits/WorkBenefitsPage'); return { Component: () => <WorkBenefitsPage kind="encashment" /> } } },
@@ -120,6 +121,7 @@ export const router = createBrowserRouter([
               { path: 'leave-encashments', lazy: async () => { const { WorkBenefitsPage } = await import('@/pages/work-benefits/WorkBenefitsPage'); return { Component: () => <WorkBenefitsPage kind="encashment" /> } } },
               { element: <RequireAccess area="GUEST_HOUSE" />, children: [{ path: 'guest-house', lazy: async () => ({ Component: (await import('@/pages/guest-houses/GuestHouseChargesPage')).GuestHouseChargesPage }) }] },
               { element: <RequireAccess area="CANTEEN" />, children: [{ path: 'canteen', lazy: async () => ({ Component: (await import('@/pages/canteen/CanteenPage')).CanteenPage }) }] },
+              { element: <RequireAccess area="ANNOUNCEMENTS" />, children: [{ path: 'announcements', lazy: async () => ({ Component: (await import('@/pages/announcements/ManageAnnouncementsPage')).ManageAnnouncementsPage }) }] },
               // loans and advances of the companies the role covers in full with Payroll (payroll stage 7)
               { element: <RequireAccess area="PAYROLL" />, children: [{ path: 'loans', lazy: async () => ({ Component: (await import('@/pages/loans/LoansPage')).LoansPage }) }] },
               { path: 'organisation-dashboard', lazy: async () => ({ Component: (await import('@/pages/organisation/OrganisationDashboardPage')).OrganisationDashboardPage }) },

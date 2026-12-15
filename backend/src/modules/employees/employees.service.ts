@@ -774,6 +774,22 @@ export function hodPostOf(placement: { plantId: number; departmentId?: number | 
   return placement.departmentId == null ? Promise.resolve(null) : plantsService.findPlantDepartmentId(placement.plantId, placement.departmentId, db)
 }
 
+// The places someone belongs to today: their legal placement and, when it differs, where they work - their OUMIS post,
+// else their cost centre's company / plant with their own department (as the MIS lists read it). A cost centre with no
+// plant gives the company alone (plantId null). Empty for an unknown id. Used by announcements (the user, 2026-12-16).
+export async function workPlacesOf(employeeId: number, db?: DbClient) {
+  const row = await employeesRepository.findWorkPlaces(employeeId, db)
+  if (!row) return []
+  const legal = { companyId: row.companyId, plantId: row.plantId as number | null, departmentId: row.departmentId as number | null }
+  const working = row.oumisPost
+    ? { companyId: row.oumisPost.plant.companyId, plantId: row.oumisPost.plantId as number | null, departmentId: row.oumisPost.departmentId as number | null }
+    : row.costCenter
+      ? { companyId: row.costCenter.companyId, plantId: row.costCenter.plantId, departmentId: row.departmentId as number | null }
+      : null
+  const same = working && working.companyId === legal.companyId && working.plantId === legal.plantId && working.departmentId === legal.departmentId
+  return working && !same ? [legal, working] : [legal]
+}
+
 // "Add employee" (EMPLOYEES WRITE): HR adds someone directly, without onboarding (old HRMS, agreed 2026-11-16) - a new
 // active employee with the core details; the code is the next of the company's series. No login is created (as in the
 // old HRMS - HR gives logins on the Roles & access page).

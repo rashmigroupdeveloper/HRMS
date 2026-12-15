@@ -14,6 +14,7 @@ import type { createRoleInput, updateRoleInput } from './roles.schema.js'
 
 // What each area means - shown on the "Roles & access" page next to the View / Edit choice.
 export const AREA_INFO: Record<AccessArea, { label: string; read: string; write: string }> = {
+  ANNOUNCEMENTS: { label: 'Announcements', read: 'View the announcements whose whole audience the data access covers, also ended and withdrawn ones', write: 'Post, change and withdraw announcements, with their files, for places the data access covers in full' },
   GUEST_HOUSE: { label: 'Guest house & stay deductions', read: 'View guest-house charges at covered legal placements', write: 'Record, review and release guest-house charges for covered employees' },
   CANTEEN: { label: 'Canteen & meal deductions', read: 'View meal usage, policy calculations and payroll collection within legal company/department scope', write: 'Import and review scoped meals, correct verified prices and release charges; policy changes require Super Admin or verified Master with whole-company/group scope' },
   ASSETS: { label: 'IT & workplace assets', read: 'View scoped stores, units and minimal custody identity', write: 'Issue, receive and maintain units in managed categories; configure categories with whole-company or group access' },

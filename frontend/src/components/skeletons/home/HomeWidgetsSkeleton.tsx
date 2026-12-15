@@ -115,6 +115,27 @@ export function HomeHolidaysSkeleton() {
   )
 }
 
+// The announcements tile below its real title: the dark latest block with its gold mark, then one row with its day
+// block (HomeAnnouncements)
+export function HomeAnnouncementsSkeleton() {
+  return (
+    <div role="status" aria-label="Loading your announcements">
+      <div className="notice-hero mt-3 flex gap-3.5 rounded-2xl p-4">
+        <span aria-hidden className="size-10 shrink-0 rounded-full bg-gold/70" />
+        <div className="min-w-0 flex-1 space-y-2 pt-0.5">
+          <Skeleton className="h-3 w-40 max-w-full rounded bg-hero-foreground/10" />
+          <Skeleton className="h-4 w-56 max-w-full rounded bg-hero-foreground/10" />
+          <Skeleton className="h-3 w-full rounded bg-hero-foreground/10" />
+        </div>
+      </div>
+      <div className="mt-1.5 flex min-h-14 items-center gap-3 py-2">
+        <Skeleton className="h-11 w-11 shrink-0 rounded-2xl" />
+        <div className="min-w-0 flex-1 space-y-1.5"><Skeleton className="h-3.5 w-48 max-w-full rounded" /><Skeleton className="h-3 w-64 max-w-full rounded" /></div>
+      </div>
+    </div>
+  )
+}
+
 // "Away this week": the weekday heading real, three people's rows
 export function HomeAwayWeekSkeleton() {
   return (

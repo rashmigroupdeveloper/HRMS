@@ -78,6 +78,8 @@ model Company {
   offerSequences OfferNumberSequence[]
   // data-access rows naming this company
   roleScopes     UserAccountRoleScope[]
+  // announcement audience rows naming this company
+  announcementAudiences AnnouncementAudience[]
   // its own approval chains (winning over the shared ones)
   approvalChains ApprovalChain[]
   // job changes moving someone to it, timeline entries in it, and codes that belonged to it (2026-11-20)
@@ -175,6 +177,8 @@ model Department {
   plants     PlantDepartment[]
   // data-access rows naming this department
   roleScopes UserAccountRoleScope[]
+  // announcement audience rows naming this department
+  announcementAudiences AnnouncementAudience[]
   // job-timeline entries naming it
   jobRecords EmployeeJobRecord[]
   // job changes asking for it
@@ -288,6 +292,8 @@ model Plant {
   candidates  Candidate[]
   // data-access rows naming this plant
   roleScopes  UserAccountRoleScope[]
+  // announcement audience rows naming this plant
+  announcementAudiences AnnouncementAudience[]
   // job-timeline entries naming it
   jobRecords EmployeeJobRecord[]
   // job changes asking for it

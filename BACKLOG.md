@@ -1637,7 +1637,9 @@ Excel import, counted consumables/kits, lockers, joining-task linkage, employee 
 **Why waiting:** core HR first. **Needs:** owners, employee visibility and escalation/acknowledgement rules.
 
 - [ ] Helpdesk categories, tickets, thread/replies, statuses, SLA escalation and performance/export.
-- [ ] Announcements; polls/surveys with responses, results and closing/withdrawal rules.
+- [x] Announcements - built 2026-12-16 (`modules/announcements/`, `/ess/announcements`, `/manage/announcements`); what
+  is left of them is in item 41.
+- [ ] Polls/surveys with responses, results and closing/withdrawal rules.
 - [ ] Policy catalogue/files, publication, employee acknowledgements, outstanding acknowledgements, reminders and reports.
 
 #### Statutory compliance, industrial relations and privacy — DEFERRED
@@ -1850,6 +1852,8 @@ The React Native app (item 33 below) still has these gaps next to the website; a
 - [ ] People: org chart, organisation dashboard, directory detail, HOD breakdowns, probation and separation.
 - [ ] Profile: photo, personal details and change requests, family/nominee, bank and ID workflows;
   secure document upload, PDF viewing and downloads.
+- [ ] Announcements (built on the website 2026-12-16): the reader's list and files (`announcements.mine` /
+  `announcements.file`) on the app's home, and the once-per-device popup that only "I have read it" closes.
 - [ ] Pay: tax calculation, regime selection, declarations/proofs, salary history, job-change requests,
   loan applications and schedules, overtime and encashment submissions. Registers alone are not workflows.
 - [ ] Account: native password reset/change, forced first-login and retained-access parity; device testing
@@ -2352,8 +2356,8 @@ A3 waits for the meeting with the finance team. Then C, D, E.
 
 #### Tier E - nice to have
 
-- [ ] **E1. Engagement** - item 31 "Helpdesk, engagement and policies": announcements, surveys / polls, birthdays and
-  work anniversaries, recognition.
+- [ ] **E1. Engagement** - item 31 "Helpdesk, engagement and policies": surveys / polls, birthdays and work
+  anniversaries, recognition (announcements built 2026-12-16 - item 41).
 
 ### 33. Employment stages: to confirm (built 2026-12-12)
 
@@ -2377,3 +2381,21 @@ Chosen while building, to confirm with the user / HR:
 ### Workspace usability review · 2026-12-13
 
 Shared navigation, Approvals queue controls, the Onboarding candidate list and workforce and payroll count labels are complete.
+
+### 41. Announcements: what is left (built 2026-12-16)
+
+Built with the user's choices of 2026-12-16: posted directly by Announcements Edit over the whole audience (no approval
+step), audience rows of company -> plant -> department matched to the legal or the working placement, plain text with
+links, up to 5 PDF / JPG / PNG files, withdrawn rather than deleted. Left out on purpose, each waiting for a decision:
+- **E-mail copies** (the user said no for now, 2026-12-16): one mail per person through the mail queue, so a group-wide
+  announcement needs a background job sending in batches (`readInBatches`), and who gets one (work e-mail, else personal).
+- **Read receipts / who has read it**: the new-announcement popup (the user, 2026-12-16 - "once on every device") is
+  remembered per browser in localStorage, so nobody can see who read what, and clearing the browser shows it again. A
+  person-wide record needs a row per person per announcement, which would also fill the change history unless the table
+  is added to `SKIP_MODELS` (needs the user's approval); belongs with the policy acknowledgements of item 31 "Helpdesk,
+  engagement and policies".
+- **Pinning** an urgent one above newer ones: the latest first day comes first for now.
+- **The mobile app** shows none yet - in the native ESS parity checklist.
+- **The audience is today's placement**: someone who moves sees the new place's announcements (current and the last
+  year's) and no longer the old place's - chosen while building; ask HR whether a mover should keep the old ones.
+- **Former employees with a retained login** see none (`authedProcedure`) - chosen while building, to confirm with HR.

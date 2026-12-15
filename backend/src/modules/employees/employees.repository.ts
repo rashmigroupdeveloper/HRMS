@@ -1118,6 +1118,20 @@ export function findApprovalSubject(id: number, db: DbClient = prisma) {
   })
 }
 
+// Where someone is placed, legally and as they work (OUMIS post, cost centre) - announcements, 2026-12-16
+export function findWorkPlaces(id: number, db: DbClient = prisma) {
+  return db.employee.findUnique({
+    where: { id },
+    select: {
+      companyId: true,
+      plantId: true,
+      departmentId: true,
+      oumisPost: { select: { plantId: true, departmentId: true, plant: { select: { companyId: true } } } },
+      costCenter: { select: { companyId: true, plantId: true } },
+    },
+  })
+}
+
 // Name and work e-mail - to e-mail an employee (e.g. the HR person who sent an offer)
 export function findMailContactById(id: number, db: DbClient = prisma) {
   return db.employee.findUnique({ where: { id }, select: { firstName: true, middleName: true, lastName: true, workEmail: true } })
