@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 592**
+**Total APIs: 594**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -306,6 +306,8 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 478 | `attendance.punches.preview` | Attendance setup: Edit, per-row scope | Read-only raw punch review |
 | 479 | `attendance.punches.exportReview` | Same as preview | Complete masked row-by-row review Excel |
 | 480 | `attendance.punches.recalculate` | Attendance setup: Edit, every employee in source | Retry open-day calculation without importing again |
+| 589 | `attendance.recalculations.list` | Attendance setup: View | days being worked out again in the background - waiting, running, failed or just done |
+| 590 | `attendance.recalculations.retry` | Attendance setup: Edit (the one who made the change, or the whole group) | tries a failed background recalculation again from where it stopped |
 | 588 | `attendance.punches.mobile` | Employee self-service | Punch In or Out inside the assigned site |
 | 201 | `attendance.punches.upload` | Attendance setup: Edit | Import a reviewed export from the biometric machines |
 | 202 | `attendance.punches.uploads` | Attendance setup: View | the earlier uploads |
@@ -4178,7 +4180,7 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Scope:** shared by every company - needs Attendance setup Edit for **all companies** (`403`).
 - **Input:** `{ id, ...the fields of create (optional), effectiveFrom?: date (required when start / end / breakMinutes / halfSplit change), isActive?, regularizationPolicyId? (another policy in use - from now on, not dated) }`
 - **Returns:** the shift (as in `list`).
-- **What it does:** changes the code / name or retires a shift, and changes its timing **from a date** (dated shifts - the user, 2026-11-23; the review found an edit reworked days already passed): the version in force that day with the changes becomes the version from that date (one on the same date is replaced; later ones stay). The days before keep their times, also when worked out again later. From a day already passed, the days worked out on this shift since then are worked out again at once. A shift that a pattern in use names - today or in a later version - cannot be retired. A retired shift whose regularization policy was retired meanwhile is brought back only with another policy (2026-12-11).
+- **What it does:** changes the code / name or retires a shift, and changes its timing **from a date** (dated shifts - the user, 2026-11-23; the review found an edit reworked days already passed): the version in force that day with the changes becomes the version from that date (one on the same date is replaced; later ones stay). The days before keep their times, also when worked out again later. From a day already passed, the days worked out on this shift since then are worked out again. Worked out after the save: at once for up to 100 people, otherwise saved with the change as a background run (`attendance.recalculations.*` - the user, 2026-12-15; for the whole group it ran past the gateway's wait and showed Bad Gateway). A shift that a pattern in use names - today or in a later version - cannot be retired. A retired shift whose regularization policy was retired meanwhile is brought back only with another policy (2026-12-11).
 - **Errors:** as `create` · `400` new times without `effectiveFrom`, re-activating with a retired regularization policy · `404` · `409` retiring a shift a pattern names; a locked attendance month on or after `effectiveFrom`.
 
 ### `attendance.shifts.assign`
@@ -4187,7 +4189,7 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Scope:** each employee: Attendance setup Edit covering the employee (outside the View data access `404`, View only `403`).
 - **Input:** `{ employeeCodes (1-2000), patternId (an active schedule pattern), startWeek? (1-8, default 1: which week of the pattern the start date's week is), policyId? (an active attendance policy; null / left out = the default policy - 2026-11-22), effectiveFrom }`
 - **Returns:** `{ assigned }`.
-- **What it does:** the schedule of employees from a date (until the next one; one per employee per date - the user, 2026-11-23): the pattern decides every day (a shift, its first half only, or off), repeating; a 7 / 14 / 21-day pattern lines up with Monday-Sunday - the day of the pattern stored is worked out from `startWeek` and the start date's weekday; a pattern that is not whole weeks starts on its first day on the start date (2026-11-23). And the attendance policy. A half day ends where the shift's first half ends; present = stayed at least the policy's half-day hours from the first in. The days already passed from that date are worked out again. Without one: the default pattern in force on each day (dated - 2026-11-23; counted from Monday 1 Jan 2024), the default policy.
+- **What it does:** the schedule of employees from a date (until the next one; one per employee per date - the user, 2026-11-23): the pattern decides every day (a shift, its first half only, or off), repeating; a 7 / 14 / 21-day pattern lines up with Monday-Sunday - the day of the pattern stored is worked out from `startWeek` and the start date's weekday; a pattern that is not whole weeks starts on its first day on the start date (2026-11-23). And the attendance policy. A half day ends where the shift's first half ends; present = stayed at least the policy's half-day hours from the first in. The days already passed from that date are worked out again. Worked out after the save: at once for up to 100 people, otherwise saved with the change as a background run (`attendance.recalculations.*` - the user, 2026-12-15; for the whole group it ran past the gateway's wait and showed Bad Gateway). Without one: the default pattern in force on each day (dated - 2026-11-23; counted from Monday 1 Jan 2024), the default policy.
 - **Errors:** `400` unknown code, retired policy, `startWeek` past the pattern's weeks · `404` unknown policy or pattern · `409` a locked attendance month on or after the date (its planned days would change - 2026-11-23).
 
 ### `attendance.shifts.assignments`
@@ -4232,7 +4234,7 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Scope:** shared by every company - needs Attendance setup Edit for **all companies** (`403`).
 - **Input:** `{ id, name?, days?, halfDays?, effectiveFrom?: date (required when days / halfDays change), isDefault?: true, isActive? }`
 - **Returns:** the pattern (as in `list`).
-- **What it does:** changes the name or retires a pattern, and changes its days **from a date** (dated patterns - the user, 2026-11-23): the version in force that day with the changes becomes the version from that date (one on the same date is replaced; later ones stay). The days before keep what they had, also when worked out again later; the cycle keeps counting from each schedule's start. From a day already passed, the days of everyone given the pattern (for the default one: everyone) are worked out again from then. `isDefault: true` makes it the default **from today** (the star - dated, 2026-11-23: the days before today keep the default they had; today's days of everyone are worked out again). There is always exactly one default - no schedule is built into the code - so the default (today's, or one set for a later date) cannot be retired, only moved.
+- **What it does:** changes the name or retires a pattern, and changes its days **from a date** (dated patterns - the user, 2026-11-23): the version in force that day with the changes becomes the version from that date (one on the same date is replaced; later ones stay). The days before keep what they had, also when worked out again later; the cycle keeps counting from each schedule's start. From a day already passed, the days of everyone given the pattern (for the default one: everyone) are worked out again from then. `isDefault: true` makes it the default **from today** (the star - dated, 2026-11-23: the days before today keep the default they had; today's days of everyone are worked out again). Worked out after the save: at once for up to 100 people, otherwise saved with the change as a background run (`attendance.recalculations.*` - the user, 2026-12-15; for the whole group it ran past the gateway's wait and showed Bad Gateway). There is always exactly one default - no schedule is built into the code - so the default (today's, or one set for a later date) cannot be retired, only moved.
 - **Errors:** as `create` · `400` new days without `effectiveFrom`, starring a retired pattern · `404` · `409` retiring the default; a locked attendance month on or after `effectiveFrom`.
 
 ### `attendance.policies.list`
@@ -4259,7 +4261,7 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Scope:** shared by every company - needs Attendance setup Edit for **all companies** (`403`). A change from a day already passed works out again the days of everyone the policy covers (its schedules; the default policy: everyone) - a step of the change, nothing returned about them.
 - **Input:** `{ id, name?, earlyInLimitMinutes? (null = no limit), lateInLimitMinutes?, earlyOutLimitMinutes?, lateOutLimitMinutes? (null = no limit), fullDayMinutes?, halfDayMinutes?, latesPerHalfDayCut?, effectiveFrom? (date - required with any rule), isDefault?: true, isActive? }`
 - **Returns:** the policy (as in `list`).
-- **What it does:** dated policy changes (the user, 2026-11-23): the rules in force on `effectiveFrom` with the changes become the version from that date (one on the same date is replaced; later versions stay). A day is judged by the version in force on it, so the days before keep their rules even when worked out again later. From a day already passed, those days up to today are worked out again at once. Also renames, makes default or retires a policy.
+- **What it does:** dated policy changes (the user, 2026-11-23): the rules in force on `effectiveFrom` with the changes become the version from that date (one on the same date is replaced; later versions stay). A day is judged by the version in force on it, so the days before keep their rules even when worked out again later. From a day already passed, those days up to today are worked out again. Worked out after the save: at once for up to 100 people, otherwise saved with the change as a background run (`attendance.recalculations.*` - the user, 2026-12-15; for the whole group it ran past the gateway's wait and showed Bad Gateway). Also renames, makes default or retires a policy.
 - **Errors:** as `create` · `400` rules without `effectiveFrom` · `404` · `409` retiring the default policy, `effectiveFrom` in a locked attendance month.
 
 ### `attendance.regularizationPolicies.list`
@@ -4303,8 +4305,8 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Access:** Attendance setup: Edit for **all companies** (checked in the service).
 - **Scope:** the whole group (`403` otherwise) - counts of every company's month.
 - **Input:** `{ year, month }`
-- **Returns:** `{ year, month, name, from, to, locked, missedPunches (days with a missed-punch half), pendingShiftChanges (requests for its days waiting for approval), unmatchedPunches (punches of codes linked to nobody) }`.
-- **What it does:** what is still open before locking - a warning, it does not block.
+- **Returns:** `{ year, month, name, from, to, locked, missedPunches (days with a missed-punch half), pendingShiftChanges (requests for its days waiting for approval), unmatchedPunches (punches of codes linked to nobody), recalculations (background recalculations waiting, running or failed over its days - 2026-12-15) }`.
+- **What it does:** what is still open before locking - a warning, it does not block; except `recalculations`, which blocks `lock`.
 - **Errors:** `400` · `403`.
 
 ### `attendance.locks.lock`
@@ -4316,7 +4318,7 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **What it does:** works the month's days out once more for everyone employed in it, then locks it (`attendance_month_locks`): its days are not worked out again, and punches (left out of an upload), HR's corrections, roster days and shift changes (asked or approved) for its days are refused until it is opened again. Two locks of the same month at the
   same moment make one (checked and saved while the month is held - 2026-11-23).
 - **Concurrency (2026-12-03):** an exclusive attendance-period transaction guard covers the final workforce calculation and lock creation in one transaction. Failure rolls both back. In-flight calculations finish before the lock; later batches read lock state under the shared guard and cannot replace locked day rows, even when raw evidence/employment dates change. No unlock is implicit.
-- **Errors:** `400` the month is not over yet · `403` · `409` already locked.
+- **Errors:** `400` the month is not over yet · `403` · `409` already locked; days of it still waiting to be worked out again in the background, or that failed (checked under the exclusive guard - 2026-12-15).
 
 ### `attendance.locks.unlock`
 - **HTTP:** `POST /api/rpc/attendance/locks/unlock` · **Code:** `backend/src/modules/attendance/locks/`
@@ -4527,8 +4529,8 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Access:** Attendance setup: Edit.
 - **Scope:** Same live per-row legal-placement Edit rules as preview; row scope is rechecked inside the commit transaction. Unknown codes are not imported. No grants arise from file Company/device values.
 - **Input:** `{file,reviewToken}` from preview; limits as preview. A missing token is rejected.
-- **Returns:** preview summary plus `{uploadId,added,recalculated,errors: first 50 blocked-row explanations}`.
-- **What it does:** Serializes concurrent imports, revalidates duplicates/conflicts/scope/locks and refuses a changed preview. Stores only new eligible raw punches, retaining IN / OUT / UNKNOWN, source device and, when the file has them, its Location and Source text (`Punch.location`, `Punch.sourceLabel` - labels only, never placement or access). Upload history is audited; raw punches retain existing non-history policy. No old punch is updated. Recalculates adjacent open work dates (including overnight shifts). If recalculation fails after durable import, returns `recalculated:false` rather than falsely suggesting raw rows were rolled back; the UI offers an explicit retry without importing again; Earlier uploads also provides the retry control. Locked attendance results remain unchanged.
+- **Returns:** preview summary plus `{uploadId,added,recalculated,queued,errors: first 50 blocked-row explanations}` - `queued`: the recalculation was saved as a background run (2026-12-15).
+- **What it does:** Serializes concurrent imports, revalidates duplicates/conflicts/scope/locks and refuses a changed preview. Stores only new eligible raw punches, retaining IN / OUT / UNKNOWN, source device and, when the file has them, its Location and Source text (`Punch.location`, `Punch.sourceLabel` - labels only, never placement or access). Upload history is audited; raw punches retain existing non-history policy. No old punch is updated. Recalculates adjacent open work dates (including overnight shifts) of the file's people and their plants: for more than 100 people the recalculation is saved in the import's transaction as a background run (`attendance.recalculations.*`, 2026-12-15 - `queued:true`, `recalculated:false`; progress and any failure show on Attendance setup, retried there). If an immediate recalculation fails after durable import, returns `recalculated:false` rather than falsely suggesting raw rows were rolled back; the UI offers an explicit retry without importing again; Earlier uploads also provides the retry control. Locked attendance results remain unchanged.
 - **Unknown policy (user, 2026-12-05):** Raw Unknown taps remain visible and counted, but are ignored in explicit In/Out pairing, worked time and labelled hand-over. Valid explicit sequences calculate normally; no valid sequence follows the existing missed-punch rule. Locked saved attendance is never rewritten.
 - **Errors:** BAD_REQUEST missing preview/no new eligible punches/file validation; CONFLICT stale preview; FORBIDDEN area; UNAUTHORIZED.
 
@@ -4537,10 +4539,28 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Access:** Attendance setup: Edit.
 - **Scope:** Own source upload or group-wide Attendance setup Edit, plus current Edit covering every matched employee in it. Refuses partial scope before any recalculation; no outside-scope punches returned.
 - **Input:** `{uploadId: positive int}`.
-- **Returns:** `{recalculated:true}` only after open-date recalculation succeeds.
+- **Returns:** `{recalculated, queued}` - `recalculated:true` after an immediate open-date recalculation succeeded; for more than 100 people `queued:true`: saved as a background run (`attendance.recalculations.*`, 2026-12-15).
 - **What it does:** Explicit retry after durable import/calculation failure; also available from Earlier uploads. Reuses stored punches, employee timezones and adjacent work-date windows. Never imports a second copy or changes locked attendance. Failure remains visible and retryable.
 - **Unknown policy (user, 2026-12-05):** Raw Unknown taps remain visible and counted, but are ignored in explicit In/Out pairing, worked time and labelled hand-over. Valid explicit sequences calculate normally; no valid sequence follows the existing missed-punch rule. Locked saved attendance is never rewritten.
 - **Errors:** NOT_FOUND inaccessible source; FORBIDDEN incomplete current scope; UNAUTHORIZED; BAD_REQUEST invalid id; calculation failure propagates through the shared handler.
+
+### `attendance.recalculations.list`
+- **HTTP:** `POST /api/rpc/attendance/recalculations/list` · **Code:** `backend/src/modules/attendance/recalculations/`
+- **Access:** Attendance setup: View.
+- **Scope:** one's own runs (the changes one saved), or every run with Attendance setup View over the whole group (as the punch upload history). Not people's records: what was changed, the dates and how many people - never who they are.
+- **Input:** none.
+- **Returns:** `[{ id, reason, from, to, status (WAITING | RUNNING | DONE | FAILED), everyone, totalPeople (null until known), donePeople, attempts, error, startedAt, finishedAt, createdAt, by: { employeeCode, name } | null, canRetry }]` - the open ones and those finished in the last 30 minutes, oldest first.
+- **What it does:** the background recalculations (approved by the user, 2026-12-15): a change of a shift's times, a schedule pattern, a policy, schedules / rosters / a punch file for more than 100 people saves a run (`AttendanceRecalculation`) with the change; the worker (`attendance.runRecalculations`, every minute, at most 4 minutes a run) works it out 500 people at a time in id order, keeping its place; a failure is tried again by itself up to 3 times, then stays FAILED. Waiting changes not yet started are merged into one run. Attendance setup shows them at the top, the failed ones in red with the reason and a Retry; a month with one open over its days cannot be locked.
+- **Errors:** `401` · `403` no Attendance setup View.
+
+### `attendance.recalculations.retry`
+- **HTTP:** `POST /api/rpc/attendance/recalculations/retry` · **Code:** `backend/src/modules/attendance/recalculations/`
+- **Access:** Attendance setup: Edit.
+- **Scope:** the one who made the change, or Attendance setup Edit over the whole group (a run covers whoever the change reached - it re-runs a recalculation already allowed, never a new one); someone else's run without whole-group View reads as not found.
+- **Input:** `{ id: positive int }`
+- **Returns:** `{ retried: true }`.
+- **What it does:** a FAILED run waits again (tries counted afresh, the reason cleared) and the worker goes on from the last person done.
+- **Errors:** `404` unknown or not one's own · `403` whole-group View only · `409` not failed (waiting, running or done).
 
 ### `attendance.punches.uploads`
 - **HTTP:** `POST /api/rpc/attendance/punches/uploads` · **Code:** `backend/src/modules/attendance/punches/`
@@ -4602,7 +4622,7 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Scope:** each employee: Attendance setup Edit covering them (outside the View data access `404`, View only `403`) - managers no longer roster (2026-11-22).
 - **Input:** `{ cells: [{ employeeCode, date, shiftId (null = off) }] (1-5000) }`
 - **Returns:** `{ saved, removed }` - `removed` how many days were taken off because they were set back to the default.
-- **What it does:** sets days of the draft - any day; a published day stays published and is worked out again. A day set to what the default gives (shift and weekly offs, or the rotation's day) is not kept: its row is taken out, draft or published (2026-11-22 - the roster holds only real changes); a holiday or a half day by default is always kept.
+- **What it does:** sets days of the draft - any day; a published day stays published and is worked out again (all the save's passed published days together, once - Worked out after the save: at once for up to 100 people, otherwise saved with the change as a background run (`attendance.recalculations.*` - the user, 2026-12-15; for the whole group it ran past the gateway's wait and showed Bad Gateway).) A day set to what the default gives (shift and weekly offs, or the rotation's day) is not kept: its row is taken out, draft or published (2026-11-22 - the roster holds only real changes); a holiday or a half day by default is always kept.
 - **Errors:** `400` retired shift, a locked month · `403` View only · `404` outside the data access.
 
 ### `attendance.rosters.clear`
@@ -4620,7 +4640,7 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Scope:** each employee: Attendance setup Edit covering them (outside the View data access `404`, View only `403`) - managers no longer roster (2026-11-22).
 - **Input:** `{ employeeCodes (1-2000), from, to }`
 - **Returns:** `{ published }`.
-- **What it does:** publishes the draft days of these employees in the range - attendance follows them; days already come are worked out again.
+- **What it does:** publishes the draft days of these employees in the range - attendance follows them; days already come are worked out again. Worked out after the save: at once for up to 100 people, otherwise saved with the change as a background run (`attendance.recalculations.*` - the user, 2026-12-15; for the whole group it ran past the gateway's wait and showed Bad Gateway).
 - **Errors:** `400` · `403` · `404`.
 
 ### `attendance.shiftChanges.create`

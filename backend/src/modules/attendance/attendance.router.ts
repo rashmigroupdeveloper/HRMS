@@ -10,6 +10,7 @@ import { holidaysRouter } from './holidays/holidays.router.js'
 import { locksRouter } from './locks/locks.router.js'
 import { policiesRouter } from './policies/policies.router.js'
 import { punchesRouter } from './punches/punches.router.js'
+import { recalculationsRouter } from './recalculations/recalculations.router.js'
 import { regularizationPoliciesRouter } from './regularization-policies/regularization-policies.router.js'
 import { regularizationsRouter } from './regularizations/regularizations.router.js'
 import { rostersRouter } from './rosters/rosters.router.js'
@@ -35,6 +36,8 @@ export const attendanceRouter = {
   holidayLists: holidayListsRouter,
   holidayCategories: holidayCategoriesRouter,
   punches: punchesRouter,
+  // days worked out again in the background, and retrying a failed run (2026-12-15)
+  recalculations: recalculationsRouter,
   rosters: rostersRouter,
   shiftChanges: shiftChangesRouter,
   // missed-punch regularizations and on-duty requests (2026-11-22)

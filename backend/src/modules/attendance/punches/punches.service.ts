@@ -12,6 +12,7 @@ import { clockOf, addDays, DAY_MS, localDay, wallClockToInstant, zonedInstant } 
 import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
 import * as daysService from '../days/days.service.js'
+import * as recalculationsService from '../recalculations/recalculations.service.js'
 import * as punchesRepository from './punches.repository.js'
 import { kentSwipeRow, kentSwipeTimestamp, kentWebhookInput, MAX_KENT_SWIPE_ROWS, MAX_PUNCH_ROWS, type mobilePunchInput, type addManualPunchesInput, type uploadPunchesInput } from './punches.schema.js'
 
@@ -370,23 +371,25 @@ export async function uploadPunches(input: ImportInput, viewer: CurrentUser) {
     const added = await punchesRepository.addPunches(p.rows.map(({ rowNumber: _row, ...r }) => ({ ...r, source: 'UPLOAD' as const, uploadId: upload.id })), viewer.employeeId, tx)
     if (added !== p.rows.length) throw new ORPCError('CONFLICT', { message: 'Punch evidence changed while importing. Preview the file again.' })
     await punchesRepository.finishUpload(upload.id, { addedCount: added, duplicateCount: p.summary.duplicates, unmatchedCount: 0 }, viewer.employeeId, tx)
-    return { ...p, uploadId: upload.id, added }
-  }, { timeout: 120_000 })
-  const matched = prepared.rows.filter(r => r.employeeId !== null)
-  let recalculated = true
-  if (matched.length) {
-    const matchedIds = [...new Set(matched.map(r => r.employeeId!))]
-    const days = spanOf(matched.map(r => localDay(r.punchedAt, prepared.zoneOf.get(r.employeeId!) ?? DEFAULT_ZONE).getTime()))
-    const from = addDays(new Date(days.min), -1)
-    const to = addDays(new Date(days.max), 1)
-    const plantIds = [...new Set(matchedIds.map(id => prepared.plantOf.get(id)).filter((id): id is number => id !== undefined))]
-    // Raw import is durable. A calculation failure must not encourage importing the file a second time.
-    try {
+    // the days of the file's people (and their plants') are worked out again - saved with the punches as a background run
+    // for many people, at once after the save for a few (2026-12-15: a big file ran past the gateway's wait)
+    const matched = p.rows.filter(r => r.employeeId !== null)
+    let after: recalculationsService.Planned | null = null
+    if (matched.length) {
+      const matchedIds = [...new Set(matched.map(r => r.employeeId!))]
+      const days = spanOf(matched.map(r => localDay(r.punchedAt, p.zoneOf.get(r.employeeId!) ?? DEFAULT_ZONE).getTime()))
+      const from = addDays(new Date(days.min), -1)
+      const to = addDays(new Date(days.max), 1)
+      const plantIds = [...new Set(matchedIds.map(id => p.plantOf.get(id)).filter((id): id is number => id !== undefined))]
       const targetIds = await expandPlantEmployeeIds(matchedIds, plantIds, from, to, viewer)
-      await daysService.recompute(targetIds, from, to)
-    } catch { recalculated = false }
-  }
-  return { ...prepared.summary, uploadId: prepared.uploadId, added: prepared.added, recalculated, errors: prepared.review.filter(r => ['INVALID', 'BLOCKED', 'CONFLICT', 'UNMATCHED'].includes(r.status)).slice(0, 50).map(r => `Row ${r.rowNumber}: ${r.message}`) }
+      after = await recalculationsService.plan({ reason: `Punch file ${input.file.name}`, employeeIds: targetIds, from, to }, viewer.employeeId, tx)
+    }
+    return { ...p, uploadId: upload.id, added, after }
+  }, { timeout: 120_000 })
+  // Raw import is durable. A calculation failure must not encourage importing the file a second time.
+  let recalculated = !prepared.after?.queued
+  try { await prepared.after?.run() } catch { recalculated = false }
+  return { ...prepared.summary, uploadId: prepared.uploadId, added: prepared.added, recalculated, queued: !!prepared.after?.queued, errors: prepared.review.filter(r => ['INVALID', 'BLOCKED', 'CONFLICT', 'UNMATCHED'].includes(r.status)).slice(0, 50).map(r => `Row ${r.rowNumber}: ${r.message}`) }
 }
 
 // Explicit recovery for a durable raw upload whose subsequent calculation failed; never insert its punches again.
@@ -404,9 +407,12 @@ export async function recalculateUpload(uploadId: number, viewer: CurrentUser) {
     const to = addDays(new Date(dates.max), 1)
     const plantIds = [...new Set(people.map(p => p.plantId))]
     const targetIds = await expandPlantEmployeeIds(ids, plantIds, from, to, viewer)
-    await daysService.recompute(targetIds, from, to)
+    // at once for a few people, in the background for many (2026-12-15)
+    const after = await recalculationsService.plan({ reason: `Punch file ${upload.fileName} (recalculation retried)`, employeeIds: targetIds, from, to }, viewer.employeeId, prisma)
+    await after.run()
+    return { recalculated: !after.queued, queued: after.queued }
   }
-  return { recalculated: true }
+  return { recalculated: true, queued: false }
 }
 
 // Punches typed by hand for one employee on one day - for testing the attendance (the user, 2026-11-22). Never in

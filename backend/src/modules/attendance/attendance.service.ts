@@ -14,6 +14,7 @@ import { employeesService, hodsService } from '#modules/employees'
 import { SYSTEM_SCOPE } from '#core/auth/scope'
 import { localDay, addDays, dayKey, eachDay } from '#shared/utils/time'
 import * as daysService from './days/days.service.js'
+import * as recalculationsService from './recalculations/recalculations.service.js'
 
 // Keep newly added / imported / joining-updated employees synced across open unlocked cycles (employees never imports attendance).
 employeesService.registerAttendanceSync((entries) => daysService.syncEmployeeEmploymentBatch(entries))
@@ -60,6 +61,11 @@ export function closeYesterday() {
 // Every 2 hours: refresh intraday punch/leave/correction data without marking today or pre-04:00 yesterday absent
 export function refreshOpenDays(referenceAt?: Date) {
   return daysService.refreshRecentOpenDays(referenceAt)
+}
+
+// Every minute: the days waiting to be worked out again in the background (2026-12-15)
+export function runRecalculations() {
+  return recalculationsService.runWaiting()
 }
 
 export { syncEmployeeEmployment as syncOpenCycleForEmployees, syncSettlementDays } from './days/days.service.js'

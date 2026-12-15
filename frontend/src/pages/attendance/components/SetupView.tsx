@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { DialogCancel, FormDialog } from '@/components/FormDialog'
 import { DrawerCancel, FormDrawer } from '@/components/FormDrawer'
+import { SavingLabel } from './SavingLabel'
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -172,7 +173,7 @@ function Punches() {
           action={<ExportButton disabled={uploads.isFetching || unmatched.isFetching} load={() => client.attendance.exportSetup({ section: 'punches' })} />}
         >
           <FormError error={uploads.error ?? unmatched.error ?? recalculate.error} />
-          {recalculate.isSuccess && <p role="status" className="mb-2 text-xs text-positive-ink">Open attendance days recalculated. Locked results were preserved.</p>}
+          {recalculate.isSuccess && <p role="status" className="mb-2 text-xs text-positive-ink">{recalculate.data.queued ? 'Being recalculated in the background - see the top of this page.' : 'Open attendance days recalculated. Locked results were preserved.'}</p>}
           {uploads.isPending && <UploadRowsSkeleton label="Loading the uploads" />}
           {uploads.data?.length === 0 && <EmptyState className="py-6" title="Nothing uploaded yet" hint="Each upload is listed here with who did it and what it added." />}
           {!!uploads.data?.length && (
@@ -381,7 +382,7 @@ function ShiftDialog({ shift, onClose }: { shift: Shift | null; onClose: () => v
     </div>
   )
   return (
-    <FormDialog onOpenChange={(open) => !open && onClose()} dirty={dirty} className="rounded-3xl sm:max-w-lg">
+    <FormDialog onOpenChange={(open) => !open && onClose()} dirty={dirty} busy={create.isPending || update.isPending} className="rounded-3xl sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{shift ? `Edit ${shift.name}` : 'Add a shift'}</DialogTitle>
           <DialogDescription>{shift ? 'A change of the times applies from the date you choose below.' : 'Its times apply once a pattern or a roster day names it.'}</DialogDescription>
@@ -422,7 +423,7 @@ function ShiftDialog({ shift, onClose }: { shift: Shift | null; onClose: () => v
               {shift.isActive ? 'Retire' : 'Re-activate'}
             </Button>
           )}
-          <DialogCancel />
+          <DialogCancel disabled={create.isPending || update.isPending} />
           <Button
             variant="gold"
             disabled={!v.name.trim() || !v.code.trim() || !policyId || (timingChanged && !v.from) || create.isPending || update.isPending}
@@ -439,7 +440,7 @@ function ShiftDialog({ shift, onClose }: { shift: Shift | null; onClose: () => v
               })
             }}
           >
-            Save
+            <SavingLabel busy={create.isPending || update.isPending}>Save</SavingLabel>
           </Button>
         </DialogFooter>
     </FormDialog>
@@ -862,18 +863,19 @@ function ScheduleDrawer({ start, onClose, onSaved }: { start: ScheduleStart; onC
       onClose={onClose}
       closed={assign.isSuccess}
       dirty={dirty && !assign.isSuccess}
+      busy={assign.isPending}
       width={560}
       title={one ? `Schedule of ${one.name}` : start.people.length ? `Schedule of ${start.people.length} employees` : 'Give a schedule'}
       description={one ? `${one.employeeCode} · from the date below until changed again` : 'The same pattern and policy for everyone below, from the date below until changed again'}
       footer={
         <>
-          <DrawerCancel />
+          <DrawerCancel disabled={assign.isPending} />
           <Button
             variant="gold"
             disabled={!codes.length || !pattern || !from || assign.isPending}
             onClick={() => assign.mutate({ employeeCodes: codes, patternId: Number(patternId), startWeek, policyId: policyId ? Number(policyId) : null, effectiveFrom: fromDateInput(from)! })}
           >
-            {assign.isPending ? 'Saving…' : one && codes.length === 1 ? 'Save' : `Set for ${codes.length} employee${codes.length === 1 ? '' : 's'}`}
+            <SavingLabel busy={assign.isPending}>{one && codes.length === 1 ? 'Save' : `Set for ${codes.length} employee${codes.length === 1 ? '' : 's'}`}</SavingLabel>
           </Button>
         </>
       }
@@ -1164,7 +1166,7 @@ function PatternDialog({ pattern, shifts, onClose }: { pattern: Pattern | null; 
   // more weeks copy the last one; fewer drop the last
   const setWeeks = (n: number) => setCells((list) => (n * 7 > list.length ? [...list, ...Array.from({ length: n * 7 - list.length }, (_, i) => list[list.length - 7 + (i % 7)]!)] : list.slice(0, n * 7)))
   return (
-    <FormDialog onOpenChange={(open) => !open && onClose()} dirty={dirty} className="rounded-3xl sm:max-w-2xl">
+    <FormDialog onOpenChange={(open) => !open && onClose()} dirty={dirty} busy={create.isPending || update.isPending} className="rounded-3xl sm:max-w-2xl">
       <DialogHeader>
         <DialogTitle>{pattern ? `Edit ${pattern.name}` : 'Add a schedule pattern'}</DialogTitle>
         <DialogDescription>Each day: a shift, its first half only (½) or off. The weeks repeat in order.{pattern ? ' A change of the days applies from the date you choose below.' : ''}</DialogDescription>
@@ -1249,7 +1251,7 @@ function PatternDialog({ pattern, shifts, onClose }: { pattern: Pattern | null; 
             {pattern.isActive ? 'Retire' : 'Re-activate'}
           </Button>
         )}
-        <DialogCancel />
+        <DialogCancel disabled={create.isPending || update.isPending} />
         <Button
           variant="gold"
           disabled={!name.trim() || !days.some((d) => d !== 0) || (daysChanged && !from) || create.isPending || update.isPending}
@@ -1257,7 +1259,7 @@ function PatternDialog({ pattern, shifts, onClose }: { pattern: Pattern | null; 
             pattern ? update.mutate({ id: pattern.id, name, ...(daysChanged && { days, halfDays, effectiveFrom: fromDateInput(from)! }) }) : create.mutate({ name, days, halfDays })
           }
         >
-          Save
+          <SavingLabel busy={create.isPending || update.isPending}>Save</SavingLabel>
         </Button>
       </DialogFooter>
     </FormDialog>

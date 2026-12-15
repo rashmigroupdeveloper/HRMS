@@ -15,4 +15,11 @@ export const attendanceJobs: Job[] = [
     schedule: { everyMinutes: 120 },
     run: () => attendanceService.refreshOpenDays(),
   },
+  {
+    // every minute: days waiting to be worked out again after a change to shifts, patterns, policies, schedules,
+    // rosters or a punch file (2026-12-15) - at most a few minutes a run, the rest next minute
+    name: 'attendance.runRecalculations',
+    schedule: { everyMinutes: 1 },
+    run: () => attendanceService.runRecalculations(),
+  },
 ]

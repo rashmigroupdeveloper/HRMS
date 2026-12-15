@@ -754,3 +754,50 @@ model AttendanceMonthLock {
   @@index([year, month])
   @@map("attendance_month_locks")
 }
+
+// Days to work out again, done by the background worker (approved by the user, 2026-12-15): saving a shift's times, a
+// schedule pattern, a policy, a schedule given to many people, a published roster or a punch file used to work the days
+// out inside the request - for the whole group it ran for minutes and the server's gateway gave up ("Bad Gateway").
+// Now the save makes this row in its own transaction and returns; the worker (attendance.runRecalculations) works the
+// people out 500 at a time in id order, keeping its place (lastEmployeeId), so a stopped worker or a Retry goes on from
+// there. A failure is tried again by itself, then stays FAILED - shown on Attendance setup with a Retry - until it is
+// done; a month with one waiting, running or failed over its days cannot be locked. The start / finish are always the
+// worker's (System), so they have no "by" columns of their own; who saved the change is createdById, who retried it
+// updatedById.
+model AttendanceRecalculation {
+  id             Int                           @id @default(autoincrement())
+  // what was changed, e.g. "Schedule pattern General week: new days from 26 Nov 2026" - several waiting ones are merged
+  reason         String
+  // everyone followed for attendance from..to (worked out when it runs), else employeeIds
+  everyone       Boolean
+  employeeIds    Int[]                         @map("employee_ids")
+  fromDate       DateTime                      @map("from_date") @db.Date
+  toDate         DateTime                      @map("to_date") @db.Date
+  status         AttendanceRecalculationStatus
+  // progress: the people to do (known once it starts), done so far, and the last one done (the id order)
+  totalPeople    Int?                          @map("total_people")
+  donePeople     Int                           @default(0) @map("done_people")
+  lastEmployeeId Int?                          @map("last_employee_id")
+  // failed runs so far (tried again by itself up to 3)
+  attempts       Int                           @default(0) @db.SmallInt
+  // why the last run failed
+  error          String?
+  startedAt      DateTime?                     @map("started_at") @db.Timestamptz(3)
+  finishedAt     DateTime?                     @map("finished_at") @db.Timestamptz(3)
+  createdAt      DateTime                      @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById    Int                           @map("created_by_id")
+  updatedAt      DateTime                      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById    Int                           @map("updated_by_id")
+
+  @@index([status])
+  @@map("attendance_recalculations")
+}
+
+enum AttendanceRecalculationStatus {
+  WAITING
+  RUNNING
+  DONE
+  FAILED
+
+  @@map("attendance_recalculation_status")
+}

@@ -9,6 +9,7 @@ import { Pill } from '@/components/Pill'
 import { RosterRowsSkeleton } from '@/components/skeletons/attendance/SetupSkeleton'
 import { Button } from '@/components/ui/button'
 import { DialogCancel, FormDialog } from '@/components/FormDialog'
+import { SavingLabel } from './SavingLabel'
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -197,7 +198,7 @@ function ChangeDayDialog({ shifts, onClose }: { shifts: { id: number; code: stri
     }),
   )
   return (
-    <FormDialog onOpenChange={(open) => !open && onClose()} dirty={!!person || value !== ''} className="rounded-3xl sm:max-w-md">
+    <FormDialog onOpenChange={(open) => !open && onClose()} dirty={!!person || value !== ''} busy={save.isPending} className="rounded-3xl sm:max-w-md">
       <DialogHeader>
         <DialogTitle>Change a day</DialogTitle>
         <DialogDescription>A one-off change from the person&apos;s schedule pattern. It is a draft until published.</DialogDescription>
@@ -240,13 +241,13 @@ function ChangeDayDialog({ shifts, onClose }: { shifts: { id: number; code: stri
       </div>
       <FormError error={save.error ?? current.error} />
       <DialogFooter>
-        <DialogCancel />
+        <DialogCancel disabled={save.isPending} />
         <Button
           variant="gold"
           disabled={!person || !day || !value || save.isPending}
           onClick={() => save.mutate({ cells: [{ employeeCode: person!.employeeCode, date: day!, shiftId: value === 'off' ? null : Number(value) }] })}
         >
-          {save.isPending ? 'Saving…' : 'Save'}
+          <SavingLabel busy={save.isPending}>Save</SavingLabel>
         </Button>
       </DialogFooter>
     </FormDialog>

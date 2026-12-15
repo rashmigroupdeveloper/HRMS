@@ -149,7 +149,7 @@ function LockDialog({ month, onClose, onLocked }: { month: MonthRow; onClose: ()
   const items: [string, number, string][] = counts.map((count, i) => [LOCK_CHECKS[i]![0], count, LOCK_CHECKS[i]![1]])
   const open = items.reduce((n, [, count]) => n + count, 0)
   return (
-    <FormDialog onOpenChange={(o) => !o && onClose()} dirty={false} className="rounded-3xl sm:max-w-md">
+    <FormDialog onOpenChange={(o) => !o && onClose()} dirty={false} busy={lock.isPending} className="rounded-3xl sm:max-w-md">
       <DialogHeader>
         <DialogTitle>Lock {month.name}?</DialogTitle>
         <DialogDescription>
@@ -171,11 +171,13 @@ function LockDialog({ month, onClose, onLocked }: { month: MonthRow; onClose: ()
           ))}
         </ul>
       )}
-      {open > 0 && <p className="text-xs text-warning-ink">Some things are still open - you can lock anyway, or fix them first.</p>}
+      {/* days of the month still being worked out again in the background (or failed to be) block the lock (2026-12-15) */}
+      {!!c?.recalculations && <p role="alert" className="text-xs text-negative-ink">Attendance of this month is still being recalculated, or that failed (see the top of this page) - it can be locked once that is done.</p>}
+      {open > 0 && !c?.recalculations && <p className="text-xs text-warning-ink">Some things are still open - you can lock anyway, or fix them first.</p>}
       <FormError error={checklist.error ?? lock.error} />
       <DialogFooter>
-        <DialogCancel />
-        <Button variant="gold" disabled={!c || lock.isPending} onClick={() => lock.mutate({ year: month.year, month: month.month })}>
+        <DialogCancel disabled={lock.isPending} />
+        <Button variant="gold" disabled={!c || !!c.recalculations || lock.isPending} onClick={() => lock.mutate({ year: month.year, month: month.month })}>
           <Lock /> {lock.isPending ? 'Locking…' : open ? 'Lock anyway' : 'Lock'}
         </Button>
       </DialogFooter>

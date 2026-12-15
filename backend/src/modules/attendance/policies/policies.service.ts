@@ -1,5 +1,5 @@
 import { assertAccess } from '#core/auth/access'
-import { assertGroupWide, SYSTEM_SCOPE } from '#core/auth/scope'
+import { assertGroupWide } from '#core/auth/scope'
 import { prisma } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { employeesService } from '#modules/employees'
@@ -7,6 +7,7 @@ import { today } from '#shared/utils/dates'
 import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
 import * as daysService from '../days/days.service.js'
+import * as recalculationsService from '../recalculations/recalculations.service.js'
 import * as policiesRepository from './policies.repository.js'
 import type { createPolicyInput, updatePolicyInput } from './policies.schema.js'
 
@@ -99,20 +100,23 @@ export async function updatePolicy({ id, name, isDefault, isActive, effectiveFro
     check(rules)
     if (effectiveFrom <= today()) await daysService.assertOpenDays([effectiveFrom])
   }
-  await prisma.$transaction(async (tx) => {
+  // the days already passed from that date follow the new rules - worked out after the save, in the background for many
+  // people (2026-12-15)
+  const rework = !!(rules && effectiveFrom && effectiveFrom <= today())
+  const reworkIds = rework && !current.isDefault ? await policiesRepository.listEmployeeIdsOnPolicy(id) : []
+  const after = await prisma.$transaction(async (tx) => {
     if (name !== undefined || isDefault || isActive !== undefined) {
       await policiesRepository.updatePolicy(id, { ...(name !== undefined && { name }), ...(isDefault && { isDefault }), ...(isActive !== undefined && { isActive }) }, viewer.employeeId, tx)
     }
     if (isDefault) await policiesRepository.clearDefault(id, viewer.employeeId, tx)
     if (rules && effectiveFrom) await policiesRepository.upsertVersion(id, effectiveFrom, rules, viewer.employeeId, tx)
+    if (!rework) return null
+    const reason = `Attendance policy ${name ?? current.name}: new rules ${recalculationsService.fromText(effectiveFrom!)}`
+    return current.isDefault
+      ? recalculationsService.plan({ reason, everyone: true, from: effectiveFrom!, to: today() }, viewer.employeeId, tx)
+      : recalculationsService.plan({ reason, employeeIds: reworkIds, from: effectiveFrom!, to: today() }, viewer.employeeId, tx)
   })
-  // the days already passed from that date follow the new rules
-  if (rules && effectiveFrom && effectiveFrom <= today()) {
-    const ids = current.isDefault
-      ? (await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, from: effectiveFrom, to: today() })).map((p) => p.id)
-      : await policiesRepository.listEmployeeIdsOnPolicy(id)
-    await daysService.recompute(ids, effectiveFrom, today())
-  }
+  await after?.run()
   const [policy] = await toPolicies([await getPolicy(id)])
   return policy!
 }

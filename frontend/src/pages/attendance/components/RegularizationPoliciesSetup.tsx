@@ -3,6 +3,7 @@ import { Pencil, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { EmptyState } from '@/components/EmptyState'
 import { DialogCancel, FormDialog } from '@/components/FormDialog'
+import { SavingLabel } from './SavingLabel'
 import { FormError } from '@/components/FormError'
 import { InfoTip } from '@/components/InfoTip'
 import { Pill } from '@/components/Pill'
@@ -166,7 +167,7 @@ function PolicyDialog({ policy, onClose }: { policy: Policy | null; onClose: () 
     </div>
   )
   return (
-    <FormDialog onOpenChange={(open) => !open && onClose()} dirty={dirty} className="rounded-3xl sm:max-w-lg">
+    <FormDialog onOpenChange={(open) => !open && onClose()} dirty={dirty} busy={create.isPending || update.isPending} className="rounded-3xl sm:max-w-lg">
       <DialogHeader>
         <DialogTitle className="flex items-center gap-1">
           {policy ? `Edit ${policy.name}` : 'Add a regularization policy'}
@@ -214,13 +215,13 @@ function PolicyDialog({ policy, onClose }: { policy: Policy | null; onClose: () 
             {policy.isActive ? 'Retire' : 'Re-activate'}
           </Button>
         )}
-        <DialogCancel />
+        <DialogCancel disabled={create.isPending || update.isPending} />
         <Button
           variant="gold"
           disabled={!ready || create.isPending || update.isPending}
           onClick={() => (policy ? update.mutate({ id: policy.id, ...data }) : create.mutate(data))}
         >
-          Save
+          <SavingLabel busy={create.isPending || update.isPending}>Save</SavingLabel>
         </Button>
       </DialogFooter>
     </FormDialog>

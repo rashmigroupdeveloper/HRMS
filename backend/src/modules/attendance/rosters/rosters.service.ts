@@ -9,6 +9,7 @@ import { addDays, DAY_MS, dayKey, eachDay, MINUTE_MS, weekdayIndex, zonedInstant
 import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
 import * as daysService from '../days/days.service.js'
+import * as recalculationsService from '../recalculations/recalculations.service.js'
 import * as shiftsService from '../shifts/shifts.service.js'
 import * as rostersRepository from './rosters.repository.js'
 import type { clearRosterInput, publishRosterInput, rosterGridInput, saveRosterInput } from './rosters.schema.js'
@@ -168,7 +169,7 @@ export async function saveCells(viewer: CurrentUser, { cells }: z.infer<typeof s
   )
   const rework: { employeeId: number; date: Date }[] = []
   let removed = 0
-  await prisma.$transaction(async (tx) => {
+  const after = await prisma.$transaction(async (tx) => {
     for (const cell of cells) {
       const employeeId = ids.get(cell.employeeCode)!
       const isPublished = published.has(`${employeeId}:${dayKey(cell.date)}`)
@@ -180,8 +181,13 @@ export async function saveCells(viewer: CurrentUser, { cells }: z.infer<typeof s
       } else await rostersRepository.upsertEntry({ employeeId, date: cell.date, shiftId: cell.shiftId, publish: isPublished }, viewer.employeeId, tx)
       if (isPublished && cell.date <= now) rework.push({ employeeId, date: cell.date })
     }
+    // the published days already passed, worked out again once for all of them (each day used to rework its whole month
+    // on its own) - in the background for many people (2026-12-15)
+    if (!rework.length) return null
+    const span = { from: new Date(Math.min(...rework.map((r) => r.date.getTime()))), to: new Date(Math.max(...rework.map((r) => r.date.getTime()))) }
+    return recalculationsService.plan({ reason: `Published roster days changed ${recalculationsService.fromText(span.from)}`, employeeIds: rework.map((r) => r.employeeId), ...span }, viewer.employeeId, tx)
   })
-  for (const { employeeId, date } of rework) await daysService.recompute([employeeId], date, date)
+  await after?.run()
   return { saved: cells.length, removed }
 }
 
@@ -205,8 +211,12 @@ export async function publish(viewer: CurrentUser, { employeeCodes, from, to }: 
   const employeeIds = [...new Set(ids.values())]
   // not across a locked attendance month (2026-11-22)
   await daysService.assertOpenDays(eachDay(from, to))
-  const published = await rostersRepository.publish(employeeIds, from, to, viewer.employeeId)
-  if (from <= today()) await daysService.recompute(employeeIds, from, to)
+  // the days already come are worked out again - in the background for many people (2026-12-15)
+  const { published, after } = await prisma.$transaction(async (tx) => ({
+    published: await rostersRepository.publish(employeeIds, from, to, viewer.employeeId, tx),
+    after: from <= today() ? await recalculationsService.plan({ reason: `Roster published for ${employeeIds.length} people ${recalculationsService.fromText(from)}`, employeeIds, from, to }, viewer.employeeId, tx) : null,
+  }))
+  await after?.run()
   return { published }
 }
 

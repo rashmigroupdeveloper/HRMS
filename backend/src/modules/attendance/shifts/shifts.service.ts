@@ -8,6 +8,7 @@ import { today } from '#shared/utils/dates'
 import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
 import * as daysService from '../days/days.service.js'
+import * as recalculationsService from '../recalculations/recalculations.service.js'
 import * as exemptionsService from '../exemptions/exemptions.service.js'
 import * as holidayListsService from '../holiday-lists/holiday-lists.service.js'
 import * as policiesService from '../policies/policies.service.js'
@@ -131,7 +132,10 @@ export async function updateShift({ id, start, end, halfSplit, breakMinutes, eff
   else if (isActive === true && !current.isActive && !current.regularizationPolicy.isActive) {
     throw new ORPCError('BAD_REQUEST', { message: `${current.regularizationPolicy.name} is retired - choose a regularization policy in use for ${current.name}` })
   }
-  await prisma.$transaction(async (tx) => {
+  // the days already passed from that date follow the new times - worked out after the save, in the background for many
+  // people (2026-12-15)
+  const rework = timing && effectiveFrom && effectiveFrom <= today() ? await shiftsRepository.listEmployeeIdsWithShiftFrom(id, effectiveFrom) : []
+  const after = await prisma.$transaction(async (tx) => {
     if (code !== undefined || name !== undefined || isActive !== undefined || regularizationPolicyId !== undefined) {
       await shiftsRepository.updateShift(
         id,
@@ -141,11 +145,11 @@ export async function updateShift({ id, start, end, halfSplit, breakMinutes, eff
       )
     }
     if (timing && effectiveFrom) await shiftsRepository.upsertShiftVersion(id, effectiveFrom, timing, actorId, tx)
+    return effectiveFrom && rework.length
+      ? recalculationsService.plan({ reason: `Shift ${current.code}: new times ${recalculationsService.fromText(effectiveFrom)}`, employeeIds: rework, from: effectiveFrom, to: today() }, actorId, tx)
+      : null
   })
-  // the days already passed from that date follow the new times
-  if (timing && effectiveFrom && effectiveFrom <= today()) {
-    await daysService.recompute(await shiftsRepository.listEmployeeIdsWithShiftFrom(id, effectiveFrom), effectiveFrom, today())
-  }
+  await after?.run()
   const [shift] = await toShifts([await getShift(id)])
   return shift!
 }
@@ -183,12 +187,16 @@ export async function assignShift({ employeeCodes, patternId, startWeek, policyI
   for (const person of await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, ids: [...new Set(ids.values())], ...EVER })) {
     daysService.assertAttendanceEdit(viewer, person, 'ATTENDANCE_SETUP')
   }
-  await prisma.$transaction(async (tx) => {
+  const after = await prisma.$transaction(async (tx) => {
     for (const employeeId of new Set(ids.values())) {
       await shiftsRepository.upsertAssignment({ employeeId, patternId, patternDay, policyId: policyId ?? null, effectiveFrom }, actorId, tx)
     }
+    // the days already passed - at once for a few people, in the background for many (2026-12-15)
+    return effectiveFrom <= today()
+      ? recalculationsService.plan({ reason: `Schedule ${pattern.name} given to ${new Set(ids.values()).size} people ${recalculationsService.fromText(effectiveFrom)}`, employeeIds: [...new Set(ids.values())], from: effectiveFrom, to: today() }, actorId, tx)
+      : null
   })
-  if (effectiveFrom <= today()) await daysService.recompute([...new Set(ids.values())], effectiveFrom, today())
+  await after?.run()
   return { assigned: new Set(ids.values()).size }
 }
 
@@ -363,21 +371,22 @@ export async function updatePattern({ id, effectiveFrom, days: newDays, halfDays
     // the new days reach every day from that date on: not across a locked attendance month
     await daysService.assertNothingLockedFrom(effectiveFrom)
   }
-  await prisma.$transaction(async (tx) => {
+  // the days already passed from that date follow the new days: everyone given the pattern - and, for the default one,
+  // everyone never given a schedule (so everyone); the new default from today: today's days of everyone. Worked out
+  // after the save - in the background for many people (2026-12-15: for the whole group it ran past the gateway's wait)
+  const reworkDays = !!(cycle && effectiveFrom && effectiveFrom <= today())
+  const reworkEveryone = (reworkDays && (await isDefaultFrom(id, effectiveFrom!))) || becomesDefault
+  const reworkIds = reworkDays && !reworkEveryone ? await shiftsRepository.listEmployeeIdsOnPattern(id) : []
+  const after = await prisma.$transaction(async (tx) => {
     if (own.name !== undefined || own.isActive !== undefined) await shiftsRepository.updatePattern(id, own, actorId, tx)
     if (becomesDefault) await shiftsRepository.setDefaultFrom(id, day, actorId, tx)
     if (cycle && effectiveFrom) await shiftsRepository.upsertPatternVersion(id, effectiveFrom, cycle, actorId, tx)
+    const from = reworkDays ? effectiveFrom! : day
+    const reason = `Schedule pattern ${own.name ?? current.name}: ${reworkDays ? `new days ${recalculationsService.fromText(from)}` : 'the default from today'}`
+    if (reworkEveryone) return recalculationsService.plan({ reason, everyone: true, from, to: today() }, actorId, tx)
+    return reworkIds.length ? recalculationsService.plan({ reason, employeeIds: reworkIds, from, to: today() }, actorId, tx) : null
   })
-  // the days already passed from that date follow the new days: everyone given the pattern - and, for the default one,
-  // everyone never given a schedule
-  if (cycle && effectiveFrom && effectiveFrom <= today()) {
-    const ids = (await isDefaultFrom(id, effectiveFrom))
-      ? (await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, from: effectiveFrom, to: today() })).map((p) => p.id)
-      : await shiftsRepository.listEmployeeIdsOnPattern(id)
-    await daysService.recompute(ids, effectiveFrom, today())
-  }
-  // the new default from today: today's days of everyone are worked out again (those never given a schedule follow it)
-  if (becomesDefault) await daysService.recompute((await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, from: day, to: day })).map((p) => p.id), day, day)
+  await after?.run()
   return toPattern(id)
 }
 

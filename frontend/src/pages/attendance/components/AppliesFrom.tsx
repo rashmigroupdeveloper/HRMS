@@ -14,7 +14,7 @@ export function AppliesFrom({ id, what, value, onChange }: { id: string; what: s
       </Label>
       <Input id={id} type="date" className="h-9 w-48 rounded-xl" value={value} onChange={(e) => onChange(e.target.value)} />
       <p className="text-xs text-muted-foreground">
-        Days before this date keep the {what} they had.{past ? ' The days from this date up to today are worked out again now.' : ''}
+        Days before this date keep the {what} they had.{past ? ' The days from this date up to today are worked out again after you save - for many people in the background, shown at the top of this page.' : ''}
       </p>
     </div>
   )
