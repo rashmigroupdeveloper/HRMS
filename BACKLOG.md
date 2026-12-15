@@ -8,9 +8,10 @@ Work we decided **not** to do yet, so nothing is forgotten. Each item says why i
 
 ## To build later
 
-- [ ] **Native ESS preview (2026-12-15).** The mobile app is local only. After the server supports exact-time
-  regularisation, connect the employee session, site checks, per-shift windows, approvals, scoped team attendance
-  and released payslips. Do not translate times into day fractions or send preview records to HRMS.
+- [ ] **Native ESS (2026-12-15).** Wire time-gap drafts to an exact-time contract when available; never send day
+  fractions as a substitute. Verify employee sessions, GPS eligibility, leave and salary on real devices with
+  authorised test accounts. Add secure PDF/document access, approval actions, remaining ESS modules and full
+  profile parity. If employee-specific geofence opt-in beyond assigned sites is needed it requires a server rule.
 
 - [ ] **The test database keeps growing (found 2026-12-08).** It is never wiped, every test run adds made-up
   companies and people, and it now holds about 34,000 employees and 15,000 companies. Above 32,767 people five

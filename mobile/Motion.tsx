@@ -107,35 +107,60 @@ export function PrivateText({
   value: string
   style: import('react-native').StyleProp<import('react-native').TextStyle>
 }) {
-  const reveal = useRef(new Animated.Value(0)).current
+  const progress = useRef(new Animated.Value(0)).current
   useEffect(() => {
-    reveal.setValue(0)
-    const motion = Animated.timing(reveal, {
+    progress.setValue(0)
+    const anim = Animated.timing(progress, {
       toValue: 1,
-      duration: visible ? 410 : 180,
-      easing: Easing.out(Easing.cubic),
+      duration: visible ? 630 : 170,
+      easing: Easing.linear,
       useNativeDriver: true,
     })
-    motion.start()
-    return () => motion.stop()
-  }, [visible, value, reveal])
+    anim.start()
+    return () => anim.stop()
+  }, [visible, value, progress])
+  const characters = Array.from(visible ? value : '•••• ••••')
   return (
-    <Animated.Text
-      numberOfLines={1}
-      adjustsFontSizeToFit
+    <Animated.View
+      accessible
       accessibilityLabel={visible ? value : 'Hidden'}
-      style={[
-        style,
-        {
-          opacity: reveal.interpolate({ inputRange: [0, 1], outputRange: [0.25, 1] }),
-          transform: [
-            { translateY: reveal.interpolate({ inputRange: [0, 1], outputRange: [visible ? 11 : -4, 0] }) },
-            { scale: reveal.interpolate({ inputRange: [0, 1], outputRange: [0.93, 1] }) },
-          ],
-        },
-      ]}
+      style={{ flexShrink: 1, maxWidth: '100%', overflow: 'hidden' }}
     >
-      {visible ? value : '•••• ••••'}
-    </Animated.Text>
+      <Animated.View
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        style={{ flexDirection: 'row', alignItems: 'baseline' }}
+      >
+        {characters.map((letter, i) => {
+          const begin = visible ? (i / characters.length) * 0.48 : 0
+          const phase = progress.interpolate({
+            inputRange: [begin, begin + (visible ? 0.52 : 1)],
+            outputRange: [0, 1],
+            extrapolate: 'clamp',
+          })
+          return (
+            <Animated.Text
+              key={i}
+              style={[
+                style,
+                {
+                  opacity: phase.interpolate({ inputRange: [0, 0.55, 1], outputRange: [0, 1, 1] }),
+                  transform: [
+                    {
+                      translateY: phase.interpolate({
+                        inputRange: [0, 0.7, 1],
+                        outputRange: [visible ? 19 : -6, -1, 0],
+                      }),
+                    },
+                  ],
+                },
+              ]}
+            >
+              {letter}
+            </Animated.Text>
+          )
+        })}
+      </Animated.View>
+    </Animated.View>
   )
 }

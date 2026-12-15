@@ -13,6 +13,7 @@ import { Calendar, type Requests } from './Calendar'
 import { Pay } from './Pay'
 import { Team, type Person } from './Team'
 import { Workspace, type Section } from './Workspace'
+import { Portal } from './Live'
 import { Shift } from './Shift'
 import { Profile } from './Profile'
 import { action, blocked, punchSummary, record, sampleDay, sampleNow, scenarios, scheduledEnd, span, time } from './attendance'
@@ -37,12 +38,13 @@ const entries = {
 type Panel = keyof typeof entries | 'More' | 'Punch In' | 'Punch Out' | 'Preview settings' | 'Appearance'
 
 export default function App(){
+  const [demo,preview]=useState(false)
   const [ready,error] = useFonts({Manrope_500Medium,Manrope_600SemiBold,Manrope_700Bold,Manrope_800ExtraBold})
   if (!ready && !error) return <View style={{flex:1,backgroundColor:paper}}/>
-  return <SafeAreaProvider><StatusBar style="dark"/><Home/></SafeAreaProvider>
+  return <SafeAreaProvider><StatusBar style="dark"/>{demo?<Home signIn={()=>preview(false)}/>:<Portal preview={()=>preview(true)}/>}</SafeAreaProvider>
 }
 
-function Home(){
+function Home({signIn}:{signIn:()=>void}){
   const {width,height}=useWindowDimensions()
   const insets=useSafeAreaInsets()
   const scroll=useRef(new Animated.Value(0)).current
@@ -72,7 +74,7 @@ function Home(){
   }))
   const [read,markRead]=useState(false)
   const [active,setActive]=useState(true)
-  const [attendance,setAttendance]=useState(()=>sampleDay('In progress'))
+  const [attendance,setAttendance]=useState(()=>sampleDay('Biometric only'))
   const [profile,setProfile]=useState(false)
   const page=useRef(new Animated.Value(0)).current
   const back=useCallback(()=>{
@@ -149,7 +151,7 @@ function Home(){
           </View></Rise>
         </View>
         <View style={{paddingHorizontal:gutter,marginTop:-64}}>
-          <Rise delay={70}><Shift accent={accent} active={active&&!covered&&!panel} day={attendance} now={now}
+          <Rise delay={70}><Shift accent={accent} active={active&&!covered&&!panel} day={attendance}
             details={()=>go('Attendance')} punch={()=>open(action(attendance))}/></Rise>
           <Rise delay={135}><View style={[s.row,{marginVertical:17}]}>
             {actions.map(([label,Icon])=><Tap key={label} label={label} onPress={()=>go(label)} style={{flex:1}}>
@@ -255,6 +257,7 @@ function Home(){
                 </View>
               </Tap>)}</View></>}
               {sheetRows.map(([title,value])=><View key={title} style={s.item}><Text style={[s.body,{flexShrink:1}]}>{title}</Text><Text style={s.sub}>{value}</Text></View>)}
+              {panel==='More'&&<Tap label="Employee sign-in" onPress={signIn}><View style={[s.confirm,{backgroundColor:accent}]}><Text style={s.body}>Employee sign-in</Text></View></Tap>}
               {panel==='More' && (['Profile','Appearance','Attendance','Leave','Payslips','Documents'] as const).map(name=><Tap key={name} label={name} onPress={()=>go(name)}><View style={s.item}><Text style={s.body}>{name}</Text><ChevronRight size={18} color={ink}/></View></Tap>)}
               <Text style={[s.sub,{marginTop:16}]}>Preview only · No live HRMS data</Text>
             </ScrollView></Rise>

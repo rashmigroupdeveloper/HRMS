@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Animated, BackHandler, Easing, PanResponder, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
-import Svg, { Circle, Defs, G, LinearGradient, Path, Rect, Stop } from 'react-native-svg'
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg'
+import { Sky } from './Sky'
 import { ArrowLeft, ArrowUpRight, BadgeCheck, BriefcaseBusiness, Building2, CalendarDays, Check, ChevronRight, Eye, EyeOff, FileText, Landmark, Mail, MapPin, Palette, RotateCw, ShieldCheck, UserRound, Users, Wallet } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { fonts, ink, muted, paper, tints, type Tint } from './theme'
-import { feedback, PrivateText, Rise, Tap, useFloat } from './Motion'
+import { feedback, PrivateText, Rise, Tap } from './Motion'
 
 const tabs=['Overview','Career','Records'] as const
 const employee={
@@ -20,30 +21,19 @@ const history=[
 type LinkTarget='Appearance'|'Team'|'Documents'|'Payslips'
 type Props={tint:Tint;active:boolean;progress:Animated.Value;back:()=>void;go:(name:LinkTarget)=>void}
 
-function Etching({tint,active}:{tint:Tint;active:boolean}){
-  const [gold,pale,,mid,deep]=tints[tint]
-  const wind=useFloat(6200,active)
-  return <View pointerEvents="none" style={[StyleSheet.absoluteFill,{overflow:'hidden',borderRadius:29}]}>
-    <Svg width="100%" height="100%" viewBox="0 0 360 220" preserveAspectRatio="none">
-      <Defs>
-        <LinearGradient id="profileSky" x1="14%" y1="57%" x2="103%" y2="19%">
-          <Stop stopColor="#212220"/><Stop offset="55%" stopColor={deep}/><Stop offset="100%" stopColor={gold}/>
-        </LinearGradient>
-        <LinearGradient id="orb" x2="0%" y2="100%"><Stop stopColor={pale}/><Stop offset="98%" stopColor={gold}/></LinearGradient>
-      </Defs>
-      <Rect width={360} height={220} fill="url(#profileSky)"/>
-      {[53,66,82,101,124,151].map(r=><Circle key={r} cx={300} cy={78} r={r} fill="none" stroke={pale} strokeOpacity={.36} strokeWidth={.6}/>)}
-      <Circle cx={300} cy={78} r={40} fill="url(#orb)"/>
-      <Path d="M158 169L237 99L257 108L293 76L312 88L334 71L360 79V220H158Z" fill={mid}/>
-      <Path d="M94 167Q210 157 300 105L362 86V222H94Z" fill={deep}/>
-      <Path d="M0 65C165 73 210 115 360 96V220H0Z" fill="#212220"/>
-      <G fill="none" stroke={gold} strokeWidth=".65">
-        {Array.from({length:23},(_,i)=><Path key={i} opacity={.38-i*.013} d={`M${200+i*3} ${134+i*3}Q305 ${159+i*1.4} 364 ${102+i*4}`}/>)}
-      </G>
+export function Etching({tint,active}:{tint:Tint;active:boolean}){
+  const scroll=useRef(new Animated.Value(0)).current
+  return <View pointerEvents="none" style={[StyleSheet.absoluteFill,{overflow:'hidden',borderRadius:29,backgroundColor:ink}]}>
+    <View style={{position:'absolute',left:0,right:0,height:314,top:-99}}>
+      <Sky tint={tint} active={active} scroll={scroll}/>
+    </View>
+    <Svg width="100%" height="100%">
+      <Defs><LinearGradient id="passShade" x1="0%" y1="0%" x2="0%" y2="100%">
+        <Stop offset="0%" stopColor={ink} stopOpacity={0}/><Stop offset="23%" stopColor={ink} stopOpacity={.07}/>
+        <Stop offset="42%" stopColor={ink} stopOpacity={.84}/><Stop offset="100%" stopColor={ink}/>
+      </LinearGradient></Defs>
+      <Rect width="100%" height="100%" fill="url(#passShade)"/>
     </Svg>
-    <Animated.View style={{position:'absolute',right:81,top:35,transform:[{translateX:Animated.multiply(wind,22)},{translateY:Animated.multiply(wind,-9)}]}}>
-      <Svg width={58} height={40}><Path fill={ink} d="M4 13Q11 12 15 17Q18 12 25 11Q18 15 15 20Q11 15 4 13 M26 26Q32 25 36 29Q40 24 47 24Q39 27 36 32Q32 28 26 26M30 6Q34 5 37 8Q40 4 46 5Q40 6 37 11Q34 8 30 6"/></Svg>
-    </Animated.View>
   </View>
 }
 
@@ -117,7 +107,7 @@ export function Profile({tint,active,progress,back,go}:Props){
             <Animated.View accessibilityElementsHidden={flipped} importantForAccessibility={flipped?'no-hide-descendants':'auto'}
               style={[s.pass,{opacity:front,transform:[{perspective:950},{rotateY:turn.interpolate({inputRange:[0,1],outputRange:['0deg','180deg']})}]}]}>
               <Etching tint={tint} active={active&&!flipped}/>
-              <View style={{height:65}}/>
+              <View style={{height:79}}/>
               <Text numberOfLines={1} adjustsFontSizeToFit style={[s.name,size<365&&{fontSize:22}]}>{employee.name}</Text>
               <Text style={s.role}>{employee.role}</Text>
               <View style={[s.line,s.foot]}><View style={s.inline}><BadgeCheck color={accent} size={18}/><Text style={s.code}>{employee.code}</Text></View>

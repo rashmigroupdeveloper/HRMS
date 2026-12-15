@@ -108,8 +108,9 @@ function MotionLayer({tint,active}:{tint:Scene;active:boolean}){
   const canvas=Math.min(useWindowDimensions().width,540)
   const cycle=useRef(new Animated.Value(0)).current
   useEffect(()=>{
-    if(!active || tint==='Lagoon')return
-    const duration=tint==='Sky'?12500:tint==='Apricot'?15000:tint==='Jade'?1600:9000
+    if(!active)return
+    cycle.setValue(0)
+    const duration=tint==='Sky'?12500:tint==='Apricot'||tint==='Lagoon'?18000:tint==='Jade'?1600:9000
     const loop=Animated.loop(Animated.timing(cycle,{toValue:1,duration,easing:Easing.linear,useNativeDriver:true,isInteraction:false}))
     loop.start()
     return ()=>loop.stop()
@@ -127,7 +128,7 @@ function MotionLayer({tint,active}:{tint:Scene;active:boolean}){
     case 'Jade':return <Animated.View style={[anchored,{transform:[{translateY:Animated.multiply(cycle,50)}],opacity:fade}]}>
       <Svg {...plate}>{range(19).map(i=><Line key={i} stroke="#FFF" strokeWidth={1.6} x1={318+i%6*4} x2={317+i%6*4} y1={121+i%8*4} y2={130+i%8*4}/>)}</Svg>
     </Animated.View>
-    case 'Lagoon':return <Animated.View style={[anchored,{transform:[{translateX:Animated.multiply(drift,36)},{translateY:Animated.multiply(drift,3)}]}]}>
+    case 'Lagoon':return <Animated.View style={[anchored,{transform:[{translateX:cycle.interpolate({inputRange:[0,1],outputRange:[-canvas*.59,canvas*.59]})},{translateY:Animated.multiply(drift,3)}]}]}>
       <Svg {...plate}><Path fill={ink} d="M174 206H224L216 213H183ZM201 156V206H199V156Z"/><Path fill={cream} d="M196 159L196 201H168Q183 191 196 159M204 171L224 201H204Z"/><Path fill={mid} d="M206 177L219 199H206Z"/></Svg>
     </Animated.View>
     case 'Iris':return <>
@@ -140,13 +141,13 @@ function MotionLayer({tint,active}:{tint:Scene;active:boolean}){
     case 'Rose':return <Animated.View style={[anchored,{opacity:fade,transform:[{translateX:Animated.multiply(cycle,-77)},{translateY:Animated.multiply(cycle,96)}]}]}>
       <Svg {...plate}>{range(30).map(i=><Path key={i} fill={[cream,mid,light][i%3]} d="M0 0Q10 -10 10 -3Q6 3 0 0" transform={`translate(${233+i*31%220} ${30+i*47%133}) rotate(${i*57}) scale(${.45+i%4*.2})`}/>)}</Svg>
     </Animated.View>
-    case 'Sky':return <Animated.View style={[anchored,{opacity:cycle.interpolate({inputRange:[0,.36,.47,.54,.65,1],outputRange:[1,1,0,0,1,1]}),transform:[{translateX:cycle.interpolate({inputRange:[0,.5,.51,1],outputRange:[canvas*.22,canvas*.58,canvas*.055,canvas*.22]})},{translateY:cycle.interpolate({inputRange:[0,.5,.51,1],outputRange:[-33,-78,0,-33]})}]}]}>
+    case 'Sky':return <Animated.View style={[anchored,{opacity:fade,transform:[{translateX:cycle.interpolate({inputRange:[0,1],outputRange:[canvas*.01,canvas*.72]})},{translateY:cycle.interpolate({inputRange:[0,1],outputRange:[0,-94]})}]}]}>
       <Svg {...plate}><G transform="translate(193 137) rotate(-20)">
         <Path fill="white" d="M0 2L-75 0L0 -2Z"/>
         <Path fill={ink} d="M0 0L-6 -11L-2 -11L7 -4H20L12 -22H18L34 -4Q56 -4 54 0Q53 4 34 4L18 21H12L20 4H6L-2 10H-6Z"/>
       </G></Svg>
     </Animated.View>
-    case 'Apricot':return <Animated.View style={[anchored,{transform:[{translateY:16},{translateX:cycle.interpolate({inputRange:[0,.49,.50,1],outputRange:[canvas*.065,canvas*.78,-canvas*.77,canvas*.065]})}]}]}>
+    case 'Apricot':return <Animated.View style={[anchored,{transform:[{translateY:16},{translateX:cycle.interpolate({inputRange:[0,1],outputRange:[-canvas*.78,canvas*.78]})}]}]}>
       <Svg {...plate}>
         <G fill={ink}>{range(4).map(i=><G key={i} transform={`translate(${i*39+101} 162)`}><Rect width={36} height={16} rx={3}/>{range(4).map(j=><Rect key={j} x={4+j*8} y={4} width={5} height={6} fill={sky}/>)}</G>)}
           <Path d="M258 177V154H274V162H285V152H292V163H297V177Z"/><Rect x={262} y={158} width={7} height={7} fill={light}/></G>

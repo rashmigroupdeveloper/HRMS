@@ -32,21 +32,24 @@ Types flow in one direction, with nothing written twice:
 Prisma schema -> Prisma client -> backend procedures -> frontend (`orpc.*`).
 Rename a field in the schema and every place that uses it shows a TypeScript error.
 
-## Native ESS preview
+## Native ESS – employee sign-in and sample mode
 
-Run `cd mobile && npm ci` once, then `npm run ios` (Mac with an iOS simulator), `npm run android` (Android emulator),
-or `npm start` for Expo Go. `npm run web` runs the same components in a browser. Run `npm run typecheck` inside mobile.
-The root workspace scripts still cover only the website and server. This standalone prototype uses a simulated
-15 December shift and example records; it never authenticates, calls the HRMS API or writes attendance.
-Swipe the illustration or use the palette icon to preview eight animated landscapes. Tap the running timer to switch
-between elapsed time and time until shift end. Neither represents approved hours. Use Attendance → Try another
-attendance scenario to reset the preview or test Punch In, Punch Out, biometric-only, outside-site and locked states.
-Site checks are simulated; no GPS is collected. Tap the initials to open My profile, flip the work card, or explore
-Overview, Career and Records. Swipe from the left edge to return. Changes last only for this session.
-Attendance follows three sample 26th–25th cycles. Select 11 Dec to try an exact-time correction (24-hour In and
-Out, same-day shift, reason, pending and withdrawal). This seven-day example window is not a company policy.
-Team lets managers inspect direct and indirect reports' calendars without editing them. Payslips shows three
-released samples, with figures hidden by default; no live PDFs. Leave, Inbox and Documents remain summary previews.
+Install root dependencies and generate the backend client as above, then run `cd mobile && npm ci`.
+Start the local API on port 5200 and use `npm run ios` or `npm run android` from mobile. Local development
+uses localhost on the iOS simulator and 10.0.2.2 on the Android emulator. For a physical device or release,
+set `EXPO_PUBLIC_HRMS_URL` to the trusted HTTPS API origin (no trailing slash or /api). Browser sign-in also
+requires an allowed credentialed CORS origin. From the root, type-check with `node_modules/.bin/tsc -p mobile --noEmit`.
+
+Employee sign-in uses the existing HRMS session and self-service scope. A temporary password must first be
+changed on the website. Home shows recorded times. Mobile punches require an assigned geofenced site from
+attendance.overview and explicit confirmation. The app requests foreground location only at confirmation;
+the server checks eligibility, distance, accuracy and locks. Confirmed punches and leave submissions are real.
+Attendance time gaps can be drafted during open windows, but are not submitted. Leaving Attendance clears drafts.
+Team calendars, profile, document status, approval lists, salary and released payslip listings are read-only.
+
+**Explore sample data** opens a separate local demonstration. Use Attendance → 10 Dec → Regularise time to try
+09:00–09:31 against the recorded 09:30 arrival. Demo scenarios, sample approval requests and pay are not real.
+More → Employee sign-in returns to the server login. No demo records are uploaded.
 
 ## Project structure
 
@@ -54,7 +57,7 @@ The backend is a **modular monolith**: one app, split into self-contained busine
 
 ```
 HRMS_NEW/
-├─ mobile/                      standalone Expo + React Native ESS preview, separate package and lockfile
+├─ mobile/                      Expo + React Native ESS client and isolated sample mode, separate package and lockfile
 ├─ .github/workflows/deploy.yml push to `release` -> checks -> deploy to the server (see "Deploying" below)
 ├─ package.json                 npm workspaces + root scripts (runs both apps)
 ├─ API_TRACKER.md               every API: access, input, output, behaviour

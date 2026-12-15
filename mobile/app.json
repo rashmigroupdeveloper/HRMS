@@ -15,7 +15,13 @@
       "package": "in.rashmione.ess"
     },
     "plugins": [
-      "expo-font"
+      "expo-font",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Verify that your attendance punch is inside your assigned work site."
+        }
+      ]
     ]
   }
 }

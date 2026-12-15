@@ -54,13 +54,15 @@ export const ui = StyleSheet.create({
 })
 export function Workspace({
   section,
+  live=false,
   tint,
   exit,
   appearance,
   detailBack,
   children,
 }: {
-  section: Section
+  section: Section|'My profile'|'Leave'|'Inbox'|'Documents'|'Appearance'
+  live?:boolean
   tint: Tint
   exit: () => void
   appearance: () => void
@@ -158,7 +160,7 @@ export function Workspace({
         contentContainerStyle={{ paddingHorizontal: edge, gap: 13, paddingBottom: bottom + 34 }}
       >
         {children}
-        <Text style={[ui.label, { textAlign: 'center' }]}>Sample records · No live HRMS changes</Text>
+        <Text style={[ui.label, { textAlign: 'center' }]}>{live?'Employee self-service':'Sample records · No live HRMS changes'}</Text>
       </ScrollView>
     </Animated.View>
   )

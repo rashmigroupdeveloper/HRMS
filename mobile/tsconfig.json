@@ -1,5 +1,5 @@
 {
   "extends": "expo/tsconfig.base",
-  "compilerOptions": { "strict": true, "noEmit": true },
+  "compilerOptions": { "strict": true, "noEmit": true, "lib":["ES2023","DOM","DOM.Iterable"],"skipLibCheck":true,"incremental":true,"tsBuildInfoFile":"node_modules/.cache/ess.tsbuildinfo" },
   "include": ["*.ts", "*.tsx"]
 }

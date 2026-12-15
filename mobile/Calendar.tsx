@@ -40,6 +40,7 @@ function entry(n: number, day: Day, person?: Member): Entry {
       end: day.last ? time(day.last.at) : undefined,
     }
   }
+  if (!person && n === 10) return { status: 'Present', start: '09:30', end: '18:05' }
   if (!person && n === 11) return { status: 'Missing punch', start: '09:04' }
   if (!person && n === 4) return { status: 'On leave' }
   const seed = Math.abs(n + (person?.name.length ?? 0))
@@ -318,23 +319,30 @@ export function Calendar({
   )
 }
 
-function TimeRequest({
+export function TimeRequest({
+  draft = false,
   dateTitle,
   original,
   close,
   save,
   tint,
 }: {
+  draft?: boolean
   dateTitle: string
-  original: Entry
+  original: Pick<Entry, 'start' | 'end'>
   close: () => void
   save: (r: Correction) => void
   tint: Tint
 }) {
-  const [start, from] = useState(original.start ?? '')
-  const [end, to] = useState(original.end ?? '')
+  const late = !draft && original.start && original.start > '09:00' && original.start < '18:00'
+  const [start, from] = useState(late ? '09:00' : '')
+  const [end, to] = useState(
+    late && original.start
+      ? time(Math.min(1080, Number(original.start.slice(0, 2)) * 60 + Number(original.start.slice(3)) + 1) * 60)
+      : '',
+  )
   const [reason, why] = useState('')
-  const [kind, choose] = useState('Missed punch')
+  const [kind, choose] = useState('Time gap')
   const [error, warn] = useState('')
   const [accent, soft] = tints[tint]
   const { bottom, top } = useSafeAreaInsets()
@@ -344,8 +352,10 @@ function TimeRequest({
   const ok = valid.test(start) && valid.test(end) && diff > 0
   function submit() {
     if (!ok) return warn('Enter valid 24-hour times. Out must be later than In.')
-    if (kind === 'Missed punch' && start === original.start && end === original.end)
-      return warn('Change at least one punch time.')
+    if (!draft && (start < '09:00' || end > '18:00'))
+      return warn('Choose an interval inside the 09:00 – 18:00 shift.')
+    if (kind === 'Time gap' && original.start && original.end && start >= original.start && end <= original.end)
+      return warn('That interval is already covered by recorded punches.')
     if (reason.trim().length < 5) return warn('Please enter a reason of at least five characters.')
     save({ start, end, reason: reason.trim(), kind })
   }
@@ -369,7 +379,7 @@ function TimeRequest({
             </Tap>
           </View>
           <View style={s.row}>
-            {['Missed punch', 'On duty'].map((k) => (
+            {['Time gap', 'On duty'].map((k) => (
               <Tap key={k} style={{ flex: 1 }} selected={kind === k} label={k} onPress={() => choose(k)}>
                 <View style={[s.button, { backgroundColor: kind === k ? accent : paper }]}>
                   <Text style={s.body}>{k}</Text>
@@ -378,12 +388,13 @@ function TimeRequest({
             ))}
           </View>
           <Text style={s.label}>
-            Recorded · {original.start ?? '—'} → {original.end ?? '—'} / Local time, 24h
+            {!draft ? 'Shift 09:00 – 18:00 · ' : ''}Recorded {original.start ?? '—'} → {original.end ?? '—'} /
+            Local time, 24h
           </Text>
           <View style={s.row}>
             {[start, end].map((value, i) => (
               <View key={i} style={{ flex: 1, gap: 6 }}>
-                <Text style={s.body}>{i ? 'Out time' : 'In time'}</Text>
+                <Text style={s.body}>{i ? 'Until' : 'From'}</Text>
                 <TextInput
                   style={[s.field, { fontSize: 25, backgroundColor: soft }]}
                   value={value}
@@ -392,7 +403,7 @@ function TimeRequest({
                   keyboardType="number-pad"
                   placeholder="HH:MM"
                   placeholderTextColor="#797971"
-                  accessibilityLabel={i ? 'Out time' : 'In time'}
+                  accessibilityLabel={i ? 'Until' : 'From'}
                   onChangeText={(v) => {
                     const digits = v.replace(/\D/g, '').slice(0, 4)
                     const formatted = digits.length > 2 ? digits.slice(0, 2) + ':' + digits.slice(2) : digits
@@ -404,11 +415,7 @@ function TimeRequest({
               </View>
             ))}
           </View>
-          {ok && (
-            <Text style={s.body}>
-              Requested span · {Math.floor(diff / 60)}h {diff % 60}m
-            </Text>
-          )}
+          {ok && <Text style={s.body}>Requested interval · {diff} min</Text>}
           <TextInput
             multiline
             maxLength={500}
@@ -426,10 +433,14 @@ function TimeRequest({
               {error}
             </Text>
           )}
-          <Text style={s.label}>Preview only. Recorded punches stay unchanged.</Text>
-          <Tap label="Submit demo request" onPress={submit}>
+          <Text style={s.label}>
+            {draft
+              ? 'Local draft only. Not sent for approval. Your punches stay unchanged.'
+              : 'Only this interval is requested. Your punches stay unchanged.'}
+          </Text>
+          <Tap label={draft ? 'Save draft' : 'Submit demo request'} onPress={submit}>
             <View style={[s.button, { backgroundColor: ink }]}>
-              <Text style={[s.body, { color: 'white' }]}>Submit demo request</Text>
+              <Text style={[s.body, { color: 'white' }]}>{draft ? 'Save draft' : 'Submit demo request'}</Text>
             </View>
           </Tap>
         </ScrollView>

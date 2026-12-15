@@ -44,76 +44,107 @@ export function Pay({ tint, active }: { tint: Tint; active: boolean }) {
   const Icon = visible ? EyeOff : Eye
   return (
     <>
-      <View style={[s.card, { backgroundColor: ink, overflow: 'hidden', padding: 20, gap: 13 }]}>
-        <Animated.View
-          pointerEvents="none"
-          style={{
-            position: 'absolute',
-            right: -60,
-            top: -42,
-            transform: [{ translateY: Animated.multiply(drift, 18) }],
-          }}
-        >
-          <Svg width={255} height={240}>
-            {Array.from({ length: 39 }, (_, i) => (
-              <Path
-                key={i}
-                d={`M0 ${200 + i * 3}Q90 ${201 - i * 2} 110 ${111 + i}T250 ${15 + i * 4}`}
-                stroke={accent}
-                strokeOpacity={0.52 - i * 0.011}
-                strokeWidth=".9"
-                fill="none"
-              />
-            ))}
-          </Svg>
-        </Animated.View>
-        <View style={s.row}>
-          <View style={{ gap: 5 }}>
-            <Text style={[s.body, { color: accent }]}>{slip.month} 2026</Text>
-            <Text style={[s.label, { color: '#E1E1DC' }]}>{slip.period}</Text>
+      <Segments
+        items={['Payslip', 'Salary structure']}
+        tint={tint}
+        index={tab}
+        select={(v) => {
+          reveal(false)
+          setTab(v)
+        }}
+      />
+      {tab === 1 ? (
+        <View style={[s.card, { backgroundColor: ink, padding: 22 }]}>
+          <View style={s.row}>
+            <Text style={[s.body, { color: accent }]}>Annual CTC</Text>
+            <Tap label={visible ? 'Hide salary' : 'Reveal salary'} onPress={() => reveal(!visible)}>
+              <View style={[s.round, { backgroundColor: accent }]}>
+                <Icon size={20} color={ink} />
+              </View>
+            </Tap>
           </View>
-          <Tap label={visible ? 'Hide salary' : 'Reveal salary'} onPress={() => reveal(!open)}>
-            <View style={[s.round, { backgroundColor: accent }]}>
-              <Icon color={ink} size={20} />
+          <PrivateText style={[s.big, { color: 'white' }]} visible={visible} value={money(1080000)} />
+          <Text style={[s.label, { color: 'white' }]}>Effective 1 Oct 2026 · Includes target variable pay</Text>
+        </View>
+      ) : (
+        <>
+          <View style={[s.card, { backgroundColor: ink, overflow: 'hidden', padding: 20, gap: 13 }]}>
+            <Animated.View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                right: -60,
+                top: -42,
+                transform: [{ translateY: Animated.multiply(drift, 18) }],
+              }}
+            >
+              <Svg width={255} height={240}>
+                {Array.from({ length: 39 }, (_, i) => (
+                  <Path
+                    key={i}
+                    d={`M0 ${200 + i * 3}Q90 ${201 - i * 2} 110 ${111 + i}T250 ${15 + i * 4}`}
+                    stroke={accent}
+                    strokeOpacity={0.52 - i * 0.011}
+                    strokeWidth=".9"
+                    fill="none"
+                  />
+                ))}
+              </Svg>
+            </Animated.View>
+            <View style={s.row}>
+              <View style={{ gap: 5 }}>
+                <Text style={[s.body, { color: accent }]}>{slip.month} 2026</Text>
+                <Text style={[s.label, { color: '#E1E1DC' }]}>{slip.period}</Text>
+              </View>
+              <Tap label={visible ? 'Hide salary' : 'Reveal salary'} onPress={() => reveal(!open)}>
+                <View style={[s.round, { backgroundColor: accent }]}>
+                  <Icon color={ink} size={20} />
+                </View>
+              </Tap>
             </View>
-          </Tap>
-        </View>
-        <View>
-          <Text style={[s.label, { color: '#E1E1DC' }]}>Take-home pay</Text>
-          <PrivateText visible={visible} value={money(net)} style={[s.big, { color: 'white', fontSize: 38 }]} />
-        </View>
-        <View style={[s.row, { borderTopWidth: 1, borderColor: '#FFFFFF30', paddingTop: 14 }]}>
-          {['Gross pay', 'Deductions'].map((v, i) => (
-            <View key={v} style={{ flex: 1, gap: 4 }}>
-              <Text style={[s.label, { color: '#E1E1DC' }]}>{v}</Text>
+            <View>
+              <Text style={[s.label, { color: '#E1E1DC' }]}>Take-home pay</Text>
               <PrivateText
                 visible={visible}
-                value={money(i ? cut : gross)}
-                style={[s.body, { color: 'white', fontSize: 17 }]}
+                value={money(net)}
+                style={[s.big, { color: 'white', fontSize: 38 }]}
               />
             </View>
-          ))}
-        </View>
-      </View>
-      <View style={s.row}>
-        {slips.map((item, i) => (
-          <Tap
-            key={item.month}
-            style={{ flex: 1 }}
-            label={item.month}
-            selected={index === i}
-            onPress={() => {
-              select(i)
-              reveal(false)
-            }}
-          >
-            <View style={[s.button, { paddingHorizontal: 3, backgroundColor: index === i ? accent : 'white' }]}>
-              <Text style={s.body}>{item.month.slice(0, 3)}</Text>
+            <View style={[s.row, { borderTopWidth: 1, borderColor: '#FFFFFF30', paddingTop: 14 }]}>
+              {['Gross pay', 'Deductions'].map((v, i) => (
+                <View key={v} style={{ flex: 1, gap: 4 }}>
+                  <Text style={[s.label, { color: '#E1E1DC' }]}>{v}</Text>
+                  <PrivateText
+                    visible={visible}
+                    value={money(i ? cut : gross)}
+                    style={[s.body, { color: 'white', fontSize: 17 }]}
+                  />
+                </View>
+              ))}
             </View>
-          </Tap>
-        ))}
-      </View>
-      <Segments items={['Payslip', 'Salary structure']} tint={tint} index={tab} select={setTab} />
+          </View>
+          <View style={s.row}>
+            {slips.map((item, i) => (
+              <Tap
+                key={item.month}
+                style={{ flex: 1 }}
+                label={item.month}
+                selected={index === i}
+                onPress={() => {
+                  select(i)
+                  reveal(false)
+                }}
+              >
+                <View
+                  style={[s.button, { paddingHorizontal: 3, backgroundColor: index === i ? accent : 'white' }]}
+                >
+                  <Text style={s.body}>{item.month.slice(0, 3)}</Text>
+                </View>
+              </Tap>
+            ))}
+          </View>
+        </>
+      )}
       <Rise key={index + ':' + tab}>
         <View style={s.card}>
           {tab === 0 ? (
