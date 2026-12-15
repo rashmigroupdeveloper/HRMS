@@ -1118,16 +1118,26 @@ Attendance setup → Punches uses Choose file → Review → Import. Recognition
 Device Name, Attendance Type) are supported without renaming. One approved nullable Punch.direction holds IN / OUT /
 UNKNOWN; null is timestamp-only history and is not backfilled. New blank labels remain UNKNOWN, never inferred.
 Updated by the user, 2026-12-05: Unknown taps remain in raw history/counts but are ignored for In/Out pairing,
-worked time and labelled shift hand-over. Direction-bearing work dates use only explicit IN / OUT and still need a
-complete alternating sequence after near-repeat handling. If no valid sequence remains (including Unknown-only
-working days), the existing MISSED_PUNCH rule applies with no worked time or OT pair. Historical null directions
-never fill a new labelled sequence. Old timestamp-only calculation and locked attendance are preserved; this rule
-applies when open days are recalculated, never as a silent locked-day backfill.
+worked time and labelled shift hand-over. **First In, last Out (the user, 2026-12-15 - replaces "a complete
+alternating sequence"):** a direction-bearing work date takes its first In and the last Out after it, whatever taps lie
+between or around them (In 09:00, In 13:30, Out 18:00 = 09:00-18:00; an In after the last Out or an Out before the
+first In is passed over). Only no In, or no Out more than 5 minutes after it (including Unknown-only working days),
+is the MISSED_PUNCH rule, with no worked time or OT pair (`punchBoundaries`, `attendance/days/days.service.ts`).
+Historical null directions never fill a labelled day. Old timestamp-only calculation and locked attendance are
+preserved; this rule applies when open days are recalculated, never as a silent locked-day backfill.
 
 Preview/export and commit apply Attendance setup Edit at legal employee placement. Company text is informational,
-never scope. Unknown employees must be corrected before import (no guessed timezone). Conflicting code+instant
-evidence is blocked, exact repeats are skipped, existing rows are never overwritten. Commit revalidates the preview
-and serializes concurrent file imports/linking. Raw import remains saved if later recalculation fails; the response
+never scope. Unknown employees must be corrected before import (no guessed timezone). **One punch is code + time +
+machine (the user, 2026-12-15 - was code + time):** two machines at one gate may read one tap at the same time (a Kent Excel gives the minute, the feed the millisecond) and
+both reads are saved (the day takes one In / Out from them; each read stays in the raw history and the punch count); an exact repeat (same machine, same In/Out) is skipped; the
+same machine at the same time with another In/Out or owner is a conflict, blocked - except a blank row beside an In / Out
+there (a Kent face scan submitted without choosing, then again choosing Out): the In / Out is kept and the blank skipped
+(the user, 2026-12-15; a saved blank is never overwritten); existing rows are never
+overwritten. One rule for the file and the Kent feed (`sortOutPunches`); the database key is `NULLS NOT DISTINCT`
+(written only in its migration - Prisma cannot), so a punch with no machine stays one per code + time. Commit checks the whole review again (its
+fingerprint, day view included), then under the import lock each row's decision again before saving - the slow day
+review stays outside the lock (2026-12-15: a 76,000-row file ran past the transaction's 2 minutes) - and serializes
+concurrent file imports/linking. Raw import remains saved if later recalculation fails; the response
 and UI distinguish that condition. Explicit recalculation retry uses the stored upload, requires Edit for every
 matched employee, is available immediately and in Earlier uploads, and never imports a second copy. For more than
 100 people the recalculation is a background run saved with the punches (below, 2026-12-15). Review Excel includes every row and masks outside-scope identity/device/time.
@@ -1150,7 +1160,8 @@ The Kent feed (2026-12-10) accepts device-selected In (`1`) and Out (`0`). The R
 account's confirmed direction field and timestamp to the shared swipe format. Unselected taps are skipped.
 An omitted direction is refused unless Kent confirms omission as no selection. The feed saves Device punches and
 calculates affected open attendance in one transaction,
-under the same import and attendance locks. Exact retries are safe. The machine's door label grants no placement
+under the same import and attendance locks. Exact retries are safe; another machine's swipe of the same instant is saved
+too (2026-12-15), and the same machine at that second with the other direction refuses the batch. The machine's door label grants no placement
 authority. The reviewed file upload keeps its own Unknown evidence and recalculation retry policy.
 
 The import review defaults to daily In/Out (2026-12-03, user correction): first labelled In, last labelled Out,

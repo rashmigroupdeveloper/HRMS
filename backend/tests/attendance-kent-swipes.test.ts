@@ -130,6 +130,16 @@ describe('signed Kent Lambda swipe API', () => {
     expect(await stored()).toHaveLength(1)
   })
 
+  it('saves another door\'s swipe of the same instant as a punch of its own (the user, 2026-12-15)', async () => {
+    const otherDoor = `2026-05-04T09:00:00.122+05:30,${employee.employeeCode},Plant Door + B,1`
+    const response = await send([swipe('09:00:00.122', '1'), otherDoor].join('\n'))
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ added: 2, duplicates: 0, ignored: 0 })
+    expect((await stored()).map(punch => punch.device).sort()).toEqual(['Plant Door + A', 'Plant Door + B'])
+    const retry = await send([swipe('09:00:00.122', '1'), otherDoor].join('\n'))
+    expect(await retry.json()).toEqual({ added: 0, duplicates: 2, ignored: 0 })
+  })
+
   it('retains late raw evidence while preserving saved locked attendance', async () => {
     expect((await send([swipe('09:00:00.122', '1'), swipe('18:00:00.781', '0')].join('\n'))).status).toBe(200)
     const snapshot = await day()

@@ -482,7 +482,9 @@ model PunchUpload {
   @@map("punch_uploads")
 }
 
-// One raw punch from a machine or self-service. The same punch (code + time) is kept once. Raw data - not in the change history
+// One raw punch from a machine or self-service. The same punch (code + time + machine) is kept once - two machines at
+// one gate may read one tap at the same time (a Kent Excel gives the minute), and both reads are kept (the user, 2026-12-15); a punch with no machine
+// (mobile, a file without Device Name) is one per code + time (the index is NULLS NOT DISTINCT, in the migration). Raw data - not in the change history
 // (the upload is). employeeId null: historical unplaced code; new imports require a known employee.
 model Punch {
   // Self-service evidence only. Do not retain the employee's coordinates.
@@ -512,7 +514,7 @@ model Punch {
   employee Employee?    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   upload   PunchUpload? @relation(fields: [uploadId], references: [id], onDelete: SetNull)
 
-  @@unique([employeeCode, punchedAt])
+  @@unique([employeeCode, punchedAt, device])
   @@index([employeeId, punchedAt])
   @@map("punches")
 }

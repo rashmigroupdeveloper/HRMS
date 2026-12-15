@@ -531,8 +531,20 @@ export function shiftEndOf(day: Date, plan: Plan, timeZone: string) {
   return spanOf(day, plan.shift, timeZone, partOf(plan)).end
 }
 
+// The In / Out said at each moment. Two machines at one gate may read one tap at the same time (both kept - the user,
+// 2026-12-15), and one may say In and the other Out, so a moment can say both.
+type Directions = Map<number, Set<PunchDirection | null>>
+function directionsOf(rows: { punchedAt: Date; direction: PunchDirection | null }[]): Directions {
+  const map: Directions = new Map()
+  for (const r of rows) { const said = map.get(r.punchedAt.getTime()); if (said) said.add(r.direction); else map.set(r.punchedAt.getTime(), new Set([r.direction])) }
+  return map
+}
+const says = (directions: Directions, p: Date, direction: PunchDirection) => directions.get(p.getTime())?.has(direction) ?? false
+// a tap with a direction - In, Out or Unknown (null: timestamp-only history)
+const labelledAt = (directions: Directions, p: Date) => [...(directions.get(p.getTime()) ?? [])].some(d => d !== null)
+
 // Each punch goes to the day whose shift it is nearest
-function punchesByDay(punches: Date[], days: Date[], plans: Map<string, Plan>, timeZone: string, directions = new Map<number, PunchDirection | null>()) {
+function punchesByDay(punches: Date[], days: Date[], plans: Map<string, Plan>, timeZone: string, directions: Directions = new Map()) {
   const spans = days.flatMap((day) => {
     const plan = plans.get(dayKey(day))
     return plan ? [{ key: dayKey(day), working: plan.kind === 'WORK', ...spanOf(day, plan.shift, timeZone, partOf(plan)) }] : []
@@ -558,18 +570,18 @@ function punchesByDay(punches: Date[], days: Date[], plans: Map<string, Plan>, t
     const to = Math.max(a.end.getTime(), b.start.getTime()) + PAIR_WINDOW
     const near = (key: string) => (byDay.get(key) ?? []).filter((p) => p.getTime() >= from && p.getTime() <= to)
     const rawZone = [...near(a.key), ...near(b.key)].sort((x, y) => x.getTime() - y.getTime())
-    const labelled = rawZone.some(p => directions.get(p.getTime()) != null)
+    const labelled = rawZone.some(p => labelledAt(directions, p))
     // Unknown taps keep their nearest-shift ownership as raw evidence; they cannot change the labelled hand-over.
-    const zone = labelled ? rawZone.filter(p => directions.get(p.getTime()) === 'IN' || directions.get(p.getTime()) === 'OUT') : rawZone
+    const zone = labelled ? rawZone.filter(p => says(directions, p, 'IN') || says(directions, p, 'OUT')) : rawZone
     if (!zone.length) continue
     let cut = 1
     if (labelled) {
-      // At hand-over, labelled Outs close the earlier shift and Ins open the next. Keep all repeated taps on
-      // that side before boundary calculation deduplicates them. Interleaved explicit labels cannot justify
-      // a time-gap guess; leave their nearest-shift assignment for missed-punch review.
-      const firstIn = zone.findIndex(p => directions.get(p.getTime()) === 'IN')
+      // At hand-over, labelled Outs close the earlier shift and Ins open the next, repeated taps included. Interleaved
+      // labels (or a moment saying both) cannot justify a cut: the taps keep their nearest shift, and each day takes
+      // its first In and last Out from what it got.
+      const firstIn = zone.findIndex(p => says(directions, p, 'IN'))
       cut = firstIn < 0 ? zone.length : firstIn
-      if (!zone.every((p, i) => directions.get(p.getTime()) === (i < cut ? 'OUT' : 'IN'))) continue
+      if (!zone.every((p, i) => i < cut ? !says(directions, p, 'IN') : !says(directions, p, 'OUT'))) continue
     } else {
       // Timestamp-only history retains the original largest-gap rule.
       if (zone.length < 2) continue
@@ -588,26 +600,19 @@ function punchesByDay(punches: Date[], days: Date[], plans: Map<string, Plan>, t
 // punches this close to the first one are the same tap repeated
 const SAME_TAP_MINUTES = 5
 
-function punchBoundaries(punches: Date[], directions: Map<number, PunchDirection | null>) {
+// The day's in and out (the user, 2026-12-15 - replaces "the In / Out taps must alternate" of 2026-12-05): the first In
+// and the last Out after it, whatever taps lie between or around them (an In after the last Out, an Out before the first
+// In); Unknown taps are ignored. No In, or no Out more than SAME_TAP_MINUTES after it, = `unclear` (a missed punch, to
+// regularize). Timestamp-only history (no direction at all): the first and the last tap, as before. Every tap stays in
+// the raw history and the counts.
+function punchBoundaries(punches: Date[], directions: Directions) {
   const sorted = [...punches].sort((a, b) => a.getTime() - b.getTime())
-  const labelled = sorted.some(p => directions.get(p.getTime()) != null)
-  // Keep all raw taps for history/counts. Only explicit In/Out participates in a direction-bearing sequence.
-  // Entirely timestamp-only history retains its existing calculation; null never fills a labelled sequence.
-  const usable = labelled ? sorted.filter(p => directions.get(p.getTime()) === 'IN' || directions.get(p.getTime()) === 'OUT') : sorted
-  const sequence: { at: Date; direction: PunchDirection | null }[] = []
-  for (const at of usable) {
-    const direction = directions.get(at.getTime()) ?? null, previous = sequence.at(-1)
-    if (previous && previous.direction === direction && at.getTime() - previous.at.getTime() <= SAME_TAP_MINUTES * MINUTE_MS) {
-      if (direction === 'OUT') previous.at = at
-      continue
-    }
-    sequence.push({ at, direction })
-  }
-  const unclear = labelled && (sequence.length < 2 || sequence.some((p, i) => p.direction !== (i % 2 === 0 ? 'IN' : 'OUT')) || sequence.length % 2 !== 0)
-  const firstIn = labelled ? (sequence[0]?.direction === 'IN' ? sequence[0].at : null) : sorted[0] ?? null
-  const end = labelled ? sequence.at(-1)?.at : sorted.at(-1)
-  const lastOut = !unclear && firstIn && end && end.getTime() - firstIn.getTime() > SAME_TAP_MINUTES * MINUTE_MS ? end : null
-  return { sorted, firstIn, lastOut, unclear }
+  const labelled = sorted.some(p => labelledAt(directions, p))
+  const firstIn = labelled ? sorted.find(p => says(directions, p, 'IN')) ?? null : sorted[0] ?? null
+  const ends = labelled ? sorted.filter(p => says(directions, p, 'OUT')) : sorted
+  const end = ends.at(-1)
+  const lastOut = firstIn && end && end.getTime() - firstIn.getTime() > SAME_TAP_MINUTES * MINUTE_MS ? end : null
+  return { sorted, firstIn, lastOut, unclear: labelled && !(firstIn && lastOut) }
 }
 
 // The punch windows (the user, 2026-12-15): on a working day an in earlier than the policy's early-in limit before the
@@ -624,7 +629,7 @@ export function punchWindowOf(plan: Plan, day: Date, timeZone: string) {
   return { from, to, fits: (p: Date) => (from === null || shown(p) >= from) && (to === null || shown(p) <= to) }
 }
 
-function computeDay(day: Date, plan: Plan, punches: Date[], timeZone: string, directions = new Map<number, PunchDirection | null>(), covers: DayCover[] = []) {
+function computeDay(day: Date, plan: Plan, punches: Date[], timeZone: string, directions: Directions = new Map(), covers: DayCover[] = []) {
   const s = plan.shift
   const policy = plan.policy
   const part = partOf(plan)
@@ -672,7 +677,7 @@ function computeDay(day: Date, plan: Plan, punches: Date[], timeZone: string, di
     const limits = [window.from !== null && `in from ${clockOf(new Date(window.from), timeZone)}`, window.to !== null && `out until ${clockOf(new Date(window.to), timeZone)}`].filter(Boolean).join(', ')
     notes.push(`Ignored ${ignored.map((p) => clockOf(p, timeZone)).join(', ')} - outside the punch window (${limits})`)
   }
-  if (unclear) notes.push('No complete In/Out sequence remains. Unknown direction taps are ignored; review the raw punches and request a missed-punch regularization.')
+  if (unclear) notes.push('No In, or no Out after the first In. Unknown direction taps are ignored; review the raw punches and request a missed-punch regularization.')
   const clock = (m: number) => `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
   // late / early minutes only with both punches (a single punch may be the way out - the simulation of 2026-11-22: "+230m"
   // on a missed punch), and none with both halves covered
@@ -794,10 +799,18 @@ export async function previewPunchDays(
     for (const person of batch) {
       const plan = plans.get(person.id)!
       const sourceRows = sourceOf.get(person.id)!
-      const evidence = new Map((storedOf.get(person.id) ?? []).map(r => [r.punchedAt.getTime(), { punchedAt: r.punchedAt, direction: r.direction, device: r.device }]))
-      for (const r of additionsOf.get(person.id) ?? []) if (!evidence.has(r.punchedAt.getTime())) evidence.set(r.punchedAt.getTime(), r)
+      // one row per punch (time + machine - two machines may read one tap at the same time, 2026-12-15): the saved ones,
+      // then the file's new ones
+      const machineKey = (r: { punchedAt: Date; device: string | null }) => `${r.punchedAt.getTime()}|${r.device === null ? '-' : `=${r.device}`}`
+      const evidence = new Map((storedOf.get(person.id) ?? []).map(r => [machineKey(r), { punchedAt: r.punchedAt, direction: r.direction, device: r.device }]))
+      for (const r of additionsOf.get(person.id) ?? []) if (!evidence.has(machineKey(r))) evidence.set(machineKey(r), r)
       const rows = [...evidence.values()]
-      const directions = new Map(rows.map(r => [r.punchedAt.getTime(), r.direction]))
+      // each row's own time object, so a day's times lead back to their rows (punchesByDay keeps the objects it is given)
+      const rowOf = new Map<Date, (typeof rows)[number]>(rows.map(r => [r.punchedAt, r]))
+      const atTime = new Map<number, typeof rows>()
+      for (const r of rows) { const list = atTime.get(r.punchedAt.getTime()); if (list) list.push(r); else atTime.set(r.punchedAt.getTime(), [r]) }
+      const shown = (r: (typeof rows)[number] | undefined, t: Date) => ({ time: clockOf(t, person.timezone), direction: r?.direction ?? null, device: r?.device ?? null })
+      const directions = directionsOf(rows)
       const days = eachDay(from, to)
       const byDay = punchesByDay(rows.map(r => r.punchedAt), days, plan, person.timezone, directions)
       const sourceDays = punchesByDay([...new Set(sourceRows.map(r => r.punchedAt.getTime()))].map(t => new Date(t)), days, plan, person.timezone, directions)
@@ -810,12 +823,12 @@ export async function previewPunchDays(
         const inside = sorted.filter(window.fits)
         const bounds = punchBoundaries(inside, directions)
         const conflict = sourceRows.some(r => r.conflict && sourceTimes.some(t => t.getTime() === r.punchedAt.getTime()))
-        const first = inside.find(t => directions.get(t.getTime()) === 'IN')
-        const last = [...inside].reverse().find(t => directions.get(t.getTime()) === 'OUT')
+        const first = inside.find(t => says(directions, t, 'IN'))
+        const last = [...inside].reverse().find(t => says(directions, t, 'OUT'))
         const uncertain = conflict || bounds.unclear || !first || !last || !bounds.lastOut
-        const reason = conflict ? 'Conflicting source rows' : !uncertain ? null : inside.length < sorted.length ? 'Punches outside the policy punch window are ignored' : sorted.some(t => directions.get(t.getTime()) === 'UNKNOWN') ? 'No complete In/Out sequence after ignoring Unknown taps' : 'Incomplete In/Out sequence'
+        const reason = conflict ? 'Conflicting source rows' : !uncertain ? null : inside.length < sorted.length ? 'Punches outside the policy punch window are ignored' : sorted.some(t => says(directions, t, 'UNKNOWN')) ? 'No In or no Out after ignoring Unknown taps' : 'No In, or no Out after the first In'
         const computed = computeDay(day, ownPlan, times, person.timezone, directions)
-        results.push({ employeeCode: person.employeeCode, employee: person.name, date: key, timezone: person.timezone, shift: ownPlan.shift.code, inAt: first ? clockOf(first, person.timezone) : null, outAt: last ? clockOf(last, person.timezone) : null, outNextDay: !!last && localDay(last, person.timezone).getTime() > day.getTime(), workedMinutes: uncertain ? null : computed.workedMinutes, punchCount: sorted.length, status: uncertain ? 'REVIEW' : 'READY', reason, locked: isLockedDay(day, lock), punches: sorted.slice(0, 100).map(t => ({ time: clockOf(t, person.timezone), direction: directions.get(t.getTime()) ?? null, device: evidence.get(t.getTime())?.device ?? null })), evidenceKey: sorted.map(t => `${t.getTime()}:${directions.get(t.getTime())}:${evidence.get(t.getTime())?.device ?? ''}`).join('|') })
+        results.push({ employeeCode: person.employeeCode, employee: person.name, date: key, timezone: person.timezone, shift: ownPlan.shift.code, inAt: first ? clockOf(first, person.timezone) : null, outAt: last ? clockOf(last, person.timezone) : null, outNextDay: !!last && localDay(last, person.timezone).getTime() > day.getTime(), workedMinutes: uncertain ? null : computed.workedMinutes, punchCount: sorted.length, status: uncertain ? 'REVIEW' : 'READY', reason, locked: isLockedDay(day, lock), punches: sorted.slice(0, 100).map(t => shown(rowOf.get(t), t)), evidenceKey: sorted.map(t => `${t.getTime()}:${rowOf.get(t)?.direction}:${rowOf.get(t)?.device ?? ''}`).join('|') })
       }
       // Retain a visible review row for source punches outside every configured shift window; never lose them in preview.
       const owned = new Set([...sourceDays.values()].flat().map(t => t.getTime()))
@@ -826,8 +839,9 @@ export async function previewPunchDays(
       }
       for (const [key, values] of outside) {
         const times = values.sort((a, b) => a.getTime() - b.getTime())
-        const first = times.find(t => directions.get(t.getTime()) === 'IN'), last = [...times].reverse().find(t => directions.get(t.getTime()) === 'OUT')
-        results.push({ employeeCode: person.employeeCode, employee: person.name, date: key, timezone: person.timezone, shift: 'Unassigned', inAt: first ? clockOf(first, person.timezone) : null, outAt: last ? clockOf(last, person.timezone) : null, outNextDay: false, workedMinutes: null, punchCount: times.length, status: 'REVIEW', reason: 'Outside configured shift window', locked: isLockedDay(new Date(`${key}T00:00:00Z`), lock), punches: times.slice(0, 100).map(t => ({ time: clockOf(t, person.timezone), direction: directions.get(t.getTime()) ?? null, device: evidence.get(t.getTime())?.device ?? null })), evidenceKey: times.map(t => `${t.getTime()}:${directions.get(t.getTime())}`).join('|') })
+        const first = times.find(t => says(directions, t, 'IN')), last = [...times].reverse().find(t => says(directions, t, 'OUT'))
+        const reads = times.flatMap(t => (atTime.get(t.getTime()) ?? [undefined]).map(r => ({ t, r })))
+        results.push({ employeeCode: person.employeeCode, employee: person.name, date: key, timezone: person.timezone, shift: 'Unassigned', inAt: first ? clockOf(first, person.timezone) : null, outAt: last ? clockOf(last, person.timezone) : null, outNextDay: false, workedMinutes: null, punchCount: reads.length, status: 'REVIEW', reason: 'Outside configured shift window', locked: isLockedDay(new Date(`${key}T00:00:00Z`), lock), punches: reads.slice(0, 100).map(({ t, r }) => shown(r, t)), evidenceKey: reads.map(({ t, r }) => `${t.getTime()}:${r?.direction}:${r?.device ?? ''}`).join('|') })
       }
 
     }
@@ -990,7 +1004,7 @@ async function recomputeBatch(tx: DbClient, batch: number[], from: Date, last: D
         const plan = plans.get(person.id)!
         const ownRows = punchesByEmp.get(person.id) ?? []
         const own = ownRows.map(p => p.punchedAt)
-        const directions = new Map(ownRows.map(p => [p.punchedAt.getTime(), p.direction]))
+        const directions = directionsOf(ownRows)
         const byDay = punchesByDay(own, eachDay(addDays(start, -1), addDays(end, 1)), plan, person.timezone, directions)
         const correctionOf = correctionsByEmp.get(person.id) ?? new Map<string, Correction>()
         const untracked = exemptionsByEmp.get(person.id) ?? []
@@ -1612,7 +1626,7 @@ export async function getDayPunches(viewer: CurrentUser, { employeeCode, date }:
     [addDays(date, -1), date, addDays(date, 1)],
     plans.get(person.id)!,
     person.timezone,
-    new Map(punches.map(p => [p.punchedAt.getTime(), p.direction])),
+    directionsOf(punches),
   )
   const mine = new Set((byDay.get(dayKey(date)) ?? []).map((p) => p.getTime()))
   return punches.filter((p) => mine.has(p.punchedAt.getTime())).map((p) => ({ id: p.id, employeeCode: p.employeeCode, at: p.punchedAt, time: clockOf(p.punchedAt, person.timezone), timezone: person.timezone, device: p.device, direction: p.direction, source: p.source, uploadId: p.uploadId, uploadFile: p.upload?.fileName ?? null, storedAt: p.createdAt }))

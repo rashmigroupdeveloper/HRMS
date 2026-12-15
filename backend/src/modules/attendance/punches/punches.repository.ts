@@ -27,7 +27,7 @@ export function finishUpload(id: number, counts: { addedCount: number; duplicate
   return db.punchUpload.update({ where: { id }, data: { ...counts, ...updatedBy(actorId) }, select: { id: true } })
 }
 
-// Adds punches; the same code + time already kept is skipped. Returns how many were added.
+// Adds punches; the same code + time + machine already kept is skipped (the key, 2026-12-15). Returns how many were added.
 export async function addPunches(rows: Omit<Prisma.PunchCreateManyInput, 'createdById' | 'updatedById'>[], actorId: ActorId, db: DbClient = prisma) {
   let added = 0
   for (let i = 0; i < rows.length; i += 2000) {
@@ -64,7 +64,8 @@ export async function linkCode(code: string, employeeId: number, actorId: ActorI
 // data access: uniqueness/conflict check limited to codes provided in the file after the service's per-row scope gate; never returned directly.
 export async function findExisting(keys: { employeeCode: string; employeeId: number | null; punchedAt: Date }[], db: DbClient = prisma) {
   const found = new Map<number, { employeeCode: string; employeeId: number | null; punchedAt: Date; direction: PunchDirection | null; device: string | null }>()
-  // The people's punches inside the keys' time span, up to 1,000 people a query, then the exact keys picked in memory
+  // Every machine's punches at the keys' times (the caller matches the machine). The people's punches inside the keys'
+  // time span, up to 1,000 people a query, then the exact keys picked in memory
   // (2026-12-14: one OR condition per key took 55 s for a 100,000-row file). The callers refuse a span over 62 days
   // first, so this never loads years of history; 1,000 codes + 1,000 ids stay far below the bind limit.
   const wanted = new Set(keys.flatMap(k => [`code:${k.employeeCode}|${k.punchedAt.getTime()}`, ...(k.employeeId === null ? [] : [`employee:${k.employeeId}|${k.punchedAt.getTime()}`])]))

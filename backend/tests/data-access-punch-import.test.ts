@@ -47,9 +47,11 @@ describe('reviewed raw punch imports', () => {
     await expect(punches.uploadPunches({ file, reviewToken: preview.reviewToken }, scoped)).rejects.toThrow('changed since preview')
   })
 
-  it('blocks conflicting evidence, invalid clocks and unknown numeric direction codes without replacing history', async () => {
+  it('blocks another In/Out at one door and second, invalid clocks and unknown numeric direction codes without replacing history; two doors at one second are two punches', async () => {
     const file = csv(`Employee ID,Date,Time,Attendance Type,Device Name\n${employee.employeeCode},26/10/2026,09:00,out,Door A\n${employee.employeeCode},28/10/2026,09:00,in,Door A\n${employee.employeeCode},28/10/2026,09:00,in,Door B\n${employee.employeeCode},28/10/2026,09:99,in,Door A\n${employee.employeeCode},28/10/2026,18:00,1,Door A`)
-    expect(await punches.previewPunches({ file }, scoped)).toMatchObject({ ready: 0, conflicts: 3, skipped: 5 })
+    // the user, 2026-12-15: Door A and Door B at 28/10 09:00 are two punches (was a conflict); Door A at 26/10 09:00 saying
+    // Out after its saved In is still one
+    expect(await punches.previewPunches({ file }, scoped)).toMatchObject({ ready: 2, conflicts: 1, skipped: 3 })
     expect(await prisma.punch.count({ where: { employeeId: employee.id } })).toBe(4)
   })
 
@@ -58,7 +60,9 @@ describe('reviewed raw punch imports', () => {
     { label: 'keeps Unknown-only evidence as missed punch', day: 3, taps: [['09:00', ''], ['18:00', 'UNKNOWN']], status: 'MISSED_PUNCH', minutes: 0, inAt: null, outAt: null },
     { label: 'does not use an Unknown as the missing Out', day: 4, taps: [['09:00', 'IN'], ['18:00', '']], status: 'MISSED_PUNCH', minutes: 0, inAt: '09:00', outAt: null },
     { label: 'does not use an Unknown as the missing In', day: 5, taps: [['09:00', ''], ['18:00', 'OUT']], status: 'MISSED_PUNCH', minutes: 0, inAt: null, outAt: '18:00' },
-    { label: 'still rejects an incomplete explicit sequence after filtering Unknown', day: 6, taps: [['09:00', 'IN'], ['10:00', ''], ['12:00', 'IN'], ['18:00', 'OUT']], status: 'MISSED_PUNCH', minutes: 0, inAt: '09:00', outAt: '18:00' },
+    // the user, 2026-12-15 - first In, last Out (was a missed punch: the Ins did not alternate with Outs)
+    { label: 'takes the first In and the last Out when an In repeats', day: 6, taps: [['09:00', 'IN'], ['10:00', ''], ['12:00', 'IN'], ['18:00', 'OUT']], status: 'PRESENT', minutes: 540, inAt: '09:00', outAt: '18:00' },
+    { label: 'passes over an Out before the first In and an In after the last Out', day: 8, taps: [['08:30', 'OUT'], ['09:00', 'IN'], ['18:00', 'OUT'], ['18:30', 'IN']], status: 'PRESENT', minutes: 540, inAt: '09:00', outAt: '18:00' },
     { label: 'collapses repeated labelled taps with Unknown between them', day: 7, taps: [['09:00', 'IN'], ['09:01', ''], ['09:03', 'IN'], ['18:00', 'OUT'], ['18:02', 'UNKNOWN'], ['18:04', 'OUT']], status: 'PRESENT', minutes: 544, inAt: '09:00', outAt: '18:04' },
   ])('$label in preview, saved attendance and raw history', async ({ day, taps, status, minutes, inAt, outAt }) => {
     const workDate = new Date(Date.UTC(2026, 10, day))
@@ -95,15 +99,54 @@ describe('reviewed raw punch imports', () => {
     expect((await punches.listUploads(otherUser)).some(r => r.fileName === 'recognition.csv')).toBe(true)
   })
 
-  it('serializes concurrent reviewed imports and preserves an incomplete labelled sequence for regularization', async () => {
+  it('serializes concurrent reviewed imports; a repeated In still gives the first In and the last Out', async () => {
     const file = csv(`Employee ID,Date,Time,Attendance Type\n${employee.employeeCode},28/10/2026,09:00,in\n${employee.employeeCode},28/10/2026,12:00,in\n${employee.employeeCode},28/10/2026,18:00,out`)
     const preview = await punches.previewPunches({ file }, scoped)
     const results = await Promise.allSettled([punches.uploadPunches({ file, reviewToken: preview.reviewToken }, scoped), punches.uploadPunches({ file, reviewToken: preview.reviewToken }, scoped)])
     expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1)
     expect(results.filter(r => r.status === 'rejected')).toHaveLength(1)
-    expect(await prisma.attendanceDay.findUniqueOrThrow({ where: { employeeId_date: { employeeId: employee.id, date: date(28) } }, select: { status: true, workedMinutes: true } })).toMatchObject({ status: 'MISSED_PUNCH', workedMinutes: 0 })
+    expect(await prisma.attendanceDay.findUniqueOrThrow({ where: { employeeId_date: { employeeId: employee.id, date: date(28) } }, select: { status: true, workedMinutes: true } })).toMatchObject({ status: 'PRESENT', workedMinutes: 540 })
     const raw = await days.getDayPunches(group, { employeeCode: employee.employeeCode, date: date(28) })
     expect(raw.map(p => p.direction)).toEqual(['IN', 'IN', 'OUT'])
+  })
+
+  it('keeps two doors\' reads of one second, counts them as one tap and still skips an exact repeat (the user, 2026-12-15)', async () => {
+    const code = employee.employeeCode
+    const file = csv(`Employee ID,Date,Time,Attendance Type,Device Name\n${code},20/10/2026,09:00:05,in,Door A\n${code},20/10/2026,09:00:05,in,Door B\n${code},20/10/2026,09:00:05,in,Door B\n${code},20/10/2026,18:00:10,out,Door A\n${code},20/10/2026,18:00:10,in,Door C`)
+    const preview = await punches.previewPunches({ file }, scoped)
+    expect(preview).toMatchObject({ ready: 4, duplicates: 1, conflicts: 0 })
+    expect(preview.daily.items[0]).toMatchObject({ date: '2026-10-20', inAt: '09:00', outAt: '18:00', status: 'READY', workedMinutes: 540, punchCount: 4 })
+    expect(await punches.uploadPunches({ file, reviewToken: preview.reviewToken }, scoped)).toMatchObject({ added: 4, duplicates: 1 })
+    expect(await prisma.attendanceDay.findUniqueOrThrow({ where: { employeeId_date: { employeeId: employee.id, date: date(20) } }, select: { status: true, workedMinutes: true, punchCount: true } })).toMatchObject({ status: 'PRESENT', workedMinutes: 540, punchCount: 4 })
+    const raw = await days.getDayPunches(group, { employeeCode: code, date: date(20) })
+    expect(raw.map(p => `${p.device} ${p.direction}`).sort()).toEqual(['Door A IN', 'Door A OUT', 'Door B IN', 'Door C IN'])
+    // the same door at the same second saying the other way is a conflict, never saved
+    const clash = csv(`Employee ID,Date,Time,Attendance Type,Device Name\n${code},20/10/2026,09:00:05,out,Door A`)
+    expect(await punches.previewPunches({ file: clash }, scoped)).toMatchObject({ ready: 0, conflicts: 1 })
+  })
+
+  it('keeps the Out and skips a blank row of the same machine and time - a face scan submitted without choosing, then again (the user, 2026-12-15)', async () => {
+    const code = employee.employeeCode
+    const file = csv(`Employee ID,Date,Time,Attendance Type,Device Name\n${code},22/10/2026,09:00,in,Door A\n${code},22/10/2026,18:12,,Door A\n${code},22/10/2026,18:12,out,Door A`)
+    const preview = await punches.previewPunches({ file }, scoped)
+    expect(preview).toMatchObject({ ready: 2, duplicates: 1, conflicts: 0, unknownDirections: 0 })
+    expect(preview.issues.find(i => i.status === 'DUPLICATE')).toMatchObject({ message: expect.stringContaining('the Out is kept') })
+    expect(preview.daily.items[0]).toMatchObject({ date: '2026-10-22', inAt: '09:00', outAt: '18:12', status: 'READY' })
+    expect(await punches.uploadPunches({ file, reviewToken: preview.reviewToken }, scoped)).toMatchObject({ added: 2, duplicates: 1 })
+    expect((await days.getDayPunches(group, { employeeCode: code, date: date(22) })).map(p => p.direction)).toEqual(['IN', 'OUT'])
+    // the blank again later is a repeat of the saved Out; an In at that saved time is still a conflict
+    const again = (direction: string) => csv(`Employee ID,Date,Time,Attendance Type,Device Name\n${code},22/10/2026,18:12,${direction},Door A`)
+    expect(await punches.previewPunches({ file: again('') }, scoped)).toMatchObject({ ready: 0, duplicates: 1, conflicts: 0 })
+    expect(await punches.previewPunches({ file: again('in') }, scoped)).toMatchObject({ ready: 0, conflicts: 1 })
+  })
+
+  it('an Out at lunch with no Out after coming back: the first In to that Out (the user, 2026-12-15)', async () => {
+    const code = employee.employeeCode
+    const file = csv(`Employee ID,Date,Time,Attendance Type\n${code},21/10/2026,09:00,in\n${code},21/10/2026,13:00,out\n${code},21/10/2026,14:00,in`)
+    const preview = await punches.previewPunches({ file }, scoped)
+    expect(preview.daily.items[0]).toMatchObject({ inAt: '09:00', outAt: '13:00', status: 'READY', workedMinutes: 240 })
+    await punches.uploadPunches({ file, reviewToken: preview.reviewToken }, scoped)
+    expect(await prisma.attendanceDay.findUniqueOrThrow({ where: { employeeId_date: { employeeId: employee.id, date: date(21) } }, select: { firstHalf: true, secondHalf: true, workedMinutes: true } })).toMatchObject({ firstHalf: 'PRESENT', secondHalf: 'ABSENT', workedMinutes: 240 })
   })
 
   it('keeps raw rows when calculation fails, and permits a scoped retry without duplicate import', async () => {

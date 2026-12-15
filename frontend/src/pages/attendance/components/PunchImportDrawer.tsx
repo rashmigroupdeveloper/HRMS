@@ -25,10 +25,13 @@ export function PunchImportDrawer({ file, onClose }: { file: File; onClose: () =
   const [onlyReview, setOnlyReview] = useState(false)
   const searchTerm = useDeferredValue(search)
   const cache = useQueryClient()
-  const preview = useQuery({ ...orpc.attendance.punches.preview.queryOptions({ input: { file, page, search: searchTerm, onlyReview } }), queryKey: [...orpc.attendance.punches.preview.key(), key, page, searchTerm, onlyReview], placeholderData: keepPreviousData, retry: false, staleTime: 0 })
   // the background recalculation shows at the top of the page at once (2026-12-15)
   const refresh = () => { void cache.invalidateQueries({ queryKey: orpc.attendance.key(), refetchType: 'none' }); void cache.invalidateQueries({ queryKey: orpc.attendance.recalculations.key() }) }
   const upload = useMutation(orpc.attendance.punches.upload.mutationOptions({ onSuccess: refresh }))
+  // A key of its own, outside the attendance queries: the page's other refreshes never read the file again, and nothing
+  // is read during the import - a 76,000-row review keeps the server busy for most of a minute (2026-12-15: one asked for
+  // during an import starved it past its time limit). Only a page, search or filter change reads it again.
+  const preview = useQuery({ ...orpc.attendance.punches.preview.queryOptions({ input: { file, page, search: searchTerm, onlyReview } }), queryKey: ['punch-import-review', key, page, searchTerm, onlyReview], placeholderData: keepPreviousData, retry: false, staleTime: Infinity, enabled: !upload.isPending && !upload.data })
   const retry = useMutation(orpc.attendance.punches.recalculate.mutationOptions({ onSuccess: refresh }))
   const p = preview.data, saved = upload.data
   const queued = saved?.queued || retry.data?.queued

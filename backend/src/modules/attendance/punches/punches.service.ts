@@ -114,7 +114,41 @@ function joinDateTime(date: CellValue, time: CellValue): { wall: Date } | null {
 type ImportInput = z.infer<typeof uploadPunchesInput>
 type ImportRow = { rowNumber: number; employeeId: number | null; employeeCode: string; punchedAt: Date; device: string | null; direction: PunchDirection; location: string | null; sourceLabel: string | null }
 type ReviewRow = { rowNumber: number; employeeCode: string | null; time: string | null; device: string | null; location: string | null; sourceLabel: string | null; direction: PunchDirection | null; status: 'READY' | 'UNMATCHED' | 'DUPLICATE' | 'CONFLICT' | 'INVALID' | 'BLOCKED'; message: string }
-const punchKey = (r: { employeeId: number | null; employeeCode: string; punchedAt: Date }) => `${r.employeeId === null ? `code:${r.employeeCode}` : `employee:${r.employeeId}`}|${r.punchedAt.getTime()}`
+type Evidence = { employeeId: number | null; employeeCode: string; punchedAt: Date; device: string | null; direction: PunchDirection | null }
+// One punch is its employee (an unplaced code: the code) + time + machine (the user, 2026-12-15 - was employee + time: two
+// machines at one gate may read one tap at the same time (a Kent Excel gives the minute), and both reads are kept; the database's key is the same)
+const machineOf = (device: string | null) => device === null ? '-' : `=${device}`
+const punchKey = (r: Evidence) => `${r.employeeId === null ? `code:${r.employeeCode}` : `employee:${r.employeeId}`}|${r.punchedAt.getTime()}|${machineOf(r.device)}`
+const codeKey = (r: Evidence) => `code:${r.employeeCode}|${r.punchedAt.getTime()}|${machineOf(r.device)}`
+
+// The one rule for new punches (a file and the Kent feed): each row against the punches saved and the rows before it. The
+// same punch with the same In/Out and owner is a repeat - STORED (saved before) or REPEATED (earlier in this batch; `first`
+// is that row); the same punch with another In/Out or owner is a CONFLICT for all its rows, never overwritten. A blank
+// (Unknown) row beside an In or Out of the same punch is that tap redone with a choice - Kent's face scan submitted without
+// choosing, then again choosing Out (the user, 2026-12-15): the In / Out is kept and the blank skipped as a repeat
+// (`beside` - the In / Out it gave way to). A saved blank is never overwritten: an In / Out arriving after it is a CONFLICT.
+function sortOutPunches<T extends Evidence>(rows: T[], stored: Evidence[]) {
+  const saved = new Map<string, Evidence[]>()
+  for (const r of stored) {
+    for (const key of new Set([punchKey(r), codeKey(r)])) { const list = saved.get(key); if (list) list.push(r); else saved.set(key, [r]) }
+  }
+  const groups = new Map<string, T[]>()
+  for (const r of rows) { const key = punchKey(r); const group = groups.get(key); if (group) group.push(r); else groups.set(key, [r]) }
+  const outcome = new Map<T, { status: 'NEW' | 'STORED' | 'REPEATED' | 'CONFLICT'; first: T; beside: PunchDirection | null }>()
+  for (const group of groups.values()) {
+    const labelled = group.filter(r => r.direction !== 'UNKNOWN'), kept = labelled.length ? labelled : group
+    const first = kept[0]!, match = saved.get(punchKey(first)) ?? saved.get(codeKey(first))
+    // a saved punch agrees when it is the same owner and In / Out, or when what arrives is only blank
+    const agrees = (s: Evidence) => s.employeeId === first.employeeId && (s.direction === first.direction || first.direction === 'UNKNOWN')
+    const conflict = kept.some(r => r.direction !== first.direction) || !!match?.some(s => !agrees(s))
+    const savedLabel = match?.find(s => s.direction === 'IN' || s.direction === 'OUT')?.direction ?? null
+    for (const r of group) {
+      const beside = r.direction !== 'UNKNOWN' ? null : first.direction === 'IN' || first.direction === 'OUT' ? first.direction : savedLabel
+      outcome.set(r, { status: conflict ? 'CONFLICT' : match ? 'STORED' : r !== first ? 'REPEATED' : 'NEW', first, beside })
+    }
+  }
+  return outcome
+}
 const groupAccess = (viewer: CurrentUser, level: 'READ' | 'WRITE') => { const have = levelOver(viewer, 'ATTENDANCE_SETUP', ALL_OF_GROUP); return have === 'WRITE' || (have === 'READ' && level === 'READ') }
 
 // Translate Kent's confirmed JSON fields to the same rows accepted by the signed swipe endpoint.
@@ -188,36 +222,11 @@ export async function ingestKentSwipes(swipes: string) {
       if (employeeId === undefined) throw new ORPCError('UNPROCESSABLE_CONTENT', { status: 422, message: `Unmatched employee code on line ${r.rowNumber}` })
       return { ...r, employeeId }
     })
-    const existing = await punchesRepository.findExisting(candidates, tx)
-    const byEmployee = new Map<string, typeof existing>()
-    const byCode = new Map<string, typeof existing>()
-    for (const r of existing) {
-      const employeeKey = punchKey(r)
-      const codeKey = punchKey({ ...r, employeeId: null })
-      const employeeMatches = byEmployee.get(employeeKey) ?? []
-      const codeMatches = byCode.get(codeKey) ?? []
-      employeeMatches.push(r)
-      codeMatches.push(r)
-      byEmployee.set(employeeKey, employeeMatches)
-      byCode.set(codeKey, codeMatches)
-    }
-
-    const fresh = new Map<string, (typeof candidates)[number]>()
-    for (const r of candidates) {
-      const key = punchKey(r)
-      const earlier = fresh.get(key)
-      const matches = [
-        ...(byEmployee.get(key) ?? []),
-        ...(byCode.get(punchKey({ ...r, employeeId: null })) ?? []),
-        ...(earlier ? [earlier] : []),
-      ]
-      if (matches.some(saved => saved.employeeId !== r.employeeId || saved.direction !== r.direction || saved.device !== r.device)) {
-        throw new ORPCError('CONFLICT', { message: `Conflicting evidence on line ${r.rowNumber}` })
-      }
-      if (!matches.length) fresh.set(key, r)
-    }
-
-    const addedRows = [...fresh.values()]
+    // the same machine's tap again is a repeat; another machine's read of the same instant is a punch of its own
+    const outcome = sortOutPunches(candidates, await punchesRepository.findExisting(candidates, tx))
+    const conflict = candidates.find(r => outcome.get(r)!.status === 'CONFLICT')
+    if (conflict) throw new ORPCError('CONFLICT', { message: `Conflicting evidence on line ${conflict.rowNumber}` })
+    const addedRows = candidates.filter(r => outcome.get(r)!.status === 'NEW')
     if (addedRows.length) {
       const added = await punchesRepository.addPunches(
         addedRows.map(({ rowNumber: _row, ...r }) => ({ ...r, source: 'DEVICE' as const })), SYSTEM_ACTOR, tx,
@@ -235,13 +244,19 @@ export async function ingestKentSwipes(swipes: string) {
   }, { timeout: 120_000 })
 }
 
-async function prepareImport({ file }: ImportInput, viewer: CurrentUser, db?: DbClient) {
+async function readImportFile(file: File) {
   if (!file.size || file.size > 10 * 1024 * 1024) throw new ORPCError('BAD_REQUEST', { message: 'Choose a non-empty file up to 10 MB' })
   const bytes = new Uint8Array(await file.arrayBuffer())
   const isCsv = /\.(csv|txt)$/i.test(file.name) || bytes[0] !== 0x50 || bytes[1] !== 0x4b
-  let sheet
-  try { sheet = isCsv ? parseCsv(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) : await readFirstSheet(bytes) }
+  try { return { bytes, sheet: isCsv ? parseCsv(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) : await readFirstSheet(bytes) } }
   catch (error) { throw new ORPCError('BAD_REQUEST', { message: error instanceof Error ? error.message : 'The file cannot be read' }) }
+}
+
+// The file's review: each row's decision and the rows to save, then (`days`) the day-by-day In / Out. `read`: the file
+// already read; `days: false` leaves the day review out - the import's second check under the lock (`decided` is what
+// it compares).
+async function prepareImport({ file }: ImportInput, viewer: CurrentUser, db?: DbClient, { read, days = true }: { read?: Awaited<ReturnType<typeof readImportFile>>; days?: boolean } = {}) {
+  const { bytes, sheet } = read ?? await readImportFile(file)
   if (new Set(sheet.headers.map(norm)).size !== sheet.headers.length) throw new ORPCError('BAD_REQUEST', { message: 'Column headers must be unique' })
   const find = (names: string[], except?: string) => sheet.headers.find(h => names.includes(norm(h)) && h !== except)
   const codeHeader = find(CODE_HEADERS), dateTimeHeader = find(DATETIME_HEADERS), dateHeader = find(DATE_HEADERS)
@@ -299,32 +314,23 @@ async function prepareImport({ file }: ImportInput, viewer: CurrentUser, db?: Db
   // before the stored punches are read: the duplicate check loads the people's punches across the file's span
   const span = spanOf(candidates.map(r => r.punchedAt.getTime()))
   if (candidates.length && span.max - span.min > 62 * DAY_MS) throw new ORPCError('BAD_REQUEST', { message: 'Use one attendance period per file (up to 62 days)' })
-  const groups = new Map<string, ImportRow[]>()
-  for (const r of candidates) { const key = punchKey(r); const group = groups.get(key); if (group) group.push(r); else groups.set(key, [r]) }
-  const existing = await punchesRepository.findExisting([...groups.values()].map(group => group[0]!), db)
-  const saved = new Map<string, typeof existing>()
-  for (const r of existing) {
-    for (const key of new Set([punchKey(r), `code:${r.employeeCode}|${r.punchedAt.getTime()}`])) {
-      const group = saved.get(key); if (group) group.push(r); else saved.set(key, [r])
-    }
-  }
+  const outcome = sortOutPunches(candidates, await punchesRepository.findExisting(candidates, db))
   const rowOf = new Map(review.map(r => [r.rowNumber, r])), rows: ImportRow[] = []
-  for (const [key, group] of groups) {
-    const first = group[0]!, stored = saved.get(key) ?? saved.get(`code:${first.employeeCode}|${first.punchedAt.getTime()}`)
-    const conflict = group.some(r => r.direction !== first.direction || r.device !== first.device) || stored?.some(r => r.direction !== first.direction || r.device !== first.device || r.employeeId !== first.employeeId)
-    for (const [i, r] of group.entries()) {
-      const item = rowOf.get(r.rowNumber)!
-      if (conflict) { item.status = 'CONFLICT'; item.message = 'Same employee and timestamp have different direction, device or ownership. Nothing is overwritten; reconcile the source.' }
-      else if (stored || i > 0) { item.status = 'DUPLICATE'; item.message = stored ? 'Already stored; skipped' : `Repeated in this file (first row ${first.rowNumber}); skipped` }
-      else rows.push(r)
-    }
+  for (const r of candidates) {
+    const { status, first, beside } = outcome.get(r)!, item = rowOf.get(r.rowNumber)!
+    const label = beside === 'IN' ? 'In' : 'Out'
+    if (status === 'CONFLICT') { item.status = 'CONFLICT'; item.message = 'The same machine has this employee at this time with another In/Out or owner. Nothing is overwritten; reconcile the source.' }
+    else if (status === 'STORED') { item.status = 'DUPLICATE'; item.message = beside ? `Blank In/Out beside a saved ${label} of the same machine and time; skipped` : 'Already stored; skipped' }
+    else if (status === 'REPEATED') { item.status = 'DUPLICATE'; item.message = beside ? `Blank In/Out beside the ${label} of row ${first.rowNumber} (same machine and time); the ${label} is kept` : `Repeated in this file (first row ${first.rowNumber}); skipped` }
+    else rows.push(r)
   }
-  const daily = await daysService.previewPunchDays(people, candidates.map(r => ({ employeeId: r.employeeId, punchedAt: r.punchedAt, rowNumber: r.rowNumber, conflict: rowOf.get(r.rowNumber)!.status === 'CONFLICT' })), rows, lock, db)
+  const daily = days ? await daysService.previewPunchDays(people, candidates.map(r => ({ employeeId: r.employeeId, punchedAt: r.punchedAt, rowNumber: r.rowNumber, conflict: rowOf.get(r.rowNumber)!.status === 'CONFLICT' })), rows, lock, db) : []
   const duplicates = review.filter(r => r.status === 'DUPLICATE').length
   const skipped = review.filter(r => ['INVALID', 'BLOCKED', 'CONFLICT', 'UNMATCHED'].includes(r.status)).length
+  const decided = JSON.stringify({ rows: rows.map(r => [r.rowNumber, r.employeeId, r.punchedAt, r.direction]), decisions: review.map(r => [r.rowNumber, r.status]) })
   const token = createHash('sha256').update(bytes).update(JSON.stringify({ viewer: viewer.accountId, role: viewer.activeRoleId, rows: rows.map(r => [r.rowNumber, r.employeeId, r.punchedAt, r.direction]), decisions: review.map(r => [r.rowNumber, r.status]), daily })).digest('hex')
   const dates = candidates.map(r => rowOf.get(r.rowNumber)!.time!.slice(0, 10)).sort()
-  return { rows, review, daily, zoneOf: new Map(people.map(p => [p.id, p.timezone])), plantOf: new Map(people.map(p => [p.id, p.plantId])), summary: { rowCount: sheet.rows.length, ready: rows.length, duplicates, skipped, conflicts: review.filter(r => r.status === 'CONFLICT').length, unknownDirections: rows.filter(r => r.direction === 'UNKNOWN').length, unmatchedCodes: new Set(review.filter(r => r.status === 'UNMATCHED').map(r => r.employeeCode)).size, employees: new Set(candidates.filter(r => r.employeeId !== null).map(r => r.employeeId)).size, from: dates[0] ?? null, to: dates.at(-1) ?? null, deviceCount: new Set(candidates.map(r => r.device).filter(Boolean)).size, directionColumn: !!directionHeader, reviewToken: token } }
+  return { rows, review, daily, decided, read: { bytes, sheet }, zoneOf: new Map(people.map(p => [p.id, p.timezone])), plantOf: new Map(people.map(p => [p.id, p.plantId])), summary: { rowCount: sheet.rows.length, ready: rows.length, duplicates, skipped, conflicts: review.filter(r => r.status === 'CONFLICT').length, unknownDirections: rows.filter(r => r.direction === 'UNKNOWN').length, unmatchedCodes: new Set(review.filter(r => r.status === 'UNMATCHED').map(r => r.employeeCode)).size, employees: new Set(candidates.filter(r => r.employeeId !== null).map(r => r.employeeId)).size, from: dates[0] ?? null, to: dates.at(-1) ?? null, deviceCount: new Set(candidates.map(r => r.device).filter(Boolean)).size, directionColumn: !!directionHeader, reviewToken: token } }
 }
 
 // Expand punch recomputation to all active employees in the uploaded plant(s) within the uploader's Edit scope
@@ -362,10 +368,15 @@ export async function exportReview(input: ImportInput, viewer: CurrentUser) {
 
 export async function uploadPunches(input: ImportInput, viewer: CurrentUser) {
   if (!input.reviewToken) throw new ORPCError('BAD_REQUEST', { message: 'Preview this file before importing it' })
+  // The whole review again before the import lock - reading the file and the day-by-day review are the slow part (a
+  // 76,000-row file ran past the transaction's 2 minutes, 2026-12-15) - then, under the lock, only each row's decision
+  // again: whatever was saved in between (another file, the Kent feed, a month lock) shows there.
+  const reviewed = await prepareImport(input, viewer)
+  if (reviewed.summary.reviewToken !== input.reviewToken) throw new ORPCError('CONFLICT', { message: 'The import changed since preview. Review it again before saving.' })
   const prepared = await prisma.$transaction(async tx => {
     await punchesRepository.holdImport(tx)
-    const p = await prepareImport(input, viewer, tx)
-    if (p.summary.reviewToken !== input.reviewToken) throw new ORPCError('CONFLICT', { message: 'The import changed since preview. Review it again before saving.' })
+    const p = await prepareImport(input, viewer, tx, { read: reviewed.read, days: false })
+    if (p.decided !== reviewed.decided) throw new ORPCError('CONFLICT', { message: 'The import changed since preview. Review it again before saving.' })
     if (!p.rows.length) throw new ORPCError('BAD_REQUEST', { message: 'No new punches are ready to import' })
     const upload = await punchesRepository.createUpload({ fileName: input.file.name, rowCount: p.summary.rowCount }, viewer.employeeId, tx)
     const added = await punchesRepository.addPunches(p.rows.map(({ rowNumber: _row, ...r }) => ({ ...r, source: 'UPLOAD' as const, uploadId: upload.id })), viewer.employeeId, tx)
@@ -389,7 +400,7 @@ export async function uploadPunches(input: ImportInput, viewer: CurrentUser) {
   // Raw import is durable. A calculation failure must not encourage importing the file a second time.
   let recalculated = !prepared.after?.queued
   try { await prepared.after?.run() } catch { recalculated = false }
-  return { ...prepared.summary, uploadId: prepared.uploadId, added: prepared.added, recalculated, queued: !!prepared.after?.queued, errors: prepared.review.filter(r => ['INVALID', 'BLOCKED', 'CONFLICT', 'UNMATCHED'].includes(r.status)).slice(0, 50).map(r => `Row ${r.rowNumber}: ${r.message}`) }
+  return { ...reviewed.summary, uploadId: prepared.uploadId, added: prepared.added, recalculated, queued: !!prepared.after?.queued, errors: prepared.review.filter(r => ['INVALID', 'BLOCKED', 'CONFLICT', 'UNMATCHED'].includes(r.status)).slice(0, 50).map(r => `Row ${r.rowNumber}: ${r.message}`) }
 }
 
 // Explicit recovery for a durable raw upload whose subsequent calculation failed; never insert its punches again.
