@@ -42,7 +42,7 @@ describe('signed Kent Lambda swipe API', () => {
     await once(server, 'listening')
     const address = server.address()
     if (!address || typeof address === 'string') throw new Error('No test server address')
-    url = `http://127.0.0.1:${address.port}/v2/attendance/asca/swipes`
+    url = `http://127.0.0.1:${address.port}/api/v2/attendance/asca/swipes`
     webhookUrl = `http://127.0.0.1:${address.port}/api/v2/attendance/kent/webhook`
   })
 

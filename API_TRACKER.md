@@ -684,7 +684,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 556 | `accounts.bulkLogins.create` | Roles & access: Edit | Give up to 25 employees a login, each e-mailed a temporary password |
 | 557 | `accounts.bulkLogins.sheetRead` | Roles & access: Edit | The columns of an Excel list of employee codes |
 | 558 | `accounts.bulkLogins.sheetCheck` | Roles & access: Edit | Who of an Excel list can get a login, who is left out and why |
-| 559 | `POST /v2/attendance/asca/swipes` | Signed Kent Lambda request | Receive device-selected In/Out punches |
+| 559 | `POST /api/v2/attendance/asca/swipes` | Signed Kent request | Receive device-selected In/Out punches |
 | 560 | `POST /api/v2/attendance/kent/webhook` | Kent bearer secret and configured account | Convert Kent recognition events to swipe rows |
 | 561 | `employees.stagePay` | Own record; others: Employee · Salary: View | An employee's employment stage, its dates and the planned pay of the stages ahead |
 | 562 | `employees.saveStagePay` | Employee · Salary: Edit (never one's own) | Change the planned pay of an employee's stages still ahead |
@@ -4482,9 +4482,9 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **What it does:** renames, recolours or retires a category (a retired one is offered no more).
 - **Errors:** `400` · `403` · `404` · `409` the name is taken.
 
-### `POST /v2/attendance/asca/swipes`
-- **HTTP:** `POST /v2/attendance/asca/swipes` · **Code:** `backend/src/modules/attendance/punches/`
-- **Access:** Dedicated Kent Lambda API ID and RSA signature over the exact decoded `swipes` string, using the existing greytHR-compatible SHA1withRSA signature format with a separate HRMS key pair. Disabled until both settings are configured.
+### `POST /api/v2/attendance/asca/swipes`
+- **HTTP:** `POST /api/v2/attendance/asca/swipes` (also accepted at `/v2/attendance/asca/swipes` on the backend) · **Code:** `backend/src/modules/attendance/punches/`
+- **Access:** Dedicated HRMS API ID and RSA signature over the exact decoded `swipes` string, using the existing greytHR-compatible SHA1withRSA signature format with a separate HRMS key pair. Disabled until both settings are configured.
 - **Scope:** Group-wide system ingestion limited to employee codes explicitly named in the signed batch and resolved by HRMS, including code history. Returns counts and error line numbers only. Door names confer no access or placement.
 - **Input:** URL-encoded form (max 256 KiB), with exactly one string each for `id`, `swipes` and base64 `sign`. Up to 500 non-empty CRLF/LF-delimited rows of `ISO timestamp with offset,employee code,door name,direction`. Selected punches span at most 62 days. Direction `1` is In, `0` is Out, an empty or omitted fourth field is ignored. Other direction values are invalid.
 - **Returns:** HTTP 200 `{added,duplicates,ignored}`. A fully ignored batch is a successful no-op.

@@ -419,6 +419,13 @@ In development the frontend calls `/api/...` and Vite forwards it to the backend
 
 ### Kent attendance feed
 
+Use the signed greytHR-format endpoint for Kent (2026-12-15). POST to `/api/v2/attendance/asca/swipes` through the
+public API proxy. The backend also accepts `/v2/attendance/asca/swipes`. Sign the exact UTF-8 swipe text before
+form encoding. Kent selects the source accounts. The form ID identifies the signing credential and the swipe
+rows carry no Kent account ID. Confirm the account and plant list with Kent before enabling delivery.
+
+#### Optional JSON webhook
+
 The Rashmi-managed connector runs inside the HRMS backend. Kent Cloud sends a JSON array by HTTPS POST to
 `/api/v2/attendance/kent/webhook` with the dedicated secret in the `Authorization: Bearer <secret>` header. Forward this
 path to the backend if HTTPS terminates at a reverse proxy. The connector converts selected taps to the same
@@ -440,7 +447,9 @@ swipe rows as the signed API below. The greytHR-managed Lambda can keep serving 
 4. Verify the three real events in a pilot before rolling out. HTTP 200 returns the added, duplicate and ignored
    counts. Retry a network error or 5xx with the same batch. A 4xx requires review and replay after correction.
 
-Senders that already produce the greytHR format can use the separate `POST /v2/attendance/asca/swipes` endpoint.
+#### Signed swipe setup
+
+Use the `POST /api/v2/attendance/asca/swipes` endpoint.
 It accepts the URL-encoded `id`, `swipes` and `sign` fields and SHA1withRSA signing. The sender keeps the HRMS
 private key. Set `KENT_SWIPE_API_ID` and `KENT_SWIPE_PUBLIC_KEY_BASE64` on HRMS and export its public key as
 DER SPKI encoded in base64, for example with

@@ -33,7 +33,7 @@ export const punchesRouter = {
 }
 
 // Lambda uses the same wire format as greytHR, with credentials dedicated to this endpoint.
-export const kentSwipePath = '/v2/attendance/asca/swipes'
+export const kentSwipePath = '/api/v2/attendance/asca/swipes'
 export const kentWebhookPath = '/api/v2/attendance/kent/webhook'
 export const kentPunchRouter = express.Router()
 
@@ -110,7 +110,7 @@ const receiveKentWebhook: RequestHandler = async (req, res) => {
 }
 
 kentPunchRouter.post(
-  kentSwipePath, requireSwipeForm,
+  [kentSwipePath, '/v2/attendance/asca/swipes'], requireSwipeForm,
   express.urlencoded({ extended: false, limit: '256kb', parameterLimit: 3, inflate: false }),
   handleSwipeBodyError, receiveSwipes,
 )

@@ -502,11 +502,10 @@ the HRMS_NEW way when picked up, not copied)
   regularization/resubmission/leave reservations, direction-aware night/morning repeated taps, and an explicit Today
   review state. Locked rows stay frozen until an authorised unlock with a reason. Regression coverage includes both
   lock/calculation orderings, rollback on failure and approval refused after locking.
-- **Kent automatic feed (2026-12-10):** the signed swipe API and Rashmi-managed webhook are implemented. The public
-  webhook under `/api/v2/attendance/kent/webhook` verifies the bearer token and waits for the Kent field profile.
-  Kent needs to confirm the source account, bearer header and direction/timestamp contract. IT must then configure
-  the profile, verify employee codes and compare the live feeds before cutover. The greytHR-managed Lambda serves
-  greytHR meanwhile.
+- **Kent automatic feed (2026-12-15):** the selected feed uses signed greytHR-format swipes through
+  `/api/v2/attendance/asca/swipes`. Kent must confirm the source account and plant list, configure the dedicated
+  signing credentials, and send a pilot In and Out with a matching HRMS code. Verify unselected taps are skipped
+  and compare results with greytHR before cutover.
 - **Overtime from punches outside the punch window** (the user, 2026-12-15: "later we will see how to handle it in
   overtime"): a punch before a policy's early-in limit or after its late-out limit is ignored - never the day's in /
   out, so a day left without one is a missed punch and working-day overtime never counts it. Needs the user's rule:
@@ -1390,7 +1389,7 @@ See items 5, 24 and 26; reuse employee dates, letters, HOD appointments and appr
 **Needs:** IT's device connection details/codes, HR's OT and closure policy; payroll where amounts are involved.
 See items 19, 28 and 29.
 
-- [ ] Kent rollout: deploy the Rashmi-managed webhook, confirm Kent's delivery contract, and check live
+- [ ] Kent rollout (2026-12-15): confirm the accounts Kent will send to the signed swipe API and check live
   device-selected directions and retries. Device health, enrolment verification and a quarantine/replay UI await
   separately agreed requirements.
 - [ ] Working-day OT detection, full/partial approval, rejection, conversion to comp-off, decision deadlines/lapse
@@ -1827,7 +1826,7 @@ is proposed before its migration per CLAUDE.md section 2.
 6. **Biometric ingestion (2026-12-10):** The Rashmi-managed webhook converts Kent JSON to the same swipe format as
    the signed greytHR-compatible route. The app stores selected In/Out events as Device punches and reuses work-date ownership and locking.
    Exact retries are idempotent. Invalid, unknown-code and conflicting batches are refused for sender review and
-   replay. Kent must confirm the direct feed and provide samples for explicit In, explicit Out and no selection.
+   replay. The signed feed is selected (2026-12-15). Verify In, Out and no selection in the live pilot.
    A device registry, enrolment verification, device-health view and retained quarantine await agreed requirements.
 
 Verification for each slice: outside-company/plant/department reads and writes, own-vs-other records, active-role
@@ -2156,7 +2155,7 @@ item 31, in the sections named below. The order is the user's choice.
    Seen in other HRMS (later, if wanted): reading the bill by OCR, duplicate-bill check, distance worked out for fuel.
 2. **The Kent automatic feed** - the user chose the signed swipe API format (2026-12-10). The backend accepts
    device-selected In/Out and ignores unselected punches. The Rashmi-managed webhook is implemented alongside the
-   greytHR-managed Lambda. The rollout waits for the Kent feed contract, deployment and a live comparison at one plant.
+   greytHR-managed Lambda. The signed feed awaits Kent account selection and a live comparison at one plant.
    See items 19 and 31.
 3. **Document expiry reminders** - item 31, "Employees, documents and imports" (expiry dates and status). Which
    document types expire (passport, visa, driving licence, fitness certificate...), how many days before to remind
