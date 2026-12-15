@@ -165,9 +165,10 @@ export async function exportSetup(viewer: CurrentUser,input:z.infer<typeof expor
     }
     case 'policies':return file('Policies',await policiesService.listPolicies(viewer,true),[
       {header:'Name',value:r=>r.name},{header:'Default',value:r=>r.isDefault?'Yes':'No'},
-      {header:'Grace in minutes',value:r=>r.graceInMinutes},{header:'Grace out minutes',value:r=>r.graceOutMinutes},{header:'Full day minutes',value:r=>r.fullDayMinutes},
+      {header:'Early-in limit minutes',value:r=>r.earlyInLimitMinutes??'No limit'},{header:'Late-in limit minutes',value:r=>r.lateInLimitMinutes},
+      {header:'Early-out limit minutes',value:r=>r.earlyOutLimitMinutes},{header:'Late-out limit minutes',value:r=>r.lateOutLimitMinutes??'No limit'},{header:'Full day minutes',value:r=>r.fullDayMinutes},
       {header:'Half day minutes',value:r=>r.halfDayMinutes},{header:'Lates per half day cut',value:r=>r.latesPerHalfDayCut},
-      {header:'Upcoming rules',width:65,value:r=>r.versions.filter(v=>v.upcoming).map(v=>`${v.effectiveFrom.toISOString().slice(0,10)}: grace in ${v.graceInMinutes}m, grace out ${v.graceOutMinutes}m, full ${v.fullDayMinutes??'shift'}m, half ${v.halfDayMinutes}m, late cut every ${v.latesPerHalfDayCut??'none'}`).join('\n')},
+      {header:'Upcoming rules',width:65,value:r=>r.versions.filter(v=>v.upcoming).map(v=>`${v.effectiveFrom.toISOString().slice(0,10)}: in ${v.earlyInLimitMinutes??'any'}m before to ${v.lateInLimitMinutes}m after the start, out ${v.earlyOutLimitMinutes}m before to ${v.lateOutLimitMinutes??'any'}m after the end, full ${v.fullDayMinutes??'shift'}m, half ${v.halfDayMinutes}m, late cut every ${v.latesPerHalfDayCut??'none'}`).join('\n')},
       {header:'Effective from',date:true,value:r=>r.from},{header:'Status',value:r=>r.isActive?'Active':'Retired'},
     ])
     case 'holidays':return file('Holidays',await holidaysService.listHolidays(input.year!,input.holidayListId),[

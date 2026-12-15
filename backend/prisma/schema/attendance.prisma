@@ -88,13 +88,21 @@ model AttendancePolicyVersion {
   id                 Int      @id @default(autoincrement())
   policyId           Int      @map("policy_id")
   effectiveFrom      DateTime @map("effective_from") @db.Date
-  // The in / out rule (the user, 2026-12-10): a session is present only when one came in and left inside its grace and
-  // stayed the hours. "Grace in": the minutes after the session's start one may still come in - later = that session
-  // absent
-  graceInMinutes     Int      @map("grace_in_minutes") @db.SmallInt
-  // "Grace out": the minutes before the session's end one may leave - earlier = that session absent. Compulsory, 0 =
-  // none (the user, 2026-12-10: every version has one, the ones saved before that day too - given 0)
-  graceOutMinutes    Int      @map("grace_out_minutes") @db.SmallInt
+  // The punch windows (the user, 2026-12-15 - the in / out rule of 2026-12-10 with its grace in / out renamed, and a limit
+  // on the other side of each): a session is present only when one came in and left inside its windows and stayed the
+  // hours. Each is minutes from the session's own start / end.
+  // "Early-in limit": an in earlier than this before the start is ignored (not the day's in) - null = no limit
+  earlyInLimitMinutes  Int?     @map("early_in_limit_minutes") @db.SmallInt
+  // "Late-in limit" (was the grace in): an in later than this after the start = the first half absent. An in after the
+  // start but inside it is present and late (counted for "every Nth late"); the full-day hours are then owed from the in,
+  // so a wide limit makes a flexi shift
+  lateInLimitMinutes   Int      @map("late_in_limit_minutes") @db.SmallInt
+  // "Early-out limit" (was the grace out): an out earlier than this before the end = the second half absent. Compulsory,
+  // 0 = none
+  earlyOutLimitMinutes Int      @map("early_out_limit_minutes") @db.SmallInt
+  // "Late-out limit": an out later than this after the end is ignored (not the day's out) - null = no limit; never less
+  // than the late-in limit, so a late arrival has the time to stay the hours
+  lateOutLimitMinutes  Int?     @map("late_out_limit_minutes") @db.SmallInt
   // the time from the first in to the last out for a full day (break inside); null = the whole shift (9h for 09:00-18:00)
   fullDayMinutes     Int?     @map("full_day_minutes") @db.SmallInt
   // the same for a half day - also a pattern's half day (e.g. Saturday)

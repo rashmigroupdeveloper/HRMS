@@ -10,9 +10,9 @@ import * as daysService from '../days/days.service.js'
 import * as policiesRepository from './policies.repository.js'
 import type { createPolicyInput, updatePolicyInput } from './policies.schema.js'
 
-// Attendance policies (the user, 2026-11-22): the rules a day is judged by, apart from the shift's timing - the grace in
-// and the grace out (the user, 2026-12-10: in later / out earlier than its grace = that session absent - the in / out
-// rule, days.service `computeDay`), the full / half day hours from the first in to the last out (the full day: the whole
+// Attendance policies (the user, 2026-11-22): the rules a day is judged by, apart from the shift's timing - the punch
+// windows (the user, 2026-12-15 - the grace in / out of 2026-12-10 renamed the late-in / early-out limits, with an early-in
+// and a late-out limit beyond which a punch is ignored; days.service `computeDay`), the full / half day hours from the first in to the last out (the full day: the whole
 // shift unless set), and every Nth late day of a month losing its first half. Given on an employee's schedule; without
 // one, the default policy. The same for every company (like shifts): changing them needs Attendance setup Edit for all
 // companies.
@@ -22,7 +22,7 @@ import type { createPolicyInput, updatePolicyInput } from './policies.schema.js'
 
 // a new policy's first version - from the start
 const FROM_THE_START = new Date(Date.UTC(2000, 0, 1))
-const RULE_KEYS = ['graceInMinutes', 'graceOutMinutes', 'fullDayMinutes', 'halfDayMinutes', 'latesPerHalfDayCut'] as const
+const RULE_KEYS = ['earlyInLimitMinutes', 'lateInLimitMinutes', 'earlyOutLimitMinutes', 'lateOutLimitMinutes', 'fullDayMinutes', 'halfDayMinutes', 'latesPerHalfDayCut'] as const
 
 type Version = policiesRepository.PolicyRow['versions'][number]
 const pickRules = (v: policiesRepository.Rules): policiesRepository.Rules => Object.fromEntries(RULE_KEYS.map((k) => [k, v[k]])) as policiesRepository.Rules
@@ -56,12 +56,22 @@ async function getPolicy(id: number) {
   return policy
 }
 
-function check(p: { fullDayMinutes: number | null; halfDayMinutes: number }) {
+function check(p: { fullDayMinutes: number | null; halfDayMinutes: number; lateInLimitMinutes: number; lateOutLimitMinutes: number | null }) {
   if (p.fullDayMinutes !== null && p.halfDayMinutes > p.fullDayMinutes) throw new ORPCError('BAD_REQUEST', { message: 'A half day cannot need more time than a full day' })
   if (p.halfDayMinutes <= 0) throw new ORPCError('BAD_REQUEST', { message: 'A half day needs some time' })
+  // someone in at the late-in limit owes the hours from then: the late-out limit must leave them the time (2026-12-15)
+  if (p.lateOutLimitMinutes !== null && p.lateOutLimitMinutes < p.lateInLimitMinutes) {
+    throw new ORPCError('BAD_REQUEST', {
+      message: `The late-out limit (${p.lateOutLimitMinutes} min after the end) is shorter than the late-in limit (${p.lateInLimitMinutes} min after the start) - someone coming in at the limit could not stay the hours. Make it at least ${p.lateInLimitMinutes} min, or leave it empty`,
+    })
+  }
 }
 
-export async function createPolicy({ isDefault, name, ...rules }: z.infer<typeof createPolicyInput>, viewer: CurrentUser) {
+// (the early-in / late-out limits left out: no limit)
+type NewPolicy = Omit<z.infer<typeof createPolicyInput>, 'earlyInLimitMinutes' | 'lateOutLimitMinutes'> & { earlyInLimitMinutes?: number | null; lateOutLimitMinutes?: number | null }
+
+export async function createPolicy({ isDefault, name, earlyInLimitMinutes = null, lateOutLimitMinutes = null, ...other }: NewPolicy, viewer: CurrentUser) {
+  const rules = { ...other, earlyInLimitMinutes, lateOutLimitMinutes }
   assertGroupWide(viewer, 'ATTENDANCE_SETUP', 'An attendance policy')
   check(rules)
   const id = await prisma.$transaction(async (tx) => {

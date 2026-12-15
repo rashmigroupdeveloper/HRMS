@@ -36,7 +36,7 @@ export function listPolicies(db: DbClient = prisma) {
       name: true,
       isDefault: true,
       isActive: true,
-      versions: { orderBy: { effectiveFrom: 'asc' }, select: { effectiveFrom: true, graceInMinutes: true, graceOutMinutes: true, fullDayMinutes: true, halfDayMinutes: true, latesPerHalfDayCut: true } },
+      versions: { orderBy: { effectiveFrom: 'asc' }, select: { effectiveFrom: true, earlyInLimitMinutes: true, lateInLimitMinutes: true, earlyOutLimitMinutes: true, lateOutLimitMinutes: true, fullDayMinutes: true, halfDayMinutes: true, latesPerHalfDayCut: true } },
     },
   })
 }

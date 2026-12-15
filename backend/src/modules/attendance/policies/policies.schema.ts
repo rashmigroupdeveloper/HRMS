@@ -6,11 +6,17 @@ import { z } from 'zod'
 
 const minutes = (max: number) => z.number().int().min(0).max(max)
 
+// The punch windows (the user, 2026-12-15), each minutes from the session's own start / end
 const rules = {
-  // the grace in (the user, 2026-12-10): later than this after the session's start = that session absent
-  graceInMinutes: minutes(120),
-  // the grace out: earlier than this before the session's end = that session absent - compulsory, 0 = none
-  graceOutMinutes: minutes(120),
+  // an in earlier than this before the start is ignored; null = no limit
+  earlyInLimitMinutes: minutes(720).nullable().default(null),
+  // the late-in limit (was the grace in, 2026-12-10): later than this after the start = that session absent; a wide one
+  // makes a flexi shift (the full-day hours are owed from the in)
+  lateInLimitMinutes: minutes(720),
+  // the early-out limit (was the grace out): earlier than this before the end = that session absent - compulsory, 0 = none
+  earlyOutLimitMinutes: minutes(720),
+  // an out later than this after the end is ignored; null = no limit - never less than the late-in limit
+  lateOutLimitMinutes: minutes(720).nullable().default(null),
   // the time from the first in to the last out for a full day; null = the whole shift
   fullDayMinutes: minutes(1440).nullable(),
   halfDayMinutes: minutes(1440),
@@ -31,8 +37,10 @@ export const updatePolicyInput = z
   .object({
     id: idSchema,
     name: nameSchema.optional(),
-    graceInMinutes: rules.graceInMinutes.optional(),
-    graceOutMinutes: rules.graceOutMinutes.optional(),
+    earlyInLimitMinutes: minutes(720).nullable().optional(),
+    lateInLimitMinutes: rules.lateInLimitMinutes.optional(),
+    earlyOutLimitMinutes: rules.earlyOutLimitMinutes.optional(),
+    lateOutLimitMinutes: minutes(720).nullable().optional(),
     fullDayMinutes: rules.fullDayMinutes.optional(),
     halfDayMinutes: rules.halfDayMinutes.optional(),
     latesPerHalfDayCut: rules.latesPerHalfDayCut.optional(),

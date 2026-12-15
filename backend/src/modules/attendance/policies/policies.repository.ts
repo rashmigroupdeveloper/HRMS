@@ -3,8 +3,10 @@ import { createdBy, prisma, updatedBy, type ActorId, type DbClient, type Prisma 
 // Database access for attendance policies and their dated versions (2026-11-23).
 
 export const ruleSelect = {
-  graceInMinutes: true,
-  graceOutMinutes: true,
+  earlyInLimitMinutes: true,
+  lateInLimitMinutes: true,
+  earlyOutLimitMinutes: true,
+  lateOutLimitMinutes: true,
   fullDayMinutes: true,
   halfDayMinutes: true,
   latesPerHalfDayCut: true,

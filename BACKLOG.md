@@ -502,7 +502,12 @@ the HRMS_NEW way when picked up, not copied)
   Kent needs to confirm the source account, bearer header and direction/timestamp contract. IT must then configure
   the profile, verify employee codes and compare the live feeds before cutover. The greytHR-managed Lambda serves
   greytHR meanwhile.
-- **The in / out rule (the user, 2026-12-10) - still to settle:** (1) in and out both inside their grace, the hours
+- **Overtime from punches outside the punch window** (the user, 2026-12-15: "later we will see how to handle it in
+  overtime"): a punch before a policy's early-in limit or after its late-out limit is ignored - never the day's in /
+  out, so a day left without one is a missed punch and working-day overtime never counts it. Needs the user's rule:
+  whether (and how) such time counts for overtime, or shows HR a list to decide.
+- **The in / out rule (the user, 2026-12-10) - still to settle** (the grace in / out are the late-in / early-out limits
+  since 2026-12-15): (1) in and out both inside their grace, the hours
   short and out before the end (only with a grace out above 0): both halves absent "for now" - the user wants to look
   at it again; so does in and out both outside their grace = the whole day absent. (2) A Saturday / one-session day
   needs the policy's half-day hours (4h), not the session's whole length, so 09:05 in need not be made up there - chosen

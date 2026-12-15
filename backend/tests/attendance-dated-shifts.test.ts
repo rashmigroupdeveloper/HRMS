@@ -32,7 +32,7 @@ describe('dated shifts and patterns', () => {
 
   beforeAll(async () => {
     // no grace, so the late minutes show the shift's start exactly
-    policyId = (await policiesService.createPolicy({ name: `Dated shifts ${tag}`, graceInMinutes: 0, graceOutMinutes: 0, fullDayMinutes: null, halfDayMinutes: 240, latesPerHalfDayCut: null }, hr)).id
+    policyId = (await policiesService.createPolicy({ name: `Dated shifts ${tag}`, lateInLimitMinutes: 0, earlyOutLimitMinutes: 0, fullDayMinutes: null, halfDayMinutes: 240, latesPerHalfDayCut: null }, hr)).id
   })
   afterAll(() => prisma.$disconnect())
 

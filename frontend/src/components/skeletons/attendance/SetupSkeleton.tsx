@@ -230,7 +230,7 @@ export function PatternRowsSkeleton({ rows = 2 }: { rows?: number }) {
 }
 
 // The rows of the Attendance policies list while they load, inside its real table (its real headings stay): a name, the
-// grace in / out, full / half day, the late rule as a pill, the Edit icon (change both together - PoliciesSetup)
+// punch windows (two lines), full / half day, the late rule as a pill, the Edit icon (change both together - PoliciesSetup)
 export function PolicyRowsSkeleton({ rows = 2 }: { rows?: number }) {
   return (
     <>
@@ -240,7 +240,8 @@ export function PolicyRowsSkeleton({ rows = 2 }: { rows?: number }) {
             <Skeleton className={i % 2 ? 'h-3.5 w-20 rounded-full' : 'h-3.5 w-28 rounded-full'} />
           </TableCell>
           <TableCell>
-            <Skeleton className="h-3.5 w-12 rounded-full" />
+            <Skeleton className="h-3 w-36 rounded-full" />
+            <Skeleton className="mt-1.5 h-3 w-36 rounded-full" />
           </TableCell>
           <TableCell>
             <Skeleton className="h-3.5 w-24 rounded-full" />

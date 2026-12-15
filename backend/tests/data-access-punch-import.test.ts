@@ -24,7 +24,7 @@ describe('reviewed raw punch imports', () => {
     scoped = userWith(employee, [{ access: { ATTENDANCE_SETUP: 'WRITE' }, rows: [row(company.id, null, null)] }])
     const tag = employee.employeeCode.slice(-7)
     const shift = await shifts.createShift({ regularizationPolicyId: await testRegularizationPolicyId(), code: `IP${tag}`, name: `Import ${tag}`, start: 540, end: 1080, breakMinutes: 0, halfSplit: 780 }, group)
-    const policy = await policies.createPolicy({ name: `Import ${tag}`, graceInMinutes: 10, graceOutMinutes: 0, fullDayMinutes: 480, halfDayMinutes: 240, latesPerHalfDayCut: null }, group)
+    const policy = await policies.createPolicy({ name: `Import ${tag}`, lateInLimitMinutes: 10, earlyOutLimitMinutes: 0, fullDayMinutes: 480, halfDayMinutes: 240, latesPerHalfDayCut: null }, group)
     const pattern = await shifts.createPattern({ name: `Import ${tag}`, days: Array(7).fill(shift.id), halfDays: [] }, group)
     await shifts.assignShift({ employeeCodes: [employee.employeeCode], patternId: pattern.id, policyId: policy.id, startWeek: 1, effectiveFrom: date(1) }, group)
   })
@@ -150,4 +150,27 @@ describe('reviewed raw punch imports', () => {
     expect(outsideWindow.daily.items[0]).toMatchObject({ shift: 'Unassigned', status: 'REVIEW', reason: 'Outside configured shift window', workedMinutes: null })
   })
 
+  // the punch windows (the user, 2026-12-15): a labelled punch outside the policy's early-in / late-out limits is listed but
+  // never the day's In / Out - the review says why, and the saved day is a missed punch, never an absence
+  it('ignores labelled punches outside the policy punch window - review, then missed punch', async () => {
+    const company = await createCompany(), plant = await createPlant(company.id)
+    const person = await createEmployee({ companyId: company.id, plantId: plant.id })
+    const tag = person.employeeCode.slice(-7)
+    const shift = await shifts.createShift({ regularizationPolicyId: await testRegularizationPolicyId(), code: `PW${tag}`, name: `Window ${tag}`, start: 540, end: 1080, breakMinutes: 0, halfSplit: 780 }, group)
+    const policy = await policies.createPolicy({ name: `Window ${tag}`, earlyInLimitMinutes: 60, lateInLimitMinutes: 10, earlyOutLimitMinutes: 0, lateOutLimitMinutes: 120, fullDayMinutes: 480, halfDayMinutes: 240, latesPerHalfDayCut: null }, group)
+    const pattern = await shifts.createPattern({ name: `Window ${tag}`, days: Array(7).fill(shift.id), halfDays: [] }, group)
+    await shifts.assignShift({ employeeCodes: [person.employeeCode], patternId: pattern.id, policyId: policy.id, startWeek: 1, effectiveFrom: date(1) }, group)
+    // 26th: in 07:40 (before 08:00); 27th: both outside (07:30 in, 20:30 out - after 20:00); 28th: inside
+    const file = csv(`Employee ID,Date,Time,Attendance Type\n${person.employeeCode},26/10/2026,07:40,in\n${person.employeeCode},26/10/2026,18:00,out\n${person.employeeCode},27/10/2026,07:30,in\n${person.employeeCode},27/10/2026,20:30,out\n${person.employeeCode},28/10/2026,08:30,in\n${person.employeeCode},28/10/2026,19:30,out`)
+    const preview = await punches.previewPunches({ file }, group)
+    const items = preview.daily.items.filter((d) => d.employeeCode === person.employeeCode)
+    expect(items.find((d) => d.date === '2026-10-26')).toMatchObject({ inAt: null, outAt: '18:00', status: 'REVIEW', reason: 'Punches outside the policy punch window are ignored' })
+    expect(items.find((d) => d.date === '2026-10-27')).toMatchObject({ inAt: null, outAt: null, status: 'REVIEW', reason: 'Punches outside the policy punch window are ignored' })
+    expect(items.find((d) => d.date === '2026-10-28')).toMatchObject({ inAt: '08:30', outAt: '19:30', status: 'READY' })
+    await punches.uploadPunches({ file, reviewToken: preview.reviewToken }, group)
+    const day = (n: number) => prisma.attendanceDay.findUniqueOrThrow({ where: { employeeId_date: { employeeId: person.id, date: date(n) } }, select: { status: true, note: true } })
+    expect(await day(26)).toMatchObject({ status: 'MISSED_PUNCH', note: expect.stringContaining('Ignored 07:40 - outside the punch window (in from 08:00, out until 20:00)') })
+    expect(await day(27)).toMatchObject({ status: 'MISSED_PUNCH', note: expect.stringContaining('Ignored 07:30, 20:30') })
+    expect(await day(28)).toMatchObject({ status: 'PRESENT' })
+  })
 })

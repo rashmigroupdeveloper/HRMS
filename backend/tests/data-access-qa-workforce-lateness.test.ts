@@ -42,7 +42,7 @@ describe('QA workforce and half-day regression cases', () => {
     const admin = userWith({ id: 0, employeeCode: 'QA' }, [{ access: { ATTENDANCE: 'WRITE', ATTENDANCE_SETUP: 'WRITE' }, rows: [row(null, null, null)] }])
     const tag = `${person.id}`
     const shift = await shifts.createShift({ regularizationPolicyId: await testRegularizationPolicyId(), code: `Q${tag}`, name: `QA halves ${tag}`, start: 540, end: 1080, breakMinutes: 30, halfSplit: 810 }, admin)
-    const policy = await policies.createPolicy({ name: `QA halves ${tag}`, graceInMinutes: 10, graceOutMinutes: 0, fullDayMinutes: 480, halfDayMinutes: 240, latesPerHalfDayCut: 2 }, admin)
+    const policy = await policies.createPolicy({ name: `QA halves ${tag}`, lateInLimitMinutes: 10, earlyOutLimitMinutes: 0, fullDayMinutes: 480, halfDayMinutes: 240, latesPerHalfDayCut: 2 }, admin)
     const pattern = await shifts.createPattern({ name: `QA halves ${tag}`, days: Array(7).fill(shift.id), halfDays: [] }, admin)
     const first = new Date(today().getTime() - 14 * 86400000)
     await shifts.assignShift({ employeeCodes: [person.employeeCode], patternId: pattern.id, startWeek: 1, policyId: policy.id, effectiveFrom: new Date(first.getTime() - 86400000) }, admin)

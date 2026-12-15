@@ -22,10 +22,15 @@ import { SetupCard } from './SetupCard'
 
 type Policy = Awaited<ReturnType<typeof client.attendance.policies.list>>[number]
 
-// The attendance policies (the user, 2026-11-22): the rules a day is judged by, apart from the shift's timing - the grace
-// in and the grace out (the user, 2026-12-10: in later / out earlier than its grace = that half absent, and the hours
-// must be stayed), the full / half day hours from the first in to the last out, every Nth late day of a month losing its
-// first half. Both graces are compulsory (0 = none). Given on an employee's schedule; without one, the default policy.
+// the punch windows in words (2026-12-15) - "any" when a side has no limit
+const windowText = (before: number | null, after: number | null) => `${before ?? 'any'} before – ${after ?? 'any'} after`
+
+// The attendance policies (the user, 2026-11-22): the rules a day is judged by, apart from the shift's timing - the punch
+// windows (the user, 2026-12-15 - the grace in / out of 2026-12-10 became the late-in / early-out limits: in later / out
+// earlier = that half absent, and the hours must be stayed; an in before the early-in limit or an out after the late-out
+// limit is ignored - a wide late-in limit makes a flexi shift), the full / half day hours from the first in to the last
+// out, every Nth late day of a month losing its first half. The late-in and early-out limits are compulsory (0 = none),
+// the early-in and late-out ones optional (empty = any time). Given on an employee's schedule; without one, the default policy.
 // Shared by every company: changing them needs Attendance setup Edit for all companies. Dated (the user, 2026-11-23): a
 // change of the rules applies from a date - the days before keep the rules they had.
 export function PoliciesSetup() {
@@ -41,8 +46,8 @@ export function PoliciesSetup() {
       icon={SETUP_ICONS.policies}
       title="Attendance policies"
       count={policies.data?.filter((p) => p.isActive).length}
-      summary="The rules a day is judged by - grace in and out, full and half day, lates"
-      hint="The rules a day is judged by: the grace for coming in and for leaving, the hours from the first punch in to the last out for a full and a half day, and the late rule. Given on an employee's schedule - without one, the default policy. A change applies from a date you choose; the days before keep the rules they had."
+      summary="The rules a day is judged by - punch windows, full and half day, lates"
+      hint="The rules a day is judged by: the punch windows for coming in and for leaving (a wide one makes a flexi shift), the hours from the first punch in to the last out for a full and a half day, and the late rule. Given on an employee's schedule - without one, the default policy. A change applies from a date you choose; the days before keep the rules they had."
       action={
         <div className="flex flex-wrap items-center gap-2">
           <ExportButton disabled={!policies.data?.length || policies.isFetching} load={() => client.attendance.exportSetup({ section: 'policies' })} />
@@ -61,7 +66,7 @@ export function PoliciesSetup() {
         <TableHeader>
           <TableRow>
             <TableHead>Policy</TableHead>
-            <TableHead>Grace in / out</TableHead>
+            <TableHead>Punch windows (min)</TableHead>
             <TableHead>Full / half day</TableHead>
             <TableHead className="hidden md:table-cell">Late rules</TableHead>
             <TableHead className="w-12" />
@@ -80,8 +85,9 @@ export function PoliciesSetup() {
                 </span>
                 {sinceText(p.from) && <span className="block text-xs text-muted-foreground">{sinceText(p.from)}</span>}
               </TableCell>
-              <TableCell className="tabular-nums">
-                {p.graceInMinutes} / {p.graceOutMinutes} min
+              <TableCell className="text-xs tabular-nums">
+                <span className="block">In {windowText(p.earlyInLimitMinutes, p.lateInLimitMinutes)} the start</span>
+                <span className="block">Out {windowText(p.earlyOutLimitMinutes, p.lateOutLimitMinutes)} the end</span>
               </TableCell>
               <TableCell className="tabular-nums">
                 {p.fullDayMinutes === null ? 'whole shift' : hours(p.fullDayMinutes)} / {hours(p.halfDayMinutes)}
@@ -131,8 +137,11 @@ function PolicyDialog({ policy, onClose }: { policy: Policy | null; onClose: () 
   // what the form opened with - anything different is unsaved input
   const [initial] = useState(() => ({
     name: policy?.name ?? '',
-    grace: String(policy?.graceInMinutes ?? 10),
-    graceOut: String(policy?.graceOutMinutes ?? 0),
+    // the punch windows (2026-12-15): '' = no limit on that side
+    earlyIn: policy?.earlyInLimitMinutes == null ? '' : String(policy.earlyInLimitMinutes),
+    lateIn: String(policy?.lateInLimitMinutes ?? 10),
+    earlyOut: String(policy?.earlyOutLimitMinutes ?? 0),
+    lateOut: policy?.lateOutLimitMinutes == null ? '' : String(policy.lateOutLimitMinutes),
     full: policy?.fullDayMinutes === null || policy === null ? '' : String(policy.fullDayMinutes / 60),
     half: String((policy?.halfDayMinutes ?? 240) / 60),
     lates: policy?.latesPerHalfDayCut ? String(policy.latesPerHalfDayCut) : '',
@@ -142,10 +151,12 @@ function PolicyDialog({ policy, onClose }: { policy: Policy | null; onClose: () 
   }))
   const [v, setV] = useState(initial)
   const dirty = (Object.keys(v) as (keyof typeof v)[]).some((k) => v[k] !== initial[k])
-  const RULES = ['grace', 'graceOut', 'full', 'half', 'lates'] as const
+  const RULES = ['earlyIn', 'lateIn', 'earlyOut', 'lateOut', 'full', 'half', 'lates'] as const
   const rulesChanged = !!policy && RULES.some((k) => v[k] !== initial[k])
-  // both graces are compulsory (0 = none)
-  const needsGrace = v.grace.trim() === '' || v.graceOut.trim() === ''
+  // the late-in and early-out limits are compulsory (0 = none)
+  const needsGrace = v.lateIn.trim() === '' || v.earlyOut.trim() === ''
+  // a late arrival must have the time to stay the hours (checked when saving too)
+  const outTooShort = v.lateOut.trim() !== '' && Number(v.lateOut) < Number(v.lateIn)
   const past = rulesChanged && !!v.from && fromDateInput(v.from)! < todayDay()
   const done = {
     onSuccess: () => {
@@ -158,8 +169,10 @@ function PolicyDialog({ policy, onClose }: { policy: Policy | null; onClose: () 
   const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement>) => setV((x) => ({ ...x, [k]: e.target.value }))
   const data = {
     name: v.name,
-    graceInMinutes: Number(v.grace) || 0,
-    graceOutMinutes: Number(v.graceOut) || 0,
+    earlyInLimitMinutes: toNumber(v.earlyIn),
+    lateInLimitMinutes: Number(v.lateIn) || 0,
+    earlyOutLimitMinutes: Number(v.earlyOut) || 0,
+    lateOutLimitMinutes: toNumber(v.lateOut),
     fullDayMinutes: toMinutes(v.full),
     halfDayMinutes: toMinutes(v.half) ?? 0,
     latesPerHalfDayCut: toNumber(v.lates),
@@ -178,17 +191,21 @@ function PolicyDialog({ policy, onClose }: { policy: Policy | null; onClose: () 
         <DialogTitle className="flex items-center gap-1">
           {policy ? `Edit ${policy.name}` : 'Add a policy'}
           <InfoTip label="How a day is judged by these rules">
-            In later than the grace in = the first half absent; out earlier than the grace out = the second half absent. Inside them the hours must still be stayed, from the first punch in to the last
-            out (the break inside them): 09:05 in needs 18:05 out. Late counts from the shift&apos;s start, in each attendance month - so &quot;every Nth late&quot; counts the arrivals inside the grace
-            in, and 1 makes each of them lose the first half.
+            An in before the in window or an out after the out window is ignored - a day left without an in or out is a missed punch. In after the in window = the first half absent; out before the out
+            window = the second half absent. Inside them the hours must still be stayed, from the first punch in to the last out (the break inside them): 09:05 in needs 18:05 out. So a wide in
+            window is a flexi shift - with 120 min after the start, in 10:45 needs out 19:45. Late counts from the shift&apos;s start, in each attendance month - so &quot;every Nth late&quot; counts
+            the arrivals after the start inside the window, and 1 makes each of them lose the first half.
           </InfoTip>
         </DialogTitle>
         <DialogDescription>{policy ? 'A change of the rules applies from the date you choose below.' : 'Its rules apply once a schedule names it, or it is the default.'}</DialogDescription>
       </DialogHeader>
       <div className="grid grid-cols-2 gap-3">
         <div className="col-span-2">{field('name', 'Name', { placeholder: 'e.g. Staff, Workers' })}</div>
-        {field('grace', 'Grace in (minutes after the start)', { type: 'number', min: 0, max: 120 })}
-        {field('graceOut', 'Grace out (minutes before the end, 0 = none)', { type: 'number', min: 0, max: 120 })}
+        {field('earlyIn', 'In from: minutes before the start', { type: 'number', min: 0, max: 720, placeholder: 'any time' })}
+        {field('lateIn', 'In until: minutes after the start', { type: 'number', min: 0, max: 720 })}
+        {field('earlyOut', 'Out from: minutes before the end', { type: 'number', min: 0, max: 720 })}
+        {field('lateOut', 'Out until: minutes after the end', { type: 'number', min: 0, max: 720, placeholder: 'any time' })}
+        {outTooShort && <p className="col-span-2 text-xs text-destructive">&quot;Out until&quot; must be at least {v.lateIn} min - someone coming in at the end of the in window must have the time to stay the hours.</p>}
         {field('half', 'Half day: hours from in to out', { type: 'number', min: 0, step: 0.5 })}
         {field('full', 'Full day: hours (empty = the whole shift)', { type: 'number', min: 0, step: 0.5, placeholder: 'whole shift' })}
         <div className="col-span-2">{field('lates', 'Every Nth late = first half absent (empty = off)', { type: 'number', min: 1, max: 31, placeholder: 'e.g. 3' })}</div>
@@ -218,7 +235,7 @@ function PolicyDialog({ policy, onClose }: { policy: Policy | null; onClose: () 
                   {x.upcoming && <span className="ml-1.5 text-info-ink">upcoming</span>}
                 </span>
                 <span className="text-muted-foreground tabular-nums">
-                  grace in {x.graceInMinutes}m / out {x.graceOutMinutes}m · {x.fullDayMinutes === null ? 'whole shift' : hours(x.fullDayMinutes)} / {hours(x.halfDayMinutes)}
+                  in {windowText(x.earlyInLimitMinutes, x.lateInLimitMinutes)} · out {windowText(x.earlyOutLimitMinutes, x.lateOutLimitMinutes)} · {x.fullDayMinutes === null ? 'whole shift' : hours(x.fullDayMinutes)} / {hours(x.halfDayMinutes)}
                   {x.by ? ` · ${x.by.name}` : ''}
                 </span>
               </li>
@@ -241,7 +258,7 @@ function PolicyDialog({ policy, onClose }: { policy: Policy | null; onClose: () 
         <DialogCancel />
         <Button
           variant="gold"
-          disabled={!v.name.trim() || !v.half || needsGrace || (rulesChanged && !v.from) || create.isPending || update.isPending}
+          disabled={!v.name.trim() || !v.half || needsGrace || outTooShort || (rulesChanged && !v.from) || create.isPending || update.isPending}
           onClick={() => {
             if (!policy) return create.mutate({ ...data, isDefault: v.isDefault })
             // the rules only when changed - then with their date

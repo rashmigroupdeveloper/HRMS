@@ -1160,25 +1160,36 @@ rechecks the month lock there. At night-to-morning hand-over, labelled Out taps 
 with the starting shift, including repeated near taps; timestamp-only history keeps its earlier gap rule. The attendance and home Today/week
 widgets label incomplete evidence for review and never treats a missing calculated Out as proof of current presence.
 
-### Attendance policy: the in / out rule — the user, 2026-12-10
+### Attendance policy: the in / out rule — the user, 2026-12-10; the punch windows — the user, 2026-12-15
 
-Replaces "the hours stayed alone decide the day" (2026-11-22). A policy has a **grace in** (`graceInMinutes`) and a
-**grace out** (`graceOutMinutes`), both compulsory on every version (0 = none), measured from the scheduled shift's own start and end. A session (half) is present
-only when one came in and left inside its grace and stayed the hours: in later than the grace in = the first half
-absent; out earlier than the grace out = the second half absent; both = the day absent; with one half lost so, the
-other still needs the half-day hours. In and out inside their grace but the full-day hours not stayed: left at the end
-or later = the first half absent (09:05 in needs 18:05 out); left before the end, inside the grace out = both halves
-absent ("for now" - BACKLOG item 19). "Late" and "early" count from the start / end themselves, so 09:05 reads 5m late
-though it costs nothing; "every Nth late" counts the lates inside the grace. Times are judged by the minute shown. The
-rule lives in one place (`computeDay`, `attendance/days/days.service.ts`). **It judges every day, before 2026-12-10
-too** (the user chose it): the versions saved before it were given grace out 0, so any open day worked out again
-follows it; locked months never change. A later change of the graces is still dated (from the date HR gives). The
-"very late in / very early out" settings were removed (the grace in / out do their job). "Every Nth late" with N = 1
-now means every arrival after the start loses the first half - the grace in does what that setting did before, so
-Standard's version from 26 Nov 2026 has it off in the development database (the user to confirm; its version of
-2026-11-25 still says 1, inside the locked November). Chosen while building, to confirm (BACKLOG item
-19): a one-session day needs the half-day hours; with one half on approved leave / a request the other half is judged
-as on a day where that half is lost (no grace at the split - leave never leaves someone worse off than no leave).
+Replaces "the hours stayed alone decide the day" (2026-11-22). **The punch windows (the user, 2026-12-15 - the grace in
+/ out of 2026-12-10 renamed, values kept, and a limit added on the other side of each):** a policy version has an
+**early-in limit** (`earlyInLimitMinutes`, before the shift's start) and a **late-in limit** (`lateInLimitMinutes`,
+after it), an **early-out limit** (`earlyOutLimitMinutes`, before the end) and a **late-out limit**
+(`lateOutLimitMinutes`, after it). The late-in / early-out limits are measured from the scheduled session's own start
+and end; the early-in / late-out limits from the whole shift's, also on a half day (the user, 2026-12-15 - staying on
+after a half day is never a missed punch). The late-in and early-out limits are compulsory (0 = none); the early-in and late-out limits optional (empty = no limit). A punch before the
+early-in limit or after the late-out limit is ignored - kept in the raw history and named in the day's note, never its
+in / out; a day left without an in or out is a missed punch (to regularize), never an absence; overtime counts only the
+time between the in and out kept (how it treats ignored punches waits - BACKLOG). A policy whose late-out limit is shorter
+than its late-in limit is refused. A session (half) is present only when one came in and left inside the limits and
+stayed the hours: in later than the late-in limit = the first half absent; out earlier than the early-out limit = the
+second half absent; both = the day absent; with one half lost so, the other still needs the half-day hours. In and out
+inside the limits but the full-day hours not stayed: left at the end or later = the first half absent (09:05 in needs
+18:05 out); left before the end, inside the early-out limit = both halves absent ("for now" - BACKLOG item 19).
+**Flexi is a wide late-in limit** - no settings of its own: in 10:45 under a 120-minute limit owes the full-day hours from
+then (out 19:45); a half day owes the half-day hours from the in (4h by default). "Late" and "early" count from the start
+/ end themselves, so 09:05 reads 5m late though it costs nothing, and a flexi arrival is late too (the user,
+2026-12-15); "every Nth late" counts the lates inside the late-in limit. Times are judged by the minute shown. The rule
+lives in one place (`computeDay` and `punchWindowOf`, `attendance/days/days.service.ts`). **It judges every day, before
+2026-12-10 too** (the user chose it): the versions saved before it were given an early-out limit of 0, so any open day
+worked out again follows it; locked months never change. A later change of the limits is still dated (from the date HR
+gives). The "very late in / very early out" settings were removed (the late-in / early-out limits do their job). "Every
+Nth late" with N = 1 means every arrival after the start loses the first half - the late-in limit does what that setting
+did before, so Standard's version from 26 Nov 2026 has it off in the development database (the user to confirm; its
+version of 2026-11-25 still says 1, inside the locked November). Chosen while building, to confirm (BACKLOG item 19): a
+one-session day needs the half-day hours; with one half on approved leave / a request the other half is judged as on a
+day where that half is lost (no limit at the split - leave never leaves someone worse off than no leave).
 
 ### Regularization window — the user, 2026-12-11
 
