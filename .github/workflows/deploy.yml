@@ -161,7 +161,10 @@ jobs:
             pm2 delete hrms-worker >/dev/null 2>&1 || true
             export NODE_ENV=production APP_RELEASE="$SHA"
             # the working folder is backend/ - the app reads its .env from there
-            pm2 start dist/server.js --name hrms-api --cwd "$APP_DIR/backend" --time --max-memory-restart 768M
+            # The API may use up to 3G before PM2 restarts it (the user, 2026-12-15 - was 768M): reviewing and importing a
+            # month's punch file (76,000 rows) takes about 1.2 GB, and a restart mid-request ends its database pool, so
+            # the import failed with "Cannot use a pool after calling end on the pool". The server has 32 GB.
+            pm2 start dist/server.js --name hrms-api --cwd "$APP_DIR/backend" --time --max-memory-restart 3G
             pm2 start dist/worker.js --name hrms-worker --cwd "$APP_DIR/backend" --time --max-memory-restart 768M
             pm2 save
 
