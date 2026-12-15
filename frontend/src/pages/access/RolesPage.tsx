@@ -1,9 +1,10 @@
 import { ExportButton } from '@/components/ExportButton'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Ellipsis, KeyRound, LockOpen, LogOut, Plus, Power, PowerOff, Search, UserCog, UserPlus, Users } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useDeferredValue, useEffect, useState } from 'react'
 import { useBlocker, useSearchParams } from 'react-router'
 import { FormError } from '@/components/FormError'
+import { Pager } from '@/components/Pager'
 import { SharedListNote } from '@/components/SharedListNote'
 import { Pill } from '@/components/Pill'
 import { SessionsList } from '@/components/SessionsList'
@@ -28,6 +29,11 @@ import { LoginDialog } from './components/LoginDialog'
 import { PersonRolesDialog } from './components/PersonRolesDialog'
 import { RoleDialog } from './components/RoleDialog'
 
+// The People and Signed in lists show this many rows a page: thousands of rows at once froze the browser (2026-12-16)
+const PAGE_SIZE = 50
+// the status list's choices (kept in the address as ?filter=) -> the API's
+const STATUS_FILTER = { locked: 'LOCKED', temporary: 'TEMPORARY', disabled: 'DISABLED' } as const
+
 // Roles & access: the super admin (or anyone with Edit on "Roles & access") creates roles, chooses View / Edit per
 // area, and gives roles to employees. Nothing about access is fixed in code except the list of areas.
 export function RolesPage() {
@@ -38,7 +44,6 @@ export function RolesPage() {
   // the roles themselves and the security rules are shared by every company: Edit for all companies (B13, 2026-11-21)
   const canChangeRoles = coversGroup('ACCESS')
   const roles = useQuery(orpc.accounts.roles.list.queryOptions())
-  const accounts = useQuery(orpc.accounts.list.queryOptions())
   const [tab, setTab] = useState(() => params.get('tab') === 'sessions' ? 'sessions' : params.get('tab') === 'people' ? 'people' : 'roles')
   const [editingRole, setEditingRole] = useState<Role | 'new' | null>(null)
   const [editingAccount, setEditingAccount] = useState<Account | null>(null)
@@ -60,22 +65,32 @@ export function RolesPage() {
   const unlock = useMutation(orpc.accounts.unlock.mutationOptions({ onSuccess: refresh }))
   const enable = useMutation(orpc.accounts.enable.mutationOptions({ onSuccess: refresh }))
   const [disabling, setDisabling] = useState<Account | null>(null)
-  // where everyone is signed in
-  const sessions = useQuery({ ...orpc.accounts.sessions.list.queryOptions(), refetchInterval: 60_000 })
+  // where everyone is signed in - a page at a time (the server pages both lists - 2026-12-16)
+  const [sessionsPage, setSessionsPage] = useState(1)
+  const sessions = useQuery({ ...orpc.accounts.sessions.list.queryOptions({ input: { page: sessionsPage, pageSize: PAGE_SIZE } }), refetchInterval: 60_000, placeholderData: keepPreviousData })
   const endSession = useMutation(orpc.accounts.sessions.end.mutationOptions({ onSuccess: refresh }))
   const endAll = useMutation(orpc.accounts.sessions.endAll.mutationOptions({ onSuccess: refresh }))
 
   const areas = roles.data?.areas ?? []
   const roleList = roles.data?.roles ?? []
-  const [filter, setFilter] = useState(() => {
+  const [filter, setFilter] = useState<keyof typeof STATUS_FILTER | ''>(() => {
     const value = params.get('filter')
     return value === 'locked' || value === 'temporary' || value === 'disabled' ? value : ''
   })
-  const term = search.trim().toLowerCase()
-  const people = (accounts.data ?? []).filter(
-    (a) => (!term || a.name.toLowerCase().includes(term) || a.employeeCode.toLowerCase().includes(term)) &&
-      (!filter || (filter === 'locked' ? a.lockedUntil : filter === 'temporary' ? a.mustChangePassword : a.disabled)),
-  )
+  const term = useDeferredValue(search.trim())
+  // the employees with a login: a page of those matching the search and the status
+  const [peoplePage, setPeoplePage] = useState(1)
+  const accounts = useQuery({
+    ...orpc.accounts.list.queryOptions({ input: { search: term || undefined, status: filter ? STATUS_FILTER[filter] : undefined, page: peoplePage, pageSize: PAGE_SIZE } }),
+    placeholderData: keepPreviousData,
+  })
+  const people = accounts.data?.items ?? []
+  const peoplePages = Math.max(1, Math.ceil((accounts.data?.total ?? 0) / PAGE_SIZE))
+  const sessionsPages = Math.max(1, Math.ceil((sessions.data?.total ?? 0) / PAGE_SIZE))
+  // a refresh that shortened a list (e.g. the last locked login of a page unlocked) goes to its last page - set while
+  // rendering, as React advises for state that follows other values
+  if (accounts.data && !accounts.isPlaceholderData && peoplePage > peoplePages) setPeoplePage(peoplePages)
+  if (sessions.data && !sessions.isPlaceholderData && sessionsPage > sessionsPages) setSessionsPage(sessionsPages)
 
   const accountActions = (account: Account) => <>
                           {account.employeeCode === me?.employeeCode ? (
@@ -94,7 +109,7 @@ export function RolesPage() {
                                       ? <DropdownMenuItem disabled={enable.isPending} onClick={() => enable.mutate({ employeeCode: account.employeeCode })}><Power />Turn on login</DropdownMenuItem>
                                       : <DropdownMenuItem onClick={() => setDisabling(account)}><PowerOff />Turn off login</DropdownMenuItem>}
                                     <DropdownMenuSeparator />
-                                    <DropdownMenuItem disabled={endAll.isPending || !sessions.data?.some((s) => s.employee?.employeeCode === account.employeeCode)} onClick={() => endAll.mutate({ employeeCode: account.employeeCode })}><LogOut />Log out everywhere</DropdownMenuItem>
+                                    <DropdownMenuItem disabled={endAll.isPending || !account.signedIn} onClick={() => endAll.mutate({ employeeCode: account.employeeCode })}><LogOut />Log out everywhere</DropdownMenuItem>
                                   </DropdownMenuContent>
                                 </DropdownMenu>
                                 <Button variant="secondary" size="sm" disabled={!roles.data} onClick={() => setEditingAccount(account)}>
@@ -132,10 +147,10 @@ export function RolesPage() {
             Roles {roles.data && <span className="text-xs opacity-70">{roleList.length}</span>}
           </PillTabsTrigger>
           <PillTabsTrigger value="people">
-            People {accounts.data && <span className="text-xs opacity-70">{accounts.data.length}</span>}
+            People {accounts.data && <span className="text-xs opacity-70">{accounts.data.counts.all}</span>}
           </PillTabsTrigger>
           <PillTabsTrigger value="sessions">
-            Signed in {sessions.data && <span className="text-xs opacity-70">{sessions.data.length}</span>}
+            Signed in {sessions.data && <span className="text-xs opacity-70">{sessions.data.total}</span>}
           </PillTabsTrigger>
           <PillTabsTrigger value="security">
             Security rules
@@ -163,12 +178,12 @@ export function RolesPage() {
                 </p>
               </div>
               <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-                <select aria-label="Login status" className="h-9 rounded-full bg-surface-2 px-3 text-sm" value={filter} onChange={event=>setFilter(event.target.value)}>
+                <select aria-label="Login status" className="h-9 rounded-full bg-surface-2 px-3 text-sm" value={filter} onChange={event=>{ setFilter(event.target.value as keyof typeof STATUS_FILTER | ''); setPeoplePage(1) }}>
                   <option value="">All logins</option><option value="locked">Locked</option><option value="temporary">Temporary password</option><option value="disabled">Disabled</option>
                 </select>
                 <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-none">
                   <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input aria-label="Search logins by name or code" className="h-9 rounded-full pl-9" placeholder="Search name or code" value={search} onChange={(e) => setSearch(e.target.value)} />
+                  <Input aria-label="Search logins by name or code" className="h-9 rounded-full pl-9" placeholder="Search name or code" value={search} onChange={(e) => { setSearch(e.target.value); setPeoplePage(1) }} />
                 </div>
                 {canChange && (
                   <Button size="sm" className="max-sm:h-9" onClick={() => setLoginDialog({ reset: null })}>
@@ -256,6 +271,7 @@ export function RolesPage() {
                   })}
                 </TableBody>
               </Table></div>
+              <Pager page={peoplePage} pages={peoplePages} onPage={setPeoplePage} />
               </>
             )}
           </section>
@@ -276,13 +292,16 @@ export function RolesPage() {
             {sessions.isPending ? (
               <SessionsSkeleton canEnd={canChange} label="Loading who is signed in" />
             ) : sessions.isError ? null : (
-              <SessionsList
-                sessions={sessions.data ?? []}
-                ending={endSession.isPending}
-                onEnd={canChange ? (session) => endSession.mutate({ sessionId: session.id }) : undefined}
-              />
+              <>
+                <SessionsList
+                  sessions={sessions.data?.items ?? []}
+                  ending={endSession.isPending}
+                  onEnd={canChange ? (session) => endSession.mutate({ sessionId: session.id }) : undefined}
+                />
+                <Pager page={sessionsPage} pages={sessionsPages} onPage={setSessionsPage} />
+              </>
             )}
-            {canChange && (sessions.data?.length ?? 0) > 0 && (
+            {canChange && (sessions.data?.total ?? 0) > 0 && (
               <p className="text-xs text-muted-foreground">
                 To log someone out on every device, use{' '}
                 <span className="inline-flex items-center gap-1 font-medium">

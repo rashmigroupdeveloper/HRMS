@@ -1,5 +1,7 @@
-import { prisma } from '#core/db/prisma'
+import { prisma, SYSTEM_ACTOR } from '#core/db/prisma'
 import { accountsService } from '#modules/accounts'
+import ExcelJS from 'exceljs'
+import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import * as rolesRepository from '../src/modules/accounts/roles/roles.repository.js'
 import * as rolesService from '../src/modules/accounts/roles/roles.service.js'
@@ -48,9 +50,60 @@ describe('giving roles with data access', () => {
     expect(saved.roles).toHaveLength(1)
     expect(saved.roles[0]?.dataAccess).toEqual([expect.objectContaining({ companyId: companyA, plantId: plantA2, departmentId: null, level: 'WRITE' })])
 
-    const codes = (await accountsService.listAccounts(rmlAdmin)).map((a) => a.employeeCode)
-    expect(codes).toContain(targetCode)
-    expect(codes).not.toContain(outsiderCode)
+    // (searched by code: the never-wiped test database has many logins, so neither need be on the first page)
+    const page = { page: 1, pageSize: 200 }
+    const found = await accountsService.listAccounts(rmlAdmin, { ...page, search: targetCode })
+    expect(found.items.map((a) => a.employeeCode)).toContain(targetCode)
+    const outside = await accountsService.listAccounts(rmlAdmin, { ...page, search: outsiderCode })
+    expect(outside.items.map((a) => a.employeeCode)).not.toContain(outsiderCode)
+    // the counts cover company A alone: the target's login (a temporary password), never the outsider's
+    expect(found.counts).toEqual({ all: 1, locked: 0, temporary: 1, disabled: 0 })
+    const temporary = await accountsService.listAccounts(rmlAdmin, { ...page, status: 'TEMPORARY' })
+    expect({ total: temporary.total, codes: temporary.items.map((a) => a.employeeCode) }).toEqual({ total: 1, codes: [targetCode] })
+  })
+
+  it('lists only the sessions of employees in range, and marks who is signed in', async () => {
+    const session = async (employeeCode: string) => {
+      const account = await prisma.userAccount.findFirstOrThrow({ where: { employee: { employeeCode } }, select: { id: true } })
+      await prisma.session.create({
+        data: { accountId: account.id, tokenHash: randomUUID(), expiresAt: new Date(Date.now() + 60 * 60_000), createdById: SYSTEM_ACTOR, updatedById: SYSTEM_ACTOR },
+        select: { id: true },
+      })
+    }
+    await session(targetCode)
+    await session(outsiderCode)
+    const sessions = await accountsService.listAllSessions(rmlAdmin, { page: 1, pageSize: 200 })
+    expect({ total: sessions.total, codes: sessions.items.map((s) => s.employee?.employeeCode) }).toEqual({ total: 1, codes: [targetCode] })
+    const [target] = (await accountsService.listAccounts(rmlAdmin, { page: 1, pageSize: 200, search: targetCode })).items.filter((a) => a.employeeCode === targetCode)
+    expect(target?.signedIn).toBe(true)
+  })
+
+  it('exports every login in range, read some at a time', async () => {
+    const codesIn = async (file: File) => {
+      const book = new ExcelJS.Workbook()
+      await book.xlsx.load(await file.arrayBuffer())
+      // the rows under the "Employee code" heading
+      const codes: string[] = []
+      let below = false
+      book.getWorksheet('People')!.eachRow((sheetRow) => {
+        const value = String(sheetRow.getCell(1).value ?? '')
+        if (below) codes.push(value)
+        else below = value === 'Employee code'
+      })
+      return codes
+    }
+    const limited = await codesIn(await accountsService.exportAccess(rmlAdmin))
+    expect(limited).toContain(targetCode)
+    expect(limited).not.toContain(outsiderCode)
+    // everyone: the never-wiped test database has far more than one batch of logins - none lost or repeated between
+    // batches (other test files may add logins meanwhile, hence counted before and after)
+    const before = await prisma.userAccount.count()
+    const everyone = await codesIn(await accountsService.exportAccess(superAdmin))
+    const after = await prisma.userAccount.count()
+    expect(everyone).toEqual(expect.arrayContaining([targetCode, outsiderCode]))
+    expect(new Set(everyone).size).toBe(everyone.length)
+    expect(everyone.length).toBeGreaterThanOrEqual(before)
+    expect(everyone.length).toBeLessThanOrEqual(after)
   })
 
   it('refuses data access beyond the giver\'s own', async () => {

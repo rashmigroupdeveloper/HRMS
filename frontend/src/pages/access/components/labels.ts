@@ -7,7 +7,7 @@ type RolesList = Awaited<ReturnType<typeof client.accounts.roles.list>>
 export type Role = RolesList['roles'][number]
 export type AreaInfo = RolesList['areas'][number]
 export type RoleAccess = Role['access']
-export type Account = Awaited<ReturnType<typeof client.accounts.list>>[number]
+export type Account = Awaited<ReturnType<typeof client.accounts.list>>['items'][number]
 
 // What the three choices per area are called on screen
 export const LEVEL_LABEL: Record<AccessLevel | 'NONE', string> = { NONE: 'No access', READ: 'View', WRITE: 'Edit' }

@@ -5,6 +5,8 @@ import {
   changePasswordInput,
   confirmPasswordInput,
   disableLoginInput,
+  listAccountsInput,
+  listSessionsInput,
   loginInput,
   requestPasswordResetInput,
   resetPasswordWithCodeInput,
@@ -56,7 +58,7 @@ export const accountsRouter = {
   // Where people are signed in
   sessions: {
     // everyone's (Roles & access: View)
-    list: accessProcedure('ACCESS', 'READ').handler(({ context }) => accountsService.listAllSessions(context.user)),
+    list: accessProcedure('ACCESS', 'READ').input(listSessionsInput).handler(({ input, context }) => accountsService.listAllSessions(context.user, input)),
     // one's own
     mine: authedProcedure.handler(({ context }) => accountsService.listMySessions(context.user)),
     // log one session out: one's own other device, or anyone's with Roles & access: Edit (checked in the service)
@@ -66,7 +68,7 @@ export const accountsRouter = {
       .input(accountCodeInput)
       .handler(({ input, context }) => accountsService.endAllSessions(context.user, input)),
   },
-  list: accessProcedure('ACCESS', 'READ').handler(({ context }) => accountsService.listAccounts(context.user)),
+  list: accessProcedure('ACCESS', 'READ').input(listAccountsInput).handler(({ input, context }) => accountsService.listAccounts(context.user, input)),
   setRoles: accessProcedure('ACCESS', 'WRITE')
     .input(setRolesInput)
     .handler(({ input, context }) => accountsService.setAccountRoles(input, context.user)),

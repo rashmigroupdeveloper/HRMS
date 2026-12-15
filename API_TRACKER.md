@@ -1802,12 +1802,21 @@ access.
 ### `accounts.sessions.list`
 - **HTTP:** `POST /api/rpc/accounts/sessions/list` · **Code:** `backend/src/modules/accounts/`
 - **Access:** Roles & access: View.
-- **Scope:** only the sessions of employees inside the caller's Roles & access View data access.
-- **Input:** none.
-- **Returns:** `[{ id, employee (person), startedAt, lastSeenAt, expiresAt, ip, browser (e.g. "Chrome on Windows"),
-  current }]` - every session not expired yet, most recently used first; `current` = the caller's own session.
+- **Scope:** only the sessions of employees inside the caller's Roles & access View data access (a condition in the
+  query - the rows, `total` and every page alike).
+- **Input:**
+
+  | Field | Type | Required | Rules |
+  |---|---|---|---|
+  | `page` | number | no | 1 or more (default 1) |
+  | `pageSize` | number | no | 1-200 (default 50) |
+
+- **Returns:** `{ items: [{ id, employee (person), startedAt, lastSeenAt, expiresAt, ip, browser (e.g. "Chrome on Windows"),
+  current }], total, page, pageSize }` - a page of the sessions not expired yet, most recently used first; `current` = the
+  caller's own session; `total` = how many there are in all (the Signed in tab's count).
 - **What it does:** where everyone is signed in (old HRMS, 2026-11-16). `lastSeenAt` is updated at most once a minute.
-- **Errors:** `403` (see Access).
+  Paged on the server since 2026-12-16 (1,400+ sessions at once froze the page).
+- **Errors:** `400` invalid input · `403` (see Access).
 
 ### `accounts.sessions.mine`
 - **HTTP:** `POST /api/rpc/accounts/sessions/mine` · **Code:** `backend/src/modules/accounts/`
@@ -1842,18 +1851,32 @@ access.
 ### `accounts.list`
 - **HTTP:** `POST /api/rpc/accounts/list` · **Code:** `backend/src/modules/accounts/`
 - **Access:** Roles & access: View.
-- **Scope:** only employees inside the caller's Roles & access View data access.
-- **Input:** none
-- **Returns:** `[{ employeeCode, name, status, companyId, canLogIn, mustChangePassword, lockedUntil, lastLoginAt, disabled,
-  roles: [{ id, name, isSuperAdmin, dataAccess: [{ companyId, plantId, departmentId, level, company, plant, department }] }] }]`,
-  sorted by employee code - `companyId`: the employee's own company (suggested for a role newly given); each role's
-  `dataAccess` rows say whose records it covers (ids null = every company / plant / department; `company` = its code,
-  `plant` = "code · name", `department` = its name, null = all; a Super Admin role covers everything whatever is listed);
+- **Scope:** only employees inside the caller's Roles & access View data access - a condition in the query (legal
+  placement, `scopeWhere`), so the rows, `total` and `counts` cover the same people.
+- **Input:**
+
+  | Field | Type | Required | Rules |
+  |---|---|---|---|
+  | `search` | string | no | up to 100 characters; each word must be in the employee code or a part of the name (any case) |
+  | `status` | `LOCKED` / `TEMPORARY` / `DISABLED` | no | locked now / on a temporary password / turned off |
+  | `page` | number | no | 1 or more (default 1) |
+  | `pageSize` | number | no | 1-200 (default 50) |
+
+- **Returns:** `{ items: [{ employeeCode, name, status, companyId, canLogIn, mustChangePassword, lockedUntil, lastLoginAt,
+  disabled, signedIn, roles: [{ id, name, isSuperAdmin, dataAccess: [{ companyId, plantId, departmentId, level, company,
+  plant, department }] }] }], total, page, pageSize, counts: { all, locked, temporary, disabled } }` - a page sorted by
+  employee code; `total` = how many match the search and status; `counts` = the logins inside the caller's data access in
+  all and by state, whatever is searched (the tab's count and the role home's "Login access" tile, which asks for
+  `pageSize: 1`). `companyId`: the employee's own company (suggested for a role newly given); each role's `dataAccess`
+  rows say whose records it covers (ids null = every company / plant / department; `company` = its code, `plant` =
+  "code · name", `department` = its name, null = all; a Super Admin role covers everything whatever is listed);
   `lockedUntil` only while locked (else null); `disabled`: `{ at, by (person), reason }` while the login is turned off,
-  else null (2026-11-16). Never returns password hashes.
-- **What it does:** lists every employee who has a login and is inside the caller's Roles & access View data access,
-  with their roles and each role's data access (the "People" tab).
-- **Errors:** `401` / `403` (see Access).
+  else null (2026-11-16); `signedIn`: the login has a session not expired yet ("Log out everywhere"). Never returns
+  password hashes.
+- **What it does:** lists the employees who have a login and are inside the caller's Roles & access View data access,
+  with their roles and each role's data access (the "People" tab). Paged, searched and filtered on the server since
+  2026-12-16 (3,600+ logins at once froze the page); `accounts.roles.export` still has everyone, read 1,000 at a time.
+- **Errors:** `400` invalid input · `401` / `403` (see Access).
 
 ### `accounts.setRoles`
 - **HTTP:** `POST /api/rpc/accounts/setRoles` · **Code:** `backend/src/modules/accounts/`

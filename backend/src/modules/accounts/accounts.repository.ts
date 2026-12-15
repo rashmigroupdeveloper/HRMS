@@ -1,3 +1,4 @@
+import { type DataScope, scopeWhere } from '#core/auth/scope'
 import { createdBy, prisma, recordAuditEvent, updatedBy, type AccessLevel, type ActorId, type DbClient, type Prisma } from '#core/db/prisma'
 
 // Database access for user_accounts, user_account_roles and sessions.
@@ -46,21 +47,63 @@ export function findByEmployeeId(employeeId: number, db: DbClient = prisma) {
   return db.userAccount.findUnique({ where: { employeeId }, select: { id: true, ...rolesSelect } })
 }
 
+const accountListSelect = {
+  id: true,
+  employeeId: true,
+  mustChangePassword: true,
+  lockedUntil: true,
+  lastLoginAt: true,
+  disabledAt: true,
+  disabledById: true,
+  disabledReason: true,
+  ...rolesSelect,
+} satisfies Prisma.UserAccountSelect
+
 // Every login and its roles
 export function list(db: DbClient = prisma) {
-  return db.userAccount.findMany({
-    select: {
-      id: true,
-      employeeId: true,
-      mustChangePassword: true,
-      lockedUntil: true,
-      lastLoginAt: true,
-      disabledAt: true,
-      disabledById: true,
-      disabledReason: true,
-      ...rolesSelect,
-    },
-  })
+  return db.userAccount.findMany({ select: accountListSelect })
+}
+
+// The logins of the People tab (Roles & access, 2026-12-16): inside the viewer's data access, found by code or name
+// (each word in the code or a part of the name) and by the login's state
+export type AccountFilter = { scope: DataScope; now: Date; search?: string | undefined; status?: AccountStatusFilter | undefined }
+export type AccountStatusFilter = 'LOCKED' | 'TEMPORARY' | 'DISABLED'
+const statusWhere = (status: AccountStatusFilter, now: Date): Prisma.UserAccountWhereInput =>
+  status === 'LOCKED' ? { lockedUntil: { gt: now } } : status === 'TEMPORARY' ? { mustChangePassword: true } : { disabledAt: { not: null } }
+const accountWhere = (filter: AccountFilter): Prisma.UserAccountWhereInput => ({
+  AND: [
+    { employee: scopeWhere(filter.scope) },
+    ...(filter.search
+      ? filter.search.split(/\s+/).filter(Boolean).map((word) => ({
+          employee: {
+            OR: [
+              { employeeCode: { contains: word, mode: 'insensitive' as const } },
+              { firstName: { contains: word, mode: 'insensitive' as const } },
+              { middleName: { contains: word, mode: 'insensitive' as const } },
+              { lastName: { contains: word, mode: 'insensitive' as const } },
+            ],
+          },
+        }))
+      : []),
+    ...(filter.status ? [statusWhere(filter.status, filter.now)] : []),
+  ],
+})
+
+// A page of them, by employee code, and how many match
+export async function listPage(filter: AccountFilter, page: { skip: number; take: number }, db: DbClient = prisma) {
+  const where = accountWhere(filter)
+  const [rows, total] = await Promise.all([
+    db.userAccount.findMany({ where, orderBy: [{ employee: { employeeCode: 'asc' } }, { id: 'asc' }], skip: page.skip, take: page.take, select: accountListSelect }),
+    db.userAccount.count({ where }),
+  ])
+  return { rows, total }
+}
+
+// How many logins inside the scope there are, and how many are locked now, on a temporary password or turned off
+export async function countByStatus(scope: DataScope, now: Date, db: DbClient = prisma) {
+  const count = (status?: AccountStatusFilter) => db.userAccount.count({ where: accountWhere({ scope, now, status }) })
+  const [all, locked, temporary, disabled] = await Promise.all([count(), count('LOCKED'), count('TEMPORARY'), count('DISABLED')])
+  return { all, locked, temporary, disabled }
 }
 
 // A temporary password: must be changed at the next sign-in; also unlocks the login.
@@ -301,13 +344,27 @@ export function confirmSession(id: number, until: Date, db: DbClient = prisma) {
   return db.session.update({ where: { id }, data: { confirmedUntil: until }, select: { id: true } })
 }
 
-// Every session not expired yet, with whose login it is, newest first
-export function listLiveSessions(now: Date, db: DbClient = prisma) {
-  return db.session.findMany({
-    where: { expiresAt: { gt: now } },
-    orderBy: { lastSeenAt: 'desc' },
-    select: { ...sessionSelect, account: { select: { employeeId: true } } },
-  })
+// A page of the sessions not expired yet of the employees inside the scope, with whose login each is, most recently
+// used first, and how many there are (the Signed in tab, 2026-12-16)
+export async function listLiveSessions(scope: DataScope, now: Date, page: { skip: number; take: number }, db: DbClient = prisma) {
+  const where: Prisma.SessionWhereInput = { AND: [{ expiresAt: { gt: now } }, { account: { employee: scopeWhere(scope) } }] }
+  const [rows, total] = await Promise.all([
+    db.session.findMany({
+      where,
+      orderBy: [{ lastSeenAt: 'desc' }, { id: 'desc' }],
+      skip: page.skip,
+      take: page.take,
+      select: { ...sessionSelect, account: { select: { employeeId: true } } },
+    }),
+    db.session.count({ where }),
+  ])
+  return { rows, total }
+}
+
+// Which of these logins have a session not expired yet ("Log out everywhere" is offered only for them)
+export async function listSignedInAccountIds(accountIds: number[], now: Date, db: DbClient = prisma) {
+  const rows = await db.session.findMany({ where: { accountId: { in: accountIds }, expiresAt: { gt: now } }, distinct: ['accountId'], select: { accountId: true } })
+  return new Set(rows.map((row) => row.accountId))
 }
 
 // One login's sessions not expired yet, newest first

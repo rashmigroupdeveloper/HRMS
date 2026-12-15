@@ -137,10 +137,8 @@ export function Services({ date, meals, stays }: { date: Date; meals: boolean; s
 
 export function AccessWork({ history, rules }: { history: boolean; rules: boolean }) {
   const navigate = useNavigate()
-  const accounts = useQuery({...orpc.accounts.list.queryOptions(), gcTime:0, select: rows => ({
-    total: rows.length, locked: rows.filter(r=>r.lockedUntil).length, disabled: rows.filter(r=>r.disabled).length,
-    temporary: rows.filter(r=>r.mustChangePassword).length,
-  })})
+  // only the counts are shown - one row is the least a page can ask for
+  const accounts = useQuery({...orpc.accounts.list.queryOptions({ input: { pageSize: 1 } }), gcTime:0, select: ({ counts }) => ({ ...counts, total: counts.all })})
   const roles = useQuery(orpc.accounts.roles.list.queryOptions())
   const a = accounts.data
   const people = '/manage/access?tab=people'

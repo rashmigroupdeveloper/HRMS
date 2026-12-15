@@ -1,7 +1,7 @@
 import { writeReport } from '#core/excel/report'
 import { ACCESS_AREAS, assertAccess, hasAccess, higherLevel, type AccessMap } from '#core/auth/access'
 import { assertPasswordConfirmed } from '#core/auth/confirm'
-import { ALL_OF_GROUP, beyondGiver, hasLevelAt, levelOver, type Placement, type RoleGrant, scopeAllows, scopeOf, type ScopeRow, type Slice, sliceContains, sliceCovers } from '#core/auth/scope'
+import { ALL_OF_GROUP, beyondGiver, hasLevelAt, levelOver, type Placement, type RoleGrant, scopeOf, type ScopeRow, type Slice, sliceContains, sliceCovers } from '#core/auth/scope'
 import { countAccountTry, countPasswordTry } from '#core/auth/rate-limit'
 import { generatePassword, hashPassword, verifyPassword } from '#core/auth/password'
 import { clearSessionCookie, hashSessionToken, newSessionToken, readSessionToken, writeSessionCookie } from '#core/auth/session'
@@ -25,6 +25,8 @@ import type {
   sessionIdInput,
   accountCodeInput,
   changePasswordInput,
+  ListAccountsInput,
+  listSessionsInput,
   loginInput,
   requestPasswordResetInput,
   resetPasswordWithCodeInput,
@@ -571,45 +573,70 @@ function toDataAccessRow(row: ScopeRow & {
   }
 }
 
-// Every employee who has a login and is inside the viewer's Roles & access data access, with their roles and each
-// role's data access (sorted by employee code)
-export async function listAccounts(viewer: CurrentUser) {
-  const accounts = await accountsRepository.list()
+// A page of the employees who have a login and are inside the viewer's Roles & access data access (by employee code),
+// with their roles and each role's data access - and how many match (`total`, for the pages) and how many logins the
+// viewer's data access covers in all, locked, on a temporary password and turned off (`counts`, whatever is searched)
+export async function listAccounts(viewer: CurrentUser, { search, status, page, pageSize }: ListAccountsInput) {
   const scope = scopeOf(viewer, 'ACCESS', 'READ')
-  const employees = (await employeesService.listSummariesByIds(accounts.map((a) => a.employeeId))).filter((e) => scopeAllows(scope, placementOf(e)))
-  const person = await employeesService.lookupPeople(accounts.map((a) => a.disabledById))
-  const byId = new Map(employees.map((e) => [e.id, e]))
   const now = new Date()
-  return accounts
-    .flatMap((account) => {
-      const employee = byId.get(account.employeeId)
-      if (!employee) return []
-      return [
-        {
-          employeeCode: employee.employeeCode,
-          name: fullName(employee),
-          status: employee.status,
-          // the employee's own company - the data access suggested for a role newly given
-          companyId: employee.companyId,
-          canLogIn: canUseBusiness(employee),
-          // still on a temporary password
-          mustChangePassword: account.mustChangePassword,
-          // set only while the login is locked
-          lockedUntil: account.lockedUntil && account.lockedUntil > now ? account.lockedUntil : null,
-          lastLoginAt: account.lastLoginAt,
-          // turned off: when, by whom, why (null = on)
-          disabled: account.disabledAt ? { at: account.disabledAt, by: person(account.disabledById), reason: account.disabledReason } : null,
-          roles: account.roles.map(({ role, scopes }) => ({
-            id: role.id,
-            name: role.name,
-            isSuperAdmin: role.isSuperAdmin,
-            // whose records the role covers for this employee (a Super Admin role: everything, whatever is listed)
-            dataAccess: scopes.map(toDataAccessRow),
-          })),
-        },
-      ]
-    })
-    .sort((a, b) => a.employeeCode.localeCompare(b.employeeCode))
+  const [{ rows, total }, counts] = await Promise.all([
+    accountsRepository.listPage({ scope, now, search, status }, { skip: (page - 1) * pageSize, take: pageSize }),
+    accountsRepository.countByStatus(scope, now),
+  ])
+  return { items: await accountRows(rows, now), total, page, pageSize, counts }
+}
+
+// Every login inside the viewer's Roles & access data access, by employee code - read some at a time (the Excel export)
+async function listEveryAccount(viewer: CurrentUser) {
+  const scope = scopeOf(viewer, 'ACCESS', 'READ')
+  const now = new Date()
+  const all: Awaited<ReturnType<typeof accountRows>> = []
+  for (let skip = 0; ; skip += EXPORT_BATCH) {
+    const { rows } = await accountsRepository.listPage({ scope, now }, { skip, take: EXPORT_BATCH })
+    all.push(...(await accountRows(rows, now)))
+    if (rows.length < EXPORT_BATCH) return all
+  }
+}
+const EXPORT_BATCH = 1000
+
+// The logins as the People tab shows them
+async function accountRows(accounts: Awaited<ReturnType<typeof accountsRepository.listPage>>['rows'], now: Date) {
+  const [employees, person, signedIn] = await Promise.all([
+    employeesService.listSummariesByIds(accounts.map((a) => a.employeeId)),
+    employeesService.lookupPeople(accounts.map((a) => a.disabledById)),
+    accountsRepository.listSignedInAccountIds(accounts.map((a) => a.id), now),
+  ])
+  const byId = new Map(employees.map((e) => [e.id, e]))
+  return accounts.flatMap((account) => {
+    const employee = byId.get(account.employeeId)
+    if (!employee) return []
+    return [
+      {
+        employeeCode: employee.employeeCode,
+        name: fullName(employee),
+        status: employee.status,
+        // the employee's own company - the data access suggested for a role newly given
+        companyId: employee.companyId,
+        canLogIn: canUseBusiness(employee),
+        // still on a temporary password
+        mustChangePassword: account.mustChangePassword,
+        // set only while the login is locked
+        lockedUntil: account.lockedUntil && account.lockedUntil > now ? account.lockedUntil : null,
+        lastLoginAt: account.lastLoginAt,
+        // turned off: when, by whom, why (null = on)
+        disabled: account.disabledAt ? { at: account.disabledAt, by: person(account.disabledById), reason: account.disabledReason } : null,
+        // signed in somewhere now (a session not expired yet)
+        signedIn: signedIn.has(account.id),
+        roles: account.roles.map(({ role, scopes }) => ({
+          id: role.id,
+          name: role.name,
+          isSuperAdmin: role.isSuperAdmin,
+          // whose records the role covers for this employee (a Super Admin role: everything, whatever is listed)
+          dataAccess: scopes.map(toDataAccessRow),
+        })),
+      },
+    ]
+  })
 }
 
 // The same slice twice keeps the higher level; sorted, so two lists can be compared
@@ -856,15 +883,12 @@ const toSession = (row: SessionRow, currentSessionId: number) => ({
   current: row.id === currentSessionId,
 })
 
-// Everyone's sessions not expired yet (Roles & access: View) - of the employees inside the viewer's data access
-export async function listAllSessions(user: CurrentUser) {
-  const all = await accountsRepository.listLiveSessions(new Date())
-  const scope = scopeOf(user, 'ACCESS', 'READ')
-  const employees = await employeesService.listSummariesByIds([...new Set(all.map((r) => r.account.employeeId))])
-  const visible = new Set(employees.filter((e) => scopeAllows(scope, placementOf(e))).map((e) => e.id))
-  const rows = all.filter((row) => visible.has(row.account.employeeId))
+// A page of everyone's sessions not expired yet (Roles & access: View) - of the employees inside the viewer's data
+// access, most recently used first - and how many there are
+export async function listAllSessions(user: CurrentUser, { page, pageSize }: z.infer<typeof listSessionsInput>) {
+  const { rows, total } = await accountsRepository.listLiveSessions(scopeOf(user, 'ACCESS', 'READ'), new Date(), { skip: (page - 1) * pageSize, take: pageSize })
   const person = await employeesService.lookupPeople(rows.map((r) => r.account.employeeId))
-  return rows.map((row) => ({ ...toSession(row, user.sessionId), employee: person(row.account.employeeId) }))
+  return { items: rows.map((row) => ({ ...toSession(row, user.sessionId), employee: person(row.account.employeeId) })), total, page, pageSize }
 }
 
 // The logged-in employee's own sessions
@@ -915,7 +939,7 @@ export async function endAllSessions(user: CurrentUser, { employeeCode }: z.infe
 
 // Two sheets: every role with its level per area, and everyone with a login and their roles
 export async function exportAccess(viewer: CurrentUser) {
-  const [{ areas, roles }, accounts] = await Promise.all([rolesService.listRoles(), listAccounts(viewer)])
+  const [{ areas, roles }, accounts] = await Promise.all([rolesService.listRoles(), listEveryAccount(viewer)])
   const level = { READ: 'View', WRITE: 'Edit' } as const
   const bytes = await writeReport([
     {

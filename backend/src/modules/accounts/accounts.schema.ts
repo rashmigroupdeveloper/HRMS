@@ -21,6 +21,27 @@ export const disableLoginInput = z.object({
 // One session (to log it out)
 export const sessionIdInput = z.object({ sessionId: idSchema })
 
+// A page of a list (2026-12-16: thousands of logins and sessions at once froze the Roles & access page)
+const pageInput = {
+  page: z.number().int().min(1).max(100000).default(1),
+  pageSize: z.number().int().min(1).max(200).default(50),
+}
+
+// The employees with a login (the People tab): a page of them, found by code or name and by the login's state
+export const listAccountsInput = z
+  .object({
+    // employee code or name, any part of each word
+    search: z.string().trim().max(100).optional(),
+    // locked now, on a temporary password, or turned off
+    status: z.enum(['LOCKED', 'TEMPORARY', 'DISABLED']).optional(),
+    ...pageInput,
+  })
+  .strict()
+export type ListAccountsInput = z.infer<typeof listAccountsInput>
+
+// Everyone signed in now (the Signed in tab): a page of the sessions
+export const listSessionsInput = z.object(pageInput).strict()
+
 // The complete list of roles the employee should have (an empty list takes every role away)
 // One data-access row of a role given to someone (2026-11-18): a company (null = every company), a plant of it (null =
 // every plant - only with a company), a department (null = every department), and View / Edit

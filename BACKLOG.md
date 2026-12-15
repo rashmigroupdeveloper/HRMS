@@ -10,8 +10,9 @@ Work we decided **not** to do yet, so nothing is forgotten. Each item says why i
 
 - [ ] **Native ESS (2026-12-15).** Wire time-gap drafts to an exact-time contract when available; never send day
   fractions as a substitute. Verify employee sessions, GPS eligibility, leave and salary on real devices with
-  authorised test accounts. Add secure PDF/document access, approval actions, remaining ESS modules and full
-  profile parity. If employee-specific geofence opt-in beyond assigned sites is needed it requires a server rule.
+  authorised test accounts. Add secure PDF/document access, remaining ESS modules and full profile parity (approval
+  decisions are in since 2026-12-15). If employee-specific geofence opt-in beyond assigned sites is needed it requires
+  a server rule. The plan is item 33.
 
 - [ ] **The test database keeps growing (found 2026-12-08).** It is never wiped, every test run adds made-up
   companies and people, and it now holds about 34,000 employees and 15,000 companies. Above 32,767 people five
@@ -1841,8 +1842,7 @@ isolation, stale/replayed/concurrent requests, invalid rows/files, true Excel sc
 
 ### Native ESS parity checklist (2026-12-15)
 
-React Native is now the active mobile client. The Capacitor notes below describe an earlier proposal.
-The following gaps remain relative to the website; a browser link is not native completion.
+The React Native app (item 33 below) still has these gaps next to the website; a browser link is not native completion.
 
 - [ ] Attendance: exact-time requests need server storage, validation, approval and recalculation. Do not
   map intervals to day fractions. Add shift changes, comp-off claims, reports and HOD attendance.
@@ -1857,16 +1857,23 @@ The following gaps remain relative to the website; a browser link is not native 
   master-control separately; never expose it to general employees.
 - [ ] Release: physical Android and iOS testing, production HTTPS configuration, signing and distribution.
 
-### 33. Mobile app with Capacitor - later (the user, 2026-11-27)
-- **Why it waits:** the user chose to leave it for later after the research of 2026-11-27 (nothing installed).
-- **What was found:** Capacitor 8 (iOS 15+, Android 7+). Push notifications are the main gain - a Firebase project, an
-  Apple Developer account and APNs key, a device-token table per employee and a sender on approval / leave / payroll
-  events. Home-screen widgets need native code (SwiftUI WidgetKit, Kotlin App Widget) per widget; bridge plugins only pass
-  data. Live Activities / Android Live Updates do not fit while punches arrive by upload (they need the Kent machines'
-  automatic feed, item 19), and approvals are ordinary alerts.
-- **Needs first:** token sign-in for the app (the httpOnly SameSite=Strict session cookie does not reach a bundled app or
-  a widget), CORS for the app's origin, the user's approval of the new libraries, and an App Store / Play plan (Apple 4.2:
-  more than a repackaged website).
+### 33. Mobile app in React Native (the user, 2026-12-15 - replaces "Capacitor, later" of 2026-11-27)
+- **Decided:** the mobile app is built in React Native with Expo, in `mobile/` (its own package and lockfile, started
+  2026-12-15). It is Employee self-service on the website's own sign-in session; a role is sent only to decide a role
+  step on Approvals. What it still lacks next to the website is the parity checklist above.
+- **Still needed before a release:**
+  - Sign-in on real phones is untested. The app uses the website's httpOnly SameSite=Strict session cookie through the
+    phone's own network layer; if a phone does not keep it, the app needs a sign-in token of its own.
+  - The app is outside the project's checks: the root `npm run typecheck` / `npm run build` and `deploy.yml` cover only
+    the backend and the website, so a backend API change can break the app unnoticed. Until it is added, type-check it
+    with `node_modules/.bin/tsc -p mobile --noEmit` from the root.
+  - An installed app can be older than the server: a changed API input breaks phones that have not updated yet - it
+    needs a version check or old inputs kept working for a while.
+  - Store release: an Apple Developer account, a Google Play account, signing, and how builds are made - not chosen yet.
+- **Later (from the research of 2026-11-27):** push notifications - a Firebase project, the Apple Developer account and
+  an APNs key, a device-token table per employee and a sender on approval / leave / payroll events; home-screen widgets
+  need native code per widget (SwiftUI WidgetKit, Kotlin App Widget). Live Activities / Android Live Updates were set
+  aside while punches came only by upload; the Kent machines' feed came on 2026-12-10, so they can be weighed again.
 
 
 ### 34. Master Control — exclusive developer operations workspace (2026-11-28)
