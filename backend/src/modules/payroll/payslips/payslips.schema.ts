@@ -13,6 +13,8 @@ export const previewInput = z.object({ runId: id, personId: id, templateId: id }
 // Releases a final run's payslips, made with this payslip template
 export const releaseInput = z.object({ runId: id, templateId: id }).strict()
 
+export const mineInput = z.object({ breakdown: z.boolean() }).strict().optional()
+
 // One of one's own payslips
 export const myPayslipInput = z.object({ id }).strict()
 

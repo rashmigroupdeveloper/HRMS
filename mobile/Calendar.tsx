@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { Loading, useRead, words, type LiveData } from './Live'
+import { rpc } from './hrms'
+import { useState, useRef } from 'react'
 import { KeyboardAvoidingView, Modal, Platform, ScrollView, Text, TextInput, View } from 'react-native'
 import { ChevronLeft, ChevronRight, Clock3, ArrowRight, SlidersHorizontal, X } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -12,9 +14,10 @@ export type Requests = Record<number, Correction>
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const weekday = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const date = (offset: number) => new Date(2026, 11, offset, 12)
-const label = (n: number) => date(n).getDate() + ' ' + months[date(n).getMonth()]
+
 const today = 15
 const statuses = {
+  Absent:'#CF592C', Holiday:'#387AB4','Half day':'#C08323',Unavailable:'#A29F96',
   Present: '#34745A',
   'Weekly off': '#A29F96',
   'On leave': '#8868B7',
@@ -28,12 +31,12 @@ const statuses = {
   'Leave pending': '#C08323',
 }
 type Entry = { status: keyof typeof statuses; start?: string; end?: string }
-export type Member = { name: string; start?: string; status: 'At work' | 'On leave' | 'On duty' }
+export type Member = { name: string; start?: string; status: string; code?:string }
 function entry(n: number, day: Day, person?: Member): Entry {
   if (date(n).getDay() === 0) return { status: 'Weekly off' }
   if (n > today) return { status: n === 18 && !person ? 'Leave pending' : 'Scheduled' }
   if (n === today) {
-    if (person) return { status: person.status === 'At work' ? 'In progress' : person.status, start: person.start }
+    if (person) return { status: person.status === 'At work' ? 'In progress' : person.status==='On leave'?'On leave':'On duty', start: person.start }
     return {
       status: day.last ? 'Recorded' : day.first ? 'In progress' : 'No punch',
       start: day.first ? time(day.first.at) : undefined,
@@ -48,7 +51,8 @@ function entry(n: number, day: Day, person?: Member): Entry {
 }
 type Props = {
   tint: Tint
-  day: Day
+  day?: Day
+  live?: LiveData
   active: boolean
   requests: Requests
   update: (next: Requests) => void
@@ -57,38 +61,71 @@ type Props = {
   person?: Member
   initial?: number
 }
-export function Calendar({
-  tint,
-  day,
-  requests,
-  update,
-  settings,
-  punch,
-  person,
-  active,
-  initial = today,
-}: Props) {
-  const [cycle, change] = useState(0)
-  const [selected, select] = useState(initial)
-  const [editing, edit] = useState(false)
-  const [accent, soft, , , deep] = tints[tint]
-  // Day offsets from December 1 keep month boundaries independent of device UTC offset.
-  const start = cycle === 0 ? -4 : cycle === 1 ? -35 : -65
-  const finish = cycle === 0 ? 25 : cycle === 1 ? -5 : -36
-  const dates = Array.from({ length: finish - start + 1 }, (_, i) => start + i)
-  const lead = (date(start).getDay() + 6) % 7
-  const d = entry(selected, day, person)
-  const pending = !person && requests[selected]
-  const count = (status: Entry['status']) => dates.filter((n) => entry(n, day, person).status === status).length
-  const isToday = selected === today
-  // Demo policy: seven previous days, after shift close. Replace with per-day server windows.
-  const canEdit =
-    !person && selected < today && selected >= 8 && d.status !== 'Weekly off' && d.status !== 'On leave'
-  const move = (step: number) => {
-    change(step)
-    select([15, -5, -36][step])
+async function readCycle(work:NonNullable<LiveData['work']>,offset:number,person?:Member){
+  const target=new Date(Date.UTC(work.cycle.year,work.cycle.month-1-offset,1))
+  const period={year:target.getUTCFullYear(),month:target.getUTCMonth()+1}
+  if(person&&!person.code)throw Error('Team member unavailable')
+  const result=person?.code?await rpc.attendance.days.employeeMonth({...period,employeeCode:person.code})
+    :offset?await rpc.attendance.days.myMonth(period):work.cycle
+  const [windows,items]=person?[[],[]]:await Promise.all([
+    result.locked?[]:rpc.attendance.regularizations.windows({from:result.from,to:result.to}),rpc.attendance.regularizations.mine()
+  ])
+  return {result,windows,items}
+}
+export function Calendar(props:Props){
+  const {live,person,initial}=props
+  const work=live?.work
+  const [offset,move]=useState(()=>work&&initial!==undefined?initial<work.cycle.from.getTime()?1:initial>work.cycle.to.getTime()?-1:0:0)
+  const [version,reload]=useState(0)
+  const {data,error}=useRead(work?[offset,person?.code,version].join(':'):null,()=>readCycle(work!,offset,person))
+  if(live&&!data)return <Loading screen="Attendance" tint={props.tint} error={error} retry={()=>reload(n=>n+1)}/>
+  if(data&&!data.result.days.length)return <Text style={s.body}>No attendance records in this cycle.</Text>
+  return <CycleView {...props} key={offset} remote={data} cycle={offset} move={move}/>
+}
+function CycleView({tint,day,requests,update,settings,punch,person,active,initial,live,remote,cycle,move}:Props & {
+  remote?:Awaited<ReturnType<typeof readCycle>>;cycle:number;move:(n:number)=>void
+}){
+  const result=remote?.result
+  const dates=result?result.days.map(d=>d.date.getTime()):Array.from({length:[30,31,30][cycle]},(_,i)=>[-4,-35,-65][cycle]+i)
+  const start=dates[0],finish=dates[dates.length-1]
+  const today=live?live.work!.overview.today.date.getTime():15
+  const [selected,select]=useState(initial!==undefined&&dates.includes(initial)?initial:dates.includes(today)?today:finish)
+  const [editing,edit]=useState(false)
+  const [failure,fail]=useState('')
+  const [confirmCancel,confirm]=useState<number>()
+  const [saving,wait]=useState(false)
+  const [accent,soft,,,deep]=tints[tint]
+  const date=(n:number)=>live?new Date(n):new Date(Date.UTC(2026,11,n))
+  const label=(n:number)=>date(n).getUTCDate()+' '+months[date(n).getUTCMonth()]
+  const lead=(date(start).getUTCDay()+6)%7
+  const byDate=new Map(result?.days.map(row=>[row.date.getTime(),row]))
+  function read(n:number):Entry{
+    if(!live)return entry(n,day!,person)
+    const row=byDate.get(n)
+    if(!row?.employed)return {status:'Unavailable'}
+    const state=row.status??(row.covers.length?row.covers[0].status:row.planned)
+    const status=state==='MISSED_PUNCH'?'Missing punch':state==='LEAVE'?'On leave':state==='WORK'?
+      n>today?'Scheduled':row.inAt||row.outAt?'Recorded':'No punch':words(state??'Unavailable')
+    return {status:status in statuses?status as Entry['status']:'Unavailable',start:row.inAt??undefined,end:row.outAt??undefined}
   }
-  const missing = dates.find((n) => entry(n, day, person).status === 'Missing punch' && !requests[n])
+  const row=byDate.get(selected)
+  const d=read(selected)
+  const pending=!live&&!person&&requests[selected]
+  const current=remote?.items.filter(item=>item.fromDate.getTime()<=selected&&item.toDate.getTime()>=selected)??[]
+  const window=remote?.windows.find(w=>w.date.getTime()===selected)
+  const count=(status:'Present'|'On leave'|'Weekly off')=>result?result.totals[status==='Present'?'present':status==='On leave'?'leave':'weeklyOff']:dates.filter(n=>read(n).status===status).length
+  const isToday=selected===today
+  const canEdit=live?window&&Date.now()>=window.opensAt.getTime()&&Date.now()<window.closesAt.getTime():
+    !person&&selected<today&&selected>=8&&d.status!=='Weekly off'&&d.status!=='On leave'
+  const missing=dates.find(n=>read(n).status==='Missing punch'&&!requests[n])
+  const valid=(step:number)=>live?step>=(live.work!.cycle.year===2100&&live.work!.cycle.month===12?0:-1)&&step<=live.work!.cycle.year*12+live.work!.cycle.month-2020*12-1:step>=0&&step<=2
+  async function withdraw(id:number){
+    if(saving)return
+    if(confirmCancel!==id)return confirm(id)
+    wait(true)
+    try{await rpc.attendance.regularizations.cancel({id});live!.refresh()}
+    catch(e){fail(e instanceof Error?e.message:'Withdrawal failed');wait(false)}
+  }
   return (
     <>
       <View style={[s.card, { backgroundColor: soft, overflow: 'hidden' }]}>
@@ -98,7 +135,7 @@ export function Calendar({
           <Text style={[s.title, { fontSize: 21 }]}>
             {label(start)} – {label(finish)}
           </Text>
-          <Text style={s.label}>2026 · Kolkata</Text>
+          <Text style={s.label}>{live?date(finish).getUTCFullYear()+(result?.locked?' · Locked':''):'2026 · Kolkata'}</Text>
         </View>
         <View style={[s.row, { borderRadius: 20, backgroundColor: ink, paddingVertical: 13 }]}>
           {(['Present', 'On leave', 'Weekly off'] as const).map((key, i) => (
@@ -117,20 +154,20 @@ export function Calendar({
           {[1, 0, -1].map((step) =>
             step === 0 ? (
               <Text key="month" style={s.title}>
-                {['December', 'November', 'October'][cycle]} 2026
+                {result?new Date(Date.UTC(result.year,result.month-1,1)).toLocaleDateString('en-GB',{month:'long',year:'numeric',timeZone:'UTC'}):['December', 'November', 'October'][cycle]+' 2026'}
               </Text>
             ) : (
               <Tap
                 key={step}
                 label={step === 1 ? 'Previous cycle' : 'Next cycle'}
                 onPress={() => {
-                  if (cycle + step >= 0 && cycle + step <= 2) move(cycle + step)
+                  if (valid(cycle+step)) move(cycle + step)
                 }}
               >
                 <View
                   style={[
                     s.round,
-                    { backgroundColor: paper, opacity: cycle + step < 0 || cycle + step > 2 ? 0.25 : 1 },
+                    { backgroundColor: paper, opacity: !valid(cycle+step) ? 0.25 : 1 },
                   ]}
                 >
                   {step === 1 ? <ChevronLeft color={ink} size={18} /> : <ChevronRight color={ink} size={18} />}
@@ -148,7 +185,7 @@ export function Calendar({
             ))}
             {lead > 0 && <View style={{ width: ((100 * lead) / 7 + '%') as `${number}%` }} />}
             {dates.map((n) => {
-              const status = !person && requests[n] ? 'Pending' : entry(n, day, person).status
+              const status = !live&&!person && requests[n] ? 'Pending' : read(n).status
               const chosen = selected === n
               return (
                 <Tap
@@ -183,7 +220,7 @@ export function Calendar({
                           { color: n > today ? '#96938C' : ink, fontFamily: chosen ? fonts.heavy : fonts.medium },
                         ]}
                       >
-                        {date(n).getDate()}
+                        {date(n).getUTCDate()}
                       </Text>
                       <View
                         style={{
@@ -213,7 +250,7 @@ export function Calendar({
         <View style={s.card}>
           <View style={s.row}>
             <Text style={s.title}>
-              {isToday ? 'Today' : weekday[(date(selected).getDay() + 6) % 7]}, {label(selected)}
+              {isToday ? 'Today' : weekday[(date(selected).getUTCDay() + 6) % 7]}, {label(selected)}
             </Text>
             <Text style={[s.label, { color: deep }]}>{pending ? 'Pending review' : d.status}</Text>
           </View>
@@ -221,7 +258,7 @@ export function Calendar({
             <>
               <View style={s.inline}>
                 <Clock3 size={15} color={ink} />
-                <Text style={s.label}>General shift · 09:00 – 18:00</Text>
+                <Text style={s.label}>{live?row?.shift?.name??words(row?.planned??'Unavailable'):'General shift · 09:00 – 18:00'}</Text>
               </View>
               {selected <= today && (
                 <View style={s.row}>
@@ -232,9 +269,9 @@ export function Calendar({
                     >
                       <Text style={s.label}>{i ? 'Punch Out' : 'Punch In'}</Text>
                       <Text style={s.title}>{v ?? '—'}</Text>
-                      {v && (
+                      {!live && v && (
                         <Text style={s.label}>
-                          {isToday && !person ? (i ? day.last : day.first)?.source : 'Biometric'}
+                          {isToday && !person ? (i ? day?.last : day?.first)?.source : 'Biometric'}
                         </Text>
                       )}
                     </View>
@@ -243,7 +280,7 @@ export function Calendar({
               )}
             </>
           )}
-          {!person && isToday && (
+          {day && !person && isToday && (
             <>
               <Text style={s.label}>
                 {day.locked ? 'Attendance locked' : (day.mobileSite?.name ?? 'Biometric only')}
@@ -258,9 +295,15 @@ export function Calendar({
               )}
             </>
           )}
-          {!person && isToday && !day.locked && (
+          {day && !person && isToday && !day.locked && (
             <Text style={s.label}>Time corrections open after the shift ends.</Text>
           )}
+          {!!row?.note&&<Text style={s.label}>{row.note}</Text>}
+          {live&&!person&&isToday&&live.button&&<Tap label={'Attendance '+live.button} onPress={live.ask}><View style={[s.button,{backgroundColor:accent}]}><Text style={s.body}>{live.button}</Text></View></Tap>}
+          {current.map(item=><View key={item.id} style={s.rule}><Text style={s.body}>{words(item.kind)} · {words(item.portion)} · {words(item.status)}</Text>
+            <Text style={s.label}>{item.reason}</Text>
+            {item.status==='PENDING'&&<Tap label="Withdraw request" onPress={()=>withdraw(item.id)}><View style={s.button}><Text style={s.body}>{confirmCancel===item.id?'Confirm withdrawal':'Withdraw request'}</Text></View></Tap>}</View>)}
+          {!!failure&&<Text style={s.label}>{failure}</Text>}
           {pending ? (
             <View style={[s.rule, { gap: 9 }]}>
               <Text style={s.body}>
@@ -289,12 +332,12 @@ export function Calendar({
             </Tap>
           ) : (
             !person &&
-            selected < 8 &&
-            d.status === 'Present' && <Text style={s.label}>Correction window closed</Text>
+            (live?!!window:selected < 8) &&
+            d.status === 'Present' && <Text style={s.label}>{window&&Date.now()<window.opensAt.getTime()?'Opens '+window.opensAt.toLocaleString():'Correction window closed'}</Text>
           )}
         </View>
       </Rise>
-      {!person && (
+      {!live&&!person && (
         <Tap label="Preview settings" onPress={settings}>
           <View style={s.button}>
             <SlidersHorizontal size={15} color={ink} />
@@ -304,6 +347,7 @@ export function Calendar({
       )}
       {editing && (
         <TimeRequest
+          liveDate={live?date(selected):undefined} onSent={live?.refresh}
           dateTitle={label(selected)}
           original={d}
           close={() => edit(false)}
@@ -320,21 +364,21 @@ export function Calendar({
 }
 
 export function TimeRequest({
-  draft = false,
+  liveDate,onSent,
   dateTitle,
   original,
   close,
   save,
   tint,
 }: {
-  draft?: boolean
+  liveDate?: Date;onSent?:()=>void
   dateTitle: string
   original: Pick<Entry, 'start' | 'end'>
   close: () => void
   save: (r: Correction) => void
   tint: Tint
 }) {
-  const late = !draft && original.start && original.start > '09:00' && original.start < '18:00'
+  const late = !liveDate && original.start && original.start > '09:00' && original.start < '18:00'
   const [start, from] = useState(late ? '09:00' : '')
   const [end, to] = useState(
     late && original.start
@@ -350,9 +394,25 @@ export function TimeRequest({
   const minutes = (v: string) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3))
   const diff = minutes(end) - minutes(start)
   const ok = valid.test(start) && valid.test(end) && diff > 0
-  function submit() {
+  const [portion,setPortion]=useState<'FIRST_HALF'|'SECOND_HALF'|'FULL_DAY'>('FULL_DAY')
+  const lock=useRef(false)
+  const [busy,wait]=useState(false)
+  async function submit() {
+    if(liveDate){
+      if(lock.current)return
+      if(reason.trim().length<5)return warn('Please enter a reason of at least five characters.')
+      lock.current=true
+      wait(true)
+      try{
+        await rpc.attendance.regularizations.create({kind:kind==='On duty'?'ON_DUTY':'MISSED_PUNCH',fromDate:liveDate,toDate:liveDate,portion,reason:reason.trim()})
+        feedback(true)
+        close()
+        onSent?.()
+      }catch(e){warn(e instanceof Error?e.message:'Check your requests before trying again.');lock.current=false;wait(false)}
+      return
+    }
     if (!ok) return warn('Enter valid 24-hour times. Out must be later than In.')
-    if (!draft && (start < '09:00' || end > '18:00'))
+    if (!liveDate && (start < '09:00' || end > '18:00'))
       return warn('Choose an interval inside the 09:00 – 18:00 shift.')
     if (kind === 'Time gap' && original.start && original.end && start >= original.start && end <= original.end)
       return warn('That interval is already covered by recorded punches.')
@@ -360,7 +420,7 @@ export function TimeRequest({
     save({ start, end, reason: reason.trim(), kind })
   }
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={close}>
+    <Modal visible transparent animationType="slide" onRequestClose={()=>{if(!busy)close()}}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#15161365', paddingTop: top + 12 }}
@@ -372,7 +432,7 @@ export function TimeRequest({
         >
           <View style={s.row}>
             <Text style={s.title}>Regularise · {dateTitle}</Text>
-            <Tap label="Cancel correction" onPress={close}>
+            <Tap label="Cancel correction" onPress={()=>{if(!busy)close()}}>
               <View style={[s.round, { backgroundColor: paper }]}>
                 <X size={18} color={ink} />
               </View>
@@ -380,18 +440,19 @@ export function TimeRequest({
           </View>
           <View style={s.row}>
             {['Time gap', 'On duty'].map((k) => (
-              <Tap key={k} style={{ flex: 1 }} selected={kind === k} label={k} onPress={() => choose(k)}>
+              <Tap key={k} style={{ flex: 1 }} selected={kind === k} label={liveDate&&k==='Time gap'?'Missed punch':k} onPress={() => {if(!busy)choose(k)}}>
                 <View style={[s.button, { backgroundColor: kind === k ? accent : paper }]}>
-                  <Text style={s.body}>{k}</Text>
+                  <Text style={s.body}>{liveDate&&k==='Time gap'?'Missed punch':k}</Text>
                 </View>
               </Tap>
             ))}
           </View>
           <Text style={s.label}>
-            {!draft ? 'Shift 09:00 – 18:00 · ' : ''}Recorded {original.start ?? '—'} → {original.end ?? '—'} /
+            {!liveDate ? 'Shift 09:00 – 18:00 · ' : ''}Recorded {original.start ?? '—'} → {original.end ?? '—'} /
             Local time, 24h
           </Text>
-          <View style={s.row}>
+          {liveDate?<View style={s.row}>{(['FULL_DAY','FIRST_HALF','SECOND_HALF'] as const).map(value=>
+            <Tap style={{flex:1}} label={words(value)} key={value} onPress={()=>!busy&&setPortion(value)}><View style={[s.button,{backgroundColor:value===portion?soft:paper,paddingHorizontal:2}]}><Text style={s.body}>{words(value)}</Text></View></Tap>)}</View>:<View style={s.row}>
             {[start, end].map((value, i) => (
               <View key={i} style={{ flex: 1, gap: 6 }}>
                 <Text style={s.body}>{i ? 'Until' : 'From'}</Text>
@@ -414,9 +475,10 @@ export function TimeRequest({
                 />
               </View>
             ))}
-          </View>
+          </View>}
           {ok && <Text style={s.body}>Requested interval · {diff} min</Text>}
           <TextInput
+            editable={!busy}
             multiline
             maxLength={500}
             style={[s.field, { minHeight: 84, textAlignVertical: 'top' }]}
@@ -434,13 +496,13 @@ export function TimeRequest({
             </Text>
           )}
           <Text style={s.label}>
-            {draft
-              ? 'Local draft only. Not sent for approval. Your punches stay unchanged.'
+            {liveDate
+              ? 'Submit the selected portion for approval. Recorded punches stay unchanged.'
               : 'Only this interval is requested. Your punches stay unchanged.'}
           </Text>
-          <Tap label={draft ? 'Save draft' : 'Submit demo request'} onPress={submit}>
+          <Tap label={liveDate ? busy?'Submitting…':'Submit request' : 'Submit demo request'} onPress={submit}>
             <View style={[s.button, { backgroundColor: ink }]}>
-              <Text style={[s.body, { color: 'white' }]}>{draft ? 'Save draft' : 'Submit demo request'}</Text>
+              <Text style={[s.body, { color: 'white' }]}>{liveDate ? busy?'Submitting…':'Submit request' : 'Submit demo request'}</Text>
             </View>
           </Tap>
         </ScrollView>

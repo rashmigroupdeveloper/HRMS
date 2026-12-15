@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { rpc } from './hrms'
+import { useRead,Loading,words,type LiveData } from './Live'
+import { useState,useEffect } from 'react'
 import { Text, TextInput, View } from 'react-native'
 import { ChevronRight, Search, X, ArrowLeft } from 'lucide-react-native'
 import { Rise, Tap } from './Motion'
@@ -7,7 +9,7 @@ import { Calendar, type Member } from './Calendar'
 import { ink, tints, type Tint } from './theme'
 import type { Day } from './attendance'
 
-const people: (Member & { role: string; manager?: string })[] = [
+const samplePeople: (Member & { role: string; manager?: string })[] = [
   { name: 'Maya Roy', role: 'Product design', status: 'At work', start: '08:54' },
   { name: 'Kabir Sen', role: 'Engineering', status: 'At work', start: '09:06' },
   { name: 'Isha Jain', role: 'Quality assurance', status: 'On duty' },
@@ -20,18 +22,19 @@ const people: (Member & { role: string; manager?: string })[] = [
   { name: 'Ravi Saha', manager: 'Arun Das', role: 'IT support', status: 'At work', start: '08:57' },
   { name: 'Neel Ray', manager: 'Dev Rao', role: 'Developer', status: 'At work', start: '09:05' },
 ]
-const statuses = ['At work', 'On leave', 'On duty'] as const
+const sampleStatuses = ['At work', 'On leave', 'On duty'] as const
 const colors = ['#317355', '#96567C', '#386792']
-export type Person = (typeof people)[number]
+export type Person = (typeof samplePeople)[number]
 export function Team({
-  tint,
+  tint, live,
   day,
   active,
   person,
   inspect,
 }: {
   tint: Tint
-  day: Day
+  day?: Day
+  live?: LiveData
   active: boolean
   person?: Person
   inspect: (p?: Person) => void
@@ -41,12 +44,26 @@ export function Team({
   const [status, filter] = useState(-1)
 
   const [accent, soft] = tints[tint]
-  const group = people.filter((p) => !scope || !p.manager)
-  const list = group.filter(
-    (p) =>
-      (status < 0 || p.status === statuses[status]) &&
-      [p.name, p.role, p.manager].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
-  )
+  const [page,turn]=useState(1)
+  const [term,apply]=useState('')
+  const [rev,retry]=useState(0)
+  useEffect(()=>{
+    const id=setTimeout(()=>{turn(1);apply(query.trim())},250)
+    return ()=>clearTimeout(id)
+  },[query])
+  const today=live?.work?.overview.today.date
+  const statuses:readonly string[]=live?['Punched in','On leave','On duty']:sampleStatuses
+  const {data:board,error}=useRead(live?JSON.stringify([scope,page,status,term,rev]):null,()=>rpc.attendance.days.board({
+    scope:scope?'DIRECT':'TEAM',date:today!,search:term||undefined,page,pageSize:40,
+    state:status<0?undefined:(['IN','LEAVE','ON_DUTY'] as const)[status]
+  }))
+  const group:Person[]=live?board?.items.map(r=>({
+    name:r.name,code:r.employeeCode,role:[r.employeeCode,r.designation].filter(Boolean).join(' · '),
+    start:r.inAt??undefined,status:r.state==='LEAVE'?'On leave':r.state==='ON_DUTY'?'On duty':r.state==='MISSED_PUNCH'?'Missing punch':words(r.state)
+  }))??[]:samplePeople.filter(p=>!scope||!p.manager)
+  const list=live?group:group.filter(p=>(status<0||p.status===statuses[status])&&
+    [p.name,p.role,p.manager].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+  const count=live?board?.summary.total:group.length
   if (person)
     return (
       <>
@@ -60,11 +77,11 @@ export function Team({
           <View style={[s.card, { backgroundColor: ink }]}>
             <Text style={[s.title, { color: 'white' }]}>{person.name}</Text>
             <Text style={[s.label, { color: accent }]}>
-              {person.role} · Reports to {person.manager ?? 'you'}
+              {person.role}{!live?' · Reports to '+(person.manager??'you'):''}
             </Text>
           </View>
         </Rise>
-        <Calendar
+        <Calendar live={live}
           day={day}
           active={active}
           tint={tint}
@@ -83,7 +100,7 @@ export function Team({
         <View style={{ position: 'absolute', right: 18, top: 26, flexDirection: 'row' }}>
           {group.slice(0, 3).map((member, i) => (
             <View
-              key={member.name}
+              key={member.code??member.name}
               style={[
                 s.round,
                 {
@@ -106,8 +123,8 @@ export function Team({
           ))}
         </View>
         <View>
-          <Text style={s.body}>Today · 15 Dec</Text>
-          <Text style={s.big}>{group.length} people</Text>
+          <Text style={s.body}>Today · {today?today.toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'}):'15 Dec'}</Text>
+          <Text style={s.big}>{count??'—'} {count===1?'person':'people'}</Text>
         </View>
         <View style={[s.row, { backgroundColor: ink, borderRadius: 20, padding: 6 }]}>
           {statuses.map((name, i) => (
@@ -116,7 +133,7 @@ export function Team({
               style={{ flex: 1 }}
               selected={status === i}
               label={name}
-              onPress={() => filter(status === i ? -1 : i)}
+              onPress={() => {turn(1);filter(status === i ? -1 : i)}}
             >
               <View
                 style={{
@@ -128,7 +145,7 @@ export function Team({
                 }}
               >
                 <Text style={[s.title, { fontSize: 23, color: i === status ? ink : accent }]}>
-                  {group.filter((p) => p.status === name).length}
+                  {live?board? [board.summary.in,board.summary.leave,board.summary.onDuty][i]:'—':group.filter((p) => p.status === name).length}
                 </Text>
                 <Text style={[s.label, { color: i === status ? ink : 'white' }]}>{name}</Text>
               </View>
@@ -140,7 +157,7 @@ export function Team({
         items={['Full team', 'Direct reports']}
         index={scope}
         select={(i) => {
-          setScope(i)
+          setScope(i);turn(1)
           filter(-1)
         }}
         tint={tint}
@@ -151,7 +168,7 @@ export function Team({
           value={query}
           onChangeText={search}
           style={[s.body, { height: 48, flex: 1 }]}
-          placeholder="Name, role or manager"
+          placeholder={live?'Name or employee code':'Name, role or manager'}
           placeholderTextColor="#74746E"
           accessibilityLabel="Search team"
         />
@@ -163,24 +180,24 @@ export function Team({
           </Tap>
         )}
       </View>
-      <Rise key={scope + ':' + status}>
+      {live&&!board?<Loading screen="Team" tint={tint} error={error} retry={()=>retry(v=>v+1)}/>:<Rise key={scope + ':' + status}>
         <View style={s.card}>
           <View style={s.row}>
             <Text style={s.title}>{status < 0 ? 'Attendance' : statuses[status]}</Text>
             <Text style={s.label}>
-              {list.length} of {group.length}
+              {board?(page-1)*40+list.length:list.length} of {board?.total??group.length}
             </Text>
           </View>
           {!list.length && <Text style={s.label}>No matching members. Try another name or filter.</Text>}
           {list.map((p) => {
             const i = statuses.indexOf(p.status)
             return (
-              <Tap key={p.name} label={p.name} onPress={() => inspect(p)}>
+              <Tap key={p.code??p.name} label={p.name} onPress={() => inspect(p)}>
                 <View style={[s.row, s.rule, { paddingBottom: 4 }]}>
                   <View
                     style={[
                       s.round,
-                      { backgroundColor: [soft, '#EFE7F9', '#DDF0EA', '#FCE2D4'][people.indexOf(p) % 4] },
+                      { backgroundColor: [soft, '#EFE7F9', '#DDF0EA', '#FCE2D4'][group.indexOf(p) % 4] },
                     ]}
                   >
                     <Text style={s.body}>
@@ -196,7 +213,7 @@ export function Team({
                   </View>
                   <View style={{ alignItems: 'flex-end', gap: 3 }}>
                     {p.start && <Text style={s.body}>{p.start}</Text>}
-                    <Text style={[s.label, { color: colors[i] }]}>{p.status}</Text>
+                    <Text style={[s.label, { color: colors[i]??ink }]}>{p.status}</Text>
                   </View>
                   <ChevronRight size={15} color={ink} />
                 </View>
@@ -204,7 +221,12 @@ export function Team({
             )
           })}
         </View>
-      </Rise>
+      </Rise>}
+      {board&&board.total>40&&<View style={s.row}>
+        {page>1&&<Tap label="Previous page" onPress={()=>turn(page-1)}><View style={s.button}><Text style={s.body}>Previous</Text></View></Tap>}
+        <Text style={s.label}>Page {page}</Text>
+        {page*40<board.total&&<Tap label="Next page" onPress={()=>turn(page+1)}><View style={s.button}><Text style={s.body}>Next</Text></View></Tap>}
+      </View>}
     </>
   )
 }

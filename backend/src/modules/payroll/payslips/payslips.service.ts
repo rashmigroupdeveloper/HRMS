@@ -179,8 +179,8 @@ export async function statusOf(viewer: CurrentUser, run: { id: number; company: 
 // --- One's own (Employee self-service) ---
 
 // One's own payslips: every month whose payslips are released, newest first (not made yet = still being made)
-export async function listMine(viewer: CurrentUser) {
-  const rows = await payslipsRepository.listOwn(viewer.employeeId)
+export async function listMine(viewer: CurrentUser, breakdown = false) {
+  const rows = await payslipsRepository.listOwn(viewer.employeeId, breakdown)
   return rows.map((row) => {
     const period = peopleService.payPeriodOf(row.run)
     return {
@@ -192,6 +192,12 @@ export async function listMine(viewer: CurrentUser) {
       company: row.run.company,
       employeeCode: row.employeeCode,
       madeAt: row.payslip?.createdAt ?? null,
+      breakdown: row.lines && row.payslip && row.lines.every((line) => line.kind !== null)
+        ? row.lines.flatMap(({ kind, salaryComponent, amount, arrearsOf }) =>
+            kind === 'EARNING' || (kind === 'DEDUCTION' && !amount.isZero())
+              ? [{ kind, name: salaryComponent.name + (arrearsOf ? ' - arrears ' + MONTH.format(arrearsOf.payMonth) : ''), amount: amount.toNumber() }]
+              : [])
+        : null,
     }
   })
 }

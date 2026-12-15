@@ -41,15 +41,18 @@ set `EXPO_PUBLIC_HRMS_URL` to the trusted HTTPS API origin (no trailing slash or
 requires an allowed credentialed CORS origin. From the root, type-check with `node_modules/.bin/tsc -p mobile --noEmit`.
 
 Employee sign-in uses the existing HRMS session and self-service scope. A temporary password must first be
-changed on the website. Home shows recorded times. Mobile punches require an assigned geofenced site from
-attendance.overview and explicit confirmation. The app requests foreground location only at confirmation;
-the server checks eligibility, distance, accuracy and locks. Confirmed punches and leave submissions are real.
-Attendance time gaps can be drafted during open windows, but are not submitted. Leaving Attendance clears drafts.
-Team calendars, profile, document status, approval lists, salary and released payslip listings are read-only.
+changed on the website. Signed-in and sample mode use the same screens. Home shows the signed-in name and
+today's recorded times, and can send a mobile punch. A punch needs an assigned geofenced site from
+attendance.overview and an explicit confirmation. The app requests foreground location only at confirmation;
+the server checks eligibility, distance, accuracy and locks.
 
-**Explore sample data** opens a separate local demonstration. Use Attendance → 10 Dec → Regularise time to try
-09:00–09:31 against the recorded 09:30 arrival. Demo scenarios, sample approval requests and pay are not real.
-More → Employee sign-in returns to the server login. No demo records are uploaded.
+After login the shared screens use self-service records only. Missing or inaccessible records never fall
+back to examples. Team members have read-only calendars. Leave uses preview and confirmation. Attendance
+requests use HRMS windows and full or half days. Generated payslips show saved classified earnings and
+deductions. Documents and inbox show status. More → Refresh records reloads the session.
+**Explore sample data** opens the same screens without a session. Use Attendance → 10 Dec → Regularise time to try 09:00–09:31 against the recorded 09:30
+arrival. More → Employee sign-in returns to the server login, and More → Sign out ends the session.
+No sample records are uploaded.
 
 ## Project structure
 
@@ -57,7 +60,7 @@ The backend is a **modular monolith**: one app, split into self-contained busine
 
 ```
 HRMS_NEW/
-├─ mobile/                      Expo + React Native ESS client and isolated sample mode, separate package and lockfile
+├─ mobile/                      Expo + React Native ESS client. Signed-in and sample mode share one interface, separate package and lockfile
 ├─ .github/workflows/deploy.yml push to `release` -> checks -> deploy to the server (see "Deploying" below)
 ├─ package.json                 npm workspaces + root scripts (runs both apps)
 ├─ API_TRACKER.md               every API: access, input, output, behaviour

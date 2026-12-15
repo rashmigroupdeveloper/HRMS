@@ -195,6 +195,7 @@ describe('Payroll stage 6: register and payslips', () => {
     await expect(payslipsService.release(payroll(a), { runId: runA, templateId: template })).rejects.toMatchObject({ code: 'CONFLICT' })
     expect((await run()).payslips).toMatchObject({ made: 0, total: 2, canRelease: false, template: { id: template }, releasedBy: { employeeCode: preparerCode } })
     // released, not made yet: the employee sees the month coming; HR's download says so
+    expect((await payslipsService.listMine(self(e1, e1Code), true))[0]?.breakdown).toBeNull()
     expect(await payslipsService.listMine(self(e1, e1Code))).toMatchObject([{ id: null, personId: p1, employeeCode: e1Code }])
     await expect(payslipsService.download(payroll(a, 'READ'), { runId: runA, personId: p1 })).rejects.toMatchObject({ code: 'NOT_FOUND' })
   })
@@ -213,7 +214,11 @@ describe('Payroll stage 6: register and payslips', () => {
     expect(stored.storageKey).toMatch(new RegExp(`^employees/${e1Code}/PAYSLIP-2102-03/`))
 
     const [mine] = await payslipsService.listMine(self(e1, e1Code))
-    expect(mine).toMatchObject({ id: stored.id, payMonth })
+    expect(mine).toMatchObject({ id: stored.id, payMonth, breakdown: null })
+    expect((await payslipsService.listMine(self(e1, e1Code), true))[0]?.breakdown).toContainEqual({
+      kind: 'EARNING', name: `Basic ${tag}`, amount: 28000,
+    })
+    expect(await payslipsService.listMine(self(preparer, preparerCode), true)).toEqual([])
     expect(await pdfBytes(await payslipsService.downloadMine(self(e1, e1Code), { id: stored.id }))).toBe('%PDF-')
     await expect(payslipsService.downloadMine(self(e2, e2Code), { id: stored.id })).rejects.toMatchObject({ code: 'NOT_FOUND' })
     expect(await payslipsService.listMine(self(preparer, preparerCode))).toEqual([])
@@ -240,7 +245,8 @@ describe('Payroll stage 6: register and payslips', () => {
       expect(await payrollService.getRun(payroll(a, 'READ'), { id: runA })).toMatchObject({ status: 'FINALISED', classificationsVerified: false })
       await expect(registerService.exportRegister(payroll(a, 'READ'), { runId: runA })).rejects.toMatchObject({ code: 'CONFLICT' })
       await expect(payslipsService.payslipsOf({ id: runA, companyId: a, payMonth, attendanceFrom: from, attendanceTo: to }, [p1])).rejects.toMatchObject({ code: 'CONFLICT' })
-      const mine = (await payslipsService.listMine(self(e1, e1Code)))[0]!
+      const mine = (await payslipsService.listMine(self(e1, e1Code), true))[0]!
+      expect(mine.breakdown).toBeNull()
       expect(await pdfBytes(await payslipsService.downloadMine(self(e1, e1Code), { id: mine.id! }))).toBe('%PDF-')
     } finally {
       await prisma.payrollRunLine.update({ where: { id: line.id }, data: { kind: line.kind } })

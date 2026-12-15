@@ -99,15 +99,24 @@ export async function listMadeIn(payrollRunId: number, db: DbClient = prisma) {
 // One's own payslips: every run whose payslips are released and that pays them, newest month first - with the payslip
 // once it is made
 // data access: one's own record - the logged-in employee's id, never one from the request
-export function listOwn(employeeId: number, db: DbClient = prisma) {
+export async function listOwn(employeeId: number, breakdown: boolean, db: DbClient = prisma) {
+  const select = {
+    id: true,
+    employeeCode: true,
+    payslip: { select: { id: true, createdAt: true } },
+    run: { select: { payMonth: true, attendanceFrom: true, attendanceTo: true, company: { select: { code: true, name: true } } } },
+  } as const
+  const where = { employeeId, run: { payslipsReleasedAt: { not: null } }, ...workedOut }
+  const orderBy = [{ run: { payMonth: 'desc' as const } }, { id: 'desc' as const }]
+  if (!breakdown) return (await db.payrollRunEmployee.findMany({ where, orderBy, select })).map((row) => ({ ...row, lines: null }))
   return db.payrollRunEmployee.findMany({
-    where: { employeeId, run: { payslipsReleasedAt: { not: null } }, ...workedOut },
-    orderBy: [{ run: { payMonth: 'desc' } }, { id: 'desc' }],
+    where, orderBy,
     select: {
-      id: true,
-      employeeCode: true,
-      payslip: { select: { id: true, createdAt: true } },
-      run: { select: { payMonth: true, attendanceFrom: true, attendanceTo: true, company: { select: { code: true, name: true } } } },
+      ...select,
+      lines: {
+        orderBy: [{ arrearsOfRunId: { sort: 'asc', nulls: 'first' } }, { salaryComponent: { displayOrder: 'asc' } }, { salaryComponent: { name: 'asc' } }],
+        select: { kind: true, amount: true, salaryComponent: { select: { name: true } }, arrearsOf: { select: { payMonth: true } } },
+      },
     },
   })
 }

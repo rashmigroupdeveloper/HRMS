@@ -8,18 +8,18 @@ import { fonts, ink, muted, paper, tints, type Tint } from './theme'
 import { feedback, PrivateText, Rise, Tap } from './Motion'
 
 const tabs=['Overview','Career','Records'] as const
-const employee={
+const sampleEmployee={
   name:'Anoop Pratap Singh',role:'Team Lead · Technology',code:'DEMO-0214',
   company:'Rashmi Group',location:'Kolkata office',email:'anoop@example.com',
   joined:'15 Jun 2025',type:'Full-time',manager:'Riya Sen',team:'Digital Transformation',
 }
-const history=[
+const sampleHistory=[
   ['Oct 2026','Team Lead','Digital Transformation'],
   ['Apr 2026','Senior Software Developer','Technology'],
   ['Jun 2025','Software Developer','Technology'],
 ]
 type LinkTarget='Appearance'|'Team'|'Documents'|'Payslips'
-type Props={tint:Tint;active:boolean;progress:Animated.Value;back:()=>void;go:(name:LinkTarget)=>void}
+type Props={live?:import("./Live").LiveData;tint:Tint;active:boolean;progress:Animated.Value;back:()=>void;go:(name:LinkTarget)=>void}
 
 export function Etching({tint,active}:{tint:Tint;active:boolean}){
   const scroll=useRef(new Animated.Value(0)).current
@@ -53,7 +53,16 @@ function PrivateRow({title,value,active}:{title:string;value:string;active:boole
   </View>
 }
 
-export function Profile({tint,active,progress,back,go}:Props){
+export function Profile({live,tint,active,progress,back,go}:Props){
+  const e=live?.profile
+  const pan=e?.identityDocuments.find(doc=>doc.type==='PAN')?.numberLast4
+  const bank=e?.bankAccounts.find(account=>account.isSalaryAccount)??e?.bankAccounts[0]
+  const employee=live?{name:live.me.name,code:live.me.employeeCode,role:e?.designation?.name??'—',company:e?.company.name??'—',team:e?.department?.name??'—',joined:e?.dateOfJoining?.toLocaleDateString('en-GB',{timeZone:'UTC'})??'—',manager:e?.reportingManager?.name??'—',location:e?.workLocation?.name??'—',email:e?.workEmail??'—'}:sampleEmployee
+  const current=live?.work?.overview.today.date??new Date()
+  const history=live?live.history?.filter(row=>row.effectiveFrom<=current).map(row=>[
+    row.effectiveFrom.toLocaleDateString('en-GB',{timeZone:'UTC'}),row.details.designationId??'—',row.details.departmentId??row.company.name
+  ])??[]:sampleHistory
+  const months=e?Math.max(0,(current.getUTCFullYear()-e.dateOfJoining.getUTCFullYear())*12+current.getUTCMonth()-e.dateOfJoining.getUTCMonth()-Number(current.getUTCDate()<e.dateOfJoining.getUTCDate())):0
   const {width}=useWindowDimensions()
   const size=Math.min(width,540)
   const edge=size<360?13:19
@@ -122,7 +131,7 @@ export function Profile({tint,active,progress,back,go}:Props){
           </View>
         </Tap>
         <Animated.View pointerEvents="none" style={[s.initials,{backgroundColor:accent,opacity:Animated.multiply(front,progress.interpolate({inputRange:[0,.12,1],outputRange:[0,1,1]})),transform:[{translateX:Animated.subtract(avatarX,travel)},{translateY:avatarY},{scale:progress.interpolate({inputRange:[0,1],outputRange:[.71,1]})}]}]}>
-          <Text style={s.monogram}>AS</Text>
+          <Text style={s.monogram}>{employee.name.trim().split(/\s+/).slice(0,2).map(v=>v[0]).join('')}</Text>
         </Animated.View>
       </Animated.View>
       <Rise delay={145}><View style={s.switch} onLayout={e=>measure((e.nativeEvent.layout.width-8)/3)}>
@@ -137,14 +146,14 @@ export function Profile({tint,active,progress,back,go}:Props){
             <Tap label="Employment history" style={{flex:1}} onPress={()=>switchTab(1)}>
               <View style={[s.tile,{backgroundColor:soft}]}>
                 <View style={s.line}><CalendarDays size={18} color={deep}/><ArrowUpRight size={16} color={ink}/></View>
-                <Text style={s.metric}>1 yr 6 mo</Text><Text style={s.caption}>Since {employee.joined}</Text>
+                <Text style={s.metric}>{live?(e?Math.floor(months/12)+' yr '+months%12+' mo':'—'):'1 yr 6 mo'}</Text><Text style={s.caption}>Since {employee.joined}</Text>
               </View>
             </Tap>
-            <Tap label="Open team summary" style={{flex:1}} onPress={()=>go('Team')}>
+            {(!live||!!live.work?.overview.teamSize)&&<Tap label="Open team summary" style={{flex:1}} onPress={()=>go('Team')}>
               <View style={s.tile}><View style={s.line}><Users size={18} color={ink}/><ArrowUpRight size={16} color={ink}/></View>
-                <Text style={s.metric}>11 people</Text><Text style={s.caption}>4 direct reports</Text>
+                <Text style={s.metric}>{live?live.work?.overview.teamSize:11} people</Text><Text style={s.caption}>{live?live.work?.overview.directReports:4} direct reports</Text>
               </View>
-            </Tap>
+            </Tap>}
           </View>
           <View style={s.group}>
             <Text style={s.heading}>At work</Text>
@@ -155,7 +164,8 @@ export function Profile({tint,active,progress,back,go}:Props){
         {index===1&&<>
           <View style={s.group}>
             <Text style={s.heading}>My journey</Text>
-            {history.map(([date,title,team],i)=><Rise key={date} delay={i*85}><View style={{flexDirection:'row',gap:15,minHeight:89}}>
+            {!history.length&&<Text style={s.caption}>{live?.history?"No job changes recorded":"History unavailable"}</Text>}
+            {history.map(([date,title,team],i)=><Rise key={date+i} delay={Math.min(i,5)*85}><View style={{flexDirection:'row',gap:15,minHeight:89}}>
               <View style={{alignItems:'center',width:20}}>{i<history.length-1&&<View style={{position:'absolute',top:18,bottom:-13,width:2,backgroundColor:soft}}/>}
                 <View style={{borderRadius:12,marginTop:12,width:18,height:18,backgroundColor:i?soft:accent,alignItems:'center',justifyContent:'center'}}>{i===0&&<Check size={12} color={ink}/>}</View>
               </View>
@@ -163,24 +173,24 @@ export function Profile({tint,active,progress,back,go}:Props){
             </View></Rise>)}
           </View>
           <View style={s.group}><Text style={s.heading}>Compensation</Text>
-            <PrivateRow title="Annual CTC" value="₹10,80,000" active={active}/>
+            <PrivateRow title="Annual CTC" value={live?(e?.salary?e.salary.currency+' '+e.salary.annualCtc.toLocaleString('en-IN'):'Unavailable'):'₹10,80,000'} active={active}/>
             <Tap label="Open payslips" onPress={()=>go('Payslips')}><View style={s.row}><Wallet size={18} color={ink}/><Text style={[s.body,{flex:1}]}>Payslips</Text><ChevronRight size={18} color={ink}/></View></Tap>
           </View>
         </>}
         {index===2&&<>
           <View style={s.group}>
             <View style={s.inline}><ShieldCheck size={20} color={deep}/><Text style={s.heading}>IDs &amp; bank</Text></View>
-            <PrivateRow title="PAN" value="SAMPLE PAN" active={active}/>
-            <PrivateRow title="UAN" value="0000 0000 0000" active={active}/>
-            <View style={s.row}><Landmark size={19} color={ink}/><Text style={s.body}>Sample Bank · Kolkata</Text></View>
-            <PrivateRow title="Account number" value="0000 0000 1234" active={active}/>
+            <PrivateRow title="PAN" value={live?(pan?'•••• '+pan:'Unavailable'):'SAMPLE PAN'} active={active}/>
+            <PrivateRow title="UAN" value={live?(e?.statutory?.uan||'Unavailable'):'0000 0000 0000'} active={active}/>
+            <View style={s.row}><Landmark size={19} color={ink}/><Text style={s.body}>{live?(bank?bank.bankName+(bank.branch?' · '+bank.branch:''):'Unavailable'):'Sample Bank · Kolkata'}</Text></View>
+            <PrivateRow title="Account number" value={live?(bank?.accountNumberLast4?'•••• '+bank.accountNumberLast4:'Unavailable'):'0000 0000 1234'} active={active}/>
           </View>
           <Tap label="Open documents" onPress={()=>go('Documents')}><View style={[s.group,s.line,{flexDirection:'row',gap:12,paddingVertical:18}]}>
             <FileText size={20} color={ink}/><Text style={[s.body,{flex:1}]}>My documents</Text><ArrowUpRight size={18} color={ink}/>
           </View></Tap>
         </>}
       </Rise>
-      <Text style={[s.caption,{textAlign:'center',marginTop:18}]}>Sample profile · No live employee records</Text>
+      <Text style={[s.caption,{textAlign:'center',marginTop:18}]}>{live?employee.code:'Sample profile · No live employee records'}</Text>
     </Animated.ScrollView>
     <View {...edgeSwipe.panHandlers} style={{position:'absolute',top:top+55,left:0,bottom:0,width:18}}/>
   </Animated.View>

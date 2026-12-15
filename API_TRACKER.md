@@ -8022,12 +8022,14 @@ scope (`wholeCompanyScopeOf`) - outside it NOT_FOUND or an empty list; changes n
 
 ### `payroll.payslips.mine`
 - **HTTP:** `POST /api/rpc/payroll/payslips/mine` · **Code:** `backend/src/modules/payroll/payslips/`
-- **Access:** any logged-in employee (`authedProcedure`), in either portal.
+- **Access:** logged-in employee including retained access (`retainedEmployeeProcedure`).
 - **Scope:** own record - only `context.user.employeeId`'s, never an id from the request.
-- **Input:** none.
+- **Input:** optional `{ breakdown: boolean }`. No employee or run selector.
 - **Returns:** `[{ personId, id (the payslip - null while it is being made), payMonth, payFrom, payTo, company { code,
   name }, employeeCode (their code in that run), madeAt }]` - every run whose payslips are released and that paid them,
-  newest month first.
+  newest month first. With breakdown requested, a generated slip also returns `breakdown` as rows of
+  `{ name, kind, amount }` for saved earnings and nonzero deductions, including arrears labels. Null if not
+  requested, still generating or any line lacks a saved classification.
 - **Errors:** UNAUTHORIZED.
 
 Document branding update (2026-12-01): `letterTemplates.preview` accepts optional nullable `companyId` for a new
