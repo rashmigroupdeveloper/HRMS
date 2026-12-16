@@ -805,7 +805,13 @@ No new delegation scheduler is required: inclusive windows are evaluated against
 - **My attendance at 80% (the user, 2026-12-11):** on laptop / desktop widths (64rem and up) the My attendance page
   is drawn at 80%, as the browser's own 80% zoom draws it (`page-compact` in `index.css`, CSS `zoom`), so its text and
   metadata are smaller than the 12px above there. The header, other pages, dialogs and phones stay 100%. Inside it,
-  a sticky offset or a measured movement allows for the zoom (`--page-zoom`, `currentCSSZoom`).
+  a sticky offset or a measured movement allows for the zoom (`--page-zoom`, `currentCSSZoom`). **No title row on a
+  laptop (the user, 2026-12-16):** from lg the Today card sits in the cycle card's top row, before the two requests;
+  from xl, where the top menu names the page, the `h1` is screen-reader only. The cycle's figures, Today, Daily hours
+  and Review share one line above the calendar. **The calendar's days (the user, 2026-12-16):** a day drawn half and half writes
+  each half's mark in its own half (P left, A right - every month calendar); lateness sits at the end of the date's row;
+  My attendance colours every status at one strength (`--day-<STATUS>` in `personal-attendance.css`, halves via
+  `personalSplitFill`) and a chosen day keeps its colour; a day's status is its code (P, A, WO, MP), never the word.
 - Payroll uses compact summaries and a Payroll tools
   menu for setup/report links and settlement creation; New payroll run stays visible.
 - Call the backend only through `@/lib/orpc`: `useQuery(orpc.x.y.queryOptions(...))`,

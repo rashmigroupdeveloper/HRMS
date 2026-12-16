@@ -259,7 +259,11 @@ disables its entrance animation. Cards fit their content, with decisions first a
 Quiet items such as an empty requests list use a short check below the grid.
 
 In self-service, My attendance links the daily hours chart to the selected calendar day. Daily bars show hours relative
-to the longest day in the cycle. Daily hours opens the chart when the cycle has recorded hours. The Review control steps through
+to the longest day in the cycle. The cycle's figures share one compact line above the calendar with Today, Daily hours and
+Review (16 December 2026). Today's status sits in the cycle card's top row beside the two requests from 1024 px; from
+1280 px, where the top menu names the page, there is no title row. In the month calendars a day drawn half and half shows each half's
+mark in its own half, and lateness sits at the end of the date's row; My attendance colours every status at the same
+strength and writes it as its code (P, A, WO, MP), with the times centred below. Daily hours opens the chart, inside the calendar column, when the cycle has recorded hours. The Review control steps through
 absences and missed punches, including half days. The selected date shows its existing correction options and deadlines. My leave shows available days alongside pending and taken days. The gold arc represents
 available days as a share of those three figures. Unpaid leave has no arc. Holidays highlights the next date on the
 employee’s own list and filters by upcoming or optional dates. Payslips can be filtered by year and month. Pay & career opens with pay hidden.

@@ -26,17 +26,22 @@ export function MyAttendancePage() {
   const [params] = useSearchParams()
   const moved = OLD_TABS[params.get('tab') ?? '']
   if (moved) return <Navigate to={moved} replace />
+  // today's card, one line (attendance-today in personal-attendance.css)
+  const today = overview.data ? <TodayCard className="attendance-today" today={overview.data.today} /> : !overview.error && <TodayCardSkeleton className="attendance-today" label="Loading today's attendance" />
 
   return (
     // page-compact: drawn at 80% on a laptop / desktop (the user, 2026-12-11 - index.css)
     <div className="page-compact personal-attendance space-y-4">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="page-title">My attendance</h1>
-        {overview.data ? <TodayCard today={overview.data.today} /> : !overview.error && <TodayCardSkeleton label="Loading today's attendance" />}
-      </header>
+      {/* no title row on a laptop (the user, 2026-12-16): from lg today's card sits in the cycle card's top row, and from
+          xl - where AppLayout's menu names the page - the title is for screen readers only. Narrower, the title and
+          today's card keep their row (a tablet's cycle row has no room for the card). */}
+      <div className="flex flex-wrap items-center justify-between gap-3 xl:contents">
+        <h1 className="page-title xl:sr-only">My attendance</h1>
+        <div className="contents lg:hidden">{today}</div>
+      </div>
       {overview.data?.mobileSite && <MobileAttendance site={overview.data.mobileSite} />}
       <FormError error={overview.error} />
-      <MyAttendance />
+      <MyAttendance today={<div className="hidden lg:contents">{today}</div>} />
     </div>
   )
 }

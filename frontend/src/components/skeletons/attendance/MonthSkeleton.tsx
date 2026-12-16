@@ -1,6 +1,7 @@
+import { ChartNoAxesColumn } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn, todayDay } from '@/lib/utils'
-import { dayName, TOTAL_LABELS, MONTH_BARS, WEEKDAYS } from '@/pages/attendance/components/labels'
+import { CYCLE_STATS, dayName, TOTAL_LABELS, MONTH_BARS, WEEKDAYS } from '@/pages/attendance/components/labels'
 import { MonthLegend } from '@/pages/attendance/components/MonthCalendar'
 
 // Loading placeholder for one employee's month (MonthTotals + MonthCalendar): the hours figure, the three segments
@@ -24,7 +25,32 @@ export function MonthSkeleton({ personal, year, month, range, label, actions }: 
   const open = thisMonth ? today : first
   return (
     <div role={label ? 'status' : undefined} aria-label={label} className="space-y-3">
-      {personal ? <Skeleton className="h-40 rounded-3xl sm:h-24" /> : (
+      {personal ? (
+        // My attendance's strip, as MonthCalendar draws it (change both together): the real labels and the tools, the
+        // figures as bars; Review stands in as a bar, as it shows only when the month has days to review (Daily hours only
+        // when the month has hours - shown, as it usually does)
+        <div className="@container">
+          <div className="cycle-bar !mb-0">
+            <dl className="cycle-stats">
+              <div className="cycle-hours">
+                <dt>{TOTAL_LABELS[7]}</dt>
+                <dd><Skeleton className="h-4 w-16 rounded-full @3xl:h-5 @3xl:w-18" /></dd>
+              </div>
+              {CYCLE_STATS.map((stat) => (
+                <div key={stat.key}>
+                  <dt><span aria-hidden className={cn('cycle-dot', stat.dot)} />{stat.label}</dt>
+                  <dd><Skeleton className="h-4 w-7 rounded-full" /></dd>
+                </div>
+              ))}
+            </dl>
+            <div className="cycle-tools">
+              {thisMonth && <button type="button" disabled>Today</button>}
+              <button type="button" className="cycle-toggle" disabled><ChartNoAxesColumn aria-hidden /> Daily hours</button>
+              <Skeleton className="h-9 w-46 rounded-full" />
+            </div>
+          </div>
+        </div>
+      ) : (
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         <div className="flex h-6 shrink-0 items-end gap-1.5">
           <Skeleton className="h-6 w-20 rounded-md" />
@@ -51,11 +77,10 @@ export function MonthSkeleton({ personal, year, month, range, label, actions }: 
         </dl>
       </div>
       )}
-      {personal && <Skeleton className="h-10 w-36 rounded-full" />}
       <div className="@container">
         <div className="grid gap-3 @4xl:grid-cols-[minmax(0,1fr)_20rem] @4xl:items-start @4xl:gap-5">
           <div className="space-y-2">
-            <div className="grid grid-cols-7 gap-1 text-center text-xs font-medium text-muted-foreground sm:gap-1.5">
+            <div className="cycle-weekdays grid grid-cols-7 gap-1 text-center text-xs font-medium text-muted-foreground sm:gap-1.5">
               {WEEKDAYS.map((w) => (
                 <span key={w.key}>{w.short}</span>
               ))}
@@ -99,7 +124,7 @@ export function MonthSkeleton({ personal, year, month, range, label, actions }: 
                 )
               })}
             </div>
-            <MonthLegend collapsed={personal} />
+            <MonthLegend collapsed={personal} personal={personal} />
           </div>
           <section aria-label="The day's details" className="space-y-4 rounded-3xl bg-hero p-4 text-hero-foreground shadow-card sm:p-5 @4xl:sticky @4xl:top-24">
             <div className="flex items-start gap-3">

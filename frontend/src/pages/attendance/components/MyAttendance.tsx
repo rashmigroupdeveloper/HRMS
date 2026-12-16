@@ -18,8 +18,8 @@ import { RegularizationDialog } from './RegularizationDialog'
 import { ShiftChangeDialog } from './ShiftChangeDialog'
 
 // The employee's own attendance: the month calendar with the totals, their shift-change requests and their regularization /
-// on-duty requests (2026-11-22).
-export function MyAttendance() {
+// on-duty requests (2026-11-22). `today`: the page's Today card, shown beside the two requests.
+export function MyAttendance({ today }: { today?: React.ReactNode }) {
   const queryClient = useQueryClient()
   const now = todayDay()
   // the attendance month today is in (26th to 25th)
@@ -89,9 +89,10 @@ export function MyAttendance() {
 
   return (
     <div className="space-y-6">
-      <section aria-label="My attendance month" className="space-y-4 surface-card p-3 shadow-card sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:gap-4">
+      <section aria-label="My attendance month" className="cycle-card space-y-3 surface-card p-3 shadow-card sm:p-5">
+        {/* cycle-toolbar / cycle-period / cycle-actions: sized for phones and desktops in personal-attendance.css */}
+        <div className="cycle-toolbar flex flex-wrap items-center justify-between gap-3">
+          <div className="cycle-period flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:gap-4">
             <h2 className="max-sm:sr-only text-lg font-medium tracking-tight">Attendance cycle</h2>
             <MonthPicker year={ym.year} month={ym.month} onChange={showMonth} range={month.data ?? range} locked={month.data?.locked} />
             {chosenMonth && (chosenMonth.year !== currentMonth.year || chosenMonth.month !== currentMonth.month) && (
@@ -100,7 +101,8 @@ export function MyAttendance() {
               </Button>
             )}
           </div>
-          <div className="flex w-full flex-wrap gap-2 sm:w-auto [&>button]:min-h-9">
+          <div className="cycle-actions flex w-full flex-wrap items-center gap-2 sm:w-auto [&>button]:min-h-9">
+            {today}
             <Button variant="gold" size="sm" onClick={() => setRegularizing({})}>
               <FileClock /> Regularize / on duty
             </Button>

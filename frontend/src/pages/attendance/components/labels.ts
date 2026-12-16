@@ -41,6 +41,22 @@ const HALF_FILL: Record<DayStatus, string> = {
   ON_DUTY: 'color-mix(in oklab, var(--color-positive) 10%, transparent)',
 }
 export const splitFill = (first: DayStatus, second: DayStatus) => `linear-gradient(to right, ${HALF_FILL[first]} 50%, ${HALF_FILL[second]} 50%)`
+// My attendance's calendar draws its days in its own calmer colours, one strength for every status (the user, 2026-12-16:
+// the colours were uneven - a half was stronger than a whole day): personal-attendance.css's --day-<STATUS>, which its
+// whole days use too
+export const personalSplitFill = (first: DayStatus, second: DayStatus) => `linear-gradient(to right, var(--day-${first}) 50%, var(--day-${second}) 50%)`
+// A half's mark colour, as its status's text in STATUS (change both together) - a day drawn half and half writes each half's
+// mark in its own half, first on the left (the user, 2026-12-16)
+export const HALF_INK: Record<DayStatus, string> = {
+  PRESENT: 'text-positive-ink',
+  HALF_DAY: 'text-warning-ink',
+  ABSENT: 'text-negative-ink',
+  MISSED_PUNCH: 'text-warning-ink',
+  WEEKLY_OFF: 'text-muted-foreground',
+  HOLIDAY: 'text-info-ink',
+  LEAVE: 'text-foreground',
+  ON_DUTY: 'text-positive-ink',
+}
 // A muster code's status: P, A, WO... - any other code is a leave type's (CL, SL)
 export const statusOfCode = (code: string) => (Object.keys(STATUS) as DayStatus[]).find((k) => STATUS[k].short === code) ?? 'LEAVE'
 
@@ -63,6 +79,8 @@ function halfMark(day: Covered, half: 'FIRST' | 'SECOND') {
   if (!status) return cover && cover.status !== 'PRESENT' ? cover.code : null
   return status === 'LEAVE' ? (cover?.code ?? 'L') : STATUS[status].short
 }
+// Each half's mark (a day drawn half and half writes them in their halves)
+export const dayHalves = (day: Covered) => [halfMark(day, 'FIRST'), halfMark(day, 'SECOND')] as const
 // The day's mark in a cell: one code, or the two halves ("CL | P")
 export function dayMark(day: Covered) {
   const first = halfMark(day, 'FIRST')
@@ -106,6 +124,19 @@ export const REQUEST_STATUS: Record<ShiftChange['status'], { label: string; tone
 
 // A month's counts. MonthTotals leads with hours, then Present / Absent / Leave; these labels are the quiet line and the key.
 export const TOTAL_LABELS = ['Present', 'Half days', 'Absent', 'Missed punch', 'Leave', 'On duty', 'Late', 'Hours worked']
+
+// My attendance's figures after the hours, in the order its strip shows them (MonthCalendar and MonthSkeleton - the user,
+// 2026-12-16: one compact line instead of a block): the totals they read and the dot in the colour of their calendar marks.
+// "Missed punch", the longest label, is first on the second row of a phone's four columns, which is the widest column.
+export const CYCLE_STATS = [
+  { key: 'present', label: TOTAL_LABELS[0], dot: 'bg-positive-ink' },
+  { key: 'absent', label: TOTAL_LABELS[2], dot: 'bg-negative-ink' },
+  { key: 'leave', label: TOTAL_LABELS[4], dot: 'bg-gold' },
+  { key: 'missedPunch', label: TOTAL_LABELS[3], dot: 'bg-warning-ink' },
+  { key: 'halfDay', label: TOTAL_LABELS[1], dot: 'bg-[linear-gradient(90deg,var(--negative-ink)_50%,var(--positive-ink)_50%)]' },
+  { key: 'onDuty', label: TOTAL_LABELS[5], dot: 'ring-1 ring-positive-ink ring-inset' },
+  { key: 'late', label: TOTAL_LABELS[6], dot: 'bg-negative-ink' },
+] as const satisfies readonly { key: keyof Month['totals']; label: string; dot: string }[]
 
 // Shared with the month summary's skeleton.
 export const MONTH_BARS = [

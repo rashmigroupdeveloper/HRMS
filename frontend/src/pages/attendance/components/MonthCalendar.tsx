@@ -1,7 +1,7 @@
 import { Landscape } from '@/components/layout/Landscape'
 import { WorkRhythm } from './WorkRhythm'
 import { useQuery } from '@tanstack/react-query'
-import { ChartNoAxesColumn, ChevronLeft, ChevronRight, Clock3, Fingerprint, Lock, Pencil } from 'lucide-react'
+import { ChartNoAxesColumn, ChevronLeft, ChevronRight, Fingerprint, Lock, Pencil } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { FormError } from '@/components/FormError'
 import { Pill } from '@/components/Pill'
@@ -9,7 +9,7 @@ import { PunchesSkeleton } from '@/components/skeletons/attendance/PunchesSkelet
 import { Button } from '@/components/ui/button'
 import { orpc } from '@/lib/orpc'
 import { cn, formatDoneBy, todayDay } from '@/lib/utils'
-import { coversText, dayMark, dayName, hours, MONTHS, MONTH_BARS, type Month, type MonthDay, NOT_TRACKED_DAY_NOTE, sameDay, STATUS, TOTAL_LABELS, WEEKDAYS, splitFill } from './labels'
+import { coversText, CYCLE_STATS, dayHalves, dayMark, dayName, HALF_INK, hours, MONTHS, MONTH_BARS, type DayStatus, type Month, type MonthDay, NOT_TRACKED_DAY_NOTE, personalSplitFill, sameDay, STATUS, TOTAL_LABELS, WEEKDAYS, splitFill } from './labels'
 
 // One employee's month as a calendar (Monday-first weeks): each day's status, in / out times and shift; the totals above.
 // The chosen day's details (the shift and its times, in / out, worked, late / early, every punch and its machine, HR's
@@ -109,33 +109,32 @@ export function MonthTotals({ totals }: { totals: Month['totals'] }) {
   )
 }
 
-// the marks used in the cells, in the colours of the cells
-// [mark, label, cell classes, background of a day drawn half and half]
-const LEGEND: [string, string, string, string?][] = [
-  ['P', 'Present', STATUS.PRESENT.cell],
-  // a day whose halves differ shows both - drawn half and half (2026-11-22 / 2026-11-23)
-  ['P | A', 'First half | second half', 'text-foreground', splitFill('PRESENT', 'ABSENT')],
-  ['P | WO', 'Half day + half off', 'text-foreground', splitFill('PRESENT', 'WEEKLY_OFF')],
-  ['MP', 'Missed punch', STATUS.MISSED_PUNCH.cell],
-  ['A', 'Absent', STATUS.ABSENT.cell],
-  ['WO', 'Weekly off', 'u-hatch bg-surface-2 text-foreground/70'],
-  ['H', 'Holiday', 'u-hatch bg-surface-2 text-foreground/70'],
-  ['NS', 'Past day not settled', 'u-hatch bg-surface-2/60 text-muted-foreground'],
-  [' ', 'Scheduled / not in yet', 'u-hatch bg-surface-2/60'],
+// the marks used in the cells, in the colours of the cells: `day` - My attendance's colour (its cells' data-day), `halves`
+// - a day drawn half and half (2026-11-22 / 2026-11-23)
+const LEGEND: { mark: string; label: string; cell: string; day?: string; halves?: [DayStatus, DayStatus] }[] = [
+  { mark: 'P', label: 'Present', cell: STATUS.PRESENT.cell, day: 'PRESENT' },
+  { mark: 'P | A', label: 'First half | second half', cell: 'text-foreground', halves: ['PRESENT', 'ABSENT'] },
+  { mark: 'P | WO', label: 'Half day + half off', cell: 'text-foreground', halves: ['PRESENT', 'WEEKLY_OFF'] },
+  { mark: 'MP', label: 'Missed punch', cell: STATUS.MISSED_PUNCH.cell, day: 'MISSED_PUNCH' },
+  { mark: 'A', label: 'Absent', cell: STATUS.ABSENT.cell, day: 'ABSENT' },
+  { mark: 'WO', label: 'Weekly off', cell: 'u-hatch bg-surface-2 text-foreground/70', day: 'WEEKLY_OFF' },
+  { mark: 'H', label: 'Holiday', cell: 'u-hatch bg-surface-2 text-foreground/70', day: 'HOLIDAY' },
+  { mark: 'NS', label: 'Past day not settled', cell: 'u-hatch bg-surface-2/60 text-muted-foreground' },
+  { mark: ' ', label: 'Scheduled / not in yet', cell: 'u-hatch bg-surface-2/60', day: 'WORK' },
   // (2026-11-22) a leave shows its type's code
-  ['CL', 'On leave (its type)', STATUS.LEAVE.cell],
-  ['OD', 'On duty', STATUS.ON_DUTY.cell],
+  { mark: 'CL', label: 'On leave (its type)', cell: STATUS.LEAVE.cell, day: 'LEAVE' },
+  { mark: 'OD', label: 'On duty', cell: STATUS.ON_DUTY.cell, day: 'ON_DUTY' },
 ]
 
-// What the marks in the cells mean (also under the loading placeholder's calendar)
-export function MonthLegend({ collapsed = false }: { collapsed?: boolean }) {
+// What the marks in the cells mean (also under the loading placeholder's calendar); `personal`: in My attendance's colours
+export function MonthLegend({ collapsed = false, personal }: { collapsed?: boolean; personal?: boolean }) {
   return (
     <details open={!collapsed} className="group text-xs text-muted-foreground">
       <summary className="min-h-9 cursor-pointer py-2 font-medium text-foreground focus-visible:rounded-md focus-visible:outline-2 focus-visible:outline-ring">Attendance key</summary>
       <ul className="flex flex-wrap gap-x-3 gap-y-2 pb-1">
-      {LEGEND.map(([mark, label, cell, fill]) => (
+      {LEGEND.map(({ mark, label, cell, day, halves }) => (
         <li key={mark} className="flex items-center gap-1.5">
-          <span aria-hidden className={cn('grid h-5 min-w-6 place-items-center rounded-md px-1 font-semibold', cell)} style={fill ? { background: fill } : undefined}>
+          <span aria-hidden data-day={personal ? day : undefined} className={cn('grid h-5 min-w-6 place-items-center rounded-md px-1 font-semibold', cell)} style={halves ? { background: (personal ? personalSplitFill : splitFill)(...halves) } : undefined}>
             {mark}
           </span>
           {label}
@@ -225,48 +224,46 @@ export function MonthCalendar({ data, actions, personal, initialDay }: { initial
   const hasHours = personal && !!open && data.days.some(day => day.workedMinutes > 0)
   return (
     <div className="@container">
+      {/* the cycle's figures and the calendar's tools (Today, Daily hours, Review) on one line (the user, 2026-12-16:
+          compact - it was a block of big figures and a row of tools). Change MonthSkeleton's strip together with this. */}
       {personal && (
-        <div className="cycle-overview">
-          <div className="cycle-time">
-            <Clock3 aria-hidden />
-            <div><span>Hours worked</span><strong>{totals.workedMinutes ? hours(totals.workedMinutes) : '0h'}</strong></div>
-          </div>
-          <dl className="cycle-counts">
-            <div><dt>Present</dt><dd>{totals.present}</dd></div>
-            <div><dt>Absent</dt><dd>{totals.absent}</dd></div>
-            <div><dt>Leave</dt><dd>{totals.leave}</dd></div>
+        <div className="cycle-bar">
+          <dl className="cycle-stats">
+            <div className="cycle-hours">
+              <dt>{TOTAL_LABELS[7]}</dt>
+              <dd>{totals.workedMinutes ? hours(totals.workedMinutes) : '0h'}</dd>
+            </div>
+            {CYCLE_STATS.map((stat) => (
+              <div key={stat.key} data-zero={totals[stat.key] ? undefined : ''}>
+                <dt><span aria-hidden className={cn('cycle-dot', stat.dot)} />{stat.label}</dt>
+                <dd>{totals[stat.key]}</dd>
+              </div>
+            ))}
           </dl>
-          <dl className="cycle-other">
-            <div><dt>Half days</dt><dd>{totals.halfDay}</dd></div>
-            <div><dt>Missed punch</dt><dd>{totals.missedPunch}</dd></div>
-            <div><dt>On duty</dt><dd>{totals.onDuty}</dd></div>
-            <div><dt>Late</dt><dd>{totals.late}</dd></div>
-          </dl>
+          {open && (todayRecord || hasHours || flagged.length > 0) && (
+            <div className="cycle-tools">
+              {todayRecord && <button type="button" onClick={() => pick(todayRecord.date)} aria-pressed={open === todayRecord}>Today</button>}
+              {hasHours && <button type="button" className="cycle-toggle" aria-expanded={showHours} onClick={() => setShowHours(!showHours)}>
+                <ChartNoAxesColumn aria-hidden /> Daily hours
+              </button>}
+              {flagged.length > 0 && <div className="cycle-review" role="group" aria-label="Review absences and missed punches">
+                {flagged.length > 1 && <button type="button" aria-label="Previous flagged day" onClick={() => review(-1)}><ChevronLeft /></button>}
+                <button type="button" onClick={() => review(1)}>
+                  {reviewIndex < 0 ? `Review ${flagged.length} ${flagged.length === 1 ? 'day' : 'days'}` : `Review · ${reviewIndex + 1} of ${flagged.length}`}
+                </button>
+                {flagged.length > 1 && <button type="button" aria-label="Next flagged day" onClick={() => review(1)}><ChevronRight /></button>}
+              </div>}
+            </div>
+          )}
         </div>
       )}
-      {personal && open && (
-        <>
-          <div className="cycle-tools">
-            <h3 className="text-lg font-medium tracking-tight">Calendar</h3>
-            {todayRecord && <button type="button" onClick={() => pick(todayRecord.date)} aria-pressed={open === todayRecord}>Today</button>}
-            {hasHours && <button type="button" className="cycle-toggle" aria-expanded={showHours} onClick={() => setShowHours(!showHours)}>
-              <ChartNoAxesColumn className="size-4" /> Daily hours
-            </button>}
-            {flagged.length > 0 && <div className="cycle-review" role="group" aria-label="Review absences and missed punches">
-              {flagged.length > 1 && <button type="button" aria-label="Previous flagged day" onClick={() => review(-1)}><ChevronLeft /></button>}
-              <button type="button" onClick={() => review(1)}>
-                {reviewIndex < 0 ? `Review ${flagged.length} ${flagged.length === 1 ? 'day' : 'days'}` : `Review · ${reviewIndex + 1} of ${flagged.length}`}
-              </button>
-              {flagged.length > 1 && <button type="button" aria-label="Next flagged day" onClick={() => review(1)}><ChevronRight /></button>}
-            </div>}
-          </div>
-          {hasHours && showHours && <WorkRhythm days={data.days} open={open} pick={pick} />}
-        </>
-      )}
+      {personal && <h3 className="sr-only">Calendar</h3>}
       {data.days.length > 0 && !data.days.some((day) => day.employed) && <p className="mb-3 rounded-xl bg-surface-2 px-3 py-2 text-sm text-muted-foreground">This period is outside your employment dates. Choose another month to see attendance.</p>}
       <div className="cycle-layout grid gap-3 @4xl:grid-cols-[minmax(0,1fr)_20rem] @4xl:items-start @4xl:gap-5">
         <div className="relative z-10 min-w-0 space-y-2">
-          <div className="grid grid-cols-7 gap-1 text-center text-xs font-medium text-muted-foreground sm:gap-1.5">
+          {/* the daily hours above the calendar, so the day panel stays beside it */}
+          {hasHours && showHours && open && <WorkRhythm days={data.days} open={open} pick={pick} />}
+          <div className="cycle-weekdays grid grid-cols-7 gap-1 text-center text-xs font-medium text-muted-foreground sm:gap-1.5">
             {WEEKDAYS.map((w) => (
               <span key={w.key}>{w.short}</span>
             ))}
@@ -289,8 +286,9 @@ export function MonthCalendar({ data, actions, personal, initialDay }: { initial
               // the day's mark, always in the middle of the cell: the status, or the planned off / holiday
               // a day to come on approved leave / on duty shows it (2026-11-22); a past uncomputed working day shows NS
               const ahead = !status && !off && day.employed ? day.covers.find((c) => c.status !== 'PRESENT') : undefined
-              // halves that differ: half and half, the first half on the left (2026-11-23)
-              const split = !atWork && day.firstHalf && day.secondHalf && day.firstHalf !== day.secondHalf ? splitFill(day.firstHalf, day.secondHalf) : null
+              // halves that differ: half and half, the first half on the left (2026-11-23), each half's mark in its own half
+              // (2026-12-16); My attendance in its own colours (personalSplitFill)
+              const split = !atWork && day.firstHalf && day.secondHalf && day.firstHalf !== day.secondHalf ? (personal ? personalSplitFill : splitFill)(day.firstHalf, day.secondHalf) : null
               // a day with nothing worked out yet: still shows its date and shift, hatched like an off day so it is not a blank
               const noResult = day.employed && !isToday && !atWork && !split && !off && !status && !ahead
               const unsettledPastWork = noResult && !future
@@ -302,7 +300,7 @@ export function MonthCalendar({ data, actions, personal, initialDay }: { initial
                 <button
                   key={day.date.toISOString()}
                   type="button"
-                  data-day={personal && !split && day.employed ? atWork ? 'PRESENT' : kind ?? 'WORK' : undefined}
+                  data-day={personal && !split && day.employed ? atWork ? 'PRESENT' : ahead ? ahead.status : kind ?? 'WORK' : undefined}
                   disabled={!day.employed}
                   aria-pressed={isOpen}
                   aria-current={isToday ? 'date' : undefined}
@@ -337,7 +335,10 @@ export function MonthCalendar({ data, actions, personal, initialDay }: { initial
                     >
                       {day.date.getUTCDate()}
                     </span>
-                    {(day.date.getUTCDate() === 1 || day === data.days[0]) && <span className="truncate text-xs font-normal text-muted-foreground">{day.date.toLocaleDateString('en-IN', { timeZone: 'UTC', month: 'short' })}</span>}
+                    {(day.date.getUTCDate() === 1 || day === data.days[0]) && <span className="day-month truncate text-xs font-normal text-muted-foreground">{day.date.toLocaleDateString('en-IN', { timeZone: 'UTC', month: 'short' })}</span>}
+                    {/* how late: at the end of the date's row on every day, so the status below is only the status (2026-12-16) */}
+                    {day.lateMinutes > 0 && <span className="day-late ml-auto hidden shrink-0 text-xs font-medium text-negative-ink tabular-nums sm:inline">+{day.lateMinutes}m</span>}
+                    {day.lateMinutes > 0 && <span aria-hidden className="ml-auto size-1.5 shrink-0 rounded-full bg-destructive sm:hidden" />}
                   </span>
                   {day.correction && (
                     <span title="Corrected by HR" className="absolute top-1.5 right-1 sm:top-2 sm:right-2">
@@ -345,23 +346,30 @@ export function MonthCalendar({ data, actions, personal, initialDay }: { initial
                     </span>
                   )}
                   <span className="day-mark flex min-w-0 flex-1 items-center justify-center gap-1">
-                    {mark && (
+                    {/* a day drawn half and half: each half's mark in its own half, in its colour */}
+                    {mark && split && (
+                      <span className="grid w-full grid-cols-2 items-center">
+                        {dayHalves(day).map((half, i) => {
+                          const halfStatus = i === 0 ? day.firstHalf : day.secondHalf
+                          return <span key={i} className={cn('min-w-0 text-center font-semibold whitespace-nowrap sm:text-sm', halfStatus && HALF_INK[halfStatus])}>{half}</span>
+                        })}
+                      </span>
+                    )}
+                    {mark && !split && (
                       <>
-                        <span className="font-semibold sm:text-sm">{personal && !split && !atWork && (kind === 'PRESENT' || kind === 'WEEKLY_OFF' || kind === 'ABSENT' || kind === 'HOLIDAY' || kind === 'MISSED_PUNCH')
-                          ? <><span className="compact-mark">{mark}</span><span className="expanded-mark">{STATUS[kind].label}</span></>
-                          : mark}</span>
-                        {day.lateMinutes > 0 && <span className="hidden font-medium text-negative-ink sm:inline">+{day.lateMinutes}m</span>}
-                        {day.lateMinutes > 0 && <span aria-hidden className="size-1.5 rounded-full bg-destructive sm:hidden" />}
+                        {/* the status as its code - P, A, WO - never the word (the user, 2026-12-16) */}
+                        <span className="font-semibold sm:text-sm">{mark}</span>
                       </>
                     )}
                     {!mark && shiftCode && <span className="truncate text-foreground/70 sm:hidden">{shiftCode}</span>}
                   </span>
-                  {line && <span className={cn('hidden truncate text-center tabular-nums sm:block', !times && !day.holiday && 'text-foreground/70')}>{line}</span>}
+                  {/* My attendance keeps the row on a day without times, so every day's code sits at the same height */}
+                  {(line || personal) && <span className={cn('hidden truncate text-center tabular-nums sm:block', !times && !day.holiday && 'text-foreground/70')}>{line ?? '\u00a0'}</span>}
                 </button>
               )
             })}
           </div>
-          <MonthLegend collapsed={personal} />
+          <MonthLegend collapsed={personal} personal={personal} />
         </div>
         {open && <DayPanel personal={personal} ref={panelRef} day={open} employeeCode={data.employee.employeeCode} actions={actions?.(open)} />}
       </div>

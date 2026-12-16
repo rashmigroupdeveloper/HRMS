@@ -2,33 +2,59 @@
 .personal-attendance .attendance-day-content > div:first-child > div:first-child { background:var(--gold); color:var(--gold-foreground); }
 .personal-attendance .attendance-day-content > div:first-child > div:first-child span { color:inherit; font-weight:500; }
 .personal-attendance .attendance-day-content dd { margin-top:.2rem; font-size:1rem; font-weight:500; }
-[data-calendar=personal] {
-  .expanded-mark { display:none; }
-  [data-day=PRESENT] { background:color-mix(in srgb,var(--positive) 6%,var(--card)); }
-  [data-day=WORK] { background:transparent; box-shadow:inset 0 0 0 1px var(--border); }
-  [data-day=WEEKLY_OFF] { background:var(--surface-2); }
-  [data-day=HOLIDAY] { background:color-mix(in srgb,var(--info) 12%,var(--card)); }
-  button[aria-pressed=true]:not([style]) { background:var(--gold-soft); color:var(--foreground); }
-  button:enabled:hover { box-shadow:inset 0 0 0 1px currentColor; }
+/* The days' colours: one strength for every status, whole days and halves alike (the user, 2026-12-16 - the colours were
+   uneven: a half was stronger than a whole day, a missed punch heavier than an absence, a chosen day turned leave-yellow).
+   Whole days and the key's swatches by data-day, halves by personalSplitFill (labels.ts) from the same variables. A chosen
+   day keeps its colour; its outline and gold date say it is chosen. */
+.personal-attendance {
+  --day-PRESENT: color-mix(in srgb,var(--positive) 12%,var(--card));
+  --day-ON_DUTY: var(--day-PRESENT);
+  --day-ABSENT: color-mix(in srgb,var(--destructive) 11%,var(--card));
+  --day-MISSED_PUNCH: color-mix(in srgb,var(--warning) 18%,var(--card));
+  --day-HALF_DAY: var(--day-MISSED_PUNCH);
+  --day-LEAVE: var(--gold-soft);
+  --day-HOLIDAY: color-mix(in srgb,var(--info) 13%,var(--card));
+  --day-WEEKLY_OFF: var(--surface-2);
+}
+.personal-attendance [data-day=PRESENT] { background:var(--day-PRESENT); }
+.personal-attendance [data-day=ON_DUTY] { background:var(--day-ON_DUTY); }
+.personal-attendance [data-day=ABSENT] { background:var(--day-ABSENT); }
+.personal-attendance [data-day=MISSED_PUNCH] { background:var(--day-MISSED_PUNCH); }
+.personal-attendance [data-day=LEAVE] { background:var(--day-LEAVE); }
+.personal-attendance [data-day=HOLIDAY] { background:var(--day-HOLIDAY); }
+.personal-attendance [data-day=WEEKLY_OFF] { background:var(--day-WEEKLY_OFF); }
+.personal-attendance [data-day=WORK] { background:transparent; box-shadow:inset 0 0 0 1px var(--border); }
+[data-calendar=personal] button:enabled:hover { box-shadow:inset 0 0 0 1px currentColor; }
+/* the weekday names a little larger on My attendance, its loading placeholder too (the user, 2026-12-16) */
+.personal-attendance .cycle-weekdays { font-size:.875rem; color:color-mix(in srgb,var(--foreground) 65%,transparent); }
+@container (min-width: 48rem) {
+  .personal-attendance .cycle-weekdays { font-size:.95rem; }
 }
 @container (min-width: 68rem) {
 
   .personal-attendance .cycle-layout { grid-template-columns:minmax(0,1fr) 23rem; }
-}
-@container (min-width: 85rem) {
-  [data-calendar=personal] .expanded-mark { display:inline; font-size:.825rem; font-weight:500; }
-  [data-calendar=personal] .compact-mark { display:none; }
 }
 @container (min-width: 48rem) {
   [data-calendar=personal] button { min-height:5rem; border-radius:1rem; padding:.6rem .75rem; }
   [data-calendar=personal] button > span:first-child { color:var(--foreground); }
   [data-calendar=personal] button > span:last-child:not(:first-child) { font-size:.82rem; }
 }
+/* Today's card in the cycle card's top row, before the two requests (the user, 2026-12-16 - it had a row of its own
+   beside the page title): one line, as tall as the buttons, outlined - it is information, not a button. Its placeholder
+   on the same one line: the status line's bar would wrap below, which the real line does not. */
+.attendance-today { gap:.55rem; min-height:2.5rem; padding:.2rem .9rem .2rem .25rem; border-radius:2rem; background:transparent; box-shadow:inset 0 0 0 1px var(--border); }
+.attendance-today > span { width:2rem; height:2rem; border-radius:50%; }
+.attendance-today > span svg { width:1rem; height:1rem; }
+.attendance-today > div { display:flex; flex-wrap:wrap; align-items:baseline; column-gap:.5rem; }
+.attendance-today[role=status] > div { align-items:center; }
+.attendance-today[role=status] > div > :nth-child(3) { display:none; }
+/* phones: the period picker across the card, today's line across it too, the two requests side by side */
 @media (max-width:40rem) {
-  .personal-attendance > header > div { padding:.45rem .8rem; }
-  .personal-attendance > header > div > span { display:none; }
-  .personal-attendance section[aria-label="My attendance month"] > div:first-child { gap:.5rem; margin-bottom:0; }
-  .personal-attendance section[aria-label="My attendance month"] > div:first-child > div:first-child > div { width:100%; justify-content:space-between; }
+  .attendance-today { flex:1 1 100%; padding:.45rem .8rem; }
+  .attendance-today > span { display:none; }
+  .cycle-toolbar { gap:.5rem; }
+  .cycle-period > div { width:100%; justify-content:space-between; }
+  .cycle-actions > button { flex:1 1 auto; }
 }
 .personal-attendance .attendance-day-content > dl {
   grid-template-columns:1fr 1fr;
@@ -64,75 +90,64 @@
   margin-top:-.5rem;
 }
 @media (max-width:23rem) {
-  .personal-attendance > header { gap:.4rem; }
-  .personal-attendance > header > div { width:100%; padding:.25rem 0; background:transparent; box-shadow:none; }
-  .personal-attendance > header > div > div { display:flex; flex-wrap:wrap; align-items:baseline; gap:.5rem; }
-  .personal-attendance section[aria-label="My attendance month"] > div:first-child > div:last-child button { padding-inline:.55rem; }
+  .cycle-actions button { padding-inline:.55rem; }
 }
 .personal-attendance { max-width: 104rem; margin-inline:auto; }
-.personal-attendance section[aria-label="My attendance month"] { padding:clamp(.8rem,1.55vw,1.7rem); }
-.personal-attendance section[aria-label="My attendance month"] > div:first-child { margin-bottom:0; }
-.cycle-overview {
-  display:flex;
-  align-items:center;
-  gap:clamp(1rem,2vw,2.5rem);
-  border-block:1px solid var(--border);
-  padding:1.25rem 0;
-  margin:1.35rem 0;
-}
-.cycle-time { display:flex; align-items:center; gap:.9rem; }
-.cycle-time svg { background:var(--gold); color:var(--gold-foreground); width:3.25rem; height:3.25rem; padding:.83rem; border-radius:50%; }
-.cycle-overview strong,.cycle-counts dd { display:block; font-size:1.65rem; line-height:1.2; font-weight:500; letter-spacing:-.04em; font-variant-numeric:tabular-nums; }
-.cycle-overview strong { font-size:2rem; white-space:nowrap; }
-.cycle-counts { display:grid; grid-template-columns:repeat(3,1fr); flex:1; gap:1rem; }
-.cycle-counts div { border-left:1px solid var(--border); padding-left:clamp(.6rem,1.5vw,2rem); }
-.cycle-counts dt,.cycle-time span { display:block; color:var(--muted-foreground); font-size:.9rem; margin-bottom:.25rem; }
-.cycle-tools,.cycle-review { display:flex; align-items:center; gap:.7rem; flex-wrap:wrap; }
-.cycle-tools { margin-bottom:1rem; }
-.cycle-tools button,.cycle-toggle { border-radius:2rem; padding:.55rem 1rem; font-size:.875rem; font-weight:500; background:var(--surface-2); }
-.cycle-tools button:hover,.cycle-toggle:hover { background:var(--gold-soft); }
-.cycle-review { gap:0; background:var(--surface-2); border-radius:2rem; flex-wrap:nowrap; margin-left:auto; }
-.cycle-review button { padding:.6rem; }
-.cycle-review button:only-child { padding-inline:1rem; }
-.cycle-review svg { width:1.1rem; height:1.1rem; }
-.cycle-chart { margin-bottom:1rem; }
-.cycle-toggle { display:flex; align-items:center; gap:.5rem; }
+.cycle-card { padding:clamp(.8rem,1.2vw,1.25rem); }
+
+/* The cycle's figures and the calendar's tools: one strip under the toolbar (the user, 2026-12-16 - compact; it was a
+   block of big figures and a row of tools). Phones: the figures in four columns, the tools on a row of their own; from
+   48rem the figures on one line with the tools at its end. MonthSkeleton draws the same strip. */
+.cycle-bar { display:flex; flex-wrap:wrap; align-items:center; gap:.75rem 1rem; border-top:1px solid var(--border); padding-top:.75rem; margin-bottom:.75rem; }
+.cycle-stats { display:grid; grid-template-columns:auto repeat(3,minmax(0,1fr)); gap:.55rem .5rem; flex:1 1 18rem; min-width:0; }
+.cycle-stats dt { display:flex; align-items:center; gap:.3rem; font-size:.75rem; line-height:1rem; color:var(--muted-foreground); }
+.cycle-stats dd { display:flex; align-items:center; min-height:1.6rem; font-size:1.05rem; line-height:1.4; font-weight:550; letter-spacing:-.02em; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.cycle-stats [data-zero] dd { color:var(--muted-foreground); font-weight:450; }
+.cycle-dot { width:.45rem; height:.45rem; flex:none; border-radius:50%; }
+.cycle-tools,.cycle-review { display:flex; align-items:center; gap:.5rem; }
+.cycle-tools { margin-left:auto; flex-wrap:wrap; }
+.cycle-tools button { border-radius:2rem; min-height:2.25rem; padding:.4rem .9rem; font-size:.875rem; font-weight:500; background:var(--surface-2); }
+.cycle-tools button:hover { background:var(--gold-soft); }
+/* Daily hours: charcoal while its chart is open (the user, 2026-12-16: kept as a labelled button) */
+.cycle-toggle { display:flex; align-items:center; gap:.4rem; }
+.cycle-toggle svg { width:1rem; height:1rem; }
 .cycle-tools .cycle-toggle[aria-expanded=true] { color:var(--hero-foreground); background:var(--hero); }
-.cycle-chart .ess-rhythm { margin-top:.6rem; }
+.cycle-review { gap:0; background:var(--surface-2); border-radius:2rem; flex-wrap:nowrap; }
+.cycle-review button { padding:.4rem .55rem; }
+.cycle-review button:only-child { padding-inline:.9rem; }
+.cycle-review svg { width:1.1rem; height:1.1rem; }
+.personal-attendance .cycle-chart { margin-bottom:.5rem; }
+@container (max-width:35.99rem) {
+  .cycle-tools { flex:1 1 100%; }
+  .cycle-tools > * { flex:1 1 auto; justify-content:center; }
+  .cycle-review > button:not([aria-label]) { flex:1 1 auto; }
+}
+@container (min-width:48rem) {
+  .cycle-stats { display:flex; flex:0 1 auto; gap:0; }
+  .cycle-stats > div { padding-inline:clamp(.6rem,1.1cqi,1.5rem); border-left:1px solid var(--border); }
+  .cycle-stats > div:first-child { padding-left:0; border-left:0; }
+  .cycle-stats dt { font-size:.8125rem; }
+  .cycle-stats dd { font-size:1.25rem; min-height:2rem; }
+}
 .personal-attendance .ess-rhythm .ess-column { height:3rem; }
 .personal-attendance .cycle-layout > section { padding:1.5rem; }
 .personal-attendance .cycle-landscape { height:11rem; }
 .personal-attendance .attendance-day-content > div:first-child { align-items:center; }
 .personal-attendance .attendance-day-content > div:first-child > div:first-child { width:3.6rem; padding:.5rem; }
 .personal-attendance .attendance-day-content > div:first-child > div:last-child > p:last-child { font-size:.875rem; }
-[data-calendar=personal] [data-day=ABSENT] { background:color-mix(in srgb,var(--destructive) 5%,var(--card)); }
 [data-calendar=personal] button[aria-pressed=true] { box-shadow:inset 0 0 0 2px var(--foreground); }
 @container (min-width: 70rem) {
-  .personal-attendance .cycle-layout { grid-template-columns:minmax(0,1fr) 25rem; gap:1.65rem; }
+  .personal-attendance .cycle-layout { grid-template-columns:minmax(0,1fr) 23rem; gap:1.5rem; }
   [data-calendar=personal] { gap:.5rem; }
-  [data-calendar=personal] button { min-height:5.7rem; padding:.75rem .9rem; justify-content:space-between; }
+  [data-calendar=personal] button { min-height:5.7rem; padding:.7rem .75rem; justify-content:space-between; }
   [data-calendar=personal] button > span:first-child > span:first-child { font-size:1rem; }
-  [data-calendar=personal] .day-mark { justify-content:flex-start; align-items:center; flex:0 0 auto; }
-  [data-calendar=personal] button > span:last-child { text-align:left; }
-  [data-calendar=personal] .expanded-mark { display:inline-flex; align-items:center; gap:.4rem; font-weight:500; font-size:.85rem; }
-  [data-calendar=personal] .compact-mark { display:none; }
-  [data-calendar=personal] .expanded-mark::before { content:""; width:.43rem; height:.43rem; border-radius:50%; background:currentColor; }
-}
-@container (max-width: 69.99rem) {
-  .cycle-overview { display:grid; grid-template-columns:auto 1fr; gap:1rem 2rem; }
-  .cycle-counts { gap:.5rem; }
-  .cycle-counts div { padding:0; border:0; text-align:center; }
+  /* the status and the times centred in the box, as a half and half day's marks are (the user, 2026-12-16) */
+  [data-calendar=personal] .day-mark { justify-content:center; align-items:center; flex:0 0 auto; }
+  /* the status code a little larger in a big box (a half and half day's two codes too) */
+  [data-calendar=personal] .day-mark span { font-size:1rem; }
 }
 @container (max-width: 48rem) {
-  .cycle-overview { grid-template-columns:1fr; gap:.65rem; margin:1rem 0; padding:1rem 0; }
-  .cycle-counts { grid-template-columns:repeat(3,1fr); }
-  .cycle-counts div { display:flex; flex-direction:column-reverse; justify-content:flex-end; text-align:left; }
-  .cycle-counts dt { font-size:.78rem; }
-  .cycle-counts dd { font-size:1.2rem; }
-  .cycle-tools { gap:.45rem; }
-  .cycle-tools h3 { display:none; }
-  .cycle-review button { padding:.55rem; }
-  [data-calendar=personal] button > span:first-child > span:nth-child(2) { display:none; }
+  [data-calendar=personal] .day-month { display:none; }
 }
 .cycle-request[data-slot=dialog-content] {
   padding:clamp(1rem,3vw,1.6rem);
@@ -158,22 +173,6 @@
   .cycle-request [data-slot=dialog-description] { margin-top:.35rem; }
   .cycle-request .grid:has(#rg-from) { grid-template-columns:1fr; }
 }
-
-.cycle-other { display:grid; grid-template-columns:1fr 1.25fr; column-gap:2rem; row-gap:.45rem; padding-left:2rem; border-left:1px solid var(--border); }
-.cycle-other div { display:flex; align-items:baseline; justify-content:space-between; gap:.8rem; font-size:.9rem; }
-.cycle-other dt { color:var(--muted-foreground); }
-.cycle-other dd { font-weight:550; font-variant-numeric:tabular-nums; }
-@container (max-width:69.99rem) {
-  .cycle-other { grid-column:1/-1; grid-template-columns:repeat(4,1fr); padding:0; border:none; }
-}
-@container (max-width:48rem) {
-  .cycle-other { grid-template-columns:1fr 1.3fr; gap:.25rem 1.25rem; }
-  .cycle-other div { font-size:.8rem; gap:.25rem; }
-  .cycle-time svg { width:2.7rem; height:2.7rem; padding:.7rem; }
-  .cycle-time span { margin-bottom:0; }
-  .cycle-time strong { font-size:1.65rem; }
-  .cycle-tools .cycle-review { margin-left:0; }
-}
 @media (min-width:64rem) {
-  .personal-attendance section[aria-label="My attendance month"] > div:first-child button { font-size:.95rem; min-height:2.7rem; }
+  .cycle-actions button, .cycle-period > button { font-size:.95rem; min-height:2.5rem; }
 }
