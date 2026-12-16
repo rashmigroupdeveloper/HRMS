@@ -1234,6 +1234,13 @@ two days later. Several days in one request: each newly asked day inside its own
 days (or fewer of them) after their windows closed. Once closed, only HR's correction changes the day ("contact HR").
 Only asking is limited - an approver may decide later. Not dated: a change applies to requests asked from then on.
 
+### Shift change switch — the user, 2026-12-16
+
+Employees' shift-change / swap requests are one switch for the whole group (`AttendanceSetting.shiftChangeEnabled`, off
+by default; Attendance setup › Shifts, group-wide Attendance setup Edit - `attendance.shiftChanges.setEnabled`). While
+off, My attendance offers no shift change and the server refuses a new request and the resubmission of one sent back;
+requests already sent can still be approved, rejected or withdrawn. `attendance.overview` returns it.
+
 ### Guest-house charges — Administration provider workflow
 
 Administration records the approved employee-payable INR amount and booking reference for a completed stay.
