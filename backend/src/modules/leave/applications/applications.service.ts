@@ -136,6 +136,13 @@ async function check(employeeId: number, v: Days, exclude?: applicationsReposito
     const what = taken.get(`${employeeId}:${dayKey(clash.date)}`)!.find((c) => c.half === clash.half)!
     problems.push({ code: 'CONFLICT', message: `${dateText(clash.date)} already has ${what.status === 'LEAVE' ? `leave (${what.label})` : `a request (${what.label})`}` })
   }
+  // ... nor on a half that a regularization / on duty BY TIME (2026-12-16), waiting or approved, falls inside - the other
+  // half of that day is free (the morning on duty, the afternoon on leave)
+  if (!clash) {
+    const asked = await attendanceService.listAskedHalves(employeeId, v.fromDate, v.toDate)
+    const inside = halvesOfLeave(v).flatMap(({ date, half }) => asked.filter((a) => a.date.getTime() === date.getTime() && a.half === half))[0]
+    if (inside) problems.push({ code: 'CONFLICT', message: `${dateText(inside.date)}: the ${inside.half === 'FIRST' ? 'first' : 'second'} half already has ${inside.label} - leave cannot be taken on that half` })
+  }
   const balance = await balancesService.availableOf(employeeId, type)
   if (balance && exclude?.leaveTypeId === type.id && exclude.status === 'PENDING') { balance.available += exclude.days.toNumber(); balance.pending -= exclude.days.toNumber() }
   if (balance && counted.days > balance.available && !counted.problem) {

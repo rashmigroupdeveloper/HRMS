@@ -151,8 +151,8 @@ HRMS_NEW/
 │     │  ├─ attendance/         sub-folders: shifts/ (shifts, default shifts, roster patterns) holidays/ holiday-lists/
 │     │  │                      (named lists, plants' defaults, who follows which from when) holiday-categories/ punches/ (machine
 │     │  │                      uploads, unmatched codes) days/ (each day worked out, month, board, muster, corrections)
-│     │  │                      rosters/ shift-changes/ (employee -> manager -> HR) regularizations/ (missed punch / on
-│     │  │                      duty requests, through approval) regularization-policies/ (when a day may be asked for -
+│     │  │                      rosters/ shift-changes/ (employee -> manager -> HR) regularizations/ (regularization / on
+│     │  │                      duty requests by time, through approval) regularization-policies/ (when a day may be asked for -
 │     │  │                      one per shift); exemptions/ ("attendance not tracked": who counts
 │     │  │                      present without punches, set on Schedules); reports/ (scoped detail/exceptions and raw-punch Excel); attendance.jobs.ts (04:00 IST settle + 2h refresh)
 │     │  ├─ leave/              sub-folders: types/ (leave types and their rules) balances/ (the ledger: monthly credits,

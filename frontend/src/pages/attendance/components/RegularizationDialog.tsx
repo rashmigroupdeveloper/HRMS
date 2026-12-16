@@ -1,8 +1,10 @@
 import { CalendarClock } from 'lucide-react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { FormError } from '@/components/FormError'
 import { DialogCancel, FormDialog } from '@/components/FormDialog'
+import { InfoTip } from '@/components/InfoTip'
+import { RegularizationEffectSkeleton } from '@/components/skeletons/attendance/RegularizationEffectSkeleton'
 import { Button } from '@/components/ui/button'
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -12,28 +14,23 @@ import { useRegularizationWindows } from '@/hooks/useRegularizationWindows'
 import { orpc } from '@/lib/orpc'
 import { cn, formatDate, formatDateTime, fromDateInput, toDateInput, todayDay } from '@/lib/utils'
 import { refreshAfterDecision } from '@/pages/approvals/components/request-kinds'
-import type { Regularization } from './labels'
+import { REQUEST_KIND, type Regularization } from './labels'
+import { RegularizationEffect } from './RegularizationEffect'
+import '../request-dialog.css'
 
-// Asking for a missed punch to count as present, or to be marked on official duty outside the office - the whole day(s)
-// or one half of a single day. Approved through the approval chain (2026-11-22, the old HRMS's regularisation and on
-// duty). Only days whose regularization window is open now (the user, 2026-12-11 - replaces "30 days back, on duty
-// ahead"): from some time after the day's shift ends until its shift's policy closes it. A request sent back keeps its
-// dates after their windows closed.
+// Asking for time to count on one day (the user, 2026-12-16 - replaces "the whole day or one half"): a regularization - a
+// late in, an early out or a missing punch - or official duty, from a clock time to a clock time. Approved, that time
+// joins the day's punches and the day is judged again by the attendance policy; the form shows what the day would become
+// before sending (a dry run on the server). Only a day whose regularization window is open now (the user, 2026-12-11):
+// from some time after the day's shift ends until its shift's policy closes it. A request sent back keeps its day after
+// the window closed.
 
-type Kind = 'MISSED_PUNCH' | 'ON_DUTY'
-type Portion = 'FULL_DAY' | 'FIRST_HALF' | 'SECOND_HALF'
+type Kind = Regularization['kind']
 // the days whose windows are read: a window may open up to a week after its shift and stay open up to a month
 const LOOK_BACK = 45
 const DAY_MS = 86_400_000
-const KINDS: [Kind, string][] = [
-  ['MISSED_PUNCH', 'Missed punch'],
-  ['ON_DUTY', 'On duty'],
-]
-const PORTIONS: [Portion, string][] = [
-  ['FULL_DAY', 'Whole day'],
-  ['FIRST_HALF', 'First half'],
-  ['SECOND_HALF', 'Second half'],
-]
+const KINDS: Kind[] = ['MISSED_PUNCH', 'ON_DUTY']
+const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/
 // the small segmented control of the dialog (as the shift-change dialog's)
 const chip = (active: boolean) =>
   cn('rounded-full px-3 py-2.5 text-xs leading-4 font-medium sm:py-1.5', active ? 'bg-card text-foreground shadow-card' : 'text-muted-foreground hover:text-foreground')
@@ -52,26 +49,45 @@ export function RegularizationDialog({
   const queryClient = useQueryClient()
   const today = todayDay()
   const windows = useRegularizationWindows(new Date(today.getTime() - LOOK_BACK * DAY_MS), new Date(today.getTime() + DAY_MS))
-  // no day given (the page's button): the latest day open now, once the windows are read
-  const start = initialDate ?? windows.openDays[0]
+  // no day given (the page's button): the latest working day open now - else the latest open day - once the windows are read
+  const start = initialDate ?? windows.openDays.find((d) => windows.windowOf(d)?.working) ?? windows.openDays[0]
   const [initialKind] = useState<Kind>(() => returned?.kind ?? 'MISSED_PUNCH')
-  const [initialFrom, setInitialFrom] = useState(() => toDateInput(returned ? returned.fromDate : start))
-  const [initialTo, setInitialTo] = useState(() => toDateInput(returned ? returned.toDate : start))
-  const [initialPortion] = useState<Portion>(() => returned?.portion ?? 'FULL_DAY')
+  const [initialDay, setInitialDay] = useState(() => toDateInput(returned ? returned.fromDate : start))
   const [initialReason] = useState(() => returned?.reason ?? '')
   const [kind, setKind] = useState<Kind>(initialKind)
-  const [from, setFrom] = useState(initialFrom)
-  const [to, setTo] = useState(initialTo)
+  const [day, setDay] = useState(initialDay)
   // the page's button opened it before the windows were read: the latest open day, as what it opened with
-  if (!initialFrom && start) {
-    const day = toDateInput(start)
-    setInitialFrom(day)
-    setInitialTo(day)
-    setFrom(day)
-    setTo(day)
+  if (!initialDay && start) {
+    setInitialDay(toDateInput(start))
+    setDay(toDateInput(start))
   }
-  const [portion, setPortion] = useState<Portion>(initialPortion)
+  // the time asked, and the time the form put there itself (`offered`: of which day) - a request sent back by time opens
+  // with its own; any other day starts with what the server suggests for it
+  const [times, setTimes] = useState({ from: returned?.fromTime ?? '', to: returned?.toTime ?? '' })
+  const [offered, setOffered] = useState<{ day: string; from: string; to: string } | null>(() => (returned?.fromTime && returned.toTime ? { day: toDateInput(returned.fromDate), from: returned.fromTime, to: returned.toTime } : null))
   const [reason, setReason] = useState(initialReason)
+
+  const date = fromDateInput(day)
+  // a request sent back keeps its own day after its window closed
+  const hadDay = !!returned && !!date && date >= returned.fromDate && date <= returned.toDate
+  const state = date ? windows.stateOf(date) : null
+  const shut = date && !hadDay && (state === 'NOT_YET' || state === 'CLOSED') ? { state, window: windows.windowOf(date)! } : null
+  const askable = !!date && (hadDay || state === 'OPEN')
+  // the day's facts: its shift, what the machines have, the day now, the time to start with
+  const facts = useQuery({ ...orpc.attendance.regularizations.preview.queryOptions({ input: { date: date! } }), enabled: askable })
+  if (facts.data && offered?.day !== day) {
+    const { fromTime, toTime } = facts.data.suggested
+    setOffered({ day, from: fromTime, to: toTime })
+    setTimes({ from: fromTime, to: toTime })
+  }
+  const timed = CLOCK.test(times.from) && CLOCK.test(times.to) && offered?.day === day
+  // what the day would become with this time - worked out by the server, nothing saved
+  const result = useQuery({
+    ...orpc.attendance.regularizations.preview.queryOptions({ input: { date: date!, kind, fromTime: times.from, toTime: times.to } }),
+    enabled: askable && timed,
+    retry: false,
+  })
+
   const create = useMutation(
     orpc.attendance.regularizations.create.mutationOptions({
       onSuccess: () => {
@@ -91,95 +107,77 @@ export function RegularizationDialog({
     }),
   )
   const pending = create.isPending || resubmit.isPending
-  const oneDay = from === to
-  // the pickers offer the days open now (a request sent back: its own dates too)
+  // the picker offers the days open now (a request sent back: its own day too)
   const open = windows.openDays.map(toDateInput)
-  // a request sent back keeps its own days after their windows closed - it may also drop some
-  const hadDay = (day: string) => !!returned && day >= initialFrom && day <= initialTo
-  const min = [...open, ...(returned ? [initialFrom] : [])].sort()[0]
-  const max = [...open, ...(returned ? [initialTo] : [])].sort().at(-1)
-  // the first working day newly chosen that is not open now - the server refuses it (weekly offs and holidays have no
-  // window)
-  const shut = !from || !to || to < from ? undefined : (() => {
-    for (let day = fromDateInput(from)!; day <= fromDateInput(to)!; day = new Date(day.getTime() + DAY_MS)) {
-      if (hadDay(toDateInput(day))) continue
-      const state = windows.stateOf(day)
-      if (state === 'NOT_YET' || state === 'CLOSED') return { day, state, window: windows.windowOf(day)! }
-    }
-    return undefined
-  })()
-  const dirty = kind !== initialKind || from !== initialFrom || to !== initialTo || portion !== initialPortion || reason !== initialReason
-  const ready = !!from && !!to && to >= from && reason.trim().length >= 5 && !shut
+  const own = returned ? [toDateInput(returned.fromDate), toDateInput(returned.toDate)] : []
+  const min = [...open, ...own].sort()[0]
+  const max = [...open, ...own].sort().at(-1)
+  const dirty = kind !== initialKind || day !== initialDay || reason !== initialReason || (!!offered && offered.day === day && (times.from !== offered.from || times.to !== offered.to))
+  // sent only once the server has said what the day would become (and found the time askable)
+  const ready = askable && timed && reason.trim().length >= 5 && result.isSuccess
+  const effect = facts.data && { ...facts.data, result: result.data?.result ?? null, alsoChanges: result.data?.alsoChanges ?? [] }
   return (
-    <FormDialog onOpenChange={(open) => !open && onClose()} dirty={dirty} className="attendance-request-dialog cycle-request max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-3xl sm:max-w-lg">
+    <FormDialog onOpenChange={(open) => !open && onClose()} dirty={dirty} className="attendance-request-dialog cycle-request max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-3xl sm:max-w-xl">
       <DialogHeader>
-          <CalendarClock className="request-icon" aria-hidden />
-        <DialogTitle>{returned ? 'Correct & resubmit request' : 'Regularize / on duty'}</DialogTitle>
-        <DialogDescription>
-          {returned
-            ? 'Every approval step will restart. Earlier decisions remain in the history.'
-            : kind === 'MISSED_PUNCH'
-              ? 'Report a missing punch for time you worked. Your manager’s approval marks it present.'
-              : 'Request on-duty attendance for travel, a site visit or client work. Your manager reviews the dates.'}
-        </DialogDescription>
+        <CalendarClock className="request-icon" aria-hidden />
+        <div className="flex items-center gap-1">
+          <DialogTitle>{returned ? 'Correct & resubmit request' : 'Regularize / on duty'}</DialogTitle>
+          <InfoTip label="How regularization and on duty work">
+            Your manager approves the request. Give the time that should count on the day. Once approved it joins your punches: your in becomes the earlier of your punch and the time's start, your out the later of your punch and its
+            end, and the day is judged again by your attendance policy. On duty is for work away from the office. The time never counts as overtime.
+          </InfoTip>
+        </div>
+        <DialogDescription>{returned ? 'Every approval step will restart. Earlier decisions remain in the history.' : 'Pick the day and the time that should count.'}</DialogDescription>
       </DialogHeader>
-      <div className="space-y-4">
+      <div className="space-y-3.5">
         <div className="grid grid-cols-2 gap-0.5 rounded-full bg-surface-2 p-0.5">
-          {KINDS.map(([value, label]) => (
+          {KINDS.map((value) => (
             <button key={value} type="button" aria-pressed={kind === value} onClick={() => setKind(value)} className={chip(kind === value)}>
-              {label}
+              {REQUEST_KIND[value]}
             </button>
           ))}
         </div>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)] gap-3">
           <div className="space-y-1.5">
             <Label htmlFor="rg-from" className="text-xs text-muted-foreground">
-              From
+              Day
             </Label>
-            <Input
-              id="rg-from"
-              type="date"
-              min={min}
-              max={max}
-              className="h-10 rounded-xl"
-              value={from}
-              onChange={(e) => {
-                setFrom(e.target.value)
-                if (!to || e.target.value > to) setTo(e.target.value)
-              }}
-            />
+            <Input id="rg-from" type="date" min={min} max={max} className="h-10 rounded-xl" value={day} onChange={(e) => setDay(e.target.value)} />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="rg-to" className="text-xs text-muted-foreground">
+            <Label htmlFor="rg-time-from" className="text-xs text-muted-foreground">
+              From
+            </Label>
+            <Input id="rg-time-from" type="time" className="h-10 rounded-xl" disabled={!askable || !facts.data} value={times.from} onChange={(e) => setTimes({ ...times, from: e.target.value })} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="rg-time-to" className="text-xs text-muted-foreground">
               To
             </Label>
-            <Input id="rg-to" type="date" min={from || min} max={max} className="h-10 rounded-xl" value={to} onChange={(e) => setTo(e.target.value)} />
+            <Input id="rg-time-to" type="time" className="h-10 rounded-xl" disabled={!askable || !facts.data} value={times.to} onChange={(e) => setTimes({ ...times, to: e.target.value })} />
           </div>
         </div>
-        {/* a half only for one day */}
-        {oneDay && (
-          <div className="grid grid-cols-3 gap-0.5 rounded-full bg-surface-2 p-0.5">
-            {PORTIONS.map(([value, label]) => (
-              <button key={value} type="button" aria-pressed={portion === value} onClick={() => setPortion(value)} className={chip(portion === value)}>
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
         {!returned && !windows.pending && !open.length && (
           <p className="text-xs text-muted-foreground">No day is open to regularize or ask on duty right now. A day opens after its shift ends; once its time has passed, contact HR about a correction.</p>
         )}
-        {shut && (
+        {shut && date && (
           <p className="text-xs text-warning-ink">
             {shut.state === 'NOT_YET'
-              ? `${formatDate(shut.day)} can be regularized or asked on duty from ${formatDateTime(shut.window.opensAt)}, after its shift ends.`
-              : `The time to regularize ${formatDate(shut.day)} ended ${formatDateTime(shut.window.closesAt)}. Contact HR about a correction.`}
+              ? `${formatDate(date)} can be regularized or asked on duty from ${formatDateTime(shut.window.opensAt)}, after its shift ends.`
+              : `The time to regularize ${formatDate(date)} ended ${formatDateTime(shut.window.closesAt)}. Contact HR about a correction.`}
           </p>
         )}
-        <FormError error={windows.error} />
+        <FormError error={windows.error ?? facts.error} />
+        {askable && facts.isPending && <RegularizationEffectSkeleton label="Loading the day" />}
+        {effect && <RegularizationEffect effect={effect} resultPending={timed && result.isPending} noResult={result.isError ? 'Change the time' : undefined} />}
+        {/* why the time cannot be asked (outside the day's time, ends before it starts, later than now) */}
+        <FormError error={result.error} />
         <div className="space-y-1.5">
-          <Label htmlFor="rg-reason" className="text-xs text-muted-foreground">
-            Reason (at least 5 characters)
+          <Label htmlFor="rg-reason" className="flex items-baseline justify-between gap-2">
+            Reason
+            <span className={cn('text-xs font-normal tabular-nums', reason.trim().length >= 5 ? 'text-muted-foreground' : 'text-warning-ink')}>
+              {reason.trim().length < 5 ? `at least 5 letters` : `${reason.length}/500`}
+            </span>
           </Label>
           <Textarea
             id="rg-reason"
@@ -187,7 +185,7 @@ export function RegularizationDialog({
             maxLength={500}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            placeholder={kind === 'MISSED_PUNCH' ? 'e.g. forgot my ID card, came in at 09:05' : 'e.g. client visit at the Pune plant'}
+            placeholder={kind === 'MISSED_PUNCH' ? 'e.g. held up at the gate, the machine did not read my card' : 'e.g. client visit at the Pune plant'}
           />
         </div>
       </div>
@@ -198,7 +196,7 @@ export function RegularizationDialog({
           variant="gold"
           disabled={!ready || pending}
           onClick={() => {
-            const payload = { kind, fromDate: fromDateInput(from)!, toDate: fromDateInput(to)!, portion: oneDay ? portion : 'FULL_DAY', reason }
+            const payload = { kind, date: date!, fromTime: times.from, toTime: times.to, reason }
             if (returned) resubmit.mutate({ id: returned.approvalRequestId, correction: payload })
             else create.mutate(payload)
           }}

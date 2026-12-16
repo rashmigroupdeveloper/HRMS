@@ -77,7 +77,7 @@ export { syncEmployeeEmployment as syncOpenCycleForEmployees, syncSettlementDays
 // --- For the leave module (2026-11-22 - leave depends on attendance, never the other way) ---
 
 // what leave gives the day calculation (its approved leave as covers), works out again, checks the month lock with
-export { assertOpenDays, halvesOf, loadCovers, recompute, registerHolidayLeave, registerLeaveCovers, type DayCover, type Half } from './days/days.service.js'
+export { assertOpenDays, halvesOf, listAskedHalves, loadCovers, recompute, registerHolidayLeave, registerLeaveCovers, type DayCover, type Half } from './days/days.service.js'
 // on-application holidays (2026-11-24): those an employee may take; the holiday list each employee follows on a day
 export { onApplicationHolidaysOf } from './holidays/holidays.service.js'
 export { listsOn as holidayListsOn } from './holiday-lists/holiday-lists.service.js'

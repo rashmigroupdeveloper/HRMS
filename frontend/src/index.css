@@ -266,6 +266,96 @@
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.35'/%3E%3C/svg%3E");
 }
 
+/* The attendance day colours (the user, 2026-12-16/17): one colour per way a half of a day came to be, the same on every
+   month view - My attendance, a team member's month, the muster - so a colour always means one thing. Before, present,
+   on duty and weekly off looked the same; a first try filled the cells with strong colour, which the user found cheap.
+   So the colour is carried quietly: each status has ONE deep colour (--day-ink-*) - its letter and its dot - and the
+   cell itself is only a soft tint of it (--day-*); the off days are hatched as well. (A thin line on top of the cell
+   in the deep colour was tried too and taken off at the user's word, 2026-12-17.) The deep colours were chosen by measuring, not by eye (OKLab distance x100, every pair, on the
+   card): at least 15.0 apart for full colour vision in light and 15.6 in dark; red-green colour blindness 6.5 / 8.2,
+   which is why a colour is never the only sign - every cell writes its letter (P, R, OD, CL, H, WO, A, MP). To change
+   one, measure the set again.
+     P  present by the punches - green        R  present by an approved regularization - violet
+     OD on duty - blue                        CL on leave - gold
+     H  holiday - teal                        WO weekly off - grey
+     A  absent - crimson                      MP missed punch - orange */
+:root {
+  --day-ink-PRESENT: #02893d;
+  --day-ink-REGULARIZED: #6f45aa;
+  --day-ink-ON_DUTY: #1679cf;
+  --day-ink-LEAVE: #cd9c24;
+  --day-ink-HOLIDAY: #00abc0;
+  --day-ink-WEEKLY_OFF: #7b7974;
+  --day-ink-ABSENT: #962d39;
+  --day-ink-MISSED_PUNCH: #d04c00;
+  /* how much of the deep colour the cell's tint has, and its letter (the rest: the card / the text colour) */
+  --day-tint: 13%;
+  --day-letter: 72%;
+}
+.dark {
+  --day-ink-PRESENT: #27c97c;
+  --day-ink-REGULARIZED: #ae9efa;
+  --day-ink-ON_DUTY: #2590da;
+  --day-ink-LEAVE: #eed04c;
+  --day-ink-HOLIDAY: #58d8ed;
+  --day-ink-WEEKLY_OFF: #979590;
+  --day-ink-ABSENT: #de4d50;
+  --day-ink-MISSED_PUNCH: #ed8d20;
+  --day-tint: 20%;
+  --day-letter: 92%;
+}
+:root, .dark {
+  --day-PRESENT: color-mix(in oklab, var(--day-ink-PRESENT) var(--day-tint), var(--card));
+  --day-REGULARIZED: color-mix(in oklab, var(--day-ink-REGULARIZED) var(--day-tint), var(--card));
+  --day-ON_DUTY: color-mix(in oklab, var(--day-ink-ON_DUTY) var(--day-tint), var(--card));
+  --day-LEAVE: color-mix(in oklab, var(--day-ink-LEAVE) var(--day-tint), var(--card));
+  --day-HOLIDAY: color-mix(in oklab, var(--day-ink-HOLIDAY) var(--day-tint), var(--card));
+  --day-WEEKLY_OFF: color-mix(in oklab, var(--day-ink-WEEKLY_OFF) var(--day-tint), var(--card));
+  --day-ABSENT: color-mix(in oklab, var(--day-ink-ABSENT) var(--day-tint), var(--card));
+  --day-MISSED_PUNCH: color-mix(in oklab, var(--day-ink-MISSED_PUNCH) var(--day-tint), var(--card));
+  /* a whole day "half day" is always drawn as its two halves; the muster's HD code alone uses this */
+  --day-ink-HALF_DAY: var(--day-ink-MISSED_PUNCH);
+  --day-HALF_DAY: var(--day-MISSED_PUNCH);
+  --day-text-PRESENT: color-mix(in oklab, var(--day-ink-PRESENT) var(--day-letter), var(--foreground));
+  --day-text-REGULARIZED: color-mix(in oklab, var(--day-ink-REGULARIZED) var(--day-letter), var(--foreground));
+  --day-text-ON_DUTY: color-mix(in oklab, var(--day-ink-ON_DUTY) var(--day-letter), var(--foreground));
+  --day-text-LEAVE: color-mix(in oklab, var(--day-ink-LEAVE) var(--day-letter), var(--foreground));
+  --day-text-HOLIDAY: color-mix(in oklab, var(--day-ink-HOLIDAY) var(--day-letter), var(--foreground));
+  --day-text-WEEKLY_OFF: color-mix(in oklab, var(--day-ink-WEEKLY_OFF) var(--day-letter), var(--foreground));
+  --day-text-ABSENT: color-mix(in oklab, var(--day-ink-ABSENT) var(--day-letter), var(--foreground));
+  --day-text-MISSED_PUNCH: color-mix(in oklab, var(--day-ink-MISSED_PUNCH) var(--day-letter), var(--foreground));
+  --day-text-HALF_DAY: var(--day-text-MISSED_PUNCH);
+}
+/* a cell's tint: by its data-day (the calendars' days and their key) or its class (STATUS.cell - the muster, the key),
+   the class with the letter's colour too */
+[data-day=PRESENT], .day-PRESENT { background-color:var(--day-PRESENT); }
+[data-day=REGULARIZED], .day-REGULARIZED { background-color:var(--day-REGULARIZED); }
+[data-day=ON_DUTY], .day-ON_DUTY { background-color:var(--day-ON_DUTY); }
+[data-day=LEAVE], .day-LEAVE { background-color:var(--day-LEAVE); }
+[data-day=HOLIDAY], .day-HOLIDAY { background-color:var(--day-HOLIDAY); }
+[data-day=WEEKLY_OFF], .day-WEEKLY_OFF { background-color:var(--day-WEEKLY_OFF); }
+[data-day=ABSENT], .day-ABSENT { background-color:var(--day-ABSENT); }
+[data-day=MISSED_PUNCH], .day-MISSED_PUNCH { background-color:var(--day-MISSED_PUNCH); }
+.day-HALF_DAY { background-color:var(--day-HALF_DAY); }
+.day-PRESENT { color:var(--day-text-PRESENT); }
+.day-REGULARIZED { color:var(--day-text-REGULARIZED); }
+.day-ON_DUTY { color:var(--day-text-ON_DUTY); }
+.day-LEAVE { color:var(--day-text-LEAVE); }
+.day-HOLIDAY { color:var(--day-text-HOLIDAY); }
+.day-WEEKLY_OFF { color:var(--day-text-WEEKLY_OFF); }
+.day-ABSENT { color:var(--day-text-ABSENT); }
+.day-MISSED_PUNCH { color:var(--day-text-MISSED_PUNCH); }
+.day-HALF_DAY { color:var(--day-text-HALF_DAY); }
+/* the totals' dots: each figure in the deep colour of its days; "half days" present | absent, as such a day is drawn */
+.day-dot-PRESENT { background:var(--day-ink-PRESENT); }
+.day-dot-ABSENT { background:var(--day-ink-ABSENT); }
+.day-dot-LEAVE { background:var(--day-ink-LEAVE); }
+.day-dot-MISSED_PUNCH { background:var(--day-ink-MISSED_PUNCH); }
+.day-dot-ON_DUTY { background:var(--day-ink-ON_DUTY); }
+.day-dot-half { background:linear-gradient(90deg,var(--day-ink-PRESENT) 50%,var(--day-ink-ABSENT) 50%); }
+/* a working day with nothing on it yet (scheduled, not in yet): no colour, an outline */
+[data-day=WORK] { background-color:transparent; box-shadow:inset 0 0 0 1px var(--border); }
+
 /* Diagonal hatch - "in progress / pending" tiles */
 .u-hatch {
   background-image: repeating-linear-gradient(-45deg,

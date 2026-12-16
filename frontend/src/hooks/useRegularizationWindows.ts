@@ -2,7 +2,8 @@ import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { orpc } from '@/lib/orpc'
 
-// One's own regularization windows (the user, 2026-12-11 - replaces "30 days back"): when each working day from..to may
+// One's own regularization windows (the user, 2026-12-11 - replaces "30 days back"): when each day from..to (`working`:
+// a working day - a weekly off or holiday can be asked too since 2026-12-16) may
 // be regularized or asked on duty - from some time after its shift ends until the policy of its shift closes it. The
 // server checks the same on every request; the screens only offer what is open. At most 62 days at a time.
 export function useRegularizationWindows(from: Date | undefined, to: Date | undefined, enabled = true) {

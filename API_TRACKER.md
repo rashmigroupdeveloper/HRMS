@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 603**
+**Total APIs: 604**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -322,10 +322,11 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 211 | `attendance.shiftChanges.cancel` | the employee (their own request), Employee self-service only | takes back a request still waiting |
 | 212 | `attendance.shiftChanges.mine` | any logged-in employee | the employee's requests and where they stand |
 | 591 | `attendance.shiftChanges.setEnabled` | Attendance setup: Edit for all companies | turns employees' shift-change requests on or off for the whole group |
-| 213 | `attendance.regularizations.create` | any logged-in employee (their own), Employee self-service only | asks for a missed punch to count as present, or for on duty - goes for approval |
+| 213 | `attendance.regularizations.create` | any logged-in employee (their own), Employee self-service only | asks for time to count on a day - a regularization or on duty, by time - goes for approval |
+| 592 | `attendance.regularizations.preview` | any logged-in employee | one's own day before asking: the punches, and what a time asked would make of it (a dry run) |
 | 214 | `attendance.regularizations.cancel` | the employee (their own request), Employee self-service only | withdraws a request still waiting |
 | 215 | `attendance.regularizations.mine` | any logged-in employee | the employee's regularization / on-duty requests and where they stand |
-| 564 | `attendance.regularizations.windows` | any logged-in employee | when each of one's own working days may be regularized or asked on duty |
+| 564 | `attendance.regularizations.windows` | any logged-in employee | when each of one's own days may be regularized or asked on duty |
 | 216 | `approvals.listToDecide` | Logged in, same in both portals | What waits for my decision, of every kind |
 | 217 | `approvals.countToDecide` | Logged in, same in both portals | How many requests wait for my decision (the menu) |
 | 218 | `approvals.listMine` | Logged in, same in both portals | The requests I raised |
@@ -4108,7 +4109,7 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Access:** any logged-in employee (their own).
 - **Scope:** not limited by data access - the caller's own.
 - **Input:** `{ year, month }`
-- **Returns:** `{ employee {employeeCode, name, department, designation, company}, year, month, from, to, locked, days: [`{ date, employed, status, firstHalf, secondHalf, autoStatus, planned (WORK | WEEKLY_OFF | HOLIDAY), holiday, rostered, halfDay, holidayHalf (FIRST | SECOND | null - a half-day holiday's half off, 2026-11-24), policy {id, name, earlyInLimitMinutes, lateInLimitMinutes, earlyOutLimitMinutes, lateOutLimitMinutes} (the punch windows, 2026-12-15), note, shift {id, code, name}, inAt, outAt ("09:04", the work location's clock), punchCount, workedMinutes, lateMinutes, earlyMinutes, correction, covers }`], totals { present, halfDay, absent, missedPunch, leave, onDuty, weeklyOff, holiday, late, workedMinutes } }` - `year` / `month` an **attendance month** from the settings' start day (RML: 26 - "November" = 26 Oct - 25 Nov, 2026-11-22) with its `from` / `to` days and whether it is `locked`; each day has two halves (2026-11-22): `firstHalf` / `secondHalf` each PRESENT | ABSENT | MISSED_PUNCH | WEEKLY_OFF | HOLIDAY | LEAVE | ON_DUTY (2026-11-22), `status` the day overall (both the same = that; present + absent = HALF_DAY; present / absent beside an off half = that; on duty counts as worked; leave + worked = HALF_DAY, leave + absent = ABSENT, leave beside an off half = LEAVE); `covers` (2026-11-22) `[{ half: FIRST | SECOND, status: LEAVE | PRESENT | ON_DUTY | HOLIDAY, code (CL, OD, P), label }]` - the approved leave (leave module; HOLIDAY: an on-application holiday taken - a leave type "only on its holiday dates", 2026-11-24) and missed-punch / on-duty requests on the day's working halves, also for days to come (a weekly off / holiday is never covered; HR's correction wins over them, they win over the punches); `halfDay` the day works only the first half (a half-day weekday, e.g. Saturday); `policy` the attendance policy the day is judged by; `note` why a policy rule made a half absent (e.g. "3rd late this month - first half absent", "In 2h 30m late - first half absent"); the totals count in halves (a Saturday present + off = 0.5 + 0.5), `halfDay` = days with one half present and one absent; `correction` `{ firstHalf, secondHalf (null = follows the punches), reason, at, by }` or null; a day not worked out yet (a future day, today before the first punch) has `status: null` and shows what is planned.
+- **Returns:** `{ employee {employeeCode, name, department, designation, company}, year, month, from, to, locked, days: [`{ date, employed, status, firstHalf, secondHalf, autoStatus, planned (WORK | WEEKLY_OFF | HOLIDAY), holiday, rostered, halfDay, holidayHalf (FIRST | SECOND | null - a half-day holiday's half off, 2026-11-24), policy {id, name, earlyInLimitMinutes, lateInLimitMinutes, earlyOutLimitMinutes, lateOutLimitMinutes} (the punch windows, 2026-12-15), note, shift {id, code, name}, inAt, outAt ("09:04", the work location's clock), punchCount, workedMinutes, lateMinutes, earlyMinutes, correction, covers }`], totals { present, halfDay, absent, missedPunch, leave, onDuty, weeklyOff, holiday, late, workedMinutes } }` - `year` / `month` an **attendance month** from the settings' start day (RML: 26 - "November" = 26 Oct - 25 Nov, 2026-11-22) with its `from` / `to` days and whether it is `locked`; each day has two halves (2026-11-22): `firstHalf` / `secondHalf` each PRESENT | ABSENT | MISSED_PUNCH | WEEKLY_OFF | HOLIDAY | LEAVE | ON_DUTY (2026-11-22), `status` the day overall (both the same = that; present + absent = HALF_DAY; present / absent beside an off half = that; on duty counts as worked; leave + worked = HALF_DAY, leave + absent = ABSENT, leave beside an off half = LEAVE); `covers` (2026-11-22) `[{ half: FIRST | SECOND, status: LEAVE | PRESENT | ON_DUTY | HOLIDAY, code (CL, OD, P), label }]` - the approved leave (leave module; HOLIDAY: an on-application holiday taken - a leave type "only on its holiday dates", 2026-11-24) and missed-punch / on-duty requests BY HALVES (asked before 2026-12-16) on the day's working halves, also for days to come - a regularization / on duty by time (2026-12-16) is not a cover: its approved time is in the day's `inAt` / `outAt`, hours, halves and `note`; `regularized` (2026-12-16) `('FIRST' | 'SECOND')[]` - the halves present by an approved regularization and NOT by the punches (a request by time: the half is present on the day as kept though the machines' punches alone, worked out again without the approved times, do not give it present; a request by halves: the half its cover makes present; never a half HR corrected; on duty is its own status) - the month calendars colour and letter those halves apart (R, not P); empty on the day board and for a single day (a weekly off / holiday is never covered; HR's correction wins over them, they win over the punches); `halfDay` the day works only the first half (a half-day weekday, e.g. Saturday); `policy` the attendance policy the day is judged by; `note` why a policy rule made a half absent (e.g. "3rd late this month - first half absent", "In 2h 30m late - first half absent"); the totals count in halves (a Saturday present + off = 0.5 + 0.5), `halfDay` = days with one half present and one absent; `correction` `{ firstHalf, secondHalf (null = follows the punches), reason, at, by }` or null; a day not worked out yet (a future day, today before the first punch) has `status: null` and shows what is planned.
 - **What it does:** the employee's month calendar.
 - **Half-day metrics (2026-12-04):** on open days, approved first-half coverage moves the lateness reference to the
   shift's half split; second-half coverage moves the early-departure reference there. Both halves covered report zero;
@@ -4732,21 +4733,43 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **HTTP:** `POST /api/rpc/attendance/regularizations/create` · **Code:** `backend/src/modules/attendance/regularizations/`
 - **Access:** any logged-in employee (their own). **Employee self-service only** (2026-11-25, `selfServiceProcedure`): no active role - `403` while a role is active ("Switch to Employee self-service"), even for a Super Admin.
 - **Scope:** not limited by data access - the caller's own.
-- **Input:** `{ kind: MISSED_PUNCH | ON_DUTY, fromDate, toDate (>= fromDate, at most 31 days), portion: FULL_DAY | FIRST_HALF | SECOND_HALF (a half: one day only), reason (5-500) }`
-- **Returns:** the request `{ id, employee {employeeCode, name}, kind, fromDate, toDate, portion, reason, status (PENDING | APPROVED | REJECTED | CANCELLED), approvalRequestId, approval {status, held, closedAt, closedById, step {...} | null} | null, createdAt }`.
-- **What it does:** (2026-11-22, the old HRMS's "attendance regularisation" and "official duty") raises its approval request
-  (kind `REGULARIZATION` or `ON_DUTY`; seeded: the reporting manager, 48 h, then escalated to their manager). Approved, the
-  working halves it covers are PRESENT (missed punch) / ON_DUTY on the attendance days - days already come are worked out
-  again, days to come show it; weekly offs and holidays inside stay so; HR's correction still wins. Rules: every working
-  day asked for is inside its **regularization window** now (the user, 2026-12-11 - replaces "at most 30 days back" and "a
-  missed punch only for days already come"): from some time after that day's own shift ends until the policy of its
-  shift closes it (`attendance.regularizationPolicies.*`) - for both kinds, so on duty is never asked ahead; once closed,
-  only HR's correction changes the day. A request sent back keeps its dates after their windows closed; new dates need
-  their own. Several days in one request: each inside its window. No day of a locked attendance month; employed on every
-  day; at least one working half; no half already on leave or asked for (approved or waiting). The length is counted
-  before any day is made (2026-12-11: a far-off last day once ran the server out of memory).
-- **Concurrency (2026-12-03):** validates employment, plans, current month lock and overlaps inside the creation transaction, after taking the period guard and the same employee reservation guard as leave. Concurrent overlapping requests accept only one; separate halves remain allowed. Resubmission uses the same guard, excludes only its own existing request, and checks the revised dates. Final approval rechecks the month lock transactionally and refuses a month locked meanwhile.
-- **Errors:** `400` a day whose window has not opened ("from <time>, after its shift ends") or has closed ("contact HR"), too long, not employed, only off days, half day over several days · `409` already leave / a request on a half, a locked month, the chain switched off.
+- **Input:** `{ kind: MISSED_PUNCH (a regularization) | ON_DUTY, date (the work day, a calendar date), fromTime, toTime ("HH:MM", 24 hours, the employee's work-location clock), reason (5-500) }` - **by time since 2026-12-16** (the user; was `fromDate`, `toDate`, `portion`).
+- **Returns:** the request `{ id, employee {employeeCode, name}, kind, fromDate, toDate (both the work day), portion (null - a request by time), fromAt, toAt (the instants), fromTime, toTime ("09:00", the work-location clock), reason, status (PENDING | APPROVED | REJECTED | CANCELLED), approvalRequestId, approval {status, held, closedAt, closedById, step {...} | null} | null, createdAt }`. A request asked before 2026-12-16 (by halves) has its `portion` (FULL_DAY | FIRST_HALF | SECOND_HALF), possibly several days, and `fromAt` / `toAt` / `fromTime` / `toTime` null.
+- **What it does:** (2026-11-22, the old HRMS's "attendance regularisation" and "official duty"; by time - the user,
+  2026-12-16) asks for time to count on ONE work day - a late in, an early out or a missing punch regularized, or time on
+  official duty - and raises its approval request (kind `REGULARIZATION` or `ON_DUTY`; seeded: the reporting manager, 48 h,
+  then escalated to their manager). Either kind may be asked whatever the day's punches are. **Approved, the time joins the
+  day's punches:** the day's in is the earlier of the real first In and `fromAt`, its out the later of the real last Out
+  and `toAt` (the time joins as taps, so no real punch is dropped: an Out punched with no In still closes a day whose in
+  was regularized), and the day is judged by the attendance policy exactly as a punched day - late from that in, the hours
+  stayed from it (in 09:20, out 18:20 with 09:00-09:20 approved = in 09:00, present; with out 17:00 the second half is
+  still absent). The day then shows those in / out and hours worked and a note ("Regularized 09:00-09:20 (punched
+  09:20-18:20)"); the punches never change and no punch row is written; HR's correction still wins; every approved time
+  of a day joins. ON_DUTY: a half judged present that the on-duty time covers at least half of shows ON_DUTY. Never
+  overtime (overtime counts the machines' punches alone). On a weekly off / holiday the day stays what it is and the time
+  shows as its in / out and hours (a comp-off claim can use them). Rules: the day is inside its **regularization window**
+  now (the user, 2026-12-11: from some time after that day's own shift ends until the policy of its shift closes it -
+  `attendance.regularizationPolicies.*`; once closed, only HR's correction changes the day; a request sent back keeps its
+  day after the window closed, another day needs its own); the two times are read on the work-location clock as instants
+  of that work day (a night shift's morning time is the next calendar day) and must lie where a real punch of the day
+  could - inside the policy's punch window, and where a limit is empty up to 4 hours before the shift's start and 8 hours
+  after its end - end after they start, and not be later than now; no day of a locked attendance month; employed on the
+  day; **one request of a day waits at a time** (another once it is decided); **never on the same half as leave** (the
+  user, 2026-12-16): the time may not fall inside a working half that has leave - or a request by halves - approved or
+  waiting (what lies before the first half's end, the shift's own split, is the first half's, after it the second's);
+  another half of the day is free, in any order (the morning on duty, the afternoon on leave). A time that gains nothing may still be asked (the user) - `preview` says
+  beforehand what the day would become.
+- **Concurrency (2026-12-03):** validates employment, the plan, the current month lock and the day's waiting request inside the creation transaction, after taking the period guard and the same employee reservation guard as leave. Two concurrent requests for one day accept only one. Resubmission uses the same guard, excludes only its own existing request, and checks the revised day. Final approval rechecks the month lock transactionally and refuses a month locked meanwhile.
+- **Errors:** `400` a day whose window has not opened ("from <time>, after its shift ends") or has closed ("contact HR"), a time outside the day's ("cannot count for"), ending before it starts, later than now, not employed · `409` a request of that day already waiting, the time inside a half that has leave / a request by halves ("start the time at 13:00 or later" / "end the time by 13:00"), a locked month, the chain switched off.
+
+### `attendance.regularizations.preview`
+- **HTTP:** `POST /api/rpc/attendance/regularizations/preview` · **Code:** `backend/src/modules/attendance/regularizations/`
+- **Access:** any logged-in employee.
+- **Scope:** not limited by data access - the caller's own day.
+- **Input:** `{ date, kind?, fromTime?, toTime? }` - `kind` and both times together, or none of them.
+- **Returns:** `{ date, window {opensAt, closesAt}, earliest, latest ("05:00" - where a time asked may lie, the work-location clock), suggested {fromTime, toTime}, planned (WORK | WEEKLY_OFF | HOLIDAY), holiday, shift {name, start, end}, punched {inAt, outAt, punchCount} (the machines' own first In and last Out - an Out also when no In came before it; never another request's approved time), now, result, alsoChanges }` - `now` the day as it is, `result` the day with the time counted (null without a time): each `{ status, firstHalf, secondHalf, inAt, outAt, workedMinutes, lateMinutes, earlyMinutes, note } | null` (null: not worked out yet); `alsoChanges` `[{ date, from {firstHalf, secondHalf}, to {firstHalf, secondHalf}, note }]` - the OTHER days of the attendance month whose halves the time would change (a day regularized to "late but present" joins the month's late count, which can move the "every Nth late" cut onto another day).
+- **What it does:** (the user, 2026-12-16) what the request form shows before sending: the day's shift, what the machines have, the time first offered - what the day lacks: the shift's start to the real In when one came late, the real Out to the shift's end when one left early or has no Out, the whole shift otherwise - and, with a time, what the day would become were it approved. `now` and `result` are a **dry run of the real day calculation** over the day's attendance month (the late count, leave, HR's corrections and the approved times included) - nothing is saved. The form shows `alsoChanges` as a warning and sends only once this has answered. Does not check the regularization window (it is returned) or a waiting request - `create` does.
+- **Errors:** `400` not employed, a time outside the day's, ending before it starts, later than now · `409` a locked month.
 
 ### `attendance.regularizations.cancel`
 - **HTTP:** `POST /api/rpc/attendance/regularizations/cancel` · **Code:** `backend/src/modules/attendance/regularizations/`
@@ -4754,7 +4777,7 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Scope:** not limited by data access - the caller's own (another's request: `404`).
 - **Input:** `{ id }`
 - **Returns:** the request, as `create`.
-- **What it does:** withdraws a request still waiting - its approval request is cancelled too (better than the old HRMS, which had no withdraw).
+- **What it does:** withdraws a request still waiting - its approval request is cancelled too (better than the old HRMS, which had no withdraw). The day may then be asked again.
 - **Errors:** `404` · `409` already decided.
 
 ### `attendance.regularizations.mine`
@@ -4762,7 +4785,7 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Access:** any logged-in employee.
 - **Scope:** not limited by data access - the caller's own.
 - **Input:** none
-- **Returns:** the viewer's requests (latest 50), as `create`.
+- **Returns:** the viewer's requests (latest 50), as `create` - those by time and those by halves asked before 2026-12-16.
 - **What it does:** the employee's regularization / on-duty requests and where they stand.
 - **Errors:** `401`.
 
@@ -4771,17 +4794,17 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Access:** any logged-in employee.
 - **Scope:** not limited by data access - the caller's own days.
 - **Input:** `{ from, to }` (calendar dates, `to` >= `from`, at most 62 days)
-- **Returns:** `[{ date, opensAt, closesAt }]` - each working day of the caller's in the range (a weekly off, a holiday or a day not employed is left out).
-- **What it does:** when each of one's own working days may be regularized or asked on duty (2026-12-11) - from the day's planned shift and its shift's regularization policy, as `create` checks. My attendance offers "Regularize / on duty" on a day only while it is open and says when it opens or closed; Home lists a missed punch only while it is open.
+- **Returns:** `[{ date, opensAt, closesAt, working }]` - each day of the caller's in the range (a day not employed is left out); `working` false on a weekly off or holiday (2026-12-16: work on them can be asked too - their window opens from the end of the shift the day would have).
+- **What it does:** when each of one's own days may be regularized or asked on duty (2026-12-11) - from the day's planned shift and its shift's regularization policy, as `create` checks. My attendance offers "Regularize / on duty" on a day only while it is open and says when it opens or closed; Home lists a missed punch only while it is open.
 - **Errors:** `400` the range · `401`.
 
 ### `attendance.regularizations.forApproval`
 - **HTTP:** `POST /api/rpc/attendance/regularizations/forApproval` · **Code:** `backend/src/modules/attendance/regularizations/`
 - **Access:** logged in; requester, Attendance: View covering the employee, or approval request participant.
-- **Scope:** Own request (`employeeId`), active-role `ATTENDANCE` `READ` scope covering the employee, or `approvalsService.canSeeRequest(viewer, approvalRequestId)`; else `404`.
+- **Scope:** Own request (`employeeId`), active-role `ATTENDANCE` `READ` scope covering the employee, or `approvalsService.canSeeRequest(viewer, approvalRequestId)`; else `404`. The `effect` (that employee's punches and day) is shown to the same people - those who may see or decide the request.
 - **Input:** `{ approvalRequestId }`
-- **Returns:** the regularization / on-duty request, as `create`.
-- **What it does:** loads full regularization or on-duty request details behind an approval request for reviewing or correcting a returned request.
+- **Returns:** the regularization / on-duty request, as `create`, plus `effect`: while a request by time waits, `{ planned, holiday, shift, punched, now, result, alsoChanges }` as `preview` - the real punches of its day, the day as it is, what approving the request would make of it and which other days of the month it would change; null once decided and on a request by halves.
+- **What it does:** loads full regularization or on-duty request details behind an approval request for reviewing or correcting a returned request - the approver decides with the real punches and the outcome in view (2026-12-16).
 - **Errors:** `404`.
 
 ## approvals
@@ -5267,7 +5290,7 @@ leave year is the calendar year.
 - **What it does:** counts the days by the attendance plan (each working half 0.5; a half-day weekday's second half is off; weekly offs / holidays count only for a type with `countsOffDays`; a leave must start and end on a working day - never on a weekly off or a holiday, the user 2026-11-23) and raises its approval request (kind `LEAVE`; seeded: the reporting manager, 48 h, then escalated to their manager). Refused: a retired type or one that does not apply to the employee; half days on a whole-day type; when the type's timing says no (2026-11-24, in calendar days from today in India): less notice than `noticeDays` before the first day, a day after today for a `todayOrPastOnly` type, a first day more than `maxDaysBack` days ago; for a `holidaysOnly` type, a day that is not an on-application holiday of that type in the employee's holiday list that day (the refusal lists their coming dates), or half of one that is taken as a whole day; not employed every day; a locked attendance month; any half already on leave or with a regularization / on-duty request (approved or waiting); more than `maxPerRequest`; for a paid type more than the balance less what waits. When approved: the days are counted again (changed: refused - apply again), the balance must still cover them, a TAKEN row is added and the attendance days show the leave (days already come are worked out again).
 - **Double submit (2026-11-23):** applications of one employee are saved one at a time and checked again then - a double
   click makes one leave (the second: `409` overlap).
-- **Errors:** `400` the rules above · `404` · `409` overlap, not enough balance, a locked month, the chain switched off.
+- **Errors:** `400` the rules above · `404` · `409` overlap - also a half that a regularization / on duty by time, waiting or approved, falls inside (2026-12-16: "the first half already has on duty 09:00-13:30, waiting for approval"; the other half of that day is free; a half an APPROVED time left absent or a missed punch may take leave - the time did not carry it) - not enough balance, a locked month, the chain switched off.
 
 ### `leave.applications.cancel`
 - **HTTP:** `POST /api/rpc/leave/applications/cancel` · **Code:** `backend/src/modules/leave/applications/`
@@ -5508,7 +5531,7 @@ leave year is the calendar year.
 - **Access:** logged-in employee. TEAM/DEPARTMENT are relationship views. ALL needs Leave or Attendance View; each feature still uses its own area/data scope.
 - **Scope:** TEAM uses the current reporting tree's explicit employee IDs with SYSTEM_SCOPE; DEPARTMENT the current HOD department employee IDs with SYSTEM_SCOPE, excluding oneself. A manager / HOD so sees every step, approver and remark of their people's leave and attendance requests, even on chains they are not on - wider than `approvals.get`; approved by the user 2026-11-24. ALL: LEAVE and COMP_OFF use Leave View data access; REGULARIZATION and SHIFT_CHANGE use Attendance View data access. Each branch applies scopeWhere inside its own employee predicate, then all date/search/kind/status filters are ANDed. Having one area's access never grants the other. Current relationships/placement apply to historical requests. No job or salary/confidential request data.
 - **Input:** `{ scope?: 'TEAM'|'DEPARTMENT'|'ALL', from: Date, to: Date, dateBy?: 'WORK_DATES'|'RAISED', kind?, status?, search?, page?, pageSize? }`. Scope defaults TEAM; dateBy defaults WORK_DATES. Inclusive UTC calendar dates, ordered and at most 366 days apart. WORK_DATES matches overlapping leave/regularisation spans, comp-off work date or shift-change date; RAISED matches the India calendar day the request was raised on (00:00-24:00 India time - fixed 2026-11-27: it compared with UTC days, so a request raised before 05:30 showed under the day before). Kind: LEAVE, LEAVE_CANCEL, REGULARIZATION (missed punch), ON_DUTY, COMP_OFF or SHIFT_CHANGE. Status: PENDING (waiting, excludes held), HELD (pending plus heldAt), APPROVED, REJECTED, CANCELLED (withdrawn) or EXPIRED. Omitted kind/status = every supported type/status. Search trimmed max 100 characters: every word matches employee code or name. Page positive integer default 1; pageSize 1–100 default 25.
-- **Returns:** `{ total, items, page, pageSize }`. Items: id, employeeCode/name, company/department, kind label, request summary, from/to/portion/days where available, complete source reason, sourceAvailable, raisedAt/raisedBy, status label (Held separate), currentStep (only while not held), heldReason, closedAt, withdrawalReason and decisions `{step,status,at,by,comment,automatic}[]`. Actor names use the existing lookup service. No encrypted/private employee fields. Newest raised first, ID descending as tie-breaker. Count and page use a repeatable-read snapshot; an oversized page number is clamped to the last page.
+- **Returns:** `{ total, items, page, pageSize }`. Items: id, employeeCode/name, company/department, kind label, request summary, from/to/portion/days where available (`portion` of a regularization / on duty by time - 2026-12-16 - is its time, "09:00-09:20"; the Excel column is "Portion / time"), complete source reason, sourceAvailable, raisedAt/raisedBy, status label (Held separate), currentStep (only while not held), heldReason, closedAt, withdrawalReason and decisions `{step,status,at,by,comment,automatic}[]`. Actor names use the existing lookup service. No encrypted/private employee fields. Newest raised first, ID descending as tie-breaker. Count and page use a repeatable-read snapshot; an oversized page number is clamped to the last page.
 - **What it does:** one browsable report of current team's or HOD department's leave, leave cancellations, missed-punch regularisations, OD, comp-off and shift changes across waiting and completed outcomes, independent of whether a step currently waits for this viewer. The Approvals Team requests tab starts with this month's work/leave dates, stores filters/page in the URL and exports through `approvals.export` mode team. Table previews expand in place; export always contains full stored text and all matching pages.
 - **Source boundaries:** reads the original domain records through explicit approval-request relations, with no duplicated message store. When an older source link no longer exists (e.g. a cancellation superseded by a later cancellation), dates/message cannot be reconstructed: RAISED can show it with sourceAvailable false and the retained summary; WORK_DATES requires a linked source with dates. Missing details are labelled, never invented. Approval remarks are stored step comments, not messages sent outside HRMS.
 - **Errors:** `400 BAD_REQUEST` invalid fields/range; `401` no session; `403 FORBIDDEN` ALL without either area. A caller with no current team/HOD relationship gets an empty relationship report. Export cap errors are documented under approvals.export.
@@ -7919,7 +7942,7 @@ permission is implied. The movement export adds the readable current classificat
 - **Scope:** Own authenticated employee only; no employee id accepted.
 - **Input:** { workDate }.
 - **Returns:** Recorded workday punch/shift eligibility and dated explicit policy; cannot substitute for attendance facts.
-- **What it does:** Recorded workday punch/shift eligibility and dated explicit policy; cannot substitute for attendance facts.
+- **What it does:** Recorded workday punch/shift eligibility and dated explicit policy; cannot substitute for attendance facts. Time approved on a regularization / on-duty request never counts (the user, 2026-12-16): a day that has any is counted from the machines' punches alone, and needs a real in and out punch.
 - **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
 
 ### `overtime.submit`

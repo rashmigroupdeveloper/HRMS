@@ -89,10 +89,10 @@ try{
   advance(new Date(+to+86400000));const file=new File([rows.join('\n')],tag+'-'+month+'.csv'),preview=await punches.previewPunches({file},sa);log(`Month ${month} import: `+JSON.stringify(await punches.uploadPunches({file,reviewToken:preview.reviewToken},sa)))
   for(let i=10;i<250;i++){
    const p=people[i]!,self=view(p),k=i%10
-   if(k===0||k===1){const r=(await regularizations.listMine(self)).find(r=>r.kind==='MISSED_PUNCH'&&+r.fromDate===+missing)??await regularizations.createRequest(self,{kind:'MISSED_PUNCH',fromDate:missing,toDate:missing,portion:'FULL_DAY',reason:'Dummy missed clock out'});if(k===0)await finish(r.approvalRequestId)}
+   if(k===0||k===1){const r=(await regularizations.listMine(self)).find(r=>r.kind==='MISSED_PUNCH'&&+r.fromDate===+missing)??await regularizations.createRequest(self,{kind:'MISSED_PUNCH',date:missing,fromTime:'09:00',toTime:'18:00',reason:'Dummy missed clock out'});if(k===0)await finish(r.approvalRequestId)}
    if(k===2)await days.correctDay({employeeCode:p.employeeCode,date:missing,firstHalf:'PRESENT',secondHalf:'PRESENT',reason:'Dummy security evidence checked'},hr)
    if([4,5,6].includes(k)){const r=await applications.apply(self,{leaveTypeId:k===6?unpaid.id:lt.id,fromDate:leaveDay,toDate:leaveDay,fromSecondHalf:false,toFirstHalf:false,reason:'Dummy leave'});if(k!==5)await finish(r.approvalRequestId)}
-   if(k===7){const r=await regularizations.createRequest(self,{kind:'ON_DUTY',fromDate:dutyDay,toDate:dutyDay,portion:'FULL_DAY',reason:'Dummy official visit'});await finish(r.approvalRequestId)}
+   if(k===7){const r=await regularizations.createRequest(self,{kind:'ON_DUTY',date:dutyDay,fromTime:'09:00',toTime:'18:00',reason:'Dummy official visit'});await finish(r.approvalRequestId)}
    if(k===8){const r=await compoff.claim(self,{workDate:sun,reason:'Dummy maintenance'});await finish(r.approvalRequestId);await reject('duplicate comp off',()=>compoff.claim(self,{workDate:sun,reason:'Dummy duplicate'}));if(month===2){const r=await applications.apply(self,{leaveTypeId:co.id,fromDate:dutyDay,toDate:dutyDay,fromSecondHalf:false,toFirstHalf:false,reason:'Use dummy earned comp off'});await finish(r.approvalRequestId)}}
   }
   log(`Month ${month}: hierarchy approvals complete`);log('Cutoff '+JSON.stringify(await locks.getChecklist(sa,{year:2100,month})))

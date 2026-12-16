@@ -258,17 +258,33 @@ export function listHalves(employeeIds: number[], from: Date, to: Date, db: DbCl
   })
 }
 
-// Approved regularization / on-duty requests over from..to (`pending`: also those waiting) - what covers the days besides
-// the punches (2026-11-22)
-export function listRegularizations(employeeIds: number[], from: Date, to: Date, pending: boolean, db: DbClient = prisma, excludeRegularizationId?: number) {
-  return db.regularizationRequest.findMany({
+// Approved regularization / on-duty requests BY HALVES (asked before 2026-12-16 - they have their `portion`) over
+// from..to (`pending`: also those waiting) - what covers the days besides the punches (2026-11-22). A request by time
+// never covers a half: its time joins the punches (listTimeRegularizations).
+export async function listRegularizations(employeeIds: number[], from: Date, to: Date, pending: boolean, db: DbClient = prisma, excludeRegularizationId?: number) {
+  const rows = await db.regularizationRequest.findMany({
     where: {
       employeeId: { in: employeeIds },
       fromDate: { lte: to },
       toDate: { gte: from },
+      portion: { not: null },
       status: { in: pending ? ['APPROVED', 'PENDING'] : ['APPROVED'] },
       ...(excludeRegularizationId !== undefined && { id: { not: excludeRegularizationId } }),
     },
     select: { employeeId: true, kind: true, fromDate: true, toDate: true, portion: true },
   })
+  // (one without its portion is a request by time - never taken for the whole day)
+  return rows.flatMap((r) => (r.portion ? [{ ...r, portion: r.portion }] : []))
+}
+
+// Approved regularization / on-duty requests BY TIME (the user, 2026-12-16 - no `portion`) of the work days from..to:
+// the time each asked to count, which joins that day's punches when it is worked out (`pending`: also those waiting -
+// only to refuse leave on the half such a time falls inside, never to work a day out)
+export async function listTimeRegularizations(employeeIds: number[], from: Date, to: Date, db: DbClient = prisma, pending = false) {
+  const rows = await db.regularizationRequest.findMany({
+    where: { employeeId: { in: employeeIds }, fromDate: { gte: from, lte: to }, portion: null, status: { in: pending ? ['APPROVED', 'PENDING'] : ['APPROVED'] } },
+    orderBy: { id: 'asc' },
+    select: { id: true, employeeId: true, kind: true, status: true, fromDate: true, fromAt: true, toAt: true },
+  })
+  return rows.map((r) => ({ id: r.id, employeeId: r.employeeId, kind: r.kind, status: r.status, date: r.fromDate, fromAt: r.fromAt, toAt: r.toAt }))
 }

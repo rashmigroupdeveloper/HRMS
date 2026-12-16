@@ -31,7 +31,7 @@ export async function createRequestReportFixture() {
       }})
     }else if(kind==='COMP_OFF')await prisma.compOffClaim.create({data:{...base,workDate:date,days:1}})
     else if(kind==='SHIFT_CHANGE')await prisma.shiftChangeRequest.create({data:{...base,date,kind:'CHANGE'}})
-    else await prisma.regularizationRequest.create({data:{...base,fromDate:date,toDate:date,kind:kind==='ON_DUTY'?'ON_DUTY':'MISSED_PUNCH',portion:'FULL_DAY'}})
+    else await prisma.regularizationRequest.create({data:{...base,fromDate:date,toDate:date,kind:kind==='ON_DUTY'?'ON_DUTY':'MISSED_PUNCH',portion:'FULL_DAY',fromAt:date,toAt:new Date(date.getTime()+86_400_000)}})
     return record.id
   }
   const ids = [

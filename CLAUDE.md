@@ -809,9 +809,23 @@ No new delegation scheduler is required: inclusive windows are evaluated against
   laptop (the user, 2026-12-16):** from lg the Today card sits in the cycle card's top row, before the two requests;
   from xl, where the top menu names the page, the `h1` is screen-reader only. The cycle's figures, Today, Daily hours
   and Review share one line above the calendar. **The calendar's days (the user, 2026-12-16):** a day drawn half and half writes
-  each half's mark in its own half (P left, A right - every month calendar); lateness sits at the end of the date's row;
-  My attendance colours every status at one strength (`--day-<STATUS>` in `personal-attendance.css`, halves via
-  `personalSplitFill`) and a chosen day keeps its colour; a day's status is its code (P, A, WO, MP), never the word.
+  each half's mark in its own half (P left, A right - every month calendar); lateness sits at the end of the date's row
+  (in the text colour); a chosen day keeps its colour; a day's status is its code (P, A, WO, MP), never the word.
+  **The attendance day colours (the user, 2026-12-16/17 - replaces "My attendance's own calmer colours"; present, on
+  duty and weekly off looked the same):** one colour per way a half came to be, the same on every month view (My
+  attendance, a team member's month, the muster), defined once in `index.css` and used through `data-day` /
+  `STATUS.cell` / `splitFill` / `dayLetter` (`attendance/components/labels.ts`) - never a colour written in
+  a page: P present by the punches green, **R present by an approved regularization violet**, OD on duty blue, leave
+  (its type's code) gold, H holiday teal, WO weekly off grey, A absent crimson, MP missed punch orange. **The colour is
+  carried quietly, never as a strong fill** (the user, 2026-12-17: cells filled with bright colour looked "cheap, not
+  professional"; a thin coloured line on top of the cell was then tried and taken off too): each status has one deep
+  colour (`--day-ink-*`) shown as the cell's letter and the totals' dot; the cell itself is only a soft tint of it
+  (`--day-*`); off days are hatched too. Which
+  halves are "regularized" comes from the server (`regularized` on the month views: present on the day as kept though
+  the punches alone do not give it). The deep colours were chosen by measuring (every pair at least 15.0 apart for full
+  colour vision in light, 15.6 in dark - OKLab x100; red-green colour blindness 6.5 / 8.2, so a colour is never the only
+  sign: every cell writes its letter). Changing one colour means measuring the set again. The muster keeps P for a
+  regularized half (its codes feed the registers); pills keep their tones.
 - Payroll uses compact summaries and a Payroll tools
   menu for setup/report links and settlement creation; New payroll run stays visible.
 - Call the backend only through `@/lib/orpc`: `useQuery(orpc.x.y.queryOptions(...))`,
@@ -1223,16 +1237,68 @@ day where that half is lost (no limit at the split - leave never leaves someone 
 
 ### Regularization window — the user, 2026-12-11
 
-Replaces "at most 30 days back" and "on duty for days to come". A day may be regularized (missed punch) or asked on duty
+Replaces "at most 30 days back" and "on duty for days to come". A day may be regularized or asked on duty
 only inside its window, the same for both kinds: it opens some time after that day's own planned shift ends (0 = at its
 end) and closes either some hours after it opens or at a clock time some days after the day it opens (counted from the
 day it opens, so a night shift ending in the morning keeps its full time), on the employee's work-location clock.
 The rule is a `RegularizationPolicy` (Attendance setup › Regularization, group-wide Attendance setup Edit) and every
 shift must name one (`Shift.regularizationPolicyId`, required in the database; a policy an active shift follows cannot
 be retired). The migration gave every existing shift "Standard", the company's rule: at the shift's end until 04:00
-two days later. Several days in one request: each newly asked day inside its own window. A request sent back keeps its
-days (or fewer of them) after their windows closed. Once closed, only HR's correction changes the day ("contact HR").
+two days later. A request is for one day (by time, below - 2026-12-16; it was several days, each inside its own window).
+A request sent back keeps its day after its window closed. A weekly off and a holiday have a window too, from the end
+of the shift the day would have (2026-12-16). Once closed, only HR's correction changes the day ("contact HR").
 Only asking is limited - an approver may decide later. Not dated: a change applies to requests asked from then on.
+
+### Regularization and on duty by time — the user, 2026-12-16
+
+Replaces "a request covers the whole day(s) or one half, which become present / on duty whatever the punches say". A
+request (`RegularizationRequest`) is for ONE work day and the time asked to count on it, `fromAt` to `toAt` (compulsory;
+`fromDate` = `toDate` = the work day, `portion` empty): a late in (09:00-09:20 when the punch says 09:20), an early out,
+a missing punch, or time on official duty. Either kind may be asked whatever the day's punches are.
+- **Approved, the time joins the day's punches:** the day's in is the earlier of the real first In and `fromAt`, its out
+  the later of the real last Out and `toAt` (every approved time of the day joins), and the day is judged by the
+  attendance policy exactly as a punched day - one rule, `computeDay` (`attendance/days/days.service.ts`), which takes
+  the approved times as their own input, never as a cover. They join AS TAPS (an In and an Out on a day whose punches
+  say In / Out, plain taps otherwise), so no real punch is dropped: an Out punched with no In still closes a day whose
+  in was regularized; a time too short to be an out leaves the day a missed punch. So in 09:20, out 18:20 with 09:00-09:20, 09:10-09:20,
+  09:00-18:00 or 09:00-18:20 approved is present; with out 17:00 the second half is still absent; 09:05-18:00 on a
+  missing out is 5 minutes short of "09:05 in needs 18:05 out".
+- **Late counts from the regularized in:** 09:00 = not late; 09:10 = 10 minutes late, a late day for "every Nth late".
+- **The day shows the joined in / out and hours worked** (the user's choice) with a note naming what was approved and
+  what the machines have ("Regularized 09:00-09:20 (punched 09:20-18:20)"). No punch row is ever written for a request;
+  the raw history and the punch count stay the machines'. HR's correction still wins.
+- **Never overtime:** overtime counts the machines' punches alone - `daysService.overtimeFacts` works a day that has
+  approved time out again from them (`machineDay`).
+- **On duty:** a half judged present that the on-duty time covers at least half of shows ON_DUTY (in 09:00, on duty
+  14:00-18:00: the morning present, the afternoon on duty); a half judged absent stays absent.
+- **A weekly off or a holiday** may be asked too: the day stays what it is, the time shows as its in / out and hours, and
+  a comp-off claim can then use them (comp-off keeps its own approval).
+- **Where the time may lie:** as a real punch of that day must - inside the policy's punch window; where a limit is
+  empty, up to 4 hours before the shift's start and 8 hours after its end (how far a punch is matched to a day); never
+  later than the moment of asking. The API takes the work day and two clock times ("HH:MM") and reads them on the
+  employee's work-location clock (a night shift's morning time is the next calendar day) - never an instant from the
+  browser.
+- **One request of a day waits at a time;** once it is decided another may be asked, a regularization and an on duty too.
+- **Never on the same half as leave (the user, 2026-12-16):** leave and a regularization / on duty share a day on
+  different halves, in any order, even while both wait (the morning on duty, the afternoon on leave). The time may not
+  fall inside a working half that has leave - approved or waiting - and leave is refused on a half a time, waiting or
+  approved, falls inside (`daysService.halvesTouched` / `listAskedHalves`) - except a half an APPROVED time left absent
+  or a missed punch (on duty 14:00-16:00, left two hours early): the time did not carry it, so leave may be taken there. What lies before the first half's end is the
+  first half's, after it the second's; where the first half ends is the shift's own (`halfSplitMinute` - 13:00 on the
+  General shift; the middle of the shift when none is set).
+- **An on-duty first half is never a late day** for "every Nth late" (the user, 2026-12-16), as approved on duty was before.
+- **The result is shown before sending and to the approver** (`attendance.regularizations.preview`, `forApproval.effect`):
+  the real punches, the day now and the day with the time - a dry run of the real calculation over the day's attendance
+  month (`daysService.dryRunMonth`), nothing saved - and the OTHER days of the month the time would change
+  (`alsoChanges`: a day regularized to "late but present" joins the late count, which can move the "every Nth late" cut
+  onto another day), shown as a warning. A request that gains nothing may still be sent (the user's choice).
+- **Requests asked before 2026-12-16** keep their `portion` and are still judged by it (`loadCovers`: their working
+  halves present / on duty); their `fromAt` / `toAt` were filled with the period they cover and are never used to judge a
+  day. One sent back is corrected in the new form - one day, by time.
+Web (`RegularizationDialog`) and the mobile app send the same shape. The time the form first offers is what the day
+lacks (confirmed by the user, 2026-12-16): the shift's start to the real In when one came late; the real Out to the
+shift's end when one left early or has no Out; the whole shift with both or with no punch. Chosen while building, to
+confirm (BACKLOG item 29): an approved request by time is not a "cover" on the month view (its halves and note say it).
 
 ### Shift change switch — the user, 2026-12-16
 

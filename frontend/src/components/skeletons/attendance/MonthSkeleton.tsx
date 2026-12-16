@@ -124,7 +124,7 @@ export function MonthSkeleton({ personal, year, month, range, label, actions }: 
                 )
               })}
             </div>
-            <MonthLegend collapsed={personal} personal={personal} />
+            <MonthLegend collapsed={personal} />
           </div>
           <section aria-label="The day's details" className="space-y-4 rounded-3xl bg-hero p-4 text-hero-foreground shadow-card sm:p-5 @4xl:sticky @4xl:top-24">
             <div className="flex items-start gap-3">

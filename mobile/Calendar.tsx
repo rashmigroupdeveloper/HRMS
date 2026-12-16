@@ -1,6 +1,6 @@
 import { Loading, useRead, words, type LiveData } from './Live'
 import { rpc } from './hrms'
-import { useState, useRef } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { KeyboardAvoidingView, Modal, Platform, ScrollView, Text, TextInput, View } from 'react-native'
 import { ChevronLeft, ChevronRight, Clock3, ArrowRight, SlidersHorizontal, X } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -392,7 +392,7 @@ function CycleView({tint,day,requests,update,settings,punch,person,active,initia
           {canEdit&&window&&<Text style={s.label}>Corrections close {window.closesAt.toLocaleString()}</Text>}
           {!!row?.note&&<Text style={s.label}>{row.note}</Text>}
           {live&&!person&&isToday&&live.button&&<Tap label={'Attendance '+live.button} onPress={live.ask}><View style={[s.button,{backgroundColor:accent}]}><Text style={s.body}>{live.button}</Text></View></Tap>}
-          {current.map(item=><View key={item.id} style={s.rule}><Text style={s.body}>{words(item.kind)} · {words(item.portion)} · {words(item.status)}</Text>
+          {current.map(item=><View key={item.id} style={s.rule}><Text style={s.body}>{item.kind==='ON_DUTY'?'On duty':'Regularization'} · {item.fromTime&&item.toTime?item.fromTime+' – '+item.toTime:words(item.portion??'FULL_DAY')} · {words(item.status)}</Text>
             <Text style={s.label}>{item.reason}</Text>
             {item.status==='PENDING'&&<Tap label="Withdraw request" onPress={()=>withdraw(item.id)}><View style={s.button}><Text style={s.body}>{confirmCancel===item.id?'Confirm withdrawal':'Withdraw request'}</Text></View></Tap>}</View>)}
           {!!failure&&<Text style={s.label}>{failure}</Text>}
@@ -486,9 +486,35 @@ export function TimeRequest({
   const minutes = (v: string) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3))
   const diff = minutes(end) - minutes(start)
   const ok = valid.test(start) && valid.test(end) && diff > 0
-  const [portion,setPortion]=useState<'FIRST_HALF'|'SECOND_HALF'|'FULL_DAY'>('FULL_DAY')
   const lock=useRef(false)
   const [busy,wait]=useState(false)
+  // Signed in: a request is one day and the time asked to count (the user, 2026-12-16 - was the whole day or a half).
+  // The server offers the time to start with (what the day lacks) and says what the day would become with the time typed.
+  const [facts,know]=useState<Awaited<ReturnType<typeof rpc.attendance.regularizations.preview>>|null>(null)
+  const [outcome,tell]=useState('')
+  const stamp=liveDate?.getTime()
+  useEffect(()=>{
+    if(stamp===undefined)return
+    let alive=true
+    rpc.attendance.regularizations.preview({date:new Date(stamp)}).then(found=>{
+      if(!alive)return
+      know(found)
+      from(current=>current||found.suggested.fromTime)
+      to(current=>current||found.suggested.toTime)
+    }).catch(e=>{if(alive)warn(e instanceof Error?e.message:'This day cannot be regularized now.')})
+    return()=>{alive=false}
+  },[stamp])
+  const live=kind==='On duty'?'ON_DUTY' as const:'MISSED_PUNCH' as const
+  useEffect(()=>{
+    if(stamp===undefined||!valid.test(start)||!valid.test(end))return
+    let alive=true
+    tell('')
+    rpc.attendance.regularizations.preview({date:new Date(stamp),kind:live,fromTime:start,toTime:end}).then(found=>{
+      if(alive&&found.result)tell('With this time · first half '+words(found.result.firstHalf).toLowerCase()+', second half '+words(found.result.secondHalf).toLowerCase())
+    }).catch(e=>{if(alive)tell(e instanceof Error?e.message:'')})
+    return()=>{alive=false}
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[stamp,start,end,live])
   async function submit() {
     if(liveDate){
       if(lock.current)return
@@ -496,7 +522,8 @@ export function TimeRequest({
       lock.current=true
       wait(true)
       try{
-        await rpc.attendance.regularizations.create({kind:kind==='On duty'?'ON_DUTY':'MISSED_PUNCH',fromDate:liveDate,toDate:liveDate,portion,reason:reason.trim()})
+        if(!valid.test(start)||!valid.test(end)){lock.current=false;wait(false);return warn('Enter both times as 24-hour HH:MM.')}
+        await rpc.attendance.regularizations.create({kind:live,date:liveDate,fromTime:start,toTime:end,reason:reason.trim()})
         feedback(true)
         close()
         onSent?.()
@@ -532,19 +559,18 @@ export function TimeRequest({
           </View>
           <View style={s.row}>
             {['Time gap', 'On duty'].map((k) => (
-              <Tap key={k} style={{ flex: 1 }} selected={kind === k} label={liveDate&&k==='Time gap'?'Missed punch':k} onPress={() => {if(!busy)choose(k)}}>
+              <Tap key={k} style={{ flex: 1 }} selected={kind === k} label={liveDate&&k==='Time gap'?'Regularization':k} onPress={() => {if(!busy)choose(k)}}>
                 <View style={[s.button, { backgroundColor: kind === k ? accent : paper }]}>
-                  <Text style={s.body}>{liveDate&&k==='Time gap'?'Missed punch':k}</Text>
+                  <Text style={s.body}>{liveDate&&k==='Time gap'?'Regularization':k}</Text>
                 </View>
               </Tap>
             ))}
           </View>
           <Text style={s.label}>
-            {!liveDate ? 'Shift 09:00 – 18:00 · ' : ''}Recorded {original.start ?? '—'} → {original.end ?? '—'} /
+            {!liveDate ? 'Shift 09:00 – 18:00 · ' : facts ? 'Shift '+facts.shift.start+' – '+facts.shift.end+' · ' : ''}Recorded {(liveDate&&facts ? facts.punched.inAt : original.start) ?? '—'} → {(liveDate&&facts ? facts.punched.outAt : original.end) ?? '—'} /
             Local time, 24h
           </Text>
-          {liveDate?<View style={s.row}>{(['FULL_DAY','FIRST_HALF','SECOND_HALF'] as const).map(value=>
-            <Tap style={{flex:1}} label={words(value)} key={value} onPress={()=>!busy&&setPortion(value)}><View style={[s.button,{backgroundColor:value===portion?soft:paper,paddingHorizontal:2}]}><Text style={s.body}>{words(value)}</Text></View></Tap>)}</View>:<View style={s.row}>
+          <View style={s.row}>
             {[start, end].map((value, i) => (
               <View key={i} style={{ flex: 1, gap: 6 }}>
                 <Text style={s.body}>{i ? 'Until' : 'From'}</Text>
@@ -567,8 +593,9 @@ export function TimeRequest({
                 />
               </View>
             ))}
-          </View>}
+          </View>
           {ok && <Text style={s.body}>Requested interval · {diff} min</Text>}
+          {!!liveDate && !!outcome && <Text style={s.label}>{outcome}</Text>}
           <TextInput
             editable={!busy}
             multiline
@@ -589,7 +616,7 @@ export function TimeRequest({
           )}
           <Text style={s.label}>
             {liveDate
-              ? 'Submit the selected portion for approval. Recorded punches stay unchanged.'
+              ? 'Once approved this time joins your punches and the day is judged again. Recorded punches stay unchanged.'
               : 'Only this interval is requested. Your punches stay unchanged.'}
           </Text>
           <Tap label={liveDate ? busy?'Submitting…':'Submit request' : 'Submit demo request'} onPress={submit}>

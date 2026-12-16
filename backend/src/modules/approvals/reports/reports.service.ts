@@ -43,8 +43,10 @@ async function toRows(rows: SourceRow[]) {
     const to = leave?.toDate ?? r.regularization?.toDate ?? from
     const open = r.steps.find(s => s.status === 'OPEN')
     const kind = r.kinds.find(k => k in TYPES) as keyof typeof TYPES | undefined
-    const portion = r.regularization?.portion === 'FIRST_HALF' ? 'First half' : r.regularization?.portion === 'SECOND_HALF' ? 'Second half' : leave ?
-      [leave.fromSecondHalf ? 'Starts in second half' : '', leave.toFirstHalf ? 'Ends in first half' : ''].filter(Boolean).join('; ') || 'Whole days' : r.regularization ? 'Whole days' : null
+    // a regularization / on duty by time (2026-12-16): its time, as its summary has it on the employee's clock ("09:00-09:20")
+    const asked = r.regularization && r.regularization.portion === null ? (/(\d{2}:\d{2}-\d{2}:\d{2})$/.exec(r.summary)?.[1] ?? 'By time') : null
+    const portion = asked ?? (r.regularization?.portion === 'FIRST_HALF' ? 'First half' : r.regularization?.portion === 'SECOND_HALF' ? 'Second half' : leave ?
+      [leave.fromSecondHalf ? 'Starts in second half' : '', leave.toFirstHalf ? 'Ends in first half' : ''].filter(Boolean).join('; ') || 'Whole days' : r.regularization ? 'Whole days' : null)
     // (team requests are about employees - leave, attendance - never a whole company: the query names those features)
     const employee = r.employee!
     return {
@@ -91,7 +93,7 @@ export async function exportReport(viewer: CurrentUser, input: z.infer<typeof re
       { header: 'Request #', text: true, value: r => String(r.id) }, { header: 'Employee code', text: true, value: r => r.employeeCode },
       { header: 'Employee', width: 28, value: r => r.employee }, { header: 'Company', value: r => r.company }, { header: 'Department', value: r => r.department },
       { header: 'Request type', width: 23, value: r => r.kind }, { header: 'From', date: true, value: r => r.from }, { header: 'To', date: true, value: r => r.to },
-      { header: 'Days', value: r => r.days }, { header: 'Portion', width: 25, value: r => r.portion },
+      { header: 'Days', value: r => r.days }, { header: 'Portion / time', width: 25, value: r => r.portion },
       { header: 'Employee message', width: 55, value: r => r.reason ?? (r.sourceAvailable ? '' : 'Source details unavailable; see request summary') },
       { header: 'Status', value: r => r.status }, { header: 'Current step', width: 30, value: r => r.currentStep },
       { header: 'Approval remarks', width: 60, value: r => r.decisions.map(d => `Submission ${d.round}, step ${d.step}: ${d.status}${d.override ? ' (Override)' : ''} · ${d.by?.name ?? (d.automatic ? 'Automatic' : 'Unknown')}\n${d.comment ?? ''}`).join('\n\n') },

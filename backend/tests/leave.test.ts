@@ -195,8 +195,9 @@ describe('leave', () => {
     await daysService.recompute([employee.id], tuesday, tuesday)
     expect((await prisma.attendanceDay.findFirst({ where: { employeeId: employee.id, date: tuesday }, select: { status: true } }))?.status).toBe('ABSENT')
     // the leave day cannot be regularized too
-    await expect(regularizationsService.createRequest(self, { kind: 'MISSED_PUNCH', fromDate: lastMonday, toDate: lastMonday, portion: 'FULL_DAY', reason: 'Forgot my card' })).rejects.toThrow('already has leave')
-    const request = await regularizationsService.createRequest(self, { kind: 'MISSED_PUNCH', fromDate: tuesday, toDate: tuesday, portion: 'FIRST_HALF', reason: 'Forgot my card' })
+    await expect(regularizationsService.createRequest(self, { kind: 'MISSED_PUNCH', date: lastMonday, fromTime: '09:00', toTime: '18:00', reason: 'Forgot my card' })).rejects.toThrow('the first half already has leave')
+    // by time since 2026-12-16: the morning asked (09:00 to the first half's end) - judged as punched then
+    const request = await regularizationsService.createRequest(self, { kind: 'MISSED_PUNCH', date: tuesday, fromTime: '09:00', toTime: '13:30', reason: 'Forgot my card' })
     expect(request.status).toBe('PENDING')
     await approvalsService.decide(approver, { id: request.approvalRequestId, approve: true })
     const fixed = await prisma.attendanceDay.findFirst({ where: { employeeId: employee.id, date: tuesday }, select: { status: true, firstHalf: true, secondHalf: true } })
@@ -206,24 +207,65 @@ describe('leave', () => {
   // the regularization window (the user, 2026-12-11): neither kind before the day's shift has ended - on duty is never
   // asked ahead
   it('on duty and a missed punch only once the shift has ended; withdrawn while waiting', async () => {
-    await expect(regularizationsService.createRequest(self, { kind: 'MISSED_PUNCH', fromDate: monday(5), toDate: monday(5), portion: 'FULL_DAY', reason: 'Forgot my card' })).rejects.toThrow('after its shift ends')
-    await expect(regularizationsService.createRequest(self, { kind: 'ON_DUTY', fromDate: monday(5), toDate: monday(5), portion: 'FULL_DAY', reason: 'Client visit in Pune' })).rejects.toThrow('after its shift ends')
+    await expect(regularizationsService.createRequest(self, { kind: 'MISSED_PUNCH', date: monday(5), fromTime: '09:00', toTime: '18:00', reason: 'Forgot my card' })).rejects.toThrow('after its shift ends')
+    await expect(regularizationsService.createRequest(self, { kind: 'ON_DUTY', date: monday(5), fromTime: '09:00', toTime: '18:00', reason: 'Client visit in Pune' })).rejects.toThrow('after its shift ends')
     // last week's Wednesday and Thursday (the test above has its Monday and Tuesday)
     const wednesday = plus(monday(-1), 2)
-    const duty = await regularizationsService.createRequest(self, { kind: 'ON_DUTY', fromDate: wednesday, toDate: plus(wednesday, 1), portion: 'FULL_DAY', reason: 'Client visit in Pune' })
+    const duty = await regularizationsService.createRequest(self, { kind: 'ON_DUTY', date: wednesday, fromTime: '09:00', toTime: '18:00', reason: 'Client visit in Pune' })
     const withdrawn = await regularizationsService.cancelRequest(self, duty.id)
     expect(withdrawn.status).toBe('CANCELLED')
-    const again = await regularizationsService.createRequest(self, { kind: 'ON_DUTY', fromDate: wednesday, toDate: wednesday, portion: 'FULL_DAY', reason: 'Client visit in Pune' })
+    const again = await regularizationsService.createRequest(self, { kind: 'ON_DUTY', date: wednesday, fromTime: '09:00', toTime: '18:00', reason: 'Client visit in Pune' })
     await approvalsService.decide(approver, { id: again.approvalRequestId, approve: true })
     const month = await daysService.getMyMonth(self, daysService.cycleOf(wednesday, (await daysService.loadLockState()).startDay))
-    expect(month.days.find((d) => d.date.getTime() === wednesday.getTime())?.covers.map((c) => c.status)).toEqual(['ON_DUTY', 'ON_DUTY'])
+    // on duty by time (2026-12-16): the time joins the day - both halves on duty, its in / out the time asked
+    expect(month.days.find((d) => d.date.getTime() === wednesday.getTime())).toMatchObject({ status: 'ON_DUTY', firstHalf: 'ON_DUTY', secondHalf: 'ON_DUTY', inAt: '09:00', outAt: '18:00' })
+  })
+
+  // the user, 2026-12-16: leave and a regularization / on duty by time share a day on different halves - never the same
+  // half (the first half ends where the shift says: 13:30 on this 09:00-18:00 shift with no split of its own)
+  it('the morning on duty and the afternoon on leave go together; the same half is refused both ways', async () => {
+    const thursday = plus(monday(-1), 3)
+    const friday = plus(monday(-1), 4)
+    const half = (date: Date, which: 'FIRST' | 'SECOND') => applicationsService.apply(self, { leaveTypeId: typeId, fromDate: date, toDate: date, fromSecondHalf: which === 'SECOND', toFirstHalf: which === 'FIRST', reason: 'Unwell' })
+    // (the two half days of this test, given for it - the tests after count on the balance as they found it)
+    await balancesService.adjust(hr, { employeeCode: employee.employeeCode, leaveTypeId: typeId, days: 1, note: 'For the half-day test' })
+    // Thursday: on duty the first half, still waiting - leave on that half is refused, on the other half it is fine
+    const duty = await regularizationsService.createRequest(self, { kind: 'ON_DUTY', date: thursday, fromTime: '09:00', toTime: '13:30', reason: 'Client visit in Pune' })
+    expect(duty.status).toBe('PENDING')
+    await expect(half(thursday, 'FIRST')).rejects.toThrow('the first half already has on duty 09:00-13:30, waiting for approval')
+    const afternoon = await half(thursday, 'SECOND')
+    expect(afternoon.status).toBe('PENDING')
+    await approvalsService.decide(approver, { id: duty.approvalRequestId, approve: true })
+    await approvalsService.decide(approver, { id: afternoon.approvalRequestId, approve: true })
+    expect(await prisma.attendanceDay.findFirst({ where: { employeeId: employee.id, date: thursday }, select: { firstHalf: true, secondHalf: true } })).toEqual({ firstHalf: 'ON_DUTY', secondHalf: 'LEAVE' })
+    // approved, the on duty still holds its half
+    await expect(half(thursday, 'FIRST')).rejects.toThrow('the first half already has on duty 09:00-13:30, approved')
+    // Friday the other way round: leave on the second half first - a time into that half is refused, one ending at its
+    // start is fine
+    await half(friday, 'SECOND')
+    await expect(regularizationsService.createRequest(self, { kind: 'ON_DUTY', date: friday, fromTime: '09:00', toTime: '18:00', reason: 'Client visit in Pune' })).rejects.toThrow('the second half already has leave')
+    await expect(regularizationsService.createRequest(self, { kind: 'ON_DUTY', date: friday, fromTime: '09:00', toTime: '18:00', reason: 'Client visit in Pune' })).rejects.toThrow('end the time by 13:30')
+    await expect(regularizationsService.createRequest(self, { kind: 'ON_DUTY', date: friday, fromTime: '09:00', toTime: '13:30', reason: 'Client visit in Pune' })).resolves.toMatchObject({ status: 'PENDING' })
+
+    // Saturday (the user, 2026-12-16): on duty 14:00-16:00 - while it waits its half is held; approved, it leaves the
+    // afternoon absent (left two hours early), so leave may be taken there without waiting for HR
+    const saturday = plus(monday(-1), 5)
+    await balancesService.adjust(hr, { employeeCode: employee.employeeCode, leaveTypeId: typeId, days: 0.5, note: 'For the half-day test' })
+    const short = await regularizationsService.createRequest(self, { kind: 'ON_DUTY', date: saturday, fromTime: '14:00', toTime: '16:00', reason: 'Client visit in Pune' })
+    await expect(half(saturday, 'SECOND')).rejects.toThrow('the second half already has on duty 14:00-16:00, waiting for approval')
+    await approvalsService.decide(approver, { id: short.approvalRequestId, approve: true })
+    expect(await prisma.attendanceDay.findFirst({ where: { employeeId: employee.id, date: saturday }, select: { secondHalf: true } })).toEqual({ secondHalf: 'ABSENT' })
+    const rescued = await half(saturday, 'SECOND')
+    expect(rescued.status).toBe('PENDING')
+    await approvalsService.decide(approver, { id: rescued.approvalRequestId, approve: true })
+    expect(await prisma.attendanceDay.findFirst({ where: { employeeId: employee.id, date: saturday }, select: { secondHalf: true } })).toEqual({ secondHalf: 'LEAVE' })
   })
 
   // the review of 2026-12-11: a last day far off (here the latest date JavaScript has) is refused by its length without
   // making the days - making them, one Date per day, ran the API server out of memory
-  it('refuses an on-duty request or a leave reaching a far-off last day at once', async () => {
+  it('refuses a leave reaching a far-off last day at once', async () => {
     const farOff = new Date(8.64e15)
-    await expect(regularizationsService.createRequest(self, { kind: 'ON_DUTY', fromDate: monday(5), toDate: farOff, portion: 'FULL_DAY', reason: 'Client visit in Pune' })).rejects.toThrow('at most 31 days')
+    // (a regularization / on-duty request is for one day since 2026-12-16 - it has no last day to be far off)
     const preview = await applicationsService.preview(self, { leaveTypeId: typeId, fromDate: monday(5), toDate: farOff, fromSecondHalf: false, toFirstHalf: false })
     expect(preview.problems.join(' | ')).toContain('at most 366 days')
   })

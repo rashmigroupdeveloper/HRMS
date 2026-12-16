@@ -14,6 +14,7 @@ import { orpc } from '@/lib/orpc'
 import { cn, fromDateInput, toDateInput, todayDay } from '@/lib/utils'
 import { refreshAfterDecision } from '@/pages/approvals/components/request-kinds'
 import type { ShiftChange } from './labels'
+import '../request-dialog.css'
 
 // Asking for a shift change on one day: another shift (or off), or a swap with a colleague. The manager approves, then
 // HR; only then does the roster change.

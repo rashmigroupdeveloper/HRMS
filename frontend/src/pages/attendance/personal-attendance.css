@@ -2,28 +2,9 @@
 .personal-attendance .attendance-day-content > div:first-child > div:first-child { background:var(--gold); color:var(--gold-foreground); }
 .personal-attendance .attendance-day-content > div:first-child > div:first-child span { color:inherit; font-weight:500; }
 .personal-attendance .attendance-day-content dd { margin-top:.2rem; font-size:1rem; font-weight:500; }
-/* The days' colours: one strength for every status, whole days and halves alike (the user, 2026-12-16 - the colours were
-   uneven: a half was stronger than a whole day, a missed punch heavier than an absence, a chosen day turned leave-yellow).
-   Whole days and the key's swatches by data-day, halves by personalSplitFill (labels.ts) from the same variables. A chosen
-   day keeps its colour; its outline and gold date say it is chosen. */
-.personal-attendance {
-  --day-PRESENT: color-mix(in srgb,var(--positive) 12%,var(--card));
-  --day-ON_DUTY: var(--day-PRESENT);
-  --day-ABSENT: color-mix(in srgb,var(--destructive) 11%,var(--card));
-  --day-MISSED_PUNCH: color-mix(in srgb,var(--warning) 18%,var(--card));
-  --day-HALF_DAY: var(--day-MISSED_PUNCH);
-  --day-LEAVE: var(--gold-soft);
-  --day-HOLIDAY: color-mix(in srgb,var(--info) 13%,var(--card));
-  --day-WEEKLY_OFF: var(--surface-2);
-}
-.personal-attendance [data-day=PRESENT] { background:var(--day-PRESENT); }
-.personal-attendance [data-day=ON_DUTY] { background:var(--day-ON_DUTY); }
-.personal-attendance [data-day=ABSENT] { background:var(--day-ABSENT); }
-.personal-attendance [data-day=MISSED_PUNCH] { background:var(--day-MISSED_PUNCH); }
-.personal-attendance [data-day=LEAVE] { background:var(--day-LEAVE); }
-.personal-attendance [data-day=HOLIDAY] { background:var(--day-HOLIDAY); }
-.personal-attendance [data-day=WEEKLY_OFF] { background:var(--day-WEEKLY_OFF); }
-.personal-attendance [data-day=WORK] { background:transparent; box-shadow:inset 0 0 0 1px var(--border); }
+/* The days' colours are the shared attendance day colours (index.css, --day-<STATUS> - the user, 2026-12-16: one colour
+   per status on every month view, no two alike). Whole days and the key's swatches by data-day, halves by splitFill
+   (labels.ts) from the same variables. A chosen day keeps its colour; its outline and gold date say it is chosen. */
 [data-calendar=personal] button:enabled:hover { box-shadow:inset 0 0 0 1px currentColor; }
 /* the weekday names a little larger on My attendance, its loading placeholder too (the user, 2026-12-16) */
 .personal-attendance .cycle-weekdays { font-size:.875rem; color:color-mix(in srgb,var(--foreground) 65%,transparent); }
@@ -103,7 +84,7 @@
 .cycle-stats dt { display:flex; align-items:center; gap:.3rem; font-size:.75rem; line-height:1rem; color:var(--muted-foreground); }
 .cycle-stats dd { display:flex; align-items:center; min-height:1.6rem; font-size:1.05rem; line-height:1.4; font-weight:550; letter-spacing:-.02em; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .cycle-stats [data-zero] dd { color:var(--muted-foreground); font-weight:450; }
-.cycle-dot { width:.45rem; height:.45rem; flex:none; border-radius:50%; }
+.cycle-dot { width:.5rem; height:.5rem; flex:none; border-radius:50%; }
 .cycle-tools,.cycle-review { display:flex; align-items:center; gap:.5rem; }
 .cycle-tools { margin-left:auto; flex-wrap:wrap; }
 .cycle-tools button { border-radius:2rem; min-height:2.25rem; padding:.4rem .9rem; font-size:.875rem; font-weight:500; background:var(--surface-2); }
@@ -148,30 +129,6 @@
 }
 @container (max-width: 48rem) {
   [data-calendar=personal] .day-month { display:none; }
-}
-.cycle-request[data-slot=dialog-content] {
-  padding:clamp(1rem,3vw,1.6rem);
-  gap:1.35rem;
-  border-radius:1.7rem;
-  background:var(--card);
-}
-.cycle-request [data-slot=dialog-header] { display:grid; grid-template-columns:auto 1fr; gap:.35rem .9rem; text-align:left; }
-.cycle-request .request-icon { grid-row:span 2; width:3rem; height:3rem; border-radius:1rem; background:var(--gold); color:var(--gold-foreground); padding:.75rem; }
-.cycle-request [data-slot=dialog-title] { font-size:1.35rem; font-weight:550; letter-spacing:-.035em; padding-right:1rem; }
-.cycle-request [data-slot=dialog-description] { line-height:1.45; }
-.cycle-request label { font-size:.875rem; font-weight:500; color:var(--foreground); }
-.cycle-request :is(input,select,textarea) { background:var(--panel); min-height:2.9rem; max-width:100%; font-size:.925rem; }
-.cycle-request textarea { min-height:5.5rem; }
-.cycle-request .grid:has(>button[aria-pressed]) { padding:.25rem; border-radius:1rem; }
-.cycle-request button[aria-pressed] { font-size:.85rem; min-height:2.6rem; padding:.5rem; border-radius:.8rem; }
-.cycle-request button[aria-pressed=true] { background:var(--hero); color:var(--hero-foreground); }
-.cycle-request [data-slot=dialog-footer] { margin:0; background:transparent; padding:1rem 0 0; flex-direction:row; justify-content:flex-end; flex-wrap:wrap; }
-.cycle-request [data-slot=dialog-footer] button { min-height:2.65rem; }
-@media (max-width:27rem) {
-  .cycle-request [data-slot=dialog-header] { display:block; }
-  .cycle-request .request-icon { width:2rem; height:2rem; padding:.4rem; margin-bottom:.6rem; }
-  .cycle-request [data-slot=dialog-description] { margin-top:.35rem; }
-  .cycle-request .grid:has(#rg-from) { grid-template-columns:1fr; }
 }
 @media (min-width:64rem) {
   .cycle-actions button, .cycle-actions > a, .cycle-period > button { font-size:.95rem; min-height:2.5rem; }

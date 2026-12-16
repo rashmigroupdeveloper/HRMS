@@ -12,11 +12,11 @@ import { useRegularizationWindows } from '@/hooks/useRegularizationWindows'
 import { orpc } from '@/lib/orpc'
 import { cn, formatDate, formatDateTime, todayDay } from '@/lib/utils'
 import { SegmentedControl } from '@/components/SegmentedControl'
-import { REQUEST_STATUS, type Regularization } from './components/labels'
+import { REQUEST_KIND, REQUEST_STATUS, requestWhen, type Regularization } from './components/labels'
 import { RegularizationDialog } from './components/RegularizationDialog'
 
-// My regularizations (/ess/regularizations - the user, 2026-12-16): asking for a missed punch to count, or to be marked on
-// official duty, and the history of one's own requests - a page of its own, as leave has. The dark card counts them by
+// My regularizations (/ess/regularizations - the user, 2026-12-16): asking for time to count on a day - a regularization
+// or official duty, by time - and the history of one's own requests - a page of its own, as leave has. The dark card counts them by
 // where they stand (a figure filters the list), the days open now go straight to the form, and the list can be narrowed
 // by status and kind. My attendance keeps its own button and list; each page has a button to the other.
 
@@ -32,8 +32,8 @@ const STAGES: [Stage, string][] = [
 ]
 const KINDS = [
   { value: 'ALL', label: 'All kinds' },
-  { value: 'MISSED_PUNCH', label: 'Missed punch' },
-  { value: 'ON_DUTY', label: 'On duty' },
+  { value: 'MISSED_PUNCH', label: REQUEST_KIND.MISSED_PUNCH },
+  { value: 'ON_DUTY', label: REQUEST_KIND.ON_DUTY },
 ] as const
 // the windows read: one may open up to a week after its shift and stay open up to a month (as RegularizationDialog)
 const LOOK_BACK_DAYS = 45
@@ -67,9 +67,9 @@ export function RegularizationsPage() {
         <div className="flex items-center gap-1">
           <h1 className="page-title">My regularizations</h1>
           <InfoTip label="About regularization and on duty" className="size-9">
-            Missed punch: you were at work but a punch is missing. On duty: you worked for the company away from the office. A
-            day can be asked for only while its window is open, from after its shift ends. Requests go to your manager for
-            approval.
+            Regularization: time that should count on a day - you came late, left early or a punch is missing. On duty: time
+            you worked for the company away from the office. Once approved the time joins your punches and the day is judged
+            again. A day can be asked for only while its window is open, from after its shift ends.
           </InfoTip>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -138,7 +138,9 @@ export function RegularizationsPage() {
                 <li key={day.getTime()}>
                   <button type="button" onClick={() => setAsking({ date: day })} className="min-w-36 rounded-2xl bg-surface-2 px-3 py-2.5 text-left transition-colors hover:bg-gold-soft">
                     <span className="block text-sm font-medium">{formatDate(day)}</span>
-                    <span className="block text-xs text-muted-foreground">till {formatDateTime(windows.windowOf(day)!.closesAt)}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      {!windows.windowOf(day)!.working && 'Day off · '}till {formatDateTime(windows.windowOf(day)!.closesAt)}
+                    </span>
                   </button>
                 </li>
               ))}
@@ -185,7 +187,7 @@ export function RegularizationsPage() {
                     </span>
                     <div className="min-w-0 flex-1 basis-56">
                       <p className="text-sm font-medium">
-                        {r.kind === 'ON_DUTY' ? 'On duty' : 'Missed punch'} · {requestDays(r)}
+                        {REQUEST_KIND[r.kind]} · {requestWhen(r)}
                       </p>
                       <p className="truncate text-xs text-muted-foreground">
                         Asked {formatDate(r.createdAt)} · {r.reason}
@@ -228,10 +230,4 @@ export function RegularizationsPage() {
       {correcting && <RegularizationDialog returned={correcting} onClose={() => setCorrecting(null)} onSent={setNotice} />}
     </div>
   )
-}
-
-// "12 Nov 2026 (first half)" / "12 Nov – 14 Nov 2026"
-function requestDays(r: Pick<Regularization, 'fromDate' | 'toDate' | 'portion'>) {
-  const half = r.portion === 'FIRST_HALF' ? ' (first half)' : r.portion === 'SECOND_HALF' ? ' (second half)' : ''
-  return r.fromDate.getTime() === r.toDate.getTime() ? `${formatDate(r.fromDate)}${half}` : `${formatDate(r.fromDate)} – ${formatDate(r.toDate)}`
 }

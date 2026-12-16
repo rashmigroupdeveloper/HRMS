@@ -84,31 +84,29 @@ describe('asking inside the window', () => {
     await prisma.$disconnect()
   })
 
-  const ask = (date: Date, kind: 'MISSED_PUNCH' | 'ON_DUTY' = 'MISSED_PUNCH') => regularizationsService.createRequest(self, { kind, fromDate: date, toDate: date, portion: 'FULL_DAY', reason: 'Forgot my card at the gate' })
+  const ask = (date: Date, kind: 'MISSED_PUNCH' | 'ON_DUTY' = 'MISSED_PUNCH') => regularizationsService.createRequest(self, { kind, date, fromTime: '09:00', toTime: '18:00', reason: 'Forgot my card at the gate' })
 
   it("lists each day's window and refuses a day before it opens or after it closes", async () => {
     const windows = await regularizationsService.listWindows(self, addDays(today(), -5), addDays(today(), 1))
     expect(windows).toHaveLength(7)
-    expect(windows.find((w) => w.date.getTime() === yesterday.getTime())).toEqual({ date: yesterday, opensAt: zonedInstant(yesterday, 1080, timeZone), closesAt: zonedInstant(addDays(yesterday, 3), 1080, timeZone) })
+    expect(windows.find((w) => w.date.getTime() === yesterday.getTime())).toEqual({ date: yesterday, opensAt: zonedInstant(yesterday, 1080, timeZone), closesAt: zonedInstant(addDays(yesterday, 3), 1080, timeZone), working: true })
     await expect(ask(addDays(today(), 1), 'ON_DUTY')).rejects.toThrow('after its shift ends')
     await expect(ask(addDays(today(), -5))).rejects.toThrow('contact HR')
-    // several days at once: each inside its own window
-    await expect(regularizationsService.createRequest(self, { kind: 'ON_DUTY', fromDate: addDays(today(), -5), toDate: yesterday, portion: 'FULL_DAY', reason: 'Site visit in Pune' })).rejects.toThrow('contact HR')
   })
 
-  it('keeps the dates of a request sent back after its windows closed, or fewer of them - new dates need their own', async () => {
-    const dayBefore = addDays(yesterday, -1)
-    const asked = await regularizationsService.createRequest(self, { kind: 'ON_DUTY', fromDate: dayBefore, toDate: yesterday, portion: 'FULL_DAY', reason: 'Site visit in Pune' })
+  // (one day per request since 2026-12-16 - by time)
+  it('keeps the day of a request sent back after its window closed - another day needs its own', async () => {
+    const asked = await regularizationsService.createRequest(self, { kind: 'ON_DUTY', date: yesterday, fromTime: '09:00', toTime: '18:00', reason: 'Site visit in Pune' })
     expect(asked.status).toBe('PENDING')
-    await approvalsService.sendBack(reviewer, { id: asked.approvalRequestId, reason: 'You were in the office the day before' })
+    await approvalsService.sendBack(reviewer, { id: asked.approvalRequestId, reason: 'You were in the office that morning' })
     // the windows shut meanwhile: an hour after the shift's end
     await regularizationPoliciesService.updatePolicy({ id: policyId, openForMinutes: 60 }, hr)
-    const correction = { kind: 'ON_DUTY', fromDate: dayBefore, toDate: yesterday, portion: 'FULL_DAY', reason: 'Site visit in Pune, the second day only' }
+    const correction = { kind: 'ON_DUTY', date: yesterday, fromTime: '14:00', toTime: '18:00', reason: 'Site visit in Pune, the afternoon only' }
     // a day it did not have: its own window, closed
-    await expect(approvalsService.resubmit(self, { id: asked.approvalRequestId, correction: { ...correction, fromDate: addDays(dayBefore, -1) } })).rejects.toThrow('contact HR')
-    // one day dropped: fine
-    await approvalsService.resubmit(self, { id: asked.approvalRequestId, correction: { ...correction, fromDate: yesterday } })
-    expect(await regularizationsService.getForApproval(self, asked.approvalRequestId)).toMatchObject({ fromDate: yesterday, toDate: yesterday, reason: 'Site visit in Pune, the second day only' })
+    await expect(approvalsService.resubmit(self, { id: asked.approvalRequestId, correction: { ...correction, date: addDays(yesterday, -1) } })).rejects.toThrow('contact HR')
+    // its own day, another time: fine
+    await approvalsService.resubmit(self, { id: asked.approvalRequestId, correction })
+    expect(await regularizationsService.getForApproval(self, asked.approvalRequestId)).toMatchObject({ fromDate: yesterday, toDate: yesterday, fromTime: '14:00', toTime: '18:00', reason: 'Site visit in Pune, the afternoon only' })
   })
 
   it('never leaves a shift without a policy in use', async () => {

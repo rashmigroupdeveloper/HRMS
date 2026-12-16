@@ -4,8 +4,7 @@ import { Pill } from '@/components/Pill'
 import { AttendanceRequestsSkeleton } from '@/components/skeletons/attendance/AttendanceRequestsSkeleton'
 import { Button } from '@/components/ui/button'
 import { orpc } from '@/lib/orpc'
-import { formatDate } from '@/lib/utils'
-import { REQUEST_STATUS, type Regularization } from './labels'
+import { REQUEST_KIND, REQUEST_STATUS, requestWhen, type Regularization } from './labels'
 
 // One's own regularization / on-duty requests with where each stands, on My attendance: withdraw one still waiting,
 // correct one sent back. (My regularizations, /ess/regularizations, has a fuller list of its own - 2026-12-16.)
@@ -32,7 +31,7 @@ export function RegularizationRequests({ title, action, onCorrect }: { title: Re
             <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
               <div className="min-w-0">
                 <p className="font-medium">
-                  {r.kind === 'ON_DUTY' ? 'On duty' : 'Missed punch'} · {requestDays(r)}
+                  {REQUEST_KIND[r.kind]} · {requestWhen(r)}
                 </p>
                 <p className="text-xs text-muted-foreground">
                   {r.reason}
@@ -60,10 +59,4 @@ export function RegularizationRequests({ title, action, onCorrect }: { title: Re
       </ul>
     </section>
   )
-}
-
-// "12 Nov 2026 (first half)" / "12 Nov – 14 Nov 2026"
-function requestDays(r: Pick<Regularization, 'fromDate' | 'toDate' | 'portion'>) {
-  const half = r.portion === 'FIRST_HALF' ? ' (first half)' : r.portion === 'SECOND_HALF' ? ' (second half)' : ''
-  return r.fromDate.getTime() === r.toDate.getTime() ? `${formatDate(r.fromDate)}${half}` : `${formatDate(r.fromDate)} – ${formatDate(r.toDate)}`
 }

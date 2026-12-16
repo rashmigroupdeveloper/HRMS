@@ -54,7 +54,7 @@ for(const run of runs.filter(()=>!existsSync('/tmp/hrms-company-reconciliation.j
 const self=userWith(r.employees[20]!,[]), manager=userWith(r.employees[6]!,[]), hod=userWith(r.employees[5]!,[])
 const hrRole=await prisma.role.findUniqueOrThrow({where:{name:r.tag+' HR'}})
 const hr={...viewer,activeRoleId:hrRole.id}
-const request=async(day:string)=>regularizations.createRequest(self,{kind:'ON_DUTY',fromDate:new Date(day),toDate:new Date(day),portion:'FULL_DAY',reason:'Dummy correction-round verification'})
+const request=async(day:string)=>regularizations.createRequest(self,{kind:'ON_DUTY',date:new Date(day),fromTime:'09:00',toTime:'18:00',reason:'Dummy correction-round verification'})
 const returned=await request('2100-03-01')
 await assert.rejects(()=>approvalsService.decide(self,{id:returned.approvalRequestId,approve:true}))
 await approvalsService.sendBack(manager,{id:returned.approvalRequestId,reason:'Dummy supporting explanation required'})

@@ -41,8 +41,9 @@ import type { boardInput, boardStateFilterSchema, correctDayInput, dayPunchesInp
 // month loses its first half. A rule's reason is kept in the day's note. ("Very late in / very early out" were settings
 // of their own until 2026-12-10 - the late-in / early-out limits do that job now.)
 // Leave and requests (2026-11-22): a working half covered by approved leave (the leave module) is "leave", by an approved
-// missed-punch regularization "present", by approved official duty "on duty" - over what the punches give, under HR's
-// correction. A weekly off / holiday half is never covered. Days not worked out yet (to come, today before a punch) show
+// missed-punch regularization BY HALVES "present", by approved official duty BY HALVES "on duty" - over what the punches
+// give, under HR's correction. (Requests are by time since 2026-12-16: those cover no half - their approved time joins the
+// day's punches, `AskedTime` in computeDay; only the requests by halves asked before then are covers.) A weekly off / holiday half is never covered. Days not worked out yet (to come, today before a punch) show
 // what covers them (`covers`).
 // Worked out when punches are uploaded, when a default shift / roster / holiday changes, and every night for yesterday;
 // today only once someone has punched (or it is an off day / holiday).
@@ -595,6 +596,121 @@ function punchesByDay(punches: Date[], days: Date[], plans: Map<string, Plan>, t
   return byDay
 }
 
+// A regularization / on-duty request by time, approved (the user, 2026-12-16): the time asked to count on its work day
+export type AskedTime = { kind: 'MISSED_PUNCH' | 'ON_DUTY'; fromAt: Date; toAt: Date }
+
+// What each moment says with the approved times added as taps: on a day whose punches say In / Out, a time's start says
+// In and its end Out; a day of plain taps (or none) stays plain, so its first and last tap are still its in and out
+function withAsked(directions: Directions, inside: Date[], asked: AskedTime[]): Directions {
+  if (!inside.some((p) => labelledAt(directions, p))) return directions
+  const said: Directions = new Map(inside.map((p) => [p.getTime(), new Set(directions.get(p.getTime()) ?? [])]))
+  const say = (at: Date, direction: PunchDirection) => {
+    const set = said.get(at.getTime())
+    if (set) set.add(direction)
+    else said.set(at.getTime(), new Set([direction]))
+  }
+  for (const a of asked) {
+    say(a.fromAt, 'IN')
+    say(a.toAt, 'OUT')
+  }
+  return said
+}
+
+// The halves of a day a time falls inside (the user, 2026-12-16): what lies before the first half's end is the first
+// half's, what lies after it the second's - a time across it is in both. Leave and a regularization / on duty may share a
+// day on different halves (the morning on duty, the afternoon on leave), never the same half.
+export function halvesTouched(split: Date, time: { fromAt: Date; toAt: Date }): Half[] {
+  return [...(time.fromAt < split ? (['FIRST'] as const) : []), ...(time.toAt > split ? (['SECOND'] as const) : [])]
+}
+
+// The working halves that this employee's regularization / on-duty requests BY TIME - waiting or approved - fall inside,
+// from..to: leave cannot be applied on such a half (the leave module asks; requests by halves are among loadCovers').
+// Except a half an APPROVED time left absent or a missed punch (the user, 2026-12-16: on duty 14:00-16:00 approved, left
+// two hours early - the afternoon is still absent): the time did not carry it, so leave may - the employee need not wait
+// for HR's correction. A half whose request still waits stays held, whatever the day shows now.
+export async function listAskedHalves(employeeId: number, from: Date, to: Date, db?: DbClient) {
+  const requests = await daysRepository.listTimeRegularizations([employeeId], from, to, db, true)
+  if (!requests.length) return []
+  const [person] = await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, ids: [employeeId], from, to }, db)
+  if (!person) return []
+  const [plans, saved] = await Promise.all([loadPlans([person], from, to, { db }), daysRepository.listDays([employeeId], from, to, db)])
+  const savedOf = new Map(saved.map((r) => [dayKey(r.date), r]))
+  const lost = (status: DayStatus | undefined) => status === 'ABSENT' || status === 'MISSED_PUNCH'
+  return requests.flatMap((r) => {
+    const plan = plans.get(person.id)?.get(dayKey(r.date))
+    if (!plan || plan.kind !== 'WORK') return []
+    const { split } = spanOf(r.date, plan.shift, person.timezone, 'WHOLE')
+    const day = savedOf.get(dayKey(r.date))
+    const label = `${r.kind === 'ON_DUTY' ? 'on duty' : 'a regularization'} ${clockOf(r.fromAt, person.timezone)}-${clockOf(r.toAt, person.timezone)}, ${r.status === 'PENDING' ? 'waiting for approval' : 'approved'}`
+    return halvesTouched(split, r)
+      .filter((half) => isWorkingHalf(plan, half))
+      .filter((half) => !(r.status === 'APPROVED' && lost(half === 'FIRST' ? day?.firstHalf : day?.secondHalf)))
+      .map((half) => ({ date: r.date, half, label }))
+  })
+}
+
+// The halves of each day from..to that are present BY AN APPROVED REGULARIZATION, not by the punches (the user,
+// 2026-12-16 - the month calendar colours them apart from a day present by its own punches), by day key:
+// - a request by time: a half that is present on the day as kept, though the machines' punches alone - the day worked out
+//   again without the approved times - do not give it present (09:20-18:20 with 09:00-09:20 approved: the first half;
+//   with 09:00-18:00 approved: still only the first half, the afternoon was the punches');
+// - a request by halves (asked before 2026-12-16): the half its cover makes present.
+// A half HR corrected is HR's, never "regularized". On duty is not here: its halves say ON_DUTY themselves.
+async function regularizedHalves(person: Person, from: Date, to: Date, rows: DayResult[], corrections: { date: Date; firstHalf: DayStatus | null; secondHalf: DayStatus | null }[], covers: Map<string, DayCover[]>) {
+  const out = new Map<string, Half[]>()
+  const rowOf = new Map(rows.map((r) => [dayKey(r.date), r]))
+  const correctionOf = new Map(corrections.map((c) => [dayKey(c.date), c]))
+  const presentAndOwn = (key: string, half: Half) => {
+    const row = rowOf.get(key)
+    const correction = correctionOf.get(key)
+    return (half === 'FIRST' ? row?.firstHalf : row?.secondHalf) === 'PRESENT' && (half === 'FIRST' ? correction?.firstHalf : correction?.secondHalf) == null
+  }
+  const add = (key: string, half: Half) => {
+    if (!presentAndOwn(key, half)) return
+    const list = out.get(key)
+    if (!list) out.set(key, [half])
+    else if (!list.includes(half)) list.push(half)
+  }
+  // requests by halves: their covers
+  for (const day of eachDay(from, to)) for (const c of covers.get(`${person.id}:${dayKey(day)}`) ?? []) if (c.status === 'PRESENT') add(dayKey(day), c.half)
+  // requests by time: against the machines' punches alone
+  const asked = (await daysRepository.listTimeRegularizations([person.id], from, to)).filter((r) => r.kind === 'MISSED_PUNCH')
+  if (!asked.length) return out
+  const days = [...new Map(asked.map((r) => [dayKey(r.date), r.date])).values()].sort((a, b) => a.getTime() - b.getTime())
+  const [first, last] = [days[0]!, days.at(-1)!]
+  const [plans, punches] = await Promise.all([loadPlans([person], addDays(first, -1), addDays(last, 1)), daysRepository.listPunches([person.id], new Date(first.getTime() - 2 * DAY_MS), new Date(last.getTime() + 3 * DAY_MS))])
+  const plan = plans.get(person.id)
+  if (!plan) return out
+  const own = punches.filter((p) => p.employeeId === person.id)
+  const directions = directionsOf(own)
+  const byDay = punchesByDay(own.map((p) => p.punchedAt), eachDay(addDays(first, -1), addDays(last, 1)), plan, person.timezone, directions)
+  for (const day of days) {
+    const key = dayKey(day)
+    const dayPlan = plan.get(key)
+    if (!dayPlan) continue
+    const machines = computeDay(day, dayPlan, byDay.get(key) ?? [], person.timezone, directions, workingCovers(dayPlan, covers.get(`${person.id}:${key}`)))
+    if (machines.auto.first !== 'PRESENT') add(key, 'FIRST')
+    if (machines.auto.second !== 'PRESENT') add(key, 'SECOND')
+  }
+  return out
+}
+
+// How much of from..to the spans cover together (overlapping spans counted once)
+function coveredMs(spans: { fromAt: Date; toAt: Date }[], from: Date, to: Date) {
+  const parts = spans
+    .map((x) => [Math.max(x.fromAt.getTime(), from.getTime()), Math.min(x.toAt.getTime(), to.getTime())] as const)
+    .filter(([a, b]) => b > a)
+    .sort((x, y) => x[0] - y[0])
+  let total = 0
+  let reached = -Infinity
+  for (const [a, b] of parts) {
+    if (b <= reached) continue
+    total += b - Math.max(a, reached)
+    reached = b
+  }
+  return total
+}
+
 // One day's result from its plan and punches: each half as the punches and the policy give it (`auto`), with the reasons
 // of any rule (`notes`) - the late penalty of the month and HR's corrections are added by `finish`
 // punches this close to the first one are the same tap repeated
@@ -629,18 +745,31 @@ export function punchWindowOf(plan: Plan, day: Date, timeZone: string) {
   return { from, to, fits: (p: Date) => (from === null || shown(p) >= from) && (to === null || shown(p) <= to) }
 }
 
-function computeDay(day: Date, plan: Plan, punches: Date[], timeZone: string, directions: Directions = new Map(), covers: DayCover[] = []) {
+function computeDay(day: Date, plan: Plan, punches: Date[], timeZone: string, directions: Directions = new Map(), covers: DayCover[] = [], asked: AskedTime[] = []) {
   const s = plan.shift
   const policy = plan.policy
   const part = partOf(plan)
   const { start, end, split, shiftMinutes } = spanOf(day, plan.shift, timeZone, part)
   const window = punchWindowOf(plan, day, timeZone)
   const ignored = punches.filter((p) => !window.fits(p)).sort((a, b) => a.getTime() - b.getTime())
-  const { firstIn, lastOut, unclear } = punchBoundaries(ignored.length ? punches.filter(window.fits) : punches, directions)
+  const inside = ignored.length ? punches.filter(window.fits) : punches
+  const real = punchBoundaries(inside, directions)
+  // an Out the machines have though no In came before it (a missing in) - it is no pair, but it is a real punch
+  const outTap = real.lastOut ?? ([...inside].sort((a, b) => b.getTime() - a.getTime()).find((p) => says(directions, p, 'OUT')) ?? null)
+  // Approved time (a regularization / on duty by time - the user, 2026-12-16) joins the punches AS TAPS, so every real
+  // punch still counts: on a day whose punches say In / Out the time's start is an In and its end an Out; on a day of
+  // plain taps (or none) they are plain taps. The day's in / out are then found as ever (the first In and the last Out
+  // after it; the first and the last tap) - so the in is the earlier of the real In and the time's start, the out the
+  // later of the real Out and its end, and an Out punched with no In (18:20) still closes a day whose in was regularized
+  // (09:00-09:20). Then the day is judged below exactly as a punched day (late from that in; the hours stayed from it).
+  // The punches themselves never change: the raw history and the punch count stay the machines'.
+  const joined = asked.length ? punchBoundaries([...inside, ...asked.flatMap((a) => [a.fromAt, a.toAt])], withAsked(directions, inside, asked)) : real
+  const { firstIn, lastOut, unclear } = joined
   // every tap is still counted (the raw history)
   const sorted = [...punches].sort((a, b) => a.getTime() - b.getTime())
   // an in or out lost to the window is a missed punch (to regularize), never an absence
-  const windowMiss = ignored.length > 0 && !(firstIn && lastOut)
+  const windowMiss = !asked.length && ignored.length > 0 && !(firstIn && lastOut)
+  // (with approved time a day still without its in / out pair lacks a punch the time did not give - a missed punch)
   const minutes = (ms: number) => Math.max(0, Math.round(ms / MINUTE_MS))
   const span = firstIn && lastOut ? minutes(lastOut.getTime() - firstIn.getTime()) : 0
   // the hours worked shown: the time stayed less the unpaid break (none on a half day - it is the lunch of a full day);
@@ -678,6 +807,21 @@ function computeDay(day: Date, plan: Plan, punches: Date[], timeZone: string, di
     notes.push(`Ignored ${ignored.map((p) => clockOf(p, timeZone)).join(', ')} - outside the punch window (${limits})`)
   }
   if (unclear) notes.push('No In, or no Out after the first In. Unknown direction taps are ignored; review the raw punches and request a missed-punch regularization.')
+  if (asked.length) {
+    // what was approved, and what the machines have - the in / out shown are the joined ones
+    const timeText = (a: { fromAt: Date; toAt: Date }) => `${clockOf(a.fromAt, timeZone)}-${clockOf(a.toAt, timeZone)}`
+    const punched =
+      real.firstIn && real.lastOut
+        ? `punched ${clockOf(real.firstIn, timeZone)}-${clockOf(real.lastOut, timeZone)}`
+        : real.firstIn
+          ? `punched in ${clockOf(real.firstIn, timeZone)}, no out`
+          : outTap
+            ? `punched out ${clockOf(outTap, timeZone)}, no in`
+            : sorted.length
+              ? 'no in and out from the punches'
+              : 'no punch'
+    notes.push(`${asked.map((a) => `${a.kind === 'ON_DUTY' ? 'On duty' : 'Regularized'} ${timeText(a)}`).join(', ')} (${punched})`)
+  }
   const clock = (m: number) => `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
   // late / early minutes only with both punches (a single punch may be the way out - the simulation of 2026-11-22: "+230m"
   // on a missed punch), and none with both halves covered
@@ -751,6 +895,16 @@ function computeDay(day: Date, plan: Plan, punches: Date[], timeZone: string, di
       lateMinutes = late
       earlyMinutes = early
     }
+  }
+  // On duty by time (the user, 2026-12-16): a half the rules above judge present shows as on duty when the on-duty time
+  // covers at least half of it (in 09:00, on duty 14:00-18:00: the morning present, the afternoon on duty); a half they
+  // judge absent stays absent. Both are worked halves, paid the same.
+  const duty = asked.filter((a) => a.kind === 'ON_DUTY')
+  if (duty.length && working) {
+    const whole = spanOf(day, plan.shift, timeZone, 'WHOLE')
+    const mostly = (from: Date, to: Date) => coveredMs(duty, from, to) * 2 >= to.getTime() - from.getTime()
+    if (first === 'PRESENT' && mostly(whole.start, whole.split)) first = 'ON_DUTY'
+    if (second === 'PRESENT' && mostly(whole.split, whole.end)) second = 'ON_DUTY'
   }
   return {
     date: day,
@@ -958,24 +1112,39 @@ export async function reworkHolidayDates(employeeIds: number[], from: Date) {
   )
 }
 
-async function recomputeBatch(tx: DbClient, batch: number[], from: Date, last: Date, now: Date, settleUntil: Date, state: LockState, shared: SharedPlanData) {
+// A time asked for that is not approved (yet): a dry run counts it with the approved ones - what a request would do to
+// its day, shown before it is sent and to its approver (2026-12-16)
+export type TrialTime = AskedTime & { employeeId: number; date: Date }
+
+// The days from..last of these employees worked out - not saved. One calculation for the real run (recomputeBatch saves
+// its rows) and for a dry run (`trial`: a time not approved yet, counted as if it were).
+async function workOutBatch(tx: DbClient, batch: number[], from: Date, last: Date, now: Date, settleUntil: Date, state: LockState, shared: SharedPlanData, trial?: TrialTime) {
   {
-    await daysRepository.lockEmployees(batch, tx)
     const people = await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, ids: batch, from, to: last }, tx)
-    if (!people.length) return
+    if (!people.length) return null
     const ids = people.map((p) => p.id)
     const plans = await loadPlans(people, addDays(from, -1), addDays(last, 1), { shared, db: tx })
     const yesterday = addDays(now, -1)
     const existingWindowFrom = from > addDays(settleUntil, 1) ? from : addDays(settleUntil, 1)
     const loadExisting = settleUntil < yesterday && existingWindowFrom <= yesterday
-    const [punches, corrections, covers, exemptions, snapshots] = await Promise.all([
+    const [punches, corrections, covers, exemptions, snapshots, timeRequests] = await Promise.all([
       daysRepository.listPunches(ids, new Date(from.getTime() - 2 * DAY_MS), new Date(last.getTime() + 3 * DAY_MS), tx),
       daysRepository.listCorrections(ids, from, last, tx),
       loadCovers(ids, from, last, { db: tx }),
       // whose attendance is not tracked on which days (2026-11-27)
       daysRepository.listExemptions(ids, from, last, tx),
       daysRepository.listDaySnapshots(ids, from, last, tx),
+      // the approved time of regularization / on-duty requests by time - it joins each day's punches (2026-12-16)
+      daysRepository.listTimeRegularizations(ids, from, last, tx),
     ])
+    const askedByDay = new Map<string, AskedTime[]>()
+    for (const r of trial ? [...timeRequests, trial] : timeRequests) {
+      const key = `${r.employeeId}:${dayKey(r.date)}`
+      const list = askedByDay.get(key)
+      const time = { kind: r.kind, fromAt: r.fromAt, toAt: r.toAt }
+      if (list) list.push(time)
+      else askedByDay.set(key, [time])
+    }
     const existingSet = new Set(loadExisting ? snapshots.filter((k) => k.date >= existingWindowFrom && k.date <= yesterday).map((k) => `${k.employeeId}:${dayKey(k.date)}`) : [])
     const punchesByEmp = new Map<number, typeof punches>()
     for (const p of punches) {
@@ -1015,12 +1184,13 @@ async function recomputeBatch(tx: DbClient, batch: number[], from: Date, last: D
           const dayPlan = plan.get(key)!
           const dayPunches = byDay.get(key) ?? []
           const dayCovers = workingCovers(dayPlan, covers.get(`${person.id}:${key}`))
+          const dayAsked = askedByDay.get(`${person.id}:${key}`) ?? []
           const free = notTracked(day)
-          // today: only once someone has punched (or off day / holiday / correction / cover / exemption).
+          // today: only once someone has punched (or off day / holiday / correction / cover / approved time / exemption).
           // before 04:00 IST during intraday refresh: never settle an unpunched yesterday as absent prematurely.
           const unsettledWindow = day.getTime() === now.getTime() || (day > settleUntil && !existingSet.has(`${person.id}:${key}`))
-          if (unsettledWindow && !dayPunches.length && dayPlan.kind === 'WORK' && !correctionOf.has(key) && !dayCovers.length && !free) continue
-          const result = computeDay(day, dayPlan, dayPunches, person.timezone, directions, dayCovers)
+          if (unsettledWindow && !dayPunches.length && dayPlan.kind === 'WORK' && !correctionOf.has(key) && !dayCovers.length && !dayAsked.length && !free) continue
+          const result = computeDay(day, dayPlan, dayPunches, person.timezone, directions, dayCovers, dayAsked)
           if (free) countPresent(result, dayPlan)
           computed.push({ date: day, plan: dayPlan, computed: result, covers: dayCovers })
         }
@@ -1028,6 +1198,16 @@ async function recomputeBatch(tx: DbClient, batch: number[], from: Date, last: D
         for (const c of computed) if (!isLockedDay(c.date, state)) batchRows.push(finish(person.id, c.computed, correctionOf.get(dayKey(c.date)), c.covers))
       }
     }
+    return { ids, batchRows, snapshots }
+  }
+}
+
+async function recomputeBatch(tx: DbClient, batch: number[], from: Date, last: Date, now: Date, settleUntil: Date, state: LockState, shared: SharedPlanData) {
+  {
+    await daysRepository.lockEmployees(batch, tx)
+    const worked = await workOutBatch(tx, batch, from, last, now, settleUntil, state, shared)
+    if (!worked) return
+    const { ids, batchRows, snapshots } = worked
     const snapshotsByEmp = new Map<number, daysRepository.DayRow[]>()
     for (const s of snapshots) {
       const list = snapshotsByEmp.get(s.employeeId)
@@ -1233,6 +1413,7 @@ function dayView(
   row: DayResult | undefined,
   correction: { firstHalf: DayStatus | null; secondHalf: DayStatus | null; reason: string; updatedAt: Date; updatedById: number } | undefined,
   dayCovers?: DayCover[],
+  regularized?: Half[],
 ) {
   const employed = day >= person.dateOfJoining && (!person.dateOfLeaving || day <= person.dateOfLeaving)
   const shift = row?.shift ?? (plan?.shift ? { id: plan.shift.id, code: plan.shift.code, name: plan.shift.name } : null)
@@ -1267,6 +1448,8 @@ function dayView(
     correction: correction ? { firstHalf: correction.firstHalf, secondHalf: correction.secondHalf, reason: correction.reason, at: correction.updatedAt, byId: correction.updatedById } : null,
     // approved leave / regularization / on duty on its working halves (2026-11-22) - also for days to come
     covers: employed ? workingCovers(plan, dayCovers).map((c) => ({ half: c.half, status: c.status, code: c.code, label: c.label })) : [],
+    // the halves present by an approved regularization, not by the punches (2026-12-16 - the month views; else empty)
+    regularized: employed ? (regularized ?? []) : [],
   }
 }
 type DayView = ReturnType<typeof dayView>
@@ -1302,8 +1485,9 @@ async function monthOf(person: Person, year: number, month: number) {
   ])
   const rowOf = new Map(rows.map((r) => [dayKey(r.date), r]))
   const correctionOf = new Map(corrections.map((c) => [dayKey(c.date), c]))
+  const regularized = await regularizedHalves(person, from, to, rows, corrections, covers)
   const days = eachDay(from, to).map((day) =>
-    dayView(day, person, plans.get(person.id)?.get(dayKey(day)), rowOf.get(dayKey(day)), correctionOf.get(dayKey(day)), covers.get(`${person.id}:${dayKey(day)}`)),
+    dayView(day, person, plans.get(person.id)?.get(dayKey(day)), rowOf.get(dayKey(day)), correctionOf.get(dayKey(day)), covers.get(`${person.id}:${dayKey(day)}`), regularized.get(dayKey(day))),
   )
   const people = await employeesService.lookupPeople(days.map((d) => d.correction?.byId))
   return {
@@ -1700,16 +1884,85 @@ export async function exportBoard(viewer: CurrentUser, input: z.infer<typeof exp
   ])], { title: 'Attendance day board', preparedBy: `${viewer.name} (${viewer.employeeCode})`, coverage: 'The selected date, current Sales classification, placement and status filters, inside the same attendance scope as the board.', filters: [{ label: 'Date', value: input.date.toISOString().slice(0, 10) }, { label: 'View', value: input.scope }, { label: 'Status filter', value: input.state ?? 'All statuses' }, { label: 'Sales classification (current)', value: input.salesGroup ? employeesSchemas.SALES_CLASSIFICATION_LABEL[input.salesGroup] : 'All employees' }, { label: 'Search', value: input.search ?? 'None' }] }, `attendance-board-${input.date.toISOString().slice(0, 10)}`)
 }
 
+// What the machines alone have on a day, and the time a request by time may ask on it (the user, 2026-12-16) - never
+// counting any approved time. `earliest` / `latest`: where a time asked may lie, exactly as a real punch must - inside the
+// policy's punch window; where a limit is empty (or on a weekly off / holiday), as far as a real punch is still matched
+// to the day (WINDOW_BEFORE the shift's start, WINDOW_AFTER its end). `start` / `end`: the part of the shift worked.
+export async function machineDay(person: Person, date: Date, db?: DbClient) {
+  const plans = (await loadPlans([person], addDays(date, -1), addDays(date, 1), { db })).get(person.id)
+  const plan = plans?.get(dayKey(date))
+  if (!plans || !plan) return null
+  const rows = (await daysRepository.listPunches([person.id], new Date(date.getTime() - 2 * DAY_MS), new Date(date.getTime() + 3 * DAY_MS), db)).filter((r) => r.employeeId === person.id)
+  const directions = directionsOf(rows)
+  const own = punchesByDay(rows.map((r) => r.punchedAt), eachDay(addDays(date, -1), addDays(date, 1)), plans, person.timezone, directions).get(dayKey(date)) ?? []
+  const real = computeDay(date, plan, own, person.timezone, directions)
+  // an Out the machines have though no In came before it: shown as punched, never a pair
+  const fits = punchWindowOf(plan, date, person.timezone).fits
+  const outTap = real.lastOut ?? ([...own].filter(fits).sort((a, b) => b.getTime() - a.getTime()).find((p) => says(directions, p, 'OUT')) ?? null)
+  const whole = spanOf(date, plan.shift, person.timezone, 'WHOLE')
+  const worked = spanOf(date, plan.shift, person.timezone, partOf(plan))
+  const working = plan.kind === 'WORK'
+  const before = working && plan.policy.earlyInLimitMinutes !== null ? plan.policy.earlyInLimitMinutes * MINUTE_MS : WINDOW_BEFORE
+  const after = working && plan.policy.lateOutLimitMinutes !== null ? plan.policy.lateOutLimitMinutes * MINUTE_MS : WINDOW_AFTER
+  return {
+    plan,
+    start: worked.start,
+    end: worked.end,
+    wholeStart: whole.start,
+    wholeEnd: whole.end,
+    // where the first half ends
+    split: whole.split,
+    earliest: new Date(whole.start.getTime() - before),
+    latest: new Date(whole.end.getTime() + after),
+    // the machines' in / out pair (an out only with an in before it), and their last Out whatever came before
+    firstIn: real.firstIn,
+    lastOut: real.lastOut,
+    outTap,
+    workedMinutes: real.workedMinutes,
+    punchCount: real.punchCount,
+  }
+}
+
+// One day worked out as a dry run - nothing saved (2026-12-16): the same calculation as the real run over the day's
+// whole attendance month (the late count goes by the month), with HR's corrections, leave and the approved times; with
+// `trial`, a time not approved yet counted as if it were - what a request would make of its day. Null: the day is not
+// worked out (to come, today before anything, a locked month).
+export async function dryRunDay(employeeId: number, date: Date, trial?: AskedTime, db: DbClient = prisma) {
+  return (await dryRunMonth(employeeId, date, trial, db)).find((r) => r.date.getTime() === date.getTime()) ?? null
+}
+
+// The same dry run, every day of the month it worked out: a time asked on one day can move the month's late count, and
+// with it the "every Nth late" cut of another day - a request's effect is the whole month's
+export async function dryRunMonth(employeeId: number, date: Date, trial?: AskedTime, db: DbClient = prisma) {
+  const now = today()
+  const state = await loadLockState(db)
+  const cycle = cycleOf(date, state.startDay)
+  const range = cycleRange(cycle.year, cycle.month, state.startDay)
+  const last = range.to < now ? range.to : now
+  if (date > last) return []
+  const shared = await loadSharedPlanData(addDays(range.from, -1), addDays(last, 1), db)
+  const worked = await workOutBatch(db, [employeeId], range.from, last, now, addDays(now, -1), state, shared, trial && { ...trial, employeeId, date })
+  return worked?.batchRows ?? []
+}
+
 // Internal overtime facts: real punch calculation and the same planned shift span used by attendance.
 // The caller has authorized the employee; weekly-off/holiday claims stay in the existing comp-off workflow.
+// Time approved on a regularization / on-duty request never counts as overtime (the user, 2026-12-16): the saved day
+// shows it in its in / out and hours, so a day that has any is counted again here from the machines' punches alone.
 export async function overtimeFacts(employeeId:number,date:Date) {
   const [person]=await employeesService.listAttendancePeople({scope:SYSTEM_SCOPE,ids:[employeeId],from:date,to:date})
   if(!person) return null
   const plan=(await loadPlans([person],date,date)).get(employeeId)?.get(dayKey(date))
   const [record]=await daysRepository.listDays([employeeId],date,date)
   if(!plan||!record||!record.firstIn||!record.lastOut) return null
+  let workedMinutes=record.workedMinutes
+  if((await daysRepository.listTimeRegularizations([employeeId],date,date)).length) {
+    const machines=await machineDay(person,date)
+    if(!machines||!machines.firstIn||!machines.lastOut) return null
+    workedMinutes=machines.workedMinutes
+  }
   const part=partOf(plan)
   const span=spanOf(date,plan.shift,person.timezone,part)
   const shiftMinutes=Math.round((span.end.getTime()-span.start.getTime())/MINUTE_MS)
-  return {kind:plan.kind,workedMinutes:record.workedMinutes,plannedMinutes:Math.max(0,shiftMinutes-(part==='WHOLE'?plan.shift.breakMinutes:0)),status:record.status}
+  return {kind:plan.kind,workedMinutes,plannedMinutes:Math.max(0,shiftMinutes-(part==='WHOLE'?plan.shift.breakMinutes:0)),status:record.status}
 }

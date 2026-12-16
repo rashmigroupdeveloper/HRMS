@@ -10,6 +10,8 @@ import { RequestProfileChangeDrawer } from '@/pages/employees/components/Request
 import { ExitFacts } from '@/pages/separations/components/ExitDetails'
 import { ResignationForm } from '@/pages/separations/components/ExitForms'
 import { ShiftChangeDialog } from '@/pages/attendance/components/ShiftChangeDialog'
+import { RegularizationEffect } from '@/pages/attendance/components/RegularizationEffect'
+import { REQUEST_KIND, requestWhen } from '@/pages/attendance/components/labels'
 import { RegularizationDialog } from '@/pages/attendance/components/RegularizationDialog'
 import { CompOffDialog } from '@/pages/attendance/components/CompOffDialog'
 import { ResubmitJobChangeDrawer } from '@/pages/pay-career/components/RequestChangeDrawer'
@@ -204,25 +206,24 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
             </dl>
           )}
           {regularization.data && (
-            <dl className="grid grid-cols-2 gap-2 rounded-xl bg-surface-2/60 px-3 py-2 text-sm">
-              <div>
-                <dt className="text-xs text-muted-foreground">Type</dt>
-                <dd>{regularization.data.kind === 'ON_DUTY' ? 'On duty' : 'Missed punch'}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">Period</dt>
-                <dd>
-                  {regularization.data.fromDate.getTime() === regularization.data.toDate.getTime()
-                    ? formatDate(regularization.data.fromDate)
-                    : `${formatDate(regularization.data.fromDate)} – ${formatDate(regularization.data.toDate)}`}
-                  {regularization.data.portion !== 'FULL_DAY' && ` (${regularization.data.portion === 'FIRST_HALF' ? 'first half' : 'second half'})`}
-                </dd>
-              </div>
-              <div className="col-span-2 min-w-0">
-                <dt className="text-xs text-muted-foreground">Reason</dt>
-                <dd className="break-words">{regularization.data.reason}</dd>
-              </div>
-            </dl>
+            <>
+              <dl className="grid grid-cols-2 gap-2 rounded-xl bg-surface-2/60 px-3 py-2 text-sm">
+                <div>
+                  <dt className="text-xs text-muted-foreground">Type</dt>
+                  <dd>{REQUEST_KIND[regularization.data.kind]}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted-foreground">{regularization.data.fromTime ? 'Day and time asked' : 'Period'}</dt>
+                  <dd className="tabular-nums">{requestWhen(regularization.data)}</dd>
+                </div>
+                <div className="col-span-2 min-w-0">
+                  <dt className="text-xs text-muted-foreground">Reason</dt>
+                  <dd className="break-words">{regularization.data.reason}</dd>
+                </div>
+              </dl>
+              {/* while it waits: the real punches, the day now and what approving would make of it (2026-12-16) */}
+              {regularization.data.effect && <RegularizationEffect effect={regularization.data.effect} />}
+            </>
           )}
           {compOff.data && (
             <dl className="grid grid-cols-2 gap-2 rounded-xl bg-surface-2/60 px-3 py-2 text-sm">

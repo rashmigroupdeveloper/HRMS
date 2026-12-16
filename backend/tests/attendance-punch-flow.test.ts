@@ -111,7 +111,7 @@ describe('month lock versus attendance writes', () => {
     await giveLogin(approver.id, [{ roleId: role.id, companyId: f.person.companyId }])
     const reviewer = { ...userWith(approver, [{ access: { ATTENDANCE: 'READ' }, rows: [row(f.person.companyId, null, null)] }]), activeRoleId: role.id }
     await chains.saveChain(hr, { kind: 'REGULARIZATION', companyId: f.person.companyId, steps: [{ approverType: 'ROLE', roleId: role.id, seesConfidential: false }] })
-    const asked = await regularizations.createRequest(f.self, { kind: 'MISSED_PUNCH', fromDate: monday, toDate: monday, portion: 'FULL_DAY', reason: 'Synthetic request awaiting approval' })
+    const asked = await regularizations.createRequest(f.self, { kind: 'MISSED_PUNCH', date: monday, fromTime: '09:00', toTime: '18:00', reason: 'Synthetic request awaiting approval' })
     await days.correctDay({ employeeCode: f.employee.employeeCode, date: monday, secondHalf: 'PRESENT', reason: 'Synthetic existing HR correction' }, hr)
     const state = await days.loadLockState(), month = days.cycleOf(monday, state.startDay)
     const workforce = onlyFixture(f), entered = deferred(), release = deferred()
@@ -136,7 +136,7 @@ describe('month lock versus attendance writes', () => {
       expect(await readDay(f.employee.id)).toEqual(frozen)
       await expect(days.correctDay({ employeeCode: f.employee.employeeCode, date: monday, firstHalf: 'ABSENT', reason: 'Must not change a locked day' }, hr)).rejects.toMatchObject({ code: 'CONFLICT' })
       await expect(days.removeCorrection({ employeeCode: f.employee.employeeCode, date: monday }, hr)).rejects.toMatchObject({ code: 'CONFLICT' })
-      await expect(regularizations.createRequest(f.self, { kind: 'MISSED_PUNCH', fromDate: monday, toDate: monday, portion: 'FULL_DAY', reason: 'Must not change a locked day' })).rejects.toMatchObject({ code: 'CONFLICT' })
+      await expect(regularizations.createRequest(f.self, { kind: 'MISSED_PUNCH', date: monday, fromTime: '09:00', toTime: '18:00', reason: 'Must not change a locked day' })).rejects.toMatchObject({ code: 'CONFLICT' })
       await expect(approvalsService.decide(reviewer, { id: asked.approvalRequestId, approve: true })).rejects.toMatchObject({ code: 'CONFLICT' })
       expect((await approvalsService.getRequest(f.self, asked.approvalRequestId)).status).toBe('PENDING')
       await expect(locks.setCycleStart(hr, { cycleStartDay: 1 })).rejects.toMatchObject({ code: 'CONFLICT' })
@@ -215,13 +215,15 @@ it('rolls back both the final calculation and lock if a batch fails', async () =
 })
 
 describe('regularization reservation races', () => {
-  it('accepts only one concurrent request for the same half but permits separate halves', async () => {
+  // by time since 2026-12-16: one request of a day waits at a time, whatever its kind or time
+  it('accepts only one concurrent request for the same day but permits another day', async () => {
     const f = await fixture(), date = addDays(today(), -4)
-    const request = { fromDate: date, toDate: date, portion: 'FIRST_HALF' as const, reason: 'Synthetic overlapping request' }
+    const request = { date, fromTime: '09:00', toTime: '13:00', reason: 'Synthetic overlapping request' }
     const results = await Promise.allSettled([regularizations.createRequest(f.self, { ...request, kind: 'MISSED_PUNCH' }), regularizations.createRequest(f.self, { ...request, kind: 'ON_DUTY' })])
     expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1)
     expect(results.find(r => r.status === 'rejected')).toMatchObject({ reason: { code: 'CONFLICT' } })
-    await expect(regularizations.createRequest(f.self, { ...request, kind: 'ON_DUTY', portion: 'SECOND_HALF' })).resolves.toMatchObject({ status: 'PENDING' })
+    await expect(regularizations.createRequest(f.self, { ...request, kind: 'ON_DUTY', fromTime: '14:00', toTime: '18:00' })).rejects.toMatchObject({ code: 'CONFLICT' })
+    await expect(regularizations.createRequest(f.self, { ...request, kind: 'ON_DUTY', date: addDays(date, -1) })).resolves.toMatchObject({ status: 'PENDING' })
   })
 
   it('serializes resubmission with new requests on the revised dates', async () => {
@@ -231,10 +233,10 @@ describe('regularization reservation races', () => {
     await giveLogin(approver.id, [{ roleId: role.id, companyId: f.person.companyId }])
     const reviewer = { ...userWith(approver, [{ access: { ATTENDANCE: 'READ' }, rows: [row(f.person.companyId, null, null)] }]), activeRoleId: role.id }
     await chains.saveChain(hr, { kind: 'REGULARIZATION', companyId: f.person.companyId, steps: [{ approverType: 'ROLE', roleId: role.id, seesConfidential: false }] })
-    const request = { kind: 'MISSED_PUNCH' as const, fromDate: date, toDate: date, portion: 'FULL_DAY' as const, reason: 'Synthetic original request' }
+    const request = { kind: 'MISSED_PUNCH' as const, date, fromTime: '09:00', toTime: '18:00', reason: 'Synthetic original request' }
     const asked = await regularizations.createRequest(f.self, request)
     await approvalsService.sendBack(reviewer, { id: asked.approvalRequestId, reason: 'Correct the work date' })
-    const correction = { ...request, fromDate: target, toDate: target }
+    const correction = { ...request, date: target }
     const results = await Promise.allSettled([approvalsService.resubmit(f.self, { id: asked.approvalRequestId, correction }), regularizations.createRequest(f.self, correction)])
     expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1)
     expect(results.find(r => r.status === 'rejected')).toMatchObject({ reason: { code: 'CONFLICT' } })

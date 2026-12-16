@@ -19,7 +19,9 @@ export function useToFix(overview: Overview | undefined) {
   const windows = useRegularizationWindows(my.earliest, my.today, !!overview)
   const pending = my.pending || regularizations.isPending || leave.isPending || windows.pending
   const asked = (day: Date) =>
-    !!regularizations.data?.some((r) => (r.status === 'PENDING' || r.status === 'APPROVED') && r.fromDate <= day && r.toDate >= day) ||
+    // (a request by time - 2026-12-16 - approved is already in the day: one still absent or missing a punch after it can be
+    // asked again, so only a waiting one hides the day; an approved request by halves covers its day)
+    !!regularizations.data?.some((r) => (r.status === 'PENDING' || (r.status === 'APPROVED' && r.portion !== null)) && r.fromDate <= day && r.toDate >= day) ||
     !!leave.data?.some((l) => (l.status === 'PENDING' || l.status === 'APPROVED') && l.fromDate <= day && l.toDate >= day)
   const days = pending
     ? []

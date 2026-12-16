@@ -1,7 +1,7 @@
 import { CalendarClock, CalendarHeart, Clock3, FileClock, Fingerprint, Lock, Repeat, Scale, type LucideIcon, UsersRound } from 'lucide-react'
 import type { Tone } from '@/components/Pill'
 import type { client } from '@/lib/orpc'
-import { cn } from '@/lib/utils'
+import { cn, formatDate } from '@/lib/utils'
 
 // Types and words of the attendance pages (typed from the API).
 
@@ -15,48 +15,38 @@ export type BoardState = Board['items'][number]['state']
 export type ShiftChange = Awaited<ReturnType<typeof client.attendance.shiftChanges.mine>>[number]
 export type Weekday = 'MON' | 'TUE' | 'WED' | 'THU' | 'FRI' | 'SAT' | 'SUN'
 
+// `cell`: the status's colour as a class - the shared attendance day colours (index.css; the user, 2026-12-16/17: one
+// colour per status on every month view, no two alike, carried quietly - a soft tint with the letter in the status's
+// deep colour, nothing more; before, present, on duty and weekly off looked the same). `tone` stays the pills' colour.
 export const STATUS: Record<DayStatus, { label: string; short: string; tone: Tone; cell: string }> = {
-  PRESENT: { label: 'Present', short: 'P', tone: 'positive', cell: 'bg-positive/15 text-positive-ink' },
-  HALF_DAY: { label: 'Half day', short: 'HD', tone: 'warning', cell: 'bg-warning/20 text-warning-ink' },
-  ABSENT: { label: 'Absent', short: 'A', tone: 'negative', cell: 'bg-destructive/12 text-negative-ink' },
-  MISSED_PUNCH: { label: 'Missed punch', short: 'MP', tone: 'warning', cell: 'bg-warning/30 text-warning-ink' },
-  WEEKLY_OFF: { label: 'Weekly off', short: 'WO', tone: 'neutral', cell: 'bg-surface-2 text-muted-foreground' },
-  HOLIDAY: { label: 'Holiday', short: 'H', tone: 'info', cell: 'bg-info/15 text-info-ink' },
+  PRESENT: { label: 'Present', short: 'P', tone: 'positive', cell: 'day-PRESENT' },
+  HALF_DAY: { label: 'Half day', short: 'HD', tone: 'warning', cell: 'day-HALF_DAY' },
+  ABSENT: { label: 'Absent', short: 'A', tone: 'negative', cell: 'day-ABSENT' },
+  MISSED_PUNCH: { label: 'Missed punch', short: 'MP', tone: 'warning', cell: 'day-MISSED_PUNCH' },
+  WEEKLY_OFF: { label: 'Weekly off', short: 'WO', tone: 'neutral', cell: 'day-WEEKLY_OFF' },
+  HOLIDAY: { label: 'Holiday', short: 'H', tone: 'info', cell: 'day-HOLIDAY' },
   // approved leave / on duty (2026-11-22) - a leave half shows its type's code (CL) where there is room
-  LEAVE: { label: 'On leave', short: 'L', tone: 'gold', cell: 'bg-gold-soft text-foreground' },
-  ON_DUTY: { label: 'On duty', short: 'OD', tone: 'positive', cell: 'bg-positive/10 text-positive-ink ring-1 ring-positive/30 ring-inset' },
+  LEAVE: { label: 'On leave', short: 'L', tone: 'gold', cell: 'day-LEAVE' },
+  ON_DUTY: { label: 'On duty', short: 'OD', tone: 'positive', cell: 'day-ON_DUTY' },
 }
 
-// A half's colour as CSS - the same as its cell's background in STATUS (change both together). A day whose halves differ
-// is drawn half and half, first half on the left (the user, 2026-11-23: present + absent = half green, half red;
-// present + weekly off = half green, half the weekly-off colour)
-const HALF_FILL: Record<DayStatus, string> = {
-  PRESENT: 'color-mix(in oklab, var(--color-positive) 15%, transparent)',
-  HALF_DAY: 'color-mix(in oklab, var(--color-warning) 20%, transparent)',
-  ABSENT: 'color-mix(in oklab, var(--color-destructive) 12%, transparent)',
-  MISSED_PUNCH: 'color-mix(in oklab, var(--color-warning) 30%, transparent)',
-  WEEKLY_OFF: 'var(--color-surface-2)',
-  HOLIDAY: 'color-mix(in oklab, var(--color-info) 15%, transparent)',
-  LEAVE: 'var(--color-gold-soft)',
-  ON_DUTY: 'color-mix(in oklab, var(--color-positive) 10%, transparent)',
+// How a half of a day is coloured on the month calendars (the user, 2026-12-16): its status - and a half present by an
+// approved regularization, not by the punches, has a colour and a letter of its own (R), apart from a day present by its
+// own punches (P). Which halves those are comes from the server (`regularized`).
+export type DayShade = DayStatus | 'REGULARIZED'
+export const REGULARIZED = { label: 'Regularized', short: 'R' } as const
+type Shaded = Pick<MonthDay, 'firstHalf' | 'secondHalf' | 'regularized'>
+export function shadeOf(day: Shaded, half: 'FIRST' | 'SECOND'): DayShade | null {
+  const status = half === 'FIRST' ? day.firstHalf : day.secondHalf
+  return status === 'PRESENT' && day.regularized.includes(half) ? 'REGULARIZED' : status
 }
-export const splitFill = (first: DayStatus, second: DayStatus) => `linear-gradient(to right, ${HALF_FILL[first]} 50%, ${HALF_FILL[second]} 50%)`
-// My attendance's calendar draws its days in its own calmer colours, one strength for every status (the user, 2026-12-16:
-// the colours were uneven - a half was stronger than a whole day): personal-attendance.css's --day-<STATUS>, which its
-// whole days use too
-export const personalSplitFill = (first: DayStatus, second: DayStatus) => `linear-gradient(to right, var(--day-${first}) 50%, var(--day-${second}) 50%)`
-// A half's mark colour, as its status's text in STATUS (change both together) - a day drawn half and half writes each half's
-// mark in its own half, first on the left (the user, 2026-12-16)
-export const HALF_INK: Record<DayStatus, string> = {
-  PRESENT: 'text-positive-ink',
-  HALF_DAY: 'text-warning-ink',
-  ABSENT: 'text-negative-ink',
-  MISSED_PUNCH: 'text-warning-ink',
-  WEEKLY_OFF: 'text-muted-foreground',
-  HOLIDAY: 'text-info-ink',
-  LEAVE: 'text-foreground',
-  ON_DUTY: 'text-positive-ink',
-}
+export const shadeLabel = (shade: DayShade) => (shade === 'REGULARIZED' ? `${STATUS.PRESENT.label} (${REGULARIZED.label.toLowerCase()})` : STATUS[shade].label)
+// A day whose halves differ is drawn half and half, first half on the left (the user, 2026-11-23: present + absent = half
+// green, half red; present + weekly off = half green, half the weekly-off colour) - each half in its own day colour
+export const splitFill = (first: DayShade, second: DayShade) => `linear-gradient(to right, var(--day-${first}) 50%, var(--day-${second}) 50%)`
+// A half's letter colour: the deep colour of its status (index.css). (A thin line on top of the cell in that colour was
+// tried and taken off - the user, 2026-12-17.)
+export const dayLetter = (shade: DayShade) => `var(--day-text-${shade})`
 // A muster code's status: P, A, WO... - any other code is a leave type's (CL, SL)
 export const statusOfCode = (code: string) => (Object.keys(STATUS) as DayStatus[]).find((k) => STATUS[k].short === code) ?? 'LEAVE'
 
@@ -70,13 +60,14 @@ export function halvesText(first: DayStatus | null, second: DayStatus | null) {
   return first && second && first !== second ? `${STATUS[first].short} | ${STATUS[second].short}` : null
 }
 
-type Covered = Pick<MonthDay, 'status' | 'firstHalf' | 'secondHalf' | 'covers'>
-// A half's short mark: its status, or for leave the type's code (CL); a day not worked out yet shows its approved leave /
-// on duty (2026-11-22)
+type Covered = Pick<MonthDay, 'status' | 'firstHalf' | 'secondHalf' | 'covers' | 'regularized'>
+// A half's short mark: its status, or for leave the type's code (CL), or R when it is present by a regularization
+// (2026-12-16); a day not worked out yet shows its approved leave / on duty (2026-11-22)
 function halfMark(day: Covered, half: 'FIRST' | 'SECOND') {
   const status = half === 'FIRST' ? day.firstHalf : day.secondHalf
   const cover = day.covers.find((c) => c.half === half)
   if (!status) return cover && cover.status !== 'PRESENT' ? cover.code : null
+  if (shadeOf(day, half) === 'REGULARIZED') return REGULARIZED.short
   return status === 'LEAVE' ? (cover?.code ?? 'L') : STATUS[status].short
 }
 // Each half's mark (a day drawn half and half writes them in their halves)
@@ -112,6 +103,19 @@ export const WEEKDAYS: { key: Weekday; short: string }[] = [
 ]
 
 export type Regularization = Awaited<ReturnType<typeof client.attendance.regularizations.mine>>[number]
+// a request's kind as the screens name it (by time since 2026-12-16: "regularization" is any time asked to count - a late
+// in, an early out, a missing punch)
+export const REQUEST_KIND: Record<Regularization['kind'], string> = { MISSED_PUNCH: 'Regularization', ON_DUTY: 'On duty' }
+// "12 Nov 2026 · 09:00–09:20" - a request by time; one by halves (asked before 2026-12-16): "12 Nov 2026 (first half)" /
+// "12 Nov – 14 Nov 2026"
+export function requestWhen(r: Pick<Regularization, 'fromDate' | 'toDate' | 'portion' | 'fromTime' | 'toTime'>) {
+  if (r.fromTime && r.toTime) return `${formatDate(r.fromDate)} · ${r.fromTime}–${r.toTime}`
+  const half = r.portion === 'FIRST_HALF' ? ' (first half)' : r.portion === 'SECOND_HALF' ? ' (second half)' : ''
+  return r.fromDate.getTime() === r.toDate.getTime() ? `${formatDate(r.fromDate)}${half}` : `${formatDate(r.fromDate)} – ${formatDate(r.toDate)}`
+}
+// What a time asked would make of its day (RegularizationEffect and its skeleton - change both together)
+export type RequestEffect = NonNullable<Awaited<ReturnType<typeof client.attendance.regularizations.forApproval>>['effect']>
+export const EFFECT_LABELS = { shift: 'Shift', punched: 'Punched', now: 'Day now', result: 'With this time', first: 'First half', second: 'Second half', time: 'In – out', also: 'This also changes other days of the month' } as const
 
 // (shift changes, regularizations and on duty have the same statuses)
 export const REQUEST_STATUS: Record<ShiftChange['status'], { label: string; tone: Tone }> = {
@@ -129,12 +133,14 @@ export const TOTAL_LABELS = ['Present', 'Half days', 'Absent', 'Missed punch', '
 // 2026-12-16: one compact line instead of a block): the totals they read and the dot in the colour of their calendar marks.
 // "Missed punch", the longest label, is first on the second row of a phone's four columns, which is the widest column.
 export const CYCLE_STATS = [
-  { key: 'present', label: TOTAL_LABELS[0], dot: 'bg-positive-ink' },
-  { key: 'absent', label: TOTAL_LABELS[2], dot: 'bg-negative-ink' },
-  { key: 'leave', label: TOTAL_LABELS[4], dot: 'bg-gold' },
-  { key: 'missedPunch', label: TOTAL_LABELS[3], dot: 'bg-warning-ink' },
-  { key: 'halfDay', label: TOTAL_LABELS[1], dot: 'bg-[linear-gradient(90deg,var(--negative-ink)_50%,var(--positive-ink)_50%)]' },
-  { key: 'onDuty', label: TOTAL_LABELS[5], dot: 'ring-1 ring-positive-ink ring-inset' },
+  // each figure's dot in the deep colour of its days on the calendar (index.css, --day-ink-* - 2026-12-16)
+  { key: 'present', label: TOTAL_LABELS[0], dot: 'day-dot-PRESENT' },
+  { key: 'absent', label: TOTAL_LABELS[2], dot: 'day-dot-ABSENT' },
+  { key: 'leave', label: TOTAL_LABELS[4], dot: 'day-dot-LEAVE' },
+  { key: 'missedPunch', label: TOTAL_LABELS[3], dot: 'day-dot-MISSED_PUNCH' },
+  { key: 'halfDay', label: TOTAL_LABELS[1], dot: 'day-dot-half' },
+  { key: 'onDuty', label: TOTAL_LABELS[5], dot: 'day-dot-ON_DUTY' },
+  // (late is no day colour: as the "+7m" in the cells)
   { key: 'late', label: TOTAL_LABELS[6], dot: 'bg-negative-ink' },
 ] as const satisfies readonly { key: keyof Month['totals']; label: string; dot: string }[]
 

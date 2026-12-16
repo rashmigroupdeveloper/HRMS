@@ -720,8 +720,11 @@ The approved seven-model exit/assets batch is recorded in the design and verific
   department / everyone); regularization (missed punch) and on duty through approval (kinds REGULARIZATION / ON_DUTY),
   inside each day's regularization window (the user, 2026-12-11 - was "30 days back, on duty ahead": a regularization
   policy per shift, opening some time after the day's shift ends and closing after some hours or at a time days later;
-  the migration gave every shift "Standard", the company's rule - at the shift's end until 04:00 two days later), on the
-  days as present / on duty; the Approvals page shows the leave with the balance. Added the same day
+  the migration gave every shift "Standard", the company's rule - at the shift's end until 04:00 two days later) - **by
+  time since 2026-12-16** (the user; was whole days / one half, which became present / on duty whatever the punches said):
+  one day and the time asked to count, which joins the day's punches once approved and is judged by the attendance policy
+  as a punched day (CLAUDE.md, "Regularization and on duty by time"); the Approvals page shows the leave with the balance.
+  Added the same day
   after the user's answers: the **team coverage warning** (teammates away, in the apply dialog and on the Approvals page)
   and the **opening balances Excel import** (template, every row checked, all rows or none). Then (the user's own design,
   2026-11-22): **comp-off claims** - work on a weekly off / holiday is claimed from My attendance, the punches decide (8 h
@@ -729,6 +732,18 @@ The approved seven-model exit/assets batch is recorded in the design and verific
   seeded CO) and expiring 90 days after the day worked (the nightly leave job lapses it).
 - **Settled with the user (2026-11-23):** a leave of the new year approved in the old one is paid from the old year's
   days before they lapse (only what is left above the carry-forward lapses on 1 January).
+- **Regularization / on duty by time (built 2026-12-16).** Its open points were closed the same day (the user: "complete
+  the backlog 29"): the month calendars colour and letter a regularized half apart from one present by its punches (the
+  shared attendance day colours - CLAUDE.md section 5); leave may be taken on a half an approved time left absent; the
+  mobile app's form type-checks (`npm run typecheck` in `mobile/`). Settled as built, the user asked and agreed: the time
+  first offered, never the same half as leave, an on-duty first half never a late day. An approved request cannot be
+  cancelled (only one still waiting), so no day needs working out again for that. **Still open, small:** (1) the mobile
+  form has not been tried on a phone, and the mobile calendar keeps its own colours (not asked); (2) the month MUSTER
+  shows a regularized half as P - its codes feed the registers and the Excel, so "R" there needs the user's word;
+  (3) a time before the shift's start counts as the first half's, after its end as the second's, for the same-half rule;
+  `earliest` / `latest` on a weekly off / holiday use 4 hours before / 8 hours after the shift the day would have - both
+  chosen while building. **Not built, not asked for:** a monthly limit on the number of requests; the "short permission"
+  below is still separate.
 - **Settled with the user (2026-11-22):** the leave year is the calendar year; leave and regularization are approved by the
   reporting manager only (as seeded); the seeded leave types stay until HR gives the real ones (changed on Team leave >
   Leave types, no code needed).

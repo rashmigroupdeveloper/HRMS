@@ -1,0 +1,43 @@
+/* The attendance request dialogs - Regularize / on duty and the shift change (2026-12-17: moved here from
+   personal-attendance.css, which only My attendance loads - opened from My regularizations the dialog had none of its
+   look). Each dialog imports this file itself. */
+.cycle-request[data-slot=dialog-content] {
+  --request-pad:clamp(1rem,3vw,1.5rem);
+  padding:var(--request-pad);
+  gap:1rem;
+  /* no scrollbar (the user, 2026-12-17): a form taller than the window still scrolls - wheel, touch, keys - and its
+     buttons stay at the bottom; the bar only cut into the rounded corner */
+  scrollbar-width:none;
+  border-radius:1.7rem;
+  background:var(--card);
+}
+.cycle-request [data-slot=dialog-header] { display:grid; grid-template-columns:auto 1fr; gap:.35rem .9rem; text-align:left; }
+.cycle-request .request-icon { grid-row:span 2; width:2.75rem; height:2.75rem; border-radius:.9rem; background:var(--gold); color:var(--gold-foreground); padding:.7rem; }
+.cycle-request [data-slot=dialog-title] { font-size:1.25rem; font-weight:550; letter-spacing:-.03em; padding-right:1rem; }
+.cycle-request [data-slot=dialog-description] { line-height:1.45; }
+.cycle-request label { font-size:.875rem; font-weight:500; color:var(--foreground); }
+.cycle-request :is(input,select,textarea) { background:var(--panel); min-height:2.6rem; max-width:100%; font-size:.925rem; }
+.cycle-request[data-slot=dialog-content]::-webkit-scrollbar { display:none; }
+.cycle-request textarea { min-height:3.75rem; }
+.cycle-request .grid:has(>button[aria-pressed]) { padding:.2rem; border-radius:.9rem; }
+.cycle-request button[aria-pressed] { font-size:.85rem; min-height:2.25rem; padding:.4rem; border-radius:.7rem; }
+.cycle-request button[aria-pressed=true] { background:var(--hero); color:var(--hero-foreground); }
+/* the buttons stay at the bottom while a long form scrolls (FormDialog makes the bar sticky): the bar has the dialog's own
+   background and runs to its edges, so nothing shows through it (2026-12-17 - it was transparent, and the reason box
+   showed under Cancel / Send) */
+.cycle-request [data-slot=dialog-footer] {
+  margin:0 calc(-1 * var(--request-pad)) calc(-1 * var(--request-pad));
+  padding:.75rem var(--request-pad) var(--request-pad);
+  bottom:calc(-1 * var(--request-pad));
+  background:var(--card);
+  border-top:1px solid var(--border);
+  flex-direction:row; justify-content:flex-end; flex-wrap:wrap;
+}
+.cycle-request [data-slot=dialog-footer] button { min-height:2.5rem; }
+@media (max-width:27rem) {
+  .cycle-request [data-slot=dialog-header] { display:block; }
+  .cycle-request .request-icon { width:2rem; height:2rem; padding:.4rem; margin-bottom:.6rem; }
+  .cycle-request .grid:has(#rg-time-from) { grid-template-columns:1fr 1fr; }
+  .cycle-request .grid:has(#rg-time-from) > :first-child { grid-column:1 / -1; }
+  .cycle-request [data-slot=dialog-description] { margin-top:.35rem; }
+}

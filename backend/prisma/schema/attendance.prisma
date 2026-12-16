@@ -603,18 +603,29 @@ enum RegularizationStatus {
   @@map("regularization_status")
 }
 
-// An employee's request to regularize days (a missed punch) or to be marked on official duty (old HRMS
-// att.regularizations - 2026-11-22), approved through the approval service. Approved, the working halves it covers are
-// present / on duty on the attendance days (worked out with the punches; HR's correction still wins). A half day only for
-// one day. (The old HRMS's "short permission" waits - BACKLOG.)
+// An employee's request to regularize a day or to be marked on official duty (old HRMS att.regularizations -
+// 2026-11-22), approved through the approval service.
+// By time since 2026-12-16 (the user): one work day (`fromDate` = `toDate`, `portion` empty) and the time asked to count,
+// `fromAt` to `toAt`. Approved, that time joins the day's punches - its in is the earlier of the real first In and
+// `fromAt`, its out the later of the real last Out and `toAt` - and the day is judged by the attendance policy as any
+// punched day (HR's correction still wins); no punch row is ever written for it.
+// Before that a request was for whole days or one half - it has its `portion`: approved, the working halves it covers
+// are present / on duty whatever the punches say. Those requests stay as they are; their `fromAt` / `toAt` were filled
+// with the period they cover (the start of the first day to the end of the last, the work location's clock) and are not
+// used to judge a day.
+// (The old HRMS's "short permission" waits - BACKLOG.)
 model RegularizationRequest {
   id                Int                  @id @default(autoincrement())
   employeeId        Int                  @map("employee_id")
   kind              RegularizationKind
   fromDate          DateTime             @map("from_date") @db.Date
   toDate            DateTime             @map("to_date") @db.Date
-  // the whole day(s), or one half of a single day (old: day_portion)
-  portion           DayPortion
+  // only on a request by halves (before 2026-12-16): the whole day(s), or one half of a single day (old: day_portion);
+  // empty = a request by time
+  portion           DayPortion?
+  // the time asked to count (the user, 2026-12-16 - compulsory): on a request by time, on the work day `fromDate`
+  fromAt            DateTime             @map("from_at") @db.Timestamptz(3)
+  toAt              DateTime             @map("to_at") @db.Timestamptz(3)
   reason            String
   status            RegularizationStatus
   // its request in the approval service

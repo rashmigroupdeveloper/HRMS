@@ -294,9 +294,9 @@ describe('approval send-back / resubmit across remaining 6 adapters', () => {
 
     const reg = await regularizationsService.createRequest(self, {
       kind: 'MISSED_PUNCH',
-      fromDate: day,
-      toDate: day,
-      portion: 'FULL_DAY',
+      date: day,
+      fromTime: '09:00',
+      toTime: '18:00',
       reason: 'Forgot biometric punch at gate',
     })
     await approvalsService.sendBack(reviewer, { id: reg.approvalRequestId, reason: 'Submit this visit as On duty instead' })
@@ -310,9 +310,9 @@ describe('approval send-back / resubmit across remaining 6 adapters', () => {
       id: reg.approvalRequestId,
       correction: {
         kind: 'ON_DUTY',
-        fromDate: day,
-        toDate: day,
-        portion: 'FIRST_HALF',
+        date: day,
+        fromTime: '09:00',
+        toTime: '13:00',
         reason: 'Client audit visit at Pune warehouse',
       },
     })
@@ -324,7 +324,8 @@ describe('approval send-back / resubmit across remaining 6 adapters', () => {
     const finalReg = await regularizationsService.getForApproval(self, reg.approvalRequestId)
     expect(finalReg.status).toBe('APPROVED')
     expect(finalReg.kind).toBe('ON_DUTY')
-    expect(finalReg.portion).toBe('FIRST_HALF')
+    // by time since 2026-12-16: the corrected time, no portion
+    expect(finalReg).toMatchObject({ portion: null, fromTime: '09:00', toTime: '13:00' })
   })
 
   it('COMP_OFF: returns, avoids self-duplicate check, re-checks punches and credits balance on round 2 approval', async () => {

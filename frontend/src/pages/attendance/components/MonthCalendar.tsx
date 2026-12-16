@@ -9,7 +9,7 @@ import { PunchesSkeleton } from '@/components/skeletons/attendance/PunchesSkelet
 import { Button } from '@/components/ui/button'
 import { orpc } from '@/lib/orpc'
 import { cn, formatDoneBy, todayDay } from '@/lib/utils'
-import { coversText, CYCLE_STATS, dayHalves, dayMark, dayName, HALF_INK, hours, MONTHS, MONTH_BARS, type DayStatus, type Month, type MonthDay, NOT_TRACKED_DAY_NOTE, personalSplitFill, sameDay, STATUS, TOTAL_LABELS, WEEKDAYS, splitFill } from './labels'
+import { coversText, CYCLE_STATS, dayHalves, dayLetter, dayMark, dayName, hours, MONTHS, MONTH_BARS, type DayShade, type Month, type MonthDay, NOT_TRACKED_DAY_NOTE, REGULARIZED, sameDay, shadeLabel, shadeOf, STATUS, TOTAL_LABELS, WEEKDAYS, splitFill } from './labels'
 
 // One employee's month as a calendar (Monday-first weeks): each day's status, in / out times and shift; the totals above.
 // The chosen day's details (the shift and its times, in / out, worked, late / early, every punch and its machine, HR's
@@ -109,32 +109,34 @@ export function MonthTotals({ totals }: { totals: Month['totals'] }) {
   )
 }
 
-// the marks used in the cells, in the colours of the cells: `day` - My attendance's colour (its cells' data-day), `halves`
-// - a day drawn half and half (2026-11-22 / 2026-11-23)
-const LEGEND: { mark: string; label: string; cell: string; day?: string; halves?: [DayStatus, DayStatus] }[] = [
-  { mark: 'P', label: 'Present', cell: STATUS.PRESENT.cell, day: 'PRESENT' },
-  { mark: 'P | A', label: 'First half | second half', cell: 'text-foreground', halves: ['PRESENT', 'ABSENT'] },
-  { mark: 'P | WO', label: 'Half day + half off', cell: 'text-foreground', halves: ['PRESENT', 'WEEKLY_OFF'] },
-  { mark: 'MP', label: 'Missed punch', cell: STATUS.MISSED_PUNCH.cell, day: 'MISSED_PUNCH' },
-  { mark: 'A', label: 'Absent', cell: STATUS.ABSENT.cell, day: 'ABSENT' },
-  { mark: 'WO', label: 'Weekly off', cell: 'u-hatch bg-surface-2 text-foreground/70', day: 'WEEKLY_OFF' },
-  { mark: 'H', label: 'Holiday', cell: 'u-hatch bg-surface-2 text-foreground/70', day: 'HOLIDAY' },
-  { mark: 'NS', label: 'Past day not settled', cell: 'u-hatch bg-surface-2/60 text-muted-foreground' },
-  { mark: ' ', label: 'Scheduled / not in yet', cell: 'u-hatch bg-surface-2/60', day: 'WORK' },
+// the marks used in the cells, in the colours of the cells (the shared attendance day colours - index.css): `day` - a
+// whole day's colour (its cell's data-day), `halves` - a day drawn half and half (2026-11-22 / 2026-11-23); every colour
+// has its own letter, so a colour is never the only sign (the user, 2026-12-16)
+const LEGEND: { mark: string; label: string; cell?: string; day?: DayShade | 'WORK'; halves?: [DayShade, DayShade] }[] = [
+  { mark: 'P', label: 'Present by punches', day: 'PRESENT' },
+  { mark: REGULARIZED.short, label: 'Regularized', day: 'REGULARIZED' },
+  { mark: 'OD', label: 'On duty', day: 'ON_DUTY' },
   // (2026-11-22) a leave shows its type's code
-  { mark: 'CL', label: 'On leave (its type)', cell: STATUS.LEAVE.cell, day: 'LEAVE' },
-  { mark: 'OD', label: 'On duty', cell: STATUS.ON_DUTY.cell, day: 'ON_DUTY' },
+  { mark: 'CL', label: 'On leave (its type)', day: 'LEAVE' },
+  { mark: 'H', label: 'Holiday', cell: 'u-hatch', day: 'HOLIDAY' },
+  { mark: 'WO', label: 'Weekly off', cell: 'u-hatch', day: 'WEEKLY_OFF' },
+  { mark: 'A', label: 'Absent', day: 'ABSENT' },
+  { mark: 'MP', label: 'Missed punch', day: 'MISSED_PUNCH' },
+  { mark: 'R | P', label: 'First half | second half', halves: ['REGULARIZED', 'PRESENT'] },
+  { mark: 'P | WO', label: 'Half day + half off', halves: ['PRESENT', 'WEEKLY_OFF'] },
+  { mark: 'NS', label: 'Past day not settled', cell: 'u-hatch !text-muted-foreground', day: 'WORK' },
+  { mark: ' ', label: 'Scheduled / not in yet', day: 'WORK' },
 ]
 
-// What the marks in the cells mean (also under the loading placeholder's calendar); `personal`: in My attendance's colours
-export function MonthLegend({ collapsed = false, personal }: { collapsed?: boolean; personal?: boolean }) {
+// What the marks in the cells mean (also under the loading placeholder's calendar)
+export function MonthLegend({ collapsed = false }: { collapsed?: boolean }) {
   return (
     <details open={!collapsed} className="group text-xs text-muted-foreground">
       <summary className="min-h-9 cursor-pointer py-2 font-medium text-foreground focus-visible:rounded-md focus-visible:outline-2 focus-visible:outline-ring">Attendance key</summary>
       <ul className="flex flex-wrap gap-x-3 gap-y-2 pb-1">
       {LEGEND.map(({ mark, label, cell, day, halves }) => (
-        <li key={mark} className="flex items-center gap-1.5">
-          <span aria-hidden data-day={personal ? day : undefined} className={cn('grid h-5 min-w-6 place-items-center rounded-md px-1 font-semibold', cell)} style={halves ? { background: (personal ? personalSplitFill : splitFill)(...halves) } : undefined}>
+        <li key={`${mark}-${label}`} className="flex items-center gap-1.5">
+          <span aria-hidden data-day={day} className={cn('grid h-5 min-w-6 place-items-center rounded-md px-1 font-semibold', day && day !== 'WORK' ? `day-${day}` : 'text-foreground', cell)} style={halves ? { background: splitFill(...halves) } : undefined}>
             {mark}
           </span>
           {label}
@@ -286,9 +288,13 @@ export function MonthCalendar({ data, actions, personal, initialDay }: { initial
               // the day's mark, always in the middle of the cell: the status, or the planned off / holiday
               // a day to come on approved leave / on duty shows it (2026-11-22); a past uncomputed working day shows NS
               const ahead = !status && !off && day.employed ? day.covers.find((c) => c.status !== 'PRESENT') : undefined
+              // each half's colour: its status, or "regularized" when it is present by an approved regularization and not by
+              // the punches (the user, 2026-12-16)
+              const firstShade = shadeOf(day, 'FIRST')
+              const secondShade = shadeOf(day, 'SECOND')
               // halves that differ: half and half, the first half on the left (2026-11-23), each half's mark in its own half
-              // (2026-12-16); My attendance in its own colours (personalSplitFill)
-              const split = !atWork && day.firstHalf && day.secondHalf && day.firstHalf !== day.secondHalf ? (personal ? personalSplitFill : splitFill)(day.firstHalf, day.secondHalf) : null
+              // (2026-12-16), in the shared day colours
+              const split = !atWork && firstShade && secondShade && firstShade !== secondShade ? splitFill(firstShade, secondShade) : null
               // a day with nothing worked out yet: still shows its date and shift, hatched like an off day so it is not a blank
               const noResult = day.employed && !isToday && !atWork && !split && !off && !status && !ahead
               const unsettledPastWork = noResult && !future
@@ -296,32 +302,26 @@ export function MonthCalendar({ data, actions, personal, initialDay }: { initial
               const shiftCode = !status && !off && day.employed ? day.shift?.code : null
               const times = day.inAt ? `${day.inAt}${day.outAt ? `–${day.outAt}` : ''}` : null
               const line = times ?? day.holiday ?? shiftCode
+              // the whole day's colour when its halves agree (else `split`): its status / "regularized", an approved leave or
+              // on duty to come, the planned off day - or none yet (WORK: a plain outlined cell)
+              const whole: DayShade | 'WORK' = atWork ? 'PRESENT' : ahead ? ahead.status : firstShade && firstShade === secondShade ? firstShade : kind && kind !== 'HALF_DAY' && kind !== 'WORK' ? kind : 'WORK'
               return (
                 <button
                   key={day.date.toISOString()}
                   type="button"
-                  data-day={personal && !split && day.employed ? atWork ? 'PRESENT' : ahead ? ahead.status : kind ?? 'WORK' : undefined}
+                  data-day={!split && day.employed ? whole : undefined}
                   disabled={!day.employed}
                   aria-pressed={isOpen}
                   aria-current={isToday ? 'date' : undefined}
-                  aria-label={`${day.date.toLocaleDateString('en-IN', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}: ${!day.employed ? 'Outside employment' : atWork ? 'At work' : status?.label ?? ahead?.label ?? (off ? (kind === 'HOLIDAY' ? 'Holiday' : 'Weekly off') : future ? 'Scheduled' : isToday ? 'Not in yet' : 'Not settled yet')}${day.firstHalf && day.secondHalf && day.firstHalf !== day.secondHalf ? `; first half ${STATUS[day.firstHalf].label}, second half ${STATUS[day.secondHalf].label}` : ''}`}
+                  aria-label={`${day.date.toLocaleDateString('en-IN', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}: ${!day.employed ? 'Outside employment' : atWork ? 'At work' : status?.label ?? ahead?.label ?? (off ? (kind === 'HOLIDAY' ? 'Holiday' : 'Weekly off') : future ? 'Scheduled' : isToday ? 'Not in yet' : 'Not settled yet')}${firstShade && secondShade && firstShade !== secondShade ? `; first half ${shadeLabel(firstShade)}, second half ${shadeLabel(secondShade)}` : firstShade === 'REGULARIZED' ? ` (${REGULARIZED.label.toLowerCase()})` : ''}`}
                   onClick={() => pick(day.date)}
                   style={split ? { background: split } : undefined}
                   className={cn(
                     'relative flex min-h-12 min-w-0 cursor-pointer flex-col items-stretch overflow-hidden rounded-lg p-1 text-left text-xs transition-shadow hover:shadow-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring/60 disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-18 sm:rounded-xl sm:px-2 sm:py-1.5',
-                    atWork
-                      ? 'bg-positive/10 text-positive-ink'
-                      : split
-                        ? 'text-foreground'
-                        : off
-                        ? 'u-hatch bg-surface-2 text-foreground/70'
-                        : status
-                          ? status.cell
-                          : ahead
-                            ? STATUS[ahead.status].cell
-                            : noResult
-                            ? 'u-hatch bg-surface-2/60 text-muted-foreground'
-                            : 'bg-surface-2/70',
+                    // the colour is the cell's data-day (or its two halves' gradient) - the shared day colours; here its text
+                    noResult ? 'u-hatch text-muted-foreground' : 'text-foreground',
+                    // an off day is hatched as well as coloured (a second sign beside its colour and letter)
+                    !split && off && 'u-hatch',
                   )}
                 >
                   {/* three rows (2026-11-27): the date (and month) top left with HR's pencil in the corner, the mark in the
@@ -330,7 +330,8 @@ export function MonthCalendar({ data, actions, personal, initialDay }: { initial
                     <span
                       className={cn(
                         'grid h-6 shrink-0 place-items-center text-sm font-semibold tabular-nums',
-                        isOpen ? 'w-6 rounded-full bg-gold text-gold-foreground' : isToday ? 'w-6 rounded-full bg-hero text-hero-foreground' : (off || noResult) && 'font-medium text-muted-foreground',
+                        // (an off day's date in the text colour too: on its day colour the muted grey was lost - 2026-12-16)
+                        isOpen ? 'w-6 rounded-full bg-gold text-gold-foreground' : isToday ? 'w-6 rounded-full bg-hero text-hero-foreground' : noResult && 'font-medium text-muted-foreground',
                       )}
                     >
                       {day.date.getUTCDate()}
@@ -350,15 +351,15 @@ export function MonthCalendar({ data, actions, personal, initialDay }: { initial
                     {mark && split && (
                       <span className="grid w-full grid-cols-2 items-center">
                         {dayHalves(day).map((half, i) => {
-                          const halfStatus = i === 0 ? day.firstHalf : day.secondHalf
-                          return <span key={i} className={cn('min-w-0 text-center font-semibold whitespace-nowrap sm:text-sm', halfStatus && HALF_INK[halfStatus])}>{half}</span>
+                          const shade = i === 0 ? firstShade : secondShade
+                          return <span key={i} className="min-w-0 text-center font-semibold whitespace-nowrap sm:text-sm" style={shade ? { color: dayLetter(shade) } : undefined}>{half}</span>
                         })}
                       </span>
                     )}
                     {mark && !split && (
                       <>
                         {/* the status as its code - P, A, WO - never the word (the user, 2026-12-16) */}
-                        <span className="font-semibold sm:text-sm">{mark}</span>
+                        <span className="font-semibold sm:text-sm" style={whole !== 'WORK' && !atWork ? { color: dayLetter(whole) } : undefined}>{mark}</span>
                       </>
                     )}
                     {!mark && shiftCode && <span className="truncate text-foreground/70 sm:hidden">{shiftCode}</span>}
@@ -369,7 +370,7 @@ export function MonthCalendar({ data, actions, personal, initialDay }: { initial
               )
             })}
           </div>
-          <MonthLegend collapsed={personal} personal={personal} />
+          <MonthLegend collapsed={personal} />
         </div>
         {open && <DayPanel personal={personal} ref={panelRef} day={open} employeeCode={data.employee.employeeCode} actions={actions?.(open)} />}
       </div>
@@ -429,6 +430,13 @@ function DayDetails({ personal, day, employeeCode, actions }: { personal?: boole
             {day.correction && (
               <Pill tone="info">
                 <Pencil className="size-3" /> Corrected
+              </Pill>
+            )}
+            {/* present by an approved regularization, not by the punches (2026-12-16) - the whole day, or which half */}
+            {day.regularized.length > 0 && (
+              <Pill tone="neutral" className="day-REGULARIZED">
+                {REGULARIZED.label}
+                {day.regularized.length === 1 && ` · ${day.regularized[0] === 'FIRST' ? 'first' : 'second'} half`}
               </Pill>
             )}
           </div>

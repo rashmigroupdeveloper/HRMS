@@ -14,6 +14,8 @@ const requestSelect = {
   fromDate: true,
   toDate: true,
   portion: true,
+  fromAt: true,
+  toAt: true,
   reason: true,
   status: true,
   approvalRequestId: true,
@@ -42,4 +44,12 @@ export function findByApprovalRequestId(approvalRequestId: number, db: DbClient 
 // One employee's requests, newest first
 export function listByEmployee(employeeId: number, take: number, db: DbClient = prisma) {
   return db.regularizationRequest.findMany({ where: { employeeId }, orderBy: { id: 'desc' }, take, select: requestSelect })
+}
+
+// Whether the employee has a request by time waiting for approval on a work day (one at a time - the user, 2026-12-16)
+export async function findWaitingOnDay(employeeId: number, date: Date, exceptId: number | undefined, db: DbClient = prisma) {
+  return db.regularizationRequest.findFirst({
+    where: { employeeId, fromDate: date, portion: null, status: 'PENDING', ...(exceptId !== undefined && { id: { not: exceptId } }) },
+    select: { id: true },
+  })
 }
