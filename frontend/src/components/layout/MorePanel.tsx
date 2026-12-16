@@ -19,6 +19,8 @@ export function MorePanel({ items, pathname, triggerClassName, activeSurface }: 
   const groups = byGroup(items)
     .map((g) => ({ ...g, items: g.items.filter((item) => words.every((w) => `${item.label} ${item.hint ?? ''} ${g.title}`.toLowerCase().includes(w))) }))
     .filter((g) => g.items.length > 0)
+  // what waits in a page moved here (Approvals) - shown on the trigger as well as on its row
+  const count = items.reduce((sum, item) => sum + (item.count ?? 0), 0)
   const close = () => { setOpen(false); setQ('') }
 
   return (
@@ -26,6 +28,7 @@ export function MorePanel({ items, pathname, triggerClassName, activeSurface }: 
       <PopoverTrigger className={cn(triggerClassName, 'nav-dropdown')} aria-label={current ? `More pages - ${current.label} is open` : 'More pages'}>
         {current && activeSurface}
         More
+        {count > 0 && <span className="rounded-full bg-gold px-1.5 text-xs font-semibold text-gold-foreground tabular-nums">{count}</span>}
         <ChevronDown className="size-4 opacity-70" aria-hidden />
       </PopoverTrigger>
       <PopoverContent align="end" sideOffset={10} initialFocus={input} className="nav-popup w-[min(42rem,calc(100vw-2rem))] gap-0 overflow-hidden rounded-3xl p-0 shadow-float ring-0">
@@ -76,6 +79,7 @@ export function MorePanel({ items, pathname, triggerClassName, activeSurface }: 
                               <span className="block truncate text-sm font-medium">{item.label}</span>
                               {item.hint && <span className="block truncate text-xs text-muted-foreground">{item.hint}</span>}
                             </span>
+                            {!!item.count && <span className="ml-auto rounded-full bg-gold px-1.5 text-xs font-semibold text-gold-foreground tabular-nums">{item.count}</span>}
                           </Link>
                         </li>
                       )

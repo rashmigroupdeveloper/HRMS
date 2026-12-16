@@ -322,6 +322,32 @@
   }
 }
 
+/* A page's filter changed (My regularizations): the rows settle in one after another, the way iOS lists do. */
+@keyframes filter-row-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+    filter: blur(2px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+.filter-row-enter {
+  animation: filter-row-enter 420ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  animation-delay: calc(var(--row, 0) * 28ms);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .filter-row-enter {
+    animation: none;
+  }
+}
+
 @keyframes attendance-confirmation {
   from {
     opacity: 0;
@@ -2484,6 +2510,23 @@ body:has(.app-header[data-portal=ess])::before {
 .notice-hero {
   background: radial-gradient(ellipse at 88% 0%, color-mix(in srgb, var(--gold) 16%, transparent), transparent 62%), var(--hero);
   color: var(--hero-foreground);
+}
+/* My regularizations' "Your requests" block (2026-12-16): the same charcoal and gold, another motif - a gold glow low on
+   the left, a fine dot grid fading in from that side, and rings spreading from the bottom-right corner */
+.requests-hero {
+  background: radial-gradient(ellipse at 0% 100%, color-mix(in srgb, var(--gold) 14%, transparent), transparent 58%), var(--hero);
+  color: var(--hero-foreground);
+}
+.requests-hero::after {
+  /* the dot grid, fading out towards the rings (::before is u-grain's paper grain) */
+  content: ""; position: absolute; inset: 0; z-index: -2; pointer-events: none;
+  background: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--hero-foreground) 10%, transparent) 1px, transparent 1.5px) 0 0 / 16px 16px;
+  mask-image: linear-gradient(90deg, #000, transparent 65%);
+}
+.requests-rings {
+  position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none;
+  fill: none; stroke: var(--gold); stroke-width: 1; opacity: .2;
+  mask-image: radial-gradient(circle at 100% 100%, #000 20%, transparent 75%);
 }
 .notice-lines {
   position: absolute; inset: 0 0 auto auto; width: 62%; height: 100%; z-index: -1; pointer-events: none;

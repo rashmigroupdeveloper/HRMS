@@ -7,9 +7,9 @@ import { orpc } from '@/lib/orpc'
 import { formatDate } from '@/lib/utils'
 import { REQUEST_STATUS, type Regularization } from './labels'
 
-// One's own regularization / on-duty requests with where each stands: withdraw one still waiting, correct one sent back.
-// The same list on My attendance and on its own page, Regularization & on duty (/ess/regularizations - the user,
-// 2026-12-16). `title`: the section heading; `action`: a button beside it (the page's "Regularize / on duty").
+// One's own regularization / on-duty requests with where each stands, on My attendance: withdraw one still waiting,
+// correct one sent back. (My regularizations, /ess/regularizations, has a fuller list of its own - 2026-12-16.)
+// `title`: the section heading; `action`: anything beside it.
 export function RegularizationRequests({ title, action, onCorrect }: { title: React.ReactNode; action?: React.ReactNode; onCorrect: (r: Regularization) => void }) {
   const queryClient = useQueryClient()
   const regularizations = useQuery(orpc.attendance.regularizations.mine.queryOptions())

@@ -1,10 +1,10 @@
 import { AnnouncementPopup } from './AnnouncementPopup'
 import { Appearance } from './Appearance'
 import { WorkspaceSearch } from './WorkspaceSearch'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowRightLeft, Banknote, Megaphone, BedDouble, Building2, ChartColumn, ChevronDown, CirclePause, ClipboardCheck, Cpu, DoorOpen, FileText, GitBranch, HandCoins, History, KeyRound, Landmark, Laptop, ListChecks, LogOut, Menu, MessageSquareText, Palette, Settings2, ShieldCheck, Timer, UserRound, UtensilsCrossed, Wallet } from 'lucide-react'
+import { ArrowRightLeft, BadgeIndianRupee, Banknote, CalendarCheck, CalendarDays, ChartPie, CheckCheck, Contact, FilePenLine, House, Network, UserPlus, Users, UsersRound, Megaphone, BedDouble, Building2, ChartColumn, ChevronDown, CirclePause, ClipboardCheck, Cpu, DoorOpen, FileText, GitBranch, HandCoins, History, KeyRound, Landmark, Laptop, ListChecks, LogOut, Menu, MessageSquareText, Palette, Settings2, ShieldCheck, Timer, UserRound, UtensilsCrossed, Wallet } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -76,35 +76,35 @@ export function AppLayout() {
   const mainItems: NavItem[] =
     portal === 'ess'
       ? [
-          { to: home, label: 'Home', end: true },
+          { to: home, label: 'Home', end: true, icon: House },
           // their own attendance; their team's and HOD department's on a page of its own (2026-11-22)
-          { to: '/ess/attendance', label: 'My attendance' },
+          { to: '/ess/attendance', label: 'My attendance', icon: CalendarCheck },
           // one's missed-punch and on-duty requests and their history, in the header (the user, 2026-12-16)
-          { to: '/ess/regularizations', label: 'Regularization & on duty', short: 'Regularization' },
-          ...(team ? [{ to: '/ess/team-attendance', label: 'Team attendance' }] : []),
+          { to: '/ess/regularizations', label: 'My regularizations', short: 'Regularizations', icon: FilePenLine },
+          ...(team ? [{ to: '/ess/team-attendance', label: 'Team attendance', icon: UsersRound }] : []),
           // their own leave, their holidays and their team's - switched between on the leave pages (2026-11-22)
-          { to: '/ess/leave', label: 'Leave', also: ['/ess/team-leave', '/ess/holidays'] },
-          { to: '/ess/pay-career', label: 'Pay & career' },
+          { to: '/ess/leave', label: 'Leave', icon: CalendarDays, also: ['/ess/team-leave', '/ess/holidays'] },
+          { to: '/ess/pay-career', label: 'Pay & career', icon: BadgeIndianRupee },
           // the company directory and org chart (2026-11-21)
-          { to: '/ess/employees', label: 'People' },
+          { to: '/ess/employees', label: 'People', icon: Contact },
           // an HOD: the employees whose HOD they are (BACKLOG 3e)
-          ...((me.data?.hodPosts ?? 0) > 0 ? [{ to: '/ess/my-department', label: 'My department' }, { to: '/ess/organisation-dashboard', label: 'Workforce' }] : []),
+          ...((me.data?.hodPosts ?? 0) > 0 ? [{ to: '/ess/my-department', label: 'My department', icon: Network }, { to: '/ess/organisation-dashboard', label: 'Workforce', icon: ChartPie }] : []),
           // the steps named to them (manager, HOD) and their own requests
-          { to: '/ess/approvals', label: 'Approvals', count: waiting.data },
+          { to: '/ess/approvals', label: 'Approvals', count: waiting.data, icon: CheckCheck },
         ]
       : [
-          { to: home, label: 'Home', end: true },
+          { to: home, label: 'Home', end: true, icon: House },
           // HR's employee records and joiners & leavers (the directory and org chart are self-service's People - 2026-11-25)
-          ...(can('EMPLOYEES') ? [{ to: '/manage/employees', label: 'Employees' }] : []),
-          ...(can('EMPLOYEES') || can('PAYROLL') || (me.data?.hodPosts ?? 0) > 0 || me.data?.isSuperAdmin ? [{ to: '/manage/organisation-dashboard', label: 'Workforce', short: 'Workforce' }] : []),
-          ...(can('PAYROLL') ? [{ to: '/manage/payroll', label: 'Payroll' }] : []),
-          ...(can('ONBOARDING') ? [{ to: '/manage/onboarding', label: 'Onboarding', also: ['/manage/approved-vacancies'] }] : []),
+          ...(can('EMPLOYEES') ? [{ to: '/manage/employees', label: 'Employees', icon: Users }] : []),
+          ...(can('EMPLOYEES') || can('PAYROLL') || (me.data?.hodPosts ?? 0) > 0 || me.data?.isSuperAdmin ? [{ to: '/manage/organisation-dashboard', label: 'Workforce', short: 'Workforce', icon: ChartPie }] : []),
+          ...(can('PAYROLL') ? [{ to: '/manage/payroll', label: 'Payroll', icon: Wallet }] : []),
+          ...(can('ONBOARDING') ? [{ to: '/manage/onboarding', label: 'Onboarding', icon: UserPlus, also: ['/manage/approved-vacancies'] }] : []),
           // the role's records plus one's own team (the user, 2026-11-25)
-          ...(can('ATTENDANCE') || team ? [{ to: '/manage/team-attendance', label: 'Attendance' }] : []),
-          ...(can('LEAVE') || team ? [{ to: '/manage/team-leave', label: 'Leave' }] : []),
-          ...(can('JOB_CHANGE_REQUEST', 'WRITE') || can('SALARY_CHANGE_REQUEST', 'WRITE') || can('EMPLOYEES') ? [{ to: '/manage/pay-career', label: 'Pay & career' }] : []),
+          ...(can('ATTENDANCE') || team ? [{ to: '/manage/team-attendance', label: 'Attendance', icon: CalendarCheck }] : []),
+          ...(can('LEAVE') || team ? [{ to: '/manage/team-leave', label: 'Leave', icon: CalendarDays }] : []),
+          ...(can('JOB_CHANGE_REQUEST', 'WRITE') || can('SALARY_CHANGE_REQUEST', 'WRITE') || can('EMPLOYEES') ? [{ to: '/manage/pay-career', label: 'Pay & career', icon: BadgeIndianRupee }] : []),
           // the role's approval steps and the requests raised for others
-          { to: '/manage/approvals', label: 'Approvals', count: waiting.data },
+          { to: '/manage/approvals', label: 'Approvals', count: waiting.data, icon: CheckCheck },
         ]
   // the other pages - under "More" on wide screens, in groups (nav.ts), each with an icon and what it is for; inside a
   // group the most used first (the user, 2026-12-14 - keep this order when adding a page)
@@ -151,8 +151,37 @@ export function AppLayout() {
           ...(me.data?.canMasterControl ? [{ to: '/manage/master-control', label: 'Master Control', short: 'Master', group: 'setup' as const, icon: Cpu, hint: 'Technical health and jobs' }] : []),
         ]
   // a single set-up page needs no menu
-  const pillItems = moreItems.length === 1 ? [...mainItems, ...moreItems] : mainItems
-  const menuItems = moreItems.length === 1 ? [] : moreItems
+  const allPills = moreItems.length === 1 ? [...mainItems, ...moreItems] : mainItems
+  const setupItems = moreItems.length === 1 ? [] : moreItems
+  // the pills that do not fit beside the account go under "More" as its first group (the user, 2026-12-16 - Home was
+  // scrolled out of the bar); Home always stays in the bar. `fit` = how many pills fit, measured from a hidden copy.
+  const [fit, setFit] = useState(Infinity)
+  const pillItems = allPills.slice(0, Math.max(1, fit))
+  const menuItems = [...allPills.slice(Math.max(1, fit)).map((item) => ({ ...item, group: 'main' as const })), ...setupItems]
+  const slotRef = useRef<HTMLDivElement>(null)
+  const measureRef = useRef<HTMLDivElement>(null)
+  const pillsKey = allPills.map((item) => `${item.label}${item.count ?? ''}`).join('|')
+  const hasSetup = setupItems.length > 0
+  useLayoutEffect(() => {
+    const slot = slotRef.current, measure = measureRef.current
+    if (!slot || !measure) return
+    const work = () => {
+      // the copy: every pill, then "More"; the bar's padding is 2 x 6px and its gaps 2px
+      const widths = Array.from(measure.children, (child) => (child as HTMLElement).offsetWidth)
+      const moreWidth = widths.pop() ?? 0
+      const room = slot.clientWidth - 12
+      const upTo = (n: number) => widths.slice(0, n).reduce((sum, w) => sum + w + 2, 0)
+      if (upTo(widths.length) + (hasSetup ? moreWidth : -2) <= room) return setFit(widths.length)
+      let n = widths.length - 1
+      while (n > 1 && upTo(n) + moreWidth > room) n--
+      setFit(n)
+    }
+    work()
+    const observer = new ResizeObserver(work)
+    observer.observe(slot)
+    observer.observe(measure)
+    return () => observer.disconnect()
+  }, [pillsKey, hasSetup, menuReady])
 
   const pill = (active: boolean) =>
     cn(
@@ -199,8 +228,21 @@ export function AppLayout() {
           {/* narrow screens: the brand only - the page's own title is right below */}
           <span className="min-w-0 flex-1 truncate text-[15px] max-[365px]:invisible font-semibold tracking-tight xl:hidden">RashmiOne</span>
 
-          {/* the everyday pages scroll sideways when they do not fit; "More" stays whole at the end, never cut off */}
-          <nav aria-label="Primary" className="relative mx-auto hidden min-w-0 items-center gap-0.5 rounded-full bg-card p-1.5 shadow-float xl:flex">
+          {/* the everyday pages that fit, then "More" with the rest - never cut off; the slot is the room there is */}
+          <div ref={slotRef} className="relative hidden min-w-0 flex-1 justify-center xl:flex">
+          {/* the hidden copy the fit is measured from (same pill classes, so the same widths at every breakpoint) */}
+          {menuReady && (
+            <div ref={measureRef} aria-hidden inert className="pointer-events-none invisible absolute top-0 left-0 flex gap-0.5">
+              {allPills.map((item) => (
+                <span key={item.to} className={pill(false)}>
+                  {item.label}
+                  {!!item.count && <span className="rounded-full px-1.5 text-xs font-semibold tabular-nums">{item.count}</span>}
+                </span>
+              ))}
+              <span className={pill(false)}>More<span className="rounded-full px-1.5 text-xs font-semibold tabular-nums">{waiting.data || ""}</span><ChevronDown className="size-4" /></span>
+            </div>
+          )}
+          <nav aria-label="Primary" className="relative hidden min-w-0 items-center gap-0.5 rounded-full bg-card p-1.5 shadow-float xl:flex">
             {/* (relative: the pills' offsets, used to keep the current one in view, count from here) */}
             <div ref={navRef} className="relative flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-full [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {/* the items follow the access - bars until accounts.me answers (the page below loads at the same time) */}
@@ -217,6 +259,7 @@ export function AppLayout() {
               <MorePanel items={menuItems} pathname={pathname} triggerClassName={pill(menuItems.some((item) => isCurrent(item, pathname)))} activeSurface={activeSurface} />
             )}
           </nav>
+          </div>
 
           {menuReady && <WorkspaceSearch key={me.data?.activeRoleId ?? 'ess'} pages={[...mainItems, ...moreItems]} workspace={activeRole} team={team} />}
           {!me.data && <AccountSkeleton />}
