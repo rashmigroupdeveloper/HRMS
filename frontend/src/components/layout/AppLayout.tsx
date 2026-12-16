@@ -79,6 +79,8 @@ export function AppLayout() {
           { to: home, label: 'Home', end: true },
           // their own attendance; their team's and HOD department's on a page of its own (2026-11-22)
           { to: '/ess/attendance', label: 'My attendance' },
+          // one's missed-punch and on-duty requests and their history, in the header (the user, 2026-12-16)
+          { to: '/ess/regularizations', label: 'Regularization & on duty', short: 'Regularization' },
           ...(team ? [{ to: '/ess/team-attendance', label: 'Team attendance' }] : []),
           // their own leave, their holidays and their team's - switched between on the leave pages (2026-11-22)
           { to: '/ess/leave', label: 'Leave', also: ['/ess/team-leave', '/ess/holidays'] },

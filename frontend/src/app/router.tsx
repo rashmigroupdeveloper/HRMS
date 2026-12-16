@@ -96,6 +96,7 @@ export const router = createBrowserRouter([
               { path: 'loans', lazy: async () => ({ Component: (await import('@/pages/loans/MyLoansPage')).MyLoansPage }) },
               { path: 'me', lazy: async () => ({ Component: (await import('@/pages/employees/MyProfilePage')).MyProfilePage }) },
               { path: 'attendance', lazy: async () => ({ Component: (await import('@/pages/attendance/MyAttendancePage')).MyAttendancePage }) },
+              { path: 'regularizations', lazy: async () => ({ Component: (await import('@/pages/attendance/RegularizationsPage')).RegularizationsPage }) },
               { path: 'team-attendance', lazy: async () => ({ Component: (await import('@/pages/attendance/TeamAttendancePage')).TeamAttendancePage }) },
               { path: 'attendance-reports', lazy: async () => ({ Component: (await import('@/pages/attendance/AttendanceReportsPage')).AttendanceReportsPage }) },
               { path: 'leave', lazy: async () => ({ Component: (await import('@/pages/leave/LeavePage')).LeavePage }) },

@@ -726,6 +726,9 @@ model AttendanceSetting {
   id            Int      @id
   // 1-28
   cycleStartDay Int      @map("cycle_start_day") @db.SmallInt
+  // whether employees may ask for a shift change / swap in self-service (the user, 2026-12-16 - off until HR turns it on
+  // in Attendance setup › Shifts); requests already sent can still be decided or withdrawn while off, not resubmitted
+  shiftChangeEnabled Boolean @default(false) @map("shift_change_enabled")
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   createdById   Int      @map("created_by_id")
   updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)

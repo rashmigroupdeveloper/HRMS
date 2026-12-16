@@ -8,6 +8,7 @@ import { EmployeePicker, type PickedEmployee } from '@/components/EmployeePicker
 import { EmptyState } from '@/components/EmptyState'
 import { FormError } from '@/components/FormError'
 import { SharedListNote } from '@/components/SharedListNote'
+import { InfoTip } from '@/components/InfoTip'
 import { Pill } from '@/components/Pill'
 import { PillTabsList, PillTabsTrigger } from '@/components/PillTabs'
 import { PatternRowsSkeleton, ScheduleRowsSkeleton, ShiftRowsSkeleton, UploadRowsSkeleton } from '@/components/skeletons/attendance/SetupSkeleton'
@@ -258,6 +259,31 @@ function ManualPunches() {
 
 // --- shifts ---
 
+// Whether employees may ask for a shift change or swap in self-service - one switch for the whole group, off until turned
+// on (the user, 2026-12-16). Requests already sent can still be decided or withdrawn while it is off.
+function ShiftChangeSwitch({ canChange }: { canChange: boolean }) {
+  const queryClient = useQueryClient()
+  const overview = useQuery(orpc.attendance.overview.queryOptions())
+  const save = useMutation(orpc.attendance.shiftChanges.setEnabled.mutationOptions({ onSuccess: () => void queryClient.invalidateQueries({ queryKey: orpc.attendance.overview.key() }) }))
+  const on = overview.data?.shiftChangeEnabled
+  return (
+    <div className="space-y-1 rounded-2xl border border-border/60 px-3 py-2.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <Checkbox id="shift-change-on" checked={on === true} disabled={!canChange || on === undefined || save.isPending} onCheckedChange={(checked) => save.mutate({ enabled: checked === true })} />
+        <Label htmlFor="shift-change-on" className="text-sm font-medium">
+          Employees can ask for a shift change or swap
+        </Label>
+        <InfoTip label="About shift change requests">
+          When this is off, My attendance does not offer shift changes and new requests are refused. Requests already sent can
+          still be approved, rejected or withdrawn. One setting for every company.
+        </InfoTip>
+        {on !== undefined && <Pill tone={on ? 'positive' : 'neutral'}>{on ? 'On' : 'Off'}</Pill>}
+      </div>
+      <FormError error={save.error ?? overview.error} />
+    </div>
+  )
+}
+
 function Shifts() {
   const shifts = useQuery(orpc.attendance.shifts.list.queryOptions({ input: { includeInactive: true } }))
   const [editing, setEditing] = useState<Shift | 'new' | null>(null)
@@ -282,6 +308,7 @@ function Shifts() {
       }
     >
       <SharedListNote area="ATTENDANCE_SETUP" label="Attendance setup" what="changing the shifts" />
+      <ShiftChangeSwitch canChange={canChange} />
       <FormError error={shifts.error} />
       <Table>
         <TableHeader>

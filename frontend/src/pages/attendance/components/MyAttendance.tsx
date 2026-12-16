@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarPlus, Check, FileClock, Repeat } from 'lucide-react'
+import { CalendarPlus, Check, FileClock, History, Repeat } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { FormError } from '@/components/FormError'
 import { Pill } from '@/components/Pill'
@@ -7,7 +7,7 @@ import { MonthSkeleton } from '@/components/skeletons/attendance/MonthSkeleton'
 import { AttendanceRequestsSkeleton } from '@/components/skeletons/attendance/AttendanceRequestsSkeleton'
 import { Button } from '@/components/ui/button'
 import { orpc } from '@/lib/orpc'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { useRegularizationWindows } from '@/hooks/useRegularizationWindows'
 import { formatDate, formatDateTime, fromDateInput, todayDay } from '@/lib/utils'
 import { compOffDays, cycleRange, type MonthDay, REQUEST_STATUS, type Regularization, type ShiftChange } from './labels'
@@ -15,6 +15,7 @@ import { useAttendanceMonth, useCycleStartDay } from './useAttendanceMonth'
 import { MonthCalendar, MonthPicker } from './MonthCalendar'
 import { CompOffDialog } from './CompOffDialog'
 import { RegularizationDialog } from './RegularizationDialog'
+import { RegularizationRequests } from './RegularizationRequests'
 import { ShiftChangeDialog } from './ShiftChangeDialog'
 
 // The employee's own attendance: the month calendar with the totals, their shift-change requests and their regularization /
@@ -33,12 +34,14 @@ export function MyAttendance({ today }: { today?: React.ReactNode }) {
   // when each day of the month may be regularized or asked on duty (its shift's regularization policy - 2026-12-11)
   const windows = useRegularizationWindows(range.from, range.to)
   const requests = useQuery(orpc.attendance.shiftChanges.mine.queryOptions())
+  // shift change is one switch for the whole group, off until HR turns it on (Attendance setup › Shifts - the user,
+  // 2026-12-16): while off nothing offers it, and the list shows only to withdraw a request still waiting
+  const shiftChangeOn = useQuery(orpc.attendance.overview.queryOptions()).data?.shiftChangeEnabled === true
+  const showShiftRequests = shiftChangeOn || !!requests.data?.some((r) => r.status === 'PENDING')
   const cancel = useMutation(orpc.attendance.shiftChanges.cancel.mutationOptions({ onSuccess: () => void queryClient.invalidateQueries({ queryKey: orpc.attendance.key() }) }))
   const [asking, setAsking] = useState<{ date?: Date } | null>(null)
   const [correctingShift, setCorrectingShift] = useState<ShiftChange | null>(null)
   const [correctingReg, setCorrectingReg] = useState<Regularization | null>(null)
-  const regularizations = useQuery(orpc.attendance.regularizations.mine.queryOptions())
-  const withdraw = useMutation(orpc.attendance.regularizations.cancel.mutationOptions({ onSuccess: () => void queryClient.invalidateQueries({ queryKey: orpc.attendance.key() }) }))
   // ?regularize=2026-11-27 (the home page's "Fix this day" - 2026-11-27) opens the request for that day; closing it drops
   // the address part, so a reload does not open it again
   const [params, setParams] = useSearchParams()
@@ -101,13 +104,19 @@ export function MyAttendance({ today }: { today?: React.ReactNode }) {
               </Button>
             )}
           </div>
-          <div className="cycle-actions flex w-full flex-wrap items-center gap-2 sm:w-auto [&>button]:min-h-9">
+          <div className="cycle-actions flex w-full flex-wrap items-center gap-2 sm:w-auto [&>button]:min-h-9 [&>a]:min-h-9">
             {today}
             <Button variant="gold" size="sm" onClick={() => setRegularizing({})}>
               <FileClock /> Regularize / on duty
             </Button>
-            <Button variant="secondary" size="sm" onClick={() => setAsking({})}>
-              <Repeat /> Shift change
+            {shiftChangeOn && (
+              <Button variant="secondary" size="sm" onClick={() => setAsking({})}>
+                <Repeat /> Shift change
+              </Button>
+            )}
+            {/* the page of one's regularization / on-duty requests and their history (the user, 2026-12-16) */}
+            <Button variant="secondary" size="sm" nativeButton={false} render={<Link to="/ess/regularizations" />}>
+              <History /> Regularization history
             </Button>
           </div>
         </div>
@@ -130,7 +139,7 @@ export function MyAttendance({ today }: { today?: React.ReactNode }) {
                 actions={(day) => {
                 // A comp-off claim credits leave; it does not correct the saved attendance day.
                 const locked = month.data.locked
-                const change = !locked && day.date >= now && day.planned !== 'HOLIDAY'
+                const change = shiftChangeOn && !locked && day.date >= now && day.planned !== 'HOLIDAY'
                 const regularize = !locked && regularizable(day)
                 const compOff = claimable(day)
                 const note = locked ? null : windowNote(day)
@@ -165,91 +174,56 @@ export function MyAttendance({ today }: { today?: React.ReactNode }) {
         </div>
       </section>
 
-      <div className="grid items-start gap-3 lg:grid-cols-2">
-        <section className="space-y-2 surface-card p-4 shadow-card sm:p-5">
-          <h2 className="text-lg font-light tracking-tight">My shift-change requests</h2>
-          <FormError error={requests.error} />
-          {requests.isError && <Button variant="secondary" size="sm" onClick={() => void requests.refetch()}>Retry shift requests</Button>}
-          {requests.isPending && <AttendanceRequestsSkeleton label="Loading shift-change requests" />}
-          {requests.data?.length === 0 && <p className="py-1 text-sm text-muted-foreground">No shift-change requests yet.</p>}
-          <FormError error={cancel.error} />
-          <ul className="divide-y">
-            {requests.data?.map((r) => {
-              const returned = r.status === 'PENDING' && r.approval?.status === 'SENT_BACK'
-              return (
-                <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
-                  <div className="min-w-0">
-                    <p className="font-medium">
-                      {formatDate(r.date)} ·{' '}
-                      {r.kind === 'SWAP' ? `swap with ${r.swapWith?.name ?? '—'}` : r.requestedShift ? `${r.requestedShift.name} shift` : 'off'}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {r.reason}
-                      {/* where its approval stands (the approval service - 2026-11-22) */}
-                      {returned && <span className="text-warning-ink"> · sent back for correction</span>}
-                      {!returned && r.status === 'PENDING' && r.approval?.step && ` · step ${r.approval.step.stepNo} of ${r.approval.step.of}: with ${r.approval.step.approver?.name ?? r.approval.step.who}`}
-                      {!returned && r.status === 'PENDING' && r.approval?.held && <span className="text-warning-ink"> · held: {r.approval.held}</span>}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Pill tone={REQUEST_STATUS[r.status].tone}>{returned ? 'Needs correction' : REQUEST_STATUS[r.status].label}</Pill>
-                    {returned && (
-                      <Button variant="secondary" size="sm" onClick={() => setCorrectingShift(r)}>
-                        Correct &amp; resubmit
-                      </Button>
-                    )}
-                    {r.status === 'PENDING' && (
-                      <Button variant="ghost" size="sm" disabled={cancel.isPending} onClick={() => cancel.mutate({ id: r.id })}>
-                        Cancel
-                      </Button>
-                    )}
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
-        </section>
-        <section className="space-y-2 surface-card p-4 shadow-card sm:p-5">
-          <h2 className="text-lg font-light tracking-tight">My regularization &amp; on-duty requests</h2>
-          <FormError error={regularizations.error} />
-          {regularizations.isError && <Button variant="secondary" size="sm" onClick={() => void regularizations.refetch()}>Retry attendance requests</Button>}
-          {regularizations.isPending && <AttendanceRequestsSkeleton label="Loading regularization and on-duty requests" />}
-          {regularizations.data?.length === 0 && <p className="py-1 text-sm text-muted-foreground">No regularization or on-duty requests yet.</p>}
-          <FormError error={withdraw.error} />
-          <ul className="divide-y">
-            {regularizations.data?.map((r) => {
-              const returned = r.status === 'PENDING' && r.approval?.status === 'SENT_BACK'
-              return (
-                <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
-                  <div className="min-w-0">
-                    <p className="font-medium">
-                      {r.kind === 'ON_DUTY' ? 'On duty' : 'Missed punch'} · {requestDays(r)}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {r.reason}
-                      {returned && <span className="text-warning-ink"> · sent back for correction</span>}
-                      {!returned && r.status === 'PENDING' && r.approval?.step && ` · step ${r.approval.step.stepNo} of ${r.approval.step.of}: with ${r.approval.step.approver?.name ?? r.approval.step.who}`}
-                      {!returned && r.status === 'PENDING' && r.approval?.held && <span className="text-warning-ink"> · held: {r.approval.held}</span>}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Pill tone={REQUEST_STATUS[r.status].tone}>{returned ? 'Needs correction' : REQUEST_STATUS[r.status].label}</Pill>
-                    {returned && (
-                      <Button variant="secondary" size="sm" onClick={() => setCorrectingReg(r)}>
-                        Correct &amp; resubmit
-                      </Button>
-                    )}
-                    {r.status === 'PENDING' && (
-                      <Button variant="ghost" size="sm" disabled={withdraw.isPending} onClick={() => withdraw.mutate({ id: r.id })}>
-                        Withdraw
-                      </Button>
-                    )}
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
-        </section>
+      <div className={showShiftRequests ? 'grid items-start gap-3 lg:grid-cols-2' : 'grid items-start gap-3'}>
+        {showShiftRequests && (
+          <section className="space-y-2 surface-card p-4 shadow-card sm:p-5">
+            <h2 className="text-lg font-light tracking-tight">My shift-change requests</h2>
+            <FormError error={requests.error} />
+            {requests.isError && <Button variant="secondary" size="sm" onClick={() => void requests.refetch()}>Retry shift requests</Button>}
+            {requests.isPending && <AttendanceRequestsSkeleton label="Loading shift-change requests" />}
+            {requests.data?.length === 0 && <p className="py-1 text-sm text-muted-foreground">No shift-change requests yet.</p>}
+            <FormError error={cancel.error} />
+            <ul className="divide-y">
+              {requests.data?.map((r) => {
+                const returned = r.status === 'PENDING' && r.approval?.status === 'SENT_BACK'
+                return (
+                  <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
+                    <div className="min-w-0">
+                      <p className="font-medium">
+                        {formatDate(r.date)} ·{' '}
+                        {r.kind === 'SWAP' ? `swap with ${r.swapWith?.name ?? '—'}` : r.requestedShift ? `${r.requestedShift.name} shift` : 'off'}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {r.reason}
+                        {/* where its approval stands (the approval service - 2026-11-22) */}
+                        {returned && <span className="text-warning-ink"> · sent back for correction</span>}
+                        {!returned && r.status === 'PENDING' && r.approval?.step && ` · step ${r.approval.step.stepNo} of ${r.approval.step.of}: with ${r.approval.step.approver?.name ?? r.approval.step.who}`}
+                        {!returned && r.status === 'PENDING' && r.approval?.held && <span className="text-warning-ink"> · held: {r.approval.held}</span>}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Pill tone={REQUEST_STATUS[r.status].tone}>{returned ? 'Needs correction' : REQUEST_STATUS[r.status].label}</Pill>
+                      {returned && (
+                        <Button variant="secondary" size="sm" onClick={() => setCorrectingShift(r)}>
+                          Correct &amp; resubmit
+                        </Button>
+                      )}
+                      {r.status === 'PENDING' && (
+                        <Button variant="ghost" size="sm" disabled={cancel.isPending} onClick={() => cancel.mutate({ id: r.id })}>
+                          Cancel
+                        </Button>
+                      )}
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        )}
+        <RegularizationRequests
+          title="My regularization & on-duty requests"
+          onCorrect={setCorrectingReg}
+        />
       </div>
       {asking && <ShiftChangeDialog initialDate={asking.date} onClose={() => setAsking(null)} onSent={sent} />}
       {correctingShift && <ShiftChangeDialog returned={correctingShift} onClose={() => setCorrectingShift(null)} onSent={sent} />}
@@ -260,8 +234,3 @@ export function MyAttendance({ today }: { today?: React.ReactNode }) {
   )
 }
 
-// "12 Nov 2026 (first half)" / "12 Nov – 14 Nov 2026"
-function requestDays(r: Pick<Regularization, 'fromDate' | 'toDate' | 'portion'>) {
-  const half = r.portion === 'FIRST_HALF' ? ' (first half)' : r.portion === 'SECOND_HALF' ? ' (second half)' : ''
-  return r.fromDate.getTime() === r.toDate.getTime() ? `${formatDate(r.fromDate)}${half}` : `${formatDate(r.fromDate)} – ${formatDate(r.toDate)}`
-}

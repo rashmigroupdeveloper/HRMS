@@ -7,6 +7,7 @@ import * as holidaysService from './holidays/holidays.service.js'
 import * as holidayListsService from './holiday-lists/holiday-lists.service.js'
 import * as punchesService from './punches/punches.service.js'
 import * as locksService from './locks/locks.service.js'
+import * as shiftChangesService from './shift-changes/shift-changes.service.js'
 import { hasAccess } from '#core/auth/access'
 import type { DbClient } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
@@ -27,13 +28,14 @@ export async function getOverview(viewer: CurrentUser) {
   const person = await daysService.getVisiblePerson(viewer, viewer.employeeCode)
   const instant = new Date()
   const date = localDay(instant, person.timezone)
-  const [todayView, team, direct, department, lock, mobileSite] = await Promise.all([
+  const [todayView, team, direct, department, lock, mobileSite, shiftChangeEnabled] = await Promise.all([
     daysService.getDayOf(person, date),
     employeesService.listReportingTreeIds(viewer.employeeId),
     employeesService.listDirectReportIds(viewer.employeeId),
     hodsService.listDepartmentIds(viewer.employeeId),
     daysService.loadLockState(),
     punchesService.mobileSite(viewer, instant),
+    shiftChangesService.isEnabled(),
   ])
   return {
     today: todayView,
@@ -48,6 +50,8 @@ export async function getOverview(viewer: CurrentUser) {
     currentMonth: daysService.cycleOf(date, lock.startDay),
     // the day an attendance month starts (1-28; RML 26) - the month's loading placeholder draws its real days (2026-11-22)
     cycleStartDay: lock.startDay,
+    // whether one may ask for a shift change (the group-wide switch - the user, 2026-12-16)
+    shiftChangeEnabled,
     canSeeAll: hasAccess(viewer.access, 'ATTENDANCE', 'READ'),
     canEdit: hasAccess(viewer.access, 'ATTENDANCE', 'WRITE'),
   }

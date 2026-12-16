@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 602**
+**Total APIs: 603**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -321,6 +321,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 210 | `attendance.shiftChanges.create` | any logged-in employee (their own), Employee self-service only | asks to change one day - goes for approval (approval service) |
 | 211 | `attendance.shiftChanges.cancel` | the employee (their own request), Employee self-service only | takes back a request still waiting |
 | 212 | `attendance.shiftChanges.mine` | any logged-in employee | the employee's requests and where they stand |
+| 591 | `attendance.shiftChanges.setEnabled` | Attendance setup: Edit for all companies | turns employees' shift-change requests on or off for the whole group |
 | 213 | `attendance.regularizations.create` | any logged-in employee (their own), Employee self-service only | asks for a missed punch to count as present, or for on duty - goes for approval |
 | 214 | `attendance.regularizations.cancel` | the employee (their own request), Employee self-service only | withdraws a request still waiting |
 | 215 | `attendance.regularizations.mine` | any logged-in employee | the employee's regularization / on-duty requests and where they stand |
@@ -4098,7 +4099,7 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Access:** any logged-in employee.
 - **Scope:** not limited by data access - the caller's own (and the sizes of their reporting tree and of their HOD department).
 - **Input:** none
-- **Returns:** `{ today, mobileSite (name, radiusMeters and timezone for eligible self-service users, otherwise null), teamSize, directReports, departmentSize, currentMonth {year, month} (the attendance month today is in - 26th to 25th, 2026-11-22), cycleStartDay (the day an attendance month starts, 1-28 - the month placeholder draws its real days), canSeeAll, canEdit }` - `today` the viewer's day (`{ date, employed, status, autoStatus, planned (WORK | WEEKLY_OFF | HOLIDAY), holiday, holidayHalf, rostered, shift {id, code, name}, inAt, outAt ("09:04", the work location's clock), punchCount, workedMinutes, lateMinutes, earlyMinutes, note, correction }` without the correction, plus `corrected` and `shiftHours` (2026-11-27, the home page's day card: `{ start, end ("09:00", the work location's clock), startsAt, endsAt (instants) }` - when the day's working part runs, a night shift ending the next day, a day of one half only to / from its split, as the punches are judged; null on a weekly off or holiday) and `notTracked` (2026-11-27: the person's attendance is not tracked on the day - from the marker itself, before the day is worked out)); `teamSize` the size of their reporting tree; `directReports` (2026-11-27) how many report to them directly - the self-service home shows only those; `departmentSize` (2026-11-18) how many employees they are the HOD of; the "Team attendance" menu item and page show when either is above 0 or `canSeeAll` (2026-11-22); (Shift changes to decide are on the Approvals page since 2026-11-22.)
+- **Returns:** `{ today, mobileSite (name, radiusMeters and timezone for eligible self-service users, otherwise null), teamSize, directReports, departmentSize, currentMonth {year, month} (the attendance month today is in - 26th to 25th, 2026-11-22), cycleStartDay (the day an attendance month starts, 1-28 - the month placeholder draws its real days), shiftChangeEnabled (whether one may ask for a shift change - the group-wide switch, 2026-12-16), canSeeAll, canEdit }` - `today` the viewer's day (`{ date, employed, status, autoStatus, planned (WORK | WEEKLY_OFF | HOLIDAY), holiday, holidayHalf, rostered, shift {id, code, name}, inAt, outAt ("09:04", the work location's clock), punchCount, workedMinutes, lateMinutes, earlyMinutes, note, correction }` without the correction, plus `corrected` and `shiftHours` (2026-11-27, the home page's day card: `{ start, end ("09:00", the work location's clock), startsAt, endsAt (instants) }` - when the day's working part runs, a night shift ending the next day, a day of one half only to / from its split, as the punches are judged; null on a weekly off or holiday) and `notTracked` (2026-11-27: the person's attendance is not tracked on the day - from the marker itself, before the day is worked out)); `teamSize` the size of their reporting tree; `directReports` (2026-11-27) how many report to them directly - the self-service home shows only those; `departmentSize` (2026-11-18) how many employees they are the HOD of; the "Team attendance" menu item and page show when either is above 0 or `canSeeAll` (2026-11-22); (Shift changes to decide are on the Approvals page since 2026-11-22.)
 - **What it does:** Today and cycle use the assigned work-location clock. Supplies what the attendance pages, the menu (whether "Team attendance" shows) and the home page's "Today" card need first.
 - **Errors:** `401`.
 
@@ -4684,8 +4685,9 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
   its chain on the Approval rules page, seeded: reporting manager -> Attendance: Edit, 72 h each); the approvers decide on
   the Approvals page. Approved: the roster day - both days in a swap - is set and published at once, days already come are
   worked out again, the colleague of a swap is e-mailed. Not on a holiday; one open request per day; a swap needs the
-  colleague working that day on another shift.
-- **Errors:** `400` past day, not employed, holiday, same shift, swapping with oneself · `404` colleague · `409` already asked that day, or the shift-change chain is switched off.
+  colleague working that day on another shift. Refused while shift change is turned off (the group-wide switch,
+  `setEnabled` - 2026-12-16); so is resubmitting a request sent back.
+- **Errors:** `400` past day, not employed, holiday, same shift, swapping with oneself · `403` shift change requests are turned off · `404` colleague · `409` already asked that day, or the shift-change chain is switched off.
 
 ### `attendance.shiftChanges.cancel`
 - **HTTP:** `POST /api/rpc/attendance/shiftChanges/cancel` · **Code:** `backend/src/modules/attendance/shift-changes/`
@@ -4704,6 +4706,18 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Returns:** the viewer's requests (latest 50), as `create`.
 - **What it does:** the employee's requests and where they stand (who has its approval now).
 - **Errors:** `401`.
+
+### `attendance.shiftChanges.setEnabled`
+- **HTTP:** `POST /api/rpc/attendance/shiftChanges/setEnabled` · **Code:** `backend/src/modules/attendance/shift-changes/`
+- **Access:** Attendance setup: Edit.
+- **Scope:** `assertGroupWide` - one setting shared by every company, so Attendance setup Edit for all companies; else `403`.
+- **Input:** `{ enabled: boolean }`
+- **Returns:** `{ shiftChangeEnabled }`.
+- **What it does:** turns employees' shift-change requests on or off for the whole group (the user, 2026-12-16; off until
+  HR turns it on). Saved on the attendance settings row. While off, self-service hides asking for a shift change and
+  `create` (and resubmitting a sent-back request) is refused; requests already sent can still be approved, rejected or
+  withdrawn. `attendance.overview` returns it as `shiftChangeEnabled`.
+- **Errors:** `403` not Edit for all companies.
 
 ### `attendance.shiftChanges.forApproval`
 - **HTTP:** `POST /api/rpc/attendance/shiftChanges/forApproval` · **Code:** `backend/src/modules/attendance/shift-changes/`

@@ -1,6 +1,6 @@
 import { Skeleton } from '@/components/ui/skeleton'
 
-// The request history's real row layout. The section heading remains in MyAttendance.
+// The request history's real row layout. The section heading stays real (MyAttendance, RegularizationRequests).
 export function AttendanceRequestsSkeleton({ label }: { label: string }) {
   return (
     <ul role="status" aria-label={label} className="divide-y">

@@ -82,6 +82,8 @@ describe('approval send-back / resubmit across remaining 6 adapters', () => {
   let compOffTypeId: number
 
   beforeAll(async () => {
+    // shift change is off until turned on (the group-wide switch, the user 2026-12-16)
+    await shiftChangesService.setEnabled(userWith({ id: 0, employeeCode: 'SETUP' }, [{ access: { ATTENDANCE_SETUP: 'WRITE' }, rows: [row(null, null, null)] }]), { enabled: true })
     companyA = (await createCompany()).id
     companyB = (await createCompany()).id
     await prisma.company.update({ where: { id: companyB }, data: { nextEmployeeNumber: 1, ...by } })

@@ -20,3 +20,4 @@ export const createShiftChangeInput = z
 
 export const shiftChangeIdInput = z.object({ id: idSchema })
 export const shiftChangeApprovalInput = z.object({ approvalRequestId: idSchema })
+export const shiftChangeSwitchInput = z.object({ enabled: z.boolean() })

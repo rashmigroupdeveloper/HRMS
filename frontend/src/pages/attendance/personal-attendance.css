@@ -54,7 +54,7 @@
   .attendance-today > span { display:none; }
   .cycle-toolbar { gap:.5rem; }
   .cycle-period > div { width:100%; justify-content:space-between; }
-  .cycle-actions > button { flex:1 1 auto; }
+  .cycle-actions > button, .cycle-actions > a { flex:1 1 auto; }
 }
 .personal-attendance .attendance-day-content > dl {
   grid-template-columns:1fr 1fr;
@@ -90,7 +90,7 @@
   margin-top:-.5rem;
 }
 @media (max-width:23rem) {
-  .cycle-actions button { padding-inline:.55rem; }
+  .cycle-actions button, .cycle-actions > a { padding-inline:.55rem; }
 }
 .personal-attendance { max-width: 104rem; margin-inline:auto; }
 .cycle-card { padding:clamp(.8rem,1.2vw,1.25rem); }
@@ -174,5 +174,5 @@
   .cycle-request .grid:has(#rg-from) { grid-template-columns:1fr; }
 }
 @media (min-width:64rem) {
-  .cycle-actions button, .cycle-period > button { font-size:.95rem; min-height:2.5rem; }
+  .cycle-actions button, .cycle-actions > a, .cycle-period > button { font-size:.95rem; min-height:2.5rem; }
 }

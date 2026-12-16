@@ -14,6 +14,7 @@ type Props = { pages: Page[]; workspace: string; team: boolean }
 
 const synonyms: Record<string, string> = {
   'My attendance': 'missed punch regularize regularise correction on duty od comp off',
+  'Regularization & on duty': 'missed punch regularize regularise od outdoor',
   'Team attendance': 'muster punches shifts',
   Attendance: 'muster punches shifts team',
   Leave: 'balances time off vacation',

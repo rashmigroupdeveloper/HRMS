@@ -46,3 +46,18 @@ export function findByApprovalRequestId(approvalRequestId: number, db: DbClient 
 export function listByEmployee(employeeId: number, take: number, db: DbClient = prisma) {
   return db.shiftChangeRequest.findMany({ where: { employeeId }, orderBy: { id: 'desc' }, take, select: requestSelect })
 }
+
+// The group-wide switch on the attendance settings row (id 1 - the user, 2026-12-16); no row yet = off
+export async function findEnabled(db: DbClient = prisma) {
+  return (await db.attendanceSetting.findUnique({ where: { id: 1 }, select: { shiftChangeEnabled: true } }))?.shiftChangeEnabled ?? false
+}
+
+// (no settings row yet: made with the calendar month as the cycle, as findCycleStartDay reads a missing row)
+export function setEnabled(shiftChangeEnabled: boolean, actorId: ActorId, db: DbClient = prisma) {
+  return db.attendanceSetting.upsert({
+    where: { id: 1 },
+    create: { id: 1, cycleStartDay: 1, shiftChangeEnabled, ...createdBy(actorId) },
+    update: { shiftChangeEnabled, ...updatedBy(actorId) },
+    select: { shiftChangeEnabled: true },
+  })
+}

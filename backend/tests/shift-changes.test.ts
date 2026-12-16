@@ -24,9 +24,13 @@ describe('shift changes through the approval service', () => {
   let self: ReturnType<typeof userWith>
   let approver: ReturnType<typeof userWith>
   let approverOfB: ReturnType<typeof userWith>
+  let companyA: number
+  // shift change is one switch for the whole group, off until turned on (the user, 2026-12-16)
+  const setupAdmin = userWith({ id: 0, employeeCode: 'SETUP' }, [{ access: { ATTENDANCE_SETUP: 'WRITE' }, rows: [row(null, null, null)] }])
 
   beforeAll(async () => {
-    const companyA = (await createCompany()).id
+    await shiftChangesService.setEnabled(setupAdmin, { enabled: true })
+    companyA = (await createCompany()).id
     const companyB = (await createCompany()).id
     const plantA = (await createPlant(companyA)).id
     const plantB = (await createPlant(companyB)).id
@@ -73,5 +77,20 @@ describe('shift changes through the approval service', () => {
     expect(cancelled.status).toBe('CANCELLED')
     expect((await approvalsService.getRequest(self, asked.approvalRequestId)).status).toBe('CANCELLED')
     await expect(shiftChangesService.cancelRequest(self, asked.id)).rejects.toThrow('already decided')
+  })
+
+  it('the group-wide switch: only Attendance setup Edit for every company turns it; while off no request is asked, one waiting still finishes', async () => {
+    const waiting = await shiftChangesService.createRequest(self, { date: workingDay(7), kind: 'CHANGE', requestedShiftId: null, reason: 'Exam' })
+    const companyOnly = userWith({ id: 0, employeeCode: 'SETUP-A' }, [{ access: { ATTENDANCE_SETUP: 'WRITE' }, rows: [row(companyA, null, null)] }])
+    await expect(shiftChangesService.setEnabled(companyOnly, { enabled: false })).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await shiftChangesService.setEnabled(setupAdmin, { enabled: false })
+    try {
+      expect(await shiftChangesService.isEnabled()).toBe(false)
+      await expect(shiftChangesService.createRequest(self, { date: workingDay(9), kind: 'CHANGE', requestedShiftId: null, reason: 'Exam' })).rejects.toMatchObject({ code: 'FORBIDDEN' })
+      await approvalsService.decide(approver, { id: waiting.approvalRequestId, approve: true })
+      expect((await shiftChangesService.listMine(self)).find((r) => r.id === waiting.id)?.status).toBe('APPROVED')
+    } finally {
+      await shiftChangesService.setEnabled(setupAdmin, { enabled: true })
+    }
   })
 })

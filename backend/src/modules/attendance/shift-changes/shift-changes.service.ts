@@ -1,4 +1,4 @@
-import { hasLevelAt, SYSTEM_SCOPE } from '#core/auth/scope'
+import { assertGroupWide, hasLevelAt, SYSTEM_SCOPE } from '#core/auth/scope'
 import { env } from '#core/config/env'
 import { prisma, type ActorId, type DbClient } from '#core/db/prisma'
 import { sendMail } from '#core/mail/mailer'
@@ -13,7 +13,7 @@ import * as daysService from '../days/days.service.js'
 import * as rostersService from '../rosters/rosters.service.js'
 import * as shiftsService from '../shifts/shifts.service.js'
 import * as shiftChangesRepository from './shift-changes.repository.js'
-import { createShiftChangeInput } from './shift-changes.schema.js'
+import { createShiftChangeInput, type shiftChangeSwitchInput } from './shift-changes.schema.js'
 
 // Shift-change requests (attendance, 2026-11-16): an employee asks to change one day - another shift or off - or to swap
 // it with a colleague. Approved through the approval service (2026-11-22 - the user: every approval goes through it; kind
@@ -66,8 +66,22 @@ async function mail(to: { email: string | null; name: string } | null | undefine
   )
 }
 
+// Whether employees may ask for shift changes - one switch for the whole group, in Attendance setup › Shifts (the user,
+// 2026-12-16; off until HR turns it on). While off, a request already sent can still be decided or withdrawn, but no new
+// one is asked and one sent back is not resubmitted.
+export function isEnabled(db?: DbClient) {
+  return shiftChangesRepository.findEnabled(db)
+}
+
+// Turning it on or off: shared by every company - Attendance setup Edit for all of them
+export async function setEnabled(viewer: CurrentUser, { enabled }: z.infer<typeof shiftChangeSwitchInput>) {
+  assertGroupWide(viewer, 'ATTENDANCE_SETUP', 'Shift change requests')
+  return shiftChangesRepository.setEnabled(enabled, viewer.employeeId)
+}
+
 // Shared validation for creating and correcting shift-change / swap requests
 async function prepareShiftChange(viewer: CurrentUser, employeeId: number, input: z.infer<typeof createShiftChangeInput>, exceptId?: number, db?: DbClient) {
+  if (!(await isEnabled(db))) throw new ORPCError('FORBIDDEN', { message: 'Shift change requests are turned off. Contact HR.' })
   if (input.date < today()) throw new ORPCError('BAD_REQUEST', { message: 'A shift change is for today or a day to come' })
   await daysService.assertOpenDays([input.date])
   const mine = await shiftOn(employeeId, input.date)
