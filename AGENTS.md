@@ -67,3 +67,11 @@ These are the working preferences Claude follows on this project. Follow them to
   decision, a matter of taste, or something CLAUDE.md says needs approval: a new schema model or field, a new library,
   or a change to the folder structure.
 - **Report honestly.** Say which checks you ran and their results. If something failed or was skipped, say so.
+- **Update the mobile app in the same change when the API or the website logic it shares has changed** (the user,
+  2026-12-17). `mobile/` is the Expo app. It calls the same oRPC API as the website (`mobile/hrms.ts`, typed from
+  `AppRouter`) and already follows the same self-service and role flows (attendance, leave, hiring, joining, approvals,
+  pay, profile, drafts, and the other screens in that folder). When you change an API those screens call — its input,
+  output, errors, or the transaction that saves it — or you change frontend logic for a flow the app already has,
+  update the mobile screens in the same change so they send the new shape and follow the new rule. Then type-check
+  with `node_modules/.bin/tsc -p mobile --noEmit`. If that flow is not in the app, say so in the report. Do not add a
+  new mobile screen unless the user asked for it.

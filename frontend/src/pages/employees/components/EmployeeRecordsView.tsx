@@ -17,7 +17,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
-import { cn, errorMessage, formatDate, toDateInput } from '@/lib/utils'
+import { cn, costCentreLabel, errorMessage, formatDate, toDateInput } from '@/lib/utils'
 import { BulkMisDrawer, type BulkPerson } from './BulkMisDrawer'
 import { EmployeeDetailsDrawer } from './EmployeeDetailsDrawer'
 import { ImportEmployeesDrawer } from './ImportEmployeesDrawer'
@@ -173,10 +173,10 @@ export function EmployeeRecordsView() {
   const first = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1
   const last = Math.min(page * PAGE_SIZE, total)
 
-  const costCenterNames = new Map((costCenters.data ?? []).map((c) => [String(c.id), `${c.company.code} · ${c.code} · ${c.name}`]))
+  const costCenterNames = new Map((costCenters.data ?? []).map((c) => [String(c.id), costCentreLabel(c)]))
   for (const row of list.data?.items ?? []) {
     if (row.costCenter && !costCenterNames.has(String(row.costCenter.id))) {
-      costCenterNames.set(String(row.costCenter.id), `${row.costCenter.company.code} · ${row.costCenter.code} · ${row.costCenter.name}`)
+      costCenterNames.set(String(row.costCenter.id), costCentreLabel(row.costCenter))
     }
   }
   // a value's name (masters by id; the fixed kinds by their label)
@@ -624,12 +624,7 @@ function cellOf(id: ColumnId, e: EmployeeRow) {
       return e.department?.name ?? <span className="text-muted-foreground">—</span>
     case 'costCenter':
       return e.costCenter ? (
-        <>
-          <p className="tabular-nums">{e.costCenter.code}</p>
-          <p className="text-xs text-muted-foreground">
-            {e.costCenter.company.code} · {e.costCenter.name}
-          </p>
-        </>
+        <p>{costCentreLabel(e.costCenter)}</p>
       ) : (
         <span className="text-muted-foreground">—</span>
       )

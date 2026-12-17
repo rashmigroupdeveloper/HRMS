@@ -17,7 +17,7 @@ import { useAccess } from '@/hooks/useAccess'
 import { useStructureBreakup } from '@/hooks/useStructureBreakup'
 import { type BreakupValues, breakupLines, changedValues, type FieldDef, type FormValues, type Option, toFormValues, toOptions } from '@/lib/form-values'
 import { type client, orpc } from '@/lib/orpc'
-import { cn, formatDate, formatMoney, fromDateInput, toDateInput } from '@/lib/utils'
+import { cn, costCentreLabel, formatDate, formatMoney, fromDateInput, toDateInput } from '@/lib/utils'
 import { refreshAfterDecision } from '@/pages/approvals/components/request-kinds'
 import { EMPLOYMENT_TYPE, type EmployeeProfile, fullName, JOB_CHANGE_KIND, WORKFORCE } from '../../employees/components/labels'
 
@@ -232,7 +232,7 @@ export function RequestChangeDrawer({ employee, returned, onClose }: { employee:
     positionId: named(positions.data),
     costCenterId: (costCenters.data ?? []).map((c) => ({
       value: String(c.id),
-      label: `${c.company.code} · ${c.code} · ${c.name}${c.plant ? ` (${c.plant.plantCode})` : ''}`,
+      label: `${costCentreLabel(c)}${c.plant ? ` · ${c.plant.plantCode}` : ''}`,
     })),
     oumisPlantId: oumisCompanyId ? (oumisPlants.data ?? []).map((p) => ({ value: String(p.id), label: `${p.plantCode} · ${p.name}` })) : [],
     oumisDepartmentId: oumisPlantIdNum ? (oumisDepartments.data ?? []).map((d) => ({ value: String(d.id), label: d.name })) : [],
@@ -250,7 +250,7 @@ export function RequestChangeDrawer({ employee, returned, onClose }: { employee:
       'costCenterId',
       employee.costCenter && {
         id: employee.costCenter.id,
-        name: `${employee.costCenter.company.code} · ${employee.costCenter.code} · ${employee.costCenter.name}${employee.costCenter.plant ? ` (${employee.costCenter.plant.plantCode})` : ''}`,
+        name: `${costCentreLabel(employee.costCenter)}${employee.costCenter.plant ? ` · ${employee.costCenter.plant.plantCode}` : ''}`,
       },
     ],
     [
@@ -277,7 +277,7 @@ export function RequestChangeDrawer({ employee, returned, onClose }: { employee:
     designationId: employee.designation?.name,
     gradeId: employee.grade?.name,
     positionId: employee.position?.name,
-    costCenterId: employee.costCenter && `${employee.costCenter.company.code} · ${employee.costCenter.code} · ${employee.costCenter.name}`,
+    costCenterId: employee.costCenter && costCentreLabel(employee.costCenter),
     oumisPlantId: employee.oumis && `${employee.oumis.plant.plantCode} · ${employee.oumis.plant.name}`,
     oumisDepartmentId: employee.oumis?.department.name,
     employmentType: EMPLOYMENT_TYPE[employee.employmentType],

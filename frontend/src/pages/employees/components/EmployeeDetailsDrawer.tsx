@@ -10,6 +10,7 @@ import { SALES_CLASSIFICATION } from '@/lib/choices'
 import { changedValues, type FieldDef, fromFormValues, type Option, toFormValues, toOptions } from '@/lib/form-values'
 import { useAccess, type Where } from '@/hooks/useAccess'
 import { type client, orpc } from '@/lib/orpc'
+import { costCentreLabel } from '@/lib/utils'
 import { EMPLOYMENT_TYPE, type EmployeeProfile, GENDER, JOINING_TYPE, SALUTATION, WORKFORCE } from './labels'
 
 // "Add employee" (someone who joins without onboarding) and "Edit details" of an employee - the core details only (the
@@ -165,7 +166,7 @@ export function EmployeeDetailsDrawer({
     positionId: (positions.data ?? []).map((p) => ({ value: String(p.id), label: p.name })),
     costCenterId: (costCenters.data ?? []).map((c) => ({
       value: String(c.id),
-      label: `${c.company.code} · ${c.code} · ${c.name}${c.plant ? ` (${c.plant.plantCode})` : ''}`,
+      label: `${costCentreLabel(c)}${c.plant ? ` · ${c.plant.plantCode}` : ''}`,
     })),
     oumisPlantId: oumisCompanyId
       ? (oumisPlants.data ?? []).map((p) => ({ value: String(p.id), label: `${p.plantCode} · ${p.name}` }))
@@ -189,7 +190,7 @@ export function EmployeeDetailsDrawer({
     if (costCenter && !masterOptions.costCenterId!.some((o) => o.value === String(costCenter.id))) {
       masterOptions.costCenterId!.push({
         value: String(costCenter.id),
-        label: `${costCenter.company.code} · ${costCenter.code} · ${costCenter.name}${costCenter.plant ? ` (${costCenter.plant.plantCode})` : ''}`,
+        label: `${costCentreLabel(costCenter)}${costCenter.plant ? ` · ${costCenter.plant.plantCode}` : ''}`,
       })
     }
     const plant = employee.plant

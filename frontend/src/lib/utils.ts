@@ -27,6 +27,13 @@ export function formatDate(date: Date | null | undefined): string {
   return date.toLocaleDateString('en-IN', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' })
 }
 
+// The code and the name are often the same cost centre written two ways (RDL_SCM_PURCH_MANI and
+// RDL-SCM-PURCH-MANI). Show the name once; add the code only when it says something different.
+export function costCentreLabel(centre: { code: string; name: string }) {
+  const fold = (value: string) => value.replace(/_/g, '-').toUpperCase()
+  return fold(centre.code) === fold(centre.name) ? centre.name : `${centre.name} · ${centre.code}`
+}
+
 // "11 Nov 2026, 4:35 pm" in the browser's time zone (for moments, not calendar dates)
 export function formatDateTime(date: Date | null | undefined): string {
   if (!date) return '—'

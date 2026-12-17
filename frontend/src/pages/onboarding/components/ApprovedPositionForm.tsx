@@ -13,7 +13,7 @@ import { Label } from '@/components/ui/label'
 import { useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
 import { type FieldDef, type FormValues, type Option, fromFormValues, toFormValues } from '@/lib/form-values'
-import { cn, formatDate, formatMoney, fromDateInput, todayDay } from '@/lib/utils'
+import { cn, costCentreLabel, formatDate, formatMoney, fromDateInput, todayDay } from '@/lib/utils'
 import type { ApprovedPosition } from '../ApprovedPositionsPage'
 
 // The form in four cards (redesigned 2026-12-11, the user: "very boring" - after the Crextio references): a dark live
@@ -69,7 +69,7 @@ export function ApprovedPositionForm({position,onDone}:{position?:ApprovedPositi
     companyId:(companies.data??[]).filter(c=>covers('ONBOARDING','WRITE',{companyId:c.id})).map(c=>({value:String(c.id),label:`${c.code} · ${c.name}`})),
     plantId:(plants.data??[]).filter(p=>covers('ONBOARDING','WRITE',{companyId,plantId:p.id})).map(p=>({value:String(p.id),label:`${p.plantCode} · ${p.name}`})),
     departmentId:(departments.data??[]).filter(d=>covers('ONBOARDING','WRITE',{companyId,plantId,departmentId:d.id})).map(d=>({value:String(d.id),label:d.name})),
-    costCenterId:(costCenters.data??[]).map(c=>({value:String(c.id),label:`${c.code} · ${c.name} (${c.company.code})`})),
+    costCenterId:(costCenters.data??[]).map(c=>({value:String(c.id),label:costCentreLabel(c)})),
     oumisPostId:(people.data?.workingPosts??[]).map(p=>({value:String(p.id),label:`${p.plant.company.code} · ${p.plant.name} · ${p.department.name}`})),
     workLocationId:(locations.data??[]).map(l=>({value:String(l.id),label:l.name})),
     positionId:(positions.data??[]).map(p=>({value:String(p.id),label:p.name})),

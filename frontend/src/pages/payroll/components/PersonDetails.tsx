@@ -10,7 +10,7 @@ import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/co
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { EMPLOYMENT_TYPE, SALARY_REASON, WORKFORCE } from '@/lib/choices'
 import { client, orpc } from '@/lib/orpc'
-import { cn, errorMessage, formatDate, formatDateTime, formatMoney, openPdf } from '@/lib/utils'
+import { cn, costCentreLabel, errorMessage, formatDate, formatDateTime, formatMoney, openPdf } from '@/lib/utils'
 import { InputDrawer } from './InputDrawer'
 import { AGAIN_NOTE, ALL_ABSENT_NOTE, DAYS_LEGEND, DAYS_NOT_WORKED_OUT, DAY_TOTAL_LABELS, DEDUCTIONS_TITLE, EMPLOYER_TITLE, HOLD_REASON, PAY_TITLE, SALARY_HIDDEN_NOTE, STATUS_CODE, dayCount } from './payroll-labels'
 
@@ -192,7 +192,7 @@ export function PersonDetails({ runId, personId, canChange, close }: { runId: nu
                   <dl className="grid grid-cols-2 gap-2 text-xs">
                     <div><dt className="text-muted-foreground">Plant</dt><dd>{s.plant.plantCode} · {s.plant.name}</dd></div>
                     <div><dt className="text-muted-foreground">Department</dt><dd>{s.department.name}</dd></div>
-                    <div><dt className="text-muted-foreground">Cost centre</dt><dd>{s.costCenter ? `${s.costCenter.company.code} · ${s.costCenter.code} · ${s.costCenter.name}` : '—'}</dd></div>
+                    <div><dt className="text-muted-foreground">Cost centre</dt><dd>{s.costCenter ? costCentreLabel(s.costCenter) : '—'}</dd></div>
                     {s.oumisPost && (
                       <div>
                         <dt className="text-muted-foreground">OUMIS</dt>

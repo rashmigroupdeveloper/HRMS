@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { useAccess } from '@/hooks/useAccess'
 import { type client, orpc } from '@/lib/orpc'
-import { cn, formatDate, formatLastDay, formatMoment, relativeDay } from '@/lib/utils'
+import { cn, costCentreLabel, formatDate, formatLastDay, formatMoment, relativeDay } from '@/lib/utils'
 import { EMPLOYMENT_TYPE, JOINING_TYPE, WORKFORCE, SALES_CLASSIFICATION } from '@/lib/choices'
 import { HodPlacesDrawer } from '@/pages/organization/components/HodDialogs'
 import { InfoCard, Lines, type LineRow } from './ProfileCards'
@@ -45,7 +45,7 @@ export function JobOverview({ employee: e, self }: { employee: Employee; self: b
     ['Designation', e.designation?.name],
     ['Grade', e.grade?.name],
     ['Position', e.position?.name],
-    ['Cost centre', e.costCenter && `${e.costCenter.company.code} · ${e.costCenter.code} · ${e.costCenter.name}`],
+    ['Cost centre', e.costCenter && costCentreLabel(e.costCenter)],
     ['OUMIS (working)', e.oumis && `${e.oumis.company.code} · ${e.oumis.plant.plantCode} ${e.oumis.plant.name} · ${e.oumis.department.name}`],
     ...(self || e.legalView
       ? ([
