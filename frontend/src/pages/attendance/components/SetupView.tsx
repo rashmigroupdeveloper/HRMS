@@ -32,7 +32,7 @@ import { HolidayListDrawer, type HolidayListStart } from './HolidayListDrawer'
 import { NotTrackedChangeDrawer, NotTrackedDrawer, type NotTrackedMarker } from './NotTrackedDrawer'
 import { HolidayListsSetup } from './HolidayListsSetup'
 import { HolidaysSetup } from './HolidaysSetup'
-import { MonthLockSetup } from './MonthLockSetup'
+import { CycleStartSetup } from './CycleStartSetup'
 import { PoliciesSetup } from './PoliciesSetup'
 import { RegularizationPoliciesSetup } from './RegularizationPoliciesSetup'
 import { RosterView } from './RosterView'
@@ -81,7 +81,7 @@ export function SetupView() {
         </>
       )}
       {part === 'patterns' && <Patterns />}
-      {part === 'lock' && <MonthLockSetup />}
+      {part === 'month' && <CycleStartSetup />}
     </div>
   )
 }

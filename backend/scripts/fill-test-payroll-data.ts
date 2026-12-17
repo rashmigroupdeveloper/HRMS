@@ -23,7 +23,7 @@
 // - attendance of one attendance month: an "In" and an "Out" punch on every planned working day of everyone employed
 //   then, by each person's own planned shift, with a few made-up absences, late arrivals and missed punches; days that
 //   already have punches are left alone. Imported through the reviewed punch import, then the month is LOCKED (a pay
-//   run takes its days only from a locked month) - Attendance setup > Month lock opens it again, with a reason.
+//   run takes its days only from a locked month) - Payroll > Attendance month lock opens it again, with a reason.
 // - pay: each India-payroll company's draft run of that month is made (or found), its people refreshed and the pay
 //   worked out; it stays a DRAFT. Prints who is held and why - a consultant's TDS is typed by HR, so they are held.
 //

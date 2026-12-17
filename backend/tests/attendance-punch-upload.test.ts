@@ -107,7 +107,7 @@ describe('punch files', () => {
   // 23:50 punch on the last locked day belongs to the next (open) day's early shift. (March 2023 is locked here only and
   // always opened again - the test database is shared.)
   it('keeps a punch next to a locked month, refuses one inside it', async () => {
-    const lockHr = userWith({ id: 0, employeeCode: 'HRLOCKP' }, [{ access: { ATTENDANCE: 'WRITE', ATTENDANCE_SETUP: 'WRITE' }, rows: [row(null, null, null)] }])
+    const lockHr = userWith({ id: 0, employeeCode: 'HRLOCKP' }, [{ access: { ATTENDANCE: 'WRITE', ATTENDANCE_SETUP: 'WRITE', PAYROLL_MONTH_LOCK: 'WRITE' }, rows: [row(null, null, null)] }])
     // the attendance month March 2023: 26 Feb - 25 Mar
     await locksService.lockMonth(lockHr, { year: 2023, month: 3 })
     try {

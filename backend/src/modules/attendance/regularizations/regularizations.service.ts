@@ -4,7 +4,7 @@ import type { CurrentUser } from '#core/rpc/procedures'
 import { approvalsService } from '#modules/approvals'
 import { employeesService } from '#modules/employees'
 import { today } from '#shared/utils/dates'
-import { clockOf, dayKey, eachDay, localDay, zonedInstant } from '#shared/utils/time'
+import { clockOf, DAY_MS, dayKey, eachDay, localDay, MINUTE_MS, zonedInstant } from '#shared/utils/time'
 import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
 import * as daysService from '../days/days.service.js'
@@ -113,6 +113,45 @@ async function windowsOf(person: Person, plans: Plans, from: Date, to: Date) {
     ]),
   )
 }
+
+// When the last regularization window of the days from..to closes (the user, 2026-12-17: an attendance month is locked
+// only once every day of it has had its whole window - a day still inside its window could still be regularized). Each
+// window follows that day's planned shift by its shift's policy, as `windowsOf`, for everyone employed then - so a night
+// shift (its window opens the next morning) or a longer window moves it by itself. Null when every window has surely
+// closed by `now` (nothing is read then - a month long past costs nothing). Only the period's last days are read: a day
+// earlier than `reach` before its end closes its window before the period ends, when the lock is not allowed anyway.
+export async function windowsCloseAt(from: Date, to: Date, now = new Date(), db?: DbClient): Promise<Date | null> {
+  // the longest a window can stay open after its day starts, plus a day for the employees' clocks (a work location west
+  // or east of India starts its day hours apart)
+  const reachMs = (await regularizationPoliciesService.longestReachMinutes()) * MINUTE_MS + DAY_MS
+  if (now.getTime() >= to.getTime() + reachMs) return null
+  const start = new Date(Math.max(from.getTime(), to.getTime() - reachMs))
+  const tail = { from: new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate())), to }
+  // data access: the lock is for the whole group - everyone employed on the period's last days, worked out by the system
+  const people = await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, from: tail.from, to: tail.to }, db)
+  if (!people.length) return null
+  // the plans some people at a time (as the day calculation reads them - never everyone's ids in one query), the shifts,
+  // patterns and holidays they share read once
+  const shared = await daysService.loadSharedPlanData(tail.from, tail.to, db)
+  let latest: Date | null = null
+  for (let i = 0; i < people.length; i += WINDOW_BATCH) {
+    const batch = people.slice(i, i + WINDOW_BATCH)
+    const plans = await daysService.loadPlans(batch, tail.from, tail.to, { shared, db })
+    const days = batch.flatMap((person) =>
+      eachDay(tail.from, tail.to).flatMap((date) => {
+        const plan = plans.get(person.id)?.get(dayKey(date))
+        return plan && employedOn(person, date) ? [{ person, date, plan }] : []
+      }),
+    )
+    const policies = await regularizationPoliciesService.policiesOfShifts(days.map((d) => d.plan.shift.id))
+    for (const { person, date, plan } of days) {
+      const { closesAt } = regularizationPoliciesService.windowOf(policies.get(plan.shift.id)!, daysService.shiftEndOf(date, plan, person.timezone), person.timezone)
+      if (!latest || closesAt > latest) latest = closesAt
+    }
+  }
+  return latest
+}
+const WINDOW_BATCH = 500
 
 // The two clock times as instants of the work day: each where a real punch of that day could lie (`machines.earliest` to
 // `latest`) - a night shift's morning time is the next calendar day; when a clock time fits twice, the one nearer the

@@ -229,6 +229,11 @@ enum AccessArea {
   // each person's amounts also need Salary View over the whole company); Edit records returns and challans and marks people
   // left out / taken in - never about oneself. Whole company only.
   STATUTORY_DEPOSITS
+  // "Payroll month lock" (the user, 2026-12-17 - the attendance month lock moved from Attendance setup into Payroll, an
+  // area of its own so someone may lock without preparing the payroll): View sees which attendance months are locked and
+  // what is still open in one; Edit locks a month and opens it again with a reason. One lock covers every company, so it
+  // is needed for all companies. On the day it came, every role with Attendance setup Edit got it at Edit.
+  PAYROLL_MONTH_LOCK
   // Candidates: offers, joining forms, documents, background checks, medical, joining confirmation
   ONBOARDING
   // "Employee · Directory & job": find employees and open their profile - job, placement, managers, the job timeline and
@@ -280,8 +285,8 @@ enum AccessArea {
   ATTENDANCE
   // "Attendance setup" (the user, 2026-11-22 - apart from others' attendance): View sees the setup (punch uploads and
   // unmatched codes, retired shifts / policies / patterns, an employee's default shifts); Edit also changes shifts, policies, default
-  // shifts, holidays and roster patterns, sets roster changes (2026-11-22), uploads and links punches, and locks / unlocks
-  // the attendance month
+  // shifts, holidays and roster patterns, sets roster changes (2026-11-22), uploads and links punches, and the day an
+  // attendance month starts (locking the month moved to Payroll month lock, 2026-12-17)
   ATTENDANCE_SETUP
   // HOD appointments (2026-11-18, changed 2026-11-19 - BACKLOG 3e): View sees the HODs, the places each heads (a
   // department at a plant), their history and the gap list; Edit also appoints and ends HODs - only for places inside

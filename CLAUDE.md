@@ -1253,6 +1253,28 @@ two days later. A request is for one day (by time, below - 2026-12-16; it was se
 A request sent back keeps its day after its window closed. A weekly off and a holiday have a window too, from the end
 of the shift the day would have (2026-12-16). Once closed, only HR's correction changes the day ("contact HR").
 Only asking is limited - an approver may decide later. Not dated: a change applies to requests asked from then on.
+A month is locked only once every day of it has had its whole window (the user, 2026-12-17 - below).
+
+### Attendance month lock in Payroll — the user, 2026-12-17
+
+The attendance month lock moved from Attendance setup into Payroll, with an access area of its own: **Payroll month
+lock** (`PAYROLL_MONTH_LOCK`) - View sees the months and what is still open in one, Edit locks and opens again with a
+reason. One lock still covers every company, so it is needed for all companies (`assertGroupWide`; View: `levelOver` over
+the whole group). Someone with it and no Payroll opens the Payroll page and sees only its **Attendance month lock**
+section (`pages/payroll/components/MonthLockSection.tsx`); the runs, their tools and the other Payroll pages need Payroll.
+The code stays in `attendance/locks/` (`attendance.locks.*` - it recomputes days under the attendance period guard, and
+attendance never imports payroll). On the day it came, every role with Attendance setup Edit got it at Edit (migration
+`20261217160100`; on the server, built with `db push`, nobody gets it by itself - after the deploy that adds the area,
+give it on Roles & access: the deploy touches the database only through `db push`, the user 2026-12-17). Attendance setup keeps only the
+day an attendance month starts (its "Attendance month" tab, Attendance setup Edit). Regularization is allowed while the
+month is unlocked AND the day is inside its window (both already enforced); so **a month is locked only once it is over
+and every day of it has had its whole regularization window** (`lockableFrom` on `months` / `checklist`, refused by
+`lock`): `regularizationsService.windowsCloseAt` - each person's planned shift on the month's last days by its shift's
+policy, the same windows regularization uses, so a night shift or a longer window moves it (Standard window: from 04:00
+on the 27th; a night shift's 25th: the 28th). It reads only the days whose windows could still be open (at most what the
+policy form allows), 500 people at a time, and nothing once they have all closed; the screens keep the answer 5 minutes
+(about 3 s for the whole group), `lock` works it out afresh. Each person counts on their own clock (one employee in
+Chicago moves it to 15:30 India time - BACKLOG item 19). The company locks on the 27th or later.
 
 ### Regularization and on duty by time — the user, 2026-12-16
 
@@ -1299,8 +1321,8 @@ a missing punch, or time on official duty. Either kind may be asked whatever the
   onto another day), shown as a warning. A request that gains nothing may still be sent (the user's choice).
 - **Requests asked before 2026-12-16** keep their `portion` and are still judged by it (`loadCovers`: their working
   halves present / on duty); their `fromAt` / `toAt` were filled with the period they cover and are never used to judge a
-  day. The migration does that fill. The server is built with `db push`, so the deploy runs the same fill before the
-  push (2026-12-17) — those columns are required, and a row with no time would stop the deploy. One sent back is
+  day. The migration does that fill; on the server (built with `db push`) a deploy step did it once, on 2026-12-17 -
+  taken out the same day (the user: the deploy touches the database only through `db push`). One sent back is
   corrected in the new form - one day, by time.
 - **Who will approve, and CC (the user, 2026-12-17 - as greytHR's "Reviewer" and "Add CC"):** the form says who the
   request goes to before it is sent (`preview.approvers` - `approvalsService.previewRoute`: the chain's steps in order,

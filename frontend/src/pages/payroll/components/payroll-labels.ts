@@ -112,7 +112,18 @@ export const CHECK_COLUMNS = ['', 'Employee', 'Warning', 'Acknowledged'] as cons
 export const CHECK_WIDTHS = ['5%', '28%', '35%', '32%'] as const
 export const REFRESH_LABEL = 'Refresh from employee records'
 export const COMPUTE_LABEL = 'Work out pay'
-export const NOT_LOCKED_NOTE = 'Attendance for this pay period is not locked yet. Lock the month in Attendance setup › Month lock; then the pay can be worked out.'
+export const NOT_LOCKED_NOTE = 'Attendance for this pay period is not locked yet. Lock the month in Payroll › Attendance month lock; then the pay can be worked out.'
+
+// The attendance month lock on the Payroll page (moved from Attendance setup, the user 2026-12-17 - its own area, Payroll
+// month lock). Its title, the (i) text and the "Lock <month>?" checks - also drawn by its skeletons, change both together.
+export const LOCK_TITLE = 'Attendance month lock'
+export const LOCK_HINT =
+  'A locked month does not change any more - its days are not worked out again, and punches, corrections, roster days and shift changes for it are refused; a regular pay run takes its days only from a locked month. One lock for every company. A month can be locked once it is over and every day of it has had its full regularization window (with the standard window, from 04:00 on the 27th). Opening a locked month again needs a reason.'
+export const LOCK_CHECKS = [
+  ['Missed punches', 'days with only one punch, not fixed'],
+  ['Shift changes waiting', 'requests for its days not decided yet'],
+  ['Unknown machine codes', 'punches not linked to an employee'],
+] as const
 export const OUTDATED_NOTE = 'Attendance was opened or locked again after the pay was worked out. Work out pay again.'
 // the rule (backend payroll/calculation and payroll/deductions, decided by the user 2026-11-27 - change both together)
 export const PAY_RULE_NOTE = 'A day is worth the monthly amount ÷ the days of the pay period; each line is rounded to the nearest rupee. Deductions follow the dated rates and slabs on Statutory settings.'

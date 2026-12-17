@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { prisma } from '#core/db/prisma'
 import { SYSTEM_SCOPE } from '#core/auth/scope'
 import { employeesService } from '#modules/employees'
@@ -20,7 +20,11 @@ import { testRegularizationPolicyId } from './helpers/regularization.js'
 
 // Synthetic reproductions from the 2026-12-03 punch-flow review. Gates force the actual transaction interleavings;
 // tests use the dedicated *_test database and always unlock their month. No application data or device is involved.
-const hr = userWith({ id: 0, employeeCode: 'PUNCH-FLOW' }, [{ access: { ATTENDANCE_SETUP: 'WRITE', ATTENDANCE: 'WRITE', APPROVAL_CHAINS: 'WRITE' }, rows: [row(null, null, null)] }])
+const hr = userWith({ id: 0, employeeCode: 'PUNCH-FLOW' }, [{ access: { ATTENDANCE_SETUP: 'WRITE', ATTENDANCE: 'WRITE', APPROVAL_CHAINS: 'WRITE', PAYROLL_MONTH_LOCK: 'WRITE' }, rows: [row(null, null, null)] }])
+// These tests are about locking atomically, not about the regularization windows a lock waits for (2026-12-17): the
+// fixture's shifts follow the tests' window open for years, which would keep the month from being locked - here every
+// window counts as closed.
+beforeAll(() => { vi.spyOn(regularizations, 'windowsCloseAt').mockResolvedValue(null) })
 const monday = new Date('2026-11-16T00:00:00Z')
 const by = { createdById: 0, updatedById: 0 }
 function deferred() { let resolve!: () => void; const promise = new Promise<void>(r => { resolve = r }); return { promise, resolve } }

@@ -99,9 +99,9 @@ export const updatePatternInput = z
   .refine((v) => v.effectiveFrom !== undefined || (v.days === undefined && v.halfDays === undefined), { message: 'Give the date the new days apply from', path: ['effectiveFrom'] })
 
 export const exportSetupInput = z.object({
-  section:z.enum(['shifts','patterns','policies','holidays','punches','schedules','locks']),
+  section:z.enum(['shifts','patterns','policies','holidays','punches','schedules']),
   year:z.number().int().min(2020).max(2100).optional(),
   schedules:listSchedulesInput,
   // holidays: only one holiday list's (the page's list filter - 2026-11-25)
   holidayListId:idSchema.optional(),
-}).refine(v=>!['holidays','locks'].includes(v.section)||v.year!==undefined,{message:'Choose a year',path:['year']})
+}).refine(v=>v.section!=='holidays'||v.year!==undefined,{message:'Choose a year',path:['year']})

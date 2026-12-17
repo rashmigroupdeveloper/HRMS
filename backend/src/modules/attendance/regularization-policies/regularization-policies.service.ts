@@ -120,3 +120,17 @@ export async function updatePolicy({ id, name, isActive, ...changes }: z.infer<t
 export function policiesOfShifts(shiftIds: number[]) {
   return policiesRepository.listForShifts([...new Set(shiftIds)])
 }
+
+// How long after the start of its day a day's window can stay open at most, in minutes, over every policy (retired ones
+// too - a shift may still name one): a shift ends at most the next day, then the window opens and closes by its rule. The
+// month lock works out only the days whose windows could still be open (the user, 2026-12-17). At most what the policy
+// form allows (regularization-policies.schema.ts: opening up to 7 days after the shift, then open up to 31 days or until a
+// time up to 31 days later) - a longer one, written straight into the database for tests, counts as that.
+const LONGEST_REACH = 2 * DAY + 7 * DAY + 32 * DAY
+export async function longestReachMinutes() {
+  const rules = await policiesRepository.list(true)
+  return Math.max(
+    0,
+    ...rules.map((p) => Math.min(LONGEST_REACH, 2 * DAY + p.opensAfterMinutes + (p.closeRule === 'AFTER_OPENING' ? p.openForMinutes! : (p.closeDaysAfter! + 1) * DAY + p.closeAtMinute!))),
+  )
+}

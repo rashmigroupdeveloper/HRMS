@@ -35,7 +35,8 @@ const synonyms: Record<string, string> = {
   History: 'audit change log',
   'Department heads': 'hod appointments',
   'Cost centres': 'cost center sap',
-  'Month lock': 'close attendance unlock',
+  'Attendance month lock': 'month lock close attendance unlock',
+  'Attendance month': 'cycle start day',
 }
 
 const normalize = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
@@ -91,6 +92,9 @@ function useDestinations({ pages, team }: Props) {
         sub('Approved hiring terms', '?approval=ready', 'offer letter loi')
         break
       case '/manage/payroll':
+        // the attendance month lock moved here (its own area, 2026-12-17); the rest of Payroll needs Payroll
+        if (can('PAYROLL_MONTH_LOCK')) sub('Attendance month lock', '#month-lock')
+        if (!can('PAYROLL')) break
         sub('Payroll readiness', '/readiness', 'missing data checks')
         sub('Income tax', '/income-tax', 'declarations proofs tds')
         sub('Statutory settings', '/statutory', 'rates slabs')

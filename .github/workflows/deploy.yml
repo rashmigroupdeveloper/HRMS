@@ -18,13 +18,10 @@
 # the server now holds production data) it runs WITHOUT --accept-data-loss: a schema change that would drop a table or
 # column holding data, or cannot be applied to the rows there, makes `db push` refuse and the deploy stop before the
 # web app is copied and the API restarted - nothing is dropped. Such a change needs a planned data step on the server first
-# (copy or move the data, then deploy). Two steps are inline below (2026-12-17): regularization requests asked before
-# the time was compulsory get `from_at` / `to_at` filled with the period they cover — the same SQL as migration
-# 20261216181839 — and only then does `db push` mark the columns required. Joining tasks get the nullable asset
-# assignment column and its unique index from migration 20261217053600 before Prisma checks the remaining changes.
-# The old system's own schemas (core, att,
-# pay...) are left alone. What else exists only in the migration SQL (partial unique indexes, the HOD overlap
-# constraint, CHECK constraints) is NOT created (BACKLOG A1).
+# (copy or move the data, then deploy). The deploy itself touches the database only through `db push` (the user,
+# 2026-12-17 - the inline SQL steps added that day were taken out). The old system's own schemas (core, att, pay...) are
+# left alone. What exists only in the migration SQL (partial unique indexes, the HOD overlap constraint, CHECK
+# constraints) is NOT created (BACKLOG A1).
 # Secrets (environment `production`, the same ones the old deploy used): CPANEL_HOST, CPANEL_PORT, CPANEL_USER,
 # CPANEL_SSH_KEY, CPANEL_APP_DIR. Optional: the web folder defaults to ~/public_html (HRMS_PUBLIC_HTML on the server).
 # Deploys are refused while the freeze file exists (payroll days): /var/hrms/DEPLOY_FREEZE, or HRMS_FREEZE_FILE.
@@ -145,56 +142,6 @@ jobs:
             # ── Database: match the Prisma schema (see the top of this file). PRODUCTION DATA: never --accept-data-loss
             # or --force-reset here (the user, 2026-12-14) - a change that would lose data stops the deploy instead.
             # --no-install: the Prisma installed by npm ci, never a downloaded newer one.
-            # Requests asked by halves have no time of their own. Fill it before the columns become required, or db
-            # push refuses while any row exists (seen 2026-12-17, two rows). Same values as the migration: midnight at
-            # the start of the first day through midnight at the end of the last, on the work-location clock.
-            echo "── Regularization times for requests asked before they were compulsory"
-            (cd backend && npx --no-install prisma db execute --stdin) <<'SQL'
-            DO $step$
-            BEGIN
-              IF to_regclass('public.regularization_requests') IS NULL THEN
-                RETURN;
-              END IF;
-              IF NOT EXISTS (
-                SELECT 1 FROM information_schema.columns
-                WHERE table_schema = 'public' AND table_name = 'regularization_requests' AND column_name = 'from_at'
-              ) THEN
-                ALTER TABLE regularization_requests ADD COLUMN from_at TIMESTAMPTZ(3);
-              END IF;
-              IF NOT EXISTS (
-                SELECT 1 FROM information_schema.columns
-                WHERE table_schema = 'public' AND table_name = 'regularization_requests' AND column_name = 'to_at'
-              ) THEN
-                ALTER TABLE regularization_requests ADD COLUMN to_at TIMESTAMPTZ(3);
-              END IF;
-              UPDATE regularization_requests r
-              SET from_at = (r.from_date::timestamp AT TIME ZONE COALESCE(w.timezone, 'Asia/Kolkata')),
-                  to_at = ((r.to_date + 1)::timestamp AT TIME ZONE COALESCE(w.timezone, 'Asia/Kolkata'))
-              FROM employees e
-              LEFT JOIN work_locations w ON w.id = e.work_location_id
-              WHERE e.id = r.employee_id AND (r.from_at IS NULL OR r.to_at IS NULL);
-              IF EXISTS (SELECT 1 FROM regularization_requests WHERE from_at IS NULL OR to_at IS NULL) THEN
-                RAISE EXCEPTION 'regularization_requests still has a row without from_at / to_at';
-              END IF;
-            END
-            $step$;
-            SQL
-            # Prisma warns about adding a unique index even when its column is new and all existing values are null.
-            # Apply just this index and its column from migration 20261217053600. PostgreSQL rejects any duplicates
-            # in a partially upgraded database. The DO block rolls back on failure and can be retried.
-            echo "── Joining tasks' asset assignment index"
-            (cd backend && npx --no-install prisma db execute --stdin) <<'SQL'
-            DO $step$
-            BEGIN
-              IF to_regclass('public.joining_tasks') IS NULL THEN
-                RETURN;
-              END IF;
-              ALTER TABLE public.joining_tasks ADD COLUMN IF NOT EXISTS asset_assignment_id INTEGER;
-              CREATE UNIQUE INDEX IF NOT EXISTS joining_tasks_asset_assignment_id_key
-                ON public.joining_tasks (asset_assignment_id);
-            END
-            $step$;
-            SQL
             echo "── Database (db push - refuses any change that would lose data)"
             (cd backend && npx --no-install prisma db push) || {
               echo "prisma db push refused the schema change (it would lose data, or cannot apply to the rows there)." >&2

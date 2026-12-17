@@ -3,16 +3,17 @@ import { Link } from 'react-router'
 import { FormError } from '@/components/FormError'
 import { Pill } from '@/components/Pill'
 import { HomeMonthCloseSkeleton } from '@/components/skeletons/home/HomeWidgetsSkeleton'
-import { formatDate, toDateInput, todayDay } from '@/lib/utils'
+import { formatDate, formatDateTime, toDateInput, todayDay } from '@/lib/utils'
 import type { Overview } from '@/pages/attendance/components/labels'
 import { TILE } from './HomeParts'
 import { LiveCount } from './LiveCount'
 import { useMonthClose } from './useMonthClose'
 import { MONTH_CLOSE_COUNTS, MONTH_CLOSE_TITLE, daysBetween, inDays } from './home-labels'
 
-// The attendance month on the role portal's home (2026-11-27) - for whoever locks it (Attendance setup Edit for every
-// company, as the lock itself). A month that is over and still open comes first: payroll takes its days only from a locked
-// month. Otherwise the month running now - how far it is, when it closes - with what is still open in it.
+// The attendance month on the role portal's home (2026-11-27) - for whoever locks it (Payroll month lock Edit for every
+// company, as the lock itself - since 2026-12-17, on the Payroll page). A month that is over and still open comes first:
+// payroll takes its days only from a locked month - until its last days' regularization windows close it says when it can be
+// locked. Otherwise the month running now - how far it is, when it closes - with what is still open in it.
 export function HomeMonthClose({ overview }: { overview: Overview | undefined }) {
   const { pending, before, overdue, focus, checklist: c, error } = useMonthClose(overview)
   const today = overview?.today.date ?? todayDay()
@@ -26,7 +27,7 @@ export function HomeMonthClose({ overview }: { overview: Overview | undefined })
     <section className={TILE}>
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-xl leading-tight font-light tracking-tight">{MONTH_CLOSE_TITLE}</h2>
-        <Link to="/manage/attendance-setup?part=lock" aria-label="Open the month lock" className="grid size-9 place-items-center rounded-full bg-surface-2 outline-none hover:bg-surface-2/70 focus-visible:ring-2 focus-visible:ring-ring"><ArrowUpRight aria-hidden className="size-4" /></Link>
+        <Link to="/manage/payroll#month-lock" aria-label="Open the attendance month lock" className="grid size-9 place-items-center rounded-full bg-surface-2 outline-none hover:bg-surface-2/70 focus-visible:ring-2 focus-visible:ring-ring"><ArrowUpRight aria-hidden className="size-4" /></Link>
       </div>
       <FormError error={error} />
       {!error && pending && <HomeMonthCloseSkeleton />}
@@ -55,8 +56,8 @@ export function HomeMonthClose({ overview }: { overview: Overview | undefined })
           </dl>
           {!overdue && before?.locked && <p className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground"><Lock aria-hidden className="size-3.5" />{before.name} locked on {formatDate(before.locked.at)}</p>}
           {overdue && (
-            <Link to="/manage/attendance-setup?part=lock" className="home-cta mt-3 flex min-h-9 items-center gap-1.5 text-sm font-medium">
-              {counts.some(Boolean) ? 'Clear these, then lock the month' : `Review ${overdue.name} lock`} <ArrowRight aria-hidden className="size-4" />
+            <Link to="/manage/payroll#month-lock" className="home-cta mt-3 flex min-h-9 items-center gap-1.5 text-sm font-medium">
+              {overdue.lockableFrom ? `Can be locked from ${formatDateTime(overdue.lockableFrom)}` : counts.some(Boolean) ? 'Clear these, then lock the month' : `Review ${overdue.name} lock`} <ArrowRight aria-hidden className="size-4" />
             </Link>
           )}
         </>

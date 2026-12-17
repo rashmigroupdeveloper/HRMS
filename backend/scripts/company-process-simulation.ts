@@ -95,7 +95,9 @@ try{
    if(k===7){const r=await regularizations.createRequest(self,{kind:'ON_DUTY',date:dutyDay,fromTime:'09:00',toTime:'18:00',reason:'Dummy official visit'});await finish(r.approvalRequestId)}
    if(k===8){const r=await compoff.claim(self,{workDate:sun,reason:'Dummy maintenance'});await finish(r.approvalRequestId);await reject('duplicate comp off',()=>compoff.claim(self,{workDate:sun,reason:'Dummy duplicate'}));if(month===2){const r=await applications.apply(self,{leaveTypeId:co.id,fromDate:dutyDay,toDate:dutyDay,fromSecondHalf:false,toFirstHalf:false,reason:'Use dummy earned comp off'});await finish(r.approvalRequestId)}}
   }
-  log(`Month ${month}: hierarchy approvals complete`);log('Cutoff '+JSON.stringify(await locks.getChecklist(sa,{year:2100,month})))
+  log(`Month ${month}: hierarchy approvals complete`);const cutoff=await locks.getChecklist(sa,{year:2100,month});log('Cutoff '+JSON.stringify(cutoff))
+  // a month is locked once its last days' regularization windows have closed (2026-12-17): the clock moves past them
+  if(cutoff.lockableFrom)clock=cutoff.lockableFrom.getTime()+60000
   await locks.lockMonth(sa,{year:2100,month});opened.push(month)
   await reject('locked correction',()=>days.correctDay({employeeCode:people[22]!.employeeCode,date:missing,firstHalf:'PRESENT',reason:'Dummy locked edit'},hr))
   const run=await payrollService.createRun(payroll,{companyId:c.id,payMonth,expectedAttendanceFrom:from,expectedAttendanceTo:to});await calculation.compute(payroll,{runId:run.id,expectedComputedAt:null})

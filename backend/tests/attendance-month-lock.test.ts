@@ -1,23 +1,27 @@
-import { prisma } from '#core/db/prisma'
-import { afterAll, describe, expect, it } from 'vitest'
+import { prisma, SYSTEM_ACTOR } from '#core/db/prisma'
+import { employeesService } from '#modules/employees'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import * as daysService from '../src/modules/attendance/days/days.service.js'
 import * as holidaysService from '../src/modules/attendance/holidays/holidays.service.js'
 import * as locksService from '../src/modules/attendance/locks/locks.service.js'
+import * as regularizationsService from '../src/modules/attendance/regularizations/regularizations.service.js'
 import { holidaySetup } from './helpers/holidays.js'
-import { createCompany } from './helpers/organization.js'
+import { createCompany, createEmployee, createPlant } from './helpers/organization.js'
 import { row, userWith } from './helpers/users.js'
 
-// The attendance month lock (the user, 2026-11-22): one lock for the whole group (Attendance Edit for all companies); the
-// attendance month runs from the 26th (the seeded start day); a locked month refuses changes; it opens again with a reason.
-// The test database is shared and never wiped: it locks a month long past (June 2025) and always opens it again.
+// The attendance month lock (the user, 2026-11-22): one lock for the whole group - Payroll month lock for all companies
+// since 2026-12-17 (it was Attendance setup Edit); the attendance month runs from the 26th (the seeded start day); a locked
+// month refuses changes; it opens again with a reason; a month waits until every day of it has had its whole
+// regularization window (2026-12-17). The test database is shared and never wiped: it locks months long past (June 2025,
+// May 2024) and always opens them again.
 
-const hr = userWith({ id: 0, employeeCode: 'HRLOCK' }, [{ access: { ATTENDANCE: 'WRITE', ATTENDANCE_SETUP: 'WRITE' }, rows: [row(null, null, null)] }])
+const hr = userWith({ id: 0, employeeCode: 'HRLOCK' }, [{ access: { ATTENDANCE: 'WRITE', ATTENDANCE_SETUP: 'WRITE', PAYROLL_MONTH_LOCK: 'WRITE' }, rows: [row(null, null, null)] }])
 const d = (y: number, m: number, day: number) => new Date(Date.UTC(y, m - 1, day))
 
 describe('the attendance month lock', () => {
   afterAll(async () => {
-    // never leave June 2025 locked
-    await prisma.attendanceMonthLock.updateMany({ where: { year: 2025, month: 6, unlockedAt: null }, data: { unlockedAt: new Date(), unlockedById: 0, unlockReason: 'Test clean-up', updatedById: 0 } })
+    // never leave June 2025 or May 2024 locked
+    await prisma.attendanceMonthLock.updateMany({ where: { OR: [{ year: 2025, month: 6 }, { year: 2024, month: 5 }], unlockedAt: null }, data: { unlockedAt: new Date(), unlockedById: 0, unlockReason: 'Test clean-up', updatedById: 0 } })
     await prisma.$disconnect()
   })
 
@@ -65,12 +69,77 @@ describe('the attendance month lock', () => {
     expect(after.months[5]!.reopened[0]).toMatchObject({ reason: 'A missed punch to fix' })
   })
 
-  it('refuses a month not over yet, and anyone without Attendance Edit for all companies', async () => {
+  it('refuses a month not over yet, and anyone without Payroll month lock for all companies', async () => {
     const now = new Date()
     const current = daysService.cycleOf(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())), 26)
     await expect(locksService.lockMonth(hr, current)).rejects.toThrow('not over yet')
-    const companyHr = userWith({ id: 0, employeeCode: 'HRCO' }, [{ access: { ATTENDANCE: 'WRITE', ATTENDANCE_SETUP: 'WRITE' }, rows: [row((await createCompany()).id, null, null)] }])
+    const companyHr = userWith({ id: 0, employeeCode: 'HRCO' }, [{ access: { ATTENDANCE: 'WRITE', ATTENDANCE_SETUP: 'WRITE', PAYROLL_MONTH_LOCK: 'WRITE' }, rows: [row((await createCompany()).id, null, null)] }])
     await expect(locksService.lockMonth(companyHr, { year: 2025, month: 7 })).rejects.toThrow('shared by every company')
+    await expect(locksService.listMonths(companyHr, 2025)).rejects.toThrow('shared by every company')
+  })
+
+  // the user, 2026-12-17: the lock moved into Payroll with an area of its own - it alone locks; Attendance setup Edit no
+  // longer does; View sees the months but does not lock; the month's start day stays Attendance setup's
+  it('is locked with Payroll month lock - not with Attendance setup', async () => {
+    const all = [row(null, null, null)]
+    const lockOnly = userWith({ id: 0, employeeCode: 'LOCKONLY' }, [{ access: { PAYROLL_MONTH_LOCK: 'WRITE' }, rows: all }])
+    const viewOnly = userWith({ id: 0, employeeCode: 'LOCKVIEW' }, [{ access: { PAYROLL_MONTH_LOCK: 'READ' }, rows: all }])
+    const setupOnly = userWith({ id: 0, employeeCode: 'SETUPONLY' }, [{ access: { ATTENDANCE: 'WRITE', ATTENDANCE_SETUP: 'WRITE' }, rows: all }])
+    const month = { year: 2024, month: 5 }
+    await expect(locksService.listMonths(setupOnly, 2024)).rejects.toThrow('Payroll month lock')
+    await expect(locksService.getChecklist(setupOnly, month)).rejects.toThrow('Payroll month lock')
+    await expect(locksService.lockMonth(setupOnly, month)).rejects.toThrow('shared by every company')
+    expect((await locksService.listMonths(viewOnly, 2024)).months[4]).toMatchObject({ month: 5, ended: true, lockableFrom: null, locked: null })
+    await expect(locksService.lockMonth(viewOnly, month)).rejects.toThrow('shared by every company')
+    expect((await locksService.lockMonth(lockOnly, month)).locked).toBe(true)
+    await expect(locksService.unlockMonth(viewOnly, { ...month, reason: 'Not allowed' })).rejects.toThrow('shared by every company')
+    expect((await locksService.unlockMonth(lockOnly, { ...month, reason: 'Test over' })).locked).toBe(false)
+    await expect(locksService.setCycleStart(lockOnly, { cycleStartDay: 26 })).rejects.toThrow('shared by every company')
+  })
+
+  // the refusal itself (2026-12-17): while a last day's window is still open, the screens say until when and the lock
+  // refuses - August 2022, a month no test locks (the windows are stubbed: only the waiting is tested here)
+  it('refuses to lock while the last days can still be regularized', async () => {
+    const until = new Date(Date.now() + 3 * 86_400_000)
+    const spy = vi.spyOn(regularizationsService, 'windowsCloseAt').mockResolvedValue(until)
+    try {
+      const month = { year: 2022, month: 8 }
+      expect((await locksService.listMonths(hr, 2022)).months[7]).toMatchObject({ month: 8, ended: true, locked: null, lockableFrom: until })
+      expect((await locksService.getChecklist(hr, month)).lockableFrom).toEqual(until)
+      await expect(locksService.lockMonth(hr, month)).rejects.toThrow('August 2022 can be locked from')
+      expect(await prisma.attendanceMonthLock.count({ where: { ...month, unlockedAt: null } })).toBe(0)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  // the user, 2026-12-17: a month is locked only once every day of it has had its whole regularization window - here one
+  // employee working 09:00-18:00 every day on a window from the shift's end until 04:00 two days later: June 2026 (26 May
+  // - 25 Jun) waits until 27 Jun 04:00 India time
+  it('waits until the regularization windows of the month\'s last days have closed', async () => {
+    const company = await createCompany(), plant = await createPlant(company.id)
+    const employee = await createEmployee({ companyId: company.id, plantId: plant.id })
+    const by = { createdById: SYSTEM_ACTOR, updatedById: SYSTEM_ACTOR }
+    const policy = await prisma.regularizationPolicy.upsert({ where: { name: 'Tests - lock: until 04:00 two days later' }, create: { name: 'Tests - lock: until 04:00 two days later', opensAfterMinutes: 0, closeRule: 'FIXED_TIME', closeDaysAfter: 2, closeAtMinute: 240, ...by }, update: {}, select: { id: true } })
+    const shift = await prisma.shift.upsert({ where: { code: 'TESTLOCKW' }, create: { code: 'TESTLOCKW', name: 'Tests - lock window, 09:00-18:00', regularizationPolicyId: policy.id, ...by }, update: {}, select: { id: true } })
+    const since = new Date(Date.UTC(2020, 0, 6))
+    await prisma.shiftVersion.upsert({ where: { shiftId_effectiveFrom: { shiftId: shift.id, effectiveFrom: since } }, create: { shiftId: shift.id, effectiveFrom: since, startMinute: 540, endMinute: 1080, breakMinutes: 0, ...by }, update: {} })
+    const pattern = (await prisma.rosterPattern.findFirst({ where: { name: 'Tests - lock window, every day' }, select: { id: true } })) ?? (await prisma.rosterPattern.create({ data: { name: 'Tests - lock window, every day', ...by }, select: { id: true } }))
+    await prisma.rosterPatternVersion.upsert({ where: { patternId_effectiveFrom: { patternId: pattern.id, effectiveFrom: since } }, create: { patternId: pattern.id, effectiveFrom: since, days: Array(7).fill(shift.id), halfDays: [], ...by }, update: {} })
+    await prisma.shiftAssignment.create({ data: { employeeId: employee.id, patternId: pattern.id, patternDay: 1, policyId: null, effectiveFrom: since, ...by } })
+    // only this employee is "everyone" here - the shared test database holds thousands on other windows
+    const list = employeesService.listAttendancePeople
+    const only = vi.spyOn(employeesService, 'listAttendancePeople').mockImplementation((filter, db) => list({ ...filter, ids: [employee.id] }, db))
+    try {
+      const june = daysService.cycleRange(2026, 6, 26)
+      const closes = new Date('2026-06-26T22:30:00Z') // 27 Jun 2026 04:00 India time
+      expect(await regularizationsService.windowsCloseAt(june.from, june.to, new Date('2026-06-26T06:00:00Z'))).toEqual(closes)
+      expect(await regularizationsService.windowsCloseAt(june.from, june.to, new Date('2026-06-27T06:00:00Z'))).toEqual(closes)
+      // long after: nothing is worked out any more
+      expect(await regularizationsService.windowsCloseAt(june.from, june.to, new Date('2026-09-01T00:00:00Z'))).toBeNull()
+    } finally {
+      only.mockRestore()
+    }
   })
 
   // found in the 2026-11-23 review: two locks at once both passed "already locked" - one unlock left the month locked

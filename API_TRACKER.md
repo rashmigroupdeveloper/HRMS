@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 609**
+**Total APIs: 610**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -294,10 +294,10 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 561 | `attendance.regularizationPolicies.list` | Attendance setup: View | the regularization policies - when a day may be regularized or asked on duty |
 | 562 | `attendance.regularizationPolicies.create` | Attendance setup: Edit (all companies) | adds a regularization policy |
 | 563 | `attendance.regularizationPolicies.update` | Attendance setup: Edit (all companies) | changes the window, renames or retires a regularization policy |
-| 192 | `attendance.locks.months` | Attendance setup: Edit (all companies) | a year's attendance months - locked or not |
-| 193 | `attendance.locks.checklist` | Attendance setup: Edit (all companies) | what is still open in a month before locking |
-| 194 | `attendance.locks.lock` | Attendance setup: Edit (all companies) | locks an attendance month (the whole group) |
-| 195 | `attendance.locks.unlock` | Attendance setup: Edit (all companies) | opens a locked month again, with a reason |
+| 192 | `attendance.locks.months` | Payroll month lock: View (all companies) | a year's attendance months - locked or not, and from when one may be locked |
+| 193 | `attendance.locks.checklist` | Payroll month lock: View (all companies) | what is still open in a month before locking |
+| 194 | `attendance.locks.lock` | Payroll month lock: Edit (all companies) | locks an attendance month (the whole group) once its regularization windows have closed |
+| 195 | `attendance.locks.unlock` | Payroll month lock: Edit (all companies) | opens a locked month again, with a reason |
 | 196 | `attendance.locks.setCycleStart` | Attendance setup: Edit (all companies) | the day an attendance month starts |
 | 197 | `attendance.holidays.list` | Attendance setup: View | a year's holidays of every list, each with its category and lists (one list's, when asked) |
 | 198 | `attendance.holidays.create` | Attendance setup: Edit (every list it goes in) | adds a holiday to holiday lists; a month already worked out is worked out again |
@@ -376,7 +376,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 257 | `approvals.chains.export` | Approval chains: View | Excel review report |
 | 258 | `attendance.days.exportMonth` | Logged in; another employee as employeeMonth | Excel review report |
 | 259 | `attendance.days.exportBoard` | Logged in; as board | Excel review report |
-| 260 | `attendance.exportSetup` | Attendance setup: View; locks additionally group-wide Edit | Excel review report |
+| 260 | `attendance.exportSetup` | Attendance setup: View | Excel review report |
 | 261 | `attendance.rosters.export` | Attendance setup: View | Excel review report |
 | 262 | `employees.exportDirectory` | Logged in; everyone needs Employees: View | Excel review report |
 | 263 | `employees.hods.export` | Logged in; heads additionally HOD appointments: View | Excel review report |
@@ -709,6 +709,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 607 | `candidates.intakeDrafts.discard` | Onboarding: Edit | Delete the caller's saved form when it is still the copy they opened |
 | 608 | `joiningTasks.markNotNeeded` | The person it is given to (Joining tasks: Edit) or Onboarding: Edit | Close an open joining task as not needed, with a compulsory reason |
 | 609 | `joiningTasks.types.assetCategories` | Joining task types: View | The asset categories a task that hands over a unit can name |
+| 610 | `attendance.locks.export` | Payroll month lock: View (all companies) | A year's attendance month locks as Excel (moved from Attendance setup's export) |
 
 ---
 
@@ -4447,36 +4448,36 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 
 ### `attendance.locks.months`
 - **HTTP:** `POST /api/rpc/attendance/locks/months` · **Code:** `backend/src/modules/attendance/locks/`
-- **Access:** Attendance setup: Edit for **all companies** (checked in the service).
-- **Scope:** the whole group - the lock is one for every company (`403` without Edit for all companies).
+- **Access:** Payroll month lock: View for **all companies** (checked in the service) - the user, 2026-12-17: the lock moved from Attendance setup (Edit) into Payroll with an area of its own.
+- **Scope:** the whole group - the lock is one for every company (`403` without Payroll month lock for all companies).
 - **Input:** `{ year }`
-- **Returns:** `{ cycleStartDay, months: [{ year, month, name ("November 2026"), from, to, ended, locked {at, by} | null, reopened [{ lockedAt, lockedBy, unlockedAt, unlockedBy, reason }] }] }` - the 12 attendance months of the year.
-- **What it does:** the Month lock screen (the user, 2026-11-22 - for payroll): each attendance month (RML: 26th to 25th) - locked, open, or not over yet.
+- **Returns:** `{ cycleStartDay, months: [{ year, month, name ("November 2026"), from, to, ended, lockableFrom (a moment, or null), locked {at, by} | null, reopened [{ lockedAt, lockedBy, unlockedAt, unlockedBy, reason }] }] }` - the 12 attendance months of the year. `lockableFrom` (2026-12-17): for a month that is over and not locked, when the last regularization window of its days closes, while that is still to come (else null).
+- **What it does:** the Attendance month lock section of the Payroll page (the user, 2026-11-22 - for payroll; on Payroll since 2026-12-17): each attendance month (RML: 26th to 25th) - locked, open, over but waiting for its last days' regularization windows, or not over yet. The windows are worked out by `regularizationsService.windowsCloseAt` (each person's planned shift on the month's last days by its shift's policy, on their work location's clock, as regularization itself) and only while one could still be open - a month long past reads nothing; the answer is kept 5 minutes per month for these screens (about 3 s for the whole group), `lock` works it out afresh.
 - **Errors:** `400` · `403`.
 
 ### `attendance.locks.checklist`
 - **HTTP:** `POST /api/rpc/attendance/locks/checklist` · **Code:** `backend/src/modules/attendance/locks/`
-- **Access:** Attendance setup: Edit for **all companies** (checked in the service).
+- **Access:** Payroll month lock: View for **all companies** (checked in the service; was Attendance setup Edit until 2026-12-17).
 - **Scope:** the whole group (`403` otherwise) - counts of every company's month.
 - **Input:** `{ year, month }`
-- **Returns:** `{ year, month, name, from, to, locked, missedPunches (days with a missed-punch half), pendingShiftChanges (requests for its days waiting for approval), unmatchedPunches (punches of codes linked to nobody), recalculations (background recalculations waiting, running or failed over its days - 2026-12-15) }`.
-- **What it does:** what is still open before locking - a warning, it does not block; except `recalculations`, which blocks `lock`.
+- **Returns:** `{ year, month, name, from, to, locked, lockableFrom (as in `months` - when the month may be locked, null when it may now or is not over), missedPunches (days with a missed-punch half), pendingShiftChanges (requests for its days waiting for approval), unmatchedPunches (punches of codes linked to nobody), recalculations (background recalculations waiting, running or failed over its days - 2026-12-15) }`.
+- **What it does:** what is still open before locking - a warning, it does not block; except `recalculations` and `lockableFrom`, which block `lock`.
 - **Errors:** `400` · `403`.
 
 ### `attendance.locks.lock`
 - **HTTP:** `POST /api/rpc/attendance/locks/lock` · **Code:** `backend/src/modules/attendance/locks/`
-- **Access:** Attendance setup: Edit for **all companies** (checked in the service).
+- **Access:** Payroll month lock: Edit for **all companies** (checked in the service; was Attendance setup Edit until 2026-12-17 - on that day every role with Attendance setup Edit got it by migration 20261217160100 - not on the server, built with `db push`: there it is given on Roles & access after the deploy).
 - **Scope:** the whole group (`403` otherwise).
 - **Input:** `{ year, month }`
 - **Returns:** the checklist, `locked: true`.
-- **What it does:** works the month's days out once more for everyone employed in it, then locks it (`attendance_month_locks`): its days are not worked out again, and punches (left out of an upload), HR's corrections, roster days and shift changes (asked or approved) for its days are refused until it is opened again. Two locks of the same month at the
+- **What it does:** (the user, 2026-12-17) refuses until every day of the month has had its whole regularization window - worked out before the exclusive transaction, after "not over yet"; then works the month's days out once more for everyone employed in it, then locks it (`attendance_month_locks`): its days are not worked out again, and punches (left out of an upload), HR's corrections, roster days and shift changes (asked or approved) for its days are refused until it is opened again. Two locks of the same month at the
   same moment make one (checked and saved while the month is held - 2026-11-23).
 - **Concurrency (2026-12-03):** an exclusive attendance-period transaction guard covers the final workforce calculation and lock creation in one transaction. Failure rolls both back. In-flight calculations finish before the lock; later batches read lock state under the shared guard and cannot replace locked day rows, even when raw evidence/employment dates change. No unlock is implicit.
-- **Errors:** `400` the month is not over yet · `403` · `409` already locked; days of it still waiting to be worked out again in the background, or that failed (checked under the exclusive guard - 2026-12-15).
+- **Errors:** `400` the month is not over yet; its last days can still be regularized ("can be locked from Sun, 27 Dec 2026 04:00 (India time)") · `403` · `409` already locked; days of it still waiting to be worked out again in the background, or that failed (checked under the exclusive guard - 2026-12-15).
 
 ### `attendance.locks.unlock`
 - **HTTP:** `POST /api/rpc/attendance/locks/unlock` · **Code:** `backend/src/modules/attendance/locks/`
-- **Access:** Attendance setup: Edit for **all companies** (checked in the service).
+- **Access:** Payroll month lock: Edit for **all companies** (checked in the service; was Attendance setup Edit until 2026-12-17).
 - **Scope:** the whole group (`403` otherwise).
 - **Input:** `{ year, month, reason (3-500) }`
 - **Returns:** the checklist, `locked: false`.
@@ -4492,7 +4493,17 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Returns:** `{ cycleStartDay }`.
 - **What it does:** the day an attendance month starts (`attendance_settings`, seeded 26 for RML - "November" = 26 Oct - 25 Nov); the muster, the month views, the late count and the lock follow it. Payroll runs created afterwards pay the new cycle (2026-11-27); a run already created keeps the dates it captured. It does not yet check that the last and the next pay run meet without a gap or an overlap (BACKLOG item 31).
 - **Concurrency (2026-12-03):** the open-lock check and setting update run atomically under the exclusive period guard, so a concurrent month lock cannot be bypassed.
+- **Where (2026-12-17):** stays on Attendance setup (its "Attendance month" tab, the value read from `attendance.overview`) when the lock moved to Payroll.
 - **Errors:** `400` · `403` · `409` a month is locked (its days would move).
+
+### `attendance.locks.export`
+- **HTTP:** `POST /api/rpc/attendance/locks/export` · **Code:** `backend/src/modules/attendance/locks/`
+- **Access:** Payroll month lock: View for **all companies** (checked in the service).
+- **Scope:** the whole group - the lock is one for every company (`403` otherwise); no one's records, only the months and who locked / opened them.
+- **Input:** `{ year }`
+- **Returns:** Excel file `attendance-locks-<year>.xlsx` - sheet "Month locks": month, from, to, status (locked / over - not locked / not over yet), locked by, locked at, can be locked from, reopened (when, who, why); and the shared review notes.
+- **What it does:** (2026-12-17) the lock section's Excel, moved from `attendance.exportSetup` (its `locks` section) when the lock moved to Payroll - the same rows as `months`.
+- **Errors:** `400` · `403`.
 
 ### `attendance.holidays.list`
 - **HTTP:** `POST /api/rpc/attendance/holidays/list` · **Code:** `backend/src/modules/attendance/holidays/`
@@ -5562,10 +5573,10 @@ leave year is the calendar year.
 
 ### `attendance.exportSetup`
 - **HTTP:** `POST /api/rpc/attendance/exportSetup` · **Code:** `backend/src/modules/attendance/`
-- **Access:** Attendance setup: View; locks additionally group-wide Edit.
-- **Scope:** Shared shifts/patterns/policies/holidays and ingestion metadata match their existing readers and are not restricted by employee data access. Schedules use Attendance setup View data access. Locks call the existing group-wide Edit reader.
-- **Input:** `{ section, year?, schedules?, holidayListId? }`: shifts/patterns/policies/holidays/punches/schedules/locks. Year integer 2020-2100, required for holidays/locks. Schedules optional same filters as `attendance.shifts.schedules` (search, company/plant/department/cost-center ID arrays, patternId, policyId, holidayListId, notTracked); the schedules sheet also has each employee's "attendance not tracked" marker (from, until, reason - 2026-11-27). `holidayListId` (holidays, 2026-11-25): only that list's holidays - the page's list filter; named in the file's details.
-- **Returns:** Excel File with report data and Review notes. Selected setup section: current effective definitions including retired records and labelled upcoming timings, cycle/default changes and policy rules; selected-year holidays/month locks; scoped current employee schedules; or latest 30 uploads plus unmatched codes in separate sheets. Does not export raw matched biometric punches.
+- **Access:** Attendance setup: View.
+- **Scope:** Shared shifts/patterns/policies/holidays and ingestion metadata match their existing readers and are not restricted by employee data access. Schedules use Attendance setup View data access. (The month locks left this export for `attendance.locks.export` on 2026-12-17.)
+- **Input:** `{ section, year?, schedules?, holidayListId? }`: shifts/patterns/policies/holidays/punches/schedules. Year integer 2020-2100, required for holidays. Schedules optional same filters as `attendance.shifts.schedules` (search, company/plant/department/cost-center ID arrays, patternId, policyId, holidayListId, notTracked); the schedules sheet also has each employee's "attendance not tracked" marker (from, until, reason - 2026-11-27). `holidayListId` (holidays, 2026-11-25): only that list's holidays - the page's list filter; named in the file's details.
+- **Returns:** Excel File with report data and Review notes. Selected setup section: current effective definitions including retired records and labelled upcoming timings, cycle/default changes and policy rules; selected-year holidays; scoped current employee schedules; or latest 30 uploads plus unmatched codes in separate sheets. Does not export raw matched biometric punches.
 - **What it does:** generates a review/print workbook through the existing authorized service readers and shared report writer; exporting has no write or approval side effects.
 - **Errors:** `400 BAD_REQUEST` invalid input/range or documented export size limit; `401` no session; `403` insufficient access; `404` for an inaccessible employee where the underlying reader uses not-found semantics. Same additional reader errors as the corresponding list.
 

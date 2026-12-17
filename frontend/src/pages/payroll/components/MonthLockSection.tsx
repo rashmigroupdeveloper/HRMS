@@ -1,72 +1,77 @@
-import { ExportButton } from '@/components/ExportButton'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Lock, LockOpen } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { ExportButton } from '@/components/ExportButton'
 import { DialogCancel, FormDialog } from '@/components/FormDialog'
 import { FormError } from '@/components/FormError'
-import { LockChecklistSkeleton } from '@/components/skeletons/attendance/LockChecklistSkeleton'
-import { CycleStartSkeleton, MonthTilesSkeleton } from '@/components/skeletons/attendance/MonthLockSkeleton'
+import { InfoTip } from '@/components/InfoTip'
 import { ReasonDialog } from '@/components/ReasonDialog'
+import { LockChecklistSkeleton } from '@/components/skeletons/payroll/LockChecklistSkeleton'
+import { MonthTilesSkeleton } from '@/components/skeletons/payroll/MonthLockSkeleton'
 import { Button } from '@/components/ui/button'
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
-import { cn, errorMessage, formatDate, formatDoneBy, todayDay } from '@/lib/utils'
-import { CYCLE_HINT, CYCLE_LABEL, FILTER_SELECT, LOCK_HINT, SETUP_ICONS } from './labels'
-import { SetupCard } from './SetupCard'
+import { cn, errorMessage, formatDate, formatDateTime, formatDoneBy, todayDay } from '@/lib/utils'
+import { LOCK_CHECKS, LOCK_HINT, LOCK_TITLE } from './payroll-labels'
 
 type MonthRow = Awaited<ReturnType<typeof client.attendance.locks.months>>['months'][number]
 
 // "26 Oct" - a day of a month's range on its tile
 const shortDay = (d: Date) => d.toLocaleDateString('en-IN', { timeZone: 'UTC', day: 'numeric', month: 'short' })
 
-// The attendance month lock (the user, 2026-11-22 - for payroll): one lock for the whole group (Attendance setup Edit for all
-// companies). Each attendance month of a year (RML: the 26th to the 25th) as a tile with its state - locked quiet grey, over
-// and still open soft gold (the one to act on), not over yet hatched (the redesign, 2026-11-25); "Lock" shows what is still open (a warning - it does not
-// block), works the month out once more and locks it; "Open again" needs a reason. The month's start day is set at the
-// foot of the card (not while a month is locked).
-export function MonthLockSetup() {
+// The attendance month lock on the Payroll page (moved from Attendance setup, the user 2026-12-17): one lock for the whole
+// group, with its own area - Payroll month lock, for all companies: View sees the months, Edit locks and opens again. Each
+// attendance month of a year (the 26th to the 25th) as a tile - locked quiet grey, over and still open soft gold (the one to
+// act on), not over yet hatched. A month that is over waits until every day of it has had its full regularization window
+// ("Can be locked from ..."); "Lock" shows what is still open (a warning - it does not block), works the month out once
+// more and locks it; "Open again" needs a reason. The month's start day stays on Attendance setup.
+export function MonthLockSection() {
   const queryClient = useQueryClient()
   const [year, setYear] = useState(todayDay().getUTCFullYear())
-  const canChange = useAccess().coversGroup('ATTENDANCE_SETUP')
-  const months = useQuery({ ...orpc.attendance.locks.months.queryOptions({ input: { year } }), enabled: canChange })
+  const { coversGroup } = useAccess()
+  const sees = coversGroup('PAYROLL_MONTH_LOCK', 'READ')
+  const canLock = coversGroup('PAYROLL_MONTH_LOCK')
+  const months = useQuery({ ...orpc.attendance.locks.months.queryOptions({ input: { year } }), enabled: sees })
   const [locking, setLocking] = useState<MonthRow | null>(null)
   const [opening, setOpening] = useState<MonthRow | null>(null)
-  const refresh = () => void queryClient.invalidateQueries({ queryKey: orpc.attendance.key() })
+  // a lock changes attendance and what payroll may work out
+  const refresh = () => void Promise.all([queryClient.invalidateQueries({ queryKey: orpc.attendance.key() }), queryClient.invalidateQueries({ queryKey: orpc.payroll.key() })])
   const unlock = useMutation(orpc.attendance.locks.unlock.mutationOptions({ onSuccess: () => (refresh(), setOpening(null)) }))
   const lockedCount = months.data?.months.filter((m) => m.locked).length
+  // opened from a link to it (the home's month card, search): shown once its months are there
+  const shown = useRef(false)
+  useEffect(() => {
+    if (shown.current || !months.data || window.location.hash !== '#month-lock') return
+    shown.current = true
+    document.getElementById('month-lock')?.scrollIntoView({ block: 'start' })
+  }, [months.data])
 
-  if (!canChange) {
-    return (
-      <SetupCard icon={SETUP_ICONS.lock} title="Month lock">
-        <p className="text-sm text-muted-foreground">Locking a month is for the whole group - it needs Attendance setup: Edit for all companies.</p>
-      </SetupCard>
-    )
-  }
   return (
-    <SetupCard
-      icon={SETUP_ICONS.lock}
-      title="Month lock"
-      count={lockedCount === undefined ? undefined : `${lockedCount} locked`}
-      summary="A locked month no longer changes - for payroll, one lock for every company"
-      hint={LOCK_HINT}
-      action={
-        <div className="flex flex-wrap items-center gap-2">
-          <ExportButton disabled={!months.data || months.isFetching} load={() => client.attendance.exportSetup({ section: 'locks', year })} />
-          <NativeSelect className={FILTER_SELECT} aria-label="Year" value={String(year)} onChange={(e) => setYear(Number(e.target.value))}>
-            {[year - 1, year, year + 1].map((y) => (
-              <NativeSelectOption key={y} value={String(y)}>
-                {y}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
+    <section id="month-lock" aria-labelledby="month-lock-title" className="home-panel min-w-0 space-y-3 p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <h2 id="month-lock-title" className="text-lg font-medium">{LOCK_TITLE}</h2>
+          <InfoTip label="About the attendance month lock">{LOCK_HINT}</InfoTip>
+          {lockedCount !== undefined && <span className="text-sm text-muted-foreground">{lockedCount} locked</span>}
         </div>
-      }
-    >
+        {sees && (
+          <div className="flex flex-wrap items-center gap-2">
+            <ExportButton disabled={!months.data || months.isFetching} load={() => client.attendance.locks.export({ year })} />
+            <NativeSelect className="[&_select]:h-9 [&_select]:rounded-full" aria-label="Year" value={String(year)} onChange={(e) => setYear(Number(e.target.value))}>
+              {[year - 1, year, year + 1].map((y) => (
+                <NativeSelectOption key={y} value={String(y)}>
+                  {y}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </div>
+        )}
+      </div>
+      {!sees && <p className="text-sm text-muted-foreground">One lock covers every company - it needs Payroll month lock for all companies.</p>}
       <FormError error={months.error ?? unlock.error} />
-      {months.isPending && <MonthTilesSkeleton label="Loading the months" />}
+      {sees && months.isPending && <MonthTilesSkeleton label="Loading the months" />}
       {months.data && (
         <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
           {months.data.months.map((m) => (
@@ -89,6 +94,8 @@ export function MonthLockSetup() {
               <div className="min-w-0 space-y-1.5">
                 {m.locked ? (
                   <p className="text-xs text-muted-foreground">Locked {formatDoneBy(m.locked.at, m.locked.by)}</p>
+                ) : m.ended && m.lockableFrom ? (
+                  <p className="text-xs font-medium">Can be locked from {formatDateTime(m.lockableFrom)}</p>
                 ) : (
                   <p className={cn('text-xs', m.ended ? 'font-medium' : 'text-muted-foreground')}>{m.ended ? 'Over - not locked yet' : 'Not over yet'}</p>
                 )}
@@ -97,24 +104,24 @@ export function MonthLockSetup() {
                     Opened again {m.reopened.length}× - last: {m.reopened[0]!.reason}
                   </p>
                 )}
-                {m.locked ? (
-                  <Button variant="ghost" size="sm" className="-ml-2 hover:bg-card" onClick={() => setOpening(m)}>
-                    <LockOpen /> Open again
-                  </Button>
-                ) : (
-                  m.ended && (
-                    <Button variant="outline" size="sm" className="bg-card" onClick={() => setLocking(m)}>
-                      <Lock /> Lock
+                {canLock &&
+                  (m.locked ? (
+                    <Button variant="ghost" size="sm" className="-ml-2 hover:bg-card" onClick={() => setOpening(m)}>
+                      <LockOpen /> Open again
                     </Button>
-                  )
-                )}
+                  ) : (
+                    m.ended &&
+                    !m.lockableFrom && (
+                      <Button variant="outline" size="sm" className="bg-card" onClick={() => setLocking(m)}>
+                        <Lock /> Lock
+                      </Button>
+                    )
+                  ))}
               </div>
             </li>
           ))}
         </ul>
       )}
-      {months.isPending && <CycleStartSkeleton />}
-      {months.data && <CycleStart current={months.data.cycleStartDay} anyLocked={months.data.months.some((m) => m.locked)} onSaved={refresh} />}
       {locking && <LockDialog month={locking} onClose={() => setLocking(null)} onLocked={refresh} />}
       {opening && (
         <ReasonDialog
@@ -129,16 +136,9 @@ export function MonthLockSetup() {
           onClose={() => setOpening(null)}
         />
       )}
-    </SetupCard>
+    </section>
   )
 }
-
-// What "Lock" checks in the month: its name and hint (the dialog and its skeleton)
-const LOCK_CHECKS = [
-  ['Missed punches', 'days with only one punch, not fixed'],
-  ['Shift changes waiting', 'requests for its days not decided yet'],
-  ['Unknown machine codes', 'punches not linked to an employee'],
-] as const
 
 // "Lock November 2026?" - what is still open in the month (a warning), then lock
 function LockDialog({ month, onClose, onLocked }: { month: MonthRow; onClose: () => void; onLocked: () => void }) {
@@ -171,37 +171,18 @@ function LockDialog({ month, onClose, onLocked }: { month: MonthRow; onClose: ()
           ))}
         </ul>
       )}
+      {/* every day of the month keeps its full regularization window first (the user, 2026-12-17) */}
+      {!!c?.lockableFrom && <p role="alert" className="text-xs text-negative-ink">Its last days can still be regularized - it can be locked from {formatDateTime(c.lockableFrom)}.</p>}
       {/* days of the month still being worked out again in the background (or failed to be) block the lock (2026-12-15) */}
-      {!!c?.recalculations && <p role="alert" className="text-xs text-negative-ink">Attendance of this month is still being recalculated, or that failed (see the top of this page) - it can be locked once that is done.</p>}
-      {open > 0 && !c?.recalculations && <p className="text-xs text-warning-ink">Some things are still open - you can lock anyway, or fix them first.</p>}
+      {!!c?.recalculations && <p role="alert" className="text-xs text-negative-ink">Attendance of this month is still being recalculated, or that failed (see the top of Attendance setup) - it can be locked once that is done.</p>}
+      {open > 0 && !c?.recalculations && !c?.lockableFrom && <p className="text-xs text-warning-ink">Some things are still open - you can lock anyway, or fix them first.</p>}
       <FormError error={checklist.error ?? lock.error} />
       <DialogFooter>
         <DialogCancel disabled={lock.isPending} />
-        <Button variant="gold" disabled={!c || !!c.recalculations || lock.isPending} onClick={() => lock.mutate({ year: month.year, month: month.month })}>
+        <Button variant="gold" disabled={!c || !!c.recalculations || !!c.lockableFrom || lock.isPending} onClick={() => lock.mutate({ year: month.year, month: month.month })}>
           <Lock /> {lock.isPending ? 'Locking…' : open ? 'Lock anyway' : 'Lock'}
         </Button>
       </DialogFooter>
     </FormDialog>
-  )
-}
-
-// The day an attendance month starts (1 = the calendar month; RML: 26) - a row at the foot of the month lock's card
-function CycleStart({ current, anyLocked, onSaved }: { current: number; anyLocked: boolean; onSaved: () => void }) {
-  const [day, setDay] = useState(String(current))
-  const save = useMutation(orpc.attendance.locks.setCycleStart.mutationOptions({ onSuccess: onSaved }))
-  return (
-    <div className="space-y-2 border-t border-border/60 pt-3">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <label htmlFor="cycle-start" className="text-sm font-medium">
-          {CYCLE_LABEL}
-        </label>
-        <Input id="cycle-start" type="number" min={1} max={28} className="h-9 w-20 rounded-xl" value={day} onChange={(e) => setDay(e.target.value)} />
-        <Button variant="secondary" size="sm" disabled={anyLocked || save.isPending || Number(day) === current || !(Number(day) >= 1 && Number(day) <= 28)} onClick={() => save.mutate({ cycleStartDay: Number(day) })}>
-          Save
-        </Button>
-        <span className="text-xs text-muted-foreground">{anyLocked ? 'Open the locked months again to change it.' : CYCLE_HINT}</span>
-      </div>
-      <FormError error={save.error} />
-    </div>
   )
 }

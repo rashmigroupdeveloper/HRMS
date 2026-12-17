@@ -201,12 +201,6 @@ export async function exportSetup(viewer: CurrentUser,input:z.infer<typeof expor
       {header:'Attendance not tracked',value:r=>r.notTracked?(r.notTracked.current?'Yes':'From a later day'):''},{header:'Not tracked from',date:true,value:r=>r.notTracked?.fromDate},
       {header:'Not tracked until',date:true,value:r=>r.notTracked?.toDate},{header:'Not tracked - reason',width:40,value:r=>r.notTracked?.reason},
     ])
-    case 'locks':return file('Month locks',(await locksService.listMonths(viewer,input.year!)).months,[
-      {header:'Month',value:r=>r.name},{header:'From',date:true,value:r=>r.from},{header:'To',date:true,value:r=>r.to},
-      {header:'Status',value:r=>r.locked?'Locked':'Open'},{header:'Locked by',value:r=>r.locked?.by?.name},
-      {header:'Locked at',dateTime:true,value:r=>r.locked?.at},
-      {header:'Reopened',width:50,value:r=>r.reopened.map(o=>`${o.unlockedAt?.toISOString()} ${o.unlockedBy?.name}: ${o.reason}`).join('\n')},
-    ])
     case 'punches':{
       const [uploads,unmatched]=await Promise.all([punchesService.listUploads(viewer),punchesService.listUnmatched(viewer)])
       return reportFile([reportSheet('Uploads',uploads,[

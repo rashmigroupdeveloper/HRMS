@@ -561,6 +561,14 @@ the HRMS_NEW way when picked up, not copied)
   the lock, so it needs a "lock when the run is done" design), and holiday / holiday-list changes (`reworkWorkedOut`).
   For the whole group these can also end in Bad Gateway. Also: the punch file's own save (reading, checking, storing
   76,000 rows) still runs in the request - measure it on the server before a big upload. Waits: the user to choose.
+- **The lock's wait for the regularization windows - its cost (built 2026-12-17).** From the end of a month until its
+  last window has surely closed (about 6 days with the Standard window), working it out reads everyone employed on the
+  month's last week (`regularizationsService.windowsCloseAt` - people, plans 500 at a time, policies): 2.6-3.5 s on the
+  local copy of the real data (8,966 employees), 0.1-0.9 s for 101. The screens (months, checklist - the role home reads
+  both) keep the answer 5 minutes per month in the API process; `lock` always works it out afresh. If it is still slow on
+  the server: work it out per shift and time zone in use instead of per person. Also to settle with HR: everyone in the
+  group counts - on that copy one employee in America/Chicago moves December's lock from 27 Dec 04:00 to 15:30 (India
+  time); whether staff abroad, or those whose attendance is not tracked, should hold the group's lock. Waits: the user.
 - **Skeletons inside the attendance pages (2026-11-22, left when attendance was split into My / Team / Setup pages):**
   the pages show a skeleton until they know what to show, but then the day board, the month muster, the roster grid and
   the setup's lists (shifts, policies, holidays, patterns, unmatched codes) show an empty area while their own data loads
@@ -2299,9 +2307,10 @@ A3 waits for the meeting with the finance team. Then C, D, E.
     few seconds' gap), the payroll freeze file of the old system is kept, rollback = re-run the last good deploy.
   - [x] **`--accept-data-loss` removed - done 2026-12-14** (the user: the server holds production data). The workflow's
     `db push` now refuses a change that would lose data and the deploy stops before publishing the frontend or restarting
-    PM2. Two steps run before the push (2026-12-17, inline in `deploy.yml`). Existing regularization requests get `from_at` /
-    `to_at` for the period they cover (migration `20261216181839`), then the columns become required. Joining tasks get
-    the nullable `asset_assignment_id` column and its unique index (migration `20261217053600`). Still known with
+    PM2. The deploy touches the database only through `db push` (the user, 2026-12-17): the two SQL steps added that day
+    (regularization requests' `from_at` / `to_at`, migration `20261216181839`; joining tasks' `asset_assignment_id` and its
+    unique index, migration `20261217053600` - both already applied on the server by the deploys that day) and the
+    Payroll month lock copy (migration `20261217160100`, never deployed) were taken out. Still known with
     `db push` (told to the user when they chose it): the
     database lacks what else exists only in the migration SQL - 26 partial unique indexes (one open request / case per
     person, one payment per person in a batch or paid, one unsigned comparison per run...), the HOD-appointment

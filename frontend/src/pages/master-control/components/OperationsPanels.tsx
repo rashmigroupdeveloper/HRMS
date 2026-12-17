@@ -39,7 +39,7 @@ export function Toolbox({ data }: { data?: Overview }) {
     { to: '/manage/access', name: 'Roles & sessions', detail: 'Permissions, login recovery and signed-in devices', area: 'ACCESS' as const },
     { to: '/manage/change-history', name: 'Change history', detail: 'Inspect changes, export records and verify integrity', area: 'CHANGE_HISTORY' as const },
     { to: '/manage/approval-chains', name: 'Approval rules', detail: 'Routing, escalation and held requests', area: 'APPROVAL_CHAINS' as const },
-    { to: '/manage/attendance-setup', name: 'Attendance setup', detail: 'Punch uploads, unmatched codes and month locks', area: 'ATTENDANCE_SETUP' as const },
+    { to: '/manage/attendance-setup', name: 'Attendance setup', detail: 'Punch uploads and unmatched codes', area: 'ATTENDANCE_SETUP' as const },
   ]
   return <section className="mc-panel" aria-labelledby="toolbox-title"><div className="mc-section-head"><h2 id="toolbox-title">Toolbox</h2><span className="mc-muted">Your next move</span></div><div className="mc-tools">{tools.filter(tool => can(tool.area)).map(tool => <Link key={tool.to} to={tool.to}><span><strong>{tool.name}</strong><span>{tool.detail}</span></span><ArrowUpRight aria-hidden="true" /></Link>)}</div>
     {!tools.some(tool => can(tool.area)) && <p className="mc-caption">Switch to an authorized role to open business administration tools. Master Control does not grant HR permissions.</p>}

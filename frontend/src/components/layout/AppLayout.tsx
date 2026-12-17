@@ -97,7 +97,7 @@ export function AppLayout() {
           // HR's employee records and joiners & leavers (the directory and org chart are self-service's People - 2026-11-25)
           ...(can('EMPLOYEES') ? [{ to: '/manage/employees', label: 'Employees', icon: Users }] : []),
           ...(can('EMPLOYEES') || can('PAYROLL') || (me.data?.hodPosts ?? 0) > 0 || me.data?.isSuperAdmin ? [{ to: '/manage/organisation-dashboard', label: 'Workforce', short: 'Workforce', icon: ChartPie }] : []),
-          ...(can('PAYROLL') ? [{ to: '/manage/payroll', label: 'Payroll', icon: Wallet }] : []),
+          ...(can('PAYROLL') || can('PAYROLL_MONTH_LOCK') ? [{ to: '/manage/payroll', label: 'Payroll', icon: Wallet }] : []),
           ...(can('ONBOARDING') ? [{ to: '/manage/onboarding', label: 'Onboarding', icon: UserPlus, also: ['/manage/approved-vacancies'] }] : []),
           // the role's records plus one's own team (the user, 2026-11-25)
           ...(can('ATTENDANCE') || team ? [{ to: '/manage/team-attendance', label: 'Attendance', icon: CalendarCheck }] : []),

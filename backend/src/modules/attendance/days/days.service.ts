@@ -386,7 +386,7 @@ export async function loadShifts() {
   }
 }
 
-async function loadSharedPlanData(from: Date, to: Date, db?: DbClient) {
+export async function loadSharedPlanData(from: Date, to: Date, db?: DbClient) {
   const [shifts, policies, defaults, holidays] = await Promise.all([
     daysRepository.listAllShifts(db),
     daysRepository.listPolicies(db),
@@ -395,7 +395,7 @@ async function loadSharedPlanData(from: Date, to: Date, db?: DbClient) {
   ])
   return { shifts, policies, defaults, holidays }
 }
-type SharedPlanData = Awaited<ReturnType<typeof loadSharedPlanData>>
+export type SharedPlanData = Awaited<ReturnType<typeof loadSharedPlanData>>
 
 // `roster: false` - what the days are by default, without the roster (a roster day the same as the default is not kept -
 // 2026-11-22)

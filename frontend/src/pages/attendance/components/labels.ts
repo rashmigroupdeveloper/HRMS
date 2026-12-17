@@ -1,4 +1,4 @@
-import { CalendarClock, CalendarHeart, Clock3, FileClock, Fingerprint, Lock, Repeat, Scale, type LucideIcon, UsersRound } from 'lucide-react'
+import { CalendarClock, CalendarHeart, CalendarRange, Clock3, FileClock, Fingerprint, Repeat, Scale, type LucideIcon, UsersRound } from 'lucide-react'
 import type { Tone } from '@/components/Pill'
 import type { client } from '@/lib/orpc'
 import { cn, formatDate } from '@/lib/utils'
@@ -200,7 +200,8 @@ export const FILTER_SEARCH = 'h-9 rounded-full border-transparent bg-surface-2 p
 export const FILTER_SELECT = '[&_select]:h-9 [&_select]:rounded-full [&_select]:border-transparent [&_select]:bg-surface-2 [&_select]:pl-3.5 [&_select]:hover:bg-surface-2/70'
 
 // The attendance setup (its own area since 2026-11-22 - Attendance setup: View, changing it: Edit): shifts, attendance
-// policies (2026-11-22), schedule patterns and who follows which (2026-11-23), holidays, the punch upload and the month lock.
+// policies (2026-11-22), schedule patterns and who follows which (2026-11-23), holidays, the punch upload and the day the
+// attendance month starts (the month lock itself moved to Payroll, 2026-12-17).
 // (also drawn by its skeleton)
 export const SETUP_PARTS = [
   ['punches', 'Punches'],
@@ -215,7 +216,7 @@ export const SETUP_PARTS = [
   // one-off changes from the pattern (moved here from Team attendance - the user, 2026-11-22)
   ['roster', 'Roster changes'],
   ['holidays', 'Holidays'],
-  ['lock', 'Month lock'],
+  ['month', 'Attendance month'],
 ] as const
 
 // Each part's icon on its tab (the setup's redesign, 2026-11-25 - also drawn by the setup's skeleton)
@@ -228,7 +229,7 @@ export const SETUP_ICONS: Record<(typeof SETUP_PARTS)[number][0], LucideIcon> = 
   assign: UsersRound,
   roster: CalendarClock,
   holidays: CalendarHeart,
-  lock: Lock,
+  month: CalendarRange,
 }
 
 // (also drawn by the setup's skeleton)
@@ -275,9 +276,7 @@ export const toneOf = (value: HolidayTone): Tone => HOLIDAY_TONES.find((t) => t.
 // The part of a holiday's day that is off (2026-11-24) - the holidays' setup, the calendars
 export const HOLIDAY_PORTION: Record<'FULL_DAY' | 'FIRST_HALF' | 'SECOND_HALF', string> = { FULL_DAY: 'Whole day', FIRST_HALF: 'First half off', SECOND_HALF: 'Second half off' }
 
-// The month lock's texts (also drawn by its skeleton)
-export const LOCK_HINT =
-  'A locked month does not change any more - its days are not worked out again, and punches, corrections, roster days and shift changes for it are refused. For payroll. One lock for every company.'
+// The attendance month's start day (also drawn by its skeleton; the lock's own texts are in payroll-labels.ts)
 export const CYCLE_LABEL = 'Each attendance month starts on day'
 export const CYCLE_HINT = '26: “November” is 26 Oct – 25 Nov; 1: the calendar month. The muster, the month views, the late count and the lock follow it.'
 

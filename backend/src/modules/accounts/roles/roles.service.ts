@@ -40,6 +40,12 @@ export const AREA_INFO: Record<AccessArea, { label: string; read: string; write:
     read: 'See what each approved pay run must deposit to PF, ESIC, professional tax and LWF, the due dates, the returns and challans recorded, and who is left out of a return - company totals; each person\'s amounts also need Salary View (companies covered in full)',
     write: 'Also record returns and challans (filed, paid), mark people left out of a PF or ESIC return and taken in by a later one - never about oneself',
   },
+  // the attendance month lock, moved from Attendance setup into Payroll (the user, 2026-12-17)
+  PAYROLL_MONTH_LOCK: {
+    label: 'Payroll month lock',
+    read: 'See which attendance months are locked, by whom and when, and what is still open in a month (missed punches, shift changes waiting, unknown machine codes) - one lock for every company, so it needs all companies',
+    write: 'Also lock an attendance month once it is over and every day of it has had its full regularization window, and open a locked month again with a reason - all companies',
+  },
   ONBOARDING: {
     label: 'Onboarding',
     read: 'See candidates, offers, joining forms, documents, background checks and medical results',
@@ -96,7 +102,7 @@ export const AREA_INFO: Record<AccessArea, { label: string; read: string; write:
   ATTENDANCE_SETUP: {
     label: 'Attendance setup',
     read: 'See the attendance setup: punch uploads and unmatched codes, shifts and policies (retired ones too), roster changes, holidays (with the holiday lists and categories) and roster patterns',
-    write: 'Also change them: shifts, policies, default shifts (and rotations), roster changes, holidays, holiday lists (and plants\' default lists), holiday categories and roster patterns, mark employees whose attendance is not tracked (they count present without punches), upload and link punches, lock and unlock the attendance month',
+    write: 'Also change them: shifts, policies, default shifts (and rotations), roster changes, holidays, holiday lists (and plants\' default lists), holiday categories and roster patterns, mark employees whose attendance is not tracked (they count present without punches), upload and link punches, and set the day an attendance month starts (locking the month is Payroll month lock)',
   },
   LEAVE: {
     label: 'Leave',
@@ -231,6 +237,7 @@ const AREA_ORDER: AccessArea[] = [
   'EMPLOYEE_DOCUMENTS',
   'SALARY',
   'PAYROLL',
+  'PAYROLL_MONTH_LOCK',
   'MEDICAL',
   'ORGANIZATION',
   'HOD_APPOINTMENTS',

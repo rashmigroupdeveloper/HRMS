@@ -48,8 +48,10 @@ export function coversWhole(me: Pick<Me, 'dataAccess'> | undefined, area: Access
 // Whether the user has Edit in an area for EVERY company (one row: all companies, plants and departments) - what changing
 // a list shared by every company needs (shifts, designations, joining task types, letter templates, roles...; the backend's
 // assertGroupWide). Without it those pages are view only (B13, 2026-11-21: they offered buttons the backend refused).
-export function coversGroup(me: Pick<Me, 'dataAccess'> | undefined, area: AccessArea) {
-  const slices = me?.dataAccess[area]?.WRITE
+// `level` READ: View (or Edit) for every company - what seeing something shared by every company needs (the attendance
+// month lock, 2026-12-17).
+export function coversGroup(me: Pick<Me, 'dataAccess'> | undefined, area: AccessArea, level: AccessLevel = 'WRITE') {
+  const slices = me?.dataAccess[area]?.[level]
   if (!slices) return false
   return slices === 'ALL' || slices.some((s) => s.companyId === null && s.plantId === null && s.departmentId === null)
 }
@@ -66,7 +68,7 @@ export function useAccess() {
     covers: (area: AccessArea, level: AccessLevel, where: Where) => coversWhere(me.data, area, level, where),
     // all the records of a company / plant: see coversWhole
     coversWhole: (area: AccessArea, level: AccessLevel, where: { companyId: number; plantId?: number }) => coversWhole(me.data, area, level, where),
-    // Edit for every company - changing a list shared by every company: see coversGroup
-    coversGroup: (area: AccessArea) => coversGroup(me.data, area),
+    // Edit (or, with READ, View) for every company - a list shared by every company: see coversGroup
+    coversGroup: (area: AccessArea, level: AccessLevel = 'WRITE') => coversGroup(me.data, area, level),
   }
 }

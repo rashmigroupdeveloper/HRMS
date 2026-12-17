@@ -703,10 +703,10 @@ server's `backend/.env` = the old system's) and the deploy builds it with **`pri
   cannot be applied to the rows there (e.g. a new required column without a default), makes `db push` refuse and the
   deploy stop before the web app is copied and the API restarted - nothing is dropped. Such a change needs a planned
   data step on the server first (copy or move the data), then the deploy again. Never add `--accept-data-loss` or
-  `--force-reset` back. The deploy applies two steps before the push (2026-12-17). Requests asked by halves get
-  `from_at` / `to_at` filled with the period they cover, the same SQL as migration `20261216181839`, so those required
-  columns can be added while rows exist. Joining tasks get the nullable `asset_assignment_id` column and its unique
-  index from migration `20261217053600`. PostgreSQL rejects duplicate assignments if the column already exists.
+  `--force-reset` back. **The deploy touches the database only through `db push`** (the user, 2026-12-17 - the SQL
+  steps added to it that day were taken out): a data step a change needs is planned and run on the server apart from
+  the deploy. A migration's data copy (e.g. `20261217160100`, Payroll month lock given to the roles with Attendance
+  setup Edit) therefore does not reach the server - after the deploy, give the access on Roles & access.
 - The old system's own schemas (`core`, `att`, `pay`...) are left alone.
 - What exists only in the migration SQL is **not** created there: the partial unique indexes (one open request per
   person, one payment per person...), the HOD overlap constraint and the CHECK constraints. Development and the tests
@@ -801,7 +801,7 @@ companies within full-company access. The attendance window comes from attendanc
 to 25 November) and is saved with the run. If the preview changes before creation, reopen the form and review it.
 Later setting changes do not rewrite saved dates. Retired companies' existing runs remain accessible within scope.
 **The saved window is the run's pay period** (2026-11-27): with the start day of 26 the March run pays 26 February to
-25 March. The start day is changed in Attendance setup (Month lock), not in code; runs created afterwards follow it.
+25 March. The start day is changed in Attendance setup (Attendance month), not in code; runs created afterwards follow it.
 
 **Stage 2:** creating a draft also copies its people - everyone the job timeline places in the company on at least one
 day of the pay period (consultants included) - with the salary and placement in force on each day; an increment or
@@ -812,8 +812,8 @@ with Payroll Edit over the whole company enters inputs, never for themselves. Sa
 over the whole company. Items typed each month are salary components marked "Entered each month in payroll" on
 Organization › Salary components (they never appear in a salary breakup); components also get a short code there.
 
-**Stage 3, the days and the earnings (2026-11-27):** once the attendance month of the pay period is locked (Attendance
-setup › Month lock), **Work out pay** on the run page copies each person's days into the run: every half is paid
+**Stage 3, the days and the earnings (2026-11-27):** once the attendance month of the pay period is locked (Payroll ›
+Attendance month lock - its own access, Payroll month lock, since 2026-12-17; it was on Attendance setup), **Work out pay** on the run page copies each person's days into the run: every half is paid
 (present, on duty, weekly off, holiday, paid leave), unpaid (absent, missed punch, leave without pay - and a half the
 late rule made absent, unless regularized) or "to check" (attendance has no day, or a leave half with no approved
 leave). From those days it works out what each person earned: a day is worth the monthly amount ÷ the days of the pay
@@ -1241,7 +1241,8 @@ real bookings are seeded. Original files are retained; only group-wide Canteen v
 
 Attendance punch flow (hardened 2026-12-03): a month lock atomically saves the final calculation and lock while
 excluding concurrent attendance calculations/corrections. Later imports, retries and employment-date refreshes keep
-locked day rows unchanged until Attendance setup Edit covering all companies explicitly unlocks them with a reason.
+locked day rows unchanged until Payroll month lock Edit covering all companies (Attendance setup Edit until 2026-12-17)
+explicitly unlocks them with a reason.
 Regularization creation and resubmission reserve the same employee halves as leave under one transaction guard.
 Night/morning hand-over respects In/Out labels before repeated taps are collapsed. The attendance Today card and home Today/week widgets show
 incomplete evidence as needing review, rather than claiming the employee is currently in or has not arrived.
