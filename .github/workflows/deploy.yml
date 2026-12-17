@@ -18,9 +18,11 @@
 # the server now holds production data) it runs WITHOUT --accept-data-loss: a schema change that would drop a table or
 # column holding data, or cannot be applied to the rows there, makes `db push` refuse and the deploy stop before the
 # web app is copied and the API restarted - nothing is dropped. Such a change needs a planned data step on the server first
-# (copy or move the data, then deploy). One such step is inline below (2026-12-17): regularization requests asked before
+# (copy or move the data, then deploy). Two steps are inline below (2026-12-17): regularization requests asked before
 # the time was compulsory get `from_at` / `to_at` filled with the period they cover — the same SQL as migration
-# 20261216181839 — and only then does `db push` mark the columns required. The old system's own schemas (core, att,
+# 20261216181839 — and only then does `db push` mark the columns required. Joining tasks get the nullable asset
+# assignment column and its unique index from migration 20261217053600 before Prisma checks the remaining changes.
+# The old system's own schemas (core, att,
 # pay...) are left alone. What else exists only in the migration SQL (partial unique indexes, the HOD overlap
 # constraint, CHECK constraints) is NOT created (BACKLOG A1).
 # Secrets (environment `production`, the same ones the old deploy used): CPANEL_HOST, CPANEL_PORT, CPANEL_USER,
@@ -174,6 +176,22 @@ jobs:
               IF EXISTS (SELECT 1 FROM regularization_requests WHERE from_at IS NULL OR to_at IS NULL) THEN
                 RAISE EXCEPTION 'regularization_requests still has a row without from_at / to_at';
               END IF;
+            END
+            $step$;
+            SQL
+            # Prisma warns about adding a unique index even when its column is new and all existing values are null.
+            # Apply just this index and its column from migration 20261217053600. PostgreSQL rejects any duplicates
+            # in a partially upgraded database. The DO block rolls back on failure and can be retried.
+            echo "── Joining tasks' asset assignment index"
+            (cd backend && npx --no-install prisma db execute --stdin) <<'SQL'
+            DO $step$
+            BEGIN
+              IF to_regclass('public.joining_tasks') IS NULL THEN
+                RETURN;
+              END IF;
+              ALTER TABLE public.joining_tasks ADD COLUMN IF NOT EXISTS asset_assignment_id INTEGER;
+              CREATE UNIQUE INDEX IF NOT EXISTS joining_tasks_asset_assignment_id_key
+                ON public.joining_tasks (asset_assignment_id);
             END
             $step$;
             SQL
