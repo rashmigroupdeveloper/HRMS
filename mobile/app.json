@@ -15,7 +15,12 @@
       "bundleIdentifier": "in.rashmione.ess"
     },
     "android": {
-      "package": "in.rashmione.ess"
+      "package": "com.rashmione.ess",
+      "permissions": [
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.MODIFY_AUDIO_SETTINGS"
+      ]
     },
     "plugins": [
       "expo-font",
@@ -26,7 +31,15 @@
         }
       ],
       "expo-notifications",
-      ["expo-audio", {"microphonePermission":false,"recordAudioAndroid":false,"enableBackgroundPlayback":false,"enableBackgroundRecording":false}],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": false,
+          "enableBackgroundRecording": false
+        }
+      ],
       [
         "expo-widgets",
         {
@@ -55,7 +68,31 @@
             }
           ]
         }
-      ]
-    ]
+      ],
+      "expo-asset"
+    ],
+    "extra": {
+      "eas": {
+        "build": {
+          "experimental": {
+            "ios": {
+              "appExtensions": [
+                {
+                  "targetName": "ExpoWidgetsTarget",
+                  "bundleIdentifier": "in.rashmione.ess.ExpoWidgetsTarget",
+                  "entitlements": {
+                    "com.apple.security.application-groups": [
+                      "group.in.rashmione.ess"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "projectId": "a790ae53-86bf-4f7a-b318-bce5ca82dba5"
+      }
+    },
+    "owner": "anoop_singh28"
   }
 }

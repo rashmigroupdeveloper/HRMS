@@ -40,7 +40,8 @@ or `npx expo run:android` after installing dependencies. Expo Go lacks the nativ
 The web preview uses the browser PDF viewer. Local development
 uses localhost on the iOS simulator and 10.0.2.2 on the Android emulator. A phone in development calls that
 API on the same computer address Metro used to load the app, port 5200. A release build sets
-`EXPO_PUBLIC_HRMS_URL` to the trusted HTTPS API origin (no trailing slash or /api). Browser sign-in also
+`EXPO_PUBLIC_HRMS_URL` to the trusted HTTPS API origin (no trailing slash or /api). `mobile/eas.json`
+profile `preview` builds an installable Android APK for `https://one.rashmimetaliks.com`. Browser sign-in also
 requires an allowed credentialed CORS origin. From the root, type-check with `node_modules/.bin/tsc -p mobile --noEmit`.
 
 Employee sign-in uses the existing HRMS session and self-service scope. A temporary password must first be
@@ -144,7 +145,8 @@ or browser storage removes preferences. Sample settings stay in memory. No pay, 
 records or credentials are stored in the preferences file. Move My Day relative to shortcuts, edit favourites, change appearance,
 reduce motion, disable haptics, hide summaries or choose Hindi for My Day. Device updates start off.
 The expo-widgets plugin in mobile/app.json configures RashmiDay for iOS and Android, with iOS App Group
-`group.in.rashmione.ess` and extension `in.rashmione.ess.ExpoWidgetsTarget`. A native development client
+`group.in.rashmione.ess` and extension `in.rashmione.ess.ExpoWidgetsTarget`. The Android application id is
+`com.rashmione.ess`: a package segment named `in` is illegal in Kotlin, so the widget source would not compile. A native development client
 with these capabilities and matching signing is required. The combined widget shows schedule, punches,
 attendance status, leave, review count and next known holiday on record refresh. It may be stale until
 the app opens again. The optional iOS Live Activity and local reminder use scheduled shift times after
