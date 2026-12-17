@@ -59,6 +59,7 @@ function describe(r: { kind: 'MISSED_PUNCH' | 'ON_DUTY'; date: Date; fromTime: s
 // ("09:00", the employee's work-location clock) and no portion; one by halves (before 2026-12-16) the other way round.
 async function toRequests(rows: regularizationsRepository.RequestRow[]) {
   const approvals = await approvalsService.statusOf(rows.map((r) => r.approvalRequestId))
+  const copied = await approvalsService.ccOf(rows.map((r) => r.approvalRequestId))
   const byTime = rows.filter((r) => r.portion === null)
   const people = byTime.length ? await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, ids: [...new Set(byTime.map((r) => r.employeeId))], ...EVER }) : []
   const zoneOf = new Map(people.map((p) => [p.id, p.timezone]))
@@ -80,6 +81,8 @@ async function toRequests(rows: regularizationsRepository.RequestRow[]) {
       status: r.status,
       approvalRequestId: r.approvalRequestId,
       approval: approvals.get(r.approvalRequestId) ?? null,
+      // the colleagues copied on its first e-mail (2026-12-17)
+      cc: copied.get(r.approvalRequestId) ?? [],
       createdAt: r.createdAt,
     }
   })
@@ -191,8 +194,11 @@ export async function createRequest(viewer: CurrentUser, input: z.infer<typeof c
     await locksRepository.holdState(tx)
     await regularizationsRepository.lockEmployee(viewer.employeeId, tx)
     const prep = await prepareRegularization(viewer.employeeId, input, undefined, tx)
+    // the colleagues to copy on the first approver's e-mail (the approval service checks them: at most 5, employed, with
+    // an e-mail address, not oneself)
+    const cc = input.cc?.length ? await ccIds(input.cc, tx) : []
     const approval = await approvalsService.raiseRequest(
-      { feature: 'REGULARIZATION', kinds: [prep.approvalKind], employeeId: viewer.employeeId, requestedById: viewer.employeeId, summary: prep.summary },
+      { feature: 'REGULARIZATION', kinds: [prep.approvalKind], employeeId: viewer.employeeId, requestedById: viewer.employeeId, summary: prep.summary, cc },
       tx,
     )
     const request = await regularizationsRepository.create(
@@ -202,8 +208,16 @@ export async function createRequest(viewer: CurrentUser, input: z.infer<typeof c
     )
     return { approval, request }
   })
-  await approvalsService.finishAndNotify(created.approval.id, created.approval.outcome)
+  await approvalsService.finishAndNotify(created.approval.id, created.approval.outcome, { raised: true })
   return (await toRequests([(await regularizationsRepository.find(created.request.id))!]))[0]!
+}
+
+// The employees of the codes to copy - an unknown code is refused by name
+async function ccIds(codes: string[], db: DbClient) {
+  const ids = await employeesService.mapCodesToIds(codes, db)
+  const unknown = codes.filter((code) => !ids.has(code))
+  if (unknown.length) throw new ORPCError('NOT_FOUND', { message: `No employee found with code ${unknown.join(', ')}` })
+  return codes.map((code) => ids.get(code)!)
 }
 
 // The employee withdraws a request still waiting (its approval is cancelled too)
@@ -278,8 +292,14 @@ export async function previewRequest(viewer: CurrentUser, input: z.infer<typeof 
   const to = earlyOut ? end : lateIn && firstIn ? firstIn : end
   const asked = input.kind && input.fromTime && input.toTime ? { kind: input.kind, ...timesOf({ date: input.date, fromTime: input.fromTime, toTime: input.toTime }, machines, zone) } : undefined
   if (asked) assertNotAhead(asked.toAt)
+  // who each kind would go to (the user, 2026-12-17 - the form names the approver before sending); null: switched off
+  const [regularization, onDuty] = await Promise.all([
+    approvalsService.previewRoute({ kinds: ['REGULARIZATION'], employeeId: person.id }),
+    approvalsService.previewRoute({ kinds: ['ON_DUTY'], employeeId: person.id }),
+  ])
   return {
     date: input.date,
+    approvers: { MISSED_PUNCH: regularization, ON_DUTY: onDuty },
     window: { opensAt: window.opensAt, closesAt: window.closesAt },
     // the time that may be asked: where a real punch of the day could lie
     earliest: clockOf(machines.earliest, zone),

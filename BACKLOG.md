@@ -744,6 +744,15 @@ The approved seven-model exit/assets batch is recorded in the design and verific
   `earliest` / `latest` on a weekly off / holiday use 4 hours before / 8 hours after the shift the day would have - both
   chosen while building. **Not built, not asked for:** a monthly limit on the number of requests; the "short permission"
   below is still separate.
+- **Who will approve + CC on regularization / on duty (built 2026-12-17, the user - as greytHR).** Decided by the user:
+  CC only on regularization / on duty (the table is the approval service's, so leave, comp-off... can offer it later);
+  copied only on the first e-mail when sent; any active employee with an e-mail address, up to 5; the e-mail only, no
+  access in the app. **Chosen while building, to confirm:** (1) a request that is held or approved at once when raised
+  sends no "to approve" e-mail, so nobody is copied (no separate note goes to them); (2) the copy is not sent again when
+  a request sent back is resubmitted, and a correction cannot change who is copied; (3) the e-mail says "Copied for
+  information at the request of <employee>: <names>" and carries the request's one-line summary - never the reason;
+  (4) the mobile form takes the employee codes typed in, not a people search; (5) greytHR's "Remarks" and attachments
+  were not asked for and are not built.
 - **Settled with the user (2026-11-22):** the leave year is the calendar year; leave and regularization are approved by the
   reporting manager only (as seeded); the seeded leave types stay until HR gives the real ones (changed on Team leave >
   Leave types, no code needed).

@@ -192,6 +192,8 @@ export function RegularizationsPage() {
                       <p className="truncate text-xs text-muted-foreground">
                         Asked {formatDate(r.createdAt)} · {r.reason}
                       </p>
+                      {/* the colleagues copied on its first e-mail (2026-12-17) */}
+                      {r.cc.length > 0 && <p className="truncate text-xs text-muted-foreground">CC: {r.cc.map((c) => c.name).join(', ')}</p>}
                       {s === 'RETURNED' && <p className="text-xs text-warning-ink">Sent back for correction</p>}
                       {s === 'WAITING' && r.approval?.step && (
                         <p className="text-xs text-muted-foreground">

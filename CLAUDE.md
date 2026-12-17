@@ -969,7 +969,10 @@ your answer which rule the API follows.
 8. **A read that must see every company** (a uniqueness check, the code series, names of who did something, a picker,
    a job): allowed, but write why right above the repository function: `// data access: <reason>`.
 9. **E-mails about people** (reminders, notifications to HR): only to those whose data access covers the person
-   (`accountsService.mailRecipients(area, level, placement)` / `mailRecipientsFor`).
+   (`accountsService.mailRecipients(area, level, placement)` / `mailRecipientsFor`). **One exception (the user,
+   2026-12-17):** the colleagues an employee names as CC on their OWN request (`ApprovalRequestCc` - regularization /
+   on duty) are copied on its first e-mail whatever their data access: the employee chose to tell them. They get that
+   e-mail only - no access in the app.
 10. **Frontend**: forms offer only what the user may choose - `useAccess().covers(area, level, where)`.
 11. **Test it**: add the outside-range case to `backend/tests/data-access-*.test.ts` (someone limited to company A gets
     "not found" / an empty list for company B).
@@ -1295,6 +1298,14 @@ a missing punch, or time on official duty. Either kind may be asked whatever the
 - **Requests asked before 2026-12-16** keep their `portion` and are still judged by it (`loadCovers`: their working
   halves present / on duty); their `fromAt` / `toAt` were filled with the period they cover and are never used to judge a
   day. One sent back is corrected in the new form - one day, by time.
+- **Who will approve, and CC (the user, 2026-12-17 - as greytHR's "Reviewer" and "Add CC"):** the form says who the
+  request goes to before it is sent (`preview.approvers` - `approvalsService.previewRoute`: the chain's steps in order,
+  a manager / HOD step by its person now, a role step by its name; a forecast - routing is done for real at raising).
+  The employee may copy up to 5 colleagues (still employed, with an e-mail address; never oneself): kept with the
+  approval request (`ApprovalRequestCc`, the approval service - any request kind can use it, only regularization / on
+  duty offers it) and put in the Cc of the e-mail that goes to the FIRST approver when the request is sent - that e-mail
+  only, never a later step, a resubmission or the result (`finishAndNotify(..., { raised: true })`; a role step's
+  several e-mails carry the copy once). They get nothing in the app; everyone who sees the request sees them named.
 Web (`RegularizationDialog`) and the mobile app send the same shape. The time the form first offers is what the day
 lacks (confirmed by the user, 2026-12-16): the shift's start to the real In when one came late; the real Out to the
 shift's end when one left early or has no Out; the whole shift with both or with no punch. Chosen while building, to

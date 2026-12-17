@@ -275,6 +275,8 @@ model ApprovalRequest {
   employee Employee?             @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   company  Company?              @relation(fields: [companyId], references: [id], onDelete: Restrict)
   steps    ApprovalRequestStep[]
+  // the colleagues the requester asked to be copied on its first e-mail (2026-12-17)
+  ccs      ApprovalRequestCc[]
   // the pay run it was sent for, while it is the run's current request (payroll stage 5)
   payrollRun     PayrollRun?
   // the register comparison it was sent for, while it is that comparison's current request (the cut-over, 2026-12-09)
@@ -400,4 +402,27 @@ model ApprovalSubmission {
   request ApprovalRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
   @@unique([requestId, roundNo])
   @@map("approval_submissions")
+}
+
+// Who the requester asked to keep informed of a request (the user, 2026-12-17 - as greytHR's "Add CC"): colleagues copied
+// on the e-mail that goes to its first approver when it is raised - that one e-mail only, never the later steps or the
+// result. They get nothing in the app; the request names them as "CC" to those who can see it. Chosen by the requester
+// about their own request, so it is the one e-mail about a person that goes beyond data access (CLAUDE.md section 8).
+// At most 5, active colleagues with an e-mail address. Offered on regularization / on duty; any request kind can use it.
+model ApprovalRequestCc {
+  id                Int      @id @default(autoincrement())
+  approvalRequestId Int      @map("approval_request_id")
+  // the colleague copied
+  employeeId        Int      @map("employee_id")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById       Int      @map("created_by_id")
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById       Int      @map("updated_by_id")
+
+  approvalRequest ApprovalRequest @relation(fields: [approvalRequestId], references: [id], onDelete: Cascade)
+  employee        Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([approvalRequestId, employeeId])
+  @@index([employeeId])
+  @@map("approval_request_ccs")
 }

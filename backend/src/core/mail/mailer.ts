@@ -18,6 +18,8 @@ export type MailAttachment = { filename: string; content: Buffer; contentType: s
 
 export type Mail = {
   to: string
+  // copied on it (2026-12-17 - an approval request's first e-mail, to the colleagues its raiser named)
+  cc?: string[]
   subject: string
   // Plain text body (every mail program can show it)
   text: string

@@ -221,6 +221,8 @@ model Employee {
   jobRecordsAsFunctional EmployeeJobRecord[] @relation("JobRecordFunctionalManager")
   // requests for approval about this employee (modules/approvals)
   approvalRequests       ApprovalRequest[]
+  // the requests of colleagues this employee was copied on (2026-12-17)
+  approvalRequestCcs     ApprovalRequestCc[]
   // job changes asked for this employee, and the ones naming them as a manager (job-changes.prisma)
   jobChanges             JobChangeRequest[] @relation("JobChangeEmployee")
   jobChangesAsManager    JobChangeRequest[] @relation("JobChangeReportingManager")

@@ -38,6 +38,7 @@ export function RegularizationRequests({ title, action, onCorrect }: { title: Re
                   {returned && <span className="text-warning-ink"> · sent back for correction</span>}
                   {!returned && r.status === 'PENDING' && r.approval?.step && ` · step ${r.approval.step.stepNo} of ${r.approval.step.of}: with ${r.approval.step.approver?.name ?? r.approval.step.who}`}
                   {!returned && r.status === 'PENDING' && r.approval?.held && <span className="text-warning-ink"> · held: {r.approval.held}</span>}
+                  {r.cc.length > 0 && ` · CC: ${r.cc.map((c) => c.name).join(', ')}`}
                 </p>
               </div>
               <div className="flex items-center gap-2">

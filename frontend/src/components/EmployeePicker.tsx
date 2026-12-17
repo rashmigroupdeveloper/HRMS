@@ -2,13 +2,14 @@ import { useQuery } from '@tanstack/react-query'
 import { ORPCError } from '@orpc/client'
 import { useEffect, useState } from 'react'
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from '@/components/ui/combobox'
-import { Input } from '@/components/ui/input'
 import { orpc } from '@/lib/orpc'
 
 // Picks an employee by name or code, searching on the server (a company can have thousands) - e.g. a reporting manager.
 // `value`: the chosen employee's code, '' for none. People who have left are not offered. It searches the whole group
 // (employees.search - code, name, designation, company only), so a manager can be picked from another plant. Without
-// Employees: View the code is typed in instead.
+// Employees: View it searches the company directory instead (employees.directory - the same people and basic fields,
+// open to every employee): someone is always PICKED from the list, never typed in unchecked (the user, 2026-12-17 - the
+// old typed-code box added whatever was typed, letter by letter, as a person).
 export type PickedEmployee = { employeeCode: string; name: string }
 
 export function EmployeePicker({
@@ -17,6 +18,7 @@ export function EmployeePicker({
   onChange,
   initial,
   excludeCode,
+  excludeCodes,
   placeholder = 'Type a name or employee code…',
   className = 'h-9 w-full rounded-xl bg-card',
 }: {
@@ -27,6 +29,8 @@ export function EmployeePicker({
   initial?: PickedEmployee | null
   // not offered (e.g. the employee being edited - nobody reports to themselves)
   excludeCode?: string
+  // not offered either (e.g. the people already chosen, where several are picked one after another)
+  excludeCodes?: string[]
   placeholder?: string
   className?: string
 }) {
@@ -42,21 +46,14 @@ export function EmployeePicker({
   const label = (e: PickedEmployee) => (e.name === e.employeeCode ? e.employeeCode : `${e.name} · ${e.employeeCode}`)
   // the text shown for the choice is not a search
   const query = selected && search === label(selected) ? '' : search
-  const results = useQuery(orpc.employees.search.queryOptions({ input: { query: query || undefined } }))
+  const people = useQuery(orpc.employees.search.queryOptions({ input: { query: query || undefined } }))
+  // without Employees: View (an employee in self-service): the company directory every employee may see
+  const noSearch = people.error instanceof ORPCError && people.error.code === 'FORBIDDEN'
+  const directory = useQuery({ ...orpc.employees.directory.queryOptions({ input: { search: query || undefined, pageSize: 20 } }), enabled: noSearch })
+  const results = noSearch ? directory : people
+  const rows: PickedEmployee[] = noSearch ? (directory.data?.items ?? []) : (people.data ?? [])
 
-  if (results.error instanceof ORPCError && results.error.code === 'FORBIDDEN') {
-    return (
-      <Input
-        id={id}
-        className={className}
-        value={value}
-        placeholder="Employee code, e.g. RML035384"
-        onChange={(e) => onChange(e.target.value.trim() ? { employeeCode: e.target.value.trim().toUpperCase(), name: e.target.value.trim().toUpperCase() } : null)}
-      />
-    )
-  }
-
-  const found: PickedEmployee[] = (results.data ?? []).filter((e) => e.employeeCode !== excludeCode).map((e) => ({ employeeCode: e.employeeCode, name: e.name }))
+  const found: PickedEmployee[] = rows.filter((e) => e.employeeCode !== excludeCode && !excludeCodes?.includes(e.employeeCode)).map((e) => ({ employeeCode: e.employeeCode, name: e.name }))
   const items = selected && !found.some((e) => e.employeeCode === selected.employeeCode) ? [selected, ...found] : found
 
   return (
@@ -86,7 +83,7 @@ export function EmployeePicker({
         }}
       />
       <ComboboxContent>
-        <ComboboxEmpty>{results.isFetching ? 'Searching…' : 'No employee matches.'}</ComboboxEmpty>
+        <ComboboxEmpty>{results.isFetching ? 'Searching…' : results.isError ? 'People could not be loaded - try again.' : 'No employee matches.'}</ComboboxEmpty>
         <ComboboxList>
           {(employee: PickedEmployee) => (
             <ComboboxItem key={employee.employeeCode} value={employee}>

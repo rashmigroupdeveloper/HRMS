@@ -1,5 +1,6 @@
 import { calendarDateSchema, idSchema } from '#shared/schemas/common.schema'
 import { z } from 'zod'
+import { employeeCodeSchema } from '../attendance.schema.js'
 
 // Regularization / on-duty requests (2026-11-22, the old HRMS's AR and OD): an employee asks for time to count on a day
 // - a late in, an early out or a missing punch regularized, or official duty; approved through the approval service.
@@ -16,6 +17,9 @@ export const createRegularizationInput = z.object({
   fromTime: clockSchema,
   toTime: clockSchema,
   reason: z.string().trim().min(5, 'Give the reason (at least 5 letters)').max(500),
+  // the colleagues to copy on the e-mail that goes to the first approver (the user, 2026-12-17 - as greytHR's "Add CC"):
+  // employee codes, at most 5; only when the request is first sent - a correction never changes them
+  cc: z.array(employeeCodeSchema).max(5, 'At most 5 people can be copied').optional(),
 })
 
 // What a day has and what a time asked would make of it - `kind`, `fromTime` and `toTime` together, or none of them

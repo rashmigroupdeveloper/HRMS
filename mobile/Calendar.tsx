@@ -492,6 +492,9 @@ export function TimeRequest({
   // The server offers the time to start with (what the day lacks) and says what the day would become with the time typed.
   const [facts,know]=useState<Awaited<ReturnType<typeof rpc.attendance.regularizations.preview>>|null>(null)
   const [outcome,tell]=useState('')
+  // the colleagues to copy on the first approver's e-mail (the user, 2026-12-17): their employee codes, at most 5
+  const [copies,copy]=useState('')
+  const cc=[...new Set(copies.toUpperCase().split(/[\s,;]+/).filter(Boolean))]
   const stamp=liveDate?.getTime()
   useEffect(()=>{
     if(stamp===undefined)return
@@ -523,7 +526,8 @@ export function TimeRequest({
       wait(true)
       try{
         if(!valid.test(start)||!valid.test(end)){lock.current=false;wait(false);return warn('Enter both times as 24-hour HH:MM.')}
-        await rpc.attendance.regularizations.create({kind:live,date:liveDate,fromTime:start,toTime:end,reason:reason.trim()})
+        if(cc.length>5){lock.current=false;wait(false);return warn('At most 5 people can be copied.')}
+        await rpc.attendance.regularizations.create({kind:live,date:liveDate,fromTime:start,toTime:end,reason:reason.trim(),...(cc.length?{cc}:{})})
         feedback(true)
         close()
         onSent?.()
@@ -596,6 +600,18 @@ export function TimeRequest({
           </View>
           {ok && <Text style={s.body}>Requested interval · {diff} min</Text>}
           {!!liveDate && !!outcome && <Text style={s.label}>{outcome}</Text>}
+          {!!liveDate && !!facts && (()=>{const route=facts.approvers[live];return <Text style={s.label}>{route===null?'These requests are switched off. Contact HR.':'Goes to '+route.map(r=>r.approver?r.approver.name:r.who).join(', then ')+' for approval.'}</Text>})()}
+          {!!liveDate && <TextInput
+            editable={!busy}
+            autoCapitalize="characters"
+            maxLength={80}
+            style={s.field}
+            placeholder="CC: employee codes, optional (e.g. RML012345, RML000123)"
+            placeholderTextColor="#797971"
+            accessibilityLabel="Employee codes to copy on the request e-mail, optional"
+            value={copies}
+            onChangeText={(v)=>{copy(v);warn('')}}
+          />}
           <TextInput
             editable={!busy}
             multiline

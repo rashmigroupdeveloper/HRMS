@@ -95,6 +95,8 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
             <span>
               asked by {r.requestedBy?.name ?? 'System'}, {formatDate(r.raisedAt)}
             </span>
+            {/* the colleagues its raiser had copied on the first e-mail (2026-12-17) */}
+            {r.cc.length > 0 && <span>CC: {r.cc.map((c) => c.name).join(', ')}</span>}
           </span>
         )
       }

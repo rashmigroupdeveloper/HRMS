@@ -402,3 +402,15 @@ export function submission(requestId: number, db: DbClient = prisma) { return db
 export function findCandidateSubject(id: number, db: DbClient = prisma) {
   return db.candidate.findUnique({where:{id},select:{companyId:true}})
 }
+
+// --- The colleagues a request's raiser asked to be copied on its first e-mail (the user, 2026-12-17) ---
+
+export function addCcs(requestId: number, employeeIds: number[], actorId: ActorId, db: DbClient = prisma) {
+  return db.approvalRequestCc.createMany({ data: employeeIds.map((employeeId) => ({ approvalRequestId: requestId, employeeId, ...createdBy(actorId) })) })
+}
+
+// data access: who is copied on requests the caller already chose (and checked) - shown by name only, to those who see
+// the request
+export function listCcs(requestIds: number[], db: DbClient = prisma) {
+  return db.approvalRequestCc.findMany({ where: { approvalRequestId: { in: requestIds } }, orderBy: { id: 'asc' }, select: { approvalRequestId: true, employeeId: true } })
+}

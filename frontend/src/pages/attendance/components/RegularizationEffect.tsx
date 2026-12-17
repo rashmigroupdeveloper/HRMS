@@ -70,7 +70,7 @@ export function EffectHead() {
 
 function EffectRow({ title, day, empty, pending = false, strong = false }: { title: string; day: RequestEffect['now']; empty: string; pending?: boolean; strong?: boolean }) {
   return (
-    <div className={cn(EFFECT_GRID, 'py-2', strong && 'border-t border-border/70 bg-surface-2/40')}>
+    <div className={cn(EFFECT_GRID, 'py-1.5', strong && 'border-t border-border/70 bg-surface-2/40')}>
       <span className={cn('text-xs', strong ? 'font-semibold text-foreground' : 'font-medium text-muted-foreground')}>{title}</span>
       {pending ? (
         <EffectRowBars label="Working out the day" />

@@ -180,21 +180,91 @@ const hasFallback = (request: RequestRow) => request.companyId === null && !['SE
 async function namedApprover(step: StepRow, request: RequestRow, db?: DbClient): Promise<{ id: number } | { vacant: string }> {
   if (request.candidate) return handlerOf(request.feature).candidate!.namedApprover(request.candidate.id, step.approverType, step.approverId, db)
   if (request.employeeId === null) return { vacant: 'A request about a whole company has no manager or HOD' }
-  const subject = await employeesService.findApprovalSubject(request.employeeId)
-  const label = NAMED[step.approverType]!
+  return namedPersonOf(step.approverType, request.employeeId, request.requestedById)
+}
+// (one rule for a request in flight and for the route shown before one is raised - previewRoute)
+async function namedPersonOf(approverType: ApproverType, employeeId: number, requestedById: number): Promise<{ id: number } | { vacant: string }> {
+  const subject = await employeesService.findApprovalSubject(employeeId)
+  const label = NAMED[approverType]!
   const id =
-    step.approverType === 'REPORTING_MANAGER'
+    approverType === 'REPORTING_MANAGER'
       ? subject?.reportingManagerId
-      : step.approverType === 'FUNCTIONAL_MANAGER'
+      : approverType === 'FUNCTIONAL_MANAGER'
         ? subject?.functionalManagerId
         : subject?.hodPostId
           ? await hodsService.currentHodOf(subject.hodPostId)
           : null
-  if (!id) return { vacant: step.approverType === 'HOD' ? 'The place has no HOD' : `No ${label}` }
-  if (id === request.employeeId) return { vacant: `The employee is their own ${label}` }
-  if (id === request.requestedById) return { vacant: `The ${label} raised the request` }
+  if (!id) return { vacant: approverType === 'HOD' ? 'The place has no HOD' : `No ${label}` }
+  if (id === employeeId) return { vacant: `The employee is their own ${label}` }
+  if (id === requestedById) return { vacant: `The ${label} raised the request` }
   if (!(await accountsService.listSignInIds([id])).has(id)) return { vacant: `The ${label} cannot sign in (no login, or has left)` }
   return { id }
+}
+
+// Who a request an employee raises about themselves would go to, before it is raised (the user, 2026-12-17 - the form
+// says who will approve, as greytHR's "Reviewer"): the steps of its kinds' chain in order, each as it would open - a
+// manager / functional manager / HOD step with its person now (through their delegation, when the step allows one), a
+// role / access step by its name (or the one holder it is named to). A named step with nobody to decide it is left out,
+// as raising skips it; with no step left the fallback approver decides. Null: the kind is switched off (its chain is
+// inactive) - raising would be refused. A forecast only: the request is routed for real when it is raised.
+export async function previewRoute(input: { kinds: ApprovalKind[]; employeeId: number }) {
+  const subject = await employeesService.findApprovalSubject(input.employeeId)
+  if (!subject) return null
+  let steps: Awaited<ReturnType<typeof chainsService.stepsFor>>
+  try {
+    steps = await chainsService.stepsFor(input.kinds, subject.companyId)
+  } catch (error) {
+    if (error instanceof ORPCError && error.code === 'CONFLICT') return null
+    throw error
+  }
+  const route: { who: string; approverId: number | null; delegatedFromId: number | null }[] = []
+  for (const step of steps) {
+    if (!isNamed(step)) {
+      route.push({ who: stepLabel(step), approverId: step.approverId ?? null, delegatedFromId: null })
+      continue
+    }
+    const found = await namedPersonOf(step.approverType, input.employeeId, input.employeeId)
+    if ('vacant' in found) continue
+    const delegation = step.allowDelegation && !step.seesConfidential ? await delegationsService.routeFor(found.id, subject.companyId, input.employeeId, input.employeeId) : null
+    route.push({ who: stepLabel(step), approverId: delegation?.toEmployeeId ?? found.id, delegatedFromId: delegation ? found.id : null })
+  }
+  if (!route.length) route.push({ who: stepLabel({ approverType: 'FALLBACK', roleName: null, accessArea: null }), approverId: null, delegatedFromId: null })
+  const person = await employeesService.lookupPeople(route.flatMap((r) => [r.approverId, r.delegatedFromId]))
+  return route.map((r) => ({ who: r.who, approver: person(r.approverId), delegatedFrom: person(r.delegatedFromId) }))
+}
+
+// --- The colleagues copied on a request's first e-mail (the user, 2026-12-17 - ApprovalRequestCc) ---
+
+export const MAX_CC = 5
+// Who may be copied: up to MAX_CC colleagues still employed, each with an e-mail address on record (work, else personal),
+// never the raiser themselves. Refused with the reason - a request is never raised with a copy that cannot be sent.
+async function ccContacts(employeeIds: number[], requestedById: number, db?: DbClient) {
+  const ids = [...new Set(employeeIds)]
+  if (!ids.length) return []
+  if (ids.length > MAX_CC) throw new ORPCError('BAD_REQUEST', { message: `At most ${MAX_CC} people can be copied on a request` })
+  if (ids.includes(requestedById)) throw new ORPCError('BAD_REQUEST', { message: 'You need not copy yourself - you are told of every step' })
+  const contacts = (await employeesService.listMailContacts(ids, db)).filter((c) => c.status === 'ACTIVE' || c.status === 'ON_NOTICE')
+  const missing = ids.filter((id) => !contacts.some((c) => c.id === id))
+  if (missing.length) {
+    const person = await employeesService.lookupPeople(missing)
+    throw new ORPCError('BAD_REQUEST', { message: `${missing.map((id) => person(id)?.name ?? 'Someone').join(', ')} cannot be copied - no e-mail address on record, or no longer employed` })
+  }
+  return contacts
+}
+
+// Who is copied on each of these requests, by name - for those who see the request
+export async function ccOf(requestIds: number[]) {
+  const rows = requestIds.length ? await approvalsRepository.listCcs([...new Set(requestIds)]) : []
+  const person = await employeesService.lookupPeople(rows.map((r) => r.employeeId))
+  const byRequest = new Map<number, NonNullable<ReturnType<typeof person>>[]>()
+  for (const row of rows) {
+    const who = person(row.employeeId)
+    if (!who) continue
+    const list = byRequest.get(row.approvalRequestId)
+    if (list) list.push(who)
+    else byRequest.set(row.approvalRequestId, [who])
+  }
+  return byRequest
 }
 
 // Who may decide each of these role / access / fallback steps: the holders covering the employee (and the place a move
@@ -440,7 +510,7 @@ async function assertExitAuthority(feature: ApprovalFeature, kinds: ApprovalKind
 // Raises a request inside the feature's transaction (the feature saves its own record with the id). Steps: per kind the
 // company's own chain or the shared one, merged. Send the notices after the transaction (sendNotices).
 export async function raiseRequest(
-  input: { feature: ApprovalFeature; kinds: ApprovalKind[]; requestedById: number; summary: string; timeLimit?: {hours:number;onBreach:'WAIT'|'EXPIRE'|'AUTO_REJECT'}; roleId?: number; submissionSnapshot?: unknown; target?: Placement | null ; namedApprovers?: { managerId: number; hodId: number } } & ({ employeeId: number; companyId?: never; candidateId?: never } | { companyId: number; employeeId?: never; candidateId?: never } | { candidateId: number; employeeId?: never; companyId?: never }),
+  input: { feature: ApprovalFeature; kinds: ApprovalKind[]; requestedById: number; summary: string; timeLimit?: {hours:number;onBreach:'WAIT'|'EXPIRE'|'AUTO_REJECT'}; roleId?: number; submissionSnapshot?: unknown; target?: Placement | null ; namedApprovers?: { managerId: number; hodId: number }; /* the colleagues to copy on its first e-mail (employee ids, at most MAX_CC - 2026-12-17) */ cc?: number[] } & ({ employeeId: number; companyId?: never; candidateId?: never } | { companyId: number; employeeId?: never; candidateId?: never } | { candidateId: number; employeeId?: never; companyId?: never }),
   tx: DbClient,
 ) {
   if (input.candidateId !== undefined && input.feature !== 'HIRING' || input.feature === 'HIRING' && (input.candidateId === undefined || !input.namedApprovers)) throw new ORPCError('BAD_REQUEST', {message:'Hiring requires a candidate and its validated named reviewers.'})
@@ -459,6 +529,7 @@ export async function raiseRequest(
     : input.feature === 'HIRING' ? await hiringChain(companyId) : await chainsService.stepsFor(input.kinds, companyId)
   validateExitChain(input.feature, input.kinds, steps)
   await assertExitAuthority(input.feature, input.kinds, steps, tx)
+  const cc = input.cc?.length ? await ccContacts(input.cc, input.requestedById, tx) : []
   // a request about a whole company needs its chain: it has no fallback approver (the user, 2026-11-27)
   if ((input.employeeId === undefined || ['OVERTIME', 'SEPARATION', 'EXIT_CLEARANCE'].includes(input.feature)) && !steps.length) {
     throw new ORPCError('CONFLICT', { message: `Set up the ${input.kinds.map((kind) => chainsService.KIND_INFO[kind].label.toLowerCase()).join(' + ')} approval chain first (Approvals › Approval rules)` })
@@ -481,6 +552,7 @@ export async function raiseRequest(
     tx,
   )
   if (input.submissionSnapshot !== undefined) await approvalsRepository.saveSubmission(id, 1, input.summary, encrypt(JSON.stringify(input.submissionSnapshot)), input.requestedById, tx)
+  if (cc.length) await approvalsRepository.addCcs(id, cc.map((c) => c.id), input.requestedById, tx)
   const outcome = await advance(id, input.requestedById, tx)
   return { id, outcome }
 }
@@ -551,17 +623,21 @@ export async function statusOf(requestIds: number[]) {
 
 // `portal`: where the link opens the Approvals page - Employee self-service for a step named to them and one's own request,
 // the role portal for a role / access / fallback step, repairing routing and a request raised for someone else (2026-11-25)
-async function mail(to: { email: string | null; name: string } | null | undefined, subject: string, lines: string[], portal: 'ess' | 'manage') {
+async function mail(to: { email: string | null; name: string } | null | undefined, subject: string, lines: string[], portal: 'ess' | 'manage', cc?: string[]) {
   if (!to?.email) return
-  await sendMail({ to: to.email, subject, text: [`Dear ${to.name},`, '', ...lines.filter(Boolean), '', `Approvals: ${env.APP_URL}/${portal}/approvals`].join('\n') }).catch((error: unknown) =>
+  await sendMail({ to: to.email, ...(cc?.length && { cc }), subject, text: [`Dear ${to.name},`, '', ...lines.filter(Boolean), '', `Approvals: ${env.APP_URL}/${portal}/approvals`].join('\n') }).catch((error: unknown) =>
     console.error('[mail] approval e-mail failed:', error),
   )
 }
 
-async function mailApprovers(request: RequestRow, step: StepRow, subject: string, lines: string[]) {
+// `cc`: copied on ONE of the e-mails - the first (a role step has several approvers, each with an e-mail of their own:
+// a copy on each would reach the copied people several times); an approver is never copied on their own e-mail
+async function mailApprovers(request: RequestRow, step: StepRow, subject: string, lines: string[], cc: string[] = []) {
   const recipient = isNamed(step) ? (await routeOf(request, step)).approverId : null
   const ids = isNamed(step) ? (recipient ? [recipient] : []) : (await poolsOf([{ step, request }]))[0]!
-  for (const person of await employeesService.listMailContacts(ids)) await mail(person, subject, lines, isNamed(step) ? 'ess' : 'manage')
+  const people = await employeesService.listMailContacts(ids)
+  const copies = cc.filter((address) => !people.some((p) => p.email === address))
+  for (const [n, person] of people.entries()) await mail(person, subject, lines, isNamed(step) ? 'ess' : 'manage', n === 0 ? copies : undefined)
 }
 
 // After a step of a request: the e-mails, then the feature's own step once it is closed (e.g. a job change whose day has
@@ -574,9 +650,11 @@ export async function sendNotices(requestId: number, outcome: Outcome) {
 // The same for a person's own action (raise, decide, cancel, repair): the feature's step is waited for (the approver sees
 // the change in force), the e-mails are not - so the screen answers at once; a failed e-mail is logged and kept in the
 // outbox for the worker to send again (2026-11-21: raising a change waited ~4 s for the approver's e-mail)
-export async function finishAndNotify(requestId: number, outcome: Outcome) {
+// `raised`: the request was raised just now - its first "to approve" e-mail is the one the colleagues its raiser named are
+// copied on (the user, 2026-12-17: only when sent - never a later step, a resubmission or the result)
+export async function finishAndNotify(requestId: number, outcome: Outcome, options?: { raised?: boolean }) {
   await afterClose(requestId, outcome)
-  void mailNotices(requestId, outcome).catch((error: unknown) => console.error('[approvals] notices not sent:', error))
+  void mailNotices(requestId, outcome, options).catch((error: unknown) => console.error('[approvals] notices not sent:', error))
 }
 
 async function afterClose(requestId: number, outcome: Outcome) {
@@ -586,9 +664,11 @@ async function afterClose(requestId: number, outcome: Outcome) {
   await handlerOf(request.feature).afterClosed?.(request.id, outcome.closed).catch((error: unknown) => console.error('[approvals] after-close failed:', error))
 }
 
-async function mailNotices(requestId: number, outcome: Outcome) {
+async function mailNotices(requestId: number, outcome: Outcome, options?: { raised?: boolean }) {
   const request = await approvalsRepository.findRequest(requestId)
   if (!request) return
+  // the colleagues copied on the first e-mail of a request raised just now
+  const copied = options?.raised && outcome.opened ? await employeesService.listMailContacts((await approvalsRepository.listCcs([request.id])).map((c) => c.employeeId)) : []
   const who = whoOf(request)
   const about = `${labelOf(request)} of ${who}: ${request.summary}`
   // the requester follows their own request in self-service, one raised for someone else in the role portal
@@ -596,11 +676,18 @@ async function mailNotices(requestId: number, outcome: Outcome) {
   try {
     if (outcome.opened) {
       const step = request.steps.find((s) => s.id === outcome.opened)!
-      await mailApprovers(request, step, `To approve: ${labelOf(request).toLowerCase()} of ${who}`, [
-        about,
-        step.byFallback ? `You decide it as the fallback approver - ${step.note}` : '',
-        'Please approve or reject it on the Approvals page.',
-      ])
+      await mailApprovers(
+        request,
+        step,
+        `To approve: ${labelOf(request).toLowerCase()} of ${who}`,
+        [
+          about,
+          step.byFallback ? `You decide it as the fallback approver - ${step.note}` : '',
+          'Please approve or reject it on the Approvals page.',
+          copied.length ? `Copied for information at the request of ${who}: ${copied.map((c) => c.name).join(', ')}.` : '',
+        ],
+        copied.map((c) => c.email),
+      )
     }
     if (outcome.held) {
       const requester = await employeesService.findMailContact(request.requestedById)
@@ -683,6 +770,8 @@ export async function getRequest(viewer: CurrentUser, id: number) {
     // a request about a whole company (a pay run - payroll stage 5)
     company: request.company ? { code: request.company.code, name: request.company.name } : null,
     requestedBy: person(request.requestedById),
+    // the colleagues copied on its first e-mail (2026-12-17) - by name, to everyone who sees the request
+    cc: (await ccOf([request.id])).get(request.id) ?? [],
     raisedAt: request.createdAt,
     closedAt: request.closedAt,
     closedBy: person(request.closedById),

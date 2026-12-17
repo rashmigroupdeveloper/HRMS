@@ -3,8 +3,9 @@ import { prisma } from '#core/db/prisma'
 import { approvalsService } from '#modules/approvals'
 import { employeesService } from '#modules/employees'
 import { zonedInstant } from '#shared/utils/time'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import '#modules/leave'
+import * as mailer from '#core/mail/mailer'
 import * as chainsService from '../src/modules/approvals/chains/chains.service.js'
 import * as daysService from '../src/modules/attendance/days/days.service.js'
 import * as policiesService from '../src/modules/attendance/policies/policies.service.js'
@@ -354,6 +355,79 @@ describe('regularization and on duty by time', () => {
     expect(await preview(clerkSelf, saturday)).toMatchObject({ shift: { start: '09:00', end: '13:30' }, suggested: { fromTime: '09:00', toTime: '09:20' } })
     await approve(await ask(clerkSelf, saturday, '09:00', '09:20'))
     expect(await dayOf(clerk, saturday)).toMatchObject({ firstHalf: 'PRESENT', secondHalf: 'WEEKLY_OFF', lateMinutes: 0 })
+  })
+
+  // the user, 2026-12-17 (as greytHR): the form says who will approve before sending, and the employee may copy
+  // colleagues on the e-mail that goes to the first approver - that e-mail only
+  it('says who will approve before sending, and copies the named colleagues on the first e-mail only', async () => {
+    // a company of its own: reporting manager first, then a role
+    const company = (await createCompany()).id
+    const plant = (await createPlant(company)).id
+    const role = await createRole()
+    const mailOf = (who: { employeeCode: string }) => `${who.employeeCode.toLowerCase()}.${tag.toLowerCase()}@example.test`
+    const withMail = async (who: { id: number; employeeCode: string }) => {
+      await prisma.employee.update({ where: { id: who.id }, data: { workEmail: mailOf(who), updatedById: 0 } })
+      return who
+    }
+    const manager = await withMail(await createEmployee({ companyId: company, plantId: plant }))
+    const hrPerson = await withMail(await createEmployee({ companyId: company, plantId: plant }))
+    const colleague = await withMail(await createEmployee({ companyId: company, plantId: plant }))
+    const noMail = await createEmployee({ companyId: company, plantId: plant })
+    await giveLogin(manager.id, [])
+    await giveLogin(hrPerson.id, [{ roleId: role.id, companyId: company }])
+    for (const kind of ['REGULARIZATION', 'ON_DUTY'] as const) {
+      await chainsService.saveChain(hr, { kind, companyId: company, steps: kind === 'REGULARIZATION' ? [{ approverType: 'REPORTING_MANAGER', seesConfidential: false }, { approverType: 'ROLE', roleId: role.id, seesConfidential: false }] : [{ approverType: 'ROLE', roleId: role.id, seesConfidential: false }] })
+    }
+    const employee = await createEmployee({ companyId: company, plantId: plant })
+    await prisma.employee.update({ where: { id: employee.id }, data: { reportingManagerId: manager.id, updatedById: 0 } })
+    await shiftsService.assignShift({ employeeCodes: [employee.employeeCode], patternId, startWeek: 1, policyId, effectiveFrom: new Date(earlier[0]!.getTime() - 7 * DAY) }, hr)
+    const self = userWith(employee, [])
+    const [mon, tue] = week as [Date, Date]
+
+    // before sending: the reporting manager by name, then the role; on duty goes to the role alone
+    const before = await preview(self, mon)
+    expect(before.approvers.MISSED_PUNCH).toEqual([
+      { who: 'Reporting manager', approver: expect.objectContaining({ employeeCode: manager.employeeCode }), delegatedFrom: null },
+      { who: role.name, approver: null, delegatedFrom: null },
+    ])
+    expect(before.approvers.ON_DUTY).toEqual([{ who: role.name, approver: null, delegatedFrom: null }])
+    // nobody to decide the manager's step (no reporting manager): it is left out, as raising skips it
+    const alone = await createEmployee({ companyId: company, plantId: plant })
+    await shiftsService.assignShift({ employeeCodes: [alone.employeeCode], patternId, startWeek: 1, policyId, effectiveFrom: new Date(earlier[0]!.getTime() - 7 * DAY) }, hr)
+    expect((await preview(userWith(alone, []), mon)).approvers.MISSED_PUNCH).toEqual([{ who: role.name, approver: null, delegatedFrom: null }])
+
+    // who cannot be copied: oneself, someone without an e-mail address, an unknown code
+    const asking = (cc: string[], date = mon) => regularizationsService.createRequest(self, { kind: 'MISSED_PUNCH', date, fromTime: '09:00', toTime: '18:00', reason: 'Held up at the gate', cc })
+    await expect(asking([employee.employeeCode])).rejects.toThrow('need not copy yourself')
+    await expect(asking([noMail.employeeCode])).rejects.toThrow('cannot be copied')
+    await expect(asking(['NOSUCH999'])).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    expect(await prisma.regularizationRequest.count({ where: { employeeId: employee.id } })).toBe(0)
+
+    const sent = vi.spyOn(mailer, 'sendMail')
+    try {
+      const asked = await asking([colleague.employeeCode])
+      expect(asked.cc).toEqual([expect.objectContaining({ employeeCode: colleague.employeeCode })])
+      // the approver and the employee see who is copied
+      expect((await approvalsService.getRequest(self, asked.approvalRequestId)).cc).toEqual([expect.objectContaining({ employeeCode: colleague.employeeCode })])
+      // the first e-mail - to the reporting manager - carries the copy, and says so
+      await vi.waitFor(() => expect(sent.mock.calls.some(([m]) => m.to === mailOf(manager))).toBe(true), { timeout: 10_000 })
+      const first = sent.mock.calls.map(([m]) => m).find((m) => m.to === mailOf(manager))!
+      expect(first.cc).toEqual([mailOf(colleague)])
+      expect(first.text).toContain('Copied for information')
+      // the next step's e-mail (to the role's holder) is not copied
+      sent.mockClear()
+      const managerUser = userWith(manager, [])
+      await approvalsService.decide(managerUser, { id: asked.approvalRequestId, approve: true })
+      await vi.waitFor(() => expect(sent.mock.calls.some(([m]) => m.to === mailOf(hrPerson))).toBe(true), { timeout: 10_000 })
+      expect(sent.mock.calls.map(([m]) => m).every((m) => !m.cc?.length)).toBe(true)
+      // a request without copies sends none
+      sent.mockClear()
+      await regularizationsService.createRequest(self, { kind: 'ON_DUTY', date: tue, fromTime: '09:00', toTime: '18:00', reason: 'Client visit in Pune' })
+      await vi.waitFor(() => expect(sent.mock.calls.some(([m]) => m.to === mailOf(hrPerson))).toBe(true), { timeout: 10_000 })
+      expect(sent.mock.calls.map(([m]) => m).every((m) => !m.cc?.length)).toBe(true)
+    } finally {
+      sent.mockRestore()
+    }
   })
 
   it("HR's correction still wins; a request by halves asked before 2026-12-16 still covers its half whatever the punches say", async () => {
