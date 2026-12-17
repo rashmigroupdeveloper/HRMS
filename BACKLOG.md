@@ -2281,8 +2281,11 @@ A3 waits for the meeting with the finance team. Then C, D, E.
     PM2 process (the login rate limit is kept in memory), API and worker are deleted and started afresh each deploy (a
     few seconds' gap), the payroll freeze file of the old system is kept, rollback = re-run the last good deploy.
   - [x] **`--accept-data-loss` removed - done 2026-12-14** (the user: the server holds production data). The workflow's
-    `db push` now refuses a change that would lose data and the deploy stops before anything is replaced. Still known with `db push` (told to the user when they chose it): the
-    database lacks what exists only in the migration SQL - 26 partial unique indexes (one open request / case per
+    `db push` now refuses a change that would lose data and the deploy stops before anything is replaced. The regularization
+    time fill is the exception that does run (2026-12-17, inline in `deploy.yml` before the push — the same SQL as
+    migration `20261216181839`): existing requests get `from_at` / `to_at` for the period they cover, then the columns
+    become required. Still known with `db push` (told to the user when they chose it): the
+    database lacks what else exists only in the migration SQL - 26 partial unique indexes (one open request / case per
     person, one payment per person in a batch or paid, one unsigned comparison per run...), the HOD-appointment
     overlap constraint (`btree_gist`) and about 97 CHECK constraints - so concurrent duplicates are not stopped there;
     and moving to `migrate deploy` later needs the database emptied first (P3005).

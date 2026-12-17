@@ -1297,7 +1297,9 @@ a missing punch, or time on official duty. Either kind may be asked whatever the
   onto another day), shown as a warning. A request that gains nothing may still be sent (the user's choice).
 - **Requests asked before 2026-12-16** keep their `portion` and are still judged by it (`loadCovers`: their working
   halves present / on duty); their `fromAt` / `toAt` were filled with the period they cover and are never used to judge a
-  day. One sent back is corrected in the new form - one day, by time.
+  day. The migration does that fill. The server is built with `db push`, so the deploy runs the same fill before the
+  push (2026-12-17) — those columns are required, and a row with no time would stop the deploy. One sent back is
+  corrected in the new form - one day, by time.
 - **Who will approve, and CC (the user, 2026-12-17 - as greytHR's "Reviewer" and "Add CC"):** the form says who the
   request goes to before it is sent (`preview.approvers` - `approvalsService.previewRoute`: the chain's steps in order,
   a manager / HOD step by its person now, a role step by its name; a forecast - routing is done for real at raising).

@@ -689,7 +689,9 @@ server's `backend/.env` = the old system's) and the deploy builds it with **`pri
   cannot be applied to the rows there (e.g. a new required column without a default), makes `db push` refuse and the
   deploy stop before the web app is copied and the API restarted - nothing is dropped. Such a change needs a planned
   data step on the server first (copy or move the data), then the deploy again. Never add `--accept-data-loss` or
-  `--force-reset` back.
+  `--force-reset` back. One step is already in the deploy (2026-12-17): before the push, requests asked by halves get
+  `from_at` / `to_at` filled with the period they cover, the same SQL as migration `20261216181839`, so those required
+  columns can be added while rows exist.
 - The old system's own schemas (`core`, `att`, `pay`...) are left alone.
 - What exists only in the migration SQL is **not** created there: the partial unique indexes (one open request per
   person, one payment per person...), the HOD overlap constraint and the CHECK constraints. Development and the tests
