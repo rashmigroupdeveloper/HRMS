@@ -89,25 +89,61 @@ export async function save(viewer: CurrentUser, input: z.infer<typeof schema.ass
   })
 }
 export async function assignees(viewer: CurrentUser, search: string) { assertAccess(viewer.access, 'ASSETS', 'WRITE'); return (await repository.assignees(scopeOf(viewer, 'ASSETS', 'WRITE'), search)).map(p => ({ employeeCode: p.employeeCode, name: nameOf(p) })) }
+// The issue itself, inside the caller's transaction: the locks (holder, unit, category - always in this order), then every
+// check again on what the locks protect, then the custody record. One copy for the Assets page and a joining task.
+type Holder = NonNullable<Awaited<ReturnType<typeof repository.findAssignee>>>
+async function issueIn(viewer: CurrentUser, input: { id: number; thirdPartyName?: string | undefined; thirdPartyOrg?: string | undefined; note?: string | undefined }, p: Holder | null, tx: DbClient) {
+  if (p) await repository.lockCustody(p.id, tx)
+  await repository.lockAsset(input.id, tx)
+  const initial = await repository.findAsset(input.id, tx)
+  if (initial) await repository.lockCategory(initial.categoryId, tx)
+  const a = await unitFor(viewer, input.id, true, tx)
+  if (a.serviceState !== 'IN_SERVICE' || a.condition !== 'GOOD' || a.assignments.length) throw new ORPCError('CONFLICT', { message: 'Only a serviceable, unassigned unit can be issued' })
+  if (!a.category.isActive) throw new ORPCError('CONFLICT', { message: 'This category is retired' })
+  const fresh = p ? await repository.findAssignee(scopeOf(viewer, 'ASSETS', 'WRITE'), p.employeeCode, tx) : null
+  if (p && (!fresh || !['ACTIVE', 'ON_NOTICE'].includes(fresh.status) || fresh.dateOfLeaving && fresh.dateOfLeaving < today())) throw new ORPCError('CONFLICT', { message: 'The employee has left or changed placement. Review the allocation.' })
+  const assignment = await repository.createAssignment({ assetId: a.id, companyId: a.companyId, plantId: a.plantId, employeeId: p?.id ?? null, thirdPartyName: input.thirdPartyName ?? null, thirdPartyOrg: input.thirdPartyOrg ?? null, issuedAt: new Date(), issuedById: viewer.employeeId, issueNote: input.note ?? null }, viewer.employeeId, tx)
+  await repository.updateAsset(a.id, {}, viewer.employeeId, tx)
+  await changed(p?.id ?? null, viewer.employeeId, tx)
+  return assignment
+}
 export async function issue(viewer: CurrentUser, input: z.infer<typeof schema.issueInput>) {
   await unitFor(viewer, input.id, true)
   const p = input.employeeCode ? await repository.findAssignee(scopeOf(viewer, 'ASSETS', 'WRITE'), input.employeeCode.toUpperCase()) : null
   if (input.employeeCode && !p) throw new ORPCError('NOT_FOUND', { message: 'Employee not found within your Assets scope' })
-  await prisma.$transaction(async tx => {
-    if (p) await repository.lockCustody(p.id, tx)
-    await repository.lockAsset(input.id, tx)
-    const initial = await repository.findAsset(input.id, tx)
-    if (initial) await repository.lockCategory(initial.categoryId, tx)
-    const a = await unitFor(viewer, input.id, true, tx)
-    if (a.serviceState !== 'IN_SERVICE' || a.condition !== 'GOOD' || a.assignments.length) throw new ORPCError('CONFLICT', { message: 'Only a serviceable, unassigned unit can be issued' })
-    if (!a.category.isActive) throw new ORPCError('CONFLICT', { message: 'This category is retired' })
-    const fresh = p ? await repository.findAssignee(scopeOf(viewer, 'ASSETS', 'WRITE'), p.employeeCode, tx) : null
-    if (p && (!fresh || !['ACTIVE', 'ON_NOTICE'].includes(fresh.status) || fresh.dateOfLeaving && fresh.dateOfLeaving < today())) throw new ORPCError('CONFLICT', { message: 'The employee has left or changed placement. Review the allocation.' })
-    await repository.createAssignment({ assetId: a.id, companyId: a.companyId, plantId: a.plantId, employeeId: p?.id ?? null, thirdPartyName: input.thirdPartyName ?? null, thirdPartyOrg: input.thirdPartyOrg ?? null, issuedAt: new Date(), issuedById: viewer.employeeId, issueNote: input.note ?? null }, viewer.employeeId, tx)
-    await repository.updateAsset(a.id, {}, viewer.employeeId, tx)
-    await changed(p?.id ?? null, viewer.employeeId, tx)
-  })
+  await prisma.$transaction(tx => issueIn(viewer, input, p, tx))
   return get(viewer, input.id)
+}
+
+// --- For joining tasks (the user, 2026-12-17): a task that hands over a unit of the stock ---
+
+// The active categories a joining task type can name, by code: a company's own category with the same code is the same
+// item (each row keeps its own managing role). No people.
+export async function listCategoryChoices(db?: DbClient) {
+  return (await repository.categories(undefined, db)).filter(c => c.isActive).map(c => ({ code: c.code, name: c.name, companyId: c.companyId, managingRole: c.managingRole }))
+}
+
+// A joining task hands over a unit: the SAME authority and checks as issuing on the Assets page - the viewer's active role
+// manages the unit's category, with Assets Edit over its store and covering the employee - inside the task's transaction,
+// so the custody record and the task's "done" are saved together or not at all. `categoryCodes`: what the task takes.
+// The service of the task has checked who may act on it; this checks the stock. Returns the custody record's id.
+export async function issueForTask(viewer: CurrentUser, input: { assetId: number; employeeCode: string; categoryCodes: string[]; note: string }, tx: DbClient) {
+  const unit = await unitFor(viewer, input.assetId, false, tx)
+  if (!input.categoryCodes.includes(unit.category.code)) throw new ORPCError('BAD_REQUEST', { message: `${unit.assetTag} is a ${unit.category.name} - this task takes ${input.categoryCodes.join(' / ') || 'no category'}` })
+  if (!canStore(viewer, unit, true) || !viewer.isSuperAdmin && viewer.activeRoleId !== unit.category.managingRoleId) {
+    throw new ORPCError('FORBIDDEN', { message: `Handing over a ${unit.category.name} needs the "${unit.category.managingRole.name}" role active, with IT & workplace assets: Edit over its store` })
+  }
+  const p = await repository.findAssignee(scopeOf(viewer, 'ASSETS', 'WRITE'), input.employeeCode, tx)
+  if (!p) throw new ORPCError('FORBIDDEN', { message: 'Your IT & workplace assets: Edit does not cover this employee' })
+  return (await issueIn(viewer, { id: input.assetId, note: input.note }, p, tx)).id
+}
+
+// The units behind custody records another module links to (a joining task's own): what was handed over and whether it
+// is still out. Unit identity only - the holder is the caller's own subject, already checked there.
+export async function describeAssignments(ids: number[], db?: DbClient) {
+  const rows = ids.length ? await repository.assignmentUnits(ids, db) : []
+  const byId = new Map(rows.map(r => [r.id, { assignmentId: r.id, assetId: r.asset.id, assetTag: r.asset.assetTag, serialNumber: r.asset.serialNumber, brand: r.asset.brand, model: r.asset.model, category: r.asset.category.name, issuedAt: r.issuedAt, returnedAt: r.returnedAt, writtenOffAt: r.writtenOffAt }]))
+  return (id: number | null) => (id === null ? null : byId.get(id) ?? null)
 }
 export async function recordReturn(viewer: CurrentUser, input: z.infer<typeof schema.returnInput>) {
   const found = await repository.findAssignment(input.id)

@@ -4,6 +4,7 @@ import { Check, ChevronDown, Pencil, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { EmptyState } from '@/components/EmptyState'
 import { FormError } from '@/components/FormError'
+import { InfoTip } from '@/components/InfoTip'
 import { SharedListNote } from '@/components/SharedListNote'
 import { RowsSkeleton } from '@/components/skeletons/common/RowsSkeleton'
 import { TaskTypesSkeleton } from '@/components/skeletons/joining-tasks/TaskTypesSkeleton'
@@ -18,13 +19,14 @@ import { useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
 import { cn, initialsOf } from '@/lib/utils'
 import { PersonChip, TeamChip } from './Chips'
-import { JOINING_TYPE, type JoiningType, type TaskType, teamDot } from './labels'
+import { JOINING_TYPE, type JoiningType, kindHint, TASK_KIND, type TaskKind, type TaskType, teamDot } from './labels'
 
 // The task list (2026-11-16): the tasks every new employee gets on the joining day, each with its team, due days, the
 // joining types it is for and the person it is given to by default. "Joining task types": Edit changes it (2026-11-21); a change applies to
 // employees joining from then on. Retired, never deleted. The team is a role with "Joining tasks: Edit" (2026-11-20).
 // Shown (2026-11-20) in the order things happen: under a heading per day after joining ("Joining day", "Day 2"...), one
-// line per task; the retired ones folded away at the end.
+// line per task; the retired ones folded away at the end. A task says what marking it done records (2026-12-17): nothing
+// more, a unit of the asset stock (of the categories it names), or the work e-mail.
 export function TaskTypesSection() {
   const queryClient = useQueryClient()
   // the list is shared by every company: Edit for all companies (B13)
@@ -111,6 +113,7 @@ export function TaskTypesSection() {
 
 // One task on the list: the task (and what exactly to do), its team, the joining types it is for, who gets it by default
 function TypeRow({ type: t, canChange, busy, onEdit, onToggle }: { type: TaskType; canChange: boolean; busy: boolean; onEdit: () => void; onToggle: () => void }) {
+  const gone = t.isActive ? t.assetCategories.filter((c) => c.name === null).map((c) => c.code) : []
   return (
     <li
       className={cn(
@@ -119,7 +122,12 @@ function TypeRow({ type: t, canChange, busy, onEdit, onToggle }: { type: TaskTyp
       )}
     >
       <div className="min-w-0">
-        <p className="text-sm font-medium">{t.name}</p>
+        <p className="text-sm font-medium">
+          {t.name}
+          {kindHint(t) && <span className="font-normal text-muted-foreground"> · {kindHint(t)}</span>}
+        </p>
+        {/* a category the stock no longer has: nothing can be handed over until the task is fixed */}
+        {gone.length > 0 && <p className="text-xs text-warning-ink">No asset category {gone.join(', ')} any more - edit the task</p>}
         {t.description && (
           <p className="text-xs text-muted-foreground sm:truncate" title={t.description}>
             {t.description}
@@ -155,17 +163,23 @@ function TypeRow({ type: t, canChange, busy, onEdit, onToggle }: { type: TaskTyp
 
 // Adding / changing a task on the list (redesigned 2026-11-20): the task, its team (a role with "Joining tasks: Edit" -
 // the user, 2026-11-20), when it is due (quick picks or any number of days), the joining types as toggles, the default
-// person (a holder of the role), what exactly to do - and a preview of the line it makes on the list.
+// person (a holder of the role), what exactly to do - and a preview of the line it makes on the list. And what "done"
+// records (2026-12-17): a unit from stock names its asset categories - only those the team's role manages, as only
+// that role can issue them - and goes by default to someone who can issue.
 const DUE_PICKS = [0, 1, 2, 3, 7]
 
 function TaskTypeDialog({ type, onClose }: { type: TaskType | null; onClose: () => void }) {
   const queryClient = useQueryClient()
   // the teams: roles with "Joining tasks: Edit", each with its people
   const teams = useQuery(orpc.joiningTasks.assignees.queryOptions({ input: {} }))
+  // what a unit from stock can be: the asset categories, each with the roles that manage it
+  const categories = useQuery(orpc.joiningTasks.types.assetCategories.queryOptions())
   // what the form opened with - anything different is unsaved input
   const [initial] = useState(() => ({
     name: type?.name ?? '',
     roleId: type ? String(type.role.id) : '',
+    kind: (type?.kind ?? 'GENERAL') as TaskKind,
+    assetCategoryCodes: type?.assetCategories.map((c) => c.code) ?? ([] as string[]),
     description: type?.description ?? '',
     dueDays: String(type?.dueDays ?? 0),
     joiningTypes: type?.joiningTypes ?? ([] as JoiningType[]),
@@ -184,28 +198,49 @@ function TaskTypeDialog({ type, onClose }: { type: TaskType | null; onClose: () 
   const pending = create.isPending || update.isPending
   const set = (field: keyof typeof values) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     setValues((v) => ({ ...v, [field]: e.target.value }))
-  const ready = values.name.trim() && values.roleId && /^\d+$/.test(values.dueDays)
+  const stock = values.kind === 'ASSET'
+  const ready = values.name.trim() && values.roleId && /^\d+$/.test(values.dueDays) && (!stock || values.assetCategoryCodes.length > 0)
   const days = /^\d+$/.test(values.dueDays) ? Number(values.dueDays) : null
   const toggleType = (j: JoiningType) =>
     setValues((v) => ({ ...v, joiningTypes: v.joiningTypes.includes(j) ? v.joiningTypes.filter((x) => x !== j) : [...v.joiningTypes, j] }))
   const team = teams.data?.find((t) => String(t.id) === values.roleId)
-  // picking a team keeps the default person only if they are in it
+  // the team's people this task can go to: for a unit from stock, those whose role lets them issue it
+  const peopleOf = (id: number, kind: TaskKind) => (teams.data?.find((t) => t.id === id)?.people ?? []).filter((p) => kind !== 'ASSET' || p.issuesAssets)
+  const people = team ? peopleOf(team.id, values.kind) : []
+  // a category can be named only when the team's role manages it (no team yet: any)
+  const managedBy = (code: string, roleId: string) => !roleId || !!categories.data?.find((c) => c.code === code)?.managingRoles.some((r) => String(r.id) === roleId)
+  // picking a team keeps the default person only if they are in it, and the categories only if it manages them
   const pickTeam = (id: number) =>
     setValues((v) => ({
       ...v,
       roleId: String(id),
-      defaultAssigneeCode: teams.data?.find((t) => t.id === id)?.people.some((p) => p.employeeCode === v.defaultAssigneeCode) ? v.defaultAssigneeCode : '',
+      assetCategoryCodes: v.assetCategoryCodes.filter((code) => managedBy(code, String(id))),
+      defaultAssigneeCode: peopleOf(id, v.kind).some((p) => p.employeeCode === v.defaultAssigneeCode) ? v.defaultAssigneeCode : '',
     }))
+  const pickKind = (kind: TaskKind) =>
+    setValues((v) => ({
+      ...v,
+      kind,
+      assetCategoryCodes: kind === 'ASSET' ? v.assetCategoryCodes : [],
+      defaultAssigneeCode: v.roleId && peopleOf(Number(v.roleId), kind).some((p) => p.employeeCode === v.defaultAssigneeCode) ? v.defaultAssigneeCode : '',
+    }))
+  const toggleCategory = (code: string) =>
+    setValues((v) => ({ ...v, assetCategoryCodes: v.assetCategoryCodes.includes(code) ? v.assetCategoryCodes.filter((x) => x !== code) : [...v.assetCategoryCodes, code] }))
   // the person picked, by name (also one who no longer holds the role)
   const person =
-    team?.people.find((p) => p.employeeCode === values.defaultAssigneeCode)?.name ??
+    people.find((p) => p.employeeCode === values.defaultAssigneeCode)?.name ??
     (type?.defaultAssignee?.employeeCode === values.defaultAssigneeCode ? type?.defaultAssignee?.name : undefined)
+
+  // what the line says after the name: "Laptop / Desktop from stock", "work e-mail"
+  const previewHint = kindHint({ kind: values.kind, assetCategories: values.assetCategoryCodes.map((code) => ({ code, name: categories.data?.find((c) => c.code === code)?.name ?? null })) })
 
   function save() {
     const data = {
       name: values.name,
       roleId: Number(values.roleId),
       description: values.description.trim() || null,
+      kind: values.kind,
+      assetCategoryCodes: stock ? values.assetCategoryCodes : [],
       dueDays: Number(values.dueDays),
       joiningTypes: values.joiningTypes,
       defaultAssigneeCode: values.defaultAssigneeCode || null,
@@ -265,6 +300,73 @@ function TaskTypeDialog({ type, onClose }: { type: TaskType | null; onClose: () 
         </div>
 
         <div className="space-y-1.5">
+          <p className="flex items-center gap-1 text-xs text-muted-foreground">
+            Marking it done records
+            <InfoTip label="What marking a task done records">
+              <span className="block">Nothing more: a tick, with an optional note.</span>
+              <span className="mt-1.5 block">
+                A unit from stock: the person picks the unit handed over from the asset stock, and it is issued to the employee - only someone who could issue it
+                on the Assets page can do the task.
+              </span>
+              <span className="mt-1.5 block">The work e-mail: the person types the address made for the employee, and it is saved on their record.</span>
+            </InfoTip>
+          </p>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="What marking it done records">
+            {(Object.keys(TASK_KIND) as TaskKind[]).map((k) => (
+              <button key={k} type="button" aria-pressed={values.kind === k} onClick={() => pickKind(k)} className={chip(values.kind === k)}>
+                {TASK_KIND[k]}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {stock && (
+          <div className="space-y-1.5">
+            <p className="flex items-center gap-1 text-xs text-muted-foreground">
+              Handed over from<span className="text-negative-ink">*</span>
+              <InfoTip label="About the asset categories">
+                One unit of any category picked here - e.g. a laptop or a desktop. Only the categories the team&apos;s role manages can be picked, as only
+                that role can issue their units (Assets &gt; Categories).
+              </InfoTip>
+            </p>
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Asset categories">
+              {categories.isPending && <RowsSkeleton rows={3} className="flex gap-1.5 space-y-0" rowClassName="h-8 w-24 rounded-full" label="Loading the asset categories" />}
+              {categories.data?.map((c) => {
+                const on = values.assetCategoryCodes.includes(c.code)
+                const can = managedBy(c.code, values.roleId)
+                return (
+                  <button
+                    key={c.code}
+                    type="button"
+                    aria-pressed={on}
+                    disabled={!can && !on}
+                    title={can ? undefined : `Managed by ${c.managingRoles.map((r) => r.name).join(' / ')}`}
+                    onClick={() => toggleCategory(c.code)}
+                    className={cn(chip(on), 'disabled:opacity-45')}
+                  >
+                    {on && <Check className="size-3.5" />}
+                    {c.name}
+                  </button>
+                )
+              })}
+              {/* a category the task names that the stock no longer has */}
+              {values.assetCategoryCodes
+                .filter((code) => categories.data && !categories.data.some((c) => c.code === code))
+                .map((code) => (
+                  <button key={code} type="button" aria-pressed onClick={() => toggleCategory(code)} className={chip(true)} title="No asset category has this code any more - click to remove it">
+                    <Check className="size-3.5" />
+                    {code}
+                  </button>
+                ))}
+            </div>
+            {categories.data?.length === 0 && <p className="text-xs text-warning-ink">No asset categories yet - add them on Assets &gt; Categories first.</p>}
+            {!!categories.data?.length && !!values.roleId && !categories.data.some((c) => managedBy(c.code, values.roleId)) && (
+              <p className="text-xs text-warning-ink">The {team?.name ?? 'picked'} role manages no asset category - pick the team that manages the stock.</p>
+            )}
+          </div>
+        )}
+
+        <div className="space-y-1.5">
           <Label htmlFor="tt-due" className="text-xs text-muted-foreground">
             Due<span className="text-negative-ink">*</span>
           </Label>
@@ -309,17 +411,23 @@ function TaskTypeDialog({ type, onClose }: { type: TaskType | null; onClose: () 
             onChange={set('defaultAssigneeCode')}
           >
             <NativeSelectOption value="">{team ? 'Nobody - HR picks at joining' : 'Pick the team first'}</NativeSelectOption>
-            {values.defaultAssigneeCode && type?.defaultAssignee?.employeeCode === values.defaultAssigneeCode && !team?.people.some((p) => p.employeeCode === values.defaultAssigneeCode) && (
+            {values.defaultAssigneeCode && type?.defaultAssignee?.employeeCode === values.defaultAssigneeCode && !people.some((p) => p.employeeCode === values.defaultAssigneeCode) && (
               <NativeSelectOption value={values.defaultAssigneeCode}>{type.defaultAssignee.name} (not in this team)</NativeSelectOption>
             )}
-            {team?.people.map((p) => (
+            {people.map((p) => (
               <NativeSelectOption key={p.employeeCode} value={p.employeeCode}>
                 {p.name} ({p.employeeCode})
               </NativeSelectOption>
             ))}
           </NativeSelect>
           <p className="text-xs text-muted-foreground">
-            {team && !team.people.length ? `Nobody has the "${team.name}" role yet (Roles & access).` : 'People with the team\'s role.'}
+            {team && !team.people.length
+              ? `Nobody has the "${team.name}" role yet (Roles & access).`
+              : team && stock && !people.length
+                ? `Nobody's "${team.name}" role gives IT & workplace assets: Edit (Roles & access).`
+                : stock
+                  ? "People with the team's role who can issue from the stock."
+                  : "People with the team's role."}
           </p>
         </div>
 
@@ -336,6 +444,7 @@ function TaskTypeDialog({ type, onClose }: { type: TaskType | null; onClose: () 
         <p className="mb-1 text-xs text-muted-foreground">Preview</p>
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-sm">
           <span className={cn('font-medium', !values.name.trim() && 'text-muted-foreground italic')}>{values.name.trim() || 'Task name'}</span>
+          {previewHint && <span className="text-xs text-muted-foreground">· {previewHint}</span>}
           {team && <TeamChip team={team.name} />}
           <span className="text-xs text-muted-foreground">
             {days === null ? 'due ?' : days === 0 ? 'on the joining day' : `${days} day${days === 1 ? '' : 's'} after joining`} ·{' '}
@@ -345,7 +454,7 @@ function TaskTypeDialog({ type, onClose }: { type: TaskType | null; onClose: () 
         </div>
       </div>
 
-      <FormError error={create.error ?? update.error ?? teams.error} />
+      <FormError error={create.error ?? update.error ?? teams.error ?? categories.error} />
       <DialogFooter className="rounded-b-3xl">
         <DialogCancel />
         <Button type="submit" form="task-type-form" variant="gold" disabled={!ready || pending}>

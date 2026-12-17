@@ -21,11 +21,12 @@ export function roles(db: DbClient = prisma) { return db.role.findMany({ where: 
 // data access: one already identified stock unit. Minimal holder identity is part of its scoped custody ledger, not profile access.
 export function findAsset(id: number, db: DbClient = prisma) { return db.asset.findUnique({ where: { id }, select: assetSelect }) }
 export function findPlant(id: number, db: DbClient = prisma) { return db.plant.findUnique({ where: { id }, select: { id: true, companyId: true, isActive: true } }) }
-export function list(scope: DataScope, input: { companyId?: number | undefined; plantId?: number | undefined; categoryId?: number | undefined; search?: string | undefined; view: string; page: number }, take = 25, db: DbClient = prisma) {
+export function list(scope: DataScope, input: { companyId?: number | undefined; plantId?: number | undefined; categoryId?: number | undefined; categoryCodes?: string[] | undefined; search?: string | undefined; view: string; page: number }, take = 25, db: DbClient = prisma) {
   const open = { returnedAt: null, writtenOffAt: null }
   const search = input.search ? { OR: [{ assetTag: { contains: input.search, mode: 'insensitive' as const } }, { serialNumber: { contains: input.search, mode: 'insensitive' as const } }, { brand: { contains: input.search, mode: 'insensitive' as const } }, { model: { contains: input.search, mode: 'insensitive' as const } }, { assignments: { some: { ...open, OR: [{ employee: { employeeCode: { contains: input.search, mode: 'insensitive' as const } } }, { employee: { firstName: { contains: input.search, mode: 'insensitive' as const } } }, { employee: { lastName: { contains: input.search, mode: 'insensitive' as const } } }, { thirdPartyName: { contains: input.search, mode: 'insensitive' as const } }] } } }] } : {}
   const filter: Prisma.AssetWhereInput = input.view === 'STOCK' ? { serviceState: 'IN_SERVICE', condition: 'GOOD', assignments: { none: open } } : input.view === 'ASSIGNED' ? { assignments: { some: open } } : input.view === 'LEAVING' ? { assignments: { some: { ...open, employee: { dateOfLeaving: { not: null } } } } } : input.view === 'REPAIRS' ? { serviceState: 'REPAIR' } : input.view === 'LOST' ? { serviceState: 'LOST' } : input.view === 'RETIRED' ? { serviceState: 'RETIRED' } : {}
-  const base: Prisma.AssetWhereInput[] = [ownerWhere(scope), { ...(input.companyId && { companyId: input.companyId }), ...(input.plantId && { plantId: input.plantId }), ...(input.categoryId && { categoryId: input.categoryId }) }, search]
+  // categoryCodes (2026-12-17): the categories with one of these codes, a company's own too - what a joining task takes
+  const base: Prisma.AssetWhereInput[] = [ownerWhere(scope), { ...(input.companyId && { companyId: input.companyId }), ...(input.plantId && { plantId: input.plantId }), ...(input.categoryId && { categoryId: input.categoryId }), ...(input.categoryCodes?.length && { category: { code: { in: input.categoryCodes } } }) }, search]
   const where: Prisma.AssetWhereInput = { AND: [...base, filter] }
   return Promise.all([db.asset.findMany({ where, select: assetSelect, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }], skip: (input.page - 1) * 25, take }), db.asset.count({ where }), db.asset.groupBy({ by: ['serviceState'], where: { AND: base }, _count: true })])
 }
@@ -49,6 +50,9 @@ export function lockCategory(id: number, db: DbClient = prisma) { return db.$que
 // data access: integrity existence check, returns no employee identity, for an authorised category.
 export function hasCustody(categoryId: number, db: DbClient = prisma) { return db.assetAssignment.count({ where: { asset: { categoryId } } }) }
 
+// data access: the units of custody records the caller already holds (a joining task's own link, checked by its service);
+// unit identity and custody dates only, no holder.
+export function assignmentUnits(ids: number[], db: DbClient = prisma) { return db.assetAssignment.findMany({ where: { id: { in: ids } }, select: { id: true, issuedAt: true, returnedAt: true, writtenOffAt: true, asset: { select: { id: true, assetTag: true, serialNumber: true, brand: true, model: true, category: { select: { name: true } } } } } }) }
 // data access: integrity facts of an already authorised unit; no people in maintenance rows, never truncate open repairs.
 export function openMaintenance(assetId: number, db: DbClient = prisma) { return db.assetMaintenance.findMany({ where: { assetId, resolvedAt: null }, select: maintenanceSelect }) }
 export function historyPage(scope: DataScope, assetId: number, page: number, db: DbClient = prisma) {

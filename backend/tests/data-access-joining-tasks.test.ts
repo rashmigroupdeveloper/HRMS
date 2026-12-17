@@ -1,9 +1,11 @@
 import { prisma, SYSTEM_ACTOR } from '#core/db/prisma'
-import { joiningTasksService } from '#modules/joining-tasks'
+import { assetsService } from '#modules/assets'
+import { employeesService } from '#modules/employees'
+import { joiningTasksSchemas, joiningTasksService } from '#modules/joining-tasks'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createRole, giveLogin } from './helpers/approvals.js'
 import { createCompany, createEmployee, createPlant } from './helpers/organization.js'
-import { userWith } from './helpers/users.js'
+import { row, userWith } from './helpers/users.js'
 
 // A joining task's team is a role with "Joining tasks: Edit"; the task goes to a holder of that role whose data access
 // covers the new employee; at joining every task needs a person, or HR ticks "No joining tasks" (the user, 2026-11-20).
@@ -122,5 +124,157 @@ describe('joining task teams', () => {
     expect(await joiningTasksService.completeTask({ id: task!.id }, admin)).toMatchObject({ note: 'Laptop serial ABC123' })
     await joiningTasksService.reopenTask(task!.id, admin)
     expect(await joiningTasksService.completeTask({ id: task!.id, note: null }, admin)).toMatchObject({ note: null })
+  })
+
+  // --- Tasks with details (the user, 2026-12-17): what "done" records, and "not needed" ---
+
+  // One task of this type for a new employee of company A, given to this person (every other task unticked)
+  async function taskFor(typeId: number, assigneeCode: string) {
+    const employee = await createEmployee({ companyId: companyA, plantId: plantA })
+    const others = (await joiningTasksService.listTaskTypes(admin)).filter((t) => t.id !== typeId && (!t.joiningTypes.length || t.joiningTypes.includes('REGULAR')))
+    const plan = await joiningTasksService.planJoiningTasks(joiner(), [{ taskTypeId: typeId, assigneeCode }], false, others.map((t) => t.id))
+    await joiningTasksService.createPlannedTasks(employee.id, joiner().dateOfJoining, plan, SYSTEM_ACTOR)
+    const [task] = await joiningTasksService.listForEmployee(admin, employee.employeeCode)
+    return { employee, task: task! }
+  }
+  // the IT person of company A, signed in: "Joining tasks: Edit" for company A and nothing else
+  const doer = () => userWith(itA, [{ access: { JOINING_TASKS: 'WRITE' }, rows: [row(companyA, null, null)] }])
+
+  it('saves the work e-mail from its task - the first one only, lower case, never another employee\'s, and only through the task', async () => {
+    const type = await joiningTasksService.createTaskType({ name: `Test task ${run} work e-mail`, roleId: itRole, dueDays: 0, joiningTypes: [], kind: 'WORK_EMAIL' }, admin)
+    expect(type).toMatchObject({ kind: 'WORK_EMAIL', assetCategories: [] })
+    const first = await taskFor(type.id, itA.employeeCode)
+    expect(first.task).toMatchObject({ kind: 'WORK_EMAIL', workEmail: null })
+    // the address is what the task records: none, or a unit of the stock, is refused
+    await expect(joiningTasksService.completeTask({ id: first.task.id }, doer())).rejects.toThrow('Enter the work e-mail')
+    await expect(joiningTasksService.completeTask({ id: first.task.id, workEmail: 'a@example.com', assetId: 1 }, doer())).rejects.toThrow('does not hand over')
+    // someone the task is not given to - the IT person limited to company B - cannot
+    const outsider = userWith(itB, [{ access: { JOINING_TASKS: 'WRITE' }, rows: [row(companyB, null, null)] }])
+    await expect(joiningTasksService.completeTask({ id: first.task.id, workEmail: `x.${run}@example.com` }, outsider)).rejects.toThrow('given to someone else')
+    const done = await joiningTasksService.completeTask({ id: first.task.id, workEmail: `first.${run.toLowerCase()}@example.com`, note: 'Added to the plant group' }, doer())
+    expect(done).toMatchObject({ workEmail: `first.${run.toLowerCase()}@example.com`, note: 'Added to the plant group', doneBy: { employeeCode: itA.employeeCode } })
+    expect(done.doneAt).toBeInstanceOf(Date)
+    expect(await prisma.employee.findUniqueOrThrow({ where: { id: first.employee.id }, select: { workEmail: true } })).toEqual({ workEmail: `first.${run.toLowerCase()}@example.com` })
+    // the same address for someone else: refused, and that task stays open
+    const second = await taskFor(type.id, itA.employeeCode)
+    await expect(joiningTasksService.completeTask({ id: second.task.id, workEmail: `first.${run.toLowerCase()}@example.com` }, doer())).rejects.toThrow('already used')
+    expect((await joiningTasksService.listForEmployee(admin, second.employee.employeeCode))[0]).toMatchObject({ doneAt: null, workEmail: null })
+    // the task is the only way: the same person cannot change the employee's record otherwise
+    await expect(employeesService.updateEmployee({ employeeCode: second.employee.employeeCode, workEmail: `second.${run.toLowerCase()}@example.com` }, doer())).rejects.toThrow()
+    // undo: the address stays on the employee - and the task never replaces it (the user, 2026-12-17): another address is
+    // refused, the one the employee has is accepted (in any letter case)
+    expect(await joiningTasksService.reopenTask(first.task.id, doer())).toMatchObject({ doneAt: null, workEmail: `first.${run.toLowerCase()}@example.com`, note: 'Added to the plant group' })
+    await expect(joiningTasksService.completeTask({ id: first.task.id, workEmail: `first2.${run.toLowerCase()}@example.com` }, doer())).rejects.toThrow('already has the work e-mail')
+    // ...not by HR through the task either - changing it is "Edit details" (Employees Edit)
+    await expect(joiningTasksService.completeTask({ id: first.task.id, workEmail: `first2.${run.toLowerCase()}@example.com` }, admin)).rejects.toThrow('already has the work e-mail')
+    expect(await prisma.employee.findUniqueOrThrow({ where: { id: first.employee.id }, select: { workEmail: true } })).toEqual({ workEmail: `first.${run.toLowerCase()}@example.com` })
+    expect((await joiningTasksService.listForEmployee(admin, first.employee.employeeCode))[0]).toMatchObject({ doneAt: null })
+    expect(await joiningTasksService.completeTask({ id: first.task.id, workEmail: `FIRST.${run}@Example.com` }, doer())).toMatchObject({ workEmail: `first.${run.toLowerCase()}@example.com` })
+    expect((await joiningTasksService.listForEmployee(admin, first.employee.employeeCode))[0]!.doneAt).toBeInstanceOf(Date)
+    // a plain task takes no address
+    const plain = (await joiningTasksService.listTaskTypes(admin)).find((t) => t.name === `Test task ${run} e-mail`)!
+    const other = await taskFor(plain.id, itA.employeeCode)
+    await expect(joiningTasksService.completeTask({ id: other.task.id, workEmail: `plain.${run.toLowerCase()}@example.com` }, doer())).rejects.toThrow('does not record a work e-mail')
+  })
+
+  it('closes a task as not needed with a compulsory reason - by whoever may act on it', async () => {
+    const plain = (await joiningTasksService.listTaskTypes(admin)).find((t) => t.name === `Test task ${run} e-mail`)!
+    const { employee, task } = await taskFor(plain.id, itA.employeeCode)
+    expect(joiningTasksSchemas.notNeededInput.safeParse({ id: task.id, reason: '  ' }).success).toBe(false)
+    const outsider = userWith(itB, [{ access: { JOINING_TASKS: 'WRITE' }, rows: [row(companyB, null, null)] }])
+    await expect(joiningTasksService.markNotNeeded({ id: task.id, reason: 'Works on the shop floor' }, outsider)).rejects.toThrow('given to someone else')
+    const closed = await joiningTasksService.markNotNeeded({ id: task.id, reason: 'Works on the shop floor' }, doer())
+    expect(closed).toMatchObject({ doneAt: null, overdue: false, note: 'Works on the shop floor', notNeededBy: { employeeCode: itA.employeeCode } })
+    expect(closed.notNeededAt).toBeInstanceOf(Date)
+    // not on the to-do list (nor in the morning reminder), listed with the closed ones
+    const mine = (status: 'OPEN' | 'DONE') => joiningTasksService.listTasks({ scope: 'MINE', status, search: employee.employeeCode }, doer())
+    expect((await mine('OPEN')).items.map((t) => t.id)).not.toContain(task.id)
+    expect((await mine('DONE')).items.map((t) => t.id)).toContain(task.id)
+    // closed is closed: not done, not closed again, not given to someone else
+    await expect(joiningTasksService.completeTask({ id: task.id }, doer())).rejects.toThrow('not needed')
+    await expect(joiningTasksService.markNotNeeded({ id: task.id, reason: 'Twice' }, doer())).rejects.toThrow('not needed')
+    await expect(joiningTasksService.assignTask({ id: task.id, assigneeCode: itA.employeeCode }, admin)).rejects.toThrow('not needed')
+    // undo opens it again - the reason goes with it
+    expect(await joiningTasksService.reopenTask(task.id, doer())).toMatchObject({ doneAt: null, notNeededAt: null, notNeededBy: null, note: null })
+    expect((await mine('OPEN')).items.map((t) => t.id)).toContain(task.id)
+  })
+
+  it('hands over a unit of the stock with the stock\'s own authority - one unit, saved with the task or not at all', async () => {
+    // the stock's team: one role with "Joining tasks: Edit" and "IT & workplace assets: Edit", held for company A
+    const stockRole = (await createRole({ JOINING_TASKS: 'WRITE', ASSETS: 'WRITE' })).id
+    const stockA = await createEmployee({ companyId: companyA, plantId: plantA })
+    await giveLogin(stockA.id, [{ roleId: stockRole, companyId: companyA }])
+    const access = { JOINING_TASKS: 'WRITE', ASSETS: 'WRITE' } as const
+    const stock = { ...userWith(stockA, [{ access, rows: [row(companyA, null, null)] }]), activeRoleId: stockRole }
+    const category = (code: string, name: string) =>
+      assetsService.saveCategory(admin, { companyId: companyA, code, name, managingRoleId: stockRole, returnRequired: true, clearanceStage: 'IT', acknowledgementRequired: false, isActive: true })
+    const laptops = await category(`LAP${run}`, `Test laptops ${run}`)
+    const cards = await category(`CARD${run}`, `Test cards ${run}`)
+    const unit = (categoryId: number) =>
+      assetsService.save(admin, { companyId: companyA, plantId: plantA, categoryId, assetTag: `T-${run}-${Math.random().toString(36).slice(2, 8)}`, serialNumber: 'SN-1', brand: 'Dell', model: 'Latitude test', description: null, purchasedOn: null, warrantyUntil: null, condition: 'GOOD' })
+    const [laptop1, laptop2, laptop3, card] = [await unit(laptops.id), await unit(laptops.id), await unit(laptops.id), await unit(cards.id)]
+
+    // the task list: a unit from stock names its categories, and its team must be the role that manages them
+    expect((await joiningTasksService.listAssetCategoryChoices()).find((c) => c.code === laptops.code)).toMatchObject({ name: laptops.name, managingRoles: [{ id: stockRole }] })
+    const base = { name: `Test task ${run} laptop`, dueDays: 0, joiningTypes: [] }
+    await expect(joiningTasksService.createTaskType({ ...base, roleId: stockRole, kind: 'ASSET' }, admin)).rejects.toThrow('at least one asset category')
+    await expect(joiningTasksService.createTaskType({ ...base, roleId: stockRole, kind: 'ASSET', assetCategoryCodes: [`NONE${run}`] }, admin)).rejects.toThrow('no active asset category')
+    await expect(joiningTasksService.createTaskType({ ...base, roleId: itRole, kind: 'ASSET', assetCategoryCodes: [laptops.code] }, admin)).rejects.toThrow('managed by')
+    await expect(joiningTasksService.createTaskType({ ...base, roleId: stockRole, kind: 'GENERAL', assetCategoryCodes: [laptops.code] }, admin)).rejects.toThrow('Only a task that hands over')
+    const type = await joiningTasksService.createTaskType({ ...base, roleId: stockRole, kind: 'ASSET', assetCategoryCodes: [laptops.code] }, admin)
+    expect(type).toMatchObject({ kind: 'ASSET', assetCategories: [{ code: laptops.code, name: laptops.name }] })
+    // only someone whose same role lets them issue to the employee is offered: the IT role gives no Assets Edit
+    const teams = await joiningTasksService.listTeams({ companyId: companyA, plantId: plantA, departmentId: null })
+    expect(teams.find((t) => t.id === itRole)?.people.every((p) => !p.issuesAssets)).toBe(true)
+    expect(teams.find((t) => t.id === stockRole)?.people).toMatchObject([{ employeeCode: stockA.employeeCode, issuesAssets: true }])
+
+    const { employee, task } = await taskFor(type.id, stockA.employeeCode)
+    expect(task).toMatchObject({ kind: 'ASSET', asset: null, assetCategories: [{ code: laptops.code }] })
+    await expect(joiningTasksService.completeTask({ id: task.id }, stock)).rejects.toThrow('Pick the unit')
+    // HR's "mark any task done" does not hand over stock: no Assets access = the unit is not found; View alone, or
+    // another role active, = refused
+    const hr = userWith(other, [{ access: { ONBOARDING: 'WRITE' }, rows: [row(companyA, null, null)] }])
+    await expect(joiningTasksService.completeTask({ id: task.id, assetId: laptop1.id }, hr)).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    const hrSeesStock = userWith(other, [{ access: { ONBOARDING: 'WRITE', ASSETS: 'READ' }, rows: [row(companyA, null, null)] }])
+    await expect(joiningTasksService.completeTask({ id: task.id, assetId: laptop1.id }, hrSeesStock)).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await expect(joiningTasksService.completeTask({ id: task.id, assetId: laptop1.id }, { ...stock, activeRoleId: itRole })).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    // the task's own person, with the role held for another company only: not theirs to act on
+    const elsewhere = { ...userWith(stockA, [{ access, rows: [row(companyB, null, null)] }]), activeRoleId: stockRole }
+    await expect(joiningTasksService.completeTask({ id: task.id, assetId: laptop1.id }, elsewhere)).rejects.toThrow('given to someone else')
+    // a unit of a category the task does not take
+    await expect(joiningTasksService.completeTask({ id: task.id, assetId: card.id }, stock)).rejects.toThrow('this task takes')
+    // nothing was issued by any of those
+    expect((await assetsService.get(admin, laptop1.id)).holder).toBeNull()
+
+    const done = await joiningTasksService.completeTask({ id: task.id, assetId: laptop1.id, note: 'With charger and bag' }, stock)
+    expect(done).toMatchObject({ note: 'With charger and bag', asset: { assetId: laptop1.id, assetTag: laptop1.assetTag, serialNumber: 'SN-1', category: laptops.name, returnedAt: null } })
+    expect((await assetsService.get(admin, laptop1.id)).holder).toMatchObject({ employeeCode: employee.employeeCode })
+    // done is done: a second unit is not handed over
+    await expect(joiningTasksService.completeTask({ id: task.id, assetId: laptop2.id }, stock)).rejects.toThrow('already done')
+    expect((await assetsService.get(admin, laptop2.id)).holder).toBeNull()
+    // a unit that is not in stock (with the first employee) cannot go to another
+    const next = await taskFor(type.id, stockA.employeeCode)
+    await expect(joiningTasksService.completeTask({ id: next.task.id, assetId: laptop1.id }, stock)).rejects.toMatchObject({ code: 'CONFLICT' })
+    expect((await joiningTasksService.listForEmployee(admin, next.employee.employeeCode))[0]).toMatchObject({ doneAt: null, asset: null })
+    // two clicks at once, two units: one is handed over, the other refused
+    const both = await Promise.allSettled([
+      joiningTasksService.completeTask({ id: next.task.id, assetId: laptop2.id }, stock),
+      joiningTasksService.completeTask({ id: next.task.id, assetId: laptop3.id }, stock),
+    ])
+    expect(both.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
+    const held = [(await assetsService.get(admin, laptop2.id)).holder, (await assetsService.get(admin, laptop3.id)).holder].filter(Boolean)
+    expect(held).toHaveLength(1)
+
+    // undo: refused while the unit is with the employee; after it is received back on Assets the task opens without it
+    await expect(joiningTasksService.reopenTask(task.id, stock)).rejects.toThrow('still with the employee')
+    await assetsService.recordReturn(stock, { id: done.asset!.assignmentId, condition: 'GOOD', note: 'Returned for the test' })
+    expect((await joiningTasksService.listForEmployee(admin, employee.employeeCode))[0]!.asset?.returnedAt).toBeInstanceOf(Date)
+    expect(await joiningTasksService.reopenTask(task.id, stock)).toMatchObject({ doneAt: null, asset: null, note: 'With charger and bag' })
+    // the kind is the task's own: changing the list later does not change a task already made
+    await joiningTasksService.updateTaskType({ id: type.id, kind: 'GENERAL' }, admin)
+    expect((await joiningTasksService.listTaskTypes(admin)).find((t) => t.id === type.id)).toMatchObject({ kind: 'GENERAL', assetCategories: [] })
+    expect((await joiningTasksService.listForEmployee(admin, employee.employeeCode))[0]).toMatchObject({ kind: 'ASSET' })
+    // ...and with nothing named any more the open task says so instead of taking any unit
+    await expect(joiningTasksService.completeTask({ id: task.id, assetId: laptop1.id }, stock)).rejects.toThrow('no longer says what')
   })
 })

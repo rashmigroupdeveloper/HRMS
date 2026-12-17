@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { scopeOf } from '#core/auth/scope'
 import { prisma, SYSTEM_ACTOR } from '#core/db/prisma'
 import { writeWorkbook } from '#core/excel/workbook'
 import { today } from '#shared/utils/dates'
@@ -53,6 +54,12 @@ describe('reliable absent marking, backfill, joiner/settlement sync, and muster 
     [{ access: { ATTENDANCE: 'WRITE', ATTENDANCE_SETUP: 'WRITE', EMPLOYEES: 'WRITE', PAYROLL: 'WRITE' }, rows: [row(null, null, null, 'WRITE')] }],
     { isSuperAdmin: true },
   )
+
+  // The worker's two jobs settle EVERYONE's days. Here they run for this test's own company only: the test database is
+  // never wiped, so "everyone" is every made-up employee of every earlier run (22,000 on 2026-12-17 - a group-wide run
+  // took over a minute and these tests passed their time limit; the runs left behind then starved the tests after them).
+  // The jobs themselves are unchanged - only whose days they are asked to settle.
+  const ownCompany = () => scopeOf(userWith({ id: 0, employeeCode: 'ATTJOB' }, [{ access: { ATTENDANCE: 'READ' }, rows: [row(companyId, null, null, 'READ')] }]), 'ATTENDANCE', 'READ')
 
   const assignSevenDayWork = async (employeeCodes: string[], effectiveFrom: Date) => {
     await shiftsService.assignShift({ employeeCodes, patternId: sevenDayPatternId, startWeek: 1, policyId, effectiveFrom }, admin)
@@ -148,7 +155,7 @@ describe('reliable absent marking, backfill, joiner/settlement sync, and muster 
 
     // 02:00 IST run (20:30Z previous UTC day -> 02:00 IST next day)
     const ist0200 = new Date(yesterday.getTime() + (24 + 2) * 3_600_000 - 330 * 60_000)
-    await daysService.refreshRecentOpenDays(ist0200)
+    await daysService.refreshRecentOpenDays(ist0200, ownCompany())
 
     const rowOf = (employeeId: number, date: Date) => prisma.attendanceDay.findUnique({ where: { employeeId_date: { employeeId, date } }, select: { status: true } })
     // Yesterday with punches IS updated at 02:00 IST
@@ -160,7 +167,7 @@ describe('reliable absent marking, backfill, joiner/settlement sync, and muster 
 
     // 06:00 IST run (after 04:00 IST close cutoff)
     const ist0600 = new Date(yesterday.getTime() + (24 + 6) * 3_600_000 - 330 * 60_000)
-    await daysService.refreshRecentOpenDays(ist0600)
+    await daysService.refreshRecentOpenDays(ist0600, ownCompany())
 
     expect(await rowOf(empZero.id, yesterday)).toEqual({ status: 'ABSENT' })
     expect(await rowOf(empZero.id, now)).toBeNull()
@@ -183,7 +190,7 @@ describe('reliable absent marking, backfill, joiner/settlement sync, and muster 
     })
 
     try {
-      await attendanceService.closeYesterday()
+      await attendanceService.closeYesterday(ownCompany())
     } finally {
       await prisma.jobRun.delete({ where: { id: fakeRun.id } })
     }

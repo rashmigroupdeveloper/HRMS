@@ -1,34 +1,33 @@
 import { ExportButton } from '@/components/ExportButton'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, Search, Undo2 } from 'lucide-react'
+import { Check, Minus, Search, Undo2 } from 'lucide-react'
 import { type CSSProperties, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { EmptyState } from '@/components/EmptyState'
-import { DialogCancel, FormDialog } from '@/components/FormDialog'
 import { FormError } from '@/components/FormError'
+import { JoiningTaskDialog } from '@/components/JoiningTaskDialog'
 import { Pill } from '@/components/Pill'
 import { TaskCardsSkeleton } from '@/components/skeletons/joining-tasks/TaskCardsSkeleton'
 import { Button } from '@/components/ui/button'
-import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
 import { cn, formatDate, formatDoneBy, initialsOf } from '@/lib/utils'
 import { PersonChip, TeamChip } from './Chips'
-import { daysFromToday, dueStatus, type JoiningTask, openTasksInput, type Scope } from './labels'
+import { daysFromToday, dueStatus, type JoiningTask, kindHint, openTasksInput, outcomeOf, type Scope } from './labels'
 
 // The tasks of "My tasks" (scope MINE) and "All tasks" (scope ALL), redesigned 2026-11-20: a toolbar (to do / done, team,
 // search, and quick filters with counts - overdue, due today, given to nobody), then one card per new employee with their
 // tasks as one-line rows - a round tick to mark it done, the team, the due date as a status, and (All tasks) who it is
-// given to, which HR can change.
+// given to, which HR can change. A task says after its name what "done" asks for - a unit from stock, the work e-mail
+// (2026-12-17) - and, once closed, what it recorded; "Done" also lists the tasks closed as not needed.
 
 type Quick = 'LATE' | 'TODAY' | 'NOBODY' | null
 
-const isToday = (t: JoiningTask) => !t.doneAt && !t.overdue && daysFromToday(t.dueDate) <= 0
+const isToday = (t: JoiningTask) => !t.doneAt && !t.notNeededAt && !t.overdue && daysFromToday(t.dueDate) <= 0
 const QUICK: { value: Exclude<Quick, null>; label: string; test: (t: JoiningTask) => boolean; on: string; dot: string }[] = [
   { value: 'LATE', label: 'Overdue', test: (t) => t.overdue, on: 'bg-destructive/10 text-negative-ink ring-destructive/30', dot: 'bg-destructive' },
   { value: 'TODAY', label: 'Due today', test: isToday, on: 'bg-warning/15 text-warning-ink ring-warning/40', dot: 'bg-warning' },
@@ -59,7 +58,7 @@ export function TasksView({ scope }: { scope: Scope }) {
   const reopen = useMutation(orpc.joiningTasks.reopen.mutationOptions({ onSuccess: refresh }))
   const assign = useMutation(orpc.joiningTasks.assign.mutationOptions({ onSuccess: refresh }))
   const [completing, setCompleting] = useState<JoiningTask | null>(null)
-  // "Undo" asks first (2026-11-21); the note stays on the task
+  // "Undo" asks first (2026-11-21); the note stays on the task (the reason of "not needed" goes)
   const [undoing, setUndoing] = useState<JoiningTask | null>(null)
   // the person it is given to (with Edit), or HR
   const canMark = (t: JoiningTask) => hr || (t.assignedTo?.employeeCode === me?.employeeCode && can('JOINING_TASKS', 'WRITE'))
@@ -158,6 +157,8 @@ export function TasksView({ scope }: { scope: Scope }) {
         const e = list[0]!.employee
         const late = list.filter((t) => t.overdue).length
         const joins = daysFromToday(e.dateOfJoining) > 0
+        // the closed ones: how many were done, and how many closed as not needed
+        const notNeeded = list.filter((t) => t.notNeededAt).length
         return (
           <section key={e.employeeCode} className={cn('overflow-hidden surface-card shadow-card', tasks.isPlaceholderData && 'opacity-60')}>
             <header className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-4 py-2.5">
@@ -183,13 +184,15 @@ export function TasksView({ scope }: { scope: Scope }) {
                 </span>
                 {late > 0 && <Pill tone="negative">{late} overdue</Pill>}
                 <span className="rounded-full bg-surface-2 px-2.5 py-1 font-medium tabular-nums">
-                  {list.length} {done ? 'done' : 'to do'}
+                  {done ? [list.length - notNeeded > 0 && `${list.length - notNeeded} done`, notNeeded > 0 && `${notNeeded} not needed`].filter(Boolean).join(' · ') : `${list.length} to do`}
                 </span>
               </div>
             </header>
             <ul className="divide-y">
               {list.map((t) => {
                 const due = dueStatus(t)
+                const hint = kindHint(t)
+                const outcome = outcomeOf(t)
                 return (
                   <li
                     key={t.id}
@@ -198,10 +201,19 @@ export function TasksView({ scope }: { scope: Scope }) {
                   >
                     <Tick task={t} canMark={canMark(t)} onMark={() => setCompleting(t)} />
                     <div className="min-w-0">
-                      <p className={cn('text-sm font-medium', t.doneAt && 'text-muted-foreground')}>{t.name}</p>
+                      <p className={cn('text-sm font-medium', (t.doneAt || t.notNeededAt) && 'text-muted-foreground')}>
+                        {t.name}
+                        {hint && !t.doneAt && !t.notNeededAt && <span className="font-normal text-muted-foreground"> · {hint}</span>}
+                      </p>
                       {t.doneAt ? (
                         <p className="text-xs text-muted-foreground">
                           Done {formatDoneBy(t.doneAt, t.doneBy)}
+                          {outcome && <span className="font-medium text-foreground"> · {outcome}</span>}
+                          {t.note && <span className="text-foreground"> · {t.note}</span>}
+                        </p>
+                      ) : t.notNeededAt ? (
+                        <p className="text-xs text-muted-foreground">
+                          Not needed {formatDoneBy(t.notNeededAt, t.notNeededBy)}
                           {t.note && <span className="text-foreground"> · {t.note}</span>}
                         </p>
                       ) : (
@@ -226,13 +238,13 @@ export function TasksView({ scope }: { scope: Scope }) {
                         {due.tone === 'negative' || due.tone === 'warning' ? (
                           <Pill tone={due.tone}>{due.text}</Pill>
                         ) : (
-                          <span className="text-xs text-muted-foreground">{t.doneAt ? 'Was due' : due.text}</span>
+                          <span className="text-xs text-muted-foreground">{t.doneAt || t.notNeededAt ? 'Was due' : due.text}</span>
                         )}
                         <span className="text-xs text-muted-foreground tabular-nums">{dayMonth(t.dueDate)}</span>
                       </div>
                       {showAssignee && (
                         <div className="min-w-0 max-sm:w-full">
-                          {hr && !t.doneAt ? (
+                          {hr && !t.doneAt && !t.notNeededAt ? (
                             <NativeSelect
                               aria-label={`Given to - ${t.name}`}
                               className={cn(
@@ -281,12 +293,12 @@ export function TasksView({ scope }: { scope: Scope }) {
           </section>
         )
       })}
-      {completing && <CompleteDialog task={completing} onClose={() => setCompleting(null)} />}
+      {completing && <JoiningTaskDialog task={completing} onClose={() => setCompleting(null)} />}
       {undoing && (
         <ConfirmDialog
           title={`Undo "${undoing.name}"?`}
-          description={`It goes back to the to-do list for ${undoing.employee.name}.${undoing.note ? ' Its note is kept for when it is marked done again.' : ''}`}
-          confirm="Undo done"
+          description={`It goes back to the to-do list for ${undoing.employee.name}.${undoing.doneAt && undoing.note ? ' Its note is kept for when it is marked done again.' : ''}`}
+          confirm={undoing.notNeededAt ? 'Open it again' : 'Undo done'}
           pending={reopen.isPending}
           onConfirm={() => reopen.mutate({ id: undoing.id }, { onSuccess: () => setUndoing(null) })}
           onClose={() => setUndoing(null)}
@@ -296,8 +308,8 @@ export function TasksView({ scope }: { scope: Scope }) {
   )
 }
 
-// The round tick at the start of a row: click it to mark the task done (when you may); filled green once done; dashed
-// when it is someone else's to do
+// The round tick at the start of a row: click it to mark the task done (when you may); filled green once done; a grey
+// dash when it was closed as not needed; dashed when it is someone else's to do
 function Tick({ task, canMark, onMark }: { task: JoiningTask; canMark: boolean; onMark: () => void }) {
   const circle = 'grid size-6 place-items-center rounded-full border-2 transition-colors'
   if (task.doneAt)
@@ -305,6 +317,14 @@ function Tick({ task, canMark, onMark }: { task: JoiningTask; canMark: boolean; 
       <span className="grid size-9 place-items-center" title="Done">
         <span className={cn(circle, 'border-positive bg-positive text-background')}>
           <Check className="size-3.5" strokeWidth={3} />
+        </span>
+      </span>
+    )
+  if (task.notNeededAt)
+    return (
+      <span className="grid size-9 place-items-center" title="Not needed">
+        <span className={cn(circle, 'border-foreground/25 bg-surface-2 text-muted-foreground')}>
+          <Minus className="size-3.5" strokeWidth={3} />
         </span>
       </span>
     )
@@ -332,57 +352,5 @@ function Tick({ task, canMark, onMark }: { task: JoiningTask; canMark: boolean; 
         <Check className="size-3.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" strokeWidth={3} />
       </span>
     </button>
-  )
-}
-
-// Marking a task done, with an optional note (e.g. "laptop serial ABC123")
-function CompleteDialog({ task, onClose }: { task: JoiningTask; onClose: () => void }) {
-  const queryClient = useQueryClient()
-  // a note kept by an undo is filled in again
-  const [note, setNote] = useState(task.note ?? '')
-  const complete = useMutation(
-    orpc.joiningTasks.complete.mutationOptions({
-      onSuccess: () => {
-        void queryClient.invalidateQueries({ queryKey: orpc.joiningTasks.key() })
-        onClose()
-      },
-    }),
-  )
-  const due = dueStatus(task)
-  return (
-    <FormDialog onOpenChange={(open) => !open && onClose()} dirty={note.trim() !== (task.note ?? '')} className="rounded-3xl sm:max-w-md">
-      <DialogHeader>
-        <DialogTitle>{task.name}</DialogTitle>
-        <DialogDescription>
-          For {task.employee.name} ({task.employee.employeeCode}). Mark it done - add a note if useful.
-        </DialogDescription>
-      </DialogHeader>
-      <div className="flex flex-wrap items-center gap-2">
-        <TeamChip team={task.team} />
-        <Pill tone={due.tone}>{due.text}</Pill>
-        <span className="text-xs text-muted-foreground">{formatDate(task.dueDate)}</span>
-      </div>
-      <div className="space-y-1.5">
-        <Label htmlFor="task-note" className="text-xs text-muted-foreground">
-          Note (optional)
-        </Label>
-        <Input
-          id="task-note"
-          autoFocus
-          className="h-10 rounded-xl"
-          maxLength={500}
-          placeholder="e.g. laptop serial ABC123"
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-        />
-      </div>
-      <FormError error={complete.error} />
-      <DialogFooter>
-        <DialogCancel />
-        <Button variant="gold" disabled={complete.isPending} onClick={() => complete.mutate({ id: task.id, note: note.trim() || null })}>
-          <Check /> {complete.isPending ? 'Saving…' : 'Mark done'}
-        </Button>
-      </DialogFooter>
-    </FormDialog>
   )
 }

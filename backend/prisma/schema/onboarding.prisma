@@ -502,24 +502,32 @@ model OfferNumberSequence {
 // changeable by HR at joining. Retired, never deleted (tasks already made keep their name).
 // The team is a role (the user, 2026-11-20): a role that gives "Joining tasks: Edit"; its name is shown as the team, and
 // the task goes to a holder of that role whose data access covers the new employee. Listed by due day, then name.
+// What marking it done records is the task's kind (the user, 2026-12-17 - "it is just done / not done"): nothing more,
+// a unit of the asset stock handed over, or the employee's work e-mail.
 model JoiningTaskType {
-  id                Int           @id @default(autoincrement())
-  name              String        @unique
+  id                 Int             @id @default(autoincrement())
+  name               String          @unique
   // the team that does it: the role whose holders get it (e.g. IT, Admin, HR Ops) - its name groups the tasks
-  roleId            Int           @map("role_id")
+  roleId             Int             @map("role_id")
   // what exactly to do (shown with the task)
-  description       String?
+  description        String?
+  // what marking it done records (approved 2026-12-17) - copied onto each task made from it
+  kind               JoiningTaskKind @default(GENERAL)
+  // ASSET only: the asset category codes the unit may come from (e.g. LAPTOP, DESKTOP) - the person doing the task
+  // hands over ONE unit of any of them. A code, not a category row: a company's own category with the same code is the
+  // same item (asset_categories is unique on company + code). Read from the type as it is when the task is done.
+  assetCategoryCodes String[]        @default([]) @map("asset_category_codes")
   // due this many days after the date of joining (0 = on the joining day)
-  dueDays           Int           @map("due_days") @db.SmallInt
+  dueDays            Int             @map("due_days") @db.SmallInt
   // the person it is given to by default (employees.id, a holder of the role); HR can pick another at joining
-  defaultAssigneeId Int?          @map("default_assignee_id")
+  defaultAssigneeId  Int?            @map("default_assignee_id")
   // only for these joining types (empty = every joining type)
-  joiningTypes      JoiningType[] @map("joining_types")
-  isActive          Boolean       @default(true) @map("is_active")
-  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  createdById       Int           @map("created_by_id")
-  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
-  updatedById       Int           @map("updated_by_id")
+  joiningTypes       JoiningType[]   @map("joining_types")
+  isActive           Boolean         @default(true) @map("is_active")
+  createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById        Int             @map("created_by_id")
+  updatedAt          DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById        Int             @map("updated_by_id")
 
   role  Role          @relation(fields: [roleId], references: [id], onDelete: Restrict)
   tasks JoiningTask[]
@@ -527,30 +535,54 @@ model JoiningTaskType {
   @@map("joining_task_types")
 }
 
+// What marking a joining task done records (approved by the user, 2026-12-17)
+enum JoiningTaskKind {
+  // a tick and an optional note - every task before 2026-12-17
+  GENERAL
+  // one unit of the asset stock is issued to the employee (a laptop / desktop, an access card)
+  ASSET
+  // the employee's work e-mail is saved on their record (employees.work_email)
+  WORK_EMAIL
+
+  @@map("joining_task_kind")
+}
+
 // One joining task for one new employee - made on the joining day (and for "Add employee") from the active task
-// types; name, team (the role's name then) and due date are copied so a later change of the list does not change it.
+// types; name, team (the role's name then), kind and due date are copied so a later change of the list does not change it.
+// A task is open until it is done or closed as not needed.
 model JoiningTask {
-  id           Int       @id @default(autoincrement())
-  employeeId   Int       @map("employee_id")
-  taskTypeId   Int?      @map("task_type_id")
-  name         String
-  team         String
-  description  String?
-  dueDate      DateTime  @map("due_date") @db.Date
+  id                Int             @id @default(autoincrement())
+  employeeId        Int             @map("employee_id")
+  taskTypeId        Int?            @map("task_type_id")
+  name              String
+  team              String
+  description       String?
+  // what marking it done records - copied from the type (approved 2026-12-17)
+  kind              JoiningTaskKind @default(GENERAL)
+  dueDate           DateTime        @map("due_date") @db.Date
   // the person who does it (employees.id, with "Joining tasks: Edit") - picked at joining, reassigned by HR; null =
   // nobody picked yet (HR gives it to someone)
-  assignedToId Int?      @map("assigned_to_id")
-  // done: when and by whom, with an optional note (e.g. "laptop serial ABC123")
-  doneAt       DateTime? @map("done_at") @db.Timestamptz(3)
-  doneById     Int?      @map("done_by_id")
-  note         String?
-  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  createdById  Int       @map("created_by_id")
-  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
-  updatedById  Int       @map("updated_by_id")
+  assignedToId      Int?            @map("assigned_to_id")
+  // done: when and by whom, with an optional note
+  doneAt            DateTime?       @map("done_at") @db.Timestamptz(3)
+  doneById          Int?            @map("done_by_id")
+  // ASSET, done: the custody record made when the unit was handed over - the unit, its serial, when and by whom are
+  // read from the asset stock, never copied here. Cleared when "done" is undone (after the unit came back).
+  assetAssignmentId Int?            @unique @map("asset_assignment_id")
+  // closed without doing it (the employee does not need it after all): when and by whom - the reason is the note,
+  // compulsory then (approved 2026-12-17). Never together with doneAt.
+  notNeededAt       DateTime?       @map("not_needed_at") @db.Timestamptz(3)
+  notNeededById     Int?            @map("not_needed_by_id")
+  // the note of whoever marked it done (optional), or the reason it was not needed
+  note              String?
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById       Int             @map("created_by_id")
+  updatedAt         DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById       Int             @map("updated_by_id")
 
-  employee Employee         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  taskType JoiningTaskType? @relation(fields: [taskTypeId], references: [id], onDelete: Restrict)
+  employee        Employee         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  taskType        JoiningTaskType? @relation(fields: [taskTypeId], references: [id], onDelete: Restrict)
+  assetAssignment AssetAssignment? @relation(fields: [assetAssignmentId], references: [id], onDelete: Restrict)
 
   @@index([employeeId])
   @@index([assignedToId, doneAt])

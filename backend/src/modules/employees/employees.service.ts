@@ -1200,6 +1200,30 @@ export function findSummaryByLogin(login: string, db?: DbClient) {
   return text.includes('@') ? employeesRepository.findSummaryByWorkEmail(text.toLowerCase(), db) : employeesRepository.findSummaryByCode(text.toUpperCase(), db)
 }
 
+// The work e-mail IT made for a new employee, saved from their joining task (the user, 2026-12-17): the ONE way to set it
+// without "Employee · Directory & job" Edit - only modules/joining-tasks calls this, inside the task's transaction, after
+// checking who may act on that task (its person with Joining tasks Edit covering the employee, or HR). Never from an API
+// of its own. Lower case, and never an address another employee has. From then on the system's e-mails go to it
+// (work e-mail, else personal - listMailContacts).
+// ONLY while the employee has none (the user, 2026-12-17): the task gives a first address, it never replaces one - an
+// undone task, or one made although HR typed the address at joining, is done again with the address the employee has.
+// Changing a work e-mail stays with "Employee · Directory & job" Edit ("Edit details"), so nobody can move an
+// established employee's system e-mails through an old task.
+export async function setWorkEmailFromJoiningTask(employeeId: number, workEmail: string, actorId: ActorId, db: DbClient) {
+  const email = workEmail.trim().toLowerCase()
+  const current = (await employeesRepository.findMailContactById(employeeId, db))?.workEmail ?? null
+  if (current === email) return email
+  if (current !== null) {
+    throw new ORPCError('CONFLICT', {
+      message: `The employee already has the work e-mail ${current} - a joining task only gives the first one. Changing it needs "Employee · Directory & job" Edit (Edit details on the profile)`,
+    })
+  }
+  const owner = await employeesRepository.findIdByWorkEmail(email, db)
+  if (owner) throw new ORPCError('CONFLICT', { message: `The work e-mail ${email} is already used by ${owner.employeeCode}` })
+  await employeesRepository.update(employeeId, { workEmail: email }, actorId, db)
+  return email
+}
+
 // Name and the address to e-mail several employees at (work e-mail, else personal) - those with neither are left out
 export async function listMailContacts(ids: number[], db?: DbClient) {
   const rows = ids.length ? await employeesRepository.listMailContactsByIds(ids, db) : []

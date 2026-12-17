@@ -12,7 +12,7 @@ import { hasAccess } from '#core/auth/access'
 import type { DbClient } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { employeesService, hodsService } from '#modules/employees'
-import { SYSTEM_SCOPE } from '#core/auth/scope'
+import { type DataScope, SYSTEM_SCOPE } from '#core/auth/scope'
 import { localDay, addDays, dayKey, eachDay } from '#shared/utils/time'
 import * as daysService from './days/days.service.js'
 import * as recalculationsService from './recalculations/recalculations.service.js'
@@ -58,13 +58,14 @@ export async function getOverview(viewer: CurrentUser) {
 }
 
 // At 04:00 IST (and on catch-up after worker downtime): yesterday + missed open days settle for everyone
-export function closeYesterday() {
-  return daysService.closeOpenDays()
+// (`scope`: only a test passes one - its own company; the worker runs it for everyone)
+export function closeYesterday(scope?: DataScope) {
+  return daysService.closeOpenDays(scope)
 }
 
 // Every 2 hours: refresh intraday punch/leave/correction data without marking today or pre-04:00 yesterday absent
-export function refreshOpenDays(referenceAt?: Date) {
-  return daysService.refreshRecentOpenDays(referenceAt)
+export function refreshOpenDays(referenceAt?: Date, scope?: DataScope) {
+  return daysService.refreshRecentOpenDays(referenceAt, scope)
 }
 
 // Every minute: the days waiting to be worked out again in the background (2026-12-15)

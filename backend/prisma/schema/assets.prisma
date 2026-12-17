@@ -107,6 +107,8 @@ model AssetAssignment {
   plant Plant @relation(fields: [plantId], references: [id], onDelete: Restrict)
   employee Employee? @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   resolutions ExitAssetResolution[]
+  // the joining task this unit was handed over for, if any (joining_tasks.asset_assignment_id, 2026-12-17)
+  joiningTask JoiningTask?
   @@index([employeeId, returnedAt])
   @@index([companyId, plantId])
   @@map("asset_assignments")

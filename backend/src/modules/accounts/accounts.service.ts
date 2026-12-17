@@ -1126,7 +1126,10 @@ export async function listChainApproverChoices() {
 // The roles that give this area at this level (a joining task's team: "Joining tasks: Edit"), each with its holders who
 // can sign in, by name. With `placement`: only the holders whose rows on THAT role give the level there (data access) -
 // the people a task for a new employee there can go to.
-export async function listRolesWithAccess(area: AccessArea, level: AccessLevel, placement?: Placement) {
+// `also` (2026-12-17): a second area the same role may give them - each person says whether it does (`alsoCovers`), at
+// the placement too when one is given. A joining task that hands over a unit of the asset stock needs "IT & workplace
+// assets: Edit" on the very role that gives the task (one role is active at a time).
+export async function listRolesWithAccess(area: AccessArea, level: AccessLevel, placement?: Placement, also?: { area: AccessArea; level: AccessLevel }) {
   const [{ roles }, accounts] = await Promise.all([rolesService.listRoles(), accountsRepository.list()])
   const enabled = accounts.filter((account) => !account.disabledAt)
   const people = enabled.length ? await employeesService.listSummariesByIds(enabled.map((account) => account.employeeId)) : []
@@ -1141,8 +1144,10 @@ export async function listRolesWithAccess(area: AccessArea, level: AccessLevel, 
           const p = person.get(account.employeeId)
           const held = account.roles.find((r) => r.role.id === role.id)
           if (!p || !held) return []
-          if (placement && !hasLevelAt({ isSuperAdmin: held.role.isSuperAdmin, grants: [grantOf(held)] }, area, placement, level)) return []
-          return [{ id: p.id, employeeCode: p.employeeCode, name: employeesService.fullName(p) }]
+          const holder = { isSuperAdmin: held.role.isSuperAdmin, grants: [grantOf(held)] }
+          if (placement && !hasLevelAt(holder, area, placement, level)) return []
+          const alsoCovers = !!also && hasAccess(role.access, also.area, also.level) && (!placement || hasLevelAt(holder, also.area, placement, also.level))
+          return [{ id: p.id, employeeCode: p.employeeCode, name: employeesService.fullName(p), alsoCovers }]
         })
         .sort((a, b) => a.name.localeCompare(b.name)),
     }))

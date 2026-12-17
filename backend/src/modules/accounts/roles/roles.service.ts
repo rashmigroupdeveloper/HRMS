@@ -111,7 +111,7 @@ export const AREA_INFO: Record<AccessArea, { label: string; read: string; write:
   JOINING_TASKS: {
     label: 'Joining tasks',
     read: 'See the joining tasks given to you (e-mail ID, laptop, ID card...) - the My tasks page',
-    write: 'Also mark them done (and undo); only people with this can be given a joining task',
+    write: 'Also mark them done (and undo) or not needed; only people with this can be given a joining task - a task that hands over a unit from stock (a laptop, a card) also needs "IT & workplace assets: Edit" on the same role',
   },
   JOINING_TASK_TYPES: {
     label: 'Joining task types',

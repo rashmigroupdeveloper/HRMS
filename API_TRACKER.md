@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 607**
+**Total APIs: 609**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -261,8 +261,8 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 159 | `joiningTasks.list` | Joining tasks: View (mine) / Onboarding: View (all) | My tasks / all tasks - open or done, by team, search |
 | 160 | `joiningTasks.forEmployee` | Own record; others: Employee · Directory & job: View | One employee's joining tasks |
 | 161 | `joiningTasks.createForEmployee` | Onboarding: Edit | Make the joining tasks for an employee added directly (once) |
-| 162 | `joiningTasks.complete` | The person it is given to (Joining tasks: Edit) or Onboarding: Edit | Mark a task done, with an optional note |
-| 163 | `joiningTasks.reopen` | The person it is given to (Joining tasks: Edit) or Onboarding: Edit | Undo "done" |
+| 162 | `joiningTasks.complete` | The person it is given to (Joining tasks: Edit) or Onboarding: Edit; a unit from stock also needs the asset stock's authority | Mark a task done - with the unit handed over or the work e-mail when the task records one |
+| 163 | `joiningTasks.reopen` | The person it is given to (Joining tasks: Edit) or Onboarding: Edit | Undo "done" or "not needed" |
 | 164 | `joiningTasks.assign` | Onboarding: Edit | Give an open task to someone else |
 | 165 | `accounts.security.get` | Roles & access: View | The security rules (lockout, sign-in length, password rules) |
 | 166 | `accounts.security.update` | Roles & access: Edit (+ password re-entered) | Change the security rules |
@@ -541,7 +541,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 421 | `leave.benefits.export` | See scoped entry | export |
 | 422 | `leave.benefits.transferOptions` | See scoped entry | transferOptions |
 | 423 | `assets.setup` | Assets View | Supplies authorised pickers |
-| 424 | `assets.list` | Assets View | Searches tags, serial, brand/model and current holder |
+| 424 | `assets.list` | Assets View | Searches tags, serial, brand/model and current holder; optionally the categories of some codes |
 | 425 | `assets.get` | Assets View | Returns complete navigable history |
 | 426 | `assets.save` | Assets Edit | Creates one physical unit |
 | 427 | `assets.saveCategory` | Assets Edit | Returnable category requires a recovery stage |
@@ -707,6 +707,8 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 605 | `candidates.intakeDrafts.get` | Onboarding: Edit | The caller's saved candidate or vacancy form, or none |
 | 606 | `candidates.intakeDrafts.save` | Onboarding: Edit | Save that form on this login, replacing the previous copy |
 | 607 | `candidates.intakeDrafts.discard` | Onboarding: Edit | Delete the caller's saved form when it is still the copy they opened |
+| 608 | `joiningTasks.markNotNeeded` | The person it is given to (Joining tasks: Edit) or Onboarding: Edit | Close an open joining task as not needed, with a compulsory reason |
+| 609 | `joiningTasks.types.assetCategories` | Joining task types: View | The asset categories a task that hands over a unit can name |
 
 ---
 
@@ -3087,7 +3089,8 @@ Private progress on the candidate and approved-vacancy forms. Nothing is created
 - **Joining tasks (2026-11-16, rules 2026-11-20):** checked before anything is saved: every active task type for the
   joining type (`joiningTasks.types.*`) that HR did not leave out (`skipTaskTypeIds`) must go to a holder of its team role
   whose data access covers the new employee - the person HR picked (`taskAssignees`), else the type's default person; no
-  task may be left without a person. Leaving out every task is allowed. When no task type applies at all, HR must send
+  task may be left without a person. A task that hands over a unit from stock (2026-12-17) goes only to a holder whose
+  same role gives Assets Edit covering the new employee. Leaving out every task is allowed. When no task type applies at all, HR must send
   `noJoiningTasks: true`. In the same transaction the tasks are made, due from the date of
   joining.
 - **Appointment letter (2026-11-16; HR picks it since 2026-12-14):** after the joining is saved, the appointment letter is
@@ -4001,11 +4004,30 @@ it is for, and a **default person**. On the joining day each active type for the
 person must not get HR's tasks). Only people with "Joining tasks: Edit" can be given tasks. Each person sees their own
 tasks (My tasks) and marks them done; HR (Onboarding) sees every task, gives a task to someone else and can mark any
 done. Every morning (worker job `joiningTasks.remindDueTasks`, 09:00) each person is e-mailed their tasks due today or
-overdue; tasks given to nobody go to Onboarding: Edit. A task keeps its name, team, due date and person when the list
+overdue; tasks given to nobody go to Onboarding: Edit. A task keeps its name, team, kind, due date and person when the list
 changes later.
 
-**Task shape:** `{ id, name, team, description, dueDate, doneAt, note, createdAt, overdue, assignedTo (person or null),
-doneBy (person or null), employee { employeeCode, name, dateOfJoining, status, company (code), department, designation } }`.
+**Tasks with details (the user, 2026-12-17).** A task type's `kind` says what marking its task done records:
+`GENERAL` - a tick and an optional note (every task before); `ASSET` - ONE unit of the asset stock, of a category the
+type names by code (`assetCategoryCodes`, e.g. LAPTOP / DESKTOP, an access card - a company's own category with the same
+code is the same item), is issued to the employee; `WORK_EMAIL` - the address IT made is saved as the employee's work
+e-mail. **A unit is handed over with the asset stock's own authority, nothing new:** the caller's active role manages the
+unit's category, with Assets Edit over its store and covering the employee (as `assets.issue`) - so an ASSET type's team
+must be the role managing its categories, the task is offered only to people whose same role gives Assets Edit covering
+the employee, and Onboarding Edit alone ("HR marks any task done") does not complete it. The custody record and "done"
+are saved in one transaction. **The work e-mail is saved only through the task, and only while the employee has none** -
+its person needs no Employees Edit, gets no other way to change the record, and cannot replace an address (that stays
+with Employees Edit). A task the employee does not need after all is closed as **not needed**
+with a compulsory reason (`markNotNeeded`). A task is open until it is done or not needed; the morning reminder and
+"overdue" count open tasks only.
+
+**Task shape:** `{ id, name, team, description, kind, dueDate, doneAt, notNeededAt, note, createdAt, roleId, overdue,
+assignedTo (person or null), doneBy (person or null), notNeededBy (person or null), assetCategories ([{ code, name |
+null }] for an ASSET task - what its type takes now; else null), asset ({ assignmentId, assetId, assetTag, serialNumber,
+brand, model, category, issuedAt, returnedAt, writtenOffAt } - the unit an ASSET task handed over, read from the asset
+stock; else null), workEmail (a WORK_EMAIL task: the employee's work e-mail now; else null), employee { employeeCode,
+name, dateOfJoining, status, company (code), department, designation } }`. `note`: the doer's note, or the reason it
+was not needed.
 
 ### `joiningTasks.types.list`
 - **HTTP:** `POST /api/rpc/joiningTasks/types/list` · **Code:** `backend/src/modules/joining-tasks/`
@@ -4013,21 +4035,41 @@ doneBy (person or null), employee { employeeCode, name, dateOfJoining, status, c
   types only, for the joining dialog (checked in the service). Not those who only do tasks with "Joining tasks".
 - **Scope:** not limited by data access (one list for every company).
 - **Input:** `{ includeInactive?: boolean }` (optional) - the retired ones too; only with Joining task types: View.
-- **Returns:** `[{ id, name, role: { id, name }, team, description, dueDays, joiningTypes, isActive, defaultAssignee (person or null) }]`
-  by due days, then name (`joiningTypes` empty = every joining type; `team` = the role's name, 2026-11-20 - the manual
-  order was removed).
+- **Returns:** `[{ id, name, role: { id, name }, team, description, kind, assetCategories: [{ code, name | null }], dueDays,
+  joiningTypes, isActive, defaultAssignee (person or null) }]` by due days, then name (`joiningTypes` empty = every joining
+  type; `team` = the role's name, 2026-11-20 - the manual order was removed). `kind` and `assetCategories` (2026-12-17):
+  what marking the task done records, and for `ASSET` the categories the unit may come from - `name` null when no active
+  asset category has that code any more.
+- **Errors:** `403`.
+
+### `joiningTasks.types.assetCategories`
+- **HTTP:** `POST /api/rpc/joiningTasks/types/assetCategories` · **Code:** `backend/src/modules/joining-tasks/`
+- **Access:** Joining task types: View.
+- **Scope:** not limited by data access - asset category definitions (codes, names, the roles managing them), no people
+  and no units.
+- **Input:** none.
+- **Returns:** `[{ code, name, managingRoles: [{ id, name }] }]` by name - the active asset categories, one entry per
+  code (a company's own category with the same code is the same item; the shared category's name, the managing roles of
+  every row with that code).
+- **What it does:** what the task list's form offers for a task that hands over a unit from stock (2026-12-17). The page
+  keeping the task list needs no Assets access for it.
 - **Errors:** `403`.
 
 ### `joiningTasks.types.create`
 - **HTTP:** `POST /api/rpc/joiningTasks/types/create` · **Code:** `backend/src/modules/joining-tasks/`
 - **Access:** Joining task types: Edit (2026-11-21; was Onboarding: Edit).
 - **Scope:** shared by every company - needs Joining task types Edit for **all companies** (`403`).
-- **Input:** `{ name: string (1-100, unique), roleId: number, description?: string (≤1000) | null, dueDays: 0-365,
-  joiningTypes?: JoiningType[] (default []), defaultAssigneeCode?: string | null }` - `roleId` the team: a role that gives
-  "Joining tasks: Edit" (2026-11-20); the default person a holder of that role.
+- **Input:** `{ name: string (1-100, unique), roleId: number, description?: string (≤1000) | null, kind?: 'GENERAL' |
+  'ASSET' | 'WORK_EMAIL' (default GENERAL), assetCategoryCodes?: string[] (≤10 codes, each ≤30, upper-cased; default []),
+  dueDays: 0-365, joiningTypes?: JoiningType[] (default []), defaultAssigneeCode?: string | null }` - `roleId` the team: a
+  role that gives "Joining tasks: Edit" (2026-11-20); the default person a holder of that role. `kind` (2026-12-17): what
+  marking the task done records. `ASSET` needs at least one `assetCategoryCodes`, each an active asset category **managed
+  by the team's role** (only that role can issue its units), and a default person whose same role gives Assets Edit;
+  any other kind takes no codes.
 - **Returns:** the type (shape of `list`).
-- **Errors:** `400` invalid input, the role does not give "Joining tasks: Edit", or the default person does not hold it ·
-  `409 CONFLICT` name already used.
+- **Errors:** `400` invalid input, the role does not give "Joining tasks: Edit", the default person does not hold it (or,
+  for a unit from stock, cannot issue it), no category for an ASSET task, a code no active asset category has, a category
+  the team's role does not manage, or codes on a task of another kind · `409 CONFLICT` name already used.
 
 ### `joiningTasks.types.update`
 - **HTTP:** `POST /api/rpc/joiningTasks/types/update` · **Code:** `backend/src/modules/joining-tasks/`
@@ -4035,8 +4077,11 @@ doneBy (person or null), employee { employeeCode, name, dateOfJoining, status, c
 - **Scope:** shared by every company - needs Joining task types Edit for **all companies** (`403`).
 - **Input:** `{ id, ...the fields of create (each optional), isActive?: boolean }` - only the fields sent change;
   `defaultAssigneeCode: null` removes the default person. A new `roleId` keeps the default person only if they hold the
-  new role (else send another one, or `null`).
-- **Returns:** the type. Applies to employees joining from then on.
+  new role (else send another one, or `null`). A new `roleId`, `kind` or `assetCategoryCodes` is checked together
+  with the rest as in `create` (the team must manage what is handed over); a `kind` other than `ASSET` drops the
+  categories.
+- **Returns:** the type. Applies to employees joining from then on - a task already made keeps its kind, but an open
+  ASSET task takes the categories its type names now.
 - **Errors:** as `create`, or a new team the default person is not in · `404 NOT_FOUND`.
 
 ### `joiningTasks.assignees`
@@ -4046,8 +4091,10 @@ doneBy (person or null), employee { employeeCode, name, dateOfJoining, status, c
   whose data access on that role covers it - assigning checks the same again.
 - **Input:** `{ placement?: { companyId: number, plantId: number, departmentId: number | null } }` (optional) - a new
   employee's place (the joining dialog).
-- **Returns:** `[{ id, name, people: [{ id, employeeCode, name }] }]` - the teams: every role that gives "Joining tasks:
-  Edit" (2026-11-20), each with its holders who can log in, by name.
+- **Returns:** `[{ id, name, people: [{ id, employeeCode, name, issuesAssets }] }]` - the teams: every role that gives
+  "Joining tasks: Edit" (2026-11-20), each with its holders who can log in, by name. `issuesAssets` (2026-12-17): the same
+  role also gives the person "IT & workplace assets: Edit" (covering the `placement` when one is sent) - a task that hands
+  over a unit from stock goes only to them.
 - **Errors:** `400` · `403`.
 
 ### `joiningTasks.list`
@@ -4055,8 +4102,10 @@ doneBy (person or null), employee { employeeCode, name, dateOfJoining, status, c
 - **Access:** `scope: MINE` - Joining tasks: View; `scope: ALL` - Onboarding: View (checked in the service).
 - **Scope:** all tasks: of new employees inside the caller's Onboarding View data access; mine: inside the caller's Joining tasks View data access.
 - **Input:** `{ scope?: 'MINE' | 'ALL' (default MINE), status?: 'OPEN' | 'DONE' (default OPEN), team?: string, search?: string (≤100) }`
-- **Returns:** `{ items: Task[], teams: [{ team, open }] }` - open tasks oldest due first (up to 1000) or the latest 200
-  done (a task has `team` - the role's name when it was made - and `roleId`, its type's role now, or null); `search` matches the employee code or name; `teams` the teams with open tasks (of the same scope).
+- **Returns:** `{ items: Task[], teams: [{ team, open }] }` - open tasks oldest due first (up to 1000) or, for `DONE`, the
+  latest 200 closed - done or not needed (2026-12-17), the last closed first (a task has `team` - the role's name when it
+  was made - and `roleId`, its type's role now, or null); `search` matches the employee code or name; `teams` the teams
+  with open tasks (of the same scope).
 - **Errors:** `400` · `403`.
 
 ### `joiningTasks.forEmployee`
@@ -4064,7 +4113,8 @@ doneBy (person or null), employee { employeeCode, name, dateOfJoining, status, c
 - **Access:** own record; someone else's: Employee · Directory & job: View (checked in the service).
 - **Scope:** one's own record, or Employee · Directory & job View covering the employee (else `404`).
 - **Input:** `{ employeeCode: string }`
-- **Returns:** `Task[]` by due date (the profile's Record tab).
+- **Returns:** `Task[]` by due date (the profile's Record tab) - with the unit a task handed over and the work e-mail it
+  saved (2026-12-17).
 - **Errors:** `400` · `403` · `404 NOT_FOUND`.
 
 ### `joiningTasks.createForEmployee`
@@ -4075,36 +4125,71 @@ doneBy (person or null), employee { employeeCode, name, dateOfJoining, status, c
 - **Returns:** `{ made }` - how many tasks were made.
 - **What it does:** for an employee who did not join through onboarding (added directly): the tasks of their joining
   type, due from their date of joining, each given to the type's default person if they still hold its role covering the
-  employee, else nobody yet (HR gives it on Joining tasks - not checked as strictly as the joining day). Once only.
+  employee (and, for a unit from stock, can issue to them - 2026-12-17), else nobody yet (HR gives it on Joining tasks -
+  not checked as strictly as the joining day). Once only.
 - **Errors:** `400` no active task type for the joining type · `404 NOT_FOUND` · `409 CONFLICT` the employee already has
   joining tasks.
 
 ### `joiningTasks.complete`
 - **HTTP:** `POST /api/rpc/joiningTasks/complete` · **Code:** `backend/src/modules/joining-tasks/`
-- **Access:** the person the task is given to (with Joining tasks: Edit), or Onboarding: Edit (checked in the service).
-- **Scope:** the person it is given to, with Joining tasks Edit covering the new employee - or Onboarding Edit covering them.
-- **Input:** `{ id: number, note?: string (≤500) | null }` - `note` left out keeps the note the task already has (one kept
-  by an undo, 2026-11-21); `null` clears it.
-- **Returns:** the task, done (`doneAt`, `doneBy`, `note`).
-- **Errors:** `400` · `403` "This task is given to someone else" · `404 NOT_FOUND` · `409 CONFLICT` already done.
+- **Access:** the person the task is given to (with Joining tasks: Edit), or Onboarding: Edit (checked in the service). A
+  task that hands over a unit from stock **also** needs the asset stock's authority (below) - Onboarding Edit alone does
+  not complete it.
+- **Scope:** the person it is given to, with Joining tasks Edit covering the new employee - or Onboarding Edit covering
+  them. An `ASSET` task also follows `assets.issue`: the caller's active role is the managing role of the unit's category
+  (or active Super Admin), with Assets Edit over the unit's whole store (company / plant) and Assets Edit covering the
+  employee. A `WORK_EMAIL` task writes that one employee's work e-mail - the only write to an employee's record allowed
+  without Employees Edit, only through this task, and only while the employee has no work e-mail (the user, 2026-12-17).
+- **Input:** `{ id: number, note?: string (≤500) | null, assetId?: number, workEmail?: string (e-mail) }` - `note` left out
+  keeps the note the task already has (one kept by an undo, 2026-11-21); `null` clears it. By the task's kind
+  (2026-12-17): `assetId` - the unit handed over - compulsory for an `ASSET` task; `workEmail` compulsory for a
+  `WORK_EMAIL` task; each refused on a task of another kind.
+- **Returns:** the task, done (`doneAt`, `doneBy`, `note`, and `asset` / `workEmail`).
+- **What it does:** locks the task, reads and checks it again, then in ONE transaction: an `ASSET` task issues the unit to
+  the employee exactly as the Assets page does (in stock = in service, good condition, with nobody; its category one of
+  the codes the task's type names now) and links the custody record to the task; a `WORK_EMAIL` task saves the address,
+  lower-cased, as the employee's work e-mail when they have none (from then on the system's e-mails to them go to it) -
+  the address they already have is accepted unchanged, another is refused; then the task is done.
+  Nothing is saved when any part is refused, and two calls at once hand over one unit.
+- **Errors:** `400` the unit / the address missing or sent for another kind, or a unit of a category the task does not
+  take · `403` "This task is given to someone else", or the caller cannot issue that unit (not its managing role active,
+  no Assets Edit over its store or covering the employee) · `404 NOT_FOUND` the task, or a unit outside the caller's
+  Assets View · `409 CONFLICT` already done or closed as not needed, the unit is not in stock, the employee has left,
+  the task list no longer names a category for the task, the work e-mail is another employee's, or the employee already
+  has a different work e-mail (the task never replaces one).
 
 ### `joiningTasks.reopen`
 - **HTTP:** `POST /api/rpc/joiningTasks/reopen` · **Code:** `backend/src/modules/joining-tasks/`
-- **Access:** as `complete`.
+- **Access:** as `complete` (without the asset stock's part).
 - **Scope:** the person it is given to, with Joining tasks Edit covering the new employee - or Onboarding Edit covering them.
 - **Input:** `{ id: number }`
 - **Returns:** the task, open again (done time and person cleared; the note is **kept** - e.g. a laptop serial - for when it
-  is marked done again, 2026-11-21). The pages ask "Undo …?" first.
-- **Errors:** `400` · `403` · `404 NOT_FOUND` · `409 CONFLICT` not done.
+  is marked done again, 2026-11-21). The pages ask "Undo …?" first. Since 2026-12-17 it also opens a task closed as not
+  needed (its reason is cleared). An `ASSET` task is refused while its unit is still with the employee - it is received
+  back on the Assets page first; then the task opens without the unit (the custody stays in the unit's history). A
+  `WORK_EMAIL` task opens with the address still on the employee; it is done again only with that same address.
+- **Errors:** `400` · `403` · `404 NOT_FOUND` · `409 CONFLICT` not done, or the unit is still with the employee.
+
+### `joiningTasks.markNotNeeded`
+- **HTTP:** `POST /api/rpc/joiningTasks/markNotNeeded` · **Code:** `backend/src/modules/joining-tasks/`
+- **Access:** the person the task is given to (with Joining tasks: Edit), or Onboarding: Edit (checked in the service).
+- **Scope:** the person it is given to, with Joining tasks Edit covering the new employee - or Onboarding Edit covering them.
+- **Input:** `{ id: number, reason: string (3-500, compulsory) }`
+- **Returns:** the task, closed as not needed (`notNeededAt`, `notNeededBy`; `note` = the reason).
+- **What it does:** closes an open task of any kind without doing it (the user, 2026-12-17: HR unticks at joining what the
+  employee does not need; a task made all the same is closed by whoever acts on it). No unit is issued and no e-mail
+  saved. It leaves the to-do list and the morning reminder; `reopen` opens it again.
+- **Errors:** `400` no reason · `403` "This task is given to someone else" · `404 NOT_FOUND` · `409 CONFLICT` already
+  done or already closed as not needed.
 
 ### `joiningTasks.assign`
 - **HTTP:** `POST /api/rpc/joiningTasks/assign` · **Code:** `backend/src/modules/joining-tasks/`
 - **Access:** Onboarding: Edit.
-- **Scope:** Onboarding Edit covering the new employee (`403`); the person given it must hold the task's team role (its type's role) covering them too (`400`, 2026-11-20).
+- **Scope:** Onboarding Edit covering the new employee (`403`); the person given it must hold the task's team role (its type's role) covering them too (`400`, 2026-11-20) - and, for a task that hands over a unit from stock, that same role must give them Assets Edit covering the employee (`400`, 2026-12-17).
 - **Input:** `{ id: number, assigneeCode: string }`
 - **Returns:** the task, given to that person.
 - **What it does:** gives an open task to someone else (e.g. the person is on leave).
-- **Errors:** `400` the person does not hold the task's role covering the employee · `404 NOT_FOUND` · `409 CONFLICT` the task is done.
+- **Errors:** `400` the person does not hold the task's role covering the employee, or cannot issue the unit to them · `404 NOT_FOUND` · `409 CONFLICT` the task is done or closed as not needed.
 
 ---
 
@@ -5516,7 +5601,7 @@ leave year is the calendar year.
 - **Access:** Logged in; MINE Joining tasks: View, ALL Onboarding: View.
 - **Scope:** Uses `joiningTasks.list` unchanged: assigned-to-caller tasks and Joining tasks View data access for MINE, Onboarding View data access for ALL.
 - **Input:** `{ scope, status, team?, search?, ids? }`: same list input, scope default MINE, status default OPEN; ids optionally up to 1,000 positive task IDs narrowing quick-filtered visible rows.
-- **Returns:** Excel File with report data and Review notes. Employee, company/department, task/team, due, assignee, status and completion provenance. Same list window: up to 1,000 open or latest 200 done tasks. Review notes state coverage explicitly. Client IDs only narrow the authorized reader result.
+- **Returns:** Excel File with report data and Review notes. Employee, company/department, task/team, due, assignee, status (Open / Overdue / Done / Not needed) and completion provenance; since 2026-12-17 also what the task records, the unit handed over, the work e-mail, who closed it as not needed and when, and the note / reason. Same list window: up to 1,000 open or latest 200 closed tasks. Review notes state coverage explicitly. Client IDs only narrow the authorized reader result.
 - **What it does:** generates a review/print workbook through the existing authorized service readers and shared report writer; exporting has no write or approval side effects.
 - **Errors:** `400 BAD_REQUEST` invalid input/range or documented export size limit; `401` no session; `403` insufficient access; `404` for an inaccessible employee where the underlying reader uses not-found semantics. Same additional reader errors as the corresponding list.
 
@@ -5525,7 +5610,7 @@ leave year is the calendar year.
 - **Access:** As joiningTasks.types.list.
 - **Scope:** Not limited by data access: shared task-type definitions. Existing reader requires Joining task types View for inactive types, or Onboarding Edit for active joining-form choices.
 - **Input:** Optional `{ includeInactive?: boolean }`.
-- **Returns:** Excel File with report data and Review notes. Task, description, team, due days, joining types, default assignee and active/retired status, using the same authorized task-type reader.
+- **Returns:** Excel File with report data and Review notes. Task, description, team, what it records and the asset categories it hands over from (2026-12-17), due days, joining types, default assignee and active/retired status, using the same authorized task-type reader.
 - **What it does:** generates a review/print workbook through the existing authorized service readers and shared report writer; exporting has no write or approval side effects.
 - **Errors:** `400 BAD_REQUEST` invalid input/range or documented export size limit; `401` no session; `403` insufficient access; `404` for an inaccessible employee where the underlying reader uses not-found semantics. Same additional reader errors as the corresponding list.
 
@@ -8450,7 +8535,7 @@ Resignation/separation approval, clearance and post-clearance HR closure are dis
 - **HTTP:** `POST /api/rpc/assets/list` · **Code:** `backend/src/modules/assets/`
 - **Access:** Assets View.
 - **Scope:** Active-role ASSETS at the owning company/whole plant; department-only rows do not grant store access. Writes also require the category managing role (or active Super Admin). Historical custody pages retain their original owning-store scope.
-- **Input:** {companyId?,plantId?,categoryId?,search?:string<=100,view:ALL|STOCK|ASSIGNED|LEAVING|REPAIRS|LOST|RETIRED (ALL),page:int>=1 (1)}.
+- **Input:** {companyId?,plantId?,categoryId?,categoryCodes?:string[] (<=10, upper-cased),search?:string<=100,view:ALL|STOCK|ASSIGNED|LEAVING|REPAIRS|LOST|RETIRED (ALL),page:int>=1 (1)}. categoryCodes (2026-12-17): only units whose category has one of these codes, a company's own category too - what a joining task that hands over a unit offers (view STOCK).
 - **Returns:** 25 scoped units, total/page and service-state summary.
 - **Behaviour:** Searches tags, serial, brand/model and current holder. Units derive availability from real custody and physical state. Summary shares scope/company/plant/category/search; view narrows rows and export. No invented stock counters.
 - **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.

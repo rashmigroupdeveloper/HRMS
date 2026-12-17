@@ -20,8 +20,9 @@ Work we decided **not** to do yet, so nothing is forgotten. Each item says why i
   chart, the holiday lists' employee rows and leave's applications of a list of employees - now read some ids at a time
   (`readInBatches` in `#core/db/prisma`) - and the attendance report for a group-wide role, which now says "everyone" as
   a condition. The user chose to fix the reads and
-  delete nothing. Still open: the whole-group tests get slower with every run (the org chart and directory tests were
-  at their 30-second limit before they broke) - old test data needs a decision (a script that clears old made-up
+  delete nothing. The attendance jobs' two tests were scoped to their own company on 2026-12-17 (they had passed their
+  120 s limit at 22,000 employees - below). Still open: the whole-group tests get slower with every run (the org chart
+  and directory tests were at their 30-second limit before they broke) - old test data needs a decision (a script that clears old made-up
   records from the TEST database only would change the "never wiped" rule: the user's call), and any other read of
   everyone will meet the same limit as the pile grows.
 
@@ -341,8 +342,23 @@ Compared with an employee-profile screen from another HR system (2026-11-14); th
 - **Done (2026-11-20):** a task's team is a role with "Joining tasks: Edit"; at joining each task starts ticked, HR unticks
   the ones the employee does not need, and every ticked task must go to a holder of its role covering the employee (or,
   with no task type at all, HR ticks "No joining tasks"); the Task types tab only for Onboarding.
+- **Done (2026-12-17, the user):** tasks with details - a task's kind says what "done" records: nothing more, a unit of
+  the asset stock handed over (issued with the Assets page's own authority, saved with the task), or the work e-mail
+  (saved on the employee, only through the task); and "Not needed" with a compulsory reason (CLAUDE.md, "Joining tasks
+  with details").
 - **Ask HR:** the task list itself (who does what, in how many days) - HR adds it on the Joining tasks page, and gives
-  the people who do them a role with "Joining tasks: Edit".
+  the people who do them a role with "Joining tasks: Edit". For a laptop / desktop or card task: the asset categories and
+  the units must be on the Assets page first, and the team must be the role that manages those categories - one role with
+  both "Joining tasks: Edit" and "IT & workplace assets: Edit" covering the employees it serves.
+- **Left for later (2026-12-17):** one unit per task (a laptop with a monitor = two tasks, or the second issued on the
+  Assets page); a card that is not kept in stock (a printed ID card) is a plain task with a note - a compulsory "what was
+  given" on plain tasks was not asked for; the work e-mail is not checked against a company domain (which domains - ask
+  IT); a unit cannot be held for a candidate before the joining day (tasks are made on the joining day); a task type
+  points at asset categories by code, so a renamed code shows as "no asset category" on the task list until the type is
+  edited. A company's OWN asset category with a different managing role than the shared one: the task list accepts the
+  team when it manages any category of that code, so in that company the task's person is refused when handing over (and
+  the picker lists units they cannot issue) - HR gives the task to someone of the managing role, or the category gets the
+  same role. No asset category exists yet (2026-12-17); decide when IT sets them up per company.
 - **Later, if HR wants:** escalation of overdue tasks to the person's manager (the old HRMS had it but it never ran);
   tasks per company / plant (needs the access scopes of item 3a).
 - **Employees added with "Add employee" or imported** get no tasks automatically; HR makes them from the profile's
@@ -675,8 +691,9 @@ The approved seven-model exit/assets batch is recorded in the design and verific
   existing holders and opening stock; never copy main-branch live inventory automatically.
 - Counted consumables/kits, size variants and locker places: separate stock models and business rules were not part
   of this tagged-unit approval. Agree stock movements, kit fulfilment and locker ownership before schema work.
-- Asset requests/approval and joining-task allocation: need the category's request authority and atomic completion
-  contract. Existing direct custody is restricted to its configured managing role.
+- Asset requests/approval: need the category's request authority. Existing direct custody is restricted to its
+  configured managing role. (Joining-task allocation was built 2026-12-17 with that same authority and one transaction for
+  the custody record and the task - item 14.)
 - External device/access integrations, inventory reconciliation and warranty reminders need actual IT contracts and
   explicit reminder recipients/timing. No fake connector, depreciation, wage deduction or seeded financial policy.
 
@@ -2320,12 +2337,15 @@ A3 waits for the meeting with the finance team. Then C, D, E.
     "send a new password again" is needed (today: reset one by one).
   - [ ] Not tested: two people giving the same employee a login at the same moment (the unique-violation branch), and
     the page's "a call failed mid-run" view.
-- [ ] **`npm run test` does not pass on this machine since 2026-12-10 - the test database's size, to decide.** Two
-  tests of `tests/attendance-absent-settlement.test.ts` (`refreshRecentOpenDays`, `closeOpenDays`) run the group-wide
-  attendance jobs and pass their 120 s limit: the never-wiped test database holds about 43,000 active test employees
-  and 897,000 attendance days (1.2 GB). Nothing of the day's changes touches attendance; the other 684 tests pass. The
-  user to choose: cut the test database down (a backup first, as for the dev database on 2026-12-08), or raise the
-  limit / scope those tests. Until then section 6's "npm run test must pass" is not met.
+- [x] **`npm run test` did not pass on this machine from 2026-12-10 - fixed 2026-12-17 (the user: "fix the failed test
+  or see why it is failing").** Two tests of `tests/attendance-absent-settlement.test.ts` (`refreshRecentOpenDays`,
+  `closeOpenDays`) ran the group-wide attendance jobs and passed their 120 s limit: the never-wiped test database held
+  about 43,000 active test employees on 2026-12-10 and, a week after it was dropped and made again, 22,000 with 955,000
+  attendance days - a group-wide run is 45 batches of 500 people at about 1.7 s each even with nothing to change, and the
+  runs left behind by the two timed-out tests then starved the three tests after them (5 of 7 failed). The fix: the two
+  jobs (`daysService.closeOpenDays`, `refreshRecentOpenDays`) take an optional `scope` - everyone for the worker, as
+  before - and the two tests pass their own company; the file runs in 10 s whatever the database holds. Nothing was
+  deleted. The growth itself is still open (the first item of this file).
 - [ ] **A3. Finance files - after the meeting with the finance team** (the user): the bank upload file, the SAP journal
   entry, the PF ECR / ESIC / professional tax return files, Form 16 / 24Q. Built only from the real sample files and
   layouts finance / the CA give - never from memory (CLAUDE.md, payroll stage 6). The bank file is needed before the

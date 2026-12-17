@@ -16,6 +16,7 @@ import { SALES_CLASSIFICATION } from '@/lib/choices'
 import { orpc } from '@/lib/orpc'
 import { cn, errorMessage, fromDateInput, toDateInput } from '@/lib/utils'
 import { JoiningChecklistSkeleton } from '@/components/skeletons/onboarding/JoiningChecklistSkeleton'
+import { kindHint } from '@/pages/joining-tasks/components/labels'
 import { type Candidate, CHECK_GROUPS, fullName } from './labels'
 import { PrintFormsButton } from './PrintForms'
 
@@ -97,7 +98,24 @@ function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: ()
       else next.add(id)
       return next
     })
-  const peopleFor = (t: (typeof tasks)[number]) => teams.data?.find((team) => team.id === t.role.id)?.people ?? []
+  // (a unit from stock - a laptop, a card - only goes to someone whose same role lets them issue it to this employee, 2026-12-17)
+  const peopleFor = (t: (typeof tasks)[number]) => (teams.data?.find((team) => team.id === t.role.id)?.people ?? []).filter((p) => t.kind !== 'ASSET' || p.issuesAssets)
+  // a work e-mail typed here leaves IT nothing to record: its task starts unticked (HR can tick it again)
+  const typeWorkEmail = (next: string) => {
+    const had = !!workEmail.trim()
+    const has = !!next.trim()
+    setWorkEmail(next)
+    if (had === has) return
+    setSkipped((current) => {
+      const changed = new Set(current)
+      for (const t of tasks) {
+        if (t.kind !== 'WORK_EMAIL') continue
+        if (has) changed.add(t.id)
+        else changed.delete(t.id)
+      }
+      return changed
+    })
+  }
   // (a default person who no longer holds the role covering this employee is not offered)
   const personOf = (t: (typeof tasks)[number]) =>
     picked[t.id] ?? (peopleFor(t).some((p) => p.employeeCode === t.defaultAssignee?.employeeCode) ? t.defaultAssignee!.employeeCode! : '')
@@ -293,7 +311,7 @@ function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: ()
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="join-email">Work e-mail</Label>
-          <Input id="join-email" type="email" value={workEmail} onChange={(e) => setWorkEmail(e.target.value)} placeholder="optional" />
+          <Input id="join-email" type="email" value={workEmail} onChange={(e) => typeWorkEmail(e.target.value)} placeholder="optional" />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="join-manager">Reporting manager</Label>
@@ -401,13 +419,21 @@ function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: ()
                   <label className="flex items-center gap-2">
                     <Checkbox checked={!off} onCheckedChange={() => toggleTask(t.id)} aria-label={`${t.name} - needed for this employee`} />
                     <span className={cn(off && 'line-through')}>
-                      {t.name} <span className="text-xs text-muted-foreground">· {t.team}</span>
+                      {t.name}{' '}
+                      <span className="text-xs text-muted-foreground">
+                        · {t.team}
+                        {kindHint(t) && ` · ${kindHint(t)}`}
+                      </span>
                     </span>
                   </label>
                   {off ? (
                     <span className="text-xs">Not needed</span>
                   ) : teams.isSuccess && !people.length ? (
-                    <span className="text-xs text-negative-ink">Nobody with the "{t.team}" role covers this employee (Roles & access)</span>
+                    <span className="text-xs text-negative-ink">
+                      {t.kind === 'ASSET' && teams.data?.find((team) => team.id === t.role.id)?.people.length
+                        ? `Nobody with the "${t.team}" role has IT & workplace assets: Edit covering this employee (Roles & access)`
+                        : `Nobody with the "${t.team}" role covers this employee (Roles & access)`}
+                    </span>
                   ) : (
                     <NativeSelect
                       aria-label={`Who does: ${t.name}`}

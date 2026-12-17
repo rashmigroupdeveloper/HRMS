@@ -18,7 +18,8 @@ import { TaskTypesSection } from './components/TaskTypesSection'
 // card...). "My tasks" - the tasks given to me ("Joining tasks" access; Edit marks them done). "All tasks" - HR's view of
 // every task (Onboarding: View; Edit gives a task to someone else and marks any done). "Task types" - the tasks every new
 // employee gets, with the default person for each ("Joining task types": View sees it, Edit changes it - its own area
-// since 2026-11-21, hidden from everyone else). Each task tab shows how many are open.
+// since 2026-11-21, hidden from everyone else). Each task tab shows how many are open. A task may ask for more than a
+// tick (2026-12-17): the unit handed over from the asset stock, or the work e-mail - or be closed as not needed.
 
 export function JoiningTasksPage() {
   const { ready, can } = useAccess()

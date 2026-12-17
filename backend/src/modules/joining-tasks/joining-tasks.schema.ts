@@ -1,5 +1,5 @@
-import { JoiningType } from '#core/db/prisma'
-import { idSchema, nameSchema } from '#shared/schemas/common.schema'
+import { JoiningTaskKind, JoiningType } from '#core/db/prisma'
+import { emailSchema, idSchema, nameSchema } from '#shared/schemas/common.schema'
 import { employeesSchemas } from '#modules/employees'
 import { z } from 'zod'
 
@@ -14,6 +14,10 @@ const dueDaysSchema = z.number().int().min(0).max(365)
 const joiningTypesSchema = z.array(z.enum(JoiningType)).max(3)
 // a holder of the task's role (the team), by employee code (checked in the service)
 const assigneeCodeSchema = employeesSchemas.employeeCodeSchema
+// what marking the task done records (the user, 2026-12-17): nothing more, a unit of the asset stock, the work e-mail
+const kindSchema = z.enum(JoiningTaskKind)
+// ASSET: the asset category codes the unit may come from (checked in the service against the asset categories)
+const categoryCodesSchema = z.array(z.string().trim().toUpperCase().min(1).max(30)).max(10)
 
 export const listTaskTypesInput = z.object({ includeInactive: z.boolean().optional() }).optional()
 
@@ -22,6 +26,9 @@ export const createTaskTypeInput = z.object({
   // the team: a role that gives "Joining tasks: Edit" (the user, 2026-11-20)
   roleId: idSchema,
   description: descriptionSchema.nullish(),
+  kind: kindSchema.default('GENERAL'),
+  // compulsory for ASSET (at least one), refused for the other kinds
+  assetCategoryCodes: categoryCodesSchema.default([]),
   dueDays: dueDaysSchema,
   joiningTypes: joiningTypesSchema.default([]),
   // the person it is given to by default - a holder of the role (HR can pick another at joining)
@@ -34,6 +41,9 @@ export const updateTaskTypeInput = z.object({
   name: nameSchema.optional(),
   roleId: idSchema.optional(),
   description: descriptionSchema.nullish(),
+  // a new kind applies to the tasks made from then on; a kind other than ASSET drops the categories
+  kind: kindSchema.optional(),
+  assetCategoryCodes: categoryCodesSchema.optional(),
   dueDays: dueDaysSchema.optional(),
   joiningTypes: joiningTypesSchema.optional(),
   defaultAssigneeCode: assigneeCodeSchema.nullish(),
@@ -49,8 +59,8 @@ export const assigneesInput = z
 // Who does each task of a new employee, picked by HR at joining (a task type left out: its default person)
 export const taskAssigneesSchema = z.array(z.object({ taskTypeId: idSchema, assigneeCode: assigneeCodeSchema })).max(100)
 
-// My tasks: the tasks given to me (MINE) or - Onboarding: View - every task (ALL); open ones (oldest due first) or done
-// ones (latest first); a team; a name / employee code
+// My tasks: the tasks given to me (MINE) or - Onboarding: View - every task (ALL); open ones (oldest due first) or, for
+// DONE, the closed ones - done or not needed (the last closed first); a team; a name / employee code
 export const listTasksInput = z.object({
   scope: z.enum(['MINE', 'ALL']).default('MINE'),
   status: z.enum(['OPEN', 'DONE']).default('OPEN'),
@@ -60,7 +70,17 @@ export const listTasksInput = z.object({
 
 export const employeeTasksInput = z.object({ employeeCode: employeesSchemas.employeeCodeSchema })
 
-export const completeTaskInput = z.object({ id: idSchema, note: z.string().trim().max(500).nullish() })
+// Done. What else is needed follows the task's kind (the user, 2026-12-17): `assetId` - the unit of the stock handed over -
+// for an ASSET task, `workEmail` for a WORK_EMAIL task; each refused on a task of another kind
+export const completeTaskInput = z.object({
+  id: idSchema,
+  note: z.string().trim().max(500).nullish(),
+  assetId: idSchema.optional(),
+  workEmail: emailSchema.optional(),
+})
+
+// Closing an open task without doing it - the reason is compulsory
+export const notNeededInput = z.object({ id: idSchema, reason: z.string().trim().min(3, 'Say why it is not needed').max(500) })
 
 export const assignTaskInput = z.object({ id: idSchema, assigneeCode: assigneeCodeSchema })
 

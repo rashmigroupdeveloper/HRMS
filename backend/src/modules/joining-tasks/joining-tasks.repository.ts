@@ -9,6 +9,9 @@ const taskTypeSelect = {
   // the team
   role: { select: { id: true, name: true } },
   description: true,
+  // what marking it done records, and (ASSET) the asset category codes the unit may come from
+  kind: true,
+  assetCategoryCodes: true,
   dueDays: true,
   joiningTypes: true,
   defaultAssigneeId: true,
@@ -49,18 +52,27 @@ const taskSelect = {
   name: true,
   team: true,
   description: true,
+  kind: true,
   dueDate: true,
   assignedToId: true,
   doneAt: true,
   doneById: true,
+  // ASSET, done: the custody record made (the unit is read from the asset stock)
+  assetAssignmentId: true,
+  // closed without doing it - the reason is the note
+  notNeededAt: true,
+  notNeededById: true,
   note: true,
   createdAt: true,
-  // the team's role now (a reassigned task goes to one of its holders)
-  taskType: { select: { roleId: true } },
+  // the team's role now (a reassigned task goes to one of its holders) and what an ASSET task takes now
+  taskType: { select: { roleId: true, assetCategoryCodes: true } },
   // whose task it is
+  employeeId: true,
   employee: {
     select: {
       employeeCode: true,
+      // a WORK_EMAIL task shows the address saved
+      workEmail: true,
       firstName: true,
       middleName: true,
       lastName: true,
@@ -78,6 +90,10 @@ const taskSelect = {
 } satisfies Prisma.JoiningTaskSelect
 
 export type TaskRow = Prisma.JoiningTaskGetPayload<{ select: typeof taskSelect }>
+
+// A task is open until it is done or closed as not needed (2026-12-17)
+const OPEN = { doneAt: null, notNeededAt: null } satisfies Prisma.JoiningTaskWhereInput
+const CLOSED = { OR: [{ doneAt: { not: null } }, { notNeededAt: { not: null } }] } satisfies Prisma.JoiningTaskWhereInput
 
 // `scope`: whose (new employees') tasks may be listed (data access - required)
 export function listTasks(
@@ -97,12 +113,14 @@ export function listTasks(
     : []
   return db.joiningTask.findMany({
     where: {
-      doneAt: filter.done ? { not: null } : null,
+      // `done`: the closed ones - done, or not needed
+      ...(filter.done ? CLOSED : OPEN),
       ...(filter.assignedToId !== undefined && { assignedToId: filter.assignedToId }),
       ...(filter.team && { team: filter.team }),
       employee: { AND: [scopeWhere(filter.scope), ...search] },
     },
-    orderBy: filter.done ? [{ doneAt: 'desc' }] : [{ dueDate: 'asc' }, { id: 'asc' }],
+    // closed: the latest first (closing a task is the last change made to it)
+    orderBy: filter.done ? [{ updatedAt: 'desc' }, { id: 'desc' }] : [{ dueDate: 'asc' }, { id: 'asc' }],
     take: filter.take,
     select: taskSelect,
   })
@@ -112,7 +130,7 @@ export function listTasks(
 export function countOpenByTeam(assignedToId: number | undefined, scope: DataScope, db: DbClient = prisma) {
   return db.joiningTask.groupBy({
     by: ['team'],
-    where: { doneAt: null, ...(assignedToId !== undefined && { assignedToId }), employee: scopeWhere(scope) },
+    where: { ...OPEN, ...(assignedToId !== undefined && { assignedToId }), employee: scopeWhere(scope) },
     _count: { _all: true },
     orderBy: { team: 'asc' },
   })
@@ -129,7 +147,13 @@ export function countByEmployee(employeeId: number, db: DbClient = prisma) {
 // Open tasks due on or before this day (for the morning reminder)
 // data access: a background job - each person gets their own tasks; HR is e-mailed only about employees inside their data access
 export function listOpenDueBy(day: Date, db: DbClient = prisma) {
-  return db.joiningTask.findMany({ where: { doneAt: null, dueDate: { lte: day } }, orderBy: [{ team: 'asc' }, { dueDate: 'asc' }], select: taskSelect })
+  return db.joiningTask.findMany({ where: { ...OPEN, dueDate: { lte: day } }, orderBy: [{ team: 'asc' }, { dueDate: 'asc' }], select: taskSelect })
+}
+
+// One task at a time: marking it done, undoing, closing and giving it to someone else wait for each other (a second
+// click cannot hand over a second unit) - held until the transaction ends. Always taken before the asset stock's locks.
+export function lockTask(id: number, db: DbClient = prisma) {
+  return db.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('joining-task'), ${id})::text`
 }
 
 export function findTask(id: number, db: DbClient = prisma) {

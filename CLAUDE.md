@@ -1478,3 +1478,39 @@ shared rule. Keep batch sign-off inside one review context. Recheck the reviewed
 at most 25 ID and stage pairs to approveBatch. Keep salary lines separate by stage. Compare monthly
 components in whole paise against rounded annual fixed CTC divided by twelve.
 Use computed attendance halves first, then the approved cover for that half and the work plan.
+
+### Joining tasks with details (the user, 2026-12-17)
+
+A joining task was only "done / not done". A task type now has a **kind** (`JoiningTaskKind`, copied onto each task made
+from it): `GENERAL` - a tick and an optional note, as before, and every type and task from before; `ASSET` - ONE unit of
+the asset stock is issued to the employee; `WORK_EMAIL` - the address IT made is saved as the employee's work e-mail.
+- **A unit from stock (laptop / desktop, an access card).** The type names what is handed over by **asset category code**
+  (`JoiningTaskType.assetCategoryCodes` - a code, not a category row: a company's own category with the same code is the
+  same item), one or several; the person doing the task picks one unit that is in stock (in service, good condition, with
+  nobody). **No new authority:** the unit is issued exactly as on the Assets page (`assetsService.issueForTask` - the active
+  role manages the unit's category, with Assets Edit over its store and covering the employee). So the type's team must
+  be the role managing its categories (checked when the type is saved); at joining and when HR reassigns, the task is
+  offered only to people whose same role gives Assets Edit covering the employee; and HR's "mark any task done" does not
+  reach it (HR reassigns it, or closes it as not needed). The custody record and the task's "done" are saved in one
+  transaction (`JoiningTask.assetAssignmentId`) - never one without the other, and two clicks hand over one unit. The
+  unit, its serial and its dates are read from the asset stock, never copied onto the task. Afterwards it is ordinary
+  custody: the employee sees and acknowledges it under My assets, exit clearance collects it.
+- **The work e-mail** stays optional (many employees have none): an employee starts with the personal e-mail, and the task
+  saves the address on `Employee.workEmail` (lower case, never another employee's). **Only through the task:** its person
+  needs no Employees Edit and gets no other way to change the record (`employeesService.setWorkEmailFromJoiningTask`, no
+  API of its own). **Only while the employee has none** (the user, 2026-12-17): the task gives the first address and never
+  replaces one - the address the employee already has is accepted as it is (HR typed it at joining, or the task was
+  undone), another is refused; changing a work e-mail stays with Employees Edit ("Edit details"), so an old task cannot
+  move an established employee's system e-mails. From then on the system's e-mails go to it (work e-mail, else personal;
+  a password-reset code always goes to the personal e-mail). When HR types the work e-mail in "Complete joining", the
+  e-mail task starts unticked.
+- **Not needed.** HR unticks at joining what the employee does not need; a task made all the same is closed - not done -
+  by whoever may act on it (its person, or HR with Onboarding Edit) with a compulsory reason
+  (`joiningTasks.markNotNeeded`; `notNeededAt / ById`, the reason is the note). A task is open until done or not needed.
+- **Undo.** An `ASSET` task is not undone while the unit is still with the employee - it is received back on the Assets
+  page first (its condition is recorded there), then the task opens without it. A `WORK_EMAIL` task opens again with the
+  address still on the employee, and is done again only with that same address. Undoing "not needed" clears its reason.
+- A card that is not kept in stock (a printed ID card) stays a plain task with a note; HR's office-checklist tick "ID
+  card / access created" (punch and gate access) is its own thing and is never set by a task.
+One dialog marks a task done on the Joining checklist and on the profile's Record tab (`components/JoiningTaskDialog`).
+What is left: BACKLOG items 14 and 25.

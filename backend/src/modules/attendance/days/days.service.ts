@@ -1,5 +1,5 @@
 import { reportFile, reportSheet, writeReport } from '#core/excel/report'
-import { hasLevelAt, type Placement, scopeOf, SYSTEM_SCOPE } from '#core/auth/scope'
+import { type DataScope, hasLevelAt, type Placement, scopeOf, SYSTEM_SCOPE } from '#core/auth/scope'
 import { assertAccess } from '#core/auth/access'
 import { prisma, type DayStatus, type DbClient, type PunchDirection } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
@@ -1306,7 +1306,10 @@ export async function closeDay(day: Date) {
 
 // At 04:00 IST (and on catch-up after worker downtime): settle yesterday plus any missed open days since the last
 // successful close (capped at 62 days so ancient pre-HRMS empty months are never backfilled).
-export async function closeOpenDays() {
+// `scope`: whose days - everyone for the worker. Only a test passes another (its own company): the test database is never
+// wiped, so "everyone" there is tens of thousands of made-up employees and a group-wide run outlasts any test's time
+// limit (2026-12-17 - 22,000 people, 45 batches, over a minute even with nothing to change).
+export async function closeOpenDays(scope: DataScope = SYSTEM_SCOPE) {
   const now = today()
   const yesterday = addDays(now, -1)
   const state = await loadLockState()
@@ -1320,7 +1323,7 @@ export async function closeOpenDays() {
   }
   const firstCycle = cycleOf(fromDay, state.startDay)
   const cycleFrom = cycleRange(firstCycle.year, firstCycle.month, state.startDay).from
-  const people = await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, from: cycleFrom, to: yesterday })
+  const people = await employeesService.listAttendancePeople({ scope, from: cycleFrom, to: yesterday })
   await recompute(
     people.map((p) => p.id),
     fromDay,
@@ -1331,7 +1334,8 @@ export async function closeOpenDays() {
 
 // Every 2 hours: refresh intraday punch, leave, and correction data while keeping today "Not in yet" and
 // respecting the 04:00 IST cutoff for yesterday before settling unpunched employees absent.
-export async function refreshRecentOpenDays(referenceAt = new Date()) {
+// `scope`: whose days - everyone for the worker; a test passes its own company (see closeOpenDays).
+export async function refreshRecentOpenDays(referenceAt = new Date(), scope: DataScope = SYSTEM_SCOPE) {
   const now = today()
   const yesterday = addDays(now, -1)
   const beforeCutoff = istHourNow(referenceAt) < 4
@@ -1339,9 +1343,9 @@ export async function refreshRecentOpenDays(referenceAt = new Date()) {
   let people: Person[]
   if (beforeCutoff) {
     const candidateIds = await daysRepository.listIntradayCandidateIds(yesterday, now)
-    people = candidateIds.length ? await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, ids: candidateIds, from: yesterday, to: now }) : []
+    people = candidateIds.length ? await employeesService.listAttendancePeople({ scope, ids: candidateIds, from: yesterday, to: now }) : []
   } else {
-    people = await employeesService.listAttendancePeople({ scope: SYSTEM_SCOPE, from: yesterday, to: now })
+    people = await employeesService.listAttendancePeople({ scope, from: yesterday, to: now })
   }
   await recompute(
     people.map((p) => p.id),
