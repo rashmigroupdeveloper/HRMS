@@ -21,6 +21,7 @@ import * as joiningFormService from '../joining-form/joining-form.service.js'
 import * as joiningRepository from './joining.repository.js'
 import type { completeJoiningInput } from './joining.schema.js'
 import { assertCapacity } from '../approved-positions/approved-positions.service.js'
+import { consume } from '../intake-drafts/intake-drafts.service.js'
 
 // The joining day: an ACCEPTED candidate becomes an employee (status JOINED).
 // - The checklist's required items must be done (below: `required`): the accepted offer, the joining form filled in
@@ -279,6 +280,7 @@ export async function completeJoining(input: z.infer<typeof completeJoiningInput
       const fresh = await candidatesService.getCandidateFor(viewer, input.candidateId, 'WRITE', tx)
       if (fresh.updatedAt.getTime() !== candidate.updatedAt.getTime())
         throw new ORPCError('CONFLICT', { message: 'The candidate or joining form changed. Reload the checklist before continuing.' })
+      await consume(viewer, { kind: 'JOINING', candidateId: input.candidateId }, input.draftRevision ?? null, tx)
       if (fresh.approvedPositionId) await assertCapacity(fresh.approvedPositionId, fresh.id, tx)
       const reviewed = await hasRecruitmentApproval(fresh.id, tx)
       if (reviewed && (!fresh.joiningFormSubmittedAt || fresh.joiningFormSubmittedById !== SYSTEM_ACTOR ||

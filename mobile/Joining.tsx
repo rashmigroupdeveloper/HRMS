@@ -1,5 +1,6 @@
 import { DayField } from './Journey'
 import { Progress } from './HrControls'
+import { IntakeDraftAction, useIntakeDraft } from './IntakeDraft'
 import { useState, useRef, useLayoutEffect, type RefObject } from 'react'
 import { Modal, Text, TextInput, View, ScrollView } from 'react-native'
 import { Check, Clock3 } from 'lucide-react-native'
@@ -32,7 +33,7 @@ async function load(access: Access, id: number) {
   const check = c.status === 'ACCEPTED' ? await api.candidates.joining.checklist({ candidateId: id }) : null
   const placement = { companyId: c.company.id, plantId: c.plant.id, departmentId: c.department?.id ?? null }
   const options =
-    edit && check?.ready
+    edit && c.status === 'ACCEPTED'
       ? await Promise.all([
           api.attendance.holidayLists.list({}),
           api.candidates.offerLetters.templates({ id, kind: 'APPOINTMENT_LETTER' }),
@@ -144,6 +145,7 @@ function Form({
   const owner = (t: (typeof tasks)[number]) => owners[t.id] ?? t.owner
   const writable = data?.edit ?? !access
   const ready = data?.check?.ready ?? !access
+  const draft = useIntakeDraft(writable && accepted && !receipt ? access : undefined, { kind: 'JOINING', candidateId: entry.id }, close, fail)
   const [customTraining, train] = useState<string>(),
     [customProbation, probate] = useState<string>()
   const trainee = c?.employmentType === 'TRAINEE' && !!c.trainingMonths
@@ -166,13 +168,13 @@ function Form({
                 ? 'Choose an owner or skip each task.'
                 : ''
   useLayoutEffect(() => {
-    guard.current = busy ? () => {} : dirty && !receipt ? () => show('discard') : null
+    guard.current = busy || draft.busy ? () => {} : dirty && !receipt ? () => show('discard') : null
     return () => {
       guard.current = null
     }
   }, [busy, dirty, receipt, guard])
   useLayoutEffect(() => {
-    if (!live || !access || !c || (!dirty && !busy) || receipt) return
+    if (!live || !access || !c || (!dirty && !busy && !draft.busy) || receipt) return
     live.resumeJoining.current = async () => {
       const me = await verify(access)
       const fresh = await access.client.candidates.get({ id: entry.id })
@@ -181,9 +183,9 @@ function Form({
     return () => {
       live.resumeJoining.current = null
     }
-  }, [live, access, c, entry.id, dirty, busy, receipt])
+  }, [live, access, c, entry.id, dirty, busy, draft.busy, receipt])
   async function submit() {
-    if (pending.current || !dialog || dialog === 'discard' || !writable || !accepted) return
+    if (pending.current || draft.busy || !dialog || dialog === 'discard' || !writable || !accepted) return
     pending.current = true
     wait(true)
     fail('')
@@ -205,10 +207,11 @@ function Form({
           edit(false)
           reload()
         }
-      } else if (!issue && sales && ready) {
+      } else if (!issue && sales && ready && !draft.pendingResume && !draft.loading && !draft.error) {
         if (access) {
           const result = await access.client.candidates.joining.complete({
             candidateId: entry.id,
+            draftRevision: draft.revision,
             salesClassification: sales,
             dateOfJoining: new Date(date + 'T00:00:00Z'),
             workEmail: email.trim() || undefined,
@@ -401,7 +404,7 @@ function Form({
           {!writable && <Text style={ui.body}>View only · Onboarding Edit required</Text>}
         </View>
       )}
-      {accepted && writable && ready && (
+      {accepted && writable && (
         <>
           <View style={ui.card}>
             <Text style={ui.title}>Complete joining</Text>
@@ -489,9 +492,36 @@ function Form({
                   </View>
                 ))
               : pick('No joining tasks', none, () => mark(!none))}
-            {issue ? (
+            {access && !busy && <IntakeDraftAction draft={draft} dirty={dirty}
+              read={() => ({
+                section: 'joining',
+                values: {
+                  salesClassification: sales ?? '', workEmail: email, dateOfJoining: date, reportingManagerCode: manager,
+                  holidayListId: holiday ? String(holiday) : '', appointmentTemplateId: letter ? String(letter) : 'later',
+                  noJoiningTasks: none ? 'yes' : 'no',
+                  ...(customTraining !== undefined && { trainingEndDate: customTraining }),
+                  ...(customProbation !== undefined && { probationEndDate: customProbation }),
+                  ...Object.fromEntries(Object.entries(owners).map(([id, code]) => ['task:' + id, code])),
+                },
+              })}
+              restore={({ values }) => {
+                if (values.dateOfJoining !== undefined) setDate(values.dateOfJoining)
+                classify(values.salesClassification === 'SALES' || values.salesClassification === 'NON_SALES' ? values.salesClassification : undefined)
+                setEmail(values.workEmail ?? '')
+                setManager(data?.manager ?? values.reportingManagerCode ?? data?.managerCode ?? '')
+                setHoliday(values.holidayListId === undefined ? data?.holiday ?? 0 : Number(values.holidayListId) || 0)
+                setLetter(values.appointmentTemplateId === undefined ? data?.template ?? 0 : Number(values.appointmentTemplateId) || 0)
+                train(values.trainingEndDate)
+                probate(values.probationEndDate)
+                mark(values.noJoiningTasks === 'yes')
+                assign(Object.fromEntries(Object.entries(values).filter(([key]) => /^task:[1-9]\d*$/.test(key)).map(([key, code]) => [key.slice(5), code])))
+                edit(false)
+              }} />}
+            {!ready ? (
+              <Text style={ui.body}>Complete the required checks before creating the employee.</Text>
+            ) : issue ? (
               <Text style={ui.body}>{issue}</Text>
-            ) : (
+            ) : !draft.pendingResume && !draft.loading && !draft.error && !draft.busy && (
               <Action label="Review joining" run={() => show('review')} />
             )}
           </View>

@@ -38,17 +38,16 @@ async function validate(viewer: CurrentUser, input: z.infer<typeof schema.positi
   await plantsService.assertPlacement(input, { plant: true, department: true })
   await employeesService.assertMastersInUse(input, db)
   if (input.costCenterId) await employeesService.assertCostCenter(input.costCenterId, db)
-  const working = await employeesService.assertOumisMatches(input.oumisPostId ?? null, input.companyId, input.costCenterId ?? null, true, db)
+  await employeesService.assertOumisMatches(input.oumisPostId ?? null, input.companyId, input.costCenterId ?? null, true, db)
   if (!await repository.manager(input.managerId, db)) bad('Choose an active employee with a login')
-  const hod = await repository.hod(working?.plant.id ?? input.plantId, working?.department.id ?? input.departmentId, db)
-  if (!hod || hod.id !== input.hodId) bad('Choose the currently appointed HOD for the selected working/department post')
+  if (!await repository.appointedHod(input.hodId, db)) bad('Choose a current appointed HOD with an active login')
   if (input.approvedOn > new Date()) bad('Approval date cannot be in the future')
 }
 export async function createPosition(viewer: CurrentUser, { draftRevision, ...input }: z.infer<typeof schema.createPositionInput>) {
   return prisma.$transaction(async tx => {
     await serializeAuditedDecision(tx)
     await validate(viewer, input, tx)
-    if (draftRevision) await intakeDrafts.consume(viewer, 'VACANCY', draftRevision, tx)
+    if (draftRevision) await intakeDrafts.consume(viewer, { kind: 'VACANCY' }, draftRevision, tx)
     return view(await repository.create(input, viewer.employeeId, tx))
   })
 }
@@ -71,7 +70,7 @@ export async function closePosition(viewer: CurrentUser, input: z.infer<typeof s
     return view(await repository.update(p.id, { closedAt: input.closed ? new Date() : null, closedById: input.closed ? viewer.employeeId : null }, viewer.employeeId, tx))
   })
 }
-// Candidate reviewers may head any active post in the group. The vacancy itself still records its own post's HOD.
+// Candidate reviewers may head any active post in the group. The vacancy stores the HOD HR chose; the post's HOD is only the default.
 export function currentHodFilter(at = new Date()) {
   return { hodAppointments: { some: {
     post: { isActive: true }, startsAt: { lte: at }, OR: [{ endsAt: null }, { endsAt: { gt: at } }],
@@ -87,8 +86,13 @@ export async function peopleOptions(viewer: CurrentUser, input: z.infer<typeof s
   const workingPosts = (await plantsService.listAllPlantDepartments()).filter(p => p.isActive && p.plant.isActive && p.department.isActive && p.plant.company.id === (cc?.company.id ?? input.companyId) && (!cc?.plant || p.plant.id === cc.plant.id))
   const post = input.oumisPostId ? workingPosts.find(p => p.id === input.oumisPostId) : null
   if (input.oumisPostId && !post) bad('Choose an active OUMIS post within the selected cost centre')
-  const [people, hod] = await Promise.all([repository.people(input.search, {}), repository.hod(post?.plant.id ?? input.plantId, post?.department.id ?? input.departmentId)])
-  return { workingPosts, people: people.map(p => ({ id: p.id, employeeCode: p.employeeCode, name: personName(p) })), hod: hod ? { id: hod.id, employeeCode: hod.employeeCode, name: personName(hod) } : null }
+  const [people, hod, hods] = await Promise.all([
+    repository.people(input.search, {}),
+    repository.hod(post?.plant.id ?? input.plantId, post?.department.id ?? input.departmentId),
+    repository.people(input.hodSearch ?? '', currentHodFilter()),
+  ])
+  const named = (p: { id: number; employeeCode: string; firstName: string; middleName: string | null; lastName: string | null }) => ({ id: p.id, employeeCode: p.employeeCode, name: personName(p) })
+  return { workingPosts, people: people.map(named), hods: hods.map(named), hod: hod ? named(hod) : null }
 }
 export async function validateCandidate(viewer: CurrentUser, input: { approvedPositionId?: number | null; companyId: number; plantId: number; departmentId?: number | null; designationId: number; gradeId?: number | null; workLocationId?: number | null; annualCtc: number; ctcCurrency?: string; hiringReason?: string | null; replacementEmployeeCode?: string | null }, db: DbClient = prisma) {
   if (!input.approvedPositionId) bad('Select an approved vacancy before creating or reviewing a candidate')

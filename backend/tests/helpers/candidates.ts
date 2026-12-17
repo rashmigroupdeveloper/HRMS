@@ -3,6 +3,8 @@ import { letterTemplatesService } from '#modules/letter-templates'
 import { createdBy, prisma } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { createEmployee } from './organization.js'
+import { saveJoiningForm } from '../../src/modules/candidates/joining-form/joining-form.service.js'
+import { saveJoiningFormInput } from '../../src/modules/candidates/joining-form/joining-form.schema.js'
 
 type Input = Omit<Parameters<typeof candidatesService.createCandidate>[0], 'approvedPositionId' | 'hiringReason'>
 // Synthetic fixtures only: old tests exercise candidate subsystems rather than the vacancy intake form.
@@ -24,4 +26,24 @@ export function testLoiTemplateId() {
     .createTemplate({ kind: 'LETTER_OF_INTENT', name: `Test LOI ${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Letter of Intent.' }] }] } }, 0)
     .then((t) => t.id)
   return loiTemplate
+}
+
+// A historical overseas hire without a personal e-mail, ready for the HR Complete joining form.
+export async function prepareAcceptedOverseasCandidate(id: number, tag: string) {
+  await prisma.candidate.update({
+    where: { id },
+    data: { status: 'ACCEPTED', acceptedAt: new Date(), acceptedById: 0 },
+    select: { id: true },
+  })
+  await saveJoiningForm(saveJoiningFormInput.parse({
+    candidateId: id,
+    personal: { gender: 'MALE', dateOfBirth: new Date('1990-07-14') },
+    addresses: ['PERMANENT', 'PRESENT'].map(type => ({ type, houseNo: 'Test house 3', cityOrVillage: 'Dubai', countryCode: 'AE' })),
+    emergencyContacts: [{ name: 'Test contact', relationship: 'Friend', mobile: '9000000634' }],
+    identityDocuments: [{ type: 'PASSPORT', number: 'TEST' + tag, issuingCountry: 'AE' }],
+    bankAccount: { bankName: 'Test Bank', accountHolderName: 'Test Candidate', accountNumber: 'TESTACC' + tag, accountType: 'SAVINGS' },
+    qualifications: [{ qualification: 'Test degree', institute: 'Test college', yearOfPassing: 2012 }],
+    noFamilyMembers: true,
+    nominees: [{ scheme: 'GENERAL', name: 'Test nominee', relationship: 'Friend' }],
+  }), { actorId: 0, isCandidate: false })
 }

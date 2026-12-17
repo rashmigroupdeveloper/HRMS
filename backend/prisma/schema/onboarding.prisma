@@ -216,6 +216,7 @@ model ApprovedPosition {
   positionId Int? @map("position_id")
   gradeId Int? @map("grade_id")
   managerId Int @map("manager_id")
+  // HOD approver: any current appointment with a login, not only this post's (the user, 2026-12-17). The post's HOD is the form default.
   hodId Int @map("hod_id")
   annualCtcMin Int @map("annual_ctc_min")
   annualCtcMax Int @map("annual_ctc_max")
@@ -654,7 +655,7 @@ model CandidateStagePayLine {
   @@map("candidate_stage_pay_lines")
 }
 
-// Private progress for the HR candidate and vacancy creation forms. No candidate or vacancy exists until submitted.
+// Private HR progress for new candidates, new vacancies and Complete joining (kind JOINING:<candidate id>).
 model HiringIntakeDraft {
   id               Int      @id @default(autoincrement())
   accountId        Int      @map("account_id")

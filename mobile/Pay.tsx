@@ -3,7 +3,7 @@ import { dateText, type LiveData } from './Live'
 import { useWalletSound } from './WalletSound'
 import { Easing, ScrollView, PanResponder, Platform, Animated, Text, View } from 'react-native'
 import { usePersonal } from './Choices'
-import { Volume2, VolumeX, ArrowUpRight, Eye, EyeOff, ShieldCheck } from 'lucide-react-native'
+import { ChevronDown, Volume2, VolumeX, ArrowUpRight, Eye, EyeOff, ShieldCheck } from 'lucide-react-native'
 import Svg, { Circle, G, Path, Defs, Stop, LinearGradient, Rect } from 'react-native-svg'
 import { feedback, useReduced, Rise, PrivateText, Tap, useFloat } from './Motion'
 import { Segments, ui as s } from './Workspace'
@@ -578,6 +578,312 @@ function Explain({
   )
 }
 
+function SalaryGroup({
+  title,
+  color,
+  selected,
+  onPress,
+  amount,
+  children,
+}: {
+  title: string
+  color: string
+  selected: boolean
+  onPress: () => void
+  amount: React.ReactNode
+  children: React.ReactNode
+}) {
+  const reduced = useReduced()
+  const [height, measure] = useState(0)
+  const progress = useRef(new Animated.Value(0)).current
+  useLayoutEffect(() => {
+    const toValue = selected ? 1 : 0
+    if (reduced) return progress.setValue(toValue)
+    // Measure wrapped labels once per layout and reverse from the current height.
+    const animation = Animated.timing(progress, {
+      toValue,
+      duration: selected ? 265 : 210,
+      easing: Easing.bezier(0.22, 0.72, 0.24, 1),
+      useNativeDriver: false,
+    })
+    animation.start()
+    return () => animation.stop()
+  }, [selected, reduced, progress])
+  return (
+    <View>
+      <Tap label={title} selected={selected} onPress={onPress}>
+        <View style={[s.row, { minHeight: 44, gap: 8 }]}>
+          <View style={{ height: 10, width: 10, borderRadius: 5, backgroundColor: color }} />
+          <Text style={[s.body, { flex: 1 }]}>{title}</Text>
+          {amount}
+          <Animated.View
+            style={{
+              transform: [
+                { rotate: progress.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] }) },
+              ],
+            }}
+          >
+            <ChevronDown size={16} color={ink} />
+          </Animated.View>
+        </View>
+      </Tap>
+      <Animated.View
+        aria-hidden={!selected}
+        accessibilityElementsHidden={!selected}
+        importantForAccessibility={selected ? 'auto' : 'no-hide-descendants'}
+        style={{ height: Animated.multiply(progress, height), opacity: progress, overflow: 'hidden' }}
+      >
+        <View
+          onLayout={(e) => measure(e.nativeEvent.layout.height)}
+          style={{ position: 'absolute', left: 0, right: 0, top: 0, paddingTop: 4 }}
+        >
+          {children}
+        </View>
+      </Animated.View>
+    </View>
+  )
+}
+
+// The agreed fixed CTC is authoritative. Annualising individual monthly lines
+// can differ by a few paise. Performance pay belongs only in the annual package.
+function SalaryStructure({
+  live,
+  tint,
+  money,
+  visible,
+  toggle,
+}: {
+  live?: LiveData
+  tint: Tint
+  money: (v: number) => string
+  visible: boolean
+  toggle: () => void
+}) {
+  const [period, choose] = useState(0)
+  const [expanded, expand] = useState<string>()
+  const [accent, soft, , , deep, shade] = tints[tint]
+  const salary = live?.profile?.salary
+  const id = 'salary' + useId().replace(/[^a-zA-Z0-9]/g, '')
+  const reduced = useReduced()
+  const turn = useRef(new Animated.Value(0)).current
+  useEffect(() => {
+    const toValue = period + (visible ? 1 : 0)
+    if (reduced) return turn.setValue(toValue)
+    const motion = Animated.spring(turn, {
+      toValue,
+      stiffness: 140,
+      damping: 19,
+      mass: 0.85,
+      useNativeDriver: true,
+    })
+    motion.start()
+    return () => motion.stop()
+  }, [visible, period, reduced, turn])
+  if (live && !salary)
+    return (
+      <View style={s.card}>
+        <Text style={s.title}>Salary structure unavailable</Text>
+        <Text style={s.label}>
+          {live.profile
+            ? 'No current salary structure is available for this profile.'
+            : 'Your profile could not be loaded. Refresh records in More to try again.'}
+        </Text>
+      </View>
+    )
+  const fixed = salary ? salary.annualCtc : 936000
+  const performance = salary ? salary.performancePayAnnual : 144000
+  const total = (Math.round(fixed * 100) + Math.round((performance ?? 0) * 100)) / 100
+  const monthly = period === 1
+  const lines = salary
+    ? salary.lines.map((line) => ({
+        name: line.salaryComponent.name,
+        amount: line.monthlyAmount,
+        kind: line.salaryComponent.kind,
+      }))
+    : [
+        ...samplePay[0].earnings.slice(0, 3).map((line) => ({ ...line, kind: 'EARNING' })),
+        { name: 'Employer contributions', amount: 6000, kind: 'EMPLOYER_CONTRIBUTION' },
+      ]
+  const groups = [
+    {
+      title: 'Fixed gross',
+      color: accent,
+      description: 'Earnings before tax, employee contributions and other deductions.',
+      items: lines.filter((l) => l.kind === 'EARNING'),
+    },
+    {
+      title: 'Employer contributions',
+      color: '#79CEC1',
+      description: 'Paid by your employer as part of fixed CTC. These amounts do not go into your take-home pay.',
+      items: lines.filter((l) => l.kind === 'EMPLOYER_CONTRIBUTION'),
+    },
+    {
+      title: 'Other components',
+      color: '#BCB0E9',
+      description: 'Other components recorded in your salary structure.',
+      items: lines.filter((l) => l.kind !== 'EARNING' && l.kind !== 'EMPLOYER_CONTRIBUTION'),
+    },
+  ].filter((group) => group.items.length)
+  const cost = sum(lines)
+  const amount = (v: number) => (monthly ? v : (Math.round(v * 100) * 12) / 100)
+  return (
+    <>
+      <View style={[s.card, { backgroundColor: '#171C29', overflow: 'hidden', padding: 19, gap: 12 }]}>
+        <View pointerEvents="none" style={{ position: 'absolute', inset: 0 }}>
+          <Svg width="100%" height="100%">
+            <Defs>
+              <LinearGradient id={id} x1="0%" y1="100%" x2="100%" y2="0%">
+                <Stop offset="0" stopColor="#111826" />
+                <Stop offset="0.54" stopColor="#202437" />
+                <Stop offset="1" stopColor={shade} />
+              </LinearGradient>
+            </Defs>
+            <Rect width="100%" height="100%" fill={'url(#' + id + ')'} />
+          </Svg>
+          <Animated.View
+            style={{
+              position: 'absolute',
+              right: -74,
+              top: -25,
+              width: 230,
+              height: 230,
+              transform: [{ rotate: turn.interpolate({ inputRange: [0, 2], outputRange: ['0deg', '51deg'] }) }],
+            }}
+          >
+            <Svg width={230} height={230} viewBox="-115 -115 230 230">
+              {Array.from({ length: 42 }, (_, i) => (
+                <Path
+                  key={i}
+                  d="M0 -109 C55 -92 64 -35 0 -13 C-64 -35 -55 -92 0 -109Z"
+                  transform={'rotate(' + (i * 360) / 42 + ')'}
+                  stroke={accent}
+                  strokeWidth={0.72}
+                  opacity={0.33}
+                  fill="none"
+                />
+              ))}
+              {[22, 54, 92, 112].map((r) => (
+                <Circle key={r} r={r} stroke={accent} opacity={0.5} strokeWidth={0.6} fill="none" />
+              ))}
+            </Svg>
+          </Animated.View>
+        </View>
+        <View style={s.row}>
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text style={[s.body, { color: accent }]}>Total annual CTC</Text>
+            <Text style={[s.label, { color: '#E1E4EC' }]}>
+              Effective {salary ? dateText(salary.effectiveFrom) : '1 Oct 2026'}
+            </Text>
+          </View>
+          <PrivacySeal visible={visible} accent={accent} toggle={toggle} />
+        </View>
+        <View style={{ minHeight: 44, justifyContent: 'center' }}>
+          <PrivateText
+            visible={visible}
+            value={money(total)}
+            style={[s.big, { color: paper, fontSize: visible && money(total).length > 10 ? 23 : 34 }]}
+          />
+        </View>
+        <View
+          style={[
+            s.row,
+            { backgroundColor: '#101522E8', borderRadius: 18, padding: 14, gap: 12, alignItems: 'flex-start' },
+          ]}
+        >
+          {['Fixed CTC', 'Performance pay'].map((title, i) => (
+            <View key={title} style={{ flex: 1, gap: 6 }}>
+              <Text style={[s.label, { color: '#DBDFEB' }]}>{title}</Text>
+              {visible && i === 1 && performance == null ? (
+                <Text style={[s.body, { color: paper }]}>—</Text>
+              ) : (
+                <PrivateText
+                  visible={visible}
+                  value={money(i ? (performance ?? 0) : fixed)}
+                  style={[s.body, { color: i ? paper : accent, fontSize: 16 }]}
+                />
+              )}
+            </View>
+          ))}
+        </View>
+      </View>
+      <View style={s.card}>
+        <View style={s.row}>
+          <Text style={s.title}>Fixed pay</Text>
+          <View style={s.inline}>
+            <ShieldCheck size={15} color={deep} />
+            {visible ? <PrivacyClock /> : <Text style={s.label}>Private</Text>}
+          </View>
+        </View>
+        {lines.length ? (
+          <>
+            <Segments items={['Annual', 'Monthly']} index={period} select={choose} tint={tint} />
+            <View style={{ height: 9, overflow: 'hidden', borderRadius: 6, backgroundColor: paper }}>
+              {visible && cost > 0 && (
+                <Rise>
+                  <View style={{ height: 9, flexDirection: 'row', gap: 3 }}>
+                    {groups.map((g) => (
+                      <View
+                        key={g.title}
+                        style={{ flex: Math.max(0, sum(g.items)), backgroundColor: g.color, borderRadius: 5 }}
+                      />
+                    ))}
+                  </View>
+                </Rise>
+              )}
+            </View>
+            {groups.map(({ title, items, color, description }) => {
+              const selected = expanded === title
+              return (
+                <SalaryGroup
+                  key={title}
+                  title={title}
+                  color={color}
+                  selected={selected}
+                  onPress={() => expand(selected ? undefined : title)}
+                  amount={
+                    <Rise key={visible ? period : 'hidden'}>
+                      <PrivateText visible={visible} value={money(amount(sum(items)))} style={s.body} />
+                    </Rise>
+                  }
+                >
+                  <View style={{ gap: 12, backgroundColor: paper, padding: 14, borderRadius: 15 }}>
+                    <Text style={[s.label, { lineHeight: 18 }]}>{description}</Text>
+                    {items.map((line, i) => (
+                      <View key={i} style={s.row}>
+                        <Text style={[s.label, { flex: 1 }]}>{line.name}</Text>
+                        <PrivateText visible={visible} value={money(amount(line.amount))} style={s.body} />
+                      </View>
+                    ))}
+                  </View>
+                </SalaryGroup>
+              )
+            })}
+            <View style={[s.row, { padding: 14, borderRadius: 16, backgroundColor: soft }]}>
+              <Text style={[s.body, { color: deep, flex: 1 }]}>
+                {monthly ? 'Monthly fixed CTC' : 'Annual fixed CTC'}
+              </Text>
+              <Rise key={visible ? period : 'hidden'}>
+                <PrivateText visible={visible} value={money(monthly ? cost : fixed)} style={s.body} />
+              </Rise>
+            </View>
+            {visible && !monthly && amount(cost) !== fixed && (
+              <Text style={s.label}>
+                Annual components use monthly amounts × 12. The total shows your recorded annual fixed CTC.
+              </Text>
+            )}
+          </>
+        ) : (
+          <Text style={s.label}>No component breakdown is available for this salary.</Text>
+        )}
+        <Text style={[s.label, { lineHeight: 18 }]}>
+          Performance pay is separate from fixed pay. Your payslip shows actual payments and deductions.
+        </Text>
+        {visible && salary?.note ? <Text style={[s.body, s.rule]}>{salary.note}</Text> : null}
+      </View>
+    </>
+  )
+}
+
 export function Pay({
   tint,
   active,
@@ -655,13 +961,6 @@ export function Pay({
   }
   const earnings = slip?.earnings ?? [],
     deductions = slip?.deductions ?? []
-  const structure = live
-    ? (salary?.lines.map((l) => ({ name: l.salaryComponent.name, amount: l.monthlyAmount })) ?? [])
-    : [
-        { name: 'Fixed gross', amount: 864000 },
-        { name: 'Target variable pay', amount: 144000 },
-        { name: 'Employer contributions', amount: 72000 },
-      ]
   const available = tab ? !live || !!salary : slip?.verified
   const gross = sum(earnings),
     cut = sum(deductions),
@@ -682,32 +981,11 @@ export function Pay({
       )}
       <Rise key={tab}>
         <View style={{ gap: 14 }}>
-          {!available && (tab === 1 || !slip) ? (
-            <View style={[s.card, !tab && slips.length ? { minHeight: 230, justifyContent: 'center' } : null]}>
-              <Text style={s.body}>
-                {tab
-                  ? 'Salary structure unavailable'
-                  : !live?.slips
-                    ? 'Payslips unavailable'
-                    : 'No released payslips'}
-              </Text>
-            </View>
-          ) : tab === 1 ? (
-            <View style={[s.card, { backgroundColor: ink, padding: 22 }]}>
-              <View style={s.row}>
-                <Text style={[s.body, { color: accent }]}>Annual CTC</Text>
-                <PrivacySeal visible={visible} accent={accent} toggle={toggle} />
-              </View>
-              <PrivateText
-                style={[s.big, { color: 'white' }]}
-                visible={visible}
-                value={money(live ? salary!.annualCtc : 1080000)}
-              />
-              <Text style={[s.label, { color: 'white' }]}>
-                {live
-                  ? 'Effective ' + dateText(salary!.effectiveFrom)
-                  : 'Effective 1 Oct 2026 · Includes target variable pay'}
-              </Text>
+          {tab === 1 ? (
+            <SalaryStructure live={live} tint={tint} money={money} visible={visible} toggle={toggle} />
+          ) : !slip ? (
+            <View style={s.card}>
+              <Text style={s.body}>{!live?.slips ? 'Payslips unavailable' : 'No released payslips'}</Text>
             </View>
           ) : (
             <>
@@ -870,52 +1148,42 @@ export function Pay({
               </View>
             </View>
           )}
-          {available && (
+          {available && !tab && (
             <>
-              {!tab && (
-                <Explain
-                  toggle={toggle}
-                  slip={slip}
-                  prior={comparable ? prior : undefined}
-                  visible={visible}
-                  tint={tint}
-                  money={money}
-                  loans={loans}
-                />
-              )}
+              <Explain
+                toggle={toggle}
+                slip={slip}
+                prior={comparable ? prior : undefined}
+                visible={visible}
+                tint={tint}
+                money={money}
+                loans={loans}
+              />
               <View style={s.card}>
-                {tab === 0 ? (
-                  <>
-                    <View style={s.row}>
-                      <Text style={s.title}>Pay breakdown</Text>
-                      <Text style={[s.label, { color: deep }]}>Released</Text>
+                <View style={s.row}>
+                  <Text style={s.title}>Pay breakdown</Text>
+                  <Text style={[s.label, { color: deep }]}>Released</Text>
+                </View>
+                <View style={{ overflow: 'hidden', borderRadius: 8, backgroundColor: paper }}>
+                  <Rise key={visible ? slip.month : 'locked'}>
+                    <View
+                      style={{ height: 12, borderRadius: 8, overflow: 'hidden', flexDirection: 'row', gap: 3 }}
+                    >
+                      {visible ? (
+                        <>
+                          <View style={{ backgroundColor: accent, flex: Math.max(net, 0) }} />
+                          <View style={{ backgroundColor: mid, flex: Math.max(cut, 0) }} />
+                        </>
+                      ) : (
+                        <View style={{ flex: 1, backgroundColor: paper }} />
+                      )}
                     </View>
-                    <View style={{ overflow: 'hidden', borderRadius: 8, backgroundColor: paper }}>
-                      <Rise key={visible ? slip.month : 'locked'}>
-                        <View
-                          style={{ height: 12, borderRadius: 8, overflow: 'hidden', flexDirection: 'row', gap: 3 }}
-                        >
-                          {visible ? (
-                            <>
-                              <View style={{ backgroundColor: accent, flex: Math.max(net, 0) }} />
-                              <View style={{ backgroundColor: mid, flex: Math.max(cut, 0) }} />
-                            </>
-                          ) : (
-                            <View style={{ flex: 1, backgroundColor: paper }} />
-                          )}
-                        </View>
-                      </Rise>
-                    </View>
-                  </>
-                ) : (
-                  <Text style={s.title}>{live ? 'Monthly components' : 'Annual compensation'}</Text>
-                )}
-                {(tab === 0 ? [earnings, deductions] : [structure]).map((group, i) => (
+                  </Rise>
+                </View>
+                {[earnings, deductions].map((group, i) => (
                   <View key={i} style={{ gap: 13 }}>
                     <View style={[s.row, { backgroundColor: soft, padding: 12, borderRadius: 16 }]}>
-                      <Text style={s.body}>
-                        {tab ? (live ? 'Monthly total' : 'Annual CTC') : i ? 'Deductions' : 'Earnings'}
-                      </Text>
+                      <Text style={s.body}>{i ? 'Deductions' : 'Earnings'}</Text>
                       <PrivateText visible={visible} value={money(sum(group))} style={s.body} />
                     </View>
                     {group.map(({ name, amount: value }, line) => (
@@ -926,18 +1194,15 @@ export function Pay({
                     ))}
                   </View>
                 ))}
-                {tab === 0 ? (
-                  <View style={[s.row, s.rule]}>
-                    <Text style={s.body}>Net pay</Text>
-                    <PrivateText visible={visible} value={money(net)} style={s.title} />
-                  </View>
-                ) : live ? null : (
-                  <Text style={s.label}>
-                    Target variable pay is not guaranteed. Monthly payslips show the incentive actually paid.
-                  </Text>
-                )}
+                <View style={[s.row, s.rule]}>
+                  <Text style={s.body}>Net pay</Text>
+                  <PrivateText visible={visible} value={money(net)} style={s.title} />
+                </View>
               </View>
-
+            </>
+          )}
+          {available && (
+            <>
               <Tap label={visible ? 'Conceal breakdown' : 'Reveal breakdown'} onPress={toggle}>
                 <View style={[s.button, { backgroundColor: soft }]}>
                   <Icon size={17} color={ink} />

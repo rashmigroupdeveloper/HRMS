@@ -7,6 +7,7 @@ import { costCentersService, designationsService, plantsService, workLocationsSe
 import { saveChain } from '../src/modules/approvals/chains/chains.service.js'
 import * as positions from '../src/modules/candidates/approved-positions/approved-positions.service.js'
 import { createPositionInput } from '../src/modules/candidates/approved-positions/approved-positions.schema.js'
+import * as drafts from '../src/modules/candidates/intake-drafts/intake-drafts.service.js'
 import { approvalView, approverOptions, decideApproval, recruitmentInbox, submitApproval } from '../src/modules/candidates/recruitment-approvals/recruitment-approvals.service.js'
 import * as comparison from '../src/modules/candidates/recruitment-approvals/replacement-comparison.service.js'
 import { createRole, giveLogin } from './helpers/approvals.js'
@@ -38,12 +39,32 @@ describe('approved positions linked to onboarding',()=>{
     await prisma.employeeSalary.create({data:{employeeId:old.id,effectiveFrom:new Date('2026-01-01'),annualCtc:600000,performancePayAnnual:50000,currency:'INR',reason:'OTHER',...createdBy(0)}})
   })
   const candidateInput=(approvedPositionId:number)=>({approvedPositionId,hiringReason:'NEW_POSITION' as const,firstName:'Synthetic candidate',mobile:'9000000501',personalEmail:'synthetic@demo.example',companyId:company.id,plantId:plant.id,departmentId:department.id,designationId,joiningType:'OVERSEAS' as const,employmentType:'PERMANENT' as const,workforceCategory:'WHITE_COLLAR' as const,annualCtc:720000,performancePayAnnual:60000,proposedJoiningDate:new Date('2099-01-15'),offerValidUntil:new Date('2099-01-10')})
+  it('consumes resumed vacancy and candidate drafts only on successful creation', async () => {
+    const viewer = { ...hr, accountId: -200000 - company.id }
+    const vacancyKey = { kind: 'VACANCY' } as const
+    const vacancyDetails = { section: 'approval', values: { title: 'Draft vacancy' } }
+    const vacancy = await drafts.save(viewer, vacancyKey, vacancyDetails, null)
+    const positionInput = { ...input, approvalReference: input.approvalReference + '-DRAFT', draftRevision: vacancy.revision }
+    await expect(positions.createPosition(viewer, { ...positionInput, approvedOn: new Date('2099-01-01') })).rejects.toThrow('future')
+    expect(await drafts.get(viewer, vacancyKey)).toMatchObject({ revision: vacancy.revision, details: vacancyDetails })
+    const position = await positions.createPosition(viewer, positionInput)
+    expect(await drafts.get(viewer, vacancyKey)).toBeNull()
+
+    const candidateKey = { kind: 'CANDIDATE' } as const
+    const candidate = await drafts.save(viewer, candidateKey, { section: 'position', values: { approvedPositionId: String(position.id) } }, null)
+    const offer = { ...candidateInput(position.id), draftRevision: candidate.revision }
+    await expect(candidatesService.createCandidate({ ...offer, annualCtc: 2 }, viewer)).rejects.toThrow('approved pay range')
+    expect(await drafts.get(viewer, candidateKey)).toMatchObject({ revision: candidate.revision })
+    expect(await candidatesService.createCandidate(offer, viewer)).toMatchObject({ status: 'DRAFT' })
+    expect(await drafts.get(viewer, candidateKey)).toBeNull()
+  })
   it('matches literal manager searches and puts the exact code ahead of 40 alphabetical matches', async () => {
     const place = { companyId: company.id, plantId: plant.id, departmentId: department.id }
     const lookup = (search: string) => positions.peopleOptions(hr, { ...place, search })
     for (const search of ['', 'x', '%%', '__', 'E%', 'TE%', 'TE_']) {
       const result = await lookup(search)
       expect(result.people).toEqual([])
+      expect(result.hods).toEqual([])
       expect(result.hod?.id).toBe(hod.id)
     }
     const role = await createRole()
@@ -74,6 +95,12 @@ describe('approved positions linked to onboarding',()=>{
     })
     const found=await positions.peopleOptions(hr,{companyId:company.id,plantId:plant.id,departmentId:department.id,search:elsewhere.employeeCode})
     expect(found.people.some(p=>p.id===elsewhere.id)).toBe(true)
+    const hodLookup=await positions.peopleOptions(hr,{companyId:company.id,plantId:plant.id,departmentId:department.id,search:'',hodSearch:alternate.employeeCode})
+    expect(hodLookup.hod?.id).toBe(hod.id)
+    expect(hodLookup.hods.map(p=>p.id)).toEqual([alternate.id])
+    const saved=await positions.createPosition(hr,{...input,approvalReference:`${input.approvalReference}-HOD`,managerId:elsewhere.id,hodId:alternate.id})
+    expect(saved.manager.id).toBe(elsewhere.id)
+    expect(saved.hod.id).toBe(alternate.id)
     const p=await positions.createPosition(hr,{...input,managerId:elsewhere.id})
     expect(p.manager.id).toBe(elsewhere.id)
     const c=await candidatesService.createCandidate(candidateInput(p.id),hr)
@@ -131,7 +158,7 @@ describe('approved positions linked to onboarding',()=>{
     await expect(positions.updatePosition(reader,{...input,id:p.id,expectedUpdatedAt:p.updatedAt})).rejects.toThrow('Edit is required')
     const outside=userWith(manager,[{access:{ONBOARDING:'WRITE'},rows:[row(-1,null,null)]}])
     await expect(positions.getPosition(outside,p.id)).rejects.toThrow('not found')
-    await expect(positions.createPosition(hr,{...input,hodId:manager.id})).rejects.toThrow('currently appointed HOD')
+    await expect(positions.createPosition(hr,{...input,hodId:manager.id})).rejects.toThrow('appointed HOD')
     expect(createPositionInput.safeParse({...input,annualCtcMax:1}).success).toBe(false)
     await candidatesService.createCandidate(candidateInput(p.id),hr)
     await expect(positions.updatePosition(hr,{...input,id:p.id,expectedUpdatedAt:p.updatedAt})).rejects.toThrow('candidate already uses')

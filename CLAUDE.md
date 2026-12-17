@@ -1406,7 +1406,9 @@ linked from Onboarding, using existing HRMS masters. This is manual intake until
 vacancy approval flow. Each entry records title/reference/date, legal company/plant/department, optional group cost
 centre and matching OUMIS working post, work location, optional position master and grade, named reporting manager
 (any active employee with a login, any company or plant - the user, 2026-12-17),
-current appointed working-post HOD, annual fixed CTC min/max/currency and approved headcount. No designation list (the
+HOD approver (any employee with a current HOD appointment and an active login, in any company; the working
+post's appointed HOD is filled in as the default and can be replaced before saving - the user, 2026-12-17),
+annual fixed CTC min/max/currency and approved headcount. No designation list (the
 user, 2026-12-11 - "allowed designations" removed): the candidate's designation is chosen on the offer from the master.
 Grade is a separate classification. Grade masters currently have no salary
 amounts, so the approved vacancy range is entered explicitly rather than inferred from grade/rank.
@@ -1456,6 +1458,15 @@ and an open page looks for new ones every 5 minutes. Plain text only - line brea
 links when shown, never HTML. Up to 5 PDF / JPG / PNG files of 5 MB each. Withdrawn = shown to nobody and kept; nothing
 is deleted (a file taken off keeps its stored copy). The role portal's `/manage/announcements` lists those whose whole
 audience the View covers. What is left: BACKLOG item 41.
+
+Hiring form drafts (2026-12-17): web and mobile share the encrypted `candidates.intakeDrafts` store.
+Save and resume are explicit. Keep one new-candidate draft and one new-vacancy draft per login,
+and one Complete joining draft per login and accepted candidate. The active role must have
+Onboarding Edit covering the draft's placement or the accepted candidate's current placement.
+Require resume or explicit discard before replacing a saved form. An incomplete form may be saved.
+Resubmission uses the loaded revision. Final creation and deletion of the current draft share one
+transaction, so failed validation or a failed save leaves the draft. Draft saves create no employee,
+vacancy, hiring review or letter.
 
 ### Mobile role workspaces (2026-12-16)
 

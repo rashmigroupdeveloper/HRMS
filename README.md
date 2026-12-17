@@ -76,13 +76,19 @@ review changed. Approval itself sends no letter. Use individual review to return
 
 Open Approved vacancies to search by site, reference, title or manager and inspect seat counts.
 Record vacancy captures an existing approval. Choose legal placement, working post, a reporting manager
-(any active employee with a login) and pay range. HRMS supplies the working post's appointed HOD as the vacancy default. At review submission HR can
+(any active employee with a login), an HOD approver (any current appointment; the working post's HOD is filled in
+and can be changed) and pay range. At review submission HR can
 choose a different currently appointed HOD with an active login from any company for that candidate alone. Only unused terms can change. Resolve reserved seats
 before closing. Add candidate here carries the vacancy into the draft.
 
 With Onboarding Edit, Add candidate starts from an open approved vacancy. Choose the designation, employment
 terms, fixed and staged annual pay and additional documents. If the vacancy is missing, record one
 from the Role step to continue with the same contact details. Tap any completed step to revisit it.
+Use **Save draft** to pause a new candidate, a new approved vacancy or **Complete joining**, including
+before all required fields are filled. Reopen the same form and choose **Resume saved draft** using
+the same HR login on web or mobile. Each login keeps one new-candidate draft, one new-vacancy draft
+and a separate Complete joining draft for each accepted candidate. To keep a different new form in the
+same slot, first discard the saved draft. Save again before leaving after further edits.
 Use the calendar for dates or type YYYY-MM-DD. On Review, expand fixed, probation or confirmed pay
 to edit monthly components. Balance here assigns the remaining monthly amount to that component.
 Review earnings and employer contributions separately. Clear breakdown removes all lines for that
@@ -162,6 +168,12 @@ this device. Card landings, manual reveals and manual hides use separate local c
 and cancelled gestures stay silent. Sound starts enabled on devices with Expo Audio and works
 independently of haptics. No microphone or background audio is needed. Slips without a breakdown
 still allow navigation.
+Salary structure shows the recorded annual fixed CTC and performance pay separately, with their
+combined annual total. Switch Fixed pay between Annual and Monthly and expand a group to inspect its
+components. The monthly view uses the recorded monthly lines and excludes performance pay. Annual
+component amounts use twelve times each monthly line. The annual fixed total stays at the agreed
+amount even when component rounding differs. Hiding salary conceals the chart, amounts and salary note.
+
 The payslip wallet compares classified lines against the preceding available breakdown from the same employer.
 Overtime lists explicitly named overtime or OT earnings. Loan balances open separately. Figures mask again
 after 15 seconds. Search the document vault or select a folder to filter by kind. Tap the profile pass for

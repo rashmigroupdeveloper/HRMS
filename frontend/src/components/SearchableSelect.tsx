@@ -41,7 +41,8 @@ export function SearchableSelect({
   const known = (v: string) => options.some((o) => o.label.toLowerCase() === v.toLowerCase())
   const items: Item[] = [
     ...(allowCustom && text && !known(text) ? [{ value: text, label: text, typed: true }] : []),
-    ...(!onQuery && selected && !options.includes(selected) && selected.value !== text ? [selected] : []),
+    // A remote result leaves the list when the query clears. Keep the choice in the list or the box drops it.
+    ...(selected && !options.some((o) => o.value === selected.value) && selected.value !== text ? [selected] : []),
     ...options,
   ]
   return (

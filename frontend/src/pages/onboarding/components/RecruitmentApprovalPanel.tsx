@@ -38,7 +38,9 @@ function ApproverPicker({ candidateId, kind, picked, onPick }: {
   const options = useQuery(orpc.candidates.recruitment.people.queryOptions({ input: { id: candidateId, kind, q } }))
   const suggested = options.data?.suggested
   const searching = term !== q || options.isFetching
-  const items = term !== q ? [] : options.data?.people ?? []
+  const found = term !== q ? [] : options.data?.people ?? []
+  // The search list replaces itself when the query clears. Keep the person already chosen in it.
+  const items = picked && !found.some((p) => p.id === picked.id) ? [picked, ...found] : found
   return (
     <div className="min-w-0 space-y-1.5">
       <label htmlFor={id} className="block text-sm font-medium">{kind === 'manager' ? 'Reporting Manager' : 'HOD'}</label>

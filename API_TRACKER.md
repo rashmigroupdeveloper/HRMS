@@ -656,7 +656,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 524 | `candidates.approvedPositions.create` | Onboarding: Edit | Record an already-approved vacancy using HRMS masters |
 | 525 | `candidates.approvedPositions.update` | Onboarding: Edit | Correct unused approved terms with a version check |
 | 526 | `candidates.approvedPositions.close` | Onboarding: Edit | Close or reopen an approved position |
-| 527 | `candidates.approvedPositions.people` | Onboarding: Edit | Manager search across the group, plus the appointed HOD and working posts |
+| 527 | `candidates.approvedPositions.people` | Onboarding: Edit | Manager search and appointed-HOD search across the group, plus the post's HOD and working posts |
 | 528 | `candidates.approvedPositions.replacement` | Onboarding: Edit | Resolve a replacement employee ID; salary separately restricted |
 | 529 | `payroll.comparison.save` | Payroll: Edit + Salary: View covering whole company | Keep a register comparison: the register file, the counts and every difference (the run's current one is replaced until it is signed off) |
 | 530 | `payroll.comparison.saved` | Payroll + Salary: View covering whole company | The run's kept comparison - where it stands, whether it is outdated - with a page of its differences and their reasons |
@@ -704,7 +704,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 572 | `announcements.withdraw` | Announcements: Edit over the whole audience | Take an announcement down early (kept for the record) |
 | 573 | `announcements.addFile` | Announcements: Edit over the whole audience | Attach a PDF / JPG / PNG to an announcement |
 | 574 | `announcements.removeFile` | Announcements: Edit over the whole audience | Take a file off an announcement (its stored copy is kept) |
-| 605 | `candidates.intakeDrafts.get` | Onboarding: Edit | The caller's saved candidate or vacancy form, or none |
+| 605 | `candidates.intakeDrafts.get` | Onboarding: Edit | The caller's saved candidate, vacancy or Complete joining form, or none |
 | 606 | `candidates.intakeDrafts.save` | Onboarding: Edit | Save that form on this login, replacing the previous copy |
 | 607 | `candidates.intakeDrafts.discard` | Onboarding: Edit | Delete the caller's saved form when it is still the copy they opened |
 | 608 | `joiningTasks.markNotNeeded` | The person it is given to (Joining tasks: Edit) or Onboarding: Edit | Close an open joining task as not needed, with a compulsory reason |
@@ -2154,7 +2154,7 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 - **Scope:** Onboarding Edit at the legal company/plant/department. Group masters are choices, never a grant to employee profiles or salary.
 - **Input:** `title` trimmed 1–100 chars; `approvalReference` trimmed 1–150; `approvedOn` Date, not future; required positive IDs `companyId`, `plantId`, `departmentId`, `managerId`, `hodId`; optional nullable positive IDs `costCenterId`, `oumisPostId`, `workLocationId`, `positionId`, `gradeId`; `annualCtcMin`/`annualCtcMax` positive whole amounts up to 2,000,000,000, maximum at least minimum; `currency` three letters, uppercase, default INR; `openings` integer 1–1000, default 1. Optional `draftRevision` (uuid): the caller's current VACANCY intake draft, cleared in the same save.
 - **Returns:** Saved single-position projection.
-- **What it does:** Records an already-approved vacancy; no requisition/ATS approval flow. Validates active HRMS masters, legal placement, cost centre/OUMIS matching, an active reporting manager with a login anywhere in the group (the user, 2026-12-17 - replaces "at the legal site") and the current working-post HOD with a login. No designation list (removed 2026-12-11 - the candidate's designation is chosen on the offer); pay limits are explicit annual fixed CTC and exclude performance pay. Actor fields are set from the logged-in employee and writes audited.
+- **What it does:** Records an already-approved vacancy; no requisition/ATS approval flow. Validates active HRMS masters, legal placement, cost centre/OUMIS matching, an active reporting manager with a login anywhere in the group (the user, 2026-12-17 - replaces "at the legal site") and an HOD approver who currently holds an HOD appointment with a login in any company (the user, 2026-12-17 - replaces "must be the working post's HOD"). No designation list (removed 2026-12-11 - the candidate's designation is chosen on the offer); pay limits are explicit annual fixed CTC and exclude performance pay. Actor fields are set from the logged-in employee and writes audited.
 - **Errors:** 400 invalid placement/master/reviewer/date/pay bounds; 403 outside Edit; 409 stale master references, or `draftRevision` is not the current VACANCY draft (the vacancy is not saved and the draft stays).
 
 ### `candidates.approvedPositions.update`
@@ -2178,10 +2178,10 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 ### `candidates.approvedPositions.people`
 - **HTTP:** `POST /api/rpc/candidates/approvedPositions/people` · **Code:** `backend/src/modules/candidates/approved-positions/`
 - **Access:** Onboarding: Edit.
-- **Scope:** Edit must cover the selected legal company/plant/department. The manager search returns name and code of any active employee with a login in the group (the user, 2026-12-17); a search needs at least two letters or digits in total. The search treats punctuation literally and puts the exact employee code first (case-insensitive) before limiting results to 40. The HOD is the one currently appointed to the selected legal or compatible working post. No profile or salary access.
-- **Input:** Required positive `companyId`, `plantId`, `departmentId`; optional positive `costCenterId`, `oumisPostId`; `search` trimmed max 100, default empty.
-- **Returns:** `people` (up to 40 `{id, employeeCode, name}`), nullable current `hod`, and active group-master `workingPosts` matching cost-centre company/plant (or legal company).
-- **What it does:** Finds eligible manager choices and resolves the actual current HOD; does not infer authority from role/title. Invalid working post is refused.
+- **Scope:** Edit must cover the selected legal company/plant/department. The manager search returns name and code of any active employee with a login in the group (the user, 2026-12-17). The HOD search returns name and code of any employee with a current HOD appointment and a login, in any company (the user, 2026-12-17). A search needs at least two letters or digits in total. The search treats punctuation literally and puts the exact employee code first (case-insensitive) before limiting results to 40. `hod` is the one currently appointed to the selected legal or compatible working post, used as the form default. No profile or salary access.
+- **Input:** Required positive `companyId`, `plantId`, `departmentId`; optional positive `costCenterId`, `oumisPostId`; `search` and `hodSearch` trimmed max 100 (`search` default empty, `hodSearch` optional).
+- **Returns:** `people` and `hods` (each up to 40 `{id, employeeCode, name}`), nullable current `hod`, and active group-master `workingPosts` matching cost-centre company/plant (or legal company).
+- **What it does:** Finds eligible manager and HOD approver choices and resolves the post's current HOD as the default; does not infer authority from role/title. Invalid working post is refused.
 - **Errors:** 404 outside legal Edit; 400 incompatible working post or invalid master/input; 401/403 access.
 
 ### `candidates.approvedPositions.replacement`
@@ -2195,34 +2195,34 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 
 ## Intake drafts
 
-Private progress on the candidate and approved-vacancy forms. Nothing is created until the form is submitted. One draft per login and kind (`CANDIDATE` or `VACANCY`), stored encrypted. A draft is the caller's own; it is never a list of people. The placement inside it must sit in the caller's Onboarding Edit: for a candidate draft that names `approvedPositionId`, that vacancy's legal company, plant and department; otherwise any `companyId`, `plantId` and `departmentId` already filled in. A draft with no placement yet is allowed for anyone with Onboarding Edit. Creating the candidate or vacancy (`candidates.create`, `candidates.approvedPositions.create`) can pass `draftRevision` and clears that draft in the same save.
+Private encrypted progress. Each login can save one new-candidate draft, one new-vacancy draft and one Complete joining draft per accepted candidate. Saving these forms does not create a candidate, vacancy or employee or send a letter. Successful submission clears the resumed draft in the same transaction.
 
 ### `candidates.intakeDrafts.get`
 - **HTTP:** `POST /api/rpc/candidates/intakeDrafts/get` · **Code:** `backend/src/modules/candidates/intake-drafts/`
 - **Access:** Onboarding: Edit.
-- **Scope:** the caller's own draft for the given kind. A placement already in the draft (or the vacancy it names) must be inside Onboarding Edit; outside that, `403`. Not other people's records.
-- **Input:** `{ kind: 'CANDIDATE' | 'VACANCY' }`
-- **Returns:** `null` when this login has no draft of that kind. Otherwise `{ revision: uuid, updatedAt: Date, details }`. `details` is `{ values: Record<string, string>, section: string, pay?: Record<'FIRST' | 'PROBATION' | 'CONFIRMED', Record<string, string>> }` — the form's text, the section last open, and any stage-pay text. The stored ciphertext is never returned.
-- **What it does:** opens the saved form so HR can resume it. A named vacancy that no longer exists answers `404` and the draft is left as it is.
-- **Errors:** `400` invalid input · `403` the draft's placement is outside Onboarding Edit · `404` "The selected vacancy is unavailable."
+- **Scope:** the caller's own draft. Candidate and vacancy intake check the vacancy's legal placement or the legal placement fields already entered against the caller's active Onboarding Edit scope. A joining draft checks the accepted candidate's current placement, with `404` outside View and `403` for View only.
+- **Input:** `{ kind: 'CANDIDATE' | 'VACANCY' }` or `{ kind: 'JOINING', candidateId: positive integer }`.
+- **Returns:** `null` when no draft is saved for the key, otherwise `{ revision: uuid, updatedAt: Date, details }`. The stored ciphertext is never returned.
+- **What it does:** loads the form, including the last section and any saved salary entries.
+- **Errors:** `400` invalid input · `403` outside Edit · `404` candidate outside View or candidate/vacancy unavailable · `409` candidate is no longer accepted.
 
 ### `candidates.intakeDrafts.save`
 - **HTTP:** `POST /api/rpc/candidates/intakeDrafts/save` · **Code:** `backend/src/modules/candidates/intake-drafts/`
 - **Access:** Onboarding: Edit.
-- **Scope:** the caller's own draft for the given kind. Both the draft already stored and the details being saved must pass the placement rule above.
-- **Input:** `{ kind: 'CANDIDATE' | 'VACANCY', expected: uuid | null, details }`. `expected` is the `revision` last read, or `null` when there was none. `details.values` keys are at most 80 characters and values at most 4,000; `details.section` is lowercase letters, at most 20; `details.pay` uses only `FIRST`, `PROBATION` and `CONFIRMED`. The whole `details` JSON is at most 32,000 characters.
-- **Returns:** `{ revision: uuid, updatedAt: Date }` — the new revision. The previous copy of this login and kind is replaced.
-- **What it does:** keeps the form on this login. A revision that is no longer current is refused and nothing is written.
-- **Errors:** `400` invalid input or "Draft is too large" · `403` placement outside Onboarding Edit · `404` the named vacancy is unavailable · `409 CONFLICT` "This draft changed on another device. Reopen the form to load the latest version."
+- **Scope:** the caller's own draft. Both the draft already stored and the draft being saved must pass the placement rule for get.
+- **Input:** the key from get plus `expected: uuid | null` and `details`. Use the last read revision or `null` when no draft exists. Details contain `values: Record<string, string>` whose keys are at most 80 characters and values at most 4,000, `section` in lowercase letters up to 20 characters, and optional `pay` with component amounts as text for any of `FIRST`, `PROBATION` or `CONFIRMED`. The whole details JSON is at most 32,000 characters.
+- **Returns:** `{ revision: uuid, updatedAt: Date }` for the saved version.
+- **What it does:** saves partial progress. A stale revision is refused and nothing is written.
+- **Errors:** as get, plus `409` for a stale revision.
 
 ### `candidates.intakeDrafts.discard`
 - **HTTP:** `POST /api/rpc/candidates/intakeDrafts/discard` · **Code:** `backend/src/modules/candidates/intake-drafts/`
 - **Access:** Onboarding: Edit.
-- **Scope:** the caller's own draft for the given kind, and only when its placement is still inside Onboarding Edit.
-- **Input:** `{ kind: 'CANDIDATE' | 'VACANCY', expected: uuid }` — the revision being discarded.
-- **Returns:** `{ discarded: true }`
-- **What it does:** deletes that draft. The revision must still be current; a mismatch deletes nothing.
-- **Errors:** `400` invalid input · `403` placement outside Onboarding Edit · `404` the named vacancy is unavailable · `409 CONFLICT` the revision is not the current draft (including when this login has no draft of that kind).
+- **Scope:** the caller's own draft, with the same placement rule as get.
+- **Input:** the key from get plus the `expected: uuid` revision being discarded.
+- **Returns:** `{ discarded: true }`.
+- **What it does:** deletes the specified revision. A mismatch deletes nothing.
+- **Errors:** as get, plus `409` for a stale or missing revision.
 
 ### `candidates.create`
 - **HTTP:** `POST /api/rpc/candidates/create` · **Code:** `backend/src/modules/candidates/`
@@ -3051,6 +3051,7 @@ Private progress on the candidate and approved-vacancy forms. Nothing is created
   | Field | Type | Required | Rules |
   |---|---|---|---|
   | `candidateId` | number | yes | |
+  | `draftRevision` | uuid | no | required when the caller has a saved Complete joining draft for this candidate. The current revision is cleared in the employee creation transaction. A missing or stale revision returns `409`. |
   | `reportingManagerCode` | string | no | who the new employee reports to - an employee who has not left (2026-11-16) |
   | `holidayListId` | number | no | the holiday list followed from `dateOfJoining` (2026-11-24 - the plant's default offered on the page): in use, of the candidate's company or of every company; left out = no list, no holidays until HR gives one |
   | `dateOfJoining` | Date | yes | not in the future at the assigned work location (IST if absent), also used for the signed form day. Before the contract end date |

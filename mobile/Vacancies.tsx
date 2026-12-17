@@ -1,6 +1,6 @@
 import { IntakeDraftAction, useIntakeDraft } from './IntakeDraft'
 import { Journey, DayField, Counter } from './Journey'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Text, View } from 'react-native'
 import { ChevronDown, ChevronUp } from 'lucide-react-native'
 import { type Desk, Banner, Field, Picker, type PickItem, Placeholder, covers, useEditor } from './HrControls'
@@ -260,7 +260,11 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
     [dirty, mark] = useState(false),
     [query, search] = useState(''),
     [term, find] = useState(''),
-    [manager, appoint] = useState<PickItem | undefined>(row?.manager)
+    [hodQuery, setHodQuery] = useState(''),
+    [hodTerm, setHodTerm] = useState(''),
+    [hodTouched, touchHod] = useState(!!row),
+    [manager, appoint] = useState<PickItem | undefined>(row?.manager),
+    [hodPick, chooseHod] = useState<PickItem | undefined>(row?.hod)
   const [v, set] = useState<Partial<Input>>(() => ({
     companyId: row?.companyId,
     plantId: row?.plantId,
@@ -284,6 +288,7 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
     !!(row?.costCenterId || row?.oumisPostId || row?.workLocationId || row?.positionId),
   )
   const [revision, reload] = useState(0)
+  const draft = useIntakeDraft(row ? undefined : access, { kind: 'VACANCY' }, () => done(), message => editor.fail(message))
   const editor = useEditor(
     props,
     dirty,
@@ -300,14 +305,18 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
           }))
       )
     },
+    draft.busy,
   )
-  const draft = useIntakeDraft(row ? undefined : access, 'VACANCY', () => done(), editor.fail)
   const sections = ['approval', 'placement', 'reviewers', 'pay']
   const { companyId, plantId, departmentId, costCenterId, oumisPostId } = v
   useEffect(() => {
     const t = setTimeout(() => find(query.trim()), 300)
     return () => clearTimeout(t)
   }, [query])
+  useEffect(() => {
+    const t = setTimeout(() => setHodTerm(hodQuery.trim()), 300)
+    return () => clearTimeout(t)
+  }, [hodQuery])
   const org = access?.client.organization,
     api = access?.client.candidates.approvedPositions
   const base = useRead(access ? 'masters' + revision : null, async () => {
@@ -346,7 +355,7 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
   )
   const people = useRead(
     access && departmentId
-      ? JSON.stringify([companyId, plantId, departmentId, costCenterId, oumisPostId, term, revision])
+      ? JSON.stringify([companyId, plantId, departmentId, costCenterId, oumisPostId, term, hodTerm, revision])
       : null,
     () =>
       api!.people({
@@ -356,9 +365,19 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
         costCenterId: costCenterId ?? undefined,
         oumisPostId: oumisPostId ?? undefined,
         search: term,
+        hodSearch: hodTerm,
       }),
   )
-  const hod = access ? people.data?.hod : demo.hod
+  const suggestedHod = access ? people.data?.hod : demo.hod
+  const hodSeen = useRef<number | null>(null)
+  useEffect(() => {
+    if (hodTouched || !suggestedHod || hodSeen.current === suggestedHod.id) return
+    hodSeen.current = suggestedHod.id
+    chooseHod({
+      id: suggestedHod.id,
+      name: 'employeeCode' in suggestedHod ? suggestedHod.name + ' · ' + suggestedHod.employeeCode : suggestedHod.name,
+    })
+  }, [suggestedHod, hodTouched])
   const managers = access
     ? people.data?.people.map((p) => ({ id: p.id, name: p.name + ' · ' + p.employeeCode }))
     : [demo.manager]
@@ -405,6 +424,11 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
             appoint(undefined)
             search('')
           }
+          if (!hodTouched && ['companyId', 'plantId', 'departmentId', 'costCenterId', 'oumisPostId'].includes(key)) {
+            hodSeen.current = null
+            chooseHod(undefined)
+            setHodQuery('')
+          }
           if (['plantId', 'companyId', 'departmentId', 'costCenterId'].includes(key)) next.oumisPostId = undefined
           set(next)
           mark(true)
@@ -437,7 +461,7 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
       return editor.fail('Wait for the placement details to load.')
     if (page > 0 && (!companyId || !plantId || !departmentId || error))
       return editor.fail('Choose a valid company, plant and department.')
-    if (page > 1 && (!manager || !hod)) return editor.fail('Choose a manager and wait for the appointed HOD.')
+    if (page > 1 && (!manager || !hodPick)) return editor.fail('Choose a reporting manager and an appointed HOD.')
     if (page < 3) {
       go(page + 1)
       top()
@@ -465,7 +489,7 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
       plantId: plantId!,
       departmentId: departmentId!,
       managerId: manager!.id,
-      hodId: hod!.id,
+      hodId: hodPick!.id,
       annualCtcMin,
       annualCtcMax,
       currency,
@@ -488,7 +512,7 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
         openings + (openings === 1 ? ' seat' : ' seats'),
         band(input),
         'Manager · ' + manager!.name,
-        'HOD · ' + hod!.name,
+        'HOD · ' + hodPick!.name,
       ].join('\n'),
       async () => {
         if (access) {
@@ -632,11 +656,28 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
                 search={access ? search : undefined}
                 query={query}
               />
-              <View style={[ui.card, { backgroundColor: soft }]}>
-                <Text style={ui.label}>Appointed HOD</Text>
-                <Text style={ui.title}>{hod?.name ?? (people.data ? 'No appointment' : 'Checking…')}</Text>
-                <Text style={ui.body}>From the working post or legal department.</Text>
-              </View>
+              <Picker
+                label="HOD approver"
+                items={
+                  access
+                    ? hodQuery.trim() === hodTerm
+                      ? people.data?.hods.map((p) => ({ id: p.id, name: p.name + ' · ' + p.employeeCode }))
+                      : undefined
+                    : [demo.hod]
+                }
+                selectedItem={hodPick}
+                id={hodPick?.id}
+                choose={(person) => {
+                  touchHod(true)
+                  chooseHod(person)
+                  setHodQuery('')
+                  mark(true)
+                  editor.fail('')
+                }}
+                tint={tint}
+                search={access ? setHodQuery : undefined}
+                query={hodQuery}
+              />
             </>
           ) : (
             <>
@@ -654,12 +695,13 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
           )}
           {error && <Problem message={error} retry={() => reload(revision + 1)} />}
           {editor.alerts}
-          {access && !row && !editor.busy && <IntakeDraftAction draft={draft}
+          {access && !row && !editor.busy && <IntakeDraftAction draft={draft} dirty={dirty}
             read={() => ({ section: sections[page] ?? 'approval', values: {
               ...Object.fromEntries(Object.entries(v).map(([key, value]) => [key, String(value ?? '')])),
               title: fields.title, approvalReference: fields.reference, approvedOn: fields.date,
               openings: fields.count, annualCtcMin: fields.min, annualCtcMax: fields.max, currency: fields.currency,
               managerId: String(manager?.id ?? ''), managerLabel: manager?.name ?? '',
+              hodId: String(hodPick?.id ?? ''), hodLabel: hodPick?.name ?? '',
             } })}
             restore={({ values, section }) => {
               set(Object.fromEntries(['companyId', 'plantId', 'departmentId', 'costCenterId', 'oumisPostId',
@@ -667,14 +709,15 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
               put({ title: values.title ?? '', reference: values.approvalReference ?? '', date: values.approvedOn ?? today,
                 count: values.openings ?? '1', min: values.annualCtcMin ?? '', max: values.annualCtcMax ?? '', currency: values.currency ?? '' })
               appoint(values.managerId ? { id: Number(values.managerId), name: values.managerLabel ?? '' } : undefined)
+              chooseHod(values.hodId ? { id: Number(values.hodId), name: values.hodLabel ?? '' } : undefined)
+              touchHod(!!values.hodId)
               details(!!(values.costCenterId || values.oumisPostId || values.workLocationId || values.positionId))
               mark(true)
               go(Math.max(0, sections.indexOf(section)))
               top()
             }} />}
-          {!!draft.error && <Text accessibilityRole="alert" style={ui.body}>{draft.error}</Text>}
           <Action label={page === 3 ? 'Review vacancy' : 'Continue'} color={accent} run={next} />
-          {page > 0 && (
+          {page > 0 && !draft.busy && (
             <Action
               label="Previous step"
               color={paper}

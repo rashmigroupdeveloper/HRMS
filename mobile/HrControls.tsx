@@ -1,11 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { Animated, Text, TextInput, View } from 'react-native'
+import { Animated, Modal, ScrollView, Text, TextInput, View } from 'react-native'
 import Svg, { Circle, G, Path, Rect } from 'react-native-svg'
 import { Check, ChevronDown, Eye, EyeOff } from 'lucide-react-native'
 import { type Me } from './hrms'
 import { type Access, Action, editable, verify } from './RoleAccess'
 import { type LiveData, Bar } from './Live'
-import { Confirm } from './Candidate'
 import { Tap, Rise, feedback, useFloat, useReduced } from './Motion'
 import { tints, ink, paper, muted, type Tint } from './theme'
 import { ui } from './Workspace'
@@ -59,13 +58,14 @@ export function useEditor(
   dirty: boolean,
   back?: () => void,
   resume?: () => Promise<boolean>,
+  draftBusy = false,
 ) {
   const [busy, wait] = useState(false),
     [error, fail] = useState(''),
     [question, ask] = useState<Question>()
   const lock = useRef(false)
   function exit() {
-    if (lock.current) return
+    if (lock.current || draftBusy) return
     if (question) return ask(undefined)
     if (!dirty) return (back ?? close)()
     ask({
@@ -83,7 +83,7 @@ export function useEditor(
     }
   })
   useLayoutEffect(() => {
-    if (!live || !access || (!dirty && !busy)) return
+    if (!live || !access || (!dirty && !busy && !draftBusy)) return
     live.resumeJoining.current = resume ?? (async () => (await verify(access)).access.ONBOARDING === 'WRITE')
     return () => {
       live.resumeJoining.current = null
@@ -459,5 +459,32 @@ export function Progress({ value, tint }: { value: number; tint: Tint }) {
         />
       )}
     </View>
+  )
+}
+
+export function Confirm({
+  title,
+  detail,
+  yes,
+  no,
+}: {
+  title: string
+  detail: string
+  yes: () => void
+  no: () => void
+}) {
+  return (
+    <Modal transparent visible animationType="fade" onRequestClose={no}>
+      <View style={{ flex: 1, backgroundColor: '#10101070', justifyContent: 'center', padding: 20 }}>
+        <View style={[ui.card, { maxWidth: 460, width: '100%', alignSelf: 'center' }]}>
+          <Text style={ui.title}>{title}</Text>
+          <ScrollView style={{ maxHeight: 280 }}>
+            <Text style={ui.body}>{detail}</Text>
+          </ScrollView>
+          <Action label="Confirm" run={yes} />
+          <Action label="Cancel" run={no} color={paper} />
+        </View>
+      </View>
+    </Modal>
   )
 }

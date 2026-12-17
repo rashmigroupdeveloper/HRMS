@@ -58,7 +58,15 @@ export async function people(search: string, eligibility: Prisma.EmployeeWhereIn
 export function manager(id: number, db: DbClient = prisma) {
   return db.employee.findFirst({ where: { id, ...activeLogin }, select: person })
 }
+function currentAppointment(at = new Date()): Prisma.HodAppointmentWhereInput {
+  return { post: { isActive: true }, startsAt: { lte: at }, OR: [{ endsAt: null }, { endsAt: { gt: at } }] }
+}
+// data access: the named HOD is one current appointment anywhere in the group, checked by id after the vacancy placement is authorized.
+export function appointedHod(id: number, db: DbClient = prisma) {
+  return db.employee.findFirst({ where: { id, ...activeLogin, hodAppointments: { some: currentAppointment() } }, select: person })
+}
 // data access: resolves the current organizational HOD of a single authorized legal/working post, not a workforce list.
 export function hod(plantId: number, departmentId: number, db: DbClient = prisma) {
-  return db.hodAppointment.findFirst({ where: { post: { plantId, departmentId, isActive: true }, startsAt: { lte: new Date() }, OR: [{ endsAt: null }, { endsAt: { gt: new Date() } }], employee: { status: 'ACTIVE', dateOfLeaving: null, account: { is: { disabledAt: null } } } }, select: { employee: { select: person } } }).then(r => r?.employee ?? null)
+  const at = new Date()
+  return db.hodAppointment.findFirst({ where: { post: { plantId, departmentId, isActive: true }, startsAt: { lte: at }, OR: [{ endsAt: null }, { endsAt: { gt: at } }], employee: { status: 'ACTIVE', dateOfLeaving: null, account: { is: { disabledAt: null } } } }, select: { employee: { select: person } } }).then(r => r?.employee ?? null)
 }

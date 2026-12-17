@@ -19,5 +19,8 @@ export const updatePositionInput = positionFields.extend({ id: idSchema, expecte
 export const positionIdInput = z.object({ id: idSchema })
 export const listPositionsInput = z.object({ includeClosed: z.boolean().optional() }).optional()
 export const closePositionInput = z.object({ id: idSchema, closed: z.boolean(), expectedUpdatedAt: z.date() })
-export const peopleInput = z.object({ companyId: idSchema, plantId: idSchema, departmentId: idSchema, oumisPostId: idSchema.optional(), costCenterId: idSchema.optional(), search: z.string().trim().max(100).default('') })
+export const peopleInput = z.object({
+  companyId: idSchema, plantId: idSchema, departmentId: idSchema, oumisPostId: idSchema.optional(), costCenterId: idSchema.optional(),
+  search: z.string().trim().max(100).default(''), hodSearch: z.string().trim().max(100).optional(),
+})
 export const replacementInput = z.object({ positionId: idSchema, employeeCode: z.string().trim().min(1).max(30) })

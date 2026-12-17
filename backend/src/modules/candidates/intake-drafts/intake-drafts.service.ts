@@ -6,10 +6,19 @@ import { decrypt, encrypt } from '#core/crypto/encryption'
 import { prisma, type DbClient } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
 import * as vacancies from '../approved-positions/approved-positions.repository.js'
+import { getCandidateFor } from '../candidates.service.js'
 import * as repository from './intake-drafts.repository.js'
-import { draftDetails, type DraftDetails, type DraftKind } from './intake-drafts.schema.js'
+import { draftDetails, type DraftDetails, type DraftKey } from './intake-drafts.schema.js'
 
-async function assertPlacement(viewer: CurrentUser, kind: DraftKind, { values }: DraftDetails, db: DbClient) {
+const storedKind = (key: DraftKey) => key.kind === 'JOINING' ? `JOINING:${key.candidateId}` : key.kind
+
+async function assertJoiningCandidate(viewer: CurrentUser, candidateId: number, db: DbClient) {
+  const candidate = await getCandidateFor(viewer, candidateId, 'WRITE', db)
+  if (candidate.status !== 'ACCEPTED')
+    throw new ORPCError('CONFLICT', { message: 'Complete joining drafts are available for accepted candidates.' })
+}
+
+async function assertPlacement(viewer: CurrentUser, kind: 'CANDIDATE' | 'VACANCY', { values }: DraftDetails, db: DbClient) {
   const scope = scopeOf(viewer, 'ONBOARDING', 'WRITE').slices
   let companyId = Number(values.companyId) || null
   let plantId = Number(values.plantId) || null
@@ -30,37 +39,44 @@ const decode = (body: string) => draftDetails.parse(JSON.parse(decrypt(body)))
 function assertRevision(saved: string | null, expected: string | null) {
   if (saved !== expected) throw new ORPCError('CONFLICT', { message: 'This draft changed on another device. Reopen the form to load the latest version.' })
 }
-export async function get(viewer: CurrentUser, kind: DraftKind) {
-  const row = await repository.find(viewer.accountId, kind)
+export async function get(viewer: CurrentUser, key: DraftKey) {
+  if (key.kind === 'JOINING') await assertJoiningCandidate(viewer, key.candidateId, prisma)
+  const row = await repository.find(viewer.accountId, storedKind(key))
   if (!row) return null
   const details = decode(row.detailsEncrypted)
-  await assertPlacement(viewer, kind, details, prisma)
+  if (key.kind !== 'JOINING') await assertPlacement(viewer, key.kind, details, prisma)
   return { revision: row.revision, updatedAt: row.updatedAt, details }
 }
-export async function save(viewer: CurrentUser, kind: DraftKind, details: DraftDetails, expected: string | null) {
+export async function save(viewer: CurrentUser, key: DraftKey, details: DraftDetails, expected: string | null) {
   return prisma.$transaction(async tx => {
     await serializeAuditedDecision(tx)
+    if (key.kind === 'JOINING') await assertJoiningCandidate(viewer, key.candidateId, tx)
+    const kind = storedKind(key)
     const row = await repository.find(viewer.accountId, kind, tx)
     assertRevision(row?.revision ?? null, expected)
-    if (row) await assertPlacement(viewer, kind, decode(row.detailsEncrypted), tx)
-    await assertPlacement(viewer, kind, details, tx)
+    if (key.kind !== 'JOINING') {
+      if (row) await assertPlacement(viewer, key.kind, decode(row.detailsEncrypted), tx)
+      await assertPlacement(viewer, key.kind, details, tx)
+    }
     const result = await repository.save(viewer.accountId, kind, randomUUID(), encrypt(JSON.stringify(details)), viewer.employeeId, tx)
     return { revision: result.revision, updatedAt: result.updatedAt }
   })
 }
 // The caller holds the audit lock. Consume atomically with final creation, so failed validation keeps the draft.
-export async function consume(viewer: CurrentUser, kind: DraftKind, expected: string, tx: DbClient) {
+export async function consume(viewer: CurrentUser, key: DraftKey, expected: string | null, tx: DbClient) {
+  if (key.kind === 'JOINING') await assertJoiningCandidate(viewer, key.candidateId, tx)
+  const kind = storedKind(key)
   const row = await repository.find(viewer.accountId, kind, tx)
   assertRevision(row?.revision ?? null, expected)
   if (row) {
-    await assertPlacement(viewer, kind, decode(row.detailsEncrypted), tx)
+    if (key.kind !== 'JOINING') await assertPlacement(viewer, key.kind, decode(row.detailsEncrypted), tx)
     await repository.remove(viewer.accountId, kind, tx)
   }
 }
-export async function discard(viewer: CurrentUser, kind: DraftKind, expected: string) {
+export async function discard(viewer: CurrentUser, key: DraftKey, expected: string) {
   return prisma.$transaction(async tx => {
     await serializeAuditedDecision(tx)
-    await consume(viewer, kind, expected, tx)
+    await consume(viewer, key, expected, tx)
     return { discarded: true }
   })
 }

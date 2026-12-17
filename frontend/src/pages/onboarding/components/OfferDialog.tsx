@@ -1,4 +1,5 @@
-import { IntakeDraftActions, useIntakeDraft } from './IntakeDraftActions'
+import { IntakeDraftActions } from './IntakeDraftActions'
+import { useIntakeDraft, useProtectIntakeDraft } from './useIntakeDraft'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BriefcaseBusiness, CalendarRange, Check, FileCheck2, Lock, type LucideIcon, PenLine, Send, TrendingUp, TriangleAlert, UserRound, Wallet } from 'lucide-react'
 import { Link } from 'react-router'
@@ -11,7 +12,7 @@ import { DrawerCancel, FormDrawer } from '@/components/FormDrawer'
 import { FormError } from '@/components/FormError'
 import { Button } from '@/components/ui/button'
 import { useAccess, type Where } from '@/hooks/useAccess'
-import { useStructureBreakup } from '@/hooks/useStructureBreakup'
+import { type StructureChoice, useStructureBreakup } from '@/hooks/useStructureBreakup'
 import { client, orpc } from '@/lib/orpc'
 import { cn, formatMoney, monthlyOf, sumMoney } from '@/lib/utils'
 import { FieldsGrid } from '@/components/FormFields'
@@ -160,7 +161,7 @@ export function OfferDialog({
 
 function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidate?: Candidate; initialPosition?: ApprovedPosition; onDone: () => void; onCreated?: (id: number) => void }) {
   const queryClient = useQueryClient()
-  const draft = useIntakeDraft('CANDIDATE', !candidate, onDone)
+  const draft = useIntakeDraft({ kind: 'CANDIDATE' }, !candidate, onDone)
   const [initial] = useState<FormValues>(() =>
     toFormValues(
       ALL_FIELDS,
@@ -273,6 +274,8 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
   const stagesChanged = stagesKey(stages) !== stagesKey(initialStages)
   const dirty = fields.some((f) => (values[f.name] ?? '') !== (initial[f.name] ?? '')) || breakupChanged || stagesChanged
 
+  useProtectIntakeDraft(!candidate && dirty && !pending, !candidate && draft.busy)
+
   // Editing: what changed in each section (Pay counts the breakup too), and the sections an accepted offer locks
   const changedFields = fields.filter((f) => (values[f.name] ?? '') !== (initial[f.name] ?? '')).map((f) => f.name)
   const changedCount: Record<string, number> = Object.fromEntries(
@@ -375,11 +378,22 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
   const ctc = Number(values.annualCtc) || 0
   const performancePay = Number(values.performancePayAnnual) || 0
   const money = (n: number) => formatMoney(n, currency)
+  const readDraft = () => ({
+    values: { ...values, salaryStructureChoice: structure.choice,
+      probationCtc: stages.PROBATION.annualCtc, confirmedCtc: stages.CONFIRMED.annualCtc,
+      probationPerformance: stages.PROBATION.performancePayAnnual, confirmedPerformance: stages.CONFIRMED.performancePayAnnual },
+    section: active, pay: {
+      ...(!structure.following && { FIRST: breakup }),
+      ...(stages.PROBATION.annualCtc && { PROBATION: stages.PROBATION.breakup }),
+      ...(stages.CONFIRMED.annualCtc && { CONFIRMED: stages.CONFIRMED.breakup }),
+    },
+  })
 
   return (
     <FormDrawer
       onClose={onDone}
       dirty={dirty}
+      busy={pending}
       width={800}
       bodyClassName="border-t bg-surface-2/50"
       title={
@@ -433,22 +447,20 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
               </>
             )}
           </p>
-          <DrawerCancel />
+          {!candidate && <IntakeDraftActions part="save" draft={draft} disabled={pending} read={readDraft} />}
+          <DrawerCancel disabled={pending} />
           <Button variant="gold" disabled={pending || (!!candidate && !dirty)} onClick={submit}>
-            {pending ? 'Saving…' : candidate ? 'Save changes' : 'Create draft offer'}
+            {pending ? 'Saving…' : candidate ? 'Save changes' : 'Create candidate'}
           </Button>
         </>
       }
     >
-      {!candidate && <IntakeDraftActions draft={draft} disabled={pending}
-        read={() => ({
-          values: { ...values, probationCtc: stages.PROBATION.annualCtc, confirmedCtc: stages.CONFIRMED.annualCtc,
-            probationPerformance: stages.PROBATION.performancePayAnnual, confirmedPerformance: stages.CONFIRMED.performancePayAnnual },
-          section: active, pay: { FIRST: breakup, PROBATION: stages.PROBATION.breakup, CONFIRMED: stages.CONFIRMED.breakup },
-        })}
+      {!candidate && <IntakeDraftActions part="resume" draft={draft} disabled={pending} dirty={dirty} read={readDraft}
         restore={({ values: saved, pay, section }) => {
           setValues({ ...saved })
-          structure.restore(pay?.FIRST ?? {})
+          const choice = saved.salaryStructureChoice ?? 'auto'
+          structure.choose(/^(auto|none|[1-9]\d*)$/.test(choice) ? choice as StructureChoice : 'auto')
+          if (pay?.FIRST) structure.restore(pay.FIRST)
           setStages({
             PROBATION: { annualCtc: saved.probationCtc ?? '', performancePayAnnual: saved.probationPerformance ?? '', breakup: pay?.PROBATION ?? {} },
             CONFIRMED: { annualCtc: saved.confirmedCtc ?? '', performancePayAnnual: saved.confirmedPerformance ?? '', breakup: pay?.CONFIRMED ?? {} },

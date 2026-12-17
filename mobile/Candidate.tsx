@@ -1,8 +1,9 @@
+import { Confirm } from './HrControls'
 import { IntakeDraftAction, useIntakeDraft, type IntakeDetails } from './IntakeDraft'
 import { Journey, DayField, Counter } from './Journey'
 import { Salary, totals, amountsOf, examples, type Amounts } from './Salary'
 import { useLayoutEffect, useState, useRef, type RefObject } from 'react'
-import { Modal, ScrollView, Text, TextInput, View } from 'react-native'
+import { Text, TextInput, View } from 'react-native'
 import { type rpc } from './hrms'
 import { useRead, words, Bar, type LiveData } from './Live'
 import { Tap, Rise, feedback } from './Motion'
@@ -58,32 +59,6 @@ export function Options({
         </Tap>
       ))}
     </View>
-  )
-}
-export function Confirm({
-  title,
-  detail,
-  yes,
-  no,
-}: {
-  title: string
-  detail: string
-  yes: () => void
-  no: () => void
-}) {
-  return (
-    <Modal transparent visible animationType="fade" onRequestClose={no}>
-      <View style={{ flex: 1, backgroundColor: '#10101070', justifyContent: 'center', padding: 20 }}>
-        <View style={[ui.card, { maxWidth: 460, width: '100%', alignSelf: 'center' }]}>
-          <Text style={ui.title}>{title}</Text>
-          <ScrollView style={{ maxHeight: 280 }}>
-            <Text style={ui.body}>{detail}</Text>
-          </ScrollView>
-          <Action label="Confirm" run={yes} />
-          <Action label="Cancel" run={no} color={paper} />
-        </View>
-      </View>
-    </Modal>
   )
 }
 type Draft = Awaited<ReturnType<typeof rpc.candidates.get>>
@@ -180,7 +155,7 @@ export function Candidate({
     [busy, wait] = useState(false),
     [discard, ask] = useState(false),
     [error, fail] = useState('')
-  const saved = useIntakeDraft(draft ? undefined : access, 'CANDIDATE', close, fail)
+  const saved = useIntakeDraft(draft ? undefined : access, { kind: 'CANDIDATE' }, close, fail)
   const [webFields, setWebFields] = useState<Record<string, string>>({})
   const [initial] = useState<Record<string, string>>(() =>
     draft ? defaults(draft) : vacancyId ? { Vacancy: String(vacancyId) } : {},
@@ -224,13 +199,17 @@ export function Candidate({
       extraRequiredDocuments: extras.join(','),
       joiningFormOnAcceptance: webFields.joiningFormOnAcceptance ?? 'yes',
     },
-    pay: { FIRST: manual.FIXED, PROBATION: manual.PROBATION, CONFIRMED: manual.CONFIRMED },
+    pay: {
+      ...(manual.FIXED && { FIRST: manual.FIXED }),
+      ...(manual.PROBATION && { PROBATION: manual.PROBATION }),
+      ...(manual.CONFIRMED && { CONFIRMED: manual.CONFIRMED }),
+    },
   })
   const restoreIntake = ({ values: fields, pay, section }: IntakeDetails) => {
     setWebFields(fields)
     put(Object.fromEntries(Object.entries(intakeFields).map(([label, field]) => [label, fields[field] ?? ''])))
     request((fields.extraRequiredDocuments ?? '').split(',').filter(Boolean) as NonNullable<Offer['extraRequiredDocuments']>)
-    editPay(Object.fromEntries(Object.entries({ FIXED: pay?.FIRST, PROBATION: pay?.PROBATION, CONFIRMED: pay?.CONFIRMED }).filter((entry): entry is [string, Amounts] => !!entry[1])))
+    editPay(Object.fromEntries(Object.entries({ FIXED: pay?.FIRST, PROBATION: pay?.PROBATION, CONFIRMED: pay?.CONFIRMED }).filter((entry): entry is [string, Amounts] => entry[1] !== undefined)))
     more(!!(fields.middleName || fields.address))
     const step = intakeSteps.findIndex(item => item === section)
     move(step < 0 ? ({ approved: 1, dates: 2, documents: 2, after: 3 }[section] ?? 0) : step)
@@ -820,8 +799,7 @@ export function Candidate({
                 ))}
             </>
           )}
-          {access && !draft && !busy && <IntakeDraftAction draft={saved} read={readIntake} restore={restoreIntake} />}
-          {!(error) && !!saved.error && <Text accessibilityRole="alert" style={ui.body}>{saved.error}</Text>}
+          {access && !draft && !busy && <IntakeDraftAction draft={saved} read={readIntake} restore={restoreIntake} dirty={dirty} />}
           {!!error && (
             <Text accessibilityRole="alert" style={[ui.body, { color: '#9D3628' }]}>
               {error}
@@ -834,7 +812,7 @@ export function Candidate({
               run={next}
             />
           )}
-          {stage > 0 && !busy && <Action color={paper} label="Previous step" run={() => go(stage - 1)} />}
+          {stage > 0 && !busy && !saved.busy && <Action color={paper} label="Previous step" run={() => go(stage - 1)} />}
         </View>
         {discard && (
           <Confirm

@@ -19,6 +19,8 @@ import { JoiningChecklistSkeleton } from '@/components/skeletons/onboarding/Join
 import { kindHint } from '@/pages/joining-tasks/components/labels'
 import { type Candidate, CHECK_GROUPS, fullName } from './labels'
 import { PrintFormsButton } from './PrintForms'
+import { IntakeDraftActions } from './IntakeDraftActions'
+import { useIntakeDraft, useProtectIntakeDraft } from './useIntakeDraft'
 
 // The joining day: the checklist (joining form, medical, required documents verified) and what HR types in
 // (employee code, actual joining date, work e-mail, reporting manager, holiday list, probation end) and who does each joining task (2026-11-16 - the
@@ -42,6 +44,7 @@ function probationEnd(dateOfJoining: string, months: number | null): string {
 
 function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: () => void }) {
   const queryClient = useQueryClient()
+  const draft = useIntakeDraft({ kind: 'JOINING', candidateId: candidate.id }, true, onClose)
   const checklist = useQuery({ ...orpc.candidates.joining.checklist.queryOptions({ input: { candidateId: candidate.id } }), staleTime: 0 })
   const today = checklist.data?.localToday
   const proposed = toDateInput(candidate.proposedJoiningDate)
@@ -128,6 +131,26 @@ function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: ()
       },
     }),
   )
+  const busy = complete.isPending || draft.busy
+  const dirty = !!salesClassification || chosenManager !== null || listPicked !== null || appointmentPicked !== null ||
+    chosenDate !== null || !!workEmail || trainingTyped !== null || probationTyped !== null ||
+    Object.keys(picked).length > 0 || noTasks || skipped.size > 0
+  useProtectIntakeDraft(!complete.data && dirty && !busy, draft.busy)
+
+  const readDraft = () => ({
+    section: 'joining',
+    values: {
+      salesClassification, workEmail, noJoiningTasks: noTasks ? 'yes' : 'no',
+      ...(chosenManager !== null && { reportingManagerCode: chosenManager }),
+      ...(chosenDate !== null && { dateOfJoining: chosenDate }),
+      ...(listPicked !== null && { holidayListId: listPicked }),
+      ...(appointmentPicked !== null && { appointmentTemplateId: appointmentPicked }),
+      ...(trainingTyped !== null && { trainingEndDate: trainingTyped }),
+      ...(probationTyped !== null && { probationEndDate: probationTyped }),
+      ...Object.fromEntries(Object.entries(picked).map(([id, code]) => ['task:' + id, code])),
+      ...Object.fromEntries(Array.from(skipped, id => ['task:' + id, '-'])),
+    },
+  })
 
   if (complete.data) {
     return (
@@ -190,12 +213,11 @@ function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: ()
 
   const items = checklist.data?.items ?? []
   const ready = checklist.data?.ready ?? false
-  // anything typed or picked that differs from what the form opened with
-  const dirty = !!salesClassification || !!managerCode.trim() || listPicked !== null || appointmentPicked !== null || dateOfJoining !== startDate || !!workEmail.trim() || probationTyped !== null || Object.keys(picked).length > 0 || noTasks || skipped.size > 0
   return (
     <FormDrawer
       onClose={onClose}
-      dirty={dirty && !complete.isPending}
+      dirty={dirty}
+      busy={busy}
       width={640}
       title={<>Complete joining</>}
       description={
@@ -206,15 +228,17 @@ function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: ()
       }
       footer={
         <>
-          <DrawerCancel />
+          <IntakeDraftActions part="save" draft={draft} read={readDraft} disabled={busy} />
+          <DrawerCancel disabled={busy} />
           <Button
             variant="gold"
             // (the holiday lists loaded: the plant's default is chosen, never "no list" by a slow or failed load)
-            disabled={!salesClassification || !ready || !today || !dateOfJoining || dateOfJoining > today || !tasksReady || !holidayLists.isSuccess || appointment.isPending || complete.isPending}
+            disabled={!salesClassification || !ready || !today || !dateOfJoining || dateOfJoining > today || !tasksReady || !holidayLists.isSuccess || appointment.isPending || busy || !draft.canSave}
             onClick={() =>
               salesClassification && complete.mutate({
                 salesClassification,
                 candidateId: candidate.id,
+                draftRevision: draft.revision,
                 reportingManagerCode: managerCode || undefined,
                 holidayListId: holidayListId ? Number(holidayListId) : undefined,
                 dateOfJoining: fromDateInput(dateOfJoining)!,
@@ -233,6 +257,21 @@ function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: ()
         </>
       }
     >
+      <IntakeDraftActions part="resume" draft={draft} read={readDraft} disabled={busy} dirty={dirty}
+        restore={({ values }) => {
+          setSalesClassification(values.salesClassification === 'SALES' || values.salesClassification === 'NON_SALES' ? values.salesClassification : '')
+          setWorkEmail(values.workEmail ?? '')
+          setManagerCode(values.reportingManagerCode ?? null)
+          setDateOfJoining(values.dateOfJoining ?? null)
+          setListPicked(values.holidayListId ?? null)
+          setAppointmentPicked(values.appointmentTemplateId ?? null)
+          setTrainingTyped(values.trainingEndDate ?? null)
+          setProbationTyped(values.probationEndDate ?? null)
+          setNoTasks(values.noJoiningTasks === 'yes')
+          const taskChoices = Object.entries(values).filter(([key]) => /^task:[1-9]\d*$/.test(key))
+          setSkipped(new Set(taskChoices.filter(([, code]) => code === '-').map(([key]) => Number(key.slice(5)))))
+          setPicked(Object.fromEntries(taskChoices.filter(([, code]) => code !== '-').map(([key, code]) => [key.slice(5), code])))
+        }} />
       <section className="space-y-2">
         <p className="text-sm font-medium">Checklist</p>
         {checklist.isPending ? (
