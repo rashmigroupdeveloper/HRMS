@@ -112,7 +112,7 @@ export function MonthTotals({ totals }: { totals: Month['totals'] }) {
 // the marks used in the cells, in the colours of the cells (the shared attendance day colours - index.css): `day` - a
 // whole day's colour (its cell's data-day), `halves` - a day drawn half and half (2026-11-22 / 2026-11-23); every colour
 // has its own letter, so a colour is never the only sign (the user, 2026-12-16)
-const LEGEND: { mark: string; label: string; cell?: string; day?: DayShade | 'WORK'; halves?: [DayShade, DayShade] }[] = [
+const LEGEND: { mark: string; label: string; cell?: string; day?: DayShade | 'WORK' | 'OUTSIDE'; halves?: [DayShade, DayShade] }[] = [
   { mark: 'P', label: 'Present by punches', day: 'PRESENT' },
   { mark: REGULARIZED.short, label: 'Regularized', day: 'REGULARIZED' },
   { mark: 'OD', label: 'On duty', day: 'ON_DUTY' },
@@ -126,6 +126,7 @@ const LEGEND: { mark: string; label: string; cell?: string; day?: DayShade | 'WO
   { mark: 'P | WO', label: 'Half day + half off', halves: ['PRESENT', 'WEEKLY_OFF'] },
   { mark: 'NS', label: 'Past day not settled', cell: 'u-hatch !text-muted-foreground', day: 'WORK' },
   { mark: ' ', label: 'Scheduled / not in yet', day: 'WORK' },
+  { mark: ' ', label: 'Before joining / after leaving', day: 'OUTSIDE' },
 ]
 
 // What the marks in the cells mean (also under the loading placeholder's calendar)
@@ -136,7 +137,7 @@ export function MonthLegend({ collapsed = false }: { collapsed?: boolean }) {
       <ul className="flex flex-wrap gap-x-3 gap-y-2 pb-1">
       {LEGEND.map(({ mark, label, cell, day, halves }) => (
         <li key={`${mark}-${label}`} className="flex items-center gap-1.5">
-          <span aria-hidden data-day={day} className={cn('grid h-5 min-w-6 place-items-center rounded-md px-1 font-semibold', day && day !== 'WORK' ? `day-${day}` : 'text-foreground', cell)} style={halves ? { background: splitFill(...halves) } : undefined}>
+          <span aria-hidden data-day={day} className={cn('grid h-5 min-w-6 place-items-center rounded-md px-1 font-semibold', day && day !== 'WORK' && day !== 'OUTSIDE' ? `day-${day}` : day !== 'OUTSIDE' && 'text-foreground', cell)} style={halves ? { background: splitFill(...halves) } : undefined}>
             {mark}
           </span>
           {label}
@@ -168,11 +169,17 @@ export function MonthCalendar({ data, actions, personal, initialDay }: { initial
   const panelRef = useRef<HTMLElement>(null)
   // the picked day of THIS month (after a month change it falls back to the first choice). A day before joining does not open.
   const open = data.days.find((d) => picked && sameDay(d.date, picked) && d.employed) ?? firstChoice(data.days, today)
-  // on a phone the day's card sits under the month, so bring it up when a day is chosen
+  // on a phone (and in the month drawer) the day's card sits under the month, so bring it up when a day is CLICKED - never
+  // for the day it opens on (`initialDay`), which would scroll the drawer to its bottom as it opens (the user, 2026-12-17)
   const revealDay = () => {
     panelRef.current?.scrollIntoView({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
   }
-  useEffect(() => { if (picked) revealDay() }, [picked])
+  const clicked = useRef(false)
+  useEffect(() => {
+    if (!clicked.current) return
+    clicked.current = false
+    revealDay()
+  }, [picked])
   // blank cells before the 1st (the grid starts on Monday)
   const lead = data.days[0] ? (data.days[0].date.getUTCDay() + 6) % 7 : 0
   const selectedIndex = open ? data.days.indexOf(open) + lead : -1
@@ -196,6 +203,7 @@ export function MonthCalendar({ data, actions, personal, initialDay }: { initial
     }
     previousSelection.current = selection.current?.getBoundingClientRect() ?? null
     movement.current?.cancel()
+    clicked.current = true
     setPicked(date)
   }
   useLayoutEffect(() => {
@@ -301,7 +309,8 @@ export function MonthCalendar({ data, actions, personal, initialDay }: { initial
               const mark = atWork ? 'In' : status || ahead ? dayMark(day) : kind === 'WEEKLY_OFF' ? 'WO' : kind === 'HOLIDAY' ? 'H' : unsettledPastWork ? 'NS' : null
               const shiftCode = !status && !off && day.employed ? day.shift?.code : null
               const times = day.inAt ? `${day.inAt}${day.outAt ? `–${day.outAt}` : ''}` : null
-              const line = times ?? day.holiday ?? shiftCode
+              // (a holiday before joining / after leaving is not this person's: its box stays empty)
+              const line = times ?? (day.employed ? day.holiday : null) ?? shiftCode
               // the whole day's colour when its halves agree (else `split`): its status / "regularized", an approved leave or
               // on duty to come, the planned off day - or none yet (WORK: a plain outlined cell)
               const whole: DayShade | 'WORK' = atWork ? 'PRESENT' : ahead ? ahead.status : firstShade && firstShade === secondShade ? firstShade : kind && kind !== 'HALF_DAY' && kind !== 'WORK' ? kind : 'WORK'
@@ -309,7 +318,8 @@ export function MonthCalendar({ data, actions, personal, initialDay }: { initial
                 <button
                   key={day.date.toISOString()}
                   type="button"
-                  data-day={!split && day.employed ? whole : undefined}
+                  // a day outside the employment dates is a light empty box (OUTSIDE - the user, 2026-12-17)
+                  data-day={!day.employed ? 'OUTSIDE' : split ? undefined : whole}
                   disabled={!day.employed}
                   aria-pressed={isOpen}
                   aria-current={isToday ? 'date' : undefined}
@@ -317,9 +327,9 @@ export function MonthCalendar({ data, actions, personal, initialDay }: { initial
                   onClick={() => pick(day.date)}
                   style={split ? { background: split } : undefined}
                   className={cn(
-                    'relative flex min-h-12 min-w-0 cursor-pointer flex-col items-stretch overflow-hidden rounded-lg p-1 text-left text-xs transition-shadow hover:shadow-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring/60 disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-18 sm:rounded-xl sm:px-2 sm:py-1.5',
+                    'relative flex min-h-12 min-w-0 cursor-pointer flex-col items-stretch overflow-hidden rounded-lg p-1 text-left text-xs transition-shadow enabled:hover:shadow-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring/60 disabled:cursor-not-allowed sm:min-h-18 sm:rounded-xl sm:px-2 sm:py-1.5',
                     // the colour is the cell's data-day (or its two halves' gradient) - the shared day colours; here its text
-                    noResult ? 'u-hatch text-muted-foreground' : 'text-foreground',
+                    !day.employed ? 'text-muted-foreground' : noResult ? 'u-hatch text-muted-foreground' : 'text-foreground',
                     // an off day is hatched as well as coloured (a second sign beside its colour and letter)
                     !split && off && 'u-hatch',
                   )}
@@ -331,7 +341,7 @@ export function MonthCalendar({ data, actions, personal, initialDay }: { initial
                       className={cn(
                         'grid h-6 shrink-0 place-items-center text-sm font-semibold tabular-nums',
                         // (an off day's date in the text colour too: on its day colour the muted grey was lost - 2026-12-16)
-                        isOpen ? 'w-6 rounded-full bg-gold text-gold-foreground' : isToday ? 'w-6 rounded-full bg-hero text-hero-foreground' : noResult && 'font-medium text-muted-foreground',
+                        isOpen ? 'w-6 rounded-full bg-gold text-gold-foreground' : isToday ? 'w-6 rounded-full bg-hero text-hero-foreground' : (noResult || !day.employed) && 'font-medium text-muted-foreground',
                       )}
                     >
                       {day.date.getUTCDate()}

@@ -355,6 +355,9 @@
 .day-dot-half { background:linear-gradient(90deg,var(--day-ink-PRESENT) 50%,var(--day-ink-ABSENT) 50%); }
 /* a working day with nothing on it yet (scheduled, not in yet): no colour, an outline */
 [data-day=WORK] { background-color:transparent; box-shadow:inset 0 0 0 1px var(--border); }
+/* a day outside the employment dates (before joining, after leaving): a very light neutral box with a muted date, so the
+   month stays a full grid (the user, 2026-12-17 - it was a bare number). Kept lighter than the weekly off's grey. */
+[data-day=OUTSIDE] { background-color:color-mix(in oklab, var(--foreground) 2%, var(--card)); box-shadow:inset 0 0 0 1px color-mix(in oklab, var(--foreground) 5%, transparent); color:var(--muted-foreground); }
 
 /* Diagonal hatch - "in progress / pending" tiles */
 .u-hatch {

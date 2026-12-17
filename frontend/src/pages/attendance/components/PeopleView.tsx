@@ -7,6 +7,7 @@ import { usePortal } from '@/hooks/usePortal'
 import { EmptyState } from '@/components/EmptyState'
 import { FormDrawer } from '@/components/FormDrawer'
 import { FormError } from '@/components/FormError'
+import { InfoTip } from '@/components/InfoTip'
 import { Pager } from '@/components/Pager'
 import { Pill } from '@/components/Pill'
 import { SegmentedControl } from '@/components/SegmentedControl'
@@ -849,40 +850,50 @@ function CorrectDay({ employeeCode, day, onDirty }: { employeeCode: string; day:
   const correct = useMutation(orpc.attendance.days.correct.mutationOptions({ onSuccess: (_data, input) => done(input.firstHalf ?? '', input.secondHalf ?? '') }))
   const remove = useMutation(orpc.attendance.days.removeCorrection.mutationOptions({ onSuccess: () => done('', '') }))
   const halfSelect = (label: string, value: HalfStatus | '', set: (v: HalfStatus | '') => void) => (
-    <NativeSelect className="[&_select]:h-9 [&_select]:rounded-xl" aria-label={label} value={value} onChange={(e) => set(e.target.value as HalfStatus | '')}>
-      <NativeSelectOption value="">{label}: as the punches</NativeSelectOption>
-      {HALF_STATUSES.map((s) => (
-        <NativeSelectOption key={s} value={s}>
-          {label}: {STATUS[s].label}
-        </NativeSelectOption>
-      ))}
-    </NativeSelect>
+    <label className="min-w-0 space-y-1">
+      <span className="block text-xs text-muted-foreground">{label}</span>
+      <NativeSelect className="w-full [&_select]:h-9 [&_select]:rounded-xl" value={value} onChange={(e) => set(e.target.value as HalfStatus | '')}>
+        <NativeSelectOption value="">As the punches</NativeSelectOption>
+        {HALF_STATUSES.map((s) => (
+          <NativeSelectOption key={s} value={s}>
+            {STATUS[s].label}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
+    </label>
   )
   return (
-    // a light card inside the dark day panel: its own text colour, or the heading, dropdowns and buttons inherit the
-    // panel's light text and vanish
-    <div className="space-y-2 surface-card p-3 text-card-foreground">
-      <p className="text-xs font-medium">Correct this day (HR)</p>
-      <div className="flex flex-wrap items-center gap-2">
+    // a block of the dark day panel, like its shift and punches blocks (the user, 2026-12-17: the light card it was drew
+    // as a muddy grey box on the dark panel). `dark` gives its dropdowns, field and buttons the dark theme's own colours.
+    <div className="dark space-y-3 rounded-xl bg-hero-foreground/5 p-3 text-foreground">
+      <div className="flex items-center gap-1">
+        <p className="text-sm font-medium">Correct this day</p>
+        <InfoTip dark label="About a correction">
+          Set a half to what it should be; a half left on "As the punches" keeps following them. The correction is kept in
+          the change history with your name and the reason.
+        </InfoTip>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2">
         {halfSelect('First half', first, setFirst)}
         {halfSelect('Second half', second, setSecond)}
-        <Input className="h-9 min-w-48 flex-1 rounded-xl" placeholder="Reason, e.g. card not read at exit" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Input className="h-9 min-w-48 flex-1 rounded-xl" aria-label="Reason" placeholder="Reason, e.g. card not read at exit" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
         <Button
-          size="sm"
           variant="gold"
+          className="h-9 px-4"
           disabled={(!first && !second) || reason.trim().length < 3 || correct.isPending}
           // both halves as the form shows them: "as the punches" (null) clears that half's correction
           onClick={() => correct.mutate({ employeeCode, date: day.date, firstHalf: first || null, secondHalf: second || null, reason })}
         >
-          Save
+          {correct.isPending ? 'Saving…' : 'Save'}
         </Button>
         {day.correction && (
-          <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate({ employeeCode, date: day.date })}>
+          <Button variant="ghost" className="h-9" disabled={remove.isPending} onClick={() => remove.mutate({ employeeCode, date: day.date })}>
             Remove correction
           </Button>
         )}
       </div>
-      <p className="text-xs text-muted-foreground">Kept in the change history with your name. {formatDate(day.date)}</p>
       <FormError error={correct.error ?? remove.error} />
     </div>
   )

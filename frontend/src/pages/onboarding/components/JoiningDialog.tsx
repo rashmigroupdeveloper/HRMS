@@ -213,6 +213,25 @@ function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: ()
 
   const items = checklist.data?.items ?? []
   const ready = checklist.data?.ready ?? false
+  // what keeps "Complete joining" disabled, named for the person (the button's own condition, spelled out)
+  const blockers: string[] = []
+  if (checklist.data) {
+    const open = items.filter((i) => i.required && !i.ok)
+    if (open.length) blockers.push(`${open.length} red checklist item${open.length > 1 ? 's' : ''} still to do: ${open.slice(0, 3).map((i) => i.label).join(', ')}${open.length > 3 ? '…' : ''}`)
+  }
+  if (!salesClassification) blockers.push('Choose Sales or Non-sales')
+  if (!dateOfJoining) blockers.push('Enter the date of joining')
+  else if (today && dateOfJoining > today) blockers.push('The date of joining cannot be in the future')
+  if (taskTypes.isSuccess && teams.isSuccess) {
+    const unhandled = tasks.filter((t) => !skipped.has(t.id) && !personOf(t))
+    if (unhandled.length) blockers.push(`Give a person to, or untick, ${unhandled.length === 1 ? `the task "${unhandled[0]!.name}"` : `${unhandled.length} joining tasks`}`)
+    else if (!tasks.length && !noTasks) blockers.push('Tick "No joining tasks" to continue')
+  }
+  if (holidayLists.isPending) blockers.push('Waiting for the holiday lists to load')
+  else if (!holidayLists.isSuccess) blockers.push('The holiday lists did not load')
+  // (the saved draft: the button also waits for it - useIntakeDraft's canSave)
+  if (draft.loading) blockers.push('Checking for a saved draft')
+  else if (draft.pendingResume) blockers.push('Resume or discard the saved draft first')
   return (
     <FormDrawer
       onClose={onClose}
@@ -228,6 +247,11 @@ function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: ()
       }
       footer={
         <>
+          {blockers.length > 0 && !busy && (
+            <p role="status" className="mr-auto max-w-[60%] text-left text-xs text-negative-ink">
+              {blockers.length === 1 ? blockers[0] : `To continue: ${blockers.join(' · ')}`}
+            </p>
+          )}
           <IntakeDraftActions part="save" draft={draft} read={readDraft} disabled={busy} />
           <DrawerCancel disabled={busy} />
           <Button

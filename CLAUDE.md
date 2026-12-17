@@ -825,7 +825,9 @@ No new delegation scheduler is required: inclusive windows are evaluated against
   the punches alone do not give it). The deep colours were chosen by measuring (every pair at least 15.0 apart for full
   colour vision in light, 15.6 in dark - OKLab x100; red-green colour blindness 6.5 / 8.2, so a colour is never the only
   sign: every cell writes its letter). Changing one colour means measuring the set again. The muster keeps P for a
-  regularized half (its codes feed the registers); pills keep their tones.
+  regularized half (its codes feed the registers); pills keep their tones. **A day outside the employment dates** (before
+  joining, after leaving - the user, 2026-12-17; it was a bare number) is a very light neutral box with a muted date and
+  no letter (`[data-day=OUTSIDE]`, lighter than the weekly off's grey), in the key as "Before joining / after leaving".
 - Payroll uses compact summaries and a Payroll tools
   menu for setup/report links and settlement creation; New payroll run stays visible.
 - Call the backend only through `@/lib/orpc`: `useQuery(orpc.x.y.queryOptions(...))`,
