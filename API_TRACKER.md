@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 604**
+**Total APIs: 607**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -704,6 +704,9 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 572 | `announcements.withdraw` | Announcements: Edit over the whole audience | Take an announcement down early (kept for the record) |
 | 573 | `announcements.addFile` | Announcements: Edit over the whole audience | Attach a PDF / JPG / PNG to an announcement |
 | 574 | `announcements.removeFile` | Announcements: Edit over the whole audience | Take a file off an announcement (its stored copy is kept) |
+| 605 | `candidates.intakeDrafts.get` | Onboarding: Edit | The caller's saved candidate or vacancy form, or none |
+| 606 | `candidates.intakeDrafts.save` | Onboarding: Edit | Save that form on this login, replacing the previous copy |
+| 607 | `candidates.intakeDrafts.discard` | Onboarding: Edit | Delete the caller's saved form when it is still the copy they opened |
 
 ---
 
@@ -2147,16 +2150,16 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 - **HTTP:** `POST /api/rpc/candidates/approvedPositions/create` · **Code:** `backend/src/modules/candidates/approved-positions/`
 - **Access:** Onboarding: Edit.
 - **Scope:** Onboarding Edit at the legal company/plant/department. Group masters are choices, never a grant to employee profiles or salary.
-- **Input:** `title` trimmed 1–100 chars; `approvalReference` trimmed 1–150; `approvedOn` Date, not future; required positive IDs `companyId`, `plantId`, `departmentId`, `managerId`, `hodId`; optional nullable positive IDs `costCenterId`, `oumisPostId`, `workLocationId`, `positionId`, `gradeId`; `annualCtcMin`/`annualCtcMax` positive whole amounts up to 2,000,000,000, maximum at least minimum; `currency` three letters, uppercase, default INR; `openings` integer 1–1000, default 1.
+- **Input:** `title` trimmed 1–100 chars; `approvalReference` trimmed 1–150; `approvedOn` Date, not future; required positive IDs `companyId`, `plantId`, `departmentId`, `managerId`, `hodId`; optional nullable positive IDs `costCenterId`, `oumisPostId`, `workLocationId`, `positionId`, `gradeId`; `annualCtcMin`/`annualCtcMax` positive whole amounts up to 2,000,000,000, maximum at least minimum; `currency` three letters, uppercase, default INR; `openings` integer 1–1000, default 1. Optional `draftRevision` (uuid): the caller's current VACANCY intake draft, cleared in the same save.
 - **Returns:** Saved single-position projection.
 - **What it does:** Records an already-approved vacancy; no requisition/ATS approval flow. Validates active HRMS masters, legal placement, cost centre/OUMIS matching, an active reporting manager with a login anywhere in the group (the user, 2026-12-17 - replaces "at the legal site") and the current working-post HOD with a login. No designation list (removed 2026-12-11 - the candidate's designation is chosen on the offer); pay limits are explicit annual fixed CTC and exclude performance pay. Actor fields are set from the logged-in employee and writes audited.
-- **Errors:** 400 invalid placement/master/reviewer/date/pay bounds; 403 outside Edit; 409 stale master references.
+- **Errors:** 400 invalid placement/master/reviewer/date/pay bounds; 403 outside Edit; 409 stale master references, or `draftRevision` is not the current VACANCY draft (the vacancy is not saved and the draft stays).
 
 ### `candidates.approvedPositions.update`
 - **HTTP:** `POST /api/rpc/candidates/approvedPositions/update` · **Code:** `backend/src/modules/candidates/approved-positions/`
 - **Access:** Onboarding: Edit.
 - **Scope:** Onboarding View/Edit at existing legal placement, plus Edit at new placement; same master rules as create.
-- **Input:** Full create fields plus required `id` and `expectedUpdatedAt: Date`.
+- **Input:** Full position fields (not `draftRevision`) plus required `id` and `expectedUpdatedAt: Date`.
 - **Returns:** Updated single-position projection.
 - **What it does:** Corrects unused approval terms only. Any linked candidate makes terms immutable, preserving the approval basis; record a revised vacancy instead. Serialized optimistic version check prevents lost updates.
 - **Errors:** 404 missing/outside View; 403 no Edit; 409 stale version or linked candidate; 400 create validation rules.
@@ -2188,6 +2191,37 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 - **What it does:** Validates the replacement ID without candidate profile access. Missing salary stays null. This preview never grants the case-specific approver exception; that projection comes only from the authorized current review.
 - **Errors:** 404 vacancy/employee missing or outside scope/company; 403 vacancy View-only; 400 invalid input.
 
+## Intake drafts
+
+Private progress on the candidate and approved-vacancy forms. Nothing is created until the form is submitted. One draft per login and kind (`CANDIDATE` or `VACANCY`), stored encrypted. A draft is the caller's own; it is never a list of people. The placement inside it must sit in the caller's Onboarding Edit: for a candidate draft that names `approvedPositionId`, that vacancy's legal company, plant and department; otherwise any `companyId`, `plantId` and `departmentId` already filled in. A draft with no placement yet is allowed for anyone with Onboarding Edit. Creating the candidate or vacancy (`candidates.create`, `candidates.approvedPositions.create`) can pass `draftRevision` and clears that draft in the same save.
+
+### `candidates.intakeDrafts.get`
+- **HTTP:** `POST /api/rpc/candidates/intakeDrafts/get` · **Code:** `backend/src/modules/candidates/intake-drafts/`
+- **Access:** Onboarding: Edit.
+- **Scope:** the caller's own draft for the given kind. A placement already in the draft (or the vacancy it names) must be inside Onboarding Edit; outside that, `403`. Not other people's records.
+- **Input:** `{ kind: 'CANDIDATE' | 'VACANCY' }`
+- **Returns:** `null` when this login has no draft of that kind. Otherwise `{ revision: uuid, updatedAt: Date, details }`. `details` is `{ values: Record<string, string>, section: string, pay?: Record<'FIRST' | 'PROBATION' | 'CONFIRMED', Record<string, string>> }` — the form's text, the section last open, and any stage-pay text. The stored ciphertext is never returned.
+- **What it does:** opens the saved form so HR can resume it. A named vacancy that no longer exists answers `404` and the draft is left as it is.
+- **Errors:** `400` invalid input · `403` the draft's placement is outside Onboarding Edit · `404` "The selected vacancy is unavailable."
+
+### `candidates.intakeDrafts.save`
+- **HTTP:** `POST /api/rpc/candidates/intakeDrafts/save` · **Code:** `backend/src/modules/candidates/intake-drafts/`
+- **Access:** Onboarding: Edit.
+- **Scope:** the caller's own draft for the given kind. Both the draft already stored and the details being saved must pass the placement rule above.
+- **Input:** `{ kind: 'CANDIDATE' | 'VACANCY', expected: uuid | null, details }`. `expected` is the `revision` last read, or `null` when there was none. `details.values` keys are at most 80 characters and values at most 4,000; `details.section` is lowercase letters, at most 20; `details.pay` uses only `FIRST`, `PROBATION` and `CONFIRMED`. The whole `details` JSON is at most 32,000 characters.
+- **Returns:** `{ revision: uuid, updatedAt: Date }` — the new revision. The previous copy of this login and kind is replaced.
+- **What it does:** keeps the form on this login. A revision that is no longer current is refused and nothing is written.
+- **Errors:** `400` invalid input or "Draft is too large" · `403` placement outside Onboarding Edit · `404` the named vacancy is unavailable · `409 CONFLICT` "This draft changed on another device. Reopen the form to load the latest version."
+
+### `candidates.intakeDrafts.discard`
+- **HTTP:** `POST /api/rpc/candidates/intakeDrafts/discard` · **Code:** `backend/src/modules/candidates/intake-drafts/`
+- **Access:** Onboarding: Edit.
+- **Scope:** the caller's own draft for the given kind, and only when its placement is still inside Onboarding Edit.
+- **Input:** `{ kind: 'CANDIDATE' | 'VACANCY', expected: uuid }` — the revision being discarded.
+- **Returns:** `{ discarded: true }`
+- **What it does:** deletes that draft. The revision must still be current; a mismatch deletes nothing.
+- **Errors:** `400` invalid input · `403` placement outside Onboarding Edit · `404` the named vacancy is unavailable · `409 CONFLICT` the revision is not the current draft (including when this login has no draft of that kind).
+
 ### `candidates.create`
 - **HTTP:** `POST /api/rpc/candidates/create` · **Code:** `backend/src/modules/candidates/`
 - **Access:** Onboarding: Edit.
@@ -2196,6 +2230,7 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 
   | Field | Type | Required | Rules |
   |---|---|---|---|
+  | `draftRevision` | uuid | no | the caller's current CANDIDATE intake draft; cleared in the same save. A mismatch refuses the offer and leaves the draft |
   | `approvedPositionId` | positive integer | yes | open approved vacancy within Onboarding Edit; legal placement, specified grade/location and annual fixed CTC/currency must match |
   | `hiringReason` | `NEW_POSITION` / `REPLACEMENT` | yes | replacement requires `replacementEmployeeCode` |
   | `replacementEmployeeCode` | string | for replacement | exact HRMS employee ID, trimmed 1–30, same legal company and within Onboarding Edit; forbidden for new position |
@@ -2233,7 +2268,7 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 - **What it does:** records a new offer as a draft, with its salary breakup.
 - **Errors:** `400` invalid input, a date / location rule above, a plant / department rule above, an employment type that
   does not fit the joining type, a missing (or, for permanent, an unwanted) contract end date, or a breakup that does not
-  add up to the CTC · `409 CONFLICT` unknown company or master id.
+  add up to the CTC · `409 CONFLICT` unknown company or master id, or `draftRevision` is not the current CANDIDATE intake draft (the offer is not saved and the draft stays).
 - **Employment stages (approved by the user 2026-12-12):** input also `trainingMonths` (int 1-36 - a `TRAINEE` offer only, and
   required for one; it replaces the contract end date, which a trainee offer no longer has), `noticeMonthsTraining` (0-24, a
   trainee offer only) and `stagePays` ([{ stage: PROBATION | CONFIRMED, annualCtc, performancePayAnnual?, salaryLines? }], each
