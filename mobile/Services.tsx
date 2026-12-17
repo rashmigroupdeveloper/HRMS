@@ -1,31 +1,16 @@
 import { People, Holidays, Equipment, TeamLeave } from './Showcase'
 import { useEffect, useRef, useState } from 'react'
-import { AppState, Text, TextInput, View } from 'react-native'
-import {
-  ArrowUpRight,
-  ChevronRight,
-  Eye,
-  EyeOff,
-  Search,
-  Users,
-  CalendarDays,
-  BriefcaseBusiness,
-  Wallet,
-  ShieldCheck,
-} from 'lucide-react-native'
+import { Mini, Shortcuts, defaults, type Shortcut } from './Shortcuts'
+import { AppState, ScrollView, Text, TextInput, View } from 'react-native'
+import { ArrowUpRight, Eye, EyeOff, Search, X } from 'lucide-react-native'
 import { rpc, openWeb } from './hrms'
 import { type LiveData, dateText, words, useRead } from './Live'
 import { ui as s, Panorama } from './Workspace'
 import { type Tint, tints, ink, paper } from './theme'
 import { Rise, Tap, PrivateText } from './Motion'
 
-const groups = [
-  ['People', Users, ['Directory', 'My department', 'Team leave']],
-  ['Time off', CalendarDays, ['Holidays', 'Overtime', 'Encashment']],
-  ['Money', Wallet, ['Loans', 'Deposits']],
-  ['Work', BriefcaseBusiness, ['Equipment', 'Sessions']],
-] as const
-export type Service = (typeof groups)[number][2][number]
+import { groups, type Service } from './Shortcuts'
+export type { Service } from './Shortcuts'
 const links = [
   ['Org chart', 'employees?view=chart'],
   ['Attendance reports', 'attendance-reports'],
@@ -50,57 +35,190 @@ const routes: Record<Service, string> = {
   Overtime: 'overtime',
   Encashment: 'leave-encashments',
 }
-export function Services({ live, tint, open }: { live?: LiveData; tint: Tint; open: (name: Service) => void }) {
+export function available(name: Shortcut, live?: LiveData) {
+  if (!live) return true
+  if (live.me.isFormerEmployee) return name === 'Payslips' || name === 'Documents'
+  if (name === 'Team leave') return !!live.work?.overview.teamSize
+  if (name === 'My department') return !!live.work?.overview.departmentSize
+  return name !== 'Attendance' || !!live.work
+}
+
+export function Services({
+  live,
+  tint,
+  open,
+  pins,
+  save,
+  initialEdit,
+}: {
+  live?: LiveData
+  tint: Tint
+  open: (name: Shortcut) => void
+  pins: Shortcut[]
+  save: (next: Shortcut[]) => void
+  initialEdit: boolean
+}) {
   const [query, search] = useState('')
+  const [draft, edit] = useState<Shortcut[] | null>(initialEdit ? pins : null)
+  const [slot, choose] = useState(0)
+  const [filter, filterBy] = useState('All')
+  const [accent, soft, , , deep] = tints[tint]
   const matches = (name: string) => name.toLowerCase().includes(query.trim().toLowerCase())
-  const available = (name: Service) =>
-    !live ||
-    (name === 'Team leave'
-      ? !!live.work?.overview.teamSize
-      : name === 'My department'
-        ? !!live.work?.overview.departmentSize
-        : true)
   const web = links.filter(([name]) => matches(name))
-  const cards = groups
-    .map(([label, Icon, names]) => ({ label, Icon, names: names.filter((n) => matches(n) && available(n)) }))
-    .filter((g) => g.names.length)
+  const all = [['Daily', defaults] as const, ...groups.map(([label, names]) => [label, names] as const)]
+  const list = all
+    .flatMap(([group, names]) => Array.from<Shortcut>(names).map((name) => ({ group, name })))
+    .filter(({ name }) => available(name, live))
+  const visible = list.filter(({ group, name }) => {
+    if (!draft && !query && filter === 'All' && pins.includes(name)) return false
+    return (filter === 'All' || group === filter) && matches(name)
+  })
+  const pick = (name: Shortcut) => {
+    if (!draft) return open(name)
+    const next = [...draft]
+    const old = next.indexOf(name)
+    if (old >= 0) next[old] = draft[slot]
+    next[slot] = name
+    edit(next)
+  }
+  const finish = () => {
+    edit(null)
+    choose(0)
+    search('')
+    filterBy('All')
+  }
   return (
     <>
-      <View style={[s.inline, { backgroundColor: 'white', borderRadius: 22, paddingHorizontal: 15 }]}>
-        <Search size={17} color={ink} />
+      <View style={[s.inline, { backgroundColor: 'white', borderRadius: 20, paddingHorizontal: 14 }]}>
+        <Search size={18} color={ink} />
         <TextInput
           accessibilityLabel="Find a service"
           style={[s.body, { flex: 1, height: 46 }]}
           value={query}
-          onChangeText={search}
+          onChangeText={(v) => {
+            search(v)
+            filterBy('All')
+          }}
           placeholder="Find a service"
         />
-      </View>
-      {cards.map(({ label, Icon, names }) => (
-        <View key={label} style={[s.card, { gap: 0, paddingBottom: 6 }]}>
-          <View style={[s.inline, { marginBottom: 9 }]}>
-            <View style={[s.round, { width: 34, height: 34, backgroundColor: tints[tint][1] }]}>
-              <Icon size={17} color={ink} />
+        {!!query && (
+          <Tap label="Clear search" onPress={() => search('')}>
+            <View style={s.round}>
+              <X size={17} color={ink} />
             </View>
-            <Text style={s.title}>{label}</Text>
+          </Tap>
+        )}
+      </View>
+      {(draft || !query) && (
+        <View style={{ gap: 10 }}>
+          <View style={s.row}>
+            <Text style={s.title}>{draft ? 'Edit Home' : 'Home shortcuts'}</Text>
+            <Tap
+              label={draft ? 'Cancel editing' : 'Edit shortcuts'}
+              onPress={() => (draft ? finish() : edit(pins))}
+            >
+              <View
+                style={[
+                  s.inline,
+                  { minHeight: 38, paddingHorizontal: 14, borderRadius: 22, backgroundColor: soft },
+                ]}
+              >
+                <Text style={[s.body, { color: deep }]}>{draft ? 'Cancel' : 'Edit'}</Text>
+              </View>
+            </Tap>
           </View>
-          {names.map((name) => (
-            <Tap key={name} label={name} onPress={() => open(name)}>
-              <View style={[s.row, { minHeight: 47 }]}>
-                <Text style={s.body}>{name}</Text>
-                <ChevronRight size={16} color={ink} />
+          <Shortcuts
+            names={draft ?? pins}
+            tint={tint}
+            slot={draft ? slot : undefined}
+            open={(n, i) => (draft ? choose(i) : open(n))}
+          />
+          {draft && (
+            <Rise>
+              <View style={{ gap: 8 }}>
+                <Text style={s.label}>
+                  Select a spot, then pick a service below.{' '}
+                  {live ? 'Saved on this device.' : 'Sample changes last for this session.'}
+                </Text>
+                <View style={s.row}>
+                  <Tap
+                    label="Reset shortcuts"
+                    onPress={() =>
+                      edit([...defaults, 'Holidays' as const].filter((n) => available(n, live)).slice(0, 4))
+                    }
+                  >
+                    <View style={[s.button, { paddingHorizontal: 8 }]}>
+                      <Text style={s.body}>Reset</Text>
+                    </View>
+                  </Tap>
+                  <Tap
+                    label="Save shortcuts"
+                    style={{ flex: 1 }}
+                    onPress={() => {
+                      save(draft)
+                      finish()
+                    }}
+                  >
+                    <View style={[s.button, { backgroundColor: ink }]}>
+                      <Text style={[s.body, { color: accent }]}>Save shortcuts</Text>
+                    </View>
+                  </Tap>
+                </View>
+              </View>
+            </Rise>
+          )}
+        </View>
+      )}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+        {['All', ...all.map(([g]) => g)]
+          .filter((g) => g === 'All' || list.some((item) => item.group === g))
+          .map((g) => (
+            <Tap key={g} label={g} selected={filter === g} onPress={() => filterBy(g)}>
+              <View style={[s.button, { minHeight: 40, backgroundColor: g === filter ? accent : 'white' }]}>
+                <Text style={s.body}>{g}</Text>
               </View>
             </Tap>
           ))}
-        </View>
-      ))}
-      {!!live && web.length > 0 && (
+      </ScrollView>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 9 }}>
+        {visible.map(({ name, group }, i) => (
+          <View key={name} style={{ width: '48.4%', flexGrow: 1, maxWidth: '50%' }}>
+            <Rise delay={i * 22}>
+              <Tap label={draft ? 'Place ' + name : name} onPress={() => pick(name)}>
+                <View
+                  style={{
+                    backgroundColor: draft?.[slot] === name ? soft : 'white',
+                    borderRadius: 22,
+                    gap: 3,
+                    paddingHorizontal: 13,
+                    paddingVertical: 11,
+                  }}
+                >
+                  <View style={s.row}>
+                    <Mini name={name} tint={tint} size={39} />
+                    {draft?.includes(name) ? (
+                      <Text style={[s.body, { color: deep }]}>#{draft.indexOf(name) + 1}</Text>
+                    ) : (
+                      <ArrowUpRight color={ink} size={15} />
+                    )}
+                  </View>
+                  <Text numberOfLines={1} adjustsFontSizeToFit style={s.body}>
+                    {name}
+                  </Text>
+                  <Text style={s.label}>{group}</Text>
+                </View>
+              </Tap>
+            </Rise>
+          </View>
+        ))}
+      </View>
+      {!!live && !draft && filter === 'All' && web.length > 0 && (
         <View style={s.card}>
           <Text style={s.title}>On the HRMS website</Text>
           <Text style={s.label}>Opens your browser. You may need to sign in.</Text>
           {web.map(([name, path]) => (
             <Tap key={name} label={name} onPress={() => openWeb(path)}>
-              <View style={[s.row, { minHeight: 40 }]}>
+              <View style={[s.row, { minHeight: 44 }]}>
                 <Text style={s.body}>{name}</Text>
                 <ArrowUpRight size={16} color={ink} />
               </View>
@@ -108,12 +226,18 @@ export function Services({ live, tint, open }: { live?: LiveData; tint: Tint; op
           ))}
         </View>
       )}
-      {!cards.length && (!live || !web.length) && <Text style={s.label}>No matching services</Text>}
+      {!visible.length && (!live || draft || filter !== 'All' || !web.length) && (
+        <Text style={s.label}>No matching services</Text>
+      )}
     </>
   )
 }
-
 export type Item = {
+  serial?: string | null
+  condition?: string
+  warranty?: string
+  issued?: string
+  tag?: string
   role?: string | null
   unit?: string | null
   site?: string
@@ -211,6 +335,11 @@ async function load(name: Service, year: number, month: number, query: string, p
               : a.asset.serviceState === 'LOST'
                 ? 'Reported missing'
                 : 'With you',
+          serial: a.asset.serialNumber,
+          condition: a.asset.condition ? words(a.asset.condition) : undefined,
+          warranty: a.asset.warrantyUntil ? dateText(a.asset.warrantyUntil) : undefined,
+          issued: dateText(a.issuedAt),
+          tag: a.asset.assetTag,
           title: a.asset.category.name + ' · ' + a.asset.assetTag,
           detail: [
             a.asset.brand,
@@ -285,11 +414,20 @@ const examples: Record<Service, Item[]> = {
   Equipment: [
     {
       title: 'Laptop · DEMO-01',
+      tag: 'DEMO-01',
+      serial: 'DEMO-LT-4402',
+      condition: 'Good',
+      warranty: '15 Jun 2028',
+      issued: '15 Jun 2025',
       state: 'With you',
       detail: '14″ business notebook · Issued 15 Jun 2025 · Receipt acknowledged',
     },
     {
       title: 'Monitor · DEMO-17',
+      tag: 'DEMO-17',
+      serial: 'DEMO-MO-3150',
+      condition: 'Good',
+      issued: '28 Jul 2025',
       state: 'With you',
       detail: '27″ desktop display · Issued 28 Jul 2025 · Receipt acknowledged',
     },
@@ -324,6 +462,10 @@ const examples: Record<Service, Item[]> = {
     },
   ],
   Holidays: [
+    { title: 'Lohri', date: new Date('2026-01-13'), detail: 'Full day' },
+    { title: 'Republic Day', date: new Date('2026-01-26'), detail: 'Full day' },
+    { title: 'Holi', date: new Date('2026-03-04'), detail: 'Full day' },
+    { title: 'Raksha Bandhan', date: new Date('2026-08-28'), detail: 'Optional', optional: true },
     { title: 'Diwali', date: new Date('2026-11-08'), detail: 'Full day' },
     { title: 'Christmas', date: new Date('2026-12-25'), detail: 'Full day' },
     { title: 'New Year’s Eve', date: new Date('2026-12-31'), detail: 'Optional', optional: true },
@@ -332,12 +474,14 @@ const examples: Record<Service, Item[]> = {
   Encashment: [{ title: 'EL · 2 days', detail: '10 Dec 2026 · Pending' }],
 }
 export function ServicePage({
+  device,
   name,
   live,
   tint,
   active,
 }: {
   name: Service
+  device?: string
   live?: LiveData
   tint: Tint
   active: boolean
@@ -363,9 +507,7 @@ export function ServicePage({
     : {
         items: offset
           ? []
-          : examples[name].filter((v) =>
-              [v.title, v.detail].join(' ').toLowerCase().includes(term.toLowerCase()),
-            ),
+          : examples[name].filter((v) => [v.title, v.detail].join(' ').toLowerCase().includes(term.toLowerCase())),
       }
   const [accent, soft] = tints[tint]
   const dated = ['Overtime', 'Team leave', 'Encashment', 'Holidays'].includes(name)
@@ -417,10 +559,7 @@ export function ServicePage({
             {r.action} · {r.title}?
           </Text>
         )}
-        <Tap
-          label={pending === i ? 'Confirm' : r.action}
-          onPress={() => (pending === i ? submit(r) : confirm(i))}
-        >
+        <Tap label={pending === i ? 'Confirm' : r.action} onPress={() => (pending === i ? submit(r) : confirm(i))}>
           <View style={[s.button, { backgroundColor: accent }]}>
             <Text style={s.body}>{busy ? 'Please wait…' : pending === i ? 'Confirm' : r.action}</Text>
           </View>
@@ -438,7 +577,7 @@ export function ServicePage({
     <>
       {!special && (
         <View style={[s.card, { backgroundColor: soft, overflow: 'hidden' }]}>
-          <Panorama tint={tint} active={active} />
+          <Panorama subject="records" tint={tint} active={active} />
           <Text style={s.label}>{live ? 'My records' : 'Sample records'}</Text>
           <Text style={s.big}>{result?.total ?? result?.items.length ?? '—'}</Text>
           <Text style={s.body}>{dated ? dateText(period).slice(3) : name}</Text>
@@ -511,9 +650,7 @@ export function ServicePage({
               </Tap>
             </>
           ) : (
-            [1, 2, 3].map((n) => (
-              <View key={n} style={{ height: 47, borderRadius: 14, backgroundColor: paper }} />
-            ))
+            [1, 2, 3].map((n) => <View key={n} style={{ height: 47, borderRadius: 14, backgroundColor: paper }} />)
           )}
         </View>
       ) : people ? (
@@ -529,6 +666,7 @@ export function ServicePage({
         <TeamLeave key={key} items={result.items} period={period} today={now} tint={tint} active={active} />
       ) : name === 'Equipment' ? (
         <Equipment
+          initial={device}
           items={result.items}
           tint={tint}
           active={active}

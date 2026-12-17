@@ -1,10 +1,33 @@
+import { Mini } from './Shortcuts'
 import { useState, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
-import { Animated, BackHandler, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import {
+  Animated,
+  BackHandler,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native'
 import { ArrowLeft, Palette } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { fonts, ink, muted, paper, tints, type Tint } from './theme'
-import { PageSwap, feedback, pushX, recedeStyle, Tap, useEdge, useFloat, usePush, type Push } from './Motion'
-import { Swatch } from './Landscapes'
+import {
+  Expansion,
+  type Origin,
+  useReduced,
+  PageSwap,
+  feedback,
+  pushX,
+  recedeStyle,
+  Tap,
+  useEdge,
+  useScrub,
+  usePush,
+  type Push,
+} from './Motion'
+export { Panorama } from './Artwork'
 
 export type Section = 'More' | 'Attendance' | 'Payslips' | 'Team' | 'Inbox' | 'Leave' | 'Documents'
 export const ui = StyleSheet.create({
@@ -43,33 +66,98 @@ export const ui = StyleSheet.create({
   },
 })
 const edgeStrip = { position: 'absolute' as const, top: 52, left: 0, bottom: 0, width: 22, zIndex: 4 }
+type TabScroll = {
+  offsets: Partial<Record<Section, number>>
+  retap: number
+}
+
+// Retain positions without keeping hidden pages and their data subscriptions mounted.
+function TabBody({
+  offsets,
+  retap,
+  section,
+  edge,
+  bottom,
+  children,
+}: TabScroll & {
+  section: Section
+  edge: number
+  bottom: number
+  children: ReactNode
+}) {
+  const ref = useRef<React.ComponentRef<typeof ScrollView>>(null)
+  const restore = useRef(offsets[section] ?? 0)
+  const lastTap = useRef(retap)
+  const reduced = useReduced()
+  useLayoutEffect(() => {
+    if (lastTap.current === retap) return
+    lastTap.current = retap
+    restore.current = 0
+    ref.current?.scrollTo({ y: 0, animated: !reduced })
+  }, [retap, reduced])
+  const remember = section === 'Team' || section === 'Inbox' || section === 'More'
+  return (
+    <ScrollView
+      ref={ref}
+      style={{ flex: 1 }}
+      showsVerticalScrollIndicator={false}
+      contentInsetAdjustmentBehavior="never"
+      keyboardShouldPersistTaps="handled"
+      scrollEventThrottle={32}
+      onContentSizeChange={() => {
+        if (restore.current > 0) {
+          ref.current?.scrollTo({ y: restore.current, animated: false })
+          restore.current = 0
+        }
+      }}
+      onScroll={
+        remember
+          ? (e) => {
+              offsets[section] = Math.max(0, e.nativeEvent.contentOffset.y)
+            }
+          : undefined
+      }
+      contentContainerStyle={{ paddingHorizontal: edge, gap: 13, paddingBottom: bottom + 108 }}
+    >
+      {children}
+    </ScrollView>
+  )
+}
+
 export function Workspace({
+  offsets,
+  retap,
   section,
   live = false,
   tint,
   exit,
   appearance,
   motion,
+  origin,
   coverKey,
   coverTitle,
   cover,
   onCoverClose,
+  locked = false,
   children,
-}: {
+}: TabScroll & {
   section: Section
   live?: boolean
   tint: Tint
   exit: () => void
   appearance: () => void
+  origin?: Origin
   motion: Push
   coverKey?: string | null
   coverTitle?: string
   cover?: ReactNode
   onCoverClose?: () => void
+  locked?: boolean
   children: ReactNode
 }) {
   const { top, bottom } = useSafeAreaInsets()
   const { width } = useWindowDimensions()
+  const reduced = useReduced()
   const depth = usePush()
   const w = Math.min(540, width)
   const edge = w < 360 ? 12 : 18
@@ -79,12 +167,37 @@ export function Workspace({
   useLayoutEffect(() => {
     if (!coverKey || seen.current === coverKey) return
     seen.current = coverKey
+    if (origin?.shortcut && section === 'More') {
+      depth.progress.setValue(1)
+      return
+    }
     depth.progress.setValue(0)
     depth.play(1)
   }, [coverKey, depth])
-  const popCover = () => depth.play(0, () => onCoverClose?.())
+  const lockedRef = useRef(false)
+  lockedRef.current = locked
+  const popCover = () =>
+    lockedRef.current
+      ? settle()
+      : origin?.shortcut && section === 'More'
+        ? onCoverClose?.()
+        : depth.play(0, () => onCoverClose?.())
   const back = () => (coverKey ? popCover() : exit())
+  const settle = () =>
+    depth.claim(
+      Animated.spring(depth.progress, {
+        toValue: 1,
+        damping: 24,
+        stiffness: 270,
+        overshootClamping: true,
+        useNativeDriver: true,
+      }),
+    )
   const dismiss = () => {
+    if (lockedRef.current) {
+      settle()
+      return
+    }
     feedback()
     back()
   }
@@ -122,78 +235,73 @@ export function Workspace({
     </Text>
   )
   return (
-    <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: paper, transform: [{ translateX: pushX(motion.progress, w) }] }]}>
-      <Animated.View
-        pointerEvents={coverKey ? 'none' : 'auto'}
-        accessibilityElementsHidden={!!coverKey}
-        importantForAccessibility={coverKey ? 'no-hide-descendants' : 'auto'}
-        style={[{ flex: 1, paddingTop: pad }, recedeStyle(depth.progress)]}
+    <Animated.View
+      style={[
+        StyleSheet.absoluteFill,
+        { transform: [{ translateX: pushX(motion.progress, origin || reduced ? 0 : w) }] },
+      ]}
+    >
+      <Expansion
+        origin={origin}
+        progress={motion.progress}
+        badge={origin?.shortcut ? <Mini name={origin.shortcut} tint={tint} size={42} /> : undefined}
       >
-        <PageSwap fill page={['Team','Inbox','More'].indexOf(section)}>
-        {bar(section === 'Inbox' ? 'Approvals' : section === 'Team' ? 'My team' : section === 'Payslips' ? 'Salary & payslips' : section, back)}
-        <ScrollView
-          style={{ flex: 1 }}
-          showsVerticalScrollIndicator={false}
-          contentInsetAdjustmentBehavior="never"
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingHorizontal: edge, gap: 13, paddingBottom: bottom + 108 }}
-        >
-          {children}
-          {footer}
-        </ScrollView>
-        </PageSwap>
-        <View {...bodyEdge} style={edgeStrip} />
-      </Animated.View>
-      {!!coverKey && (
         <Animated.View
+          pointerEvents={coverKey ? 'none' : 'auto'}
+          accessibilityElementsHidden={!!coverKey}
+          importantForAccessibility={coverKey ? 'no-hide-descendants' : 'auto'}
           style={[
-            StyleSheet.absoluteFill,
-            { backgroundColor: paper, paddingTop: pad, transform: [{ translateX: pushX(depth.progress, w) }] },
+            { flex: 1, paddingTop: pad, backgroundColor: paper },
+            reduced ? null : recedeStyle(depth.progress),
           ]}
         >
-          {bar(coverTitle ?? section, popCover)}
-          <ScrollView
-            style={{ flex: 1 }}
-            showsVerticalScrollIndicator={false}
-            contentInsetAdjustmentBehavior="never"
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ paddingHorizontal: edge, gap: 13, paddingBottom: bottom + 34 }}
-          >
-            {cover}
-            {footer}
-          </ScrollView>
-          <View {...coverEdge} style={edgeStrip} />
+          <PageSwap fill page={['Team', 'Inbox', 'More'].indexOf(section)}>
+            {bar(
+              section === 'Inbox'
+                ? 'Approvals'
+                : section === 'Team'
+                  ? 'My team'
+                  : section === 'Payslips'
+                    ? 'Salary & payslips'
+                    : section,
+              back,
+            )}
+            <TabBody offsets={offsets} retap={retap} section={section} edge={edge} bottom={bottom}>
+              {children}
+              {footer}
+            </TabBody>
+          </PageSwap>
+          <View {...bodyEdge} style={edgeStrip} />
         </Animated.View>
-      )}
+        {!!coverKey && (
+          <Animated.View
+            style={[
+              StyleSheet.absoluteFill,
+              {
+                backgroundColor: paper,
+                paddingTop: pad,
+                opacity: reduced ? depth.progress : 1,
+                transform: [{ translateX: pushX(depth.progress, reduced ? 0 : w) }],
+              },
+            ]}
+          >
+            {bar(coverTitle ?? section, popCover)}
+            <ScrollView
+              style={{ flex: 1 }}
+              showsVerticalScrollIndicator={false}
+              contentInsetAdjustmentBehavior="never"
+              keyboardShouldPersistTaps="handled"
+              automaticallyAdjustKeyboardInsets
+              contentContainerStyle={{ paddingHorizontal: edge, gap: 13, paddingBottom: bottom + 34 }}
+            >
+              {cover}
+              {footer}
+            </ScrollView>
+            <View {...(origin?.shortcut && section === 'More' ? bodyEdge : coverEdge)} style={edgeStrip} />
+          </Animated.View>
+        )}
+      </Expansion>
     </Animated.View>
-  )
-}
-
-export function Panorama({ tint, active }: { tint: Tint; active: boolean }) {
-  const drift = useFloat(6000, active)
-  return (
-    <View
-      pointerEvents="none"
-      style={{
-        position: 'absolute',
-        right: -12,
-        top: -8,
-        width: '48%',
-        height: 135,
-        overflow: 'hidden',
-        borderBottomLeftRadius: 120,
-      }}
-    >
-      <Animated.View
-        key={tint}
-        style={{
-          marginTop: 42,
-          transform: [{ scaleY: 2.12 }, { scaleX: 1.09 }, { translateX: Animated.multiply(drift, -10) }],
-        }}
-      >
-        <Swatch tint={tint} />
-      </Animated.View>
-    </View>
   )
 }
 
@@ -208,20 +316,13 @@ export function Segments({
   select: (i: number) => void
   tint: Tint
 }) {
-  const position = useRef(new Animated.Value(index)).current
-  useEffect(() => {
-    Animated.spring(position, {
-      toValue: index,
-      stiffness: 310,
-      damping: 27,
-      mass: 0.85,
-      useNativeDriver: true,
-    }).start()
-  }, [index, position])
-  const [width, setWidth] = useState(0)
+  const { position, width, bind } = useScrub(items.length, index, select)
   return (
     <View style={{ backgroundColor: '#EDEAE3', padding: 4, borderRadius: 25 }}>
-      <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={{ flexDirection: 'row' }}>
+      <View
+        {...bind}
+        style={{ flexDirection: 'row', ...(Platform.OS === 'web' && { touchAction: 'pan-y' as const }) }}
+      >
         <Animated.View
           style={{
             position: 'absolute',
@@ -230,17 +331,17 @@ export function Segments({
             left: 0,
             width: width / items.length,
             borderRadius: 24,
-            backgroundColor: ink,
+            backgroundColor: tints[tint][0],
             transform: [{ translateX: Animated.multiply(position, width / items.length) }],
           }}
         />
         {items.map((name, i) => (
           <Tap key={name} label={name} selected={index === i} onPress={() => select(i)} style={{ flex: 1 }}>
-            <View style={{ height: 39, justifyContent: 'center', alignItems: 'center' }}>
+            <View style={{ height: 42, justifyContent: 'center', alignItems: 'center' }}>
               <Text
                 numberOfLines={1}
                 adjustsFontSizeToFit
-                style={[ui.label, { fontFamily: fonts.bold, color: index === i ? tints[tint][1] : ink }]}
+                style={[ui.label, { fontFamily: fonts.bold, color: ink }]}
               >
                 {name}
               </Text>

@@ -1,0 +1,850 @@
+import { IntakeDraftAction, useIntakeDraft, type IntakeDetails } from './IntakeDraft'
+import { Journey, DayField, Counter } from './Journey'
+import { Salary, totals, amountsOf, examples, type Amounts } from './Salary'
+import { useLayoutEffect, useState, useRef, type RefObject } from 'react'
+import { Modal, ScrollView, Text, TextInput, View } from 'react-native'
+import { type rpc } from './hrms'
+import { useRead, words, Bar, type LiveData } from './Live'
+import { Tap, Rise, feedback } from './Motion'
+import { type Access, type Entry, Action, Problem, verify, editable } from './RoleAccess'
+import { Panorama, ui } from './Workspace'
+import { ink, muted, paper, tints, type Tint } from './theme'
+
+type Offer = Parameters<typeof rpc.candidates.create>[0]
+const kinds: Record<Offer['joiningType'], Offer['employmentType'][]> = {
+  REGULAR: ['PERMANENT', 'CONTRACT'],
+  CONSULTANT_INTERN: ['CONSULTANT', 'TRAINEE', 'APPRENTICE'],
+  OVERSEAS: ['PERMANENT', 'CONTRACT', 'CONSULTANT', 'TRAINEE'],
+}
+const intakeFields = {
+  'First name': 'firstName', 'Middle name': 'middleName', 'Last name': 'lastName', Mobile: 'mobile',
+  'Personal email': 'personalEmail', Address: 'address', Vacancy: 'approvedPositionId', Designation: 'designationId',
+  Reason: 'hiringReason', 'Employee code': 'replacementEmployeeCode', 'Joining type': 'joiningType',
+  Employment: 'employmentType', Workforce: 'workforceCategory', 'Joining date': 'proposedJoiningDate',
+  'Contract end': 'contractEndDate', 'Valid until': 'offerValidUntil', 'Annual fixed CTC': 'annualCtc',
+  'Performance pay': 'performancePayAnnual', 'Confirmed CTC': 'confirmedCtc', 'Probation CTC': 'probationCtc',
+  'Probation months': 'probationMonths', 'Training months': 'trainingMonths', 'Notice during training': 'noticeMonthsTraining',
+  'Notice during probation': 'noticeMonthsProbation', 'Notice after confirmation': 'noticeMonthsConfirmed',
+}
+const intakeSteps = ['candidate', 'position', 'pay', 'stages'] as const
+const iso = (v: string) => new Date(v + 'T00:00:00Z')
+const dateOK = (v: string) => Number.isFinite(+iso(v)) && iso(v).toISOString().slice(0, 10) === v
+const money = (n: number) => n.toLocaleString('en-IN')
+export function Options({
+  items,
+  value,
+  set,
+  tint,
+}: {
+  items: string[]
+  value: string
+  set: (s: string) => void
+  tint: Tint
+}) {
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
+      {items.map((item) => (
+        <Tap key={item} label={words(item)} selected={item === value} onPress={() => set(item)}>
+          <View
+            style={{
+              paddingVertical: 11,
+              paddingHorizontal: 14,
+              borderRadius: 24,
+              backgroundColor: item === value ? tints[tint][0] : paper,
+            }}
+          >
+            <Text style={ui.body}>{words(item)}</Text>
+          </View>
+        </Tap>
+      ))}
+    </View>
+  )
+}
+export function Confirm({
+  title,
+  detail,
+  yes,
+  no,
+}: {
+  title: string
+  detail: string
+  yes: () => void
+  no: () => void
+}) {
+  return (
+    <Modal transparent visible animationType="fade" onRequestClose={no}>
+      <View style={{ flex: 1, backgroundColor: '#10101070', justifyContent: 'center', padding: 20 }}>
+        <View style={[ui.card, { maxWidth: 460, width: '100%', alignSelf: 'center' }]}>
+          <Text style={ui.title}>{title}</Text>
+          <ScrollView style={{ maxHeight: 280 }}>
+            <Text style={ui.body}>{detail}</Text>
+          </ScrollView>
+          <Action label="Confirm" run={yes} />
+          <Action label="Cancel" run={no} color={paper} />
+        </View>
+      </View>
+    </Modal>
+  )
+}
+type Draft = Awaited<ReturnType<typeof rpc.candidates.get>>
+function defaults(c: Draft): Record<string, string> {
+  const day = (d: Date | null) => d?.toISOString().slice(0, 10) ?? ''
+  const stage = (name: string) => String(c.stagePays.find((p) => p.stage === name)?.annualCtc ?? '')
+  return {
+    'First name': c.firstName,
+    'Middle name': c.middleName ?? '',
+    'Last name': c.lastName ?? '',
+    Mobile: c.mobile,
+    'Personal email': c.personalEmail ?? '',
+    Address: c.address ?? '',
+    Vacancy: String(c.approvedPositionId ?? ''),
+    Designation: String(c.designation?.id ?? ''),
+    Reason: c.hiringReason ?? 'NEW_POSITION',
+    'Employee code': c.replacementEmployee?.employeeCode ?? '',
+    'Joining type': c.joiningType,
+    Employment: c.employmentType,
+    Workforce: c.workforceCategory,
+    'Joining date': day(c.proposedJoiningDate),
+    'Contract end': day(c.contractEndDate),
+    'Valid until': day(c.offerValidUntil),
+    'Annual fixed CTC': String(c.annualCtc),
+    'Performance pay': String(c.performancePayAnnual ?? ''),
+    'Confirmed CTC': stage('CONFIRMED'),
+    'Probation CTC': stage('PROBATION'),
+    'Probation months': String(c.probationMonths ?? ''),
+    'Training months': String(c.trainingMonths ?? ''),
+    'Notice during training': String(c.noticeMonthsTraining ?? ''),
+    'Notice during probation': String(c.noticeMonthsProbation ?? ''),
+    'Notice after confirmation': String(c.noticeMonthsConfirmed ?? ''),
+  }
+}
+async function choices(access: Access, draft?: Draft) {
+  const me = await verify(access),
+    grants = me.dataAccess.ONBOARDING?.WRITE
+  const [positions, jobs, requirements] = await Promise.all([
+    access.client.candidates.approvedPositions.list({}),
+    access.client.organization.designations.list(),
+    access.client.candidates.documents.requirements(),
+  ])
+  return {
+    positions: positions.filter(
+      (p) =>
+        !p.closedAt &&
+        (p.available > 0 || p.id === draft?.approvedPositionId) &&
+        (grants === 'ALL' ||
+          grants?.some(
+            (g) =>
+              (g.companyId === null || g.companyId === p.companyId) &&
+              (g.plantId === null || g.plantId === p.plantId) &&
+              (g.departmentId === null || g.departmentId === p.departmentId),
+          )),
+    ),
+    jobs,
+    requirements,
+  }
+}
+const sample = {
+  jobs: [
+    { id: 1, name: 'Design engineer' },
+    { id: 2, name: 'Senior engineer' },
+  ],
+}
+export function Candidate({
+  access,
+  live,
+  tint,
+  guard,
+  close,
+  created,
+  top,
+  draft,
+  vacancyId,
+  samplePositions,
+  recordVacancy,
+}: {
+  recordVacancy?: (done: (id?: number) => void) => React.ReactNode
+  vacancyId?: number
+  samplePositions?: typeof import('./Vacancies').initialVacancies
+  draft?: Draft
+  access?: Access
+  live?: LiveData
+  tint: Tint
+  guard: RefObject<null | (() => void)>
+  close: () => void
+  created: (e: Entry) => void
+  top: () => void
+}) {
+  const [accent, soft, , , deep] = tints[tint]
+  const [rev, bump] = useState(0),
+    [stage, move] = useState(0),
+    [busy, wait] = useState(false),
+    [discard, ask] = useState(false),
+    [error, fail] = useState('')
+  const saved = useIntakeDraft(draft ? undefined : access, 'CANDIDATE', close, fail)
+  const [webFields, setWebFields] = useState<Record<string, string>>({})
+  const [initial] = useState<Record<string, string>>(() =>
+    draft ? defaults(draft) : vacancyId ? { Vacancy: String(vacancyId) } : {},
+  )
+  const [extras, request] = useState<NonNullable<Offer['extraRequiredDocuments']>>(
+    () => (draft?.extraRequiredDocuments as NonNullable<Offer['extraRequiredDocuments']>) ?? [],
+  )
+  const [values, put] = useState<Record<string, string>>({}),
+    lock = useRef(false)
+  const { data, error: problem } = useRead(access ? 'add' + rev : null, () => choices(access!, draft))
+  const source = access ? data : { ...sample, positions: samplePositions ?? [] }
+  const v = (key: string, fallback = '') => values[key] ?? (initial[key] || fallback)
+  const set = (key: string, value: string) => {
+    fail('')
+    put((old) => ({ ...old, [key]: value }))
+  }
+  const position = source?.positions.find((p) => p.id === +v('Vacancy')),
+    job = source?.jobs.find((j) => j.id === +v('Designation'))
+  const joiningType = v('Joining type', 'REGULAR') as Offer['joiningType'],
+    employmentType = v('Employment', kinds[joiningType]?.[0] ?? 'PERMANENT') as Offer['employmentType']
+  const workforceCategory = v('Workforce', 'WHITE_COLLAR') as Offer['workforceCategory']
+  const replacement = v('Reason') === 'REPLACEMENT',
+    trainee = employmentType === 'TRAINEE',
+    contract = ['CONTRACT', 'APPRENTICE'].includes(employmentType)
+  const annualCtc = +v('Annual fixed CTC'),
+    final = +v('Confirmed CTC') || (trainee && +v('Probation CTC')) || annualCtc
+  const name = [v('First name'), v('Middle name'), v('Last name')].join(' ').trim()
+  const [adding, add] = useState(false)
+  const [extra, more] = useState(!!(draft?.middleName || draft?.address)),
+    [periodsOpen, expand] = useState(false)
+  const [manual, editPay] = useState<Record<string, Amounts>>({})
+  const readIntake = (): IntakeDetails => ({
+    section: intakeSteps[stage] ?? 'candidate',
+    values: {
+      ...webFields,
+      ...Object.fromEntries(Object.entries(intakeFields).map(([label, field]) => [field, v(label)])),
+      joiningType, employmentType, workforceCategory,
+      hiringReason: v('Reason', 'NEW_POSITION'),
+      companyId: String(position?.companyId ?? ''), plantId: String(position?.plantId ?? ''),
+      departmentId: String(position?.departmentId ?? ''),
+      extraRequiredDocuments: extras.join(','),
+      joiningFormOnAcceptance: webFields.joiningFormOnAcceptance ?? 'yes',
+    },
+    pay: { FIRST: manual.FIXED, PROBATION: manual.PROBATION, CONFIRMED: manual.CONFIRMED },
+  })
+  const restoreIntake = ({ values: fields, pay, section }: IntakeDetails) => {
+    setWebFields(fields)
+    put(Object.fromEntries(Object.entries(intakeFields).map(([label, field]) => [label, fields[field] ?? ''])))
+    request((fields.extraRequiredDocuments ?? '').split(',').filter(Boolean) as NonNullable<Offer['extraRequiredDocuments']>)
+    editPay(Object.fromEntries(Object.entries({ FIXED: pay?.FIRST, PROBATION: pay?.PROBATION, CONFIRMED: pay?.CONFIRMED }).filter((entry): entry is [string, Amounts] => !!entry[1])))
+    more(!!(fields.middleName || fields.address))
+    const step = intakeSteps.findIndex(item => item === section)
+    move(step < 0 ? ({ approved: 1, dates: 2, documents: 2, after: 3 }[section] ?? 0) : step)
+    top()
+  }
+  const dirty =
+    Object.keys(manual).length > 0 ||
+    !!Object.keys(values).length ||
+    JSON.stringify(extras) !== JSON.stringify(draft?.extraRequiredDocuments ?? [])
+  const go = (n: number) => {
+    move(n)
+    fail('')
+    top()
+  }
+  useLayoutEffect(() => {
+    if (adding) return
+    guard.current = busy || saved.busy ? () => {} : stage ? () => go(stage - 1) : dirty ? () => ask(true) : draft ? close : null
+    return () => {
+      guard.current = null
+    }
+  })
+  useLayoutEffect(() => {
+    if (adding || !access || !live || !dirty) return
+    live.resumeJoining.current = async () => {
+      const me = await verify(access)
+      return draft
+        ? editable(me, draft) &&
+            (await access.client.candidates.get({ id: draft.id })).updatedAt.getTime() ===
+              draft.updatedAt.getTime()
+        : me.access.ONBOARDING === 'WRITE'
+    }
+    return () => {
+      live.resumeJoining.current = null
+    }
+  }, [access, live, dirty, adding])
+  function field(label: string, placeholder = '', numeric = false, initial = '') {
+    return (
+      <View key={label} style={{ gap: 5 }}>
+        <Text style={ui.label}>{label}</Text>
+        <TextInput
+          accessibilityLabel={label}
+          value={v(label, initial)}
+          editable={!busy}
+          style={ui.field}
+          placeholderTextColor={muted}
+          placeholder={placeholder}
+          keyboardType={
+            numeric
+              ? 'number-pad'
+              : label === 'Personal email'
+                ? 'email-address'
+                : label === 'Mobile'
+                  ? 'phone-pad'
+                  : 'default'
+          }
+          autoCapitalize={label === 'Personal email' ? 'none' : 'sentences'}
+          onChangeText={(text) => set(label, text)}
+        />
+      </View>
+    )
+  }
+  function option(label: string, items: string[]) {
+    return (
+      <>
+        <Text style={ui.label}>{label}</Text>
+        <Options
+          tint={tint}
+          items={items}
+          value={v(label, items[0])}
+          set={(item) => {
+            set(label, item)
+            if (label === 'Joining type') set('Employment', kinds[item as Offer['joiningType']][0])
+          }}
+        />
+      </>
+    )
+  }
+  function picker(label: string, items: { id: number; text: string }[]) {
+    const selected = items.find((i) => i.id === +v(label)),
+      matches = items.filter((i) =>
+        i.text.toLowerCase().includes(
+          v('Find ' + label)
+            .trim()
+            .toLowerCase(),
+        ),
+      )
+    return (
+      <View style={{ gap: 8 }}>
+        <Text style={ui.body}>{label}</Text>
+        {!selected && items.length > 5 && field('Find ' + label, 'Type to search')}
+        {(selected ? [selected] : matches.slice(0, +v(label + 'Limit', '6'))).map((i) => (
+          <Tap
+            key={i.id}
+            label={i.text}
+            selected={!!selected}
+            onPress={() => set(label, selected ? '' : String(i.id))}
+          >
+            <View style={{ gap: 4, padding: 13, borderRadius: 16, backgroundColor: selected ? soft : paper }}>
+              <Text style={ui.body}>{i.text.split(' · ')[0]}</Text>
+              {i.text.includes(' · ') && <Text style={ui.label}>{i.text.split(' · ').slice(1).join(' · ')}</Text>}
+              {selected && <Text style={[ui.label, { color: deep }]}>Selected · Tap to change</Text>}
+            </View>
+          </Tap>
+        ))}
+        {!selected && matches.length > +v(label + 'Limit', '6') && (
+          <Action label="More results" run={() => set(label + 'Limit', String(+v(label + 'Limit', '6') + 12))} />
+        )}
+        {!matches.length && !selected && (
+          <Text style={ui.label}>{items.length ? 'No matches' : 'No available options for this role'}</Text>
+        )}
+      </View>
+    )
+  }
+  const periods = [
+    'Probation months',
+    'Notice during probation',
+    'Notice after confirmation',
+    ...(trainee ? ['Training months', 'Notice during training'] : []),
+  ]
+  const months = (label: string) => (label.includes('months') ? '6' : '1')
+  const stages: NonNullable<Offer['stagePays']> = []
+  if (trainee && v('Probation CTC')) stages.push({ stage: 'PROBATION', annualCtc: +v('Probation CTC'), performancePayAnnual: Number(webFields.probationPerformance) || undefined })
+  if (v('Confirmed CTC')) stages.push({ stage: 'CONFIRMED', annualCtc: +v('Confirmed CTC'), performancePayAnnual: Number(webFields.confirmedPerformance) || undefined })
+  const pay = { annualCtc, joiningType, employmentType, workforceCategory }
+  const recalc =
+    !draft ||
+    annualCtc !== draft.annualCtc ||
+    workforceCategory !== draft.workforceCategory ||
+    joiningType !== draft.joiningType ||
+    employmentType !== draft.employmentType
+  const plans = [{ stage: 'FIXED', annualCtc }, ...stages]
+  const breakup = useRead(access && stage === 3 ? JSON.stringify([pay, stages, rev]) : null, async () => {
+    const org = access!.client.organization
+    const [parts, amounts] = await Promise.all([
+      org.salaryComponents.list(),
+      Promise.all(
+        plans.map(async (plan, i) => {
+          const old = draft?.stagePays.find((p) => p.stage === plan.stage)
+          const saved =
+            !recalc && draft
+              ? i === 0
+                ? draft.salaryLines
+                : old && old.annualCtc === plan.annualCtc
+                  ? old.lines
+                  : undefined
+              : undefined
+          if (saved)
+            return {
+              mode: 'Saved',
+              values: amountsOf(
+                saved.map((l) => ({ salaryComponentId: l.salaryComponent.id, monthlyAmount: l.monthlyAmount })),
+              ),
+            }
+          const result = await org.salaryStructures.calculate({ ...pay, annualCtc: plan.annualCtc })
+          return {
+            mode: result.structure ? 'Structure' : 'Optional',
+            values: amountsOf(result.structure ? result.lines.filter((l) => l.monthlyAmount > 0) : []),
+          }
+        }),
+      ),
+    ])
+    const used = [...(draft?.salaryLines ?? []), ...(draft?.stagePays.flatMap((s) => s.lines) ?? [])].map(
+      (l) => l.salaryComponent,
+    )
+    return { amounts, parts: Array.from(new Map([...used, ...parts].map((c) => [c.id, c])).values()) }
+  })
+  const salaries = plans.map((p, i) => {
+    const base = breakup.data?.amounts[i],
+      values = manual[p.stage] ?? base?.values ?? {}
+    return {
+      ...p,
+      values,
+      mode: manual[p.stage] ? 'Manual' : (base?.mode ?? 'Optional'),
+      ...totals(values, p.annualCtc),
+    }
+  })
+  const invalid = salaries.find((s) => s.error)
+  async function next() {
+    if (saved.busy || lock.current) return
+    if (
+      stage === 0 &&
+      (!v('First name').trim() ||
+        !/^\+?[0-9]{10,15}$/.test(v('Mobile').trim()) ||
+        !/^\S+@\S+\.\S+$/.test(v('Personal email').trim()))
+    )
+      return fail('Enter a first name, mobile with country code or 10 digits, and email.')
+    if (stage === 1 && (!position || !job || (replacement && !v('Employee code').trim())))
+      return fail('Choose a vacancy and designation. Replacements also need an employee code.')
+    if (stage === 2) {
+      if (
+        !dateOK(v('Joining date')) ||
+        (contract && (!dateOK(v('Contract end')) || v('Contract end') <= v('Joining date'))) ||
+        (v('Valid until') && !dateOK(v('Valid until')))
+      )
+        return fail('Use YYYY-MM-DD for dates. The contract must end after joining.')
+      if (
+        !position ||
+        !Number.isInteger(annualCtc) ||
+        annualCtc <= 0 ||
+        stages.some(
+          (s, i) => !Number.isInteger(s.annualCtc) || s.annualCtc < (i ? stages[0].annualCtc : annualCtc),
+        ) ||
+        final < position.annualCtcMin ||
+        final > position.annualCtcMax
+      )
+        return fail('Use whole annual amounts, increasing or equal at each stage. Final pay must be in range.')
+      if (
+        periods.some(
+          (k) =>
+            !/^\d+$/.test(v(k, months(k))) ||
+            +v(k, months(k)) > (k === 'Training months' ? 36 : 24) ||
+            (k === 'Training months' && !+v(k, months(k))),
+        )
+      )
+        return fail('Use 0–24 whole months, or 1–36 months for training.')
+    }
+    if (stage < 3) return go(stage + 1)
+    if (!position || !job || (access && !breakup.data)) return
+    if (invalid) return fail(words(invalid.stage) + ' · ' + invalid.error)
+    lock.current = true
+    wait(true)
+    fail('')
+    try {
+      let id = -Date.now()
+      if (access) {
+        const p = data?.positions.find((p) => p.id === position.id)
+        if (!p || (await verify(access)).access.ONBOARDING !== 'WRITE')
+          throw Error('Refresh the approved vacancies.')
+        const input: Offer = {
+          draftRevision: saved.revision,
+          salutation: (webFields.salutation || undefined) as Offer['salutation'],
+          middleName: v('Middle name').trim() || undefined,
+          extraRequiredDocuments: extras,
+          ...pay,
+          approvedPositionId: p.id,
+          hiringReason: replacement ? 'REPLACEMENT' : 'NEW_POSITION',
+          replacementEmployeeCode: replacement ? v('Employee code').trim() : undefined,
+          firstName: v('First name').trim(),
+          lastName: v('Last name').trim() || undefined,
+          mobile: v('Mobile').trim(),
+          personalEmail: v('Personal email').trim(),
+          address: v('Address').trim() || undefined,
+          companyId: p.companyId,
+          plantId: p.plantId,
+          departmentId: p.departmentId,
+          gradeId: p.gradeId ?? (Number(webFields.gradeId) || undefined),
+          workLocationId: p.workLocationId ?? (Number(webFields.workLocationId) || undefined),
+          designationId: job.id,
+          ctcCurrency: p.currency,
+          proposedJoiningDate: iso(v('Joining date')),
+          contractEndDate: contract ? iso(v('Contract end')) : undefined,
+          offerValidUntil: v('Valid until') ? iso(v('Valid until')) : undefined,
+          joiningFormOnAcceptance: (webFields.joiningFormOnAcceptance ?? 'yes') === 'yes',
+          performancePayAnnual: +v('Performance pay') || undefined,
+          probationMonths: +v(periods[0], '6'),
+          noticeMonthsProbation: +v(periods[1], '1'),
+          noticeMonthsConfirmed: +v(periods[2], '1'),
+          trainingMonths: trainee ? +v(periods[3], '6') : undefined,
+          noticeMonthsTraining: trainee ? +v(periods[4], '1') : undefined,
+          salaryLines: salaries[0].lines,
+          stagePays: stages.map((s, i) => ({ ...s, salaryLines: salaries[i + 1].lines })),
+        }
+        if (draft) {
+          const fresh = await access.client.candidates.get({ id: draft.id })
+          if (fresh.status !== draft.status || fresh.updatedAt.getTime() !== draft.updatedAt.getTime())
+            throw Error('This candidate changed. Reopen the record to review the latest terms.')
+          const period = (i: number, old: number | null) =>
+            values[periods[i]] === undefined ? old : +v(periods[i])
+          await access.client.candidates.update({
+            ...input,
+            id: draft.id,
+            middleName: input.middleName ?? null,
+            lastName: input.lastName ?? null,
+            address: input.address ?? null,
+            contractEndDate: input.contractEndDate ?? null,
+            offerValidUntil: input.offerValidUntil ?? null,
+            performancePayAnnual: input.performancePayAnnual ?? null,
+            replacementEmployeeCode: input.replacementEmployeeCode ?? null,
+            joiningFormOnAcceptance: draft.joiningFormOnAcceptance,
+            workLocationId:
+              p.workLocationId ?? (p.id === draft.approvedPositionId ? draft.workLocation?.id : null),
+            gradeId: p.gradeId ?? (p.id === draft.approvedPositionId ? draft.grade?.id : null),
+            probationMonths: period(0, draft.probationMonths),
+            noticeMonthsProbation: period(1, draft.noticeMonthsProbation),
+            noticeMonthsConfirmed: period(2, draft.noticeMonthsConfirmed),
+            trainingMonths: trainee ? input.trainingMonths : null,
+            noticeMonthsTraining: trainee ? input.noticeMonthsTraining : null,
+            salaryLines: recalc || manual.FIXED ? (input.salaryLines ?? []) : undefined,
+            stagePays: input.stagePays?.map((s) => {
+              const old = draft.stagePays.find((p) => p.stage === s.stage)
+              return {
+                ...s,
+                performancePayAnnual: old?.performancePayAnnual,
+              }
+            }),
+          })
+          id = draft.id
+        } else id = (await access.client.candidates.create(input)).id
+      }
+      feedback(true)
+      created({
+        id,
+        name,
+        job: job.name,
+        site: position.plant.name,
+        company: position.company.code,
+        date: iso(v('Joining date')),
+        status: 'DRAFT',
+      })
+    } catch (e) {
+      fail(e instanceof Error ? e.message : 'Could not save. Check the candidate list before retrying.')
+    } finally {
+      wait(false)
+      lock.current = false
+    }
+  }
+  if (adding && recordVacancy)
+    return recordVacancy((id) => {
+      add(false)
+      top()
+      if (id) {
+        set('Vacancy', String(id))
+        bump(rev + 1)
+      }
+    })
+  if (problem) return <Problem message={problem} retry={() => bump(rev + 1)} />
+  if (!source)
+    return (
+      <View style={ui.card}>
+        <Bar width={160} height={28} />
+        {[1, 2, 3, 4].map((n) => (
+          <Bar key={n} height={44} width={240} />
+        ))}
+      </View>
+    )
+  return (
+    <Rise key={stage}>
+      <View style={{ gap: 12 }}>
+        <View style={[ui.card, { backgroundColor: soft, overflow: 'hidden' }]}>
+          <Panorama subject={(['account', 'city', 'records', 'papers'] as const)[stage]} active tint={tint} />
+          <Text style={[ui.label, { color: deep }]}>
+            {draft ? 'Edit candidate' : 'New candidate'} · {stage + 1} of 4
+          </Text>
+          <Text style={[ui.title, { width: '64%' }]}>
+            {['Contact details', 'Placement', 'Offer terms', 'Check details'][stage]}
+          </Text>
+          <Text style={[ui.label, { width: '62%' }]}>{name || (position?.title ?? 'Draft · No email sent')}</Text>
+        </View>
+        <View pointerEvents={busy ? 'none' : 'auto'}>
+          <Journey at={stage} steps={['Contact', 'Role', 'Terms', 'Review']} back={go} tint={tint} />
+        </View>
+        <View style={ui.card} pointerEvents={busy ? 'none' : 'auto'}>
+          {stage === 0 ? (
+            <>
+              <View style={ui.inline}>
+                <View style={{ flex: 1 }}>{field('First name')}</View>
+                <View style={{ flex: 1 }}>{field('Last name', 'Optional')}</View>
+              </View>
+              {field('Mobile')}
+              {field('Personal email', 'For letters and acceptance')}
+              <Action
+                label={extra ? 'Hide optional details' : 'Middle name & address · Optional'}
+                color={paper}
+                run={() => more(!extra)}
+              />
+              {extra && (
+                <Rise>
+                  <View style={{ gap: 10 }}>
+                    {field('Middle name', 'Optional')}
+                    {field('Address', 'Postal address for the letter')}
+                  </View>
+                </Rise>
+              )}
+              <Text style={ui.label}>
+                Use the candidate’s own email for secure offer and joining links. Nothing is sent when you save the
+                draft.
+              </Text>
+            </>
+          ) : stage === 1 ? (
+            <>
+              {picker(
+                'Vacancy',
+                source.positions.map((p) => ({
+                  id: p.id,
+                  text: [
+                    p.title,
+                    p.company.code,
+                    p.plant.name,
+                    p.department.name,
+                    p.approvalReference,
+                    p.available + ' open',
+                  ].join(' · '),
+                })),
+              )}
+              {!position && recordVacancy && (
+                <Action
+                  label="Record a new vacancy"
+                  color={soft}
+                  run={() => {
+                    add(true)
+                    top()
+                  }}
+                />
+              )}
+              {position && (
+                <Text style={ui.label}>
+                  Manager · {position.manager.name}
+                  {'\n'}HOD · {position.hod.name}
+                </Text>
+              )}
+              {picker(
+                'Designation',
+                source.jobs.map((j) => ({ id: j.id, text: j.name })),
+              )}
+              {option('Reason', ['NEW_POSITION', 'REPLACEMENT'])}
+              {replacement && field('Employee code', 'Person being replaced')}
+              {option('Joining type', Object.keys(kinds))}
+              {option('Employment', kinds[joiningType])}
+              {option('Workforce', ['WHITE_COLLAR', 'BLUE_COLLAR'])}
+            </>
+          ) : stage === 2 ? (
+            <>
+              {
+                <DayField
+                  label="Joining date"
+                  value={v('Joining date')}
+                  change={(x) => set('Joining date', x)}
+                  tint={tint}
+                />
+              }
+              {contract && (
+                <DayField
+                  label="Contract end"
+                  value={v('Contract end')}
+                  change={(x) => set('Contract end', x)}
+                  tint={tint}
+                />
+              )}
+              {
+                <DayField
+                  label="Valid until"
+                  value={v('Valid until')}
+                  change={(x) => set('Valid until', x)}
+                  tint={tint}
+                />
+              }
+              {position && (
+                <Text style={ui.body}>
+                  Approved fixed pay · {position.currency} {money(position.annualCtcMin)} –{' '}
+                  {money(position.annualCtcMax)}
+                </Text>
+              )}
+              {field('Annual fixed CTC', 'Whole units', true)}
+              {field('Performance pay', 'Optional · annual', true)}
+              {trainee && field('Probation CTC', 'Optional · annual', true)}
+              {field('Confirmed CTC', 'Optional · annual', true)}
+              <Action
+                label={periodsOpen ? 'Hide service periods' : 'Review service periods'}
+                run={() => expand(!periodsOpen)}
+                color={soft}
+              />
+              {periodsOpen ? (
+                <Rise>
+                  {periods.map((label) => (
+                    <Counter
+                      key={label}
+                      tint={tint}
+                      label={label}
+                      value={v(label, draft && initial[label] === '' ? '' : months(label))}
+                      change={(s) => set(label, s)}
+                      max={label === 'Training months' ? 36 : 24}
+                      min={label === 'Training months' ? 1 : 0}
+                    />
+                  ))}
+                </Rise>
+              ) : (
+                <Text style={ui.label}>
+                  {periods
+                    .map(
+                      (label) =>
+                        label + ' · ' + v(label, draft && initial[label] === '' ? 'Unset' : months(label)),
+                    )
+                    .join('  /  ')}
+                </Text>
+              )}
+              {data && (
+                <>
+                  <Text style={ui.body}>Joining documents</Text>
+                  <Text style={ui.label}>
+                    Standard pack · {data.requirements.compulsory[joiningType].map(words).join(', ')}
+                  </Text>
+                  {data.requirements.requestable
+                    .filter((d) => !data.requirements.compulsory[joiningType].includes(d.type))
+                    .map((d) => (
+                      <Tap
+                        key={d.type}
+                        selected={extras.includes(d.type)}
+                        label={d.label}
+                        onPress={() =>
+                          request((old) =>
+                            old.includes(d.type) ? old.filter((t) => t !== d.type) : [...old, d.type],
+                          )
+                        }
+                      >
+                        <View style={[ui.button, { backgroundColor: extras.includes(d.type) ? soft : paper }]}>
+                          <Text style={ui.body}>
+                            {extras.includes(d.type) ? '✓  ' : '＋  '}
+                            {d.label}
+                          </Text>
+                        </View>
+                      </Tap>
+                    ))}
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              <Text style={ui.title}>{name}</Text>
+              <Text style={ui.body}>
+                {[v('Mobile'), v('Personal email'), v('Address')].filter(Boolean).join('\n')}
+              </Text>
+              <Text style={ui.body}>
+                {job?.name} · {position?.plant.name}
+                {'\n'}
+                {position?.approvalReference} · {replacement ? 'Replacing ' + v('Employee code') : 'New position'}
+              </Text>
+              <Text style={ui.label}>
+                {[joiningType, employmentType, workforceCategory].map(words).join(' · ')}
+              </Text>
+              <Text style={ui.body}>
+                Joining {v('Joining date')}
+                {contract ? ' through ' + v('Contract end') : ''}
+                {v('Valid until') ? ' · Valid until ' + v('Valid until') : ''}
+              </Text>
+              {(!access || breakup.data) &&
+                salaries.map((s) => (
+                  <Salary
+                    key={s.stage}
+                    access={access}
+                    tint={tint}
+                    name={words(s.stage)}
+                    annual={s.annualCtc}
+                    currency={position?.currency ?? 'INR'}
+                    parts={breakup.data?.parts ?? examples}
+                    mode={s.mode}
+                    values={s.values}
+                    on={iso(v('Joining date'))}
+                    change={(next) => {
+                      editPay({ ...manual, [s.stage]: next })
+                      fail('')
+                    }}
+                    restore={() => {
+                      const next = { ...manual }
+                      delete next[s.stage]
+                      editPay(next)
+                      fail('')
+                    }}
+                    useTotal={(n) => {
+                      set(s.stage === 'FIXED' ? 'Annual fixed CTC' : words(s.stage) + ' CTC', String(n))
+                      go(2)
+                    }}
+                  />
+                ))}
+              {!!extras.length && (
+                <Text style={ui.label}>Additional documents · {extras.map(words).join(', ')}</Text>
+              )}
+              {!!v('Performance pay') && <Text style={ui.body}>Performance pay · {v('Performance pay')}</Text>}
+              {periods.map((label) => (
+                <Text key={label} style={ui.label}>
+                  {label.replace(' months', '')} ·{' '}
+                  {draft && initial[label] === '' && values[label] === undefined
+                    ? 'Unset'
+                    : v(label, months(label)) + (v(label, months(label)) === '1' ? ' month' : ' months')}
+                </Text>
+              ))}
+              <Text style={ui.label}>
+                {draft
+                  ? 'Changing terms may require a fresh approval. Check each pay stage before saving.'
+                  : 'Saving creates a draft. Letters require approval. The joining form opens on acceptance.'}
+              </Text>
+              {access &&
+                !breakup.data &&
+                (breakup.error ? (
+                  <Problem message={breakup.error} retry={() => bump(rev + 1)} />
+                ) : (
+                  <Bar width={180} />
+                ))}
+            </>
+          )}
+          {access && !draft && !busy && <IntakeDraftAction draft={saved} read={readIntake} restore={restoreIntake} />}
+          {!(error) && !!saved.error && <Text accessibilityRole="alert" style={ui.body}>{saved.error}</Text>}
+          {!!error && (
+            <Text accessibilityRole="alert" style={[ui.body, { color: '#9D3628' }]}>
+              {error}
+            </Text>
+          )}
+          {!(stage === 3 && access && !breakup.data) && (
+            <Action
+              color={accent}
+              label={busy ? 'Saving…' : stage === 3 ? (draft ? 'Save changes' : 'Create candidate') : 'Continue'}
+              run={next}
+            />
+          )}
+          {stage > 0 && !busy && <Action color={paper} label="Previous step" run={() => go(stage - 1)} />}
+        </View>
+        {discard && (
+          <Confirm
+            title={draft ? 'Discard changes?' : 'Discard this candidate?'}
+            detail="These details haven’t been saved."
+            no={() => ask(false)}
+            yes={close}
+          />
+        )}
+      </View>
+    </Rise>
+  )
+}

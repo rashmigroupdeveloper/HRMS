@@ -32,12 +32,14 @@ Types flow in one direction, with nothing written twice:
 Prisma schema -> Prisma client -> backend procedures -> frontend (`orpc.*`).
 Rename a field in the schema and every place that uses it shows a TypeScript error.
 
-## Native ESS – employee sign-in and sample mode
+## Native app – employee sign-in, role workspaces and sample mode
 
 Install root dependencies and generate the backend client as above, then run `cd mobile && npm ci`.
-Start the local API on port 5200 and use `npm run ios` or `npm run android` from mobile. Local development
+Start the local API on port 5200. For PDF review, build the app from mobile with `npx expo run:ios`
+or `npx expo run:android` after installing dependencies. Expo Go lacks the native PDF and blob modules.
+The web preview uses the browser PDF viewer. Local development
 uses localhost on the iOS simulator and 10.0.2.2 on the Android emulator. A phone in development calls that
-API on the same computer address Expo Go used to load the app, port 5200. A release build sets
+API on the same computer address Metro used to load the app, port 5200. A release build sets
 `EXPO_PUBLIC_HRMS_URL` to the trusted HTTPS API origin (no trailing slash or /api). Browser sign-in also
 requires an allowed credentialed CORS origin. From the root, type-check with `node_modules/.bin/tsc -p mobile --noEmit`.
 
@@ -47,26 +49,163 @@ today's recorded times, and can send a mobile punch. A punch needs an assigned g
 attendance.overview and an explicit confirmation. The app requests foreground location only at confirmation;
 the server checks eligibility, distance, accuracy and locks.
 
-After login the shared screens start in employee self-service. Missing or inaccessible records never fall
-back to examples. Team members have read-only calendars. Leave uses preview and confirmation. Attendance
-requests use HRMS windows and full or half days. Generated payslips show saved classified earnings and
+After login the shared screens start in employee self-service. Tap the RashmiOne wordmark or More → Switch workspace
+to pick a workspace card. Tap the active role at the top to switch. Long role lists support search.
+Closing the picker without entering a role restores your previous screen. Choose Employee self-service
+to go Home. An assigned role is limited to its workspace. Returning from a role reloads employee records.
+The LOI desk groups candidates by their next step. In the sample, choose People operations → Approved vacancies
+→ Design engineer → Add candidate here to start with a position. Enter contact and employment details,
+propose salary and review the LOI. Approval, sending and candidate acceptance are separate steps. Try Aria Paul
+for an existing draft. Choose All hiring → Joining → Maya Roy to start at joining. Sample decisions and acceptances stay local to the workspace.
+
+The joining calendar counts accepted candidates by proposed date. Tap a day to filter the list, tap the
+week heading to return to this week, or choose Next arrival. All candidates shows the hiring stages.
+Tap a bar to focus on that queue. Search and plant filters update both the board and the records below.
+The filter beside search also sorts by earliest or latest proposed date and by name.
+
+Approval rules opens for roles with Approval chains access. Choose a request type and Every company
+or one company. A company rule overrides the shared rule. Switch it off to stop new requests or remove
+the company rule to use shared settings. Review the route before confirming. Hiring / LOI keeps the
+manager, HOD and two distinct final roles, with reminders only.
+
+For Hiring sign-off, open Inbox for personal duties or enter the role workspace for a role step.
+Select up to 25 candidates. Review each candidate’s pay, proposed terms and available LOI, then check
+the named steps on the final list before confirming. The app refreshes the queue and stops if a
+review changed. Approval itself sends no letter. Use individual review to return or reject a request.
+
+Open Approved vacancies to search by site, reference, title or manager and inspect seat counts.
+Record vacancy captures an existing approval. Choose legal placement, working post, a reporting manager
+(any active employee with a login) and pay range. HRMS supplies the working post's appointed HOD as the vacancy default. At review submission HR can
+choose a different currently appointed HOD with an active login from any company for that candidate alone. Only unused terms can change. Resolve reserved seats
+before closing. Add candidate here carries the vacancy into the draft.
+
+With Onboarding Edit, Add candidate starts from an open approved vacancy. Choose the designation, employment
+terms, fixed and staged annual pay and additional documents. If the vacancy is missing, record one
+from the Role step to continue with the same contact details. Tap any completed step to revisit it.
+Use the calendar for dates or type YYYY-MM-DD. On Review, expand fixed, probation or confirmed pay
+to edit monthly components. Balance here assigns the remaining monthly amount to that component.
+Review earnings and employer contributions separately. Clear breakdown removes all lines for that
+stage. Restore original amounts returns to saved or calculated amounts before you save the draft. In All candidates, filter
+by stage to find a draft or a returned review. Edit draft corrects the terms before resubmission. Tap a step
+above a candidate to see who acts next. Submit the selected LOI template for the configured hiring route.
+Assigned approvers inspect the letter and decide in Inbox. After approval HR sends the LOI, waits for online
+acceptance, then issues the formal offer or skips it when HRMS permits. Check delivery feedback and refresh
+after a signature. Letter history opens the issued revisions.
+
+Open Joining form on an accepted candidate. Still needed narrows the list to outstanding required
+sections visible to this role. Select a section to review or correct it, then save the entire section.
+Use Copy permanent to present for matching addresses. The medical section needs placement-specific
+Medical access and recording it requires confirmation of the candidate’s consent. HR cannot sign online
+for the candidate. Leave and reopen a changed record before retrying a conflicting save.
+
+Background checks tracks agency cases before and after joining. Upload the signed consent first on an
+accepted record. After joining the server checks employee documents. Record remarks for discrepancies
+or failed checks. Only pending checks can be deleted. Open checks do not block joining.
+
+Under Documents & fitness, inspect the joining pack, return a submitted form with a reason, issue a new
+link, upload files and verify or reject inspected originals. Candidate files accept PDF, JPEG or PNG up to
+5 MB, including image-only photos. Medical answers require Medical View at the placement. Recording a fitness
+declaration also requires Onboarding Edit. The joining checklist distinguishes required checks from reminders.
+Doctor’s report records the separate optional exam. An unfit result blocks joining.
+Candidates use their own secure links to accept and sign.
+
+The role workspace lists candidates within Onboarding View. Search by name, company, plant or designation and open
+an accepted offer to check readiness. Onboarding Edit at the candidate’s placement allows recording a pre-joining call,
+reviewing the date, manager, sales classification, work email, holidays, appointment letter and tasks, then creating
+the employee. Review the final confirmation carefully. A live join can send a letter. Training and probation dates
+start from the offer. Override the planned end dates if needed or choose Restore offer dates.
+All joining tasks uses Onboarding access. My joining tasks uses Joining tasks access. Both support employee search,
+open and completed work, completion notes and confirmed reopening. HR can also reassign open work to
+a team member in All joining tasks. The server checks scope on each operation.
+
+More → Edit lets an employee choose four Home shortcuts on this device. Select a spot, then
+a service. Picking an existing shortcut swaps the two. Save applies the selection, Cancel discards the
+draft and Reset restores the default choices in the editor. More shows pinned services first and keeps
+them searchable. Former employees retain only their allowed destinations. A service opened from More
+returns to More. A service pinned to Home opens directly and returns to its shortcut.
+
+Slide across the week on Home to preview a day. Slide or tap segmented controls to change views.
+When a shift schedule is available, tap the schedule bar to toggle hours and time until the scheduled
+start or end. This uses the device clock and the scheduled instants, separately from attendance records.
+Home shortcuts, weekly date strip link, attendance header and leave and pay summaries expand from their
+measured positions. The system Reduce Motion setting turns the shared page transitions into fades or immediate
+changes and pauses ambient motion.
+
+My Day opens the shift, approvals, next holiday in the current attendance cycle, break planner and help centre.
+Birthdays, joining anniversaries and today's holiday use the employee's available records. Break ideas join
+one or two requested workdays to scheduled days off. They prepare dates only. Choose a leave balance and
+check the HRMS preview. Command search matches keywords and available pay months. Try “my October payslip”,
+“apply leave tomorrow”, “my missing punches” or “find my laptop serial number”.
+
+On sign-in the app restores this employee’s preferences for this HRMS origin from local app documents
+(browser storage in the web preview). Saving a preference updates only that local profile. Sign-out
+keeps preferences, including opt-ins, but requests removal of current device updates. Clearing app data
+or browser storage removes preferences. Sample settings stay in memory. No pay, attendance, employee
+records or credentials are stored in the preferences file. Move My Day relative to shortcuts, edit favourites, change appearance,
+reduce motion, disable haptics, hide summaries or choose Hindi for My Day. Device updates start off.
+The expo-widgets plugin in mobile/app.json configures RashmiDay for iOS and Android, with iOS App Group
+`group.in.rashmione.ess` and extension `in.rashmione.ess.ExpoWidgetsTarget`. A native development client
+with these capabilities and matching signing is required. The combined widget shows schedule, punches,
+attendance status, leave, review count and next known holiday on record refresh. It may be stale until
+the app opens again. The optional iOS Live Activity and local reminder use scheduled shift times after
+an In with no Out. These do not measure worked time. Hiding summaries disables sharing. Sign-out requests
+widget clearing, activity termination and reminder cancellation. Neither credentials nor pay go into the widget.
+
+Swipe the front card or choose a month on the rail. The next masked card moves into place beneath
+the outgoing one. The month indicator follows the drag and returns on cancellation. The incoming
+card stays in place when selected and Pay insights keeps its current tab. Starting a drag or switching tabs hides the
+amounts immediately. The eye control and Pay insights reveal figures for 15 seconds.
+The sound control below the wallet and Preferences → Wallet sound share one employee preference on
+this device. Card landings, manual reveals and manual hides use separate local cues. Automatic masking
+and cancelled gestures stay silent. Sound starts enabled on devices with Expo Audio and works
+independently of haptics. No microphone or background audio is needed. Slips without a breakdown
+still allow navigation.
+The payslip wallet compares classified lines against the preceding available breakdown from the same employer.
+Overtime lists explicitly named overtime or OT earnings. Loan balances open separately. Figures mask again
+after 15 seconds. Search the document vault or select a folder to filter by kind. Tap the profile pass for
+employment details or a Career entry to explore the recorded job history.
+
+Missing or inaccessible records never fall
+back to examples. Team members have read-only calendars. In Leave, choose a balance and tap a date for one day, or tap the other end of a range. You can
+move between months. Single days offer half days where allowed. HRMS calculates the deduction on
+Preview. Confirm separately to send. Sample mode counts calendar days and keeps simulated requests
+in Applications until you leave sample mode. Attendance
+requests use HRMS windows and full or half days. Home and Attendance read each half independently.
+A continuous bar represents matching halves. Split bars read first half on the left and second on the right.
+Select a date for the text labels, punches and exceptions. Generated payslips show saved classified earnings and
 deductions. Leave and Documents open as full pages. Inbox opens Approvals with separate For review and My requests tabs.
-The Home, Team, Inbox and More tabs stay visible on the main screens. Open a request to review its details,
+The Home, Team, Inbox and More tabs stay visible on the main screens. Tap a tab or slide along the
+dock and release to switch. Cancelling the drag leaves the page unchanged. Tap the current tab to
+return to the top. The app remembers each main page's scroll offset during the session. Former
+employees see only Home and More in the dock. Open a request to review its details,
 submission history and approval steps. Select a listed role when required. That role applies only to the open
 review. HRMS determines whether you can approve, reject or send back the request. Rejections and returns
-need a reason. Hiring decisions use the recruitment workflow. Documents remain read-only.
+need a reason. Hiring decisions use the recruitment workflow. Employee documents remain read-only and unlocked files open inside the app.
 
 More → Find a service opens the directory, department, team leave, holidays, overtime, encashment,
 loans, statutory deposits, equipment and sessions. Team and department entries depend on the overview.
 Tap a colleague to expand their details or email them when a work address is available.
 My department filters by work location. Holidays shows the next holiday and filters by upcoming
-or optional dates. In Equipment, select an item to see its receipt; switching clears confirmation.
+or optional dates. In Equipment, swipe the device or select its tab to see its receipt. Tap the device to zoom.
+For active assignments, reveal the serial for 12 seconds and check recorded condition and warranty.
+Switching clears the reveal and confirmation.
 Equipment receipts and ending another session require confirmation. Financial figures start masked.
 Website links open the system browser without forwarding credentials. Set EXPO_PUBLIC_HRMS_WEB_URL
 to the HTTPS website origin in release builds or when overriding the development API. Otherwise the
 development website defaults to the same host on port 5180. Browser sign-in may be required.
-More → Refresh records reloads the session. Use Appearance to choose a landscape for this session or
-swipe the sky on Home. Pull down on the gallery header to close it without changing the scene.
+More → Refresh records reloads the session. In Appearance, swipe between live scenes, tap a palette or slide along the colour strip to preview a scene.
+Apply the scene or pull down on the gallery header to close it without changing the scene.
+On Home, drag horizontally across the scenery to change the landscape. The scene nudges with
+the finger, and the tint changes when the swipe completes. Appearance still opens from the palette
+control. Reduced motion changes the tint on release without the nudge.
+Tap the Attendance dial to visit the next day to review. Each pair of marks represents one day.
+With no exceptions the dial returns to today or the end of a past cycle. The selected date shows full
+or separate half-day statuses. On Leave, tap the pending count for Applications or a balance to plan.
+The Inbox envelope switches between review and submitted requests. Longer queues have search, and the
+overdue filter uses recorded step flags. Team initials open individual calendars from the current results.
+Attendance → Calendar displays punches and day status under the month, with separate labels when the
+two halves differ. Select Present, On leave or Weekly off to highlight matching dates. A half day
+can match two filters, so a date count can differ from the day total.
 Attendance → Week charts recorded minutes for the selected week within the attendance cycle. Review lists
 missing punches, absences, half days, late arrivals, early departures and pending corrections. Open a day
 to see its records and any available actions. Team calendars stay read-only.
@@ -81,7 +220,7 @@ The backend is a **modular monolith**: one app, split into self-contained busine
 
 ```
 HRMS_NEW/
-├─ mobile/                      Expo + React Native ESS client. Signed-in and sample mode share one interface, separate package and lockfile
+├─ mobile/                      Expo + React Native self-service and role workspaces. Signed-in and sample mode share one interface, separate package and lockfile
 ├─ .github/workflows/deploy.yml push to `release` -> checks -> deploy to the server (see "Deploying" below)
 ├─ package.json                 npm workspaces + root scripts (runs both apps)
 ├─ API_TRACKER.md               every API: access, input, output, behaviour
@@ -412,7 +551,7 @@ The approved migration adds only DailyMovementReportSetting; apply pending migra
 
 ## Getting started
 
-Prerequisites: Node.js 22.12+ and PostgreSQL running locally.
+Prerequisites: Node.js 22.12+ and PostgreSQL 15 or newer running locally. The per-machine punch index uses NULLS NOT DISTINCT. Use a supported server for TEST_DATABASE_URL too.
 
 ```bash
 # 1. Install everything (both apps) from the root

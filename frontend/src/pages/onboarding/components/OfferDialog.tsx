@@ -1,3 +1,4 @@
+import { IntakeDraftActions, useIntakeDraft } from './IntakeDraftActions'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BriefcaseBusiness, CalendarRange, Check, FileCheck2, Lock, type LucideIcon, PenLine, Send, TrendingUp, TriangleAlert, UserRound, Wallet } from 'lucide-react'
 import { Link } from 'react-router'
@@ -159,6 +160,7 @@ export function OfferDialog({
 
 function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidate?: Candidate; initialPosition?: ApprovedPosition; onDone: () => void; onCreated?: (id: number) => void }) {
   const queryClient = useQueryClient()
+  const draft = useIntakeDraft('CANDIDATE', !candidate, onDone)
   const [initial] = useState<FormValues>(() =>
     toFormValues(
       ALL_FIELDS,
@@ -264,7 +266,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
   }
   const create = useMutation(orpc.candidates.create.mutationOptions({ onSuccess: (c) => done(c.id) }))
   const update = useMutation(orpc.candidates.update.mutationOptions({ onSuccess: (c) => done(c.id) }))
-  const pending = create.isPending || update.isPending
+  const pending = create.isPending || update.isPending || draft.busy
   const breakupChanged = !sameBreakup(initialBreakup, breakup)
   const trainee = values.employmentType === 'TRAINEE'
   const stagesKey = (s: StagePayValues) => JSON.stringify(stagePaysInput(s, stagesAfterFirst(trainee)))
@@ -291,7 +293,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
     if (!candidate) {
       const lines = breakupLines(breakup)
       const stagePays = stagePaysInput(stages, stagesAfterFirst(trainee))
-      create.mutate({ ...withIds(fromFormValues(fields, values)), ...(lines.length && { salaryLines: lines }), ...(stagePays.length && { stagePays }) } as CreateInput)
+      create.mutate({ draftRevision: draft.revision, ...withIds(fromFormValues(fields, values)), ...(lines.length && { salaryLines: lines }), ...(stagePays.length && { stagePays }) } as CreateInput)
       return
     }
     const changes = withIds(changedValues(fields, initial, values))
@@ -438,6 +440,21 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
         </>
       }
     >
+      {!candidate && <IntakeDraftActions draft={draft} disabled={pending}
+        read={() => ({
+          values: { ...values, probationCtc: stages.PROBATION.annualCtc, confirmedCtc: stages.CONFIRMED.annualCtc,
+            probationPerformance: stages.PROBATION.performancePayAnnual, confirmedPerformance: stages.CONFIRMED.performancePayAnnual },
+          section: active, pay: { FIRST: breakup, PROBATION: stages.PROBATION.breakup, CONFIRMED: stages.CONFIRMED.breakup },
+        })}
+        restore={({ values: saved, pay, section }) => {
+          setValues({ ...saved })
+          structure.restore(pay?.FIRST ?? {})
+          setStages({
+            PROBATION: { annualCtc: saved.probationCtc ?? '', performancePayAnnual: saved.probationPerformance ?? '', breakup: pay?.PROBATION ?? {} },
+            CONFIRMED: { annualCtc: saved.confirmedCtc ?? '', performancePayAnnual: saved.confirmedPerformance ?? '', breakup: pay?.CONFIRMED ?? {} },
+          })
+          requestAnimationFrame(() => goTo(SECTIONS.some(s => s.id === section) ? section : 'approved'))
+        }} />}
       {/* the steps: jump to a section; a tick once its required fields are filled */}
       <nav ref={follow} aria-label="Offer sections" className="sticky top-0 z-10 -mx-6 bg-card">
         <div className="flex gap-1 overflow-x-auto border-b border-border/60 bg-surface-2/50 px-6 py-2 [scrollbar-width:none]">

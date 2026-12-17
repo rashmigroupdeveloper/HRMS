@@ -4,15 +4,20 @@ import { useFloat } from './Motion'
 import { tints, type Tint } from './theme'
 
 function festival(name: string) {
-  if (/christmas|x.?mas/i.test(name)) return 'tree'
-  if (/diwali|deepavali|deepawali|kali puja|dhanteras/i.test(name)) return 'lamp'
-  if (/eid|id.ul|ramzan|muharram|milad|bakri/i.test(name)) return 'moon'
-  if (/independence|republic day|gandhi jayanti/i.test(name)) return 'flag'
-  if (/holi\b|dol jatra/i.test(name)) return 'colour'
-  if (/sankranti|uttarayan|pongal|bihu/i.test(name)) return 'kite'
-  if (/puja|pujo|navrat|dussehra|dashami|ashtami|saptami|navami|janmashtami|chaturthi|buddha|onam/i.test(name))
+  const n = name.toLowerCase()
+  if (/christmas|x-?mas|xmas/.test(n)) return 'tree'
+  if (/lohri|holika|bhogi|bonfire/.test(n)) return 'fire'
+  if (/raksha|rakhi|bhai dooj|bhaidooj|bhai phonta/.test(n)) return 'rakhi'
+  if (/chhath|rath yatra|ratha yatra/.test(n)) return 'sun'
+  if (/diwali|deepavali|deepawali|kali puja|dhanteras|dev diwali|gurpurab|guru nanak|bandi chhor/.test(n)) return 'lamp'
+  if (/eid|id-ul|id ul|ramzan|ramadan|muharram|milad|bakri|karva|karwa/.test(n)) return 'moon'
+  if (/independence|republic|gandhi jayanti/.test(n)) return 'flag'
+  if (/holi\b|dol jatra|dol purnima/.test(n)) return 'colour'
+  if (/sankranti|uttarayan|pongal|bihu|makar/.test(n)) return 'kite'
+  if (/basant|vasant|teej|ugadi|gudi padwa|vishu|saraswati|easter|good friday/.test(n)) return 'bloom'
+  if (/puja|pujo|navrat|dussehra|dashami|ashtami|saptami|navami|janmashtami|chaturthi|buddha|onam|mahavir|shivaratri|shivratri|ram navami/.test(n))
     return 'lotus'
-  if (/new year|poila|baishakh|baisakhi/i.test(name)) return 'fireworks'
+  if (/new year|poila|baishakh|baisakhi|bohag/.test(n)) return 'fireworks'
   return 'rosette'
 }
 const star = 'M0 -14L3 -3L14 0L3 3L0 14L-3 3L-14 0L-3 -3Z'
@@ -103,6 +108,48 @@ export function Emblem({ name, tint, size = 42 }: { name: string; tint: Tint; si
             </G>
           ))}
         </>
+      ) : kind === 'sun' ? (
+        <>
+          {Array.from({ length: 12 }, (_, i) => (
+            <Path
+              key={i}
+              d="M80 16V34"
+              stroke={c}
+              strokeWidth="6"
+              strokeLinecap="round"
+              transform={'rotate(' + i * 30 + ' 80 80)'}
+            />
+          ))}
+          <Circle cx="80" cy="80" r="30" fill={a} />
+          <Circle cx="80" cy="80" r="16" fill="white" />
+        </>
+      ) : kind === 'rakhi' ? (
+        <>
+          <Path d="M80 62C80 28 36 40 24 22" stroke={c} strokeWidth="4" fill="none" />
+          <Path d="M80 62C80 28 124 40 136 22" stroke={d} strokeWidth="4" fill="none" />
+          <Circle cx="80" cy="86" r="28" fill={d} />
+          <Circle cx="80" cy="86" r="16" fill={a} />
+          <Circle cx="80" cy="86" r="6" fill={e} />
+          <Path d="M36 112Q80 148 124 112" stroke={c} strokeWidth="5" fill="none" />
+        </>
+      ) : kind === 'fire' ? (
+        <>
+          <Path d="M80 136Q28 102 46 58Q58 90 80 36Q104 90 116 58Q134 102 80 136" fill={d} />
+          <Path d="M80 122Q56 102 66 74Q80 98 80 52Q96 92 100 72Q110 104 80 122" fill={a} />
+          <Path d="M80 108Q68 96 74 80Q80 94 80 66Q90 90 88 78Q94 100 80 108" fill="white" />
+        </>
+      ) : kind === 'bloom' ? (
+        <>
+          {Array.from({ length: 6 }, (_, i) => (
+            <Path
+              key={i}
+              d="M80 80Q66 46 80 32Q94 46 80 80"
+              fill={i % 2 ? a : c}
+              transform={'rotate(' + i * 60 + ' 80 80)'}
+            />
+          ))}
+          <Circle cx="80" cy="80" r="11" fill={e} />
+        </>
       ) : kind === 'fireworks' ? (
         <>
           {[
@@ -147,6 +194,9 @@ export function Emblem({ name, tint, size = 42 }: { name: string; tint: Tint; si
 }
 export function Celebration({ name, tint, active }: { name: string; tint: Tint; active: boolean }) {
   const phase = useFloat(2400, active)
+  const kind = festival(name)
+  const lively = kind === 'fire' || kind === 'fireworks' || kind === 'lamp' || kind === 'bloom' || kind === 'rakhi'
+  const travel = kind === 'kite' || kind === 'moon' ? 12 : 0
   return (
     <View
       pointerEvents="none"
@@ -163,8 +213,16 @@ export function Celebration({ name, tint, active }: { name: string; tint: Tint; 
       <Animated.View
         style={{
           transform: [
-            { translateY: Animated.multiply(phase, -6) },
-            { rotate: phase.interpolate({ inputRange: [0, 1], outputRange: ['-4deg', '4deg'] }) },
+            { translateY: Animated.multiply(phase, kind === 'kite' || kind === 'fire' ? -14 : -6) },
+            { translateX: Animated.multiply(phase, travel) },
+            {
+              rotate: phase.interpolate({
+                inputRange: [0, 1],
+                outputRange:
+                  kind === 'sun' || kind === 'rosette' ? ['-16deg', '16deg'] : kind === 'flag' || kind === 'kite' ? ['-8deg', '8deg'] : ['-4deg', '4deg'],
+              }),
+            },
+            { scale: phase.interpolate({ inputRange: [0, 1], outputRange: lively ? [0.92, 1.08] : [1, 1] }) },
           ],
         }}
       >

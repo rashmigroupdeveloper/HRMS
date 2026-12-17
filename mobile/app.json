@@ -24,6 +24,37 @@
         {
           "locationWhenInUsePermission": "Verify that your attendance punch is inside your assigned work site."
         }
+      ],
+      "expo-notifications",
+      ["expo-audio", {"microphonePermission":false,"recordAudioAndroid":false,"enableBackgroundPlayback":false,"enableBackgroundRecording":false}],
+      [
+        "expo-widgets",
+        {
+          "enableAndroid": true,
+          "bundleIdentifier": "in.rashmione.ess.ExpoWidgetsTarget",
+          "groupIdentifier": "group.in.rashmione.ess",
+          "widgets": [
+            {
+              "name": "RashmiDay",
+              "displayName": "My Day",
+              "description": "Your shift, attendance, approvals, leave and next holiday. Opt in from RashmiOne.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemMedium",
+                  "systemLarge"
+                ],
+                "initialLayout": "./Glance.ios.tsx"
+              },
+              "android": {
+                "targetCellWidth": 4,
+                "targetCellHeight": 3,
+                "minHeight": 168,
+                "minWidth": 260,
+                "initialLayout": "./Glance.android.tsx"
+              }
+            }
+          ]
+        }
       ]
     ]
   }

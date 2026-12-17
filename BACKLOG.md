@@ -76,7 +76,8 @@ and the "Reports to" filter.
 - **Approved positions built 2026-12-08:** (shown on screen as "Approved vacancies" since 2026-12-11) HR manually records already-approved vacancies in a dedicated workspace linked from Onboarding, using HRMS masters. Required linkage, separate grade (the designation choices were removed by the user 2026-12-11), annual fixed CTC bounds, headcount reservations and replacement employee ID with frozen old/new comparison are implemented. ATS integration remains deferred until its interface is available; no duplicate vacancy approval is introduced.
 - HR submits a candidate version for mandatory Reporting Manager, HOD, HR Head and CEO approval. One employee can cover both manager and HOD checks in one decision. Review and bulk approval are in **Approvals → Hiring approvals**.
 - CEO sign-off unlocks the LOI, online candidate acceptance unlocks the formal offer, and the candidate must accept the formal offer and sign their joining form. Deployment requires scoped HR Head/CEO role assignments and active letter templates; see [setup](RECRUITMENT_APPROVAL_SETUP.md).
-- **Still open (updated 2026-12-08):** questions for HR: candidates with no e-mail (blue-collar) cannot do online LOI/offer acceptance - is an assisted process needed; may a reporting manager come from another company/site (group or HQ managers); should a Reject close the proposal instead of letting HR resubmit it unchanged; does the CEO approve the structured terms only or the exact LOI wording/PDF (the template is chosen after approval).
+- **Reporting manager (the user, 2026-12-17):** any active employee with a login, in any company or plant. The earlier question (may a manager come from another company or site) is decided.
+- **Still open (updated 2026-12-17):** questions for HR: candidates with no e-mail (blue-collar) cannot do online LOI/offer acceptance - is an assisted process needed; should a Reject close the proposal instead of letting HR resubmit it unchanged; does the CEO approve the structured terms only or the exact LOI wording/PDF (the template is chosen after approval).
 - Pending from HR: confirm production LOI wording, configure the four-step Hiring / LOI chain and assign production role holders before rollout. No automatic approval or escalation is configured.
 
 ### 3. Login and access: what is still missing
@@ -1865,6 +1866,28 @@ is proposed before its migration per CLAUDE.md section 2.
 Verification for each slice: outside-company/plant/department reads and writes, own-vs-other records, active-role
 isolation, stale/replayed/concurrent requests, invalid rows/files, true Excel scope/totals, UI loading/empty/error at
 1440/390, audit attribution and all CLAUDE.md section 6 commands. Do not mark later stages built because this plan exists.
+
+### Native role parity (2026-12-16)
+
+- [ ] Validate authenticated delivery, protected PDF rendering and file picking, interrupted uploads, cold
+  starts, role changes and motion performance on physical Android and iOS builds with authorised test accounts.
+  Bundling and intercepted API tests cannot confirm native modules or email delivery.
+
+### ESS navigation and motion (2026-12-16)
+
+- [ ] Check interrupted dock gestures, grip near the screen edge, haptic ticks, larger text and animation
+  timing on physical Android and iOS devices. Web touch emulation cannot measure native feedback or frame pacing.
+  The 2026-12-16 wallet landing, reveal and conceal cues and card transfer also need physical checks for latency, silent mode, other
+  audio and rapid interruptions. Verify the shortcut expansion and workspace handoff on compact devices.
+- [ ] Home shortcuts, the service library, shared sliding controls, calendar highlights and the leave planner
+  are in place. Validate native scroll and selection gestures on compact phones and with larger text.
+- [ ] 2026-12-16 · Verify the wallet, vault, equipment, employee pass, My Day and LOI desk on signed devices.
+  Validate App Group signing, widget sizing and refresh, stale data, logout clearing, reminder permission
+  changes and iOS Live Activity expiry. Updates depend on app refresh. No background payroll or HR sync.
+- [ ] 2026-12-16 · Preferences are saved per employee on this device. Verify native persistence after restart,
+  account switching and failed storage writes. Hindi covers the briefing only. Full translations,
+  company-wide milestone content and holiday planning beyond the loaded schedule remain open. Validate OT
+  component naming against real payroll setups before treating label matching as comprehensive.
 
 ### Native ESS parity checklist (2026-12-15)
 

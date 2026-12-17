@@ -1,3 +1,4 @@
+import { fileFields } from './RpcFile'
 import { NativeModules, Platform, Alert, Linking } from 'react-native'
 import { createORPCClient } from '@orpc/client'
 import { RPCLink } from '@orpc/client/fetch'
@@ -20,20 +21,27 @@ function devOrigin() {
   return Platform.OS === 'android' ? 'http://10.0.2.2:5200' : 'http://localhost:5200'
 }
 
-// Use the same HttpOnly employee session as the website. Only an explicit approval role selection gets a scoped client.
+// Use the same HttpOnly employee session as the website. Only an explicit role selection gets a scoped client.
 const explicit = process.env.EXPO_PUBLIC_HRMS_URL?.replace(/\/$/, '')
 const base = explicit || (__DEV__ ? devOrigin() : '')
+export const preferenceOrigin = base
 export const configured = !!base && (base.startsWith('https://') || (__DEV__ && base.startsWith('http://')))
-export function approvalClient(role?: number): RouterClient<AppRouter> {
+export function roleClient(role?: number): RouterClient<AppRouter> {
   return createORPCClient(
     new RPCLink({
       url: (configured ? base : 'https://invalid.invalid') + '/api/rpc',
       headers: role ? { 'x-hrms-role': String(role) } : {},
-      fetch: (request) => fetch(request, { credentials: 'include' }),
+      fetch: async (request) => {
+        const response = await fetch(request, { credentials: 'include' })
+        if (Platform.OS !== 'web' && response.headers.get('content-type')?.startsWith('multipart/form-data')) {
+          Object.defineProperty(response, 'formData', { value: () => fileFields(response) })
+        }
+        return response
+      },
     }),
   )
 }
-export const rpc = approvalClient()
+export const rpc = roleClient()
 export async function login(login: string, password: string) {
   if (!configured) throw new Error('Set EXPO_PUBLIC_HRMS_URL to the HTTPS server.')
   const user = await rpc.accounts.login({ login: login.trim(), password })

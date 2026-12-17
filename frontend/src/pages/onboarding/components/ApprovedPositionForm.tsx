@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { IntakeDraftActions, useIntakeDraft } from './IntakeDraftActions'
+import { useDeferredValue, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Building2, Check, FileCheck2, type LucideIcon, UsersRound, Wallet } from 'lucide-react'
 import { FormDrawer, DrawerCancel } from '@/components/FormDrawer'
@@ -6,7 +7,7 @@ import { FieldInput } from '@/components/FormFields'
 import { FormError } from '@/components/FormError'
 import { InfoTip } from '@/components/InfoTip'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { SearchableSelect } from '@/components/SearchableSelect'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useAccess } from '@/hooks/useAccess'
@@ -41,11 +42,14 @@ const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2)
 
 export function ApprovedPositionForm({position,onDone}:{position?:ApprovedPosition;onDone:()=>void}) {
   const queryClient = useQueryClient()
+  const draft = useIntakeDraft('VACANCY', !position, onDone)
+  const lastSection = useRef('approval')
   // today in India, never toISOString (yesterday before 05:30)
   const [initial] = useState(() => toFormValues(fields,position ?? {approvedOn:todayDay(),openings:1,currency:'INR'}))
   const [currencyChosen, setCurrencyChosen] = useState(!!position)
   const [values,setValues] = useState<FormValues>(initial)
   const [managerSearch,setManagerSearch] = useState('')
+  const managerQuery = useDeferredValue(managerSearch)
   const [chosenManager,setChosenManager] = useState<Option|null>(position?{value:String(position.managerId),label:`${position.manager.name} · ${position.manager.employeeCode}`}:null)
   const { covers } = useAccess()
   const companyId = Number(values.companyId) || 0, plantId = Number(values.plantId) || 0, departmentId = Number(values.departmentId) || 0
@@ -56,7 +60,7 @@ export function ApprovedPositionForm({position,onDone}:{position?:ApprovedPositi
   const grades = useQuery(orpc.organization.grades.list.queryOptions())
   const positions = useQuery(orpc.organization.positions.list.queryOptions())
   const locations = useQuery(orpc.organization.workLocations.list.queryOptions())
-  const people = useQuery({...orpc.candidates.approvedPositions.people.queryOptions({input:{companyId,plantId,departmentId,costCenterId:Number(values.costCenterId)||undefined,oumisPostId:Number(values.oumisPostId)||undefined,search:managerSearch}}),enabled:!!(companyId&&plantId&&departmentId)})
+  const people = useQuery({...orpc.candidates.approvedPositions.people.queryOptions({input:{companyId,plantId,departmentId,costCenterId:Number(values.costCenterId)||undefined,oumisPostId:Number(values.oumisPostId)||undefined,search:managerQuery}}),enabled:!!(companyId&&plantId&&departmentId)})
   const options: Record<string,Option[]> = {
     companyId:(companies.data??[]).filter(c=>covers('ONBOARDING','WRITE',{companyId:c.id})).map(c=>({value:String(c.id),label:`${c.code} · ${c.name}`})),
     plantId:(plants.data??[]).filter(p=>covers('ONBOARDING','WRITE',{companyId,plantId:p.id})).map(p=>({value:String(p.id),label:`${p.plantCode} · ${p.name}`})),
@@ -66,13 +70,12 @@ export function ApprovedPositionForm({position,onDone}:{position?:ApprovedPositi
     workLocationId:(locations.data??[]).map(l=>({value:String(l.id),label:l.name})),
     positionId:(positions.data??[]).map(p=>({value:String(p.id),label:p.name})),
     gradeId:(grades.data??[]).map(g=>({value:String(g.id),label:`${g.code} · ${g.name}`})),
-    managerId:(people.data?.people??[]).map(p=>({value:String(p.id),label:`${p.name} · ${p.employeeCode}`})),
+    managerId:(managerSearch === managerQuery ? people.data?.people ?? [] : []).map(p=>({value:String(p.id),label:`${p.name} · ${p.employeeCode}`})),
   }
-  if(chosenManager && chosenManager.value===values.managerId && !options.managerId!.some(p=>p.value===chosenManager.value)) options.managerId!.push(chosenManager)
   const done = () => { void queryClient.invalidateQueries({queryKey:orpc.candidates.approvedPositions.key()}); onDone() }
   const create = useMutation(orpc.candidates.approvedPositions.create.mutationOptions({onSuccess:done}))
   const update = useMutation(orpc.candidates.approvedPositions.update.mutationOptions({onSuccess:done}))
-  const busy = create.isPending||update.isPending
+  const busy = create.isPending||update.isPending||draft.busy
   const set = (name:string,value:string) => {
     if(name==='managerId')setChosenManager(options.managerId!.find(o=>o.value===value)??null)
     if (name === 'currency') setCurrencyChosen(true)
@@ -82,7 +85,7 @@ export function ApprovedPositionForm({position,onDone}:{position?:ApprovedPositi
     // Foreign postings can be contracted in INR or USD. Require HR to confirm the pay currency.
     const currencyDefault: FormValues = !currencyChosen && (name === 'companyId' || name === 'workLocationId')
       ? { currency: country === 'IN' ? 'INR' : '' } : {}
-    if(name==='companyId'||name==='plantId')setChosenManager(null)
+    if(name==='companyId'||name==='plantId') { setChosenManager(null); setManagerSearch('') }
     setValues(v=>({ ...v,...currencyDefault,[name]:value,...(name==='companyId'?{plantId:'',departmentId:'',managerId:'',oumisPostId:''}:{}),...(name==='plantId'?{departmentId:'',managerId:''}:{}),...(name==='costCenterId'?{oumisPostId:''}:{}) }))
   }
   const prepared = fields.map(f=>({...f,options:options[f.name]??f.options,...(f.name==='plantId'&&{disabled:!companyId,...(!companyId&&{placeholder:'Choose the company first'})}),...(f.name==='departmentId'&&{disabled:!plantId,...(!plantId&&{placeholder:'Choose the plant first'})}),...(['managerId','oumisPostId'].includes(f.name)&&{disabled:!departmentId,...(!departmentId&&{placeholder:f.name==='managerId'?'Choose the department first':'After the department'})})}))
@@ -100,7 +103,7 @@ export function ApprovedPositionForm({position,onDone}:{position?:ApprovedPositi
     for(const id of ids) data[id] = values[id] ? Number(values[id]) : null
     const input = {...data,hodId:hod!.id} as Parameters<typeof client.candidates.approvedPositions.create>[0]
     if(position) update.mutate({...input,id:position.id,expectedUpdatedAt:position.updatedAt})
-    else create.mutate(input)
+    else create.mutate({...input, draftRevision: draft.revision})
   }
 
   // the live preview reads the labels the pickers show
@@ -139,11 +142,20 @@ export function ApprovedPositionForm({position,onDone}:{position?:ApprovedPositi
       </div>
     </section>
 
-    <Card icon={FileCheck2} title="Approval" left={leftOf.approval} info="Copy the reference and date from the approval itself (manpower request, management e-mail or note), so every hire can be traced back to it. Openings is how many people may be hired against it.">
+    {!position && <IntakeDraftActions draft={draft} disabled={busy}
+      read={() => ({ values: { ...values, managerLabel: chosenManager?.label ?? '' }, section: lastSection.current })}
+      restore={({ values: saved, section }) => {
+        setValues(saved)
+        setCurrencyChosen(!!saved.currency)
+        setChosenManager(saved.managerId ? { value: saved.managerId, label: saved.managerLabel ?? '' } : null)
+        lastSection.current = section
+        requestAnimationFrame(() => document.getElementById('vacancy-' + section)?.scrollIntoView({ block: 'start' }))
+      }} />}
+    <Card section='approval' onFocus={() => { lastSection.current = 'approval' }} icon={FileCheck2} title="Approval" left={leftOf.approval} info="Copy the reference and date from the approval itself (manpower request, management e-mail or note), so every hire can be traced back to it. Openings is how many people may be hired against it.">
       <div className="@container"><div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-3 @2xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1.3fr)_minmax(0,1fr)_6rem]"><div className="col-span-2 grid gap-3 @md:grid-cols-2 @2xl:contents">{['title','approvalReference'].map(field)}</div>{['approvedOn','openings'].map(field)}</div></div>
     </Card>
 
-    <Card icon={Building2} title="Placement" left={leftOf.placement} info="The legal company, plant and department employ the person (payroll, PF, the employee code). The working allocation is optional: a cost centre and OUMIS post may belong to another group company - the legal employer stays as above.">
+    <Card section='placement' onFocus={() => { lastSection.current = 'placement' }} icon={Building2} title="Placement" left={leftOf.placement} info="The legal company, plant and department employ the person (payroll, PF, the employee code). The working allocation is optional: a cost centre and OUMIS post may belong to another group company - the legal employer stays as above.">
       <div className="@container space-y-3">
         <div className="grid gap-3 @md:grid-cols-3">{['companyId','plantId','departmentId'].map(field)}</div>
         <div className="space-y-2 rounded-xl bg-surface-2/60 p-3">
@@ -153,15 +165,17 @@ export function ApprovedPositionForm({position,onDone}:{position?:ApprovedPositi
       </div>
     </Card>
 
-    <Card icon={UsersRound} title="Reviewers" left={leftOf.reviewers} info="The reporting manager must have an active login at the legal site. The HOD is not chosen: it is the head currently appointed for the working post (or the legal department). Both review each candidate hired against this vacancy.">
+    <Card section='reviewers' onFocus={() => { lastSection.current = 'reviewers' }} icon={UsersRound} title="Reviewers" left={leftOf.reviewers} info="Type a name or employee ID. Any active employee with a login can be the reporting manager, in any company or plant. The working post or legal department supplies the default HOD. HR can choose another appointed HOD for each candidate at review submission.">
       <div className="@container">
-        <div className="grid gap-3 @md:grid-cols-2 @2xl:grid-cols-3">
-          <div className="min-w-0 space-y-1"><Label htmlFor="manager-search" className="text-xs font-medium text-muted-foreground">Find the manager</Label><Input id="manager-search" value={managerSearch} onChange={e=>setManagerSearch(e.target.value)} disabled={!departmentId||busy} placeholder={departmentId ? 'Name or employee ID' : 'Choose the department first'} className="h-9 rounded-xl"/></div>
-          {field('managerId')}
-          <div className="min-w-0 space-y-1 @md:col-span-2 @2xl:col-span-1">
+        <div className="grid gap-3 @md:grid-cols-2">
+          <div className="min-w-0 space-y-1">
+            <Label htmlFor="field-managerId" className="text-xs font-medium text-muted-foreground">Hiring / reporting manager <span className="text-negative-ink">*</span></Label>
+            <SearchableSelect id="field-managerId" value={values.managerId ?? ''} onChange={(v) => set('managerId', v)} onQuery={setManagerSearch} selectedOption={chosenManager} options={options.managerId ?? []} disabled={!departmentId || busy} placeholder={departmentId ? 'Type a name or employee ID' : 'Choose the department first'} className="h-9 w-full rounded-xl bg-card" />
+          </div>
+          <div className="min-w-0 space-y-1">
             <p className="text-xs font-medium text-muted-foreground">Head of department</p>
             <div className="flex h-9 items-center gap-2 rounded-xl bg-surface-2/80 px-2">
-              {people.isFetching ? <><Skeleton className="size-6 rounded-full" /><Skeleton className="h-3.5 w-32" /></>
+              {people.isLoading ? <><Skeleton className="size-6 rounded-full" /><Skeleton className="h-3.5 w-32" /></>
                 : hod ? <><span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-full bg-hero text-[11px] font-medium text-hero-foreground">{initials(hod.name)}</span><span className="truncate text-sm">{hod.name} <span className="text-muted-foreground">· {hod.employeeCode}</span></span></>
                 : <span className={cn('truncate pl-1 text-xs', departmentId ? 'font-medium text-negative-ink' : 'text-muted-foreground')}>{departmentId ? 'None appointed - appoint one first' : 'Found from the department'}</span>}
             </div>
@@ -170,7 +184,7 @@ export function ApprovedPositionForm({position,onDone}:{position?:ApprovedPositi
       </div>
     </Card>
 
-    <Card icon={Wallet} title="Grade & pay" left={leftOf.pay} info="The range of the yearly FIXED cost to company a candidate may be offered; performance pay is separate and not part of it. The grade is optional - when set, the candidate's grade must match.">
+    <Card section='pay' onFocus={() => { lastSection.current = 'pay' }} icon={Wallet} title="Grade & pay" left={leftOf.pay} info="The range of the yearly FIXED cost to company a candidate may be offered; performance pay is separate and not part of it. The grade is optional - when set, the candidate's grade must match.">
       <div className="@container space-y-2">
         <div className="grid grid-cols-2 gap-3 @2xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_6rem]"><div className="col-span-2 grid grid-cols-[minmax(0,1fr)_6rem] gap-3 @2xl:contents">{field('gradeId')}<div className="@2xl:order-last">{field('currency')}</div></div>{['annualCtcMin','annualCtcMax'].map(field)}</div>
         {rangeWrong && <p role="alert" className="text-xs font-medium text-negative-ink">The maximum is below the minimum.</p>}
@@ -182,9 +196,9 @@ export function ApprovedPositionForm({position,onDone}:{position?:ApprovedPositi
 }
 
 // one card of the form: icon, title, its (i), and what is still required
-function Card({ icon: Icon, title, info, left, children }: { icon: LucideIcon; title: string; info: string; left: number; children: React.ReactNode }) {
+function Card({ icon: Icon, title, info, left, children, section, onFocus }: { section: string; onFocus: () => void; icon: LucideIcon; title: string; info: string; left: number; children: React.ReactNode }) {
   return (
-    <section className="rounded-2xl border border-border/70 bg-card p-4 shadow-card">
+    <section id={'vacancy-' + section} onFocus={onFocus} className="rounded-2xl border border-border/70 bg-card p-4 shadow-card">
       <header className="mb-3 flex items-center gap-3">
         <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-gold-soft"><Icon className="size-4" /></span>
         <h3 className="flex min-w-0 flex-1 items-center gap-0.5 text-sm font-semibold tracking-tight">{title}<InfoTip label={`About ${title.toLowerCase()}`}>{info}</InfoTip></h3>

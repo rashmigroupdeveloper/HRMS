@@ -623,7 +623,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 492 | `canteen.release` | Canteen Edit | Released count. |
 | 493 | `canteen.voidCharge` | Canteen Edit | voided:true. |
 | 494 | `candidates.recruitment.view` | Onboarding: View | Read the current approval version and history. |
-| 495 | `candidates.recruitment.people` | Onboarding: Edit | Confirm the approved manager and current appointed HOD. |
+| 495 | `candidates.recruitment.people` | Onboarding: Edit | Confirm the vacancy manager and search appointed HODs across companies. |
 | 496 | `candidates.recruitment.submit` | Onboarding: Edit | Submit terms and route for mandatory sequential review. |
 | 564 | `candidates.recruitment.loiPreview` | Anyone who sees the hiring review | The LOI a hiring review was sent with, as a PDF |
 | 497 | `candidates.recruitment.inbox` | Logged-in employee | List assigned open hiring requests. |
@@ -656,7 +656,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 524 | `candidates.approvedPositions.create` | Onboarding: Edit | Record an already-approved vacancy using HRMS masters |
 | 525 | `candidates.approvedPositions.update` | Onboarding: Edit | Correct unused approved terms with a version check |
 | 526 | `candidates.approvedPositions.close` | Onboarding: Edit | Close or reopen an approved position |
-| 527 | `candidates.approvedPositions.people` | Onboarding: Edit | Scoped intake reviewer picker and compatible working posts |
+| 527 | `candidates.approvedPositions.people` | Onboarding: Edit | Manager search across the group, plus the appointed HOD and working posts |
 | 528 | `candidates.approvedPositions.replacement` | Onboarding: Edit | Resolve a replacement employee ID; salary separately restricted |
 | 529 | `payroll.comparison.save` | Payroll: Edit + Salary: View covering whole company | Keep a register comparison: the register file, the counts and every difference (the run's current one is replaced until it is signed off) |
 | 530 | `payroll.comparison.saved` | Payroll + Salary: View covering whole company | The run's kept comparison - where it stands, whether it is outdated - with a page of its differences and their reasons |
@@ -2149,7 +2149,7 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 - **Scope:** Onboarding Edit at the legal company/plant/department. Group masters are choices, never a grant to employee profiles or salary.
 - **Input:** `title` trimmed 1–100 chars; `approvalReference` trimmed 1–150; `approvedOn` Date, not future; required positive IDs `companyId`, `plantId`, `departmentId`, `managerId`, `hodId`; optional nullable positive IDs `costCenterId`, `oumisPostId`, `workLocationId`, `positionId`, `gradeId`; `annualCtcMin`/`annualCtcMax` positive whole amounts up to 2,000,000,000, maximum at least minimum; `currency` three letters, uppercase, default INR; `openings` integer 1–1000, default 1.
 - **Returns:** Saved single-position projection.
-- **What it does:** Records an already-approved vacancy; no requisition/ATS approval flow. Validates active HRMS masters, legal placement, cost centre/OUMIS matching, active reporting manager with login at legal site and current working-post HOD with login. No designation list (removed 2026-12-11 - the candidate's designation is chosen on the offer); pay limits are explicit annual fixed CTC and exclude performance pay. Actor fields are set from the logged-in employee and writes audited.
+- **What it does:** Records an already-approved vacancy; no requisition/ATS approval flow. Validates active HRMS masters, legal placement, cost centre/OUMIS matching, an active reporting manager with a login anywhere in the group (the user, 2026-12-17 - replaces "at the legal site") and the current working-post HOD with a login. No designation list (removed 2026-12-11 - the candidate's designation is chosen on the offer); pay limits are explicit annual fixed CTC and exclude performance pay. Actor fields are set from the logged-in employee and writes audited.
 - **Errors:** 400 invalid placement/master/reviewer/date/pay bounds; 403 outside Edit; 409 stale master references.
 
 ### `candidates.approvedPositions.update`
@@ -2173,7 +2173,7 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 ### `candidates.approvedPositions.people`
 - **HTTP:** `POST /api/rpc/candidates/approvedPositions/people` · **Code:** `backend/src/modules/candidates/approved-positions/`
 - **Access:** Onboarding: Edit.
-- **Scope:** Edit must cover the selected legal company/plant/department. Picker reveals basic active manager identities only at that legal site and the currently appointed HOD of the selected legal/compatible working post. No profile or salary access.
+- **Scope:** Edit must cover the selected legal company/plant/department. The manager search returns name and code of any active employee with a login in the group (the user, 2026-12-17); a search needs at least two letters or digits in total. The search treats punctuation literally and puts the exact employee code first (case-insensitive) before limiting results to 40. The HOD is the one currently appointed to the selected legal or compatible working post. No profile or salary access.
 - **Input:** Required positive `companyId`, `plantId`, `departmentId`; optional positive `costCenterId`, `oumisPostId`; `search` trimmed max 100, default empty.
 - **Returns:** `people` (up to 40 `{id, employeeCode, name}`), nullable current `hod`, and active group-master `workingPosts` matching cost-centre company/plant (or legal company).
 - **What it does:** Finds eligible manager choices and resolves the actual current HOD; does not infer authority from role/title. Invalid working post is refused.
@@ -2286,7 +2286,7 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 - **Access:** Onboarding: View.
 - **Scope:** Candidate placement within Onboarding View.
 - **Input:** `{id: positive integer}`
-- **Returns:** Shared approval state, requestId, revision history, candidateStatus/offerNumber, heldReason, ready/changed/canSubmit flags, candidateUpdatedAt and online LOI confirmation; no letter secrets. `route` (2026-12-12): `{source: COMPANY | SHARED | NONE, isActive, usable, roles: [two final role names], approvers: [{employeeCode, name} | null for each role step - the person the chain names, null = any holder], companyName}` - the Hiring / LOI chain a new review would follow (the candidate's company's own, else the shared one); the current row adds `roles` and `approvers` as copied onto the sent review. `proposed` (2026-12-12): `{manager, hod}` as `{id, name, code} | null` - the approved vacancy's reporting manager while still eligible and the HOD currently appointed to the post, i.e. who a review sent now would go to (names and codes only, the same people `candidates.recruitment.people` suggests). Decision `stages` and the inbox `stageLabel` name the real role for steps 3-4. (2026-12-13) The current row also has `signed` (one boolean per step - a role step can be signed ahead with the Reporting Manager's / HOD's approval) and `signedWith` (per role step: `'Reporting Manager' | 'HOD' | 'Reporting Manager + HOD' | null` - whose approval signs it, or will while the review is pending); a decision's `stages` include the role step it signed.
+- **Returns:** Shared approval state, requestId, revision history, candidateStatus/offerNumber, heldReason, ready/changed/canSubmit flags, candidateUpdatedAt and online LOI confirmation; no letter secrets. `route` (2026-12-12): `{source: COMPANY | SHARED | NONE, isActive, usable, roles: [two final role names], approvers: [{employeeCode, name} | null for each role step - the person the chain names, null = any holder], companyName}` - the Hiring / LOI chain a new review would follow (the candidate's company's own, else the shared one); the current row adds `roles` and `approvers` as copied onto the sent review. `proposed` (2026-12-12): `{manager, hod}` as `{id, name, code} | null` - the approved vacancy's reporting manager while still eligible and the saved vacancy HOD while still eligible, before any candidate-specific selection (names and codes only, the same people `candidates.recruitment.people` suggests). Decision `stages` and the inbox `stageLabel` name the real role for steps 3-4. (2026-12-13) The current row also has `signed` (one boolean per step - a role step can be signed ahead with the Reporting Manager's / HOD's approval) and `signedWith` (per role step: `'Reporting Manager' | 'HOD' | 'Reporting Manager + HOD' | null` - whose approval signs it, or will while the review is pending); a decision's `stages` include the role step it signed.
 - **What it does:** Read the current approval version and history; current row includes replacementComparison only when normal Salary View covers both candidate and replaced employee placements. The reviewer-specific exception belongs to inbox, not this recruiter projection.
 - **Errors:** 401, 403 or 404 for access or missing candidate.
 - **2026-12-13:** `row.loi` {templateId, name, ready} | null - the LOI the review was sent with (null: sent before).
@@ -2294,10 +2294,10 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 ### `candidates.recruitment.people`
 - **HTTP:** `POST /api/rpc/candidates/recruitment/people` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.router.ts`
 - **Access:** Onboarding: Edit.
-- **Scope:** Candidate placement within Onboarding Edit; eligible active managers are limited to the candidate company/site, and the HOD is the current appointment of the approved working post (legal post when no OUMIS). Missing appointments hold the request; no role-name fallback.
+- **Scope:** Candidate placement within Onboarding Edit. The manager is the vacancy's named person while they still have an active login, any company or plant (the user, 2026-12-17). The vacancy HOD is the default while eligible. HR may choose a current HOD of any active post across companies with an active login. A role alone never qualifies.
 - **Input:** `{id: positive integer, kind: manager | hod, q?: string (max 80)}`
 - **Returns:** Eligible names/codes and the approved manager or appointed HOD suggestion; linked candidates offer only their fixed approved manager. The sender may be listed and chosen (2026-12-11 - a hiring manager may hire under themselves).
-- **What it does:** Suggests the approved vacancy’s named manager and the current appointed working/department HOD. The submitted manager must match the vacancy.
+- **What it does:** An empty search suggests the eligible vacancy reviewer. HOD searches require two letters or digits and match literal name or code terms across companies. An exact code ranks first within 40 results. Only the fixed vacancy manager is available for the manager step.
 - **Errors:** 400 invalid input; 403/404 out of access.
 
 ### `candidates.recruitment.submit`
@@ -2306,7 +2306,7 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 - **Scope:** Candidate placement within Onboarding Edit. Requires the named eligible employees and separate scoped HR Head and CEO role holders (since 2026-12-13 anyone in the chain counts, the sender too; the Reporting Manager / HOD sign a role step with their own approval).
 - **Input:** `{id, managerId, hodId, expected: approval id or null, expectedCandidate: ISO datetime}` with positive integer IDs.
 - **Returns:** New review id and revision; existing approvals retained in history.
-- **What it does:** Revalidate approved-position linkage, approved terms and fixed manager. For replacement, freeze old salary as of past leaving date/today and proposed salary, separate performance pay and monthly lines in the encrypted submission; matching-currency fixed difference and percent (only positive old CTC) are calculated. Return preserves the captured evidence; resubmit captures a new revision. Save encrypted terms in the shared ApprovalSubmission, link review metadata to a candidate-subject ApprovalRequest, and route via configured Hiring / LOI chain. Mandatory checks never skip, delegate, auto-decide or use fallback. Changes supersede the prior shared request; history remains retained.
+- **What it does:** Revalidate approved-position linkage, approved terms and fixed manager. Save the selected HOD on this review only. Check their current group-wide appointment and active login at submission and decision. For replacement, freeze old salary as of past leaving date/today and proposed salary, separate performance pay and monthly lines in the encrypted submission; matching-currency fixed difference and percent (only positive old CTC) are calculated. Return preserves the captured evidence; resubmit captures a new revision. Save encrypted terms in the shared ApprovalSubmission, link review metadata to a candidate-subject ApprovalRequest, and route via configured Hiring / LOI chain. Mandatory checks never skip, delegate, auto-decide or use fallback. Changes supersede the prior shared request; history remains retained.
 - **Errors:** 409 incomplete route, stale version, absent email, or duplicate review.
 - **The LOI of the review (the user, 2026-12-13):** input also `loiTemplateId` - an active Letter of Intent template of the
   candidate's company or a shared one (`400` otherwise; one without its stamp / signature may be chosen, it must have them
@@ -8506,7 +8506,7 @@ Resignation/separation approval, clearance and post-clearance HR closure are dis
 - **Access:** Employee self-service.
 - **Scope:** Not limited by role data access: session employee only, no employee input.
 - **Input:** none.
-- **Returns:** latest 200 own issue/return receipts and receipt capability.
+- **Returns:** latest 200 own issue/return receipts and receipt capability. Current assignments include serialNumber, condition and warrantyUntil. These fields are null after return or write-off.
 - **Behaviour:** Employee can see actual recorded returns and current responsibility, but cannot self-declare equipment returned.
 - **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
 

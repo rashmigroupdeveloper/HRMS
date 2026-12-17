@@ -1,9 +1,9 @@
-import {memo,useEffect,useState} from "react"
-import { AccessibilityInfo, Animated, StyleSheet, View } from 'react-native'
+import {memo} from "react"
+import { Animated, StyleSheet, View } from 'react-native'
 import Svg, { Circle, Defs, G, Line, LinearGradient, Path, Rect, Stop } from 'react-native-svg'
 import { tints, type Tint } from './theme'
 
-import { PageSwap,useFloat } from './Motion'
+import { PageSwap,useFloat,useReduced } from './Motion'
 import { Landscape } from './Landscapes'
 
 function Trees({ x, y, size }: { x:number; y:number; size:number }) {
@@ -85,12 +85,7 @@ function Artwork(props:ArtProps) {
 }
 
 export const Sky=memo(function Sky(props:ArtProps){
-  const [reduced,setReduced]=useState(false)
-  useEffect(()=>{
-    void AccessibilityInfo.isReduceMotionEnabled().then(setReduced)
-    const sub=AccessibilityInfo.addEventListener('reduceMotionChanged',setReduced)
-    return ()=>sub.remove()
-  },[])
+  const reduced=useReduced()
   const page=Object.keys(tints).indexOf(props.tint)
   return <View pointerEvents="none" style={StyleSheet.absoluteFill} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
     <PageSwap page={page} fill wrap={Object.keys(tints).length}><Artwork {...props} active={props.active&&!reduced}/></PageSwap>

@@ -14,7 +14,7 @@ export const positionFields = z.object({
   currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).default('INR'),
   openings: z.number().int().min(1).max(1000).default(1),
 })
-export const createPositionInput = positionFields.refine(x => x.annualCtcMax >= x.annualCtcMin, { path: ['annualCtcMax'], message: 'Maximum CTC must cover the minimum' })
+export const createPositionInput = positionFields.extend({ draftRevision: z.uuid().optional() }).refine(x => x.annualCtcMax >= x.annualCtcMin, { path: ['annualCtcMax'], message: 'Maximum CTC must cover the minimum' })
 export const updatePositionInput = positionFields.extend({ id: idSchema, expectedUpdatedAt: z.date() }).refine(x => x.annualCtcMax >= x.annualCtcMin, { path: ['annualCtcMax'], message: 'Maximum CTC must cover the minimum' })
 export const positionIdInput = z.object({ id: idSchema })
 export const listPositionsInput = z.object({ includeClosed: z.boolean().optional() }).optional()

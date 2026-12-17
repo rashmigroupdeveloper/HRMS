@@ -20,7 +20,7 @@ Every file you create, edit, or move must fit the structure below.
 
 ```
 HRMS_NEW/
-├─ mobile/                      Expo + React Native ESS client. Signed-in and sample mode share one interface, separate package and lockfile
+├─ mobile/                      Expo + React Native self-service and role workspaces. Signed-in and sample mode share one interface, separate package and lockfile
 ├─ .github/workflows/deploy.yml   (added 2026-12-10) the only CI / deploy file: a push to the `release` branch runs the
 │                     section 6 checks except the tests (run those locally), then deploys that commit to the cPanel server over SSH (steps inline - no
 │                     deploy scripts or PM2 file in the repo); server addresses and keys are GitHub secrets only
@@ -1402,11 +1402,17 @@ address, `/manage/approved-vacancies`, the old one redirecting; code, APIs and t
 records an already-approved vacancy on `/manage/approved-vacancies`,
 linked from Onboarding, using existing HRMS masters. This is manual intake until ATS integration; there is no second
 vacancy approval flow. Each entry records title/reference/date, legal company/plant/department, optional group cost
-centre and matching OUMIS working post, work location, optional position master and grade, named reporting manager,
+centre and matching OUMIS working post, work location, optional position master and grade, named reporting manager
+(any active employee with a login, any company or plant - the user, 2026-12-17),
 current appointed working-post HOD, annual fixed CTC min/max/currency and approved headcount. No designation list (the
 user, 2026-12-11 - "allowed designations" removed): the candidate's designation is chosen on the offer from the master.
 Grade is a separate classification. Grade masters currently have no salary
 amounts, so the approved vacancy range is entered explicitly rather than inferred from grade/rank.
+Candidate review (2026-12-17) defaults to the vacancy's saved HOD while eligible. HR may select any active employee
+with an enabled login and a current HOD appointment on an active post in any company for that review. Recheck eligibility
+at submission and decision. Only the selected HOD may sign the ordinary HOD step. Keep the vacancy and other candidates
+unchanged. Search for managers and HODs by literal name or employee code with at least two letters or digits, putting
+an exact code first within the 40 results.
 New candidate creation requires the approved position and New position/Replacement reason. Replacement requires an
 exact HRMS employee code inside the recruiter's Onboarding Edit scope and the same legal company. Legal placement,
 specified grade/location and annual fixed CTC/currency must match the approval (the CTC the offer finally reaches - its
@@ -1448,3 +1454,25 @@ and an open page looks for new ones every 5 minutes. Plain text only - line brea
 links when shown, never HTML. Up to 5 PDF / JPG / PNG files of 5 MB each. Withdrawn = shown to nobody and kept; nothing
 is deleted (a file taken off keeps its stored copy). The role portal's `/manage/announcements` lists those whose whole
 audience the View covers. What is left: BACKLOG item 41.
+
+### Mobile role workspaces (2026-12-16)
+
+Mobile starts in self-service. Use a separate typed client for an explicitly selected role and verify the
+employee and active role with accounts.me. Never put a role header on the shared self-service client. Role
+workspace reads and writes use the same Onboarding and Joining tasks grants as the website. A draft join
+requires confirmation and a fresh access and candidate revision check. Keep sample actions local.
+
+Mobile hiring uses the same approved vacancies, hiring route, LOI template, candidate signatures and
+joining checklist as the website. The role workspace submits the review. The approver decides from Inbox
+in the context authorised for that step. Recheck the active role and record before writes. Keep online
+acceptance and form signatures on the candidate's own link. Never treat an email failure as an unsaved
+letter. Document verification follows inspection. Keep file previews in-app and release temporary copies
+on close. Mobile vacancy edits use the original revision and the HOD for the selected post. Send only the
+edited joining-form section with its original loadedAt timestamp. Keep the no-family declaration with
+family rows. Medical edits require placement-specific Medical Edit and explicit consent. Check signed
+consent before starting background checks and use the employee consent record after joining.
+Approval rules use Approval chains Edit across the entire selected company or the whole group for a
+shared rule. Keep batch sign-off inside one review context. Recheck the reviewed rows before sending
+at most 25 ID and stage pairs to approveBatch. Keep salary lines separate by stage. Compare monthly
+components in whole paise against rounded annual fixed CTC divided by twelve.
+Use computed attendance halves first, then the approved cover for that half and the work plan.

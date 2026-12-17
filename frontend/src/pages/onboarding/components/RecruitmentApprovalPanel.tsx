@@ -30,28 +30,30 @@ function ApproverPicker({ candidateId, kind, picked, onPick }: {
   const [typed, setTyped] = useState('')
   const [q, setQ] = useState('')
   const label = (p: Pick) => p.code ? `${p.name} · ${p.code}` : p.name
+  const term = typed.trim()
   useEffect(() => {
-    const t = setTimeout(() => setQ(typed === (picked ? label(picked) : '') ? '' : typed.trim()), 200)
+    const t = setTimeout(() => setQ(term), 200)
     return () => clearTimeout(t)
-  }, [typed, picked])
+  }, [term])
   const options = useQuery(orpc.candidates.recruitment.people.queryOptions({ input: { id: candidateId, kind, q } }))
   const suggested = options.data?.suggested
-  const items = [...new Map([...(picked ? [picked] : []), ...(!q && suggested ? [suggested] : []), ...(options.data?.people ?? [])].map(p => [p.id,p])).values()]
+  const searching = term !== q || options.isFetching
+  const items = term !== q ? [] : options.data?.people ?? []
   return (
     <div className="min-w-0 space-y-1.5">
       <label htmlFor={id} className="block text-sm font-medium">{kind === 'manager' ? 'Reporting Manager' : 'HOD'}</label>
-      <Combobox<Pick> items={items} filter={null} value={picked} onValueChange={onPick} onInputValueChange={setTyped}
+      <Combobox<Pick> items={items} filter={null} value={picked} onValueChange={onPick} onInputValueChange={(text, details) => setTyped(details.reason === 'input-change' ? text : '')}
         itemToStringLabel={label} itemToStringValue={(p) => String(p.id)} isItemEqualToValue={(a,b) => a.id === b.id} autoHighlight>
         <ComboboxInput id={id} placeholder="Search name or employee code" className="h-11 w-full rounded-xl bg-card text-foreground" showClear={!!picked} />
         <ComboboxContent>
-          <ComboboxEmpty>{options.isFetching ? 'Searching…' : 'No eligible employees match.'}</ComboboxEmpty>
+          <ComboboxEmpty>{searching ? 'Searching…' : 'No eligible employees match.'}</ComboboxEmpty>
           <ComboboxList>{(p: Pick) => <ComboboxItem key={p.id} value={p}><span className="min-w-0 truncate">{p.name}</span><span className="ml-auto pl-2 text-xs text-muted-foreground">{p.code}</span></ComboboxItem>}</ComboboxList>
         </ComboboxContent>
       </Combobox>
       <FormError error={options.error} />
-      {suggested && !picked && <button type="button" className="block text-left text-sm font-medium underline decoration-gold underline-offset-4" onClick={() => onPick(suggested)}>{kind==='hod'?'Use current HOD':'Use approved manager'}: {suggested.name}</button>}
+      {suggested && !term && suggested.id !== picked?.id && <button type="button" className="block text-left text-sm font-medium underline decoration-gold underline-offset-4" onClick={() => onPick(suggested)}>{kind==='hod'?'Use vacancy HOD':'Use approved manager'}: {suggested.name}</button>}
       {kind==='manager'&&!suggested&&!options.isPending&&<p className="text-xs text-muted-foreground">Review the approved vacancy’s reporting manager before submitting.</p>}
-      {kind === 'hod' && !suggested && !options.isPending && <p className="text-xs text-muted-foreground">Appoint the HOD for this plant and department in Organization before submitting.</p>}
+      {kind === 'hod' && !picked && !suggested && !options.isPending && <p className="text-xs text-muted-foreground">Search for an appointed HOD in any company.</p>}
     </div>
   )
 }
@@ -105,7 +107,7 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, sec
   const named = ((row && !needsNew ? row.approvers : route?.approvers) ?? []).map(p => p ? person({ name: p.name, code: p.employeeCode }) : null)
   const stages = ['Reporting Manager', 'HOD', roles[0] ?? 'Role step', roles[1] ?? 'Final role step']
   const workflow = ['HR submission', ...stages]
-  // the vacancy already names the manager and the post has an HOD: a first review only needs them confirmed (2026-12-12)
+  // the vacancy already names the manager and its default HOD is eligible: a first review only needs them confirmed (2026-12-12)
   const prefilled = !row && !!view?.proposed.manager && !!view.proposed.hod
   const routeText = !route ? null : row && !needsNew ? 'Steps as copied when this review was sent' : route.source === 'COMPANY' ? `Follows ${route.companyName}'s Hiring / LOI chain` : route.source === 'SHARED' ? 'Follows the shared Hiring / LOI chain (every company)' : null
   const noRouteText = !route ? '' : (route.source === 'NONE' ? `No Hiring / LOI approval chain is set up for ${route.companyName} or for every company.` : !route.isActive ? 'The Hiring / LOI approval chain is switched off.' : 'The Hiring / LOI approval chain needs Reporting Manager → HOD → two different roles.')
@@ -117,7 +119,7 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, sec
     : 'Set up hiring approval'
   const last = row?.decisions.at(-1)
   const open = () => {
-    // a first review starts from the vacancy's manager and the post's current HOD (2026-12-12)
+    // a first review starts from the vacancy's manager and HOD (2026-12-12)
     setManager(row?.manager ?? view?.proposed.manager ?? null); setHod(row?.hod ?? view?.proposed.hod ?? null); setLoi(null); setLoiError(null)
     send.reset()
     setEditing(true)
@@ -165,7 +167,7 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, sec
   const next = ((): { title: string; text: string } => {
     if (closed) return { title: 'Candidate process closed', text: 'No further letters can go out for this candidate.' }
     if (!view?.ready) return !row || needsNew
-      ? noRoute ? { title: 'Set up the approval chain', text: 'On Approval rules, Hiring / LOI: Reporting Manager → HOD → two different roles, for this company or every company.' } : { title: prefilled ? 'Confirm the approvers' : 'Prepare the approval route', text: prefilled ? `Check the manager and HOD above, change them if needed, and send. ${stages[2]} and ${stages[3]} then approve.` : `Choose the manager and HOD. ${stages[2]} and ${stages[3]} then approve.` }
+      ? noRoute ? { title: 'Set up the approval chain', text: 'On Approval rules, Hiring / LOI: Reporting Manager → HOD → two different roles, for this company or every company.' } : { title: prefilled ? 'Confirm the approvers' : 'Prepare the approval route', text: prefilled ? `Confirm the vacancy manager and choose an appointed HOD from any company. ${stages[2]} and ${stages[3]} then approve.` : `Confirm the vacancy manager and choose an appointed HOD. ${stages[2]} and ${stages[3]} then approve.` }
       : { title: 'Letter sending is locked', text: `${stages[3]} gives the final approval. Nothing goes to the candidate automatically.` }
     if (status === 'JOINED') return { title: 'Joined', text: 'The candidate has joined. Nothing further is needed from this approval.' }
     if (status === 'ACCEPTED') return view.offerNumber
@@ -269,7 +271,7 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, sec
         </aside>
       </div>
       {editing && <FormDialog className="approver-dialog max-h-[90dvh] overflow-y-auto rounded-3xl sm:max-w-2xl" onOpenChange={open => { if (!open && !send.isPending) setEditing(false) }} dirty={dirty && !send.isSuccess}>
-        <DialogHeader><DialogTitle className="flex items-center gap-2 text-xl font-light tracking-tight">{prefilled ? 'Confirm approvers' : 'Choose approvers'}<InfoTip label="About the approvers">{prefilled ? 'Filled in from the approved vacancy and the post’s current HOD - change either if needed, then send.' : 'Pick the approved reporting manager and the current appointed HOD.'} Submitting starts the internal review; it does not contact the candidate.</InfoTip></DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle className="flex items-center gap-2 text-xl font-light tracking-tight">{prefilled ? 'Confirm approvers' : 'Choose approvers'}<InfoTip label="About the approvers">The vacancy sets the reporting manager. You can choose any currently appointed HOD with an active login across companies for this candidate. Submitting starts internal review without contacting the candidate.</InfoTip></DialogTitle></DialogHeader>
         <form id={`hiring-approvers-${id}`} className="space-y-4" onSubmit={(e) => {
           e.preventDefault()
           if (manager && hod && view && !send.isPending && (needsNew || changed)) send.mutate({ id, managerId: manager.id, hodId: hod.id, loiTemplateId: loiId!, expected: row?.id ?? null, expectedCandidate: view.candidateUpdatedAt })

@@ -1,126 +1,84 @@
-import {Services,ServicePage,type Service} from './Services'
-import { InboxPage } from './Approvals'
+import {MorePass,BalanceArt} from './Portals'
+import {Brief,Toolbox,type Task} from './Brief'
+import {Controls,useDay,usePersonal,Preferences} from './Personal'
+import { Dock, type Destination } from './Dock'
+import { RoleDesk } from './Roles'
+import {Shortcuts, defaults, isMain} from "./Shortcuts"
+import {Services,available,ServicePage,type Service} from './Services'
+import { InboxPage, Review } from './Approvals'
+import { DocumentSheet, Documents, type Sheet } from './Documents'
 import { useLayoutEffect, useCallback, useEffect, useRef, useState } from 'react'
+import { useWarmWallet } from './WalletSound'
 import { Animated, AppState, Modal, PanResponder, Platform, RefreshControl, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import Svg, { Defs, LinearGradient, Stop, Rect } from 'react-native-svg'
 import { StatusBar } from 'expo-status-bar'
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useFonts, Manrope_500Medium, Manrope_600SemiBold, Manrope_700Bold, Manrope_800ExtraBold } from '@expo-google-fonts/manrope'
-import { ArrowUpRight, Bell, CalendarDays, ChevronRight, Clock3, FileText, House, Inbox, LayoutGrid, Palette, Palmtree, Users, Wallet, X } from 'lucide-react-native'
-import { fonts, ink, muted, paper, tints, type Tint } from './theme'
+import { ArrowUpRight, Bell, ChevronRight, Clock3, LayoutGrid, Palette, X } from 'lucide-react-native'
+import { fonts, ink, muted, paper, tints } from './theme'
 import { Appearance, palette } from './Appearance'
 import { Sky } from './Sky'
-import { feedback, PageSwap,recedeStyle, Rise, Tap, usePush } from './Motion'
-import { Calendar, type Requests } from './Calendar'
+import { MotionProvider, useReduced, type Origin, feedback, useScrub,recedeStyle, Rise, Tap, usePush } from './Motion'
+import { Calendar,calendarEntry,attendanceMarks,type Requests } from './Calendar'
 import { Pay } from './Pay'
 import { Member, Team, type Person } from './Team'
-import { Workspace, Panorama,Segments,ui, type Section } from './Workspace'
-import { LeaveRequest } from './LeaveRequest'
-import { Portal,words,dateText,type LiveData } from './Live'
+import { Workspace,ui, type Section } from './Workspace'
+import { LeaveRequest, type ExampleLeave } from './LeaveRequest'
+import { Portal,type LiveData } from './Live'
 import { Shift,PunchTimes } from './Shift'
 import { Profile } from './Profile'
 import { action, blocked, punchSummary, record, sampleDay, sampleNow, scenarios, scheduledEnd, span, time } from './attendance'
 
-const actions = [
-  ['Leave',Palmtree],['Payslips',Wallet],['Attendance',CalendarDays],['Documents',FileText],
-] as const
-const tabs = [['Home',House],['Team',Users],['Inbox',Inbox],['More',LayoutGrid]] as const
+function isTab(name:Section|null): name is Exclude<Destination,'Home'> {
+  return name==='Team'||name==='Inbox'||name==='More'
+}
 // The sample calendar, punch timer and balances are device-local, not HRMS records.
 const days = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun']
 const records = ['09:02 – 18:12','09:08 · In progress','09:00 – 18:00','09:00 – 18:00','09:00 – 18:00','09:00 – 18:00','Weekly off']
-const entries = {
-  Leave:[['Earned leave','8 days'],['Casual leave','3 days'],['Sick leave','4 days']],
-  Documents:[['Appointment letter','Verified'],['Identity documents','Verified'],['Bank details','Verified']],
-
-} as const
-type Panel = 'Punch In' | 'Punch Out' | 'Preview settings' | 'Appearance'
-
-type RecordPage=keyof typeof entries
-type RecordItem={title:string;value:string;detail?:string}
-
-function Records({section,live,tint,active}:{section:RecordPage;live?:LiveData;tint:Tint;active:boolean}){
-  const [tab,change]=useState(0)
-  const [accent,soft,,,deep]=tints[tint]
-  const leave=section==='Leave'
-  const Icon=leave?Palmtree:FileText
-  const labels=leave?['Balances','Applications']:['My documents']
-  const first:RecordItem[]|undefined=!live?
-    entries[section].map(([title,value])=>({title,value})):
-    leave?live.balances?.map(b=>({title:b.leaveType.name,value:b.available===null?'Unpaid':b.available+' days'})):
-    live.documents?.filter(d=>!d.isDeleted).map(d=>({title:words(d.type),value:d.locked?'Restricted':words(d.verificationStatus)}))
-  const second:RecordItem[]|undefined=!live?[{title:'Casual leave',detail:'18 Dec',value:'Pending'}]:
-    live.applications?.map(r=>({title:r.leaveType.name,detail:dateText(r.fromDate)+' – '+dateText(r.toDate),value:words(r.status)}))
-  const rows=tab?second:first
-  const count=first?.length
-  const headline=leave?(live?live.leave==null?'—':live.leave+' days':'15 days'):count===1?'1 file':count+' files'
-  return <>
-    <View style={[ui.card,{backgroundColor:soft,overflow:'hidden',gap:6}]}>
-      <Panorama tint={tint} active={active}/>
-      <View style={[ui.inline,{gap:8}]}><Icon color={deep} size={17}/><Text style={[ui.label,{color:deep}]}>{leave?'Leave left':'My documents'}</Text></View>
-      <Text style={[ui.big,{width:'66%'}]} numberOfLines={1} adjustsFontSizeToFit>{first?headline:'Unavailable'}</Text>
-    </View>
-    {labels.length>1&&<Segments items={labels} index={tab} select={change} tint={tint}/>}
-    <PageSwap page={tab}>
-      <View style={ui.card}>
-        <View style={ui.row}><Text style={ui.title}>{leave?(tab?'Leave history':'Available days'):'Document status'}</Text><Text style={ui.label}>{rows?.length??'—'}</Text></View>
-        {!rows?.length&&<Text style={ui.body}>{rows?'No records yet.':'Records unavailable. Refresh from More.'}</Text>}
-        {rows?.map(({title,value,detail},i)=><View key={i} style={[ui.rule,{gap:6,paddingVertical:10}]}>
-          <View style={ui.row}>
-            <View style={[ui.round,{backgroundColor:soft,width:36,height:36}]}><Icon size={17} color={deep}/></View>
-            <Text style={[ui.body,{flex:1}]}>{title}</Text>
-            <View style={{borderRadius:16,paddingHorizontal:10,paddingVertical:6,backgroundColor:value==='Pending'?accent:paper}}><Text style={[ui.label,{color:ink}]}>{value}</Text></View>
-          </View>
-          {!!detail&&<Text style={[ui.body,{marginLeft:42,lineHeight:21}]}>{detail}</Text>}
-        </View>)}
-      </View>
-    </PageSwap>
-    {leave&&!!live?.balances?.length&&<LeaveRequest balances={live.balances} tint={tint} done={live.refresh}/>}
-  </>
-}
+type Panel = 'Preferences'|'Search'|'Help centre'|'Plan a break'|'Punch In' | 'Punch Out' | 'Preview settings' | 'Appearance'
 
 export default function App(){
   const [demo,preview]=useState(false)
   const [ready,error] = useFonts({Manrope_500Medium,Manrope_600SemiBold,Manrope_700Bold,Manrope_800ExtraBold})
   if (!ready && !error) return <View style={{flex:1,backgroundColor:paper}}/>
-  return <SafeAreaProvider><StatusBar style="dark"/>{demo?<Home signIn={()=>preview(false)}/>:<Portal Home={Home} preview={()=>preview(true)}/>}</SafeAreaProvider>
+  return <SafeAreaProvider><MotionProvider><StatusBar style="dark"/>{demo?<Preferences><Home signIn={()=>preview(false)}/></Preferences>:<Portal Home={Home} preview={()=>preview(true)}/>}</MotionProvider></SafeAreaProvider>
 }
 
 function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
+  const reduced=useReduced()
+  const frame=useRef<React.ComponentRef<typeof View>>(null)
+  const widgets=useRef<Record<string,React.ComponentRef<typeof View>|null>>({})
+  const [source,setSource]=useState<Origin>()
+  const {choices,tint,setTint,pins:savedPins,savePins}=usePersonal()
+  useWarmWallet(choices.sound)
+  const briefing=useDay(live)
+  const [task,intent]=useState<Task>()
   const work=live?.work
   const former=live?.me.isFormerEmployee
   const today=work?.overview.today
   const index=today?(today.date.getUTCDay()+6)%7:live?(new Date().getUTCDay()+6)%7:1
   const week=days.map((_,i)=>new Date((today?.date.getTime()??(live?Date.now():Date.UTC(2026,11,15)))+(i-index)*86400000))
   const results=week.map(d=>work?.cycle.days.find(v=>v.date.getTime()===d.getTime()))
+  const marks=results.map((row,i)=>row?calendarEntry(row,week[i].getTime(),week[index].getTime()):undefined)
+  const dayName=(i:number)=>{const record=marks[i];return record?.status==='Half day'?record.halves?.join(' / '):record?.status}
+
   const hours=new Date().getHours()
   const {width,height}=useWindowDimensions()
   const insets=useSafeAreaInsets()
   const scroll=useRef(new Animated.Value(0)).current
   const feed=useRef<React.ComponentRef<typeof ScrollView>>(null)
-  const [sampleTint,setSampleTint]=useState<Tint>('Marigold')
-  const tint=live?.tint??sampleTint,setTint=live?.setTint??setSampleTint
   const [accent,soft]=tints[tint]
   const [panel,open]=useState<Panel|null>(null)
   const [day,pick]=useState(index)
-  const [weekWidth,setWeekWidth]=useState(0)
-  const cursor=useRef(new Animated.Value(index)).current
-  const drag=useRef(new Animated.Value(0)).current
-  const selectDay=(index:number)=>{
-    pick(index)
-    Animated.spring(cursor,{toValue:index,stiffness:290,damping:23,mass:.86,useNativeDriver:true}).start()
+  const {width:weekWidth,position:cursor,bind:weekBind}=useScrub(7,day,pick)
+  const [desk,setDesk]=useState(false)
+  const deskMotion=usePush()
+  const openDesk=()=>{transition.current++;setDesk(true)}
+  const exitDesk=(visited:boolean,home:boolean)=>{
+    setDesk(false)
+    if(home || visited){stageMotion.stop();navigate(null);stage.setValue(0);setSource(undefined);setReturning(false);openService(undefined)}
+    if(live&&visited)live.refresh()
   }
-  const [swipe]=useState(()=>PanResponder.create({
-    onMoveShouldSetPanResponder:(_,g)=>Math.abs(g.dx)>10&&Math.abs(g.dx)>Math.abs(g.dy)*1.7,
-    onPanResponderMove:(_,g)=>drag.setValue(Math.max(-18,Math.min(18,g.dx*.16))),
-    onPanResponderRelease:(_,g)=>{
-      if(Math.abs(g.dx)>52 || (Math.abs(g.vx)>.56 && Math.abs(g.dx)>20)){
-        feedback()
-        setTint(t=>palette[(palette.indexOf(t)+(g.dx<0?1:-1)+palette.length)%palette.length])
-      }
-      Animated.spring(drag,{toValue:0,stiffness:225,damping:21,useNativeDriver:true}).start()
-    },
-    onPanResponderTerminate:()=>drag.setValue(0),
-  }))
   const [read,markRead]=useState(false)
   const [active,setActive]=useState(true)
   const [attendance,setAttendance]=useState(()=>live?undefined:sampleDay('Biometric only'))
@@ -135,20 +93,51 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
   function showProfile(){
     open(null)
     stageMotion.stop()
+    setReturning(false)
     stage.setValue(0)
     navigate(null)
+    setRequest(undefined)
+    setDoc(undefined)
     setProfile(true)
   }
   useLayoutEffect(()=>{if(profile)profileMotion.play(1)},[profile,profileMotion])
   const [section,navigate]=useState<Section|null>(null)
+  const [request,setRequest]=useState<{id:number;label:string}>()
+  const [doc,setDoc]=useState<Sheet>()
+  const [held,hold]=useState(false)
+  const [stamp,restamp]=useState(0)
+  const [notice,setNotice]=useState('')
+  const lockReview=useCallback((v:boolean)=>hold(v),[])
+  const transition=useRef(0)
+  const offsets=useRef<Partial<Record<Section,number>>>({})
+  const [retap,scrollToTop]=useState(0)
+  const [returning,setReturning]=useState(false)
   const closeSection=useCallback(()=>{
-    stageMotion.play(0,()=>{navigate(null);inspect(undefined)})
-  },[stageMotion])
+    transition.current++
+    setReturning(true)
+    stageMotion.play(0,()=>{setReturning(false);navigate(null);openService(undefined);inspect(undefined);setRequest(undefined);setDoc(undefined);setSource(undefined)},!source&&isTab(section))
+  },[stageMotion,section,source])
+  const [examples,addExample]=useState<ExampleLeave[]>([{name:'Casual leave',period:'18 Dec 2026',status:'Pending'}])
   const [requests,update]=useState<Requests>({})
+  const pins=[...new Set([...savedPins,...defaults,'Holidays' as const])].filter(n=>available(n,live)).slice(0,4)
+  const [editingHome,editHome]=useState(false)
   const [service,openService]=useState<Service>()
   const [person,inspect]=useState<Person>()
   const [focus,setFocus]=useState(15)
-  const covered=profile||!!section
+  const covered=profile||!!section||desk
+  const drag=useRef(new Animated.Value(0)).current
+  const swipe=PanResponder.create({
+    onMoveShouldSetPanResponder:(_,g)=>Math.abs(g.dx)>10&&Math.abs(g.dx)>Math.abs(g.dy)*1.7,
+    onPanResponderMove:(_,g)=>!reduced&&drag.setValue(Math.max(-18,Math.min(18,g.dx*.16))),
+    onPanResponderRelease:(_,g)=>{
+      if(Math.abs(g.dx)>52 || (Math.abs(g.vx)>.56 && Math.abs(g.dx)>20)){
+        feedback()
+        setTint(t=>palette[(palette.indexOf(t)+(g.dx<0?1:-1)+palette.length)%palette.length])
+      }
+      Animated.spring(drag,{toValue:0,stiffness:225,damping:21,useNativeDriver:true}).start()
+    },
+    onPanResponderTerminate:()=>drag.setValue(0),
+  })
   // A simulated Tuesday, 15 December 2026, starting at 11:32:08. No real time punches.
   const [origin]=useState(Date.now)
   const now=useCallback(()=>sampleNow+Math.floor((Date.now()-origin)/1000),[origin])
@@ -157,44 +146,82 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
     return ()=>listener.remove()
   },[])
   const close=()=>open(null)
-  const go=(target:Panel|'Profile'|Section)=>{
+  // Measure on touch so scrolling, safe areas and the centred tablet frame are accounted for.
+  const expand=(key:string,target:Section,date?:number,direct?:Service)=>{
+    const view=widgets.current[key], parent=frame.current
+    const ticket=++transition.current
+    const enter=(start?:Origin)=>{
+      if(ticket!==transition.current)return
+      go(target,start)
+      if(direct)openService(direct)
+      if(date!==undefined)setFocus(date)
+    }
+    if(!view||!parent)return enter()
+    // The two measurements are independent. Start them in the same frame.
+    let rect:number[]|undefined,container:number[]|undefined
+    const ready=()=>{
+      if(!rect||!container)return
+      const [left,top,w,h]=container,[x,y,width,height]=rect
+      if(!w||!h||!width||!height)return enter()
+      enter({x:x-left+(width-w)/2,y:y-top+(height-h)/2,width:width/w,height:height/h,shortcut:pins.find(name=>name===key)})
+    }
+    parent.measureInWindow((...box)=>{container=box;ready()})
+    view.measureInWindow((...box)=>{rect=box;ready()})
+  }
+  const go=(target:Panel|'Profile'|Section,start?:Origin)=>{
+    transition.current++
+    intent(undefined)
+    editHome(false)
     if(!canShow(target))return
     if(target==='Profile'){showProfile();return}
     if(target==='More'||target==='Attendance'||target==='Payslips'||target==='Team'||target==='Inbox'||target==='Leave'||target==='Documents'){
+      setSource(start)
       if(target==='Inbox')markRead(true)
-      if(section===target)return
+      setReturning(false)
+      if(section===target){
+        if(returning)stageMotion.play(1,undefined,true)
+        else scrollToTop(n=>n+1)
+        return
+      }
+      setRequest(undefined)
+      setDoc(undefined)
       setFocus(today?.date.getTime()??15)
       open(null)
       inspect(undefined)
-      stageMotion.stop()
-      stage.setValue(section?1:0)
       navigate(target)
-      if(!section)stageMotion.play(1)
+      if(!section||returning)stageMotion.play(1,undefined,!start&&isTab(target))
       return
     }
     open(target)
   }
+  function run(task:Task){
+    close()
+    go(task.page)
+    intent(task)
+    if(task.service)openService(task.service)
+  }
+  const summary=!former&&<Brief day={briefing} run={run} live={live} tint={tint}/>
   const top=Math.max(insets.top,16)
   const bottom=Math.max(insets.bottom,14)
   const gutter=width<360?13:19
   const first=attendance?.first,mobileSite=attendance?.mobileSite
   const canShow=(name:string)=>!live || (former ? ['Home','More','Documents','Payslips','Appearance'].includes(name) :
     name==='Attendance'?!!work:true)
-  const visibleTabs=tabs.filter(([name])=>canShow(name))
-  const selected=visibleTabs.findIndex(([name])=>name===(section??'Home'))
-  const [dockWidth,measureDock]=useState(0)
-  const slot=Math.max(0,dockWidth-14)/visibleTabs.length
-  const marker=useRef(new Animated.Value(0)).current
-
+  const hasDesk=!former&&(!live||live.me.availableRoles.length>0)
   const [demoDone,finishDemo]=useState(false)
-  useLayoutEffect(()=>{
-    if(selected>=0)Animated.spring(marker,{toValue:selected,stiffness:270,damping:25,useNativeDriver:true}).start()
-  },[marker,selected])
+  const selectTab=(name:Destination)=>{
+    if(name!=='Home')return go(name)
+    transition.current++
+    if(section&&!returning)closeSection()
+    else feed.current?.scrollTo({y:0,animated:!reduced})
+  }
   const isPunch=panel==='Punch In'||panel==='Punch Out'
   const issue=attendance && blocked(attendance)
   return <View style={s.canvas}>
-    <View style={{width:'100%',maxWidth:540,flex:1,backgroundColor:paper,overflow:'hidden',marginLeft:insets.left,marginRight:insets.right}}>
-      <Animated.View style={[{flex:1},recedeStyle(profile?page:stage)]}
+    <View ref={frame} collapsable={false} style={{width:'100%',maxWidth:540,flex:1,backgroundColor:paper,overflow:'hidden',marginLeft:insets.left,marginRight:insets.right}}>
+    <Animated.View pointerEvents={desk?'none':'auto'} accessibilityElementsHidden={desk} importantForAccessibility={desk?'no-hide-descendants':'auto'}
+      style={{flex:1,transform:reduced?[]:[{scale:deskMotion.progress.interpolate({inputRange:[0,1],outputRange:[1,.934]})}]}}>
+      <Animated.View style={[{flex:1},reduced?null:source&&!profile?{transform:[{scale:stage.interpolate({inputRange:[0,1],outputRange:[1,.955]})}]}:recedeStyle(profile?page:stage)]}
         pointerEvents={covered?'none':'auto'} accessibilityElementsHidden={covered} importantForAccessibility={covered?'no-hide-descendants':'auto'}>
       <Animated.ScrollView refreshControl={live?<RefreshControl refreshing={false} onRefresh={live.refresh}/>:undefined} ref={feed} showsVerticalScrollIndicator={false} contentInsetAdjustmentBehavior="never"
         scrollEventThrottle={16} onScroll={Animated.event([{nativeEvent:{contentOffset:{y:scroll}}}],{useNativeDriver:Platform.OS!=='web'})}
@@ -203,12 +230,13 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
           <Animated.View style={[StyleSheet.absoluteFill,{transform:[{translateX:drag},{scale:drag.interpolate({inputRange:[-18,0,18],outputRange:[1.11,1,1.11]})}]}]}>
             <Sky tint={tint} active={active && !panel && !covered} scroll={scroll}/>
           </Animated.View>
-          <View {...swipe.panHandlers} style={[StyleSheet.absoluteFill,{top:top+52}]}/>
+          <View {...swipe.panHandlers} style={[StyleSheet.absoluteFill,{top:top+52,...(Platform.OS==='web'&&{touchAction:'pan-y' as const})}]}/>
           <View style={[s.row,{zIndex:2,paddingTop:top+5,paddingHorizontal:gutter}]}>
-            <View style={s.inline}>
+            <Pressable disabled={!hasDesk} accessibilityRole={hasDesk?'button':undefined} accessibilityLabel={hasDesk?'Choose workspace':'RashmiOne'} onPress={()=>{feedback();openDesk()}} style={[s.inline,{minHeight:44}]}>
               <View style={s.logo}><Text style={s.letter}>R</Text><View style={[s.brandDot,{backgroundColor:accent}]}/></View>
               <Text style={s.brand}>RashmiOne</Text>
-            </View>
+              {hasDesk&&width>=365&&<ChevronRight size={15} color={ink} style={{transform:[{rotate:'90deg'}]}}/>}
+            </Pressable>
             <View style={s.inline}>
               <Tap label="Change landscape" onPress={()=>go('Appearance')}><View style={s.circle}>
                 <Palette size={20} color={ink} strokeWidth={1.8}/><View style={[s.newDot,{backgroundColor:accent}]}/>
@@ -232,77 +260,82 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
           </View></Rise></View>
         </View>
         <View style={{paddingHorizontal:gutter,marginTop:-64}}>
-          <Rise delay={70}>{live?today?<><PunchTimes active={active&&!covered&&!panel} accent={accent} title={work?.cycle.locked?'Day locked':today.notTracked?'Not tracked':today.status==='MISSED_PUNCH'?'Missing punch':work?.overview.mobileSite?.name??'Attendance'} start={today.inAt} end={today.outAt} button={live.button} punch={live.ask} details={()=>go('Attendance')}/></>:former?null:<View style={s.card}><Text style={s.body}>Attendance unavailable</Text><Tap label="Retry" onPress={live.refresh}><Text style={s.body}>Retry</Text></Tap></View>:attendance&&<Shift accent={accent} active={active&&!covered&&!panel} day={attendance}
-            details={()=>go('Attendance')} punch={()=>open(action(attendance))}/>}</Rise>
-          <Rise delay={135}><View style={[s.row,{marginVertical:17}]}>
-            {actions.filter(([name])=>canShow(name)).map(([label,Icon])=><Tap key={label} label={label} onPress={()=>go(label)} style={{flex:1}}>
-              <View style={{alignItems:'center',gap:7}}>
-                <View style={s.action}><View style={{position:'absolute',width:17,height:17,borderRadius:9,backgroundColor:accent,opacity:.75,right:10,top:10}}/><Icon size={23} color={ink} strokeWidth={1.8}/></View>
-                <Text numberOfLines={1} adjustsFontSizeToFit style={[s.actionLabel,width<375&&{fontSize:11}]}>{label}</Text>
-              </View>
-            </Tap>)}
+          <Rise delay={70}><View collapsable={false} ref={v=>{widgets.current.today=v}}>{live?today?<><PunchTimes plan={today.shiftHours&&today.employed&&!today.notTracked?{from:today.shiftHours.startsAt.getTime(),to:today.shiftHours.endsAt.getTime(),start:today.shiftHours.start,end:today.shiftHours.end}:undefined} active={active&&!covered&&!panel} accent={accent} title={work?.cycle.locked?'Day locked':today.notTracked?'Not tracked':today.status==='MISSED_PUNCH'?'Missing punch':work?.overview.mobileSite?.name??'Attendance'} start={today.inAt} end={today.outAt} button={live.button} punch={live.ask} details={()=>expand('today','Attendance')}/></>:former?null:<View style={s.card}><Text style={s.body}>Attendance unavailable</Text><Tap label="Retry" onPress={live.refresh}><Text style={s.body}>Retry</Text></Tap></View>:attendance&&<Shift origin={origin} accent={accent} active={active&&!covered&&!panel} day={attendance}
+            details={()=>expand('today','Attendance')} punch={()=>open(action(attendance))}/>}</View></Rise>
+          {choices.brief&&summary}
+          <Rise delay={90}><View style={{marginVertical:14}}>
+            <Shortcuts names={pins} tint={tint} measure={(key,v)=>{widgets.current[key]=v}} open={name=>{
+              if(isMain(name))expand(name,name)
+              else expand(name,'More',undefined,name)
+            }}/>
           </View></Rise>
-          {(!live||work)&&<Rise delay={190}><View style={s.card}>
+          {!choices.brief&&summary}
+          {(!live||work)&&<Rise delay={120}><View collapsable={false} ref={v=>{widgets.current.week=v}} style={s.card}>
             <View style={s.row}>
               <Text style={s.heading}>This week</Text>
-              <Tap label="Open attendance" onPress={()=>{go('Attendance');setFocus(live?week[day].getTime():14+day)}}><View style={s.link}><Text style={s.sub}>{week[0].getUTCDate()} – {week[6].toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})}</Text><ArrowUpRight size={16} color={ink}/></View></Tap>
+              <Tap label="Open attendance" onPress={()=>expand('week','Attendance',live?week[day].getTime():14+day)}><View style={s.link}><Text style={s.sub}>{week[0].getUTCDate()} – {week[6].toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})}</Text><ArrowUpRight size={16} color={ink}/></View></Tap>
             </View>
-            <View onLayout={e=>setWeekWidth(e.nativeEvent.layout.width)} style={[s.row,{marginVertical:6}]}>
+            <View {...weekBind} style={[s.row,{marginVertical:6,...(Platform.OS==='web'&&{touchAction:'pan-y' as const})}]}>
               {!!weekWidth && <Animated.View pointerEvents="none" style={{position:'absolute',top:0,bottom:0,left:1,width:weekWidth/7-2,borderRadius:28,backgroundColor:accent,transform:[{translateX:Animated.multiply(cursor,weekWidth/7)}]}}/>}
-              {days.map((d,i)=><Tap key={d} selected={day===i} label={d+' '+week[i].getUTCDate()} onPress={()=>selectDay(i)} style={{flex:1}}>
+              {days.map((d,i)=><Tap key={d} selected={day===i} label={d+' '+week[i].getUTCDate()+(live?' · '+(dayName(i)??'Outside cycle'):'')} onPress={()=>pick(i)} style={{flex:1}}>
                 <View style={s.day}>
                   <Text style={[s.sub,day===i&&{color:ink}]}>{d}</Text>
                   <Text style={[s.number,i===6 && day!==i && {color:muted}]}>{week[i].getUTCDate()}</Text>
-                  <View style={{width:5,height:5,borderRadius:3,backgroundColor:live?(results[i]?.status==='MISSED_PUNCH'?'#D07F2C':results[i]?.inAt?'#397155':'transparent'):i===0||(i===1&&first)?'#397155':i===4?'#D07F2C':'transparent'}}/>
+                  {live?attendanceMarks(marks[i]?.halves??[marks[i]?.status??'Scheduled',marks[i]?.status??'Scheduled']):<View style={{width:5,height:5,borderRadius:3,backgroundColor:i===0||(i===1&&first)?'#397155':i===4?'#D07F2C':'transparent'}}/>}
                 </View></Tap>)}
             </View>
             <Rise key={day}><View style={[s.row,{borderTopWidth:1,borderColor:'#EEEDE7',paddingTop:10}]}>
               <View style={s.inline}><Clock3 size={16} color={muted}/><Text style={s.body}>{live?(results[day]?(results[day]?.inAt??'—')+' – '+(results[day]?.outAt??'—'):'Outside cycle'):day===1?punchSummary(attendance!):records[day]}</Text></View>
-              <Text style={s.sub}>{live?(results[day]?.status==='MISSED_PUNCH'?'Missing punch':day===index?'Today':results[day]?.status?.replaceAll('_',' ')??''):['Present','Today','General shift','General shift','Leave pending','General shift','Sunday'][day]}</Text>
+              <Text style={[s.sub,{flexShrink:1,textAlign:'right'}]}>{live?dayName(day):['Present','Today','General shift','General shift','Leave pending','General shift','Sunday'][day]}</Text>
             </View></Rise>
           </View></Rise>
           }
-          <Rise delay={235}><View style={[s.row,{gap:12,marginTop:14}]}>
-            {(['Leave','Payslips'] as const).map((title,i)=>canShow(title)&&<Tap label={title+' summary'} key={title} style={{flex:1}} onPress={()=>go(title)}>
-              <View style={[s.card,{backgroundColor:i?'white':soft,padding:16,gap:8}]}>
-                <View style={s.row}><Text style={s.body}>{i?'Latest pay':'Leave left'}</Text><ArrowUpRight size={17} color={ink}/></View>
-                <Text style={s.heading}>{live?(i?live.slip?.toLocaleDateString('en-GB',{month:'long',timeZone:'UTC'})??'—':live.leave==null?'—':live.leave+' days'):i?'November':'15 days'}</Text>
-                <Text style={s.sub}>{live?(i?'Released payslips':'View balances'):i?'Payslip ready':'1 request pending'}</Text>
-              </View>
+          <Rise delay={155}><View style={[s.row,{gap:12,marginTop:14}]}>
+            {(['Leave','Payslips'] as const).map((title,i)=>canShow(title)&&<Tap label={title+' summary'} key={title} style={{flex:1}} onPress={()=>expand(title+' summary',title)}>
+              <Animated.View collapsable={false} ref={v=>{widgets.current[title+' summary']=v}} style={[s.card,{backgroundColor:i?ink:soft,padding:15,gap:7,overflow:'hidden'}]}>
+                <BalanceArt tint={tint} active={active&&!covered&&!panel} pay={!!i}/>
+                <View style={s.row}><Text style={[s.body,{color:i?accent:ink}]}>{i?'Latest pay':'Leave left'}</Text><ArrowUpRight size={17} color={i?accent:ink}/></View>
+                <Text numberOfLines={1} adjustsFontSizeToFit style={[s.heading,{color:i?paper:ink}]}>{choices.private?'••••':live?(i?live.slip?.toLocaleDateString('en-GB',{month:'long',timeZone:'UTC'})??'—':live.leave==null?'—':live.leave+' days'):i?'November':'15 days'}</Text>
+                <Text style={[s.sub,{maxWidth:'65%',color:i?paper:muted}]}>{choices.private?'Tap to view':live?(i?'Released payslips':'View balances'):i?'Payslip ready':examples.length+' pending'}</Text>
+              </Animated.View>
             </Tap>)}
           </View></Rise>
+          {!former&&<Tap label="Edit Home shortcuts" onPress={()=>{offsets.current.More=0;go('More');editHome(true)}}><View style={[s.row,{marginTop:14,padding:14,backgroundColor:'white',borderRadius:22}]}>
+            <View style={s.inline}><LayoutGrid size={18} color={ink}/><Text style={s.body}>Edit Home shortcuts</Text></View>
+            <ChevronRight color={ink} size={17}/>
+          </View></Tap>}
           <Tap label="Choose colour tint" onPress={()=>go('Appearance')}><View style={[s.row,{paddingHorizontal:6,minHeight:62}]}>
             <View style={s.inline}><Palette color={ink} size={18}/><Text style={s.body}>Colour tint</Text></View>
-            <View style={s.inline}><View style={{width:16,height:16,borderRadius:8,backgroundColor:accent}}/><Text style={s.sub}>{tint}</Text><ChevronRight color={ink} size={16}/></View>
+            <View style={s.inline}><Animated.View style={{width:16,height:16,borderRadius:8,backgroundColor:accent}}/><Text style={s.sub}>{tint}</Text><ChevronRight color={ink} size={16}/></View>
           </View></Tap>
           <Text style={[s.sub,{textAlign:'center'}]}>{live?live.me.employeeCode:'RashmiOne preview · Sample records only'}</Text>
         </View>
       </Animated.ScrollView>
       </Animated.View>
       {profile && <Animated.View style={[StyleSheet.absoluteFill,recedeStyle(stage)]} pointerEvents={section?'none':'auto'} accessibilityElementsHidden={!!section} importantForAccessibility={section?'no-hide-descendants':'auto'}>
-        <Profile live={live} active={active&&!panel&&!section} tint={tint} progress={page} back={back} go={go} covered={!!section} stop={profileMotion.stop} claim={profileMotion.claim}/>
+        <Profile career={task?.career} live={live} active={active&&!panel&&!section} tint={tint} progress={page} back={back} go={go} covered={!!section} stop={profileMotion.stop} claim={profileMotion.claim}/>
       </Animated.View>}
-      {section&&<Workspace live={!!live} section={section} tint={tint} exit={closeSection} appearance={()=>open('Appearance')} motion={stageMotion}
-        coverKey={service??(person?person.code??person.name:null)} coverTitle={service??person?.name} onCoverClose={()=>{openService(undefined);inspect(undefined)}}
-        cover={service?<ServicePage key={service} name={service} live={live} tint={tint} active={active&&!panel}/>:person?<Member live={live} person={person} tint={tint} day={attendance} active={active&&!panel}/>:null}>
-        {section==='Attendance'?<Calendar live={live} tint={tint} day={attendance} initial={focus} active={active&&!panel}
+      {section&&<Workspace offsets={offsets.current} retap={retap} live={!!live} section={section} tint={tint} exit={closeSection} appearance={()=>open('Appearance')} motion={stageMotion} origin={source} locked={held}
+        coverKey={service??(person?person.code??person.name:null)??(request?'approval-'+request.id:null)??(doc?'doc-'+doc.key:null)}
+        coverTitle={service??person?.name??request?.label??doc?.title}
+        onCoverClose={()=>{if(held)return;if(section==="More"&&source?.shortcut&&service){closeSection();return}intent(undefined);openService(undefined);inspect(undefined);setRequest(undefined);setDoc(undefined)}}
+        cover={service?<ServicePage device={task?.device} key={service} name={service} live={live} tint={tint} active={active&&!panel}/>:person?<Member live={live} person={person} tint={tint} day={attendance} active={active&&!panel}/>:request?<Review id={request.id} live={live} tint={tint} onLock={lockReview} saved={(action)=>{
+          if(!live)finishDemo(true)
+          setNotice((live?'':'Sample · ')+{Approve:'Approval recorded',Reject:'Request rejected','Send back':'Sent back for changes'}[action])
+          restamp(n=>n+1)
+          setRequest(undefined)
+        }}/>:doc?<DocumentSheet live={live} item={doc} tint={tint}/>:null}>
+        {section==='Attendance'?<Calendar review={task?.review} live={live} tint={tint} day={attendance} initial={focus} active={active&&!panel}
           requests={requests} update={update} settings={()=>open('Preview settings')} punch={()=>attendance&&open(action(attendance))}/>:
-          section==='Inbox'?<InboxPage live={live} tint={tint} active={active&&!panel} done={demoDone} finish={()=>finishDemo(true)}/>:
+          section==='Inbox'?<InboxPage live={live} tint={tint} active={active&&!panel} done={demoDone} stamp={stamp} notice={notice} onOpen={(id,label)=>{setNotice('');setDoc(undefined);setRequest({id,label})}}/>:
           section==='More'?<>
-            <View style={[ui.card,{backgroundColor:soft,overflow:'hidden'}]}>
-              <Panorama tint={tint} active={active&&!panel}/>
-              <Text style={ui.label}>{live?live.me.employeeCode:'Sample account'}</Text>
-              <Text style={[ui.title,{width:'65%'}]}>{live?live.me.name:'Anoop Pratap Singh'}</Text>
-            </View>
-            <View style={[ui.card,{gap:0,paddingVertical:4}]}>
-              {([['Profile',Users],...actions,['Appearance',Palette]] as const).filter(([name])=>canShow(name)).map(([name,Icon])=><Tap key={name} label={name} onPress={()=>go(name)}><View style={s.item}><Icon size={19} color={ink}/><Text style={[ui.body,{flex:1}]}>{name}</Text><ChevronRight size={16} color={muted}/></View></Tap>)}
-              {live&&<Tap label="Refresh records" onPress={live.refresh}><View style={s.item}><Text style={ui.body}>Refresh records</Text></View></Tap>}
-            </View>
-            {!former&&<Services live={live} tint={tint} open={openService}/>}
+            <MorePass tint={tint} active={active&&!panel&&!desk&&!service} name={live?live.me.name:'Anoop Pratap Singh'} code={live?live.me.employeeCode:'Sample account'} former={!!former} roles={hasDesk?(live?.me.availableRoles.length??1):0} open={go} switchRole={openDesk}/>
+            {former?<Shortcuts names={pins} tint={tint} open={n=>{if(isMain(n))go(n)}}/>:<Services key={editingHome?'edit':'normal'} live={live} tint={tint} pins={pins} save={savePins} initialEdit={editingHome} open={name=>isMain(name)?go(name):openService(name)}/>}
+            {live&&<Tap label="Refresh records" onPress={live.refresh}><View style={ui.button}><Text style={s.body}>Refresh records</Text></View></Tap>}
             <Tap label={live?'Sign out':'Employee sign-in'} onPress={signIn}><View style={[ui.button,{backgroundColor:ink}]}><Text style={[ui.body,{color:'white'}]}>{live?'Sign out':'Employee sign-in'}</Text></View></Tap>
-          </>:section==='Team'?live&&!work?.overview.teamSize?<View style={ui.card}><Text style={ui.title}>{work?'No reporting employees':'Team unavailable'}</Text><Text style={ui.body}>{work?'Your direct and indirect reports will appear here.':'Refresh records from More to try again.'}</Text></View>:<Team live={live} inspect={inspect} tint={tint} active={active&&!panel}/>:section==='Payslips'?<Pay live={live} tint={tint} active={active&&!panel}/>:<Records live={live} tint={tint} active={active&&!panel} section={section}/>}
+          </>:section==='Team'?live&&!work?.overview.teamSize?<View style={ui.card}><Text style={ui.title}>{work?'No reporting employees':'Team unavailable'}</Text><Text style={ui.body}>{work?'Your direct and indirect reports will appear here.':'Refresh records from More to try again.'}</Text></View>:<Team live={live} inspect={inspect} tint={tint} active={active&&!panel}/>:section==='Payslips'?<Pay initial={task?.month} loans={former?undefined:()=>openService('Loans')} live={live} tint={tint} active={active&&!panel&&!service}/>:section==='Documents'?<Documents live={live} tint={tint} active={active&&!panel} onOpen={(item)=>{setRequest(undefined);setDoc(item)}}/>:<LeaveRequest range={task} live={live} tint={tint} active={active&&!panel} examples={examples} add={entry=>addExample(old=>[entry,...old])}/>}
       </Workspace>}
-      {!profile&&!person&&!service&&selected>=0&&<>
+      {!profile&&!person&&!service&&!request&&!doc&&(!section||isTab(section))&&<>
       <View pointerEvents="none" style={{position:'absolute',bottom:0,width:'100%',height:bottom+66}}>
         <Svg width="100%" height="100%">
           <Defs><LinearGradient id="dock-fade" x2="0%" y2="100%">
@@ -311,27 +344,24 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
           <Rect width="100%" height="100%" fill="url(#dock-fade)"/>
         </Svg>
       </View>
-      <View onLayout={e=>measureDock(e.nativeEvent.layout.width)} style={[s.dock,{bottom,left:gutter,right:gutter}]}>
-        <Animated.View pointerEvents="none" style={{position:'absolute',left:7,top:7,height:49,width:slot,borderRadius:28,backgroundColor:accent,transform:[{translateX:Animated.multiply(marker,slot)}]}}/>
-        {visibleTabs.map(([label,Icon],i)=><Tap key={label} selected={selected===i} style={{flex:1}} label={label} onPress={()=>label==='Home'?section?closeSection():feed.current?.scrollTo({y:0,animated:true}):go(label)}>
-          <View style={s.tab}>
-            <Icon color={selected===i?ink:'white'} size={19} strokeWidth={1.8}/>
-            <Text style={{color:selected===i?ink:'white',fontFamily:fonts.bold,fontSize:12}}>{label}</Text>
-          </View>
-        </Tap>)}
-      </View></>}
+      <Dock active={returning?'Home':section??'Home'} former={!!former} select={selectTab} accent={accent} bottom={bottom} gutter={gutter}/>
+      </>}
+    </Animated.View>
+    {desk&&!former&&<RoleDesk tint={tint} live={live} motion={deskMotion} exit={exitDesk}/>}
       {live?.notice}
       {panel==='Appearance'&&<Appearance tint={tint} close={close} apply={name=>{
         setTint(name);close()
-        if(!covered)feed.current?.scrollTo({y:0,animated:true})
+        if(!covered)feed.current?.scrollTo({y:0,animated:!reduced})
       }}/>}
       <Modal visible={!!panel&&panel!=='Appearance'} transparent animationType="fade" onRequestClose={close} statusBarTranslucent>
         <View style={s.backdrop}><Pressable accessibilityLabel="Dismiss" style={StyleSheet.absoluteFill} onPress={close}/>
           <View style={{maxHeight:height*.86,width:'100%',maxWidth:540}}>
-            <Rise><ScrollView style={[s.sheet,{maxHeight:height*.86}]} contentContainerStyle={{paddingBottom:bottom+12}}>
+            <Rise><ScrollView keyboardShouldPersistTaps="handled" style={[s.sheet,{maxHeight:height*.86}]} contentContainerStyle={{paddingBottom:bottom+12}}>
               <View style={s.row}><Text style={s.heading}>{isPunch?panel+'?':panel}</Text>
                 <Tap label="Close" onPress={close}><View style={s.circle}><X size={20} color={ink}/></View></Tap>
               </View>
+              {panel==='Preferences'&&<Controls live={live} error={briefing.error} tint={tint} appearance={()=>open('Appearance')} edit={()=>{close();offsets.current.More=0;go('More');editHome(true)}}/>}
+              {(panel==='Search'||panel==='Help centre'||panel==='Plan a break')&&<Toolbox mode={panel} key={panel} day={briefing} run={run} live={live} tint={tint}/>}
               {!live&&attendance&&isPunch && <>
                 <Text style={[s.body,{marginVertical:15}]}>General shift · 09:00 – 18:00</Text>
                 {panel==='Punch Out'&&now()<scheduledEnd&&<Text style={[s.body,{padding:14,borderRadius:16,backgroundColor:soft,marginBottom:12}]}>
@@ -343,12 +373,12 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
                   if(issue){go('Attendance');return}
                   const at=now()
                   setAttendance(day=>day&&record(day,panel,at))
-                  selectDay(1)
+                  pick(1)
                   close()
                 }}><View style={[s.confirm,{backgroundColor:accent}]}><Text style={s.body}>{issue?'Back to attendance':'Confirm demo '+panel}</Text></View></Tap>
               </>}
               {!live&&panel==='Preview settings'&&scenarios.map(mode=><Tap key={mode} label={mode} onPress={()=>{
-                setAttendance(sampleDay(mode)); selectDay(1); close()
+                setAttendance(sampleDay(mode)); pick(1); close()
               }}><View style={s.item}><Text style={s.body}>{mode}</Text><ChevronRight size={18} color={ink}/></View></Tap>)}
             </ScrollView></Rise>
           </View>
@@ -370,8 +400,6 @@ const s=StyleSheet.create({
   date:{fontSize:13,fontFamily:fonts.medium,color:'#655646',marginBottom:5},
   greeting:{fontSize:34,fontFamily:fonts.regular,lineHeight:41,letterSpacing:-1.9,color:ink},
   name:{fontSize:43,fontFamily:fonts.heavy,lineHeight:50,letterSpacing:-2.4,color:ink},
-  action:{width:54,height:54,borderRadius:20,backgroundColor:'white',justifyContent:'center',alignItems:'center',boxShadow:'0 3px 10px rgba(51,41,22,.055)'},
-  actionLabel:{fontSize:12,fontFamily:fonts.bold,color:ink,letterSpacing:-.25},
   card:{backgroundColor:'#FFFFFF',borderRadius:25,paddingHorizontal:17,paddingTop:10,paddingBottom:17,boxShadow:'0 4px 16px rgba(50,40,10,.045)'},
   heading:{fontSize:21,fontFamily:fonts.bold,color:ink,letterSpacing:-.9},
   body:{fontFamily:fonts.bold,fontSize:14,color:ink,letterSpacing:-.28},
@@ -379,8 +407,6 @@ const s=StyleSheet.create({
   link:{flexDirection:'row',alignItems:'center',gap:6,minHeight:44},
   day:{borderRadius:24,gap:3,marginHorizontal:1,paddingVertical:7,alignItems:'center'},
   number:{color:ink,fontFamily:fonts.heavy,fontSize:16},
-  dock:{position:'absolute',backgroundColor:ink,borderRadius:40,padding:7,flexDirection:'row',alignItems:'center',boxShadow:'0 6px 16px rgba(30,27,20,.20)'},
-  tab:{height:49,borderRadius:30,gap:2,alignItems:'center',justifyContent:'center'},
   backdrop:{flex:1,backgroundColor:'rgba(25,23,20,.43)',justifyContent:'flex-end',alignItems:'center'},
   sheet:{borderTopLeftRadius:30,borderTopRightRadius:30,backgroundColor:paper,paddingHorizontal:23,paddingTop:16},
   item:{flexDirection:'row',gap:12,alignItems:'center',justifyContent:'space-between',paddingVertical:17,borderBottomWidth:1,borderColor:'#E6E4DF'},

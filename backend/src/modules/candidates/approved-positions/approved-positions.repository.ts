@@ -29,13 +29,34 @@ export function create(data: NewRow<Prisma.ApprovedPositionUncheckedCreateInput>
 export function update(id: number, data: Prisma.ApprovedPositionUncheckedUpdateInput, actorId: ActorId, db: DbClient = prisma) {
   return db.approvedPosition.update({ where: { id }, data: { ...data, ...updatedBy(actorId) }, select })
 }
-// data access: scoped creation/edit service checks the legal post before offering active manager identities at that site.
-export function people(companyId: number, plantId: number, search: string, db: DbClient = prisma) {
-  return db.employee.findMany({ where: { companyId, plantId, status: 'ACTIVE', dateOfLeaving: null, account: { is: { disabledAt: null } }, ...(search ? { OR: [{ employeeCode: { contains: search, mode: 'insensitive' } }, { AND: search.trim().split(/\s+/).map(word => ({ OR: [{ firstName: { contains: word, mode: 'insensitive' as const } }, { middleName: { contains: word, mode: 'insensitive' as const } }, { lastName: { contains: word, mode: 'insensitive' as const } }] })) }] } : {}) }, select: person, take: 40, orderBy: { firstName: 'asc' } })
+const activeLogin = { status: 'ACTIVE', dateOfLeaving: null, account: { is: { disabledAt: null } } } satisfies Prisma.EmployeeWhereInput
+
+// data access: Onboarding Edit at the vacancy or candidate permits name/code lookup of active managers or appointed HODs.
+export async function people(search: string, eligibility: Prisma.EmployeeWhereInput, db: DbClient = prisma) {
+  if (!/[\p{L}\p{N}].*[\p{L}\p{N}]/su.test(search)) return []
+  // PostgreSQL ILIKE treats %, _ and the escape character specially, including for insensitive equality.
+  const literal = search.trim().replace(/[\\%_]/g, '\\$&')
+  const [exact, matches] = await Promise.all([
+    db.employee.findFirst({
+      where: { ...eligibility, ...activeLogin, employeeCode: { equals: literal, mode: 'insensitive' } },
+      select: person, orderBy: { id: 'asc' },
+    }),
+    db.employee.findMany({
+      where: {
+        ...eligibility, ...activeLogin,
+        AND: literal.split(/\s+/).map(word => {
+          const part = { contains: word, mode: 'insensitive' as const }
+          return { OR: [{ employeeCode: part }, { firstName: part }, { middleName: part }, { lastName: part }] }
+        }),
+      },
+      select: person, take: 40, orderBy: [{ firstName: 'asc' }, { id: 'asc' }],
+    }),
+  ])
+  return exact ? [exact, ...matches.filter(p => p.id !== exact.id)].slice(0, 40) : matches
 }
-// data access: one named reporting manager is validated within the authorized approved position's legal site.
-export function manager(id: number, companyId: number, plantId: number, db: DbClient = prisma) {
-  return db.employee.findFirst({ where: { id, companyId, plantId, status: 'ACTIVE', dateOfLeaving: null, account: { is: { disabledAt: null } } }, select: person })
+// data access: the named manager is one active login anywhere in the group, checked by id after the vacancy placement is authorized.
+export function manager(id: number, db: DbClient = prisma) {
+  return db.employee.findFirst({ where: { id, ...activeLogin }, select: person })
 }
 // data access: resolves the current organizational HOD of a single authorized legal/working post, not a workforce list.
 export function hod(plantId: number, departmentId: number, db: DbClient = prisma) {

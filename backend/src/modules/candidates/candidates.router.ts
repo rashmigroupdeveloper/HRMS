@@ -27,7 +27,10 @@ import { printedFormsRouter } from './printed-forms/printed-forms.router.js'
 const viewProcedure = accessProcedure('ONBOARDING', 'READ')
 const changeProcedure = accessProcedure('ONBOARDING', 'WRITE')
 
+import { intakeDraftsRouter } from './intake-drafts/intake-drafts.router.js'
+
 export const candidatesRouter = {
+  intakeDrafts: intakeDraftsRouter,
   approvedPositions: approvedPositionsRouter,
   recruitment: recruitmentApprovalsRouter,
   list: viewProcedure.input(listCandidatesInput).handler(({ input, context }) => candidatesService.listCandidates(input, context.user)),

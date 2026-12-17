@@ -57,6 +57,7 @@ export const exportCandidatesInput = listCandidatesInput.unwrap().extend({
 }).optional()
 
 export const createCandidateInput = z.object({
+  draftRevision: z.uuid().optional(),
   approvedPositionId: idSchema,
   hiringReason: z.enum(['NEW_POSITION', 'REPLACEMENT']),
   replacementEmployeeCode: z.string().trim().min(1).max(30).optional(),

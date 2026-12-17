@@ -1,3 +1,4 @@
+import { Preferences, clearDeviceUpdates, usePersonal } from './Personal'
 import { useEffect, useRef, useState } from 'react'
 import {
   Animated,
@@ -14,7 +15,7 @@ import * as Location from 'expo-location'
 import { login, openWeb, rpc, configured, type Me } from './hrms'
 import { ink, paper, tints,type Tint } from './theme'
 import { Tap, Rise, feedback } from './Motion'
-import { ui as s,Panorama } from './Workspace'
+import { ui as s } from './Workspace'
 import { Sky } from './Sky'
 
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Could not connect. Please retry.')
@@ -62,12 +63,14 @@ async function dashboard(me:Me) {
     slip:slips?.find(p=>p.id)?.payMonth}
 }
 export type LiveData=Awaited<ReturnType<typeof dashboard>> & {
-  tint:Tint;setTint:React.Dispatch<React.SetStateAction<Tint>>;refresh:()=>void;button:string|null;ask:()=>void;notice:React.ReactNode
+  foreground:boolean;resumeJoining:React.RefObject<null|(()=>Promise<boolean>)>
+  refresh:()=>void;button:string|null;ask:()=>void;notice:React.ReactNode
 }
 export function words(v:string){return v.replaceAll('_',' ').toLowerCase().replace(/^./,c=>c.toUpperCase())}
 export function dateText(v:Date){return v.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})}
 type Shared={Home:React.ComponentType<{live?:LiveData;signIn:()=>void}>}
 export function Portal({ preview,Home }: Shared & { preview: () => void }) {
+  useEffect(()=>{clearDeviceUpdates()},[])
   const [me, setMe] = useState<Me>()
   const [name, identify] = useState('')
   const [password, secret] = useState('')
@@ -111,7 +114,7 @@ export function Portal({ preview,Home }: Shared & { preview: () => void }) {
     <View style={{ flex: 1, backgroundColor: paper, alignItems: 'center' }}>
       <View style={{ flex: 1, width: '100%', maxWidth: 540, overflow: 'hidden' }}>
         {me ? (
-          <Session Home={Home} me={me} exit={() => setMe(undefined)} />
+          <Preferences key={me.employeeCode} employee={me.employeeCode}><Session Home={Home} me={me} exit={() => setMe(undefined)} /></Preferences>
         ) : (
           <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
             <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: bottom + 24 }}>
@@ -181,7 +184,7 @@ export function useRead<T>(key: string | null, load: () => Promise<T>) {
   }, [key])
   return state.key === key ? state : { key, data:undefined,error:undefined }
 }
-function Bar({width=90,height=15,dark=false}:{width?:number;height?:number;dark?:boolean}){
+export function Bar({width=90,height=15,dark=false}:{width?:number;height?:number;dark?:boolean}){
   return <View style={{width,height,borderRadius:8,backgroundColor:dark?'#484945':'#E6E5E0'}}/>
 }
 export function Loading({ error, retry,screen,tint }: { error?: string; retry: () => void;screen:'Home'|'Team'|'Attendance';tint:Tint }) {
@@ -198,7 +201,7 @@ export function Loading({ error, retry,screen,tint }: { error?: string; retry: (
         <View style={s.row}>{['Punch In','Punch Out'].map(name=><View key={name} style={{flex:1,gap:8}}><Text style={[s.label,{color:paper}]}>{name}</Text><Bar dark height={36}/></View>)}</View></View>}
       {home&&<View style={s.row}>{['Leave','Payslips','Attendance','Documents'].map(name=><View key={name} style={{alignItems:'center',gap:6}}><Bar width={52} height={52}/><Text style={s.label}>{name}</Text></View>)}</View>}
       {screen==='Team'?<View style={s.card}><Text style={s.title}>Attendance</Text>{[1,2,3,4].map(i=><View key={i} style={[s.row,s.rule]}><Bar width={40} height={40}/><View style={{flex:1,gap:6}}><Bar width={120}/><Bar/></View><Bar width={62}/></View>)}</View>:<>
-        {!home&&<View style={[s.card,{backgroundColor:tints[tint][1],overflow:'hidden'}]}><Panorama tint={tint} active/><Text style={s.label}>Attendance cycle</Text><Bar width={150} height={26}/><View style={[s.row,{padding:16,borderRadius:20,backgroundColor:ink}]}>{['Present','On leave','Weekly off'].map(name=><View key={name} style={{alignItems:'center',gap:8}}><Bar dark width={35} height={24}/><Text style={[s.label,{color:paper}]}>{name}</Text></View>)}</View></View>}
+        {!home&&<View style={[s.card,{backgroundColor:ink}]}><View style={s.row}><View style={{gap:9}}><Text style={[s.label,{color:paper}]}>Attendance cycle</Text><Bar dark width={150} height={26}/></View><View style={{height:76,width:76,borderWidth:8,borderColor:'#414240',borderRadius:38}}/></View><View style={[s.row,{padding:16,borderRadius:20,backgroundColor:ink}]}>{['Present','On leave','Weekly off'].map(name=><View key={name} style={{alignItems:'center',gap:8}}><Bar dark width={35} height={24}/><Text style={[s.label,{color:paper}]}>{name}</Text></View>)}</View></View>}
         <View style={s.card}>{home?<Text style={s.title}>This week</Text>:<View style={{alignSelf:'center'}}><Bar width={140} height={24}/></View>}
           <View style={s.row}>{['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(name=><View key={name} style={{alignItems:'center',gap:16}}><Text style={s.label}>{name}</Text>{Array.from({length:home?1:5},(_,i)=><Bar key={i} width={22} height={24}/>)}</View>)}</View>
           {home&&<Bar width={135}/>}
@@ -210,12 +213,13 @@ export function Loading({ error, retry,screen,tint }: { error?: string; retry: (
 }
 
 function Session({ me, exit, Home }: Shared & { me: Me; exit: () => void }) {
-  const [tint,setTint]=useState<Tint>('Marigold')
+  const {tint}=usePersonal()
   const [rev, bump] = useState(0)
   const [active, focus] = useState(true)
   const [busy, wait] = useState(false)
   const [error, fail] = useState('')
   const [confirm, ask] = useState(false)
+  const resumeJoining=useRef<null|(()=>Promise<boolean>)>(null)
   const [logout, signingOut] = useState(false)
   const { top, bottom } = useSafeAreaInsets()
   const refresh = () => {
@@ -223,13 +227,22 @@ function Session({ me, exit, Home }: Shared & { me: Me; exit: () => void }) {
     ask(false)
   }
   useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => {
-      focus(state === 'active')
-      if (state === 'active' && !busy) refresh()
+    let generation=0
+    const sub = AppState.addEventListener('change', async (state) => {
+      const ticket=++generation
+      if(state!=='active'){focus(false);return}
+      // Keep a joining draft mounted behind the privacy screen only while the
+      // same editor can still read and change this candidate.
+      const resume=resumeJoining.current
+      const keep=resume ? await resume().catch(()=>false) : false
+      if(ticket!==generation)return
+      if(!busy&&!keep)refresh()
+      focus(true)
     })
-    return () => sub.remove()
+    return () => {generation++;sub.remove()}
   }, [busy])
   const { data, error: problem } = useRead(String(rev),()=>dashboard(me))
+  useEffect(()=>{if(problem)clearDeviceUpdates()},[problem])
   const o=data?.work?.overview
   const d = o?.today
   const direction =
@@ -297,7 +310,7 @@ function Session({ me, exit, Home }: Shared & { me: Me; exit: () => void }) {
       <Button name={'Confirm '+button} run={punch}/><Button name="Cancel" color={paper} run={()=>ask(false)}/></View></View></Modal>}
   </>
   return <>
-    {data?<Home signIn={leave} live={{...data,tint,setTint,refresh,button:busy||confirm?null:button,ask:()=>{fail('');ask(true)},notice}}/>:
+    {data?<Home signIn={leave} live={{...data,foreground:active,resumeJoining,refresh,button:busy||confirm?null:button,ask:()=>{fail('');ask(true)},notice}}/>:
       <View style={{paddingTop:top+16,gap:14}}><Loading screen="Home" tint={tint} error={problem} retry={refresh}/>{!!problem&&<Button name="Sign out" run={leave}/>}</View>}
       {(!active || logout) && (
         <View

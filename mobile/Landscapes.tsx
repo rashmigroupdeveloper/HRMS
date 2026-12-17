@@ -1,6 +1,6 @@
-import { useEffect, useRef } from 'react'
+import { memo,useEffect, useRef } from 'react'
 import { Animated, Easing, StyleSheet, View, useWindowDimensions } from 'react-native'
-import Svg, { Circle, Defs, G, Line, LinearGradient, Path, Rect, Stop } from 'react-native-svg'
+import Svg, { Circle, Defs, Filter,FeGaussianBlur,G, Line, LinearGradient, Path, Rect, Stop } from 'react-native-svg'
 import { tints, type Tint } from './theme'
 import { useFloat } from './Motion'
 
@@ -181,20 +181,22 @@ export function Landscape({tint,active,scroll}:{tint:Scene;active:boolean;scroll
   </View>
 }
 
-export function Swatch({tint}:{tint:Tint}){
+// A static out-of-focus plate. Only opacity changes as the live scene moves into focus.
+export const SoftScene=memo(function SoftScene({tint}:{tint:Tint}){
   const [,sky,light]=tints[tint]
-  return <View style={{height:60,overflow:'hidden',borderRadius:14}}>
-    <Svg width="100%" height="100%" viewBox="0 49 400 204" preserveAspectRatio="none">
-      <Defs><LinearGradient id={'tile'+tint} x2="0%" y2="100%">
+  return <View style={StyleSheet.absoluteFill}>
+    <Svg width="100%" height="100%" viewBox="0 0 400 296" preserveAspectRatio="none">
+      <Defs><Filter id={'mist'+tint}><FeGaussianBlur stdDeviation={5}/></Filter><LinearGradient id={'tile'+tint} x2="0%" y2="100%">
         <Stop stopColor={sky}/><Stop offset="100%" stopColor={light}/>
       </LinearGradient></Defs>
       <Rect width={400} height={296} fill={`url(#tile${tint})`}/>
+      <G filter={'url(#mist'+tint+')'}>
       {tint!=='Iris'&&<Circle cx={253} cy={137} r={50} fill={cream}/>}
       <Horizon tint={tint}/>
       {tint==='Apricot'&&<Path fill={tints.Apricot[5]} d="M103 192V166H207V192ZM212 192V156H232V164H251V152H259V180H268V192Z"/>}
       {tint==='Sky'&&<Path fill={tints.Sky[5]} d="M0 0L-6 -11L-2 -11L7 -4H20L12 -22H18L34 -4Q56 -4 54 0Q53 4 34 4L18 21H12L20 4H6L-2 10H-6Z" transform="translate(187 116) rotate(-23) scale(1.44)"/>}
       {tint==='Lagoon'&&<Path fill={cream} d="M177 207L222 135V207ZM229 149V207H263Z"/>}
       {tint==='Lime' && <Path d="M306 122L266 86M306 122L346 158M306 122L266 158M306 122L346 86" stroke={tints.Lime[5]} strokeWidth={9}/>}
-    </Svg>
+    </G></Svg>
   </View>
-}
+})

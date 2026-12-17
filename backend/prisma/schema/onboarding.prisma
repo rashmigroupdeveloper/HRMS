@@ -621,3 +621,19 @@ model CandidateStagePayLine {
   @@index([salaryComponentId])
   @@map("candidate_stage_pay_lines")
 }
+
+// Private progress for the HR candidate and vacancy creation forms. No candidate or vacancy exists until submitted.
+model HiringIntakeDraft {
+  id               Int      @id @default(autoincrement())
+  accountId        Int      @map("account_id")
+  kind             String
+  revision         String   @db.Uuid
+  detailsEncrypted String   @map("details_encrypted")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById      Int      @map("created_by_id")
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById      Int      @map("updated_by_id")
+
+  @@unique([accountId, kind])
+  @@map("hiring_intake_drafts")
+}

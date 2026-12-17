@@ -7,7 +7,7 @@ import { costCentersService, designationsService, plantsService, workLocationsSe
 import { saveChain } from '../src/modules/approvals/chains/chains.service.js'
 import * as positions from '../src/modules/candidates/approved-positions/approved-positions.service.js'
 import { createPositionInput } from '../src/modules/candidates/approved-positions/approved-positions.schema.js'
-import { approvalView, decideApproval, recruitmentInbox, submitApproval } from '../src/modules/candidates/recruitment-approvals/recruitment-approvals.service.js'
+import { approvalView, approverOptions, decideApproval, recruitmentInbox, submitApproval } from '../src/modules/candidates/recruitment-approvals/recruitment-approvals.service.js'
 import * as comparison from '../src/modules/candidates/recruitment-approvals/replacement-comparison.service.js'
 import { createRole, giveLogin } from './helpers/approvals.js'
 import { createCompany, createDepartment, createEmployee, createPlant } from './helpers/organization.js'
@@ -38,6 +38,92 @@ describe('approved positions linked to onboarding',()=>{
     await prisma.employeeSalary.create({data:{employeeId:old.id,effectiveFrom:new Date('2026-01-01'),annualCtc:600000,performancePayAnnual:50000,currency:'INR',reason:'OTHER',...createdBy(0)}})
   })
   const candidateInput=(approvedPositionId:number)=>({approvedPositionId,hiringReason:'NEW_POSITION' as const,firstName:'Synthetic candidate',mobile:'9000000501',personalEmail:'synthetic@demo.example',companyId:company.id,plantId:plant.id,departmentId:department.id,designationId,joiningType:'OVERSEAS' as const,employmentType:'PERMANENT' as const,workforceCategory:'WHITE_COLLAR' as const,annualCtc:720000,performancePayAnnual:60000,proposedJoiningDate:new Date('2099-01-15'),offerValidUntil:new Date('2099-01-10')})
+  it('matches literal manager searches and puts the exact code ahead of 40 alphabetical matches', async () => {
+    const place = { companyId: company.id, plantId: plant.id, departmentId: department.id }
+    const lookup = (search: string) => positions.peopleOptions(hr, { ...place, search })
+    for (const search of ['', 'x', '%%', '__', 'E%', 'TE%', 'TE_']) {
+      const result = await lookup(search)
+      expect(result.people).toEqual([])
+      expect(result.hod?.id).toBe(hod.id)
+    }
+    const role = await createRole()
+    for (let i = 0; i < 40; i++) {
+      const peer = await createEmployee(place)
+      await prisma.employee.update({
+        where: { id: peer.id }, data: { firstName: 'A ' + manager.employeeCode }, select: { id: true },
+      })
+      await giveLogin(peer.id, [{ roleId: role.id, companyId: company.id }])
+    }
+    const { people } = await lookup(manager.employeeCode.toLowerCase())
+    expect(people).toHaveLength(40)
+    expect(people[0]?.id).toBe(manager.id)
+    expect(new Set(people.map(p => p.id)).size).toBe(40)
+  })
+  it('routes cross-company manager approval through the appointed HOD, HR Head and CEO',async()=>{
+    const otherCompany=await createCompany(),otherPlant=await createPlant(otherCompany.id),otherDept=await createDepartment()
+    await plantsService.addPlantDepartments(otherPlant.id,[otherDept.id],0)
+    const elsewhere=await createEmployee({companyId:otherCompany.id,plantId:otherPlant.id,departmentId:otherDept.id})
+    await giveLogin(elsewhere.id,[{roleId:(await createRole()).id,companyId:otherCompany.id}])
+    const alternate = await createEmployee({companyId:otherCompany.id,plantId:otherPlant.id,departmentId:otherDept.id})
+    await giveLogin(alternate.id,[{roleId:(await createRole()).id,companyId:otherCompany.id}])
+    const post = await prisma.plantDepartment.findUniqueOrThrow({
+      where: { plantId_departmentId: { plantId: otherPlant.id, departmentId: otherDept.id } }, select: { id: true },
+    })
+    const appointment = await prisma.hodAppointment.create({
+      data: { postId: post.id, employeeId: alternate.id, startsAt: new Date('2026-01-01'), ...createdBy(0) }, select: { id: true },
+    })
+    const found=await positions.peopleOptions(hr,{companyId:company.id,plantId:plant.id,departmentId:department.id,search:elsewhere.employeeCode})
+    expect(found.people.some(p=>p.id===elsewhere.id)).toBe(true)
+    const p=await positions.createPosition(hr,{...input,managerId:elsewhere.id})
+    expect(p.manager.id).toBe(elsewhere.id)
+    const c=await candidatesService.createCandidate(candidateInput(p.id),hr)
+    const v=await approvalView(c.id,hr)
+    const template = await testLoiTemplateId()
+    await expect(submitApproval(c.id,manager.id,hod.id,template,hr,null,v.candidateUpdatedAt)).rejects.toThrow('must match the approved vacancy')
+    expect(v.proposed.hod?.id).toBe(hod.id)
+    const choices = await approverOptions(c.id,'hod',alternate.employeeCode,hr)
+    expect(choices.suggested?.id).toBe(hod.id)
+    expect(choices.people.map(p => p.id)).toEqual([alternate.id])
+    expect((await approverOptions(c.id,'hod',elsewhere.employeeCode,hr)).people).toEqual([])
+    await expect(approverOptions(c.id,'hod',alternate.employeeCode,reader)).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    const r=await submitApproval(c.id,elsewhere.id,alternate.id,template,hr,null,v.candidateUpdatedAt)
+    expect((await approvalView(c.id,hr)).proposed?.manager?.id).toBe(elsewhere.id)
+    expect(r.revision).toBe(1)
+    const outsider = userWith(manager, [])
+    const reviewers = [userWith(elsewhere, []), userWith(alternate, []), hrHead, ceo]
+    const inInbox = async (viewer: typeof hr) => (await recruitmentInbox(viewer)).find(item => item.id === r.id)
+    expect(await inInbox(outsider)).toBeUndefined()
+    await expect(decideApproval(r.id,0,'APPROVE',undefined,outsider)).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    for (const [stage, reviewer] of reviewers.entries()) {
+      expect(await inInbox(reviewer)).toMatchObject({ stage, candidateId: c.id, pay: { annual: 720000 } })
+      if (stage === 1) {
+        expect(await inInbox(userWith(hod, []))).toBeUndefined()
+        await expect(decideApproval(r.id,1,'APPROVE',undefined,userWith(hod, []))).rejects.toMatchObject({ code: 'FORBIDDEN' })
+      }
+      const decision = await decideApproval(r.id,stage,'APPROVE',undefined,reviewer)
+      expect(decision.status).toBe(stage === 3 ? 'APPROVED' : 'PENDING')
+      expect(await inInbox(reviewer)).toBeUndefined()
+    }
+    const final = await approvalView(c.id,hr)
+    expect(final.row?.status).toBe('APPROVED')
+    expect(final.row?.hod.id).toBe(alternate.id)
+    expect(final.ready).toBe(true)
+    expect(final.history[0]?.decisions.map(d => d.actorId)).toEqual(reviewers.map(u => u.employeeId))
+    expect(final.history[0]?.decisions.every(d => d.action === 'APPROVE' && !d.isOverride)).toBe(true)
+    expect(await prisma.candidate.findUniqueOrThrow({ where: { id: c.id }, select: { loiNumber: true, companyId: true } }))
+      .toEqual({ loiNumber: null, companyId: company.id })
+
+    // A second candidate retains the vacancy default. Losing an appointment revokes a pending decision.
+    const second = await candidatesService.createCandidate(candidateInput(p.id),hr)
+    const draft = await approvalView(second.id,hr)
+    expect(draft.proposed.hod?.id).toBe(hod.id)
+    const next = await submitApproval(second.id,elsewhere.id,alternate.id,template,hr,null,draft.candidateUpdatedAt)
+    await decideApproval(next.id,0,'APPROVE',undefined,userWith(elsewhere, []))
+    await prisma.hodAppointment.update({ where: { id: appointment.id }, data: { endsAt: new Date() }, select: { id: true } })
+    expect((await approverOptions(second.id,'hod',alternate.employeeCode,hr)).people).toEqual([])
+    await expect(decideApproval(next.id,1,'APPROVE',undefined,userWith(alternate, []))).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    expect((await approvalView(c.id,hr)).row?.hod.id).toBe(alternate.id)
+  })
   it('checks legal scope, active masters, appointed HOD and immutable used terms',async()=>{
     const p=await positions.createPosition(hr,input)
     expect(p).toMatchObject({available:1,filled:0,reserved:0,editable:true})

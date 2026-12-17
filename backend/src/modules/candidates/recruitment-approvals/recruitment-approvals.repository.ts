@@ -30,17 +30,13 @@ export function listForRequests(requestIds: number[], db: DbClient = prisma) {
 export function listPeople(ids: number[], db: DbClient = prisma) {
   return db.employee.findMany({ where: { id: { in: ids } }, select: personSelect })
 }
-// data access: picker predicate is restricted by service to the authorized candidate's site or appointed HOD.
+// data access: picker predicate is restricted by service to the vacancy manager or a named current HOD.
 export function listEligiblePeople(where: Prisma.EmployeeWhereInput, db: DbClient = prisma) {
   return db.employee.findMany({ where, select: personSelect, orderBy: [{firstName:'asc'},{lastName:'asc'},{id:'asc'}], take:35 })
 }
 // data access: internal single-reviewer eligibility check, constrained by candidate placement or recorded identity.
 export function findEligiblePerson(where: Prisma.EmployeeWhereInput, db: DbClient = prisma) {
   return db.employee.findFirst({ where, select:{id:true} })
-}
-// data access: current organizational authority for one authorized candidate post, never a workforce list.
-export function findCurrentHod(plantId:number, departmentId:number, active:Prisma.EmployeeWhereInput, at:Date, db:DbClient=prisma) {
-  return db.hodAppointment.findFirst({where:{post:{plantId,departmentId,isActive:true},startsAt:{lte:at},OR:[{endsAt:null},{endsAt:{gt:at}}],employee:active},select:{employee:{select:personSelect}}}).then(x=>x?.employee??null)
 }
 // data access: internal authority resolution; predicate includes live login, configured role and candidate placement scope.
 export function listRolePeople(where:Prisma.EmployeeWhereInput, db:DbClient=prisma) {

@@ -17,6 +17,8 @@ export function SearchableSelect({
   disabled = false,
   allowCustom = false,
   className,
+  onQuery,
+  selectedOption,
 }: {
   id?: string
   value: string
@@ -27,15 +29,19 @@ export function SearchableSelect({
   allowCustom?: boolean
   // for the input box (e.g. its height to match the other fields of a form)
   className?: string
+  // the typed text, when the list itself comes from a search (the parent filters; this box does not hide those results)
+  onQuery?: (text: string) => void
+  // Keep a remote selection visible without adding it to unrelated results.
+  selectedOption?: SelectOption | null
 }) {
   const [typed, setTyped] = useState('')
   // a saved value that is not in the list (typed in earlier) still shows
-  const selected: Item | null = options.find((o) => o.value === value) ?? (allowCustom && value ? { value, label: value } : null)
+  const selected: Item | null = options.find((o) => o.value === value) ?? (selectedOption?.value === value ? selectedOption : null) ?? (allowCustom && value ? { value, label: value } : null)
   const text = typed.trim()
   const known = (v: string) => options.some((o) => o.label.toLowerCase() === v.toLowerCase())
   const items: Item[] = [
     ...(allowCustom && text && !known(text) ? [{ value: text, label: text, typed: true }] : []),
-    ...(selected && !options.includes(selected) && selected.value !== text ? [selected] : []),
+    ...(!onQuery && selected && !options.includes(selected) && selected.value !== text ? [selected] : []),
     ...options,
   ]
   return (
@@ -43,7 +49,11 @@ export function SearchableSelect({
       items={items}
       value={selected}
       onValueChange={(option) => onChange(option?.value ?? '')}
-      onInputValueChange={setTyped}
+      onInputValueChange={(text, details) => {
+        setTyped(text)
+        onQuery?.(details.reason === 'input-change' ? text : '')
+      }}
+      {...(onQuery ? { filter: () => true } : {})}
       itemToStringLabel={(option) => option.label}
       itemToStringValue={(option) => option.value}
       isItemEqualToValue={(a, b) => a.value === b.value}

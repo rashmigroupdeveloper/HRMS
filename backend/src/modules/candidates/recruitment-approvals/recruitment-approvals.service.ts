@@ -2,8 +2,7 @@ import { createHash } from 'node:crypto'
 import { ORPCError } from '@orpc/server'
 import { serializeAuditedDecision } from '#core/audit/capture'
 import { hasLevelAt } from '#core/auth/scope'
-import { plantsService } from '#modules/organization'
-import { validateCandidate } from '../approved-positions/approved-positions.service.js'
+import { currentHodFilter, searchAppointedHods, validateCandidate } from '../approved-positions/approved-positions.service.js'
 import * as replacementComparison from './replacement-comparison.service.js'
 import { prisma, type DbClient, type Prisma } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
@@ -48,14 +47,9 @@ export function approvalTermsHash(c: Candidate) {
   ])).digest('hex')
 }
 
-async function activeHod(db:DbClient,c:Candidate) {
-  if (c.approvedPosition?.oumisPostId) {
-    const post = await plantsService.findPlantDepartmentById(c.approvedPosition.oumisPostId, db)
-    return post ? recruitmentRepository.findCurrentHod(post.plant.id, post.department.id, active, new Date(), db) : null
-  }
-  return c.department ? recruitmentRepository.findCurrentHod(c.plant.id,c.department.id,active,new Date(),db) : null
+function eligibleReviewer(id: number, hod: boolean, db: DbClient) {
+  return recruitmentRepository.findEligiblePerson({ ...active, id, ...(hod && currentHodFilter()) }, db)
 }
-const belongs = (c:Candidate) => ({companyId:c.company.id,plantId:c.plant.id})
 // The holders of a role who may decide its hiring step: Edit data access covering the candidate's placement - the Super
 // Admin role covers every placement by itself, with no rows (2026-12-13: it was never counted)
 async function rolePeople(db:DbClient,c:Candidate,roleId:number,excluded:number[]) {
@@ -105,11 +99,14 @@ async function signedWith(c:Candidate,r:Review) {
 }
 export async function approverOptions(id:number,kind:'manager'|'hod',q:string,viewer:CurrentUser) {
   const c=await getCandidateFor(viewer,id,'WRITE')
-  const suggested=kind==='hod'?await activeHod(prisma,c):c.approvedPosition ? (await recruitmentRepository.listEligiblePeople({AND:[active,belongs(c),{id:c.approvedPosition.managerId}]}))[0] ?? null : null
-  // the sender may be the manager / HOD (the user, 2026-12-11) - they approve that step in self-service later
-  const people=await recruitmentRepository.listEligiblePeople({AND:[active,kind==='manager'?{...belongs(c),...(c.approvedPosition&&{id:c.approvedPosition.managerId})}:{id:suggested?.id??-1},...(q?[{OR:[{firstName:{contains:q,mode:'insensitive' as const}},{lastName:{contains:q,mode:'insensitive' as const}},{employeeCode:{contains:q,mode:'insensitive' as const}}]}]:[])]})
-  const view=(p:typeof people[number])=>({id:p.id,name:fullName(p),code:p.employeeCode})
-  return {people:people.map(view),suggested:suggested?view(suggested):null}
+  const suggested = (await proposedApprovers(c))[kind]
+  const term = q.trim().toLowerCase()
+  if (kind === 'hod' && term) {
+    const matches = await searchAppointedHods(term)
+    return { suggested, people: matches.map(p => ({ id: p.id, name: fullName(p), code: p.employeeCode })) }
+  }
+  const matches = suggested && [suggested.name, suggested.code].some(value => value.toLowerCase().includes(term))
+  return { suggested, people: matches ? [suggested] : [] }
 }
 async function allowed(db:DbClient,c:Candidate,r:Review,viewer:CurrentUser) {
   if(r.request.status!=='PENDING'||r.termsHash!==approvalTermsHash(c)||!draft(c))return false
@@ -119,9 +116,7 @@ async function allowed(db:DbClient,c:Candidate,r:Review,viewer:CurrentUser) {
   // approval chain")
   if(stage<2) {
     if(viewer.activeRoleId!==null||viewer.employeeId!==(stage===0?r.managerId:r.hodId))return false
-    if(!await recruitmentRepository.findEligiblePerson({AND:[active,{id:viewer.employeeId},...(stage===0?[belongs(c)]:[])]},db))return false
-    if(stage===1||r.managerId===r.hodId)return (await activeHod(db,c))?.id===viewer.employeeId
-    return true
+    return !!await eligibleReviewer(viewer.employeeId, stage === 1 || r.managerId === r.hodId, db)
   }
   const roleId=r.request.steps[stage]?.roleId
   // the Reporting Manager / HOD sign a role step only with their own approval (alsoSigns), never as a step of its own
@@ -152,8 +147,11 @@ async function decisionView(r:Review,db:DbClient=prisma) {
 async function namedApprovers(ids:(number|null)[]) {const person=await employeesService.lookupPeople(ids);return ids.map(id=>person(id))}
 async function proposedApprovers(c:Candidate) {
   const view=(p:{id:number;employeeCode:string}&Parameters<typeof fullName>[0]|null|undefined)=>p?{id:p.id,name:fullName(p),code:p.employeeCode}:null
-  const manager=c.approvedPosition?(await recruitmentRepository.listEligiblePeople({AND:[active,belongs(c),{id:c.approvedPosition.managerId}]}))[0]:null
-  return {manager:view(manager),hod:view(await activeHod(prisma,c))}
+  const manager=c.approvedPosition?(await recruitmentRepository.listEligiblePeople({AND:[active,{id:c.approvedPosition.managerId}]}))[0]:null
+  const hod = c.approvedPosition ? (await recruitmentRepository.listEligiblePeople({
+    ...active, id: c.approvedPosition.hodId, ...currentHodFilter(),
+  }))[0] : null
+  return {manager:view(manager),hod:view(hod)}
 }
 // --- The LOI of a review (the user, 2026-12-13) ---
 // HR picks the LOI template when sending the review; it is kept in the round's encrypted snapshot (no column of its own),
@@ -192,7 +190,7 @@ export async function approvalView(id:number,viewer:CurrentUser) {
     // the chain a new review follows (2026-12-12); a sent review keeps the steps copied onto it (row.roles)
     route:{...await approvalsService.hiringRoute(c.company.id),companyName:c.company.name},
     // before a review is sent (2026-12-12): who its manager / HOD steps will be - the approved vacancy's reporting manager
-    // (while eligible) and the HOD appointed to the post now; the same people "Choose approvers" suggests
+    // (while eligible) and the vacancy HOD if still appointed; the same people "Choose approvers" suggests
     proposed:await proposedApprovers(c),
     candidateUpdatedAt:c.updatedAt.toISOString(),candidateStatus:c.status,offerNumber:c.offerNumber,
     loiConfirmed:await hasOnlineLoi(c,prisma),ready:!!r&&r.request.status==='APPROVED'&&(r.termsHash===approvalTermsHash(c)||['ACCEPTED','JOINED'].includes(c.status)),
@@ -220,8 +218,8 @@ export async function submitApproval(id:number,managerId:number,hodId:number,loi
     // the LOI it is sent with: an active LOI template of the candidate's company or a shared one (2026-12-13)
     if(!(await letterTemplatesService.listTemplatesToSend('LETTER_OF_INTENT',c.joiningType,c.company.id)).templates.some(t=>t.id===loiTemplateId))throw new ORPCError('BAD_REQUEST',{message:'Choose an active Letter of Intent template of the candidate’s company'})
     assertCanSend(c)
-    const hod=await activeHod(tx,c)
-    if(hod?.id!==hodId||!await recruitmentRepository.findEligiblePerson({AND:[active,belongs(c),{id:managerId}]},tx))conflict('Select an active Reporting Manager at this site and the current appointed HOD. Configure a missing HOD in Organization.')
+    if (!await eligibleReviewer(managerId, false, tx)) conflict('The vacancy’s reporting manager needs an active login.')
+    if (!await eligibleReviewer(hodId, true, tx)) conflict('Choose a current appointed HOD with an active login from any company.')
     const steps=await approvalsService.hiringChain(c.company.id)
     // anyone in the chain counts, the sender too - the Reporting Manager / HOD sign a role step with their own approval (2026-12-13)
     const [hr,ceo]=await Promise.all([stepPeople(tx,c,steps[2]!,[]),stepPeople(tx,c,steps[3]!,[])])
@@ -310,9 +308,8 @@ const noop=async()=>{}
 approvalsService.registerFeature('HIRING',{
   label:'Hiring / LOI',
   canView:(viewer,p)=>hasLevelAt(viewer,'ONBOARDING',p,'READ'),canCancel:(viewer,p)=>hasLevelAt(viewer,'ONBOARDING',p,'WRITE'),link:()=>'',
-  candidate:{canView:(viewer,p)=>hasLevelAt(viewer,'ONBOARDING',p,'READ'),canCancel:(viewer,p)=>hasLevelAt(viewer,'ONBOARDING',p,'WRITE'),link:id=>`/approvals?tab=hiring&candidate=${id}`,namedApprover:async(id,type,employeeId,db=prisma)=>{
-    const c=await getCandidate(id,db)
-    if(!employeeId||!await recruitmentRepository.findEligiblePerson({AND:[active,{id:employeeId},...(type==='REPORTING_MANAGER'?[belongs(c)]:[])]},db)||type==='HOD'&&(await activeHod(db,c))?.id!==employeeId)return {vacant:'The selected reviewer is no longer eligible. HR must review and resubmit the hiring route.'}
+  candidate:{canView:(viewer,p)=>hasLevelAt(viewer,'ONBOARDING',p,'READ'),canCancel:(viewer,p)=>hasLevelAt(viewer,'ONBOARDING',p,'WRITE'),link:id=>`/approvals?tab=hiring&candidate=${id}`,namedApprover:async(_id,type,employeeId,db=prisma)=>{
+    if(!employeeId || !await eligibleReviewer(employeeId, type === 'HOD', db))return {vacant:'The selected reviewer is no longer eligible. HR must review and resubmit the hiring route.'}
     return {id:employeeId}
   }},
   canDecide:async(viewer,requestId,db=prisma)=>{const row=await recruitmentRepository.findByRequest(requestId,db);return !!row&&allowed(db,await getCandidate(row.candidateId,db),row,viewer)},

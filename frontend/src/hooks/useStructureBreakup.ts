@@ -85,6 +85,7 @@ export function useStructureBreakup({
   return {
     breakup,
     change,
+    restore: (next: BreakupValues) => { setTyped(next); setFollowing(false); setEdited(true) },
     recalculate,
     // e.g. a new CTC typed on a salary revision: fill in from the structure unless HR changed lines by hand
     followIfUntouched: () => !edited && setFollowing(true),

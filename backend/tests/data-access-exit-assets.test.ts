@@ -20,7 +20,7 @@ describe('exit phases, custody integrity and private feedback',()=>{
  let companyId:number,plantId:number,outsideId:number,categoryId:number,hr:Viewer,itOwner:Viewer,admin:Viewer,finance:Viewer,reviewer:Viewer,manager:Viewer,hod:Viewer
  async function staff(access:NonNullable<Parameters<typeof createRole>[0]>){const p=await createEmployee({companyId,plantId}),role=await createRole(access);const account=await giveLogin(p.id,[{roleId:role.id,companyId}]);return {...userWith(p,[{access,rows:[row(companyId,null,null)]}]),accountId:account.id,activeRoleId:role.id}}
  async function person(){const p=await createEmployee({companyId,plantId});await giveLogin(p.id,[]);await prisma.employee.update({where:{id:p.id},data:{noticeMonthsProbation:0,reportingManagerId:manager.employeeId,...by}});const found=await prisma.employee.findUniqueOrThrow({where:{id:p.id},select:{hodPostId:true}});if(!await prisma.hodAppointment.findFirst({where:{postId:found.hodPostId!},select:{id:true}}))await prisma.hodAppointment.create({data:{postId:found.hodPostId!,employeeId:hod.employeeId,startsAt:new Date(Date.now()-86400000),...by}});return p}
- async function asset(){return assetsService.save(itOwner,{companyId,plantId,categoryId,assetTag:`UNIT-${tag}-${Math.random().toString(36).slice(2,8)}`,serialNumber:null,brand:'Dell',model:'Latitude test fixture',description:null,purchasedOn:null,warrantyUntil:null,condition:'GOOD'})}
+ async function asset(){return assetsService.save(itOwner,{companyId,plantId,categoryId,assetTag:`UNIT-${tag}-${Math.random().toString(36).slice(2,8)}`,serialNumber:'SN-'+tag+'-'+Math.random(),brand:'Dell',model:'Latitude test fixture',description:null,purchasedOn:null,warrantyUntil:null,condition:'GOOD'})}
  async function terminate(p:Awaited<ReturnType<typeof person>>){return exits.terminate(hr,{employeeCode:p.employeeCode,requestedLwd:addDays(today(),1),reason:'Documented synthetic HR termination for workflow testing'})}
  async function sign(recordId:number,stage:'IT'|'ADMIN'|'FINANCE',actor:Viewer){const r=await exits.getCase(hr,recordId),c=r.clearances.find(c=>c.stage===stage)!;expect(c.approvalRequestId).toBeTruthy();await approvalsService.decide(actor,{id:c.approvalRequestId!,approve:true})}
  beforeAll(async()=>{
@@ -39,12 +39,16 @@ describe('exit phases, custody integrity and private feedback',()=>{
   await expect(assetsService.get(other,a.id)).rejects.toMatchObject({code:'NOT_FOUND'})
   const wrongRole={...itOwner,activeRoleId:hr.activeRoleId};await expect(assetsService.issue(wrongRole,{id:a.id,employeeCode:p.employeeCode})).rejects.toMatchObject({code:'FORBIDDEN'})
   const attempts=await Promise.allSettled([assetsService.issue(itOwner,{id:a.id,employeeCode:p.employeeCode}),assetsService.issue(itOwner,{id:a.id,employeeCode:p.employeeCode})]);expect(attempts.filter(x=>x.status==='fulfilled')).toHaveLength(1)
+  const holder=userWith(p,[])
+  expect((await assetsService.own(holder)).find(x=>x.asset.id===a.id)?.asset.serialNumber).toMatch(/^SN-/)
+  expect((await assetsService.own(userWith(await person(),[]))).some(x=>x.asset.id===a.id)).toBe(false)
   let current=await assetsService.get(itOwner,a.id);const assignment=current.holder!.assignmentId
   await assetsService.recordReturn(itOwner,{id:assignment,condition:'MISSING',note:'The holder did not bring the equipment back'})
   current=await assetsService.get(itOwner,a.id);expect(current.availability).toBe('LOST');expect(current.holder?.assignmentId).toBe(assignment)
   await expect(assetsService.logMaintenance(itOwner,{id:a.id,kind:'INCIDENT',description:'Cannot pretend the missing unit is at the repair desk',scheduledFor:null})).rejects.toMatchObject({code:'CONFLICT'})
   await assetsService.recordReturn(itOwner,{id:assignment,condition:'DAMAGED',note:'Physically received with a broken screen'})
   current=await assetsService.get(itOwner,a.id);expect(current.availability).toBe('REPAIR');expect(current.holder).toBeNull()
+  expect((await assetsService.own(holder)).find(x=>x.asset.id===a.id)?.asset).toMatchObject({serialNumber:null,condition:null,warrantyUntil:null})
   const damage=current.maintenance.find(m=>m.kind==='DAMAGE'&&!m.resolvedAt)!
   await assetsService.resolveMaintenance(itOwner,{id:damage.id,resolution:'Screen replaced and tested',cost:150,currency:'AED',outcome:'IN_SERVICE'})
   expect((await assetsService.get(itOwner,a.id)).availability).toBe('STOCK')

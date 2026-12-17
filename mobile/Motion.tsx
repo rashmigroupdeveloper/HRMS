@@ -1,19 +1,155 @@
-import { useMemo, useLayoutEffect, useState, useEffect, useRef, type ReactNode } from 'react'
-import { View, Animated, Easing, PanResponder, Platform, Pressable, type StyleProp, type ViewStyle } from 'react-native'
+import { usePersonal, canBuzz } from './Choices'
+import {
+  createContext,
+  useContext,
+  useMemo,
+  useLayoutEffect,
+  useState,
+  useEffect,
+  useRef,
+  type ReactNode,
+} from 'react'
+import {
+  AccessibilityInfo,
+  StyleSheet,
+  View,
+  Animated,
+  Easing,
+  PanResponder,
+  Platform,
+  Pressable,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native'
+import { paper } from './theme'
 import * as Haptics from 'expo-haptics'
 
-// Home → Profile is the screen push everything else follows.
+const Reduced = createContext(false)
+export function useReduced() {
+  const system = useContext(Reduced)
+  const { choices } = usePersonal()
+  return system || choices.quiet
+}
+
+export function MotionProvider({ children }: { children: ReactNode }) {
+  const [reduced, set] = useState(false)
+  useEffect(() => {
+    let current = true
+    const media =
+      Platform.OS === 'web' && typeof window !== 'undefined'
+        ? window.matchMedia?.('(prefers-reduced-motion: reduce)')
+        : undefined
+    if (media) {
+      const update = () => set(media.matches)
+      update()
+      media.addEventListener('change', update)
+      return () => media.removeEventListener('change', update)
+    }
+    void AccessibilityInfo.isReduceMotionEnabled().then((v) => {
+      if (current) set(v)
+    })
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', set)
+    return () => {
+      current = false
+      subscription.remove()
+    }
+  }, [])
+  return <Reduced.Provider value={reduced}>{children}</Reduced.Provider>
+}
+
+// The expanding paper and its contents share the same interruptible progress.
+// Scale only the paper on two axes, so letters and icons retain their proportions.
+export type Origin = {
+  shortcut?: import('./Shortcuts').Shortcut
+  x: number
+  y: number
+  width: number
+  height: number
+}
+export function Expansion({
+  badge,
+  origin,
+  progress,
+  children,
+}: {
+  badge?: ReactNode
+  origin?: Origin
+  progress: Animated.Value
+  children: ReactNode
+}) {
+  const reduced = useReduced()
+  const range = (from: number, to: number) =>
+    progress.interpolate({
+      inputRange: [0, 1],
+      outputRange: [from, to],
+      extrapolate: 'clamp',
+    })
+  if (reduced) return <Animated.View style={{ flex: 1, opacity: progress }}>{children}</Animated.View>
+  if (!origin) return <View style={{ flex: 1 }}>{children}</View>
+  const { x, y, width, height } = origin
+  const sx = range(width, 1),
+    sy = range(height, 1)
+  // Inverse scale on the content clips it to the moving card without stretching type.
+  const zoom = range(0.92, 1)
+  return (
+    <Animated.View style={{ flex: 1, transform: [{ translateX: range(x, 0) }, { translateY: range(y, 0) }] }}>
+      <Animated.View
+        style={{
+          flex: 1,
+          backgroundColor: paper,
+          overflow: 'hidden',
+          borderRadius: progress.interpolate({ inputRange: [0, 0.7, 1], outputRange: [38, 26, 0] }),
+          opacity: progress.interpolate({ inputRange: [0, 0.12, 1], outputRange: [badge ? 1 : 0, 1, 1] }),
+          transform: [{ scaleX: sx }, { scaleY: sy }],
+        }}
+      >
+        <Animated.View
+          style={{
+            flex: 1,
+            opacity: progress.interpolate({ inputRange: [0, 0.28, 0.88, 1], outputRange: [0, 0, 1, 1] }),
+            transform: [{ scaleX: Animated.divide(zoom, sx) }, { scaleY: Animated.divide(zoom, sy) }],
+          }}
+        >
+          {children}
+        </Animated.View>
+        {!!badge && (
+          <Animated.View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              justifyContent: 'center',
+              alignItems: 'center',
+              opacity: progress.interpolate({ inputRange: [0, 0.19, 0.54, 1], outputRange: [1, 1, 0, 0] }),
+              transform: [
+                { scaleX: Animated.divide(range(1, 1.85), sx) },
+                { scaleY: Animated.divide(range(1, 1.85), sy) },
+              ],
+            }}
+          >
+            {badge}
+          </Animated.View>
+        )}
+      </Animated.View>
+    </Animated.View>
+  )
+}
+
 const pushEase = Easing.bezier(0.2, 0.8, 0.22, 1)
+
+export const tabTiming = { duration: 245, easing: pushEase, useNativeDriver: true }
 
 export type Push = {
   progress: Animated.Value
-  play: (to: 0 | 1, done?: () => void) => void
+  play: (to: 0 | 1, done?: () => void, tab?: boolean) => void
   stop: () => void
   claim: (anim: Animated.CompositeAnimation) => void
 }
 
 export function usePush(): Push {
   const progress = useRef(new Animated.Value(0)).current
+  const reduced = useRef(false)
+  reduced.current = useReduced()
   const run = useRef<Animated.CompositeAnimation | null>(null)
   const api = useRef<Push>(null!)
   if (!api.current) {
@@ -25,16 +161,18 @@ export function usePush(): Push {
     api.current = {
       progress,
       stop,
-      play(to, done) {
+      play(to, done, tab) {
         stop()
         const anim = Animated.timing(progress, {
           toValue: to,
-          duration: to ? 440 : 300,
-          easing: to ? pushEase : Easing.out(Easing.cubic),
+          duration: reduced.current ? 0 : tab ? tabTiming.duration : to ? 390 : 295,
+          easing: tab ? pushEase : to ? Easing.bezier(0.24, 0.76, 0.18, 1) : Easing.bezier(0.32, 0.05, 0.22, 1),
           useNativeDriver: true,
         })
         run.current = anim
         anim.start(({ finished }) => {
+          if (run.current !== anim) return
+          run.current = null
           if (finished) done?.()
         })
       },
@@ -87,7 +225,8 @@ export function useEdge(
           progress.stopAnimation((value) => {
             if (drag.current !== gesture) return
             gesture.origin = value
-            if (gesture.dx) progress.setValue(Math.max(0, Math.min(1, value - gesture.dx / (distanceRef.current || 1))))
+            if (gesture.dx)
+              progress.setValue(Math.max(0, Math.min(1, value - gesture.dx / (distanceRef.current || 1))))
           })
         },
         onPanResponderMove: (_, g) => {
@@ -100,12 +239,13 @@ export function useEdge(
         onPanResponderRelease: (_, g) => {
           drag.current = null
           const width = distanceRef.current || 1
-          if (g.dx > width * 0.28 || g.vx > 0.65) commitRef.current()
+          if (g.dx + g.vx * 120 > width * 0.32 && g.vx > -0.25) commitRef.current()
           else
             controlRef.current.claim(
               Animated.spring(progress, {
                 toValue: 1,
-                damping: 24,
+                velocity: (-g.vx * 1000) / width,
+                damping: 29,
                 stiffness: 270,
                 overshootClamping: true,
                 useNativeDriver: true,
@@ -142,24 +282,35 @@ export function PageSwap({
   children: ReactNode
 }) {
   const [width, measure] = useState(0)
+  const reduced = useReduced()
   const previous = useRef({ page, children })
   const [outgoing, setOutgoing] = useState<typeof previous.current>()
   const progress = useRef(new Animated.Value(1)).current
   useLayoutEffect(() => {
     if (previous.current.page !== page) {
-      setOutgoing(previous.current)
-      progress.setValue(0)
+      setOutgoing(reduced ? undefined : previous.current)
+      progress.setValue(reduced ? 1 : 0)
     }
     previous.current = { page, children }
-  }, [page, children, progress])
+  }, [page, children, progress, reduced])
   useLayoutEffect(() => {
     if (!outgoing) return
-    const slide = Animated.timing(progress, { toValue: 1, duration: 410, easing: pushEase, useNativeDriver: true })
+    if (reduced) {
+      progress.setValue(1)
+      setOutgoing(undefined)
+      return
+    }
+    const slide = Animated.timing(progress, {
+      toValue: 1,
+      duration: fill ? tabTiming.duration : 255,
+      easing: pushEase,
+      useNativeDriver: true,
+    })
     slide.start(({ finished }) => {
       if (finished) setOutgoing(undefined)
     })
     return () => slide.stop()
-  }, [outgoing, progress])
+  }, [outgoing, progress, reduced, fill])
   const delta = page - (outgoing?.page ?? page)
   const direction = wrap && Math.abs(delta) > wrap / 2 ? -Math.sign(delta) : Math.sign(delta)
   const distance = (fill ? width : width + 14) * direction
@@ -168,7 +319,8 @@ export function PageSwap({
       onLayout={(e) => measure(e.nativeEvent.layout.width)}
       style={{ overflow: 'hidden', flex: fill ? 1 : undefined }}
     >
-      {outgoing && (
+      {/* A quick reversal can make the departing page current again in the same frame. */}
+      {outgoing && outgoing.page !== page && (
         <Animated.View
           key={outgoing.page}
           pointerEvents="none"
@@ -196,14 +348,46 @@ export function PageSwap({
 }
 
 export function feedback(confirm = false) {
-  if (Platform.OS === 'web') return
+  if (Platform.OS === 'web' || !canBuzz()) return
   const response = confirm
     ? Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
     : Haptics.selectionAsync()
   void response.catch(() => {})
 }
 
+export function Spin({ on, children }: { on: boolean; children: ReactNode }) {
+  const reduced = useReduced()
+  const turn = useRef(new Animated.Value(0)).current
+  useEffect(() => {
+    if (!on || reduced) {
+      turn.setValue(0)
+      return
+    }
+    const loop = Animated.loop(
+      Animated.timing(turn, {
+        toValue: 1,
+        duration: 720,
+        easing: Easing.linear,
+        useNativeDriver: true,
+        isInteraction: false,
+      }),
+    )
+    loop.start()
+    return () => loop.stop()
+  }, [on, turn, reduced])
+  return (
+    <Animated.View
+      style={{
+        transform: [{ rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) }],
+      }}
+    >
+      {children}
+    </Animated.View>
+  )
+}
+
 export function Tap({
+  haptic = true,
   label,
   onPress,
   children,
@@ -215,27 +399,30 @@ export function Tap({
   children: ReactNode
   style?: StyleProp<ViewStyle>
   selected?: boolean
+  haptic?: boolean
 }) {
+  const reduced = useReduced()
   const scale = useRef(new Animated.Value(1)).current
   const press = () =>
     Animated.timing(scale, {
-      toValue: 0.93,
-      duration: 92,
+      toValue: 0.966,
+      duration: 76,
       easing: Easing.out(Easing.quad),
       useNativeDriver: true,
     }).start()
   const release = () =>
-    Animated.spring(scale, { toValue: 1, stiffness: 460, damping: 19, mass: 0.68, useNativeDriver: true }).start()
+    Animated.spring(scale, { toValue: 1, stiffness: 460, damping: 25, mass: 0.68, useNativeDriver: true }).start()
   return (
     <Animated.View style={[style, { transform: [{ scale }] }]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityState={selected === undefined ? {} : { selected }}
-        onPressIn={press}
+        style={({ pressed }) => ({ opacity: reduced && pressed ? 0.7 : 1 })}
+        onPressIn={reduced ? undefined : press}
         onPressOut={release}
         onPress={() => {
-          feedback(label.startsWith('Confirm demo Punch'))
+          if (haptic) feedback(label.startsWith('Confirm demo Punch'))
           onPress()
         }}
       >
@@ -246,23 +433,28 @@ export function Tap({
 }
 
 export function Rise({ children, delay = 0 }: { children: ReactNode; delay?: number }) {
+  const reduced = useReduced()
   const y = useRef(new Animated.Value(0)).current
   useEffect(() => {
+    if (reduced) {
+      y.setValue(1)
+      return
+    }
     const motion = Animated.timing(y, {
       toValue: 1,
-      duration: 480,
-      delay,
+      duration: 285,
+      delay: Math.min(105, delay * 0.44),
       easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     })
     motion.start()
     return () => motion.stop()
-  }, [y, delay])
+  }, [y, delay, reduced])
   return (
     <Animated.View
       style={{
         opacity: y,
-        transform: [{ translateY: y.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) }],
+        transform: [{ translateY: y.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }],
       }}
     >
       {children}
@@ -272,9 +464,10 @@ export function Rise({ children, delay = 0 }: { children: ReactNode; delay?: num
 
 // Animate a handful of composited layers, never redraw the landscape on each frame.
 export function useFloat(ms: number, active: boolean) {
+  const reduced = useReduced()
   const phase = useRef(new Animated.Value(0)).current
   useEffect(() => {
-    if (!active) return
+    if (!active || reduced) return
     // One complete cycle on the native driver. A sequence would ask JS to start every return trip.
     const ease = Easing.inOut(Easing.sin)
     phase.setValue(0)
@@ -289,7 +482,7 @@ export function useFloat(ms: number, active: boolean) {
     )
     loop.start()
     return () => loop.stop()
-  }, [ms, active, phase])
+  }, [ms, active, phase, reduced])
   return useMemo(() => phase.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, 1, 0] }), [phase])
 }
 
@@ -303,20 +496,32 @@ export function PrivateText({
   value: string
   style: import('react-native').StyleProp<import('react-native').TextStyle>
 }) {
-  const display = visible ? value : "•••• ••••"
-  const progress = useRef(new Animated.Value(0)).current
-  useEffect(() => {
+  const reduced = useReduced()
+  const display = visible ? value : '•••• ••••'
+  // A single animated line for ledger rows. Only the large amount needs individual glyphs.
+  const size = StyleSheet.flatten(style)?.fontSize ?? 14
+  const hero = size >= 26 && display.length <= 11
+  const progress = useRef(new Animated.Value(1)).current
+  const previous = useRef(visible)
+  useLayoutEffect(() => {
+    if (previous.current === visible || reduced) {
+      previous.current = visible
+      progress.setValue(1)
+      return
+    }
+    previous.current = visible
     progress.setValue(0)
-    const anim = Animated.timing(progress, {
+    const animation = Animated.timing(progress, {
       toValue: 1,
-      duration: visible ? 630 : 170,
+      duration: visible ? (hero ? 465 : 285) : hero ? 315 : 210,
       easing: Easing.linear,
       useNativeDriver: true,
+      isInteraction: false,
     })
-    anim.start()
-    return () => anim.stop()
-  }, [visible, display, progress])
-  const characters = Array.from(display)
+    animation.start()
+    return () => animation.stop()
+  }, [visible, reduced, progress, hero])
+  const glyphs = hero ? Array.from(display) : [display]
   return (
     <Animated.View
       accessible
@@ -328,36 +533,119 @@ export function PrivateText({
         importantForAccessibility="no-hide-descendants"
         style={{ flexDirection: 'row', alignItems: 'baseline' }}
       >
-        {characters.map((letter, i) => {
-          const begin = visible ? (i / characters.length) * 0.48 : 0
+        {glyphs.map((glyph, i) => {
+          const lane = visible ? i : glyphs.length - 1 - i
+          const delay = glyphs.length === 1 ? 0 : (lane / (glyphs.length - 1)) * 0.36
           const phase = progress.interpolate({
-            inputRange: [begin, begin + (visible ? 0.52 : 1)],
-            outputRange: [0, 1],
+            inputRange: [delay, delay + 0.64, 1.01],
+            outputRange: [0, 1, 1],
             extrapolate: 'clamp',
           })
           return (
             <Animated.Text
               key={i}
+              numberOfLines={1}
+              adjustsFontSizeToFit
               style={[
                 style,
                 {
-                  opacity: phase.interpolate({ inputRange: [0, 0.55, 1], outputRange: [0, 1, 1] }),
+                  flexShrink: hero ? 0 : 1,
+                  fontVariant: ['tabular-nums'],
+                  opacity: phase.interpolate({
+                    inputRange: [0, 0.55, 1],
+                    outputRange: [visible ? 0 : 0.42, 1, 1],
+                  }),
                   transform: [
                     {
                       translateY: phase.interpolate({
-                        inputRange: [0, 0.7, 1],
-                        outputRange: [visible ? 19 : -6, -1, 0],
+                        inputRange: [0, 0.45, 0.78, 1],
+                        outputRange: [size * (visible ? 0.62 : -0.22), size * 0.09, -size * 0.026, 0],
+                      }),
+                    },
+                    {
+                      scale: phase.interpolate({
+                        inputRange: [0, 0.72, 1],
+                        outputRange: [visible ? 0.87 : 0.54, 1.04, 1],
                       }),
                     },
                   ],
                 },
               ]}
             >
-              {letter}
+              {glyph}
             </Animated.Text>
           )
         })}
       </Animated.View>
     </Animated.View>
   )
+}
+
+// Track a horizontal selection without taking vertical scrolling away from its parent.
+export function useScrub(count: number, index: number, select: (i: number) => void) {
+  const reduced = useReduced()
+  const position = useRef(new Animated.Value(index)).current
+  const [width, measure] = useState(0)
+  const ref = useRef<React.ComponentRef<typeof View>>(null)
+  const left = useRef(0)
+  const active = useRef<number | null>(null)
+  const settle = () => {
+    if (reduced) position.setValue(index)
+    else Animated.timing(position, { ...tabTiming, duration: 190, toValue: index }).start()
+  }
+  useLayoutEffect(() => {
+    active.current = null
+    settle()
+  }, [index, width, reduced, count])
+  function track(x: number) {
+    const next = Math.max(0, Math.min(count - 1, ((x - left.current) * count) / width - 0.5))
+    const i = Math.round(next)
+    if (i !== active.current) feedback()
+    active.current = i
+    position.setValue(reduced ? i : next)
+  }
+  function end(cancel = false) {
+    const value = active.current
+    active.current = null
+    if (cancel || value === null || value === index) settle()
+    else select(value)
+  }
+  const handlers = useRef({ track, end, width, index })
+  handlers.current = { track, end, width, index }
+  const [pan] = useState(() =>
+    PanResponder.create({
+      onMoveShouldSetPanResponderCapture: (_, g) =>
+        handlers.current.width > 0 &&
+        g.numberActiveTouches === 1 &&
+        Math.abs(g.dx) > 6 &&
+        Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
+      onPanResponderGrant: (_, g) => {
+        active.current = handlers.current.index
+        handlers.current.track(g.moveX)
+      },
+      onPanResponderMove: (_, g) => {
+        if (active.current !== null) handlers.current.track(g.moveX)
+      },
+      onPanResponderRelease: () => handlers.current.end(),
+      onPanResponderTerminate: () => handlers.current.end(true),
+    }),
+  )
+  const locate = () =>
+    ref.current?.measureInWindow((x) => {
+      left.current = x
+    })
+  return {
+    position,
+    width,
+    bind: {
+      ...pan.panHandlers,
+      ref,
+      collapsable: false,
+      onTouchStart: locate,
+      onLayout: (e: { nativeEvent: { layout: { width: number } } }) => {
+        measure(e.nativeEvent.layout.width)
+        locate()
+      },
+    },
+  }
 }

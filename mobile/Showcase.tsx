@@ -1,5 +1,5 @@
-import { useRef, useState, type ReactNode } from 'react'
-import { Alert, Animated, Linking, ScrollView, Text, View } from 'react-native'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Alert, Animated, PanResponder, Linking, ScrollView, Text, View } from 'react-native'
 import {
   ArrowUpRight,
   ChevronDown,
@@ -21,11 +21,11 @@ import {
   Trees,
   Wind,
 } from 'lucide-react-native'
-import { Rise, Tap, useFloat } from './Motion'
+import { Rise, Tap, useFloat, PageSwap, useReduced } from './Motion'
 import { ui as s } from './Workspace'
 import { Celebration, Emblem } from './Festival'
-import { Sky } from './Sky'
-import { Swatch } from './Landscapes'
+
+import { Hardware, Panorama } from './Artwork'
 import { fonts, ink, muted, paper, tints, type Tint } from './theme'
 import type { Item } from './Services'
 
@@ -167,26 +167,7 @@ export function People({
         </View>
       ) : (
         <View style={[s.card, { backgroundColor: soft, overflow: 'hidden' }]}>
-          <View
-            style={{
-              position: 'absolute',
-              right: -31,
-              top: -21,
-              width: 164,
-              height: 164,
-              borderRadius: 90,
-              overflow: 'hidden',
-            }}
-          >
-            <Animated.View
-              style={{
-                marginTop: 53,
-                transform: [{ scaleX: 1.2 }, { scaleY: 2.85 }, { translateX: Animated.multiply(pulse, -10) }],
-              }}
-            >
-              <Swatch tint={tint} />
-            </Animated.View>
-          </View>
+          <Panorama tint={tint} active={active} subject="people" />
           <View style={[s.inline, { maxWidth: '61%' }]}>
             <Mark size={18} color={deep} />
             <Text style={[s.body, { color: deep }]}>People finder</Text>
@@ -217,59 +198,63 @@ export function People({
         </ScrollView>
       )}
       {!shown.length && <Text style={s.body}>No matching people.</Text>}
-      {shown.map((r, i) => {
-        const expanded = selected === i,
-          Chevron = expanded ? ChevronUp : ChevronDown
-        return (
-          <Rise key={r.detail + i} delay={Math.min(i, 5) * 45}>
-            <View style={[s.card, { padding: 14, backgroundColor: expanded ? soft : 'white' }]}>
-              <Tap label={r.title} onPress={() => pick(expanded ? -1 : i)}>
-                <View style={[s.inline, { gap: 13 }]}>
-                  <Badge item={r} tint={tint} />
-                  <View style={{ flex: 1, gap: 4 }}>
-                    <Text style={[s.title, { fontSize: 16 }]}>{r.title}</Text>
-                    <Text style={s.label}>{[r.role, r.unit].filter(Boolean).join(' · ') || r.detail}</Text>
-                  </View>
-                  <Chevron size={16} color={ink} />
-                </View>
-              </Tap>
-              {expanded && (
-                <Rise>
-                  <View style={{ gap: 10, paddingTop: 10, borderTopWidth: 1, borderColor: '#00000014' }}>
-                    <Text selectable style={s.body}>
-                      {r.detail}
-                    </Text>
-                    {r.manager && (
-                      <View style={s.inline}>
-                        <Users size={16} color={ink} />
-                        <Text style={[s.label, { flex: 1 }]}>Reports to {r.manager}</Text>
+      <Rise key={place || 'all'}>
+        <View style={{ gap: 13 }}>
+          {shown.map((r, i) => {
+            const expanded = selected === i,
+              Chevron = expanded ? ChevronUp : ChevronDown
+            return (
+              <Rise key={r.detail + i} delay={Math.min(i, 5) * 45}>
+                <View style={[s.card, { padding: 14, backgroundColor: expanded ? soft : 'white' }]}>
+                  <Tap label={r.title} onPress={() => pick(expanded ? -1 : i)}>
+                    <View style={[s.inline, { gap: 13 }]}>
+                      <Badge item={r} tint={tint} />
+                      <View style={{ flex: 1, gap: 4 }}>
+                        <Text style={[s.title, { fontSize: 16 }]}>{r.title}</Text>
+                        <Text style={s.label}>{[r.role, r.unit].filter(Boolean).join(' · ') || r.detail}</Text>
                       </View>
-                    )}
-                    {r.email && (
-                      <Tap
-                        label={'Email ' + r.title}
-                        onPress={() =>
-                          Linking.openURL('mailto:' + encodeURIComponent(r.email!)).catch(() =>
-                            Alert.alert('Mail app unavailable'),
-                          )
-                        }
-                      >
-                        <View style={[s.button, { backgroundColor: ink }]}>
-                          <Mail size={15} color={accent} />
-                          <Text numberOfLines={1} style={[s.label, { color: 'white', flexShrink: 1 }]}>
-                            {r.email}
-                          </Text>
-                          <ArrowUpRight size={15} color={accent} />
-                        </View>
-                      </Tap>
-                    )}
-                  </View>
-                </Rise>
-              )}
-            </View>
-          </Rise>
-        )
-      })}
+                      <Chevron size={16} color={ink} />
+                    </View>
+                  </Tap>
+                  {expanded && (
+                    <Rise>
+                      <View style={{ gap: 10, paddingTop: 10, borderTopWidth: 1, borderColor: '#00000014' }}>
+                        <Text selectable style={s.body}>
+                          {r.detail}
+                        </Text>
+                        {r.manager && (
+                          <View style={s.inline}>
+                            <Users size={16} color={ink} />
+                            <Text style={[s.label, { flex: 1 }]}>Reports to {r.manager}</Text>
+                          </View>
+                        )}
+                        {r.email && (
+                          <Tap
+                            label={'Email ' + r.title}
+                            onPress={() =>
+                              Linking.openURL('mailto:' + encodeURIComponent(r.email!)).catch(() =>
+                                Alert.alert('Mail app unavailable'),
+                              )
+                            }
+                          >
+                            <View style={[s.button, { backgroundColor: ink }]}>
+                              <Mail size={15} color={accent} />
+                              <Text numberOfLines={1} style={[s.label, { color: 'white', flexShrink: 1 }]}>
+                                {r.email}
+                              </Text>
+                              <ArrowUpRight size={15} color={accent} />
+                            </View>
+                          </Tap>
+                        )}
+                      </View>
+                    </Rise>
+                  )}
+                </View>
+              </Rise>
+            )
+          })}
+        </View>
+      </Rise>
     </>
   )
 }
@@ -289,9 +274,7 @@ export function Holidays({ items, tint, active, today }: Props & { today: Date }
   return (
     <>
       <View style={{ overflow: 'hidden', borderRadius: 28, backgroundColor: ink }}>
-        <View
-          style={{ height: 175, backgroundColor: tints[tint][5], justifyContent: 'center', paddingLeft: 18 }}
-        >
+        <View style={{ height: 175, backgroundColor: tints[tint][5], justifyContent: 'center', paddingLeft: 18 }}>
           <Rise key={next?.title}>
             <View style={{ width: '47%', gap: 6 }}>
               <Text style={[s.label, { color: accent }]}>
@@ -408,17 +391,76 @@ function device(v: string) {
           : Package
 }
 export function Equipment({
+  initial,
   items,
   tint,
   active,
   action,
   onSwitch,
-}: Props & { onSwitch: () => void; action: (r: Item, i: number) => ReactNode }) {
-  const [selected, select] = useState(0)
+}: Props & { initial?: string; onSwitch: () => void; action: (r: Item, i: number) => ReactNode }) {
+  const match = items.findIndex((v) =>
+    initial === 'laptop'
+      ? device(v.title) === Laptop && v.state === 'With you'
+      : v.title.toLowerCase().includes(initial ?? ''),
+  )
+  const [selected, select] = useState(() => Math.max(0, match))
+  const [serial, reveal] = useState(false)
+  const [inspect, zoom] = useState(false)
+  useEffect(() => {
+    if (!active) reveal(false)
+    if (serial) {
+      const id = setTimeout(() => reveal(false), 12000)
+      return () => clearTimeout(id)
+    }
+  }, [serial, active])
+
   const index = items[selected] ? selected : 0
-  const scroll = useRef(new Animated.Value(0)).current
+
   const [accent, soft, , , deep] = tints[tint]
   const lift = useFloat(2550, active)
+  const reduced = useReduced()
+  const drag = useRef(new Animated.Value(0)).current
+  const detail = useRef(new Animated.Value(1)).current
+  useEffect(() => {
+    const toValue = inspect ? 1.25 : 1
+    if (reduced) return detail.setValue(toValue)
+    const motion = Animated.spring(detail, {
+      toValue,
+      stiffness: 225,
+      damping: 24,
+      mass: 1,
+      useNativeDriver: true,
+    })
+    motion.start()
+    return () => motion.stop()
+  }, [detail, inspect, reduced])
+  const strip = useRef<React.ComponentRef<typeof ScrollView>>(null)
+  const positions = useRef<number[]>([])
+  function switchTo(i: number) {
+    if (i < 0 || i >= items.length || i === index) return
+    onSwitch()
+    reveal(false)
+    zoom(false)
+    select(i)
+    strip.current?.scrollTo({ x: Math.max(0, (positions.current[i] ?? 0) - 36), animated: !reduced })
+  }
+  function settle() {
+    if (reduced) drag.setValue(0)
+    else
+      Animated.spring(drag, { toValue: 0, damping: 24, stiffness: 300, mass: 0.9, useNativeDriver: true }).start()
+  }
+  const gesture = PanResponder.create({
+    onMoveShouldSetPanResponderCapture: (_, g) =>
+      items.length > 1 && Math.abs(g.dx) > 10 && Math.abs(g.dx) > 2 * Math.abs(g.dy),
+    onPanResponderMove: (_, g) => {
+      if (!reduced) drag.setValue(Math.max(-64, Math.min(64, g.dx * 0.4)))
+    },
+    onPanResponderRelease: (_, g) => {
+      if (Math.abs(g.dx) > 48 || Math.abs(g.vx) > 0.45) switchTo(index + (g.dx < 0 ? 1 : -1))
+      settle()
+    },
+    onPanResponderTerminate: settle,
+  })
   const item = items[index] ?? items[0]
   if (!item)
     return (
@@ -430,6 +472,9 @@ export function Equipment({
   const Icon = device(item.title)
   return (
     <>
+      {initial && match < 0 && (
+        <Text style={s.body}>No current laptop found. Showing your equipment history.</Text>
+      )}
       <View style={[s.card, { backgroundColor: ink, overflow: 'hidden', padding: 20 }]}>
         <View style={s.row}>
           <Text style={[s.body, { color: accent }]}>{item.state}</Text>
@@ -437,99 +482,99 @@ export function Equipment({
             {index + 1} / {items.length}
           </Text>
         </View>
-        <Rise key={index}>
-          <View style={{ height: 182, alignItems: 'center', justifyContent: 'center' }}>
-            {[142, 193, 244].map((d) => (
-              <View
-                key={d}
+        <Animated.View {...gesture.panHandlers} style={{ overflow: 'hidden', transform: [{ translateX: drag }] }}>
+          <PageSwap page={index}>
+            <Tap label={inspect ? 'Close device detail' : 'Inspect device'} onPress={() => zoom(!inspect)}>
+              <Animated.View
                 style={{
-                  position: 'absolute',
-                  height: d,
-                  width: d,
-                  borderRadius: d,
-                  borderWidth: 1,
-                  borderColor: accent + '30',
+                  height: 204,
+                  transform: [{ translateY: Animated.multiply(lift, -5) }, { scale: detail }],
+                }}
+              >
+                <Hardware
+                  tint={tint}
+                  kind={
+                    Icon === Laptop
+                      ? 'laptop'
+                      : Icon === Smartphone
+                        ? 'phone'
+                        : Icon === Monitor
+                          ? 'monitor'
+                          : Icon === Headphones
+                            ? 'audio'
+                            : 'box'
+                  }
+                />
+              </Animated.View>
+            </Tap>
+            <Text style={[s.title, { color: 'white', textAlign: 'center' }]}>{item.title}</Text>
+            <Text style={[s.label, { color: accent, textAlign: 'center' }]}>
+              {inspect ? 'Tap to zoom out' : 'Tap to inspect'}
+              {items.length > 1 ? ' · Swipe to change' : ''}
+            </Text>
+          </PageSwap>
+        </Animated.View>
+        {items.length > 1 && (
+          <View style={{ flexDirection: 'row', alignSelf: 'center', gap: 5 }}>
+            {items.slice(Math.max(0, index - 4), index + 5).map((v, i) => (
+              <View
+                key={i}
+                style={{
+                  height: 4,
+                  borderRadius: 4,
+                  width: v === item ? 22 : 6,
+                  backgroundColor: v === item ? accent : '#777871',
                 }}
               />
             ))}
-            <Animated.View
-              style={{ alignItems: 'center', transform: [{ translateY: Animated.multiply(lift, -7) }] }}
-            >
-              {Icon === Laptop || Icon === Monitor || Icon === Smartphone ? (
-                <>
-                  <View
-                    style={{
-                      width: Icon === Smartphone ? 76 : 194,
-                      height: Icon === Smartphone ? 140 : 120,
-                      padding: 6,
-                      borderRadius: 14,
-                      backgroundColor: '#151615',
-                      borderWidth: 2,
-                      borderColor: '#DADBD7',
-                    }}
-                  >
-                    <View style={{ flex: 1, overflow: 'hidden', borderRadius: 7, justifyContent: 'center' }}>
-                      <View
-                        style={{
-                          position: 'absolute',
-                          alignSelf: 'center',
-                          width: 400,
-                          height: 296,
-                          transform: [
-                            { scaleX: Icon === Smartphone ? 0.32 : 0.45 },
-                            { scaleY: Icon === Smartphone ? 0.43 : 0.36 },
-                          ],
-                        }}
-                      >
-                        <Sky tint={tint} active={active} scroll={scroll} />
-                      </View>
-                    </View>
-                  </View>
-                  {Icon === Laptop && (
-                    <View
-                      style={{
-                        height: 8,
-                        width: 225,
-                        backgroundColor: '#DADBD7',
-                        borderBottomLeftRadius: 20,
-                        borderBottomRightRadius: 20,
-                      }}
-                    />
-                  )}
-                  {Icon === Monitor && <View style={{ height: 18, width: 36, backgroundColor: '#DADBD7' }} />}
-                </>
-              ) : (
-                <Icon size={115} color={accent} strokeWidth={1.25} />
-              )}
-            </Animated.View>
           </View>
-          <Text style={[s.title, { color: 'white', textAlign: 'center' }]}>{item.title}</Text>
-        </Rise>
+        )}
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 9 }}>
+      <ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 9 }}>
         {items.map((v, i) => {
           const Glyph = device(v.title)
           return (
-            <Tap
+            <View
               key={i}
-              label={v.title}
-              selected={i === index}
-              onPress={() => {
-                onSwitch()
-                select(i)
+              onLayout={(e) => {
+                positions.current[i] = e.nativeEvent.layout.x
               }}
             >
-              <View style={[s.button, { backgroundColor: index === i ? accent : 'white' }]}>
-                <Glyph size={18} color={ink} />
-                <Text style={s.label}>{v.title.split(' · ')[0]}</Text>
-              </View>
-            </Tap>
+              <Tap label={v.title} selected={i === index} onPress={() => switchTo(i)}>
+                <View style={[s.button, { backgroundColor: index === i ? accent : 'white' }]}>
+                  <Glyph size={18} color={ink} />
+                  <Text style={s.label}>{v.title.split(' · ')[0]}</Text>
+                </View>
+              </Tap>
+            </View>
           )
         })}
       </ScrollView>
       <Rise key={item.title}>
         <View style={s.card}>
-          <Text style={s.title}>Issue receipt</Text>
+          <View style={s.row}>
+            <Text style={s.title}>Issue receipt</Text>
+            <Text style={[s.body, { color: deep }]}>{item.condition}</Text>
+          </View>
+          {!!item.serial && (
+            <Tap label={serial ? 'Hide serial number' : 'Reveal serial number'} onPress={() => reveal(!serial)}>
+              <View style={[s.row, { backgroundColor: paper, padding: 13, borderRadius: 15 }]}>
+                <Text style={s.label}>Serial number</Text>
+                <Text style={[s.body, { flexShrink: 1 }]}>{serial && active ? item.serial : 'Tap to reveal'}</Text>
+              </View>
+            </Tap>
+          )}
+          {!!item.warranty && (
+            <View style={s.row}>
+              <Text style={s.label}>Warranty until</Text>
+              <Text style={s.body}>{item.warranty}</Text>
+            </View>
+          )}
+          <View style={{ flexDirection: 'row', gap: 4 }}>
+            {Array.from({ length: 28 }, (_, i) => (
+              <View key={i} style={{ height: 1, flex: 1, backgroundColor: '#DEDAD2' }} />
+            ))}
+          </View>
           {item.detail.split(' · ').map((line, i) => (
             <Text
               key={i}
@@ -641,9 +686,7 @@ export function TeamLeave({ items, period, today, tint }: Props & { period: Date
       <View style={s.row}>
         {['All', 'Approved', 'Pending'].map((v) => (
           <Tap key={v} label={v} selected={status === v} onPress={() => filter(v)} style={{ flex: 1 }}>
-            <View
-              style={[s.button, { paddingHorizontal: 1, backgroundColor: status === v ? accent : 'white' }]}
-            >
+            <View style={[s.button, { paddingHorizontal: 1, backgroundColor: status === v ? accent : 'white' }]}>
               <Text style={s.body}>{v}</Text>
             </View>
           </Tap>

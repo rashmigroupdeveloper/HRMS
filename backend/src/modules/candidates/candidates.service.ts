@@ -1,3 +1,4 @@
+import * as intakeDrafts from './intake-drafts/intake-drafts.service.js'
 import { serializeAuditedDecision } from '#core/audit/capture'
 import { approvalTermsHash, cancelOpenRecruitment, invalidateRecruitment } from './recruitment-approvals/recruitment-approvals.service.js'
 import { writeReport } from '#core/excel/report'
@@ -403,7 +404,7 @@ export async function getCandidateDetails(id: number, viewer: CurrentUser) {
 }
 
 // A new offer, as a DRAFT.
-export async function createCandidate({ salaryLines = [], stagePays = [], replacementEmployeeCode, ...input }: z.infer<typeof createCandidateInput>, viewer: CurrentUser) {
+export async function createCandidate({ draftRevision, salaryLines = [], stagePays = [], replacementEmployeeCode, ...input }: z.infer<typeof createCandidateInput>, viewer: CurrentUser) {
   const actorId = viewer.employeeId
   assertCanPlace(viewer, { companyId: input.companyId, plantId: input.plantId, departmentId: input.departmentId ?? null })
   await checkTerms(input, { checkLocation: true, accepted: false })
@@ -416,6 +417,7 @@ export async function createCandidate({ salaryLines = [], stagePays = [], replac
     await serializeAuditedDecision(tx)
     // the vacancy's CTC range is about the pay the offer finally reaches (2026-12-12)
     const approved = await approvedPositionsService.validateCandidate(viewer, { ...input, annualCtc: finalAnnualOf(input.annualCtc, stagePays), replacementEmployeeCode }, tx)
+    if (draftRevision) await intakeDrafts.consume(viewer, 'CANDIDATE', draftRevision, tx)
     const candidate = await candidatesRepository.create({ ...input, replacementEmployeeId: approved.replacementEmployeeId }, actorId, tx)
     if (salaryLines.length === 0 && stagePays.length === 0) return candidate
     if (salaryLines.length) await candidatesRepository.replaceSalaryLines(candidate.id, salaryLines, actorId, tx)
