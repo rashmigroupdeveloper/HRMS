@@ -691,7 +691,10 @@ git push origin hrms-new:release      # refused unless it is a fast-forward
    or `HRMS_FREEZE_FILE`), without Node 22.12+, pm2 or rsync, or without a new-HRMS `backend/.env`
    (`NODE_ENV=production` and `DATA_ENCRYPTION_KEY`); then checks out the tested commit (every file or folder not in it - e.g. the old system's leftovers - is archived
    to `~/hrms-deploy-leftovers/` and removed; files the `.gitignore` ignores, such as `backend/.env`, stay), `npm ci`, `npm run build`,
-   `prisma db push` (below - stops the deploy on any change that would lose data), copies `frontend/dist` to `~/public_html` (`HRMS_PUBLIC_HTML`), restarts PM2's
+   `prisma db push` (below - stops the deploy on any change that would lose data), copies `frontend/dist` to `~/public_html` (`HRMS_PUBLIC_HTML`) -
+   `assets/` first and never mirrored: a page file is removed only once no deploy has copied it for 7 days, so a tab
+   opened before the deploy can still open its pages; the hand-kept `.htaccess` gives a missing asset a real 404 and
+   `index.html` `Cache-Control: no-cache` (see the top of `deploy.yml`) - restarts PM2's
    `hrms-api` (`dist/server.js`, one process) and `hrms-worker` (`dist/worker.js`) from `backend/`, and checks
    `POST /api/rpc/health/check` on the `.env`'s `PORT`.
 

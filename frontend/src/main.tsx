@@ -6,7 +6,14 @@ import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router/dom'
 import { queryClient } from '@/app/query-client'
 import { router } from '@/app/router'
+import { reloadForNewVersion } from '@/lib/utils'
 import './index.css'
+
+// A page file of the version before a deploy is gone from the server: load the new version (RouteError shows the
+// error if this does not help)
+window.addEventListener('vite:preloadError', (event) => {
+  if (reloadForNewVersion()) event.preventDefault()
+})
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -170,3 +170,29 @@ export function relativeDay(at: number, now: number) {
         : `${Math.floor(months / 12)} yr${months % 12 ? ` ${months % 12} mo` : ''}`
   return days > 0 ? `in ${span}` : `${span} ago`
 }
+
+// ---- A new version on the server ------------------------------------------------------------------------------
+// Each deploy replaces the app's files with newly named ones and removes the old. A tab opened before the deploy still
+// asks for the old names when it opens a page it has not loaded yet, and the server no longer has them ("Failed to
+// fetch dynamically imported module"). Loading the app again gets the new version. Once a minute at most: a second
+// failure right after reloading is a real fault, shown instead of reloading forever.
+const RELOADED_AT = 'hrms:reloaded-for-new-version'
+
+export function isOldVersionError(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error)
+  // Chrome / Edge, Safari, Firefox, and a stylesheet of the page
+  return /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|Unable to preload CSS/i.test(message)
+}
+
+// true when the page is being reloaded
+export function reloadForNewVersion(): boolean {
+  try {
+    if (Date.now() - Number(sessionStorage.getItem(RELOADED_AT) ?? 0) < 60_000) return false
+    sessionStorage.setItem(RELOADED_AT, String(Date.now()))
+  } catch {
+    // storage blocked: reloading without the guard could loop - show the error instead
+    return false
+  }
+  window.location.reload()
+  return true
+}

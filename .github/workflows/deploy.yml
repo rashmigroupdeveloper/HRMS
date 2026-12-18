@@ -13,6 +13,10 @@
 #     user, 2026-12-10: its data is not needed), DATA_ENCRYPTION_KEY (backed up off the server), APP_URL / CORS_ORIGIN =
 #     the public https address, STORAGE_DIR, SMTP_*, and PORT = the port the web server forwards /api to.
 #   - Node 22.12 or newer and pm2 on the PATH; rsync.
+#   - public_html/.htaccess (never copied by this deploy; a backup of each hand edit in ~/htaccess-backups/): page
+#     addresses that are not files go to index.html, except /api/, /health and /assets/ - a missing asset is a real 404,
+#     never index.html; Cache-Control "public, max-age=31536000, immutable" on /assets/ (each name is a fingerprint of
+#     its contents) and "no-cache" on everything else, so index.html is checked on every visit (2026-12-18).
 #
 # The database is built with `prisma db push`, not the migrations (the user, 2026-12-10). Since 2026-12-14 (the user:
 # the server now holds production data) it runs WITHOUT --accept-data-loss: a schema change that would drop a table or
@@ -150,10 +154,15 @@ jobs:
               exit 1
             }
 
-            # ── Web app: static files
+            # ── Web app: static files. A tab opened before this deploy still asks for the page files of its own build
+            # when it opens a page it has not loaded yet, so assets/ is never mirrored: the new files are added first,
+            # then index.html and the rest (so a new index.html never names a file not there yet), and only asset files
+            # no deploy has copied for 7 days are removed (2026-12-18 - "Failed to fetch dynamically imported module").
             echo "── Frontend → $PUBLIC_HTML"
-            mkdir -p "$PUBLIC_HTML"
-            rsync -a --delete --exclude '.well-known' --exclude '.htaccess' --exclude 'cgi-bin' frontend/dist/ "$PUBLIC_HTML/"
+            mkdir -p "$PUBLIC_HTML/assets"
+            rsync -a frontend/dist/assets/ "$PUBLIC_HTML/assets/"
+            rsync -a --delete --exclude '/assets/' --exclude '.well-known' --exclude '.htaccess' --exclude 'cgi-bin' frontend/dist/ "$PUBLIC_HTML/"
+            find "$PUBLIC_HTML/assets" -type f -mtime +7 -delete
 
             # ── API + background worker under PM2. Started afresh each time: the old system's processes ran other
             # files, so a reload would keep them. One API process - the login rate limit is kept in memory.

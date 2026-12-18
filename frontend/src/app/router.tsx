@@ -1,6 +1,7 @@
 import { createBrowserRouter, Navigate } from 'react-router'
 import { AppLayout } from '@/components/layout/AppLayout'
 import { MovedToPortal, PortalHome, RequireAccess, RequireLogin, RequirePortal } from '@/components/RouteGuards'
+import { RouteError } from '@/components/RouteError'
 import { ChangePasswordPage } from '@/pages/auth/ChangePasswordPage'
 import { LoginPage } from '@/pages/auth/LoginPage'
 import { ForgotPasswordPage } from '@/pages/auth/ForgotPasswordPage'
@@ -66,13 +67,16 @@ import { NotFoundPage } from '@/pages/not-found/NotFoundPage'
 //     /manage/change-history       - Change history: View
 //   The addresses from before (/leave, /onboarding/:id, /approvals... - also in e-mails already sent) go to the same page in
 //   its portal (MovedToPortal); pages in both portals go to this tab's portal.
+// errorElement on every top-level route: a page that fails to load or draw shows RouteError (a page left over from
+// before a deploy reloads into the new version).
 export const router = createBrowserRouter([
-  { path: '/login', element: <LoginPage /> },
-  { path: '/forgot-password', element: <ForgotPasswordPage /> },
-  { path: '/offer/:token', lazy: async () => ({ Component: (await import('@/pages/offer-response/OfferResponsePage')).OfferResponsePage }) },
-  { path: '/joining-form/:token', lazy: async () => ({ Component: (await import('@/pages/offer-response/JoiningFormPage')).JoiningFormPage }) },
+  { path: '/login', element: <LoginPage />, errorElement: <RouteError /> },
+  { path: '/forgot-password', element: <ForgotPasswordPage />, errorElement: <RouteError /> },
+  { path: '/offer/:token', errorElement: <RouteError />, lazy: async () => ({ Component: (await import('@/pages/offer-response/OfferResponsePage')).OfferResponsePage }) },
+  { path: '/joining-form/:token', errorElement: <RouteError />, lazy: async () => ({ Component: (await import('@/pages/offer-response/JoiningFormPage')).JoiningFormPage }) },
   {
     element: <RequireLogin />,
+    errorElement: <RouteError />,
     HydrateFallback: AppLayout,
     children: [
       { path: '/former-employee', lazy: async () => ({ Component: (await import('@/pages/separations/FormerEmployeePage')).FormerEmployeePage }) },
