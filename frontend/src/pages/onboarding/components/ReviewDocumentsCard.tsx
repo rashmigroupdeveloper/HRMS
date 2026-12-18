@@ -17,7 +17,7 @@ import { ReasonDialog } from './ReasonDialog'
 
 type DocumentType = CandidateDocument['type']
 // The hiring review's documents (the user, 2026-12-18) - the same list as REVIEW_DOCUMENT_TYPES on the server (change both together)
-export const REVIEW_DOCUMENT_TYPES: DocumentType[] = ['PREVIOUS_PAYSLIP', 'CLASS_X_MARKSHEET', 'CLASS_XII_MARKSHEET', 'GRADUATION_CERTIFICATE', 'POST_GRADUATION_CERTIFICATE', 'EDUCATION_CERTIFICATE', 'OTHER_DOCUMENT']
+const REVIEW_DOCUMENT_TYPES: DocumentType[] = ['PREVIOUS_PAYSLIP', 'CLASS_X_MARKSHEET', 'CLASS_XII_MARKSHEET', 'GRADUATION_CERTIFICATE', 'POST_GRADUATION_CERTIFICATE', 'EDUCATION_CERTIFICATE', 'OTHER_DOCUMENT']
 const EDUCATION: DocumentType[] = ['CLASS_X_MARKSHEET', 'CLASS_XII_MARKSHEET', 'GRADUATION_CERTIFICATE', 'POST_GRADUATION_CERTIFICATE', 'EDUCATION_CERTIFICATE']
 const MAX_BYTES = 5 * 1024 * 1024
 const ALLOWED = ['application/pdf', 'image/jpeg', 'image/png']
