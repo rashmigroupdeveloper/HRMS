@@ -1,7 +1,10 @@
 import { IntakeDraftActions } from './IntakeDraftActions'
+import { InfoTip } from '@/components/InfoTip'
+import { ReviewDocumentPicker } from './ReviewDocumentsCard'
+import { type ReviewDocumentChoice, uploadReviewDocuments } from './review-documents'
 import { useIntakeDraft, useProtectIntakeDraft } from './useIntakeDraft'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { BriefcaseBusiness, CalendarRange, Check, FileCheck2, Lock, type LucideIcon, PenLine, Send, TrendingUp, TriangleAlert, UserRound, Wallet } from 'lucide-react'
+import { BriefcaseBusiness, CalendarRange, Check, FileCheck2, FileText, Lock, type LucideIcon, PenLine, Send, TrendingUp, TriangleAlert, UserRound, Wallet, X } from 'lucide-react'
 import { Link } from 'react-router'
 import { OfferDialogSkeleton } from '@/components/skeletons/onboarding/OfferDialogSkeleton'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -289,14 +292,28 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
     onCreated?.(id)
     onDone()
   }
-  const create = useMutation(orpc.candidates.create.mutationOptions({ onSuccess: (c) => done(c.id) }))
+  // the hiring review's documents chosen in a new candidate's form (2026-12-18): uploaded once the candidate is created; a file
+  // that does not go up is listed and attached later on the Offer tab - the candidate is never created twice
+  const [staged, setStaged] = useState<ReviewDocumentChoice[]>([])
+  const [uploading, setUploading] = useState(false)
+  const [created, setCreated] = useState<{ id: number; failed: string[] } | null>(null)
+  const afterCreate = async (id: number) => {
+    if (!staged.length) return done(id)
+    setUploading(true)
+    const failed = await uploadReviewDocuments(id, staged)
+    setUploading(false)
+    if (!failed.length) return done(id)
+    void queryClient.invalidateQueries({ queryKey: orpc.candidates.key() })
+    setCreated({ id, failed })
+  }
+  const create = useMutation(orpc.candidates.create.mutationOptions({ onSuccess: (c) => void afterCreate(c.id) }))
   const update = useMutation(orpc.candidates.update.mutationOptions({ onSuccess: (c) => done(c.id) }))
-  const pending = create.isPending || update.isPending || draft.busy
+  const pending = create.isPending || update.isPending || draft.busy || uploading
   const breakupChanged = !sameBreakup(initialBreakup, breakup)
   const trainee = values.employmentType === 'TRAINEE'
   const stagesKey = (s: StagePayValues) => JSON.stringify(stagePaysInput(s, stagesAfterFirst(trainee)))
   const stagesChanged = stagesKey(stages) !== stagesKey(initialStages)
-  const dirty = fields.some((f) => (values[f.name] ?? '') !== (initial[f.name] ?? '')) || breakupChanged || stagesChanged
+  const dirty = fields.some((f) => (values[f.name] ?? '') !== (initial[f.name] ?? '')) || breakupChanged || stagesChanged || staged.length > 0
 
   useProtectIntakeDraft(!candidate && dirty && !pending, !candidate && draft.busy)
 
@@ -473,9 +490,13 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
           </p>
           {!candidate && <IntakeDraftActions part="save" draft={draft} disabled={pending} read={readDraft} />}
           <DrawerCancel disabled={pending} />
-          <Button variant="gold" disabled={pending || (!!candidate && !dirty)} onClick={submit}>
-            {pending ? 'Saving…' : candidate ? 'Save changes' : 'Create candidate'}
-          </Button>
+          {created ? (
+            <Button variant="gold" onClick={() => done(created.id)}>Open candidate</Button>
+          ) : (
+            <Button variant="gold" disabled={pending || (!!candidate && !dirty)} onClick={submit}>
+              {uploading ? 'Uploading documents…' : pending ? 'Saving…' : candidate ? 'Save changes' : 'Create candidate'}
+            </Button>
+          )}
         </>
       }
     >
@@ -591,6 +612,29 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
                 )}
               </div>
             )}
+            {section.id === 'documents' && !candidate && (
+              <div className="space-y-2">
+                <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                  For the hiring review
+                  <InfoTip label="About the hiring review documents">The last 3 months' payslips, an education document with its qualification, or both - the hiring review is not sent without one of them; anything else under "Other document". They are uploaded when the candidate is created (a saved draft keeps the form, not the files), and can be added later on the candidate's Offer tab.</InfoTip>
+                </p>
+                {staged.length > 0 && (
+                  <ul className="space-y-1.5">
+                    {staged.map((choice, i) => choice.files.map((file) => (
+                      <li key={`${i}-${file.name}`} className="flex items-center gap-2 rounded-xl bg-surface-2/60 px-3 py-1.5 text-sm">
+                        <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                        <span className="min-w-0 flex-1 truncate">{DOCUMENT_TYPE[choice.type]}{choice.label && <> · {choice.label}</>} <span className="text-xs text-muted-foreground">· {file.name}</span></span>
+                        <Button type="button" variant="ghost" size="icon" className="size-9" aria-label={`Remove ${file.name}`} disabled={pending}
+                          onClick={() => setStaged((all) => all.map((c, n) => (n === i ? { ...c, files: c.files.filter((f) => f !== file) } : c)).filter((c) => c.files.length))}>
+                          <X aria-hidden />
+                        </Button>
+                      </li>
+                    )))}
+                  </ul>
+                )}
+                <ReviewDocumentPicker action="add" busy={pending} onChoose={(choice) => { setStaged((all) => [...all, choice]); return true }} />
+              </div>
+            )}
             {section.id==='approved'&&<div className="space-y-2 text-xs"><Link className="inline-flex min-h-9 items-center underline underline-offset-4" to="/manage/approved-vacancies" target="_blank" rel="noopener noreferrer">Manage approved vacancies (new tab)</Link>{selectedPosition&&<p className="rounded-xl bg-surface-2 px-3 py-2">{selectedPosition.manager.name} · reporting manager<br/>{formatMoney(selectedPosition.annualCtcMin,selectedPosition.currency)} – {formatMoney(selectedPosition.annualCtcMax,selectedPosition.currency)} annual fixed CTC<br/>{selectedPosition.costCenter ? `Cost centre: ${costCentreLabel(selectedPosition.costCenter)}` : 'Working allocation follows legal placement'}</p>}{values.hiringReason==='REPLACEMENT'&&values.replacementEmployeeCode&&<div>{replacement.isFetching?<Skeleton className="h-4 w-48"/>:replacement.data?<p>{replacement.data.employeeCode} · {replacement.data.name} · {replacement.data.company.name}{replacement.data.salary&&<> · {formatMoney(replacement.data.salary.annualCtc,replacement.data.salary.currency)} annual fixed CTC</>}</p>:null}<FormError error={replacement.error}/></div>}<FormError error={approvedPositions.error}/></div>}
             <FieldsGrid fields={section.fields.map(prepare)} values={values} onChange={set} />
             {section.id === 'pay' && ctc > 0 && (
@@ -652,6 +696,12 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
         </section>
       ))}
       <FormError error={create.error ?? update.error ?? addPosition.error} />
+      {created && (
+        <p role="alert" className="mt-3 flex items-start gap-2 rounded-xl bg-gold-soft/55 px-3 py-2 text-sm">
+          <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span>The candidate is created, but {created.failed.length === 1 ? 'one file' : `${created.failed.length} files`} did not upload - attach {created.failed.length === 1 ? 'it' : 'them'} on the candidate's Offer tab: {created.failed.join(' · ')}</span>
+        </p>
+      )}
     </FormDrawer>
   )
 }
