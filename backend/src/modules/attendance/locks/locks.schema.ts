@@ -10,7 +10,7 @@ export const yearInput = z.object({ year: z.number().int().min(2000).max(2100) }
 // an attendance month ("November" with the 26th as start day = 26 Oct - 25 Nov)
 export const monthLockInput = z.object({ year: z.number().int().min(2000).max(2100), month: z.number().int().min(1).max(12) })
 
-// `withSummary`: also the whole group's counts of the month (the lock review page, 2026-12-18 - never the role home's card)
+// `withSummary`: also the whole group's people of the month (the lock review page, 2026-12-18 - never the role home's card)
 export const checklistInput = monthLockInput.extend({ withSummary: z.boolean().optional() })
 
 // The lock review (the user, 2026-12-18): everyone's month before it is locked - the muster's filters, "only people with" a

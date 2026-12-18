@@ -1,8 +1,9 @@
 import { InfoTip } from '@/components/InfoTip'
+import { SegmentedControl } from '@/components/SegmentedControl'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import { STATUS } from '@/pages/attendance/components/labels'
-import { isWeekend, MONTH_MARK, LOCK_CHECKS, REVIEW_PEOPLE, REVIEW_STILL_OPEN, REVIEW_TABLE_BOX, REVIEW_TOTALS, SESSION_HEADS, SESSION_STATUSES, SESSIONS_HINT, SESSIONS_TITLE, WEEKDAY } from '@/pages/payroll/components/payroll-labels'
+import { isWeekend, MONTH_MARK, LOCK_CHECKS, REVIEW_PEOPLE, REVIEW_STILL_OPEN, REVIEW_TABLE_BOX, REVIEW_TOTALS, SESSION_HEADS, SESSION_STATUSES, SESSIONS_HINT, SESSIONS_TITLE, SESSION_UNITS, type SessionUnit, WEEKDAY } from '@/pages/payroll/components/payroll-labels'
 
 // Loading placeholders of the month's review page before locking (pages/payroll/components/LockReview.tsx - change both
 // together): the readiness card (dark), the sessions card and everyone's month - real titles, labels and day headings,
@@ -41,17 +42,21 @@ export function LockReadinessSkeleton({ className, label = 'Loading the month' }
   )
 }
 
-export function MonthSessionsSkeleton({ className, label = 'Loading the sessions' }: { className?: string; label?: string }) {
+// the Days / Sessions switch stays usable while the numbers load
+export function MonthSessionsSkeleton({ unit, onUnit, className, label = 'Loading the month by status' }: { unit: SessionUnit; onUnit: (unit: SessionUnit) => void; className?: string; label?: string }) {
   return (
     <section role="status" aria-label={label} className={cn('home-panel flex min-w-0 flex-col gap-3 p-4', className)}>
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
         <h2 className="flex items-center gap-1 text-sm font-medium">
           {SESSIONS_TITLE}
-          <InfoTip label="About the sessions">{SESSIONS_HINT}</InfoTip>
+          <InfoTip label="About the month by status">{SESSIONS_HINT}</InfoTip>
         </h2>
-        <p className="flex items-center gap-1 text-xs text-muted-foreground">
-          <Skeleton className="h-4 w-10" /> worked out
-        </p>
+        <div className="flex items-center gap-3">
+          <p className="flex items-center gap-1 text-xs text-muted-foreground">
+            <Skeleton className="h-4 w-10" /> {unit === 'DAYS' ? 'days' : 'sessions'} worked out
+          </p>
+          <SegmentedControl label="Count in" value={unit} onChange={onUnit} options={SESSION_UNITS} />
+        </div>
       </div>
       <Skeleton className="h-2 w-full rounded-full" />
       <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs">

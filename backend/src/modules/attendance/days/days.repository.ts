@@ -306,15 +306,16 @@ export async function listEmployeeIdsWith(mark: MonthMark, from: Date, to: Date,
   return (await db.attendanceDay.groupBy({ by: ['employeeId'], where })).map((r) => r.employeeId)
 }
 
-// data access: the lock review's summary - counts of every company's sessions of the month (no one's record)
-export async function countHalves(from: Date, to: Date, db: DbClient = prisma) {
+// data access: the lock review's sessions card - every company's sessions of the month counted per person and status (the
+// service adds up only the people the review lists - never a list of ids in a query)
+export async function countHalvesByEmployee(from: Date, to: Date, db: DbClient = prisma) {
   const where = { date: { gte: from, lte: to } }
   const [first, second] = await Promise.all([
-    db.attendanceDay.groupBy({ by: ['firstHalf'], where, _count: { _all: true } }),
-    db.attendanceDay.groupBy({ by: ['secondHalf'], where, _count: { _all: true } }),
+    db.attendanceDay.groupBy({ by: ['employeeId', 'firstHalf'], where, _count: { _all: true } }),
+    db.attendanceDay.groupBy({ by: ['employeeId', 'secondHalf'], where, _count: { _all: true } }),
   ])
-  const counts = new Map<DayStatus, number>()
-  for (const r of first) counts.set(r.firstHalf, (counts.get(r.firstHalf) ?? 0) + r._count._all)
-  for (const r of second) counts.set(r.secondHalf, (counts.get(r.secondHalf) ?? 0) + r._count._all)
-  return counts
+  return [
+    ...first.map((r) => ({ employeeId: r.employeeId, status: r.firstHalf, count: r._count._all })),
+    ...second.map((r) => ({ employeeId: r.employeeId, status: r.secondHalf, count: r._count._all })),
+  ]
 }

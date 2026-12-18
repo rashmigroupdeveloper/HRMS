@@ -18,7 +18,7 @@ import { cycleRange } from '@/pages/attendance/components/labels'
 import { LockMonthDialog } from './components/LockMonthDialog'
 import { LockReadiness, MonthSessions, ReviewKey, ReviewPager, ReviewTable } from './components/LockReview'
 import { LockReviewFilters, type MoreFilters } from './components/LockReviewFilters'
-import { MONTH_MARK, type MonthMark, REVIEW_BLOCK, REVIEW_HINT, REVIEW_TABLE_TITLE, reviewState } from './components/payroll-labels'
+import { MONTH_MARK, type MonthMark, REVIEW_BLOCK, REVIEW_HINT, REVIEW_TABLE_TITLE, reviewState, type SessionUnit } from './components/payroll-labels'
 
 type ReviewInput = Parameters<typeof client.attendance.locks.review>[0]
 const NO_MORE: MoreFilters = { costCenter: '', misCompany: '', misPlant: '', misDepartment: '', workLocation: '', designation: '', grade: '', employmentType: '', workforce: '', sales: '' }
@@ -99,6 +99,8 @@ export function MonthLockReviewPage() {
   }
   // the page goes back to the first when a filter or the page's size changes
   const [pageSize, setPageSize] = useState(50)
+  // the month by status in days or in sessions (the user, 2026-12-18)
+  const [unit, setUnit] = useState<SessionUnit>('DAYS')
   const key = JSON.stringify([filter, pageSize])
   const [paging, setPaging] = useState({ key, page: 1 })
   const page = paging.key === key ? paging.page : 1
@@ -162,7 +164,12 @@ export function MonthLockReviewPage() {
       {(sees || !ready) && (
         <div className="grid gap-3 lg:grid-cols-12">
           {c?.summary ? <LockReadiness checklist={c} summary={c.summary} className="lg:col-span-5" /> : !checklist.error && <LockReadinessSkeleton className="lg:col-span-5" />}
-          {c?.summary ? <MonthSessions summary={c.summary} onlyWith={onlyWith} onOnlyWith={setOnlyWith} className="lg:col-span-7" /> : !checklist.error && <MonthSessionsSkeleton className="lg:col-span-7" />}
+          {/* the month by status follows the filters (the user, 2026-12-18) - it comes with the review */}
+          {review.data ? (
+            <MonthSessions sessions={review.data.sessions} unit={unit} onUnit={setUnit} fetching={review.isFetching} onlyWith={onlyWith} onOnlyWith={setOnlyWith} className="lg:col-span-7" />
+          ) : (
+            !review.error && <MonthSessionsSkeleton unit={unit} onUnit={setUnit} className="lg:col-span-7" />
+          )}
         </div>
       )}
       {(sees || !ready) && (

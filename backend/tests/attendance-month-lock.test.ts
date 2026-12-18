@@ -171,10 +171,14 @@ describe('the attendance month lock', () => {
     expect((await locksService.getReview(lockView, { ...month, search: code, misCompanyIds: [company.id], misPlantIds: [plant.id], workforceCategories: ['WHITE_COLLAR'], page: 1, pageSize: 50 })).total).toBe(1)
     expect((await locksService.getReview(lockView, { ...month, search: code, misCompanyIds: [(await createCompany()).id], page: 1, pageSize: 50 })).total).toBe(0)
     expect((await locksService.getReview(lockView, { ...month, search: code, designationIds: [2_000_000_000], page: 1, pageSize: 50 })).total).toBe(0)
-    // the summary is the whole group's: its "people with" count is what the review lists with that mark
+    // the sessions card follows the filters (the user, same day): this one person's sessions; a chip's count is what the
+    // review lists with that mark, and the others keep their counts while one is chosen
+    expect(review.sessions).toMatchObject({ halves: { MISSED_PUNCH: 1, PRESENT: 1, ABSENT: 0 }, peopleWith: { MISSED_PUNCH: 1, LATE: 1, ABSENT: 0 } })
+    const chosen = await locksService.getReview(lockView, { ...month, search: code, onlyWith: 'ABSENT', page: 1, pageSize: 50 })
+    expect(chosen.sessions).toMatchObject({ halves: { MISSED_PUNCH: 0 }, peopleWith: { MISSED_PUNCH: 1, ABSENT: 0 } })
+    // the readiness card's people are the whole group's
     const { summary } = await locksService.getChecklist(lockView, { ...month, withSummary: true })
-    expect(summary!.peopleWith.MISSED_PUNCH).toBe((await locksService.getReview(lockView, { ...month, onlyWith: 'MISSED_PUNCH', page: 1, pageSize: 1 })).total)
-    expect(summary!.halves.MISSED_PUNCH).toBeGreaterThanOrEqual(1)
+    expect(summary!.people).toBe((await locksService.getReview(lockView, { ...month, page: 1, pageSize: 1 })).total)
     expect((await locksService.getChecklist(lockView, month)).summary).toBeNull()
     // the Excel: two columns a day, "*" on the first session of a late day
     const file = await locksService.exportReview(lockView, { ...month, search: code })

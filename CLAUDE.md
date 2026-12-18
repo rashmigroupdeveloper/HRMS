@@ -1290,7 +1290,7 @@ Chicago moves it to 15:30 India time - BACKLOG item 19). The company locks on th
 **Locking is a page of its own (the user, 2026-12-18 - "locking a month is very easy and very little data is shown"):**
 the tab's "Review and lock" opens `/manage/payroll/lock/<yyyy-mm>` (`MonthLockReviewPage`): a summary of the whole group
 on top (where the month stands and what is still open - missed punches, regularizations waiting, shift changes waiting,
-unknown machine codes; the sessions by status and how many people have each mark - `checklist` with `withSummary`), then
+unknown machine codes; its people - `checklist` with `withSummary`; beside it the month by status, which follows the filters: the sessions of the people listed, shown in days or in sessions by a switch, and how many people have each mark - `review`'s `sessions`), then
 everyone employed in the month, one row a person, each day's two sessions side by side (I / II - the user's choice), with
 the filters on one line - search, company, plant, department and "only people with" a mark (missed punch, absent, late,
 leave, on duty, HR's correction) - and the rest behind its Filters button (the user, same day): cost centre, OUMIS

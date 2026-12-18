@@ -114,7 +114,7 @@ export async function exportMonths(viewer: CurrentUser, year: number) {
   ])], details, `attendance-locks-${year}`)
 }
 
-// What is still open in a month (a warning before locking); `withSummary`: the lock review page's counts as well
+// What is still open in a month (a warning before locking); `withSummary`: the whole group's people of the month as well (the lock review page's readiness card - its sessions card follows the filters, `getReview`)
 export async function getChecklist(viewer: CurrentUser, { year, month, withSummary }: z.infer<typeof checklistInput>) {
   assertSeesLock(viewer)
   const startDay = await locksRepository.findCycleStartDay()
@@ -129,7 +129,7 @@ export async function getChecklist(viewer: CurrentUser, { year, month, withSumma
     // days of the month waiting to be worked out again in the background, or failed to be (2026-12-15) - these block
     recalculationsService.countOpenOver(from, to),
   ])
-  const [lockableFrom, summary] = await Promise.all([open ? null : lockableFromOf(from, to), withSummary ? summaryOf(viewer, from, to) : null])
+  const [lockableFrom, summary] = await Promise.all([open ? null : lockableFromOf(from, to), withSummary ? reviewPeople(viewer, {}, from, to).then(({ people }) => ({ people: people.length })) : null])
   return { year, month, name: daysService.monthName(year, month), from, to, locked: !!open, lockableFrom, missedPunches, regularizationsWaiting, pendingShiftChanges, unmatchedPunches, recalculations, summary }
 }
 
@@ -144,9 +144,10 @@ const filtered = ({ search, salesGroup, onlyWith, ...lists }: ReviewFilter) => B
 
 // The people the review lists: everyone employed at some point in the month, inside the viewer's Payroll month lock data
 // access (the whole group - assertSeesLock), narrowed by the filters; "only people with" a mark is matched in memory
-// (the month's marked ids against these people - never a list of ids in a query)
+// (the month's marked ids against these people - never a list of ids in a query). `base`: the same people before that
+// mark narrows them (the sessions card's "people with" counts)
 async function reviewPeople(viewer: CurrentUser, { onlyWith, ...f }: ReviewFilter, from: Date, to: Date) {
-  const [people, marked] = await Promise.all([
+  const [base, marked] = await Promise.all([
     employeesService.listAttendancePeople({
       scope: scopeOf(viewer, AREA, 'READ'),
       ...f,
@@ -155,40 +156,45 @@ async function reviewPeople(viewer: CurrentUser, { onlyWith, ...f }: ReviewFilte
     }),
     onlyWith ? daysService.employeeIdsWith(onlyWith, from, to) : null,
   ])
-  if (!marked) return people
+  if (!marked) return { people: base, base }
   const ids = new Set(marked)
-  return people.filter((p) => ids.has(p.id))
+  return { people: base.filter((p) => ids.has(p.id)), base }
 }
 
-// The month's counts for the whole group (the summary card): its people, its sessions by status and how many people have
-// each mark (the same count the review lists with "only people with" that mark)
-async function summaryOf(viewer: CurrentUser, from: Date, to: Date) {
-  const [people, halves, marked] = await Promise.all([
-    reviewPeople(viewer, {}, from, to),
-    daysService.countHalvesOf(from, to),
+const SESSION_STATUSES = ['PRESENT', 'ABSENT', 'MISSED_PUNCH', 'LEAVE', 'ON_DUTY', 'WEEKLY_OFF', 'HOLIDAY'] as const
+
+// The sessions card of the review (the user, 2026-12-18 - it follows the filters): the sessions of the people listed, by
+// status, and how many of the people the other filters list have each mark (what each "people with" chip would list)
+async function sessionsOf(people: { id: number }[], base: { id: number }[], from: Date, to: Date) {
+  const [halves, marked] = await Promise.all([
+    daysService.countHalvesByEmployee(from, to),
     Promise.all(MONTH_MARKS.map((mark) => daysService.employeeIdsWith(mark, from, to))),
   ])
-  const inMonth = new Set(people.map((p) => p.id))
-  const count = (status: 'PRESENT' | 'ABSENT' | 'MISSED_PUNCH' | 'LEAVE' | 'ON_DUTY' | 'WEEKLY_OFF' | 'HOLIDAY') => halves.get(status) ?? 0
+  const listed = new Set(people.map((p) => p.id))
+  const inBase = new Set(base.map((p) => p.id))
+  const counts = Object.fromEntries(SESSION_STATUSES.map((s) => [s, 0])) as Record<(typeof SESSION_STATUSES)[number], number>
+  for (const r of halves) if (listed.has(r.employeeId) && r.status in counts) counts[r.status as keyof typeof counts] += r.count
   return {
-    people: people.length,
-    // the sessions (halves) worked out so far, by status
-    halves: { PRESENT: count('PRESENT'), ABSENT: count('ABSENT'), MISSED_PUNCH: count('MISSED_PUNCH'), LEAVE: count('LEAVE'), ON_DUTY: count('ON_DUTY'), WEEKLY_OFF: count('WEEKLY_OFF'), HOLIDAY: count('HOLIDAY') },
-    peopleWith: Object.fromEntries(MONTH_MARKS.map((mark, i) => [mark, marked[i]!.filter((id) => inMonth.has(id)).length])) as Record<(typeof MONTH_MARKS)[number], number>,
+    halves: counts,
+    peopleWith: Object.fromEntries(MONTH_MARKS.map((mark, i) => [mark, marked[i]!.filter((id) => inBase.has(id)).length])) as Record<(typeof MONTH_MARKS)[number], number>,
   }
 }
 
 // One page of the review: each person's month, each day's two sessions (the muster's rows - one copy), with the totals
+// and the sessions card of everyone the filters list
 export async function getReview(viewer: CurrentUser, { year, month, page, pageSize, ...filter }: z.infer<typeof reviewInput>) {
   assertSeesLock(viewer)
   const { from, to, locked } = await daysService.monthRange(year, month)
-  const [everyone, unfiltered] = await Promise.all([
+  const [{ people: everyone, base }, unfiltered] = await Promise.all([
     reviewPeople(viewer, filter, from, to),
     // the filter lists offer everyone of the month, whatever is chosen
     filtered(filter) ? reviewPeople(viewer, {}, from, to) : null,
   ])
-  const review = await daysService.musterOfPeople({ year, month, from, to, locked, everyone, optionsPeople: unfiltered ?? everyone, page, pageSize })
-  return { ...review, name: daysService.monthName(year, month) }
+  const [review, sessions] = await Promise.all([
+    daysService.musterOfPeople({ year, month, from, to, locked, everyone, optionsPeople: unfiltered?.people ?? everyone, page, pageSize }),
+    sessionsOf(everyone, base, from, to),
+  ])
+  return { ...review, sessions, name: daysService.monthName(year, month) }
 }
 
 const MARK_LABEL: Record<(typeof MONTH_MARKS)[number], string> = {
@@ -202,7 +208,7 @@ export async function exportReview(viewer: CurrentUser, { year, month, ...filter
   assertSeesLock(viewer)
   const input = { year, month, ...filter }
   const { from, to, locked } = await daysService.monthRange(year, month)
-  const everyone = await reviewPeople(viewer, filter, from, to)
+  const { people: everyone } = await reviewPeople(viewer, filter, from, to)
   const batch = (page: number) => daysService.musterOfPeople({ year, month, from, to, locked, everyone, optionsPeople: [], page, pageSize: EXPORT_BATCH })
   const first = await batch(1)
   const review = { ...first, name: daysService.monthName(year, month) }

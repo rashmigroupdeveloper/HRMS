@@ -154,9 +154,15 @@ export const REVIEW_HINT =
   'Everyone employed at some point in this attendance month, in every company - one row a person, each day as its two sessions (I: the first half, II: the second). Check the month here before locking it. Attendance only: no salary.'
 export const REVIEW_STILL_OPEN = 'Still open'
 export const REVIEW_PEOPLE = 'People in the month'
-export const SESSIONS_TITLE = 'Sessions of the month'
+export const SESSIONS_TITLE = 'The month by status'
 export const SESSIONS_HINT =
-  'Every company\'s sessions (each day has two, the first and the second half) as worked out so far, by status. Missed punch: a working day with punches but no complete in and out - no In, no Out more than 5 minutes after the In, only blank taps, or an in / out lost outside the punch window; both sessions count (no punch at all is Absent). People with: how many people have it on at least one day - choose one to list only them below.'
+  'The attendance of the people the filters list, as worked out so far, by status - in days or in sessions (each day has two, the first and the second half). In days, a day split between two statuses counts half to each (present in the morning, absent in the afternoon: half a day present, half absent). Missed punch: a working day with punches but no complete in and out - no In, no Out more than 5 minutes after the In, only blank taps, or an in / out lost outside the punch window; both sessions count (no punch at all is Absent). People with: how many people have it on at least one day - choose one to list only them below.'
+// the sessions card counts in days (two sessions a day) or in sessions (the user, 2026-12-18)
+export type SessionUnit = 'DAYS' | 'SESSIONS'
+export const SESSION_UNITS = [
+  { value: 'DAYS', label: 'Days' },
+  { value: 'SESSIONS', label: 'Sessions' },
+] as const satisfies readonly { value: SessionUnit; label: string }[]
 // the order the sessions' bar and its key show the statuses in (attendance's STATUS gives the words and colours)
 export const SESSION_STATUSES = ['PRESENT', 'ON_DUTY', 'LEAVE', 'HOLIDAY', 'WEEKLY_OFF', 'ABSENT', 'MISSED_PUNCH'] as const
 // "Only people with" - the backend's MONTH_MARKS (locks.schema - change both together)

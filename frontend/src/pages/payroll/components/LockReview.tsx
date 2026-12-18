@@ -1,12 +1,13 @@
 import { useEffect, useRef } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { InfoTip } from '@/components/InfoTip'
+import { SegmentedControl } from '@/components/SegmentedControl'
 import { Button } from '@/components/ui/button'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import type { client } from '@/lib/orpc'
 import { cn, formatDate, formatDateTime, initialsOf, todayDay } from '@/lib/utils'
 import { STATUS, statusOfCode } from '@/pages/attendance/components/labels'
-import { isWeekend, MONTH_MARK, type MonthMark, LOCK_CHECKS, REVIEW_PAGE_SIZES, REVIEW_PEOPLE, REVIEW_STILL_OPEN, REVIEW_TABLE_BOX, REVIEW_TOTALS, SESSION_HEADS, SESSION_STATUSES, SESSIONS_HINT, SESSIONS_TITLE, reviewState, WEEKDAY } from './payroll-labels'
+import { isWeekend, MONTH_MARK, type MonthMark, LOCK_CHECKS, REVIEW_PAGE_SIZES, REVIEW_PEOPLE, REVIEW_STILL_OPEN, REVIEW_TABLE_BOX, REVIEW_TOTALS, SESSION_HEADS, SESSION_STATUSES, SESSIONS_HINT, SESSIONS_TITLE, SESSION_UNITS, type SessionUnit, reviewState, WEEKDAY } from './payroll-labels'
 
 // The parts of the month's review page before locking (the user, 2026-12-18): the readiness card, the sessions card and
 // everyone's month, each day's two sessions side by side. LockReviewSkeleton draws the same - change both together.
@@ -14,6 +15,7 @@ import { isWeekend, MONTH_MARK, type MonthMark, LOCK_CHECKS, REVIEW_PAGE_SIZES, 
 export type Checklist = Awaited<ReturnType<typeof client.attendance.locks.checklist>>
 export type Review = Awaited<ReturnType<typeof client.attendance.locks.review>>
 type Summary = NonNullable<Checklist['summary']>
+type Sessions = Review['sessions']
 
 const count = (n: number) => n.toLocaleString('en-IN')
 // The summary (redesigned compact, the user 2026-12-18): a dark card - where the month stands, its people and what is still
@@ -67,48 +69,57 @@ export function LockReadiness({ checklist: c, summary, className }: { checklist:
   )
 }
 
-export function MonthSessions({ summary, onlyWith, onOnlyWith, className }: { summary: Summary; onlyWith: MonthMark | undefined; onOnlyWith: (mark: MonthMark | undefined) => void; className?: string }) {
-  const total = SESSION_STATUSES.reduce((n, s) => n + summary.halves[s], 0)
+// in days: half the sessions (a day split between two statuses counts half to each) - 12.5
+const inUnit = (halves: number, unit: SessionUnit) => (unit === 'DAYS' ? (halves / 2).toLocaleString('en-IN', { maximumFractionDigits: 1 }) : count(halves))
+
+export function MonthSessions({ sessions, unit, onUnit, onlyWith, onOnlyWith, fetching, className }: { sessions: Sessions; unit: SessionUnit; onUnit: (unit: SessionUnit) => void; onlyWith: MonthMark | undefined; onOnlyWith: (mark: MonthMark | undefined) => void; fetching?: boolean; className?: string }) {
+  const total = SESSION_STATUSES.reduce((n, s) => n + sessions.halves[s], 0)
+  const word = unit === 'DAYS' ? 'days' : 'sessions'
   return (
     <section aria-labelledby="sessions-title" className={cn('home-panel flex min-w-0 flex-col gap-3 p-4', className)}>
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
         <h2 id="sessions-title" className="flex items-center gap-1 text-sm font-medium">
           {SESSIONS_TITLE}
-          <InfoTip label="About the sessions">{SESSIONS_HINT}</InfoTip>
+          <InfoTip label="About the month by status">{SESSIONS_HINT}</InfoTip>
         </h2>
-        <p className="text-xs text-muted-foreground tabular-nums">
-          <span className="text-sm font-medium text-foreground">{count(total)}</span> worked out
-        </p>
+        <div className="flex items-center gap-3">
+          <p className="text-xs text-muted-foreground tabular-nums">
+            <span className="text-sm font-medium text-foreground">{inUnit(total, unit)}</span> {word} worked out
+          </p>
+          <SegmentedControl label="Count in" value={unit} onChange={onUnit} options={SESSION_UNITS} />
+        </div>
       </div>
-      <div className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-surface-2" role="img" aria-label={SESSION_STATUSES.map((s) => `${summary.halves[s]} ${STATUS[s].label}`).join(', ')}>
-        {SESSION_STATUSES.map((s) => summary.halves[s] > 0 && <span key={s} className="home-grow min-w-1 rounded-full" style={{ flex: summary.halves[s], background: `var(--day-ink-${s})` }} />)}
-      </div>
-      <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
-        {SESSION_STATUSES.map((s) => (
-          <div key={s} className="flex items-center gap-1.5">
-            <span aria-hidden className="size-1.5 shrink-0 rounded-full" style={{ background: `var(--day-ink-${s})` }} />
-            <dt className="text-muted-foreground">{STATUS[s].label}</dt>
-            <dd className="font-medium tabular-nums">{count(summary.halves[s])}</dd>
-          </div>
-        ))}
-      </dl>
-      <div className="flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-2.5">
-        <span className="mr-1 text-xs text-muted-foreground">People with</span>
-        {(Object.keys(MONTH_MARK) as MonthMark[]).map((mark) => (
-          <button
-            key={mark}
-            type="button"
-            aria-pressed={onlyWith === mark}
-            onClick={() => onOnlyWith(onlyWith === mark ? undefined : mark)}
-            className={cn(
-              'inline-flex min-h-9 items-center gap-1.5 rounded-full px-2.5 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring lg:min-h-7',
-              onlyWith === mark ? 'bg-foreground text-background' : 'bg-surface-2/80 text-foreground hover:bg-surface-2',
-            )}
-          >
-            {MONTH_MARK[mark]}
-            <span className={cn('tabular-nums', onlyWith === mark ? 'text-background/70' : 'text-muted-foreground')}>{count(summary.peopleWith[mark])}</span>
-          </button>
-        ))}
+      <div className={cn('flex flex-col gap-3', fetching && 'opacity-60 transition-opacity')}>
+        <div className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-surface-2" role="img" aria-label={SESSION_STATUSES.map((s) => `${inUnit(sessions.halves[s], unit)} ${word} ${STATUS[s].label}`).join(', ')}>
+          {SESSION_STATUSES.map((s) => sessions.halves[s] > 0 && <span key={s} className="home-grow min-w-1 rounded-full" style={{ flex: sessions.halves[s], background: `var(--day-ink-${s})` }} />)}
+        </div>
+        <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+          {SESSION_STATUSES.map((s) => (
+            <div key={s} className="flex items-center gap-1.5">
+              <span aria-hidden className="size-1.5 shrink-0 rounded-full" style={{ background: `var(--day-ink-${s})` }} />
+              <dt className="text-muted-foreground">{STATUS[s].label}</dt>
+              <dd className="font-medium tabular-nums">{inUnit(sessions.halves[s], unit)}</dd>
+            </div>
+          ))}
+        </dl>
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-2.5">
+          <span className="mr-1 text-xs text-muted-foreground">People with</span>
+          {(Object.keys(MONTH_MARK) as MonthMark[]).map((mark) => (
+            <button
+              key={mark}
+              type="button"
+              aria-pressed={onlyWith === mark}
+              onClick={() => onOnlyWith(onlyWith === mark ? undefined : mark)}
+              className={cn(
+                'inline-flex min-h-9 items-center gap-1.5 rounded-full px-2.5 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring lg:min-h-7',
+                onlyWith === mark ? 'bg-foreground text-background' : 'bg-surface-2/80 text-foreground hover:bg-surface-2',
+              )}
+            >
+              {MONTH_MARK[mark]}
+              <span className={cn('tabular-nums', onlyWith === mark ? 'text-background/70' : 'text-muted-foreground')}>{count(sessions.peopleWith[mark])}</span>
+            </button>
+          ))}
+        </div>
       </div>
     </section>
   )

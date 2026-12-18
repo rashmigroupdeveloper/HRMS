@@ -1697,7 +1697,7 @@ export async function getMuster(viewer: CurrentUser, { year, month, page, pageSi
 // The lock review (the user, 2026-12-18): who in a month has a mark on a day (missed punch, absent, late, leave, on duty,
 // HR's correction) - matched against the people the review lists; and the month's sessions counted by status
 export const employeeIdsWith = (mark: daysRepository.MonthMark, from: Date, to: Date) => daysRepository.listEmployeeIdsWith(mark, from, to)
-export const countHalvesOf = (from: Date, to: Date) => daysRepository.countHalves(from, to)
+export const countHalvesByEmployee = (from: Date, to: Date) => daysRepository.countHalvesByEmployee(from, to)
 
 // The month muster of these people (`everyone` - already limited by whoever asks: the muster's scope, or the lock review's
 // Payroll month lock - 2026-12-18), one page of them worked out; `optionsPeople`: whom the filter lists offer. ONE copy of
