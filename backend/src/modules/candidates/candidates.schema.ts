@@ -73,7 +73,10 @@ export const createCandidateInput = z.object({
   companyId: idSchema,
   // a plant of the company (company -> plant -> department, 2026-11-18)
   plantId: idSchema,
-  workLocationId: idSchema.optional(),
+  // compulsory (the user, 2026-12-18): equal to the approved vacancy's when it names one
+  workLocationId: idSchema,
+  // the post hired for, from the Position master - compulsory like the work location (2026-12-18)
+  positionId: idSchema,
   departmentId: idSchema.optional(),
   designationId: idSchema,
   gradeId: idSchema.optional(),
@@ -117,7 +120,9 @@ export const updateCandidateInput = z.object({
   // offer terms
   companyId: idSchema.optional(),
   plantId: idSchema.optional(),
-  workLocationId: idSchema.nullable().optional(),
+  // never cleared once given (compulsory - 2026-12-18); a candidate from before may still have none
+  workLocationId: idSchema.optional(),
+  positionId: idSchema.optional(),
   departmentId: idSchema.nullable().optional(),
   designationId: idSchema.optional(),
   gradeId: idSchema.nullable().optional(),

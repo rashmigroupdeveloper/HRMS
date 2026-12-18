@@ -10,7 +10,7 @@ import { accountsService } from '#modules/accounts'
 import { hasLevelAt, type Placement, scopeAllows, scopeOf } from '#core/auth/scope'
 import { prisma, SYSTEM_ACTOR, type ActorId, type CandidateStatus, type DbClient, type EmploymentType, type JoiningType } from '#core/db/prisma'
 import { employeesService } from '#modules/employees'
-import { plantsService, salaryComponentsService, workLocationsService } from '#modules/organization'
+import { plantsService, positionsService, salaryComponentsService, workLocationsService } from '#modules/organization'
 import { formatDate, today } from '#shared/utils/dates'
 import { toPaise } from '#shared/utils/money'
 import { ORPCError } from '@orpc/server'
@@ -408,6 +408,7 @@ export async function createCandidate({ draftRevision, salaryLines = [], stagePa
   const actorId = viewer.employeeId
   assertCanPlace(viewer, { companyId: input.companyId, plantId: input.plantId, departmentId: input.departmentId ?? null })
   await checkTerms(input, { checkLocation: true, accepted: false })
+  await positionsService.assertActivePosition(input.positionId)
   await plantsService.assertPlacement(input, { plant: true, department: true })
   await checkSalaryLines(salaryLines, input.annualCtc)
   if (input.employmentType !== 'TRAINEE' && input.noticeMonthsTraining != null) badRequest('Only a trainee offer has a notice period during training')
@@ -498,6 +499,7 @@ export async function updateCandidate({ id, salaryLines, stagePays, replacementE
     },
     { checkLocation: changes.workLocationId !== undefined, accepted },
   )
+  if (changes.positionId !== undefined && changes.positionId !== current.position?.id) await positionsService.assertActivePosition(changes.positionId)
   // Company, plant and department as they will be - a new company needs a plant of its own, a new plant keeps the
   // department only if it runs there
   await plantsService.assertPlacement(
@@ -537,13 +539,14 @@ export async function updateCandidate({ id, salaryLines, stagePays, replacementE
     const fresh = await getCandidateFor(viewer, id, 'WRITE', tx)
     if (fresh.updatedAt.getTime() !== current.updatedAt.getTime()) conflict('This candidate changed. Reload the draft before saving.')
     if (changes.approvedPositionId && changes.approvedPositionId !== fresh.approvedPositionId && fresh.loiNumber) conflict('An issued letter reserves its approved vacancy. Withdraw this candidate and create a new candidate for a different vacancy.')
-    const vacancyTermsChanged = ['approvedPositionId', 'companyId', 'plantId', 'departmentId', 'designationId', 'gradeId', 'workLocationId', 'annualCtc', 'ctcCurrency', 'hiringReason'].some(k => k in changes) || replacementEmployeeCode !== undefined || stagesChanged
+    const vacancyTermsChanged = ['approvedPositionId', 'companyId', 'plantId', 'departmentId', 'designationId', 'gradeId', 'workLocationId', 'positionId', 'annualCtc', 'ctcCurrency', 'hiringReason'].some(k => k in changes) || replacementEmployeeCode !== undefined || stagesChanged
     const approved = vacancyTermsChanged && (changes.approvedPositionId || fresh.approvedPositionId) ? await approvedPositionsService.validateCandidate(viewer, {
       approvedPositionId: changes.approvedPositionId ?? fresh.approvedPositionId,
       companyId: changes.companyId ?? fresh.company.id, plantId: changes.plantId ?? fresh.plant.id,
       departmentId: changes.departmentId === undefined ? fresh.department?.id : changes.departmentId,
       designationId: changes.designationId ?? fresh.designation.id, gradeId: changes.gradeId === undefined ? fresh.grade?.id : changes.gradeId,
       workLocationId: changes.workLocationId === undefined ? fresh.workLocation?.id : changes.workLocationId,
+      positionId: changes.positionId === undefined ? fresh.position?.id : changes.positionId,
       annualCtc: finalAnnualOf(changes.annualCtc ?? fresh.annualCtc, stagesAfter), ctcCurrency: changes.ctcCurrency ?? fresh.ctcCurrency,
       hiringReason: changes.hiringReason ?? fresh.hiringReason,
       replacementEmployeeCode: changes.hiringReason === 'NEW_POSITION' ? null : replacementEmployeeCode === undefined ? fresh.replacementEmployee?.employeeCode : replacementEmployeeCode,

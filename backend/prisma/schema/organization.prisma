@@ -242,6 +242,7 @@ model Grade {
 // group-wide list (the user, 2026-11-19)
 model Position {
   approvedPositions ApprovedPosition[]
+  candidates Candidate[]
   id          Int      @id @default(autoincrement())
   name        String   @unique
   isActive    Boolean  @default(true) @map("is_active")

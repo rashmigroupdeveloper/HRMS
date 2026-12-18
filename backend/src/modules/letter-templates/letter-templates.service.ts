@@ -159,8 +159,8 @@ export const PLACEHOLDERS: Record<LetterKind, Placeholder[]> = {
     { name: 'company', label: 'Company name' },
   { name: 'company_address', label: 'Company registered address', optional: true },
     { name: 'designation', label: 'Designation' },
-    // HR's LOIs: "post of Designation (Position) - Department" (the user, 2026-12-14) - the approved vacancy's position
-    { name: 'position', label: "Position (the approved vacancy's)" },
+    // HR's LOIs: "post of Designation (Position) - Department" (the user, 2026-12-14) - the candidate's position (2026-12-18), else the approved vacancy's
+    { name: 'position', label: 'Position' },
     { name: 'department', label: 'Department' },
     { name: 'grade', label: 'Grade' },
     { name: 'location', label: 'Work location (initial posting)' },
@@ -191,8 +191,8 @@ export const PLACEHOLDERS: Record<LetterKind, Placeholder[]> = {
     { name: 'company', label: 'Company name' },
   { name: 'company_address', label: 'Company registered address', optional: true },
     { name: 'designation', label: 'Designation' },
-    // HR's LOIs: "post of Designation (Position) - Department" (the user, 2026-12-14) - the approved vacancy's position
-    { name: 'position', label: "Position (the approved vacancy's)" },
+    // HR's LOIs: "post of Designation (Position) - Department" (the user, 2026-12-14) - the candidate's position (2026-12-18), else the approved vacancy's
+    { name: 'position', label: 'Position' },
     { name: 'department', label: 'Department' },
     { name: 'grade', label: 'Grade' },
     { name: 'location', label: 'Work location' },

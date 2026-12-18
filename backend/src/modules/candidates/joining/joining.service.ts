@@ -296,7 +296,7 @@ export async function completeJoining(input: z.infer<typeof completeJoiningInput
           employee: {
             // (no code: the next of the company's series)
             reportingManagerId,
-            positionId: fresh.approvedPosition?.positionId ?? undefined,
+            positionId: fresh.position?.id ?? fresh.approvedPosition?.positionId ?? undefined,
             costCenterId: fresh.approvedPosition?.costCenterId ?? undefined,
             oumisPostId: fresh.approvedPosition?.oumisPostId ?? undefined,
             joiningType: candidate.joiningType,

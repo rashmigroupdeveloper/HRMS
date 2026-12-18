@@ -496,6 +496,8 @@ const OFFER_GROUPS: OfferGroup[] = [
       ['Hiring reason', (c) => c.hiringReason === 'REPLACEMENT' ? 'Replacement' : c.hiringReason === 'NEW_POSITION' ? 'New position' : 'Not recorded'],
       ['Replaced employee ID', (c) => c.replacementEmployee?.employeeCode ?? '—', false, (c) => c.hiringReason === 'REPLACEMENT' || !!c.replacementEmployee],
       ['Designation', (c) => c.designation.name],
+      // the candidate's own (2026-12-18), else - a candidate from before - the approved vacancy's
+      ['Position', (c) => (c.position ?? c.approvedPosition?.position)?.name ?? '—'],
       ['Department', (c) => c.department?.name ?? '—'],
       ['Grade', (c) => c.grade?.name ?? '—'],
       ['Company', (c) => `${c.company.name} (${c.company.code})`],

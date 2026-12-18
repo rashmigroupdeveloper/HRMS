@@ -131,8 +131,8 @@ async function writeOfferLetter(candidate: Candidate, offerNumber: string, templ
       mobile: candidate.mobile,
       company: candidate.company.name,
       designation: candidate.designation.name,
-      // the approved vacancy's position (HR's LOIs, 2026-12-14) - a template that prints it needs the vacancy to have one
-      position: candidate.approvedPosition?.position?.name,
+      // the candidate's position (2026-12-18), else - a candidate from before - the approved vacancy's (HR's LOIs, 2026-12-14)
+      position: (candidate.position ?? candidate.approvedPosition?.position)?.name,
       department: candidate.department?.name,
       grade: candidate.grade?.name,
       location: candidate.workLocation?.name,
@@ -306,6 +306,10 @@ export async function sendOffer(candidateId: number, templateId: number, viewer:
           }
         }
         await assertCapacity(candidate.approvedPositionId, candidate.id, tx)
+        // compulsory for an LOI (the user, 2026-12-18); letters already issued before the rule go on as they are
+        if (kind === 'LETTER_OF_INTENT' && (!candidate.workLocation || !candidate.position)) {
+          conflict('Set the candidate’s work location and position, then send the hiring review again before sending the LOI.')
+        }
         if (!candidate.personalEmail) conflict('A candidate email is required for online acceptance.')
         if (kind === 'OFFER_LETTER' && !(await hasOnlineLoi(candidate, tx))) {
           conflict('The candidate must accept the Letter of Intent online before HR can send the formal offer.')

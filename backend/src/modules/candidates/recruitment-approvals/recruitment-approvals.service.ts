@@ -38,6 +38,8 @@ export function approvalTermsHash(c: Candidate) {
     c.contractEndDate, c.probationMonths, c.noticeMonthsProbation, c.noticeMonthsConfirmed,
     c.annualCtc, c.performancePayAnnual, c.ctcCurrency,
     ...(c.approvedPositionId ? [c.approvedPositionId, c.hiringReason, c.replacementEmployeeId] : []),
+    // the candidate's own position (2026-12-18) - only when it has one, so reviews approved before keep their hash
+    ...(c.position ? [['position', c.position.id]] : []),
     c.salaryLines.map(l => [l.salaryComponent.id, l.monthlyAmount]).sort((a, b) => a[0]! - b[0]!),
     // employment stages (2026-12-12) - only when the offer has them, so the terms of offers made before keep their hash
     ...(c.trainingMonths !== null || c.noticeMonthsTraining !== null || c.stagePays.length ? [[
@@ -209,7 +211,7 @@ export async function submitApproval(id:number,managerId:number,hodId:number,loi
     if(c.updatedAt.toISOString()!==expectedCandidate)conflict('The candidate changed. Reload and review the updated terms before submitting.')
     if(!draft(c))conflict('Only a draft or LOI-accepted candidate can be submitted.')
     const approved = await validateCandidate(viewer, { approvedPositionId:c.approvedPositionId, companyId:c.company.id, plantId:c.plant.id,
-      departmentId:c.department?.id, designationId:c.designation.id, gradeId:c.grade?.id, workLocationId:c.workLocation?.id, annualCtc:finalPayOf(c).annualCtc, ctcCurrency:c.ctcCurrency,
+      departmentId:c.department?.id, designationId:c.designation.id, gradeId:c.grade?.id, workLocationId:c.workLocation?.id, positionId:c.position?.id, annualCtc:finalPayOf(c).annualCtc, ctcCurrency:c.ctcCurrency,
       hiringReason:c.hiringReason, replacementEmployeeCode:c.replacementEmployee?.employeeCode }, tx)
     if (managerId !== approved.position.managerId) conflict('The reporting manager must match the approved vacancy')
     const comparison = await replacementComparison.capture(c, viewer, tx)
@@ -282,7 +284,7 @@ export async function recruitmentInbox(viewer:CurrentUser) {
       // planned pay too (2026-12-12) - the offer's own is the first stage's
       pay:{annual:c.annualCtc,performance:c.performancePayAnnual,currency:c.ctcCurrency,lines:c.salaryLines.map(l=>({name:l.salaryComponent.name,monthly:l.monthlyAmount})),
         stages:c.stagePays.map(s=>({stage:s.stage,annual:s.annualCtc,performance:s.performancePayAnnual,lines:s.lines.map(l=>({name:l.salaryComponent.name,monthly:l.monthlyAmount}))}))},
-      terms:{location:c.workLocation?.name??null,validUntil:c.offerValidUntil,contractEnd:c.contractEndDate,trainingMonths:c.trainingMonths,noticeTraining:c.noticeMonthsTraining,probationMonths:c.probationMonths,noticeProbation:c.noticeMonthsProbation,noticeConfirmed:c.noticeMonthsConfirmed},
+      terms:{location:c.workLocation?.name??null,position:(c.position??c.approvedPosition?.position)?.name??null,validUntil:c.offerValidUntil,contractEnd:c.contractEndDate,trainingMonths:c.trainingMonths,noticeTraining:c.noticeMonthsTraining,probationMonths:c.probationMonths,noticeProbation:c.noticeMonthsProbation,noticeConfirmed:c.noticeMonthsConfirmed},
       canViewCandidate:hasLevelAt(viewer,'ONBOARDING',place(c),'READ'),decisions:(await decisionView(r)).map(({actorName,stages,at,action})=>({actorName,stages,at,action})),
     })
   }

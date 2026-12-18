@@ -94,12 +94,16 @@ export async function peopleOptions(viewer: CurrentUser, input: z.infer<typeof s
   const named = (p: { id: number; employeeCode: string; firstName: string; middleName: string | null; lastName: string | null }) => ({ id: p.id, employeeCode: p.employeeCode, name: personName(p) })
   return { workingPosts, people: people.map(named), hods: hods.map(named), hod: hod ? named(hod) : null }
 }
-export async function validateCandidate(viewer: CurrentUser, input: { approvedPositionId?: number | null; companyId: number; plantId: number; departmentId?: number | null; designationId: number; gradeId?: number | null; workLocationId?: number | null; annualCtc: number; ctcCurrency?: string; hiringReason?: string | null; replacementEmployeeCode?: string | null }, db: DbClient = prisma) {
+export async function validateCandidate(viewer: CurrentUser, input: { approvedPositionId?: number | null; companyId: number; plantId: number; departmentId?: number | null; designationId: number; gradeId?: number | null; workLocationId?: number | null; positionId?: number | null; annualCtc: number; ctcCurrency?: string; hiringReason?: string | null; replacementEmployeeCode?: string | null }, db: DbClient = prisma) {
   if (!input.approvedPositionId) bad('Select an approved vacancy before creating or reviewing a candidate')
   const p = await getPositionFor(viewer, input.approvedPositionId, 'WRITE', db)
   if (p.closedAt) conflict('This approved vacancy is closed')
   if (input.companyId !== p.companyId || input.plantId !== p.plantId || input.departmentId !== p.departmentId) bad('Candidate legal company, plant and department must match the approved vacancy')
+  // Both compulsory at onboarding, even when the vacancy left them open (the user, 2026-12-18)
+  if (!input.workLocationId) bad('Choose the candidate’s work location')
+  if (!input.positionId) bad('Choose the candidate’s position')
   if (p.workLocationId && p.workLocationId !== input.workLocationId) bad('Candidate work location must match the approved vacancy')
+  if (p.positionId && p.positionId !== input.positionId) bad('Candidate position must match the approved vacancy')
   if (p.gradeId && p.gradeId !== input.gradeId) bad('Candidate grade must match the approved vacancy')
   if (input.annualCtc < p.annualCtcMin || input.annualCtc > p.annualCtcMax || (input.ctcCurrency ?? 'INR') !== p.currency) bad('Candidate annual fixed CTC must be within the approved pay range and currency')
   if (!['NEW_POSITION', 'REPLACEMENT'].includes(input.hiringReason ?? '')) bad('Choose new position or replacement')

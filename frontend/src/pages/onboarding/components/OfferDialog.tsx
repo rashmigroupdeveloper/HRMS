@@ -29,7 +29,9 @@ type UpdateInput = Parameters<typeof client.candidates.update>[0]
 const PERSON = ['salutation', 'firstName', 'middleName', 'lastName', 'mobile', 'personalEmail', 'address']
 // Still changeable once the offer is accepted
 const CHANGEABLE_WHEN_ACCEPTED = ['proposedJoiningDate', 'extraRequiredDocuments']
-const ID_FIELDS = ['approvedPositionId', 'companyId', 'plantId', 'workLocationId', 'departmentId', 'designationId', 'gradeId']
+const ID_FIELDS = ['approvedPositionId', 'companyId', 'plantId', 'workLocationId', 'positionId', 'departmentId', 'designationId', 'gradeId']
+// compulsory for a new candidate, its review and its LOI (2026-12-18); a candidate whose LOI went out before keeps none
+const COMPULSORY_AT_ONBOARDING = ['workLocationId', 'positionId']
 
 // The form in sections; every field is printed on the offer letter or decides which letter / joining pack is used
 // (`short` names the step in the bar on top; the section's element id is `offer-<id>`)
@@ -66,8 +68,10 @@ const SECTIONS: { id: string; title: string; short: string; icon: LucideIcon; hi
       // company -> plant -> department (2026-11-18): the plant is one of the company's, the department one of the plant's
       { name: 'plantId', label: 'Plant', type: 'search', required: true },
       { name: 'departmentId', label: 'Department', type: 'search' },
-      { name: 'workLocationId', label: 'Work location (initial posting)', type: 'select' },
+      { name: 'workLocationId', label: 'Work location (initial posting)', type: 'select', required: true },
       { name: 'designationId', label: 'Designation', type: 'select', required: true },
+      // the post hired for, from the Position master - a missing one can be added here (2026-12-18)
+      { name: 'positionId', label: 'Position', type: 'search', required: true, placeholder: 'Type to search or add…' },
       { name: 'gradeId', label: 'Grade', type: 'select' },
       { name: 'joiningType', label: 'Joining type', type: 'select', required: true, options: toOptions(JOINING_TYPE) },
       { name: 'employmentType', label: 'Employment type', type: 'select', required: true, options: toOptions(EMPLOYMENT_TYPE) },
@@ -172,11 +176,12 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
             companyId: candidate.company.id,
             plantId: candidate.plant.id,
             workLocationId: candidate.workLocation?.id,
+            positionId: candidate.position?.id,
             departmentId: candidate.department?.id,
             designationId: candidate.designation.id,
             gradeId: candidate.grade?.id,
           }
-        : { salutation: 'MR', trainingMonths: 6, noticeMonthsTraining: 1, probationMonths: 6, noticeMonthsProbation: 1, noticeMonthsConfirmed: 1,hiringReason:'NEW_POSITION',...(initialPosition&&{approvedPositionId:initialPosition.id,companyId:initialPosition.companyId,plantId:initialPosition.plantId,departmentId:initialPosition.departmentId,workLocationId:initialPosition.workLocationId,gradeId:initialPosition.gradeId,annualCtc:initialPosition.annualCtcMin,ctcCurrency:initialPosition.currency}) },
+        : { salutation: 'MR', trainingMonths: 6, noticeMonthsTraining: 1, probationMonths: 6, noticeMonthsProbation: 1, noticeMonthsConfirmed: 1,hiringReason:'NEW_POSITION',...(initialPosition&&{approvedPositionId:initialPosition.id,companyId:initialPosition.companyId,plantId:initialPosition.plantId,departmentId:initialPosition.departmentId,workLocationId:initialPosition.workLocationId,positionId:initialPosition.positionId,gradeId:initialPosition.gradeId,annualCtc:initialPosition.annualCtcMin,ctcCurrency:initialPosition.currency}) },
     ),
   )
   const [values, setValues] = useState(initial)
@@ -198,6 +203,18 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
   const grades = useQuery(orpc.organization.grades.list.queryOptions())
   // one group-wide list - any company can place people at any work location
   const locations = useQuery(orpc.organization.workLocations.list.queryOptions())
+  const positions = useQuery(orpc.organization.positions.list.queryOptions())
+  // a position not in the list yet is added from the field itself (Onboarding Edit may - 2026-12-18)
+  const addPosition = useMutation(orpc.organization.positions.create.mutationOptions({
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: orpc.organization.positions.key() }),
+  }))
+  const createPosition = {
+    noun: 'position',
+    run: async (name: string) => {
+      const made = await addPosition.mutateAsync({ name })
+      return { value: String(made.id), label: made.name }
+    },
+  }
   const salaryComponents = useQuery(orpc.organization.salaryComponents.list.queryOptions())
   // the pack's compulsory documents and what an offer may ask for on top (2026-11-20)
   const docRules = useQuery(orpc.candidates.documents.requirements.queryOptions())
@@ -213,6 +230,11 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
       : [],
     workLocationId: (locations.data ?? []).map((l) => ({ value: String(l.id), label: `${l.name} (${l.countryCode})` })),
     designationId: (designations.data ?? []).map((d) => ({ value: String(d.id), label: d.name })),
+    positionId: [
+      ...(positions.data ?? []).map((p) => ({ value: String(p.id), label: p.name })),
+      // the offer's own position still shows when it was retired since
+      ...(candidate?.position && !(positions.data ?? []).some((p) => p.id === candidate.position!.id) ? [{ value: String(candidate.position.id), label: candidate.position.name }] : []),
+    ],
     departmentId: plantId
       ? (departments.data ?? []).filter((d) => placeable({ companyId, plantId, departmentId: d.id })).map((d) => ({ value: String(d.id), label: d.name }))
       : [],
@@ -245,6 +267,8 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
   const prepare = (field: FieldDef): FieldDef => ({
     ...field,
     ...(accepted&&!candidate?.approvedPositionId&&['approvedPositionId','hiringReason'].includes(field.name)&&{required:false}),
+    ...(COMPULSORY_AT_ONBOARDING.includes(field.name)&&!!candidate?.loiNumber&&!initial[field.name]&&{required:false}),
+    ...(field.name === 'positionId' && { create: createPosition }),
     options: masterOptions[field.name] ?? (field.name === 'employmentType' ? employmentOptions : undefined) ?? field.options,
     ...(field.name === 'contractEndDate' && { required: FIXED_PERIOD.includes(values.employmentType as Candidate['employmentType']) }),
     // the offer's own salary is the first stage's (2026-12-12): training for a trainee, else probation
@@ -252,7 +276,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
     ...(field.name === 'plantId' && !companyId && { placeholder: 'Choose the company first' }),
     ...(field.name === 'departmentId' && !plantId && { placeholder: 'Choose the plant first' }),
     // Accepted offer: the terms are locked (except the joining date and the documents asked for)
-    disabled: (accepted && !PERSON.includes(field.name) && !CHANGEABLE_WHEN_ACCEPTED.includes(field.name)) || (!!selectedPosition && (['companyId','plantId','departmentId','ctcCurrency'].includes(field.name) || (field.name==='workLocationId'&&!!selectedPosition.workLocationId) || (field.name==='gradeId'&&!!selectedPosition.gradeId))),
+    disabled: (accepted && !PERSON.includes(field.name) && !CHANGEABLE_WHEN_ACCEPTED.includes(field.name)) || (!!selectedPosition && (['companyId','plantId','departmentId','ctcCurrency'].includes(field.name) || (field.name==='workLocationId'&&!!selectedPosition.workLocationId) || (field.name==='positionId'&&!!selectedPosition.positionId) || (field.name==='gradeId'&&!!selectedPosition.gradeId))),
   })
   const fields = ALL_FIELDS.map(prepare)
 
@@ -320,7 +344,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
       const next = { ...s, [name]: v }
       if(name==='approvedPositionId') {
         const p=approvedPositions.data?.find(p=>String(p.id)===v)
-        if(p) Object.assign(next,{companyId:String(p.companyId),plantId:String(p.plantId),departmentId:String(p.departmentId),workLocationId:p.workLocationId?String(p.workLocationId):'',gradeId:p.gradeId?String(p.gradeId):'',ctcCurrency:p.currency,annualCtc:String(p.annualCtcMin)})
+        if(p) Object.assign(next,{companyId:String(p.companyId),plantId:String(p.plantId),departmentId:String(p.departmentId),workLocationId:p.workLocationId?String(p.workLocationId):'',positionId:p.positionId?String(p.positionId):'',gradeId:p.gradeId?String(p.gradeId):'',ctcCurrency:p.currency,annualCtc:String(p.annualCtcMin)})
       }
       if(name==='hiringReason'&&v==='NEW_POSITION') next.replacementEmployeeCode=''
       // another company has other plants, another plant other departments: pick them again
@@ -627,7 +651,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
           </div>
         </section>
       ))}
-      <FormError error={create.error ?? update.error} />
+      <FormError error={create.error ?? update.error ?? addPosition.error} />
     </FormDrawer>
   )
 }

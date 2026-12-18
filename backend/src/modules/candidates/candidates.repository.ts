@@ -26,6 +26,8 @@ const candidateSelect = {
   company: { select: { id: true, code: true, name: true } },
   plant: { select: { id: true, plantCode: true, name: true } },
   workLocation: { select: { id: true, name: true, countryCode: true } },
+  // the candidate's own position (2026-12-18); empty on older candidates, who print the vacancy's
+  position: { select: { id: true, name: true } },
   department: { select: { id: true, name: true } },
   designation: { select: { id: true, name: true } },
   grade: { select: { id: true, name: true } },

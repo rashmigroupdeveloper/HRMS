@@ -37,7 +37,14 @@ model Candidate {
   companyId             Int               @map("company_id")
   // A plant of the offer's company (decided 2026-11-18: company -> plant -> department, as VBMS)
   plantId               Int               @map("plant_id")
+  // Compulsory for a new candidate, its hiring review and its LOI (the user, 2026-12-18); equal to the approved
+  // vacancy's when the vacancy names one. Empty only on candidates from before.
   workLocationId        Int?              @map("work_location_id")
+  // The post the candidate is hired for (a Position from the master, e.g. "Plant Maintenance Engineer"), apart from the
+  // designation (the user, 2026-12-18): compulsory like the work location and equal to the vacancy's when it names one.
+  // Printed on the LOI / offer next to the designation and copied to the employee on joining. Empty only on candidates
+  // from before - they took the vacancy's.
+  positionId            Int?              @map("position_id")
   // One of the plant's departments
   departmentId          Int?              @map("department_id")
   designationId         Int               @map("designation_id")
@@ -166,6 +173,7 @@ model Candidate {
   // (plant, company): the plant is always one of the candidate's company
   plant           Plant            @relation(fields: [plantId, companyId], references: [id, companyId], onDelete: Restrict)
   workLocation    WorkLocation?    @relation(fields: [workLocationId], references: [id], onDelete: Restrict)
+  position        Position?        @relation(fields: [positionId], references: [id], onDelete: Restrict)
   department      Department?      @relation(fields: [departmentId], references: [id], onDelete: Restrict)
   // (plant, department): a department must run at the plant - not checked while there is no department
   plantDepartment PlantDepartment? @relation(fields: [plantId, departmentId], references: [plantId, departmentId], onDelete: Restrict)
@@ -184,6 +192,7 @@ model Candidate {
   @@index([companyId])
   @@index([plantId])
   @@index([workLocationId])
+  @@index([positionId])
   @@index([departmentId])
   @@index([designationId])
   @@index([gradeId])

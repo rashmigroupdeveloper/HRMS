@@ -839,6 +839,7 @@ const demoReviews: HiringReview[] = ['Anaya Sen', 'Neel Roy', 'Tara Shah'].map((
     },
     terms: {
       location: null,
+      position: null,
       validUntil: null,
       contractEnd: null,
       trainingMonths: null,

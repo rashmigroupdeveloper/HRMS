@@ -4,6 +4,8 @@ import { fromDateInput, toDateInput } from '@/lib/utils'
 // API's types (Date, number, boolean) at the edges.
 
 export type Option = { value: string; label: string }
+// adds a typed text to a 'search' field's master list and returns the new option (e.g. a new position - 2026-12-18)
+export type CreateOption = { noun: string; run: (text: string) => Promise<Option> }
 
 // { MALE: 'Male', ... } -> options for a select field
 export const toOptions = <K extends string>(labels: Record<K, string>): Option[] =>
@@ -37,6 +39,8 @@ export type FieldDef = {
   showIf?: (values: FormValues) => boolean
   // a 'search' field that also takes any text typed in when no option fits (e.g. a qualification not in the list)
   allowCustom?: boolean
+  // a 'search' field whose typed text, when no option fits, can be added to its master list (e.g. a new position)
+  create?: CreateOption
   // other fields to set when this one changes, e.g. a nominee picked from the family details brings their relationship
   // and date of birth
   // (`values`: the form as it was before this change)

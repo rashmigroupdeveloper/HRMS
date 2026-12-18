@@ -93,18 +93,28 @@ describe('appointment and confirmation letters from HR', () => {
     const staged = await createApprovedCandidate({ ...base, stagePays: [{ stage: 'CONFIRMED', annualCtc: 1200000, performancePayAnnual: null, salaryLines: [] }] }, system)
     expect((await offerLettersService.listTemplatesForOffer(staged.id, 'APPOINTMENT_LETTER', system)).suggestedId).toBe(percentage)
 
-    // HR's LOIs print the approved vacancy's position: "post of Designation (Position) - Department" (2026-12-14)
+    // HR's LOIs print the position: "post of Designation (Position) - Department" (2026-12-14) - the candidate's own
+    // (compulsory since 2026-12-18), else, on a candidate from before, the approved vacancy's
     const loi = await readyTemplate({ companyId, kind: 'LETTER_OF_INTENT', name: `LOI with position ${companyId}`, body: doc('designation', 'position') })
+    const own = await prisma.candidate.findUniqueOrThrow({ where: { id: plain.id }, select: { position: { select: { id: true, name: true } } } })
+    const render = vi.spyOn(pdf, 'renderLetterPdf')
+    try {
+      await offerLettersService.previewOfferLetter(plain.id, loi, system)
+      expect(JSON.stringify(render.mock.calls.at(-1)![0].doc)).toContain(own.position!.name)
+    } finally {
+      render.mockRestore()
+    }
+    await prisma.candidate.update({ where: { id: plain.id }, data: { positionId: null }, select: { id: true } })
     await expect(offerLettersService.previewOfferLetter(plain.id, loi, system)).rejects.toThrow('Position')
     const position = await prisma.position.create({ data: { name: `Process Engineer ${companyId}`, ...createdBy(0) }, select: { id: true } })
     const vacancy = (await prisma.candidate.findUniqueOrThrow({ where: { id: plain.id }, select: { approvedPositionId: true } })).approvedPositionId!
     await prisma.approvedPosition.update({ where: { id: vacancy }, data: { positionId: position.id } })
-    const render = vi.spyOn(pdf, 'renderLetterPdf')
+    const fromVacancy = vi.spyOn(pdf, 'renderLetterPdf')
     try {
       await offerLettersService.previewOfferLetter(plain.id, loi, system)
-      expect(JSON.stringify(render.mock.calls.at(-1)![0].doc)).toContain(`Process Engineer ${companyId}`)
+      expect(JSON.stringify(fromVacancy.mock.calls.at(-1)![0].doc)).toContain(`Process Engineer ${companyId}`)
     } finally {
-      render.mockRestore()
+      fromVacancy.mockRestore()
     }
   })
 })

@@ -73,6 +73,7 @@ export function FieldInput({
             onChange={onChange}
             options={field.options ?? []}
             allowCustom={field.allowCustom}
+            create={field.create}
             disabled={off}
             placeholder={field.placeholder ?? (field.allowCustom ? 'Type or pick…' : 'Type to search…')}
             className="h-9 w-full rounded-xl bg-card"

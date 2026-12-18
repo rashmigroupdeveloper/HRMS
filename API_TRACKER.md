@@ -183,7 +183,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 82 | `organization.grades.create` | Organization: Edit | Add a grade |
 | 83 | `organization.grades.update` | Organization: Edit | Rename or retire a grade |
 | 84 | `organization.positions.list` | Logged in | List positions |
-| 85 | `organization.positions.create` | Organization: Edit | Add a position |
+| 85 | `organization.positions.create` | Organization: Edit, or Onboarding: Edit | Add a position |
 | 86 | `organization.positions.update` | Organization: Edit | Rename or retire a position |
 | 87 | `organization.salaryComponents.list` | Logged in | List salary components (lines of an offer's salary breakup) |
 | 88 | `organization.salaryComponents.create` | Organization: Edit | Add a salary component |
@@ -2245,7 +2245,8 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
   | `personalEmail` | string | no | valid email; trimmed and lower-cased |
   | `companyId` | number | yes | an existing company |
   | `plantId` | number | yes | an **active plant of the company** (2026-11-18); copied to the employee on the joining day |
-  | `workLocationId` | number | no | an **active work location** (group-wide - any company can use any work location) |
+  | `workLocationId` | number | **yes** (2026-12-18) | an **active work location** (group-wide - any company can use any work location); equal to the approved vacancy's when it names one |
+  | `positionId` | number | **yes** (2026-12-18) | an **active position** from the Position master (`organization.positions.*`); equal to the approved vacancy's when it names one. Printed on the LOI / offer (`position` field) and copied to the employee on joining |
   | `departmentId` | number | yes | active department matching the approved position |
   | `gradeId` | number | no | existing grade |
   | `designationId` | number | yes | an existing designation |
@@ -2287,11 +2288,14 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **Access:** Onboarding: Edit.
 - **Scope:** Onboarding Edit covering the candidate (outside the View data access `404`, View only `403`); a move (company / plant / department) also needs Edit where it goes (`403`).
 - **Input:** `id` (required) plus any field of `create` (same rules). Only the fields sent are changed; `null`
-  clears an optional one (`salutation`, `middleName`, `lastName`, `personalEmail`, `address`, `workLocationId`,
+  clears an optional one (`salutation`, `middleName`, `lastName`, `personalEmail`, `address`,
   `departmentId`, `gradeId`, `contractEndDate`, `offerValidUntil`, `performancePayAnnual`, `probationMonths`,
   `noticeMonths...`). `salaryLines` replaces the whole breakup (`[]` removes it). The breakup must still add up to the
   (new) CTC.
 - **Returns:** the updated candidate, approved position link and nullable hiring reason/replacement identity.
+- **Work location and position (2026-12-18):** `workLocationId` and `positionId` take a number, never `null` - once given
+  they are only changed; a candidate from before may still have none. A changed vacancy term (these two included) checks
+  that both are given and match the vacancy (`400`).
 - **Approved position rules (2026-12-08):** changed vacancy terms are revalidated against the linked approval; issued letters cannot switch to another vacancy. Contact/date-only edits preserve existing history without re-resolving the replacement employee. Historical unlinked rows remain nullable until explicitly linked for a new review. New position clears replacement identity; replacements require an exact scoped HRMS code.
 - **What it does** (depends on the status):
   - `DRAFT`: anything can change.
@@ -2346,7 +2350,7 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **Scope:** Candidate placement within Onboarding Edit. Requires the named eligible employees and separate scoped HR Head and CEO role holders (since 2026-12-13 anyone in the chain counts, the sender too; the Reporting Manager / HOD sign a role step with their own approval).
 - **Input:** `{id, managerId, hodId, expected: approval id or null, expectedCandidate: ISO datetime}` with positive integer IDs.
 - **Returns:** New review id and revision; existing approvals retained in history.
-- **What it does:** Revalidate approved-position linkage, approved terms and fixed manager. Save the selected HOD on this review only. Check their current group-wide appointment and active login at submission and decision. For replacement, freeze old salary as of past leaving date/today and proposed salary, separate performance pay and monthly lines in the encrypted submission; matching-currency fixed difference and percent (only positive old CTC) are calculated. Return preserves the captured evidence; resubmit captures a new revision. Save encrypted terms in the shared ApprovalSubmission, link review metadata to a candidate-subject ApprovalRequest, and route via configured Hiring / LOI chain. Mandatory checks never skip, delegate, auto-decide or use fallback. Changes supersede the prior shared request; history remains retained.
+- **What it does:** Revalidate approved-position linkage, approved terms and fixed manager; the candidate's work location and position are compulsory and must match the vacancy's where it names them (`400`, 2026-12-18). Save the selected HOD on this review only. Check their current group-wide appointment and active login at submission and decision. For replacement, freeze old salary as of past leaving date/today and proposed salary, separate performance pay and monthly lines in the encrypted submission; matching-currency fixed difference and percent (only positive old CTC) are calculated. Return preserves the captured evidence; resubmit captures a new revision. Save encrypted terms in the shared ApprovalSubmission, link review metadata to a candidate-subject ApprovalRequest, and route via configured Hiring / LOI chain. Mandatory checks never skip, delegate, auto-decide or use fallback. Changes supersede the prior shared request; history remains retained.
 - **Errors:** 409 incomplete route, stale version, absent email, or duplicate review.
 - **The LOI of the review (the user, 2026-12-13):** input also `loiTemplateId` - an active Letter of Intent template of the
   candidate's company or a shared one (`400` otherwise; one without its stamp / signature may be chosen, it must have them
@@ -2362,7 +2366,7 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **Access:** Logged-in employee.
 - **Scope:** Current named Reporting Manager/HOD (decided in Employee self-service only - nothing is listed while a role is active; `approvals.listToDecide` lists it there with the switch, 2026-12-09) or the active HR Head/CEO role with Write scope for the placement; every such reviewer receives the candidate's proposed pay for their current step, Salary access or not (the user, 2026-12-13). For REPLACEMENT only, assigned HOD/HR Head/CEO reviewers receive the frozen case comparison and proposed pay for their current step; a manager requires Salary View at both legal placements unless also the assigned HOD. This grants no broader employee salary/profile permission; Onboarding View over the placement gates `canViewCandidate`.
 - **Input:** No input.
-- **Returns:** Current authorized review queue: per request the candidate, company, site, department, designation, grade, proposed start, employment type, terms (work location, offer valid until, contract end, probation and notice months), `pay` (annual CTC, performance pay, currency, monthly breakup - for every reviewer since 2026-12-13, never `null`), `canViewCandidate` (show an "Open candidate" link) and prior decisions (who and which step, never reasons).
+- **Returns:** Current authorized review queue: per request the candidate, company, site, department, designation, grade, proposed start, employment type, terms (position - the candidate's, else the vacancy's on an older candidate - since 2026-12-18, work location, offer valid until, contract end, probation and notice months), `pay` (annual CTC, performance pay, currency, monthly breakup - for every reviewer since 2026-12-13, never `null`), `canViewCandidate` (show an "Open candidate" link) and prior decisions (who and which step, never reasons).
 - **What it does:** List assigned open hiring requests, including approved position title/reference, hiring reason and nullable `replacementComparison` with captured/asOf/effective dates, old identity, old/new annual fixed CTC/performance/monthly lines and nullable same-currency difference/percentage. Unassigned users never receive comparison evidence.
 - **Errors:** 401/403 for login/access.
 - **2026-12-12:** `pay` also has `stages` [{ stage, annual, performance, lines }] and `terms` also `trainingMonths`, `noticeTraining` (employment stages); the replacement salary comparison is against the pay the offer finally reaches (the confirmed pay when given).
@@ -2430,6 +2434,9 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
   LOI was accepted or a full offer was sent; an offer not from `DRAFT` / `LOI_ACCEPTED`. Â· `409` "This offer was changed a moment ago" - the status changed since it was read (a candidate's answer and HR's change at the same moment - 2026-11-23)
 - **2026-12-13:** a Letter of Intent whose hiring review was approved with an LOI template goes out from that template
   only - another is `409` "This LOI was approved with another template" (send the review again to use another).
+- **2026-12-18:** a Letter of Intent needs the candidate's work location and position - `409` without either (set them
+  and send the hiring review again). A candidate whose LOI went out before is not held by it: the formal offer and
+  joining are not checked for them.
 
 ### `candidates.accept`
 - **HTTP:** `POST /api/rpc/candidates/accept` · **Code:** `backend/src/modules/candidates/`
@@ -3536,12 +3543,16 @@ site can be used by several companies.
 
 ### `organization.positions.create`
 - **HTTP:** `POST /api/rpc/organization/positions/create` · **Code:** `backend/src/modules/organization/positions/`
-- **Access:** Organization: Edit.
-- **Scope:** shared by every company - needs Organization Edit for **all companies** (`403`).
+- **Access:** Organization: Edit, **or Onboarding: Edit** (the user, 2026-12-18 - HR adds a missing position from the
+  candidate form's Position field; checked in the service).
+- **Scope:** shared by every company - Organization Edit for **all companies**, or Onboarding Edit at any placement
+  (`403`); the list is one master, not people's records.
 - **Input:** `{ name: string }` - required, 1-100 chars, unique.
 - **Returns:** `{ id, name, isActive }`
-- **What it does:** adds a position.
-- **Errors:** `400` invalid input · `403` (see Scope) · `409 CONFLICT` name already exists.
+- **What it does:** adds a position. A name differing from an existing one only in case or spacing is refused (the check
+  and the write serialized together).
+- **Errors:** `400` invalid input · `403` (see Scope) · `409 CONFLICT` name already exists ("Position already exists as
+  ..."; a retired one: ask Organization to re-activate it).
 
 ### `organization.positions.update`
 - **HTTP:** `POST /api/rpc/organization/positions/update` · **Code:** `backend/src/modules/organization/positions/`
@@ -3549,7 +3560,7 @@ site can be used by several companies.
 - **Scope:** shared by every company - needs Organization Edit for **all companies** (`403`).
 - **Input:** `{ id: number, name?: string, isActive?: boolean }`
 - **Returns:** `{ id, name, isActive }`
-- **What it does:** renames, or retires / re-activates a position. A retired one stays where it is used but is not chosen anew.
+- **What it does:** renames, or retires / re-activates a position. A retired one stays where it is used but is not chosen anew. A new name differing from another position's only in case or spacing is refused (2026-12-18).
 - **Errors:** `400` invalid input · `403` (see Scope) · `404 NOT_FOUND` unknown id · `409 CONFLICT` name already used.
 
 ### `organization.salaryComponents.list`

@@ -1,9 +1,9 @@
-import { testLoiTemplateId } from './helpers/candidates.js'
+import { testCandidateMasters, testLoiTemplateId } from './helpers/candidates.js'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { createdBy, prisma } from '#core/db/prisma'
 import { serializeAuditedDecision } from '#core/audit/capture'
 import { candidatesService } from '#modules/candidates'
-import { costCentersService, designationsService, plantsService, workLocationsService } from '#modules/organization'
+import { costCentersService, designationsService, plantsService, positionsService, workLocationsService } from '#modules/organization'
 import { saveChain } from '../src/modules/approvals/chains/chains.service.js'
 import * as positions from '../src/modules/candidates/approved-positions/approved-positions.service.js'
 import { createPositionInput } from '../src/modules/candidates/approved-positions/approved-positions.schema.js'
@@ -18,7 +18,7 @@ describe('approved positions linked to onboarding',()=>{
   let company:Awaited<ReturnType<typeof createCompany>>, plant:Awaited<ReturnType<typeof createPlant>>, department:Awaited<ReturnType<typeof createDepartment>>
   let manager:Awaited<ReturnType<typeof createEmployee>>,hod:Awaited<ReturnType<typeof createEmployee>>, old:Awaited<ReturnType<typeof createEmployee>>
   let hr:ReturnType<typeof userWith>, reader:ReturnType<typeof userWith>, hrHead:ReturnType<typeof userWith>, ceo:ReturnType<typeof userWith>
-  let input:Parameters<typeof positions.createPosition>[1], designationId:number
+  let input:Parameters<typeof positions.createPosition>[1], designationId:number, masters:Awaited<ReturnType<typeof testCandidateMasters>>
   beforeAll(async()=>{
     company=await createCompany();plant=await createPlant(company.id);department=await createDepartment()
     await plantsService.addPlantDepartments(plant.id,[department.id],0)
@@ -35,10 +35,11 @@ describe('approved positions linked to onboarding',()=>{
     hrHead={...userWith(h,[]),activeRoleId:hRole.id};ceo={...userWith(c,[]),activeRoleId:cRole.id}
     await saveChain(userWith(recruiter,[],{isSuperAdmin:true}),{kind:'HIRING',companyId:company.id,steps:[{approverType:'REPORTING_MANAGER'},{approverType:'HOD'},{approverType:'ROLE',roleId:hRole.id},{approverType:'ROLE',roleId:cRole.id}]})
     designationId=(await designationsService.createDesignation({name:`Executive ${company.code}`},0)).id
+    masters=await testCandidateMasters()
     input={title:'Approved executive vacancy',approvalReference:`AP-${company.code}`,approvedOn:new Date('2026-01-01'),...place,managerId:manager.id,hodId:hod.id,annualCtcMin:600000,annualCtcMax:900000,currency:'INR',openings:1}
     await prisma.employeeSalary.create({data:{employeeId:old.id,effectiveFrom:new Date('2026-01-01'),annualCtc:600000,performancePayAnnual:50000,currency:'INR',reason:'OTHER',...createdBy(0)}})
   })
-  const candidateInput=(approvedPositionId:number)=>({approvedPositionId,hiringReason:'NEW_POSITION' as const,firstName:'Synthetic candidate',mobile:'9000000501',personalEmail:'synthetic@demo.example',companyId:company.id,plantId:plant.id,departmentId:department.id,designationId,joiningType:'OVERSEAS' as const,employmentType:'PERMANENT' as const,workforceCategory:'WHITE_COLLAR' as const,annualCtc:720000,performancePayAnnual:60000,proposedJoiningDate:new Date('2099-01-15'),offerValidUntil:new Date('2099-01-10')})
+  const candidateInput=(approvedPositionId:number)=>({...masters,approvedPositionId,hiringReason:'NEW_POSITION' as const,firstName:'Synthetic candidate',mobile:'9000000501',personalEmail:'synthetic@demo.example',companyId:company.id,plantId:plant.id,departmentId:department.id,designationId,joiningType:'OVERSEAS' as const,employmentType:'PERMANENT' as const,workforceCategory:'WHITE_COLLAR' as const,annualCtc:720000,performancePayAnnual:60000,proposedJoiningDate:new Date('2099-01-15'),offerValidUntil:new Date('2099-01-10')})
   it('consumes resumed vacancy and candidate drafts only on successful creation', async () => {
     const viewer = { ...hr, accountId: -200000 - company.id }
     const vacancyKey = { kind: 'VACANCY' } as const
@@ -214,8 +215,31 @@ describe('approved positions linked to onboarding',()=>{
     const p=await positions.createPosition(hr,{...input,workLocationId:location.id})
     await expect(candidatesService.createCandidate(candidateInput(p.id),hr)).rejects.toThrow('work location must match')
     const c=await candidatesService.createCandidate({...candidateInput(p.id),workLocationId:location.id},hr)
-    await expect(candidatesService.updateCandidate({id:c.id,workLocationId:null},hr)).rejects.toThrow('work location must match')
+    await expect(candidatesService.updateCandidate({id:c.id,workLocationId:masters.workLocationId},hr)).rejects.toThrow('work location must match')
     expect(c.designation.id).toBe(designationId);expect(c.grade).toBeNull()
+  })
+  it('requires a work location and a position at onboarding even when the vacancy leaves them open',async()=>{
+    const p=await positions.createPosition(hr,input)
+    const {workLocationId:_l,...noLocation}=candidateInput(p.id),{positionId:_p,...noPosition}=candidateInput(p.id)
+    await expect(candidatesService.createCandidate(noLocation as ReturnType<typeof candidateInput>,hr)).rejects.toThrow('work location')
+    await expect(candidatesService.createCandidate(noPosition as ReturnType<typeof candidateInput>,hr)).rejects.toThrow('position')
+    const retired=await positionsService.createPosition({name:`Retired post ${company.code}`},0)
+    await positionsService.updatePosition({id:retired.id,isActive:false},0)
+    await expect(candidatesService.createCandidate({...candidateInput(p.id),positionId:retired.id},hr)).rejects.toThrow('active position')
+    const c=await candidatesService.createCandidate(candidateInput(p.id),hr)
+    expect(c.position?.id).toBe(masters.positionId);expect(c.workLocation?.id).toBe(masters.workLocationId)
+    // a vacancy that names a position holds the candidate to it
+    const named=await positionsService.createPosition({name:`Named post ${company.code}`},0)
+    const q=await positions.createPosition(hr,{...input,positionId:named.id})
+    await expect(candidatesService.createCandidate(candidateInput(q.id),hr)).rejects.toThrow('position must match')
+    const d=await candidatesService.createCandidate({...candidateInput(q.id),positionId:named.id},hr)
+    await expect(candidatesService.updateCandidate({id:d.id,positionId:masters.positionId},hr)).rejects.toThrow('position must match')
+  })
+  it('lets Onboarding Edit add a position and refuses one differing only in case or spaces',async()=>{
+    const made=await positionsService.createPositionFor(hr,{name:`Shift  Chemist ${company.code}`})
+    await expect(positionsService.createPositionFor(hr,{name:`shift chemist ${company.code}`})).rejects.toThrow('already exists')
+    await expect(positionsService.createPositionFor(reader,{name:`Other post ${company.code}`})).rejects.toMatchObject({code:'FORBIDDEN'})
+    await expect(positionsService.updatePositionFor(hr,{id:made.id,name:'Renamed'})).rejects.toMatchObject({code:'FORBIDDEN'})
   })
   it('keeps missing old salary unknown and serializes the last opening reservation',async()=>{
     const p=await positions.createPosition(hr,input)

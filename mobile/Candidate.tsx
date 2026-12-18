@@ -20,6 +20,7 @@ const kinds: Record<Offer['joiningType'], Offer['employmentType'][]> = {
 const intakeFields = {
   'First name': 'firstName', 'Middle name': 'middleName', 'Last name': 'lastName', Mobile: 'mobile',
   'Personal email': 'personalEmail', Address: 'address', Vacancy: 'approvedPositionId', Designation: 'designationId',
+  'Work location': 'workLocationId', Position: 'positionId',
   Reason: 'hiringReason', 'Employee code': 'replacementEmployeeCode', 'Joining type': 'joiningType',
   Employment: 'employmentType', Workforce: 'workforceCategory', 'Joining date': 'proposedJoiningDate',
   'Contract end': 'contractEndDate', 'Valid until': 'offerValidUntil', 'Annual fixed CTC': 'annualCtc',
@@ -74,6 +75,8 @@ function defaults(c: Draft): Record<string, string> {
     Address: c.address ?? '',
     Vacancy: String(c.approvedPositionId ?? ''),
     Designation: String(c.designation?.id ?? ''),
+    'Work location': String(c.workLocation?.id ?? ''),
+    Position: String(c.position?.id ?? ''),
     Reason: c.hiringReason ?? 'NEW_POSITION',
     'Employee code': c.replacementEmployee?.employeeCode ?? '',
     'Joining type': c.joiningType,
@@ -96,10 +99,12 @@ function defaults(c: Draft): Record<string, string> {
 async function choices(access: Access, draft?: Draft) {
   const me = await verify(access),
     grants = me.dataAccess.ONBOARDING?.WRITE
-  const [positions, jobs, requirements] = await Promise.all([
+  const [positions, jobs, requirements, locations, posts] = await Promise.all([
     access.client.candidates.approvedPositions.list({}),
     access.client.organization.designations.list(),
     access.client.candidates.documents.requirements(),
+    access.client.organization.workLocations.list(),
+    access.client.organization.positions.list(),
   ])
   return {
     positions: positions.filter(
@@ -116,6 +121,9 @@ async function choices(access: Access, draft?: Draft) {
     ),
     jobs,
     requirements,
+    locations: locations.map((l) => ({ id: l.id, name: l.name })),
+    // the candidate's own position stays choosable when it was retired since
+    posts: [...posts, ...(draft?.position && !posts.some((p) => p.id === draft.position!.id) ? [draft.position] : [])],
   }
 }
 const sample = {
@@ -123,7 +131,17 @@ const sample = {
     { id: 1, name: 'Design engineer' },
     { id: 2, name: 'Senior engineer' },
   ],
+  locations: [
+    { id: 1, name: 'Kharagpur' },
+    { id: 2, name: 'Jamshedpur' },
+  ],
+  posts: [
+    { id: 1, name: 'Plant design engineer' },
+    { id: 2, name: 'Process engineer' },
+  ],
 }
+// Case and spacing never tell two positions apart (as the server refuses such a duplicate)
+const postKey = (v: string) => v.toLowerCase().replace(/\s+/g, '')
 export function Candidate({
   access,
   live,
@@ -174,6 +192,29 @@ export function Candidate({
   }
   const position = source?.positions.find((p) => p.id === +v('Vacancy')),
     job = source?.jobs.find((j) => j.id === +v('Designation'))
+  // compulsory (2026-12-18): the vacancy's when it names them, else chosen here
+  const workLocationId = position?.workLocationId ?? (+v('Work location') || undefined),
+    postId = position?.positionId ?? (+v('Position') || undefined)
+  const [addedPosts, addPost] = useState<{ id: number; name: string }[]>([])
+  const posts = [...(source?.posts ?? []), ...addedPosts.filter((a) => !source?.posts.some((p) => p.id === a.id))]
+  async function newPosition(name: string) {
+    if (!access) {
+      // sample mode stays on this device
+      const made = { id: -Date.now(), name }
+      addPost((old) => [...old, made])
+      return set('Position', String(made.id))
+    }
+    wait(true)
+    try {
+      const made = await access.client.organization.positions.create({ name })
+      addPost((old) => [...old, made])
+      set('Position', String(made.id))
+    } catch (e) {
+      fail(e instanceof Error ? e.message : 'Could not add the position.')
+    } finally {
+      wait(false)
+    }
+  }
   const joiningType = v('Joining type', 'REGULAR') as Offer['joiningType'],
     employmentType = v('Employment', kinds[joiningType]?.[0] ?? 'PERMANENT') as Offer['employmentType']
   const workforceCategory = v('Workforce', 'WHITE_COLLAR') as Offer['workforceCategory']
@@ -396,8 +437,8 @@ export function Candidate({
         !/^\S+@\S+\.\S+$/.test(v('Personal email').trim()))
     )
       return fail('Enter a first name, mobile with country code or 10 digits, and email.')
-    if (stage === 1 && (!position || !job || (replacement && !v('Employee code').trim())))
-      return fail('Choose a vacancy and designation. Replacements also need an employee code.')
+    if (stage === 1 && (!position || !job || !workLocationId || !postId || (replacement && !v('Employee code').trim())))
+      return fail('Choose a vacancy, designation, work location and position. Replacements also need an employee code.')
     if (stage === 2) {
       if (
         !dateOK(v('Joining date')) ||
@@ -427,7 +468,7 @@ export function Candidate({
         return fail('Use 0–24 whole months, or 1–36 months for training.')
     }
     if (stage < 3) return go(stage + 1)
-    if (!position || !job || (access && !breakup.data)) return
+    if (!position || !job || !workLocationId || !postId || (access && !breakup.data)) return
     if (invalid) return fail(words(invalid.stage) + ' · ' + invalid.error)
     lock.current = true
     wait(true)
@@ -456,7 +497,8 @@ export function Candidate({
           plantId: p.plantId,
           departmentId: p.departmentId,
           gradeId: p.gradeId ?? (Number(webFields.gradeId) || undefined),
-          workLocationId: p.workLocationId ?? (Number(webFields.workLocationId) || undefined),
+          workLocationId,
+          positionId: postId,
           designationId: job.id,
           ctcCurrency: p.currency,
           proposedJoiningDate: iso(v('Joining date')),
@@ -489,8 +531,6 @@ export function Candidate({
             performancePayAnnual: input.performancePayAnnual ?? null,
             replacementEmployeeCode: input.replacementEmployeeCode ?? null,
             joiningFormOnAcceptance: draft.joiningFormOnAcceptance,
-            workLocationId:
-              p.workLocationId ?? (p.id === draft.approvedPositionId ? draft.workLocation?.id : null),
             gradeId: p.gradeId ?? (p.id === draft.approvedPositionId ? draft.grade?.id : null),
             probationMonths: period(0, draft.probationMonths),
             noticeMonthsProbation: period(1, draft.noticeMonthsProbation),
@@ -623,6 +663,31 @@ export function Candidate({
               {picker(
                 'Designation',
                 source.jobs.map((j) => ({ id: j.id, text: j.name })),
+              )}
+              {position?.workLocationId ? (
+                <Text style={ui.label}>
+                  Work location · {source.locations.find((l) => l.id === position.workLocationId)?.name ?? 'set by the vacancy'}
+                </Text>
+              ) : (
+                picker('Work location', source.locations.map((l) => ({ id: l.id, text: l.name })))
+              )}
+              {position?.positionId ? (
+                <Text style={ui.label}>
+                  Position · {posts.find((p) => p.id === position.positionId)?.name ?? 'set by the vacancy'}
+                </Text>
+              ) : (
+                <>
+                  {picker('Position', posts.map((p) => ({ id: p.id, text: p.name })))}
+                  {!v('Position') &&
+                    v('Find Position').trim() &&
+                    !posts.some((p) => postKey(p.name) === postKey(v('Find Position'))) && (
+                      <Action
+                        label={`Add new position "${v('Find Position').trim()}"`}
+                        color={soft}
+                        run={() => newPosition(v('Find Position').trim())}
+                      />
+                    )}
+                </>
               )}
               {option('Reason', ['NEW_POSITION', 'REPLACEMENT'])}
               {replacement && field('Employee code', 'Person being replaced')}

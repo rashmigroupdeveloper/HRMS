@@ -28,7 +28,7 @@ export function HiringTerms({ row }: { row: HiringReview }) {
     }),
   ]
   const terms = [
-    ['Work location', row.terms.location ?? 'Not set'], ['Offer valid until', formatDate(row.terms.validUntil)],
+    ['Position', row.terms.position ?? 'Not set'], ['Work location', row.terms.location ?? 'Not set'], ['Offer valid until', formatDate(row.terms.validUntil)],
     ...(row.terms.trainingMonths !== null ? [['Training', months(row.terms.trainingMonths)], ['Notice · training', months(row.terms.noticeTraining)]] : []),
     ['Probation', months(row.terms.probationMonths)], ['Contract ends', formatDate(row.terms.contractEnd)],
     ['Notice · probation', months(row.terms.noticeProbation)], ['Notice · confirmed', months(row.terms.noticeConfirmed)],
