@@ -151,7 +151,7 @@ function OperationsHome() {
   const uncalculated = canPayroll ? payroll.ofLatest.filter(r => !r.computedAt) : []
   const priorities = [
     ...(lateCount ? [{ icon: Inbox, to: '/manage/approvals', text: lateCount + (lateCount===1?' overdue approval':' overdue approvals') }] : []),
-    ...(locks && month.overdue && !month.overdue.lockableFrom ? [{ icon: CalendarCog, to: '/manage/payroll#month-lock', text: month.overdue.name + ' lock pending' }] : []),
+    ...(locks && month.overdue && !month.overdue.lockableFrom ? [{ icon: CalendarCog, to: '/manage/payroll?tab=lock', text: month.overdue.name + ' lock pending' }] : []),
     ...(attention ? [{ icon: UserPlus, to: '/manage/onboarding?approval=attention', text: attention + (attention===1?' candidate needs HR review':' candidates need HR review') }] : []),
     ...(uncalculated.length ? [{ icon: HandCoins, to: uncalculated.length===1 ? '/manage/payroll/'+uncalculated[0].id : '/manage/payroll',
       text: uncalculated.length === 1 ? uncalculated[0].company.code+' payroll pending · '+uncalculated[0].people.toLocaleString('en-IN')+' people' : uncalculated.length+' companies awaiting payroll calculation' }] : []),
@@ -237,7 +237,7 @@ function OperationsHome() {
         <Link to={approvals+'?kind=REGULARIZATION'}>Regularization &amp; OD · {toDecide.data?.filter(r=>r.feature==='REGULARIZATION').length ?? '—'}<ArrowUpRight/></Link>
         <Link to={approvals+'?kind=SHIFT_CHANGE'}>Shift changes · {toDecide.data?.filter(r=>r.feature==='SHIFT_CHANGE').length ?? '—'}<ArrowUpRight/></Link>
         <Link to={attendance+'&display=muster'}>Month muster<ArrowUpRight/></Link>
-        {can('PAYROLL_MONTH_LOCK') && <Link to="/manage/payroll#month-lock">Attendance lock<ArrowUpRight/></Link>}
+        {can('PAYROLL_MONTH_LOCK') && <Link to="/manage/payroll?tab=lock">Attendance lock<ArrowUpRight/></Link>}
       </nav></>,
   })
   if (!groups.includes(decisions)) groups.push(decisions)

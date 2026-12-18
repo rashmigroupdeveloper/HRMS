@@ -1,9 +1,25 @@
 // Texts shared by the payroll pages and their skeletons - change both together.
-export const PAYROLL_DESK_SCOPE = 'Latest regular runs on this page · Settlements excluded'
-export const PAYROLL_DESK_COUNTS = ['Regular runs', 'People saved in runs'] as const
 export const PAYROLL_NOTE = 'Prepare, review and approve monthly pay, one company at a time.'
-export const PAYROLL_DESK_TITLE = 'This pay period'
-export const PAYROLL_STATE_LABELS = ['Final', 'In approval', 'Draft'] as const
+
+// The Payroll page (redesigned 2026-12-18 - the user: it did not match the rest of the site; it follows the Workforce
+// page's language now). The pay month in focus is the attendance month that ended last, as on the role home's payroll card.
+// Its dark card (companies final, and every company's run as a bar - one colour per state, the run pills' too: gold =
+// waiting for approval), the companies card and the runs list - also drawn by their skeletons.
+export const HERO_FIGURE = 'Companies final'
+export const HERO_STATES = ['Final', 'In approval', 'Draft', 'No run yet'] as const
+export const MONTH_FIGURES_HINT =
+  'The pay month is the attendance month that ended last (the 26th to the 25th). Each company is paid by a regular run of its own: created, its pay worked out from the locked attendance, sent for approval, final. Settlements and bonus runs are apart.'
+export const COMPANIES_TITLE = 'Companies'
+export const COMPANIES_HINT =
+  'Every India-payroll company your role covers in full. On the rolls: people working now (active or on notice) by their legal company; in the run: the people its run holds. Companies with nobody on the rolls are folded away.'
+export const COMPANY_COLUMNS = ['Company', 'On the rolls', 'In the run', 'Status'] as const
+export const NO_RUN = 'No run yet'
+export const RUNS_TITLE = 'All runs'
+export const RUNS_HINT =
+  'Every run of the year, newest pay month first: the companies\' regular runs, final settlements and bonus or supplementary runs. Runs cover a whole company - only companies your role covers in full are listed.'
+export const RUN_COLUMNS = ['Company', 'People', 'Status'] as const
+// the grid of a run's row - its header row and its skeleton use the same
+export const RUN_ROW = 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 sm:grid-cols-[minmax(0,1fr)_5rem_9.5rem_1.25rem] sm:gap-x-4'
 
 // The run page's header facts and tiles
 // 'Pay period': the attendance cycle of the pay month, captured on the run (26th to 25th with a start day of 26)

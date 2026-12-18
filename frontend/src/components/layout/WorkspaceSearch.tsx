@@ -93,7 +93,7 @@ function useDestinations({ pages, team }: Props) {
         break
       case '/manage/payroll':
         // the attendance month lock moved here (its own area, 2026-12-17); the rest of Payroll needs Payroll
-        if (can('PAYROLL_MONTH_LOCK')) sub('Attendance month lock', '#month-lock')
+        if (can('PAYROLL_MONTH_LOCK')) sub('Attendance month lock', '?tab=lock')
         if (!can('PAYROLL')) break
         sub('Payroll readiness', '/readiness', 'missing data checks')
         sub('Income tax', '/income-tax', 'declarations proofs tds')

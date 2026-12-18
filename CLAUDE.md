@@ -829,7 +829,17 @@ No new delegation scheduler is required: inclusive windows are evaluated against
   joining, after leaving - the user, 2026-12-17; it was a bare number) is a very light neutral box with a muted date and
   no letter (`[data-day=OUTSIDE]`, lighter than the weekly off's grey), in the key as "Before joining / after leaving".
 - Payroll uses compact summaries and a Payroll tools
-  menu for setup/report links and settlement creation; New payroll run stays visible.
+  menu for setup/report links and settlement creation; New payroll run stays visible. **The Payroll page (redesigned
+  2026-12-18 - the user: it did not match the site; it uses the Home / Workforce language now):** the pay month in focus
+  is the attendance month that ended last (as the role home's payroll card). **Two tabs** (the user, 2026-12-18), shown
+  when the role has both areas (with one, only its part): **Payroll runs** - the one charcoal card naming the month and
+  its period (companies final "1 of 3"; a status bar - final, in approval (gold, as the run pill; its count opens
+  Approvals), draft, no run yet - and "Open <code> run" for the run that needs someone first) beside the Companies card
+  (logo, on the rolls by legal company from `employees.organisationBoard`, in the run, state; open or create - companies
+  with nobody on the rolls folded away), then All runs (grouped by pay month, the period once); and **Attendance lock**
+  (`?tab=lock`, its count = months over and not locked; the role home and search link there) - a twelve-month rail,
+  months over and not locked as rows with their own Lock, quiet warning / info rings, no gold. No priority strip: everything
+  it would say is on screen. Gold: "New payroll run" only. Counts and states only - amounts stay on the run's page.
 - Call the backend only through `@/lib/orpc`: `useQuery(orpc.x.y.queryOptions(...))`,
   `useMutation(orpc.x.y.mutationOptions())`. Never hand-write API request/response types.
 - `@backend/*` may only be used with `import type`.
@@ -1260,8 +1270,9 @@ A month is locked only once every day of it has had its whole window (the user, 
 The attendance month lock moved from Attendance setup into Payroll, with an access area of its own: **Payroll month
 lock** (`PAYROLL_MONTH_LOCK`) - View sees the months and what is still open in one, Edit locks and opens again with a
 reason. One lock still covers every company, so it is needed for all companies (`assertGroupWide`; View: `levelOver` over
-the whole group). Someone with it and no Payroll opens the Payroll page and sees only its **Attendance month lock**
-section (`pages/payroll/components/MonthLockSection.tsx`); the runs, their tools and the other Payroll pages need Payroll.
+the whole group). It is the Payroll page's **Attendance lock** tab (`?tab=lock`,
+`pages/payroll/components/MonthLockSection.tsx`); someone with it and no Payroll sees only that, without tabs; the runs,
+their tools and the other Payroll pages need Payroll.
 The code stays in `attendance/locks/` (`attendance.locks.*` - it recomputes days under the attendance period guard, and
 attendance never imports payroll). On the day it came, every role with Attendance setup Edit got it at Edit (migration
 `20261217160100`; on the server, built with `db push`, nobody gets it by itself - after the deploy that adds the area,

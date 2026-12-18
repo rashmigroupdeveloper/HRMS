@@ -27,7 +27,7 @@ export function HomeMonthClose({ overview }: { overview: Overview | undefined })
     <section className={TILE}>
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-xl leading-tight font-light tracking-tight">{MONTH_CLOSE_TITLE}</h2>
-        <Link to="/manage/payroll#month-lock" aria-label="Open the attendance month lock" className="grid size-9 place-items-center rounded-full bg-surface-2 outline-none hover:bg-surface-2/70 focus-visible:ring-2 focus-visible:ring-ring"><ArrowUpRight aria-hidden className="size-4" /></Link>
+        <Link to="/manage/payroll?tab=lock" aria-label="Open the attendance month lock" className="grid size-9 place-items-center rounded-full bg-surface-2 outline-none hover:bg-surface-2/70 focus-visible:ring-2 focus-visible:ring-ring"><ArrowUpRight aria-hidden className="size-4" /></Link>
       </div>
       <FormError error={error} />
       {!error && pending && <HomeMonthCloseSkeleton />}
@@ -56,7 +56,7 @@ export function HomeMonthClose({ overview }: { overview: Overview | undefined })
           </dl>
           {!overdue && before?.locked && <p className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground"><Lock aria-hidden className="size-3.5" />{before.name} locked on {formatDate(before.locked.at)}</p>}
           {overdue && (
-            <Link to="/manage/payroll#month-lock" className="home-cta mt-3 flex min-h-9 items-center gap-1.5 text-sm font-medium">
+            <Link to="/manage/payroll?tab=lock" className="home-cta mt-3 flex min-h-9 items-center gap-1.5 text-sm font-medium">
               {overdue.lockableFrom ? `Can be locked from ${formatDateTime(overdue.lockableFrom)}` : counts.some(Boolean) ? 'Clear these, then lock the month' : `Review ${overdue.name} lock`} <ArrowRight aria-hidden className="size-4" />
             </Link>
           )}

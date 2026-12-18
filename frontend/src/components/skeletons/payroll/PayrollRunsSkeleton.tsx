@@ -1,34 +1,114 @@
-import { ArrowUpRight, Building2, Users, ChevronLeft, ChevronRight } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { Info } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
-import { PAYROLL_DESK_COUNTS, PAYROLL_DESK_SCOPE, PAYROLL_DESK_TITLE, PAYROLL_STATE_LABELS } from '@/pages/payroll/components/payroll-labels'
+import { cn } from '@/lib/utils'
+import { COMPANIES_TITLE, COMPANY_COLUMNS, HERO_FIGURE, HERO_STATES, RUN_ROW } from '@/pages/payroll/components/payroll-labels'
 
-// The two sections of PayrollDesk with only its month, counts and period replaced. Change both together.
-export function PayrollDeskSkeleton() {
-  return <section role="status" aria-label="Loading this pay period" className="grid gap-3 md:grid-cols-2">
-    <div className="surface-card min-w-0 p-4">
-      <div className="flex items-center justify-between gap-3"><Skeleton className="h-7 w-48" /><span className="rounded-full bg-surface-2 px-3 py-1 text-xs">{PAYROLL_DESK_TITLE}</span></div>
-      <p className="mt-1 text-xs text-muted-foreground">{PAYROLL_DESK_SCOPE}</p>
-      <dl className="mt-3 flex flex-wrap gap-x-8 gap-y-2">{[Building2, Users].map((Icon,i) => <div key={i} className="flex flex-col"><dt className="order-2 mt-1 text-xs text-muted-foreground">{PAYROLL_DESK_COUNTS[i]}</dt><dd className="order-1 flex h-8 items-center gap-2"><Icon className="size-4 text-muted-foreground" aria-hidden /><Skeleton className="h-8 w-14" /></dd></div>)}</dl>
-      <p className="mt-3 flex items-center gap-1 text-xs text-muted-foreground">Pay period · <Skeleton className="h-4 w-44" /></p>
-    </div>
-    <div className="flex min-w-0 flex-col justify-between rounded-[24px] bg-hero p-4 text-hero-foreground shadow-card">
-      <div className="flex flex-wrap items-start justify-between gap-3"><h2 className="text-lg font-medium">Keep pay moving</h2><span className="inline-flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-full bg-hero-foreground px-4 text-sm font-medium text-hero">Open next run<ArrowUpRight className="size-4" aria-hidden /></span></div>
-      <div className="mt-3"><Skeleton className="h-2 w-full rounded-full bg-hero-foreground/10" /><dl className="mt-3 grid grid-cols-3 gap-3">{PAYROLL_STATE_LABELS.map(label => <div key={label} className="flex flex-col"><dt className="order-2 mt-1 text-xs text-hero-foreground/70">{label}</dt><dd className="order-1"><Skeleton className="h-6 w-10 bg-hero-foreground/10" /></dd></div>)}</dl></div>
-      <p className="mt-3 text-xs text-hero-foreground/70">Status of these regular runs</p>
-    </div>
-  </section>
+// The Payroll page's loading shapes (redesigned with it, 2026-12-18 - change them together with PayrollDesk and
+// PayrollRunList): the dark pay-month card, the companies card, the runs' rows.
+
+// the dark pay-month card: drawn dark from the start, its texts real, its values bars
+export function PayrollHeroSkeleton({ className }: { className?: string }) {
+  return (
+    <section role="status" aria-label="Loading the pay month" className={cn('crextio-dark-surface flex min-w-0 flex-col justify-between gap-4 p-5 text-hero-foreground', className)}>
+      <div className="space-y-1.5">
+        <span className="flex items-center gap-2">
+          <Skeleton className="h-7 w-40 bg-hero-foreground/10" />
+          <Info aria-hidden className="size-4 text-hero-muted" />
+        </span>
+        <Skeleton className="h-3 w-40 bg-hero-foreground/10" />
+      </div>
+      <div>
+        <p className="text-xs font-medium text-hero-muted">{HERO_FIGURE}</p>
+        <Skeleton className="mt-1 h-12 w-32 bg-hero-foreground/10" />
+      </div>
+      <div className="space-y-3">
+        <Skeleton className="h-2 w-full rounded-full bg-hero-foreground/10" />
+        <dl className="grid grid-cols-2 gap-x-2 gap-y-3 sm:grid-cols-4">
+          {HERO_STATES.map((label) => (
+            <div key={label} className="flex min-w-0 flex-col">
+              <dt className="order-2 mt-1 flex items-center gap-1.5 truncate text-xs text-hero-muted">
+                <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-hero-foreground/30" />
+                {label}
+              </dt>
+              <dd className="order-1"><Skeleton className="h-6 w-8 bg-hero-foreground/10" /></dd>
+            </div>
+          ))}
+        </dl>
+        <Skeleton className="h-3 w-48 bg-hero-foreground/10" />
+      </div>
+    </section>
+  )
 }
 
-// The same company mark, row columns and pagination as PayrollPage; change both together.
+export function PayrollCompaniesSkeleton({ className }: { className?: string }) {
+  return (
+    <section role="status" aria-label="Loading the companies" className={cn('home-panel min-w-0 p-5', className)}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="flex items-center gap-2 text-xl font-medium tracking-tight">
+          {COMPANIES_TITLE}
+          <Skeleton className="h-4 w-5" />
+          <Info aria-hidden className="size-4 text-muted-foreground" />
+        </span>
+      </div>
+      <table className="mt-3 w-full table-fixed text-sm">
+        <thead>
+          <tr className="text-left text-xs text-muted-foreground">
+            <th className="pb-2 font-normal">{COMPANY_COLUMNS[0]}</th>
+            <th className="hidden w-28 pb-2 text-right font-normal sm:table-cell">{COMPANY_COLUMNS[1]}</th>
+            <th className="hidden w-28 pb-2 text-right font-normal sm:table-cell">{COMPANY_COLUMNS[2]}</th>
+            <th className="hidden w-36 pb-2 pl-3 text-right font-normal sm:table-cell">{COMPANY_COLUMNS[3]}</th>
+            <th className="w-11 pb-2" />
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border/60">
+          {[0, 1, 2].map((i) => (
+            <tr key={i}>
+              <td className="py-1.5 pr-3">
+                <div className="flex items-center gap-3">
+                  <Skeleton className="hidden h-8 w-14 rounded-lg sm:block" />
+                  <div className="space-y-1.5">
+                    <Skeleton className="h-4 w-44 max-w-full" />
+                    <Skeleton className="h-3 w-12" />
+                    <Skeleton className="h-6 w-24 rounded-full sm:hidden" />
+                  </div>
+                </div>
+              </td>
+              <td className="hidden py-1.5 text-right sm:table-cell"><Skeleton className="ml-auto h-4 w-8" /></td>
+              <td className="hidden py-1.5 text-right sm:table-cell"><Skeleton className="ml-auto h-4 w-8" /></td>
+              <td className="hidden py-1.5 pl-3 text-right sm:table-cell"><Skeleton className="ml-auto h-6 w-24 rounded-full" /></td>
+              <td className="py-1.5 pl-2"><Skeleton className="ml-auto size-9 rounded-full" /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {/* the fold link ("15 more companies with nobody on the rolls") */}
+      <Skeleton className="mt-2 h-4 w-64 max-w-full" />
+    </section>
+  )
+}
+
+// The rows of PayrollRunList under a month heading (its header row and filters stay real above them)
 export function PayrollRunsSkeleton({ label = 'Loading payroll runs' }: { label?: string }) {
-  return <div role="status" aria-label={label} className="space-y-3">
-    <div className="divide-y">{[0, 1, 2].map(i => <div key={i} className="grid min-h-20 items-center gap-3 px-2 py-3 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_4.5rem_11rem]">
-      <div className="flex min-w-0 items-center gap-3"><Skeleton className="size-11 shrink-0 rounded-full bg-gold-soft" /><div><Skeleton className="h-7 w-40" /><Skeleton className="mt-1 h-5 w-48 max-w-full" /></div></div>
-      <div><p className="text-xs text-muted-foreground">Pay period</p><Skeleton className="mt-1 h-5 w-44" /></div>
-      <div><Skeleton className="h-7 w-10" /><p className="mt-1 text-xs text-muted-foreground">people</p></div>
-      <div className="flex items-center justify-between gap-3 sm:justify-end"><Skeleton className="h-6 w-24 rounded-full" /><span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-background/80"><ArrowUpRight className="size-4" aria-hidden /></span></div>
-    </div>)}</div>
-    <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground"><span className="flex items-center gap-1"><Skeleton className="h-4 w-4" />runs · page<Skeleton className="h-4 w-4" /></span><div className="flex gap-1"><Button size="sm" variant="secondary" className="min-h-9 rounded-full" disabled><ChevronLeft aria-hidden />Previous</Button><Button size="sm" variant="secondary" className="min-h-9 rounded-full" disabled>Next<ChevronRight aria-hidden /></Button></div></div>
-  </div>
+  return (
+    <ul role="status" aria-label={label}>
+      <li className="flex items-baseline gap-2 px-2 pb-1">
+        <Skeleton className="h-4 w-28" />
+        <Skeleton className="h-3 w-40" />
+      </li>
+      {[0, 1, 2].map((i) => (
+        <li key={i} className={`${RUN_ROW} min-h-13 border-t border-border/50 px-2 py-1.5`}>
+          <span className="flex items-center gap-3">
+            <Skeleton className="hidden h-8 w-14 shrink-0 rounded-lg sm:block" />
+            <span className="space-y-1.5">
+              <Skeleton className="block h-4 w-44 max-w-full" />
+              <Skeleton className="block h-3 w-12" />
+            </span>
+          </span>
+          <Skeleton className="hidden h-4 w-8 sm:ml-auto sm:block" />
+          <Skeleton className="ml-auto h-6 w-24 rounded-full" />
+          <span className="hidden sm:block" />
+        </li>
+      ))}
+    </ul>
+  )
 }
