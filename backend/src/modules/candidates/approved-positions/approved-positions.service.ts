@@ -8,6 +8,8 @@ import type { CurrentUser } from '#core/rpc/procedures'
 import { employeesService } from '#modules/employees'
 import { plantsService } from '#modules/organization'
 import * as repository from './approved-positions.repository.js'
+import * as recruitment from '../recruitment-approvals/recruitment-approvals.service.js'
+import { approvalsService } from '#modules/approvals'
 import type * as schema from './approved-positions.schema.js'
 
 type Position = NonNullable<Awaited<ReturnType<typeof repository.find>>>
@@ -51,15 +53,40 @@ export async function createPosition(viewer: CurrentUser, { draftRevision, ...in
     return view(await repository.create(input, viewer.employeeId, tx))
   })
 }
+// A vacancy a candidate uses is changed only by a Super Admin or Master Control (the user, 2026-12-18 - replaces "used
+// approved terms are immutable"); its reporting manager and HOD stay. The candidates' hiring reviews keep their place and
+// their approvers who already approved are e-mailed; a candidate that no longer fits is flagged, never blocked by the edit.
 export async function updatePosition(viewer: CurrentUser, { id, expectedUpdatedAt, ...input }: z.infer<typeof schema.updatePositionInput>) {
-  return prisma.$transaction(async tx => {
+  const result = await prisma.$transaction(async tx => {
     await serializeAuditedDecision(tx)
     const p = await getPositionFor(viewer, id, 'WRITE', tx)
     if (p.updatedAt.getTime() !== expectedUpdatedAt.getTime()) conflict('This vacancy changed. Reload before saving.')
-    if (p.candidates.length) conflict('A candidate already uses these approved terms. Close this vacancy and record a revised approval instead.')
+    if (p.candidates.length) {
+      if (!(await approvalsService.hasOverrideAuthority(viewer))) conflict('A candidate already uses these approved terms - only a Super Admin or Master Control can change them.')
+      if (input.managerId !== p.managerId || input.hodId !== p.hodId) conflict('The reporting manager and HOD stay as they are while candidates use this vacancy.')
+    }
     await validate(viewer, input, tx)
-    return view(await repository.update(id, input, viewer.employeeId, tx))
+    const lines = vacancyChanges(p, input)
+    const updated = view(await repository.update(id, input, viewer.employeeId, tx))
+    return { updated, mails: p.candidates.length && lines.length ? await recruitment.vacancyChanged(id, lines, viewer, tx) : [] }
   })
+  await recruitment.afterVacancyChange(result.mails, viewer.employeeId)
+  return result.updated
+}
+// What changed on the vacancy, never an amount (the CTC range only "raised" / "lowered")
+function vacancyChanges(p: Position, input: z.infer<typeof schema.positionFields>) {
+  const out: string[] = []
+  const field = (label: string, a: unknown, b: unknown) => { if (JSON.stringify(a ?? null) !== JSON.stringify(b ?? null)) out.push(label) }
+  field('title', p.title, input.title); field('approval reference', p.approvalReference, input.approvalReference)
+  field('approval date', p.approvedOn.toISOString().slice(0, 10), input.approvedOn.toISOString().slice(0, 10))
+  field('company, plant or department', [p.companyId, p.plantId, p.departmentId], [input.companyId, input.plantId, input.departmentId])
+  field('cost centre', p.costCenterId, input.costCenterId); field('OUMIS working post', p.oumisPostId, input.oumisPostId)
+  field('work location', p.workLocationId, input.workLocationId); field('position', p.positionId, input.positionId); field('grade', p.gradeId, input.gradeId)
+  field('currency', p.currency, input.currency); field('openings', p.openings, input.openings)
+  const range = (a: number, b: number) => (b > a ? 'raised' : 'lowered')
+  if (p.annualCtcMin !== input.annualCtcMin) out.push(`minimum CTC ${range(p.annualCtcMin, input.annualCtcMin)}`)
+  if (p.annualCtcMax !== input.annualCtcMax) out.push(`maximum CTC ${range(p.annualCtcMax, input.annualCtcMax)}`)
+  return out
 }
 export async function closePosition(viewer: CurrentUser, input: z.infer<typeof schema.closePositionInput>) {
   return prisma.$transaction(async tx => {

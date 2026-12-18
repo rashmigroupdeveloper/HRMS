@@ -9,6 +9,7 @@ import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
 import * as candidatesService from '../candidates.service.js'
 import * as documentsRepository from './documents.repository.js'
+import * as recruitmentRepository from '../recruitment-approvals/recruitment-approvals.repository.js'
 import type { deleteDocumentInput, reviewDocumentInput, uploadDocumentInput } from './documents.schema.js'
 
 // Business rules for documents collected before the joining day.
@@ -42,6 +43,62 @@ export const DOCUMENT_LABEL: Record<DocumentType, string> = {
   WORK_PERMIT_COPY: 'Work permit / labour card',
   TRADE_LICENCE_COPY: 'Trade / safety licence',
   POLICE_VERIFICATION: 'Police verification certificate',
+  PREVIOUS_PAYSLIP: 'Payslips (last 3 months)',
+  OTHER_DOCUMENT: 'Other document',
+}
+
+// --- The hiring review's documents (the user, 2026-12-18) ---
+// Attached by HR from the draft on: the last 3 months' payslips (one or several files), education documents with the
+// qualification written in their label, and any other document (its label says what it is). Every reviewer of the hiring
+// review sees them; the review's HR Head approves each one before the HR Head step (and so the CEO step) is approved.
+export const EDUCATION_DOCUMENT_TYPES = [
+  'CLASS_X_MARKSHEET',
+  'CLASS_XII_MARKSHEET',
+  'GRADUATION_CERTIFICATE',
+  'POST_GRADUATION_CERTIFICATE',
+  'EDUCATION_CERTIFICATE',
+] as const satisfies DocumentType[]
+export const REVIEW_DOCUMENT_TYPES = ['PREVIOUS_PAYSLIP', ...EDUCATION_DOCUMENT_TYPES, 'OTHER_DOCUMENT'] as const satisfies DocumentType[]
+export const isReviewDocument = (type: DocumentType) => (REVIEW_DOCUMENT_TYPES as readonly DocumentType[]).includes(type)
+const isEducation = (type: DocumentType) => (EDUCATION_DOCUMENT_TYPES as readonly DocumentType[]).includes(type)
+
+// The review's documents (not deleted), for its reviewers - never an ID, bank or medical document
+export async function listReviewDocuments(candidateId: number, db?: DbClient) {
+  return withPeople((await documentsRepository.list(candidateId, db)).filter((d) => !d.isDeleted && isReviewDocument(d.type)))
+}
+// What still keeps the review from being sent: payslips, or an education document with its qualification written
+export async function reviewDocumentsMissing(candidateId: number, db?: DbClient) {
+  const docs = (await documentsRepository.list(candidateId, db)).filter((d) => !d.isDeleted && d.verificationStatus !== 'REJECTED')
+  return docs.some((d) => d.type === 'PREVIOUS_PAYSLIP' || (isEducation(d.type) && !!d.label?.trim()))
+    ? null
+    : 'Attach the candidate’s last 3 months’ payslips, or an education document with its qualification written, or both'
+}
+// Before the HR Head / CEO step is approved: every review document approved by the review's HR Head
+export async function assertReviewDocumentsApproved(candidateId: number, hrHeadId: number, db?: DbClient) {
+  const docs = (await documentsRepository.list(candidateId, db)).filter((d) => !d.isDeleted && isReviewDocument(d.type))
+  const waiting = docs.filter((d) => d.verificationStatus !== 'VERIFIED' || d.reviewedById !== hrHeadId)
+  if (waiting.length) {
+    const rejected = waiting.filter((d) => d.verificationStatus === 'REJECTED').length
+    throw new ORPCError('CONFLICT', {
+      message: `The HR Head approves every document of the review first - ${waiting.length} not approved yet${rejected ? ` (${rejected} rejected: HR replaces or removes them)` : ''}`,
+    })
+  }
+  const missing = await reviewDocumentsMissing(candidateId, db)
+  if (missing) throw new ORPCError('CONFLICT', { message: missing })
+}
+// The HR Head's verdict on a review document (the recruitment service checks who may give it)
+export async function decideReviewDocument(candidateId: number, id: number, input: { approve: boolean; reason?: string }, actorId: ActorId, db?: DbClient) {
+  const document = await documentsRepository.findById(id, db)
+  if (!document || document.candidateId !== candidateId || document.isDeleted || !isReviewDocument(document.type)) throw new ORPCError('NOT_FOUND', { message: 'Document not found' })
+  if (!input.approve && !input.reason?.trim()) throw new ORPCError('BAD_REQUEST', { message: 'Give the reason for rejecting the document' })
+  return withPeopleOne(await documentsRepository.update(id, {
+    verificationStatus: input.approve ? 'VERIFIED' : 'REJECTED', rejectionReason: input.approve ? null : input.reason!.trim(), reviewedAt: new Date(), reviewedById: actorId,
+  }, actorId, db))
+}
+export async function reviewDocumentFile(candidateId: number, id: number) {
+  const document = await documentsRepository.findById(id)
+  if (!document || document.candidateId !== candidateId || document.isDeleted || !isReviewDocument(document.type)) throw new ORPCError('NOT_FOUND', { message: 'Document not found' })
+  return fileOf(document)
 }
 
 // Documents that must be uploaded AND verified before joining, per joining-form pack.
@@ -90,6 +147,8 @@ function placeOf(candidate: { id: number; firstName: string; middleName: string 
 
 function requirePreJoining(status: CandidateStatus, type: DocumentType) {
   if (type === 'SIGNED_OFFER_LETTER' && (status === 'OFFERED' || status === 'LOI_ACCEPTED' || status === 'ACCEPTED')) return
+  // the hiring review's documents are attached from the draft on (2026-12-18)
+  if (isReviewDocument(type) && ['DRAFT', 'OFFERED', 'LOI_ACCEPTED', 'ACCEPTED'].includes(status)) return
   if (status !== 'ACCEPTED') {
     throw new ORPCError('CONFLICT', {
       message: `Documents can be changed only after the offer is accepted and before joining; this candidate is ${status}`,
@@ -201,9 +260,10 @@ export async function uploadDocumentFor(input: z.infer<typeof uploadDocumentInpu
 }
 
 // (also the candidate on their joining-form page, by System)
-export async function uploadDocument({ candidateId, type, file }: z.infer<typeof uploadDocumentInput>, actorId: ActorId) {
+export async function uploadDocument({ candidateId, type, file, label }: z.infer<typeof uploadDocumentInput>, actorId: ActorId) {
   const candidate = await candidatesService.getCandidate(candidateId)
   requirePreJoining(candidate.status, type)
+  if (type === 'OTHER_DOCUMENT' && !label) throw new ORPCError('BAD_REQUEST', { message: 'Write what the document is' })
 
   const bytes = new Uint8Array(await file.arrayBuffer())
   const mimeType = detectFileType(bytes)
@@ -214,7 +274,7 @@ export async function uploadDocument({ candidateId, type, file }: z.infer<typeof
   let document
   try {
     document = await documentsRepository.create(
-      { candidateId, type, storageKey, fileName: cleanFileName(file.name), mimeType, sizeBytes: bytes.byteLength },
+      { candidateId, type, storageKey, fileName: cleanFileName(file.name), mimeType, sizeBytes: bytes.byteLength, label: label ?? null },
       actorId,
     )
   } catch (error) {
@@ -249,6 +309,10 @@ export async function reviewDocument({ id, status, rejectionReason }: z.infer<ty
   const candidate = await candidatesService.getCandidateFor(viewer, document.candidateId, 'WRITE')
   requirePreJoining(candidate.status, document.type)
   if (document.isDeleted) throw new ORPCError('CONFLICT', { message: 'This document is deleted - restore it first' })
+  // while a hiring review runs, its HR Head approves its documents - in the review (2026-12-18)
+  if (isReviewDocument(document.type) && (await recruitmentRepository.findCurrent(candidate.id))?.request.status === 'PENDING') {
+    throw new ORPCError('CONFLICT', { message: 'The hiring review’s HR Head approves this document - in the review' })
+  }
   if (status === 'REJECTED' && !rejectionReason) {
     throw new ORPCError('BAD_REQUEST', { message: 'Give the reason for rejecting the document' })
   }

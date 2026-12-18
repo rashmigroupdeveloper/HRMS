@@ -1,4 +1,4 @@
-import { testCandidateMasters, testLoiTemplateId } from './helpers/candidates.js'
+import { approveReviewDocuments, attachReviewPayslip, testCandidateMasters, testLoiTemplateId } from './helpers/candidates.js'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { createdBy, prisma } from '#core/db/prisma'
 import { serializeAuditedDecision } from '#core/audit/capture'
@@ -105,6 +105,7 @@ describe('approved positions linked to onboarding',()=>{
     const p=await positions.createPosition(hr,{...input,managerId:elsewhere.id})
     expect(p.manager.id).toBe(elsewhere.id)
     const c=await candidatesService.createCandidate(candidateInput(p.id),hr)
+    await attachReviewPayslip(c.id)
     const v=await approvalView(c.id,hr)
     const template = await testLoiTemplateId()
     await expect(submitApproval(c.id,manager.id,hod.id,template,hr,null,v.candidateUpdatedAt)).rejects.toThrow('must match the approved vacancy')
@@ -128,6 +129,7 @@ describe('approved positions linked to onboarding',()=>{
         expect(await inInbox(userWith(hod, []))).toBeUndefined()
         await expect(decideApproval(r.id,1,'APPROVE',undefined,userWith(hod, []))).rejects.toMatchObject({ code: 'FORBIDDEN' })
       }
+      if (stage === 2) await approveReviewDocuments(c.id, reviewer.employeeId)
       const decision = await decideApproval(r.id,stage,'APPROVE',undefined,reviewer)
       expect(decision.status).toBe(stage === 3 ? 'APPROVED' : 'PENDING')
       expect(await inInbox(reviewer)).toBeUndefined()
@@ -143,6 +145,7 @@ describe('approved positions linked to onboarding',()=>{
 
     // A second candidate retains the vacancy default. Losing an appointment revokes a pending decision.
     const second = await candidatesService.createCandidate(candidateInput(p.id),hr)
+    await attachReviewPayslip(second.id)
     const draft = await approvalView(second.id,hr)
     expect(draft.proposed.hod?.id).toBe(hod.id)
     const next = await submitApproval(second.id,elsewhere.id,alternate.id,template,hr,null,draft.candidateUpdatedAt)
@@ -178,6 +181,7 @@ describe('approved positions linked to onboarding',()=>{
   it('freezes old/new annual fixed CTC for assigned HOD, HR Head and CEO and retains it on return',async()=>{
     const p=await positions.createPosition(hr,input)
     const c=await candidatesService.createCandidate({...candidateInput(p.id),hiringReason:'REPLACEMENT',replacementEmployeeCode:old.employeeCode},hr)
+    await attachReviewPayslip(c.id)
     const v=await approvalView(c.id,hr),r=await submitApproval(c.id,manager.id,hod.id,await testLoiTemplateId(),hr,null,v.candidateUpdatedAt)
     expect((await approvalView(c.id,hr)).row?.replacementComparison).toBeNull()
     const managerView=(await recruitmentInbox(userWith(manager,[]))).find(x=>x.id===r.id)!
@@ -193,6 +197,7 @@ describe('approved positions linked to onboarding',()=>{
     const next=await approvalView(c.id,hr),second=await submitApproval(c.id,manager.id,hod.id,await testLoiTemplateId(),hr,r.id,next.candidateUpdatedAt)
     await decideApproval(second.id,0,'APPROVE',undefined,userWith(manager,[]));await decideApproval(second.id,1,'APPROVE',undefined,userWith(hod,[]))
     expect((await recruitmentInbox(hrHead)).find(x=>x.id===second.id)?.replacementComparison?.oldAnnualCtc).toBe(650000)
+    await approveReviewDocuments(c.id,hrHead.employeeId)
     await decideApproval(second.id,2,'APPROVE',undefined,hrHead)
     expect((await recruitmentInbox(ceo)).find(x=>x.id===second.id)?.replacementComparison?.newAnnualCtc).toBe(720000)
     expect((await recruitmentInbox(userWith(old,[]))).some(x=>x.id===second.id)).toBe(false)

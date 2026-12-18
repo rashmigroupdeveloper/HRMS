@@ -121,6 +121,8 @@ export const DOCUMENT_TYPE: Record<EmployeeDocument['type'], string> = {
   WORK_PERMIT_COPY: 'Work permit / labour card',
   TRADE_LICENCE_COPY: 'Trade / safety licence',
   POLICE_VERIFICATION: 'Police verification certificate',
+  PREVIOUS_PAYSLIP: 'Payslips (last 3 months)',
+  OTHER_DOCUMENT: 'Other document',
 }
 export const VERIFICATION: Record<EmployeeDocument['verificationStatus'], { label: string; tone: Tone }> = {
   PENDING: { label: 'To verify', tone: 'warning' },

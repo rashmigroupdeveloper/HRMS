@@ -1,6 +1,6 @@
 import * as intakeDrafts from './intake-drafts/intake-drafts.service.js'
 import { serializeAuditedDecision } from '#core/audit/capture'
-import { approvalTermsHash, cancelOpenRecruitment, invalidateRecruitment } from './recruitment-approvals/recruitment-approvals.service.js'
+import { afterReviewChange, approvalTermsHash, assertMayChange, cancelOpenRecruitment, keepReviewInPlace, type ReviewChange } from './recruitment-approvals/recruitment-approvals.service.js'
 import { writeReport } from '#core/excel/report'
 import type { CurrentUser } from '#core/rpc/procedures'
 import type { AccessLevel } from '#core/db/prisma'
@@ -466,6 +466,8 @@ export async function updateCandidate({ id, salaryLines, stagePays, replacementE
   const changedTerms = changed.filter((field) => !PERSON_FIELDS.has(field))
 
   if (FINAL.includes(current.status)) conflict(`This candidate is ${current.status} - nothing can be changed`)
+  // after the CEO's approval only Master Control changes the offer, but for the joining date and a few more (2026-12-18)
+  await assertMayChange(current, changed, viewer)
   const accepted = current.status === 'ACCEPTED'
   if (accepted) {
     // a missing department can still be filled in: joining needs one (every employee has a department, 2026-11-19)
@@ -534,6 +536,7 @@ export async function updateCandidate({ id, salaryLines, stagePays, replacementE
   const dateMoved =
     changes.proposedJoiningDate !== undefined &&
     changes.proposedJoiningDate.getTime() !== current.proposedJoiningDate.getTime()
+  let reviewChange: ReviewChange | null = null
   const updated = await prisma.$transaction(async (tx) => {
     await serializeAuditedDecision(tx)
     const fresh = await getCandidateFor(viewer, id, 'WRITE', tx)
@@ -573,9 +576,11 @@ export async function updateCandidate({ id, salaryLines, stagePays, replacementE
     const final = resetLoi ? await changeIfStatus(id, next.status, {
       status:'DRAFT', loiAcceptedAt:null, loiAcceptedById:null, offerSentAt:null, offerSentById:null,
     }, actorId, tx) : next
-    await invalidateRecruitment(fresh, final, tx, actorId)
+    // the hiring review keeps its place (2026-12-18)
+    reviewChange = await keepReviewInPlace(fresh, final, viewer, tx)
     return final
   })
+  await afterReviewChange(reviewChange)
   return withPeople(updated)
 }
 

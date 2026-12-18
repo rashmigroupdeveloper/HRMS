@@ -19,7 +19,7 @@ import * as checksService from '../src/modules/payroll/checks/checks.service.js'
 import * as inputsService from '../src/modules/payroll/inputs/inputs.service.js'
 import { daysIn } from '../src/modules/payroll/people/people.service.js'
 import { createRole, giveLogin } from './helpers/approvals.js'
-import { createApprovedCandidate } from './helpers/candidates.js'
+import { attachReviewPayslip, createApprovedCandidate } from './helpers/candidates.js'
 import { createCompany, createDepartment, createEmployee, createPlant } from './helpers/organization.js'
 import { madeUpSettings, placeAt, roleComponents, workLocationIn } from './helpers/payroll.js'
 import { row, userWith } from './helpers/users.js'
@@ -255,6 +255,7 @@ describe('approval overrides: Super Admin and Master Control', () => {
       joiningType: 'OVERSEAS', employmentType: 'PERMANENT', workforceCategory: 'WHITE_COLLAR', annualCtc: 1_200_000,
       proposedJoiningDate: new Date('2099-02-01'), offerValidUntil: new Date('2099-01-25'),
     }, superViewer, { managerId: managerEmp.id, hodId: hodEmp.id })
+    await attachReviewPayslip(cand.id)
     const initialView = await approvalView(cand.id, hrViewer)
     // the review is sent with the LOI it later sends (2026-12-13)
     const loi = (await prisma.letterTemplate.create({ data: { kind: 'LETTER_OF_INTENT', name: `LOI OVR ${tag}`, body: '{}', ...by } })).id

@@ -437,7 +437,17 @@ function Work({
   }, [hodQuery])
   const hodOptions = useRead(needs && view?.canSubmit && templates && hodTerm ? JSON.stringify([id, hodTerm]) : null,
     () => api.recruitment.people({ id, kind: 'hod', q: hodTerm }))
-  const dirty = !!(note || fit || choice || chosenHod)
+  // the HR Head and CEO are named when the review is sent (2026-12-18): a role's one holder is taken, several are chosen from
+  const roleOptions = useRead(needs && view?.canSubmit && templates ? 'roles' + id : null,
+    () => Promise.all([api.recruitment.people({ id, kind: 'hrHead', q: '' }), api.recruitment.people({ id, kind: 'ceo', q: '' })]))
+  const [chosenHrHead, setChosenHrHead] = useState<PickItem>()
+  const [chosenCeo, setChosenCeo] = useState<PickItem>()
+  const [hrHeadQuery, setHrHeadQuery] = useState('')
+  const [ceoQuery, setCeoQuery] = useState('')
+  const roleItems = (n: 0 | 1, q: string) => roleOptions.data?.[n].people.filter(p => !q.trim() || (p.name + ' ' + p.code).toLowerCase().includes(q.trim().toLowerCase())).map(p => ({ id: p.id, name: p.name + ' · ' + p.code }))
+  const onlyOne = (n: 0 | 1) => { const one = roleOptions.data?.[n].suggested; return one ? { id: one.id, name: one.name + ' · ' + one.code } : undefined }
+  const hrHead = chosenHrHead ?? onlyOne(0), ceo = chosenCeo ?? onlyOne(1)
+  const dirty = !!(note || fit || choice || chosenHod || chosenHrHead || chosenCeo)
   const [afterDiscard, after] = useState<'refresh' | 'leave'>('leave')
   const cancelReview = (
     <Action
@@ -674,12 +684,22 @@ function Work({
                       }}
                     />
                     {!!hodOptions.error && <Text style={ui.body}>{hodOptions.error}</Text>}
+                    {(roleOptions.data?.[0].people.length ?? 0) > 1 && (
+                      <Picker label={view.route.roles[0] ?? 'HR Head'} tint={tint} id={hrHead?.id} selectedItem={hrHead} items={roleItems(0, hrHeadQuery)}
+                        query={hrHeadQuery} search={setHrHeadQuery} choose={person => { setChosenHrHead(person); setHrHeadQuery('') }} />
+                    )}
+                    {(roleOptions.data?.[1].people.length ?? 0) > 1 && (
+                      <Picker label={view.route.roles[1] ?? 'CEO'} tint={tint} id={ceo?.id} selectedItem={ceo} items={roleItems(1, ceoQuery)}
+                        query={ceoQuery} search={setCeoQuery} choose={person => { setChosenCeo(person); setCeoQuery('') }} />
+                    )}
+                    {!!roleOptions.error && <Text style={ui.body}>{roleOptions.error}</Text>}
+                    {!!view.documentsMissing && <Text style={ui.body}>{view.documentsMissing} - attach them under Hiring review documents on the website first.</Text>}
                   </>
                 )}
                 {needs &&
                   view.canSubmit &&
-                  (!view.route.usable || !manager || !hod ? (
-                    <Text style={ui.body}>A manager, HOD and active approval chain are required.</Text>
+                  (!view.route.usable || !manager || !hod || !hrHead || !ceo || !!view.documentsMissing ? (
+                    <Text style={ui.body}>A manager, HOD, {view.route.roles[0] ?? 'HR Head'}, {view.route.roles[1] ?? 'CEO'}, the review documents and an active approval chain are required.</Text>
                   ) : (
                     !!templateId &&
                     action(
@@ -693,6 +713,8 @@ function Work({
                           id,
                           managerId: manager.id,
                           hodId: hod.id,
+                          hrHeadId: hrHead.id,
+                          ceoId: ceo.id,
                           loiTemplateId: templateId,
                           expected: r?.id ?? null,
                           expectedCandidate: view.candidateUpdatedAt,

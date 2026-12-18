@@ -207,6 +207,8 @@ export const DOCUMENT_TYPE: Record<CandidateDocument['type'], string> = {
   WORK_PERMIT_COPY: 'Work permit / labour card',
   TRADE_LICENCE_COPY: 'Trade / safety licence',
   POLICE_VERIFICATION: 'Police verification certificate',
+  PREVIOUS_PAYSLIP: 'Payslips (last 3 months)',
+  OTHER_DOCUMENT: 'Other document',
 }
 export const VERIFICATION: Record<CandidateDocument['verificationStatus'], string> = {
   PENDING: 'To verify',

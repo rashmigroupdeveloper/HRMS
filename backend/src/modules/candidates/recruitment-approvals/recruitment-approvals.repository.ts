@@ -1,30 +1,35 @@
-import { createdBy, prisma, type ActorId, type DbClient, type NewRow, type Prisma } from '#core/db/prisma'
+import { createdBy, updatedBy, prisma, type ActorId, type DbClient, type NewRow, type Prisma } from '#core/db/prisma'
 
 const reviewSelect = {
-  id: true, candidateId: true, revision: true, termsHash: true, managerId: true, hodId: true, requestId: true,
+  id: true, candidateId: true, revision: true, termsHash: true, managerId: true, hodId: true, hrHeadId: true, ceoId: true, requestId: true,
   createdAt: true, createdById: true, updatedAt: true, updatedById: true,
-  request: { select: { status: true, heldReason: true, cancelReason: true, steps: { orderBy: {stepNo:'asc'}, select: {
-    id: true, stepNo: true, approverType: true, roleId: true, roleName: true, approverId: true,
+  request: { select: { status: true, heldReason: true, cancelReason: true, summary: true, currentRound: true, steps: { orderBy: [{roundNo:'asc'},{stepNo:'asc'}], select: {
+    id: true, roundNo: true, stepNo: true, approverType: true, roleId: true, roleName: true, approverId: true, note: true,
     status: true, decidedAt: true, decidedById: true, comment: true, isOverride: true, overrideScope: true,
   } } } },
 } satisfies Prisma.RecruitmentApprovalSelect
+// A review's request has a round per change made while it ran (2026-12-18): its steps are the current round's
+function current<T extends { request: { currentRound: number; steps: { roundNo: number }[] } }>(row: T): T {
+  return { ...row, request: { ...row.request, steps: row.request.steps.filter(s => s.roundNo === row.request.currentRound) } }
+}
+const currentOrNull = <T extends { request: { currentRound: number; steps: { roundNo: number }[] } }>(row: T | null) => row && current(row)
 const personSelect = { id: true, firstName: true, middleName: true, lastName: true, employeeCode: true } as const
 export function findCurrent(candidateId: number, db: DbClient = prisma) {
-  return db.recruitmentApproval.findFirst({ where: { candidateId }, orderBy: { revision: 'desc' }, select: reviewSelect })
+  return db.recruitmentApproval.findFirst({ where: { candidateId }, orderBy: { revision: 'desc' }, select: reviewSelect }).then(currentOrNull)
 }
 export function findById(id: number, db: DbClient = prisma) {
-  return db.recruitmentApproval.findUnique({ where: { id }, select: reviewSelect })
+  return db.recruitmentApproval.findUnique({ where: { id }, select: reviewSelect }).then(currentOrNull)
 }
 export function findByRequest(requestId: number, db: DbClient = prisma) {
-  return db.recruitmentApproval.findUnique({ where: { requestId }, select: reviewSelect })
+  return db.recruitmentApproval.findUnique({ where: { requestId }, select: reviewSelect }).then(currentOrNull)
 }
 // data access: service checks Onboarding View over this candidate's placement before reading review history.
 export function listHistory(candidateId: number, db: DbClient = prisma) {
-  return db.recruitmentApproval.findMany({ where: { candidateId }, orderBy: { revision: 'desc' }, select: reviewSelect })
+  return db.recruitmentApproval.findMany({ where: { candidateId }, orderBy: { revision: 'desc' }, select: reviewSelect }).then(rows => rows.map(current))
 }
 // data access: only request IDs authorized by the shared approval engine for this viewer are passed here.
 export function listForRequests(requestIds: number[], db: DbClient = prisma) {
-  return db.recruitmentApproval.findMany({where:{requestId:{in:requestIds}},orderBy:{createdAt:'asc'},select:reviewSelect})
+  return db.recruitmentApproval.findMany({where:{requestId:{in:requestIds}},orderBy:{createdAt:'asc'},select:reviewSelect}).then(rows => rows.map(current))
 }
 // data access: names/codes for recorded reviewers and decision actors, after candidate/request visibility is checked.
 export function listPeople(ids: number[], db: DbClient = prisma) {
@@ -47,4 +52,21 @@ export function create(data:NewRow<Prisma.RecruitmentApprovalUncheckedCreateInpu
 }
 export function findLatestResponse(candidateId:number,kind:'LETTER_OF_INTENT'|'OFFER_LETTER',db:DbClient=prisma) {
   return db.offerLetter.findFirst({where:{candidateId,kind},orderBy:{revision:'desc'},select:{response:true,respondedById:true,responseName:true}})
+}
+
+// --- Changes while a review runs (2026-12-18) ---
+export function updateTermsHash(id:number, termsHash:string, actorId:ActorId, db:DbClient=prisma) {
+  return db.recruitmentApproval.update({where:{id},data:{termsHash,...updatedBy(actorId)},select:{id:true}})
+}
+export function createChange(data:NewRow<Prisma.RecruitmentChangeUncheckedCreateInput>, actorId:ActorId, db:DbClient=prisma) {
+  return db.recruitmentChange.create({data:{...data,...createdBy(actorId)},select:{id:true}})
+}
+// data access: the reviews' own change log, read after the service checked the candidate / request may be seen.
+export function listChanges(recruitmentApprovalIds:number[], db:DbClient=prisma) {
+  return db.recruitmentChange.findMany({where:{recruitmentApprovalId:{in:recruitmentApprovalIds}},orderBy:{createdAt:'asc'},select:{id:true,recruitmentApprovalId:true,roundNo:true,atStepNo:true,reopenedFromStepNo:true,summary:true,createdAt:true,createdById:true}})
+}
+// data access: the reviews of one approved vacancy's candidates (a vacancy edit tells their reviewers), after the vacancy
+// service checked the editor's authority.
+export function listForVacancy(approvedPositionId:number, db:DbClient=prisma) {
+  return db.recruitmentApproval.findMany({where:{candidate:{approvedPositionId},request:{status:{in:['PENDING','APPROVED']}}},select:reviewSelect}).then(rows => rows.map(current))
 }

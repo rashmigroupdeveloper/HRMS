@@ -669,6 +669,10 @@ enum DocumentType {
   // crane / forklift operator, boiler attendant, electrical licence...
   TRADE_LICENCE_COPY
   POLICE_VERIFICATION
+  // Hiring review documents (the user, 2026-12-18): the candidate's last 3 months' payslips from the previous employer (one
+  // or several files), and any other document HR attaches for the reviewers - its label says what it is
+  PREVIOUS_PAYSLIP
+  OTHER_DOCUMENT
 
   @@map("document_type")
 }

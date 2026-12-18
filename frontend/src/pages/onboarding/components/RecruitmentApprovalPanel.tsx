@@ -20,11 +20,13 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 type View = Awaited<ReturnType<typeof client.candidates.recruitment.view>>
 type Pick = { id: number; name: string; code: string }
 
-function ApproverPicker({ candidateId, kind, picked, onPick }: {
+function ApproverPicker({ candidateId, kind, picked, onPick, label: title }: {
   candidateId: number
-  kind: 'manager' | 'hod'
+  // the HR Head / CEO (2026-12-18): named when the review is sent - the role's one holder is filled in, several are chosen from
+  kind: 'manager' | 'hod' | 'hrHead' | 'ceo'
   picked: Pick | null
   onPick: (person: Pick | null) => void
+  label?: string
 }) {
   const id = useId()
   const [typed, setTyped] = useState('')
@@ -37,13 +39,16 @@ function ApproverPicker({ candidateId, kind, picked, onPick }: {
   }, [term])
   const options = useQuery(orpc.candidates.recruitment.people.queryOptions({ input: { id: candidateId, kind, q } }))
   const suggested = options.data?.suggested
+  const role = kind === 'hrHead' || kind === 'ceo'
+  // a role with one eligible holder: they are the step's person
+  useEffect(() => { if (role && suggested && !picked) onPick(suggested) }, [role, suggested, picked, onPick])
   const searching = term !== q || options.isFetching
   const found = term !== q ? [] : options.data?.people ?? []
   // The search list replaces itself when the query clears. Keep the person already chosen in it.
   const items = picked && !found.some((p) => p.id === picked.id) ? [picked, ...found] : found
   return (
     <div className="min-w-0 space-y-1.5">
-      <label htmlFor={id} className="block text-sm font-medium">{kind === 'manager' ? 'Reporting Manager' : 'HOD'}</label>
+      <label htmlFor={id} className="block text-sm font-medium">{title ?? (kind === 'manager' ? 'Reporting Manager' : kind === 'hod' ? 'HOD' : kind === 'hrHead' ? 'HR Head' : 'CEO')}</label>
       <Combobox<Pick> items={items} filter={null} value={picked} onValueChange={onPick} onInputValueChange={(text, details) => setTyped(details.reason === 'input-change' ? text : '')}
         itemToStringLabel={label} itemToStringValue={(p) => String(p.id)} isItemEqualToValue={(a,b) => a.id === b.id} autoHighlight>
         <ComboboxInput id={id} placeholder="Search name or employee code" className="h-11 w-full rounded-xl bg-card text-foreground" showClear={!!picked} />
@@ -56,6 +61,7 @@ function ApproverPicker({ candidateId, kind, picked, onPick }: {
       {suggested && !term && suggested.id !== picked?.id && <button type="button" className="block text-left text-sm font-medium underline decoration-gold underline-offset-4" onClick={() => onPick(suggested)}>{kind==='hod'?'Use vacancy HOD':'Use approved manager'}: {suggested.name}</button>}
       {kind==='manager'&&!suggested&&!options.isPending&&<p className="text-xs text-muted-foreground">Review the approved vacancy’s reporting manager before submitting.</p>}
       {kind === 'hod' && !picked && !suggested && !options.isPending && <p className="text-xs text-muted-foreground">Search for an appointed HOD in any company.</p>}
+      {role && !picked && !options.isPending && <p className="text-xs text-muted-foreground">{(options.data?.people.length ?? 0) ? 'Several people hold this role - choose who approves.' : 'Nobody with this role covers the candidate.'}</p>}
     </div>
   )
 }
@@ -88,6 +94,8 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, sec
   const [editing, setEditing] = useState(false)
   const [manager, setManager] = useState<Pick | null>(null)
   const [hod, setHod] = useState<Pick | null>(null)
+  const [hrHeadPick, setHrHeadPick] = useState<Pick | null>(null)
+  const [ceoPick, setCeoPick] = useState<Pick | null>(null)
   // the LOI the review is sent with (the user, 2026-12-13): reviewers open it; once approved it is the one sent
   const [loi, setLoi] = useState<number | null>(null)
   const [loiError, setLoiError] = useState<string | null>(null)
@@ -122,7 +130,7 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, sec
   const last = row?.decisions.at(-1)
   const open = () => {
     // a first review starts from the vacancy's manager and HOD (2026-12-12)
-    setManager(row?.manager ?? view?.proposed.manager ?? null); setHod(row?.hod ?? view?.proposed.hod ?? null); setLoi(null); setLoiError(null)
+    setManager(row?.manager ?? view?.proposed.manager ?? null); setHod(row?.hod ?? view?.proposed.hod ?? null); setHrHeadPick(null); setCeoPick(null); setLoi(null); setLoiError(null)
     send.reset()
     setEditing(true)
   }
@@ -137,7 +145,14 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, sec
   const dirty = (row?.manager ?? view?.proposed.manager)?.id !== manager?.id
     || (row?.hod ?? view?.proposed.hod)?.id !== hod?.id
     || (loi !== null && loi !== (row?.loi?.templateId ?? loiTemplates.data?.suggestedId ?? loiTemplates.data?.templates[0]?.id))
-  const changed = (row?.manager.id ?? null) !== (manager?.id ?? null) || (row?.hod.id ?? null) !== (hod?.id ?? null) || (row?.loi?.templateId ?? null) !== loiId
+  const changed = (row?.manager.id ?? null) !== (manager?.id ?? null) || (row?.hod.id ?? null) !== (hod?.id ?? null) || (row?.loi?.templateId ?? null) !== loiId || !!hrHeadPick || !!ceoPick
+  // one approval a person, at their highest step (2026-12-18): the lower steps of someone on several are skipped
+  const chosen = [manager, hod, hrHeadPick, ceoPick]
+  const skipPreview = chosen.flatMap((p, i) => {
+    if (!p) return []
+    const top = chosen.map((x) => x?.id).lastIndexOf(p.id)
+    return top > i ? [`${p.name} approves once, as ${stages[top]} - the ${stages[i]} step is skipped.`] : []
+  })
   if (loading) return <HiringApprovalSkeleton />
   if (error) return <section id="hiring-approval" role="alert" className="surface-card p-5 shadow-card"><h2 className="text-base font-semibold">Hiring approval couldn’t load</h2><FormError error={error} /><Button variant="secondary" className="mt-2 rounded-full" onClick={onRetry}>Try again</Button></section>
   if (!row && !canSubmit) return null
@@ -215,17 +230,18 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, sec
               const step = i-1
               const current = i === 0 ? !submitted : pending && (step === doneCount || combined && doneCount === 0 && step === 1)
               // a role step can be signed ahead with the Reporting Manager's / HOD's own approval (2026-12-13)
-              const complete = i === 0 ? submitted : (step < doneCount || !!row?.signed[step]) && !needsNew
+              const skipped = i > 0 && !needsNew ? row?.skips?.[step] ?? null : null
+              const complete = i === 0 ? submitted : (step < doneCount || !!row?.signed[step] || !!skipped) && !needsNew
               const signer = i > 2 && !needsNew ? row?.signedWith[i - 3] : null
-              const who = i === 0 ? row && 'HR team' : i === 1 ? person(row?.manager ?? view?.proposed.manager) : i === 2 ? person(row?.hod ?? view?.proposed.hod) : noRoute && i > 2 ? 'Not set up' : signer ? <>{person(signer === 'HOD' ? row?.hod : row?.manager)} · one approval as {signer}</> : named[i - 3] ?? (i === 3 ? 'Any holder of this role' : 'Any holder - final sign-off')
+              const who = skipped ? skipped.replace(/^Skipped: /, '') : i === 0 ? row && 'HR team' : i === 1 ? person(row?.manager ?? view?.proposed.manager) : i === 2 ? person(row?.hod ?? view?.proposed.hod) : noRoute && i > 2 ? 'Not set up' : signer ? <>{person(signer === 'HOD' ? row?.hod : row?.manager)} · one approval as {signer}</> : named[i - 3] ?? (i === 3 ? 'Any holder of this role' : 'Any holder - final sign-off')
               return (
                 <li key={label} aria-current={current && (i === 0 || step === doneCount) ? 'step' : undefined} className="flex min-w-0 gap-3 sm:block">
                   <span aria-hidden className={cn('w-1 shrink-0 self-stretch rounded-full sm:block sm:h-1.5 sm:w-full', complete ? 'bg-positive' : current ? 'bg-foreground' : 'bg-border')} />
                   <div className="min-w-0 flex-1 sm:mt-2">
                     <span className={cn('flex items-center gap-1 text-xs leading-snug font-semibold', complete || current ? 'text-foreground' : 'text-muted-foreground')}>
                       {complete ? <Check className="size-3.5 shrink-0 text-positive-ink" strokeWidth={3} aria-hidden /> : current ? <Clock3 className="size-3.5 shrink-0" aria-hidden /> : null}
-                      {label}
-                      <span className="sr-only">{complete ? ' - done' : current ? ' - current step' : ''}</span>
+                      {label}{skipped && <span className="font-normal text-muted-foreground"> · skipped</span>}
+                      <span className="sr-only">{skipped ? '' : complete ? ' - done' : current ? ' - current step' : ''}</span>
                     </span>
                     <span className="mt-0.5 block break-words text-xs leading-snug text-muted-foreground">{who || (current ? 'Current step' : 'Not assigned')}</span>
                   </div>
@@ -233,13 +249,22 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, sec
               )
             })}
           </ol>
-          {combined && <p className="mt-3 flex items-start gap-2 rounded-xl bg-surface-2/65 px-3 py-2 text-xs text-muted-foreground"><UserRoundCheck className="size-4 shrink-0 text-foreground" aria-hidden /> One decision covers both Reporting Manager and HOD.</p>}
+          {combined && !row?.skips?.[0] && <p className="mt-3 flex items-start gap-2 rounded-xl bg-surface-2/65 px-3 py-2 text-xs text-muted-foreground"><UserRoundCheck className="size-4 shrink-0 text-foreground" aria-hidden /> One decision covers both Reporting Manager and HOD.</p>}
           {row?.heldReason && <p role="alert" className="mt-3 text-sm text-negative-ink">{row.heldReason}</p>}
+          {/* the approved vacancy was edited since and the offer no longer fits it (2026-12-18) - shown, never blocking */}
+          {!!view?.vacancyMismatch.length && <p role="alert" className="mt-3 flex items-start gap-2 rounded-xl bg-gold-soft/55 px-3 py-2 text-sm"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />No longer matches the approved vacancy: {view.vacancyMismatch.join(', ')}.</p>}
           {needsNew && last?.reason && <p className="mt-3 break-words rounded-xl bg-gold-soft/45 px-3 py-2 text-sm"><strong>{last.actorName}:</strong> {last.reason}</p>}
           {row?.replacementComparison&&<div className="mt-4 border-t border-border/55 pt-4"><ReplacementComparison comparison={row.replacementComparison}/></div>}
           {row && <details className="mt-3 border-t border-border/55 pt-2.5">
             <summary className="cursor-pointer text-xs font-medium text-foreground max-sm:py-2.5">Approval history</summary>
             <p className="mt-2 text-xs text-muted-foreground">This version submitted {formatDateTime(row.submittedAt)}.</p>
+            {/* changes made while it ran (2026-12-18): it kept its place */}
+            {row.changes.length > 0 && <ol className="mt-2 space-y-1.5">{row.changes.map((ch, i) => (
+              <li key={i} className="rounded-xl bg-surface-2/60 px-3 py-2 text-xs">
+                <span className="font-medium">{ch.by?.name ?? 'Someone'} changed the terms</span> · {formatDateTime(new Date(ch.at))}{ch.reopenedFromStepNo ? ` · ${stages[ch.reopenedFromStepNo - 1]} onward approve again` : ch.atStepNo ? ' · stayed at its step' : ' · after approval'}
+                <span className="mt-0.5 block break-words text-muted-foreground">{ch.summary}</span>
+              </li>
+            ))}</ol>}
             <ol className="mt-1 divide-y divide-border/55">{view?.history.flatMap(r => r.decisions.map((d,i) => (
               <li key={`${r.revision}-${i}`} className="py-2 text-sm">
                 <span className="font-medium">{d.actorName}</span> · {d.stages.join(' + ')} · {d.action === 'APPROVE' ? 'Approved' : d.action === 'RETURN' ? 'Returned' : 'Rejected'}
@@ -276,11 +301,13 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, sec
         <DialogHeader><DialogTitle className="flex items-center gap-2 text-xl font-light tracking-tight">{prefilled ? 'Confirm approvers' : 'Choose approvers'}<InfoTip label="About the approvers">The vacancy sets the reporting manager. You can choose any currently appointed HOD with an active login across companies for this candidate. Submitting starts internal review without contacting the candidate.</InfoTip></DialogTitle></DialogHeader>
         <form id={`hiring-approvers-${id}`} className="space-y-4" onSubmit={(e) => {
           e.preventDefault()
-          if (manager && hod && view && !send.isPending && (needsNew || changed)) send.mutate({ id, managerId: manager.id, hodId: hod.id, loiTemplateId: loiId!, expected: row?.id ?? null, expectedCandidate: view.candidateUpdatedAt })
+          if (manager && hod && view && !send.isPending && (needsNew || changed)) send.mutate({ id, managerId: manager.id, hodId: hod.id, ...(hrHeadPick && { hrHeadId: hrHeadPick.id }), ...(ceoPick && { ceoId: ceoPick.id }), loiTemplateId: loiId!, expected: row?.id ?? null, expectedCandidate: view.candidateUpdatedAt })
         }}>
           <div className="grid items-start gap-3 sm:grid-cols-2">
             <div className="rounded-2xl border border-border/55 bg-surface-2/55 p-3"><ApproverPicker candidateId={id} kind="manager" picked={manager} onPick={setManager} /></div>
             <div className="rounded-2xl border border-border/55 bg-surface-2/55 p-3"><ApproverPicker candidateId={id} kind="hod" picked={hod} onPick={setHod} /></div>
+            <div className="rounded-2xl border border-border/55 bg-surface-2/55 p-3"><ApproverPicker candidateId={id} kind="hrHead" label={stages[2]} picked={hrHeadPick} onPick={setHrHeadPick} /></div>
+            <div className="rounded-2xl border border-border/55 bg-surface-2/55 p-3"><ApproverPicker candidateId={id} kind="ceo" label={stages[3]} picked={ceoPick} onPick={setCeoPick} /></div>
           </div>
           <div className="space-y-1.5 rounded-2xl border border-border/55 bg-surface-2/55 p-3">
             <Label htmlFor={`hiring-loi-${id}`} className="flex items-center gap-1.5">
@@ -298,12 +325,14 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, sec
             {loiTemplates.data && loiTemplates.data.templates.length === 0 && <p className="text-xs text-negative-ink">No active Letter of Intent template for this company - add one on Letter templates.</p>}
             {loiError && <p className="text-xs text-negative-ink">{loiError}</p>}
           </div>
-          {manager && hod && manager.id === hod.id && <p className="flex items-center gap-2 rounded-xl bg-gold-soft/55 p-3 text-sm"><UserRoundCheck className="size-4 shrink-0" /> {manager.name} will approve once for both steps.</p>}
+          {skipPreview.map((text) => <p key={text} className="flex items-center gap-2 rounded-xl bg-gold-soft/55 p-3 text-sm"><UserRoundCheck className="size-4 shrink-0" /> {text}</p>)}
+          {hrHeadPick && ceoPick && hrHeadPick.id === ceoPick.id && <p className="text-sm text-negative-ink">{stages[2]} and {stages[3]} must be two different people.</p>}
+          {view?.documentsMissing && <p className="flex items-start gap-2 rounded-xl bg-gold-soft/55 p-3 text-sm text-warning-ink"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />{view.documentsMissing} under Hiring review documents first.</p>}
           {unsetStages.length > 0 && <p className="flex items-start gap-2 rounded-xl bg-gold-soft/55 p-3 text-sm text-warning-ink"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />{unsetStages.map((s) => STAGE_TITLE[s]).join(' and ')} not set on the offer - reviewers see it as not set. Add it with Edit → Stage pay if it is decided.</p>}
           {row && !needsNew && <p className="text-xs text-muted-foreground">Changing approvers restarts the review and locks letter sending again.</p>}
           <FormError error={send.error} />
         </form>
-        <DialogFooter><DialogCancel disabled={send.isPending} /><Button type="submit" form={`hiring-approvers-${id}`} variant="gold" disabled={!manager || !hod || !loiId || send.isPending || (!needsNew && !changed)}>{send.isPending ? 'Submitting…' : 'Submit for approval'} <ChevronRight aria-hidden /></Button></DialogFooter>
+        <DialogFooter><DialogCancel disabled={send.isPending} /><Button type="submit" form={`hiring-approvers-${id}`} variant="gold" disabled={!manager || !hod || !hrHeadPick || !ceoPick || hrHeadPick.id === ceoPick.id || !!view?.documentsMissing || !loiId || send.isPending || (!needsNew && !changed)}>{send.isPending ? 'Submitting…' : 'Submit for approval'} <ChevronRight aria-hidden /></Button></DialogFooter>
       </FormDialog>}
     </section>
   )

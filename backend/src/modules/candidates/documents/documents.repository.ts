@@ -7,6 +7,7 @@ const documentSelect = {
   id: true,
   type: true,
   fileName: true,
+  label: true,
   mimeType: true,
   sizeBytes: true,
   verificationStatus: true,

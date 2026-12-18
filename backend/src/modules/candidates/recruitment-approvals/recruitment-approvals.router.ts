@@ -9,12 +9,16 @@ export const recruitmentApprovalsRouter = {
     people: changeProcedure.input(schemas.people)
       .handler(({ input, context }) => recruitment.approverOptions(input.id, input.kind, input.q, context.user)),
     submit: changeProcedure.input(schemas.submit)
-      .handler(({ input, context }) => recruitment.submitApproval(input.id, input.managerId, input.hodId, input.loiTemplateId, context.user, input.expected, input.expectedCandidate)),
+      .handler(({ input, context }) => recruitment.submitApproval(input.id, input.managerId, input.hodId, input.loiTemplateId, context.user, input.expected, input.expectedCandidate, { hrHeadId: input.hrHeadId, ceoId: input.ceoId })),
     // the LOI a review was sent with (2026-12-13): anyone who sees the review (checked in the service)
     loiPreview: authedProcedure.input(schemas.loiPreview).handler(({ input, context }) => offerLetters.previewReviewLoi(input.requestId, context.user)),
     inbox: authedProcedure.handler(({ context }) => recruitment.recruitmentInbox(context.user)),
     approveBatch: authedProcedure.input(schemas.batch)
       .handler(({ input, context }) => recruitment.approveHiringBatch(input.items, context.user)),
+    // the review's documents (2026-12-18): anyone who sees the review; the HR Head approves them (checked in the service)
+    documents: authedProcedure.input(schemas.reviewDocuments).handler(({ input, context }) => recruitment.reviewDocuments(context.user, input.requestId)),
+    documentFile: authedProcedure.input(schemas.reviewDocumentFile).handler(({ input, context }) => recruitment.reviewDocumentFile(context.user, input.requestId, input.documentId)),
+    decideDocument: authedProcedure.input(schemas.reviewDocumentDecision).handler(({ input, context }) => recruitment.decideReviewDocument(context.user, input)),
     decide: authedProcedure.input(schemas.decision)
       .handler(({ input, context }) => recruitment.decideApproval(input.id, input.stage, input.action, input.reason, context.user)),
 }

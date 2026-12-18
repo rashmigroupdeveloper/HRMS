@@ -7,11 +7,15 @@ import * as replacementComparison from './replacement-comparison.service.js'
 import { prisma, type DbClient, type Prisma } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { approvalsService } from '#modules/approvals'
+import { accountsService } from '#modules/accounts'
+import { env } from '#core/config/env'
+import { sendMail } from '#core/mail/mailer'
 import { employeesService } from '#modules/employees'
 import { letterTemplatesService } from '#modules/letter-templates'
 import { z } from 'zod'
 import { assertCanSend, finalPayOf, getCandidate, getCandidateFor } from '../candidates.service.js'
 import * as recruitmentRepository from './recruitment-approvals.repository.js'
+import * as documentsService from '../documents/documents.service.js'
 
 type Candidate = Awaited<ReturnType<typeof getCandidate>>
 type Review = NonNullable<Awaited<ReturnType<typeof recruitmentRepository.findById>>>
@@ -22,7 +26,7 @@ function conflict(message:string):never { throw new ORPCError('CONFLICT',{messag
 const active = {status:'ACTIVE',dateOfLeaving:null,account:{is:{disabledAt:null}}} satisfies Prisma.EmployeeWhereInput
 const fullName = (p:Pick<Candidate,'firstName'|'middleName'|'lastName'>) => [p.firstName,p.middleName,p.lastName].filter(Boolean).join(' ')
 type Step = Review['request']['steps'][number]
-// a role step signed ahead by the Reporting Manager's / HOD's own approval (the user, 2026-12-13 - alsoSigns below)
+// a role step signed ahead by the Reporting Manager's / HOD's own approval (2026-12-13) - on reviews sent before 2026-12-18
 const signedAhead = (r:Review,s:Step) => s.stepNo>2&&s.status==='APPROVED'&&!s.isOverride&&s.decidedById!==null&&r.request.steps.some(x=>x.stepNo<=2&&x.decidedById===s.decidedById)
 const stageOf = (r:Review) => {
   const next=r.request.steps.find(s=>s.status==='OPEN'||s.status==='WAITING')
@@ -69,38 +73,40 @@ async function whyNobody(db:DbClient,s:RoleStep,step:number) {
   const reasons=holders.map(p=>`${fullName(p)} · ${p.employeeCode} is ${s.approverId!==null&&p.id!==s.approverId?'not the person this step is named to':'without Edit data access covering this candidate\'s company, plant and department'}`)
   return `Nobody can decide step ${step} (${s.roleName??'role'}): ${reasons.length?`${reasons.join('; ')}.`:'nobody active holds the role.'} Give the role, with Edit data access covering the candidate, to someone on Roles & access.`
 }
-// --- One approval for several steps (the user, 2026-12-13 - replaces "never the Reporting Manager or the HOD") ---
-// A Reporting Manager / HOD who may also decide the HR Head or CEO step (stepPeople) approves once: approving their own step
-// in self-service signs that role step too (the engine's `alsoSigns`) - the person who sent the review too (2026-12-13). One
-// role step a person - the HR Head and the CEO stay two people: the last step first, when the other is still left to someone.
-// `signed`: the role steps signed so far and by whom - passed to work a later approval out ahead (the timeline).
+// --- One approval a person, at their highest step (the user, 2026-12-18 - replaces "one approval for several steps" of
+// 2026-12-13, where the Reporting Manager's / HOD's approval signed a role step ahead) ---
+// The HR Head and CEO are named when the review is sent: the role's one eligible holder, or the one HR chooses when there
+// are several. A person on several steps approves once, at the highest: the lower steps are skipped when the review is
+// raised, each with why. The HR Head and the CEO stay two different people.
 const roleSteps = (r:Review) => r.request.steps.filter(s=>s.approverType==='ROLE'&&s.roleId!==null)
-const signedOf = (r:Review) => new Map(roleSteps(r).flatMap(s=>s.status==='APPROVED'&&s.decidedById!==null?[[s.stepNo,s.decidedById] as const]:[]))
-async function alsoSigns(db:DbClient,c:Candidate,r:Review,deciderId:number,signed:Map<number,number>=signedOf(r)) {
-  if([...signed.values()].includes(deciderId))return []
-  // deciding as Reporting Manager: the HOD still approves after them and may sign the other role step then
-  const hodLater=deciderId===r.managerId&&r.hodId!==r.managerId
-  for(const s of roleSteps(r).reverse()) {
-    if(signed.has(s.stepNo)||!(await stepPeople(db,c,s,[])).some(p=>p.id===deciderId))continue
-    let left=true
-    for(const x of roleSteps(r))if(x.stepNo!==s.stepNo&&!signed.has(x.stepNo))
-      left&&=(await stepPeople(db,c,x,[deciderId,...signed.values()])).some(p=>p.id!==r.managerId&&p.id!==r.hodId||hodLater&&p.id===r.hodId)
-    if(left)return [s.stepNo]
-  }
-  return []
+// the step labels of a review: Reporting Manager, HOD, then the role steps by their role's name
+const labelsOf = (steps:{roleName:string|null}[]) => names.map((n,i)=>i>1?steps[i]?.roleName??n:n)
+export function skippedSteps(persons:number[], labels:string[], personName:(id:number)=>string) {
+  const skipped:Record<number,string>={}
+  persons.forEach((id,i)=>{
+    const top=persons.lastIndexOf(id)
+    if(top>i)skipped[i+1]=`Skipped: ${personName(id)} is also the ${labels[top]} - one approval, at the ${labels[top]} step`
+  })
+  return skipped
 }
-// for the timeline: per role step, the named step whose approval signs it (or will) - 'Reporting Manager' / 'HOD' / null
-async function signedWith(c:Candidate,r:Review) {
-  const signed=signedOf(r), ahead=new Map(roleSteps(r).flatMap(s=>signedAhead(r,s)?[[s.stepNo,s.decidedById!] as const]:[]))
-  if(r.request.status==='PENDING'&&r.termsHash===approvalTermsHash(c))for(const [n,id] of [[1,r.managerId],[2,r.hodId]] as const) {
-    const own=r.request.steps[n-1]
-    if(!own||!['OPEN','WAITING'].includes(own.status)||n===2&&r.hodId===r.managerId)continue
-    for(const k of await alsoSigns(prisma,c,r,id,signed)){signed.set(k,id);ahead.set(k,id)}
-  }
-  return roleSteps(r).map(s=>{const id=ahead.get(s.stepNo);return id===undefined?null:id===r.managerId?(r.managerId===r.hodId?'Reporting Manager + HOD':'Reporting Manager'):'HOD'})
+// a review sent before 2026-12-18: role steps signed with the Reporting Manager's / HOD's approval (2026-12-13), for the timeline
+async function signedWith(_c:Candidate,r:Review) {
+  return roleSteps(r).map(s=>signedAhead(r,s)?(s.decidedById===r.managerId?(r.managerId===r.hodId?'Reporting Manager + HOD':'Reporting Manager'):'HOD'):null)
 }
-export async function approverOptions(id:number,kind:'manager'|'hod',q:string,viewer:CurrentUser) {
+// who may be chosen for the HR Head / CEO step of a review about to be sent
+async function roleCandidates(db:DbClient,c:Candidate,s:RoleStep) {
+  const ids=(await stepPeople(db,c,s,[])).map(p=>p.id)
+  return ids.length?(await recruitmentRepository.listPeople(ids,db)).map(p=>({id:p.id,name:fullName(p),code:p.employeeCode})):[]
+}
+export async function approverOptions(id:number,kind:'manager'|'hod'|'hrHead'|'ceo',q:string,viewer:CurrentUser) {
   const c=await getCandidateFor(viewer,id,'WRITE')
+  // the HR Head / CEO (2026-12-18): who may decide that role step for this candidate - chosen when there are several
+  if(kind==='hrHead'||kind==='ceo') {
+    const steps=await approvalsService.hiringChain(c.company.id)
+    const people=await roleCandidates(prisma,c,steps[kind==='hrHead'?2:3]!)
+    const term=q.trim().toLowerCase()
+    return {suggested:people.length===1?people[0]!:null,people:people.filter(p=>!term||`${p.name} ${p.code}`.toLowerCase().includes(term))}
+  }
   const suggested = (await proposedApprovers(c))[kind]
   const term = q.trim().toLowerCase()
   if (kind === 'hod' && term) {
@@ -121,7 +127,12 @@ async function allowed(db:DbClient,c:Candidate,r:Review,viewer:CurrentUser) {
     return !!await eligibleReviewer(viewer.employeeId, stage === 1 || r.managerId === r.hodId, db)
   }
   const roleId=r.request.steps[stage]?.roleId
-  // the Reporting Manager / HOD sign a role step only with their own approval (alsoSigns), never as a step of its own
+  // named HR Head / CEO (2026-12-18): only that person, with the step's role active and still covering the candidate
+  if(r.hrHeadId!==null) {
+    const named=stage===2?r.hrHeadId:r.ceoId
+    return !!roleId&&viewer.activeRoleId===roleId&&viewer.employeeId===named&&(await rolePeople(db,c,roleId,[])).some(p=>p.id===viewer.employeeId)
+  }
+  // a review sent before 2026-12-18: the Reporting Manager / HOD signed a role step only with their own approval
   const excluded=[r.managerId,r.hodId,...r.request.steps.filter(s=>s.status==='APPROVED').flatMap(s=>s.decidedById===null?[]:[s.decidedById])]
   if(!roleId||viewer.activeRoleId!==roleId||excluded.includes(viewer.employeeId))return false
   if(!(await rolePeople(db,c,roleId,excluded)).some(p=>p.id===viewer.employeeId))return false
@@ -200,11 +211,33 @@ export async function approvalView(id:number,viewer:CurrentUser) {
     row:r?{id:r.id,requestId:r.requestId,revision:r.revision,status:statusOf(r),stage:stageOf(r),submittedAt:r.createdAt,heldReason:r.request.heldReason,manager:person(r.managerId),hod:person(r.hodId),roles:r.request.steps.filter(s=>s.approverType==='ROLE').map(s=>s.roleName??'A removed role'),approvers:await namedApprovers(r.request.steps.filter(s=>s.approverType==='ROLE').map(s=>s.approverId)),
       // (2026-12-13) each step signed yet - a role step can be signed ahead with the Reporting Manager's / HOD's approval -
       // and, per role step, whose approval signs it (or will)
-      signed:r.request.steps.map(s=>s.status==='APPROVED'),signedWith:await signedWith(c,r),loi:await loiView(r.requestId,c),decisions:await decisionView(r),replacementComparison:replacementComparison.canSeeBySalary(viewer,c)?await replacementComparison.read(r.requestId):null}:null,
+      signed:r.request.steps.map(s=>s.status==='APPROVED'),signedWith:await signedWith(c,r),loi:await loiView(r.requestId,c),decisions:await decisionView(r),replacementComparison:replacementComparison.canSeeBySalary(viewer,c)?await replacementComparison.read(r.requestId):null,
+      // (2026-12-18) per step why it was skipped (one approval a person), and the changes made while it ran
+      skips:r.request.steps.map(s=>s.status==='SKIPPED'?s.note:null),changes:await changesOf(r.id)}:null,
+    // what keeps the review from being sent (2026-12-18), and where the offer no longer fits its approved vacancy (a vacancy
+    // edited by a Super Admin / Master Control - shown, never blocking: the user's "flag only")
+    documentsMissing:await documentsService.reviewDocumentsMissing(c.id),vacancyMismatch:vacancyMismatch(c),
     history:await Promise.all((await recruitmentRepository.listHistory(id)).map(async r=>({revision:r.revision,status:statusOf(r),decisions:await decisionView(r)}))),
   }
 }
-export async function submitApproval(id:number,managerId:number,hodId:number,loiTemplateId:number,viewer:CurrentUser,expected:number|null,expectedCandidate:string) {
+async function changesOf(reviewId:number) {
+  const rows=await recruitmentRepository.listChanges([reviewId]), who=await employeesService.lookupPeople(rows.map(r=>r.createdById))
+  return rows.map(r=>({at:r.createdAt,by:who(r.createdById),summary:r.summary,atStepNo:r.atStepNo,reopenedFromStepNo:r.reopenedFromStepNo}))
+}
+// where the offer differs from its approved vacancy (after a vacancy edit) - the fields, never amounts
+function vacancyMismatch(c:Candidate) {
+  const p=c.approvedPosition
+  if(!p)return []
+  const out:string[]=[]
+  if(p.companyId!==c.company.id||p.plantId!==c.plant.id||p.departmentId!==(c.department?.id??null))out.push('company, plant or department')
+  if(p.workLocationId&&p.workLocationId!==c.workLocation?.id)out.push('work location')
+  if(p.positionId&&p.positionId!==c.position?.id)out.push('position')
+  if(p.gradeId&&p.gradeId!==c.grade?.id)out.push('grade')
+  const pay=finalPayOf(c).annualCtc
+  if(pay<p.annualCtcMin||pay>p.annualCtcMax||c.ctcCurrency!==p.currency)out.push('annual fixed CTC range')
+  return out
+}
+export async function submitApproval(id:number,managerId:number,hodId:number,loiTemplateId:number,viewer:CurrentUser,expected:number|null,expectedCandidate:string,chosen:{hrHeadId?:number;ceoId?:number}={}) {
   const result=await prisma.$transaction(async tx=>{
     await serializeAuditedDecision(tx)
     const c=await getCandidateFor(viewer,id,'WRITE',tx)
@@ -223,19 +256,32 @@ export async function submitApproval(id:number,managerId:number,hodId:number,loi
     if (!await eligibleReviewer(managerId, false, tx)) conflict('The vacancy’s reporting manager needs an active login.')
     if (!await eligibleReviewer(hodId, true, tx)) conflict('Choose a current appointed HOD with an active login from any company.')
     const steps=await approvalsService.hiringChain(c.company.id)
-    // anyone in the chain counts, the sender too - the Reporting Manager / HOD sign a role step with their own approval (2026-12-13)
+    // anyone in the chain counts, the sender too (2026-12-13)
     const [hr,ceo]=await Promise.all([stepPeople(tx,c,steps[2]!,[]),stepPeople(tx,c,steps[3]!,[])])
     // say which step has nobody and why, holder by holder (2026-12-13 - "Assign separate approvers" left HR guessing)
     if(!hr.length)conflict(await whyNobody(tx,steps[2]!,3))
     if(!ceo.length)conflict(await whyNobody(tx,steps[3]!,4))
-    if(!hr.some(h=>ceo.some(x=>x.id!==h.id)))conflict(`Steps 3 (${steps[2]!.roleName??'role'}) and 4 (${steps[3]!.roleName??'role'}) need two different people, but the only one who can decide them is the same person. Give one of the roles to someone else on Roles & access.`)
+    // the HR Head and the CEO are named now (2026-12-18): the role's one holder, else the one HR chose; two different people
+    const pick=(people:{id:number}[],id:number|undefined,label:string)=>{
+      if(id!==undefined){if(!people.some(p=>p.id===id))conflict(`The chosen ${label} cannot decide this candidate's review - choose again`);return id}
+      if(people.length===1)return people[0]!.id
+      return conflict(`Choose the ${label} - ${people.length} people can decide that step`)
+    }
+    const labels=labelsOf(steps)
+    const hrHeadId=pick(hr,chosen.hrHeadId,labels[2]!), ceoId=pick(ceo,chosen.ceoId,labels[3]!)
+    if(hrHeadId===ceoId)conflict(`Steps 3 (${labels[2]}) and 4 (${labels[3]}) need two different people - choose another ${labels[3]}${ceo.length<2&&hr.length<2?', or give one of the roles to someone else on Roles & access':''}`)
+    // the review's documents: payslips or a labelled qualification, or both (2026-12-18)
+    const missing=await documentsService.reviewDocumentsMissing(id,tx)
+    if(missing)conflict(missing)
     const row=await recruitmentRepository.findCurrent(id,tx)
     if((row?.id??null)!==expected)conflict('This approval changed. Reload before submitting again.')
     const termsHash=approvalTermsHash(c)
-    if(row&&row.termsHash===termsHash&&row.managerId===managerId&&row.hodId===hodId&&['APPROVED','PENDING'].includes(row.request.status)&&!row.request.heldReason)conflict('This version is already submitted or approved.')
+    if(row&&row.termsHash===termsHash&&row.managerId===managerId&&row.hodId===hodId&&(row.hrHeadId===null||row.hrHeadId===hrHeadId&&row.ceoId===ceoId)&&['APPROVED','PENDING'].includes(row.request.status)&&!row.request.heldReason)conflict('This version is already submitted or approved.')
     if(row)await approvalsService.supersedeRequest(row.requestId,viewer.employeeId,tx)
-    const raised=await approvalsService.raiseRequest({feature:'HIRING',kinds:['HIRING'],candidateId:id,requestedById:viewer.employeeId,summary:`Hiring review for ${fullName(c)} · ${c.designation.name}`,namedApprovers:{managerId,hodId},submissionSnapshot:{...c,replacementComparison:comparison,loiTemplateId}},tx)
-    const review=await recruitmentRepository.create({candidateId:id,revision:(row?.revision??0)+1,termsHash,managerId,hodId,requestId:raised.id},viewer.employeeId,tx)
+    const persons=[managerId,hodId,hrHeadId,ceoId], who=await employeesService.lookupPeople(persons)
+    const skipped=skippedSteps(persons,labels,id=>who(id)?.name??'The same person')
+    const raised=await approvalsService.raiseRequest({feature:'HIRING',kinds:['HIRING'],candidateId:id,requestedById:viewer.employeeId,summary:`Hiring review for ${fullName(c)} · ${c.designation.name}`,namedApprovers:{managerId,hodId,hrHeadId,ceoId,skipped},submissionSnapshot:{...c,replacementComparison:comparison,loiTemplateId}},tx)
+    const review=await recruitmentRepository.create({candidateId:id,revision:(row?.revision??0)+1,termsHash,managerId,hodId,hrHeadId,ceoId,requestId:raised.id},viewer.employeeId,tx)
     return {...review,requestId:raised.id,outcome:raised.outcome}
   })
   await approvalsService.finishAndNotify(result.requestId,result.outcome)
@@ -277,8 +323,10 @@ export async function recruitmentInbox(viewer:CurrentUser) {
     const stage=stageOf(r)
     const caseComparison = c.hiringReason === 'REPLACEMENT' && (stage >= 1 || r.managerId === r.hodId || replacementComparison.canSeeBySalary(viewer,c)) ? await replacementComparison.read(r.requestId) : null
     // the role step this approval signs too (2026-12-13): "Reporting Manager + CEO"
-    const ahead=stage<2?(await alsoSigns(prisma,c,r,viewer.employeeId)).map(n=>r.request.steps[n-1]?.roleName??names[n-1]!):[]
-    output.push({id:r.id,requestId:r.requestId,loi:await loiView(r.requestId,c),stage,createdAt:r.createdAt,revision:r.revision,candidateId:c.id,name:fullName(c),stageLabel:[stage===0&&r.managerId===r.hodId?'Reporting Manager + HOD':stage>=2?r.request.steps[stage]?.roleName??names[stage]!:names[stage]!,...ahead].join(' + '),approvedPosition:c.approvedPosition?{id:c.approvedPosition.id,title:c.approvedPosition.title,reference:c.approvedPosition.approvalReference}:null,hiringReason:c.hiringReason,replacementComparison:caseComparison,company:c.company.name,site:c.plant.name,designation:c.designation.name,department:c.department?.name??null,joiningDate:c.proposedJoiningDate,employmentType:c.employmentType,grade:c.grade?.name??null,
+    // the lower steps skipped for this approver (2026-12-18): "HOD (also Reporting Manager)"
+    const labels=labelsOf(r.request.steps), own=r.request.steps[stage]?.approverId
+    const ahead=r.request.steps.filter(s=>s.status==='SKIPPED'&&s.stepNo-1<stage&&own!=null&&s.approverId===own).map(s=>`also ${labels[s.stepNo-1]}`)
+    output.push({id:r.id,requestId:r.requestId,loi:await loiView(r.requestId,c),stage,createdAt:r.createdAt,revision:r.revision,candidateId:c.id,name:fullName(c),stageLabel:[stage===0&&r.managerId===r.hodId&&r.hrHeadId===null?'Reporting Manager + HOD':stage>=2?r.request.steps[stage]?.roleName??names[stage]!:names[stage]!].join('')+(ahead.length?` (${ahead.join(', ')})`:''),approvedPosition:c.approvedPosition?{id:c.approvedPosition.id,title:c.approvedPosition.title,reference:c.approvedPosition.approvalReference}:null,hiringReason:c.hiringReason,replacementComparison:caseComparison,company:c.company.name,site:c.plant.name,designation:c.designation.name,department:c.department?.name??null,joiningDate:c.proposedJoiningDate,employmentType:c.employmentType,grade:c.grade?.name??null,
       // every reviewer of their current step sees the candidate's proposed pay (the user, 2026-12-13: "how they will approve a
       // loi if cant see the salary" - an LOI often gives only the CTC); no salary access beyond this review. The later stages'
       // planned pay too (2026-12-12) - the offer's own is the first stage's
@@ -292,12 +340,112 @@ export async function recruitmentInbox(viewer:CurrentUser) {
 }
 export async function requireApprovedOffer(c:Candidate,tx:DbClient) {
   const row=await recruitmentRepository.findCurrent(c.id,tx)
-  if(!row||row.request.status!=='APPROVED'||row.termsHash!==approvalTermsHash(c)||row.request.steps.length!==4||row.request.steps.some(s=>s.status!=='APPROVED'||s.decidedById===null))conflict('CEO approval of the current offer terms is required before sending any letter.')
+  // every step approved by a person - or skipped for one approval a person (2026-12-18), the last one never
+  const steps=row?.request.steps??[]
+  if(!row||row.request.status!=='APPROVED'||row.termsHash!==approvalTermsHash(c)||steps.length!==4||steps[3]!.status!=='APPROVED'||steps.some(s=>s.status==='SKIPPED'?!s.note:s.status!=='APPROVED'||s.decidedById===null))conflict('CEO approval of the current offer terms is required before sending any letter.')
 }
-export async function invalidateRecruitment(previous:Candidate,next:Candidate,tx:DbClient,actorId:number) {
-  if(['ACCEPTED','JOINED'].includes(previous.status)||approvalTermsHash(previous)===approvalTermsHash(next))return
+// --- A change keeps the review in its place (the user, 2026-12-18 - replaces "a material edit supersedes the review") ---
+// Anyone with Onboarding Edit may change the offer while its review runs. Someone in the chain who changes it after the steps
+// above them approved opens those steps again, from the one above them; anyone else's change leaves the review at its step.
+// The approvers who already approved are e-mailed what changed (salary only "higher" / "lower"). After the CEO's approval
+// only Master Control changes the offer - the approval stays, no e-mail - except the joining date, filling a missing
+// department and the documents asked for, which HR still changes.
+const OPEN_AFTER_APPROVAL = new Set(['proposedJoiningDate','extraRequiredDocuments','joiningFormOnAcceptance'])
+export async function assertMayChange(current:Candidate, changed:string[], viewer:CurrentUser) {
+  const row=await recruitmentRepository.findCurrent(current.id)
+  if(!row||row.request.status!=='APPROVED')return
+  const locked=changed.filter(f=>!OPEN_AFTER_APPROVAL.has(f)&&!(f==='departmentId'&&!current.department))
+  if(locked.length&&!(await accountsService.canUseMasterControl(viewer)))throw new ORPCError('FORBIDDEN',{message:`The CEO has approved this offer - only Master Control can change it now (${locked.join(', ')}). HR can still change the joining date and the documents asked for.`})
+}
+const day=(d:Date|null)=>d?d.toISOString().slice(0,10):'none'
+const way=(a:number,b:number)=>b>a?'higher':'lower'
+const STAGE_NAME={PROBATION:'Pay during probation',CONFIRMED:'Pay after confirmation'} as const
+// What changed, without an amount: a salary is only "higher" / "lower" than before (the user, 2026-12-18)
+export function describeChanges(a:Candidate,b:Candidate) {
+  const out:string[]=[]
+  const field=(label:string,x:unknown,y:unknown)=>{if(JSON.stringify(x??null)!==JSON.stringify(y??null))out.push(`${label}: ${x??'none'} → ${y??'none'}`)}
+  field('Name',fullName(a),fullName(b));field('Salutation',a.salutation,b.salutation);field('Mobile',a.mobile,b.mobile);field('E-mail',a.personalEmail,b.personalEmail)
+  if((a.address??'')!==(b.address??''))out.push('Address changed')
+  field('Approved vacancy',a.approvedPosition?.title,b.approvedPosition?.title);field('Hiring reason',a.hiringReason,b.hiringReason);field('Replaced employee',a.replacementEmployee?.employeeCode,b.replacementEmployee?.employeeCode)
+  field('Company',a.company.name,b.company.name);field('Plant',a.plant.name,b.plant.name);field('Department',a.department?.name,b.department?.name)
+  field('Work location',a.workLocation?.name,b.workLocation?.name);field('Position',a.position?.name,b.position?.name);field('Designation',a.designation.name,b.designation.name);field('Grade',a.grade?.name,b.grade?.name)
+  field('Joining type',a.joiningType,b.joiningType);field('Employment type',a.employmentType,b.employmentType);field('Workforce',a.workforceCategory,b.workforceCategory)
+  field('Joining date',day(a.proposedJoiningDate),day(b.proposedJoiningDate));field('Offer valid until',day(a.offerValidUntil),day(b.offerValidUntil));field('Contract end',day(a.contractEndDate),day(b.contractEndDate))
+  field('Training (months)',a.trainingMonths,b.trainingMonths);field('Notice during training (months)',a.noticeMonthsTraining,b.noticeMonthsTraining);field('Probation (months)',a.probationMonths,b.probationMonths)
+  field('Notice during probation (months)',a.noticeMonthsProbation,b.noticeMonthsProbation);field('Notice after confirmation (months)',a.noticeMonthsConfirmed,b.noticeMonthsConfirmed)
+  field('Currency',a.ctcCurrency,b.ctcCurrency)
+  if(a.annualCtc!==b.annualCtc)out.push(`Salary (annual fixed CTC): ${way(a.annualCtc,b.annualCtc)} than before`)
+  else if(JSON.stringify(a.salaryLines.map(l=>[l.salaryComponent.id,l.monthlyAmount]))!==JSON.stringify(b.salaryLines.map(l=>[l.salaryComponent.id,l.monthlyAmount])))out.push('Salary breakup changed')
+  if((a.performancePayAnnual??0)!==(b.performancePayAnnual??0))out.push(`Performance pay: ${way(a.performancePayAnnual??0,b.performancePayAnnual??0)} than before`)
+  for(const stage of ['PROBATION','CONFIRMED'] as const) {
+    const x=a.stagePays.find(s=>s.stage===stage), y=b.stagePays.find(s=>s.stage===stage)
+    if(!x&&y)out.push(`${STAGE_NAME[stage]}: added`);else if(x&&!y)out.push(`${STAGE_NAME[stage]}: removed`)
+    else if(x&&y&&x.annualCtc!==y.annualCtc)out.push(`${STAGE_NAME[stage]}: ${way(x.annualCtc,y.annualCtc)} than before`)
+    else if(x&&y&&JSON.stringify(x.lines)!==JSON.stringify(y.lines))out.push(`${STAGE_NAME[stage]}: breakup changed`)
+  }
+  return out.length?out:['The hiring terms changed']
+}
+export type ReviewChange = { requestId:number; outcome:Awaited<ReturnType<typeof approvalsService.amendRequest>>['outcome']; notify:number[]; lines:string[]; candidateId:number; candidateName:string; nowAt:string; changedById:number }
+// Inside the candidate change's transaction; send its e-mails after it (afterReviewChange)
+export async function keepReviewInPlace(previous:Candidate,next:Candidate,viewer:CurrentUser,tx:DbClient):Promise<ReviewChange|null> {
+  if(['ACCEPTED','JOINED'].includes(previous.status))return null
+  const before=approvalTermsHash(previous), after=approvalTermsHash(next)
+  if(before===after)return null
   const row=await recruitmentRepository.findCurrent(next.id,tx)
-  if(row)await approvalsService.supersedeRequest(row.requestId,actorId,tx)
+  if(!row)return null
+  // a review sent back waits for HR to send it again - as before
+  if(row.request.status==='SENT_BACK'){await approvalsService.supersedeRequest(row.requestId,viewer.employeeId,tx);return null}
+  if(row.termsHash!==before||!['PENDING','APPROVED'].includes(row.request.status))return null
+  const lines=describeChanges(previous,next)
+  if(row.request.status==='APPROVED') {
+    await recruitmentRepository.updateTermsHash(row.id,after,viewer.employeeId,tx)
+    await recruitmentRepository.createChange({recruitmentApprovalId:row.id,roundNo:row.request.currentRound,atStepNo:null,reopenedFromStepNo:null,summary:lines.join('; ')},viewer.employeeId,tx)
+    return null
+  }
+  const steps=row.request.steps
+  const open=steps.find(s=>s.status==='OPEN'||s.status==='WAITING')?.stepNo??steps.length
+  const own=steps.filter(s=>s.approverId===viewer.employeeId||s.decidedById===viewer.employeeId).map(s=>s.stepNo)
+  const changer=own.length?Math.max(...own):0
+  const reopenFrom=changer>0&&changer<open?changer+1:open
+  const earlier=z.object({replacementComparison:z.unknown()}).safeParse(await approvalsService.featureSnapshot(row.requestId,tx))
+  const comparison=await replacementComparison.capture(next,viewer,tx).catch(()=>earlier.success?earlier.data.replacementComparison:null)
+  const {roundNo,outcome}=await approvalsService.amendRequest(row.requestId,{reopenFromStepNo:reopenFrom,summary:row.request.summary,snapshot:{...next,replacementComparison:comparison,loiTemplateId:await loiTemplateOf(row.requestId,tx)}},viewer.employeeId,tx)
+  await recruitmentRepository.updateTermsHash(row.id,after,viewer.employeeId,tx)
+  await recruitmentRepository.createChange({recruitmentApprovalId:row.id,roundNo,atStepNo:open,reopenedFromStepNo:reopenFrom<open?reopenFrom:null,summary:lines.join('; ')},viewer.employeeId,tx)
+  const notify=[...new Set(steps.flatMap(s=>s.status==='APPROVED'&&s.decidedById!==null&&s.decidedById!==viewer.employeeId?[s.decidedById]:[]))]
+  return {requestId:row.requestId,outcome,notify,lines,candidateId:next.id,candidateName:fullName(next),nowAt:labelsOf(steps)[reopenFrom-1]??'the next step',changedById:viewer.employeeId}
+}
+// After the change is saved: the step now waiting is told as usual, and those who approved before get what changed
+export async function afterReviewChange(change:ReviewChange|null) {
+  if(!change)return
+  await approvalsService.finishAndNotify(change.requestId,change.outcome)
+  await mailChange(change.notify,change.candidateName,change.candidateId,[`${(await employeesService.lookupPeople([change.changedById]))(change.changedById)?.name??'Someone'} changed the hiring terms you approved:`,'',...change.lines.map(l=>`  - ${l}`),'',`The review is now with: ${change.nowAt}.`])
+}
+// A vacancy edit (2026-12-18): recorded on each of its candidates' reviews; the reviews waiting keep their place and their
+// approvers who already approved are told
+export async function vacancyChanged(vacancyId:number,lines:string[],viewer:CurrentUser,tx:DbClient) {
+  const mails:{ids:number[];candidateId:number;candidateName:string;nowAt:string}[]=[]
+  for(const r of await recruitmentRepository.listForVacancy(vacancyId,tx)) {
+    const steps=r.request.steps, open=steps.find(s=>s.status==='OPEN'||s.status==='WAITING')?.stepNo??null
+    const pending=r.request.status==='PENDING'
+    await recruitmentRepository.createChange({recruitmentApprovalId:r.id,roundNo:r.request.currentRound,atStepNo:pending?open:null,reopenedFromStepNo:null,summary:`Approved vacancy changed: ${lines.join(', ')}`},viewer.employeeId,tx)
+    if(!pending)continue
+    const c=await getCandidate(r.candidateId,tx)
+    mails.push({ids:[...new Set(steps.flatMap(s=>s.status==='APPROVED'&&s.decidedById!==null&&s.decidedById!==viewer.employeeId?[s.decidedById]:[]))],candidateId:c.id,candidateName:fullName(c),nowAt:open?labelsOf(steps)[open-1]??'its step':'its step'})
+  }
+  return mails.map(m=>({...m,lines}))
+}
+export async function afterVacancyChange(mails:{ids:number[];candidateId:number;candidateName:string;nowAt:string;lines:string[]}[],changedById:number) {
+  const name=(await employeesService.lookupPeople([changedById]))(changedById)?.name??'Someone'
+  for(const m of mails)await mailChange(m.ids,m.candidateName,m.candidateId,[`${name} changed the approved vacancy of ${m.candidateName}'s hiring review you approved: ${m.lines.join(', ')}.`,'',`The review stays where it was - now with: ${m.nowAt}.`])
+}
+async function mailChange(ids:number[],candidateName:string,candidateId:number,lines:string[]) {
+  for(const id of ids) {
+    const contact=await employeesService.findMailContact(id)
+    if(!contact?.email)continue
+    await sendMail({to:contact.email,subject:`Hiring terms changed - ${candidateName}`,text:[...lines,'',`Open the review: ${env.APP_URL}/ess/approvals?tab=hiring&candidate=${candidateId}`].join('\n')})
+      .catch(error=>console.error('[mail] hiring terms changed:',error))
+  }
 }
 export async function hasRecruitmentApproval(candidateId:number,db:DbClient=prisma) {return !!await recruitmentRepository.findCurrent(candidateId,db)}
 export function hasOnlineLoi(c:Candidate,tx:DbClient) {return !!c.loiAcceptedAt&&c.loiAcceptedById===0?hasOnlineLetter(c.id,'LETTER_OF_INTENT',tx):Promise.resolve(false)}
@@ -315,11 +463,49 @@ approvalsService.registerFeature('HIRING',{
     return {id:employeeId}
   }},
   canDecide:async(viewer,requestId,db=prisma)=>{const row=await recruitmentRepository.findByRequest(requestId,db);return !!row&&allowed(db,await getCandidate(row.candidateId,db),row,viewer)},
-  alsoSigns:async(requestId,deciderId,tx)=>{const row=await recruitmentRepository.findByRequest(requestId,tx);return row?alsoSigns(tx,await getCandidate(row.candidateId,tx),row,deciderId):[]},
-  onApproved:async(requestId,_actor,tx)=>{const row=await recruitmentRepository.findByRequest(requestId,tx);if(!row||row.termsHash!==approvalTermsHash(await getCandidate(row.candidateId,tx)))conflict('The hiring terms changed. HR must submit a new review.')},
+  // the HR Head approves the review's documents before the HR Head / CEO step is approved (2026-12-18)
+  beforeApprove:async(requestId,stepNo,tx)=>{const row=await recruitmentRepository.findByRequest(requestId,tx);if(row?.hrHeadId&&stepNo>=3)await documentsService.assertReviewDocumentsApproved(row.candidateId,row.hrHeadId,tx)},
+  onApproved:async(requestId,_actor,tx)=>{
+    const row=await recruitmentRepository.findByRequest(requestId,tx)
+    if(!row||row.termsHash!==approvalTermsHash(await getCandidate(row.candidateId,tx)))conflict('The hiring terms changed. HR must submit a new review.')
+  },
   onRejected:noop,onCancelled:noop,
   revision:{snapshot:async(id,tx)=>approvalsService.featureSnapshot(id,tx),correct:async()=>conflict('Review and resubmit from the candidate page.')},
 })
+
+// --- The review's documents (the user, 2026-12-18) ---
+// Everyone who sees the review opens its documents (payslips, education, other - never an ID, bank or medical one); the
+// review's HR Head approves or rejects each, with their role active, once the review has reached their step.
+async function reviewOfRequest(viewer:CurrentUser,requestId:number,db:DbClient=prisma) {
+  const row=await recruitmentRepository.findByRequest(requestId,db)
+  if(!row||!(await approvalsService.canSeeRequest(viewer,requestId)))throw new ORPCError('NOT_FOUND',{message:'No hiring review found'})
+  return row
+}
+function mayReviewDocuments(viewer:CurrentUser,row:Review) {
+  return row.request.status==='PENDING'&&row.hrHeadId!==null&&viewer.employeeId===row.hrHeadId&&stageOf(row)>=2&&viewer.activeRoleId===row.request.steps[2]?.roleId
+}
+export async function reviewDocuments(viewer:CurrentUser,requestId:number) {
+  const row=await reviewOfRequest(viewer,requestId)
+  const documents=(await documentsService.listReviewDocuments(row.candidateId)).map(d=>({id:d.id,type:d.type,label:d.label,fileName:d.fileName,mimeType:d.mimeType,sizeBytes:d.sizeBytes,verificationStatus:d.verificationStatus,rejectionReason:d.rejectionReason,reviewedAt:d.reviewedAt,reviewedBy:d.reviewedBy,uploadedBy:d.uploadedBy,createdAt:d.createdAt}))
+  return {documents,canDecide:mayReviewDocuments(viewer,row),hrHeadNamed:row.hrHeadId!==null}
+}
+export async function reviewDocumentFile(viewer:CurrentUser,requestId:number,documentId:number) {
+  return documentsService.reviewDocumentFile((await reviewOfRequest(viewer,requestId)).candidateId,documentId)
+}
+export async function decideReviewDocument(viewer:CurrentUser,input:{requestId:number;documentId:number;approve:boolean;reason?:string}) {
+  const result=await prisma.$transaction(async tx=>{
+    await serializeAuditedDecision(tx)
+    const row=await reviewOfRequest(viewer,input.requestId,tx)
+    if(!mayReviewDocuments(viewer,row))throw new ORPCError('FORBIDDEN',{message:'Only the review’s HR Head approves its documents, with their HR Head role active, once the review reaches them'})
+    return {row,document:await documentsService.decideReviewDocument(row.candidateId,input.documentId,input,viewer.employeeId,tx)}
+  })
+  // HR (who sent the review) replaces a rejected document
+  if(!input.approve) {
+    const contact=await employeesService.findMailContact(result.row.createdById), c=await getCandidate(result.row.candidateId)
+    if(contact?.email)await sendMail({to:contact.email,subject:`A hiring review document was rejected - ${fullName(c)}`,text:[`The HR Head rejected "${result.document.label??result.document.fileName}" of ${fullName(c)}'s hiring review:`,'',`  ${input.reason}`,'','Upload a new file and remove the rejected one on the candidate page; the review waits at its step.',`${env.APP_URL}/manage/onboarding/${c.id}`].join('\n')}).catch(error=>console.error('[mail] review document rejected:',error))
+  }
+  return result.document
+}
 
 // Closing a candidate ends unfinished review atomically; already-recorded sign-offs stay in history.
 export async function cancelOpenRecruitment(candidateId: number, actorId: number, tx: DbClient) {

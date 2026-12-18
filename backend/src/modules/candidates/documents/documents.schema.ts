@@ -19,6 +19,9 @@ export const uploadDocumentInput = z.object({
   candidateId: idSchema,
   type: z.enum(DocumentType),
   file: z.file().min(1, 'The file is empty').max(MAX_DOCUMENT_BYTES, 'The file must be 5 MB or smaller'),
+  // what the file is (2026-12-18): the qualification of an education document, what an "Other document" is (required for
+  // one - checked in the service)
+  label: z.string().trim().min(1).max(150).optional(),
 })
 
 export const reviewDocumentInput = z.object({

@@ -39,6 +39,7 @@ import { client, orpc } from '@/lib/orpc'
 import { cn, errorMessage, formatDate, formatDoneBy, formatMoney, sumMoney } from '@/lib/utils'
 import { BackgroundChecksTab } from './components/BackgroundChecksTab'
 import { DocumentsTab } from './components/DocumentsTab'
+import { ReviewDocumentsCard } from './components/ReviewDocumentsCard'
 import { JoiningDialog } from './components/JoiningDialog'
 import { JoiningFormTab } from './components/JoiningFormTab'
 import {
@@ -384,6 +385,8 @@ function CandidatePanel({ id }: { id: number }) {
         action={!canChange ? undefined : canSendLoi ? { label: c.loiNumber ? 'Send revised Letter of Intent' : 'Send Letter of Intent', run: () => setSending('LETTER_OF_INTENT') }
           : canSendFullOffer ? { label: c.offerNumber ? 'Send revised offer' : 'Send full offer', run: () => setSending('OFFER_LETTER') } : undefined}
         secondaryAction={canChange && canSkipOffer ? { label: 'Skip offer · send joining form', run: () => setSkipping(true) } : undefined} />}
+      {/* the hiring review's documents (2026-12-18): attached from the draft on, approved by the review's HR Head */}
+      {tab === 'offer' && c.status !== 'JOINED' && <ReviewDocumentsCard candidate={c} missing={approval.data?.documentsMissing} />}
       <div>
           <TabsContent value="offer" className="space-y-4">
             <nav aria-label="Offer details" className="offer-jumps">

@@ -59,3 +59,12 @@ export async function prepareAcceptedOverseasCandidate(id: number, tag: string) 
     nominees: [{ scheme: 'GENERAL', name: 'Test nominee', relationship: 'Friend' }],
   }), { actorId: 0, isCandidate: false })
 }
+
+// The hiring review's documents (2026-12-18): a synthetic payslip row (no file is read unless downloaded), and the HR
+// Head's approval of every review document
+export async function attachReviewPayslip(candidateId: number) {
+  return prisma.candidateDocument.create({ data: { candidateId, type: 'PREVIOUS_PAYSLIP', storageKey: `test/${candidateId}/${Date.now()}-${Math.random()}`, fileName: 'payslips.pdf', mimeType: 'application/pdf', sizeBytes: 1, ...createdBy(0) }, select: { id: true } })
+}
+export async function approveReviewDocuments(candidateId: number, hrHeadId: number) {
+  await prisma.candidateDocument.updateMany({ where: { candidateId }, data: { verificationStatus: 'VERIFIED', reviewedAt: new Date(), reviewedById: hrHeadId, updatedById: 0 } })
+}

@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 612**
+**Total APIs: 616**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -629,6 +629,9 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 497 | `candidates.recruitment.inbox` | Logged-in employee | List assigned open hiring requests. |
 | 498 | `candidates.recruitment.decide` | Assigned approval reviewer | Approve, return or reject a request at the current step. |
 | 499 | `candidates.recruitment.approveBatch` | Assigned approval reviewer | Approve selected current steps as a single transaction. |
+| 614 | `candidates.recruitment.documents` | Anyone who sees the hiring review | The review's documents (payslips, education, other) and whether the viewer may approve them |
+| 615 | `candidates.recruitment.documentFile` | Anyone who sees the hiring review | One of the review's documents, as the file |
+| 616 | `candidates.recruitment.decideDocument` | The review's HR Head | Approve or reject one of the review's documents |
 | 500 | `payroll.statutory.saveClaimHead` | Payroll: Edit for every company | Add or change a claim head of income tax (what an employee may claim) |
 | 501 | `payroll.statutory.deleteClaimHead` | Payroll: Edit for every company | Remove a claim head nobody declared under |
 | 502 | `payroll.taxDeclarations.mine` | Logged in (their own) | One's tax regime, declaration and tax sheet of a tax year |
@@ -654,7 +657,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 522 | `candidates.approvedPositions.list` | Onboarding: View | Scoped approved vacancies with available/reserved/filled openings |
 | 523 | `candidates.approvedPositions.get` | Onboarding: View | One approved vacancy and its approved terms |
 | 524 | `candidates.approvedPositions.create` | Onboarding: Edit | Record an already-approved vacancy using HRMS masters |
-| 525 | `candidates.approvedPositions.update` | Onboarding: Edit | Correct unused approved terms with a version check |
+| 525 | `candidates.approvedPositions.update` | Onboarding: Edit (a vacancy in use: Super Admin / Master Control) | Correct approved terms with a version check |
 | 526 | `candidates.approvedPositions.close` | Onboarding: Edit | Close or reopen an approved position |
 | 527 | `candidates.approvedPositions.people` | Onboarding: Edit | Manager search and appointed-HOD search across the group, plus the post's HOD and working posts |
 | 528 | `candidates.approvedPositions.replacement` | Onboarding: Edit | Resolve a replacement employee ID; salary separately restricted |
@@ -2166,8 +2169,8 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 - **Scope:** Onboarding View/Edit at existing legal placement, plus Edit at new placement; same master rules as create.
 - **Input:** Full position fields (not `draftRevision`) plus required `id` and `expectedUpdatedAt: Date`.
 - **Returns:** Updated single-position projection.
-- **What it does:** Corrects unused approval terms only. Any linked candidate makes terms immutable, preserving the approval basis; record a revised vacancy instead. Serialized optimistic version check prevents lost updates.
-- **Errors:** 404 missing/outside View; 403 no Edit; 409 stale version or linked candidate; 400 create validation rules.
+- **What it does:** Corrects approval terms. A vacancy a candidate uses is changed only by an active Super Admin or verified Master Control (the user, 2026-12-18 - replaces "used terms are immutable"); its reporting manager and HOD stay (`409`). Each of its candidates' hiring reviews (waiting or approved) records the change (`RecruitmentChange`, "Approved vacancy changed: ..." - the CTC range only "raised" / "lowered") and keeps its place; the approvers of a waiting review who already approved are e-mailed. A candidate that no longer fits is flagged on `candidates.recruitment.view` (`vacancyMismatch`), never blocked by the edit. Serialized optimistic version check prevents lost updates.
+- **Errors:** 404 missing/outside View; 403 no Edit; 409 stale version, a used vacancy edited by someone else, or its manager / HOD changed; 400 create validation rules.
 
 ### `candidates.approvedPositions.close`
 - **HTTP:** `POST /api/rpc/candidates/approvedPositions/close` · **Code:** `backend/src/modules/candidates/approved-positions/`
@@ -2293,6 +2296,7 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
   `noticeMonths...`). `salaryLines` replaces the whole breakup (`[]` removes it). The breakup must still add up to the
   (new) CTC.
 - **Returns:** the updated candidate, approved position link and nullable hiring reason/replacement identity.
+- **A change keeps the hiring review in its place (the user, 2026-12-18 - replaces "a change supersedes the review"):** a change by someone in the chain after the steps above them approved opens those steps again (from the one above them); anyone else's change leaves the review at its step. A new round of the request starts (its steps copied, earlier approvals kept in the history), the change is recorded (`RecruitmentChange`) and those who already approved are e-mailed what changed - a salary only "higher" / "lower". After the CEO's approval only Master Control changes the offer (`403`), except the joining date, filling a missing department and the documents asked for; the approval stays and nobody is e-mailed. A review sent back is still superseded and sent again.
 - **Work location and position (2026-12-18):** `workLocationId` and `positionId` take a number, never `null` - once given
   they are only changed; a candidate from before may still have none. A changed vacancy term (these two included) checks
   that both are given and match the vacancy (`400`).
@@ -2332,6 +2336,7 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **Input:** `{id: positive integer}`
 - **Returns:** Shared approval state, requestId, revision history, candidateStatus/offerNumber, heldReason, ready/changed/canSubmit flags, candidateUpdatedAt and online LOI confirmation; no letter secrets. `route` (2026-12-12): `{source: COMPANY | SHARED | NONE, isActive, usable, roles: [two final role names], approvers: [{employeeCode, name} | null for each role step - the person the chain names, null = any holder], companyName}` - the Hiring / LOI chain a new review would follow (the candidate's company's own, else the shared one); the current row adds `roles` and `approvers` as copied onto the sent review. `proposed` (2026-12-12): `{manager, hod}` as `{id, name, code} | null` - the approved vacancy's reporting manager while still eligible and the saved vacancy HOD while still eligible, before any candidate-specific selection (names and codes only, the same people `candidates.recruitment.people` suggests). Decision `stages` and the inbox `stageLabel` name the real role for steps 3-4. (2026-12-13) The current row also has `signed` (one boolean per step - a role step can be signed ahead with the Reporting Manager's / HOD's approval) and `signedWith` (per role step: `'Reporting Manager' | 'HOD' | 'Reporting Manager + HOD' | null` - whose approval signs it, or will while the review is pending); a decision's `stages` include the role step it signed.
 - **What it does:** Read the current approval version and history; current row includes replacementComparison only when normal Salary View covers both candidate and replaced employee placements. The reviewer-specific exception belongs to inbox, not this recruiter projection.
+- **2026-12-18:** `row.approvers` names the HR Head and CEO chosen when the review was sent; `row.skips` - per step the reason it was skipped (one approval a person, at the highest step: "Skipped: X is also the HOD - ...") or `null`; `row.changes` - `[{at, by: {employeeCode, name}, summary, atStepNo, reopenedFromStepNo}]`, the changes made while the review ran (or after approval), never an amount; `documentsMissing` - what keeps a review from being sent ("Attach the candidate's last 3 months' payslips, or an education document with its qualification written, or both") or `null`; `vacancyMismatch` - the fields where the offer no longer fits its approved vacancy (after a vacancy edit), `[]` when it fits. `row.steps` are the current round's (a change starts a round). `signedWith` only describes reviews sent before 2026-12-18.
 - **Errors:** 401, 403 or 404 for access or missing candidate.
 - **2026-12-13:** `row.loi` {templateId, name, ready} | null - the LOI the review was sent with (null: sent before).
 
@@ -2339,7 +2344,7 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **HTTP:** `POST /api/rpc/candidates/recruitment/people` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.router.ts`
 - **Access:** Onboarding: Edit.
 - **Scope:** Candidate placement within Onboarding Edit. The manager is the vacancy's named person while they still have an active login, any company or plant (the user, 2026-12-17). The vacancy HOD is the default while eligible. HR may choose a current HOD of any active post across companies with an active login. A role alone never qualifies.
-- **Input:** `{id: positive integer, kind: manager | hod, q?: string (max 80)}`
+- **Input:** `{id: positive integer, kind: manager | hod | hrHead | ceo, q?: string (max 80)}` - `hrHead` / `ceo` (2026-12-18): who may decide that role step for this candidate (its role, Edit data access covering the candidate, the chain's named holder if any); `suggested` is the only one when there is exactly one, else `null` and HR chooses.
 - **Returns:** Eligible names/codes and the approved manager or appointed HOD suggestion; linked candidates offer only their fixed approved manager. The sender may be listed and chosen (2026-12-11 - a hiring manager may hire under themselves).
 - **What it does:** An empty search suggests the eligible vacancy reviewer. HOD searches require two letters or digits and match literal name or code terms across companies. An exact code ranks first within 40 results. Only the fixed vacancy manager is available for the manager step.
 - **Errors:** 400 invalid input; 403/404 out of access.
@@ -2348,10 +2353,11 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **HTTP:** `POST /api/rpc/candidates/recruitment/submit` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.router.ts`
 - **Access:** Onboarding: Edit.
 - **Scope:** Candidate placement within Onboarding Edit. Requires the named eligible employees and separate scoped HR Head and CEO role holders (since 2026-12-13 anyone in the chain counts, the sender too; the Reporting Manager / HOD sign a role step with their own approval).
-- **Input:** `{id, managerId, hodId, expected: approval id or null, expectedCandidate: ISO datetime}` with positive integer IDs.
+- **Input:** `{id, managerId, hodId, hrHeadId?, ceoId?, expected: approval id or null, expectedCandidate: ISO datetime}` with positive integer IDs. `hrHeadId` / `ceoId` (2026-12-18): the HR Head and CEO of this review - needed when the role has several eligible holders (`409` "Choose the ..."), taken by themselves when there is one; two different people.
 - **Returns:** New review id and revision; existing approvals retained in history.
 - **What it does:** Revalidate approved-position linkage, approved terms and fixed manager; the candidate's work location and position are compulsory and must match the vacancy's where it names them (`400`, 2026-12-18). Save the selected HOD on this review only. Check their current group-wide appointment and active login at submission and decision. For replacement, freeze old salary as of past leaving date/today and proposed salary, separate performance pay and monthly lines in the encrypted submission; matching-currency fixed difference and percent (only positive old CTC) are calculated. Return preserves the captured evidence; resubmit captures a new revision. Save encrypted terms in the shared ApprovalSubmission, link review metadata to a candidate-subject ApprovalRequest, and route via configured Hiring / LOI chain. Mandatory checks never skip, delegate, auto-decide or use fallback. Changes supersede the prior shared request; history remains retained.
-- **Errors:** 409 incomplete route, stale version, absent email, or duplicate review.
+- **Errors:** 409 incomplete route, stale version, absent email, duplicate review, an HR Head / CEO to choose or the same person on both, or the review's documents missing.
+- **2026-12-18 (the user):** the review needs its documents - the last 3 months' payslips, or an education document with its qualification written, or both (`candidates.documents.upload`). **One approval a person, at the highest step:** a person on several steps (the manager who is the HOD, an HR Head / CEO who is the manager or HOD) approves once, at their highest step; the lower steps are raised `SKIPPED`, each with why. The HR Head and CEO are named on the review (`RecruitmentApproval.hrHeadId / ceoId`) and only they decide those steps, with their role active. Replaces the 2026-12-13 "one approval signs a role step ahead" (`alsoSigns`).
 - **The LOI of the review (the user, 2026-12-13):** input also `loiTemplateId` - an active Letter of Intent template of the
   candidate's company or a shared one (`400` otherwise; one without its stamp / signature may be chosen, it must have them
   before sending). Kept in the round's encrypted submission snapshot; once approved it is the only LOI that can be sent.
@@ -2370,8 +2376,8 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **What it does:** List assigned open hiring requests, including approved position title/reference, hiring reason and nullable `replacementComparison` with captured/asOf/effective dates, old identity, old/new annual fixed CTC/performance/monthly lines and nullable same-currency difference/percentage. Unassigned users never receive comparison evidence.
 - **Errors:** 401/403 for login/access.
 - **2026-12-12:** `pay` also has `stages` [{ stage, annual, performance, lines }] and `terms` also `trainingMonths`, `noticeTraining` (employment stages); the replacement salary comparison is against the pay the offer finally reaches (the confirmed pay when given).
-- **2026-12-13:** each row also `loi` {templateId, name, ready} | null - the LOI the review was sent with. `stageLabel`
-  also names the role step the viewer's approval signs too ("Reporting Manager + CEO" - see `decide`).
+- **2026-12-13:** each row also `loi` {templateId, name, ready} | null - the LOI the review was sent with.
+- **2026-12-18:** `stageLabel` names the lower steps skipped for this approver - "HOD (also Reporting Manager)", "CEO (also Reporting Manager)". A named HR Head / CEO is listed only once the review reaches them.
 
 ### `candidates.recruitment.decide`
 - **HTTP:** `POST /api/rpc/candidates/recruitment/decide` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.router.ts`
@@ -2379,12 +2385,8 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **Scope:** Matches current named manager/HOD or scoped active role - the sender too (named steps 2026-12-11, role steps 2026-12-13); HR Head and CEO two different people.
 - **Input:** `{id: positive integer, stage: 0..3, action: APPROVE | RETURN | REJECT, reason?: string (max 1000)}`. Reason required for return/reject.
 - **Returns:** New approval status.
-- **What it does:** Approve, return or reject a request at the current step. **One approval for several steps (the user,
-  2026-12-13):** a Reporting Manager / HOD (the sender too) who may also decide the HR Head or CEO step - its role, Edit data
-  access covering the candidate, the person the step is named to - signs that role step with the same approval (engine hook
-  `alsoSigns`; the step's note "One decision covers Reporting manager and CEO."); one role step a person, the CEO's first
-  when the HR Head's is still left to someone else. The signed step stays signed while the steps before it are decided.
-- **Errors:** 403 wrong reviewer; 409 stale review or missing reason.
+- **What it does:** Approve, return or reject a request at the current step. A review sent from 2026-12-18 skips a person's lower steps when raised (see `submit`); the HR Head / CEO step is decided only by the person named on it. **The documents (2026-12-18):** the HR Head step - and so the CEO's - is approved only once the HR Head approved every document of the review (`decideDocument`; engine hook `beforeApprove`, also on `approveBatch` and `approvals.decide`). Reviews sent before 2026-12-18 keep the 2026-12-13 rule, where a Reporting Manager / HOD signed a role step with their own approval.
+- **Errors:** 403 wrong reviewer; 409 stale review, missing reason, or documents not yet approved by the HR Head.
 
 ### `candidates.recruitment.approveBatch`
 - **HTTP:** `POST /api/rpc/candidates/recruitment/approveBatch` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.router.ts`
@@ -2395,6 +2397,33 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **What it does:** Approve selected current steps as a single transaction.
 - **Errors:** 403 wrong reviewer; 409 stale or duplicate request.
 
+
+### `candidates.recruitment.documents`
+- **HTTP:** `POST /api/rpc/candidates/recruitment/documents` · **Code:** `backend/src/modules/candidates/recruitment-approvals/`
+- **Access:** any logged-in employee who sees the hiring review (`approvalsService.canSeeRequest` - a named approver once the review reaches their step) - checked in the service.
+- **Scope:** the review's own people and the candidate's Onboarding View scope; anyone else `404`. Only the review's document types (payslips, education, other) - never an ID, bank or medical document.
+- **Input:** `{ requestId: number }`
+- **Returns:** `{ documents: [{id, type, label, fileName, mimeType, sizeBytes, verificationStatus, rejectionReason, reviewedAt, reviewedBy, uploadedBy, createdAt}], canDecide, hrHeadNamed }` - `canDecide`: the viewer is the review's HR Head, with its role active, and the review has reached their step.
+- **What it does:** the user, 2026-12-18 - every approver sees the documents of the review they decide.
+- **Errors:** `400` invalid input · `404 NOT_FOUND` no such review or outside it.
+
+### `candidates.recruitment.documentFile`
+- **HTTP:** `POST /api/rpc/candidates/recruitment/documentFile` · **Code:** `backend/src/modules/candidates/recruitment-approvals/`
+- **Access:** as `candidates.recruitment.documents`.
+- **Scope:** as `candidates.recruitment.documents`; the document must be one of the review's (else `404`).
+- **Input:** `{ requestId: number, documentId: number }`
+- **Returns:** the file (`File` with its original name and type).
+- **What it does:** opens one of the review's documents.
+- **Errors:** `400` invalid input · `404 NOT_FOUND`.
+
+### `candidates.recruitment.decideDocument`
+- **HTTP:** `POST /api/rpc/candidates/recruitment/decideDocument` · **Code:** `backend/src/modules/candidates/recruitment-approvals/`
+- **Access:** the review's HR Head (`RecruitmentApproval.hrHeadId`), with the HR Head step's role active, once the review has reached that step and while it waits.
+- **Scope:** the review's own documents only; anyone else `403` (or `404` when they cannot see the review).
+- **Input:** `{ requestId: number, documentId: number, approve: boolean, reason?: string (1-500, required to reject) }`
+- **Returns:** the document with its new status, `reviewedAt` and `reviewedBy`.
+- **What it does:** the user, 2026-12-18 - the HR Head approves every document before their step and the CEO's. Recorded as the document's verification (it also counts for joining). A rejection e-mails HR who sent the review to replace it; the review waits at its step.
+- **Errors:** `400` invalid input or no reason to reject · `403 FORBIDDEN` not the review's HR Head, role not active, or not their step yet · `404 NOT_FOUND`.
 
 ### `candidates.recruitment.loiPreview`
 - **HTTP:** `POST /api/rpc/candidates/recruitment/loiPreview` · **Code:** `backend/src/modules/candidates/recruitment-approvals/`
@@ -2868,9 +2897,10 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 
   | Field | Type | Required | Rules |
   |---|---|---|---|
-  | `candidateId` | number | yes | candidate must be `ACCEPTED` (a `SIGNED_OFFER_LETTER` also while `OFFERED`) |
+  | `candidateId` | number | yes | candidate must be `ACCEPTED` (a `SIGNED_OFFER_LETTER` also while `OFFERED`; the hiring review's documents - `PREVIOUS_PAYSLIP`, the education types, `OTHER_DOCUMENT` - from `DRAFT` on, 2026-12-18) |
   | `type` | document type (see `list`) | yes | several files of one type are allowed (e.g. Aadhaar front + back) |
   | `file` | File | yes | 1 byte - 5 MB; must really be a PDF, JPG or PNG (checked from the content, not the name) - a `PHOTO` JPG or PNG only (2026-12-14) |
+  | `label` | string | for `OTHER_DOCUMENT` | 1-150 chars (2026-12-18): what the file is - the qualification of an education document, what an other document is |
 
 - **Returns:** the new document (shape of `list`), `verificationStatus: PENDING`.
 - **What it does:** stores the file in file storage (`STORAGE_DIR`, random name) and records it.
@@ -2899,7 +2929,7 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
   is required for `REJECTED`.
 - **Returns:** the document with the new status, `rejectionReason` (cleared when verified), `reviewedAt` and
   `reviewedBy` (the person reviewing).
-- **What it does:** records HR's check of the document against the original. Can be changed again before joining.
+- **What it does:** records HR's check of the document against the original. Can be changed again before joining. While a hiring review waits, its documents (payslips, education, other) are approved by the review's HR Head (`candidates.recruitment.decideDocument`) - here `409` (2026-12-18).
   When a document **the candidate uploaded** becomes `REJECTED` and their joining-form page is open, the candidate is
   e-mailed (personal e-mail, in the background - a failure is only logged) the document and the reason, and asked to
   upload it again with the link they already have (no new link - it would stop the old one). HR's own uploads, a
@@ -5057,7 +5087,7 @@ already raised go on.
 ### `approvals.get`
 - **HTTP:** `POST /api/rpc/approvals/get` · **Code:** `backend/src/modules/approvals/`
 - **Access:** any logged-in employee who may see it (checked in the service).
-- **Scope:** the requester, someone who decided or is named to a step, someone who may decide the open step, someone who may repair it while held (Approval chains Edit covering the employee - a company request: the whole company), active Super Admin or verified Master Control while `PENDING` (2026-12-12), or as the feature allows (job changes: Employees View covering the employee; pay runs: Payroll View covering the whole company) - else `404`. Also (2026-12-09) whoever decides the open step in the other portal - their named step opened with a role active, or a role step they may decide with another of their roles - read here only (never through `canSeeRequest`, which the features' own reads use), with no confidential part until opened where it is decided.
+- **Scope:** the requester, someone who decided a step or is named to one once it has opened (never before - the user, 2026-12-18), someone who may decide the open step, someone who may repair it while held (Approval chains Edit covering the employee - a company request: the whole company), active Super Admin or verified Master Control while `PENDING` (2026-12-12), or as the feature allows (job changes: Employees View covering the employee; pay runs: Payroll View covering the whole company) - else `404`. Also (2026-12-09) whoever decides the open step in the other portal - their named step opened with a role active, or a role step they may decide with another of their roles - read here only (never through `canSeeRequest`, which the features' own reads use), with no confidential part until opened where it is decided.
 - **Input:** `{ id: number }`
 - **Returns:** `{ id, feature, label (as in listToDecide), kinds [{kind, label}], status, summary, employee | null, company | null, requestedBy, cc [{employeeCode, name}] (2026-12-17: the colleagues its raiser had copied on its first e-mail - `ApprovalRequestCc`; named to everyone who may see the request, they themselves get no access by it), raisedAt, closedAt, closedBy,
   cancelReason, held {at, reason} | null, steps [{ stepNo, who, approverType, status, byFallback, note, seesConfidential, approver,

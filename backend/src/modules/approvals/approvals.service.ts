@@ -50,6 +50,9 @@ export type FeatureHandler = {
   // the later steps (numbers) a named approver's approval also signs, inside the deciding transaction - hiring (the user,
   // 2026-12-13): a Reporting Manager / HOD who also holds the HR Head or CEO role approves once
   alsoSigns?: (requestId: number, deciderId: number, tx: DbClient) => Promise<number[]>
+  // a check before a step is approved, inside the deciding transaction - throwing refuses the approval (hiring: the HR Head
+  // approves the review's documents before the HR Head / CEO step, 2026-12-18)
+  beforeApprove?: (requestId: number, stepNo: number, tx: DbClient) => Promise<void>
   // the final decision, inside the deciding transaction - throwing undoes the decision too
   onApproved: (requestId: number, actorId: ActorId, tx: DbClient) => Promise<void>
   onRejected: (requestId: number, actorId: ActorId, tx: DbClient) => Promise<void>
@@ -291,7 +294,9 @@ async function poolsOf(items: { step: Pick<StepRow, 'approverType' | 'roleId' | 
     }
     const named = !(step.approverType === 'FALLBACK' || step.byFallback) && step.approverId ? step.approverId : null
     const prior = request.feature === 'HIRING' ? request.steps.filter(s => s.status === 'APPROVED').map(s => s.decidedById) : []
-    const namedReviewers = request.feature === 'HIRING' ? request.steps.filter(s => isNamed(s)).map(s => s.approverId) : []
+    // hiring: a Reporting Manager / HOD who decides their own step never decides a role step too - but one whose step was
+    // skipped decides at their role step (one approval a person, at the highest - 2026-12-18)
+    const namedReviewers = request.feature === 'HIRING' ? request.steps.filter(s => isNamed(s) && s.status !== 'SKIPPED').map(s => s.approverId) : []
     return ids.filter((id) => id !== request.employeeId && (id !== request.requestedById || requesterMaySign(request)) && !prior.includes(id) && !namedReviewers.includes(id) && (named === null || id === named))
   })
 }
@@ -315,6 +320,8 @@ async function overrideAuthority(viewer: CurrentUser) {
   const isSuperAdmin = viewer.isSuperAdmin
   return { isMaster, isSuperAdmin, allowed: isMaster || isSuperAdmin }
 }
+// Super Admin (active) or verified Master Control - also who may edit an approved vacancy a candidate uses (2026-12-18)
+export async function hasOverrideAuthority(viewer: CurrentUser) { return (await overrideAuthority(viewer)).allowed }
 const blocksOwnOverride = (authority: Awaited<ReturnType<typeof overrideAuthority>>, isOwn: boolean) =>
   authority.allowed && isOwn && !authority.isMaster
 
@@ -510,7 +517,7 @@ async function assertExitAuthority(feature: ApprovalFeature, kinds: ApprovalKind
 // Raises a request inside the feature's transaction (the feature saves its own record with the id). Steps: per kind the
 // company's own chain or the shared one, merged. Send the notices after the transaction (sendNotices).
 export async function raiseRequest(
-  input: { feature: ApprovalFeature; kinds: ApprovalKind[]; requestedById: number; summary: string; timeLimit?: {hours:number;onBreach:'WAIT'|'EXPIRE'|'AUTO_REJECT'}; roleId?: number; submissionSnapshot?: unknown; target?: Placement | null ; namedApprovers?: { managerId: number; hodId: number }; /* the colleagues to copy on its first e-mail (employee ids, at most MAX_CC - 2026-12-17) */ cc?: number[] } & ({ employeeId: number; companyId?: never; candidateId?: never } | { companyId: number; employeeId?: never; candidateId?: never } | { candidateId: number; employeeId?: never; companyId?: never }),
+  input: { feature: ApprovalFeature; kinds: ApprovalKind[]; requestedById: number; summary: string; timeLimit?: {hours:number;onBreach:'WAIT'|'EXPIRE'|'AUTO_REJECT'}; roleId?: number; submissionSnapshot?: unknown; target?: Placement | null ; namedApprovers?: { managerId: number; hodId: number; hrHeadId?: number | null; ceoId?: number | null; /* steps skipped when raised, by step number, with why (hiring: one approval a person, at the highest step - 2026-12-18) */ skipped?: Record<number, string> }; /* the colleagues to copy on its first e-mail (employee ids, at most MAX_CC - 2026-12-17) */ cc?: number[] } & ({ employeeId: number; companyId?: never; candidateId?: never } | { companyId: number; employeeId?: never; candidateId?: never } | { candidateId: number; employeeId?: never; companyId?: never }),
   tx: DbClient,
 ) {
   if (input.candidateId !== undefined && input.feature !== 'HIRING' || input.feature === 'HIRING' && (input.candidateId === undefined || !input.namedApprovers)) throw new ORPCError('BAD_REQUEST', {message:'Hiring requires a candidate and its validated named reviewers.'})
@@ -546,7 +553,12 @@ export async function raiseRequest(
       targetCompanyId: input.target?.companyId ?? null,
       targetPlantId: input.target?.plantId ?? null,
       targetDepartmentId: input.target?.departmentId ?? null,
-      steps: steps.map((step, index) => ({ ...step, stepNo: index + 1, ...(input.namedApprovers && { approverId: index === 0 ? input.namedApprovers.managerId : index === 1 ? input.namedApprovers.hodId : step.approverId }), ...(input.timeLimit && {slaHours:input.timeLimit.hours,onBreach:input.timeLimit.onBreach}) })),
+      steps: steps.map((step, index) => {
+        const named = input.namedApprovers
+        const approverId = !named ? step.approverId : [named.managerId, named.hodId, named.hrHeadId ?? step.approverId, named.ceoId ?? step.approverId][index] ?? step.approverId
+        const skipped = named?.skipped?.[index + 1]
+        return { ...step, stepNo: index + 1, approverId, ...(skipped && { status: 'SKIPPED' as const, note: skipped }), ...(input.timeLimit && {slaHours:input.timeLimit.hours,onBreach:input.timeLimit.onBreach}) }
+      }),
     },
     input.requestedById,
     tx,
@@ -720,7 +732,9 @@ async function mailNotices(requestId: number, outcome: Outcome, options?: { rais
 // it while held (Approval chains Edit covering the employee) - or the feature lets them (e.g. Employees View)
 async function canSee(viewer: CurrentUser, request: RequestRow) {
   if (request.requestedById === viewer.employeeId) return true
-  if ([...request.historySteps, ...request.steps].some((s) => s.decidedById === viewer.employeeId || s.approverId === viewer.employeeId || s.delegatedFromId === viewer.employeeId)) return true
+  // a named approver sees it once their step is reached (opened), never before (the user, 2026-12-18 - hiring names all
+  // four reviewers when the review is sent); who decided a step always sees it
+  if ([...request.historySteps, ...request.steps].some((s) => s.decidedById === viewer.employeeId || (s.approverId === viewer.employeeId && s.openedAt !== null) || s.delegatedFromId === viewer.employeeId)) return true
   if (request.status === 'PENDING' && (await overrideAuthority(viewer)).allowed) return true
   if (request.heldAt && covers(viewer, 'APPROVAL_CHAINS', 'WRITE', request)) return true
   if (featureAllows(viewer, request, 'canView')) return true
@@ -960,6 +974,7 @@ export async function decide(viewer: CurrentUser, { id, approve, comment, expect
     if (!(await mayDecide(viewer, request, step, tx))) await refuseHere(viewer, request, step, 'This step is not yours to decide', tx)
     const route = isNamed(step) ? await routeOf(request, step, tx) : null
     if (isNamed(step) && route?.approverId !== viewer.employeeId) throw new ORPCError('FORBIDDEN', { message: 'Approval ownership changed. Reload the request.' })
+    if (approve) await handlerOf(request.feature).beforeApprove?.(id, step.stepNo, tx)
     if (route?.delegation && !await delegationsService.claim(route.delegation.id, viewer.employeeId, tx)) throw new ORPCError('CONFLICT', { message: 'This delegation ended while you were deciding. Reload the request.' })
     const decided = await approvalsRepository.decideStepIfOpen(
       step.id,
@@ -968,10 +983,6 @@ export async function decide(viewer: CurrentUser, { id, approve, comment, expect
       tx,
     )
     if (!decided) throw new ORPCError('CONFLICT', { message: 'Someone decided this step a moment ago - reload' })
-    if (approve && request.feature === 'HIRING' && step.stepNo === 1) {
-      const hod = request.steps.find(s => s.stepNo === 2 && s.status === 'WAITING' && s.approverId === viewer.employeeId)
-      if (hod) await approvalsRepository.updateStep(hod.id, { status: 'APPROVED', openedAt: new Date(), openedById: viewer.employeeId, decidedAt: new Date(), decidedById: viewer.employeeId, comment: comment ?? null, note: 'One decision covers Reporting Manager and HOD.' }, viewer.employeeId, tx)
-    }
     // a later step this approval also signs (hiring, 2026-12-13); it stays signed while the steps before it are decided
     if (approve && isNamed(step)) for (const stepNo of await handlerOf(request.feature).alsoSigns?.(id, viewer.employeeId, tx) ?? []) {
       const later = request.steps.find(s => s.stepNo === stepNo && s.status === 'WAITING')
@@ -1556,6 +1567,28 @@ export async function hiringChain(companyId: number) {
 }
 // Internal feature access: its service owns candidate scope/eligibility; this does not expose an unguarded API.
 export function requestForFeature(requestId: number, db: DbClient = prisma) { return approvalsRepository.findRequest(requestId, db) }
+// A hiring review whose terms changed keeps its place (the user, 2026-12-18 - replaces "a change supersedes it"): a new round
+// of the same request, the steps before `reopenFromStepNo` carried with their decisions (or skips), the rest waiting again
+// (a step skipped when raised stays skipped); the round's snapshot is the changed terms. Inside the feature's transaction;
+// send the notices after it (finishAndNotify).
+export async function amendRequest(requestId: number, input: { reopenFromStepNo: number; summary: string; snapshot: unknown }, actorId: ActorId, tx: DbClient) {
+  await approvalsRepository.lockRequest(requestId, tx)
+  const request = await approvalsRepository.findRequest(requestId, tx)
+  if (!request || request.status !== 'PENDING') throw new ORPCError('CONFLICT', { message: 'This review is no longer waiting - reload' })
+  const roundNo = request.currentRound + 1
+  const steps: approvalsRepository.NewStep[] = request.steps.map((s) => {
+    const base = { stepNo: s.stepNo, approverType: s.approverType, roleId: s.roleId, roleName: s.roleName, accessArea: s.accessArea, allowDelegation: s.allowDelegation, seesConfidential: s.seesConfidential, slaHours: s.slaHours, onBreach: s.onBreach, escalateRoleId: s.escalateRoleId, escalateRoleName: s.escalateRoleName, approverId: s.approverId }
+    if (s.status === 'SKIPPED') return { ...base, status: 'SKIPPED' as const, note: s.note }
+    if (s.stepNo < input.reopenFromStepNo && s.status === 'APPROVED') {
+      return { ...base, status: 'APPROVED' as const, note: s.note, openedAt: s.openedAt, openedById: s.openedById, decidedAt: s.decidedAt, decidedById: s.decidedById, comment: s.comment, isOverride: s.isOverride, overrideScope: s.overrideScope, overriddenForId: s.overriddenForId, delegatedFromId: s.delegatedFromId, delegationId: s.delegationId }
+    }
+    return { ...base, status: 'WAITING' as const }
+  })
+  await approvalsRepository.cancelOpenSteps(requestId, actorId, tx)
+  await approvalsRepository.restartReview(requestId, roundNo, input.summary, steps, actorId, tx)
+  await approvalsRepository.saveSubmission(requestId, roundNo, input.summary, encrypt(JSON.stringify(input.snapshot)), actorId, tx)
+  return { roundNo, outcome: await advance(requestId, actorId, tx) }
+}
 export async function supersedeRequest(requestId: number, actorId: ActorId, tx: DbClient) {
   const row = await approvalsRepository.findRequest(requestId, tx)
   if (!row || !['PENDING','SENT_BACK','APPROVED'].includes(row.status)) return

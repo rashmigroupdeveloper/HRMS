@@ -10,6 +10,7 @@ import { orpc } from '@/lib/orpc'
 import { formatDate } from '@/lib/utils'
 import { refreshAfterDecision } from './request-kinds'
 import { HiringTerms } from './HiringTerms'
+import { ReviewDocuments } from './ReviewDocuments'
 import { hiringFacts, HIRING_FACT_LABELS, hiringMoney, type HiringReview } from './hiring-review'
 
 export type HiringAction = 'APPROVE' | 'RETURN' | 'REJECT'
@@ -22,7 +23,7 @@ export function RecruitmentReviewCard({ row, available = true, onDecisionStart, 
   const close=()=>{setChoice(null);setReason('');decision.reset();onDecisionEnd?.()}
   const choose=(action: HiringAction)=>{onDecisionStart?.();setChoice(action)}
   const checklist = row.stage === 0 ? row.stageLabel.includes('+') ? 'Confirm candidate fit, team assignment and department budget.' : 'Confirm candidate fit and team assignment.'
-    : row.stage === 1 ? 'Confirm headcount and department budget.' : row.stage === 2 ? 'Review grade, compensation and employment terms.' : 'Review the terms and prior sign-offs before authorizing the LOI.'
+    : row.stage === 1 ? 'Confirm headcount and department budget.' : row.stage === 2 ? 'Approve each document, then review grade, compensation and employment terms.' : 'Review the terms and prior sign-offs before authorizing the LOI.'
   const facts=hiringFacts(row)
 
   return <article className="min-w-0 surface-card shadow-card">
@@ -38,6 +39,7 @@ export function RecruitmentReviewCard({ row, available = true, onDecisionStart, 
     <div className="space-y-4 px-5 py-3 sm:px-6">
       <dl className="grid grid-cols-2 gap-x-5 gap-y-4 sm:grid-cols-4">{HIRING_FACT_LABELS.map((label,i)=><div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className={`mt-1 break-words text-sm font-medium tabular-nums ${i===1?'capitalize':''}`}>{facts[i]}</dd>{i===3&&!!row.pay.performance&&<dd className="mt-1 text-xs text-muted-foreground">+ {hiringMoney(row.pay.performance,row.pay.currency)} performance</dd>}</div>)}</dl>
       <HiringTerms row={row} />
+      <ReviewDocuments requestId={row.requestId} />
       <p className="text-sm leading-relaxed text-muted-foreground">{checklist}</p>
     </div>
     <footer className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-2 rounded-b-3xl border-t border-border/60 bg-card px-3 py-3 sm:px-6"><Button size="sm" variant="ghost" className="rounded-full" disabled={!available} onClick={()=>choose('REJECT')}>Reject</Button><Button size="sm" variant="secondary" className="rounded-full" disabled={!available} onClick={()=>choose('RETURN')}>Return for changes</Button><Button size="sm" variant="gold" className="rounded-full" disabled={!available} onClick={()=>choose('APPROVE')}>Approve <ArrowRight aria-hidden /></Button></footer>

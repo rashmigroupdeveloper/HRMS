@@ -40,6 +40,8 @@ const fields: FieldDef[] = [
 const ids = ['companyId','plantId','departmentId','costCenterId','oumisPostId','workLocationId','positionId','managerId','gradeId']
 
 export function ApprovedPositionForm({position,onDone}:{position?:ApprovedPosition;onDone:()=>void}) {
+  // in use by a candidate (edited by a Super Admin / Master Control): the reporting manager and HOD stay (2026-12-18)
+  const locked = !!position && !position.editable
   const queryClient = useQueryClient()
   const draft = useIntakeDraft({ kind: 'VACANCY' }, !position, onDone)
   const lastSection = useRef('approval')
@@ -96,7 +98,7 @@ export function ApprovedPositionForm({position,onDone}:{position?:ApprovedPositi
     if(name==='companyId'||name==='plantId') { setChosenManager(null); setManagerSearch('') }
     const resetsHod = !hodTouched && ['companyId','plantId','departmentId','costCenterId','oumisPostId'].includes(name)
     if (resetsHod) { setChosenHod(null); setHodSearch('') }
-    setValues(v=>({ ...v,...currencyDefault,[name]:value,...(name==='companyId'?{plantId:'',departmentId:'',managerId:'',oumisPostId:''}:{}),...(name==='plantId'?{departmentId:'',managerId:''}:{}),...(name==='costCenterId'?{oumisPostId:''}:{}),...(resetsHod?{hodId:''}:{}) }))
+    setValues(v=>({ ...v,...currencyDefault,[name]:value,...(name==='companyId'?{plantId:'',departmentId:'',managerId:'',oumisPostId:''}:{}),...(name==='plantId'?{departmentId:'',managerId:''}:{}),...(name==='costCenterId'?{oumisPostId:''}:{}),...(resetsHod?{hodId:''}:{}),...(locked?{managerId:v.managerId,hodId:v.hodId}:{}) }))
   }
   const placementKey = [companyId, plantId, departmentId, values.costCenterId, values.oumisPostId].join(':')
   const hodDefaultFor = useRef('')
@@ -109,7 +111,7 @@ export function ApprovedPositionForm({position,onDone}:{position?:ApprovedPositi
     setChosenHod(next ? { value: id, label: `${next.name} · ${next.employeeCode}` } : null)
     setValues(v => v.hodId === id ? v : { ...v, hodId: id })
   }, [people.data, hodTouched, placementKey])
-  const prepared = fields.map(f=>({...f,options:options[f.name]??f.options,...(f.name==='plantId'&&{disabled:!companyId,...(!companyId&&{placeholder:'Choose the company first'})}),...(f.name==='departmentId'&&{disabled:!plantId,...(!plantId&&{placeholder:'Choose the plant first'})}),...(['managerId','oumisPostId'].includes(f.name)&&{disabled:!departmentId,...(!departmentId&&{placeholder:f.name==='managerId'?'Choose the department first':'After the department'})})}))
+  const prepared = fields.map(f=>({...f,options:options[f.name]??f.options,...(f.name==='plantId'&&{disabled:!companyId,...(!companyId&&{placeholder:'Choose the company first'})}),...(f.name==='departmentId'&&{disabled:!plantId,...(!plantId&&{placeholder:'Choose the plant first'})}),...(['managerId','oumisPostId'].includes(f.name)&&{disabled:!departmentId,...(!departmentId&&{placeholder:f.name==='managerId'?'Choose the department first':'After the department'})}),...(locked&&['managerId','hodId'].includes(f.name)&&{disabled:true,hint:'Stays while candidates use this vacancy'})}))
   const field = (name: string) => { const f = prepared.find((x) => x.name === name)!; return <FieldInput key={name} field={f} value={values[name] ?? ''} onChange={(v) => set(name, v)} disabled={busy} /> }
 
   const left = (groups: string[]) => fields.filter((f) => groups.includes(f.group!) && f.required && !values[f.name]?.trim()).length
@@ -199,7 +201,7 @@ export function ApprovedPositionForm({position,onDone}:{position?:ApprovedPositi
           </div>
           <div className="min-w-0 space-y-1">
             <Label htmlFor="field-hodId" className="text-xs font-medium text-muted-foreground">HOD approver <span className="text-negative-ink">*</span></Label>
-            <SearchableSelect id="field-hodId" value={values.hodId ?? ''} onChange={(v) => { setHodTouched(true); set('hodId', v) }} onQuery={(q) => { if (q.trim()) setHodTouched(true); setHodSearch(q) }} selectedOption={chosenHod} options={options.hodId ?? []} disabled={!departmentId || busy} placeholder={departmentId ? (people.isLoading ? 'Checking…' : 'Type a name or employee ID') : 'Choose the department first'} className="h-9 w-full rounded-xl bg-card" />
+            <SearchableSelect id="field-hodId" value={values.hodId ?? ''} onChange={(v) => { setHodTouched(true); set('hodId', v) }} onQuery={(q) => { if (q.trim()) setHodTouched(true); setHodSearch(q) }} selectedOption={chosenHod} options={options.hodId ?? []} disabled={!departmentId || busy || locked} placeholder={departmentId ? (people.isLoading ? 'Checking…' : 'Type a name or employee ID') : 'Choose the department first'} className="h-9 w-full rounded-xl bg-card" />
           </div>
         </div>
       </div>

@@ -96,6 +96,20 @@ export type NewStep = {
   escalateRoleId: number | null
   escalateRoleName: string | null
   approverId?: number | null
+  // a step created already decided: skipped when raised (hiring - one approval a person, 2026-12-18), or an approval carried
+  // into a new round when a hiring review changes and keeps its place (2026-12-18)
+  status?: 'WAITING' | 'SKIPPED' | 'APPROVED'
+  note?: string | null
+  openedAt?: Date | null
+  openedById?: number | null
+  decidedAt?: Date | null
+  decidedById?: number | null
+  comment?: string | null
+  isOverride?: boolean
+  overrideScope?: 'STEP' | 'FULL_REQUEST' | null
+  overriddenForId?: number | null
+  delegatedFromId?: number | null
+  delegationId?: number | null
 }
 
 // A new request with its steps (all waiting)

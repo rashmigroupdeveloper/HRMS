@@ -284,7 +284,11 @@ model CandidateDocument {
   fileName           String                     @map("file_name")
   mimeType           String                     @map("mime_type")
   sizeBytes          Int                        @map("size_bytes")
-  // HR checks every document against the original; a rejected one must be uploaded again
+  // What the file is, in HR's words (the user, 2026-12-18): the qualification of an education document ("B.Tech
+  // Mechanical") or what an OTHER_DOCUMENT is. The hiring review needs payslips or a labelled qualification
+  label              String?
+  // HR checks every document against the original; a rejected one must be uploaded again. A hiring-review document
+  // (payslip, education, other) is verified by the review's HR Head before the CEO step (2026-12-18)
   verificationStatus DocumentVerificationStatus @default(PENDING) @map("verification_status")
   rejectionReason    String?                    @map("rejection_reason")
   // When HR verified / rejected it
@@ -609,6 +613,10 @@ model RecruitmentApproval {
   termsHash String @map("terms_hash")
   managerId Int @map("manager_id")
   hodId Int @map("hod_id")
+  // The HR Head and CEO named when the review was sent (the user, 2026-12-18): the role's one eligible holder, or the one HR
+  // chose when the role has several. Empty on reviews sent before - anyone holding the role decided those.
+  hrHeadId Int? @map("hr_head_id")
+  ceoId Int? @map("ceo_id")
   // Shared approval engine request; no duplicate decision or status store.
   requestId Int @unique @map("request_id")
   request ApprovalRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
@@ -616,8 +624,34 @@ model RecruitmentApproval {
   createdById Int @map("created_by_id")
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
   updatedById Int @map("updated_by_id")
+  changes RecruitmentChange[]
   @@unique([candidateId, revision])
   @@map("recruitment_approvals")
+}
+
+// A change to the offer or its approved vacancy while its hiring review runs, or after it was approved (the user,
+// 2026-12-18 - replaces "a change supersedes the review and it starts again"): the review keeps its place. A change by
+// someone in the chain after the steps above them approved reopens those steps (from the one above the changer); the
+// approvers who already approved are e-mailed. Each change starts a new round of the request (its steps copied), so the
+// approvals before it stay in the history. Never an amount: "Salary: higher".
+model RecruitmentChange {
+  id Int @id @default(autoincrement())
+  recruitmentApprovalId Int @map("recruitment_approval_id")
+  recruitmentApproval RecruitmentApproval @relation(fields: [recruitmentApprovalId], references: [id], onDelete: Restrict)
+  // the request's round the change started
+  roundNo Int @map("round_no")
+  // the step that was waiting when it changed (null: the review was already approved)
+  atStepNo Int? @map("at_step_no") @db.SmallInt
+  // the first step it opened again (null: none - it stayed where it was)
+  reopenedFromStepNo Int? @map("reopened_from_step_no") @db.SmallInt
+  // what changed, field by field, without amounts
+  summary String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById Int @map("created_by_id")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById Int @map("updated_by_id")
+  @@index([recruitmentApprovalId])
+  @@map("recruitment_changes")
 }
 
 // The planned pay of a later employment stage on an offer (approved by the user 2026-12-12): the offer's own salary

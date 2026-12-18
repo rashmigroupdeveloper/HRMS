@@ -10,6 +10,7 @@ import { EmptyState } from '@/components/EmptyState'
 import { FormError } from '@/components/FormError'
 import { ApprovedPositionsSkeleton } from '@/components/skeletons/onboarding/ApprovedPositionsSkeleton'
 import { useAccess } from '@/hooks/useAccess'
+import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { client, orpc } from '@/lib/orpc'
 import { costCentreLabel, formatDate, formatMoney } from '@/lib/utils'
 import { ApprovedPositionForm } from './components/ApprovedPositionForm'
@@ -20,6 +21,9 @@ export function ApprovedPositionsPage() {
   const [search, setSearch] = useState('')
   const [includeClosed, setIncludeClosed] = useState(false)
   const [editing, setEditing] = useState<ApprovedPosition | 'new' | null>(null)
+  // a vacancy a candidate uses: only a Super Admin or Master Control edits it, its manager and HOD locked (2026-12-18)
+  const me = useCurrentUser().data
+  const overrides = Boolean(me?.isSuperAdmin || me?.canMasterControl)
   const { can, covers } = useAccess()
   const queryClient = useQueryClient()
   const positions = useQuery(orpc.candidates.approvedPositions.list.queryOptions({ input: { includeClosed } }))
@@ -35,7 +39,7 @@ export function ApprovedPositionsPage() {
         return <li key={p.id} className="grid gap-3 py-4 lg:grid-cols-[minmax(0,1fr)_15rem_13rem]">
           <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="font-medium">{p.title}</h3><Pill tone={p.closedAt ? 'neutral' : p.available ? 'positive' : 'warning'}>{p.closedAt ? 'Closed' : p.available ? 'Open' : 'Fully allocated'}</Pill></div><p className="mt-1 text-xs text-muted-foreground">{p.company.code} · {p.plant.name} · {p.department.name}</p><p className="mt-1 text-xs text-muted-foreground">{p.approvalReference} · approved {formatDate(p.approvedOn)}</p>{p.grade && <p className="mt-2 text-xs text-muted-foreground">Grade {p.grade.name}</p>}<details className="mt-2 text-xs"><summary className="min-h-9 cursor-pointer content-center text-muted-foreground">Placement and reviewers</summary><dl className="space-y-1 pb-1"><div><dt className="inline text-muted-foreground">Reporting manager: </dt><dd className="inline">{p.manager.name} · {p.manager.employeeCode}</dd></div><div><dt className="inline text-muted-foreground">HOD at approval: </dt><dd className="inline">{p.hod.name} · {p.hod.employeeCode}</dd></div><div><dt className="inline text-muted-foreground">Cost centre: </dt><dd className="inline">{p.costCenter ? costCentreLabel(p.costCenter) : 'Same as legal placement'}</dd></div><div><dt className="inline text-muted-foreground">Work location: </dt><dd className="inline">{p.workLocation?.name ?? 'Set on candidate'}</dd></div></dl></details></div>
           <div><p className="text-sm tabular-nums">{formatMoney(p.annualCtcMin,p.currency)} – {formatMoney(p.annualCtcMax,p.currency)}</p><p className="mt-0.5 text-xs text-muted-foreground">Annual fixed CTC · performance pay separate</p><p className="mt-3 text-xs tabular-nums">{p.available} available · {p.reserved} reserved · {p.filled} filled / {p.openings}</p></div>
-          {writable && <div className="flex flex-wrap items-start gap-2 lg:justify-end">{!p.closedAt && p.available > 0 && <Button variant="secondary" nativeButton={false} render={<Link to={`/manage/onboarding?approvedPosition=${p.id}`} />}>Start onboarding<ArrowUpRight /></Button>}{p.editable && <Button size="sm" variant="ghost" onClick={() => setEditing(p)}>Edit</Button>}<Button size="sm" variant="ghost" disabled={close.isPending || (!p.closedAt && p.reserved > 0)} title={p.reserved > 0 ? 'Complete or withdraw candidates with issued letters before closing' : undefined} onClick={() => close.mutate({id:p.id,closed:!p.closedAt,expectedUpdatedAt:p.updatedAt})}>{p.closedAt ? 'Reopen' : 'Close'}</Button></div>}
+          {writable && <div className="flex flex-wrap items-start gap-2 lg:justify-end">{!p.closedAt && p.available > 0 && <Button variant="secondary" nativeButton={false} render={<Link to={`/manage/onboarding?approvedPosition=${p.id}`} />}>Start onboarding<ArrowUpRight /></Button>}{(p.editable || overrides) && <Button size="sm" variant="ghost" onClick={() => setEditing(p)}>Edit</Button>}<Button size="sm" variant="ghost" disabled={close.isPending || (!p.closedAt && p.reserved > 0)} title={p.reserved > 0 ? 'Complete or withdraw candidates with issued letters before closing' : undefined} onClick={() => close.mutate({id:p.id,closed:!p.closedAt,expectedUpdatedAt:p.updatedAt})}>{p.closedAt ? 'Reopen' : 'Close'}</Button></div>}
         </li>
       })}</ul>}
     </section>
