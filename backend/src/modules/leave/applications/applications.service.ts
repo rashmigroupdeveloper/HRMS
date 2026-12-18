@@ -639,3 +639,7 @@ export async function exportRecounts(viewer:CurrentUser,input:z.infer<typeof rec
     filters:[{label:'From',value:input.from.toISOString().slice(0,10)},{label:'To',value:input.to.toISOString().slice(0,10)}],
   },'leave-recounts')
 }
+
+// The attendance month lock asks how much leave over a month is still waiting (the user, 2026-12-18 - once locked, its
+// approval cannot change the month); attendance never imports leave, so leave gives it this when it loads
+attendanceService.registerLeaveWaiting((from, to) => applicationsRepository.countPendingOver(from, to))

@@ -114,15 +114,29 @@ export async function exportMonths(viewer: CurrentUser, year: number) {
   ])], details, `attendance-locks-${year}`)
 }
 
+// Leave over a month still waiting for approval - the leave module gives the count when it loads (attendance never imports
+// leave: leave depends on attendance); loudly, never a silent 0
+type LeaveWaitingSource = (from: Date, to: Date) => Promise<number>
+let leaveWaiting: LeaveWaitingSource | null = null
+export function registerLeaveWaiting(source: LeaveWaitingSource) {
+  leaveWaiting = source
+}
+function countLeaveWaiting(from: Date, to: Date) {
+  if (!leaveWaiting) throw new Error('The leave module is not loaded - import #modules/leave before checking a month')
+  return leaveWaiting(from, to)
+}
+
 // What is still open in a month (a warning before locking); `withSummary`: the whole group's people of the month as well (the lock review page's readiness card - its sessions card follows the filters, `getReview`)
 export async function getChecklist(viewer: CurrentUser, { year, month, withSummary }: z.infer<typeof checklistInput>) {
   assertSeesLock(viewer)
   const startDay = await locksRepository.findCycleStartDay()
   const { from, to } = rangeOf(year, month, startDay)
-  const [missedPunches, regularizationsWaiting, pendingShiftChanges, unmatchedPunches, open, recalculations] = await Promise.all([
+  const [missedPunches, regularizationsWaiting, leaveWaiting, pendingShiftChanges, unmatchedPunches, open, recalculations] = await Promise.all([
     locksRepository.countMissedPunches(from, to),
     // regularization / on-duty requests over the month still waiting (2026-12-18) - once locked they cannot be approved
     locksRepository.countPendingRegularizations(from, to),
+    // leave applications over the month waiting for approval (the user, 2026-12-18)
+    countLeaveWaiting(from, to),
     locksRepository.countPendingShiftChanges(from, to),
     locksRepository.countUnmatchedPunches(from, addDays(to, 1)),
     locksRepository.findOpenLock(year, month),
@@ -130,7 +144,7 @@ export async function getChecklist(viewer: CurrentUser, { year, month, withSumma
     recalculationsService.countOpenOver(from, to),
   ])
   const [lockableFrom, summary] = await Promise.all([open ? null : lockableFromOf(from, to), withSummary ? reviewPeople(viewer, {}, from, to).then(({ people }) => ({ people: people.length })) : null])
-  return { year, month, name: daysService.monthName(year, month), from, to, locked: !!open, lockableFrom, missedPunches, regularizationsWaiting, pendingShiftChanges, unmatchedPunches, recalculations, summary }
+  return { year, month, name: daysService.monthName(year, month), from, to, locked: !!open, lockableFrom, missedPunches, regularizationsWaiting, leaveWaiting, pendingShiftChanges, unmatchedPunches, recalculations, summary }
 }
 
 // --- the lock review (the user, 2026-12-18) ---

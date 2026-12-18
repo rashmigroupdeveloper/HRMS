@@ -217,7 +217,7 @@ export async function exportSetup(viewer: CurrentUser,input:z.infer<typeof expor
 }
 
 // Company payroll headers snapshot this period; managing the group-wide attendance lock remains separate.
-export { getPeriod as getPayrollPeriod } from './locks/locks.service.js'
+export { getPeriod as getPayrollPeriod, registerLeaveWaiting } from './locks/locks.service.js'
 
 // --- For payroll, stage 3 (2026-11-27 - payroll depends on attendance, never the other way) ---
 

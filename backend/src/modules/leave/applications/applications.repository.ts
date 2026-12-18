@@ -83,3 +83,9 @@ export function countCovering(leaveTypeId: number, date: Date, db: DbClient = pr
 export async function lockEmployee(employeeId: number, db: DbClient) {
   await db.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('leave-applications'), ${employeeId}::int)::text AS locked`
 }
+
+// data access: the attendance month lock's checklist (the user, 2026-12-18) - every company's leave applications over the
+// month still waiting for approval; a count, no one's record (one lock covers every company)
+export function countPendingOver(from: Date, to: Date, db: DbClient = prisma) {
+  return db.leaveApplication.count({ where: { status: 'PENDING', fromDate: { lte: to }, toDate: { gte: from } } })
+}

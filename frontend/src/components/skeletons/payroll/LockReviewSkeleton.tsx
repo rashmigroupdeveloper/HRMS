@@ -3,7 +3,7 @@ import { SegmentedControl } from '@/components/SegmentedControl'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import { STATUS } from '@/pages/attendance/components/labels'
-import { isWeekend, MONTH_MARK, LOCK_CHECKS, REVIEW_PEOPLE, REVIEW_STILL_OPEN, REVIEW_TABLE_BOX, REVIEW_TOTALS, SESSION_HEADS, SESSION_STATUSES, SESSIONS_HINT, SESSIONS_TITLE, SESSION_UNITS, type SessionUnit, WEEKDAY } from '@/pages/payroll/components/payroll-labels'
+import { isWeekend, MONTH_MARK, LOCK_CHECKS, REVIEW_PEOPLE, REVIEW_STILL_OPEN, DAY_EDGE, REVIEW_TABLE_BOX, REVIEW_TOTALS, SESSION_HEADS, SESSION_STATUSES, SESSIONS_HINT, SESSIONS_TITLE, SESSION_UNITS, type SessionUnit, WEEKDAY } from '@/pages/payroll/components/payroll-labels'
 
 // Loading placeholders of the month's review page before locking (pages/payroll/components/LockReview.tsx - change both
 // together): the readiness card (dark), the sessions card and everyone's month - real titles, labels and day headings,
@@ -23,12 +23,12 @@ export function LockReadinessSkeleton({ className, label = 'Loading the month' }
         </div>
         <div className="min-w-0 flex-1 border-l border-hero-foreground/10 pl-4">
           <p className="text-xs text-hero-muted">{REVIEW_STILL_OPEN}</p>
-          <dl className="mt-1 grid grid-cols-1 gap-x-4 gap-y-0.5 sm:grid-cols-2">
+          <dl className="mt-1 grid max-w-72 grid-cols-1 gap-y-0.5">
             {LOCK_CHECKS.map(([name]) => (
               <div key={name} className="flex min-w-0 items-center justify-between gap-2 text-xs">
                 <dt className="flex min-w-0 items-center gap-1.5 text-hero-foreground/80">
                   <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-hero-foreground/20" />
-                  <span className="truncate">{name}</span>
+                  <span>{name}</span>
                 </dt>
                 <dd className="py-0.5">
                   <Skeleton className="h-4 w-4 bg-hero-foreground/10" />
@@ -102,7 +102,7 @@ export function ReviewTableSkeleton({ days, rows = 24, label = 'Loading everyone
               </th>
             ))}
             {columns.map((d, i) => (
-              <th key={i} colSpan={2} className={cn('border-l border-border/60 px-1 pt-1 text-center leading-4 font-medium whitespace-nowrap tabular-nums', d && isWeekend(d) && 'bg-surface-2/60')}>
+              <th key={i} colSpan={2} className={cn(DAY_EDGE, 'px-1 pt-1 text-center leading-4 font-medium whitespace-nowrap tabular-nums', d && isWeekend(d) && 'bg-surface-2/60')}>
                 {d ? (
                   <>
                     {d.getUTCDate()} <span className="font-normal">{WEEKDAY[d.getUTCDay()]}</span>
@@ -116,7 +116,7 @@ export function ReviewTableSkeleton({ days, rows = 24, label = 'Loading everyone
           <tr>
             {columns.map((d, i) =>
               SESSION_HEADS.map((h, j) => (
-                <th key={`${i}${h}`} className={cn('w-7 border-b border-border/60 px-0 pb-1 text-center leading-4 font-normal', j === 0 && 'border-l', d && isWeekend(d) && 'bg-surface-2/60')}>
+                <th key={`${i}${h}`} className={cn('w-7 border-b border-border/60 px-0 pb-1 text-center leading-4 font-normal', j === 0 && DAY_EDGE, d && isWeekend(d) && 'bg-surface-2/60')}>
                   {h}
                 </th>
               )),
@@ -143,7 +143,7 @@ export function ReviewTableSkeleton({ days, rows = 24, label = 'Loading everyone
               ))}
               {columns.map((_, i) =>
                 [true, false].map((first) => (
-                  <td key={`${i}${first}`} className={cn('border-b border-border/50 p-0.5 text-center', first && 'border-l border-l-border/60')}>
+                  <td key={`${i}${first}`} className={cn('border-b border-border/50 p-0.5 text-center', first && DAY_EDGE)}>
                     <Skeleton className="mx-auto h-6 w-6 rounded-md" />
                   </td>
                 )),

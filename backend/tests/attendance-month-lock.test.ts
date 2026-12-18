@@ -180,6 +180,13 @@ describe('the attendance month lock', () => {
     const { summary } = await locksService.getChecklist(lockView, { ...month, withSummary: true })
     expect(summary!.people).toBe((await locksService.getReview(lockView, { ...month, page: 1, pageSize: 1 })).total)
     expect((await locksService.getChecklist(lockView, month)).summary).toBeNull()
+    // leave waiting for approval over the month is counted (the user, same day) - a made-up application, written directly
+    const waitingBefore = (await locksService.getChecklist(lockView, month)).leaveWaiting
+    const by = { createdById: SYSTEM_ACTOR, updatedById: SYSTEM_ACTOR }
+    const type = await prisma.leaveType.create({ data: { ...by, code: `LW${employee.id}`, name: `Leave waiting ${employee.id}`, isPaid: true, creditsFrom: d(2026, 1, 1) }, select: { id: true } })
+    const request = await prisma.approvalRequest.create({ data: { ...by, employeeId: employee.id, requestedById: employee.id, feature: 'LEAVE', kinds: ['LEAVE'], status: 'PENDING', summary: 'Leave' }, select: { id: true } })
+    await prisma.leaveApplication.create({ data: { ...by, employeeId: employee.id, leaveTypeId: type.id, fromDate: d(2026, 2, 12), toDate: d(2026, 2, 12), days: 1, reason: 'Made-up leave', status: 'PENDING', approvalRequestId: request.id } })
+    expect((await locksService.getChecklist(lockView, month)).leaveWaiting).toBe(waitingBefore + 1)
     // the Excel: two columns a day, "*" on the first session of a late day
     const file = await locksService.exportReview(lockView, { ...month, search: code })
     expect(file.name).toBe('attendance-review-2026-02.xlsx')

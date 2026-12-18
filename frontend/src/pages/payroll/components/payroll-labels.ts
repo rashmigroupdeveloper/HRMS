@@ -142,9 +142,18 @@ export const LOCK_HINT =
 export const LOCK_CHECKS = [
   ['Missed punches', 'days with only one punch, not fixed'],
   ['Regularizations waiting', 'regularization and on-duty requests not decided yet'],
+  ['Leave waiting', 'leave applications over its days not approved yet'],
   ['Shift changes waiting', 'requests for its days not decided yet'],
   ['Unknown machine codes', 'punches not linked to an employee'],
 ] as const
+// each check's count, in LOCK_CHECKS' order (the dark card and the lock dialog)
+export const lockCounts = (c: { missedPunches: number; regularizationsWaiting: number; leaveWaiting: number; pendingShiftChanges: number; unmatchedPunches: number }) => [
+  c.missedPunches,
+  c.regularizationsWaiting,
+  c.leaveWaiting,
+  c.pendingShiftChanges,
+  c.unmatchedPunches,
+]
 // The month's review before locking - a page of its own (the user, 2026-12-18: "locking a month is very easy and very
 // little data is shown"): a summary of the whole group, then everyone's month, each day's two sessions side by side.
 // Also drawn by LockReviewSkeleton - change both together.
@@ -166,7 +175,7 @@ export const SESSION_UNITS = [
 // the order the sessions' bar and its key show the statuses in (attendance's STATUS gives the words and colours)
 export const SESSION_STATUSES = ['PRESENT', 'ON_DUTY', 'LEAVE', 'HOLIDAY', 'WEEKLY_OFF', 'ABSENT', 'MISSED_PUNCH'] as const
 // "Only people with" - the backend's MONTH_MARKS (locks.schema - change both together)
-export const MONTH_MARK = { MISSED_PUNCH: 'Missed punch', ABSENT: 'Absent', LATE: 'Late', LEAVE: 'Leave', ON_DUTY: 'On duty', CORRECTED: 'HR corrected' } as const
+export const MONTH_MARK = { MISSED_PUNCH: 'Missed punch', ABSENT: 'Absent', LATE: 'Late', LEAVE: 'Leave', ON_DUTY: 'On duty', CORRECTED: 'Corrected' } as const
 export type MonthMark = keyof typeof MONTH_MARK
 export const REVIEW_TABLE_TITLE = 'Everyone\'s month'
 export const REVIEW_TOTALS = ['P', 'A', 'MP', 'L', 'OD', 'Late'] as const
@@ -178,6 +187,8 @@ export const SESSION_HEADS = ['I', 'II'] as const
 // what the filters and the pager leave, its heading row sticky inside it; on a phone the page scrolls, the table only
 // sideways, and the pager stays at the bottom of the screen.
 export const REVIEW_BLOCK = 'lg:max-h-[calc(100dvh-var(--review-top,6rem)-var(--review-bottom,3rem))]'
+// the line between two days of the review table - a step darker than the rows' lines (the user, 2026-12-18)
+export const DAY_EDGE = 'border-l border-l-foreground/15'
 export const REVIEW_TABLE_BOX = 'lg:min-h-0 lg:flex-1'
 export const REVIEW_PAGE_SIZES = [50, 100, 200] as const
 // "S M T W T F S" - a day's weekday letter in the table's heading

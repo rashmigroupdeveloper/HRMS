@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { orpc } from '@/lib/orpc'
 import { cn, formatDate, formatDateTime } from '@/lib/utils'
-import { LOCK_CHECKS } from './payroll-labels'
+import { LOCK_CHECKS, lockCounts } from './payroll-labels'
 
 export type LockableMonth = { year: number; month: number; name: string; from: Date; to: Date }
 
@@ -18,7 +18,7 @@ export function LockMonthDialog({ month, onClose, onLocked }: { month: LockableM
   const checklist = useQuery(orpc.attendance.locks.checklist.queryOptions({ input: { year: month.year, month: month.month } }))
   const lock = useMutation(orpc.attendance.locks.lock.mutationOptions({ onSuccess: () => (onLocked(), onClose()) }))
   const c = checklist.data
-  const counts = c ? [c.missedPunches, c.regularizationsWaiting, c.pendingShiftChanges, c.unmatchedPunches] : []
+  const counts = c ? lockCounts(c) : []
   const items: [string, number, string][] = counts.map((count, i) => [LOCK_CHECKS[i]![0], count, LOCK_CHECKS[i]![1]])
   const open = items.reduce((n, [, count]) => n + count, 0)
   return (

@@ -7,7 +7,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import type { client } from '@/lib/orpc'
 import { cn, formatDate, formatDateTime, initialsOf, todayDay } from '@/lib/utils'
 import { STATUS, statusOfCode } from '@/pages/attendance/components/labels'
-import { isWeekend, MONTH_MARK, type MonthMark, LOCK_CHECKS, REVIEW_PAGE_SIZES, REVIEW_PEOPLE, REVIEW_STILL_OPEN, REVIEW_TABLE_BOX, REVIEW_TOTALS, SESSION_HEADS, SESSION_STATUSES, SESSIONS_HINT, SESSIONS_TITLE, SESSION_UNITS, type SessionUnit, reviewState, WEEKDAY } from './payroll-labels'
+import { isWeekend, MONTH_MARK, type MonthMark, LOCK_CHECKS, lockCounts, REVIEW_PAGE_SIZES, REVIEW_PEOPLE, REVIEW_STILL_OPEN, DAY_EDGE, REVIEW_TABLE_BOX, REVIEW_TOTALS, SESSION_HEADS, SESSION_STATUSES, SESSIONS_HINT, SESSIONS_TITLE, SESSION_UNITS, type SessionUnit, reviewState, WEEKDAY } from './payroll-labels'
 
 // The parts of the month's review page before locking (the user, 2026-12-18): the readiness card, the sessions card and
 // everyone's month, each day's two sessions side by side. LockReviewSkeleton draws the same - change both together.
@@ -19,11 +19,11 @@ type Sessions = Review['sessions']
 
 const count = (n: number) => n.toLocaleString('en-IN')
 // The summary (redesigned compact, the user 2026-12-18): a dark card - where the month stands, its people and what is still
-// open, as a tight list beside the figure - and a light card of the month's sessions: the bar, each status on one line,
+// open, as a list beside the figure (one column - every check named in full, 2026-12-18) - and a light card of the month's sessions: the bar, each status on one line,
 // and the "people with" chips that filter the table. LockReviewSkeleton draws the same - change both together.
 export function LockReadiness({ checklist: c, summary, className }: { checklist: Checklist; summary: Summary; className?: string }) {
   const state = reviewState(c)
-  const open = [c.missedPunches, c.regularizationsWaiting, c.pendingShiftChanges, c.unmatchedPunches]
+  const open = lockCounts(c)
   return (
     <section aria-labelledby="lock-ready-title" className={cn('crextio-dark-surface flex min-w-0 flex-col gap-3 p-4 text-hero-foreground', className)}>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
@@ -42,12 +42,12 @@ export function LockReadiness({ checklist: c, summary, className }: { checklist:
         </div>
         <div className="min-w-0 flex-1 border-l border-hero-foreground/10 pl-4">
           <p className="text-xs text-hero-muted">{REVIEW_STILL_OPEN}</p>
-          <dl className="mt-1 grid grid-cols-1 gap-x-4 gap-y-0.5 sm:grid-cols-2">
+          <dl className="mt-1 grid max-w-72 grid-cols-1 gap-y-0.5">
             {LOCK_CHECKS.map(([label, hint], i) => (
               <div key={label} className="flex min-w-0 items-center justify-between gap-2 text-xs" title={hint}>
                 <dt className="flex min-w-0 items-center gap-1.5 text-hero-foreground/80">
                   <span aria-hidden className={cn('size-1.5 shrink-0 rounded-full', open[i] ? 'bg-warning' : 'bg-hero-foreground/20')} />
-                  <span className="truncate">{label}</span>
+                  <span>{label}</span>
                 </dt>
                 <dd className={cn('text-sm tabular-nums', open[i] ? 'font-semibold text-warning' : 'text-hero-muted')}>{count(open[i]!)}</dd>
               </div>
@@ -167,7 +167,7 @@ export function ReviewTable({ review, fetching, page }: { review: Review; fetchi
               </th>
             ))}
             {review.days.map((d) => (
-              <th key={d.toISOString()} colSpan={2} scope="colgroup" className={cn('border-l border-border/60 px-1 pt-1 text-center leading-4 font-medium whitespace-nowrap tabular-nums', isWeekend(d) && 'bg-surface-2/60', d.getTime() === now.getTime() && 'text-foreground')}>
+              <th key={d.toISOString()} colSpan={2} scope="colgroup" className={cn(DAY_EDGE, 'px-1 pt-1 text-center leading-4 font-medium whitespace-nowrap tabular-nums', isWeekend(d) && 'bg-surface-2/60', d.getTime() === now.getTime() && 'text-foreground')}>
                 {d.getUTCDate()} <span className="font-normal">{WEEKDAY[d.getUTCDay()]}</span>
               </th>
             ))}
@@ -175,7 +175,7 @@ export function ReviewTable({ review, fetching, page }: { review: Review; fetchi
           <tr>
             {review.days.map((d) =>
               SESSION_HEADS.map((h, j) => (
-                <th key={`${d.toISOString()}${h}`} scope="col" className={cn('w-7 border-b border-border/60 px-0 pb-1 text-center leading-4 font-normal', j === 0 && 'border-l', isWeekend(d) && 'bg-surface-2/60')}>
+                <th key={`${d.toISOString()}${h}`} scope="col" className={cn('w-7 border-b border-border/60 px-0 pb-1 text-center leading-4 font-normal', j === 0 && DAY_EDGE, isWeekend(d) && 'bg-surface-2/60')}>
                   {h}
                 </th>
               )),
@@ -207,7 +207,7 @@ export function ReviewTable({ review, fetching, page }: { review: Review; fetchi
               ))}
               {r.cells.map((c, i) =>
                 [true, false].map((first) => (
-                  <td key={`${i}${first}`} className={cn('border-b border-border/50 p-0.5 text-center', first && 'border-l border-l-border/60')}>
+                  <td key={`${i}${first}`} className={cn('border-b border-border/50 p-0.5 text-center', first && DAY_EDGE)}>
                     <Session cell={c} first={first} day={review.days[i]!} />
                   </td>
                 )),
