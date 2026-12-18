@@ -156,7 +156,7 @@ export const REVIEW_STILL_OPEN = 'Still open'
 export const REVIEW_PEOPLE = 'People in the month'
 export const SESSIONS_TITLE = 'Sessions of the month'
 export const SESSIONS_HINT =
-  'Every company\'s sessions (each day has two, the first and the second half) as worked out so far, by status. People with: how many people have it on at least one day - choose one to list only them below.'
+  'Every company\'s sessions (each day has two, the first and the second half) as worked out so far, by status. Missed punch: a working day with punches but no complete in and out - no In, no Out more than 5 minutes after the In, only blank taps, or an in / out lost outside the punch window; both sessions count (no punch at all is Absent). People with: how many people have it on at least one day - choose one to list only them below.'
 // the order the sessions' bar and its key show the statuses in (attendance's STATUS gives the words and colours)
 export const SESSION_STATUSES = ['PRESENT', 'ON_DUTY', 'LEAVE', 'HOLIDAY', 'WEEKLY_OFF', 'ABSENT', 'MISSED_PUNCH'] as const
 // "Only people with" - the backend's MONTH_MARKS (locks.schema - change both together)
@@ -165,6 +165,15 @@ export type MonthMark = keyof typeof MONTH_MARK
 export const REVIEW_TABLE_TITLE = 'Everyone\'s month'
 export const REVIEW_TOTALS = ['P', 'A', 'MP', 'L', 'OD', 'Late'] as const
 export const SESSION_HEADS = ['I', 'II'] as const
+// The block of the filters, the table and the pager (the user, 2026-12-18: "the screen to see the attendance is small"; "the
+// page should be changed from the bottom without scrolling down"): on a laptop at most one screen tall below the sticky top
+// bar and the last thing on the page, so the page stops when the block reaches the bar (`--review-top`: the bar's height
+// and a gap; `--review-bottom`: the space the layout leaves under a page - both measured by the page). The table fills
+// what the filters and the pager leave, its heading row sticky inside it; on a phone the page scrolls, the table only
+// sideways, and the pager stays at the bottom of the screen.
+export const REVIEW_BLOCK = 'lg:max-h-[calc(100dvh-var(--review-top,6rem)-var(--review-bottom,3rem))]'
+export const REVIEW_TABLE_BOX = 'lg:min-h-0 lg:flex-1'
+export const REVIEW_PAGE_SIZES = [50, 100, 200] as const
 // "S M T W T F S" - a day's weekday letter in the table's heading
 export const WEEKDAY = ['S', 'M', 'T', 'W', 'T', 'F', 'S'] as const
 export const isWeekend = (d: Date) => d.getUTCDay() === 0

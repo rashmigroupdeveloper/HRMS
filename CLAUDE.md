@@ -1296,7 +1296,13 @@ the filters on one line - search, company, plant, department and "only people wi
 leave, on duty, HR's correction) - and the rest behind its Filters button (the user, same day): cost centre, OUMIS
 company / plant / department (the directory's working-placement rule, one copy), work location, designation, grade,
 employment type, workforce and sales classification, their choices the shared master lists - `attendance.locks.review` /
-`exportReview`. Lock is the
+`exportReview`. No heading of its own over the table (the page's title says it). **One screen for the table** (the user,
+same day - for about 3,600 people): the filters, the table and the pager are one block, on a laptop at most a screen tall
+below the sticky top bar and the last thing on the page, so the page stops when the block reaches the bar; the wheel over
+the table moves the page first, then the table (both moved by the page, never left to the browser, which carries one
+wheel movement on past the table); up, the table first, then the page. The pager (50 / 100 / 200 a page, "Page n of N")
+stays at the foot of the block, or of the screen on a phone, where the page scrolls and the table only sideways; the
+colour key is behind its "Codes" (i). Lock is the
 page's last step (its dialog reads the checks afresh); a locked month opens again there with a reason. **Payroll month lock
 View over every company is enough to see everyone's month there** (the user chose it: no Attendance View needed) -
 attendance only, no salary; it gives no other attendance list (the muster and the day board still need Attendance View).

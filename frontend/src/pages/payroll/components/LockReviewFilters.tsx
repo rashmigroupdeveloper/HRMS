@@ -11,7 +11,7 @@ import { costCentreLabel } from '@/lib/utils'
 // shared master lists every logged-in person may read; they load when the panel first opens.
 export type MoreFilters = Record<'costCenter' | 'misCompany' | 'misPlant' | 'misDepartment' | 'workLocation' | 'designation' | 'grade' | 'employmentType' | 'workforce' | 'sales', string>
 
-const FIELD = 'w-full [&_select]:h-9 [&_select]:w-full [&_select]:rounded-full [&_select]:border-transparent [&_select]:bg-card [&_select]:text-xs [&_select]:shadow-xs'
+const FIELD = 'w-full [&_select]:h-9 lg:[&_select]:h-8 [&_select]:w-full [&_select]:rounded-full [&_select]:border-transparent [&_select]:bg-card [&_select]:text-xs [&_select]:shadow-xs'
 
 export function LockReviewFilters({ value, onChange }: { value: MoreFilters; onChange: (next: MoreFilters) => void }) {
   const costCenters = useQuery(orpc.organization.costCenters.list.queryOptions({ input: {} }))
@@ -29,7 +29,7 @@ export function LockReviewFilters({ value, onChange }: { value: MoreFilters; onC
   }
   const misPlants = (plants.data ?? []).filter((p) => !value.misCompany || String(p.company.id) === value.misCompany)
   const field = (key: keyof MoreFilters, label: string, any: string, options: { value: string; label: string }[] | undefined) => (
-    <label className="min-w-0 space-y-1">
+    <label className="min-w-0 space-y-0.5">
       <span className="block text-xs text-muted-foreground">{label}</span>
       <NativeSelect className={FIELD} value={value[key]} onChange={(e) => set(key)(e.target.value)}>
         <NativeSelectOption value="">{options ? any : 'Loading…'}</NativeSelectOption>
@@ -43,7 +43,7 @@ export function LockReviewFilters({ value, onChange }: { value: MoreFilters; onC
   )
   const entries = (labels: Record<string, string>) => Object.entries(labels).map(([v, label]) => ({ value: v, label }))
   return (
-    <div id="lock-review-more" className="grid gap-x-3 gap-y-2.5 rounded-2xl bg-surface-2/60 p-3 sm:grid-cols-2 lg:grid-cols-5">
+    <div id="lock-review-more" className="grid gap-x-3 gap-y-2 rounded-2xl bg-surface-2/60 p-2.5 sm:grid-cols-2 lg:grid-cols-5">
       {field('costCenter', 'Cost centre', 'Every cost centre', costCenters.data?.map((c) => ({ value: String(c.id), label: `${costCentreLabel(c)} · ${c.company.code}` })))}
       {field('misCompany', 'OUMIS company', 'Every company', companies.data?.map((c) => ({ value: String(c.id), label: c.code })))}
       {field('misPlant', 'OUMIS plant', 'Every plant', plants.data && misPlants.map((p) => ({ value: String(p.id), label: `${p.name} · ${p.company.code}` })))}
