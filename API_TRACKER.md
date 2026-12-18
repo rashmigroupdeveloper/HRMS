@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 610**
+**Total APIs: 612**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -295,7 +295,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 562 | `attendance.regularizationPolicies.create` | Attendance setup: Edit (all companies) | adds a regularization policy |
 | 563 | `attendance.regularizationPolicies.update` | Attendance setup: Edit (all companies) | changes the window, renames or retires a regularization policy |
 | 192 | `attendance.locks.months` | Payroll month lock: View (all companies) | a year's attendance months - locked or not, and from when one may be locked |
-| 193 | `attendance.locks.checklist` | Payroll month lock: View (all companies) | what is still open in a month before locking |
+| 193 | `attendance.locks.checklist` | Payroll month lock: View (all companies) | what is still open in a month before locking (+ the lock review's whole-group counts) |
 | 194 | `attendance.locks.lock` | Payroll month lock: Edit (all companies) | locks an attendance month (the whole group) once its regularization windows have closed |
 | 195 | `attendance.locks.unlock` | Payroll month lock: Edit (all companies) | opens a locked month again, with a reason |
 | 196 | `attendance.locks.setCycleStart` | Attendance setup: Edit (all companies) | the day an attendance month starts |
@@ -710,6 +710,8 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 608 | `joiningTasks.markNotNeeded` | The person it is given to (Joining tasks: Edit) or Onboarding: Edit | Close an open joining task as not needed, with a compulsory reason |
 | 609 | `joiningTasks.types.assetCategories` | Joining task types: View | The asset categories a task that hands over a unit can name |
 | 610 | `attendance.locks.export` | Payroll month lock: View (all companies) | A year's attendance month locks as Excel (moved from Attendance setup's export) |
+| 611 | `attendance.locks.review` | Payroll month lock: View (all companies) | The lock review: one page of everyone's attendance month, each day's two sessions, with filters |
+| 612 | `attendance.locks.exportReview` | Payroll month lock: View (all companies) | The lock review as Excel - everyone the filters list, two columns a day |
 
 ---
 
@@ -4458,10 +4460,10 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 ### `attendance.locks.checklist`
 - **HTTP:** `POST /api/rpc/attendance/locks/checklist` · **Code:** `backend/src/modules/attendance/locks/`
 - **Access:** Payroll month lock: View for **all companies** (checked in the service; was Attendance setup Edit until 2026-12-17).
-- **Scope:** the whole group (`403` otherwise) - counts of every company's month.
-- **Input:** `{ year, month }`
-- **Returns:** `{ year, month, name, from, to, locked, lockableFrom (as in `months` - when the month may be locked, null when it may now or is not over), missedPunches (days with a missed-punch half), pendingShiftChanges (requests for its days waiting for approval), unmatchedPunches (punches of codes linked to nobody), recalculations (background recalculations waiting, running or failed over its days - 2026-12-15) }`.
-- **What it does:** what is still open before locking - a warning, it does not block; except `recalculations` and `lockableFrom`, which block `lock`.
+- **Scope:** the whole group (`403` otherwise) - counts of every company's month; the summary's people are read with `scopeOf(viewer, 'PAYROLL_MONTH_LOCK', 'READ')` (the whole group, since the area is needed for all companies).
+- **Input:** `{ year, month, withSummary? (boolean - the lock review page's counts, 2026-12-18; the role home's card and the lock dialog leave it out) }`
+- **Returns:** `{ year, month, name, from, to, locked, lockableFrom (as in `months` - when the month may be locked, null when it may now or is not over), missedPunches (days with a missed-punch half), regularizationsWaiting (regularization / on-duty requests over the month waiting for a decision - 2026-12-18: once locked they cannot be approved until it is opened again), pendingShiftChanges (requests for its days waiting for approval), unmatchedPunches (punches of codes linked to nobody), recalculations (background recalculations waiting, running or failed over its days - 2026-12-15), summary }` - `summary` null unless asked: `{ people (employed at some point in the month), halves { PRESENT, ABSENT, MISSED_PUNCH, LEAVE, ON_DUTY, WEEKLY_OFF, HOLIDAY } (sessions worked out so far), peopleWith { MISSED_PUNCH, ABSENT, LATE, LEAVE, ON_DUTY, CORRECTED } (people of the month with that mark on a day - the count `review` lists with `onlyWith`) }`.
+- **What it does:** what is still open before locking - a warning, it does not block; except `recalculations` and `lockableFrom`, which block `lock`. With `withSummary`, the lock review page's summary card (the user, 2026-12-18) - counts of the whole group, whatever the page's filters.
 - **Errors:** `400` · `403`.
 
 ### `attendance.locks.lock`
@@ -4503,6 +4505,24 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Input:** `{ year }`
 - **Returns:** Excel file `attendance-locks-<year>.xlsx` - sheet "Month locks": month, from, to, status (locked / over - not locked / not over yet), locked by, locked at, can be locked from, reopened (when, who, why); and the shared review notes.
 - **What it does:** (2026-12-17) the lock section's Excel, moved from `attendance.exportSetup` (its `locks` section) when the lock moved to Payroll - the same rows as `months`.
+- **Errors:** `400` · `403`.
+
+### `attendance.locks.review`
+- **HTTP:** `POST /api/rpc/attendance/locks/review` · **Code:** `backend/src/modules/attendance/locks/`
+- **Access:** Payroll month lock: View for **all companies** (checked in the service) - the user, 2026-12-18: the lock covers every company, so its review shows everyone; no Attendance View needed.
+- **Scope:** the whole group - people are read with `scopeOf(viewer, 'PAYROLL_MONTH_LOCK', 'READ')`, which covers every company once the service's all-companies check passed (`403` otherwise). Attendance only: no salary, no personal details.
+- **Input:** `{ year, month, search? (code or name, ≤100), companyIds?, plantIds?, departmentIds? (the legal placement), costCenterIds?, misCompanyIds?, misPlantIds?, misDepartmentIds? (the OUMIS / working placement - the OUMIS post, else the cost centre's, else the legal placement, the directory's rule, one copy), workLocationIds?, designationIds?, gradeIds? (id lists, ≤100-200 each), employmentTypes? (PERMANENT, CONTRACT, TRAINEE, CONSULTANT, APPRENTICE), workforceCategories? (WHITE_COLLAR / BLUE_COLLAR), salesGroup? (SALES / NON_SALES / NONE), onlyWith? (MISSED_PUNCH / ABSENT / LATE / LEAVE / ON_DUTY / CORRECTED - people with that mark on a day of the month), page (default 1), pageSize (1-200, default 50) }`
+- **Returns:** `{ year, month, name, from, to, locked, days [date], total (everyone the filters list), options { companies, plants, departments } (of everyone in the month, whatever is chosen), rows [{ employeeCode, name, salesClassification, company, plant, department, cells [{ code, first, second (each session's code: P, A, MP, WO, H, OD, a leave type's code), late, corrected, unsettled }], totals { present, halfDay, absent, missedPunch, leave, onDuty, weeklyOff, holiday, late, workedMinutes ... } }] }` - the muster's rows (`daysService.musterOfPeople`, one copy).
+- **What it does:** the lock review page (`/manage/payroll/lock/<yyyy-mm>`, the user, 2026-12-18): everyone employed at some point in the attendance month, one row a person, each day's two sessions, so the month is checked before it is locked. Filters narrow before paging; "only people with" matches the month's marked people in memory (no list of ids in a query). Only the page's people are worked out.
+- **Errors:** `400` · `403`.
+
+### `attendance.locks.exportReview`
+- **HTTP:** `POST /api/rpc/attendance/locks/exportReview` · **Code:** `backend/src/modules/attendance/locks/`
+- **Access:** Payroll month lock: View for **all companies** (checked in the service).
+- **Scope:** as `review` - the whole group.
+- **Input:** as `review` without `page` / `pageSize`.
+- **Returns:** Excel file `attendance-review-<yyyy>-<mm>.xlsx` - a sheet named by the month: code, name, company, plant, department, current sales classification, two columns a day ("26 I", "26 II" - each session's code; `*` on the first session of a late day; NS a past working day not settled), the totals and hours worked; a "Codes" sheet (the muster's); the review notes with the filters.
+- **What it does:** everyone the filters list (not one page), worked out a thousand people at a time - a whole group's ids never go into one query.
 - **Errors:** `400` · `403`.
 
 ### `attendance.holidays.list`

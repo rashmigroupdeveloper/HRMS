@@ -41,6 +41,8 @@ import { NotFoundPage } from '@/pages/not-found/NotFoundPage'
 //     /manage/attendance-setup     - Attendance setup: View
 //     /manage/team-leave           - Leave: View (and one's team)
 //     /manage/payroll              - Payroll: View - whole-company monthly drafts; creation needs whole-company Edit
+//     /manage/payroll/lock/:month  - an attendance month's review before locking ("2026-12"): everyone's month, each
+//                                    day's two sessions (Payroll month lock: View for all companies; locking Edit - 2026-12-18)
 //     /manage/payroll/:id          - one run: its people + salary copy and the month's inputs (Payroll: View; changes Edit;
 //                                    salary figures also need Salary: View over the whole company)
 //     /manage/payroll/statutory    - the statutory rates and slabs (Payroll: View; changes Payroll Edit for every company)
@@ -132,6 +134,8 @@ export const router = createBrowserRouter([
               { element: <RequireAccess area={['EMPLOYEES', 'SALARY']} />, children: [{ path: 'payroll/incentives', lazy: async () => ({ Component: (await import('@/pages/payroll/IncentivesReportPage')).IncentivesReportPage }) }] },
               // the Payroll page opens with Payroll or with the attendance month lock alone (Payroll month lock, 2026-12-17)
               { element: <RequireAccess area={['PAYROLL', 'PAYROLL_MONTH_LOCK']} />, children: [{ path: 'payroll', lazy: async () => ({ Component: (await import('@/pages/payroll/PayrollPage')).PayrollPage }) }] },
+              // an attendance month's review before locking (the user, 2026-12-18) - Payroll month lock alone opens it
+              { element: <RequireAccess area="PAYROLL_MONTH_LOCK" />, children: [{ path: 'payroll/lock/:month', lazy: async () => ({ Component: (await import('@/pages/payroll/MonthLockReviewPage')).MonthLockReviewPage }) }] },
               { element: <RequireAccess area="PAYROLL" />, children: [{ path: 'payroll/readiness', lazy: async () => ({ Component: (await import('@/pages/payroll/PayrollReadinessPage')).PayrollReadinessPage }) }, { path: 'payroll/statutory', lazy: async () => ({ Component: (await import('@/pages/payroll/StatutoryPage')).StatutoryPage }) }, { path: 'payroll/income-tax', lazy: async () => ({ Component: (await import('@/pages/payroll/IncomeTaxPage')).IncomeTaxPage }) }, { path: 'payroll/:id', lazy: async () => ({ Component: (await import('@/pages/payroll/PayrollRunPage')).PayrollRunPage }) }] },
               { element: <RequireAccess area="PAYROLL_PAYMENTS" />, children: [{ path: 'salary-payments', lazy: async () => ({ Component: (await import('@/pages/payroll/PaymentsPage')).PaymentsPage }) }, { path: 'salary-payments/:id', lazy: async () => ({ Component: (await import('@/pages/payroll/PaymentBatchPage')).PaymentBatchPage }) }] },
               { element: <RequireAccess area="STATUTORY_DEPOSITS" />, children: [{ path: 'statutory-deposits', lazy: async () => ({ Component: (await import('@/pages/payroll/StatutoryDepositsPage')).StatutoryDepositsPage }) }, { path: 'statutory-deposits/:companyId/:month', lazy: async () => ({ Component: (await import('@/pages/payroll/DepositMonthPage')).DepositMonthPage }) }] },

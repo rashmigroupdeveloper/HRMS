@@ -233,8 +233,9 @@ enum AccessArea {
   STATUTORY_DEPOSITS
   // "Payroll month lock" (the user, 2026-12-17 - the attendance month lock moved from Attendance setup into Payroll, an
   // area of its own so someone may lock without preparing the payroll): View sees which attendance months are locked and
-  // what is still open in one; Edit locks a month and opens it again with a reason. One lock covers every company, so it
-  // is needed for all companies. On the day it came, every role with Attendance setup Edit got it at Edit.
+  // what is still open in one - and, on the month's review page (the user, 2026-12-18), everyone's attendance of the
+  // month, each day's two sessions (attendance only); Edit locks a month and opens it again with a reason. One lock covers
+  // every company, so it is needed for all companies. On the day it came, every role with Attendance setup Edit got it at Edit.
   PAYROLL_MONTH_LOCK
   // Candidates: offers, joining forms, documents, background checks, medical, joining confirmation
   ONBOARDING

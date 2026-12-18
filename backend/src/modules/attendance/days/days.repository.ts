@@ -288,3 +288,33 @@ export async function listTimeRegularizations(employeeIds: number[], from: Date,
   })
   return rows.map((r) => ({ id: r.id, employeeId: r.employeeId, kind: r.kind, status: r.status, date: r.fromDate, fromAt: r.fromAt, toAt: r.toAt }))
 }
+
+// --- the lock review (the user, 2026-12-18): the month to lock, everyone - Payroll month lock over all companies ---
+
+// What the lock review can narrow its people to: those whose month has one of these on a day
+export type MonthMark = 'MISSED_PUNCH' | 'ABSENT' | 'LATE' | 'LEAVE' | 'ON_DUTY' | 'CORRECTED'
+
+// data access: the lock review - one lock covers every company (Payroll month lock over all of them, checked by the
+// service); the ids are only matched against the people the review lists, never returned on their own
+export async function listEmployeeIdsWith(mark: MonthMark, from: Date, to: Date, db: DbClient = prisma) {
+  const date = { gte: from, lte: to }
+  if (mark === 'CORRECTED') {
+    return (await db.attendanceCorrection.groupBy({ by: ['employeeId'], where: { date } })).map((r) => r.employeeId)
+  }
+  const where: Prisma.AttendanceDayWhereInput =
+    mark === 'LATE' ? { date, lateMinutes: { gt: 0 } } : { date, OR: [{ firstHalf: mark }, { secondHalf: mark }] }
+  return (await db.attendanceDay.groupBy({ by: ['employeeId'], where })).map((r) => r.employeeId)
+}
+
+// data access: the lock review's summary - counts of every company's sessions of the month (no one's record)
+export async function countHalves(from: Date, to: Date, db: DbClient = prisma) {
+  const where = { date: { gte: from, lte: to } }
+  const [first, second] = await Promise.all([
+    db.attendanceDay.groupBy({ by: ['firstHalf'], where, _count: { _all: true } }),
+    db.attendanceDay.groupBy({ by: ['secondHalf'], where, _count: { _all: true } }),
+  ])
+  const counts = new Map<DayStatus, number>()
+  for (const r of first) counts.set(r.firstHalf, (counts.get(r.firstHalf) ?? 0) + r._count._all)
+  for (const r of second) counts.set(r.secondHalf, (counts.get(r.secondHalf) ?? 0) + r._count._all)
+  return counts
+}

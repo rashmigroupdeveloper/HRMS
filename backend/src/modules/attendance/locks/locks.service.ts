@@ -1,8 +1,8 @@
-import { ALL_OF_GROUP, assertGroupWide, levelOver, SYSTEM_SCOPE } from '#core/auth/scope'
+import { ALL_OF_GROUP, assertGroupWide, levelOver, scopeOf, SYSTEM_SCOPE } from '#core/auth/scope'
 import { prisma } from '#core/db/prisma'
 import { reportFile, reportSheet } from '#core/excel/report'
 import type { CurrentUser } from '#core/rpc/procedures'
-import { employeesService } from '#modules/employees'
+import { employeesSchemas, employeesService } from '#modules/employees'
 import { today } from '#shared/utils/dates'
 import { addDays, clockOf, eachDay, localDay } from '#shared/utils/time'
 import { ORPCError } from '@orpc/server'
@@ -11,7 +11,7 @@ import * as daysService from '../days/days.service.js'
 import * as recalculationsService from '../recalculations/recalculations.service.js'
 import * as regularizationsService from '../regularizations/regularizations.service.js'
 import * as locksRepository from './locks.repository.js'
-import type { cycleStartInput, monthLockInput, unlockMonthInput } from './locks.schema.js'
+import { type checklistInput, type cycleStartInput, type exportReviewInput, MONTH_MARKS, type monthLockInput, type reviewInput, type unlockMonthInput } from './locks.schema.js'
 
 // The attendance month lock (the user, 2026-11-22 - for payroll): one lock for the whole group. Since 2026-12-17 (the
 // user) it is a payroll step with an area of its own, Payroll month lock, for all companies - View sees the months and
@@ -114,21 +114,146 @@ export async function exportMonths(viewer: CurrentUser, year: number) {
   ])], details, `attendance-locks-${year}`)
 }
 
-// What is still open in a month (a warning before locking)
-export async function getChecklist(viewer: CurrentUser, { year, month }: z.infer<typeof monthLockInput>) {
+// What is still open in a month (a warning before locking); `withSummary`: the lock review page's counts as well
+export async function getChecklist(viewer: CurrentUser, { year, month, withSummary }: z.infer<typeof checklistInput>) {
   assertSeesLock(viewer)
   const startDay = await locksRepository.findCycleStartDay()
   const { from, to } = rangeOf(year, month, startDay)
-  const [missedPunches, pendingShiftChanges, unmatchedPunches, open, recalculations] = await Promise.all([
+  const [missedPunches, regularizationsWaiting, pendingShiftChanges, unmatchedPunches, open, recalculations] = await Promise.all([
     locksRepository.countMissedPunches(from, to),
+    // regularization / on-duty requests over the month still waiting (2026-12-18) - once locked they cannot be approved
+    locksRepository.countPendingRegularizations(from, to),
     locksRepository.countPendingShiftChanges(from, to),
     locksRepository.countUnmatchedPunches(from, addDays(to, 1)),
     locksRepository.findOpenLock(year, month),
     // days of the month waiting to be worked out again in the background, or failed to be (2026-12-15) - these block
     recalculationsService.countOpenOver(from, to),
   ])
-  const lockableFrom = open ? null : await lockableFromOf(from, to)
-  return { year, month, name: daysService.monthName(year, month), from, to, locked: !!open, lockableFrom, missedPunches, pendingShiftChanges, unmatchedPunches, recalculations }
+  const [lockableFrom, summary] = await Promise.all([open ? null : lockableFromOf(from, to), withSummary ? summaryOf(viewer, from, to) : null])
+  return { year, month, name: daysService.monthName(year, month), from, to, locked: !!open, lockableFrom, missedPunches, regularizationsWaiting, pendingShiftChanges, unmatchedPunches, recalculations, summary }
+}
+
+// --- the lock review (the user, 2026-12-18) ---
+// Locking a month opens a page of its own: everyone's month, each day's two sessions, with the filters, before the lock.
+// Who sees it: Payroll month lock (View or Edit) for every company - the lock covers them all, so its review shows everyone
+// (the user chose it: no Attendance View needed). Attendance only - no salary, no personal details.
+
+type ReviewFilter = Omit<z.infer<typeof exportReviewInput>, 'year' | 'month'>
+
+const filtered = ({ search, salesGroup, onlyWith, ...lists }: ReviewFilter) => Boolean(search?.trim() || salesGroup || onlyWith || Object.values(lists).some((ids) => ids?.length))
+
+// The people the review lists: everyone employed at some point in the month, inside the viewer's Payroll month lock data
+// access (the whole group - assertSeesLock), narrowed by the filters; "only people with" a mark is matched in memory
+// (the month's marked ids against these people - never a list of ids in a query)
+async function reviewPeople(viewer: CurrentUser, { onlyWith, ...f }: ReviewFilter, from: Date, to: Date) {
+  const [people, marked] = await Promise.all([
+    employeesService.listAttendancePeople({
+      scope: scopeOf(viewer, AREA, 'READ'),
+      ...f,
+      from,
+      to,
+    }),
+    onlyWith ? daysService.employeeIdsWith(onlyWith, from, to) : null,
+  ])
+  if (!marked) return people
+  const ids = new Set(marked)
+  return people.filter((p) => ids.has(p.id))
+}
+
+// The month's counts for the whole group (the summary card): its people, its sessions by status and how many people have
+// each mark (the same count the review lists with "only people with" that mark)
+async function summaryOf(viewer: CurrentUser, from: Date, to: Date) {
+  const [people, halves, marked] = await Promise.all([
+    reviewPeople(viewer, {}, from, to),
+    daysService.countHalvesOf(from, to),
+    Promise.all(MONTH_MARKS.map((mark) => daysService.employeeIdsWith(mark, from, to))),
+  ])
+  const inMonth = new Set(people.map((p) => p.id))
+  const count = (status: 'PRESENT' | 'ABSENT' | 'MISSED_PUNCH' | 'LEAVE' | 'ON_DUTY' | 'WEEKLY_OFF' | 'HOLIDAY') => halves.get(status) ?? 0
+  return {
+    people: people.length,
+    // the sessions (halves) worked out so far, by status
+    halves: { PRESENT: count('PRESENT'), ABSENT: count('ABSENT'), MISSED_PUNCH: count('MISSED_PUNCH'), LEAVE: count('LEAVE'), ON_DUTY: count('ON_DUTY'), WEEKLY_OFF: count('WEEKLY_OFF'), HOLIDAY: count('HOLIDAY') },
+    peopleWith: Object.fromEntries(MONTH_MARKS.map((mark, i) => [mark, marked[i]!.filter((id) => inMonth.has(id)).length])) as Record<(typeof MONTH_MARKS)[number], number>,
+  }
+}
+
+// One page of the review: each person's month, each day's two sessions (the muster's rows - one copy), with the totals
+export async function getReview(viewer: CurrentUser, { year, month, page, pageSize, ...filter }: z.infer<typeof reviewInput>) {
+  assertSeesLock(viewer)
+  const { from, to, locked } = await daysService.monthRange(year, month)
+  const [everyone, unfiltered] = await Promise.all([
+    reviewPeople(viewer, filter, from, to),
+    // the filter lists offer everyone of the month, whatever is chosen
+    filtered(filter) ? reviewPeople(viewer, {}, from, to) : null,
+  ])
+  const review = await daysService.musterOfPeople({ year, month, from, to, locked, everyone, optionsPeople: unfiltered ?? everyone, page, pageSize })
+  return { ...review, name: daysService.monthName(year, month) }
+}
+
+const MARK_LABEL: Record<(typeof MONTH_MARKS)[number], string> = {
+  MISSED_PUNCH: 'A missed punch', ABSENT: 'An absent session', LATE: 'A late arrival', LEAVE: 'Leave', ON_DUTY: 'On duty', CORRECTED: "HR's correction",
+}
+
+// The review as an Excel file - everyone the filters list, two columns a day (first and second session). Worked out a
+// thousand people at a time: a whole group's ids never go into one query (section 3)
+const EXPORT_BATCH = 1000
+export async function exportReview(viewer: CurrentUser, { year, month, ...filter }: z.infer<typeof exportReviewInput>) {
+  assertSeesLock(viewer)
+  const input = { year, month, ...filter }
+  const { from, to, locked } = await daysService.monthRange(year, month)
+  const everyone = await reviewPeople(viewer, filter, from, to)
+  const batch = (page: number) => daysService.musterOfPeople({ year, month, from, to, locked, everyone, optionsPeople: [], page, pageSize: EXPORT_BATCH })
+  const first = await batch(1)
+  const review = { ...first, name: daysService.monthName(year, month) }
+  for (let page = 2; (page - 1) * EXPORT_BATCH < everyone.length; page++) review.rows.push(...(await batch(page)).rows)
+  type Row = (typeof review.rows)[number]
+  // a session's code; "*" on the first session of a late day; NS: a past working day not settled yet
+  const cell = (c: Row['cells'][number], first: boolean) => {
+    const code = first ? c.first : c.second
+    return code ? code + (c.late && first ? '*' : '') : c.unsettled ? 'NS' : ''
+  }
+  const days = review.days.flatMap((d, i) => [
+    { header: `${d.getUTCDate()} I`, width: 5, value: (r: Row) => cell(r.cells[i]!, true) },
+    { header: `${d.getUTCDate()} II`, width: 5, value: (r: Row) => cell(r.cells[i]!, false) },
+  ])
+  const sheet = reportSheet<Row>(review.name, review.rows, [
+    { header: 'Employee code', width: 14, value: (r) => r.employeeCode },
+    { header: 'Name', width: 26, value: (r) => r.name },
+    { header: 'Company', width: 10, value: (r) => r.company },
+    { header: 'Plant', width: 18, value: (r) => r.plant },
+    { header: 'Department', width: 18, value: (r) => r.department },
+    { header: 'Sales classification (current)', width: 26, value: (r) => r.salesClassification },
+    ...days,
+    { header: 'Present', width: 9, value: (r) => r.totals.present },
+    { header: 'Half days (P/A)', width: 13, value: (r) => r.totals.halfDay },
+    { header: 'Absent', width: 8, value: (r) => r.totals.absent },
+    { header: 'Missed punch', width: 12, value: (r) => r.totals.missedPunch },
+    { header: 'Leave', width: 8, value: (r) => r.totals.leave },
+    { header: 'On duty', width: 8, value: (r) => r.totals.onDuty },
+    { header: 'Weekly off', width: 10, value: (r) => r.totals.weeklyOff },
+    { header: 'Holiday', width: 9, value: (r) => r.totals.holiday },
+    { header: 'Late', width: 7, value: (r) => r.totals.late },
+    { header: 'Hours worked', width: 12, value: (r) => Math.round((r.totals.workedMinutes / 60) * 10) / 10 },
+  ])
+  const codes = reportSheet('Codes', daysService.MUSTER_CODES, [{ header: 'Code', width: 12, value: (r) => r.code }, { header: 'Means', width: 60, value: (r) => r.means }])
+  const day = (d: Date) => d.toISOString().slice(0, 10)
+  return reportFile([sheet, codes], {
+    title: `Attendance month review - ${review.name}`,
+    preparedBy: `${viewer.name} (${viewer.employeeCode})`,
+    coverage: 'Everyone employed in the attendance month, in every company the Payroll month lock covers - each day as two sessions (I: first, II: second).',
+    filters: [
+      { label: 'Period', value: `${day(review.from)} to ${day(review.to)}` },
+      { label: 'State', value: review.locked ? 'Locked' : 'Not locked' },
+      { label: 'Search', value: input.search?.trim() || 'Everyone' },
+      { label: 'Sales classification (current)', value: input.salesGroup ? employeesSchemas.SALES_CLASSIFICATION_LABEL[input.salesGroup] : 'All employees' },
+      { label: 'Employment type', value: input.employmentTypes?.length ? input.employmentTypes.map((t) => t.charAt(0) + t.slice(1).toLowerCase()).join(', ') : 'All' },
+      { label: 'Only people with', value: input.onlyWith ? MARK_LABEL[input.onlyWith] : 'Anyone' },
+      ...(filtered({ ...filter, search: undefined, salesGroup: undefined, onlyWith: undefined, employmentTypes: undefined })
+        ? [{ label: 'Placement', value: 'Filtered by company, plant, department, cost centre, OUMIS, work location, designation, grade or workforce (as chosen on the page)' }]
+        : []),
+    ],
+  }, `attendance-review-${input.year}-${String(input.month).padStart(2, '0')}`)
 }
 
 // Locks a month that is over: its days are worked out once more for everyone, then nothing in it changes

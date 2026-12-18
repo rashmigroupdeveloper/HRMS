@@ -1402,7 +1402,7 @@ export async function syncSettlementDays(employeeId: number, periodFrom: Date, l
 const STATUS_CODE: Record<DayStatus, string> = { PRESENT: 'P', HALF_DAY: 'HD', ABSENT: 'A', WEEKLY_OFF: 'WO', HOLIDAY: 'H', MISSED_PUNCH: 'MP', LEAVE: 'L', ON_DUTY: 'OD' }
 
 // An attendance month's days (26th to 25th with RML's start day) and whether it is locked
-async function monthRange(year: number, month: number) {
+export async function monthRange(year: number, month: number) {
   const state = await loadLockState()
   return { ...cycleRange(year, month, state.startDay), locked: state.locked.has(monthKey(year, month)) }
 }
@@ -1691,6 +1691,20 @@ export async function getMuster(viewer: CurrentUser, { year, month, page, pageSi
     peopleInScope(viewer, filter, from, to),
     hasOrgFilter(filter) ? peopleInScope(viewer, { scope: filter.scope }, from, to) : Promise.resolve(null),
   ])
+  return musterOfPeople({ year, month, from, to, locked, everyone, optionsPeople: scopedPeople ?? everyone, page, pageSize })
+}
+
+// The lock review (the user, 2026-12-18): who in a month has a mark on a day (missed punch, absent, late, leave, on duty,
+// HR's correction) - matched against the people the review lists; and the month's sessions counted by status
+export const employeeIdsWith = (mark: daysRepository.MonthMark, from: Date, to: Date) => daysRepository.listEmployeeIdsWith(mark, from, to)
+export const countHalvesOf = (from: Date, to: Date) => daysRepository.countHalves(from, to)
+
+// The month muster of these people (`everyone` - already limited by whoever asks: the muster's scope, or the lock review's
+// Payroll month lock - 2026-12-18), one page of them worked out; `optionsPeople`: whom the filter lists offer. ONE copy of
+// the muster's rows and cells - the registers read the same codes.
+export async function musterOfPeople({ year, month, from, to, locked, everyone, optionsPeople, page, pageSize }: {
+  year: number; month: number; from: Date; to: Date; locked: boolean; everyone: Person[]; optionsPeople: Person[]; page?: number; pageSize?: number
+}) {
   const people = pageOf(everyone, page, pageSize)
   const ids = people.map((p) => p.id)
   const [rows, corrections, plans, covers] = await Promise.all([
@@ -1711,7 +1725,7 @@ export async function getMuster(viewer: CurrentUser, { year, month, page, pageSi
     locked,
     days,
     total: everyone.length,
-    options: optionsOf(scopedPeople ?? everyone),
+    options: optionsOf(optionsPeople),
     rows: people.map((person) => {
       const views = days.map((day) => {
         const key = `${person.id}:${dayKey(day)}`
@@ -1742,6 +1756,20 @@ export async function getMuster(viewer: CurrentUser, { year, month, page, pageSi
     }),
   }
 }
+
+// The muster's codes, explained on its Excel's "Codes" sheet (the lock review's sheet too - 2026-12-18)
+export const MUSTER_CODES = [
+  { code: 'P', means: 'Present' },
+  { code: 'P/A', means: 'Two halves that differ: first half / second half (e.g. P/A a half day, P/WO a Saturday half day)' },
+  { code: 'A', means: 'Absent' },
+  { code: 'MP', means: 'Missed punch (only one punch)' },
+  { code: 'WO', means: 'Weekly off' },
+  { code: 'H', means: 'Holiday' },
+  { code: 'OD', means: 'On duty (official work outside the office)' },
+  { code: 'CL, SL, EL…', means: 'On leave - the leave type (L: a leave half whose type is not found)' },
+  { code: 'NS', means: 'Not settled yet (past working day without stored attendance)' },
+  { code: '*', means: 'Late that day' },
+]
 
 // The muster as an Excel file
 export async function exportMuster(viewer: CurrentUser, input: z.infer<typeof exportMusterInput>) {
@@ -1785,18 +1813,7 @@ export async function exportMuster(viewer: CurrentUser, input: z.infer<typeof ex
         { header: 'Code', key: 'code', width: 8 },
         { header: 'Means', key: 'means', width: 50 },
       ],
-      rows: [
-        { code: 'P', means: 'Present' },
-        { code: 'P/A', means: 'Two halves that differ: first half / second half (e.g. P/A a half day, P/WO a Saturday half day)' },
-        { code: 'A', means: 'Absent' },
-        { code: 'MP', means: 'Missed punch (only one punch)' },
-        { code: 'WO', means: 'Weekly off' },
-        { code: 'H', means: 'Holiday' },
-        { code: 'OD', means: 'On duty (official work outside the office)' },
-        { code: 'CL, SL, EL…', means: 'On leave - the leave type (L: a leave half whose type is not found)' },
-        { code: 'NS', means: 'Not settled yet (past working day without stored attendance)' },
-        { code: '*', means: 'Late that day' },
-      ],
+      rows: MUSTER_CODES,
     },
   ], { title: 'Attendance muster', preparedBy: `${viewer.name} (${viewer.employeeCode})`, coverage: 'Attendance for the selected month, people view, current Sales classification and placement filters.', filters: [{ label: 'Period', value: `${muster.from.toISOString().slice(0, 10)} to ${muster.to.toISOString().slice(0, 10)}` }, { label: 'View', value: input.scope }, { label: 'Sales classification (current)', value: input.salesGroup ? employeesSchemas.SALES_CLASSIFICATION_LABEL[input.salesGroup] : 'All employees' }, { label: 'Search', value: input.search ?? 'Everyone' }] })
   return new File([new Uint8Array(bytes)], `muster-${input.year}-${String(input.month).padStart(2, '0')}.xlsx`, {

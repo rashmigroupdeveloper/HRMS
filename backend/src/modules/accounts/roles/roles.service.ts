@@ -43,7 +43,7 @@ export const AREA_INFO: Record<AccessArea, { label: string; read: string; write:
   // the attendance month lock, moved from Attendance setup into Payroll (the user, 2026-12-17)
   PAYROLL_MONTH_LOCK: {
     label: 'Payroll month lock',
-    read: 'See which attendance months are locked, by whom and when, and what is still open in a month (missed punches, shift changes waiting, unknown machine codes) - one lock for every company, so it needs all companies',
+    read: 'See which attendance months are locked, by whom and when, and what is still open in a month (missed punches, shift changes waiting, unknown machine codes); and, on the month\'s review before locking, everyone\'s attendance of the month - each day\'s two sessions (attendance only, no salary) - one lock for every company, so it needs all companies',
     write: 'Also lock an attendance month once it is over and every day of it has had its full regularization window, and open a locked month again with a reason - all companies',
   },
   ONBOARDING: {

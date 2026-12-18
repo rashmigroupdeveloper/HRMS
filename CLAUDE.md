@@ -838,7 +838,8 @@ No new delegation scheduler is required: inclusive windows are evaluated against
   (logo, on the rolls by legal company from `employees.organisationBoard`, in the run, state; open or create - companies
   with nobody on the rolls folded away), then All runs (grouped by pay month, the period once); and **Attendance lock**
   (`?tab=lock`, its count = months over and not locked; the role home and search link there) - a twelve-month rail,
-  months over and not locked as rows with their own Lock, quiet warning / info rings, no gold. No priority strip: everything
+  months over and not locked as rows with "Review and lock" (the month's review page - its own gold Lock, 2026-12-18),
+  quiet warning / info rings, no gold. No priority strip: everything
   it would say is on screen. Gold: "New payroll run" only. Counts and states only - amounts stay on the run's page.
 - Call the backend only through `@/lib/orpc`: `useQuery(orpc.x.y.queryOptions(...))`,
   `useMutation(orpc.x.y.mutationOptions())`. Never hand-write API request/response types.
@@ -1268,8 +1269,8 @@ A month is locked only once every day of it has had its whole window (the user, 
 ### Attendance month lock in Payroll — the user, 2026-12-17
 
 The attendance month lock moved from Attendance setup into Payroll, with an access area of its own: **Payroll month
-lock** (`PAYROLL_MONTH_LOCK`) - View sees the months and what is still open in one, Edit locks and opens again with a
-reason. One lock still covers every company, so it is needed for all companies (`assertGroupWide`; View: `levelOver` over
+lock** (`PAYROLL_MONTH_LOCK`) - View sees the months and what is still open in one (and, since 2026-12-18, everyone's
+attendance of the month on its review page, below), Edit locks and opens again with a reason. One lock still covers every company, so it is needed for all companies (`assertGroupWide`; View: `levelOver` over
 the whole group). It is the Payroll page's **Attendance lock** tab (`?tab=lock`,
 `pages/payroll/components/MonthLockSection.tsx`); someone with it and no Payroll sees only that, without tabs; the runs,
 their tools and the other Payroll pages need Payroll.
@@ -1286,6 +1287,19 @@ on the 27th; a night shift's 25th: the 28th). It reads only the days whose windo
 policy form allows), 500 people at a time, and nothing once they have all closed; the screens keep the answer 5 minutes
 (about 3 s for the whole group), `lock` works it out afresh. Each person counts on their own clock (one employee in
 Chicago moves it to 15:30 India time - BACKLOG item 19). The company locks on the 27th or later.
+**Locking is a page of its own (the user, 2026-12-18 - "locking a month is very easy and very little data is shown"):**
+the tab's "Review and lock" opens `/manage/payroll/lock/<yyyy-mm>` (`MonthLockReviewPage`): a summary of the whole group
+on top (where the month stands and what is still open - missed punches, regularizations waiting, shift changes waiting,
+unknown machine codes; the sessions by status and how many people have each mark - `checklist` with `withSummary`), then
+everyone employed in the month, one row a person, each day's two sessions side by side (I / II - the user's choice), with
+the filters on one line - search, company, plant, department and "only people with" a mark (missed punch, absent, late,
+leave, on duty, HR's correction) - and the rest behind its Filters button (the user, same day): cost centre, OUMIS
+company / plant / department (the directory's working-placement rule, one copy), work location, designation, grade,
+employment type, workforce and sales classification, their choices the shared master lists - `attendance.locks.review` /
+`exportReview`. Lock is the
+page's last step (its dialog reads the checks afresh); a locked month opens again there with a reason. **Payroll month lock
+View over every company is enough to see everyone's month there** (the user chose it: no Attendance View needed) -
+attendance only, no salary; it gives no other attendance list (the muster and the day board still need Attendance View).
 
 ### Regularization and on duty by time — the user, 2026-12-16
 

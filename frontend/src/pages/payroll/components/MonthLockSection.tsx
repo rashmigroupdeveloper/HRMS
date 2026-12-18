@@ -1,21 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Clock3, Lock, LockOpen } from 'lucide-react'
+import { ArrowRight, Clock3, Lock, LockOpen } from 'lucide-react'
 import { useState } from 'react'
+import { Link } from 'react-router'
 import { ExportButton } from '@/components/ExportButton'
-import { DialogCancel, FormDialog } from '@/components/FormDialog'
 import { FormError } from '@/components/FormError'
 import { InfoTip } from '@/components/InfoTip'
 import { Pill } from '@/components/Pill'
 import { ReasonDialog } from '@/components/ReasonDialog'
-import { LockChecklistSkeleton } from '@/components/skeletons/payroll/LockChecklistSkeleton'
 import { MonthLockSkeleton } from '@/components/skeletons/payroll/MonthLockSkeleton'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
-import { cn, errorMessage, formatDate, formatDateTime, formatDoneBy } from '@/lib/utils'
-import { LOCK_CHECKS, LOCK_HINT, LOCK_TITLE } from './payroll-labels'
+import { cn, errorMessage, formatDate, formatDateTime, formatDoneBy, todayDay } from '@/lib/utils'
+import { LOCK_HINT, LOCK_TITLE, reviewPath } from './payroll-labels'
 import { YearStepper } from './YearStepper'
 
 type MonthRow = Awaited<ReturnType<typeof client.attendance.locks.months>>['months'][number]
@@ -29,6 +27,8 @@ function lockState(m: MonthRow) {
   if (m.ended) return { label: 'Ready to lock', tone: 'warning' as const }
   return { label: 'Not over yet', tone: 'neutral' as const }
 }
+// its link's words: the step to take on a month over and open, else a look at it
+const reviewLabel = (m: MonthRow, canLock: boolean) => (m.ended && !m.locked ? (canLock && !m.lockableFrom ? 'Review and lock' : 'Review') : 'View')
 // the month opened first: the earliest month that is over and not locked (the one to act on), else the latest month over
 const focusOf = (months: MonthRow[]) => months.find((m) => m.ended && !m.locked) ?? [...months].reverse().find((m) => m.ended) ?? months[0]!
 
@@ -37,9 +37,10 @@ const focusOf = (months: MonthRow[]) => months.find((m) => m.ended && !m.locked)
 // View sees the months, Edit locks and opens again. The year as a strip of twelve months (locked quiet grey, over and open
 // a warning ring - the one to act on - waiting for its last regularization windows an info ring, not over yet hatched; no
 // gold: the page's one gold is "New payroll run"); the month chosen on
-// it below - every month over and not locked first, each with its facts and actions: "Lock" shows what is still open (a warning - it does not block), works the month
-// out once more and locks it; "Open again" needs a reason. `initialYear`: the pay month's (in January, last year's
-// December). The month's start day stays on Attendance setup. Keep MonthLockSkeleton in step.
+// it below - every month over and not locked first, each with its facts and actions: "Review and lock" opens the month's
+// review page (the user, 2026-12-18 - everyone's month, each session, a summary; the lock is its last step), "Open again"
+// needs a reason. `initialYear`: the pay month's (in January, last year's December). The month's start day stays on
+// Attendance setup. Keep MonthLockSkeleton in step.
 export function MonthLockSection({ initialYear, className }: { initialYear: number; className?: string }) {
   const queryClient = useQueryClient()
   const [year, setYear] = useState(initialYear)
@@ -48,7 +49,6 @@ export function MonthLockSection({ initialYear, className }: { initialYear: numb
   const sees = coversGroup('PAYROLL_MONTH_LOCK', 'READ')
   const canLock = coversGroup('PAYROLL_MONTH_LOCK')
   const months = useQuery({ ...orpc.attendance.locks.months.queryOptions({ input: { year } }), enabled: sees })
-  const [locking, setLocking] = useState<MonthRow | null>(null)
   const [opening, setOpening] = useState<MonthRow | null>(null)
   // a lock changes attendance and what payroll may work out
   const refresh = () => void Promise.all([queryClient.invalidateQueries({ queryKey: orpc.attendance.key() }), queryClient.invalidateQueries({ queryKey: orpc.payroll.key() })])
@@ -57,6 +57,7 @@ export function MonthLockSection({ initialYear, className }: { initialYear: numb
   const lockedCount = list?.filter((m) => m.locked).length
   const month = list ? (list.find((m) => m.month === chosen) ?? focusOf(list)) : undefined
   const open = list?.filter((m) => m.ended && !m.locked) ?? []
+  const now = todayDay()
 
   return (
     <section id="month-lock" aria-labelledby="month-lock-title" className={cn('home-panel min-w-0 space-y-3 p-5', className)}>
@@ -136,25 +137,32 @@ export function MonthLockSection({ initialYear, className }: { initialYear: numb
                     </p>
                   )}
                 </div>
-                {canLock &&
-                  (m.locked ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {canLock && m.locked && (
                     <Button variant="ghost" size="sm" className="min-h-9 rounded-full hover:bg-card" onClick={() => setOpening(m)}>
                       <LockOpen /> Open again
                     </Button>
-                  ) : (
-                    m.ended &&
-                    !m.lockableFrom && (
-                      <Button variant="outline" size="sm" className="min-h-9 rounded-full bg-card" aria-label={`Lock ${m.name}`} onClick={() => setLocking(m)}>
-                        <Lock /> Lock
-                      </Button>
-                    )
-                  ))}
+                  )}
+                  {/* the month's review page - locking is its last step; a month not begun has nothing to show */}
+                  {m.from <= now && (
+                    <Button
+                      variant={m.ended && !m.locked ? 'outline' : 'ghost'}
+                      size="sm"
+                      className={cn('min-h-9 rounded-full', m.ended && !m.locked ? 'bg-card' : 'hover:bg-card')}
+                      aria-label={`${reviewLabel(m, canLock)} ${m.name}`}
+                      nativeButton={false}
+                      render={<Link to={reviewPath(m)} />}
+                    >
+                      {reviewLabel(m, canLock)}
+                      <ArrowRight />
+                    </Button>
+                  )}
+                </div>
               </li>
             ))}
           </ul>
         </>
       )}
-      {locking && <LockDialog month={locking} onClose={() => setLocking(null)} onLocked={refresh} />}
       {opening && (
         <ReasonDialog
           title={`Open ${opening.name} again?`}
@@ -169,52 +177,5 @@ export function MonthLockSection({ initialYear, className }: { initialYear: numb
         />
       )}
     </section>
-  )
-}
-
-// "Lock November 2026?" - what is still open in the month (a warning), then lock
-function LockDialog({ month, onClose, onLocked }: { month: MonthRow; onClose: () => void; onLocked: () => void }) {
-  const checklist = useQuery(orpc.attendance.locks.checklist.queryOptions({ input: { year: month.year, month: month.month } }))
-  const lock = useMutation(orpc.attendance.locks.lock.mutationOptions({ onSuccess: () => (onLocked(), onClose()) }))
-  const c = checklist.data
-  const counts = c ? [c.missedPunches, c.pendingShiftChanges, c.unmatchedPunches] : []
-  const items: [string, number, string][] = counts.map((count, i) => [LOCK_CHECKS[i]![0], count, LOCK_CHECKS[i]![1]])
-  const open = items.reduce((n, [, count]) => n + count, 0)
-  return (
-    <FormDialog onOpenChange={(o) => !o && onClose()} dirty={false} busy={lock.isPending} className="rounded-3xl sm:max-w-md">
-      <DialogHeader>
-        <DialogTitle>Lock {month.name}?</DialogTitle>
-        <DialogDescription>
-          {formatDate(month.from)} – {formatDate(month.to)}, every company. The days are worked out once more, then nothing in the month changes until it is opened again.
-        </DialogDescription>
-      </DialogHeader>
-      {checklist.isPending ? (
-        <LockChecklistSkeleton checks={LOCK_CHECKS} label="Checking the month" />
-      ) : (
-        <ul className="divide-y rounded-2xl bg-surface-2/60 px-3 text-sm">
-          {items.map(([label, count, hint]) => (
-            <li key={label} className="flex items-center justify-between gap-3 py-2">
-              <span>
-                {label}
-                <span className="block text-xs text-muted-foreground">{hint}</span>
-              </span>
-              <span className={cn('font-semibold tabular-nums', count ? 'text-warning-ink' : 'text-positive-ink')}>{count}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {/* every day of the month keeps its full regularization window first (the user, 2026-12-17) */}
-      {!!c?.lockableFrom && <p role="alert" className="text-xs text-negative-ink">Its last days can still be regularized - it can be locked from {formatDateTime(c.lockableFrom)}.</p>}
-      {/* days of the month still being worked out again in the background (or failed to be) block the lock (2026-12-15) */}
-      {!!c?.recalculations && <p role="alert" className="text-xs text-negative-ink">Attendance of this month is still being recalculated, or that failed (see the top of Attendance setup) - it can be locked once that is done.</p>}
-      {open > 0 && !c?.recalculations && !c?.lockableFrom && <p className="text-xs text-warning-ink">Some things are still open - you can lock anyway, or fix them first.</p>}
-      <FormError error={checklist.error ?? lock.error} />
-      <DialogFooter>
-        <DialogCancel disabled={lock.isPending} />
-        <Button variant="gold" disabled={!c || !!c.recalculations || !!c.lockableFrom || lock.isPending} onClick={() => lock.mutate({ year: month.year, month: month.month })}>
-          <Lock /> {lock.isPending ? 'Locking…' : open ? 'Lock anyway' : 'Lock'}
-        </Button>
-      </DialogFooter>
-    </FormDialog>
   )
 }

@@ -142,6 +142,53 @@ describe('the attendance month lock', () => {
     }
   })
 
+  // the user, 2026-12-18: locking opens a review page - everyone's month, each day's two sessions, with filters - and
+  // Payroll month lock over every company is enough to see it (no Attendance View); attendance only. February 2026
+  // (26 Jan - 25 Feb); one employee with a missed punch and a late arrival on 10 Feb, found by their code.
+  it('shows everyone\'s month to Payroll month lock alone, each day\'s two sessions, with the filters', async () => {
+    const all = [row(null, null, null)]
+    const lockView = userWith({ id: 0, employeeCode: 'LOCKREVIEW' }, [{ access: { PAYROLL_MONTH_LOCK: 'READ' }, rows: all }])
+    const company = await createCompany(), plant = await createPlant(company.id)
+    const employee = await createEmployee({ companyId: company.id, plantId: plant.id })
+    const code = (await prisma.employee.findUniqueOrThrow({ where: { id: employee.id }, select: { employeeCode: true } })).employeeCode
+    await prisma.attendanceDay.create({
+      data: { employeeId: employee.id, date: d(2026, 2, 10), status: 'MISSED_PUNCH', firstHalf: 'MISSED_PUNCH', secondHalf: 'PRESENT', autoStatus: 'MISSED_PUNCH', punchCount: 1, workedMinutes: 0, lateMinutes: 15, earlyMinutes: 0, createdById: SYSTEM_ACTOR, updatedById: SYSTEM_ACTOR },
+    })
+    const month = { year: 2026, month: 2 }
+    const review = await locksService.getReview(lockView, { ...month, search: code, page: 1, pageSize: 50 })
+    expect(review).toMatchObject({ name: 'February 2026', from: d(2026, 1, 26), to: d(2026, 2, 25), total: 1 })
+    expect(review.days).toHaveLength(31)
+    const day = review.rows[0]!.cells[15]!
+    expect(review.days[15]).toEqual(d(2026, 2, 10))
+    expect(day).toMatchObject({ first: 'MP', second: 'P', late: true })
+    // the filters narrow before paging; "only people with" a mark on a day of the month
+    expect((await locksService.getReview(lockView, { ...month, search: code, onlyWith: 'MISSED_PUNCH', page: 1, pageSize: 50 })).total).toBe(1)
+    expect((await locksService.getReview(lockView, { ...month, search: code, onlyWith: 'LATE', page: 1, pageSize: 50 })).total).toBe(1)
+    expect((await locksService.getReview(lockView, { ...month, search: code, onlyWith: 'ABSENT', page: 1, pageSize: 50 })).total).toBe(0)
+    expect((await locksService.getReview(lockView, { ...month, search: code, companyIds: [company.id], employmentTypes: ['PERMANENT'], page: 1, pageSize: 50 })).total).toBe(1)
+    expect((await locksService.getReview(lockView, { ...month, search: code, employmentTypes: ['CONSULTANT'], page: 1, pageSize: 50 })).total).toBe(0)
+    // the extra filters (the same day): the OUMIS placement - no OUMIS post or cost centre: the legal company - and the masters
+    expect((await locksService.getReview(lockView, { ...month, search: code, misCompanyIds: [company.id], misPlantIds: [plant.id], workforceCategories: ['WHITE_COLLAR'], page: 1, pageSize: 50 })).total).toBe(1)
+    expect((await locksService.getReview(lockView, { ...month, search: code, misCompanyIds: [(await createCompany()).id], page: 1, pageSize: 50 })).total).toBe(0)
+    expect((await locksService.getReview(lockView, { ...month, search: code, designationIds: [2_000_000_000], page: 1, pageSize: 50 })).total).toBe(0)
+    // the summary is the whole group's: its "people with" count is what the review lists with that mark
+    const { summary } = await locksService.getChecklist(lockView, { ...month, withSummary: true })
+    expect(summary!.peopleWith.MISSED_PUNCH).toBe((await locksService.getReview(lockView, { ...month, onlyWith: 'MISSED_PUNCH', page: 1, pageSize: 1 })).total)
+    expect(summary!.halves.MISSED_PUNCH).toBeGreaterThanOrEqual(1)
+    expect((await locksService.getChecklist(lockView, month)).summary).toBeNull()
+    // the Excel: two columns a day, "*" on the first session of a late day
+    const file = await locksService.exportReview(lockView, { ...month, search: code })
+    expect(file.name).toBe('attendance-review-2026-02.xlsx')
+    // Attendance View alone does not open it, nor Payroll month lock for one company; and the lock alone gives no
+    // attendance list of everyone elsewhere
+    const attendanceOnly = userWith({ id: 0, employeeCode: 'ATTVIEW' }, [{ access: { ATTENDANCE: 'READ' }, rows: all }])
+    await expect(locksService.getReview(attendanceOnly, { ...month, page: 1, pageSize: 50 })).rejects.toThrow('Payroll month lock')
+    const companyLock = userWith({ id: 0, employeeCode: 'LOCKCO' }, [{ access: { PAYROLL_MONTH_LOCK: 'WRITE' }, rows: [row(company.id, null, null)] }])
+    await expect(locksService.getReview(companyLock, { ...month, page: 1, pageSize: 50 })).rejects.toThrow('shared by every company')
+    await expect(locksService.exportReview(companyLock, month)).rejects.toThrow('shared by every company')
+    await expect(daysService.getMuster(lockView, { scope: 'ALL', ...month, page: 1, pageSize: 50 })).rejects.toThrow()
+  })
+
   // found in the 2026-11-23 review: two locks at once both passed "already locked" - one unlock left the month locked
   it('makes one lock of two at the same moment', async () => {
     const month = { year: 2024, month: 3 }

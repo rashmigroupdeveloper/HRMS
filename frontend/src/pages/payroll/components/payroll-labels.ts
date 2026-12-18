@@ -1,3 +1,5 @@
+import { todayDay } from '@/lib/utils'
+
 // Texts shared by the payroll pages and their skeletons - change both together.
 export const PAYROLL_NOTE = 'Prepare, review and approve monthly pay, one company at a time.'
 
@@ -128,18 +130,53 @@ export const CHECK_COLUMNS = ['', 'Employee', 'Warning', 'Acknowledged'] as cons
 export const CHECK_WIDTHS = ['5%', '28%', '35%', '32%'] as const
 export const REFRESH_LABEL = 'Refresh from employee records'
 export const COMPUTE_LABEL = 'Work out pay'
-export const NOT_LOCKED_NOTE = 'Attendance for this pay period is not locked yet. Lock the month in Payroll › Attendance month lock; then the pay can be worked out.'
+export const NOT_LOCKED_NOTE = 'Attendance for this pay period is not locked yet. Lock the month in Payroll › Attendance lock; then the pay can be worked out.'
 
 // The attendance month lock on the Payroll page (moved from Attendance setup, the user 2026-12-17 - its own area, Payroll
 // month lock). Its title, the (i) text and the "Lock <month>?" checks - also drawn by its skeletons, change both together.
 export const LOCK_TITLE = 'Attendance month lock'
 export const LOCK_HINT =
   'A locked month does not change any more - its days are not worked out again, and punches, corrections, roster days and shift changes for it are refused; a regular pay run takes its days only from a locked month. One lock for every company. A month can be locked once it is over and every day of it has had its full regularization window (with the standard window, from 04:00 on the 27th). Opening a locked month again needs a reason.'
+// (the month's review page shows the same four - and regularizations waiting since 2026-12-18: once locked, they cannot
+// be approved until the month is opened again)
 export const LOCK_CHECKS = [
   ['Missed punches', 'days with only one punch, not fixed'],
+  ['Regularizations waiting', 'regularization and on-duty requests not decided yet'],
   ['Shift changes waiting', 'requests for its days not decided yet'],
   ['Unknown machine codes', 'punches not linked to an employee'],
 ] as const
+// The month's review before locking - a page of its own (the user, 2026-12-18: "locking a month is very easy and very
+// little data is shown"): a summary of the whole group, then everyone's month, each day's two sessions side by side.
+// Also drawn by LockReviewSkeleton - change both together.
+// the month's review page (2026-12-18) - "2026-12"
+export const reviewPath = (m: { year: number; month: number }) => `/manage/payroll/lock/${m.year}-${String(m.month).padStart(2, '0')}`
+export const REVIEW_HINT =
+  'Everyone employed at some point in this attendance month, in every company - one row a person, each day as its two sessions (I: the first half, II: the second). Check the month here before locking it. Attendance only: no salary.'
+export const REVIEW_STILL_OPEN = 'Still open'
+export const REVIEW_PEOPLE = 'People in the month'
+export const SESSIONS_TITLE = 'Sessions of the month'
+export const SESSIONS_HINT =
+  'Every company\'s sessions (each day has two, the first and the second half) as worked out so far, by status. People with: how many people have it on at least one day - choose one to list only them below.'
+// the order the sessions' bar and its key show the statuses in (attendance's STATUS gives the words and colours)
+export const SESSION_STATUSES = ['PRESENT', 'ON_DUTY', 'LEAVE', 'HOLIDAY', 'WEEKLY_OFF', 'ABSENT', 'MISSED_PUNCH'] as const
+// "Only people with" - the backend's MONTH_MARKS (locks.schema - change both together)
+export const MONTH_MARK = { MISSED_PUNCH: 'Missed punch', ABSENT: 'Absent', LATE: 'Late', LEAVE: 'Leave', ON_DUTY: 'On duty', CORRECTED: 'HR corrected' } as const
+export type MonthMark = keyof typeof MONTH_MARK
+export const REVIEW_TABLE_TITLE = 'Everyone\'s month'
+export const REVIEW_TOTALS = ['P', 'A', 'MP', 'L', 'OD', 'Late'] as const
+export const SESSION_HEADS = ['I', 'II'] as const
+// "S M T W T F S" - a day's weekday letter in the table's heading
+export const WEEKDAY = ['S', 'M', 'T', 'W', 'T', 'F', 'S'] as const
+export const isWeekend = (d: Date) => d.getUTCDay() === 0
+
+// Where the month stands - its words and its dot (quiet: the one to act on warns, waiting informs, never gold)
+export function reviewState(c: { locked: boolean; to: Date; lockableFrom: Date | null; recalculations: number }) {
+  if (c.locked) return { label: 'Locked', dot: 'bg-hero-foreground/50', ready: false }
+  if (c.to >= todayDay()) return { label: 'Not over yet', dot: 'bg-hero-foreground/25', ready: false }
+  if (c.lockableFrom) return { label: 'Waiting for regularization', dot: 'bg-info', ready: false }
+  if (c.recalculations) return { label: 'Being recalculated', dot: 'bg-info', ready: false }
+  return { label: 'Ready to lock', dot: 'bg-warning', ready: true }
+}
 export const OUTDATED_NOTE = 'Attendance was opened or locked again after the pay was worked out. Work out pay again.'
 // the rule (backend payroll/calculation and payroll/deductions, decided by the user 2026-11-27 - change both together)
 export const PAY_RULE_NOTE = 'A day is worth the monthly amount ÷ the days of the pay period; each line is rounded to the nearest rupee. Deductions follow the dated rates and slabs on Statutory settings.'

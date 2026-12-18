@@ -855,6 +855,35 @@ const numbersPendingWhere: Prisma.EmployeeWhereInput = {
 }
 
 // Shared filter matching MIS company (OUMIS company -> cost-centre company -> legal company)
+// The MIS / working placement filters (2026-12-02): OUMIS company, plant and department - the OUMIS post when there is one,
+// else the cost centre's, else the legal placement. ONE copy: the directory and the attendance lock's review (2026-12-18).
+function misWhere(filter: { misCompanyIds?: number[] | undefined; misPlantIds?: number[] | undefined; misDepartmentIds?: number[] | undefined }): Prisma.EmployeeWhereInput[] {
+  return [
+    ...(filter.misCompanyIds?.length ? [misCompanyWhere(filter.misCompanyIds)] : []),
+    ...(filter.misPlantIds?.length
+      ? [
+          {
+            OR: [
+              { oumisPost: { is: { plantId: { in: filter.misPlantIds } } } },
+              { oumisPostId: null, costCenter: { is: { plantId: { in: filter.misPlantIds } } } },
+              { oumisPostId: null, costCenterId: null, plantId: { in: filter.misPlantIds } },
+            ],
+          },
+        ]
+      : []),
+    ...(filter.misDepartmentIds?.length
+      ? [
+          {
+            OR: [
+              { oumisPost: { is: { departmentId: { in: filter.misDepartmentIds } } } },
+              { oumisPostId: null, departmentId: { in: filter.misDepartmentIds } },
+            ],
+          },
+        ]
+      : []),
+  ]
+}
+
 function misCompanyWhere(companyIds: number[]): Prisma.EmployeeWhereInput {
   return {
     OR: [
@@ -899,28 +928,7 @@ function directoryWhere(filter: DirectoryFilter, except?: DirectoryFacet): Prism
     ...(filter.joinedFrom !== undefined && { dateOfJoining: { gte: filter.joinedFrom } }),
     AND: [
       directoryScopeWhere(filter.scope),
-      ...(filter.misCompanyIds?.length ? [misCompanyWhere(filter.misCompanyIds)] : []),
-      ...(filter.misPlantIds?.length
-        ? [
-            {
-              OR: [
-                { oumisPost: { is: { plantId: { in: filter.misPlantIds } } } },
-                { oumisPostId: null, costCenter: { is: { plantId: { in: filter.misPlantIds } } } },
-                { oumisPostId: null, costCenterId: null, plantId: { in: filter.misPlantIds } },
-              ],
-            },
-          ]
-        : []),
-      ...(filter.misDepartmentIds?.length
-        ? [
-            {
-              OR: [
-                { oumisPost: { is: { departmentId: { in: filter.misDepartmentIds } } } },
-                { oumisPostId: null, departmentId: { in: filter.misDepartmentIds } },
-              ],
-            },
-          ]
-        : []),
+      ...misWhere(filter),
       ...(except !== 'salesClassification' && filter.salesGroups?.length ? [{ OR: filter.salesGroups.map(group => ({ salesClassification: group === 'NONE' ? null : group })) }] : []),
       ...(filter.numbersPending ? [scopeWhere(filter.numbersScope), numbersPendingWhere] : []),
       ...words.map((word) => ({
@@ -1294,6 +1302,14 @@ export async function listAttendancePeople(
     workLocationIds?: number[]
     departmentIds?: number[]
     costCenterIds?: number[]
+    // (the attendance month lock's review - 2026-12-18: the directory's filters)
+    employmentTypes?: EmploymentType[]
+    workforceCategories?: WorkforceCategory[]
+    designationIds?: number[]
+    gradeIds?: number[]
+    misCompanyIds?: number[]
+    misPlantIds?: number[]
+    misDepartmentIds?: number[]
     search?: string
     from: Date
     to: Date
@@ -1309,11 +1325,16 @@ export async function listAttendancePeople(
       ...(filter.departmentIds?.length && { departmentId: { in: filter.departmentIds } }),
       ...(filter.plantIds?.length && { plantId: { in: filter.plantIds } }),
       ...(filter.costCenterIds?.length && { costCenterId: { in: filter.costCenterIds } }),
+      ...(filter.employmentTypes?.length && { employmentType: { in: filter.employmentTypes } }),
+      ...(filter.workforceCategories?.length && { workforceCategory: { in: filter.workforceCategories } }),
+      ...(filter.designationIds?.length && { designationId: { in: filter.designationIds } }),
+      ...(filter.gradeIds?.length && { gradeId: { in: filter.gradeIds } }),
       dateOfJoining: { lte: filter.to },
       OR: [{ dateOfLeaving: null }, { dateOfLeaving: { gte: filter.from } }],
       // (the scope inside AND - spread next to the OR above it would be overwritten)
       AND: [
         scopeWhere(filter.scope),
+        ...misWhere(filter),
         ...(filter.salesGroup ? [{ salesClassification: filter.salesGroup === 'NONE' ? null : filter.salesGroup }] : []),
         ...words.map((word) => ({
           OR: [

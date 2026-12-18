@@ -63,3 +63,9 @@ export function countPendingShiftChanges(from: Date, to: Date, db: DbClient = pr
 export function countUnmatchedPunches(from: Date, toExclusive: Date, db: DbClient = prisma) {
   return db.punch.count({ where: { employeeId: null, punchedAt: { gte: from, lt: toExclusive } } })
 }
+
+// data access: the lock review's summary (the user, 2026-12-18) - every company's regularization / on-duty requests of the
+// month still waiting for a decision; a count, no one's record
+export function countPendingRegularizations(from: Date, to: Date, db: DbClient = prisma) {
+  return db.regularizationRequest.count({ where: { status: 'PENDING', fromDate: { lte: to }, toDate: { gte: from } } })
+}

@@ -791,7 +791,9 @@ The approved seven-model exit/assets batch is recorded in the design and verific
 - **Later, if needed:** a credit that counts only part of a joiner's first month (old HRMS: none - the first credit is the
   next 1st); a leave approved after its year's lapse ran is not lapsed again (rare - the lapse runs once on 1 January);
   the attendance month lock refusing while leave / requests of the month wait (old HRMS: pending requests older than 7
-  days block the lock).
+  days block the lock). Since 2026-12-18 the lock's review page and its dialog show the regularization / on-duty requests
+  still waiting (a warning - they cannot be approved once the month is locked) and the shift changes; leave applications
+  still waiting are not shown yet.
 - **Ask HR:** see "Questions to settle with HR" (the real leave types and days; comp-off:
   8 h / 4 h, 30 days to claim and 90 days to use - the old HRMS's numbers, the user chose them for now).
 
