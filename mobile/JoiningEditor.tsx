@@ -443,7 +443,9 @@ export function JoiningEditor(props: Props) {
                   ? 'Returned · ' + data.c.joiningFormReturnReason
                   : 'Awaiting candidate signature'}
             </Text>
-            <Text style={ui.label}>Only the candidate can sign online. Save each section separately.</Text>
+            <Text style={ui.label}>{data?.edit && data.c.joiningFormSubmittedAt
+              ? 'HR can correct details. Joining uses the corrected form and keeps the candidate submission.'
+              : 'Only the candidate can sign online. Save each section separately.'}</Text>
             {!!notice && (
               <Text accessibilityLiveRegion="polite" style={ui.body}>
                 {notice}

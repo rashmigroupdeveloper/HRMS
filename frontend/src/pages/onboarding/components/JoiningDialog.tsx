@@ -190,6 +190,7 @@ function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: ()
           </p>
         )}
         {/* the employee's login, created with them: e-mailed, or the temporary password to hand over (shown once) */}
+        {complete.data.attendancePending && <p role="status" className="text-sm text-warning-ink">Employee created. Attendance is pending recalculation.</p>}
         {complete.data.login.emailedTo ? (
           <p className="flex items-start gap-2 rounded-2xl bg-positive/10 px-4 py-3 text-sm text-positive-ink">
             <CircleCheck className="mt-0.5 size-4 shrink-0" />

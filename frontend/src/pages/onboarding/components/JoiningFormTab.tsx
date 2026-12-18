@@ -138,6 +138,11 @@ export function JoiningFormTab({ candidate }: { candidate: Candidate }) {
           {canChange ? 'The joining form can be changed only while the offer is accepted (before joining). Shown read-only.' : 'View only - you can see the joining form but not change it.'}
         </p>
       )}
+      {editable && candidate.joiningFormSubmittedAt && (
+        <p className="rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
+          HR can correct these details. The candidate’s submission stays recorded, and joining uses the corrected form.
+        </p>
+      )}
       {/* only the sections wait for the form - the overview above comes from the candidate */}
       {!loaded ? (
         <JoiningFormSkeleton pack={candidate.joiningType} medical={canSeeMedical} editable={editable} label="Loading the joining form" />

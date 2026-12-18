@@ -139,6 +139,7 @@ export function Vacancies(props: Props) {
                 {...props}
                 v={v}
                 write={!access || (!!data && covers(data.me, 'ONBOARDING', 'WRITE', v))}
+                override={!!data && (data.me.isSuperAdmin || data.me.canMasterControl)}
                 open={expanded === v.id}
                 toggle={() => expand(expanded === v.id ? undefined : v.id)}
                 edit={() => {
@@ -161,6 +162,7 @@ function VacancyCard(
     open: boolean
     toggle: () => void
     write: boolean
+    override: boolean
     edit: () => void
     done: (id: number) => void
   },
@@ -178,15 +180,21 @@ function VacancyCard(
             </Text>
             <Icon size={18} color={ink} />
           </View>
-          <Text style={ui.title}>{v.title}</Text>
+          <Text style={[ui.title, { fontSize: 22 }]}>{v.title}</Text>
           <View style={{ flexDirection: 'row', height: 8, borderRadius: 8, overflow: 'hidden' }}>
             {[v.available, v.reserved, v.filled].map((n, i) =>
               n > 0 ? <View key={i} style={{ flex: n, backgroundColor: [accent, mid, deep][i] }} /> : null,
             )}
           </View>
-          <Text style={ui.body}>
-            {v.closedAt ? 'Closed' : v.available + ' open'} · {v.reserved} reserved · {v.filled} filled
-          </Text>
+          {v.closedAt && <Text style={ui.label}>Closed vacancy</Text>}
+          <View style={[ui.row, { alignItems: 'flex-start' }]}>
+            {([['Available', v.available], ['Reserved', v.reserved], ['Filled', v.filled]] as const).map(([label, count]) => (
+              <View key={label} style={{ flex: 1, gap: 3 }}>
+                <Text style={ui.label}>{label}</Text>
+                <Text style={[ui.title, { fontVariant: ['tabular-nums'] }]}>{count}</Text>
+              </View>
+            ))}
+          </View>
         </View>
       </Tap>
       {open && (
@@ -205,7 +213,7 @@ function VacancyCard(
                 {!v.closedAt && v.available > 0 && (
                   <Action label="Add candidate here" color={accent} run={() => start(v.id)} />
                 )}
-                {v.editable ? (
+                {v.editable || props.override ? (
                   <Action label="Edit vacancy" color={soft} run={edit} />
                 ) : (
                   <Text style={ui.label}>Linked candidates lock the approved terms.</Text>

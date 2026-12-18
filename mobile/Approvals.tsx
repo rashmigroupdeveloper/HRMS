@@ -5,6 +5,7 @@ import Svg, { Path } from 'react-native-svg'
 import { Animated, Modal, ScrollView } from 'react-native'
 import { ArrowLeft } from 'lucide-react-native'
 import { FileReview } from './FileReview'
+import { Candidate } from './Candidate'
 import { useEffect, useRef, useState } from 'react'
 import { Text, TextInput, View } from 'react-native'
 import { ArrowUpRight, Check, RefreshCw } from 'lucide-react-native'
@@ -507,6 +508,74 @@ function HiringTerms({ item, tint }: { item: HiringReview; tint: Tint }) {
     </>
   )
 }
+type HiringFile = Awaited<ReturnType<typeof rpc.candidates.recruitment.documents>>['documents'][number]
+function HiringEvidence({ client, requestId, tint }: { client: typeof rpc; requestId: number; tint: Tint }) {
+  const [revision, reload] = useState(0)
+  const [opened, open] = useState<HiringFile>()
+  const [inspected, inspect] = useState<number[]>([])
+  const [rejecting, reject] = useState<number>()
+  const [reason, setReason] = useState('')
+  const [error, fail] = useState('')
+  const lock = useRef(false)
+  const [busy, wait] = useState(false)
+  const { data, error: readError } = useRead(`evidence:${requestId}:${revision}`, () =>
+    client.candidates.recruitment.documents({ requestId }),
+  )
+  async function decide(file: HiringFile, approve: boolean) {
+    if (lock.current || !data?.canDecide || !inspected.includes(file.id)) return
+    if (!approve && !reason.trim()) return
+    lock.current = true
+    wait(true)
+    fail('')
+    try {
+      await client.candidates.recruitment.decideDocument({
+        requestId, documentId: file.id, approve, ...(!approve && { reason: reason.trim() }),
+      })
+      reject(undefined)
+      setReason('')
+      reload(n => n + 1)
+    } catch (e) {
+      fail(e instanceof Error ? e.message : 'Unable to save the document decision.')
+    } finally {
+      lock.current = false
+      wait(false)
+    }
+  }
+  return (
+    <View style={[ui.rule, { gap: 10 }]}>
+      <Text style={ui.title}>Review documents</Text>
+      {readError ? <Problem message={readError} retry={() => reload(n => n + 1)} /> : !data ? <Bar width={210} /> : (
+        <>
+          {!data.documents.length && <Text style={ui.body}>No review documents are attached.</Text>}
+          {data.documents.map(file => (
+            <View key={file.id} style={[ui.rule, { gap: 7 }]}>
+              <Text style={ui.body}>{file.label || file.fileName}</Text>
+              <Text style={ui.label}>{words(file.verificationStatus)}{file.rejectionReason ? ' · ' + file.rejectionReason : ''}</Text>
+              {file.available && <Button label="Open document" run={() => open(file)} />}
+              {data.canDecide && inspected.includes(file.id) && !busy && (
+                <>
+                  {file.verificationStatus !== 'VERIFIED' && <Button label="Approve document" color={tints[tint][0]} run={() => void decide(file, true)} />}
+                  {file.verificationStatus !== 'REJECTED' && <Button label="Reject document" run={() => { reject(file.id); setReason('') }} />}
+                  {rejecting === file.id && <>
+                    <TextInput accessibilityLabel="Rejection reason" placeholder="Give the reason for rejection" value={reason} onChangeText={setReason} style={ui.field} maxLength={500} />
+                    {!!reason.trim() && <Button label="Confirm document rejection" run={() => void decide(file, false)} />}
+                    <Button label="Cancel rejection" run={() => reject(undefined)} />
+                  </>}
+                </>
+              )}
+            </View>
+          ))}
+        </>
+      )}
+      {!!error && <Text accessibilityRole="alert" style={ui.body}>{error}</Text>}
+      {opened && <FileReview title={opened.fileName}
+        load={() => client.candidates.recruitment.documentFile({ requestId, documentId: opened.id })}
+        seen={() => inspect(previous => [...new Set([...previous, opened.id])])}
+        close={() => open(undefined)} />}
+    </View>
+  )
+}
+
 export function Review({
   id,
   live,
@@ -516,6 +585,10 @@ export function Review({
 }: Context & { id: number; saved: (action: Choice) => void; onLock: (held: boolean) => void }) {
   const [accent, soft, , , deep] = tints[tint]
   const [page, turn] = useState(1)
+  const [editor, setEditor] = useState<{ access: Access; candidate: Awaited<ReturnType<typeof rpc.candidates.get>> }>()
+  const editorGuard = useRef<(() => void) | null>(null)
+  const editorScroll = useRef<React.ComponentRef<typeof ScrollView>>(null)
+  const insets = useSafeAreaInsets()
   const [role, choose] = useState<{ id: number; name: string }>()
   const [revision, reload] = useState(0)
   const [preview, showPreview] = useState(false)
@@ -540,9 +613,9 @@ export function Review({
   const min = choice === 'Approve' ? 0 : choice === 'Send back' || view?.hiring ? 3 : 1
   const loading = !!live && !data && !error
   useEffect(() => {
-    onLock(busy)
+    onLock(busy || !!editor)
     return () => onLock(false)
-  }, [busy, onLock])
+  }, [busy, editor, onLock])
   async function submit() {
     if (!allowed || !choice || submitting.current || reason.length < min || failure) return
     submitting.current = true
@@ -557,6 +630,7 @@ export function Review({
           await client.candidates.recruitment.decide({
             id: hiring.id,
             stage: hiring.stage,
+            expectedStepId: hiring.expectedStepId,
             action: choice === 'Approve' ? 'APPROVE' : choice === 'Reject' ? 'REJECT' : 'RETURN',
             reason: reason || undefined,
           })
@@ -581,6 +655,16 @@ export function Review({
   }
   return (
     <>
+      {editor && (
+        <Modal visible animationType="slide" onRequestClose={() => editorGuard.current ? editorGuard.current() : setEditor(undefined)}>
+          <ScrollView ref={editorScroll} style={{ backgroundColor: paper }} contentContainerStyle={{ padding: 16, paddingTop: insets.top + 12, paddingBottom: insets.bottom + 20 }}>
+            <Candidate access={editor.access} live={live} draft={editor.candidate} tint={tint}
+              guard={editorGuard} top={() => editorScroll.current?.scrollTo({ y: 0 })}
+              close={() => setEditor(undefined)}
+              created={() => { setEditor(undefined); pick(undefined); write(''); reload(n => n + 1) }} />
+          </ScrollView>
+        </Modal>
+      )}
       {!!live && (
         <Tap label="Refresh request" onPress={() => reload((v) => v + 1)}>
           <View style={[ui.button, { backgroundColor: 'white', alignSelf: 'flex-start', paddingHorizontal: 14 }]}>
@@ -643,7 +727,18 @@ export function Review({
           )}
           {(!live || !!view?.facts) && (
             <View style={ui.card}>
-              <Text style={ui.title}>Request details</Text>
+              <Text style={ui.title}>{view?.hiring ? 'Terms and evidence' : 'Request details'}</Text>
+              {live && view?.hiring?.canEditCandidate && (
+                <Button label="Edit candidate details" run={() => void (async () => {
+                  try {
+                    const me = await view.client.accounts.me()
+                    const active = me?.availableRoles.find(item => item.id === me.activeRoleId)
+                    if (!me || !active || me.employeeCode !== live.me.employeeCode) throw Error('Open the role with Onboarding Edit.')
+                    const candidate = await view.client.candidates.get({ id: view.hiring!.candidateId })
+                    setEditor({ access: { client: view.client, role: active, employee: me.employeeCode }, candidate })
+                  } catch (e) { fail(e instanceof Error ? e.message : 'Unable to open the editor.') }
+                })()} />
+              )}
               {view?.hiring?.loi && <Button label="Preview LOI" run={() => showPreview(true)} />}
               {preview && live?.foreground && view?.hiring?.loi && (
                 <FileReview
@@ -653,7 +748,10 @@ export function Review({
                 />
               )}
               {view?.hiring ? (
-                <HiringTerms key={view.hiring.id} item={view.hiring} tint={tint} />
+                <>
+                  <HiringTerms key={view.hiring.expectedStepId} item={view.hiring} tint={tint} />
+                  <HiringEvidence client={view.client} requestId={id} tint={tint} />
+                </>
               ) : (
                 <Facts
                   value={
@@ -814,6 +912,8 @@ const demoReviews: HiringReview[] = ['Anaya Sen', 'Neel Roy', 'Tara Shah'].map((
     revision: 1,
     name,
     stage: 0,
+    expectedStepId: i + 1,
+    canEditCandidate: false,
     stageLabel: 'Reporting manager',
     createdAt: new Date(),
     loi: null,
@@ -916,7 +1016,7 @@ export function Batch({ live, tint, access, changed }: Context & { access?: Acce
         throw Error('The queue or reviewed terms changed. Review the current requests again.')
       const { count } = live
         ? await client.candidates.recruitment.approveBatch({
-            items: selected.map(({ id, stage }) => ({ id, stage })),
+            items: selected.map(({ id, stage, expectedStepId }) => ({ id, stage, expectedStepId })),
           })
         : { count: selected.length }
       if (!live) update(sample.filter((r) => !selected.some((s) => s.id === r.id)))

@@ -48,7 +48,7 @@ export function ReviewDocuments({ requestId }: { requestId: number }) {
               <Pill tone={d.verificationStatus === 'VERIFIED' ? 'positive' : d.verificationStatus === 'REJECTED' ? 'negative' : 'warning'}>
                 {d.verificationStatus === 'VERIFIED' ? 'Approved' : d.verificationStatus === 'REJECTED' ? 'Rejected' : 'Waiting for HR Head'}
               </Pill>
-              <Button size="sm" variant="secondary" className="rounded-full" onClick={() => open(d)}>Open</Button>
+              <Button size="sm" variant="secondary" className="rounded-full" disabled={!d.available} onClick={() => open(d)}>{d.available ? 'Open' : 'Moved to employee record'}</Button>
               {docs.data?.canDecide && d.verificationStatus !== 'VERIFIED' && (
                 <Button size="sm" variant="secondary" className="rounded-full" disabled={decide.isPending} onClick={() => decide.mutate({ requestId, documentId: d.id, approve: true })}><Check aria-hidden />Approve</Button>
               )}

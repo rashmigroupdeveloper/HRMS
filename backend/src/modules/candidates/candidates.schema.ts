@@ -106,6 +106,7 @@ export const createCandidateInput = z.object({
 // Only the fields sent are changed; `null` clears an optional field.
 export const updateCandidateInput = z.object({
   id: idSchema,
+  expectedUpdatedAt: z.date().optional(),
   approvedPositionId: idSchema.optional(),
   hiringReason: z.enum(['NEW_POSITION', 'REPLACEMENT']).optional(),
   replacementEmployeeCode: z.string().trim().min(1).max(30).nullable().optional(),

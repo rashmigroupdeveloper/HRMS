@@ -20,5 +20,5 @@ export const recruitmentApprovalsRouter = {
     documentFile: authedProcedure.input(schemas.reviewDocumentFile).handler(({ input, context }) => recruitment.reviewDocumentFile(context.user, input.requestId, input.documentId)),
     decideDocument: authedProcedure.input(schemas.reviewDocumentDecision).handler(({ input, context }) => recruitment.decideReviewDocument(context.user, input)),
     decide: authedProcedure.input(schemas.decision)
-      .handler(({ input, context }) => recruitment.decideApproval(input.id, input.stage, input.action, input.reason, context.user)),
+      .handler(({ input, context }) => recruitment.decideApproval(input.id, input.stage, input.action, input.reason, context.user, input.expectedStepId)),
 }

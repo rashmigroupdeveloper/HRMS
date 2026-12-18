@@ -408,11 +408,20 @@ export async function completeJoining(input: z.infer<typeof completeJoiningInput
     throw error
   }
   await documentsService.deleteFilesAfterJoining(documents)
-  await attendanceService.syncOpenCycleForEmployees([employee.id], input.dateOfJoining)
+  const attendancePending = await attendanceService.syncOpenCycleForEmployees([employee.id], input.dateOfJoining).then(
+    () => false,
+    (error: unknown) => {
+      console.error(`[joining] attendance sync failed for employee ${employee.id}:`, error)
+      return true
+    },
+  )
 
   // the login goes to the employee's personal e-mail; without one (or if the e-mail fails) HR sees the temporary
   // password once and hands it over
-  const { emailedTo } = await accountsService.emailNewLogin(employee.employeeCode, temporaryPassword)
+  const { emailedTo } = await accountsService.emailNewLogin(employee.employeeCode, temporaryPassword).catch((error: unknown) => {
+    console.error(`[joining] login delivery could not be checked for employee ${employee.id}:`, error)
+    return { emailedTo: null }
+  })
   // the appointment letter (2026-11-16) - never stops the joining; without a ready template HR issues it later
   const appointmentLetter = await employeeLettersService.issueAppointmentOnJoining(employee.employeeCode, actorId, input.appointmentTemplateId)
   return {
@@ -420,6 +429,7 @@ export async function completeJoining(input: z.infer<typeof completeJoiningInput
     appointmentLetter,
     // how many joining tasks were made
     joiningTasks,
+    attendancePending,
     candidate: await candidatesService.getCandidateDetails(input.candidateId, viewer),
     login: { emailedTo, temporaryPassword: emailedTo ? null : temporaryPassword },
   }

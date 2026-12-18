@@ -8,4 +8,4 @@ export function hiringMoney(value: number, currency: string | null) {
 export function hiringFacts(row: HiringReview) {
   return [formatDate(row.joiningDate), row.employmentType.replaceAll('_',' ').toLowerCase(), row.grade ?? 'Not set', hiringMoney(row.pay.annual,row.pay.currency)]
 }
-export const reviewKey = (r: HiringReview) => `${r.id}-${r.stage}`
+export const reviewKey = (r: HiringReview) => `${r.id}-${r.expectedStepId}`

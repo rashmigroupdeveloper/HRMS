@@ -221,9 +221,9 @@ export function ApprovedPositionForm({position,onDone}:{position?:ApprovedPositi
 // one card of the form: icon, title, its (i), and what is still required
 function Card({ icon: Icon, title, info, left, children, section, onFocus }: { section: string; onFocus: () => void; icon: LucideIcon; title: string; info: string; left: number; children: React.ReactNode }) {
   return (
-    <section id={'vacancy-' + section} onFocus={onFocus} className="rounded-2xl border border-border/70 bg-card p-4 shadow-card">
+    <section id={'vacancy-' + section} onFocus={onFocus} className="rounded-lg border border-border/75 bg-card p-4">
       <header className="mb-3 flex items-center gap-3">
-        <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-gold-soft"><Icon className="size-4" /></span>
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-surface-2 text-muted-foreground"><Icon className="size-4" /></span>
         <h3 className="flex min-w-0 flex-1 items-center gap-0.5 text-sm font-semibold tracking-tight">{title}<InfoTip label={`About ${title.toLowerCase()}`}>{info}</InfoTip></h3>
         {left ? <span className="shrink-0 rounded-full bg-gold-soft px-2 py-0.5 text-xs font-medium tabular-nums">{left} required left</span>
           : <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-positive-ink"><Check className="size-3.5" />Complete</span>}

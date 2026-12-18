@@ -9,6 +9,7 @@ import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
 import * as candidatesService from '../candidates.service.js'
 import * as documentsRepository from './documents.repository.js'
+import { approvedReviewDocuments } from '../recruitment-approvals/recruitment-approvals.service.js'
 import * as recruitmentRepository from '../recruitment-approvals/recruitment-approvals.repository.js'
 import type { deleteDocumentInput, reviewDocumentInput, uploadDocumentInput } from './documents.schema.js'
 
@@ -309,9 +310,12 @@ export async function reviewDocument({ id, status, rejectionReason }: z.infer<ty
   const candidate = await candidatesService.getCandidateFor(viewer, document.candidateId, 'WRITE')
   requirePreJoining(candidate.status, document.type)
   if (document.isDeleted) throw new ORPCError('CONFLICT', { message: 'This document is deleted - restore it first' })
-  // while a hiring review runs, its HR Head approves its documents - in the review (2026-12-18)
-  if (isReviewDocument(document.type) && (await recruitmentRepository.findCurrent(candidate.id))?.request.status === 'PENDING') {
-    throw new ORPCError('CONFLICT', { message: 'The hiring review’s HR Head approves this document - in the review' })
+  if (isReviewDocument(document.type)) {
+    const review = await recruitmentRepository.findCurrent(candidate.id)
+    if (review?.request.status === 'PENDING') throw new ORPCError('CONFLICT', { message: 'The hiring review’s HR Head approves this document in the review' })
+    if (review?.request.status === 'APPROVED' && (await approvedReviewDocuments(review.requestId))?.some(file => file.id === id)) {
+      throw new ORPCError('CONFLICT', { message: 'This file is part of the approved hiring review. Add a new file to record a correction.' })
+    }
   }
   if (status === 'REJECTED' && !rejectionReason) {
     throw new ORPCError('BAD_REQUEST', { message: 'Give the reason for rejecting the document' })

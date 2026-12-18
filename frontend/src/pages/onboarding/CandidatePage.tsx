@@ -307,8 +307,8 @@ function CandidatePanel({ id }: { id: number }) {
                       </Button>
                     </>
                   )}
-                  <Button variant="secondary" size="sm" onClick={() => setEditing(true)}>
-                    <Pencil /> Edit
+                  <Button variant="secondary" size="sm" disabled={!approval.isSuccess} onClick={() => setEditing(true)}>
+                    <Pencil /> {approval.data?.editor.approved && !approval.data.editor.master ? 'Edit joining details' : 'Edit candidate details'}
                   </Button>
                   <DropdownMenu>
                     <DropdownMenuTrigger aria-label="More candidate actions" className="grid size-9 place-items-center rounded-full bg-hero-foreground/10 hover:bg-hero-foreground/20">
@@ -417,7 +417,20 @@ function CandidatePanel({ id }: { id: number }) {
           </TabsContent>
       </div>
 
-      <OfferDialog open={editing} onOpenChange={setEditing} candidate={c} />
+      <OfferDialog open={approval.isSuccess && canChange && (editing || (!closed && searchParams.get('edit') === 'details'))}
+        onOpenChange={open => {
+          setEditing(open)
+          if (!open && searchParams.has('edit')) {
+            const next = new URLSearchParams(searchParams)
+            next.delete('edit')
+            setSearchParams(next, { replace: true })
+          }
+        }}
+        candidate={c} review={approval.data && {
+          ...approval.data.editor,
+          stageName: approval.data.row?.status === 'PENDING'
+            ? ['Reporting Manager', 'HOD', ...approval.data.row.roles][approval.data.row.stage] : undefined,
+        }} />
       {joining && <JoiningDialog candidate={c} onClose={() => setJoining(false)} />}
       {paperAccept && <PaperAcceptDialog candidate={c} loi={loiOut(c)} onClose={() => setPaperAccept(false)} />}
       {sending && (

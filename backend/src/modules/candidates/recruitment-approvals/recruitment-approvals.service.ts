@@ -208,7 +208,12 @@ export async function approvalView(id:number,viewer:CurrentUser) {
     candidateUpdatedAt:c.updatedAt.toISOString(),candidateStatus:c.status,offerNumber:c.offerNumber,
     loiConfirmed:await hasOnlineLoi(c,prisma),ready:!!r&&r.request.status==='APPROVED'&&(r.termsHash===approvalTermsHash(c)||['ACCEPTED','JOINED'].includes(c.status)),
     changed:!!r&&draft(c)&&r.termsHash!==approvalTermsHash(c),canSubmit:draft(c)&&hasLevelAt(viewer,'ONBOARDING',place(c),'WRITE'),
-    row:r?{id:r.id,requestId:r.requestId,revision:r.revision,status:statusOf(r),stage:stageOf(r),submittedAt:r.createdAt,heldReason:r.request.heldReason,manager:person(r.managerId),hod:person(r.hodId),roles:r.request.steps.filter(s=>s.approverType==='ROLE').map(s=>s.roleName??'A removed role'),approvers:await namedApprovers(r.request.steps.filter(s=>s.approverType==='ROLE').map(s=>s.approverId)),
+    editor: {
+      writable: hasLevelAt(viewer,'ONBOARDING',place(c),'WRITE'),
+      master: await accountsService.canUseMasterControl(viewer),
+      approved: r?.request.status === 'APPROVED',
+    },
+    row:r?{id:r.id,requestId:r.requestId,revision:r.revision,status:statusOf(r),stage:stageOf(r),submittedAt:r.createdAt,heldReason:r.request.heldReason,manager:person(r.managerId),hod:person(r.hodId),hrHeadId:r.hrHeadId,ceoId:r.ceoId,roles:r.request.steps.filter(s=>s.approverType==='ROLE').map(s=>s.roleName??'A removed role'),approvers:await namedApprovers(r.request.steps.filter(s=>s.approverType==='ROLE').map(s=>s.approverId)),
       // (2026-12-13) each step signed yet - a role step can be signed ahead with the Reporting Manager's / HOD's approval -
       // and, per role step, whose approval signs it (or will)
       signed:r.request.steps.map(s=>s.status==='APPROVED'),signedWith:await signedWith(c,r),loi:await loiView(r.requestId,c),decisions:await decisionView(r),replacementComparison:replacementComparison.canSeeBySalary(viewer,c)?await replacementComparison.read(r.requestId):null,
@@ -217,8 +222,18 @@ export async function approvalView(id:number,viewer:CurrentUser) {
     // what keeps the review from being sent (2026-12-18), and where the offer no longer fits its approved vacancy (a vacancy
     // edited by a Super Admin / Master Control - shown, never blocking: the user's "flag only")
     documentsMissing:await documentsService.reviewDocumentsMissing(c.id),vacancyMismatch:vacancyMismatch(c),
-    history:await Promise.all((await recruitmentRepository.listHistory(id)).map(async r=>({revision:r.revision,status:statusOf(r),decisions:await decisionView(r)}))),
+    history:await Promise.all((await recruitmentRepository.listHistory(id)).map(async r=>({revision:r.revision,status:statusOf(r),decisions:await decisionHistory(r)}))),
   }
+}
+async function decisionHistory(review: Review) {
+  const rounds = [...new Set(review.request.steps.map(step => step.roundNo))]
+  const decisions = (await Promise.all(rounds.map(roundNo => decisionView({
+    ...review, request: { ...review.request, steps: review.request.steps.filter(step => step.roundNo === roundNo) },
+  })))).flat()
+  const unique = new Map(decisions.map(decision => [
+    JSON.stringify([decision.actorId,decision.at,decision.action,decision.stages]), decision,
+  ]))
+  return [...unique.values()].sort((a,b) => a.at.localeCompare(b.at))
 }
 async function changesOf(reviewId:number) {
   const rows=await recruitmentRepository.listChanges([reviewId]), who=await employeesService.lookupPeople(rows.map(r=>r.createdById))
@@ -276,7 +291,7 @@ export async function submitApproval(id:number,managerId:number,hodId:number,loi
     const row=await recruitmentRepository.findCurrent(id,tx)
     if((row?.id??null)!==expected)conflict('This approval changed. Reload before submitting again.')
     const termsHash=approvalTermsHash(c)
-    if(row&&row.termsHash===termsHash&&row.managerId===managerId&&row.hodId===hodId&&(row.hrHeadId===null||row.hrHeadId===hrHeadId&&row.ceoId===ceoId)&&['APPROVED','PENDING'].includes(row.request.status)&&!row.request.heldReason)conflict('This version is already submitted or approved.')
+    if(row&&row.termsHash===termsHash&&(await loiTemplateOf(row.requestId,tx))===loiTemplateId&&row.managerId===managerId&&row.hodId===hodId&&(row.hrHeadId===null||row.hrHeadId===hrHeadId&&row.ceoId===ceoId)&&['APPROVED','PENDING'].includes(row.request.status)&&!row.request.heldReason)conflict('This version is already submitted or approved.')
     if(row)await approvalsService.supersedeRequest(row.requestId,viewer.employeeId,tx)
     const persons=[managerId,hodId,hrHeadId,ceoId], who=await employeesService.lookupPeople(persons)
     const skipped=skippedSteps(persons,labels,id=>who(id)?.name??'The same person')
@@ -287,17 +302,18 @@ export async function submitApproval(id:number,managerId:number,hodId:number,loi
   await approvalsService.finishAndNotify(result.requestId,result.outcome)
   return {id:result.id,revision:result.revision}
 }
-export async function decideApproval(id:number,stage:number,action:'APPROVE'|'RETURN'|'REJECT',reason:string|undefined,viewer:CurrentUser) {
+export async function decideApproval(id:number,stage:number,action:'APPROVE'|'RETURN'|'REJECT',reason:string|undefined,viewer:CurrentUser,expectedStepId?:number) {
   const row=await recruitmentRepository.findById(id)
   if(!row||stageOf(row)!==stage||row.request.status!=='PENDING')conflict('An approval step changed. Refresh your inbox before trying again.')
   if(!await allowed(prisma,await getCandidate(row.candidateId),row,viewer))throw new ORPCError('FORBIDDEN',{message:'This approval is not assigned to you.'})
   if(action!=='APPROVE'&&!reason?.trim())conflict('Add a reason so HR knows what to change.')
-  const stepId=row.request.steps.find(s=>s.status==='OPEN')!.id
+  const stepId=row.request.steps.find(s=>s.status==='OPEN')?.id
+  if(!stepId || (expectedStepId !== undefined && expectedStepId !== stepId)) conflict('This review changed. Refresh and read the updated terms before deciding.')
   if(action==='RETURN')await approvalsService.sendBack(viewer,{id:row.requestId,reason:reason!,expectedStepId:stepId})
   else await approvalsService.decide(viewer,{id:row.requestId,approve:action==='APPROVE',...(reason?{comment:reason}:{}),expectedStepId:stepId})
   return {status:(await recruitmentRepository.findById(id))!.request.status}
 }
-export async function approveHiringBatch(items:{id:number;stage:number}[],viewer:CurrentUser) {
+export async function approveHiringBatch(items:{id:number;stage:number;expectedStepId?:number}[],viewer:CurrentUser) {
   if(!items.length||items.length>25||new Set(items.map(i=>i.id)).size!==items.length)conflict('Choose between 1 and 25 distinct requests.')
   const results=await prisma.$transaction(async tx=>{
     await serializeAuditedDecision(tx)
@@ -306,7 +322,9 @@ export async function approveHiringBatch(items:{id:number;stage:number}[],viewer
       const row=await recruitmentRepository.findById(item.id,tx)
       if(!row||stageOf(row)!==item.stage||row.request.status!=='PENDING')conflict('An approval step changed. Refresh your inbox before trying again.')
       if(!await allowed(tx,await getCandidate(row.candidateId,tx),row,viewer))throw new ORPCError('FORBIDDEN',{message:'This approval is not assigned to you.'})
-      const result=await approvalsService.decide(viewer,{id:row.requestId,approve:true,expectedStepId:row.request.steps.find(s=>s.status==='OPEN')!.id},tx)
+      const stepId=row.request.steps.find(s=>s.status==='OPEN')?.id
+      if(!stepId || (item.expectedStepId !== undefined && item.expectedStepId !== stepId)) conflict('A review changed. Refresh and read the updated terms before approving the batch.')
+      const result=await approvalsService.decide(viewer,{id:row.requestId,approve:true,expectedStepId:stepId},tx)
       notices.push({id:row.requestId,outcome:result.outcome})
     }
     return notices
@@ -321,19 +339,21 @@ export async function recruitmentInbox(viewer:CurrentUser) {
     const c=await getCandidate(r.candidateId)
     if(!await allowed(prisma,c,r,viewer))continue
     const stage=stageOf(r)
+    const expectedStepId=r.request.steps.find(step=>step.status==='OPEN')?.id
+    if (!expectedStepId) continue
     const caseComparison = c.hiringReason === 'REPLACEMENT' && (stage >= 1 || r.managerId === r.hodId || replacementComparison.canSeeBySalary(viewer,c)) ? await replacementComparison.read(r.requestId) : null
     // the role step this approval signs too (2026-12-13): "Reporting Manager + CEO"
     // the lower steps skipped for this approver (2026-12-18): "HOD (also Reporting Manager)"
     const labels=labelsOf(r.request.steps), own=r.request.steps[stage]?.approverId
     const ahead=r.request.steps.filter(s=>s.status==='SKIPPED'&&s.stepNo-1<stage&&own!=null&&s.approverId===own).map(s=>`also ${labels[s.stepNo-1]}`)
-    output.push({id:r.id,requestId:r.requestId,loi:await loiView(r.requestId,c),stage,createdAt:r.createdAt,revision:r.revision,candidateId:c.id,name:fullName(c),stageLabel:[stage===0&&r.managerId===r.hodId&&r.hrHeadId===null?'Reporting Manager + HOD':stage>=2?r.request.steps[stage]?.roleName??names[stage]!:names[stage]!].join('')+(ahead.length?` (${ahead.join(', ')})`:''),approvedPosition:c.approvedPosition?{id:c.approvedPosition.id,title:c.approvedPosition.title,reference:c.approvedPosition.approvalReference}:null,hiringReason:c.hiringReason,replacementComparison:caseComparison,company:c.company.name,site:c.plant.name,designation:c.designation.name,department:c.department?.name??null,joiningDate:c.proposedJoiningDate,employmentType:c.employmentType,grade:c.grade?.name??null,
+    output.push({id:r.id,requestId:r.requestId,expectedStepId,loi:await loiView(r.requestId,c),stage,createdAt:r.createdAt,revision:r.revision,candidateId:c.id,name:fullName(c),stageLabel:[stage===0&&r.managerId===r.hodId&&r.hrHeadId===null?'Reporting Manager + HOD':stage>=2?r.request.steps[stage]?.roleName??names[stage]!:names[stage]!].join('')+(ahead.length?` (${ahead.join(', ')})`:''),approvedPosition:c.approvedPosition?{id:c.approvedPosition.id,title:c.approvedPosition.title,reference:c.approvedPosition.approvalReference}:null,hiringReason:c.hiringReason,replacementComparison:caseComparison,company:c.company.name,site:c.plant.name,designation:c.designation.name,department:c.department?.name??null,joiningDate:c.proposedJoiningDate,employmentType:c.employmentType,grade:c.grade?.name??null,
       // every reviewer of their current step sees the candidate's proposed pay (the user, 2026-12-13: "how they will approve a
       // loi if cant see the salary" - an LOI often gives only the CTC); no salary access beyond this review. The later stages'
       // planned pay too (2026-12-12) - the offer's own is the first stage's
       pay:{annual:c.annualCtc,performance:c.performancePayAnnual,currency:c.ctcCurrency,lines:c.salaryLines.map(l=>({name:l.salaryComponent.name,monthly:l.monthlyAmount})),
         stages:c.stagePays.map(s=>({stage:s.stage,annual:s.annualCtc,performance:s.performancePayAnnual,lines:s.lines.map(l=>({name:l.salaryComponent.name,monthly:l.monthlyAmount}))}))},
       terms:{location:c.workLocation?.name??null,position:(c.position??c.approvedPosition?.position)?.name??null,validUntil:c.offerValidUntil,contractEnd:c.contractEndDate,trainingMonths:c.trainingMonths,noticeTraining:c.noticeMonthsTraining,probationMonths:c.probationMonths,noticeProbation:c.noticeMonthsProbation,noticeConfirmed:c.noticeMonthsConfirmed},
-      canViewCandidate:hasLevelAt(viewer,'ONBOARDING',place(c),'READ'),decisions:(await decisionView(r)).map(({actorName,stages,at,action})=>({actorName,stages,at,action})),
+      canViewCandidate:hasLevelAt(viewer,'ONBOARDING',place(c),'READ'),canEditCandidate:hasLevelAt(viewer,'ONBOARDING',place(c),'WRITE'),decisions:(await decisionView(r)).map(({actorName,stages,at,action})=>({actorName,stages,at,action})),
     })
   }
   return output
@@ -351,11 +371,11 @@ export async function requireApprovedOffer(c:Candidate,tx:DbClient) {
 // only Master Control changes the offer - the approval stays, no e-mail - except the joining date, filling a missing
 // department and the documents asked for, which HR still changes.
 const OPEN_AFTER_APPROVAL = new Set(['proposedJoiningDate','extraRequiredDocuments','joiningFormOnAcceptance'])
-export async function assertMayChange(current:Candidate, changed:string[], viewer:CurrentUser) {
-  const row=await recruitmentRepository.findCurrent(current.id)
+export async function assertMayChange(current:Candidate, changed:string[], master:boolean, tx:DbClient) {
+  const row=await recruitmentRepository.findCurrent(current.id,tx)
   if(!row||row.request.status!=='APPROVED')return
   const locked=changed.filter(f=>!OPEN_AFTER_APPROVAL.has(f)&&!(f==='departmentId'&&!current.department))
-  if(locked.length&&!(await accountsService.canUseMasterControl(viewer)))throw new ORPCError('FORBIDDEN',{message:`The CEO has approved this offer - only Master Control can change it now (${locked.join(', ')}). HR can still change the joining date and the documents asked for.`})
+  if(locked.length&&!master)throw new ORPCError('FORBIDDEN',{message:`The CEO has approved this offer - only Master Control can change it now (${locked.join(', ')}). HR can still change the joining date and the documents asked for.`})
 }
 const day=(d:Date|null)=>d?d.toISOString().slice(0,10):'none'
 const way=(a:number,b:number)=>b>a?'higher':'lower'
@@ -388,7 +408,6 @@ export function describeChanges(a:Candidate,b:Candidate) {
 export type ReviewChange = { requestId:number; outcome:Awaited<ReturnType<typeof approvalsService.amendRequest>>['outcome']; notify:number[]; lines:string[]; candidateId:number; candidateName:string; nowAt:string; changedById:number }
 // Inside the candidate change's transaction; send its e-mails after it (afterReviewChange)
 export async function keepReviewInPlace(previous:Candidate,next:Candidate,viewer:CurrentUser,tx:DbClient):Promise<ReviewChange|null> {
-  if(['ACCEPTED','JOINED'].includes(previous.status))return null
   const before=approvalTermsHash(previous), after=approvalTermsHash(next)
   if(before===after)return null
   const row=await recruitmentRepository.findCurrent(next.id,tx)
@@ -397,6 +416,13 @@ export async function keepReviewInPlace(previous:Candidate,next:Candidate,viewer
   if(row.request.status==='SENT_BACK'){await approvalsService.supersedeRequest(row.requestId,viewer.employeeId,tx);return null}
   if(row.termsHash!==before||!['PENDING','APPROVED'].includes(row.request.status))return null
   const lines=describeChanges(previous,next)
+  const routeChanged = previous.approvedPositionId !== next.approvedPositionId || previous.company.id !== next.company.id ||
+    previous.plant.id !== next.plant.id || previous.department?.id !== next.department?.id
+  if(routeChanged && (row.request.status === 'PENDING' || previous.approvedPositionId !== next.approvedPositionId)) {
+    await approvalsService.supersedeRequest(row.requestId,viewer.employeeId,tx)
+    await recruitmentRepository.createChange({recruitmentApprovalId:row.id,roundNo:row.request.currentRound,atStepNo:null,reopenedFromStepNo:null,summary:`Approval route needs confirmation: ${lines.join('; ')}`},viewer.employeeId,tx)
+    return null
+  }
   if(row.request.status==='APPROVED') {
     await recruitmentRepository.updateTermsHash(row.id,after,viewer.employeeId,tx)
     await recruitmentRepository.createChange({recruitmentApprovalId:row.id,roundNo:row.request.currentRound,atStepNo:null,reopenedFromStepNo:null,summary:lines.join('; ')},viewer.employeeId,tx)
@@ -465,9 +491,14 @@ approvalsService.registerFeature('HIRING',{
   canDecide:async(viewer,requestId,db=prisma)=>{const row=await recruitmentRepository.findByRequest(requestId,db);return !!row&&allowed(db,await getCandidate(row.candidateId,db),row,viewer)},
   // the HR Head approves the review's documents before the HR Head / CEO step is approved (2026-12-18)
   beforeApprove:async(requestId,stepNo,tx)=>{const row=await recruitmentRepository.findByRequest(requestId,tx);if(row?.hrHeadId&&stepNo>=3)await documentsService.assertReviewDocumentsApproved(row.candidateId,row.hrHeadId,tx)},
-  onApproved:async(requestId,_actor,tx)=>{
+  onApproved:async(requestId,actor,tx)=>{
     const row=await recruitmentRepository.findByRequest(requestId,tx)
     if(!row||row.termsHash!==approvalTermsHash(await getCandidate(row.candidateId,tx)))conflict('The hiring terms changed. HR must submit a new review.')
+    const snapshot = await approvalsService.featureSnapshot(requestId,tx)
+    if (snapshot && typeof snapshot === 'object') {
+      const approvedDocuments = (await documentsService.listReviewDocuments(row.candidateId,tx)).map(reviewDocumentView)
+      await approvalsService.finalizeFeatureSnapshot(requestId,row.request.currentRound,{ ...snapshot, approvedDocuments },actor,tx)
+    }
   },
   onRejected:noop,onCancelled:noop,
   revision:{snapshot:async(id,tx)=>approvalsService.featureSnapshot(id,tx),correct:async()=>conflict('Review and resubmit from the candidate page.')},
@@ -484,13 +515,33 @@ async function reviewOfRequest(viewer:CurrentUser,requestId:number,db:DbClient=p
 function mayReviewDocuments(viewer:CurrentUser,row:Review) {
   return row.request.status==='PENDING'&&row.hrHeadId!==null&&viewer.employeeId===row.hrHeadId&&stageOf(row)>=2&&viewer.activeRoleId===row.request.steps[2]?.roleId
 }
+function reviewDocumentView(d: Awaited<ReturnType<typeof documentsService.listReviewDocuments>>[number]) {
+  const { id,type,label,fileName,mimeType,sizeBytes,verificationStatus,rejectionReason,reviewedAt,reviewedBy,uploadedBy,createdAt } = d
+  return { id,type,label,fileName,mimeType,sizeBytes,verificationStatus,rejectionReason,reviewedAt,reviewedBy,uploadedBy,createdAt }
+}
+type ReviewDocument = ReturnType<typeof reviewDocumentView>
+export async function approvedReviewDocuments(requestId: number, db: DbClient = prisma) {
+  const snapshot = await approvalsService.featureSnapshot(requestId,db) as { approvedDocuments?: ReviewDocument[] } | null
+  return snapshot?.approvedDocuments?.map(document => ({
+    ...document,
+    createdAt: new Date(document.createdAt),
+    reviewedAt: document.reviewedAt && new Date(document.reviewedAt),
+  }))
+}
 export async function reviewDocuments(viewer:CurrentUser,requestId:number) {
   const row=await reviewOfRequest(viewer,requestId)
-  const documents=(await documentsService.listReviewDocuments(row.candidateId)).map(d=>({id:d.id,type:d.type,label:d.label,fileName:d.fileName,mimeType:d.mimeType,sizeBytes:d.sizeBytes,verificationStatus:d.verificationStatus,rejectionReason:d.rejectionReason,reviewedAt:d.reviewedAt,reviewedBy:d.reviewedBy,uploadedBy:d.uploadedBy,createdAt:d.createdAt}))
+  const frozen = await approvedReviewDocuments(requestId)
+  const current = await documentsService.listReviewDocuments(row.candidateId)
+  const documents = (frozen ?? current.map(reviewDocumentView)).map(document => ({
+    ...document, available: current.some(file => file.id === document.id),
+  }))
   return {documents,canDecide:mayReviewDocuments(viewer,row),hrHeadNamed:row.hrHeadId!==null}
 }
 export async function reviewDocumentFile(viewer:CurrentUser,requestId:number,documentId:number) {
-  return documentsService.reviewDocumentFile((await reviewOfRequest(viewer,requestId)).candidateId,documentId)
+  const row = await reviewOfRequest(viewer,requestId)
+  const frozen = await approvedReviewDocuments(requestId)
+  if (frozen && !frozen.some(document => document.id === documentId)) throw new ORPCError('NOT_FOUND',{message:'Document not found in this review'})
+  return documentsService.reviewDocumentFile(row.candidateId,documentId)
 }
 export async function decideReviewDocument(viewer:CurrentUser,input:{requestId:number;documentId:number;approve:boolean;reason?:string}) {
   const result=await prisma.$transaction(async tx=>{

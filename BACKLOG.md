@@ -76,7 +76,7 @@ and the "Reports to" filter.
 ### 2. Hiring approval (shared engine and UI completed 2026-12-04)
 - **Approved positions built 2026-12-08:** (shown on screen as "Approved vacancies" since 2026-12-11) HR manually records already-approved vacancies in a dedicated workspace linked from Onboarding, using HRMS masters. Required linkage, separate grade (the designation choices were removed by the user 2026-12-11), annual fixed CTC bounds, headcount reservations and replacement employee ID with frozen old/new comparison are implemented. ATS integration remains deferred until its interface is available; no duplicate vacancy approval is introduced.
 - HR submits a candidate version for mandatory Reporting Manager, HOD, HR Head and CEO approval. A person on several steps approves once, at the highest; the lower steps are skipped with why (2026-12-18). Review and bulk approval are in **Approvals → Hiring approvals**.
-- CEO sign-off unlocks the LOI, online candidate acceptance unlocks the formal offer, and the candidate must accept the formal offer and sign their joining form. Deployment requires scoped HR Head/CEO role assignments and active letter templates; see [setup](RECRUITMENT_APPROVAL_SETUP.md).
+- CEO sign-off unlocks the LOI, online candidate acceptance unlocks the formal offer, and the candidate must accept any formal offer that is issued and sign their joining form. Deployment requires scoped HR Head/CEO role assignments and active letter templates; see [setup](RECRUITMENT_APPROVAL_SETUP.md).
 - **Reporting manager (the user, 2026-12-17):** any active employee with a login, in any company or plant. The earlier question (may a manager come from another company or site) is decided.
 - **Still open (updated 2026-12-17):** questions for HR: candidates with no e-mail (blue-collar) cannot do online LOI/offer acceptance - is an assisted process needed; should a Reject close the proposal instead of letting HR resubmit it unchanged; does the CEO approve the structured terms only or the exact LOI wording/PDF (the template is chosen after approval).
 - Pending from HR: confirm production LOI wording, configure the four-step Hiring / LOI chain and assign production role holders before rollout. No automatic approval or escalation is configured.
@@ -84,11 +84,7 @@ and the "Reports to" filter.
 - **Review documents, named reviewers, changes keeping their place (built 2026-12-18) - what is left:**
   - The document label (the qualification, what an "Other document" is) is lost at joining: employee documents have no
     label column. Needs the user's approval for `EmployeeDocument.label` before the move can carry it.
-  - The mobile app cannot attach the review's documents or let the HR Head approve them yet (it names the HR Head / CEO
-    and says what is missing); both are done on the website. Mobile HR Head approval of a review with documents is refused
-    until they are approved on the website.
-  - The candidate page shows the change log of the current review; the approvals given before a change that reopened their
-    step stay in the request's earlier rounds (database) but are not listed on screen yet.
+
 
 ### 3. Login and access: what is still missing
 - **Done:** employee-code + password login and sessions (2026-11-11); roles as data with View / Edit per area,

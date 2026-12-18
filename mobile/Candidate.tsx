@@ -523,6 +523,7 @@ export function Candidate({
           await access.client.candidates.update({
             ...input,
             id: draft.id,
+            expectedUpdatedAt: draft.updatedAt,
             middleName: input.middleName ?? null,
             lastName: input.lastName ?? null,
             address: input.address ?? null,

@@ -25,7 +25,7 @@ export function findByRequest(requestId: number, db: DbClient = prisma) {
 }
 // data access: service checks Onboarding View over this candidate's placement before reading review history.
 export function listHistory(candidateId: number, db: DbClient = prisma) {
-  return db.recruitmentApproval.findMany({ where: { candidateId }, orderBy: { revision: 'desc' }, select: reviewSelect }).then(rows => rows.map(current))
+  return db.recruitmentApproval.findMany({ where: { candidateId }, orderBy: { revision: 'desc' }, select: reviewSelect })
 }
 // data access: only request IDs authorized by the shared approval engine for this viewer are passed here.
 export function listForRequests(requestIds: number[], db: DbClient = prisma) {

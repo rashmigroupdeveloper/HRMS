@@ -153,21 +153,26 @@ export function OfferDialog({
   candidate,
   onCreated,
   initialPositionId,
+  review,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   candidate?: Candidate
   initialPositionId?: number
+  review?: { approved: boolean; master: boolean; stageName?: string }
   onCreated?: (id: number) => void
 }) {
   const position = useQuery({...orpc.candidates.approvedPositions.get.queryOptions({input:{id:initialPositionId??0}}),enabled:open&&!!initialPositionId})
   if (!open) return null
   if(initialPositionId && !position.data) return <FormDrawer onClose={()=>onOpenChange(false)} width={800} bodyClassName="border-t bg-surface-2/50" title="New candidate" description="Create a draft, then submit it for hiring approval before sending the Letter of Intent." footer={<DrawerCancel/>}><FormError error={position.error}/>{position.isPending&&<OfferDialogSkeleton/>}</FormDrawer>
-  return <OfferForm initialPosition={position.data} candidate={candidate} onDone={() => onOpenChange(false)} onCreated={onCreated} />
+  return <OfferForm initialPosition={position.data} candidate={candidate} review={review} onDone={() => onOpenChange(false)} onCreated={onCreated} />
 }
 
-function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidate?: Candidate; initialPosition?: ApprovedPosition; onDone: () => void; onCreated?: (id: number) => void }) {
+function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { candidate?: Candidate; initialPosition?: ApprovedPosition; review?: { approved: boolean; master: boolean; stageName?: string }; onDone: () => void; onCreated?: (id: number) => void }) {
   const queryClient = useQueryClient()
+  const [expectedUpdatedAt] = useState(candidate?.updatedAt)
+  const approvalLocked = !!review?.approved && !review.master
+  const mayEditAfterApproval = (name: string) => ['proposedJoiningDate', 'extraRequiredDocuments', 'joiningFormOnAcceptance'].includes(name) || (name === 'departmentId' && !candidate?.department)
   const draft = useIntakeDraft({ kind: 'CANDIDATE' }, !candidate, onDone)
   const [initial] = useState<FormValues>(() =>
     toFormValues(
@@ -249,7 +254,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
   if (own && candidate.plant.id === plantId && !masterOptions.departmentId!.some((o) => o.value === String(own.id))) {
     masterOptions.departmentId!.push({ value: String(own.id), label: own.name })
   }
-  const accepted = candidate?.status === 'ACCEPTED'
+  const accepted = candidate?.status === 'ACCEPTED' && !review?.master
 
   // The breakup worked out from the CTC by a salary structure (2026-11-24): a new offer fills in at once; an offer with a
   // saved breakup keeps it until HR recalculates or picks a structure
@@ -260,7 +265,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
     workforceCategory: values.workforceCategory as Candidate['workforceCategory'] | '',
     start: initialBreakup,
     startFollowing: !candidate?.salaryLines.length,
-    disabled: accepted,
+    disabled: accepted || approvalLocked,
   })
   const breakup = structure.breakup
 
@@ -279,7 +284,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
     ...(field.name === 'plantId' && !companyId && { placeholder: 'Choose the company first' }),
     ...(field.name === 'departmentId' && !plantId && { placeholder: 'Choose the plant first' }),
     // Accepted offer: the terms are locked (except the joining date and the documents asked for)
-    disabled: (accepted && !PERSON.includes(field.name) && !CHANGEABLE_WHEN_ACCEPTED.includes(field.name)) || (!!selectedPosition && (['companyId','plantId','departmentId','ctcCurrency'].includes(field.name) || (field.name==='workLocationId'&&!!selectedPosition.workLocationId) || (field.name==='positionId'&&!!selectedPosition.positionId) || (field.name==='gradeId'&&!!selectedPosition.gradeId))),
+    disabled: (approvalLocked && !mayEditAfterApproval(field.name)) || (field.name === 'approvedPositionId' && !!candidate?.loiNumber) || (accepted && !PERSON.includes(field.name) && !CHANGEABLE_WHEN_ACCEPTED.includes(field.name)) || (!!selectedPosition && (['companyId','plantId','departmentId','ctcCurrency'].includes(field.name) || (field.name==='workLocationId'&&!!selectedPosition.workLocationId) || (field.name==='positionId'&&!!selectedPosition.positionId) || (field.name==='gradeId'&&!!selectedPosition.gradeId))),
   })
   const fields = ALL_FIELDS.map(prepare)
 
@@ -323,7 +328,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
     SECTIONS.map((s) => [s.id, s.fields.filter((f) => changedFields.includes(f.name)).length + (s.id === 'pay' && breakupChanged ? 1 : 0) + (s.id === 'stages' && stagesChanged ? 1 : 0)]),
   )
   const totalChanges = Object.values(changedCount).reduce((a, b) => a + b, 0)
-  const locked = (id: string) => (id === 'stages' ? accepted : SECTIONS.find((s) => s.id === id)!.fields.every((f) => prepare(f).disabled))
+  const locked = (id: string) => (id === 'stages' ? accepted || approvalLocked : SECTIONS.find((s) => s.id === id)!.fields.every((f) => prepare(f).disabled))
   // a sent letter goes back to Draft when an offer term changes (the backend decides; this only warns)
   const termsChanged = candidate?.status === 'OFFERED' && (breakupChanged || stagesChanged || changedFields.some((name) => !PERSON.includes(name)))
 
@@ -343,17 +348,20 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
     const changes = withIds(changedValues(fields, initial, values))
     // an accepted offer changes only the person's details and the joining date - the locked terms are not sent, so a
     // hidden one (e.g. an old contract end date on a permanent offer) is not "cleared" and refused
-    if (candidate.status === 'ACCEPTED') {
+    if (accepted) {
       for (const name of Object.keys(changes)) if (!PERSON.includes(name) && !CHANGEABLE_WHEN_ACCEPTED.includes(name)) delete changes[name]
+    }
+    for (const key of Object.keys(changes)) {
+      if (fields.find(field => field.name === key)?.disabled) delete changes[key]
     }
     // an unticked box comes back as "cleared" (null): it means "HR sends the link"
     if (changes.joiningFormOnAcceptance === null) changes.joiningFormOnAcceptance = false
     // every box unticked = no extra documents
     if (changes.extraRequiredDocuments === null) changes.extraRequiredDocuments = []
-    if (breakupChanged && candidate.status !== 'ACCEPTED') changes.salaryLines = breakupLines(breakup)
-    if (stagesChanged && candidate.status !== 'ACCEPTED') changes.stagePays = stagePaysInput(stages, stagesAfterFirst(trainee))
+    if (breakupChanged && !accepted && !approvalLocked) changes.salaryLines = breakupLines(breakup)
+    if (stagesChanged && !accepted && !approvalLocked) changes.stagePays = stagePaysInput(stages, stagesAfterFirst(trainee))
     if (Object.keys(changes).length === 0) return onDone()
-    update.mutate({ id: candidate.id, ...changes } as UpdateInput)
+    update.mutate({ id: candidate.id, expectedUpdatedAt, ...changes } as UpdateInput)
   }
 
   const set = (name: string, v: string) =>
@@ -440,10 +448,10 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
       title={
         candidate ? (
           <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-            Edit offer
+            Edit candidate details
             <span className="text-muted-foreground">· {fullName(candidate)}</span>
             <Pill tone={STATUS_TONE[candidate.status]} className="tracking-normal">
-              {statusLabel(candidate)}
+              {review?.stageName ? `With ${review.stageName}` : statusLabel(candidate)}
             </Pill>
           </span>
         ) : (
@@ -453,13 +461,13 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
       description={
         <>
           {!candidate && 'Create a draft, then submit it for hiring approval before sending the Letter of Intent.'}
-          {candidate?.status === 'DRAFT' && 'Draft: everything can change.'}
+          {candidate?.status === 'DRAFT' && !review?.stageName && !approvalLocked && 'Complete the candidate details before sending for approval.'}
           {candidate?.status === 'OFFERED' &&
             (candidate.loiAcceptedAt
               ? 'The full offer was sent. Changing any offer term takes it back - send it again as a revised letter.'
               : 'A letter was sent. Changing any offer term moves it back to Draft - send it again as a revised letter.')}
           {candidate?.status === 'LOI_ACCEPTED' && 'The Letter of Intent was accepted: the terms can still change before the full offer is sent.'}
-          {accepted && 'Accepted offer: only the person details and the joining date can change.'}
+          {accepted && !approvalLocked && 'Update personal details and joining information.'}
         </>
       }
       footer={
@@ -500,6 +508,13 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
         </>
       }
     >
+      {candidate && (approvalLocked || review?.stageName || review?.master) && (
+        <p className="my-2 rounded-lg border border-border bg-card px-3 py-2.5 text-sm text-muted-foreground">
+          {approvalLocked ? 'Approved terms are locked. The available joining fields can still be updated.'
+            : review?.stageName ? `Review is with ${review.stageName}. A vacancy change that changes the route requires a new approval.`
+            : 'Master Control editing. Changes to issued terms may require sending a revised letter.'}
+        </p>
+      )}
       {!candidate && <IntakeDraftActions part="resume" draft={draft} disabled={pending} dirty={dirty} read={readDraft}
         restore={({ values: saved, pay, section }) => {
           setValues({ ...saved })
@@ -514,7 +529,15 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
         }} />}
       {/* the steps: jump to a section; a tick once its required fields are filled */}
       <nav ref={follow} aria-label="Offer sections" className="sticky top-0 z-10 -mx-6 bg-card">
-        <div className="flex gap-1 overflow-x-auto border-b border-border/60 bg-surface-2/50 px-6 py-2 [scrollbar-width:none]">
+        <div className="border-b border-border bg-surface-2/65 px-5 py-2 sm:hidden">
+          <label className="flex items-center gap-3 text-xs font-medium">
+            Section
+            <select aria-label="Section" value={active} onChange={event => goTo(event.target.value)} className="min-h-10 flex-1 rounded-lg border border-border bg-card px-3 text-sm">
+              {SECTIONS.map(section => <option key={section.id} value={section.id}>{section.title}{locked(section.id) ? ' · Locked' : ''}</option>)}
+            </select>
+          </label>
+        </div>
+        <div className="hidden flex-wrap gap-1 border-b border-border/60 bg-surface-2/65 px-6 py-2 sm:flex">
           {SECTIONS.map((s, index) => {
             const current = active === s.id
             const complete = stepDone[index]!
@@ -563,10 +586,10 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
         <section
           key={section.id}
           id={`offer-${section.id}`}
-          className="scroll-mt-14 overflow-hidden rounded-2xl border border-border/70 bg-card shadow-card"
+          className="scroll-mt-24 overflow-hidden rounded-lg border border-border/75 bg-card sm:scroll-mt-20"
         >
           <div className="flex items-center gap-3 border-b border-border/60 px-4 py-3">
-            <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-gold-soft">
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-surface-2 text-muted-foreground">
               <section.icon className="size-4" />
             </span>
             <div className="min-w-0 flex-1">
@@ -670,7 +693,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
                   annualCtc={Number(values.annualCtc) || 0}
                   currency={values.ctcCurrency || 'INR'}
                   onUseTotal={(annual) => set('annualCtc', String(annual))}
-                  disabled={accepted}
+                  disabled={accepted || approvalLocked}
                 />
               </div>
             )}
@@ -688,7 +711,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated }: { candidat
                   employmentType: trainee ? 'PERMANENT' : (values.employmentType as Candidate['employmentType'] | ''),
                   workforceCategory: values.workforceCategory as Candidate['workforceCategory'] | '',
                 }}
-                disabled={accepted}
+                disabled={accepted || approvalLocked}
                 warnUnset={trainee || !!Number(values.probationMonths)}
               />
             )}

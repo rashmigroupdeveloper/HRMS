@@ -1,12 +1,14 @@
-import { approveReviewDocuments, attachReviewPayslip, createApprovedCandidate, testLoiTemplateId } from './helpers/candidates.js'
+import { approveReviewDocuments, attachReviewPayslip, createApprovedCandidate, prepareAcceptedOverseasCandidate, testLoiTemplateId } from './helpers/candidates.js'
 import { createHash } from 'node:crypto'
+import { env } from '#core/config/env'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { createdBy, prisma, SYSTEM_ACTOR } from '#core/db/prisma'
-import { candidatesService, offerLettersService } from '#modules/candidates'
+import { candidateDocumentsService, candidatePortalService, candidatesService, offerLettersService } from '#modules/candidates'
 import { designationsService, plantsService } from '#modules/organization'
 import { approvalsService } from '#modules/approvals'
 import { saveChain } from '../src/modules/approvals/chains/chains.service.js'
-import { getChecklist } from '../src/modules/candidates/joining/joining.service.js'
+import { completeJoining, getChecklist } from '../src/modules/candidates/joining/joining.service.js'
+import { getJoiningForm, saveJoiningFormFor } from '../src/modules/candidates/joining-form/joining-form.service.js'
 import { approveHiringBatch, approvalView, approverOptions, decideApproval, decideReviewDocument, recruitmentInbox, reviewDocuments, submitApproval } from '../src/modules/candidates/recruitment-approvals/recruitment-approvals.service.js'
 import { createRole, giveLogin } from './helpers/approvals.js'
 import { createCompany, createDepartment, createEmployee, createPlant } from './helpers/organization.js'
@@ -81,6 +83,32 @@ describe('hiring approval: draft to CEO sign-off', () => {
     await approveReviewDocuments(candidateId, who.employeeId)
     await decideApproval(reviewId,2,'APPROVE',undefined,who)
   }
+  const pdf = () => new File([Buffer.from('%PDF-1.4\n%%EOF')], 'synthetic.pdf', { type:'application/pdf' })
+  async function storeReviewFile(candidateId: number) {
+    await prisma.candidateDocument.deleteMany({ where:{candidateId} })
+    await candidateDocumentsService.uploadDocument({candidateId,type:'PREVIOUS_PAYSLIP',file:pdf()},hr.employeeId)
+  }
+  async function signOverseasForm(candidateId: number, letterId: number, code: string) {
+    await prepareAcceptedOverseasCandidate(candidateId, company.code + candidateId)
+    await candidateDocumentsService.uploadDocument({candidateId,type:'PASSPORT_COPY',file:pdf()},SYSTEM_ACTOR)
+    const photo = new File([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aR9sAAAAASUVORK5CYII=', 'base64')], 'photo.png', {type:'image/png'})
+    await candidateDocumentsService.uploadDocument({candidateId,type:'PHOTO',file:photo},SYSTEM_ACTOR)
+    await prisma.offerLetter.update({where:{id:letterId},data:{otpHash:createHash('sha256').update(`${letterId}:${code}`).digest('hex'),otpValidUntil:new Date(Date.now()+60000)}})
+    const name = `QA candidate ${company.code}`
+    await candidatePortalService.submit(candidateId,{code,name,agreed:true},{ip:null,userAgent:null})
+    return name
+  }
+  async function joiningInput(candidateId: number) {
+    const checklist = await getChecklist(candidateId)
+    const tasks = await prisma.joiningTaskType.findMany({
+      where:{isActive:true,OR:[{joiningTypes:{isEmpty:true}},{joiningTypes:{has:'OVERSEAS'}}]},
+      select:{id:true},
+    })
+    return {
+      candidateId, dateOfJoining:new Date(checklist.localToday), salesClassification:'NON_SALES' as const,
+      appointmentTemplateId:null, noJoiningTasks:tasks.length===0, skipTaskTypeIds:tasks.map(task=>task.id),
+    }
+  }
   it('requires all four configured human checks and refuses an automatic or shortened chain', async () => {
     await expect(saveChain(hr,{kind:'HIRING',companyId:company.id,steps:[{approverType:'HOD'}]})).rejects.toThrow('It has 1 step. Hiring / LOI needs exactly 4 steps')
     const steps=(overrides:Record<number,object>)=>[{approverType:'REPORTING_MANAGER'},{approverType:'HOD'},{approverType:'ROLE',roleId:hrHead.activeRoleId},{approverType:'ROLE',roleId:ceo.activeRoleId}].map((s,n)=>({...s,...overrides[n]})) as Parameters<typeof saveChain>[1]['steps']
@@ -89,6 +117,7 @@ describe('hiring approval: draft to CEO sign-off', () => {
   })
   it('blocks both letter types, then requires CEO before LOI and reuses approval for unchanged full offer', async () => {
     const c = await candidate(true)
+    await storeReviewFile(c.id)
     expect((await approverOptions(c.id,'hod','',hr)).suggested?.id).toBe(hod.id)
     await expect(offerLettersService.sendOffer(c.id,loi,hr)).rejects.toThrow('CEO approval')
     await expect(offerLettersService.sendOffer(c.id,offer,hr)).rejects.toThrow('CEO approval')
@@ -157,6 +186,13 @@ describe('hiring approval: draft to CEO sign-off', () => {
     expect(checklist.items.find(x=>x.key==='online-offer')?.ok).toBe(true)
     expect(checklist.items.find(x=>x.key==='signed')).toMatchObject({ok:false,required:true})
     expect(checklist.ready).toBe(false)
+    await prisma.candidate.update({where:{id:c.id},data:{personalEmail:c.personalEmail}})
+    await offerLettersService.newLink(c.id,hr)
+    await signOverseasForm(c.id,second.id,code)
+    const joined = await completeJoining(await joiningInput(c.id),hr)
+    expect(joined.candidate).toMatchObject({status:'JOINED',offerNumber:formal.candidate.offerNumber})
+    const row = await prisma.candidate.findUniqueOrThrow({where:{id:c.id},select:{employeeId:true}})
+    expect(await prisma.employeeSalary.count({where:{employeeId:row.employeeId!}})).toBe(1)
   })
   it('requires the correct sequential approver, records return/reject, and locks the approved offer to Master Control', async () => {
     const c = await candidate()
@@ -244,7 +280,8 @@ describe('hiring approval: draft to CEO sign-off', () => {
     const roleViewer={...userWith(manager,[]),activeRoleId:managerRoleId}
     const view=await approvalView(c.id,hr)
     expect((await recruitmentInbox(roleViewer)).some(x=>x.id===r.id)).toBe(false)
-    await expect(approvalsService.decide(roleViewer,{id:view.row!.requestId,approve:true})).rejects.toMatchObject({code:'FORBIDDEN',data:{selfServiceOnly:true}})
+    const currentStep = (await recruitmentInbox(userWith(manager,[]))).find(item=>item.id===r.id)!.expectedStepId
+    await expect(approvalsService.decide(roleViewer,{id:view.row!.requestId,approve:true,expectedStepId:currentStep})).rejects.toMatchObject({code:'FORBIDDEN',data:{selfServiceOnly:true}})
     // listed with the role active too, with the switch to self-service (the user, 2026-12-09)
     expect((await approvalsService.listToDecide(roleViewer)).find(x=>x.id===view.row!.requestId)?.switchToSelfService).toBe(true)
     expect((await approvalsService.listToDecide(userWith(manager,[]))).some(x=>x.id===view.row!.requestId)).toBe(true)
@@ -315,6 +352,7 @@ describe('hiring approval: draft to CEO sign-off', () => {
   // the user, 2026-12-13: the formal offer is optional - HR may go straight to the joining form after the accepted LOI
   it('skips the formal offer: the joining form opens from the accepted LOI and joining needs no offer', async () => {
     const c = await candidate(true)
+    await storeReviewFile(c.id)
     const r = await submit(c.id,true)
     await decideApproval(r.id,1,'APPROVE',undefined,userWith(hod,[]))
     await hrHeadApproves(r.id,c.id)
@@ -341,6 +379,23 @@ describe('hiring approval: draft to CEO sign-off', () => {
     const items = (await getChecklist(c.id)).items
     expect(items.find(x=>x.key==='online-loi')?.ok).toBe(true)
     expect(items.some(x=>x.key==='online-offer')).toBe(false)
+    const name = await signOverseasForm(c.id,letter.id,code)
+    const form = await getJoiningForm(c.id)
+    await saveJoiningFormFor(hr,{candidateId:c.id,personal:{...form.personal!,firstName:'HR corrected name'}})
+    expect((await getChecklist(c.id)).items.find(item => item.key === 'signed')?.ok).toBe(true)
+    const attendance = await vi.importActual<typeof import('../src/modules/attendance/attendance.service.js')>('../src/modules/attendance/attendance.service.js')
+    const delayed = vi.spyOn(attendance,'syncOpenCycleForEmployees').mockRejectedValueOnce(Error('Synthetic attendance delay'))
+    try {
+      const joined = await completeJoining(await joiningInput(c.id),hr)
+      expect(joined).toMatchObject({attendancePending:true,candidate:{status:'JOINED'}})
+      expect(joined.login.temporaryPassword).toBeTruthy()
+      const row = await prisma.candidate.findUniqueOrThrow({where:{id:c.id},select:{employeeId:true,joiningFormSignedName:true,joiningFormEncrypted:true}})
+      expect(row).toMatchObject({joiningFormSignedName:name,joiningFormEncrypted:null})
+      const employee = await prisma.employee.findUniqueOrThrow({where:{id:row.employeeId!},select:{firstName:true,account:{select:{id:true}}}})
+      expect(employee).toMatchObject({firstName:'HR corrected name'})
+      expect(employee.account?.id).toBeTruthy()
+      expect(await prisma.employeeSalary.count({where:{employeeId:row.employeeId!}})).toBe(1)
+    } finally { delayed.mockRestore() }
   })
   // the user, 2026-12-18 (replaces 2026-12-13's "one approval signs both steps"): a CEO / HR Head who is also the
   // Reporting Manager approves once, at their own (highest) step - the manager step is skipped with why
@@ -398,6 +453,87 @@ describe('hiring approval: draft to CEO sign-off', () => {
     await hrHeadApproves(r.id,c.id)
     await decideApproval(r.id,3,'APPROVE',undefined,ceo)
     expect((await approvalView(c.id,hr)).ready).toBe(true)
+  })
+
+
+  it('persists scoped HR Head edits, invalidates old decisions and prevents stale candidate saves', async () => {
+    const c = await candidate(true)
+    const r = await submit(c.id,true)
+    await decideApproval(r.id,1,'APPROVE',undefined,userWith(hod,[]))
+    const initial = (await recruitmentInbox(hrHead)).find(item=>item.id===r.id)!
+    const loaded = await candidatesService.getCandidate(c.id)
+    const editor = {...userWith({ id:hrHead.employeeId,employeeCode:hrHead.employeeCode },[{access:{ONBOARDING:'WRITE'},rows:[scopeRow(company.id,null,null)]}]),activeRoleId:hrHead.activeRoleId}
+    await candidatesService.updateCandidate({id:c.id,expectedUpdatedAt:loaded.updatedAt,firstName:'Corrected candidate',annualCtc:2_475_000},editor)
+    const saved = await prisma.candidate.findUniqueOrThrow({where:{id:c.id},select:{firstName:true,annualCtc:true,updatedById:true}})
+    expect(saved).toMatchObject({firstName:'Corrected candidate',annualCtc:2_475_000,updatedById:hrHead.employeeId})
+    expect(await approvalsService.featureSnapshot(initial.requestId,prisma)).toMatchObject({firstName:'Corrected candidate',annualCtc:2_475_000})
+    await expect(candidatesService.updateCandidate({id:c.id,expectedUpdatedAt:loaded.updatedAt,firstName:'Stale save'},editor)).rejects.toMatchObject({code:'CONFLICT'})
+    await expect(decideApproval(r.id,initial.stage,'APPROVE',undefined,hrHead,initial.expectedStepId)).rejects.toMatchObject({code:'CONFLICT'})
+    await expect(approveHiringBatch([{id:r.id,stage:initial.stage,expectedStepId:initial.expectedStepId}],hrHead)).rejects.toMatchObject({code:'CONFLICT'})
+    expect((await recruitmentInbox(hrHead)).find(item=>item.id===r.id)?.pay.annual).toBe(2_475_000)
+  })
+
+  it('requires a fresh approval route for a different vacancy and allows a template-only resubmission', async () => {
+    const c = await candidate(false)
+    const other = await candidate(true)
+    const r = await submit(c.id,false)
+    await candidatesService.updateCandidate({id:c.id,approvedPositionId:other.approvedPositionId!},hr)
+    let view = await approvalView(c.id,hr)
+    expect(view.row?.status).toBe('CANCELLED')
+    expect(view.proposed.manager?.id).toBe(hod.id)
+    const second = await submit(c.id,true,r.id)
+    const alternate = await prisma.letterTemplate.create({data:{kind:'LETTER_OF_INTENT',name:`Revised LOI ${company.code}`,body:'{}',...createdBy(0)}})
+    view = await approvalView(c.id,hr)
+    const third = await submitApproval(c.id,hod.id,hod.id,alternate.id,hr,second.id,view.candidateUpdatedAt,{hrHeadId:hrHead.employeeId,ceoId:ceo.employeeId})
+    expect(third.id).not.toBe(second.id)
+    expect((await approvalView(c.id,hr)).row?.loi?.templateId).toBe(alternate.id)
+  })
+
+  it('rechecks the CEO lock at commit and preserves the approved evidence', async () => {
+    const c = await candidate(true)
+    const r = await submit(c.id,true)
+    await decideApproval(r.id,1,'APPROVE',undefined,userWith(hod,[]))
+    await hrHeadApproves(r.id,c.id)
+    const plants = await vi.importActual<typeof import('../src/modules/organization/plants/plants.service.js')>('../src/modules/organization/plants/plants.service.js')
+    const real = plants.assertPlacement
+    let reached!: () => void
+    let release!: () => void
+    const entered = new Promise<void>(resolve => { reached = resolve })
+    const resume = new Promise<void>(resolve => { release = resolve })
+    const hold = vi.spyOn(plants,'assertPlacement').mockImplementationOnce(async (...args) => {
+      reached()
+      await resume
+      return real(...args)
+    })
+    const save = candidatesService.updateCandidate({id:c.id,annualCtc:2_475_000},hr)
+    try {
+      await entered
+      await decideApproval(r.id,3,'APPROVE',undefined,ceo)
+    } finally { release(); hold.mockRestore() }
+    await expect(save).rejects.toMatchObject({code:'FORBIDDEN'})
+    expect((await candidatesService.getCandidate(c.id)).annualCtc).toBe(c.annualCtc)
+    const requestId = (await approvalView(c.id,hr)).row!.requestId
+    const frozen = (await reviewDocuments(hr,requestId)).documents
+    expect(frozen).toHaveLength(1)
+    const supplemental = await attachReviewPayslip(c.id)
+    expect((await reviewDocuments(hr,requestId)).documents.map(document => document.id)).not.toContain(supplemental.id)
+    await expect(candidateDocumentsService.reviewDocument({id:frozen[0]!.id,status:'REJECTED',rejectionReason:'Later correction'},hr)).rejects.toMatchObject({code:'CONFLICT'})
+    const masterEmployee = await createEmployee(place)
+    const account = await prisma.userAccount.create({data:{employeeId:masterEmployee.id,passwordHash:'test-only',...createdBy(0)}})
+    const identity = await vi.importActual<typeof import('../src/modules/accounts/accounts.repository.js')>('../src/modules/accounts/accounts.repository.js')
+    const stub = vi.spyOn(identity,'findMasterIdentity').mockResolvedValue({
+      employeeId:masterEmployee.id,
+      disabledAt:null,
+      employee:{workEmail:'core_developers@rashmigroup.com',status:'ACTIVE',dateOfLeaving:null},
+    })
+    const master = {...userWith(masterEmployee,[],{isSuperAdmin:true}),accountId:account.id}
+    const prior = env.MASTER_CONTROL_ACCOUNT_ID
+    env.MASTER_CONTROL_ACCOUNT_ID = account.id
+    try {
+      await candidatesService.updateCandidate({id:c.id,annualCtc:2_475_000},master)
+      expect((await candidatesService.getCandidate(c.id)).annualCtc).toBe(2_475_000)
+      expect((await approvalView(c.id,hr)).row?.status).toBe('APPROVED')
+    } finally { env.MASTER_CONTROL_ACCOUNT_ID = prior; stub.mockRestore() }
   })
 
 })

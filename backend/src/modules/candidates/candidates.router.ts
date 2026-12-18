@@ -38,7 +38,7 @@ export const candidatesRouter = {
   export: viewProcedure.input(exportCandidatesInput).handler(({ input, context }) => candidatesService.exportCandidates(input, context.user)),
   get: viewProcedure.input(candidateIdInput).handler(({ input, context }) => candidatesService.getCandidateDetails(input.id, context.user)),
   create: changeProcedure.input(createCandidateInput).handler(({ input, context }) => candidatesService.createCandidate(input, context.user)),
-  update: changeProcedure.input(updateCandidateInput).handler(({ input, context }) => candidatesService.updateCandidate(input, context.user)),
+  update: changeProcedure.input(updateCandidateInput.required({ expectedUpdatedAt: true })).handler(({ input, context }) => candidatesService.updateCandidate(input, context.user)),
   // writes the offer letter from the template HR picked, gives the offer number, e-mails the letter + the candidate's link
   send: changeProcedure
     .input(offerTemplateInput)

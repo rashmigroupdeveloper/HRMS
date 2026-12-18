@@ -236,7 +236,8 @@ function Form({
                 ? 'Letter ' +
                   a.letterNumber +
                   (a.emailedTo ? ' emailed to ' + a.emailedTo : ' issued without email.')
-                : 'Appointment letter not issued. Check the employee profile.'),
+                : 'Appointment letter not issued. Check the employee profile.') +
+              (result.attendancePending ? ' Attendance is pending recalculation.' : ''),
           )
         } else setReceipt('Sample employee created · No live HRMS changes')
         saved()

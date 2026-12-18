@@ -92,6 +92,7 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, sec
   secondaryAction?: { label: string; run: () => void } | undefined
 }) {
   const [editing, setEditing] = useState(false)
+  const [editingVersion, setEditingVersion] = useState<{ candidate: string; review: number | null }>()
   const [manager, setManager] = useState<Pick | null>(null)
   const [hod, setHod] = useState<Pick | null>(null)
   const [hrHeadPick, setHrHeadPick] = useState<Pick | null>(null)
@@ -130,7 +131,16 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, sec
   const last = row?.decisions.at(-1)
   const open = () => {
     // a first review starts from the vacancy's manager and HOD (2026-12-12)
-    setManager(row?.manager ?? view?.proposed.manager ?? null); setHod(row?.hod ?? view?.proposed.hod ?? null); setHrHeadPick(null); setCeoPick(null); setLoi(null); setLoiError(null)
+    setManager(view?.proposed.manager ?? null)
+    setHod((needsNew ? view?.proposed.hod : row?.hod) ?? view?.proposed.hod ?? null)
+    const currentPick = (index: number) => {
+      const p = row?.approvers[index]
+      const personId = index === 0 ? row?.hrHeadId : row?.ceoId
+      return !needsNew && p && personId ? { id: personId, name: p.name, code: p.employeeCode ?? '' } : null
+    }
+    setHrHeadPick(currentPick(0)); setCeoPick(currentPick(1)); setLoi(null); setLoiError(null)
+    if (!view) return
+    setEditingVersion({ candidate: view.candidateUpdatedAt, review: row?.id ?? null })
     send.reset()
     setEditing(true)
   }
@@ -140,7 +150,7 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, sec
   }))
   const canSubmit = !!view?.canSubmit
   // the LOI chosen, else the one sent before, else the template suggested for the company and joining type
-  const loiId = loi ?? row?.loi?.templateId ?? loiTemplates.data?.suggestedId ?? loiTemplates.data?.templates[0]?.id ?? null
+  const loiId = loi ?? loiTemplates.data?.templates.find(t => t.id === row?.loi?.templateId)?.id ?? loiTemplates.data?.suggestedId ?? loiTemplates.data?.templates[0]?.id ?? null
   const loiChosen = loiTemplates.data?.templates.find((t) => t.id === loiId)
   const dirty = (row?.manager ?? view?.proposed.manager)?.id !== manager?.id
     || (row?.hod ?? view?.proposed.hod)?.id !== hod?.id
@@ -209,7 +219,7 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, sec
   const NextIcon = view?.ready ? MailCheck : canAct ? (noRoute ? GitBranch : UserRoundCheck) : LockKeyhole
 
   return (
-    <section id="hiring-approval" aria-labelledby={loading ? undefined : `approval-heading-${id}`} className="scroll-mt-6 surface-card shadow-card">
+    <section id="hiring-approval" aria-labelledby={loading ? undefined : `approval-heading-${id}`} className="scroll-mt-6 overflow-hidden rounded-2xl border border-border bg-card">
       <div className="grid min-w-0 lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_19rem]">
         <div className="min-w-0 p-4 sm:p-5">
           {/* the status, the review's version and changing the approvers (it is about the chain, not the next step) */}
@@ -218,14 +228,14 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, sec
             <h2 id={`approval-heading-${id}`} className="min-w-0 break-words text-lg leading-tight font-medium tracking-tight">{heading}</h2>
             {row && <span className="rounded-full border border-border/60 bg-surface-2/60 px-2 py-0.5 text-xs font-medium text-muted-foreground">Review v{row.revision}</span>}
             {/* on a phone the pencil alone, so the heading keeps one line */}
-            {!loading && canSubmit && !needsNew && route?.usable && <Button variant="ghost" size="sm" className="h-7 px-2 text-muted-foreground hover:text-foreground max-sm:ml-auto max-sm:size-9 max-sm:px-0" onClick={open}><Pencil aria-hidden /><span className="max-sm:sr-only">Change approvers</span></Button>}
+            {!loading && canSubmit && !needsNew && route?.usable && <Button variant="ghost" size="sm" className="min-h-10 px-3 text-muted-foreground hover:text-foreground" onClick={open}><Pencil aria-hidden /><span>Edit approval setup</span></Button>}
           </header>
           {routeText && <p className="mt-1 text-xs text-muted-foreground"><GitBranch className="mr-1.5 inline size-3.5 align-[-3px]" aria-hidden />{routeText}{route?.source !== 'NONE' && can('APPROVAL_CHAINS') && <Link className="ml-1.5 whitespace-nowrap underline underline-offset-4 hover:text-foreground" to="/manage/approval-chains#hiring">Approval rules</Link>}</p>}
           {noRoute && <p role="alert" className="mt-3 flex items-start gap-2 rounded-xl bg-gold-soft/55 px-3 py-2 text-sm"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />{noRouteText}</p>}
           <FormError error={error} />
           {/* the steps as a track (as the onboarding progress in the header): green once signed, charcoal for the one
               waiting, grey still to come; across on a wider screen, down the side on a phone */}
-          <ol aria-label="Approval steps" className="mt-3.5 grid min-w-0 gap-2 sm:grid-cols-5 sm:gap-3">
+          <ol aria-label="Approval steps" className="mt-4 grid min-w-0 gap-x-5 divide-y divide-border/60 border-y border-border/60 md:grid-cols-2 md:divide-y-0">
             {workflow.map((label,i) => {
               const step = i-1
               const current = i === 0 ? !submitted : pending && (step === doneCount || combined && doneCount === 0 && step === 1)
@@ -235,9 +245,9 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, sec
               const signer = i > 2 && !needsNew ? row?.signedWith[i - 3] : null
               const who = skipped ? skipped.replace(/^Skipped: /, '') : i === 0 ? row && 'HR team' : i === 1 ? person(row?.manager ?? view?.proposed.manager) : i === 2 ? person(row?.hod ?? view?.proposed.hod) : noRoute && i > 2 ? 'Not set up' : signer ? <>{person(signer === 'HOD' ? row?.hod : row?.manager)} · one approval as {signer}</> : named[i - 3] ?? (i === 3 ? 'Any holder of this role' : 'Any holder - final sign-off')
               return (
-                <li key={label} aria-current={current && (i === 0 || step === doneCount) ? 'step' : undefined} className="flex min-w-0 gap-3 sm:block">
-                  <span aria-hidden className={cn('w-1 shrink-0 self-stretch rounded-full sm:block sm:h-1.5 sm:w-full', complete ? 'bg-positive' : current ? 'bg-foreground' : 'bg-border')} />
-                  <div className="min-w-0 flex-1 sm:mt-2">
+                <li key={label} aria-current={current && (i === 0 || step === doneCount) ? 'step' : undefined} className="flex min-w-0 gap-3 py-2.5">
+                  <span aria-hidden className={cn('mt-1 size-2 shrink-0 rounded-full', complete ? 'bg-positive' : current ? 'bg-foreground' : 'bg-border')} />
+                  <div className="min-w-0 flex-1">
                     <span className={cn('flex items-center gap-1 text-xs leading-snug font-semibold', complete || current ? 'text-foreground' : 'text-muted-foreground')}>
                       {complete ? <Check className="size-3.5 shrink-0 text-positive-ink" strokeWidth={3} aria-hidden /> : current ? <Clock3 className="size-3.5 shrink-0" aria-hidden /> : null}
                       {label}{skipped && <span className="font-normal text-muted-foreground"> · skipped</span>}
@@ -275,7 +285,7 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, sec
           </details>}
         </div>
         {/* its tile is charcoal when something can be done, so the button stays the one solid gold */}
-        <aside id="hiring-approval-lock" className={cn('flex min-w-0 flex-col gap-2.5 rounded-b-3xl border-t border-border/45 p-4 sm:p-5 lg:rounded-r-3xl lg:rounded-bl-none lg:border-t-0 lg:border-l', canAct ? 'bg-gold-soft/50' : 'bg-surface-2/75')}>
+        <aside id="hiring-approval-lock" className={cn('flex min-w-0 flex-col gap-2.5 rounded-b-3xl border-t border-border/45 p-4 sm:p-5 lg:border-t-0 lg:border-l', canAct ? 'bg-gold-soft/50' : 'bg-surface-2/75')}>
           <div className="flex items-center gap-2.5">
             <span className={cn('grid size-9 shrink-0 place-items-center rounded-xl', canAct ? 'bg-foreground text-background' : 'border border-border/60 bg-card')}><NextIcon className="size-4" aria-hidden /></span>
             <div className="min-w-0">
@@ -298,16 +308,16 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, sec
         </aside>
       </div>
       {editing && <FormDialog className="approver-dialog max-h-[90dvh] overflow-y-auto rounded-3xl sm:max-w-2xl" onOpenChange={open => { if (!open && !send.isPending) setEditing(false) }} dirty={dirty && !send.isSuccess}>
-        <DialogHeader><DialogTitle className="flex items-center gap-2 text-xl font-light tracking-tight">{prefilled ? 'Confirm approvers' : 'Choose approvers'}<InfoTip label="About the approvers">The vacancy sets the reporting manager. You can choose any currently appointed HOD with an active login across companies for this candidate. Submitting starts internal review without contacting the candidate.</InfoTip></DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle className="flex items-center gap-2 text-xl font-light tracking-tight">{row && !needsNew ? 'Edit approval setup' : 'Prepare hiring approval'}<InfoTip label="About the approvers">The vacancy sets the reporting manager. You can choose any currently appointed HOD with an active login across companies for this candidate. Submitting starts internal review without contacting the candidate.</InfoTip></DialogTitle></DialogHeader>
         <form id={`hiring-approvers-${id}`} className="space-y-4" onSubmit={(e) => {
           e.preventDefault()
-          if (manager && hod && view && !send.isPending && (needsNew || changed)) send.mutate({ id, managerId: manager.id, hodId: hod.id, ...(hrHeadPick && { hrHeadId: hrHeadPick.id }), ...(ceoPick && { ceoId: ceoPick.id }), loiTemplateId: loiId!, expected: row?.id ?? null, expectedCandidate: view.candidateUpdatedAt })
+          if (manager && hod && editingVersion && !send.isPending && (needsNew || changed)) send.mutate({ id, managerId: manager.id, hodId: hod.id, ...(hrHeadPick && { hrHeadId: hrHeadPick.id }), ...(ceoPick && { ceoId: ceoPick.id }), loiTemplateId: loiId!, expected: editingVersion.review, expectedCandidate: editingVersion.candidate })
         }}>
-          <div className="grid items-start gap-3 sm:grid-cols-2">
-            <div className="rounded-2xl border border-border/55 bg-surface-2/55 p-3"><ApproverPicker candidateId={id} kind="manager" picked={manager} onPick={setManager} /></div>
-            <div className="rounded-2xl border border-border/55 bg-surface-2/55 p-3"><ApproverPicker candidateId={id} kind="hod" picked={hod} onPick={setHod} /></div>
-            <div className="rounded-2xl border border-border/55 bg-surface-2/55 p-3"><ApproverPicker candidateId={id} kind="hrHead" label={stages[2]} picked={hrHeadPick} onPick={setHrHeadPick} /></div>
-            <div className="rounded-2xl border border-border/55 bg-surface-2/55 p-3"><ApproverPicker candidateId={id} kind="ceo" label={stages[3]} picked={ceoPick} onPick={setCeoPick} /></div>
+          <div className="grid divide-y divide-border/65 border-y border-border/65">
+            <div className="py-3"><ApproverPicker candidateId={id} kind="manager" picked={manager} onPick={setManager} /></div>
+            <div className="py-3"><ApproverPicker candidateId={id} kind="hod" picked={hod} onPick={setHod} /></div>
+            <div className="py-3"><ApproverPicker candidateId={id} kind="hrHead" label={stages[2]} picked={hrHeadPick} onPick={setHrHeadPick} /></div>
+            <div className="py-3"><ApproverPicker candidateId={id} kind="ceo" label={stages[3]} picked={ceoPick} onPick={setCeoPick} /></div>
           </div>
           <div className="space-y-1.5 rounded-2xl border border-border/55 bg-surface-2/55 p-3">
             <Label htmlFor={`hiring-loi-${id}`} className="flex items-center gap-1.5">
@@ -329,7 +339,7 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, sec
           {hrHeadPick && ceoPick && hrHeadPick.id === ceoPick.id && <p className="text-sm text-negative-ink">{stages[2]} and {stages[3]} must be two different people.</p>}
           {view?.documentsMissing && <p className="flex items-start gap-2 rounded-xl bg-gold-soft/55 p-3 text-sm text-warning-ink"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />{view.documentsMissing} under Hiring review documents first.</p>}
           {unsetStages.length > 0 && <p className="flex items-start gap-2 rounded-xl bg-gold-soft/55 p-3 text-sm text-warning-ink"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />{unsetStages.map((s) => STAGE_TITLE[s]).join(' and ')} not set on the offer - reviewers see it as not set. Add it with Edit → Stage pay if it is decided.</p>}
-          {row && !needsNew && <p className="text-xs text-muted-foreground">Changing approvers restarts the review and locks letter sending again.</p>}
+          {row && !needsNew && <p className="text-xs text-muted-foreground">Changing a reviewer or the LOI template restarts approval.</p>}
           <FormError error={send.error} />
         </form>
         <DialogFooter><DialogCancel disabled={send.isPending} /><Button type="submit" form={`hiring-approvers-${id}`} variant="gold" disabled={!manager || !hod || !hrHeadPick || !ceoPick || hrHeadPick.id === ceoPick.id || !!view?.documentsMissing || !loiId || send.isPending || (!needsNew && !changed)}>{send.isPending ? 'Submitting…' : 'Submit for approval'} <ChevronRight aria-hidden /></Button></DialogFooter>

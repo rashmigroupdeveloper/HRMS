@@ -2304,13 +2304,13 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **HTTP:** `POST /api/rpc/candidates/update` · **Code:** `backend/src/modules/candidates/`
 - **Access:** Onboarding: Edit.
 - **Scope:** Onboarding Edit covering the candidate (outside the View data access `404`, View only `403`); a move (company / plant / department) also needs Edit where it goes (`403`).
-- **Input:** `id` (required) plus any field of `create` (same rules). Only the fields sent are changed; `null`
+- **Input:** `id` and the original `expectedUpdatedAt` (date, required) plus any field of `create` (same rules). Only the fields sent are changed; `null`
   clears an optional one (`salutation`, `middleName`, `lastName`, `personalEmail`, `address`,
   `departmentId`, `gradeId`, `contractEndDate`, `offerValidUntil`, `performancePayAnnual`, `probationMonths`,
   `noticeMonths...`). `salaryLines` replaces the whole breakup (`[]` removes it). The breakup must still add up to the
   (new) CTC.
 - **Returns:** the updated candidate, approved position link and nullable hiring reason/replacement identity.
-- **A change keeps the hiring review in its place (the user, 2026-12-18 - replaces "a change supersedes the review"):** a change by someone in the chain after the steps above them approved opens those steps again (from the one above them); anyone else's change leaves the review at its step. A new round of the request starts (its steps copied, earlier approvals kept in the history), the change is recorded (`RecruitmentChange`) and those who already approved are e-mailed what changed - a salary only "higher" / "lower". After the CEO's approval only Master Control changes the offer (`403`), except the joining date, filling a missing department and the documents asked for; the approval stays and nobody is e-mailed. A review sent back is still superseded and sent again.
+- **A change keeps the hiring review in its place (the user, 2026-12-18 - replaces "a change supersedes the review"):** a change by someone in the chain after the steps above them approved opens those steps again (from the one above them); anyone else's change leaves the review at its step. A new round of the request starts (its steps copied, earlier approvals kept in the history), the change is recorded (`RecruitmentChange`) and those who already approved are e-mailed what changed - a salary only "higher" / "lower". After the CEO's approval only Master Control changes the offer (`403`), except the joining date, filling a missing department and the documents asked for; the approval stays and nobody is e-mailed. A review sent back or one whose vacancy or legal placement changes during review requires route confirmation and resubmission. The write rechecks the CEO lock inside the audited transaction. A stale edit returns `409`. Master Control may revise an open accepted offer. A material change to issued terms requires fresh candidate acceptance of the revised letter before joining.
 - **Work location and position (2026-12-18):** `workLocationId` and `positionId` take a number, never `null` - once given
   they are only changed; a candidate from before may still have none. A changed vacancy term (these two included) checks
   that both are given and match the vacancy (`400`).
@@ -2386,7 +2386,7 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **Access:** Logged-in employee.
 - **Scope:** Current named Reporting Manager/HOD (decided in Employee self-service only - nothing is listed while a role is active; `approvals.listToDecide` lists it there with the switch, 2026-12-09) or the active HR Head/CEO role with Write scope for the placement; every such reviewer receives the candidate's proposed pay for their current step, Salary access or not (the user, 2026-12-13). For REPLACEMENT only, assigned HOD/HR Head/CEO reviewers receive the frozen case comparison and proposed pay for their current step; a manager requires Salary View at both legal placements unless also the assigned HOD. This grants no broader employee salary/profile permission; Onboarding View over the placement gates `canViewCandidate`.
 - **Input:** No input.
-- **Returns:** Current authorized review queue: per request the candidate, company, site, department, designation, grade, proposed start, employment type, terms (position - the candidate's, else the vacancy's on an older candidate - since 2026-12-18, work location, offer valid until, contract end, probation and notice months), `pay` (annual CTC, performance pay, currency, monthly breakup - for every reviewer since 2026-12-13, never `null`), `canViewCandidate` (show an "Open candidate" link) and prior decisions (who and which step, never reasons).
+- **Returns:** Current authorized review queue, including `expectedStepId` for a decision and `canEditCandidate` for a scoped editor: per request the candidate, company, site, department, designation, grade, proposed start, employment type, terms (position - the candidate's, else the vacancy's on an older candidate - since 2026-12-18, work location, offer valid until, contract end, probation and notice months), `pay` (annual CTC, performance pay, currency, monthly breakup - for every reviewer since 2026-12-13, never `null`), `canViewCandidate` (show an "Open candidate" link) and prior decisions (who and which step, never reasons).
 - **What it does:** List assigned open hiring requests, including approved position title/reference, hiring reason and nullable `replacementComparison` with captured/asOf/effective dates, old identity, old/new annual fixed CTC/performance/monthly lines and nullable same-currency difference/percentage. Unassigned users never receive comparison evidence.
 - **Errors:** 401/403 for login/access.
 - **2026-12-12:** `pay` also has `stages` [{ stage, annual, performance, lines }] and `terms` also `trainingMonths`, `noticeTraining` (employment stages); the replacement salary comparison is against the pay the offer finally reaches (the confirmed pay when given).
@@ -2397,7 +2397,7 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **HTTP:** `POST /api/rpc/candidates/recruitment/decide` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.router.ts`
 - **Access:** Assigned approval reviewer.
 - **Scope:** Matches current named manager/HOD or scoped active role - the sender too (named steps 2026-12-11, role steps 2026-12-13); HR Head and CEO two different people.
-- **Input:** `{id: positive integer, stage: 0..3, action: APPROVE | RETURN | REJECT, reason?: string (max 1000)}`. Reason required for return/reject.
+- **Input:** `{id: positive integer, stage: 0..3, expectedStepId: positive integer, action: APPROVE | RETURN | REJECT, reason?: string (max 1000)}`. Reason required for return/reject.
 - **Returns:** New approval status.
 - **What it does:** Approve, return or reject a request at the current step. A review sent from 2026-12-18 skips a person's lower steps when raised (see `submit`); the HR Head / CEO step is decided only by the person named on it. **The documents (2026-12-18):** the HR Head step - and so the CEO's - is approved only once the HR Head approved every document of the review (`decideDocument`; engine hook `beforeApprove`, also on `approveBatch` and `approvals.decide`). Reviews sent before 2026-12-18 keep the 2026-12-13 rule, where a Reporting Manager / HOD signed a role step with their own approval.
 - **Errors:** 403 wrong reviewer; 409 stale review, missing reason, or documents not yet approved by the HR Head.
@@ -2406,7 +2406,7 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **HTTP:** `POST /api/rpc/candidates/recruitment/approveBatch` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.router.ts`
 - **Access:** Assigned approval reviewer.
 - **Scope:** Same per-item identity and placement as decide; any mismatch rolls back all items.
-- **Input:** `{items: [{id: positive integer, stage: 0..3}]}`, 1–25 distinct ids.
+- **Input:** `{items: [{id: positive integer, stage: 0..3, expectedStepId: positive integer}]}`, 1–25 distinct ids.
 - **Returns:** `{count}`; never sends letters.
 - **What it does:** Approve selected current steps as a single transaction.
 - **Errors:** 403 wrong reviewer; 409 stale or duplicate request.
@@ -2415,6 +2415,7 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 ### `candidates.recruitment.documents`
 - **HTTP:** `POST /api/rpc/candidates/recruitment/documents` · **Code:** `backend/src/modules/candidates/recruitment-approvals/`
 - **Access:** any logged-in employee who sees the hiring review (`approvalsService.canSeeRequest` - a named approver once the review reaches their step) - checked in the service.
+- **History:** An approved review retains the document metadata decided in that round. Files moved to the employee record have `available: false`. Later onboarding attachments are excluded from the frozen list.
 - **Scope:** the review's own people and the candidate's Onboarding View scope; anyone else `404`. Only the review's document types (payslips, education, other) - never an ID, bank or medical document.
 - **Input:** `{ requestId: number }`
 - **Returns:** `{ documents: [{id, type, label, fileName, mimeType, sizeBytes, verificationStatus, rejectionReason, reviewedAt, reviewedBy, uploadedBy, createdAt}], canDecide, hrHeadNamed }` - `canDecide`: the viewer is the review's HR Head, with its role active, and the review has reached their step.
@@ -2943,7 +2944,7 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
   is required for `REJECTED`.
 - **Returns:** the document with the new status, `rejectionReason` (cleared when verified), `reviewedAt` and
   `reviewedBy` (the person reviewing).
-- **What it does:** records HR's check of the document against the original. Can be changed again before joining. While a hiring review waits, its documents (payslips, education, other) are approved by the review's HR Head (`candidates.recruitment.decideDocument`) - here `409` (2026-12-18).
+- **What it does:** records HR's check of the document against the original. Can be changed again before joining. A file frozen in an approved hiring review keeps its decision. While a hiring review waits, its documents (payslips, education, other) are approved by the review's HR Head (`candidates.recruitment.decideDocument`) - here `409` (2026-12-18).
   When a document **the candidate uploaded** becomes `REJECTED` and their joining-form page is open, the candidate is
   e-mailed (personal e-mail, in the background - a failure is only logged) the document and the reason, and asked to
   upload it again with the link they already have (no new link - it would stop the old one). HR's own uploads, a
@@ -3119,7 +3120,7 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **Medical (2026-12-14):** HR's fitness declaration (`candidates.declareMedical`) is copied to the employee's joining
   record with the doctor's report when there is one; a report still awaited is recorded later with
   `employees.recordMedicalReport`.
-- **Returns:** `{ employeeCode, candidate, login, appointmentLetter, joiningTasks }` (candidate shape, now `JOINED`;
+- **Returns:** `attendancePending` flags a failed post-commit attendance refresh while preserving the employee receipt and login handoff. `{ employeeCode, candidate, login, appointmentLetter, joiningTasks }` (candidate shape, now `JOINED`;
   `login` below; `appointmentLetter` `{ issued: true, letterNumber, emailedTo }` or `{ issued: false, reason }`;
   `joiningTasks` how many were made).
 - **Approved position rules (2026-12-08):** Joining rechecks approved position capacity under the same transaction guard, copies approved manager/position/cost-centre/OUMIS into the employee, preserves legal employer, and converts its reservation to filled. A supplied manager code must match the approved position. Historical unlinked hires retain their factual existing flow.
@@ -9048,7 +9049,7 @@ bytes before rendering. Damaged/unsupported image data raises BAD_REQUEST throug
 stored PDF downloads remain unchanged. Scope/access checks and document ownership remain with their existing APIs.
 
 
-Hiring approval integration (2026-12-04): approvals.listToDecide/countToDecide/listMine/listDecided/get/export now include HIRING candidate requests under the same identity/placement rules as the dedicated hiring queue; responses add nullable `candidate: {id,name}` alongside employee/company subjects. No salary enters these generic rows. approvals.decide and approvals.sendBack accept optional `expectedStepId` to reject a stale decision screen, including callers using the shared APIs directly. Hiring send-back retains encrypted terms; correction/resubmission happens through the scoped candidate-page submit API and creates a fresh reviewed revision. Generic resubmit refuses HIRING to avoid bypassing candidate validation. Shared notices and held-route maintenance apply; mandatory hiring signatures never use fallback or automatic decisions.
+Hiring approval integration (2026-12-04): approvals.listToDecide/countToDecide/listMine/listDecided/get/export now include HIRING candidate requests under the same identity/placement rules as the dedicated hiring queue; responses add nullable `candidate: {id,name}` alongside employee/company subjects. No salary enters these generic rows. approvals.decide and approvals.sendBack accept optional `expectedStepId` to reject a stale decision screen, including callers using the shared APIs directly. Hiring decisions and returns require the open step ID. Hiring send-back retains encrypted terms; correction/resubmission happens through the scoped candidate-page submit API and creates a fresh reviewed revision. Generic resubmit refuses HIRING to avoid bypassing candidate validation. Shared notices and held-route maintenance apply; mandatory hiring signatures never use fallback or automatic decisions.
 
 Closing a candidate through candidates.close (including expiry jobs) atomically cancels its unfinished shared hiring review; completed signatures remain retained. A concurrent candidate answer/decision is serialized with closing and cannot be overwritten.
 

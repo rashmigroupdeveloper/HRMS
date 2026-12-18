@@ -430,9 +430,23 @@ export async function createCandidate({ draftRevision, salaryLines = [], stagePa
 
 // DRAFT: anything can change. OFFERED: changing any offer term moves it back to DRAFT (it must be sent again).
 // ACCEPTED: only the joining date and the person's details can change. Closed: nothing.
-export async function updateCandidate({ id, salaryLines, stagePays, replacementEmployeeCode, ...changes }: z.infer<typeof updateCandidateInput>, viewer: CurrentUser) {
+export async function updateCandidate({ id, expectedUpdatedAt, salaryLines, stagePays, replacementEmployeeCode, ...changes }: z.infer<typeof updateCandidateInput>, viewer: CurrentUser) {
   const actorId = viewer.employeeId
   const current = await getCandidateFor(viewer, id, 'WRITE')
+  const previousFields: Record<string, unknown> = {
+    ...current,
+    companyId: current.company.id,
+    plantId: current.plant.id,
+    departmentId: current.department?.id,
+    designationId: current.designation.id,
+    gradeId: current.grade?.id,
+    workLocationId: current.workLocation?.id,
+    positionId: current.position?.id,
+  }
+  for (const field of Object.keys(changes) as (keyof typeof changes)[]) {
+    if (JSON.stringify(changes[field] ?? null) === JSON.stringify(previousFields[field] ?? null)) delete changes[field]
+  }
+  if ((replacementEmployeeCode ?? null) === (current.replacementEmployee?.employeeCode ?? null)) replacementEmployeeCode = undefined
   // a move (company / plant / department) needs Edit where the offer goes as well
   if (changes.companyId !== undefined || changes.plantId !== undefined || changes.departmentId !== undefined) {
     assertCanPlace(viewer, {
@@ -466,10 +480,9 @@ export async function updateCandidate({ id, salaryLines, stagePays, replacementE
   const changedTerms = changed.filter((field) => !PERSON_FIELDS.has(field))
 
   if (FINAL.includes(current.status)) conflict(`This candidate is ${current.status} - nothing can be changed`)
-  // after the CEO's approval only Master Control changes the offer, but for the joining date and a few more (2026-12-18)
-  await assertMayChange(current, changed, viewer)
+  const master = await accountsService.canUseMasterControl(viewer)
   const accepted = current.status === 'ACCEPTED'
-  if (accepted) {
+  if (accepted && !master) {
     // a missing department can still be filled in: joining needs one (every employee has a department, 2026-11-19)
     const fillsDepartment = (field: string) => field === 'departmentId' && !current.department && changes.departmentId != null
     // the documents asked for can still change until joining (2026-11-20)
@@ -531,7 +544,9 @@ export async function updateCandidate({ id, salaryLines, stagePays, replacementE
   // choice is not on the letter, so it alone never does.
   const recipientChanged = (['salutation','firstName','middleName','lastName','personalEmail','mobile','address'] as const)
     .some(field => changes[field] !== undefined && changes[field] !== current[field])
-  const backToDraft = current.status === 'OFFERED' && (recipientChanged || changedTerms.some((field) => !OFF_LETTER_FIELDS.has(field)))
+  const changesLetter = recipientChanged || changedTerms.some(field => !OFF_LETTER_FIELDS.has(field) && field !== 'proposedJoiningDate')
+  const backToDraft = (current.status === 'OFFERED' && (changesLetter || changedTerms.includes('proposedJoiningDate'))) ||
+    (accepted && master && !!current.offerNumber && changesLetter)
   // A new joining date has not been confirmed by the candidate yet
   const dateMoved =
     changes.proposedJoiningDate !== undefined &&
@@ -540,7 +555,10 @@ export async function updateCandidate({ id, salaryLines, stagePays, replacementE
   const updated = await prisma.$transaction(async (tx) => {
     await serializeAuditedDecision(tx)
     const fresh = await getCandidateFor(viewer, id, 'WRITE', tx)
-    if (fresh.updatedAt.getTime() !== current.updatedAt.getTime()) conflict('This candidate changed. Reload the draft before saving.')
+    if (fresh.updatedAt.getTime() !== (expectedUpdatedAt ?? current.updatedAt).getTime() || fresh.updatedAt.getTime() !== current.updatedAt.getTime()) {
+      conflict('This candidate changed. Refresh to compare your edits with the latest details.')
+    }
+    await assertMayChange(fresh, changed, master, tx)
     if (changes.approvedPositionId && changes.approvedPositionId !== fresh.approvedPositionId && fresh.loiNumber) conflict('An issued letter reserves its approved vacancy. Withdraw this candidate and create a new candidate for a different vacancy.')
     const vacancyTermsChanged = ['approvedPositionId', 'companyId', 'plantId', 'departmentId', 'designationId', 'gradeId', 'workLocationId', 'positionId', 'annualCtc', 'ctcCurrency', 'hiringReason'].some(k => k in changes) || replacementEmployeeCode !== undefined || stagesChanged
     const approved = vacancyTermsChanged && (changes.approvedPositionId || fresh.approvedPositionId) ? await approvedPositionsService.validateCandidate(viewer, {
@@ -566,21 +584,23 @@ export async function updateCandidate({ id, salaryLines, stagePays, replacementE
         ...(staleContractEnd && { contractEndDate: null }),
         // after an accepted Letter of Intent, back to LOI_ACCEPTED (the full offer is sent again)
         ...(backToDraft && { status: current.loiAcceptedAt ? 'LOI_ACCEPTED' : 'DRAFT', offerSentAt: null, offerSentById: null }),
+        ...(backToDraft && accepted && { acceptedAt: null, acceptedById: null, joiningFormOpenedAt: null, joiningFormOpenedById: null }),
         ...(dateMoved && { joiningConfirmedAt: null, joiningConfirmedById: null }),
       },
       actorId,
       tx,
     )
     // If reviewed terms change before the first full offer, get a fresh online acceptance of the revised LOI.
-    const resetLoi = !!fresh.loiAcceptedAt && !fresh.offerNumber && approvalTermsHash(fresh) !== approvalTermsHash(next)
+    const resetLoi = !!fresh.loiAcceptedAt && !fresh.offerNumber && (!accepted || (master && changesLetter)) && approvalTermsHash(fresh) !== approvalTermsHash(next)
     const final = resetLoi ? await changeIfStatus(id, next.status, {
       status:'DRAFT', loiAcceptedAt:null, loiAcceptedById:null, offerSentAt:null, offerSentById:null,
+      ...(accepted && { acceptedAt:null, acceptedById:null, joiningFormOpenedAt:null, joiningFormOpenedById:null }),
     }, actorId, tx) : next
     // the hiring review keeps its place (2026-12-18)
     reviewChange = await keepReviewInPlace(fresh, final, viewer, tx)
     return final
   })
-  await afterReviewChange(reviewChange)
+  await afterReviewChange(reviewChange).catch(error => console.error('[hiring] candidate edit saved, notification failed:', id, error))
   return withPeople(updated)
 }
 

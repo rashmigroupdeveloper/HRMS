@@ -376,6 +376,12 @@ export function saveSubmission(requestId: number, roundNo: number, summary: stri
   return db.approvalSubmission.upsert({ where: { requestId_roundNo: { requestId, roundNo } },
     create: { requestId, roundNo, summary, snapshotEncrypted, ...createdBy(actorId) }, update: {}, select: { id: true } })
 }
+export function updateSubmissionSnapshot(requestId: number, roundNo: number, snapshotEncrypted: string, actorId: ActorId, db: DbClient) {
+  return db.approvalSubmission.updateMany({
+    where: { requestId, roundNo },
+    data: { snapshotEncrypted, ...updatedBy(actorId) },
+  })
+}
 export async function reopenReturned(
   id: number,
   roundNo: number,

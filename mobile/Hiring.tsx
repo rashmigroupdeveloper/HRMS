@@ -21,16 +21,17 @@ async function load(access: Access, id: number) {
     api = access.client.candidates
   const c = await api.get({ id }),
     edit = editable(me, c)
+  const master = me.canMasterControl
+  const view = await api.recruitment.view({ id })
   if (c.status === 'ACCEPTED') {
     const [files, pack, check] = await Promise.all([
       api.documents.list({ candidateId: id }),
       api.documents.requirements(),
       api.joining.checklist({ candidateId: id }),
     ])
-    return { c, edit, files: files.filter((f) => !f.isDeleted), pack, check }
+    return { c, edit, master, view, files: files.filter((f) => !f.isDeleted), pack, check }
   }
-  const view = await api.recruitment.view({ id }),
-    r = view.row
+  const r = view.row
   const needs = !r || !!r.heldReason || view.changed || ['SENT_BACK', 'REJECTED', 'CANCELLED'].includes(r.status)
   const formal = view.ready && view.loiConfirmed && (c.status === 'LOI_ACCEPTED' || c.status === 'DRAFT')
   const loi = c.status === 'DRAFT' && !c.loiAcceptedAt && !c.offerNumber
@@ -38,7 +39,10 @@ async function load(access: Access, id: number) {
     edit && (formal || loi) && (view.ready || (needs && view.canSubmit))
       ? await api.offerLetters.templates({ id, kind: formal ? 'OFFER_LETTER' : 'LETTER_OF_INTENT' })
       : null
-  return { c, edit, view, needs, formal, loi, templates }
+  const setupTemplates = edit && view.canSubmit
+    ? formal || !templates ? await api.offerLetters.templates({ id, kind: 'LETTER_OF_INTENT' }) : templates
+    : null
+  return { c, edit, master, view, needs, formal, loi, templates, setupTemplates }
 }
 type Details = Awaited<ReturnType<typeof load>>
 type Command = { title: string; detail: string; run: (api: Access['client']['candidates']) => Promise<string> }
@@ -145,13 +149,13 @@ export function Hiring(props: Props) {
         }}
         created={() => {
           editDraft(false)
-          refresh('Draft updated. Review the approval route.')
+          refresh('Candidate details saved.')
         }}
       />
     )
   return (
     <>
-      {tracking ? (
+      {tracking && data && access ? null : tracking ? (
         <Rise key={'loi' + loiStep}>
           <View style={[ui.card, { backgroundColor: ink }]}>
             <Text style={[ui.title, { color: paper }]}>
@@ -299,17 +303,17 @@ export function Hiring(props: Props) {
       ) : (
         <Rise key={status + rev}>
           <View style={{ gap: 12 }}>
-            <View style={[ui.card, { backgroundColor: soft, overflow: 'hidden' }]}>
-              <Panorama tint={tint} active subject={stage === 0 ? 'city' : stage === 3 ? 'papers' : 'mail'} />
-              <Text style={[ui.label, { color: deep }]}>
+            <View style={[ui.card, { backgroundColor: access ? paper : soft, overflow: 'hidden' }]}>
+              {!access && <Panorama tint={tint} active subject={stage === 0 ? 'city' : stage === 3 ? 'papers' : 'mail'} />}
+              {!access && <Text style={[ui.label, { color: deep }]}>
                 {['Hiring review', 'Letter of intent', 'Formal offer', 'Pre-joining'][stage]}
-              </Text>
-              <Text style={[ui.title, { width: '63%' }]}>
+              </Text>}
+              <Text style={[ui.title, { fontSize: 25 }, !access && { width: '63%' }]}>
                 {data
                   ? [data.c.firstName, data.c.middleName, data.c.lastName].filter(Boolean).join(' ')
                   : entry.name}
               </Text>
-              <Text style={[ui.body, { width: '64%' }]}>
+              <Text style={[ui.body, !access && { width: '64%' }]}>
                 {data?.c.designation?.name ?? entry.job} · {data?.c.plant.name ?? entry.site}
               </Text>
               <Text style={ui.label}>
@@ -428,6 +432,15 @@ function Work({
   const letters = useRead(history ? 'letters' + id : null, () => api.offerLetters.list({ id }))
   const [inspect, read] = useState(false)
   const form = useRead(inspect ? 'form' + id : null, () => api.joiningForm.get({ candidateId: id }))
+  const [editSetup, showSetup] = useState(false)
+  const [editDate, showDate] = useState(false)
+  const [joiningDate, setJoiningDate] = useState(c.proposedJoiningDate.toISOString().slice(0, 10))
+  const [attachmentType, chooseAttachment] = useState<'PREVIOUS_PAYSLIP' | 'EDUCATION_CERTIFICATE' | 'OTHER_DOCUMENT'>('PREVIOUS_PAYSLIP')
+  const [attachmentLabel, nameAttachment] = useState('')
+  const [reviewFileList, listReviewFiles] = useState(false)
+  const evidence = useRead(reviewFileList ? 'review-files' + id : null, () => api.documents.list({ candidateId: id }))
+  const reviewEvidence = evidence.data?.filter(file => !file.isDeleted && ['PREVIOUS_PAYSLIP','EDUCATION_CERTIFICATE','CLASS_X_MARKSHEET','CLASS_XII_MARKSHEET','GRADUATION_CERTIFICATE','POST_GRADUATION_CERTIFICATE','OTHER_DOCUMENT'].includes(file.type))
+  const activeSetup = needs || editSetup
   const [chosenHod, setChosenHod] = useState<PickItem>()
   const [hodQuery, setHodQuery] = useState('')
   const [hodTerm, setHodTerm] = useState('')
@@ -435,10 +448,10 @@ function Work({
     const timer = setTimeout(() => setHodTerm(hodQuery.trim()), 250)
     return () => clearTimeout(timer)
   }, [hodQuery])
-  const hodOptions = useRead(needs && view?.canSubmit && templates && hodTerm ? JSON.stringify([id, hodTerm]) : null,
+  const hodOptions = useRead(activeSetup && view?.canSubmit && data.setupTemplates && hodTerm ? JSON.stringify([id, hodTerm]) : null,
     () => api.recruitment.people({ id, kind: 'hod', q: hodTerm }))
   // the HR Head and CEO are named when the review is sent (2026-12-18): a role's one holder is taken, several are chosen from
-  const roleOptions = useRead(needs && view?.canSubmit && templates ? 'roles' + id : null,
+  const roleOptions = useRead(activeSetup && view?.canSubmit && data.setupTemplates ? 'roles' + id : null,
     () => Promise.all([api.recruitment.people({ id, kind: 'hrHead', q: '' }), api.recruitment.people({ id, kind: 'ceo', q: '' })]))
   const [chosenHrHead, setChosenHrHead] = useState<PickItem>()
   const [chosenCeo, setChosenCeo] = useState<PickItem>()
@@ -446,7 +459,12 @@ function Work({
   const [ceoQuery, setCeoQuery] = useState('')
   const roleItems = (n: 0 | 1, q: string) => roleOptions.data?.[n].people.filter(p => !q.trim() || (p.name + ' ' + p.code).toLowerCase().includes(q.trim().toLowerCase())).map(p => ({ id: p.id, name: p.name + ' · ' + p.code }))
   const onlyOne = (n: 0 | 1) => { const one = roleOptions.data?.[n].suggested; return one ? { id: one.id, name: one.name + ' · ' + one.code } : undefined }
-  const hrHead = chosenHrHead ?? onlyOne(0), ceo = chosenCeo ?? onlyOne(1)
+  const existingReviewer = (index: number) => {
+    const person = editSetup ? r?.approvers[index] : null
+    const id = index === 0 ? r?.hrHeadId : r?.ceoId
+    return person && id ? { id, name: person.name } : undefined
+  }
+  const hrHead = chosenHrHead ?? existingReviewer(0) ?? onlyOne(0), ceo = chosenCeo ?? existingReviewer(1) ?? onlyOne(1)
   const dirty = !!(note || fit || choice || chosenHod || chosenHrHead || chosenCeo)
   const [afterDiscard, after] = useState<'refresh' | 'leave'>('leave')
   const cancelReview = (
@@ -525,15 +543,16 @@ function Work({
       }}
     />
   )
-  const locked = needs || formal ? null : templates?.approvedTemplateId
-  const options = templates?.templates.filter((t) => t.ready && (!locked || locked === t.id)) ?? []
+  const locked = activeSetup || formal ? null : templates?.approvedTemplateId
+  const pickTemplates = activeSetup ? data.setupTemplates : templates
+  const options = pickTemplates?.templates.filter(t => t.ready && (!locked || locked === t.id)) ?? []
   const templateId =
-    options.find((t) => t.id === (choice || locked || templates?.suggestedId))?.id ??
+    options.find((t) => t.id === (choice || locked || (activeSetup ? r?.loi?.templateId : null) || pickTemplates?.suggestedId))?.id ??
     (options.length === 1 ? options[0].id : 0)
   const manager = view?.proposed.manager ?? r?.manager,
     defaultHod = view?.proposed.hod,
     vacancyHod = defaultHod ? { id: defaultHod.id, name: defaultHod.name + ' · ' + defaultHod.code } : undefined,
-    hod = chosenHod ?? vacancyHod
+    hod = chosenHod ?? (editSetup && r?.hod ? { id: r.hod.id, name: r.hod.name } : vacancyHod)
   const hodItems = !hodQuery.trim() ? (vacancyHod ? [vacancyHod] : [])
     : hodTerm === hodQuery.trim() ? hodOptions.data?.people.map(p => ({ id: p.id, name: p.name + ' · ' + p.code })) : undefined
   const reason = (
@@ -573,22 +592,38 @@ function Work({
         {view && (
           <View style={ui.card}>
             <Text style={ui.title}>
-              {c.status === 'OFFERED'
+              {c.status === 'ACCEPTED' ? 'Joining details' : c.status === 'OFFERED'
                 ? 'Awaiting candidate'
                 : view.ready
                   ? 'Hiring approved'
                   : needs
                     ? 'Prepare approval'
-                    : 'Approval in progress'}
+                    : `With ${['Reporting Manager', 'HOD', ...(r?.roles ?? [])][r?.stage ?? 0] ?? 'reviewer'}`}
             </Text>
             <Text style={ui.body}>
               {c.ctcCurrency} {c.annualCtc.toLocaleString('en-IN')} fixed per year · {words(c.employmentType)}
             </Text>
             <Text style={ui.label}>{c.personalEmail ?? 'No email on file'}</Text>
-            {edit && needs && c.status === 'DRAFT' && <Action label="Edit draft" color={soft} run={revise} />}
+            {edit && (view.editor.master || !view.editor.approved) && ['DRAFT','OFFERED','LOI_ACCEPTED','ACCEPTED'].includes(c.status) &&
+              (c.status !== 'ACCEPTED' || view.editor.master) && <Action label="Edit candidate details" color={soft} run={revise} />}
+            {edit && (view.editor.approved || c.status === 'ACCEPTED') && c.status !== 'JOINED' && (
+              <>
+                <Action label={editDate ? 'Cancel date change' : 'Change joining date'} color={paper} run={() => showDate(!editDate)} />
+                {editDate && <>
+                  <Field label="Joining date" value={joiningDate} change={setJoiningDate} hint="YYYY-MM-DD" />
+                  {/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(joiningDate) && action('Save joining date', joiningDate, async client => {
+                    await client.update({ id, expectedUpdatedAt: c.updatedAt, proposedJoiningDate: new Date(joiningDate + 'T00:00:00Z') })
+                    return 'Joining date saved.'
+                  })}
+                </>}
+              </>
+            )}
+            {edit && r && view.canSubmit && !needs && <Action label={editSetup ? 'Close approval setup' : 'Edit approval setup'} color={paper} run={() => showSetup(!editSetup)} />}
+            {edit && !c.personalEmail && <Text accessibilityRole="alert" style={ui.body}>Add a personal email for online LOI acceptance.</Text>}
             {r?.replacementComparison && <Facts value={r.replacementComparison} />}
             {!!r?.heldReason && <Text style={ui.body}>{r.heldReason}</Text>}
-            {view.changed && <Text style={ui.body}>Terms changed. Submit a fresh review.</Text>}
+            {view.changed && <Text style={ui.body}>Terms changed. Confirm the approval route again.</Text>}
+            {!!view.vacancyMismatch.length && <Text accessibilityRole="alert" style={ui.body}>Vacancy differs · {view.vacancyMismatch.join(', ')}</Text>}
             {r && (
               <Text style={ui.label}>
                 Revision {r.revision} · {words(r.status)}
@@ -647,9 +682,9 @@ function Work({
                 {edit && resend}
               </>
             )}
-            {templates && (
+            {pickTemplates && (
               <>
-                <Text style={ui.title}>{formal ? 'Offer letter' : 'Letter of intent'}</Text>
+                <Text style={ui.title}>{formal && !activeSetup ? 'Offer letter' : 'Letter of intent'}</Text>
                 {!options.length && <Text style={ui.body}>No signed template is ready for this placement.</Text>}
                 {options.map((t) => (
                   <Tap key={t.id} selected={templateId === t.id} label={t.name} onPress={() => choose(t.id)}>
@@ -668,7 +703,7 @@ function Work({
                     }
                   />
                 )}
-                {needs && view.canSubmit && (
+                {activeSetup && view.canSubmit && (
                   <>
                     <Picker
                       label="Candidate HOD · any company"
@@ -693,21 +728,18 @@ function Work({
                         query={ceoQuery} search={setCeoQuery} choose={person => { setChosenCeo(person); setCeoQuery('') }} />
                     )}
                     {!!roleOptions.error && <Text style={ui.body}>{roleOptions.error}</Text>}
-                    {!!view.documentsMissing && <Text style={ui.body}>{view.documentsMissing} - attach them under Hiring review documents on the website first.</Text>}
+                    {!!view.documentsMissing && <Text style={ui.body}>{view.documentsMissing}.</Text>}
                   </>
                 )}
-                {needs &&
+                {activeSetup &&
                   view.canSubmit &&
-                  (!view.route.usable || !manager || !hod || !hrHead || !ceo || !!view.documentsMissing ? (
+                  (!view.route.usable || !manager || !hod || !hrHead || !ceo || !!view.documentsMissing || !c.personalEmail ? (
                     <Text style={ui.body}>A manager, HOD, {view.route.roles[0] ?? 'HR Head'}, {view.route.roles[1] ?? 'CEO'}, the review documents and an active approval chain are required.</Text>
                   ) : (
                     !!templateId &&
                     action(
                       'Submit for approval',
-                      manager.name +
-                        ' and ' +
-                        hod.name +
-                        ' will receive this review through the configured chain.',
+                      editSetup ? 'Confirm the new route and letter. Any previous decision on this review will be kept in history.' : 'This sends the case for internal approval.',
                       async (a) => {
                         await a.recruitment.submit({
                           id,
@@ -723,7 +755,7 @@ function Work({
                       },
                     )
                   ))}
-                {view.ready &&
+                {view.ready && !editSetup &&
                   !!templateId &&
                   (formal || loi) &&
                   action(
@@ -741,6 +773,46 @@ function Work({
                     async (a) => sent(await a.offerLetters.skipOffer({ id })),
                     paper,
                   )}
+              </>
+            )}
+          </View>
+        )}
+        {edit && ['DRAFT','OFFERED','LOI_ACCEPTED'].includes(c.status) && (
+          <View style={ui.card}>
+            <Text style={ui.title}>Hiring review documents</Text>
+            {!!view?.documentsMissing && <Text style={ui.body}>{view.documentsMissing}</Text>}
+            <Action label={reviewFileList ? 'Hide attachments' : 'Manage attachments'} color={paper} run={() => listReviewFiles(!reviewFileList)} />
+            {reviewFileList && (
+              <>
+                {evidence.error && <Text accessibilityRole="alert" style={ui.body}>{evidence.error}</Text>}
+                {reviewEvidence?.map(file => (
+                  <View key={file.id} style={ui.rule}>
+                    <Text style={ui.body}>{file.label || file.fileName}</Text>
+                    <Text style={ui.label}>{words(file.verificationStatus)}</Text>
+                    <Action label="Open attachment" color={paper} run={() => show({ title: file.fileName, load: () => api.documents.download({ id: file.id }) })} />
+                    {file.verificationStatus !== 'VERIFIED' && action('Remove attachment', file.fileName, async client => {
+                      await client.documents.delete({ id: file.id, reason: 'Replaced or removed from the hiring review' })
+                      return 'Attachment removed.'
+                    }, paper)}
+                  </View>
+                ))}
+                <Options items={['PREVIOUS_PAYSLIP','EDUCATION_CERTIFICATE','OTHER_DOCUMENT'] as const}
+                  value={attachmentType} set={value => chooseAttachment(value as typeof attachmentType)} tint={tint} />
+                {attachmentType !== 'PREVIOUS_PAYSLIP' && <Field label="Document label" value={attachmentLabel} change={nameAttachment} hint="Qualification or document name" />}
+                {(attachmentType === 'PREVIOUS_PAYSLIP' || !!attachmentLabel.trim()) && (
+                  <Action label="Attach a file" color={accent} run={() => void pickDocument().then(file => {
+                    if (!file) return
+                    const type = attachmentType
+                    const label = attachmentLabel.trim() || undefined
+                    return execute({
+                      title: 'Attach a file', detail: file.name,
+                      run: async client => {
+                        await client.documents.upload({ candidateId: id, type, file, label })
+                        return 'Attachment saved.'
+                      },
+                    })
+                  }).catch(error => fail(error instanceof Error ? error.message : 'Could not open the file picker.'))} />
+                )}
               </>
             )}
           </View>

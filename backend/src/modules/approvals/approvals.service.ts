@@ -969,7 +969,7 @@ export async function decide(viewer: CurrentUser, { id, approve, comment, expect
     const request = await getVisible(viewer, id, tx)
     if (request.status !== 'PENDING') throw new ORPCError('CONFLICT', { message: 'This request is already decided' })
     const step = request.steps.find((s) => s.status === 'OPEN')
-    if (expectedStepId !== undefined && step?.id !== expectedStepId) throw new ORPCError('CONFLICT', {message:'The approval step changed. Reload before deciding.'})
+    if ((request.feature === 'HIRING' || expectedStepId !== undefined) && step?.id !== expectedStepId) throw new ORPCError('CONFLICT', {message:'The approval step changed. Reload before deciding.'})
     if (!step) throw new ORPCError('CONFLICT', { message: 'This request is held - nobody can decide it until its approval routing is repaired' })
     if (!(await mayDecide(viewer, request, step, tx))) await refuseHere(viewer, request, step, 'This step is not yours to decide', tx)
     const route = isNamed(step) ? await routeOf(request, step, tx) : null
@@ -1482,7 +1482,7 @@ export async function sendBack(viewer: CurrentUser, input: { id: number; reason:
     if (!revision || revision.kinds && !request.kinds.every(k => revision.kinds!.includes(k))) throw new ORPCError('BAD_REQUEST', { message: 'This request does not support corrections yet' })
     if (request.status !== 'PENDING') throw new ORPCError('CONFLICT', { message: 'This request is no longer waiting' })
     const step = request.steps.find(s => s.status === 'OPEN')
-    if (input.expectedStepId !== undefined && step?.id !== input.expectedStepId) throw new ORPCError('CONFLICT', {message:'The approval step changed. Reload before deciding.'})
+    if ((request.feature === 'HIRING' || input.expectedStepId !== undefined) && step?.id !== input.expectedStepId) throw new ORPCError('CONFLICT', {message:'The approval step changed. Reload before deciding.'})
     if (!step) throw new ORPCError('FORBIDDEN', { message: 'This step is not yours to return' })
     if (!await mayDecide(viewer, request, step, tx)) await refuseHere(viewer, request, step, 'This step is not yours to return', tx)
     const route = isNamed(step) ? await routeOf(request, step, tx) : null
@@ -1557,6 +1557,11 @@ export async function restartClearance(requestId: number, roleId: number, summar
   return advance(requestId, actorId, tx)
 }
 export async function featureSnapshot(requestId: number, tx: DbClient) { const row = await approvalsRepository.submission(requestId, tx); return row ? JSON.parse(decrypt(row.snapshotEncrypted)) as unknown : null }
+
+// A feature can preserve the material that was actually inspected when its current round closes.
+export async function finalizeFeatureSnapshot(requestId: number, roundNo: number, snapshot: unknown, actorId: ActorId, tx: DbClient) {
+  await approvalsRepository.updateSubmissionSnapshot(requestId, roundNo, encrypt(JSON.stringify(snapshot)), actorId, tx)
+}
 
 // Hiring uses the ordinary engine with four mandatory human checks. Role IDs come from configuration, never names.
 export function hiringRoute(companyId: number) { return chainsService.hiringRouteOf(companyId) }

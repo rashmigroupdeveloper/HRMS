@@ -122,7 +122,7 @@ export function RecruitmentInbox() {
       </ul>
       {stale&&<p role="alert" className="text-sm font-medium text-negative-ink">A selected request changed. Close this review and check the current queue.</p>}
       <FormError error={bulk.error} />
-      <DialogFooter><DialogCancel disabled={bulk.isPending} /><Button variant="gold" disabled={!!stale||inbox.isError||bulk.isPending} onClick={()=>bulk.mutate({items:review.map(r=>({id:r.id,stage:r.stage}))})}>{bulk.isPending?'Approving…':'Confirm bulk approval'}</Button></DialogFooter>
+      <DialogFooter><DialogCancel disabled={bulk.isPending} /><Button variant="gold" disabled={!!stale||inbox.isError||bulk.isPending} onClick={()=>bulk.mutate({items:review.map(r=>({id:r.id,stage:r.stage,expectedStepId:r.expectedStepId}))})}>{bulk.isPending?'Approving…':'Confirm bulk approval'}</Button></DialogFooter>
     </FormDialog>}
   </section>
 }
