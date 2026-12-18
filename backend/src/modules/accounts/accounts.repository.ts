@@ -38,7 +38,7 @@ const rolesSelect = {
 export function findLoginByEmployeeId(employeeId: number, db: DbClient = prisma) {
   return db.userAccount.findUnique({
     where: { employeeId },
-    select: { id: true, passwordHash: true, mustChangePassword: true, failedLoginCount: true, lockedUntil: true, disabledAt: true, ...rolesSelect },
+    select: { id: true, passwordHash: true, mustChangePassword: true, requiresResetOtp: true, failedLoginCount: true, lockedUntil: true, disabledAt: true, ...rolesSelect },
   })
 }
 
@@ -107,7 +107,10 @@ export async function countByStatus(scope: DataScope, now: Date, db: DbClient = 
 }
 
 // A temporary password: must be changed at the next sign-in; also unlocks the login.
-const temporary = (passwordHash: string) => ({ passwordHash, mustChangePassword: true, failedLoginCount: 0, lockedUntil: null })
+const temporary = (passwordHash: string) => ({
+  passwordHash, mustChangePassword: true, requiresResetOtp: false, failedLoginCount: 0, lockedUntil: null,
+  resetCodeHash: null, resetCodeValidUntil: null, resetCodeFailedAttempts: 0,
+})
 
 // Creates the login with a temporary password, or gives an existing login a new temporary password (script).
 // `isTemporary: false` (test-data scripts only): the password does not have to be changed at the next sign-in.
@@ -127,18 +130,38 @@ export function create(employeeId: number, passwordHash: string, actorId: ActorI
 }
 
 // An admin reset: a new temporary password (and unlocked).
-export function setTemporaryPassword(accountId: number, passwordHash: string, actorId: ActorId, db: DbClient = prisma) {
-  return db.userAccount.update({ where: { id: accountId }, data: { ...temporary(passwordHash), ...updatedBy(actorId) }, select: { id: true } })
+export function setTemporaryPassword(
+  accountId: number, previousHash: string, passwordHash: string, actorId: ActorId, requiresResetOtp: boolean, db: DbClient = prisma,
+) {
+  return db.userAccount.updateMany({
+    where: { id: accountId, passwordHash: previousHash, disabledAt: null },
+    data: { ...temporary(passwordHash), requiresResetOtp, ...updatedBy(actorId) },
+  })
+}
+
+// Serializes sign-in with password changes and session revocation.
+export function acceptSignIn(accountId: number, passwordHash: string, at: Date, actorId: ActorId, db: DbClient = prisma) {
+  return db.userAccount.updateMany({
+    where: { id: accountId, passwordHash, requiresResetOtp: false, disabledAt: null, OR: [{ lockedUntil: null }, { lockedUntil: { lte: at } }] },
+    data: { failedLoginCount: 0, lockedUntil: null, lastLoginAt: at, ...updatedBy(actorId) },
+  })
 }
 
 // The employee chose their own password: no longer temporary.
-export function setOwnPassword(accountId: number, passwordHash: string, actorId: ActorId, db: DbClient = prisma) {
-  return db.userAccount.update({
-    where: { id: accountId },
+export function setOwnPassword(
+  accountId: number, previousHash: string, passwordHash: string, actorId: ActorId,
+  resetCode: string | null, db: DbClient = prisma,
+) {
+  return db.userAccount.updateMany({
+    where: {
+      id: accountId, passwordHash: previousHash, disabledAt: null,
+      ...(resetCode === null ? { requiresResetOtp: false } : { resetCodeHash: resetCode, resetCodeValidUntil: { gt: new Date() } }),
+    },
     // (a "forgot password" code dies with it)
     data: {
       passwordHash,
       mustChangePassword: false,
+      requiresResetOtp: false,
       failedLoginCount: 0,
       lockedUntil: null,
       resetCodeHash: null,
@@ -146,7 +169,6 @@ export function setOwnPassword(accountId: number, passwordHash: string, actorId:
       resetCodeFailedAttempts: 0,
       ...updatedBy(actorId),
     },
-    select: { id: true },
   })
 }
 
@@ -157,6 +179,7 @@ export function findResetCode(employeeId: number, db: DbClient = prisma) {
     select: {
       id: true,
       passwordHash: true,
+      requiresResetOtp: true,
       disabledAt: true,
       resetCodeHash: true,
       resetCodeValidUntil: true,
@@ -272,7 +295,7 @@ export function findSessionByTokenHash(tokenHash: string, db: DbClient = prisma)
       expiresAt: true,
       lastSeenAt: true,
       confirmedUntil: true,
-      account: { select: { id: true, employeeId: true, mustChangePassword: true, disabledAt: true, ...rolesSelect } },
+      account: { select: { id: true, employeeId: true, mustChangePassword: true, requiresResetOtp: true, disabledAt: true, ...rolesSelect } },
     },
   })
 }

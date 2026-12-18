@@ -44,6 +44,10 @@ API on the same computer address Metro used to load the app, port 5200. A releas
 profile `preview` builds an installable Android APK for `https://one.rashmimetaliks.com`. Browser sign-in also
 requires an allowed credentialed CORS origin. From the root, type-check with `node_modules/.bin/tsc -p mobile --noEmit`.
 
+The RashmiOne monogram is drawn in `frontend/public/favicon.svg`. The PNGs referenced in `mobile/app.json` carry
+the same mark into the app header, Expo web preview and iOS and Android launchers. Android uses separate transparent
+layers for adaptive and themed icons. Launcher artwork changes appear in a new native build.
+
 Employee sign-in uses the existing HRMS session and self-service scope. A temporary password must first be
 changed on the website. Signed-in and sample mode use the same screens. Home shows the signed-in name and
 today's recorded times, and can send a mobile punch. A punch needs an assigned geofenced site from

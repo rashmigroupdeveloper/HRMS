@@ -7,6 +7,7 @@
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "backgroundColor": "#F8F6F0",
+    "icon": "./app-icon.png",
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
@@ -16,11 +17,19 @@
     },
     "android": {
       "package": "com.rashmione.ess",
+      "adaptiveIcon": {
+        "foregroundImage": "./adaptive-icon.png",
+        "monochromeImage": "./adaptive-icon-monochrome.png",
+        "backgroundColor": "#211E1A"
+      },
       "permissions": [
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION",
         "android.permission.MODIFY_AUDIO_SETTINGS"
       ]
+    },
+    "web": {
+      "favicon": "./app-icon.png"
     },
     "plugins": [
       "expo-font",

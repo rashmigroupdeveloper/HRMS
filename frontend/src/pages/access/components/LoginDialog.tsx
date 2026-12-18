@@ -14,6 +14,8 @@ import type { Account } from './labels'
 export function LoginDialog({ reset, onClose, initialEmployeeCode = '' }: { reset: Account | null; onClose: () => void; initialEmployeeCode?: string }) {
   const queryClient = useQueryClient()
   const [employeeCode, setEmployeeCode] = useState(initialEmployeeCode)
+  const [initialPassword] = useState(() => reset ? `${reset.employeeCode}_${new Intl.DateTimeFormat('en-IN', { year: 'numeric', timeZone: 'Asia/Kolkata' }).format(new Date())}` : '')
+  const [temporaryPassword, setTemporaryPassword] = useState(initialPassword)
   const [copied, setCopied] = useState(false)
   const done = () => void queryClient.invalidateQueries({ queryKey: orpc.accounts.key() })
   const create = useMutation(orpc.accounts.create.mutationOptions({ onSuccess: done }))
@@ -21,12 +23,14 @@ export function LoginDialog({ reset, onClose, initialEmployeeCode = '' }: { rese
   const mutation = reset ? resetPassword : create
   const result = mutation.data
   // a typed employee code not yet given a login
-  const dirty = !result && !reset && employeeCode !== initialEmployeeCode
+  const dirty = !result && (reset ? temporaryPassword !== initialPassword : employeeCode !== initialEmployeeCode)
+  const canSubmit = !mutation.isPending && Boolean(reset ? temporaryPassword : employeeCode.trim())
 
   return (
     <FormDrawer
       onClose={onClose}
       dirty={dirty}
+      busy={mutation.isPending}
       width={460}
       title={<>{reset ? `Reset password of ${reset.name}` : 'Give a login'}</>}
       description={
@@ -34,7 +38,7 @@ export function LoginDialog({ reset, onClose, initialEmployeeCode = '' }: { rese
           {result
             ? 'Write it down or copy it now - it is not shown again. It must be changed at the first sign-in.'
             : reset
-              ? `${reset.employeeCode} gets a new temporary password and is logged out everywhere. Their roles stay.`
+              ? `${reset.employeeCode} will be signed out. They need their temporary password and an email code to set a new one.`
               : 'The employee signs in with their employee code and a temporary password. Give roles afterwards with "Change roles".'}
         </>
       }
@@ -44,10 +48,9 @@ export function LoginDialog({ reset, onClose, initialEmployeeCode = '' }: { rese
           {!result && (
             <Button
               variant="gold"
-              disabled={mutation.isPending || (!reset && !employeeCode.trim())}
-              onClick={() =>
-                reset ? resetPassword.mutate({ employeeCode: reset.employeeCode }) : create.mutate({ employeeCode: employeeCode.trim() })
-              }
+              type="submit"
+              form="account-login"
+              disabled={!canSubmit}
             >
               <KeyRound /> {mutation.isPending ? 'Working…' : reset ? 'Reset password' : 'Give login'}
             </Button>
@@ -74,7 +77,19 @@ export function LoginDialog({ reset, onClose, initialEmployeeCode = '' }: { rese
           </div>
         </div>
       ) : (
-        !reset && (
+        <form id="account-login" onSubmit={(event) => {
+          event.preventDefault()
+          if (!canSubmit) return
+          if (reset) resetPassword.mutate({ employeeCode: reset.employeeCode, temporaryPassword })
+          else create.mutate({ employeeCode: employeeCode.trim() })
+        }}>
+          {reset ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="temporary-password">Temporary password</Label>
+              <Input id="temporary-password" value={temporaryPassword} autoComplete="off" maxLength={200}
+                onChange={(event) => setTemporaryPassword(event.target.value)} autoFocus />
+            </div>
+          ) : (
           <div className="space-y-1.5">
             <Label htmlFor="login-code">Employee code</Label>
             <Input
@@ -85,7 +100,8 @@ export function LoginDialog({ reset, onClose, initialEmployeeCode = '' }: { rese
               maxLength={30}
             />
           </div>
-        )
+          )}
+        </form>
       )}
 
       <FormError error={mutation.error} />

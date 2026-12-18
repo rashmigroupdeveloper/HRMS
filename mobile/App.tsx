@@ -9,7 +9,7 @@ import { InboxPage, Review } from './Approvals'
 import { DocumentSheet, Documents, type Sheet } from './Documents'
 import { useLayoutEffect, useCallback, useEffect, useRef, useState } from 'react'
 import { useWarmWallet } from './WalletSound'
-import { Animated, AppState, Modal, PanResponder, Platform, RefreshControl, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { Animated, AppState, Image, Modal, PanResponder, Platform, RefreshControl, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import Svg, { Defs, LinearGradient, Stop, Rect } from 'react-native-svg'
 import { StatusBar } from 'expo-status-bar'
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -233,7 +233,7 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
           <View {...swipe.panHandlers} style={[StyleSheet.absoluteFill,{top:top+52,...(Platform.OS==='web'&&{touchAction:'pan-y' as const})}]}/>
           <View style={[s.row,{zIndex:2,paddingTop:top+5,paddingHorizontal:gutter}]}>
             <Pressable disabled={!hasDesk} accessibilityRole={hasDesk?'button':undefined} accessibilityLabel={hasDesk?'Choose workspace':'RashmiOne'} onPress={()=>{feedback();openDesk()}} style={[s.inline,{minHeight:44}]}>
-              <View style={s.logo}><Text style={s.letter}>R</Text><View style={[s.brandDot,{backgroundColor:accent}]}/></View>
+              <Image source={require('./app-icon.png')} style={s.logo} accessible={false} />
               <Text style={s.brand}>RashmiOne</Text>
               {hasDesk&&width>=365&&<ChevronRight size={15} color={ink} style={{transform:[{rotate:'90deg'}]}}/>}
             </Pressable>
@@ -393,9 +393,7 @@ const s=StyleSheet.create({
   inline:{flexDirection:'row',alignItems:'center',gap:8},
   circle:{width:44,height:44,borderRadius:24,backgroundColor:'#FFFFFFBA',alignItems:'center',justifyContent:'center'},
   newDot:{position:'absolute',top:11,right:12,width:8,height:8,borderRadius:5,borderWidth:1.2,borderColor:'white',backgroundColor:'#F08040'},
-  logo:{width:34,height:34,borderRadius:18,backgroundColor:ink,alignItems:'center',justifyContent:'center'},
-  letter:{color:'white',fontFamily:fonts.heavy,fontSize:17,marginRight:3},
-  brandDot:{position:'absolute',bottom:7,right:6,width:6,height:6,borderRadius:3},
+  logo:{width:34,height:34,borderRadius:9},
   brand:{fontSize:17,fontFamily:fonts.heavy,letterSpacing:-.95,color:ink},
   date:{fontSize:13,fontFamily:fonts.medium,color:'#655646',marginBottom:5},
   greeting:{fontSize:34,fontFamily:fonts.regular,lineHeight:41,letterSpacing:-1.9,color:ink},

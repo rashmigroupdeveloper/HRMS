@@ -2,6 +2,8 @@ import { bulkLoginsRouter } from './bulk-logins/bulk-logins.router.js'
 import { accessProcedure, authedProcedure, publicProcedure, sessionProcedure } from '#core/rpc/procedures'
 import {
   accountCodeInput,
+  adminResetPasswordInput,
+  bulkResetPasswordsInput,
   changePasswordInput,
   confirmPasswordInput,
   disableLoginInput,
@@ -43,8 +45,11 @@ export const accountsRouter = {
   // A2: logins for many employees at once (2026-12-10)
   bulkLogins: bulkLoginsRouter,
   resetPassword: accessProcedure('ACCESS', 'WRITE')
-    .input(accountCodeInput)
+    .input(adminResetPasswordInput)
     .handler(({ input, context }) => accountsService.resetPassword(context.user, input)),
+  bulkResetPasswords: accessProcedure('ACCESS', 'WRITE')
+    .input(bulkResetPasswordsInput)
+    .handler(({ input, context }) => accountsService.bulkResetPasswords(context.user, input)),
   unlock: accessProcedure('ACCESS', 'WRITE').input(accountCodeInput).handler(({ input, context }) => accountsService.unlockLogin(context.user, input)),
   // Turn someone's login off (e.g. a suspension) / back on
   disable: accessProcedure('ACCESS', 'WRITE')

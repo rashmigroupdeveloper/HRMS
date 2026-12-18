@@ -23,6 +23,7 @@ import { client, orpc } from '@/lib/orpc'
 import { formatDateTime } from '@/lib/utils'
 import { RoleWorkspace } from './components/RoleWorkspace'
 import { BulkLoginsDrawer } from './components/BulkLoginsDrawer'
+import { BulkPasswordResetDialog } from './components/BulkPasswordResetDialog'
 import { DisableLoginDialog } from './components/DisableLoginDialog'
 import { ACCOUNT_STATUS, type Account, describeDataAccess, LEVEL_LABEL, type Role } from './components/labels'
 import { LoginDialog } from './components/LoginDialog'
@@ -60,6 +61,7 @@ export function RolesPage() {
   const [loginDialog, setLoginDialog] = useState<{ reset: Account | null } | null>(() => canChange && params.get('newLogin') ? { reset: null } : null)
   // logins for many employees at once (A2, 2026-12-10)
   const [bulkLogins, setBulkLogins] = useState(false)
+  const [bulkReset, setBulkReset] = useState(false)
   const queryClient = useQueryClient()
   const refresh = () => void queryClient.invalidateQueries({ queryKey: orpc.accounts.key() })
   const unlock = useMutation(orpc.accounts.unlock.mutationOptions({ onSuccess: refresh }))
@@ -195,6 +197,11 @@ export function RolesPage() {
                     <Users /> Logins in bulk
                   </Button>
                 )}
+                {canChange && (
+                  <Button variant="secondary" size="sm" className="max-sm:h-9" onClick={() => setBulkReset(true)}>
+                    Reset in bulk
+                  </Button>
+                )}
               </div>
             </div>
             <FormError error={accounts.error ?? unlock.error ?? enable.error} />
@@ -323,6 +330,7 @@ export function RolesPage() {
       {loginDialog && <LoginDialog reset={loginDialog.reset} initialEmployeeCode={params.get('newLogin') ?? undefined} onClose={() => { setLoginDialog(null); setParams(previous => { const next = new URLSearchParams(previous); next.delete('newLogin'); return next }, { replace: true }) }} />}
       {disabling && <DisableLoginDialog account={disabling} onClose={() => setDisabling(null)} />}
       {bulkLogins && <BulkLoginsDrawer onClose={() => setBulkLogins(false)} />}
+      {bulkReset && <BulkPasswordResetDialog onClose={() => setBulkReset(false)} />}
     </div>
   )
 }

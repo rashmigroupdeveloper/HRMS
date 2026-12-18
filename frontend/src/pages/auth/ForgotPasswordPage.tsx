@@ -19,6 +19,7 @@ export function ForgotPasswordPage() {
   const [step, setStep] = useState<'ask' | 'reset' | 'done'>('ask')
   const [code, setCode] = useState('')
   const [password, setPassword] = useState('')
+  const [temporaryPassword, setTemporaryPassword] = useState('')
   const [repeat, setRepeat] = useState('')
   // a new code only after a minute (the API sends at most one a minute): a countdown, one second at a time
   const [secondsLeft, setSecondsLeft] = useState(0)
@@ -97,7 +98,7 @@ export function ForgotPasswordPage() {
           noValidate
           onSubmit={(event) => {
             event.preventDefault()
-            if (!mismatch) reset.mutate({ employeeCode, code, newPassword: password })
+            if (!mismatch) reset.mutate({ employeeCode, code, newPassword: password, temporaryPassword: temporaryPassword || undefined })
           }}
         >
           <p className="rounded-2xl bg-surface-2 px-4 py-3 text-sm leading-relaxed text-muted-foreground">{request.data?.message}</p>
@@ -122,6 +123,11 @@ export function ForgotPasswordPage() {
                 autoFocus
               />
             </div>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="temporaryPassword">Temporary password (if issued by your administrator)</Label>
+            <Input id="temporaryPassword" type="password" autoComplete="current-password" className="h-11 rounded-2xl"
+              value={temporaryPassword} onChange={(event) => setTemporaryPassword(event.target.value)} />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="newPassword">New password</Label>

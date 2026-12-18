@@ -24,6 +24,8 @@ import type {
   disableLoginInput,
   sessionIdInput,
   accountCodeInput,
+  adminResetPasswordInput,
+  bulkResetPasswordsInput,
   changePasswordInput,
   ListAccountsInput,
   listSessionsInput,
@@ -219,19 +221,25 @@ export async function login(
     await failedSignIn('Login turned off')
     throw new ORPCError('UNAUTHORIZED', { message: 'This login is turned off - ask HR' })
   }
-  if (account.failedLoginCount > 0 || account.lockedUntil) {
-    await accountsRepository.setLoginFailures(account.id, { failedLoginCount: 0, lockedUntil: null }, employee.id)
+  if (account.requiresResetOtp) {
+    throw new ORPCError('FORBIDDEN', {
+      message: 'Use Forgot password to verify your email code and set a new password before signing in.',
+      data: { requiresResetOtp: true },
+    })
   }
 
-  await accountsRepository.deleteSessions(account.id, { onlyExpired: true })
   const token = newSessionToken()
   const now = new Date()
   const expiresAt = new Date(now.getTime() + (await securityService.getRules()).sessionHours * 60 * 60 * 1000)
-  await accountsRepository.createSession(
-    { accountId: account.id, tokenHash: hashSessionToken(token), expiresAt, ip: client.ip, userAgent: client.userAgent?.slice(0, 300) ?? null },
-    employee.id,
-  )
-  await accountsRepository.setLastLogin(account.id, now)
+  await prisma.$transaction(async (tx) => {
+    const accepted = await accountsRepository.acceptSignIn(account.id, account.passwordHash, now, employee.id, tx)
+    if (!accepted.count) throw new ORPCError('UNAUTHORIZED', { message: INVALID_LOGIN })
+    await accountsRepository.deleteSessions(account.id, { onlyExpired: true }, tx)
+    await accountsRepository.createSession(
+      { accountId: account.id, tokenHash: hashSessionToken(token), expiresAt, ip: client.ip, userAgent: client.userAgent?.slice(0, 300) ?? null },
+      employee.id, tx,
+    )
+  })
   writeSessionCookie(resHeaders, token, expiresAt)
   await accountsRepository.recordSignInEvent({ action: 'SIGN_IN', actorId: employee.id, employeeId: employee.id })
   return toMe({
@@ -270,7 +278,7 @@ export async function resolveUser(headers: IncomingHttpHeaders): Promise<Current
   if (!token) return null
   const session = await accountsRepository.findSessionByTokenHash(hashSessionToken(token))
   const now = new Date()
-  if (!session || session.expiresAt <= now || session.account.disabledAt) return null
+  if (!session || session.expiresAt <= now || session.account.disabledAt || session.account.requiresResetOtp) return null
   const employee = await employeesService.findSummaryById(session.account.employeeId)
   if (!employee || !AUTHENTICATED_STATUSES.includes(employee.status)) return null
   const former = employee.status === 'EXITED' || !!employee.dateOfLeaving && employee.dateOfLeaving < today()
@@ -322,8 +330,9 @@ export async function changePassword(user: CurrentUser, { currentPassword, newPa
   await assertGoodPassword(newPassword, user.employeeCode, await recentPasswords(account))
   const passwordHash = await hashPassword(newPassword)
   await prisma.$transaction(async (tx) => {
+    const saved = await accountsRepository.setOwnPassword(account.id, account.passwordHash, passwordHash, user.employeeId, null, tx)
+    if (!saved.count) throw new ORPCError('CONFLICT', { message: 'Your login has changed. Sign in again.' })
     await accountsRepository.rememberPassword(account.id, account.passwordHash, await earlierPasswordsKept(), user.employeeId, tx)
-    await accountsRepository.setOwnPassword(account.id, passwordHash, user.employeeId, tx)
     await accountsRepository.deleteOtherSessions(account.id, user.sessionId, tx)
   })
   return { changed: true }
@@ -392,7 +401,7 @@ export async function requestPasswordReset({ employeeCode }: z.infer<typeof requ
 // login, logs it out everywhere, and the password is no longer temporary. Every wrong, used-up or expired code, an
 // unknown employee code and a turned-off login get the same answer, so the answer never tells a real employee code
 // apart (2026-11-23, the review - it said "4 tries left" only for a real one).
-export async function resetPasswordWithCode({ employeeCode, code, newPassword }: z.infer<typeof resetPasswordWithCodeInput>, ip: string | null) {
+export async function resetPasswordWithCode({ employeeCode, code, newPassword, temporaryPassword }: z.infer<typeof resetPasswordWithCodeInput>, ip: string | null) {
   countPasswordTry('resetWithCode', employeeCode, ip)
   const employee = await employeesService.findContactByCode(employeeCode)
   const account = employee && AUTHENTICATED_STATUSES.includes(employee.status) ? await accountsRepository.findResetCode(employee.id) : null
@@ -407,11 +416,15 @@ export async function resetPasswordWithCode({ employeeCode, code, newPassword }:
     if (failed >= MAX_WRONG_RESET_CODES) await accountsRepository.updateResetCode(account.id, { resetCodeHash: null, resetCodeValidUntil: null }, SYSTEM_ACTOR)
     badRequest(RESET_CODE_WRONG)
   }
+  if (account.requiresResetOtp && (!temporaryPassword || !await verifyPassword(temporaryPassword, account.passwordHash))) {
+    badRequest('Enter the temporary password issued by your administrator and request a new code if needed.')
+  }
   await assertGoodPassword(newPassword, employee.employeeCode, await recentPasswords(account))
   const passwordHash = await hashPassword(newPassword)
   await prisma.$transaction(async (tx) => {
+    const saved = await accountsRepository.setOwnPassword(account.id, account.passwordHash, passwordHash, SYSTEM_ACTOR, account.resetCodeHash, tx)
+    if (!saved.count) badRequest(RESET_CODE_WRONG)
     await accountsRepository.rememberPassword(account.id, account.passwordHash, await earlierPasswordsKept(), SYSTEM_ACTOR, tx)
-    await accountsRepository.setOwnPassword(account.id, passwordHash, SYSTEM_ACTOR, tx)
     await accountsRepository.deleteSessions(account.id, { onlyExpired: false }, tx)
   })
   return { changed: true }
@@ -533,19 +546,54 @@ export async function createLogin(user: CurrentUser, { employeeCode }: z.infer<t
   return { employeeCode: employee.employeeCode, name: fullName(employee), temporaryPassword }
 }
 
-// A new temporary password for someone who forgot theirs (shown once). Logs them out everywhere and unlocks.
-export async function resetPassword(user: CurrentUser, { employeeCode }: z.infer<typeof accountCodeInput>) {
-  const { employee, account } = await findEmployeeWithLogin(employeeCode)
+async function preparePasswordReset(user: CurrentUser, employeeCode: string, suggested: string | undefined) {
+  const employee = await employeesService.findSummaryByCode(employeeCode)
+  if (!employee) throw new ORPCError('NOT_FOUND', { message: `No employee found with code ${employeeCode}` })
+  assertManagesEmployee(user, employee)
+  const account = await accountsRepository.findLoginByEmployeeId(employee.id)
+  if (!account) throw new ORPCError('NOT_FOUND', { message: `${employee.employeeCode} has no login yet` })
   if (account.id === user.accountId) throw new ORPCError('FORBIDDEN', { message: 'Use "Change password" for your own login' })
   assertCanManage(user, employee, account.roles)
-  const temporaryPassword = generatePassword()
-  const passwordHash = await hashPassword(temporaryPassword)
+  if (account.disabledAt) throw new ORPCError('CONFLICT', { message: `${employee.employeeCode}: login is turned off` })
+  const requiresResetOtp = suggested !== undefined || account.requiresResetOtp
+  if (requiresResetOtp) {
+    const contact = await employeesService.findContactByCode(employee.employeeCode)
+    if (!contact?.personalEmail || !canUseBusiness(employee)) {
+      throw new ORPCError('CONFLICT', { message: `${employee.employeeCode}: an active employee and personal e-mail are required` })
+    }
+  }
+  const temporaryPassword = suggested ?? generatePassword()
+  return { employee, account, temporaryPassword, passwordHash: await hashPassword(temporaryPassword), requiresResetOtp }
+}
+
+async function savePasswordResets(
+  user: CurrentUser, resets: Awaited<ReturnType<typeof preparePasswordReset>>[],
+) {
+  const kept = await earlierPasswordsKept()
   await prisma.$transaction(async (tx) => {
-    await accountsRepository.rememberPassword(account.id, account.passwordHash, await earlierPasswordsKept(), user.employeeId, tx)
-    await accountsRepository.setTemporaryPassword(account.id, passwordHash, user.employeeId, tx)
-    await accountsRepository.deleteSessions(account.id, { onlyExpired: false }, tx)
+    for (const { account, employee, passwordHash, requiresResetOtp } of resets.sort((a, b) => a.account.id - b.account.id)) {
+      const saved = await accountsRepository.setTemporaryPassword(account.id, account.passwordHash, passwordHash, user.employeeId, requiresResetOtp, tx)
+      if (!saved.count) throw new ORPCError('CONFLICT', { message: `${employee.employeeCode}: login changed. Review and retry.` })
+      await accountsRepository.rememberPassword(account.id, account.passwordHash, kept, user.employeeId, tx)
+      await accountsRepository.deleteSessions(account.id, { onlyExpired: false }, tx)
+    }
   })
-  return { employeeCode: employee.employeeCode, name: fullName(employee), temporaryPassword }
+}
+
+export async function resetPassword(user: CurrentUser, { employeeCode, temporaryPassword }: z.infer<typeof adminResetPasswordInput>) {
+  const reset = await preparePasswordReset(user, employeeCode, temporaryPassword)
+  await savePasswordResets(user, [reset])
+  return { employeeCode: reset.employee.employeeCode, name: fullName(reset.employee), temporaryPassword: reset.temporaryPassword, requiresResetOtp: reset.requiresResetOtp }
+}
+
+export async function bulkResetPasswords(user: CurrentUser, { employeeCodes }: z.infer<typeof bulkResetPasswordsInput>) {
+  const year = today().getUTCFullYear()
+  const resets: Awaited<ReturnType<typeof preparePasswordReset>>[] = []
+  for (const code of new Set(employeeCodes.map((value) => value.toUpperCase()))) {
+    resets.push(await preparePasswordReset(user, code, `${code}_${year}`))
+  }
+  await savePasswordResets(user, resets)
+  return { resetCount: resets.length }
 }
 
 // Lifts a lockout before it runs out.

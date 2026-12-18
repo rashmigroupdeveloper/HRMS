@@ -20,6 +20,8 @@ model UserAccount {
   // A password given or reset by an admin (or the set-password script) is temporary: it must be changed at the
   // next sign-in before anything else can be used
   mustChangePassword      Boolean   @default(false) @map("must_change_password")
+  // Fast and bulk resets (2026-12-18): sign-in is blocked until the employee sets a new password with an e-mail code.
+  requiresResetOtp        Boolean   @default(false) @map("requires_reset_otp")
   // Lockout: wrong passwords in a row; at 5 the login is locked for 15 minutes (an admin can unlock it).
   // A correct password resets both.
   failedLoginCount        Int       @default(0) @map("failed_login_count")

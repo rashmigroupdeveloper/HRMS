@@ -74,7 +74,16 @@ export const resetPasswordWithCodeInput = z.object({
   employeeCode: employeesSchemas.employeeCodeSchema,
   code: z.string().trim().regex(/^\d{6}$/, 'The code has 6 digits'),
   newPassword: z.string().min(1, 'Enter a new password').max(200),
+  temporaryPassword: z.string().min(1).max(200).optional(),
 })
 
 // The login of one employee (give a login, reset its password, unlock it)
 export const accountCodeInput = z.object({ employeeCode: employeesSchemas.employeeCodeSchema })
+
+export const adminResetPasswordInput = accountCodeInput.extend({
+  temporaryPassword: z.string().min(1, 'Enter a temporary password').max(200).optional(),
+})
+
+export const bulkResetPasswordsInput = z.object({
+  employeeCodes: z.array(employeesSchemas.employeeCodeSchema).min(1).max(25),
+})
