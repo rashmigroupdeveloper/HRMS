@@ -109,6 +109,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 8 | `accounts.resetPasswordWithCode` | Public | Forgot password: set a new password with the e-mailed code |
 | 9 | `accounts.create` | Roles & access: Edit | Give an employee a login (temporary password, shown once) |
 | 10 | `accounts.resetPassword` | Roles & access: Edit | New temporary password for someone's login |
+| 613 | `accounts.bulkResetPasswords` | Roles & access: Edit | Reset up to 25 logins at once to a known temporary password, confirmed with an e-mailed code |
 | 11 | `accounts.unlock` | Roles & access: Edit | Lift a lockout after too many wrong passwords |
 | 12 | `accounts.disable` | Roles & access: Edit | Turn someone's login off (e.g. a suspension) - logged out everywhere |
 | 13 | `accounts.enable` | Roles & access: Edit | Turn a login back on |
@@ -1778,6 +1779,19 @@ access.
   one's own login (use `changePassword`); only a super admin can reset a super admin, and anyone else only logins
   whose roles are within their own access.
 - **Errors:** `403 FORBIDDEN` own login / super admin / beyond own access · `404 NOT_FOUND` unknown employee or no login.
+
+### `accounts.bulkResetPasswords`
+- **HTTP:** `POST /api/rpc/accounts/bulkResetPasswords` · **Code:** `backend/src/modules/accounts/`
+- **Access:** Roles & access: Edit.
+- **Scope:** every employee must be inside the caller's Roles & access **Edit** data access - one outside it `404` and nothing is saved.
+- **Input:** `{ employeeCodes: string[] }` - 1-25 employee codes (duplicates counted once, case ignored).
+- **Returns:** `{ resetCount }` - never the passwords.
+- **What it does:** (2026-12-18) each login gets the temporary password `<EMPLOYEE CODE>_<year>` and must confirm a one-time
+  code e-mailed to the employee's personal e-mail before choosing a new password (`requiresResetOtp`); the old password is
+  kept in the history and every session ends. The same checks as `resetPassword` for each person; all of them or none
+  (one transaction).
+- **Errors:** `403 FORBIDDEN` own login / super admin / beyond own access · `404 NOT_FOUND` unknown employee or no login ·
+  `409 CONFLICT` a login turned off, not an active employee or no personal e-mail, or a login changed meanwhile.
 
 ### `accounts.unlock`
 - **HTTP:** `POST /api/rpc/accounts/unlock` · **Code:** `backend/src/modules/accounts/`
