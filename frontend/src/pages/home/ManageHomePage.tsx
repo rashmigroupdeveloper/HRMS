@@ -308,7 +308,7 @@ function OperationsHome() {
         </>
         )}
       </div>
-      {briefing && <TaskDesk date={date} overview={can('ATTENDANCE') && hasPeople ? o : undefined} tiles={tiles} work={work} pinned={pinned} clear={clear} />}
+      {briefing && <TaskDesk date={date} overview={can('ATTENDANCE') && hasPeople ? o : undefined} calendarLoading={can('ATTENDANCE') && overview.isPending} tiles={tiles} work={work} pinned={pinned} clear={clear} />}
       {!briefing && can('ATTENDANCE') && overview.isPending && <CycleDeskSkeleton />}
       {!briefing && can('ATTENDANCE') && hasPeople && o && <CycleDesk overview={o} date={date} />}
       <FormError error={overview.error} />

@@ -30,6 +30,9 @@ export const MOVEMENT_TILES = ['Joined this month', 'Left this month'] as const
 export const MOVEMENTS_NOTE = 'Leaving dates as recorded on the employee record - not a confirmed exit.'
 
 export const WEEKDAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const
+// the attendance cycle calendar's column heads (TaskDesk and its skeleton)
+export const WEEKDAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const
+export const CYCLE_CALENDAR_TITLE = 'Attendance cycle'
 
 const DAY_MS = 86_400_000
 export const addDays = (day: Date, days: number) => new Date(day.getTime() + days * DAY_MS)

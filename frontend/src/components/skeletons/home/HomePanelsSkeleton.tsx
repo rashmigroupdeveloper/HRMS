@@ -1,5 +1,6 @@
+import { ArrowUpRight, ChevronLeft, ChevronRight, Info } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
-import { CYCLE_COUNTS, PEOPLE_LEGEND } from '@/pages/home/components/home-labels'
+import { CYCLE_CALENDAR_TITLE, CYCLE_COUNTS, PEOPLE_LEGEND, WEEKDAY_LETTERS } from '@/pages/home/components/home-labels'
 
 // Mirrors the home panels' real rows and value slots. Section headings and actions remain in the loaded containers.
 export function HomeRequestRowsSkeleton({ dark = false }: { dark?: boolean }) {
@@ -31,6 +32,30 @@ export function CycleDeskSkeleton() {
       </div>
       <div className="mt-2 px-1"><div className="flex h-6 items-center"><Skeleton className="h-1.5 w-full rounded-full bg-hero-foreground/10" /></div><div className="mt-1 flex justify-between"><Skeleton className="h-4 w-12 bg-hero-foreground/10" /><Skeleton className="h-4 w-20 bg-hero-foreground/10" /><Skeleton className="h-4 w-12 bg-hero-foreground/10" /></div></div>
       <div className="mt-1 flex min-h-9 items-center"><Skeleton className="h-4 w-40 bg-hero-foreground/10" /></div>
+    </section>
+  )
+}
+
+// The role home's attendance cycle calendar (TaskDesk's AttendanceCalendar) while attendance.overview loads: its place in
+// the tasks block is kept from the first paint, so the page list beside it never moves when the calendar arrives.
+export function CycleCalendarSkeleton({ label }: { label: string }) {
+  const bar = 'bg-hero-foreground/10'
+  return (
+    <section role="status" aria-label={label} className="home-panel home-panel-dark cycle-calendar min-w-0 p-5 text-hero-foreground">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="flex items-center gap-1 text-xl">{CYCLE_CALENDAR_TITLE} <span className="inline-grid size-7 place-items-center text-hero-muted"><Info aria-hidden className="size-4" /></span></h2>
+        <span className="grid size-9 place-items-center rounded-full bg-white/10"><ArrowUpRight aria-hidden className="size-4" /></span>
+      </div>
+      <p className="my-3 flex items-baseline gap-2 text-sm text-hero-foreground/80"><Skeleton className={`h-9 w-10 self-center rounded ${bar}`} />days until close</p>
+      <div className="mt-2 px-1"><div className="flex h-6 items-center"><Skeleton className={`h-1.5 w-full rounded-full ${bar}`} /></div><div className="mt-1 flex justify-between"><Skeleton className={`h-4 w-12 ${bar}`} /><Skeleton className={`h-4 w-16 ${bar}`} /><Skeleton className={`h-4 w-12 ${bar}`} /></div></div>
+      <div className="mt-4 flex items-center justify-between border-t border-white/15 pt-3">
+        <Skeleton className={`h-5 w-28 ${bar}`} />
+        <div className="flex gap-1 opacity-30"><span className="grid size-9 place-items-center"><ChevronLeft aria-hidden className="size-4" /></span><span className="grid size-9 place-items-center"><ChevronRight aria-hidden className="size-4" /></span></div>
+      </div>
+      <div className="cycle-days">
+        {WEEKDAY_LETTERS.map((letter, i) => <span key={i}>{letter}</span>)}
+        {Array.from({ length: 35 }, (_, i) => <span key={'day' + i}><Skeleton className={`size-4 rounded-full ${bar}`} /></span>)}
+      </div>
     </section>
   )
 }

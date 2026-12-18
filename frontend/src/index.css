@@ -2071,19 +2071,15 @@ body:has([data-home-switch]) .app-header { background:color-mix(in srgb,var(--ba
 @container (min-width:46rem) {
   .task-list:has(> .task-entry + .task-entry) { columns:2; column-gap:2.5rem; }
 }
-@container (min-width:84rem) {
-  .task-list:has(> .task-entry:nth-child(3)) { columns:3; }
-}
 @media(min-width:48rem) {
-  /* the first row is only as tall as the calendar; "Your pages" sits right under it and takes the rest of the tasks'
-     height (alone in its column, it takes all of it) */
-  .task-columns { grid-template-columns:minmax(0,1fr) minmax(16rem,.55fr); grid-template-rows:auto 1fr; }
-  .task-agenda { grid-row:1/3; }
-  .task-columns:not(:has(.cycle-calendar)) #role-pages { grid-row:1/3; }
+  /* a tablet: the tasks across the top, the calendar and "Your pages" side by side under them - the page list as tall
+     as the calendar (alone, the whole width) */
+  .task-columns { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .task-agenda,.task-columns:not(:has(.cycle-calendar)) #role-pages { grid-column:1/-1; }
 }
 @media(min-width:75rem) {
-  .task-columns { grid-template-columns:minmax(18rem,1fr) minmax(0,2.1fr) minmax(17rem,1fr); grid-template-rows:none; }
-  .task-agenda,.task-columns:not(:has(.cycle-calendar)) #role-pages { grid-row:auto; }
+  .task-columns { grid-template-columns:minmax(18rem,1fr) minmax(0,2.1fr) minmax(17rem,1fr); }
+  .task-agenda,.task-columns:not(:has(.cycle-calendar)) #role-pages { grid-row:auto; grid-column:auto; }
   .task-agenda:first-child { grid-column:span 2; }
 }
 /* A laptop with four tasks or more (data-busy): the second track alone is too narrow for two columns of tasks, so they
@@ -2101,6 +2097,7 @@ body:has([data-home-switch]) .app-header { background:color-mix(in srgb,var(--ba
    the same tracks would leave the tasks two wide columns with the block half as tall again. */
 @media(min-width:136.5rem) {
   .task-columns { grid-template-columns:22rem minmax(0,1fr) 22rem; }
+  .task-list:has(> .task-entry:nth-child(3)) { columns:3; }
 }
 .home-role-dashboard .task-entry > .home-panel {
   border-radius:0; box-shadow:none; background:transparent;
@@ -2129,9 +2126,9 @@ body:has([data-home-switch]) .app-header { background:color-mix(in srgb,var(--ba
 .brief-driver { border-radius:18px; background:var(--card); padding:1rem; overflow-wrap:anywhere; }
 .brief-driver b { font-weight:600; }
 /* The page list (the user, 2026-12-18 - it listed every page, two lines each, and was as tall as all the tasks): one line
-   a page (2.375rem with its gap). On a phone it shows seven and the rest scroll; beside the tasks it takes the height
-   its column has left and never makes the row taller. Its own slim bar instead of the browser's, and the rows fade out
-   at the bottom edge. */
+   a page (2.375rem with its gap). On a phone it shows seven and the rest scroll; from a tablet on it takes the height
+   its row leaves it (beside the calendar, or under it beside the tasks) and never makes the row taller. Its own slim
+   bar instead of the browser's, and the rows fade out at the bottom edge. */
 .task-columns #role-pages .role-links {
   max-height:calc(2.375rem * 7.5); padding:0 .375rem 1.25rem 0;
   -webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 1.25rem),transparent); mask-image:linear-gradient(to bottom,#000 calc(100% - 1.25rem),transparent);

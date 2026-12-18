@@ -7,7 +7,8 @@ import { InfoTip } from '@/components/InfoTip'
 import { cycleBounds } from '@/lib/cycle'
 import { cn, formatDate, toDateInput } from '@/lib/utils'
 import type { Overview } from '@/pages/attendance/components/labels'
-import { addDays, daysBetween } from './home-labels'
+import { CycleCalendarSkeleton } from '@/components/skeletons/home/HomePanelsSkeleton'
+import { addDays, CYCLE_CALENDAR_TITLE, daysBetween, WEEKDAY_LETTERS } from './home-labels'
 import type { Shortcut } from './QuickLink'
 
 import type { usePinnedPages } from './usePinnedPages'
@@ -53,7 +54,7 @@ function AttendanceCalendar({ overview, date }: { overview: Overview; date: Date
   const url = '/manage/team-attendance?view=' + view
   return <section className="home-panel home-panel-dark cycle-calendar min-w-0 p-5 text-hero-foreground">
     <div className="flex items-center justify-between gap-2">
-      <h2 className="flex items-center gap-1 text-xl">Attendance cycle <InfoTip dark label="About the calendar">Select a date to review attendance.</InfoTip></h2>
+      <h2 className="flex items-center gap-1 text-xl">{CYCLE_CALENDAR_TITLE} <InfoTip dark label="About the calendar">Select a date to review attendance.</InfoTip></h2>
       <Link to={url} aria-label="Open attendance" className="grid size-9 place-items-center rounded-full bg-white/10 hover:bg-white/20"><ArrowUpRight className="size-4" /></Link>
     </div>
     <p className="my-3 flex items-baseline gap-2 text-sm text-hero-foreground/80"><span className="text-4xl font-light text-gold">{Math.max(days,0)}</span>{days === 1 ? 'day until close' : 'days until close'}</p>
@@ -66,7 +67,7 @@ function AttendanceCalendar({ overview, date }: { overview: Overview; date: Date
       </div>
     </div>
     <div key={offset} className="cycle-days brief-value">
-      {['M','T','W','T','F','S','S'].map((label,i)=><span key={i}>{label}</span>)}
+      {WEEKDAY_LETTERS.map((label,i)=><span key={i}>{label}</span>)}
       {Array.from({length:daysBetween(first,last)+1},(_,i)=>{
         const day = addDays(first,i)
         if (day.getUTCMonth() !== start.getUTCMonth()) return <span key={i} />
@@ -79,9 +80,11 @@ function AttendanceCalendar({ overview, date }: { overview: Overview; date: Date
   </section>
 }
 
-export function TaskDesk({ date, overview, work, pinned, tiles, clear }: {
+export function TaskDesk({ date, overview, calendarLoading = false, work, pinned, tiles, clear }: {
   date: Date
   overview?: Overview
+  // the calendar is coming (attendance.overview still loading): its skeleton holds its place
+  calendarLoading?: boolean
   work: Shortcut[]
   pinned: ReturnType<typeof usePinnedPages>
   tiles: { key:string; node:ReactNode }[]
@@ -95,7 +98,7 @@ export function TaskDesk({ date, overview, work, pinned, tiles, clear }: {
     {/* data-busy: four tasks or more need two columns - on a laptop they take the room of the page list, which then sits
         under the calendar (index.css, .task-columns) */}
     <div className="task-columns" data-busy={tiles.length > 3 || undefined}>
-      {overview && <AttendanceCalendar overview={overview} date={date} />}
+      {overview ? <AttendanceCalendar overview={overview} date={date} /> : calendarLoading && <CycleCalendarSkeleton label="Loading the attendance cycle" />}
       <div className="home-panel task-agenda min-w-0 px-5">
         <div className="task-list">{tiles.map(tile=><div key={tile.key} className="task-entry">{tile.node}</div>)}</div>
         {!tiles.length && !clear.length && <Link to="/manage/approvals" className="flex items-center justify-between py-5">Review your requests <ArrowUpRight className="size-4"/></Link>}
