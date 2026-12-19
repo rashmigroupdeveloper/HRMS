@@ -304,7 +304,9 @@ describe('approval overrides: Super Admin and Master Control', () => {
 
     // the read-only view: Master / Super Admin only, with the proposed pay
     await expect(recruitmentInbox(hrViewer, { requestId })).rejects.toMatchObject({ code: 'NOT_FOUND' })
-    expect((await recruitmentInbox(masterEssViewer, { requestId }))[0]).toMatchObject({ requestId, stage: 0, pay: { annual: 1_200_000 } })
+    expect((await recruitmentInbox(masterEssViewer, { requestId }))[0]).toMatchObject({ requestId, stage: 0, pay: { annual: 1_200_000 }, record: { decisions: [], changes: [], heldReason: null } })
+    // the reviewers' own queue carries no record
+    expect((await recruitmentInbox(masterEssViewer))[0]?.record).toBeUndefined()
     expect((await reviewDocuments(masterEssViewer, requestId)).documents).toHaveLength(2)
     await expect(offerLettersService.previewReviewLoi(requestId, masterEssViewer)).resolves.toBeDefined()
 

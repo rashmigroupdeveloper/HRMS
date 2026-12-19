@@ -2394,10 +2394,12 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **2026-12-18:** `stageLabel` names the lower steps skipped for this approver - "HOD (also Reporting Manager)", "CEO (also Reporting Manager)". A named HR Head / CEO is listed only once the review reaches them.
 - **2026-12-19 - the override view:** optional input `{ requestId?: positive integer }`. With it: that one PENDING hiring
   review, in the same row shape (`expectedStepId` = its open step, or the step a held review is stuck at), read-only, for
-  an active Super Admin or verified Master Control about to override it (the user: they see what they approve) - its
-  terms, proposed pay, LOI and documents, whatever their data access, like every reviewer of the review; the replacement
-  comparison only with Salary View over both placements. Anyone else, or a review not pending, `404 NOT_FOUND`. Scope:
-  the override authority of `approvals.listAllPending` - not limited by data access.
+  an active Super Admin or verified Master Control about to override it (the user: they see what they approve, "all
+  details and in a proper screen") - its terms, proposed pay, LOI and documents and the replacement salary comparison,
+  whatever their data access or Salary access, like every reviewer of the review; plus `record` { decisions (each with
+  actor, steps, action, reason, override), changes (made while it ran), heldReason, vacancyMismatch, submittedAt }.
+  Anyone else, or a review not pending, `404 NOT_FOUND`. Scope: the override authority of `approvals.listAllPending` -
+  not limited by data access.
 
 ### `candidates.recruitment.decide`
 - **HTTP:** `POST /api/rpc/candidates/recruitment/decide` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.router.ts`

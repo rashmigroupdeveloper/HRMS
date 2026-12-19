@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { Search, X } from 'lucide-react'
 import { useState } from 'react'
+import { useNavigate } from 'react-router'
+import { usePortal } from '@/hooks/usePortal'
 import { EmptyState } from '@/components/EmptyState'
 import { FormError } from '@/components/FormError'
 import { InfoTip } from '@/components/InfoTip'
@@ -38,6 +40,8 @@ export function OverrideQueue({
   onOpen: (id: number) => void
   onDecided: (d: Decided) => void
 }) {
+  const navigate = useNavigate()
+  const { to } = usePortal()
   const [search, setSearch] = useState('')
   const settledSearch = useSettled(search.trim(), 250)
   const [target, setTarget] = useState<Awaited<ReturnType<typeof client.approvals.listAllPending>>['items'][number] | null>(null)
@@ -147,7 +151,8 @@ export function OverrideQueue({
         />
       ) : (
         <>
-          <RequestList rows={query.data.items} mode="override" onOpen={onOpen} onOverride={setTarget} />
+          {/* a hiring review opens on its own screen with every detail (2026-12-19) */}
+          <RequestList rows={query.data.items} mode="override" onOpen={(id) => query.data.items.find((r) => r.id === id)?.feature === 'HIRING' ? navigate(to(`/approvals/hiring/${id}`)) : onOpen(id)} onOverride={setTarget} />
           <Pager page={query.data.page} pages={pages} onPage={onPage} />
         </>
       )}

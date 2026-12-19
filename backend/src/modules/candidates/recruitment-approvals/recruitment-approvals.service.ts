@@ -356,8 +356,8 @@ async function overrideReview(viewer:CurrentUser,requestId:number) {
 }
 async function inboxRow(viewer:CurrentUser,r:Review,c:Candidate,expectedStepId:number,override:boolean) {
     const stage=stageOf(r)
-    // an override shows the comparison only with Salary View over both placements (as for a Reporting Manager)
-    const caseComparison = c.hiringReason === 'REPLACEMENT' && (!override && (stage >= 1 || r.managerId === r.hodId) || replacementComparison.canSeeBySalary(viewer,c)) ? await replacementComparison.read(r.requestId) : null
+    // a Super Admin / Master Control about to override sees the comparison too, Salary access or not (the user, 2026-12-19)
+    const caseComparison = c.hiringReason === 'REPLACEMENT' && (override || stage >= 1 || r.managerId === r.hodId || replacementComparison.canSeeBySalary(viewer,c)) ? await replacementComparison.read(r.requestId) : null
     // the role step this approval signs too (2026-12-13): "Reporting Manager + CEO"
     // the lower steps skipped for this approver (2026-12-18): "HOD (also Reporting Manager)"
     const labels=labelsOf(r.request.steps), own=r.request.steps[stage]?.approverId
@@ -370,6 +370,9 @@ async function inboxRow(viewer:CurrentUser,r:Review,c:Candidate,expectedStepId:n
         stages:c.stagePays.map(s=>({stage:s.stage,annual:s.annualCtc,performance:s.performancePayAnnual,lines:s.lines.map(l=>({name:l.salaryComponent.name,monthly:l.monthlyAmount}))}))},
       terms:{location:c.workLocation?.name??null,position:(c.position??c.approvedPosition?.position)?.name??null,validUntil:c.offerValidUntil,contractEnd:c.contractEndDate,trainingMonths:c.trainingMonths,noticeTraining:c.noticeMonthsTraining,probationMonths:c.probationMonths,noticeProbation:c.noticeMonthsProbation,noticeConfirmed:c.noticeMonthsConfirmed},
       canViewCandidate:hasLevelAt(viewer,'ONBOARDING',place(c),'READ'),canEditCandidate:hasLevelAt(viewer,'ONBOARDING',place(c),'WRITE'),decisions:(await decisionView(r)).map(({actorName,stages,at,action})=>({actorName,stages,at,action})),
+      // the override view (2026-12-19 - "all details"): the review's own record as well - every decision with its reason,
+      // the changes made while it ran, why it is held and where it no longer fits its approved vacancy
+      ...(override?{record:{decisions:await decisionView(r),changes:await changesOf(r.id),heldReason:r.request.heldReason,vacancyMismatch:vacancyMismatch(c),submittedAt:r.createdAt}}:{}),
     }
 }
 export async function requireApprovedOffer(c:Candidate,tx:DbClient) {

@@ -19,7 +19,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Ban, Check, RotateCcw, ShieldAlert, X } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { HiringOverrideView } from './HiringOverrideView'
 import { OverrideDialog } from './OverrideDialog'
 import { ApprovalStatusPill, ApprovalTrail } from '@/components/ApprovalTrail'
 import { FormDrawer } from '@/components/FormDrawer'
@@ -159,8 +158,8 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">{r.canDecide && <Button nativeButton={false} render={<Link to={to(`/approvals?tab=hiring&candidate=${r.candidate.id}`)} onClick={onClose} />} variant="gold">Review hiring request</Button>}
             {r.candidate.canView && <Link className="inline-flex min-h-9 items-center font-medium underline underline-offset-4" to={`/manage/onboarding/${r.candidate.id}`} onClick={onClose}>Open candidate and approval route</Link>}</div>
           </div>}
-          {/* what an override would approve (2026-12-19): the review's terms, pay, LOI and documents, read-only */}
-          {r.feature === 'HIRING' && r.candidate && r.canOverride && !r.canDecide && <HiringOverrideView requestId={id} />}
+          {/* what an override would approve, on a screen of its own (2026-12-19): every detail of the review, read-only */}
+          {r.feature === 'HIRING' && r.status === 'PENDING' && r.canOverride && <Button variant="gold" className="w-fit" nativeButton={false} render={<Link to={to(`/approvals/hiring/${id}`)} onClick={onClose} />}><ShieldAlert /> Open the full hiring review</Button>}
           {r.status === 'SENT_BACK' && <p className="rounded-xl bg-warning/10 px-3 py-2 text-sm text-warning-ink">The requester must correct and resubmit. Every approval step will restart.</p>}
           {r.feature === 'PROBATION_REVIEW' && <><FormError error={probation.error}/>{probation.isPending ? <ProbationDetailSkeleton/> : probation.data && <ProbationFacts record={probation.data}/>}</>}
           {(r.feature === 'OVERTIME' || r.feature === 'LEAVE_ENCASHMENT') && <><FormError error={overtime.error ?? encashment.error}/>{(r.feature === 'OVERTIME' ? overtime.isPending : encashment.isPending) && <BenefitFactsSkeleton/>}{(overtime.data ?? encashment.data) && <div className="rounded-xl bg-surface-2 p-3 text-sm"><p>{(overtime.data ?? encashment.data)?.reason}</p><p className="mt-2 text-xs text-muted-foreground">Policy version {(overtime.data ?? encashment.data)?.policyVersion} · valued on final approval</p></div>}</>}

@@ -60,6 +60,8 @@ import { NotFoundPage } from '@/pages/not-found/NotFoundPage'
 //                                    company; payroll stage 6 slice 3)
 //     /manage/pay-career           - raising job / salary changes, the change register
 //     /manage/approvals            - the same page as /ess/approvals (2026-12-09)
+//     /ess|manage/approvals/hiring/:requestId - one pending hiring review, every detail, for an active Super Admin /
+//                                    verified Master Control to override (checked on the page and the server - 2026-12-19)
 //     /manage/organization         - Organization: View, or HOD appointments: View (the Department heads tab only)
 //     /manage/letter-templates[/new|/:id] - Letter templates: View (changing needs Letter templates: Edit)
 //     /manage/access               - Roles & access: View
@@ -113,6 +115,8 @@ export const router = createBrowserRouter([
               { path: 'my-department', lazy: async () => ({ Component: (await import('@/pages/my-department/MyDepartmentPage')).MyDepartmentPage }) },
               { path: 'organisation-dashboard', lazy: async () => ({ Component: (await import('@/pages/organisation/OrganisationDashboardPage')).OrganisationDashboardPage }) },
               { path: 'approvals', lazy: async () => ({ Component: (await import('@/pages/approvals/ApprovalsPage')).ApprovalsPage }) },
+              // a pending hiring review for a Super Admin / Master Control override, every detail on one screen (2026-12-19)
+              { path: 'approvals/hiring/:requestId', lazy: async () => ({ Component: (await import('@/pages/approvals/HiringOverridePage')).HiringOverridePage }) },
               { path: '*', element: <NotFoundPage /> },
             ],
           },
@@ -152,6 +156,8 @@ export const router = createBrowserRouter([
               { path: 'team-leave', lazy: async () => ({ Component: (await import('@/pages/leave/TeamLeavePage')).TeamLeavePage }) },
               { path: 'pay-career', lazy: async () => ({ Component: (await import('@/pages/pay-career/PayCareerPage')).PayCareerPage }) },
               { path: 'approvals', lazy: async () => ({ Component: (await import('@/pages/approvals/ApprovalsPage')).ApprovalsPage }) },
+              // a pending hiring review for a Super Admin / Master Control override, every detail on one screen (2026-12-19)
+              { path: 'approvals/hiring/:requestId', lazy: async () => ({ Component: (await import('@/pages/approvals/HiringOverridePage')).HiringOverridePage }) },
               {
                 element: <RequireAccess area={['ORGANIZATION', 'HOD_APPOINTMENTS']} />,
                 children: [{ path: 'organization', lazy: async () => ({ Component: (await import('@/pages/organization/OrganizationPage')).OrganizationPage }) }],
