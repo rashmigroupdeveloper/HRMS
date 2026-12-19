@@ -1,3 +1,5 @@
+import { todayDay } from '@/lib/utils'
+
 // Texts of the statutory settings page (payroll stage 4) shared with its skeleton - change both together.
 
 export const STATUTORY_TITLE = 'Statutory settings'
@@ -29,6 +31,8 @@ export const SETTING_LABELS = {
 } as const
 export type StatutoryTab = (typeof STATUTORY_TABS)[number]['value']
 export const CHANGE_NOTE = 'Changing them needs Payroll Edit for every company.'
+export const SETTINGS_TITLE = 'Run settings'
+export const SETTINGS_HINT = 'For every company. Draft runs follow them from the next “Work out pay”.'
 
 // The rates (backend StatutoryParameter - change both together): what each is and its unit
 export const PARAMETERS = {
@@ -63,18 +67,45 @@ export const PARAMETERS = {
   WAGES_MIN_SHARE: { label: 'Least share of wages in the whole pay (allowances above the rest count as wages)', unit: '%', group: 'Wages' },
 } as const
 export type Parameter = keyof typeof PARAMETERS
-export const RATE_COLUMNS = ['Rate', 'From', 'Value', 'Notification', ''] as const
-export const RATE_WIDTHS = ['30%', '14%', '16%', '32%', '8%'] as const
+// The tables of the page (redesigned 2026-12-19 in the Payroll page's language) - shared with their skeleton. Widths:
+// the last column holds the change / remove buttons. A column marked in `*_WIDE` shows from md up; below it its value
+// is written under the row's first cell.
+export const ACTIONS_WIDTH = '5.5rem'
+// below md the table sizes its columns to their content (the folded columns' widths would squeeze the first one); the
+// widths apply from md up, through --col-w (`COL_WIDTH_CLASS`)
+export const TABLE_CLASS = 'w-full text-sm md:table-fixed'
+export const COL_WIDTH_CLASS = 'md:w-(--col-w)'
+export const HEAD_CLASS = 'pb-2 pr-3 text-left text-xs font-normal text-muted-foreground'
+export const ROW_CLASS = 'align-top transition-colors hover:bg-surface-2/50'
+export const CELL_CLASS = 'py-2.5 pr-3'
+export const GROUP_CLASS = 'pt-6 pb-1.5 pr-3 text-left text-xs font-medium tracking-wide text-muted-foreground'
+export const RATE_COLUMNS = ['Rate', 'Value', 'From', 'Notification', ''] as const
+export const RATE_WIDTHS = ['30%', '17%', '19%', '34%', ACTIONS_WIDTH] as const
+export const RATE_WIDE = [2, 3]
+export const RATE_GROUPS = ['PF', 'ESIC', 'Income tax', 'Loans', 'Wages'] as const
+export const RATES_TITLE = 'Rates and ceilings'
+export const RATES_HINT = 'One figure from a date. A change inside a pay period is split by days; income-tax figures go by tax year (from 1 April). The figure in force today is shown plainly; one replaced by a later figure is dimmed, one from a date still to come is marked "Upcoming".'
 
-export const PT_COLUMNS = ['State', 'From', 'Slabs (monthly gross → tax)', 'Notification', ''] as const
-export const PT_WIDTHS = ['10%', '14%', '42%', '26%', '8%'] as const
-export const LWF_COLUMNS = ['State', 'From', 'Employee', 'Employer', 'Pay months', 'Notification', ''] as const
-export const LWF_WIDTHS = ['10%', '14%', '12%', '12%', '16%', '28%', '8%'] as const
-export const TAX_COLUMNS = ['Tax year', 'Regime', 'Slabs (taxable income → rate)', 'Notification', ''] as const
-export const TAX_WIDTHS = ['14%', '14%', '38%', '26%', '8%'] as const
+export const PT_COLUMNS = ['State', 'From', 'Monthly gross → tax (₹)', 'Notification', ''] as const
+export const PT_WIDTHS = ['22%', '17%', '31%', '30%', ACTIONS_WIDTH] as const
+export const PT_WIDE = [1, 2, 3]
+export const PT_TITLE = 'Professional-tax slabs'
+export const PT_HINT = "One set per State from a date: the month's tax by the month's earned gross (whole rupees). A State without professional tax gets a nil slab (0, no upper limit, 0). Women's slabs (Maharashtra) form their own list."
+export const LWF_COLUMNS = ['State', 'From', 'Employee (₹)', 'Employer (₹)', 'Pay months', 'Notification', ''] as const
+export const LWF_WIDTHS = ['20%', '16%', '11%', '11%', '16%', '26%', ACTIONS_WIDTH] as const
+export const LWF_WIDE = [1, 4, 5]
+export const LWF_TITLE = 'Labour welfare fund'
+export const LWF_HINT = "One row per State from a date: the employee's and the employer's amount, deducted in the pay months shown. A State without the fund gets a nil row (0 and 0)."
+export const TAX_COLUMNS = ['Tax year', 'Regime', 'Taxable income (₹) → rate', 'Notification', ''] as const
+export const TAX_WIDTHS = ['12%', '16%', '38%', '34%', ACTIONS_WIDTH] as const
+export const TAX_WIDE = [1, 2, 3]
+export const TAX_TITLE = 'Income-tax slabs'
+export const TAX_HINT = "The slabs of each regime and tax year (from 1 April); senior citizens' slabs from their age. The standard deductions, rebates and cess are on Rates."
 // What an employee may claim against income tax (stage 7, the tax year - backend TaxClaimHead; change both together)
 export const CLAIM_COLUMNS = ['Head', 'Kind', 'Limit a year', 'Counts in', 'Tax years', 'Section / rule', ''] as const
-export const CLAIM_WIDTHS = ['22%', '21%', '11%', '10%', '12%', '16%', '8%'] as const
+export const CLAIM_WIDTHS = ['25%', '19%', '11%', '13%', '11%', '21%', ACTIONS_WIDTH] as const
+export const CLAIM_WIDE = [1, 3, 4, 5]
+export const CLAIM_TITLE = 'Tax claim heads'
 export const CLAIM_NOTE =
   'What an employee may claim against income tax, set up from the law (nothing is filled in for you - have your CA check each head). A head with a limit counts at most that much a year; a changed limit is a new head from that tax year, and the old one is given a last tax year.'
 export const CLAIM_KIND = {
@@ -86,12 +117,18 @@ export const CLAIM_KIND = {
 export const CLAIM_ROLE = { PF_EMPLOYEE: "the employee's PF", ESIC_EMPLOYEE: "the employee's ESIC", PROFESSIONAL_TAX: 'professional tax', LWF_EMPLOYEE: "the employee's LWF" } as const
 export type ClaimRole = keyof typeof CLAIM_ROLE
 // When the statutory deposits are due (stage 6 slice 3): the day of the month after the pay month, per scheme (and State)
-export const DUE_COLUMNS = ['Scheme', 'State', 'From', 'Due', 'Rule', ''] as const
-export const DUE_WIDTHS = ['18%', '10%', '14%', '24%', '26%', '8%'] as const
+export const DUE_COLUMNS = ['State', 'Due in the next month', 'From', 'Rule', ''] as const
+export const DUE_WIDTHS = ['26%', '20%', '18%', '36%', ACTIONS_WIDTH] as const
+export const DUE_WIDE = [2, 3]
+export const DUE_TITLE = 'Deposit due dates'
+// the due dates' group headings - the scheme's name in full (the deposits pages say LWF)
+export const DUE_GROUP = { PF: 'PF', ESIC: 'ESIC', PROFESSIONAL_TAX: 'Professional tax', LWF: 'Labour welfare fund', INCOME_TAX: 'Income tax (salary)', INCOME_TAX_FEES: 'Income tax (consultants)' } as const
 export const DUE_NOTE = 'When each deposit of a pay month is due: a day of the month after it (November’s pay - 26 Oct to 25 Nov - PF by 15 December). PF and ESIC have one date for the group, professional tax and LWF one per State. A month without a date in force shows “no due date set” - never a guess.'
 export const ordinalDay = (day: number) => `${day}${day % 10 === 1 && day !== 11 ? 'st' : day % 10 === 2 && day !== 12 ? 'nd' : day % 10 === 3 && day !== 13 ? 'rd' : 'th'}`
 export const OPENING_COLUMNS = ['Employee', 'Covers up to', 'Taxable income', 'Tax deducted', 'Note', ''] as const
-export const OPENING_WIDTHS = ['26%', '14%', '15%', '15%', '22%', '8%'] as const
+export const OPENING_WIDTHS = ['26%', '14%', '16%', '16%', '28%', ACTIONS_WIDTH] as const
+export const OPENING_RIGHT = [2, 3]
+export const OPENING_TITLE = 'Opening tax figures'
 export const OPENING_NOTE = 'What an employee earned and had deducted as income tax earlier in the tax year outside this system - in greytHR before the go-live, or with a previous employer (Form 122). The monthly TDS spreads the rest of the year\'s tax over the months left.'
 
 export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
@@ -100,3 +137,25 @@ export const REGIME = { NEW: 'New', OLD: 'Old' } as const
 // 2026-27 for the tax year from 1 April 2026
 export const taxYearLabel = (from: Date) => `${from.getUTCFullYear()}-${String((from.getUTCFullYear() + 1) % 100).padStart(2, '0')}`
 export const amountText = (value: number) => new Intl.NumberFormat('en-IN', { maximumFractionDigits: 4 }).format(value)
+
+// Where a dated figure stands today: the one in force, one a later figure replaced, or one from a date still to come.
+// By the pretend clock in development (todayDay), never the raw system date.
+export type Standing = 'current' | 'replaced' | 'upcoming'
+export function standingsOf<T>(rows: readonly T[], key: (row: T) => string, from: (row: T) => Date): Map<T, Standing> {
+  const today = todayDay().getTime()
+  const groups = new Map<string, T[]>()
+  for (const row of rows) groups.set(key(row), [...(groups.get(key(row)) ?? []), row])
+  const result = new Map<T, Standing>()
+  for (const group of groups.values()) {
+    let found = false
+    for (const row of [...group].sort((a, b) => from(b).getTime() - from(a).getTime())) {
+      const standing: Standing = from(row).getTime() > today ? 'upcoming' : found ? 'replaced' : 'current'
+      if (standing === 'current') found = true
+      result.set(row, standing)
+    }
+  }
+  return result
+}
+
+// A row a later figure replaced is dimmed, so the figures in force stand out
+export const rowTone = (standing: Standing | undefined) => (standing === 'replaced' ? 'text-muted-foreground' : '')

@@ -10,11 +10,11 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import { client, orpc } from '@/lib/orpc'
 import { cn, formatMoney } from '@/lib/utils'
-import { MONTHS, OPENING_COLUMNS, OPENING_NOTE, OPENING_WIDTHS, taxYearLabel } from './statutory-labels'
+import { CELL_CLASS, HEAD_CLASS, MONTHS, OPENING_COLUMNS, OPENING_NOTE, OPENING_RIGHT, OPENING_TITLE, OPENING_WIDTHS, ROW_CLASS, TABLE_CLASS, taxYearLabel } from './statutory-labels'
+import { StatutoryCard } from './StatutoryCard'
 import { SALARY_HIDDEN_NOTE } from './payroll-labels'
 import { OpeningTaxSheetDrawer } from './OpeningTaxSheetDrawer'
 
@@ -45,11 +45,20 @@ export function OpeningsTab({ canAdd }: { canAdd: boolean }) {
   const data = query.data
   const stale = query.isFetching || search.trim() !== deferred
   return (
-    <>
-      <p className="text-xs text-muted-foreground">{OPENING_NOTE}</p>
+    <StatutoryCard
+      id="st-openings"
+      title={OPENING_TITLE}
+      count={query.isPending ? null : data?.total}
+      hint={OPENING_NOTE}
+      actions={canAdd && (
+        <>
+          <Button variant="secondary" className="h-10 rounded-full bg-card px-4 shadow-card hover:bg-surface-2" onClick={() => setFromSheet(true)}><FileSpreadsheet aria-hidden />Load from a sheet</Button>
+          <Button variant="gold" className="h-10 rounded-full px-4" onClick={() => setEditing('new')}><Plus aria-hidden />Add figures</Button>
+        </>
+      )}
+    >
       {data?.items.some((r) => r.amountsHidden) && <p className="text-xs text-muted-foreground">{SALARY_HIDDEN_NOTE}</p>}
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div className="flex flex-wrap items-end gap-2">
+      <div className="flex flex-wrap items-end gap-2">
           <div className="space-y-1">
             <Label htmlFor="op-year" className="text-xs text-muted-foreground">Tax year</Label>
             <NativeSelect id="op-year" className="[&_select]:h-9 sm:[&_select]:h-8" value={String(year)} onChange={(e) => { setYear(Number(e.target.value)); setPage(1) }}>
@@ -63,41 +72,36 @@ export function OpeningsTab({ canAdd }: { canAdd: boolean }) {
               <Input id="op-search" className="h-9 pl-8 sm:h-8" placeholder="Code or name" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }} />
             </div>
           </div>
-        </div>
-        {canAdd && (
-          <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" className="min-h-9 gap-1.5 rounded-full" onClick={() => setFromSheet(true)}><FileSpreadsheet className="size-4" aria-hidden />Load from a sheet</Button>
-            <Button className="min-h-9 gap-1.5 rounded-full" onClick={() => setEditing('new')}><Plus className="size-4" aria-hidden />Add figures</Button>
-          </div>
-        )}
       </div>
       <FormError error={query.error ?? remove.error} />
-      {query.isPending ? <StatutoryTableSkeleton columns={OPENING_COLUMNS} widths={OPENING_WIDTHS} rows={5} lines={[2]} label="Loading opening tax figures" /> : data && (data.total === 0 ? (
+      {query.isPending ? <StatutoryTableSkeleton columns={OPENING_COLUMNS} widths={OPENING_WIDTHS} rows={5} lines={[2]} right={OPENING_RIGHT} scroll label="Loading opening tax figures" /> : data && (data.total === 0 ? (
         <EmptyState className="py-6" title={deferred ? 'Nothing matches' : 'No opening figures for this tax year'} hint={deferred ? 'Try another name or code.' : 'Needed for anyone paid outside this system earlier in the tax year.'} />
       ) : (
         <div className={cn('overflow-x-auto transition-opacity', stale && 'opacity-50')}>
-          <Table aria-label="Opening tax figures" className="min-w-[720px] table-fixed text-[13px]">
-            <TableHeader><TableRow>{OPENING_COLUMNS.map((h, i) => <TableHead key={`${h}-${i}`} style={{ width: OPENING_WIDTHS[i] }} className="h-8 px-2 text-xs">{h}</TableHead>)}</TableRow></TableHeader>
-            <TableBody>
+          <table aria-label="Opening tax figures" className={cn(TABLE_CLASS, 'min-w-[720px] table-fixed')}>
+            <thead>
+              <tr>{OPENING_COLUMNS.map((h, i) => <th key={`${h}-${i}`} scope="col" style={{ width: OPENING_WIDTHS[i] }} className={cn(HEAD_CLASS, OPENING_RIGHT.includes(i) && 'text-right')}>{h || <span className="sr-only">Change or remove</span>}</th>)}</tr>
+            </thead>
+            <tbody className="divide-y divide-border/60">
               {data.items.map((r) => (
-                <TableRow key={r.id}>
-                  <TableCell className="px-2 py-1.5"><p className="font-medium">{r.employee.name}</p><p className="text-xs text-muted-foreground">{r.employee.employeeCode}</p></TableCell>
-                  <TableCell className="px-2 py-1.5 tabular-nums">{monthLabel(r.throughPayMonth)}</TableCell>
-                  <TableCell className="px-2 py-1.5 tabular-nums">{r.taxableIncome === null ? <span className="text-xs text-muted-foreground">Hidden</span> : formatMoney(r.taxableIncome, 'INR')}</TableCell>
-                  <TableCell className="px-2 py-1.5 tabular-nums">{r.taxDeducted === null ? <span className="text-xs text-muted-foreground">Hidden</span> : formatMoney(r.taxDeducted, 'INR')}</TableCell>
-                  <TableCell className="px-2 py-1.5 text-xs break-words">{r.note ?? ''}</TableCell>
-                  <TableCell className="px-2 py-1.5">
+                <tr key={r.id} className={ROW_CLASS}>
+                  <td className={CELL_CLASS}><span className="block font-medium">{r.employee.name}</span><span className="block text-xs text-muted-foreground">{r.employee.employeeCode}</span></td>
+                  <td className={cn(CELL_CLASS, 'tabular-nums')}>{monthLabel(r.throughPayMonth)}</td>
+                  <td className={cn(CELL_CLASS, 'text-right font-medium tabular-nums')}>{r.taxableIncome === null ? <span className="text-xs font-normal text-muted-foreground">Hidden</span> : formatMoney(r.taxableIncome, 'INR')}</td>
+                  <td className={cn(CELL_CLASS, 'text-right font-medium tabular-nums')}>{r.taxDeducted === null ? <span className="text-xs font-normal text-muted-foreground">Hidden</span> : formatMoney(r.taxDeducted, 'INR')}</td>
+                  <td className={cn(CELL_CLASS, 'text-xs break-words text-muted-foreground')}>{r.note ?? ''}</td>
+                  <td className={CELL_CLASS}>
                     {r.canChange && (
-                      <div className="flex justify-end gap-0.5">
-                        <Button size="icon-sm" variant="ghost" aria-label={`Change the figures of ${r.employee.name}`} onClick={() => setEditing(r)}><Pencil aria-hidden /></Button>
-                        <Button size="icon-sm" variant="ghost" aria-label={`Remove the figures of ${r.employee.name}`} onClick={() => setRemoving(r)}><Trash2 aria-hidden /></Button>
+                      <div className="-my-1 flex justify-end gap-0.5">
+                        <Button size="icon-sm" variant="ghost" className="size-9 rounded-full text-muted-foreground hover:text-foreground" aria-label={`Change the figures of ${r.employee.name}`} onClick={() => setEditing(r)}><Pencil aria-hidden /></Button>
+                        <Button size="icon-sm" variant="ghost" className="size-9 rounded-full text-muted-foreground hover:text-destructive" aria-label={`Remove the figures of ${r.employee.name}`} onClick={() => setRemoving(r)}><Trash2 aria-hidden /></Button>
                       </div>
                     )}
-                  </TableCell>
-                </TableRow>
+                  </td>
+                </tr>
               ))}
-            </TableBody>
-          </Table>
+            </tbody>
+          </table>
         </div>
       ))}
       {data && data.total > PAGE && (
@@ -121,7 +125,7 @@ export function OpeningsTab({ canAdd }: { canAdd: boolean }) {
           onClose={() => { if (!remove.isPending) setRemoving(null) }}
         />
       )}
-    </>
+    </StatutoryCard>
   )
 }
 
