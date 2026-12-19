@@ -163,6 +163,7 @@ export function OverrideQueue({
             summary: target.summary,
             step: target.step ? { stepNo: target.step.stepNo, totalSteps: target.step.of, who: target.step.who } : null,
             heldReason: target.held?.reason ?? null,
+            feature: target.feature,
           }}
           onClose={() => setTarget(null)}
           onOverridden={({ approve }) => {

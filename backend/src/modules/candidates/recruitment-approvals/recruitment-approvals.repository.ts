@@ -23,6 +23,14 @@ export function findById(id: number, db: DbClient = prisma) {
 export function findByRequest(requestId: number, db: DbClient = prisma) {
   return db.recruitmentApproval.findUnique({ where: { requestId }, select: reviewSelect }).then(currentOrNull)
 }
+// Who approved the HR Head step (step 3) of a candidate's reviews by an override, in any round of any review (one sent again
+// keeps its documents) - their approval of the documents counts as the HR Head's (2026-12-19)
+export async function listHrHeadOverriders(candidateId: number, db: DbClient = prisma) {
+  const rows = await db.recruitmentApproval.findMany({ where: { candidateId }, select: { request: { select: { steps: {
+    where: { stepNo: 3, status: 'APPROVED', isOverride: true }, select: { decidedById: true },
+  } } } } })
+  return rows.flatMap((r) => r.request.steps.flatMap((s) => (s.decidedById === null ? [] : [s.decidedById])))
+}
 // data access: service checks Onboarding View over this candidate's placement before reading review history.
 export function listHistory(candidateId: number, db: DbClient = prisma) {
   return db.recruitmentApproval.findMany({ where: { candidateId }, orderBy: { revision: 'desc' }, select: reviewSelect })

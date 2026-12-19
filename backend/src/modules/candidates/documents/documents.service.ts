@@ -50,7 +50,8 @@ export const DOCUMENT_LABEL: Record<DocumentType, string> = {
 
 // --- The hiring review's documents (the user, 2026-12-18) ---
 // Attached by HR from the draft on: the last 3 months' payslips (one or several files), education documents with the
-// qualification written in their label, and any other document (its label says what it is). Every reviewer of the hiring
+// qualification written in their label, and any other document (its label says what it is) - at least one of them
+// (2026-12-19: an "other document" alone is enough too). Every reviewer of the hiring
 // review sees them; the review's HR Head approves each one before the HR Head step (and so the CEO step) is approved.
 export const EDUCATION_DOCUMENT_TYPES = [
   'CLASS_X_MARKSHEET',
@@ -67,17 +68,19 @@ const isEducation = (type: DocumentType) => (EDUCATION_DOCUMENT_TYPES as readonl
 export async function listReviewDocuments(candidateId: number, db?: DbClient) {
   return withPeople((await documentsRepository.list(candidateId, db)).filter((d) => !d.isDeleted && isReviewDocument(d.type)))
 }
-// What still keeps the review from being sent: payslips, or an education document with its qualification written
+// What still keeps the review from being sent: payslips, an education document with its qualification written, or another
+// document saying what it is - any one of them is enough (the user, 2026-12-19: "other documents" count too)
 export async function reviewDocumentsMissing(candidateId: number, db?: DbClient) {
   const docs = (await documentsRepository.list(candidateId, db)).filter((d) => !d.isDeleted && d.verificationStatus !== 'REJECTED')
-  return docs.some((d) => d.type === 'PREVIOUS_PAYSLIP' || (isEducation(d.type) && !!d.label?.trim()))
+  return docs.some((d) => d.type === 'PREVIOUS_PAYSLIP' || ((isEducation(d.type) || d.type === 'OTHER_DOCUMENT') && !!d.label?.trim()))
     ? null
-    : 'Attach the candidate’s last 3 months’ payslips, or an education document with its qualification written, or both'
+    : 'Attach a hiring review document - the candidate’s last 3 months’ payslips, an education document with its qualification written, or another document saying what it is'
 }
-// Before the HR Head / CEO step is approved: every review document approved by the review's HR Head
-export async function assertReviewDocumentsApproved(candidateId: number, hrHeadId: number, db?: DbClient) {
+// Before the HR Head / CEO step is approved: every review document approved by the review's HR Head - or by whoever
+// overrode the HR Head step on their behalf (`approvedBy`: the HR Head first, then those overriders - 2026-12-19)
+export async function assertReviewDocumentsApproved(candidateId: number, approvedBy: number[], db?: DbClient) {
   const docs = (await documentsRepository.list(candidateId, db)).filter((d) => !d.isDeleted && isReviewDocument(d.type))
-  const waiting = docs.filter((d) => d.verificationStatus !== 'VERIFIED' || d.reviewedById !== hrHeadId)
+  const waiting = docs.filter((d) => d.verificationStatus !== 'VERIFIED' || d.reviewedById === null || !approvedBy.includes(d.reviewedById))
   if (waiting.length) {
     const rejected = waiting.filter((d) => d.verificationStatus === 'REJECTED').length
     throw new ORPCError('CONFLICT', {
@@ -95,6 +98,13 @@ export async function decideReviewDocument(candidateId: number, id: number, inpu
   return withPeopleOne(await documentsRepository.update(id, {
     verificationStatus: input.approve ? 'VERIFIED' : 'REJECTED', rejectionReason: input.approve ? null : input.reason!.trim(), reviewedAt: new Date(), reviewedById: actorId,
   }, actorId, db))
+}
+// A Super Admin / Master Control override of the HR Head step approves, in the HR Head's place, every review document not
+// approved yet - one the HR Head rejected too (the user, 2026-12-19); recorded under the overrider's name
+export async function approveReviewDocumentsForOverride(candidateId: number, actorId: ActorId, db?: DbClient) {
+  const docs = (await documentsRepository.list(candidateId, db)).filter((d) => !d.isDeleted && isReviewDocument(d.type) && d.verificationStatus !== 'VERIFIED')
+  const now = new Date()
+  for (const d of docs) await documentsRepository.update(d.id, { verificationStatus: 'VERIFIED', rejectionReason: null, reviewedAt: now, reviewedById: actorId }, actorId, db)
 }
 export async function reviewDocumentFile(candidateId: number, id: number) {
   const document = await documentsRepository.findById(id)

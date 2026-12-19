@@ -21,6 +21,7 @@ export type OverrideTarget = {
   summary: string
   step?: { stepNo: number; totalSteps: number; who: string } | null
   heldReason?: string | null
+  feature?: string
 }
 
 // Super Admin / Master Control override dialog: record an explicit decision (current step or full request) with a
@@ -40,6 +41,9 @@ export function OverrideDialog({
   const [reason, setReason] = useState('')
   const trimmed = reason.trim()
   const finalScope: 'STEP' | 'FULL_REQUEST' = approve ? scope : 'FULL_REQUEST'
+  // a hiring review's HR Head step (3) overridden - alone or with the rest - approves its documents too (2026-12-19)
+  const stepNo = target.step?.stepNo
+  const approvesDocuments = approve && target.feature === 'HIRING' && stepNo !== undefined && (finalScope === 'STEP' ? stepNo === 3 : stepNo <= 3)
 
   const override = useMutation(
     orpc.approvals.override.mutationOptions({
@@ -153,6 +157,12 @@ export function OverrideDialog({
               </button>
             </div>
           </div>
+        )}
+
+        {approvesDocuments && (
+          <p className="rounded-xl bg-surface-2 px-3 py-2 text-sm">
+            The review’s documents are approved too, in the HR Head’s place - rejected ones included.
+          </p>
         )}
 
         <div className="space-y-1.5">

@@ -53,6 +53,9 @@ export type FeatureHandler = {
   // a check before a step is approved, inside the deciding transaction - throwing refuses the approval (hiring: the HR Head
   // approves the review's documents before the HR Head / CEO step, 2026-12-18)
   beforeApprove?: (requestId: number, stepNo: number, tx: DbClient) => Promise<void>
+  // an override (Super Admin / Master Control) approved these steps (numbers), inside its transaction, before the request
+  // moves on or closes - hiring: overriding the HR Head step approves the review's documents too (the user, 2026-12-19)
+  onOverrideApproved?: (requestId: number, stepNos: number[], actorId: ActorId, tx: DbClient) => Promise<void>
   // the final decision, inside the deciding transaction - throwing undoes the decision too
   onApproved: (requestId: number, actorId: ActorId, tx: DbClient) => Promise<void>
   onRejected: (requestId: number, actorId: ActorId, tx: DbClient) => Promise<void>
@@ -1109,6 +1112,7 @@ export async function override(viewer: CurrentUser, { id, approve, scope, reason
         tx,
       )
       if (!updated) throw new ORPCError('CONFLICT', { message: 'Someone decided this step a moment ago - reload' })
+      await handlerOf(request.feature).onOverrideApproved?.(request.id, [target.stepNo], viewer.employeeId, tx)
       return advance(request.id, viewer.employeeId, tx)
     }
 
@@ -1134,6 +1138,7 @@ export async function override(viewer: CurrentUser, { id, approve, scope, reason
       )
       if (!updated) throw new ORPCError('CONFLICT', { message: 'Someone decided this step a moment ago - reload' })
     }
+    await handlerOf(request.feature).onOverrideApproved?.(request.id, pendingSteps.map((s) => s.stepNo), viewer.employeeId, tx)
     if (!(await approvalsRepository.closeRequestIfPending(request.id, { status: 'APPROVED', closedAt: now, closedById: viewer.employeeId }, viewer.employeeId, tx))) {
       throw new ORPCError('CONFLICT', { message: 'This request was decided a moment ago - reload' })
     }

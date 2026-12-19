@@ -105,7 +105,7 @@ export function ReviewDocumentsCard({ candidate, missing }: { candidate: Candida
     <section aria-labelledby={`review-docs-${candidate.id}`} className="surface-card p-4 shadow-card sm:p-5">
       <h2 id={`review-docs-${candidate.id}`} className="flex items-center gap-1.5 text-base font-medium">
         Hiring review documents
-        <InfoTip label="About the hiring review documents">Every approver of the hiring review can open these. The HR Head approves each one before the CEO step. Attach the last 3 months' payslips, an education document with its qualification, or both; anything else under "Other document".</InfoTip>
+        <InfoTip label="About the hiring review documents">Every approver of the hiring review can open these. The HR Head approves each one before the CEO step. Attach at least one: the last 3 months' payslips, an education document with its qualification, or any other document under "Other document" saying what it is.</InfoTip>
       </h2>
       {missing && <p role="alert" className="mt-2 flex items-start gap-2 rounded-xl bg-gold-soft/55 px-3 py-2 text-sm"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />{missing} before the hiring review can be sent.</p>}
       {documents.isPending ? <RowsSkeleton rows={2} rowClassName="h-12 rounded-xl" label="Loading the review documents" className="mt-3" /> : (

@@ -329,6 +329,17 @@ describe('hiring approval: draft to CEO sign-off', () => {
     await prisma.candidateDocument.updateMany({where:{candidateId:c.id},data:{label:'B.Tech Mechanical'}})
     await expect(submit(c.id,false)).resolves.toBeDefined()
   })
+  // the user, 2026-12-19: an "other document" saying what it is is enough on its own
+  it('accepts a review with only an other document', async () => {
+    const c = await createApprovedCandidate({
+      firstName:'QA candidate',lastName:company.code,mobile:'9000000501',personalEmail:'candidate-loi@demo.example',companyId:company.id,plantId:plant.id,departmentId:department.id,designationId:designation.id,
+      joiningType:'OVERSEAS',employmentType:'PERMANENT',workforceCategory:'WHITE_COLLAR',annualCtc:2_400_000,
+      proposedJoiningDate:new Date('2099-01-15'),offerValidUntil:new Date('2099-01-10'),
+    },hr,{managerId:manager.id,hodId:hod.id})
+    await prisma.candidateDocument.create({data:{candidateId:c.id,type:'OTHER_DOCUMENT',label:'Experience certificate',storageKey:`test/${c.id}/${Date.now()}`,fileName:'experience.pdf',mimeType:'application/pdf',sizeBytes:1,...createdBy(0)},select:{id:true}})
+    expect((await approvalView(c.id,hr)).documentsMissing).toBeNull()
+    await expect(submit(c.id,false)).resolves.toBeDefined()
+  })
   // the user, 2026-12-11: a hiring manager may hire under themselves - the sender may be the named manager / HOD and signs
   // that step in self-service; one approval a person, at the HOD step (2026-12-18)
   it('lets the sender be the reporting manager and HOD, approving once at the HOD step in self-service', async () => {

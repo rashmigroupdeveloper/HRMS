@@ -639,7 +639,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
               <div className="space-y-2">
                 <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                   For the hiring review
-                  <InfoTip label="About the hiring review documents">The last 3 months' payslips, an education document with its qualification, or both - the hiring review is not sent without one of them; anything else under "Other document". They are uploaded when the candidate is created (a saved draft keeps the form, not the files), and can be added later on the candidate's Offer tab.</InfoTip>
+                  <InfoTip label="About the hiring review documents">The last 3 months' payslips, an education document with its qualification, or any other document under "Other document" saying what it is - the hiring review is not sent without at least one of them. They are uploaded when the candidate is created (a saved draft keeps the form, not the files), and can be added later on the candidate's Offer tab.</InfoTip>
                 </p>
                 {staged.length > 0 && (
                   <ul className="space-y-1.5">

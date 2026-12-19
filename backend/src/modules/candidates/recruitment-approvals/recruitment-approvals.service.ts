@@ -332,21 +332,37 @@ export async function approveHiringBatch(items:{id:number;stage:number;expectedS
   for(const r of results)await approvalsService.finishAndNotify(r.id,r.outcome)
   return {count:results.length}
 }
-export async function recruitmentInbox(viewer:CurrentUser) {
+export async function recruitmentInbox(viewer:CurrentUser,input?:{requestId?:number}) {
+  if(input?.requestId!==undefined)return overrideReview(viewer,input.requestId)
   const authorized=(await approvalsService.listToDecide(viewer)).filter(r=>r.feature==='HIRING').map(r=>r.id)
   const output=[]
   for(const r of await recruitmentRepository.listForRequests(authorized)) {
     const c=await getCandidate(r.candidateId)
     if(!await allowed(prisma,c,r,viewer))continue
-    const stage=stageOf(r)
     const expectedStepId=r.request.steps.find(step=>step.status==='OPEN')?.id
     if (!expectedStepId) continue
-    const caseComparison = c.hiringReason === 'REPLACEMENT' && (stage >= 1 || r.managerId === r.hodId || replacementComparison.canSeeBySalary(viewer,c)) ? await replacementComparison.read(r.requestId) : null
+    output.push(await inboxRow(viewer,r,c,expectedStepId,false))
+  }
+  return output
+}
+// One pending hiring review, read-only, for an active Super Admin / verified Master Control about to override it (the
+// user, 2026-12-19: they see what they approve) - the reviewer's view of its step; a held review shows the step it is
+// stuck at. Nobody else: 404, as for a review one cannot see.
+async function overrideReview(viewer:CurrentUser,requestId:number) {
+  const r=(await recruitmentRepository.listForRequests([requestId]))[0]
+  const step=r?.request.status==='PENDING'?r.request.steps.find(s=>s.status==='OPEN')??r.request.steps.find(s=>s.status==='WAITING'):undefined
+  if(!r||!step||!await approvalsService.hasOverrideAuthority(viewer))throw new ORPCError('NOT_FOUND',{message:'No pending hiring review found'})
+  return [await inboxRow(viewer,r,await getCandidate(r.candidateId),step.id,true)]
+}
+async function inboxRow(viewer:CurrentUser,r:Review,c:Candidate,expectedStepId:number,override:boolean) {
+    const stage=stageOf(r)
+    // an override shows the comparison only with Salary View over both placements (as for a Reporting Manager)
+    const caseComparison = c.hiringReason === 'REPLACEMENT' && (!override && (stage >= 1 || r.managerId === r.hodId) || replacementComparison.canSeeBySalary(viewer,c)) ? await replacementComparison.read(r.requestId) : null
     // the role step this approval signs too (2026-12-13): "Reporting Manager + CEO"
     // the lower steps skipped for this approver (2026-12-18): "HOD (also Reporting Manager)"
     const labels=labelsOf(r.request.steps), own=r.request.steps[stage]?.approverId
     const ahead=r.request.steps.filter(s=>s.status==='SKIPPED'&&s.stepNo-1<stage&&own!=null&&s.approverId===own).map(s=>`also ${labels[s.stepNo-1]}`)
-    output.push({id:r.id,requestId:r.requestId,expectedStepId,loi:await loiView(r.requestId,c),stage,createdAt:r.createdAt,revision:r.revision,candidateId:c.id,name:fullName(c),stageLabel:[stage===0&&r.managerId===r.hodId&&r.hrHeadId===null?'Reporting Manager + HOD':stage>=2?r.request.steps[stage]?.roleName??names[stage]!:names[stage]!].join('')+(ahead.length?` (${ahead.join(', ')})`:''),approvedPosition:c.approvedPosition?{id:c.approvedPosition.id,title:c.approvedPosition.title,reference:c.approvedPosition.approvalReference}:null,hiringReason:c.hiringReason,replacementComparison:caseComparison,company:c.company.name,site:c.plant.name,designation:c.designation.name,department:c.department?.name??null,joiningDate:c.proposedJoiningDate,employmentType:c.employmentType,grade:c.grade?.name??null,
+    return {id:r.id,requestId:r.requestId,expectedStepId,loi:await loiView(r.requestId,c),stage,createdAt:r.createdAt,revision:r.revision,candidateId:c.id,name:fullName(c),stageLabel:[stage===0&&r.managerId===r.hodId&&r.hrHeadId===null?'Reporting Manager + HOD':stage>=2?r.request.steps[stage]?.roleName??names[stage]!:names[stage]!].join('')+(ahead.length?` (${ahead.join(', ')})`:''),approvedPosition:c.approvedPosition?{id:c.approvedPosition.id,title:c.approvedPosition.title,reference:c.approvedPosition.approvalReference}:null,hiringReason:c.hiringReason,replacementComparison:caseComparison,company:c.company.name,site:c.plant.name,designation:c.designation.name,department:c.department?.name??null,joiningDate:c.proposedJoiningDate,employmentType:c.employmentType,grade:c.grade?.name??null,
       // every reviewer of their current step sees the candidate's proposed pay (the user, 2026-12-13: "how they will approve a
       // loi if cant see the salary" - an LOI often gives only the CTC); no salary access beyond this review. The later stages'
       // planned pay too (2026-12-12) - the offer's own is the first stage's
@@ -354,9 +370,7 @@ export async function recruitmentInbox(viewer:CurrentUser) {
         stages:c.stagePays.map(s=>({stage:s.stage,annual:s.annualCtc,performance:s.performancePayAnnual,lines:s.lines.map(l=>({name:l.salaryComponent.name,monthly:l.monthlyAmount}))}))},
       terms:{location:c.workLocation?.name??null,position:(c.position??c.approvedPosition?.position)?.name??null,validUntil:c.offerValidUntil,contractEnd:c.contractEndDate,trainingMonths:c.trainingMonths,noticeTraining:c.noticeMonthsTraining,probationMonths:c.probationMonths,noticeProbation:c.noticeMonthsProbation,noticeConfirmed:c.noticeMonthsConfirmed},
       canViewCandidate:hasLevelAt(viewer,'ONBOARDING',place(c),'READ'),canEditCandidate:hasLevelAt(viewer,'ONBOARDING',place(c),'WRITE'),decisions:(await decisionView(r)).map(({actorName,stages,at,action})=>({actorName,stages,at,action})),
-    })
-  }
-  return output
+    }
 }
 export async function requireApprovedOffer(c:Candidate,tx:DbClient) {
   const row=await recruitmentRepository.findCurrent(c.id,tx)
@@ -489,8 +503,12 @@ approvalsService.registerFeature('HIRING',{
     return {id:employeeId}
   }},
   canDecide:async(viewer,requestId,db=prisma)=>{const row=await recruitmentRepository.findByRequest(requestId,db);return !!row&&allowed(db,await getCandidate(row.candidateId,db),row,viewer)},
-  // the HR Head approves the review's documents before the HR Head / CEO step is approved (2026-12-18)
-  beforeApprove:async(requestId,stepNo,tx)=>{const row=await recruitmentRepository.findByRequest(requestId,tx);if(row?.hrHeadId&&stepNo>=3)await documentsService.assertReviewDocumentsApproved(row.candidateId,row.hrHeadId,tx)},
+  // the HR Head approves the review's documents before the HR Head / CEO step is approved (2026-12-18) - or a Super Admin /
+  // Master Control who overrode the HR Head step did it in their place (2026-12-19)
+  beforeApprove:async(requestId,stepNo,tx)=>{const row=await recruitmentRepository.findByRequest(requestId,tx);if(row?.hrHeadId&&stepNo>=3)await documentsService.assertReviewDocumentsApproved(row.candidateId,[row.hrHeadId,...await recruitmentRepository.listHrHeadOverriders(row.candidateId,tx)],tx)},
+  // overriding the HR Head step (alone or with the whole request) approves the review's documents too, rejected ones
+  // included, under the overrider's name (the user, 2026-12-19); reviews sent before 2026-12-18 name no HR Head and check none
+  onOverrideApproved:async(requestId,stepNos,actor,tx)=>{const row=await recruitmentRepository.findByRequest(requestId,tx);if(row?.hrHeadId&&stepNos.includes(3))await documentsService.approveReviewDocumentsForOverride(row.candidateId,actor,tx)},
   onApproved:async(requestId,actor,tx)=>{
     const row=await recruitmentRepository.findByRequest(requestId,tx)
     if(!row||row.termsHash!==approvalTermsHash(await getCandidate(row.candidateId,tx)))conflict('The hiring terms changed. HR must submit a new review.')

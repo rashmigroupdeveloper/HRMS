@@ -12,7 +12,7 @@ import { companiesService, designationsService, plantsService, salaryComponentsS
 import { payrollService } from '#modules/payroll'
 import { separationsService } from '#modules/separations'
 import * as chainsService from '../src/modules/approvals/chains/chains.service.js'
-import { approvalView, submitApproval } from '../src/modules/candidates/recruitment-approvals/recruitment-approvals.service.js'
+import { approvalView, decideApproval, recruitmentInbox, reviewDocuments, submitApproval } from '../src/modules/candidates/recruitment-approvals/recruitment-approvals.service.js'
 import * as jobChangesService from '../src/modules/job-changes/job-changes.service.js'
 import * as calculationService from '../src/modules/payroll/calculation/calculation.service.js'
 import * as checksService from '../src/modules/payroll/checks/checks.service.js'
@@ -268,6 +268,70 @@ describe('approval overrides: Super Admin and Master Control', () => {
     expect(hireOverridden.steps.every((s) => s.status === 'APPROVED' && s.isOverride && s.overrideScope === 'FULL_REQUEST')).toBe(true)
     const sent = await offerLettersService.sendOffer(cand.id, loi, superViewer)
     expect(sent.candidate.loiNumber).toBeTruthy()
+  })
+
+  // the user, 2026-12-19: Master overrides a hiring review step by step - the HR Head step's override approves the review's
+  // documents too (a rejected one included), so the real CEO can then approve; Master sees the review read-only first
+  it('overrides hiring steps one by one; the HR Head step approves the documents and the CEO then approves normally', async () => {
+    const writer = await vi.importActual<typeof import('../src/modules/letter-templates/letter-templates.service.js')>('../src/modules/letter-templates/letter-templates.service.js')
+    vi.spyOn(writer, 'writeLetter').mockResolvedValue(Buffer.from('%PDF-1.4\n%%EOF'))
+    const [hrHeadRole, ceoRole] = await Promise.all(['HR Head', 'CEO'].map((name) => prisma.role.upsert({ where: { name }, create: { name, ...createdBy(0) }, update: {}, select: { id: true } })))
+    const [hodEmp, hrHeadEmp, ceoEmp] = await Promise.all([
+      createEmployee({ companyId: companyA, plantId: plantA, departmentId: deptA }),
+      createEmployee({ companyId: companyA, plantId: plantA, departmentId: deptA }),
+      createEmployee({ companyId: companyA, plantId: plantA, departmentId: deptA }),
+    ])
+    await Promise.all([giveLogin(hodEmp.id, []), giveLogin(hrHeadEmp.id, [{ roleId: hrHeadRole!.id, companyId: companyA }]), giveLogin(ceoEmp.id, [{ roleId: ceoRole!.id, companyId: companyA }])])
+    // a department of its own: the earlier hiring test appointed the HOD of deptA
+    const deptS = (await createDepartment()).id
+    await plantsService.addPlantDepartments(plantA, [deptS], SYSTEM_ACTOR)
+    const post = await prisma.plantDepartment.findUniqueOrThrow({ where: { plantId_departmentId: { plantId: plantA, departmentId: deptS } } })
+    await prisma.hodAppointment.create({ data: { postId: post.id, employeeId: hodEmp.id, startsAt: new Date('2026-01-01'), ...by } })
+    await chainsService.saveChain(chainsAdmin, { kind: 'HIRING', companyId: companyA, steps: [{ approverType: 'REPORTING_MANAGER' }, { approverType: 'HOD' }, { approverType: 'ROLE', roleId: hrHeadRole!.id }, { approverType: 'ROLE', roleId: ceoRole!.id }] })
+    const cand = await createApprovedCandidate({
+      firstName: 'Hiring Steps', lastName: tag, mobile: '9000000882', personalEmail: `hire-steps-${tag.toLowerCase()}@demo.example`,
+      companyId: companyA, plantId: plantA, departmentId: deptS, designationId: designation,
+      joiningType: 'OVERSEAS', employmentType: 'PERMANENT', workforceCategory: 'WHITE_COLLAR', annualCtc: 1_200_000,
+      proposedJoiningDate: new Date('2099-02-01'), offerValidUntil: new Date('2099-01-25'),
+    }, superViewer, { managerId: managerEmp.id, hodId: hodEmp.id })
+    await attachReviewPayslip(cand.id)
+    // a document the HR Head rejected - the override approves it too (the user's choice)
+    const rejected = await prisma.candidateDocument.create({ data: { candidateId: cand.id, type: 'OTHER_DOCUMENT', label: 'Experience letter', storageKey: `test/${cand.id}/other-${tag}`, fileName: 'experience.pdf', mimeType: 'application/pdf', sizeBytes: 1, verificationStatus: 'REJECTED', rejectionReason: 'Unreadable', reviewedById: hrHeadEmp.id, reviewedAt: new Date(), ...by }, select: { id: true } })
+    const loi = (await prisma.letterTemplate.create({ data: { kind: 'LETTER_OF_INTENT', name: `LOI STEPS ${tag}`, body: '{}', ...by } })).id
+    const view = await approvalView(cand.id, hrViewer)
+    const review = await submitApproval(cand.id, managerEmp.id, hodEmp.id, loi, hrViewer, null, view.candidateUpdatedAt, { hrHeadId: hrHeadEmp.id, ceoId: ceoEmp.id })
+    const requestId = (await approvalView(cand.id, hrViewer)).row!.requestId
+
+    // the read-only view: Master / Super Admin only, with the proposed pay
+    await expect(recruitmentInbox(hrViewer, { requestId })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    expect((await recruitmentInbox(masterEssViewer, { requestId }))[0]).toMatchObject({ requestId, stage: 0, pay: { annual: 1_200_000 } })
+    expect((await reviewDocuments(masterEssViewer, requestId)).documents).toHaveLength(2)
+    await expect(offerLettersService.previewReviewLoi(requestId, masterEssViewer)).resolves.toBeDefined()
+
+    for (const stepNo of [1, 2]) {
+      const after = await call(approvalsRouter.override, { id: requestId, approve: true, scope: 'STEP', reason: `Approver away (step ${stepNo})` }, { context: contextOf(masterEssViewer) })
+      expect(after.steps.find((s) => s.stepNo === stepNo)).toMatchObject({ status: 'APPROVED', isOverride: true, overrideScope: 'STEP' })
+    }
+    const docsBefore = await prisma.candidateDocument.findMany({ where: { candidateId: cand.id, isDeleted: false }, select: { verificationStatus: true } })
+    expect(docsBefore.some((d) => d.verificationStatus !== 'VERIFIED')).toBe(true)
+    const afterHrHead = await call(approvalsRouter.override, { id: requestId, approve: true, scope: 'STEP', reason: 'HR Head on leave' }, { context: contextOf(masterEssViewer) })
+    expect(afterHrHead.steps.find((s) => s.stepNo === 3)).toMatchObject({ status: 'APPROVED', isOverride: true })
+    expect((await prisma.approvalRequestStep.findFirstOrThrow({ where: { requestId, stepNo: 3 }, select: { overriddenForId: true } })).overriddenForId).toBe(hrHeadEmp.id)
+    expect(afterHrHead.steps.find((s) => s.stepNo === 4)?.status).toBe('OPEN')
+    const docs = await prisma.candidateDocument.findMany({ where: { candidateId: cand.id, isDeleted: false }, select: { id: true, verificationStatus: true, reviewedById: true, rejectionReason: true } })
+    expect(docs.length).toBe(2)
+    expect(docs.every((d) => d.verificationStatus === 'VERIFIED' && d.reviewedById === masterEmp.id && d.rejectionReason === null)).toBe(true)
+
+    // a document approved by anyone else still holds the CEO
+    const ceoViewer = { ...userWith(ceoEmp, []), activeRoleId: ceoRole!.id }
+    await prisma.candidateDocument.update({ where: { id: rejected.id }, data: { reviewedById: hrEmp.id } })
+    await expect(decideApproval(review.id, 3, 'APPROVE', undefined, ceoViewer)).rejects.toThrow('approves every document')
+    await prisma.candidateDocument.update({ where: { id: rejected.id }, data: { reviewedById: masterEmp.id } })
+    await decideApproval(review.id, 3, 'APPROVE', undefined, ceoViewer)
+    const done = await call(approvalsRouter.get, { id: requestId }, { context: contextOf(masterEssViewer) })
+    expect(done.status).toBe('APPROVED')
+    expect(done.steps.find((s) => s.stepNo === 4)).toMatchObject({ status: 'APPROVED', isOverride: false })
+    expect((await prisma.approvalRequestStep.findFirstOrThrow({ where: { requestId, stepNo: 4 }, select: { decidedById: true } })).decidedById).toBe(ceoEmp.id)
   })
 
   it('overrides PAYROLL and enforces EXIT_CLEARANCE preconditions before allowing override', async () => {
