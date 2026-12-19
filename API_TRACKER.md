@@ -2113,7 +2113,7 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
 - **Access:** Onboarding: View.
 - **Scope:** only candidates inside the caller's Onboarding View data access.
 - **Input (optional):** `{ status?: CandidateStatus, companyId?: number }`
-- **Returns:** `[candidate]`, newest first. Each row includes `hiringApproval: { status, heldReason, stage } | null` from its latest review; `stage` is zero-based (Reporting Manager → HOD → HR Head → CEO), null when no step remains. No reviewer identities, decision notes or compensation are added by this summary.
+- **Returns:** `[candidate]`, newest first. Each row includes `photo: { id, verificationStatus } | null` (2026-12-19: the newest JPG / PNG `PHOTO` document not deleted or rejected - its file through `candidates.documents.download`; null once joined) and `hiringApproval: { status, heldReason, stage } | null` from its latest review; `stage` is zero-based (Reporting Manager → HOD → HR Head → CEO), null when no step remains. No reviewer identities, decision notes or compensation are added by this summary.
 - **What it does:** lists candidates, optionally only one status (e.g. `ACCEPTED` = joining soon) or one company.
 - **Errors:** `400` invalid input.
 
@@ -2139,7 +2139,7 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
 - **Access:** Onboarding: View.
 - **Scope:** Onboarding View covering the candidate's company / plant / department (else `404` "No candidate found"); a possible duplicate outside the caller's Employee · Directory & job View data access shows as code + name only (`status` null - A5).
 - **Input:** `{ id: number }`
-- **Returns:** the candidate, with `possibleDuplicates: [{ employeeCode, name, status, matchedOn: ('mobile' | 'e-mail')[] }]`
+- **Returns:** the candidate, with `photo: { id, verificationStatus } | null` (2026-12-19, as in `list`) and `possibleDuplicates: [{ employeeCode, name, status, matchedOn: ('mobile' | 'e-mail')[] }]`
   - employees with the same mobile (its last 10 digits) or e-mail (personal or work) as the candidate, at most 5 (a
   rehire, or an offer made twice - 2026-11-16, inspired by the old HRMS); empty once joined.
 - **What it does:** looks up one candidate. The duplicates are only shown to HR - they never stop anything.
@@ -2920,13 +2920,13 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 
   | Field | Type | Required | Rules |
   |---|---|---|---|
-  | `candidateId` | number | yes | candidate must be `ACCEPTED` (a `SIGNED_OFFER_LETTER` also while `OFFERED`; the hiring review's documents - `PREVIOUS_PAYSLIP`, the education types, `OTHER_DOCUMENT` - from `DRAFT` on, 2026-12-18) |
+  | `candidateId` | number | yes | candidate must be `ACCEPTED` (a `SIGNED_OFFER_LETTER` also while `OFFERED`; the hiring review's documents - `PREVIOUS_PAYSLIP`, the education types, `OTHER_DOCUMENT` - from `DRAFT` on, 2026-12-18; the `PHOTO` from `DRAFT` on, 2026-12-19 - also for `review` / `delete` / `restore`) |
   | `type` | document type (see `list`) | yes | several files of one type are allowed (e.g. Aadhaar front + back) |
   | `file` | File | yes | 1 byte - 5 MB; must really be a PDF, JPG or PNG (checked from the content, not the name) - a `PHOTO` JPG or PNG only (2026-12-14) |
   | `label` | string | for `OTHER_DOCUMENT` | 1-150 chars (2026-12-18): what the file is - the qualification of an education document, what an other document is |
 
 - **Returns:** the new document (shape of `list`), `verificationStatus: PENDING`.
-- **What it does:** stores the file in file storage (`STORAGE_DIR`, random name) and records it.
+- **What it does:** stores the file in file storage (`STORAGE_DIR`, random name) and records it. A `PHOTO`'s `fileName` (the name it downloads with) is the candidate's name and joining date, e.g. `Neha-Das_2027-01-05.jpg` (2026-12-19), not the uploaded name.
 - **Errors:** `400` invalid input, empty / too big file, not a PDF / JPG / PNG, or a PDF as the `PHOTO` · `404 NOT_FOUND` unknown candidate ·
   `409 CONFLICT` candidate not `ACCEPTED` (review / delete follow the same status rule) · requests over 6 MB are refused before being read (`413`, or the
   connection is closed) - the frontend should check the 5 MB limit before uploading.

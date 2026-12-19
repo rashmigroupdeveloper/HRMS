@@ -42,6 +42,16 @@ export function CandidatePageSkeleton({
   // an offer-tab card: its real title and labels, a bar for each value
   const groupCard = ({ title, icon, columns, rows }: Group) => (
     <DetailCard key={title} title={title} icon={icon}>
+      {/* the photo block of CandidatePhotoField - change both together */}
+      {title === 'Candidate' && (
+        <div className="mb-4 flex items-center gap-4 border-b border-dashed pb-4">
+          <Skeleton className="size-20 shrink-0 rounded-2xl" />
+          <div className="min-w-0 space-y-1.5">
+            <p className="flex h-7 items-center text-xs text-muted-foreground">Photo</p>
+            <Skeleton className="h-6 w-20 rounded-full" />
+          </div>
+        </div>
+      )}
       <dl className={cn('grid gap-x-6 gap-y-3', columns)}>
         {rows.filter(([, , , applies]) => !applies).map(([field, , wide], i) => (
           <div key={field} className={cn('flex min-w-0 flex-col gap-0.5', wide && 'col-span-full')}>

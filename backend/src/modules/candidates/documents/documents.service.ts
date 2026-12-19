@@ -15,7 +15,8 @@ import type { deleteDocumentInput, reviewDocumentInput, uploadDocumentInput } fr
 
 // Business rules for documents collected before the joining day.
 // Uploading, reviewing and deleting happen only while the candidate is ACCEPTED - except the signed offer letter,
-// which HR uploads while the offer is out (OFFERED) to record a paper acceptance. Viewing works at any time.
+// which HR uploads while the offer is out (OFFERED) to record a paper acceptance, and the hiring review's documents and
+// the photo, from the draft on. Viewing works at any time.
 // No document is ever erased: deleting hides it (who, when, why kept; the file stays) and it can be restored.
 
 export const DOCUMENT_LABEL: Record<DocumentType, string> = {
@@ -156,10 +157,21 @@ function placeOf(candidate: { id: number; firstName: string; middleName: string 
   return { area: 'candidates', owner: [namedOwner(candidate.id, name)], what: type }
 }
 
+// The photo is saved under the candidate's name and joining date (the user, 2026-12-19), e.g. "Neha-Das_2027-01-05.jpg" -
+// the name it downloads with, here and on the employee after joining; the uploaded name is not kept
+function photoFileName(
+  candidate: { firstName: string; middleName: string | null; lastName: string | null; proposedJoiningDate: Date },
+  mimeType: DetectedFileType,
+) {
+  const name = [candidate.firstName, candidate.middleName, candidate.lastName].filter(Boolean).join(' ')
+    .replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || 'candidate'
+  return `${name}_${candidate.proposedJoiningDate.toISOString().slice(0, 10)}.${mimeType === 'image/png' ? 'png' : 'jpg'}`
+}
+
 function requirePreJoining(status: CandidateStatus, type: DocumentType) {
   if (type === 'SIGNED_OFFER_LETTER' && (status === 'OFFERED' || status === 'LOI_ACCEPTED' || status === 'ACCEPTED')) return
-  // the hiring review's documents are attached from the draft on (2026-12-18)
-  if (isReviewDocument(type) && ['DRAFT', 'OFFERED', 'LOI_ACCEPTED', 'ACCEPTED'].includes(status)) return
+  // the hiring review's documents and the profile photo (2026-12-19) are attached from the draft on (2026-12-18)
+  if ((isReviewDocument(type) || type === 'PHOTO') && ['DRAFT', 'OFFERED', 'LOI_ACCEPTED', 'ACCEPTED'].includes(status)) return
   if (status !== 'ACCEPTED') {
     throw new ORPCError('CONFLICT', {
       message: `Documents can be changed only after the offer is accepted and before joining; this candidate is ${status}`,
@@ -282,10 +294,11 @@ export async function uploadDocument({ candidateId, type, file, label }: z.infer
   if (refusal || !mimeType) throw new ORPCError('BAD_REQUEST', { message: refusal ?? 'Only PDF, JPG or PNG files can be uploaded' })
 
   const storageKey = await saveFile(placeOf(candidate, type), mimeType, bytes)
+  const fileName = type === 'PHOTO' ? photoFileName(candidate, mimeType) : cleanFileName(file.name)
   let document
   try {
     document = await documentsRepository.create(
-      { candidateId, type, storageKey, fileName: cleanFileName(file.name), mimeType, sizeBytes: bytes.byteLength, label: label ?? null },
+      { candidateId, type, storageKey, fileName, mimeType, sizeBytes: bytes.byteLength, label: label ?? null },
       actorId,
     )
   } catch (error) {

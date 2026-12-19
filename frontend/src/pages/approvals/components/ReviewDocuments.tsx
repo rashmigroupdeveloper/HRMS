@@ -1,12 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, FileText, X } from 'lucide-react'
+import { Check, Eye, FileText, X } from 'lucide-react'
 import { useState } from 'react'
+import { DocumentViewer, type ViewedDocument } from '@/components/DocumentViewer'
 import { FormError } from '@/components/FormError'
 import { Pill } from '@/components/Pill'
 import { RowsSkeleton } from '@/components/skeletons/common/RowsSkeleton'
 import { Button } from '@/components/ui/button'
 import { client, orpc } from '@/lib/orpc'
-import { openPdf } from '@/lib/utils'
 import { DOCUMENT_TYPE } from '@/pages/onboarding/components/labels'
 import { ReasonDialog } from '@/pages/onboarding/components/ReasonDialog'
 
@@ -18,16 +18,18 @@ export function ReviewDocuments({ requestId }: { requestId: number }) {
   const cache = useQueryClient()
   const docs = useQuery(orpc.candidates.recruitment.documents.queryOptions({ input: { requestId } }))
   const [rejecting, setRejecting] = useState<ReviewDocument | null>(null)
-  const [openError, setOpenError] = useState<string | null>(null)
   const decide = useMutation(orpc.candidates.recruitment.decideDocument.mutationOptions({
     onSuccess: () => { setRejecting(null); void cache.invalidateQueries({ queryKey: orpc.candidates.recruitment.documents.key({ input: { requestId } }) }) },
   }))
   const rows = docs.data?.documents ?? []
   const waiting = rows.filter((d) => d.verificationStatus !== 'VERIFIED').length
-  const open = (d: ReviewDocument) => {
-    setOpenError(null)
-    void openPdf(() => client.candidates.recruitment.documentFile({ requestId, documentId: d.id }), setOpenError)
-  }
+  const [viewing, setViewing] = useState<ViewedDocument | null>(null)
+  const open = (d: ReviewDocument) => setViewing({
+    title: `${DOCUMENT_TYPE[d.type]}${d.label ? ` · ${d.label}` : ''}`,
+    fileName: d.fileName,
+    fileKey: `review-document-${requestId}-${d.id}`,
+    load: () => client.candidates.recruitment.documentFile({ requestId, documentId: d.id }),
+  })
   return (
     <section>
       <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold">
@@ -48,7 +50,7 @@ export function ReviewDocuments({ requestId }: { requestId: number }) {
               <Pill tone={d.verificationStatus === 'VERIFIED' ? 'positive' : d.verificationStatus === 'REJECTED' ? 'negative' : 'warning'}>
                 {d.verificationStatus === 'VERIFIED' ? 'Approved' : d.verificationStatus === 'REJECTED' ? 'Rejected' : 'Waiting for HR Head'}
               </Pill>
-              <Button size="sm" variant="secondary" className="rounded-full" disabled={!d.available} onClick={() => open(d)}>{d.available ? 'Open' : 'Moved to employee record'}</Button>
+              <Button size="sm" variant="secondary" className="rounded-full" disabled={!d.available} onClick={() => open(d)}>{d.available ? <><Eye aria-hidden />View</> : 'Moved to employee record'}</Button>
               {docs.data?.canDecide && d.verificationStatus !== 'VERIFIED' && (
                 <Button size="sm" variant="secondary" className="rounded-full" disabled={decide.isPending} onClick={() => decide.mutate({ requestId, documentId: d.id, approve: true })}><Check aria-hidden />Approve</Button>
               )}
@@ -60,7 +62,7 @@ export function ReviewDocuments({ requestId }: { requestId: number }) {
         </ul>
       )}
       <FormError error={docs.error ?? (rejecting ? null : decide.error)} />
-      {openError && <p role="alert" className="mt-1 text-xs text-negative-ink">{openError}</p>}
+      <DocumentViewer doc={viewing} onClose={() => setViewing(null)} />
       <ReasonDialog
         open={!!rejecting}
         onOpenChange={(o) => { if (!o) setRejecting(null) }}

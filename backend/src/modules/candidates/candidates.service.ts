@@ -238,10 +238,10 @@ export function viewerHasAt(viewer: CurrentUser, candidate: Parameters<typeof pl
 // Only the candidates inside the viewer's Onboarding View data access
 export async function listCandidates(input: z.infer<typeof listCandidatesInput>, viewer: CurrentUser) {
   const rows = await candidatesRepository.list({ scope: scopeOf(viewer, 'ONBOARDING', 'READ'), status: input?.status, companyId: input?.companyId })
-  return rows.map(({ recruitmentApprovals, ...candidate }) => {
+  return rows.map(({ recruitmentApprovals, documents, ...candidate }) => {
     const request = recruitmentApprovals[0]?.request
     const step = request?.steps.find(s => s.status === 'OPEN' || s.status === 'WAITING')
-    return { ...candidate, hiringApproval: request ? {
+    return { ...candidate, photo: documents[0] ?? null, hiringApproval: request ? {
       status: request.status, heldReason: request.heldReason, stage: step ? step.stepNo - 1 : null,
     } : null }
   })
@@ -360,6 +360,7 @@ async function withPeople(candidate: CandidateRow) {
     joiningFormReturnedById,
     joiningFormOpenedById,
     medicalDeclaredById,
+    documents,
     ...rest
   } = candidate
   const person = await employeesService.lookupPeople([
@@ -376,6 +377,7 @@ async function withPeople(candidate: CandidateRow) {
   ])
   return {
     ...rest,
+    photo: documents[0] ?? null,
     createdBy: person(createdById),
     updatedBy: person(updatedById),
     offerSentBy: person(offerSentById),

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Download, FileText, Plus, Trash2, TriangleAlert, Upload } from 'lucide-react'
+import { Download, Eye, FileText, Plus, Trash2, TriangleAlert, Upload } from 'lucide-react'
 import { useId, useState } from 'react'
+import { DocumentViewer, type ViewedDocument } from '@/components/DocumentViewer'
 import { FormError } from '@/components/FormError'
 import { InfoTip } from '@/components/InfoTip'
 import { Pill } from '@/components/Pill'
@@ -11,7 +12,7 @@ import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
-import { errorMessage } from '@/lib/utils'
+import { downloadFile } from '@/lib/utils'
 import { type Candidate, candidatePlace, type CandidateDocument, DOCUMENT_TYPE } from './labels'
 import { ReasonDialog } from './ReasonDialog'
 import { fileProblem, labelPlaceholder, labelTitle, needsLabel, REVIEW_DOCUMENT_TYPES, type ReviewDocumentChoice, type ReviewDocumentType, uploadReviewDocuments } from './review-documents'
@@ -90,16 +91,10 @@ export function ReviewDocumentsCard({ candidate, missing }: { candidate: Candida
     setProblem(failed.length ? failed.join(' · ') : null)
     return !failed.length
   }
-  const download = async (d: CandidateDocument) => {
-    try {
-      const file = await client.candidates.documents.download({ id: d.id })
-      const url = URL.createObjectURL(file)
-      window.open(url, '_blank', 'noopener')
-      setTimeout(() => URL.revokeObjectURL(url), 60_000)
-    } catch (error) {
-      setProblem(errorMessage(error))
-    }
-  }
+  const [viewing, setViewing] = useState<ViewedDocument | null>(null)
+  const load = (d: CandidateDocument) => () => client.candidates.documents.download({ id: d.id })
+  const view = (d: CandidateDocument) =>
+    setViewing({ title: `${DOCUMENT_TYPE[d.type]}${d.label ? ` · ${d.label}` : ''}`, fileName: d.fileName, fileKey: `candidate-document-${d.id}`, load: load(d) })
 
   return (
     <section aria-labelledby={`review-docs-${candidate.id}`} className="surface-card p-4 shadow-card sm:p-5">
@@ -122,7 +117,8 @@ export function ReviewDocumentsCard({ candidate, missing }: { candidate: Candida
               <Pill tone={d.verificationStatus === 'VERIFIED' ? 'positive' : d.verificationStatus === 'REJECTED' ? 'negative' : 'warning'}>
                 {d.verificationStatus === 'VERIFIED' ? `Approved${d.reviewedBy ? ` · ${d.reviewedBy.name}` : ''}` : d.verificationStatus === 'REJECTED' ? 'Rejected' : 'Waiting for HR Head'}
               </Pill>
-              <Button variant="ghost" size="icon" className="size-9" aria-label={`Open ${d.fileName}`} onClick={() => void download(d)}><Download aria-hidden /></Button>
+              <Button variant="secondary" size="sm" className="rounded-full" onClick={() => view(d)}><Eye aria-hidden /> View</Button>
+              <Button variant="ghost" size="icon" className="size-9" aria-label={`Download ${d.fileName}`} onClick={() => void downloadFile(load(d), setProblem)}><Download aria-hidden /></Button>
               {canChange && d.verificationStatus !== 'VERIFIED' && <Button variant="ghost" size="icon" className="size-9" aria-label={`Remove ${d.fileName}`} onClick={() => setDeleting(d)}><Trash2 aria-hidden /></Button>}
             </li>
           ))}
@@ -143,6 +139,7 @@ export function ReviewDocumentsCard({ candidate, missing }: { candidate: Candida
         error={remove.error}
         onConfirm={(reason) => deleting && remove.mutate({ id: deleting.id, reason: reason! })}
       />
+      <DocumentViewer doc={viewing} onClose={() => setViewing(null)} />
     </section>
   )
 }

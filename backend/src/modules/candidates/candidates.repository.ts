@@ -68,6 +68,13 @@ const candidateSelect = {
   // the employee created on the joining day (JOINED)
   employeeId: true,
   employee: { select: { employeeCode: true } },
+  // the profile photo (2026-12-19): the newest PHOTO image not deleted or rejected - as the printed joining form takes it
+  documents: {
+    where: { type: 'PHOTO', isDeleted: false, verificationStatus: { not: 'REJECTED' }, mimeType: { in: ['image/jpeg', 'image/png'] } },
+    orderBy: { createdAt: 'desc' },
+    take: 1,
+    select: { id: true, verificationStatus: true },
+  },
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.CandidateSelect

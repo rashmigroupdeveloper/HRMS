@@ -68,6 +68,7 @@ import { type LinkResult, LinkDialog, OfferLettersCard, PaperAcceptDialog, SendO
 import { Pill } from '@/components/Pill'
 import { ReasonDialog } from './components/ReasonDialog'
 import { DetailCard } from './components/DetailCard'
+import { CandidateAvatar, CandidatePhotoField } from './components/CandidatePhoto'
 
 type Outcome = Parameters<typeof client.candidates.close>[0]['outcome']
 
@@ -130,9 +131,6 @@ export function CandidatePage() {
   // a fresh page per candidate (no state carried over from the previous one)
   return <CandidatePanel key={id} id={id} />
 }
-
-// "PS" for Prateek Singh - the badge in the header
-const initials = (c: { firstName: string; lastName: string | null }) => `${c.firstName.charAt(0)}${c.lastName?.charAt(0) ?? ''}`.toUpperCase()
 
 function CandidatePanel({ id }: { id: number }) {
   const location = useLocation()
@@ -258,9 +256,7 @@ function CandidatePanel({ id }: { id: number }) {
           {Array.from({ length: 18 }, (_, i) => <path key={i} d={`M0 ${192-i*5} C210 ${198+i*3} 290 ${-85+i*9} 460 ${36+i*6} S605 ${190-i*7} 670 ${124-i*7}`} />)}
         </svg>
         <div className="candidate-identity flex flex-wrap items-center gap-x-4 gap-y-3">
-          <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-2xl bg-hero-foreground/10 text-base font-semibold">
-            {initials(c)}
-          </span>
+          <CandidateAvatar photoId={c.photo?.id ?? null} name={fullName(c)} className="size-12 rounded-2xl bg-hero-foreground/10 text-base" />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="page-title [overflow-wrap:anywhere]">{fullName(c)}</h1>
@@ -592,6 +588,7 @@ function OfferDetails({ c }: { c: Candidate }) {
   const unset = unsetStages({ trainee: c.employmentType === 'TRAINEE', probationMonths: c.probationMonths, given: c.stagePays.map((s) => s.stage) })
   const group = ({ title, icon, columns, rows }: OfferGroup, index: number) => (
     <DetailCard id={`offer-${index}`} key={title} title={title} icon={icon}>
+      {title === 'Candidate' && <CandidatePhotoField candidate={c} />}
       <dl className={cn('grid gap-x-6 gap-y-3', columns)}>
         {rows.filter(([, , , applies]) => !applies || applies(c)).map(([label, value, wide]) => {
           const shown = value(c)

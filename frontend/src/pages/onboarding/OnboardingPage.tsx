@@ -11,7 +11,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
-import { cn, errorMessage, formatDate, initialsOf, relativeDay } from '@/lib/utils'
+import { cn, errorMessage, formatDate, relativeDay } from '@/lib/utils'
+import { CandidateAvatar } from './components/CandidatePhoto'
 import { type CandidateRow, type CandidateStatus, CLOSED_STATUSES, candidateNextStep, fullName, hiringState, hiringStatus, JOINING_TYPE, progressOf, statusLabel, STATUS_TONE } from './components/labels'
 import { OfferDialog } from './components/OfferDialog'
 import { EmptyState } from '@/components/EmptyState'
@@ -232,15 +233,8 @@ export function OnboardingPage() {
                   <TableRow key={r.id} className="group cursor-pointer max-sm:grid" onClick={() => open(r.id)}>
                     <TableCell className="whitespace-normal [overflow-wrap:anywhere]">
                       <div className="flex items-center gap-3">
-                        <span
-                          aria-hidden
-                          className={cn(
-                            'grid size-9 shrink-0 place-items-center rounded-full text-xs font-semibold',
-                            r.status === 'ACCEPTED' ? 'bg-hero text-hero-foreground' : 'bg-gold-soft text-foreground',
-                          )}
-                        >
-                          {initialsOf(name)}
-                        </span>
+                        <CandidateAvatar photoId={r.photo?.id ?? null} name={name} className="size-9 rounded-full text-xs"
+                          fallbackClassName={r.status === 'ACCEPTED' ? 'bg-hero text-hero-foreground' : 'bg-gold-soft text-foreground'} />
                         <div className="min-w-0">
                           <button type="button" className="min-h-9 text-left font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring" onClick={e => { e.stopPropagation(); open(r.id) }}>{name}</button>
                           <p className="text-xs text-muted-foreground">{r.mobile}</p>
