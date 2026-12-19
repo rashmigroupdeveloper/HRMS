@@ -36,7 +36,7 @@ export function findPrintablePhoto(candidateId: number, db: DbClient = prisma) {
   return db.candidateDocument.findFirst({
     where: { candidateId, type: 'PHOTO', isDeleted: false, verificationStatus: { not: 'REJECTED' }, mimeType: { in: ['image/jpeg', 'image/png'] } },
     orderBy: { createdAt: 'desc' },
-    select: { storageKey: true },
+    select: { storageKey: true, fileName: true, mimeType: true },
   })
 }
 

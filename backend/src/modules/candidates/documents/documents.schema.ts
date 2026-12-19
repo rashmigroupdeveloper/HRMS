@@ -24,6 +24,12 @@ export const uploadDocumentInput = z.object({
   label: z.string().trim().min(1).max(150).optional(),
 })
 
+// The candidate's photo (2026-12-19) - JPG / PNG, checked from its content in the service
+export const uploadPhotoInput = z.object({
+  candidateId: idSchema,
+  file: z.file().min(1, 'The file is empty').max(MAX_DOCUMENT_BYTES, 'The file must be 5 MB or smaller'),
+})
+
 export const reviewDocumentInput = z.object({
   id: idSchema,
   status: z.enum(['VERIFIED', 'REJECTED']),

@@ -73,7 +73,7 @@ const candidateSelect = {
     where: { type: 'PHOTO', isDeleted: false, verificationStatus: { not: 'REJECTED' }, mimeType: { in: ['image/jpeg', 'image/png'] } },
     orderBy: { createdAt: 'desc' },
     take: 1,
-    select: { id: true, verificationStatus: true },
+    select: { verificationStatus: true },
   },
   createdAt: true,
   updatedAt: true,
@@ -143,8 +143,9 @@ export function list(
     select: {
       ...candidateSelect,
       recruitmentApprovals: { take: 1, orderBy: { revision: 'desc' }, select: {
-        request: { select: { status: true, heldReason: true, steps: {
-          orderBy: { stepNo: 'asc' }, select: { stepNo: true, status: true },
+        managerId: true, hodId: true, hrHeadId: true, ceoId: true,
+        request: { select: { status: true, heldReason: true, currentRound: true, steps: {
+          orderBy: { stepNo: 'asc' }, select: { roundNo: true, stepNo: true, status: true, approverId: true, decidedById: true },
         } } },
       } },
     },

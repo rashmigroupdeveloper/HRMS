@@ -13,7 +13,7 @@ import { sendMail } from '#core/mail/mailer'
 import { employeesService } from '#modules/employees'
 import { letterTemplatesService } from '#modules/letter-templates'
 import { z } from 'zod'
-import { assertCanSend, finalPayOf, getCandidate, getCandidateFor } from '../candidates.service.js'
+import { assertCanSend, finalPayOf, getCandidate, getCandidateFor, seesPhoto } from '../candidates.service.js'
 import * as recruitmentRepository from './recruitment-approvals.repository.js'
 import * as documentsService from '../documents/documents.service.js'
 
@@ -556,7 +556,11 @@ export async function reviewDocuments(viewer:CurrentUser,requestId:number) {
   const documents = (frozen ?? current.map(reviewDocumentView)).map(document => ({
     ...document, available: current.some(file => file.id === document.id),
   }))
-  return {documents,canDecide:mayReviewDocuments(viewer,row),hrHeadNamed:row.hrHeadId!==null}
+  // the candidate's photo (2026-12-19): its approvers see and change it here, without the Onboarding area
+  const status = (await documentsService.listForCandidate(row.candidateId)).filter(d => d.type === 'PHOTO' && d.verificationStatus !== 'REJECTED' && d.mimeType.startsWith('image/')).at(-1)?.verificationStatus
+  const candidate = await getCandidate(row.candidateId)
+  const photo = { candidateId: row.candidateId, name: fullName(candidate), status: candidate.status, verificationStatus: status ?? null, seesPhoto: await seesPhoto(viewer,row.candidateId) }
+  return {documents,canDecide:mayReviewDocuments(viewer,row),hrHeadNamed:row.hrHeadId!==null,photo}
 }
 export async function reviewDocumentFile(viewer:CurrentUser,requestId:number,documentId:number) {
   const row = await reviewOfRequest(viewer,requestId)

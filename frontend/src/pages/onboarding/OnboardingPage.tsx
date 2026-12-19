@@ -233,7 +233,7 @@ export function OnboardingPage() {
                   <TableRow key={r.id} className="group cursor-pointer max-sm:grid" onClick={() => open(r.id)}>
                     <TableCell className="whitespace-normal [overflow-wrap:anywhere]">
                       <div className="flex items-center gap-3">
-                        <CandidateAvatar photoId={r.photo?.id ?? null} name={name} className="size-9 rounded-full text-xs"
+                        <CandidateAvatar candidateId={r.id} visible={r.seesPhoto && !!r.photo} name={name} className="size-9 rounded-full text-xs"
                           fallbackClassName={r.status === 'ACCEPTED' ? 'bg-hero text-hero-foreground' : 'bg-gold-soft text-foreground'} />
                         <div className="min-w-0">
                           <button type="button" className="min-h-9 text-left font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring" onClick={e => { e.stopPropagation(); open(r.id) }}>{name}</button>

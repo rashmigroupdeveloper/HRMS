@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 616**
+**Total APIs: 618**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -633,6 +633,8 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 614 | `candidates.recruitment.documents` | Anyone who sees the hiring review | The review's documents (payslips, education, other) and whether the viewer may approve them |
 | 615 | `candidates.recruitment.documentFile` | Anyone who sees the hiring review | One of the review's documents, as the file |
 | 616 | `candidates.recruitment.decideDocument` | The review's HR Head | Approve or reject one of the review's documents |
+| 617 | `candidates.documents.photo` | The hiring review's approvers, Master Control | The candidate's photo (image) |
+| 618 | `candidates.documents.uploadPhoto` | Onboarding: Edit, the review's approvers, Master Control | Add or change the candidate's photo |
 | 500 | `payroll.statutory.saveClaimHead` | Payroll: Edit for every company | Add or change a claim head of income tax (what an employee may claim) |
 | 501 | `payroll.statutory.deleteClaimHead` | Payroll: Edit for every company | Remove a claim head nobody declared under |
 | 502 | `payroll.taxDeclarations.mine` | Logged in (their own) | One's tax regime, declaration and tax sheet of a tax year |
@@ -2113,7 +2115,7 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
 - **Access:** Onboarding: View.
 - **Scope:** only candidates inside the caller's Onboarding View data access.
 - **Input (optional):** `{ status?: CandidateStatus, companyId?: number }`
-- **Returns:** `[candidate]`, newest first. Each row includes `photo: { id, verificationStatus } | null` (2026-12-19: the newest JPG / PNG `PHOTO` document not deleted or rejected - its file through `candidates.documents.download`; null once joined) and `hiringApproval: { status, heldReason, stage } | null` from its latest review; `stage` is zero-based (Reporting Manager → HOD → HR Head → CEO), null when no step remains. No reviewer identities, decision notes or compensation are added by this summary.
+- **Returns:** `[candidate]`, newest first. Each row includes `photo: { verificationStatus } | null` (2026-12-19: the newest JPG / PNG `PHOTO` document not deleted or rejected; null once joined), `seesPhoto: boolean` (the viewer may open it through `candidates.documents.photo` - an approver of the candidate's latest hiring review or Master Control) and `hiringApproval: { status, heldReason, stage } | null` from its latest review; `stage` is zero-based (Reporting Manager → HOD → HR Head → CEO), null when no step remains. No reviewer identities, decision notes or compensation are added by this summary.
 - **What it does:** lists candidates, optionally only one status (e.g. `ACCEPTED` = joining soon) or one company.
 - **Errors:** `400` invalid input.
 
@@ -2139,7 +2141,7 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
 - **Access:** Onboarding: View.
 - **Scope:** Onboarding View covering the candidate's company / plant / department (else `404` "No candidate found"); a possible duplicate outside the caller's Employee · Directory & job View data access shows as code + name only (`status` null - A5).
 - **Input:** `{ id: number }`
-- **Returns:** the candidate, with `photo: { id, verificationStatus } | null` (2026-12-19, as in `list`) and `possibleDuplicates: [{ employeeCode, name, status, matchedOn: ('mobile' | 'e-mail')[] }]`
+- **Returns:** the candidate, with `photo: { verificationStatus } | null` and `seesPhoto` (2026-12-19, as in `list`) and `possibleDuplicates: [{ employeeCode, name, status, matchedOn: ('mobile' | 'e-mail')[] }]`
   - employees with the same mobile (its last 10 digits) or e-mail (personal or work) as the candidate, at most 5 (a
   rehire, or an offer made twice - 2026-11-16, inspired by the old HRMS); empty once joined.
 - **What it does:** looks up one candidate. The duplicates are only shown to HR - they never stop anything.
@@ -2426,7 +2428,7 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **History:** An approved review retains the document metadata decided in that round. Files moved to the employee record have `available: false`. Later onboarding attachments are excluded from the frozen list.
 - **Scope:** the review's own people and the candidate's Onboarding View scope; anyone else `404`. Only the review's document types (payslips, education, other) - never an ID, bank or medical document.
 - **Input:** `{ requestId: number }`
-- **Returns:** `{ documents: [{id, type, label, fileName, mimeType, sizeBytes, verificationStatus, rejectionReason, reviewedAt, reviewedBy, uploadedBy, createdAt}], canDecide, hrHeadNamed }` - `canDecide`: the viewer is the review's HR Head, with its role active, and the review has reached their step.
+- **Returns:** `{ documents: [{id, type, label, fileName, mimeType, sizeBytes, verificationStatus, rejectionReason, reviewedAt, reviewedBy, uploadedBy, createdAt}], canDecide, hrHeadNamed, photo: { candidateId, name, status, verificationStatus | null, seesPhoto } }` - `photo` (2026-12-19): the candidate's photo state, so its approvers see and change it on the Approvals page; - `canDecide`: the viewer is the review's HR Head, with its role active, and the review has reached their step.
 - **What it does:** the user, 2026-12-18 - every approver sees the documents of the review they decide.
 - **Errors:** `400` invalid input · `404 NOT_FOUND` no such review or outside it.
 
@@ -2937,7 +2939,8 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **Scope:** Onboarding View covering the candidate's company / plant / department (else `404` "No candidate found"); a
   sensitive type also needs its area covering the candidate, as on the employee (2026-11-23): ID / bank copies, EPF Form 11,
   ESIC Form 1 and the signed joining form - Employee · IDs, bank & statutory; medical documents - Employee · Medical; the
-  signed forms pack - both; the signed offer letter - Employee · Salary.
+  signed forms pack - both; the signed offer letter - Employee · Salary. The `PHOTO` (2026-12-19) only for the approvers of
+  the candidate's hiring review and Master Control (`403` for anyone else).
 - **Input:** `{ id: number }` (document id)
 - **Returns:** the file (`File` with the original name and type).
 - **What it does:** reads the file from storage. Works in every status.
@@ -2985,6 +2988,29 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
   was. Same status rules as `delete`.
 - **Errors:** `400` invalid input · `404 NOT_FOUND` · `409 CONFLICT` the document is not deleted, or candidate not
   `ACCEPTED` (the signed offer letter: not `OFFERED` / `ACCEPTED`).
+
+### `candidates.documents.photo`
+- **HTTP:** `POST /api/rpc/candidates/documents/photo` · **Code:** `backend/src/modules/candidates/documents/`
+- **Access:** any logged-in employee; the service lets in only the approvers of the candidate's latest hiring review (the
+  reporting manager, HOD, HR Head and CEO it names, and whoever is to decide or decided a step of its current round) and
+  the verified Master Control account (the user, 2026-12-19). HR's Onboarding access alone does not open it.
+- **Scope:** not limited by Onboarding data access - the review's own people and Master Control, whatever their roles; anyone else `404`.
+- **Input:** `{ candidateId: number }`
+- **Returns:** the photo (`File`, JPG / PNG): the newest not deleted or rejected.
+- **What it does:** reads the candidate's photo from storage for the avatar and the Candidate card.
+- **Errors:** `400` invalid input · `404 NOT_FOUND` "No photo found" (none, or not allowed to see it).
+
+### `candidates.documents.uploadPhoto`
+- **HTTP:** `POST /api/rpc/candidates/documents/uploadPhoto` (multipart) · **Code:** `backend/src/modules/candidates/documents/`
+- **Access:** any logged-in employee; the service lets in HR with Onboarding Edit covering the candidate (who add or change
+  it without seeing it), the approvers of the candidate's hiring review and Master Control (as `photo`).
+- **Scope:** Onboarding Edit covering the candidate's company / plant / department, or the review's own people / Master
+  Control; anyone else `404` (never reveals the candidate).
+- **Input:** `{ candidateId: number, file: File (1 byte - 5 MB, JPG or PNG - checked from the content) }`
+- **Returns:** `{ verificationStatus }` (`PENDING`) - never the file id.
+- **What it does:** stores it as a new `PHOTO` document (as `documents.upload`, named `<Name>_<joining date>.<ext>`); the newest
+  becomes the photo. Candidate `DRAFT` to `ACCEPTED` only.
+- **Errors:** `400` empty / too big / not JPG or PNG · `404 NOT_FOUND` · `409 CONFLICT` joined or closed.
 
 ### `candidates.documents.requirements`
 - **HTTP:** `POST /api/rpc/candidates/documents/requirements` · **Code:** `backend/src/modules/candidates/documents/`

@@ -11,7 +11,7 @@ import * as candidatesService from '../candidates.service.js'
 import * as documentsRepository from './documents.repository.js'
 import { approvedReviewDocuments } from '../recruitment-approvals/recruitment-approvals.service.js'
 import * as recruitmentRepository from '../recruitment-approvals/recruitment-approvals.repository.js'
-import type { deleteDocumentInput, reviewDocumentInput, uploadDocumentInput } from './documents.schema.js'
+import type { deleteDocumentInput, reviewDocumentInput, uploadDocumentInput, uploadPhotoInput } from './documents.schema.js'
 
 // Business rules for documents collected before the joining day.
 // Uploading, reviewing and deleting happen only while the candidate is ACCEPTED - except the signed offer letter,
@@ -308,6 +308,25 @@ export async function uploadDocument({ candidateId, type, file, label }: z.infer
   return withPeopleOne(document)
 }
 
+// --- The candidate's photo (the user, 2026-12-19): opened only by the approvers of the hiring review and Master Control
+// (candidatesService.seesPhoto); added or changed also by HR with Onboarding Edit covering the candidate, who do not see it ---
+const PHOTO_HIDDEN = 'Only the approvers of the hiring review and Master Control see the candidate’s photo'
+
+export async function photoFile(candidateId: number, viewer: CurrentUser) {
+  if (!(await candidatesService.seesPhoto(viewer, candidateId))) throw new ORPCError('NOT_FOUND', { message: 'No photo found' })
+  const photo = await documentsRepository.findPrintablePhoto(candidateId)
+  if (!photo) throw new ORPCError('NOT_FOUND', { message: 'No photo found' })
+  return fileOf(photo)
+}
+
+export async function uploadPhoto({ candidateId, file }: z.infer<typeof uploadPhotoInput>, viewer: CurrentUser) {
+  const { allowed } = await candidatesService.mayChangePhoto(viewer, candidateId)
+  // outside every way in reads as no candidate (never reveal it exists)
+  if (!allowed) throw new ORPCError('NOT_FOUND', { message: `No candidate found with id ${candidateId}` })
+  const { verificationStatus } = await uploadDocument({ candidateId, type: 'PHOTO', file }, viewer.employeeId)
+  return { verificationStatus }
+}
+
 // The file itself, with its original name and type.
 // HR downloads a candidate's document (Onboarding View covering the candidate - data access). A sensitive one also needs
 // the access of what it shows, as on the employee (2026-11-23: ID / bank copies, medical documents, the signed joining form
@@ -315,6 +334,7 @@ export async function uploadDocument({ candidateId, type, file, label }: z.infer
 export async function downloadDocument(id: number, viewer: CurrentUser) {
   const document = await getDocument(id)
   const candidate = await candidatesService.getCandidateFor(viewer, document.candidateId)
+  if (document.type === 'PHOTO' && !(await candidatesService.seesPhoto(viewer, candidate.id))) throw new ORPCError('FORBIDDEN', { message: PHOTO_HIDDEN })
   const missing = employeeDocumentsService.sensitiveAreasOf(document.type).filter((area) => !candidatesService.viewerHasAt(viewer, candidate, area, 'READ'))
   if (missing.length) {
     throw new ORPCError('FORBIDDEN', { message: `This document also needs the ${missing.map((a) => employeeDocumentsService.AREA_NAME[a]).join(' and ')} access` })

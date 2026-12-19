@@ -17,6 +17,7 @@ import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
 import * as candidatesRepository from './candidates.repository.js'
 import * as approvedPositionsService from './approved-positions/approved-positions.service.js'
+import * as recruitmentRepository from './recruitment-approvals/recruitment-approvals.repository.js'
 import type {
   closeCandidateInput,
   createCandidateInput,
@@ -235,13 +236,35 @@ export function viewerHasAt(viewer: CurrentUser, candidate: Parameters<typeof pl
   return hasLevelAt(viewer, area, placementOf(candidate), level)
 }
 
+// --- The candidate's photo (the user, 2026-12-19): seen only by the approvers of the candidate's hiring review and by
+// Master Control; HR with Onboarding Edit may add or change it without seeing it ("Photo added") ---
+type ReviewPeople = { managerId: number; hodId: number; hrHeadId: number | null; ceoId: number | null; request: { steps: { approverId: number | null; decidedById: number | null }[] } }
+// the reporting manager, HOD, HR Head and CEO the latest review names, and whoever is to decide or decided one of its steps
+function isReviewApprover(viewer: CurrentUser, review: ReviewPeople | null | undefined) {
+  if (!review) return false
+  const id = viewer.employeeId
+  return [review.managerId, review.hodId, review.hrHeadId, review.ceoId].includes(id) || review.request.steps.some((s) => s.approverId === id || s.decidedById === id)
+}
+const isMasterControl = async (viewer: CurrentUser) => !viewer.mustChangePassword && (await accountsService.canUseMasterControl(viewer))
+export async function seesPhoto(viewer: CurrentUser, candidateId: number, db?: DbClient) {
+  return (await isMasterControl(viewer)) || isReviewApprover(viewer, await recruitmentRepository.findCurrent(candidateId, db))
+}
+// Adding or changing it: also HR with Onboarding Edit covering the candidate
+export async function mayChangePhoto(viewer: CurrentUser, candidateId: number) {
+  const candidate = await getCandidate(candidateId)
+  return { candidate, allowed: hasLevelAt(viewer, 'ONBOARDING', placementOf(candidate), 'WRITE') || (await seesPhoto(viewer, candidateId)) }
+}
+
 // Only the candidates inside the viewer's Onboarding View data access
 export async function listCandidates(input: z.infer<typeof listCandidatesInput>, viewer: CurrentUser) {
   const rows = await candidatesRepository.list({ scope: scopeOf(viewer, 'ONBOARDING', 'READ'), status: input?.status, companyId: input?.companyId })
+  const master = await isMasterControl(viewer)
   return rows.map(({ recruitmentApprovals, documents, ...candidate }) => {
-    const request = recruitmentApprovals[0]?.request
+    const review = recruitmentApprovals[0]
+    const request = review && { ...review.request, steps: review.request.steps.filter((s) => s.roundNo === review.request.currentRound) }
     const step = request?.steps.find(s => s.status === 'OPEN' || s.status === 'WAITING')
-    return { ...candidate, photo: documents[0] ?? null, hiringApproval: request ? {
+    const seesPhoto = master || isReviewApprover(viewer, review && { ...review, request: request! })
+    return { ...candidate, photo: documents[0] ?? null, seesPhoto, hiringApproval: request ? {
       status: request.status, heldReason: request.heldReason, stage: step ? step.stepNo - 1 : null,
     } : null }
   })
@@ -402,7 +425,7 @@ export async function getCandidateDetails(id: number, viewer: CurrentUser) {
     candidate.status === 'JOINED' ? [] : await employeesService.findPossibleDuplicates({ mobile: candidate.mobile, email: candidate.personalEmail })
   const visible = scopeOf(viewer, 'EMPLOYEES', 'READ')
   const possibleDuplicates = found.map(({ placement, ...match }) => (scopeAllows(visible, placement) ? match : { ...match, status: null }))
-  return { ...(await withPeople(candidate)), possibleDuplicates }
+  return { ...(await withPeople(candidate)), seesPhoto: await seesPhoto(viewer, id), possibleDuplicates }
 }
 
 // A new offer, as a DRAFT.

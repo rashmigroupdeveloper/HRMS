@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Camera } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
-import { FormError } from '@/components/FormError'
 import { InfoTip } from '@/components/InfoTip'
 import { Pill } from '@/components/Pill'
 import { Button } from '@/components/ui/button'
@@ -9,21 +8,24 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useAccess } from '@/hooks/useAccess'
 import { orpc } from '@/lib/orpc'
 import { cn, errorMessage, initialsOf } from '@/lib/utils'
-import { type Candidate, type CandidateStatus, candidatePlace, fullName, VERIFICATION, VERIFICATION_TONE } from './labels'
+import { type Candidate, type CandidateDocument, type CandidateStatus, candidatePlace, fullName, VERIFICATION, VERIFICATION_TONE } from './labels'
+
+// The candidate's photo (the user, 2026-12-19): only the approvers of the hiring review and Master Control see it
+// (`seesPhoto` from the API); HR with Onboarding Edit may add or change it without seeing it. The backend checks the same.
 
 // The photo can be added from the draft until joining (the backend allows the same)
 const PHOTO_OPEN: CandidateStatus[] = ['DRAFT', 'OFFERED', 'LOI_ACCEPTED', 'ACCEPTED']
 const MAX_BYTES = 5 * 1024 * 1024
 
-// The candidate's photo (the newest PHOTO document not deleted or rejected), or their initials without one.
+// The photo when `visible` (there is one and the viewer may see it), else the initials.
 // `className` sizes and shapes the box; `fallbackClassName` colours the initials.
-export function CandidateAvatar({ photoId, name, className, fallbackClassName }: { photoId: number | null; name: string; className?: string; fallbackClassName?: string }) {
-  const file = useQuery({ ...orpc.candidates.documents.download.queryOptions({ input: { id: photoId ?? 0 } }), enabled: photoId !== null, staleTime: Infinity })
+export function CandidateAvatar({ candidateId, visible, name, className, fallbackClassName }: { candidateId: number; visible: boolean; name: string; className?: string; fallbackClassName?: string }) {
+  const file = useQuery({ ...orpc.candidates.documents.photo.queryOptions({ input: { candidateId } }), enabled: visible, staleTime: Infinity, retry: false })
   const url = useMemo(() => (file.data ? URL.createObjectURL(file.data) : null), [file.data])
   useEffect(() => () => { if (url) URL.revokeObjectURL(url) }, [url])
 
-  if (photoId !== null && file.isPending) return <Skeleton className={cn('shrink-0', className)} />
-  if (url) return <img src={url} alt="" className={cn('shrink-0 object-cover', className)} />
+  if (visible && file.isPending) return <Skeleton className={cn('shrink-0', className)} />
+  if (visible && url) return <img src={url} alt="" className={cn('shrink-0 object-cover', className)} />
   return (
     <span aria-hidden className={cn('grid shrink-0 place-items-center font-semibold', className, fallbackClassName)}>
       {initialsOf(name)}
@@ -42,10 +44,9 @@ export function NewCandidatePhoto({ file, onChange, disabled }: { file: File | n
     const picked = event.currentTarget.files?.[0]
     event.currentTarget.value = ''
     if (!picked) return
-    if (picked.type !== 'image/jpeg' && picked.type !== 'image/png') return setFileError('Choose a JPG or PNG photo.')
-    if (picked.size > MAX_BYTES) return setFileError('The photo must be 5 MB or smaller.')
-    setFileError(null)
-    onChange(picked)
+    const problem = photoProblem(picked)
+    setFileError(problem)
+    if (!problem) onChange(picked)
   }
 
   return (
@@ -56,7 +57,7 @@ export function NewCandidatePhoto({ file, onChange, disabled }: { file: File | n
       <div className="min-w-0 space-y-1.5">
         <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
           Photo (optional)
-          <InfoTip label="About the photo">JPG or PNG up to 5 MB, uploaded when the candidate is created (a saved draft keeps the form, not the photo). It can also be added or changed later on the candidate's page.</InfoTip>
+          <InfoTip label="About the photo">JPG or PNG up to 5 MB, uploaded when the candidate is created (a saved draft keeps the form, not the photo). After that only the hiring review's approvers and Master Control can see it; it can be changed later on the candidate's page.</InfoTip>
         </p>
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="secondary" size="sm" disabled={disabled} onClick={() => input.current?.click()}>
@@ -71,13 +72,18 @@ export function NewCandidatePhoto({ file, onChange, disabled }: { file: File | n
   )
 }
 
-// HR picks a JPG / PNG and it is uploaded as the candidate's PHOTO; `picker` is the hidden file input to render
-function usePhotoUpload(candidate: Candidate) {
+function photoProblem(file: File) {
+  if (file.type !== 'image/jpeg' && file.type !== 'image/png') return 'Choose a JPG or PNG photo.'
+  if (file.size > MAX_BYTES) return 'The photo must be 5 MB or smaller.'
+  return null
+}
+
+// Uploads a picked JPG / PNG as the candidate's photo; `picker` is the hidden file input to render
+function usePhotoUpload(candidateId: number) {
   const queryClient = useQueryClient()
   const input = useRef<HTMLInputElement>(null)
   const [fileError, setFileError] = useState<string | null>(null)
-  const canChange = useAccess().covers('ONBOARDING', 'WRITE', candidatePlace(candidate)) && PHOTO_OPEN.includes(candidate.status)
-  const upload = useMutation(orpc.candidates.documents.upload.mutationOptions({
+  const upload = useMutation(orpc.candidates.documents.uploadPhoto.mutationOptions({
     onSuccess: () => queryClient.invalidateQueries({ queryKey: orpc.candidates.key() }),
   }))
 
@@ -86,27 +92,31 @@ function usePhotoUpload(candidate: Candidate) {
     event.currentTarget.value = ''
     if (!file) return
     upload.reset()
-    if (file.type !== 'image/jpeg' && file.type !== 'image/png') return setFileError('Choose a JPG or PNG photo.')
-    if (file.size > MAX_BYTES) return setFileError('The photo must be 5 MB or smaller.')
-    setFileError(null)
-    upload.mutate({ candidateId: candidate.id, type: 'PHOTO', file })
+    const problem = photoProblem(file)
+    setFileError(problem)
+    if (!problem) upload.mutate({ candidateId, file })
   }
 
   return {
-    canChange,
     upload,
-    fileError,
+    error: fileError ?? (upload.error ? errorMessage(upload.error) : null),
     pick: () => input.current?.click(),
     picker: <input ref={input} type="file" accept="image/jpeg,image/png" hidden onChange={selectPhoto} />,
   }
 }
 
-// The header's photo: for HR, a button with a camera badge that uploads / changes it (on every tab)
+// HR with Onboarding Edit covering the candidate, or someone who sees the photo; only before joining
+function useMayChange(candidate: Candidate) {
+  const { covers } = useAccess()
+  return PHOTO_OPEN.includes(candidate.status) && (candidate.seesPhoto || covers('ONBOARDING', 'WRITE', candidatePlace(candidate)))
+}
+
+// The header's photo: for whoever may change it, a button with a camera badge (on every tab)
 export function CandidateHeaderPhoto({ candidate }: { candidate: Candidate }) {
-  const { canChange, upload, fileError, pick, picker } = usePhotoUpload(candidate)
-  const avatar = <CandidateAvatar photoId={candidate.photo?.id ?? null} name={fullName(candidate)} className="size-12 rounded-2xl bg-hero-foreground/10 text-base" />
+  const canChange = useMayChange(candidate)
+  const { upload, error, pick, picker } = usePhotoUpload(candidate.id)
+  const avatar = <CandidateAvatar candidateId={candidate.id} visible={candidate.seesPhoto && !!candidate.photo} name={fullName(candidate)} className="size-12 rounded-2xl bg-hero-foreground/10 text-base" />
   if (!canChange) return avatar
-  const failed = fileError ?? (upload.error ? errorMessage(upload.error) : null)
   return (
     <div className="relative shrink-0">
       <button type="button" disabled={upload.isPending} onClick={pick} title={candidate.photo ? 'Change photo' : 'Upload photo'}
@@ -118,38 +128,58 @@ export function CandidateHeaderPhoto({ candidate }: { candidate: Candidate }) {
         </span>
       </button>
       {picker}
-      {failed && <p role="alert" className="absolute top-full left-0 z-10 mt-2 w-56 rounded-xl bg-popover px-2.5 py-1.5 text-xs text-negative-ink shadow-card">{failed}</p>}
+      {error && <p role="alert" className="absolute top-full left-0 z-10 mt-2 w-56 rounded-xl bg-popover px-2.5 py-1.5 text-xs text-negative-ink shadow-card">{error}</p>}
     </div>
   )
 }
 
-// The Candidate card's photo: the picture, whether HR has checked it, and "Upload / Change photo" for HR
+// The Candidate card's photo: the picture (or "Photo added" for HR, who do not see it), whether it is checked, and
+// "Upload / Change photo"
 export function CandidatePhotoField({ candidate }: { candidate: Candidate }) {
-  const { canChange, upload, fileError, pick, picker } = usePhotoUpload(candidate)
-  const photo = candidate.photo
-
+  const canChange = useMayChange(candidate)
   return (
-    <div className="mb-4 flex items-center gap-4 border-b border-dashed pb-4">
-      <CandidateAvatar photoId={photo?.id ?? null} name={fullName(candidate)} className="size-20 rounded-2xl text-lg" fallbackClassName="bg-gold-soft text-foreground" />
+    <div className="mb-4 border-b border-dashed pb-4">
+      <PhotoPanel candidateId={candidate.id} name={fullName(candidate)} verificationStatus={candidate.photo?.verificationStatus ?? null} seesPhoto={candidate.seesPhoto} canChange={canChange} />
+    </div>
+  )
+}
+
+// The photo with its state and the upload button - the Candidate card and the hiring review on the Approvals page
+export function PhotoPanel({ candidateId, name, verificationStatus, seesPhoto, canChange }: {
+  candidateId: number
+  name: string
+  verificationStatus: CandidateDocument['verificationStatus'] | null
+  seesPhoto: boolean
+  canChange: boolean
+}) {
+  const { upload, error, pick, picker } = usePhotoUpload(candidateId)
+  const has = verificationStatus !== null
+  return (
+    <div className="flex items-center gap-4">
+      <CandidateAvatar candidateId={candidateId} visible={seesPhoto && has} name={name} className="size-20 rounded-2xl text-lg" fallbackClassName="bg-gold-soft text-foreground" />
       <div className="min-w-0 space-y-1.5">
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
           Photo
           <InfoTip label="About the photo">
-            JPG or PNG up to 5 MB. It is printed on page 1 of the joining form and moves to the employee's profile on joining.
-            HR verifies it on the Documents tab before joining.
+            JPG or PNG up to 5 MB. Only the hiring review's approvers and Master Control can see it; HR can add or change it.
+            It is printed on page 1 of the joining form and moves to the employee's profile on joining.
           </InfoTip>
         </p>
-        {photo ? <Pill tone={VERIFICATION_TONE[photo.verificationStatus]}>{VERIFICATION[photo.verificationStatus]}</Pill> : <p className="text-sm text-muted-foreground">No photo yet</p>}
+        {has
+          ? <div className="flex flex-wrap items-center gap-2">
+              {!seesPhoto && <span className="text-sm font-medium">Photo added</span>}
+              <Pill tone={VERIFICATION_TONE[verificationStatus]}>{VERIFICATION[verificationStatus]}</Pill>
+            </div>
+          : <p className="text-sm text-muted-foreground">No photo yet</p>}
         {canChange && (
           <>
             <Button variant="secondary" size="sm" disabled={upload.isPending} onClick={pick}>
-              <Camera /> {upload.isPending ? 'Uploading…' : photo ? 'Change photo' : 'Upload photo'}
+              <Camera /> {upload.isPending ? 'Uploading…' : has ? 'Change photo' : 'Upload photo'}
             </Button>
             {picker}
           </>
         )}
-        {fileError && <p role="alert" className="text-xs text-negative-ink">{fileError}</p>}
-        <FormError error={upload.error} />
+        {error && <p role="alert" className="text-xs text-negative-ink">{error}</p>}
       </div>
     </div>
   )

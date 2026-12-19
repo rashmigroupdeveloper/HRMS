@@ -7,6 +7,7 @@ import { Pill } from '@/components/Pill'
 import { RowsSkeleton } from '@/components/skeletons/common/RowsSkeleton'
 import { Button } from '@/components/ui/button'
 import { client, orpc } from '@/lib/orpc'
+import { PhotoPanel } from '@/pages/onboarding/components/CandidatePhoto'
 import { DOCUMENT_TYPE } from '@/pages/onboarding/components/labels'
 import { ReasonDialog } from '@/pages/onboarding/components/ReasonDialog'
 
@@ -30,8 +31,16 @@ export function ReviewDocuments({ requestId }: { requestId: number }) {
     fileKey: `review-document-${requestId}-${d.id}`,
     load: () => client.candidates.recruitment.documentFile({ requestId, documentId: d.id }),
   })
+  const photo = docs.data?.photo
   return (
     <section>
+      {/* the candidate's photo (2026-12-19): the review's approvers see and change it here */}
+      {photo?.seesPhoto && (
+        <div className="mb-3 rounded-xl bg-surface-2/60 p-3">
+          <PhotoPanel candidateId={photo.candidateId} name={photo.name} verificationStatus={photo.verificationStatus} seesPhoto
+            canChange={['DRAFT', 'OFFERED', 'LOI_ACCEPTED', 'ACCEPTED'].includes(photo.status)} />
+        </div>
+      )}
       <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold">
         Documents
         {docs.data?.canDecide && waiting > 0 && <Pill tone="warning">{waiting} to approve</Pill>}
