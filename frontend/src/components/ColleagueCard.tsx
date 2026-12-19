@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { useAccess } from '@/hooks/useAccess'
 import type { client } from '@/lib/orpc'
 import { cn, formatDate, initialsOf } from '@/lib/utils'
-import { BLOOD } from './labels'
+import { BLOOD } from '@/pages/employees/components/labels'
 
 function CopyEmail({ email }: { email: string }) {
   const [label, setLabel] = useState('Copy email')

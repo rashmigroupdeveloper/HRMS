@@ -142,6 +142,8 @@ export function AppLayout() {
           ...(can('CANTEEN') ? [{ to: '/manage/canteen', label: 'Canteen', group: 'facilities' as const, icon: UtensilsCrossed, hint: 'Meal usage and deductions' }] : []),
           ...(can('ANNOUNCEMENTS') ? [{ to: '/manage/announcements', label: 'Announcements', short: 'Notices', group: 'facilities' as const, icon: Megaphone, hint: 'Post notices for employees' }] : []),
           ...(can('GUEST_HOUSE') ? [{ to: '/manage/guest-house', label: 'Guest house', short: 'Guest house', group: 'facilities' as const, icon: BedDouble, hint: 'Stay charges for payroll' }] : []),
+          // everyone's salary and the salary setup (the user, 2026-12-19)
+          ...(can('SALARIES') || can('SALARY_SETUP') ? [{ to: '/manage/salaries', label: 'Salaries', group: 'money' as const, icon: BadgeIndianRupee, hint: "Everyone's salary, components, structures" }] : []),
           ...(can('ORGANIZATION') || can('HOD_APPOINTMENTS') ? [{ to: '/manage/organization', label: 'Organization', group: 'setup' as const, icon: Building2, hint: 'Companies, plants, departments, HODs' }] : []),
           ...(can('LETTER_TEMPLATES') ? [{ to: '/manage/letter-templates', label: 'Letter templates', short: 'Templates', group: 'setup' as const, icon: FileText, hint: 'LOI, offer, payslip and other letters' }] : []),
           ...(can('ATTENDANCE_SETUP') ? [{ to: '/manage/attendance-setup', label: 'Attendance setup', short: 'Setup', group: 'setup' as const, icon: Settings2, hint: 'Shifts, policies, holidays, punches' }] : []),

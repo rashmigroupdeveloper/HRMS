@@ -1322,7 +1322,7 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     tax slab or due date is entered): the work location of everyone (the State for professional tax and
     LWF), PF / ESIC details, PANs and bank accounts (the employee import has the columns), every dated rate and slab
     on Statutory settings (since B1, 2026-12-10, also the least share of wages - without it everyone with deductions is
-    held), the wage classification of every earning (Organization › Salary components), and six salary components HR's sheet has and the system has not (Telephone Reimbursement,
+    held), the wage classification of every earning (Salaries › Salary components), and six salary components HR's sheet has and the system has not (Telephone Reimbursement,
     Personal Development, City Compensatory, Internet, Telephone and Other allowance). The salary sheet on this machine
     may be old (a sibling workbook carries a 2022 export stamp): HR to confirm which sheet is current.
   - **Payroll readiness & missing-records audit: built 2026-12-11** (`payroll/readiness/`, `payroll.readiness.{get,export}`, Payroll › Payroll tools › Readiness & missing data): highlights unconfigured statutory rates, PT/LWF state coverage, tax slabs/window/claim heads, due dates, salary component flags, approval chains, attendance lock, holidays, and loan types, plus field-level scoped follow-up rows and Excel export (`payroll-readiness-YYYY-MM-DD.xlsx`) for active employees missing salary, work location/state, PAN, Aadhaar, UAN, DOB, or bank account.
@@ -2375,12 +2375,12 @@ A3 waits for the meeting with the finance team. Then C, D, E.
   half-of-wages deduction limit reads the same dated share (no longer 50 in code - none in force holds a person with
   deductions, like any missing rate); the warning on the salary forms (offer, job change, probation - the shared breakup
   editor), the profile's Salary tab, the opening salaries sheet and the pay run (acknowledged like the others, from the
-  month's earned pay). Which components are wages is the wage classification on Organization › Salary components. How
+  month's earned pay). Which components are wages is the wage classification on Salaries › Salary components. How
   the rule is read stays the CA question in item 31 ("PF wages under the Labour Codes"); a warning, never a block.
   Chosen while building - to confirm:
   - [ ] The share in force on the pay period's last day counts for a run; on a form the salary's day (a job change's
     "applies from", the Salary tab's "effective from"), and today for an offer and a probation confirmation.
-  - [ ] A salary structure (Organization › Salary structures) is not checked by itself - the breakup it works out is,
+  - [ ] A salary structure (Salaries › Salary structures) is not checked by itself - the breakup it works out is,
     in the form; one's own Pay & career page shows no note (only the profile's Salary tab, for HR).
   - [ ] An earning with no wage classification: the forms say "not checked" and name it; the run already holds (above).
   - [ ] The pay-run warning reads today's classification of the components (it is worked out only for drafts, which are

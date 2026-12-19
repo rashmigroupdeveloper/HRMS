@@ -7,7 +7,7 @@ import { DrawerCancel, FormDrawer } from '@/components/FormDrawer'
 import { EmptyState } from '@/components/EmptyState'
 import { FormError } from '@/components/FormError'
 import { SearchableSelect } from '@/components/SearchableSelect'
-import { MasterRowsSkeleton } from '@/components/skeletons/organization/MasterRowsSkeleton'
+import { MasterRowsSkeleton } from '@/components/skeletons/common/MasterRowsSkeleton'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -19,7 +19,8 @@ import { useAccess } from '@/hooks/useAccess'
 import { orpc } from '@/lib/orpc'
 import { cn } from '@/lib/utils'
 
-// One organization master (companies, plants, departments...) and - with Organization: Edit - add, change, retire /
+// One master list (Organization's companies, plants, departments...; the Salaries page's salary components) and - with
+// its area's Edit (`area`) - add, change, retire /
 // re-activate. Entries are never deleted (employees point to them); a retired one stays listed, dimmed and tagged.
 // The rows can be shown four ways (redesigned 2026-11-21 - one plain table for every master read badly):
 // - a table (`columns`): several facts per row (plants, cost centres, work locations); `groupBy` puts them under headings
@@ -103,6 +104,7 @@ export function MasterSection<T extends MasterRow>({
   fields,
   canChange,
   shared,
+  area = 'ORGANIZATION',
   addShared,
   notice,
   toValues,
@@ -138,6 +140,8 @@ export function MasterSection<T extends MasterRow>({
   // shared by every company (designations, regions...): changing it needs Organization Edit for all companies - else the
   // list is view only, with a line saying why (B13, 2026-11-21)
   shared?: boolean
+  // the access area whose Edit for all companies `shared` needs (the salary components: Salary · Setup - 2026-12-19)
+  area?: 'ORGANIZATION' | 'SALARY_SETUP'
   // only adding is shared (a new company); changing an entry is that company's own (checked by the backend)
   addShared?: boolean
   // one line above the rows (e.g. what a filter chip means)
@@ -149,7 +153,7 @@ export function MasterSection<T extends MasterRow>({
   update: (id: number, changes: Values, isActive?: boolean, values?: Values) => Promise<unknown>
 }) {
   const queryClient = useQueryClient()
-  const group = useAccess().coversGroup('ORGANIZATION')
+  const group = useAccess().coversGroup(area)
   const mayChange = canChange && (!shared || group)
   const mayAdd = mayChange && (!addShared || group)
   const [editing, setEditing] = useState<T | 'new' | null>(null)
@@ -347,7 +351,7 @@ export function MasterSection<T extends MasterRow>({
       {notice && <p className="text-xs text-warning-ink">{notice}</p>}
       {canChange && !mayAdd && (
         <p className="text-xs text-muted-foreground">
-          {mayChange ? `Adding a ${singular} needs` : `Shared by every company - changing it needs`} Organization: Edit for all companies.
+          {mayChange ? `Adding a ${singular} needs` : `Shared by every company - changing it needs`} {area === 'SALARY_SETUP' ? 'Salary · Setup' : 'Organization'}: Edit for all companies.
         </p>
       )}
       <FormError error={toggle.error} />
@@ -1001,4 +1005,13 @@ function sectionsOf(fields: Field[]) {
     else groups.push({ heading, items: [field] })
   }
   return groups
+}
+
+// A small number in front of a list entry (a grade's rank, a salary component's order)
+export function OrderBadge({ value, title }: { value: number | string; title: string }) {
+  return (
+    <span title={title} className="grid h-7 min-w-7 shrink-0 place-items-center rounded-lg bg-surface-2 px-1 text-xs font-semibold text-muted-foreground tabular-nums">
+      {value}
+    </span>
+  )
 }

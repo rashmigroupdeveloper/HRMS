@@ -3,7 +3,8 @@ import { Pencil, Plus, X } from 'lucide-react'
 import { useState } from 'react'
 import { DrawerCancel, FormDrawer } from '@/components/FormDrawer'
 import { FormError } from '@/components/FormError'
-import { SalaryStructuresSkeleton } from '@/components/skeletons/organization/SalaryStructuresSkeleton'
+import { InfoTip } from '@/components/InfoTip'
+import { SalaryStructuresSkeleton } from '@/components/skeletons/salaries/SalaryStructuresSkeleton'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -49,8 +50,8 @@ const forText = (s: Pick<Structure, 'joiningType' | 'employmentType' | 'workforc
   ].join(' · ')
 
 export function SalaryStructuresTab({ canChange }: { canChange: boolean }) {
-  // shared by every company: changing one needs Organization Edit for all companies (the backend checks the same)
-  const group = useAccess().coversGroup('ORGANIZATION')
+  // shared by every company: changing one needs Salary · Setup Edit for all companies (the backend checks the same)
+  const group = useAccess().coversGroup('SALARY_SETUP')
   const mayChange = canChange && group
   const structures = useQuery(orpc.organization.salaryStructures.list.queryOptions({ input: { includeInactive: true } }))
   const [editing, setEditing] = useState<Structure | 'new' | null>(null)
@@ -60,11 +61,13 @@ export function SalaryStructuresTab({ canChange }: { canChange: boolean }) {
     <section className="space-y-3">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="max-w-2xl">
-          <h2 className="text-lg font-light tracking-tight">Salary structures</h2>
-          <p className="text-xs text-muted-foreground">
-            How an offer's salary breakup is worked out from its CTC - one per type of employee, picked by the offer's joining type, employment type and
-            workforce. Changing one changes new offers only; offers already made keep their amounts. Shared by every company.
-          </p>
+          <h2 className="flex items-center gap-1.5 text-lg font-light tracking-tight">
+            Salary structures
+            <InfoTip label="What a salary structure is">
+              How an offer's salary breakup is worked out from its CTC - one per type of employee, picked by the offer's joining type, employment type and
+              workforce. Changing one changes new offers only; offers already made keep their amounts. Shared by every company.
+            </InfoTip>
+          </h2>
         </div>
         {mayChange && (
           <Button size="sm" variant="gold" onClick={() => setEditing('new')}>

@@ -29,11 +29,11 @@ import {
   Smartphone,
   UserRound,
   Users,
-  Wallet,
   type LucideIcon,
 } from 'lucide-react'
 import { PillTabsList, PillTabsTrigger } from '@/components/PillTabs'
 import { CardTitle, InfoCard } from '@/components/ProfileCards'
+import { SalaryCardSkeleton } from '@/components/skeletons/common/SalaryCardSkeleton'
 import { TimelineSkeleton } from '@/components/skeletons/common/TimelineSkeleton'
 import { ChangeHistorySkeleton } from '@/components/skeletons/common/ChangeHistorySkeleton'
 import { DocumentsSkeleton } from '@/components/skeletons/employees/DocumentsSkeleton'
@@ -452,7 +452,7 @@ function OtherTab({ tab, hr, manageDocuments, uploadDocuments }: { tab: string; 
         <ChangeHistorySkeleton label="Loading the change history" />
       </section>
     )
-  if (tab === 'salary') return <SalaryTab />
+  if (tab === 'salary') return <SalaryCardSkeleton />
   if (tab === 'record')
     return (
       <div className="grid gap-4 lg:grid-cols-2">
@@ -501,57 +501,6 @@ function OtherTab({ tab, hr, manageDocuments, uploadDocuments }: { tab: string; 
           )}
         </InfoCard>
       ))}
-    </div>
-  )
-}
-
-const SALARY_TILES = ['Fixed CTC / year', 'Performance pay / year', 'Total CTC / year', 'Effective from']
-
-// the Salary tab as SalaryCard draws it: the four CTC tiles, then the monthly breakup table with its real headings
-function SalaryTab() {
-  return (
-    <div className="space-y-4">
-      <section className="grid grid-cols-2 gap-2 surface-card p-3 shadow-card lg:grid-cols-4">
-        {SALARY_TILES.map((tile, i) => (
-          <div key={tile} className={cn('rounded-2xl px-3.5 py-3', i === 2 ? 'bg-gold/25' : 'bg-surface-2/70')}>
-            <p className="text-xs text-muted-foreground">{tile}</p>
-            <p className="mt-0.5 flex h-7 items-center">
-              <Skeleton className="h-5 w-24 rounded-full bg-card" />
-            </p>
-          </div>
-        ))}
-      </section>
-      <InfoCard icon={Wallet} title="Monthly breakup" aside={<Skeleton className="h-5 w-24 rounded-full" />}>
-        <table className="w-full text-sm [&_td+td]:pl-3">
-          <thead className="text-xs text-muted-foreground">
-            <tr>
-              <th className="py-1 text-left font-medium">Component</th>
-              <th className="py-1 text-right font-medium">Monthly</th>
-              <th className="py-1 text-right font-medium">Annual</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td colSpan={3} className="pt-3 pb-1 text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase">
-                Earnings
-              </td>
-            </tr>
-            {['w-24', 'w-36', 'w-28', 'w-32'].map((width) => (
-              <tr key={width} className="border-b border-dashed border-border/80">
-                <td className="py-1.5">
-                  <Skeleton className={cn('h-3.5 rounded-full', width)} />
-                </td>
-                <td className="py-1.5">
-                  <Skeleton className="ml-auto h-3.5 w-16 rounded-full" />
-                </td>
-                <td className="py-1.5">
-                  <Skeleton className="ml-auto h-3.5 w-20 rounded-full" />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </InfoCard>
     </div>
   )
 }

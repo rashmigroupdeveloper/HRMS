@@ -33,7 +33,7 @@ export function LoanTypes() {
         <div className="space-y-1"><h2 className="text-base font-medium">Loan types</h2><p className="max-w-3xl text-xs text-muted-foreground">{TYPES_NOTE}</p></div>
         {canEdit && <Button variant="secondary" className="min-h-9 rounded-full" onClick={() => setEditing('new')}><Plus aria-hidden />Add a loan type</Button>}
       </div>
-      {setup.data && !setup.data.recoveryComponents.length && <p role="status" className="rounded-xl bg-warning/10 px-3 py-2 text-xs text-warning-ink">First add a deduction component marked “Loan recovery” on Organization › Salary components (and “Loan paid out” to pay loans with salary, “Loan interest” for loans with interest).</p>}
+      {setup.data && !setup.data.recoveryComponents.length && <p role="status" className="rounded-xl bg-warning/10 px-3 py-2 text-xs text-warning-ink">First add a deduction component marked “Loan recovery” on Salaries › Salary components (and “Loan paid out” to pay loans with salary, “Loan interest” for loans with interest).</p>}
       <FormError error={types.error ?? setup.error} />
       {types.isPending ? (
         <LoanTypesSkeleton label="Loading the loan types" />
@@ -126,7 +126,7 @@ function TypeDialog({ type, setup, close }: { type: LoanType | null; setup: Setu
           <label className="flex items-center gap-2 text-sm"><Checkbox checked={v.taxable} onCheckedChange={(value) => set('taxable', value === true)} />A cheap or free loan of this type is a taxable benefit (your CA confirms)</label>
           <label className="flex items-center gap-2 text-sm"><Checkbox checked={v.active} onCheckedChange={(value) => set('active', value === true)} />In use - can be asked for</label>
         </fieldset>
-        {charges && Number(v.rate) > 0 && !setup.hasInterestComponent && <p role="alert" className="text-sm text-negative-ink">Add a deduction component marked “Loan interest” first (Organization › Salary components).</p>}
+        {charges && Number(v.rate) > 0 && !setup.hasInterestComponent && <p role="alert" className="text-sm text-negative-ink">Add a deduction component marked “Loan interest” first (Salaries › Salary components).</p>}
         <FormError error={save.error} />
         <DialogFooter><DialogCancel disabled={save.isPending} /><Button type="submit" disabled={!valid || !dirty || save.isPending}>{save.isPending ? 'Saving…' : 'Save'}</Button></DialogFooter>
       </form>

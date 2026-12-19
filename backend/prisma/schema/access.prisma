@@ -274,6 +274,14 @@ enum AccessArea {
   // Employees' salaries - confidential (2026-11-15); everyone always sees their own. (A candidate's offer salary is
   // part of Onboarding.)
   SALARY
+  // "Salary · Details" (the user, 2026-12-19): the Salaries page's list of everyone's current salary - CTC and monthly breakup -
+  // by the employee's legal company / plant / department; View only. Apart from "Employee · Salary" (the profile's
+  // Salary tab): this one alone shows the list. Nobody got it when it came - given on Roles & access.
+  SALARIES
+  // "Salary · Setup" (the user, 2026-12-19 - moved from Organization): the salary components and salary structures on the
+  // Salaries page - View sees the retired ones too, Edit adds and changes them (for all companies, the lists are shared).
+  // Nobody got it when it came - given on Roles & access.
+  SALARY_SETUP
   // The change history: who changed what and when, sign-ins (phase 2, 2026-11-16) - view only
   CHANGE_HISTORY
   // Joining tasks (2026-11-16): the tasks other teams do for a new employee (e-mail ID, laptop, ID card...) - View sees

@@ -15,9 +15,10 @@ export function listSalaryComponents(includeInactive = false) {
   return salaryComponentsRepository.list(includeInactive)
 }
 
-// For the API: active entries are for everyone (the offer form needs them); inactive ones need ORGANIZATION READ.
+// For the API: active entries are for everyone (the offer form needs them); inactive ones need Salary · Setup View
+// (moved from Organization with the Salaries page - the user, 2026-12-19).
 export function listSalaryComponentsFor(viewer: CurrentUser, includeInactive = false) {
-  if (includeInactive) assertAccess(viewer.access, 'ORGANIZATION', 'READ')
+  if (includeInactive) assertAccess(viewer.access, 'SALARY_SETUP', 'READ')
   return listSalaryComponents(includeInactive)
 }
 
@@ -149,12 +150,13 @@ export async function updateSalaryComponent({ id, ...changes }: z.infer<typeof u
   return salaryComponentsRepository.update(id, changes, actorId)
 }
 
-// --- From the API (data access, A4 2026-11-18): one list for every company - Organization Edit for all companies ---
+// --- From the API (data access, A4 2026-11-18): one list for every company - Salary · Setup Edit for all companies
+// (Organization Edit until 2026-12-19) ---
 export async function createSalaryComponentFor(viewer: CurrentUser, input: z.infer<typeof createSalaryComponentInput>) {
-  assertGroupWide(viewer, 'ORGANIZATION', 'The list of salary components')
+  assertGroupWide(viewer, 'SALARY_SETUP', 'The list of salary components')
   return createSalaryComponent(input, viewer.employeeId)
 }
 export async function updateSalaryComponentFor(viewer: CurrentUser, input: z.infer<typeof updateSalaryComponentInput>) {
-  assertGroupWide(viewer, 'ORGANIZATION', 'The list of salary components')
+  assertGroupWide(viewer, 'SALARY_SETUP', 'The list of salary components')
   return updateSalaryComponent(input, viewer.employeeId)
 }

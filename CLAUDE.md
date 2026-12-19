@@ -397,7 +397,7 @@ frontend/src/
   (by the regime of the tax year and what the person declared - stage 7, the tax year, below; the new regime with no
   declarations until 2026-12-04) or typed; no ESIC / professional tax / LWF for consultants (TDS
   typed), no ESIC for apprentices. The Code on Wages deduction cap (2026-12-09) uses the payment-of-wages
-  classification in Organization › Salary components and includes the arrears being paid. Payroll counts wages directly,
+  classification in Salaries › Salary components and includes the arrears being paid. Payroll counts wages directly,
   applies the statutory remuneration add-back using the configured earnings and employer PF/pension, and rounds the
   deduction cap down to a paisa. Gratuity and loan payouts are excluded. **The Labour Codes' wage rule (B1, approved by
   the user 2026-12-10):** the least share of wages is the dated `WAGES_MIN_SHARE` on Statutory settings, never 50 in code
@@ -714,6 +714,20 @@ frontend/src/
   login with a temporary password and **no role**; the login and its e-mail are saved together through the mail queue
   (`enqueueMail` - work e-mail, else personal; "queued", never "delivered"), at most 25 people a call. Someone with no
   address is left out and listed; a bulk run's passwords are never shown or returned.
+- **The Salaries page (the user, 2026-12-19, `/manage/salaries`):** two access areas of its own, given on Roles & access
+  (nobody got them when they came - on the server too). **Salary · Details** (`SALARIES`, View only): "Employees' salaries" in
+  two views - **One employee** (the default): on the left the search (anyone the access covers) and the person's public
+  People card (`employees.directory`, nothing private); on the right their salary as the profile's Salary tab shows it
+  (CTC tiles, breakup, employment stage and planned pay, history - `employees.salaries.get`), one's own first; `employees.salaryHistory` / `stagePay` allow the same (`getEmployeeForSalary`) - and **Table**:
+  everyone's current salary in one list (fixed CTC, monthly gross and CTC, one column per component, performance pay)
+  with Excel (`employees.salaries.*`, `employees/salaries/`), for the employees its data access covers by their LEGAL
+  company / plant / department (`scopeOf` + `scopeWhere`, never the working / OUMIS placement); Employee · Salary (the
+  profile's Salary tab) is neither needed nor enough. The salary in force today, else the first one still to start
+  (marked); amounts never added across currencies. **Salary · Setup** (`SALARY_SETUP`): the salary components and salary
+  structures moved here from Organization - View sees the retired ones, Edit (for all companies, `assertGroupWide`) adds
+  and changes them; the active lists stay readable by everyone (the offer and salary forms). Their code and API addresses
+  stay in `organization/salary-components|salary-structures` (`organization.salaryComponents.*` / `salaryStructures.*`
+  - the mobile app calls them); the old Organization tab addresses go on to the Salaries page.
 - The frontend decides what to show with `useAccess().can(area, level)` and `useAccess().covers(area, level, where)` (from
   `accounts.me`), never with role names; the backend checks the same access on every call. The exclusive technical
   Master Control entry uses `accounts.me.canMasterControl` and its dedicated server identity check above.
@@ -1405,7 +1419,7 @@ drafts together, checking every version and placement before release.
 
 Regular payroll reserves released charges once through its existing deduction engine. The saved legal employer pays,
 and the calculation and send paths take the same source lock. Draft member removal releases the reservation.
-The monthly deduction component is configured in Organization under code GUEST_HOUSE_DEDUCTION. Manual entries on the
+The monthly deduction component is configured in Salaries › Salary components under code GUEST_HOUSE_DEDUCTION. Manual entries on the
 managed component are refused, and an older manual entry on a charge's component holds calculation until resolved.
 
 ### Canteen usage and payroll deductions — approved 2026-12-03

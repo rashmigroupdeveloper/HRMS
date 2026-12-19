@@ -11,7 +11,7 @@ import type { StructureRow } from './salary-structures.repository.js'
 import type { calculateInput, createSalaryStructureInput, StructureLineInput, updateSalaryStructureInput } from './salary-structures.schema.js'
 
 // Salary structures (the user, 2026-11-24 - HR's "CTC Structure" sheet): HR types an offer's CTC, the breakup fills in.
-// One group-wide list, so changing one needs Organization Edit for all companies. The offer saves the amounts, so a
+// One group-wide list, so changing one needs Salary · Setup Edit for all companies (Organization Edit until 2026-12-19). The offer saves the amounts, so a
 // structure changed later never changes an offer already made.
 
 const PERCENT_METHODS: SalaryCalcMethod[] = ['PERCENT_OF_CTC', 'PERCENT_OF_GROSS', 'PERCENT_OF_BASIC']
@@ -29,9 +29,9 @@ export async function listSalaryStructures(includeInactive = false) {
 }
 
 // For the API: the active ones for everyone (the offer form lets HR pick one - 2026-11-24); retired ones need
-// Organization View
+// Salary · Setup View
 export function listSalaryStructuresFor(viewer: CurrentUser, includeInactive = false) {
-  if (includeInactive) assertAccess(viewer.access, 'ORGANIZATION', 'READ')
+  if (includeInactive) assertAccess(viewer.access, 'SALARY_SETUP', 'READ')
   return listSalaryStructures(includeInactive)
 }
 
@@ -232,12 +232,12 @@ export async function updateSalaryStructure({ id, lines, ...changes }: z.infer<t
   )
 }
 
-// --- From the API (data access, 2026-11-24): one list for every company - Organization Edit for all companies ---
+// --- From the API (data access, 2026-11-24): one list for every company - Salary · Setup Edit for all companies ---
 export function createSalaryStructureFor(viewer: CurrentUser, input: z.infer<typeof createSalaryStructureInput>) {
-  assertGroupWide(viewer, 'ORGANIZATION', AREA_TEXT)
+  assertGroupWide(viewer, 'SALARY_SETUP', AREA_TEXT)
   return createSalaryStructure(input, viewer.employeeId)
 }
 export function updateSalaryStructureFor(viewer: CurrentUser, input: z.infer<typeof updateSalaryStructureInput>) {
-  assertGroupWide(viewer, 'ORGANIZATION', AREA_TEXT)
+  assertGroupWide(viewer, 'SALARY_SETUP', AREA_TEXT)
   return updateSalaryStructure(input, viewer.employeeId)
 }
