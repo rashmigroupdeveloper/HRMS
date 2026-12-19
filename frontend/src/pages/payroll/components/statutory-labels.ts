@@ -1,4 +1,6 @@
-import { todayDay } from '@/lib/utils'
+import { Banknote, HeartPulse, HandCoins, Landmark, PiggyBank, ReceiptIndianRupee, ReceiptText, Scale, type LucideIcon } from 'lucide-react'
+import { formatDate, todayDay } from '@/lib/utils'
+import { SCHEMES } from './deposits-labels'
 
 // Texts of the statutory settings page (payroll stage 4) shared with its skeleton - change both together.
 
@@ -67,9 +69,40 @@ export const PARAMETERS = {
   WAGES_MIN_SHARE: { label: 'Least share of wages in the whole pay (allowances above the rest count as wages)', unit: '%', group: 'Wages' },
 } as const
 export type Parameter = keyof typeof PARAMETERS
-// The tables of the page (redesigned 2026-12-19 in the Payroll page's language) - shared with their skeleton. Widths:
-// the last column holds the change / remove buttons. A column marked in `*_WIDE` shows from md up; below it its value
-// is written under the row's first cell.
+// Rates and due dates are one card per group (the user, 2026-12-19: the wide table was "boring, not aligned") - its
+// icon, shared with the skeleton
+export const RATE_GROUP_ICONS: Record<(typeof RATE_GROUPS)[number], LucideIcon> = { PF: PiggyBank, ESIC: HeartPulse, 'Income tax': ReceiptText, Loans: Banknote, Wages: Scale }
+export const DUE_GROUP_ICONS: Record<keyof typeof DUE_GROUP, LucideIcon> = { PF: PiggyBank, ESIC: HeartPulse, PROFESSIONAL_TAX: Landmark, LWF: HandCoins, INCOME_TAX: ReceiptText, INCOME_TAX_FEES: ReceiptIndianRupee }
+// The card grids: a State's professional tax or fund - packed in columns, so a short card leaves no hole beside a tall
+// one (read down each column; a card's bottom margin ends at a column's foot, so none is left under the grid); a
+// regime's slabs (wider - its rate bars)
+export const ITEM_GRID = 'gap-4 md:columns-2 xl:columns-3 *:mb-4 *:break-inside-avoid'
+export const TAX_GRID = 'grid gap-4 lg:grid-cols-2'
+// a group card's weight when the columns are balanced: its rows and its heading
+export const groupWeight = (rows: number) => rows + 2
+// the groups the skeletons draw, with a typical number of rows: every rate of a group; one date a scheme for the group,
+// four States for professional tax and LWF
+export const rateGroupRows = () => RATE_GROUPS.map((title) => ({ title, icon: RATE_GROUP_ICONS[title], rows: Object.values(PARAMETERS).filter((p) => p.group === title).length, chip: false }))
+export const dueGroupRows = () => SCHEMES.map((s) => ({ title: DUE_GROUP[s], icon: DUE_GROUP_ICONS[s], rows: s === 'PROFESSIONAL_TAX' || s === 'LWF' ? 4 : 1, chip: s === 'PROFESSIONAL_TAX' || s === 'LWF' }))
+// Group cards in two columns on a wide screen, each card in the shorter column (by its weight - its rows), so neither
+// column runs on alone; each column keeps the groups' own order, and the column with the first group comes first
+export function balanceColumns<T>(items: readonly T[], weight: (item: T) => number): T[][] {
+  const columns: { items: T[]; weight: number }[] = [{ items: [], weight: 0 }, { items: [], weight: 0 }]
+  const order = new Map(items.map((item, i) => [item, i]))
+  for (const item of [...items].sort((a, b) => weight(b) - weight(a) || order.get(a)! - order.get(b)!)) {
+    const shorter = columns[0]!.weight <= columns[1]!.weight ? columns[0]! : columns[1]!
+    shorter.items.push(item)
+    shorter.weight += weight(item)
+  }
+  const sorted = columns.map((c) => c.items.sort((a, b) => order.get(a)! - order.get(b)!)).filter((c) => c.length)
+  return sorted.sort((a, b) => order.get(a[0]!)! - order.get(b[0]!)!)
+}
+// The days a value applied: "01 Apr 2026 – 30 Sept 2026", or "From 01 Oct 2026" while no later value follows it
+export const periodText = (from: Date, until?: Date) => (until ? `${formatDate(from)} – ${formatDate(until)}` : `From ${formatDate(from)}`)
+
+// The tables of the page (tax claims, opening tax figures) - shared with their skeleton. Widths: the last column holds
+// the change / remove buttons. A column marked in `*_WIDE` shows from md up; below it its value is written under the
+// row's first cell.
 export const ACTIONS_WIDTH = '5.5rem'
 // below md the table sizes its columns to their content (the folded columns' widths would squeeze the first one); the
 // widths apply from md up, through --col-w (`COL_WIDTH_CLASS`)
@@ -78,28 +111,26 @@ export const COL_WIDTH_CLASS = 'md:w-(--col-w)'
 export const HEAD_CLASS = 'pb-2 pr-3 text-left text-xs font-normal text-muted-foreground'
 export const ROW_CLASS = 'align-top transition-colors hover:bg-surface-2/50'
 export const CELL_CLASS = 'py-2.5 pr-3'
-export const GROUP_CLASS = 'pt-6 pb-1.5 pr-3 text-left text-xs font-medium tracking-wide text-muted-foreground'
-export const RATE_COLUMNS = ['Rate', 'Value', 'From', 'Notification', ''] as const
-export const RATE_WIDTHS = ['30%', '17%', '19%', '34%', ACTIONS_WIDTH] as const
-export const RATE_WIDE = [2, 3]
 export const RATE_GROUPS = ['PF', 'ESIC', 'Income tax', 'Loans', 'Wages'] as const
 export const RATES_TITLE = 'Rates and ceilings'
-export const RATES_HINT = 'One figure from a date. A change inside a pay period is split by days; income-tax figures go by tax year (from 1 April). The figure in force today is shown plainly; one replaced by a later figure is dimmed, one from a date still to come is marked "Upcoming".'
+export const RATES_HINT = 'One figure from a date. A change inside a pay period is split by days; income-tax figures go by tax year (from 1 April). Each figure shows the value in force today; the ones it replaced are under its "old values", with the days each applied. One from a date still to come is marked "Upcoming".'
 
-export const PT_COLUMNS = ['State', 'From', 'Monthly gross → tax (₹)', 'Notification', ''] as const
-export const PT_WIDTHS = ['22%', '17%', '31%', '30%', ACTIONS_WIDTH] as const
-export const PT_WIDE = [1, 2, 3]
 export const PT_TITLE = 'Professional-tax slabs'
+// the headings of a State card's slabs, of a fund's two figures and of a regime's slabs (the cards and their skeleton)
+export const PT_SLAB_HEADS = ['Monthly gross (₹)', 'Tax (₹)'] as const
 export const PT_HINT = "One set per State from a date: the month's tax by the month's earned gross (whole rupees). A State without professional tax gets a nil slab (0, no upper limit, 0). Women's slabs (Maharashtra) form their own list."
-export const LWF_COLUMNS = ['State', 'From', 'Employee (₹)', 'Employer (₹)', 'Pay months', 'Notification', ''] as const
-export const LWF_WIDTHS = ['20%', '16%', '11%', '11%', '16%', '26%', ACTIONS_WIDTH] as const
-export const LWF_WIDE = [1, 4, 5]
 export const LWF_TITLE = 'Labour welfare fund'
+export const LWF_FIGURES = ['Employee', 'Employer'] as const
+// a fund's pay months on its year strip: quiet - a soft tint and the letter, never a strong fill (shared with the skeleton)
+export const MONTH_ON = 'bg-foreground/10 font-medium text-foreground'
+export const MONTH_OFF = 'bg-surface-2/50 text-muted-foreground/60'
+// the card of the States without the tax or the fund (a nil row), and its rows (StatutoryCard's NilPanel)
+export const PT_NIL_TITLE = 'States without professional tax'
+export const LWF_NIL_TITLE = 'States without the fund'
+export const NIL_ROW = 'border-t border-border/60 py-3 first:pt-3 last:pb-3'
 export const LWF_HINT = "One row per State from a date: the employee's and the employer's amount, deducted in the pay months shown. A State without the fund gets a nil row (0 and 0)."
-export const TAX_COLUMNS = ['Tax year', 'Regime', 'Taxable income (₹) → rate', 'Notification', ''] as const
-export const TAX_WIDTHS = ['12%', '16%', '38%', '34%', ACTIONS_WIDTH] as const
-export const TAX_WIDE = [1, 2, 3]
 export const TAX_TITLE = 'Income-tax slabs'
+export const TAX_SLAB_HEADS = ['Taxable income (₹)', 'Rate'] as const
 export const TAX_HINT = "The slabs of each regime and tax year (from 1 April); senior citizens' slabs from their age. The standard deductions, rebates and cess are on Rates."
 // What an employee may claim against income tax (stage 7, the tax year - backend TaxClaimHead; change both together)
 export const CLAIM_COLUMNS = ['Head', 'Kind', 'Limit a year', 'Counts in', 'Tax years', 'Section / rule', ''] as const
@@ -117,9 +148,6 @@ export const CLAIM_KIND = {
 export const CLAIM_ROLE = { PF_EMPLOYEE: "the employee's PF", ESIC_EMPLOYEE: "the employee's ESIC", PROFESSIONAL_TAX: 'professional tax', LWF_EMPLOYEE: "the employee's LWF" } as const
 export type ClaimRole = keyof typeof CLAIM_ROLE
 // When the statutory deposits are due (stage 6 slice 3): the day of the month after the pay month, per scheme (and State)
-export const DUE_COLUMNS = ['State', 'Due in the next month', 'From', 'Rule', ''] as const
-export const DUE_WIDTHS = ['26%', '20%', '18%', '36%', ACTIONS_WIDTH] as const
-export const DUE_WIDE = [2, 3]
 export const DUE_TITLE = 'Deposit due dates'
 // the due dates' group headings - the scheme's name in full (the deposits pages say LWF)
 export const DUE_GROUP = { PF: 'PF', ESIC: 'ESIC', PROFESSIONAL_TAX: 'Professional tax', LWF: 'Labour welfare fund', INCOME_TAX: 'Income tax (salary)', INCOME_TAX_FEES: 'Income tax (consultants)' } as const
@@ -157,5 +185,3 @@ export function standingsOf<T>(rows: readonly T[], key: (row: T) => string, from
   return result
 }
 
-// A row a later figure replaced is dimmed, so the figures in force stand out
-export const rowTone = (standing: Standing | undefined) => (standing === 'replaced' ? 'text-muted-foreground' : '')
