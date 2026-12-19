@@ -18,9 +18,11 @@ not looked at. You may read the page's source (`frontend/src/pages/...`, `fronte
 ## The app's intended look - judge against it, do not replace it
 
 "Warm Editorial": warm off-white canvas, cream cards, near-black ink, charcoal "hero" surfaces, ONE gold accent per
-screen for the main action, big rounded cards, pill buttons, soft shadows instead of hard lines. Tokens live in
-`frontend/src/index.css`; components are shadcn (Base UI) with Tailwind. Do not propose a new visual style, a new
-library, or new features/data - only how to make the existing pages look and read better within this style.
+screen for the main action, big rounded cards, pill buttons, soft shadows instead of hard lines. The token source
+is `Crextio-HR-Dashboard-DESIGN.md`; live tokens live in `frontend/src/index.css`; components are shadcn (Base UI)
+with Tailwind. CLAUDE.md section 5 wins where the token file disagrees (12px floor, compact layout, `page-title` /
+`surface-card`). Do not propose a new visual style, a new library, or new features/data - only how to make the
+existing pages look and read better within this style.
 
 ## Compact first
 

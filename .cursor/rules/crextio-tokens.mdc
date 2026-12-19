@@ -1,0 +1,43 @@
+---
+description: Always read the Crextio token file before creating or changing a webpage screen
+globs: frontend/src/**/*.{tsx,css}
+alwaysApply: false
+---
+
+# Crextio tokens for every webpage screen
+
+Before creating or changing a webpage screen — a page, its feature components, its layout, or its loading skeleton — read [`Crextio-HR-Dashboard-DESIGN.md`](../../Crextio-HR-Dashboard-DESIGN.md) in full. That file is the token source for colour, type, spacing, radius, glass, and motion.
+
+Then implement with the live tokens and classes in `frontend/src/index.css`. Components use those tokens only. Do not invent a second palette, a hex colour, or a page-local recipe.
+
+## What to take from the token file
+
+- Inter for every text role
+- Cream / warm canvas, charcoal hero surfaces, one gold accent (`#F5C518`) for the main action
+- Glass / translucent cards, 24px card radius, pill controls, warm shadow, 20px blur
+- 4px spacing rhythm; radii in the 8 / 12 / 24 / 40 / 9999 family
+- Motion around 150ms and 300ms, ease / `cubic-bezier(0.4, 0, 0.2, 1)`
+
+## When this file and CLAUDE.md disagree
+
+CLAUDE.md section 5 wins for the working app:
+
+- Metadata stays at least 12px (the token file's 10px body is not used)
+- Compact operational layout over 48px display type
+- `page-title` for route headings and `surface-card` for work panels
+- One gold accent per screen
+- Existing lucide icons and CSS motion — do not add Solar icons or GSAP
+
+## Example
+
+```tsx
+// BAD — new colours and a one-off card
+<div className="rounded-lg bg-[#f4f1ea] p-8 shadow-lg">
+  <h1 className="text-[48px] text-[#111]">Payroll</h1>
+</div>
+
+// GOOD — tokens from the design file, implemented through index.css
+<section className="surface-card">
+  <h1 className="page-title">Payroll</h1>
+</section>
+```
