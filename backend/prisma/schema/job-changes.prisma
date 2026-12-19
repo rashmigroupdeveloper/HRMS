@@ -118,6 +118,11 @@ model JobChangeSalary {
   performancePayAnnual Int?     @map("performance_pay_annual")
   // ISO 4217, e.g. INR
   currency             String   @default("INR") @db.Char(3)
+  // The salary structure the breakup was worked out by (the user, 2026-12-19 - a record only, so HR can find whose
+  // components to change when a structure changes): set only when the saved lines are exactly what that structure gives
+  // for the CTC (checked on the server); empty when HR typed or changed the lines, loaded them from a sheet, or before
+  // 2026-12-19 (carried to the salary when approved). Never used to work out pay.
+  salaryStructureId    Int?     @map("salary_structure_id")
   createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   createdById          Int      @map("created_by_id")
   updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -125,7 +130,9 @@ model JobChangeSalary {
 
   jobChangeRequest JobChangeRequest      @relation(fields: [jobChangeRequestId], references: [id], onDelete: Cascade)
   lines            JobChangeSalaryLine[]
+  salaryStructure  SalaryStructure?      @relation(fields: [salaryStructureId], references: [id], onDelete: Restrict)
 
+  @@index([salaryStructureId])
   @@map("job_change_salaries")
 }
 

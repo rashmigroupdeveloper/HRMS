@@ -19,6 +19,9 @@ const filters = {
   // whole units of each person's own currency (2026-12-19); either set = only people with a salary
   ctcFrom: z.number().int().min(0).max(2_000_000_000).optional(),
   ctcTo: z.number().int().min(0).max(2_000_000_000).optional(),
+  // the salary structure recorded on the salary shown (2026-12-19 - to find whose components to change when it changes);
+  // NONE = no structure recorded (typed, loaded from a sheet, or saved before)
+  structureId: z.union([idSchema, z.literal('NONE')]).optional(),
 }
 
 export const listSalariesInput = z

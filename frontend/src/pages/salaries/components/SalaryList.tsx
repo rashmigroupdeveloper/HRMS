@@ -14,7 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { SALARY_REASON } from '@/lib/choices'
 import { client, orpc } from '@/lib/orpc'
 import { cn, formatDate, formatMoney } from '@/lib/utils'
-import { PAGE_SIZES, SALARY_LIST_HEADINGS, STATUS_CHOICES } from './salaries-labels'
+import { FIRST_AMOUNT_HEADING, PAGE_SIZES, SALARY_LIST_HEADINGS, STATUS_CHOICES } from './salaries-labels'
 
 // The Salaries page's list (the user, 2026-12-19): everyone's current salary - one row a person, the fixed CTC, the
 // monthly gross and CTC and one column per salary component (monthly). Whose: the employees the active role's
@@ -36,11 +36,14 @@ export function SalaryList({ enabled = true, onOpen }: { enabled?: boolean; onOp
   // the annual fixed CTC range, as typed (whole rupees - digits only)
   const [ctcFrom, setCtcFrom] = useState('')
   const [ctcTo, setCtcTo] = useState('')
+  // the salary structure recorded on the salary shown - an id, NONE (none recorded) or '' (any) - 2026-12-19
+  const [structure, setStructure] = useState('')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState<number>(PAGE_SIZES[0])
   const companies = useQuery(orpc.organization.companies.list.queryOptions())
   const plants = useQuery(orpc.organization.plants.list.queryOptions({ input: {} }))
   const departments = useQuery(orpc.organization.departments.list.queryOptions({ input: {} }))
+  const structures = useQuery(orpc.organization.salaryStructures.list.queryOptions())
   const filters = {
     search: search.trim() || undefined,
     companyIds: company ? [Number(company)] : undefined,
@@ -50,6 +53,7 @@ export function SalaryList({ enabled = true, onOpen }: { enabled?: boolean; onOp
     salary: salary || undefined,
     ctcFrom: ctcFrom ? Number(ctcFrom) : undefined,
     ctcTo: ctcTo ? Number(ctcTo) : undefined,
+    structureId: structure === 'NONE' ? ('NONE' as const) : structure ? Number(structure) : undefined,
   }
   const list = useQuery({ ...orpc.employees.salaries.list.queryOptions({ input: { ...filters, page, pageSize } }), placeholderData: keepPreviousData, enabled })
   // any filter change starts again on the first page
@@ -68,6 +72,7 @@ export function SalaryList({ enabled = true, onOpen }: { enabled?: boolean; onOp
     departments.data?.find((d) => String(d.id) === department)?.name,
     salary === 'WITH' ? 'With a salary' : salary === 'WITHOUT' ? 'Without a salary' : salary === 'MISMATCH' ? 'Breakup not adding up to CTC' : '',
     ctcFrom || ctcTo ? `CTC ${ctcFrom || '0'} to ${ctcTo || 'any'}` : '',
+    structure === 'NONE' ? 'No structure recorded' : structures.data?.find((st) => String(st.id) === structure)?.name,
     search.trim(),
   ].filter(Boolean).join(' · ')
   const select = (label: string, value: string, onChange: (value: string) => void, any: string, options: { value: string; label: string }[] | undefined, width: string) => (
@@ -133,6 +138,7 @@ export function SalaryList({ enabled = true, onOpen }: { enabled?: boolean; onOp
           )}
         </p>
         {select('Salary saved', salary, (v) => change(setSalary)(v as SalaryFilter), 'With or without salary', [{ value: 'WITH', label: 'With a salary' }, { value: 'WITHOUT', label: 'Without a salary' }, { value: 'MISMATCH', label: 'Breakup ≠ CTC' }], 'w-44')}
+        {select('Salary structure', structure, change(setStructure), 'Any structure', structures.data && [...structures.data.map((st) => ({ value: String(st.id), label: st.name })), { value: 'NONE', label: 'None recorded' }], 'w-48')}
         <ExportButton compact className="ml-auto" disabled={!data?.total} load={() => client.employees.salaries.export({ ...filters, selection: selection.slice(0, 300) })} />
       </div>
 
@@ -143,7 +149,7 @@ export function SalaryList({ enabled = true, onOpen }: { enabled?: boolean; onOp
           <TableHeader>
             <TableRow>
               {SALARY_LIST_HEADINGS.map((heading, i) => (
-                <TableHead key={heading} className={cn('whitespace-nowrap text-xs', i === 0 && STICKY, i >= 3 && 'text-right')}>
+                <TableHead key={heading} className={cn('whitespace-nowrap text-xs', i === 0 && STICKY, i >= FIRST_AMOUNT_HEADING && 'text-right')}>
                   {heading}
                 </TableHead>
               ))}
@@ -199,6 +205,9 @@ export function SalaryList({ enabled = true, onOpen }: { enabled?: boolean; onOp
                           {formatDate(s.effectiveFrom)}
                         </span>
                         <span className="block text-muted-foreground">{SALARY_REASON[s.reason]}</span>
+                      </TableCell>
+                      <TableCell className={cn('max-w-44 truncate text-xs', !s.structure && 'text-muted-foreground')} title={s.structure?.name}>
+                        {s.structure?.name ?? 'None recorded'}
                       </TableCell>
                       <TableCell className="text-right font-medium whitespace-nowrap tabular-nums">{money(s.annualCtc)}</TableCell>
                       <TableCell className="text-right whitespace-nowrap tabular-nums">{money(s.monthlyGross)}</TableCell>

@@ -100,6 +100,9 @@ export function useStructureBreakup({
     calculated,
     canCalculate,
     chosenId,
+    // the structure to record with the saved breakup (2026-12-19 - a record only; the server keeps it only when the lines
+    // are exactly what it gives): the one worked out by, none when HR chose to type the breakup
+    usedId: choice === 'none' ? null : (result?.structure?.id ?? null),
   }
 }
 

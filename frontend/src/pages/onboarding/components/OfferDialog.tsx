@@ -346,7 +346,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
     if (!candidate) {
       const lines = breakupLines(breakup)
       const stagePays = stagePaysInput(stages, stagesAfterFirst(trainee))
-      create.mutate({ draftRevision: draft.revision, ...withIds(fromFormValues(fields, values)), ...(lines.length && { salaryLines: lines }), ...(stagePays.length && { stagePays }) } as CreateInput)
+      create.mutate({ draftRevision: draft.revision, ...withIds(fromFormValues(fields, values)), ...(lines.length && { salaryLines: lines, salaryStructureId: structure.usedId }), ...(stagePays.length && { stagePays }) } as CreateInput)
       return
     }
     const changes = withIds(changedValues(fields, initial, values))
@@ -363,6 +363,8 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
     // every box unticked = no extra documents
     if (changes.extraRequiredDocuments === null) changes.extraRequiredDocuments = []
     if (breakupChanged && !accepted && !approvalLocked) changes.salaryLines = breakupLines(breakup)
+    // the structure the breakup was worked out by - a record only, never an offer term (2026-12-19)
+    if ((breakupChanged || changes.annualCtc !== undefined) && !accepted && !approvalLocked) changes.salaryStructureId = structure.usedId
     if (stagesChanged && !accepted && !approvalLocked) changes.stagePays = stagePaysInput(stages, stagesAfterFirst(trainee))
     if (Object.keys(changes).length === 0) return onDone()
     update.mutate({ id: candidate.id, expectedUpdatedAt, ...changes } as UpdateInput)

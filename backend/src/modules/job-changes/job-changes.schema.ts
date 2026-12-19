@@ -17,6 +17,9 @@ const salarySchema = z.object({
     .min(1, 'Give the monthly breakup')
     .max(50)
     .refine((lines) => new Set(lines.map((l) => l.salaryComponentId)).size === lines.length, 'Each salary component can appear only once'),
+  // the salary structure the form worked the breakup out by - recorded only when the lines are exactly what it gives
+  // (checked in the service; a record only - 2026-12-19); null / left out = none
+  salaryStructureId: idSchema.nullable().optional(),
 })
 
 // "Request change" (the user, 2026-11-20): what changes from a day on - only the details sent change (null clears an

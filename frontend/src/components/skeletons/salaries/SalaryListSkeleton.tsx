@@ -8,7 +8,8 @@ const PLACE = ['w-36', 'w-28', 'w-44', 'w-32']
 export const COMPONENT_COLUMNS = 6
 
 // Loading placeholder for the Salaries page's list rows (SalaryList), drawn inside the real table under its real
-// headings: per row the name and code, the placement, the salary's start, the three amounts and the component columns.
+// headings: per row the name and code, the placement, the salary's start, its structure, the three amounts and the
+// component columns.
 // Rows are as tall as the loaded ones (two lines in the first columns).
 export function SalaryListRowsSkeleton({ rows = 8 }: { rows?: number }) {
   return (
@@ -26,6 +27,9 @@ export function SalaryListRowsSkeleton({ rows = 8 }: { rows?: number }) {
           <TableCell className="py-1.5">
             <Skeleton className="h-3 w-20 rounded-full" />
             <Skeleton className="mt-1.5 h-3 w-14 rounded-full" />
+          </TableCell>
+          <TableCell>
+            <Skeleton className="h-3 w-28 rounded-full" />
           </TableCell>
           {Array.from({ length: 3 + COMPONENT_COLUMNS + 1 }, (_, c) => (
             <TableCell key={c}>

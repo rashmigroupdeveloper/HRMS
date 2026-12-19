@@ -12,7 +12,9 @@ export function salariesTabs(list: boolean, setup: boolean): [SalariesTab, strin
 }
 
 // The list's fixed columns, before one column per salary component (the list and its skeleton - change both together)
-export const SALARY_LIST_HEADINGS = ['Employee', 'Company · plant · department', 'Salary from', 'Annual CTC', 'Monthly gross', 'Monthly CTC'] as const
+export const SALARY_LIST_HEADINGS = ['Employee', 'Company · plant · department', 'Salary from', 'Structure', 'Annual CTC', 'Monthly gross', 'Monthly CTC'] as const
+// the first heading of an amount (right-aligned from here on)
+export const FIRST_AMOUNT_HEADING = 4
 
 export const STATUS_CHOICES = [
   { value: 'WORKING', label: 'Working' },

@@ -524,6 +524,8 @@ export type JoiningSalary = {
   annualCtc: number
   performancePayAnnual: number | null
   currency: string
+  // the structure the offer's breakup was worked out by (a record only - 2026-12-19; the offer's own salary)
+  salaryStructureId?: number | null
   lines: { salaryComponentId: number; monthlyAmount: number }[]
 }
 export type PreEmploymentMedical = { result: MedicalResult; examDate: Date | null; examiner: string | null; restrictions: string | null }

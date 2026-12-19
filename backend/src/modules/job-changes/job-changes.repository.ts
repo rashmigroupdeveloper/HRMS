@@ -62,6 +62,7 @@ const changeSelect = {
   salary: {
     select: {
       annualCtc: true,
+      salaryStructureId: true,
       performancePayAnnual: true,
       currency: true,
       lines: {
@@ -84,7 +85,7 @@ export function create(data: Omit<Prisma.JobChangeRequestUncheckedCreateInput, '
 // The salary a change proposes, with its breakup
 export function createSalary(
   jobChangeRequestId: number,
-  data: { annualCtc: number; performancePayAnnual: number | null; currency: string; lines: { salaryComponentId: number; monthlyAmount: number }[] },
+  data: { annualCtc: number; performancePayAnnual: number | null; currency: string; salaryStructureId: number | null; lines: { salaryComponentId: number; monthlyAmount: number }[] },
   actorId: ActorId,
   db: DbClient = prisma,
 ) {
@@ -119,7 +120,7 @@ export function deleteSalary(jobChangeRequestId: number, db: DbClient = prisma) 
 
 export async function replaceSalary(
   jobChangeRequestId: number,
-  data: { annualCtc: number; performancePayAnnual: number | null; currency: string; lines: { salaryComponentId: number; monthlyAmount: number }[] },
+  data: { annualCtc: number; performancePayAnnual: number | null; currency: string; salaryStructureId: number | null; lines: { salaryComponentId: number; monthlyAmount: number }[] },
   actorId: ActorId,
   db: DbClient = prisma,
 ) {

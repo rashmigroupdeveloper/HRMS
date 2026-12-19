@@ -78,6 +78,8 @@ async function withSalaries(people: Person[]) {
         // the first salary starts after today (nothing in force yet)
         upcoming: salary.effectiveFrom > on,
         reason: salary.reason,
+        // the structure the breakup was worked out by, when recorded (2026-12-19)
+        structure: salary.salaryStructure,
         currency: salary.currency,
         annualCtc: salary.annualCtc,
         performancePayAnnual: salary.performancePayAnnual,
@@ -105,10 +107,10 @@ function ctcRangeOf(input: SalaryFilters | undefined) {
   return { from: from ?? 0, to: to ?? Number.POSITIVE_INFINITY }
 }
 
-// With a CTC range or "breakup does not add up": the matching people's ids (by code) whose salary shown - in force today,
+// With a CTC range, "breakup does not add up" or a structure: the matching people's ids (by code) whose salary shown - in force today,
 // else the first still to start - passes. Worked out here: "the salary in force" is not one condition the database can be
 // given.
-async function idsBySalary(filter: ReturnType<typeof peopleOf>, range: { from: number; to: number } | null, mismatch: boolean) {
+async function idsBySalary(filter: ReturnType<typeof peopleOf>, range: { from: number; to: number } | null, mismatch: boolean, structure: number | 'NONE' | undefined) {
   const ids = await salariesRepository.listIds(filter)
   const rows = await salariesRepository.listSalariesOf(ids)
   const byPerson = new Map<number, typeof rows>()
@@ -118,6 +120,7 @@ async function idsBySalary(filter: ReturnType<typeof peopleOf>, range: { from: n
     const shown = inForce(byPerson.get(id) ?? [], on)
     if (!shown) return false
     if (range && (shown.annualCtc < range.from || shown.annualCtc > range.to)) return false
+    if (structure !== undefined && (shown.salaryStructure?.id ?? 'NONE') !== structure) return false
     return !mismatch || breakupGap(shown) !== 0
   })
 }
@@ -128,8 +131,9 @@ export async function listSalaries(viewer: CurrentUser, input: z.infer<typeof li
   const filter = peopleOf(viewer, input)
   const range = ctcRangeOf(input)
   const mismatch = input?.salary === 'MISMATCH'
-  if (range || mismatch) {
-    const ids = await idsBySalary(filter, range, mismatch)
+  const structure = input?.structureId
+  if (range || mismatch || structure !== undefined) {
+    const ids = await idsBySalary(filter, range, mismatch, structure)
     const rows = await salariesRepository.listPeopleByIds(ids.slice((page - 1) * pageSize, page * pageSize))
     return { ...(await withSalaries(rows)), total: ids.length, withSalary: ids.length, page, pageSize }
   }
@@ -146,7 +150,8 @@ export async function exportSalaries(viewer: CurrentUser, input: z.infer<typeof 
   const filter = peopleOf(viewer, filters)
   const range = ctcRangeOf(filters)
   const mismatch = filters.salary === 'MISMATCH'
-  const ids = range || mismatch ? await idsBySalary(filter, range, mismatch) : await salariesRepository.listIds(filter)
+  const structure = filters.structureId
+  const ids = range || mismatch || structure !== undefined ? await idsBySalary(filter, range, mismatch, structure) : await salariesRepository.listIds(filter)
   const { items, components } = await withSalaries(await salariesRepository.listPeopleByIds(ids))
   type Item = (typeof items)[number]
   const amount = (item: Item, id: number) => item.salary?.lines.find((l) => l.salaryComponentId === id)?.monthlyAmount ?? null
@@ -160,6 +165,7 @@ export async function exportSalaries(viewer: CurrentUser, input: z.infer<typeof 
     { header: 'Designation', value: (r) => r.designation, width: 24 },
     { header: 'Salary from', value: (r) => r.salary?.effectiveFrom ?? null, date: true },
     { header: 'Reason', value: (r) => (r.salary ? REASON[r.salary.reason] : 'No salary saved') },
+    { header: 'Salary structure', value: (r) => (r.salary ? (r.salary.structure?.name ?? 'None recorded') : null), width: 24 },
     { header: 'Currency', value: (r) => r.salary?.currency ?? null },
     { header: 'Annual fixed CTC', value: (r) => r.salary?.annualCtc ?? null },
     { header: 'Performance pay (annual)', value: (r) => r.salary?.performancePayAnnual ?? null },

@@ -2,82 +2,9 @@
 // The salary agreed in the offer is copied to the employee on the joining day (decided 2026-11-15) - so the employee's
 // pay does not depend on the candidate record. Revisions (an increment, a promotion's hike, a correction) are asked as
 // job changes and approved (job-changes.prisma, 2026-11-20); each approved one is a row from its day - the salary
-// history. Pay runs (2026-11-26) take inputs and work out the days, earnings, deductions and net pay (stages 2-4,
-// 2026-11-27); approval, payslips and salary payments are built (stages 5-6, 2026-11-28).
-
-// An employee's salary from a date on: the annual fixed CTC, the performance pay and the monthly breakup (lines).
-// The first one is the offer's (offer letter Annexure-I), effective from the date of joining.
-model EmployeeSalary {
-  id                   Int      @id @default(autoincrement())
-  employeeId           Int      @map("employee_id")
-  // The day this salary applies from - the date of joining for the one copied from the offer
-  effectiveFrom        DateTime @map("effective_from") @db.Date
-  // Annual FIXED cost to company in whole units of the currency; the monthly lines add up to it / 12, to the paisa
-  annualCtc            Int      @map("annual_ctc")
-  // "Performance pay (Target Oriented Earnings)" per year, on top of the fixed CTC
-  performancePayAnnual Int?     @map("performance_pay_annual")
-  // ISO 4217, e.g. INR - an overseas salary can be in another currency
-  currency             String   @default("INR") @db.Char(3)
-  // why it changed (2026-11-20): the joining (from the offer), an increment, a promotion, a correction...
-  reason               SalaryReason @default(JOINING)
-  // the approved job change that set it (a correction later sets the same row again - the latest is kept; the change
-  // history keeps the earlier)
-  jobChangeRequestId   Int?     @map("job_change_request_id")
-  // when it was approved and by whom (the last approver) - empty for the offer's
-  approvedAt           DateTime? @map("approved_at") @db.Timestamptz(3)
-  approvedById         Int?      @map("approved_by_id")
-  // historical remarks / revision note (e.g. greytHR Employee Remarks & modifier) - empty when none
-  note                 String?   @map("note")
-  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  createdById          Int      @map("created_by_id")
-  updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
-  updatedById          Int      @map("updated_by_id")
-
-  employee         Employee             @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  lines            EmployeeSalaryLine[]
-  jobChangeRequest JobChangeRequest?    @relation(fields: [jobChangeRequestId], references: [id], onDelete: Restrict)
-  // pay-run segments copied from it (stage 2)
-  payrollSegments  PayrollRunSalarySegment[]
-
-  @@unique([employeeId, effectiveFrom])
-  @@index([jobChangeRequestId])
-  @@map("employee_salaries")
-}
-
-// Why a salary row exists
-enum SalaryReason {
-  // the offer's, from the date of joining
-  JOINING
-  INCREMENT
-  PROMOTION
-  CONFIRMATION
-  // a trainee's pay on moving into probation (the training review - 2026-12-12)
-  PROBATION_START
-  CORRECTION
-  OTHER
-
-  @@map("salary_reason")
-}
-
-// One line of a salary's monthly breakup: one amount per salary component (Basic, HRA, employer PF...)
-model EmployeeSalaryLine {
-  id                Int      @id @default(autoincrement())
-  employeeSalaryId  Int      @map("employee_salary_id")
-  salaryComponentId Int      @map("salary_component_id")
-  // per month in the currency, to the paisa / cent (2 decimals - the user, 2026-11-24: a CTC that does not divide by 12)
-  monthlyAmount     Decimal  @map("monthly_amount") @db.Decimal(12, 2)
-  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  createdById       Int      @map("created_by_id")
-  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
-  updatedById       Int      @map("updated_by_id")
-
-  employeeSalary  EmployeeSalary  @relation(fields: [employeeSalaryId], references: [id], onDelete: Cascade)
-  salaryComponent SalaryComponent @relation(fields: [salaryComponentId], references: [id], onDelete: Restrict)
-
-  @@unique([employeeSalaryId, salaryComponentId])
-  @@index([salaryComponentId])
-  @@map("employee_salary_lines")
-}
+// history (EmployeeSalary - in salary.prisma since 2026-12-19). Pay runs (2026-11-26) take inputs and work out the days,
+// earnings, deductions and net pay (stages 2-4, 2026-11-27); approval, payslips and salary payments are built (stages
+// 5-6, 2026-11-28).
 
 // Monthly India payroll header, approved 2026-11-26. Captured attendance dates are historical
 // facts, not recalculated from mutable cycle settings. No employee amounts or payment actions in Stage 1.
@@ -1523,46 +1450,4 @@ model CtcStatementBatch {
 
   @@index([companyId, taxYearFrom])
   @@map("ctc_statement_batches")
-}
-
-// The planned pay of an employee's stages still ahead (approved by the user 2026-12-12): PROBATION for a trainee,
-// CONFIRMED - copied from the offer on the joining day; HR may change it (Salary Edit). It only pre-fills the stage's
-// review, never applies by itself; each stage's fixed CTC is at least the one before (the salary in force for the first).
-model EmployeeStagePay {
-  id                   Int             @id @default(autoincrement())
-  employeeId           Int             @map("employee_id")
-  stage                EmploymentStage
-  // Annual FIXED cost to company in whole units of the currency; a breakup (lines) adds up to it / 12
-  annualCtc            Int             @map("annual_ctc")
-  performancePayAnnual Int?            @map("performance_pay_annual")
-  currency             String          @default("INR") @db.Char(3)
-  createdAt            DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
-  createdById          Int             @map("created_by_id")
-  updatedAt            DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
-  updatedById          Int             @map("updated_by_id")
-
-  employee Employee               @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  lines    EmployeeStagePayLine[]
-
-  @@unique([employeeId, stage])
-  @@map("employee_stage_pays")
-}
-
-model EmployeeStagePayLine {
-  id                 Int      @id @default(autoincrement())
-  employeeStagePayId Int      @map("employee_stage_pay_id")
-  salaryComponentId  Int      @map("salary_component_id")
-  // per month in the currency, to the paisa / cent
-  monthlyAmount      Decimal  @map("monthly_amount") @db.Decimal(12, 2)
-  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  createdById        Int      @map("created_by_id")
-  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
-  updatedById        Int      @map("updated_by_id")
-
-  stagePay        EmployeeStagePay @relation(fields: [employeeStagePayId], references: [id], onDelete: Cascade)
-  salaryComponent SalaryComponent  @relation(fields: [salaryComponentId], references: [id], onDelete: Restrict)
-
-  @@unique([employeeStagePayId, salaryComponentId])
-  @@index([salaryComponentId])
-  @@map("employee_stage_pay_lines")
 }

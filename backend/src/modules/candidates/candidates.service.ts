@@ -10,7 +10,7 @@ import { accountsService } from '#modules/accounts'
 import { hasLevelAt, type Placement, scopeAllows, scopeOf } from '#core/auth/scope'
 import { prisma, SYSTEM_ACTOR, type ActorId, type CandidateStatus, type DbClient, type EmploymentType, type JoiningType } from '#core/db/prisma'
 import { employeesService } from '#modules/employees'
-import { plantsService, positionsService, salaryComponentsService, workLocationsService } from '#modules/organization'
+import { plantsService, positionsService, salaryComponentsService, salaryStructuresService, workLocationsService } from '#modules/organization'
 import { formatDate, today } from '#shared/utils/dates'
 import { toPaise } from '#shared/utils/money'
 import { ORPCError } from '@orpc/server'
@@ -429,13 +429,15 @@ export async function getCandidateDetails(id: number, viewer: CurrentUser) {
 }
 
 // A new offer, as a DRAFT.
-export async function createCandidate({ draftRevision, salaryLines = [], stagePays = [], replacementEmployeeCode, ...input }: z.infer<typeof createCandidateInput>, viewer: CurrentUser) {
+export async function createCandidate({ draftRevision, salaryLines = [], stagePays = [], replacementEmployeeCode, salaryStructureId: structureAsked, ...input }: z.infer<typeof createCandidateInput>, viewer: CurrentUser) {
   const actorId = viewer.employeeId
   assertCanPlace(viewer, { companyId: input.companyId, plantId: input.plantId, departmentId: input.departmentId ?? null })
   await checkTerms(input, { checkLocation: true, accepted: false })
   await positionsService.assertActivePosition(input.positionId)
   await plantsService.assertPlacement(input, { plant: true, department: true })
   await checkSalaryLines(salaryLines, input.annualCtc)
+  // a record only (2026-12-19): the structure the form used, when the lines are exactly what it gives
+  const salaryStructureId = await salaryStructuresService.structureUsed(structureAsked, input.annualCtc, salaryLines)
   if (input.employmentType !== 'TRAINEE' && input.noticeMonthsTraining != null) badRequest('Only a trainee offer has a notice period during training')
   await checkStages({ employmentType: input.employmentType, trainingMonths: input.trainingMonths, annualCtc: input.annualCtc, stagePays })
   if (input.extraRequiredDocuments) input.extraRequiredDocuments = [...new Set(input.extraRequiredDocuments)]
@@ -444,7 +446,7 @@ export async function createCandidate({ draftRevision, salaryLines = [], stagePa
     // the vacancy's CTC range is about the pay the offer finally reaches (2026-12-12)
     const approved = await approvedPositionsService.validateCandidate(viewer, { ...input, annualCtc: finalAnnualOf(input.annualCtc, stagePays), replacementEmployeeCode }, tx)
     if (draftRevision) await intakeDrafts.consume(viewer, { kind: 'CANDIDATE' }, draftRevision, tx)
-    const candidate = await candidatesRepository.create({ ...input, replacementEmployeeId: approved.replacementEmployeeId }, actorId, tx)
+    const candidate = await candidatesRepository.create({ ...input, salaryStructureId, replacementEmployeeId: approved.replacementEmployeeId }, actorId, tx)
     if (salaryLines.length === 0 && stagePays.length === 0) return candidate
     if (salaryLines.length) await candidatesRepository.replaceSalaryLines(candidate.id, salaryLines, actorId, tx)
     if (stagePays.length) await candidatesRepository.replaceStagePays(candidate.id, stagePays, actorId, tx)
@@ -455,7 +457,7 @@ export async function createCandidate({ draftRevision, salaryLines = [], stagePa
 
 // DRAFT: anything can change. OFFERED: changing any offer term moves it back to DRAFT (it must be sent again).
 // ACCEPTED: only the joining date and the person's details can change. Closed: nothing.
-export async function updateCandidate({ id, expectedUpdatedAt, salaryLines, stagePays, replacementEmployeeCode, ...changes }: z.infer<typeof updateCandidateInput>, viewer: CurrentUser) {
+export async function updateCandidate({ id, expectedUpdatedAt, salaryLines, stagePays, replacementEmployeeCode, salaryStructureId: structureAsked, ...changes }: z.infer<typeof updateCandidateInput>, viewer: CurrentUser) {
   const actorId = viewer.employeeId
   const current = await getCandidateFor(viewer, id, 'WRITE')
   const previousFields: Record<string, unknown> = {
@@ -558,6 +560,14 @@ export async function updateCandidate({ id, expectedUpdatedAt, salaryLines, stag
     linesChanged ? salaryLines : current.salaryLines.map((l) => ({ salaryComponentId: l.salaryComponent.id, monthlyAmount: l.monthlyAmount })),
     changes.annualCtc ?? current.annualCtc,
   )
+  // The structure the breakup was worked out by - a record only (2026-12-19), never an offer term: it neither changes the
+  // letter nor the hiring review. Worked out again whenever the lines, the CTC or the form's structure change; a form
+  // that does not send one (older clients) keeps the recorded structure only while the lines still match it.
+  const linesAfter = linesChanged ? salaryLines : current.salaryLines.map((l) => ({ salaryComponentId: l.salaryComponent.id, monthlyAmount: l.monthlyAmount }))
+  const structureAfter =
+    linesChanged || changes.annualCtc !== undefined || structureAsked !== undefined
+      ? await salaryStructuresService.structureUsed(structureAsked === undefined ? current.salaryStructureId : structureAsked, changes.annualCtc ?? current.annualCtc, linesAfter)
+      : current.salaryStructureId
   await checkStages({
     employmentType: employmentTypeAfter,
     trainingMonths: changes.trainingMonths === undefined ? current.trainingMonths : changes.trainingMonths,
@@ -607,6 +617,7 @@ export async function updateCandidate({ id, expectedUpdatedAt, salaryLines, stag
         ...changes,
         ...(approved && { replacementEmployeeId: approved.replacementEmployeeId }),
         ...(staleContractEnd && { contractEndDate: null }),
+        ...(structureAfter !== current.salaryStructureId && { salaryStructureId: structureAfter }),
         // after an accepted Letter of Intent, back to LOI_ACCEPTED (the full offer is sent again)
         ...(backToDraft && { status: current.loiAcceptedAt ? 'LOI_ACCEPTED' : 'DRAFT', offerSentAt: null, offerSentById: null }),
         ...(backToDraft && accepted && { acceptedAt: null, acceptedById: null, joiningFormOpenedAt: null, joiningFormOpenedById: null }),

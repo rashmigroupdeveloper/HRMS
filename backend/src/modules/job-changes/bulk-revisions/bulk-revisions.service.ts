@@ -758,6 +758,8 @@ export async function check(viewer: CurrentUser, input: CheckInput) {
               annualCtc: p.figures!.annualCtc,
               performancePayAnnual: p.figures!.performancePayAnnual,
               currency: p.figures!.currency,
+              // a sheet's breakup records no structure (2026-12-19)
+              salaryStructureId: null,
               lines: p.figures!.lines,
             },
             viewer.employeeId,

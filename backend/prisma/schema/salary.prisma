@@ -1,0 +1,349 @@
+// Salaries (the user, 2026-12-19 - moved here from organization.prisma and payroll.prisma; the tables are unchanged):
+// the salary components (the lines of a breakup and how payroll treats each) and the salary structures (how a breakup is
+// worked out from a CTC) - the Salaries page's "Salary setup" - and each employee's saved salaries and planned stage pay.
+// A process's own copy of a salary stays with it: the offer's (onboarding), a revision's (job-changes), a review's
+// (probation) and a pay run's (payroll).
+
+// --- Salary setup ---
+
+model SalaryComponent {
+  overtimeBasis OvertimePolicy[] @relation("OvertimeBasis")
+  overtimeEarning OvertimePolicy[] @relation("OvertimeEarning")
+  encashmentBasis LeaveEncashmentPolicy[] @relation("EncashmentBasis")
+  encashmentEarning LeaveEncashmentPolicy[] @relation("EncashmentEarning")
+  probationReviewLines ProbationReviewSalaryLine[]
+  id           Int                 @id @default(autoincrement())
+  name         String              @unique
+  // EARNING: paid to the employee (the earnings add up to the Monthly Gross);
+  // EMPLOYER_CONTRIBUTION: paid by the company on top (PF, ESI, gratuity) - part of the CTC, not of the gross;
+  // DEDUCTION: taken out of the month's pay by payroll (employee PF, professional tax, canteen recovery - the payslip,
+  // 2026-11-24) - never a line of a salary breakup (offer / salary / revision), which is the agreed CTC
+  kind         SalaryComponentKind
+  // Order of the lines in the breakup (lower first)
+  displayOrder Int                 @map("display_order") @db.SmallInt
+  // Short UPPER CASE code (BASIC, CANTEEN) for Excel headers, statutory files and the register (payroll stage 2,
+  // approved 2026-11-26). Optional until HR has given every component one on the Organization page; made required then.
+  code         String?             @unique
+  // Typed for a month as a payroll input (Incentive, Canteen Recovery) - never a line of an offer / salary / structure
+  // breakup (payroll stage 2, approved 2026-11-26). The employer contributions stay breakup lines.
+  enteredMonthly Boolean           @default(false) @map("entered_monthly")
+  // Earnings from the salary breakup: cut in proportion to the person's unpaid days in a pay run (true), or paid for
+  // every day they are in the company whatever the unpaid days (false - an allowance always paid in full). Payroll
+  // stage 3, approved by the user 2026-11-27: true for every earning until HR turns it off. Not used for other kinds.
+  cutForUnpaidDays Boolean         @default(true) @map("cut_for_unpaid_days")
+  // Earnings: what the payroll deductions are worked out on (payroll stage 4, approved by the user 2026-11-27 - the CA's
+  // answers become ticks, not code). pfWage: counts for PF wages (Basic, DA - EPF Scheme / Social Security Code s.2(88));
+  // esiWage: counts for ESI wages (ESI coverage and contributions); taxable: counts for income tax (salary income).
+  pfWage       Boolean             @default(false) @map("pf_wage")
+  esiWage      Boolean             @default(true) @map("esi_wage")
+  taxable      Boolean             @default(true)
+  // The statutory amount this component carries in a pay run (stage 4): one component per role - employee roles are
+  // deductions, employer roles employer contributions (service). Empty = not a statutory amount.
+  statutoryRole StatutoryRole?     @unique @map("statutory_role")
+  // The leaving item this component carries in a final settlement (payroll stage 7, approved by the user 2026-11-29): HR
+  // types the amount as the settlement's input on it, and the settlement knows which amount is which - gratuity is never
+  // taken for a recovery, the notice recovery is set against the rest. One component per role; entered monthly; gratuity,
+  // leave encashment and notice pay are earnings, the notice recovery a deduction (service). Empty = not a leaving item.
+  settlementRole SettlementRole?   @unique @map("settlement_role")
+  // The part it plays for loans and advances (payroll stage 7, approved by the user 2026-12-02): DISBURSAL - the earning
+  // a loan paid with salary is put on, never wages (not PF / ESI wages, not taxable); INTEREST - the deduction of an
+  // instalment's interest (one component each of these two - a partial unique index); RECOVERY - a deduction an
+  // instalment's principal is taken on (several - each loan type names its own). Never with a statutory or settlement role.
+  loanRole     LoanRole?           @map("loan_role")
+  // What an earning is for the house-rent rule of income tax (payroll stage 7, the tax year - approved by the user
+  // 2026-12-04): the allowance whose exempt part is worked out, or a part of the "salary" the rule measures the rent
+  // against (Basic, DA). Earnings only; empty = neither.
+  taxRole      TaxRole?            @map("tax_role")
+  // Code on Wages, payment of wages: count directly, count towards the add-back, or exclude from remuneration.
+  // Unset earnings require classification before taking deductions. Gratuity and loan payouts are always excluded.
+  wageClassification WageClassification? @map("wage_classification")
+  isActive     Boolean             @default(true) @map("is_active")
+  createdAt    DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById  Int                 @map("created_by_id")
+  updatedAt    DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById  Int                 @map("updated_by_id")
+
+  candidateLines CandidateSalaryLine[]
+  employeeLines  EmployeeSalaryLine[]
+  candidateStagePayLines CandidateStagePayLine[]
+  employeeStagePayLines  EmployeeStagePayLine[]
+  // lines of salaries proposed by job changes
+  jobChangeLines JobChangeSalaryLine[]
+  // how salary structures calculate it (2026-11-24)
+  structureLines      SalaryStructureLine[]
+  basicForStructures  SalaryStructure[]
+  // pay runs: salary lines copied into them and inputs typed with it (stage 2)
+  payrollLines        PayrollRunSalaryLine[]
+  payrollInputs       PayrollInput[]
+  // what pay runs worked out with it (stage 3)
+  payrollResults      PayrollRunLine[]
+  payrollComparisonItems PayrollComparisonItem[]
+  // loan types whose instalments are taken on it (stage 7)
+  loanTypes           LoanType[]          @relation("LoanTypeRecovery")
+
+  @@map("salary_components")
+  canteenPolicies CanteenPolicy[]
+  guestHouseCharges GuestHouseCharge[]
+
+}
+
+enum SalaryComponentKind {
+  EARNING
+  EMPLOYER_CONTRIBUTION
+  DEDUCTION
+
+  @@map("salary_component_kind")
+}
+
+enum StatutoryRole {
+  // deductions from the employee's pay
+  PF_EMPLOYEE
+  ESIC_EMPLOYEE
+  PROFESSIONAL_TAX
+  LWF_EMPLOYEE
+  // also typed in a run (entered monthly) - a typed figure replaces the worked-out one
+  INCOME_TAX
+  // paid by the company on top: the EPF share, the pension (EPS) share, EDLI, ESIC, LWF
+  PF_EMPLOYER
+  EPS
+  EDLI
+  ESIC_EMPLOYER
+  LWF_EMPLOYER
+
+  @@map("statutory_role")
+}
+
+// Which leaving item a component carries in a final settlement (payroll stage 7, approved by the user 2026-11-29). The
+// amounts are typed by HR until HR's rules are agreed (which leave is encashed at what day rate, what gratuity "wages"
+// are, the notice rate) - BACKLOG item 31.
+enum SettlementRole {
+  // gratuity (Social Security Code) - an earning; never reduced by a recovery
+  GRATUITY
+  // the encashed balance of the leave that can be encashed - an earning
+  LEAVE_ENCASHMENT
+  // pay for the notice the company did not ask the leaver to work - an earning
+  NOTICE_PAY
+  // the notice the leaver did not serve - a deduction, set against the settlement (never against gratuity); what it
+  // cannot cover is shown as owed by the former employee (the user, 2026-11-29)
+  NOTICE_RECOVERY
+
+  @@map("settlement_role")
+}
+
+// Which statutory amount a component carries in a pay run (payroll stage 4, approved 2026-11-27)
+// What an earning is for the income-tax rules that look at single components (payroll stage 7, the tax year)
+enum TaxRole {
+  // the allowance paid for rent - its exempt part is worked out from the rent the employee declares
+  HOUSE_RENT_ALLOWANCE
+  // counts as "salary" in the house-rent rule (Basic, DA)
+  HOUSE_RENT_SALARY
+
+  @@map("tax_role")
+}
+
+// A line of the salary breakup: Basic, HRA, Employer PF... (Annexure-I of the offer letter). One group-wide list,
+// so every offer uses the same names; payroll reuses it later (decided 2026-11-12).
+enum WageClassification {
+  WAGE
+  ADD_BACK
+  EXCLUDED
+}
+
+// How an offer's salary breakup is worked out from its CTC, for one type of employee (the user, 2026-11-24 - HR's
+// "CTC Structure" sheet: HR types only the CTC, the lines fill in). Defined by HR on the Organization page; the offer
+// still saves the amounts (candidate_salary_lines), so changing a structure never changes an offer already made.
+// An offer uses the active structure matching its joining type, employment type and category most closely (empty =
+// any); no match = HR types the breakup by hand. Two active structures never match the same combination (service).
+model SalaryStructure {
+  id                Int                @id @default(autoincrement())
+  // e.g. "Regular - White collar", shown on the offer form
+  name              String             @unique
+  joiningType       JoiningType?       @map("joining_type")
+  employmentType    EmploymentType?    @map("employment_type")
+  workforceCategory WorkforceCategory? @map("workforce_category")
+  // the line "% of Basic" means (code never names a component) - required when a line uses PERCENT_OF_BASIC
+  basicComponentId  Int?               @map("basic_component_id")
+  isActive          Boolean            @default(true) @map("is_active")
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById       Int                @map("created_by_id")
+  updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById       Int                @map("updated_by_id")
+
+  basicComponent SalaryComponent?      @relation(fields: [basicComponentId], references: [id], onDelete: Restrict)
+  lines          SalaryStructureLine[]
+  // what was worked out by it - a record only (2026-12-19)
+  candidates        Candidate[]
+  jobChangeSalaries JobChangeSalary[]
+  probationReviews  ProbationReview[]
+  employeeSalaries  EmployeeSalary[]
+
+  @@index([basicComponentId])
+  @@map("salary_structures")
+}
+
+// One component of a structure and how it is calculated from the monthly CTC. Exactly one BALANCE line per structure,
+// an earning (it takes what is left, rounding included, so the lines always add up to the CTC); never a deduction.
+model SalaryStructureLine {
+  id                Int               @id @default(autoincrement())
+  structureId       Int               @map("structure_id")
+  salaryComponentId Int               @map("salary_component_id")
+  method            SalaryCalcMethod
+  // a percentage (50, 8.33, 4.81) or a monthly amount in whole units (1250); none for BALANCE
+  value             Decimal?          @db.Decimal(10, 2)
+  // the percentage applies to at least this amount (the sheet's bonus: 8.33% of Basic, but of no less than 7,000)
+  minimumBase       Int?              @map("minimum_base")
+  // only when the Monthly Gross is at most this (ESIC: gross <= 21,000 - the law, the user 2026-11-24)
+  onlyIfGrossAtMost Int?              @map("only_if_gross_at_most")
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById       Int               @map("created_by_id")
+  updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById       Int               @map("updated_by_id")
+
+  structure       SalaryStructure @relation(fields: [structureId], references: [id], onDelete: Cascade)
+  salaryComponent SalaryComponent @relation(fields: [salaryComponentId], references: [id], onDelete: Restrict)
+
+  @@unique([structureId, salaryComponentId])
+  @@index([salaryComponentId])
+  @@map("salary_structure_lines")
+}
+
+// How a structure line is worked out from the monthly CTC
+enum SalaryCalcMethod {
+  // value % of the monthly fixed CTC
+  PERCENT_OF_CTC
+  // value % of the Monthly Gross (the earnings) - e.g. Basic 50%
+  PERCENT_OF_GROSS
+  // value % of the structure's Basic line - e.g. HRA 50%, employer PF 12%, gratuity 4.81%
+  PERCENT_OF_BASIC
+  // a fixed monthly amount - e.g. medical 1,250
+  FIXED
+  // what is left of the CTC - e.g. special allowance, a trainee's stipend
+  BALANCE
+
+  @@map("salary_calc_method")
+}
+
+// --- Employees' salaries ---
+
+// An employee's salary from a date on: the annual fixed CTC, the performance pay and the monthly breakup (lines).
+// The first one is the offer's (offer letter Annexure-I), effective from the date of joining.
+model EmployeeSalary {
+  id                   Int      @id @default(autoincrement())
+  employeeId           Int      @map("employee_id")
+  // The day this salary applies from - the date of joining for the one copied from the offer
+  effectiveFrom        DateTime @map("effective_from") @db.Date
+  // Annual FIXED cost to company in whole units of the currency; the monthly lines add up to it / 12, to the paisa
+  annualCtc            Int      @map("annual_ctc")
+  // "Performance pay (Target Oriented Earnings)" per year, on top of the fixed CTC
+  performancePayAnnual Int?     @map("performance_pay_annual")
+  // ISO 4217, e.g. INR - an overseas salary can be in another currency
+  currency             String   @default("INR") @db.Char(3)
+  // why it changed (2026-11-20): the joining (from the offer), an increment, a promotion, a correction...
+  reason               SalaryReason @default(JOINING)
+  // the approved job change that set it (a correction later sets the same row again - the latest is kept; the change
+  // history keeps the earlier)
+  jobChangeRequestId   Int?     @map("job_change_request_id")
+  // when it was approved and by whom (the last approver) - empty for the offer's
+  approvedAt           DateTime? @map("approved_at") @db.Timestamptz(3)
+  approvedById         Int?      @map("approved_by_id")
+  // historical remarks / revision note (e.g. greytHR Employee Remarks & modifier) - empty when none
+  note                 String?   @map("note")
+  // The salary structure the breakup was worked out by (the user, 2026-12-19 - a record only, so HR can find whose
+  // components to change when a structure changes): set only when the saved lines are exactly what that structure gives
+  // for the CTC (checked on the server; copied from the offer, revision or review); empty when HR typed or changed the lines, loaded them from a sheet, or before
+  // 2026-12-19. Never used to work out pay.
+  salaryStructureId    Int?      @map("salary_structure_id")
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById          Int      @map("created_by_id")
+  updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById          Int      @map("updated_by_id")
+
+  employee         Employee             @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  lines            EmployeeSalaryLine[]
+  jobChangeRequest JobChangeRequest?    @relation(fields: [jobChangeRequestId], references: [id], onDelete: Restrict)
+  // pay-run segments copied from it (stage 2)
+  payrollSegments  PayrollRunSalarySegment[]
+  salaryStructure  SalaryStructure?          @relation(fields: [salaryStructureId], references: [id], onDelete: Restrict)
+
+  @@unique([employeeId, effectiveFrom])
+  @@index([jobChangeRequestId])
+  @@index([salaryStructureId])
+  @@map("employee_salaries")
+}
+
+// Why a salary row exists
+enum SalaryReason {
+  // the offer's, from the date of joining
+  JOINING
+  INCREMENT
+  PROMOTION
+  CONFIRMATION
+  // a trainee's pay on moving into probation (the training review - 2026-12-12)
+  PROBATION_START
+  CORRECTION
+  OTHER
+
+  @@map("salary_reason")
+}
+
+// One line of a salary's monthly breakup: one amount per salary component (Basic, HRA, employer PF...)
+model EmployeeSalaryLine {
+  id                Int      @id @default(autoincrement())
+  employeeSalaryId  Int      @map("employee_salary_id")
+  salaryComponentId Int      @map("salary_component_id")
+  // per month in the currency, to the paisa / cent (2 decimals - the user, 2026-11-24: a CTC that does not divide by 12)
+  monthlyAmount     Decimal  @map("monthly_amount") @db.Decimal(12, 2)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById       Int      @map("created_by_id")
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById       Int      @map("updated_by_id")
+
+  employeeSalary  EmployeeSalary  @relation(fields: [employeeSalaryId], references: [id], onDelete: Cascade)
+  salaryComponent SalaryComponent @relation(fields: [salaryComponentId], references: [id], onDelete: Restrict)
+
+  @@unique([employeeSalaryId, salaryComponentId])
+  @@index([salaryComponentId])
+  @@map("employee_salary_lines")
+}
+
+// The planned pay of an employee's stages still ahead (approved by the user 2026-12-12): PROBATION for a trainee,
+// CONFIRMED - copied from the offer on the joining day; HR may change it (Salary Edit). It only pre-fills the stage's
+// review, never applies by itself; each stage's fixed CTC is at least the one before (the salary in force for the first).
+model EmployeeStagePay {
+  id                   Int             @id @default(autoincrement())
+  employeeId           Int             @map("employee_id")
+  stage                EmploymentStage
+  // Annual FIXED cost to company in whole units of the currency; a breakup (lines) adds up to it / 12
+  annualCtc            Int             @map("annual_ctc")
+  performancePayAnnual Int?            @map("performance_pay_annual")
+  currency             String          @default("INR") @db.Char(3)
+  createdAt            DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById          Int             @map("created_by_id")
+  updatedAt            DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById          Int             @map("updated_by_id")
+
+  employee Employee               @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  lines    EmployeeStagePayLine[]
+
+  @@unique([employeeId, stage])
+  @@map("employee_stage_pays")
+}
+
+model EmployeeStagePayLine {
+  id                 Int      @id @default(autoincrement())
+  employeeStagePayId Int      @map("employee_stage_pay_id")
+  salaryComponentId  Int      @map("salary_component_id")
+  // per month in the currency, to the paisa / cent
+  monthlyAmount      Decimal  @map("monthly_amount") @db.Decimal(12, 2)
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById        Int      @map("created_by_id")
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById        Int      @map("updated_by_id")
+
+  stagePay        EmployeeStagePay @relation(fields: [employeeStagePayId], references: [id], onDelete: Cascade)
+  salaryComponent SalaryComponent  @relation(fields: [salaryComponentId], references: [id], onDelete: Restrict)
+
+  @@unique([employeeStagePayId, salaryComponentId])
+  @@index([salaryComponentId])
+  @@map("employee_stage_pay_lines")
+}

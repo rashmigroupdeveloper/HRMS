@@ -95,6 +95,9 @@ export const createCandidateInput = z.object({
   trainingMonths: trainingMonthsSchema.optional(),
   noticeMonthsTraining: monthsSchema.optional(),
   salaryLines: salaryLinesSchema.optional(),
+  // the salary structure the form worked the breakup out by - recorded only when the lines are exactly what it gives
+  // (checked in the service; a record only, never an offer term - 2026-12-19); null = none
+  salaryStructureId: idSchema.nullable().optional(),
   stagePays: stagePaysSchema.optional(),
   // true = the joining form opens when the candidate accepts, its link e-mailed then; false (default) = HR sends the
   // link later (2026-11-20)
@@ -142,6 +145,9 @@ export const updateCandidateInput = z.object({
   trainingMonths: trainingMonthsSchema.nullable().optional(),
   noticeMonthsTraining: monthsSchema.nullable().optional(),
   salaryLines: salaryLinesSchema.optional(),
+  // the salary structure the form worked the breakup out by - recorded only when the lines are exactly what it gives
+  // (checked in the service; a record only, never an offer term - 2026-12-19); null = none
+  salaryStructureId: idSchema.nullable().optional(),
   stagePays: stagePaysSchema.optional(),
   // not printed on the letter: changing it never sends the offer back to draft; locked once the offer is accepted
   joiningFormOnAcceptance: z.boolean().optional(),

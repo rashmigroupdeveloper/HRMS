@@ -309,7 +309,7 @@ forgotten filters and grant hand-outs) on 2026-11-17. A role says WHAT (areas, V
 ### 11. Employee fields that belong to later modules
 Compared with an employee-profile screen from another HR system (2026-11-14); these were left out on purpose:
 - **Salary:** since 2026-11-15 the offer's salary and breakup are copied on the joining day as the employee's first
-  salary (`employee_salaries` + `employee_salary_lines` in `payroll.prisma`, effective from the date of joining; the
+  salary (`employee_salaries` + `employee_salary_lines`, in `salary.prisma` since 2026-12-19, effective from the date of joining; the
   employees who had already joined were filled in from their offers); the profile's Salary tab shows the salary in
   effect (the employee themselves or the `SALARY` access, 2026-11-15). **Revisions / increments are done** through
   approved job changes (2026-11-20; status corrected 2026-11-24), with a salary row from its effective date.

@@ -259,7 +259,9 @@ HRMS_NEW/
 │  │  │  ├─ audit.prisma        AuditLog (the change history - written only by core/audit, hash-chained)
 │  │  │  ├─ jobs.prisma         JobRun (each run of a background job: when, OK / failed, what it did)
 │  │  │  ├─ organization.prisma Company, WorkLocation, Plant, CostCenter, Department, Designation,
-│  │  │  │                      Grade, SalaryComponent
+│  │  │  │                      Grade
+│  │  │  ├─ salary.prisma       SalaryComponent, SalaryStructure(Line) (the salary setup), EmployeeSalary(Line) (the
+│  │  │  │                      salary from a date on - the first is the offer's), EmployeeStagePay(Line) - 2026-12-19
 │  │  │  ├─ employee.prisma     Employee, EmployeeOnboarding (the joining record), EmployeeAddress, EmployeeEmergencyContact, EmployeeDocument
 │  │  │  ├─ employee-statutory.prisma  EmployeeIdentityDocument, EmployeeBankAccount, EmployeeStatutory (encrypted numbers)
 │  │  │  ├─ employee-background.prisma EmployeeQualification, EmployeeCertification, EmployeePreviousEmployment,
@@ -268,8 +270,7 @@ HRMS_NEW/
 │  │  │  ├─ onboarding.prisma   Candidate (offer -> joining day), CandidateSalaryLine, OfferLetter (sent letters + online
 │  │  │  │                      answer), OfferNumberSequence, CandidateDocument, BackgroundCheck,
 │  │  │                      CandidateSession (the candidate's sign-in to their joining-form page)
-│  │  │  ├─ payroll.prisma     PayrollRun + EmployeeSalary/EmployeeSalaryLine (the salary from a date on - the first is the offer's,
-│  │  │  │                      copied on the joining day) + a run's copy: PayrollRunEmployee, PayrollRunSalarySegment,
+│  │  │  ├─ payroll.prisma     PayrollRun + a run's copy: PayrollRunEmployee, PayrollRunSalarySegment,
 │  │  │  │                      PayrollRunSalaryLine, PayrollInput (the month's typed amounts) and PayrollRunDay (each
 │  │  │  │                      day paid / unpaid, copied from the locked attendance)
 │  │  │  └─ letters.prisma      LetterTemplate (the wording + letterhead of an offer letter, edited by HR), LetterheadImage

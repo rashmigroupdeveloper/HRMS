@@ -7,6 +7,7 @@ import * as employees from '../src/modules/employees/employees.service.js'
 import * as organization from '../src/modules/organization/organization.service.js'
 import * as components from '../src/modules/organization/salary-components/salary-components.service.js'
 import * as structures from '../src/modules/organization/salary-structures/salary-structures.service.js'
+import { SYSTEM_ACTOR } from '#core/db/prisma'
 import { createCompany, createEmployee, createPlant } from './helpers/organization.js'
 import { row, userWith } from './helpers/users.js'
 
@@ -111,5 +112,29 @@ describe('Salaries page - data access', () => {
     expect(off.items.map((i) => i.employeeCode)).toEqual([d.employeeCode])
     expect(off.items[0]!.salary?.breakupDifference).toBe(-10_000)
     expect((await salaries.listSalaries(viewer, { search: a.employeeCode, salary: 'MISMATCH' })).total).toBe(0)
+  })
+  it('records the structure a breakup was worked out by - only when the lines are exactly what it gives', async () => {
+    const kind = { joiningType: 'REGULAR', employmentType: 'PERMANENT', workforceCategory: 'WHITE_COLLAR' } as const
+    const worked = await structures.calculateBreakup({ annualCtc: 600_000, ...kind })
+    const id = worked.structure!.id
+    expect(await structures.structureUsed(id, 600_000, worked.lines)).toBe(id)
+    // a line changed by hand, another CTC, an unknown structure or none: nothing recorded
+    const edited = worked.lines.map((l, i) => (i === 0 ? { ...l, monthlyAmount: l.monthlyAmount + 1 } : l))
+    expect(await structures.structureUsed(id, 600_000, edited)).toBeNull()
+    expect(await structures.structureUsed(id, 612_000, worked.lines)).toBeNull()
+    expect(await structures.structureUsed(999_999, 600_000, worked.lines)).toBeNull()
+    expect(await structures.structureUsed(null, 600_000, worked.lines)).toBeNull()
+
+    // saved with it, found by the Structure filter; a correction without it clears it
+    const e = await createEmployee({ companyId: companyA, plantId: (await createPlant(companyA)).id })
+    const from = new Date(Date.UTC(2026, 0, 1))
+    const salary = { effectiveFrom: from, annualCtc: 600_000, performancePayAnnual: null, currency: 'INR', reason: 'JOINING' as const, jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: worked.lines }
+    await prisma.$transaction((tx) => employees.saveSalary(e.id, { ...salary, salaryStructureId: id }, false, SYSTEM_ACTOR, tx))
+    const viewer = viewerOf({ SALARIES: 'READ' })
+    const found = await salaries.listSalaries(viewer, { search: e.employeeCode, structureId: id })
+    expect(found.items[0]!.salary?.structure).toMatchObject({ id })
+    expect((await salaries.listSalaries(viewer, { search: e.employeeCode, structureId: 'NONE' })).total).toBe(0)
+    await prisma.$transaction((tx) => employees.saveSalary(e.id, { ...salary, reason: 'CORRECTION', salaryStructureId: null }, true, SYSTEM_ACTOR, tx))
+    expect((await salaries.listSalaries(viewer, { search: e.employeeCode, structureId: 'NONE' })).total).toBe(1)
   })
 })

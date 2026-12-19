@@ -152,6 +152,26 @@ export async function calculateBreakup(input: z.infer<typeof calculateInput>) {
 // the line that takes what is left - the form adjusts it when HR changes another line, so the total stays the CTC
 const balanceOf = (lines: { salaryComponentId: number; method: SalaryCalcMethod }[]) => lines.find((line) => line.method === 'BALANCE')?.salaryComponentId ?? null
 
+// --- Which structure a saved breakup came from (the user, 2026-12-19 - a record only) ---
+
+// The structure to record with a saved breakup, or null: the one the form says it used counts only when that structure
+// (active) gives exactly these lines for this CTC, to the paisa - lines of 0 left out, as the forms leave them out. A
+// typed or changed line, a sheet or no structure = null. Never throws: a stale or unknown id simply records nothing.
+export async function structureUsed(structureId: number | null | undefined, annualCtc: number, lines: { salaryComponentId: number; monthlyAmount: number }[]) {
+  if (!structureId || annualCtc <= 0) return null
+  const structure = (await listSalaryStructures()).find((s) => s.id === structureId)
+  if (!structure || structure.lines.some((line) => !line.salaryComponent.isActive)) return null
+  let expected: { salaryComponentId: number; monthlyAmount: number }[]
+  try {
+    expected = computeBreakup(structure.lines.map((line) => ({ ...line, kind: line.salaryComponent.kind })), structure.basicComponentId, monthlyOf(annualCtc))
+  } catch {
+    return null
+  }
+  const key = (rows: { salaryComponentId: number; monthlyAmount: number }[]) =>
+    rows.filter((row) => toPaise(row.monthlyAmount) !== 0).map((row) => `${row.salaryComponentId}:${toPaise(row.monthlyAmount)}`).sort().join(',')
+  return key(expected) === key(lines) ? structure.id : null
+}
+
 // --- Changing ---
 
 // The rules of a structure's lines (BAD_REQUEST): every component active and not a deduction, each once; exactly one

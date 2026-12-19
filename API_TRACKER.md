@@ -1428,12 +1428,13 @@ client, and completed actions retain their ordinary audit behavior.
 - **Input:** optional `{ search?: text ≤ 100 (code or name), companyIds?, plantIds?, departmentIds?: id[] (legal placement),
   status?: 'WORKING' (default - active and on notice) | 'EXITED' | 'ALL', salary?: 'WITH' | 'WITHOUT' (a salary saved or
   not) | 'MISMATCH' (the salary shown has a monthly breakup that does not add up to the annual CTC / 12, to the paisa), ctcFrom?, ctcTo?: whole number 0-2,000,000,000 (the annual fixed CTC of the salary shown, in the person's own
-  currency; either = only people with a salary; from above to `400`), page?: ≥ 1, pageSize?: 1-100 (default 50) }`; strict.
-  With a CTC range or MISMATCH the matching ids are read first and the salary shown is worked out for each (it is not one database
+  currency; either = only people with a salary; from above to `400`), structureId?: id | 'NONE' (the structure recorded on
+  the salary shown, or none recorded - 2026-12-19), page?: ≥ 1, pageSize?: 1-100 (default 50) }`; strict.
+  With a CTC range, MISMATCH or a structure the matching ids are read first and the salary shown is worked out for each (it is not one database
   condition), then the page.
 - **Returns:** `{ items: [{ employeeCode, name, status, placement: { companyId, plantId, departmentId }, company: { code,
   name }, plant: { plantCode, name }, department, designation, salary: { effectiveFrom, upcoming, reason, currency,
-  annualCtc, performancePayAnnual, monthlyGross, monthlyCtc, breakupDifference (monthly breakup less annual CTC / 12; 0
+  structure { id, name } | null (recorded with the salary), annualCtc, performancePayAnnual, monthlyGross, monthlyCtc, breakupDifference (monthly breakup less annual CTC / 12; 0
   when it adds up), lines: [{ salaryComponentId, monthlyAmount }] } | null }],
   components: [{ id, name, kind }] (those the page's salaries use, in the breakup's order), total, withSalary, page,
   pageSize }`.
@@ -1453,8 +1454,8 @@ client, and completed actions retain their ordinary audit behavior.
 - **Input:** optional `{ employeeCode?: string }` (also a former code); none = one's own.
 - **Returns:** `{ employeeCode, name, status, self, company { code, name }, plant { plantCode, name }, department | null,
   designation | null, dateOfJoining, kind { joiningType, employmentType, workforceCategory }, salary: { effectiveFrom,
-  annualCtc, performancePayAnnual, currency, note, lines[] { monthlyAmount, salaryComponent { id, name, kind } } } | null }`
-  - the salary in force today, as on the profile.
+  annualCtc, performancePayAnnual, currency, note, salaryStructure { id, name } | null, lines[] { monthlyAmount,
+  salaryComponent { id, name, kind } } } | null }` - the salary in force today, as on the profile.
 - **Does:** reads one employee and their salary in force; the screen adds the history and planned stage pay from
   `employees.salaryHistory` / `employees.stagePay`.
 - **Errors:** UNAUTHORIZED, NOT_FOUND (unknown, or outside every rule above), FORBIDDEN (in the directory without the
@@ -1468,7 +1469,7 @@ client, and completed actions retain their ordinary audit behavior.
 - **Input:** the list's filters without paging, plus `selection?: text ≤ 300` (the filters as the screen shows them, for
   the cover sheet); strict.
 - **Returns:** Excel file `salaries-<date>.xlsx`: one row per employee - code, name, status, company, plant, department,
-  designation, salary from, reason, currency, annual fixed CTC, performance pay, monthly gross, monthly CTC, breakup less
+  designation, salary from, reason, salary structure, currency, annual fixed CTC, performance pay, monthly gross, monthly CTC, breakup less
   CTC / 12 (empty when it adds up) and one
   column per salary component (monthly) - plus Review notes. No totals (several currencies).
 - **Does:** the list's rows, every page.
@@ -2345,6 +2346,7 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
   | `probationMonths` | number | no (the letter needs it) | 0-24 |
   | `noticeMonthsProbation`, `noticeMonthsConfirmed` | number | no (the letter needs them) | 0-24 - notice during probation / after confirmation |
   | `salaryLines` | `[{ salaryComponentId, monthlyAmount }]` | no (the letter needs it) | active salary components (earnings / employer contributions - never a `DEDUCTION`), each once; per month, up to 2 decimals (paise - 2026-11-24); **the monthly total must equal `annualCtc` / 12 to the paisa** (5,84,000 -> 48,666.67) |
+  | `salaryStructureId` | number \| null | no | the salary structure the form worked the breakup out by - recorded only when `salaryLines` are exactly what it gives for the CTC, else null (a record only, never an offer term: no letter, review or approval change - 2026-12-19) |
   | `extraRequiredDocuments` | DocumentType[] | no | documents this offer needs on top of the pack's compulsory ones (2026-11-20) - only types from `documents.requirements` `requestable`; duplicates dropped. The candidate uploads them before signing and HR verifies them before joining (`joining.checklist`). Not printed on the letter |
   | `joiningFormOnAcceptance` | boolean | no | default `false` (2026-11-20): `true` = the joining form opens when the candidate accepts and its link is e-mailed with the acceptance; `false` = HR opens it later with `offerLetters.newLink` ("Send link"). Not printed on the letter |
 
@@ -2371,7 +2373,9 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **Input:** `id` and the original `expectedUpdatedAt` (date, required) plus any field of `create` (same rules). Only the fields sent are changed; `null`
   clears an optional one (`salutation`, `middleName`, `lastName`, `personalEmail`, `address`,
   `departmentId`, `gradeId`, `contractEndDate`, `offerValidUntil`, `performancePayAnnual`, `probationMonths`,
-  `noticeMonths...`). `salaryLines` replaces the whole breakup (`[]` removes it). The breakup must still add up to the
+  `noticeMonths...`). `salaryLines` replaces the whole breakup (`[]` removes it); `salaryStructureId` (2026-12-19) is checked
+  again whenever the lines, the CTC or it change - kept only while the lines are exactly what it gives (left out: the
+  recorded one is checked); it is never an offer term. The breakup must still add up to the
   (new) CTC.
 - **Returns:** the updated candidate, approved position link and nullable hiring reason/replacement identity.
 - **A change keeps the hiring review in its place (the user, 2026-12-18 - replaces "a change supersedes the review"):** a change by someone in the chain after the steps above them approved opens those steps again (from the one above them); anyone else's change leaves the review at its step. A new round of the request starts (its steps copied, earlier approvals kept in the history), the change is recorded (`RecruitmentChange`) and those who already approved are e-mailed what changed - a salary only "higher" / "lower". After the CEO's approval only Master Control changes the offer (`403`), except the joining date, filling a missing department and the documents asked for; the approval stays and nobody is e-mailed. A review sent back or one whose vacancy or legal placement changes during review requires route confirmation and resubmission. The write rechecks the CEO lock inside the audited transaction. A stale edit returns `409`. Master Control may revise an open accepted offer. A material change to issued terms requires fresh candidate acceptance of the revised letter before joining.
@@ -5366,7 +5370,7 @@ salary figures). One open change per employee at a time (waiting for approval, o
   | `reportingManagerCode` | string \| null | no | an employee who has not left, not the employee, no loop |
   | `functionalManagerCode` | string \| null | no | an employee who has not left, not the employee |
   | `employmentType`, `workforceCategory` | enum | no | |
-  | `salary` | object | for `SALARY_*` | `{ annualCtc (int > 0), performancePayAnnual? (int \| null), currency? (3 letters, default the current salary's), lines [{ salaryComponentId, monthlyAmount (up to 2 decimals) }] (1-50, each component once, active, not a `DEDUCTION`, total = annualCtc / 12 to the paisa) }` |
+  | `salary` | object | for `SALARY_*` | `{ annualCtc (int > 0), performancePayAnnual? (int \| null), currency? (3 letters, default the current salary's), salaryStructureId? (the structure the form used - recorded only when the lines are exactly what it gives, else null; carried to the salary on approval - 2026-12-19), lines [{ salaryComponentId, monthlyAmount (up to 2 decimals) }] (1-50, each component once, active, not a `DEDUCTION`, total = annualCtc / 12 to the paisa) }` |
 
 - **Returns:** the change, as `get`.
 - **What it does:** raises the request for approval - the job chain when job details change, the salary chain when the salary
@@ -8180,7 +8184,7 @@ permission is implied. The movement export adds the readable current classificat
 - **HTTP:** `POST /api/rpc/probationReviews/propose` · **Code:** `backend/src/modules/probation-reviews/`
 - **Access:** Logged in; manager ESS or Probation reviews View/Edit as appropriate.
 - **Scope:** Manager relationship in ESS or PROBATION_REVIEWS scope; original/current manager rechecked for evaluation, HR Edit for proposals/retries; salary separately requires SALARY. Lists/counts/export use the same people scope.
-- **Input:** { id, outcome, notes (10..4000), effectiveFrom, extendedUntil?, templateId?, salary?: { annualCtc, performancePayAnnual, currency, lines: [{ salaryComponentId, monthlyAmount }] } }.
+- **Input:** { id, outcome, notes (10..4000), effectiveFrom, extendedUntil?, templateId?, salary?: { annualCtc, performancePayAnnual, currency, lines: [{ salaryComponentId, monthlyAmount }], salaryStructureId? (recorded only when the lines are exactly what it gives; carried to the salary when applied - 2026-12-19) } }.
 - **Returns:** Existing approval request for a non-self reviewed proposal; confirmation requires template, extension requires a later end; salary requires Salary Edit.
 - **What it does:** Existing approval request for a non-self reviewed proposal; confirmation requires template, extension requires a later end; salary requires Salary Edit.
 - **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.

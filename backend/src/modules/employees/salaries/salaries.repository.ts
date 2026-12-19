@@ -88,6 +88,7 @@ export function listSalariesOf(employeeIds: number[], db: DbClient = prisma) {
         performancePayAnnual: true,
         currency: true,
         reason: true,
+        salaryStructure: { select: { id: true, name: true } },
         lines: { select: { salaryComponentId: true, monthlyAmount: true } },
       },
     }),
