@@ -21,6 +21,8 @@ Claude Code runs hooks from `.claude/settings.json`. Codex does not, so do their
   and again before you finish a turn that changed any of them, run `npm run check:data-access`. If it fails, fix
   the cause before going on. Every bulk read of people's records needs a `DataScope`, or a
   `// data access: <reason>` comment right above the repository function (CLAUDE.md section 8).
+- **Crextio tokens.** Before creating or changing a webpage screen, read `Crextio-HR-Dashboard-DESIGN.md` in full
+  and implement with `frontend/src/index.css` (CLAUDE.md section 5). Cursor also loads `.cursor/rules/crextio-tokens.mdc`.
 - **UI review.** `.claude/agents/ui-critic.md` is the brief of a reviewer that only looks at screenshots and reports
   problems. Before and after UI work, take desktop (1440 px) and phone (390 px) screenshots, then review them against
   that file's checklist ("Warm Editorial" style, compact first). The critic only reports: do not change code while

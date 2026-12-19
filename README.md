@@ -21,10 +21,12 @@ the choice per employee in this browser. Reset previews Marigold and Save confir
 portrait with an illustrated My Profile cover. Uploaded photos keep their original colours.
 
 Shared Crextio styles default to Inter, a warm canvas, charcoal focus and a gold accent.
-`frontend/src/index.css` owns `page-title` (26–32px, weight 500) and `surface-card` (24px radius, translucent fill,
-20px blur and a warm shadow). Work panels and their loading placeholders share this recipe across modules;
-popovers stay opaque, semantic statuses keep their colours, and metadata stays at least 12px. The app uses the
-available width with responsive 16/24/32px gutters. Small shared buttons keep 36px phone touch targets.
+Before creating or changing a webpage screen, read `Crextio-HR-Dashboard-DESIGN.md` (the visual tokens) and
+implement with `frontend/src/index.css`. `index.css` owns `page-title` (26–32px, weight 500) and `surface-card`
+(24px radius, translucent fill, 20px blur and a warm shadow). Work panels and their loading placeholders share
+this recipe across modules; popovers stay opaque, semantic statuses keep their colours, and metadata stays at
+least 12px. The app uses the available width with responsive 16/24/32px gutters. Small shared buttons keep 36px
+phone touch targets.
 | Data fetching | TanStack Query 5 (through oRPC's query helpers) |
 | Routing | React Router 8 |
 
@@ -240,6 +242,7 @@ The backend is a **modular monolith**: one app, split into self-contained busine
 HRMS_NEW/
 ├─ mobile/                      Expo + React Native self-service and role workspaces. Signed-in and sample mode share one interface, separate package and lockfile
 ├─ .github/workflows/deploy.yml push to `release` -> checks -> deploy to the server (see "Deploying" below)
+├─ Crextio-HR-Dashboard-DESIGN.md  Crextio visual tokens - read before creating or changing a webpage screen
 ├─ package.json                 npm workspaces + root scripts (runs both apps)
 ├─ API_TRACKER.md               every API: access, input, output, behaviour
 ├─ BACKLOG.md                   work deferred for later + open questions for HR

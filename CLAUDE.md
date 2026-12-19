@@ -27,6 +27,9 @@ HRMS_NEW/
 ├─ CLAUDE.md          these rules - for everyone: people, Claude Code, Codex and other AI agents
 ├─ AGENTS.md          (added 2026-11-23) entry point for Codex / other agents: points here, plus what Claude's
 │                     .claude/ hooks and agents do automatically, and the team's working preferences
+├─ Crextio-HR-Dashboard-DESIGN.md   (added 2026-12-19) Crextio visual tokens - read in full before creating or
+│                     changing a webpage screen (section 5)
+├─ .cursor/rules/crextio-tokens.mdc   (added 2026-12-19) Cursor rule: always use the Crextio token file on a webpage screen
 ├─ README.md          stack, setup, commands
 ├─ RECRUITMENT_APPROVAL_SETUP.md   production roles and verification for mandatory hiring approvals
 ├─ API_TRACKER.md     every API: path, access, input, output, behaviour, errors (see section 7)
@@ -172,7 +175,7 @@ frontend/src/
 | Keep a real data file from HR (salaries, employee list, punches) | `private/` - git-ignored, never committed (2026-11-24); a sample without real people (e.g. formulas only) may go to `docs/hr-forms/` |
 | Seed data | `backend/prisma/seeds/` |
 | New environment variable | zod schema in `core/config/env.ts` + `backend/.env.example` |
-| New page | `frontend/src/pages/<feature>/<Name>Page.tsx` + route in `app/router.tsx` under `/ess/` (Employee self-service) or `/manage/` (the role portal), or both (section 5) |
+| New page | `frontend/src/pages/<feature>/<Name>Page.tsx` + route in `app/router.tsx` under `/ess/` (Employee self-service) or `/manage/` (the role portal), or both (section 5). Read `Crextio-HR-Dashboard-DESIGN.md` first and implement with `frontend/src/index.css` tokens |
 | UI primitive (dialog, table, input...) | `npx shadcn@latest add <name>` (run in `frontend/`) -> `components/ui/` |
 | Loading placeholder (skeleton) for a page or section | the skeleton of that page's own layout -> `components/skeletons/<feature>/<Name>Skeleton.tsx` (not in `pages/<feature>/components/` - the user, 2026-11-21); the skeleton of UI several modules share -> `components/skeletons/common/`; built on `ui/skeleton` (section 5) - never `animate-pulse` boxes drawn in a page |
 | Component for one feature | `frontend/src/pages/<feature>/components/` |
@@ -782,6 +785,13 @@ No new delegation scheduler is required: inclusive windows are evaluated against
 
 ## 5. Frontend code
 
+- **Crextio token file on every webpage screen (the user, 2026-12-19):** before creating or changing a page, its
+  feature components, layout, or loading skeleton, read `Crextio-HR-Dashboard-DESIGN.md` in full. That file is the
+  token source for colour, type, spacing, radius, glass and motion. Implement with the live tokens and classes in
+  `frontend/src/index.css` - never a second palette, a hex colour, or a page-local recipe. Where the token file and
+  this section disagree, this section wins: metadata stays at least 12px, compact operational layout over 48px
+  display type, `page-title` / `surface-card`, one gold accent per screen, and the existing lucide icons and CSS
+  motion (do not add Solar icons or GSAP).
 - **Shared Crextio styles (the user, 2026-12-07):** Inter is the application font. `index.css` owns the shared
   cream canvas, charcoal focus, gold accent, translucent card material and heading scale. Use `surface-card` for
   work panels (24px radius, 20px blur, one warm shadow) and `page-title` for route headings (26–32px, weight 500).
