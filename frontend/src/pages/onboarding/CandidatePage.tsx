@@ -68,7 +68,7 @@ import { type LinkResult, LinkDialog, OfferLettersCard, PaperAcceptDialog, SendO
 import { Pill } from '@/components/Pill'
 import { ReasonDialog } from './components/ReasonDialog'
 import { DetailCard } from './components/DetailCard'
-import { CandidateAvatar, CandidatePhotoField } from './components/CandidatePhoto'
+import { CandidateHeaderPhoto, CandidatePhotoField } from './components/CandidatePhoto'
 
 type Outcome = Parameters<typeof client.candidates.close>[0]['outcome']
 
@@ -256,7 +256,7 @@ function CandidatePanel({ id }: { id: number }) {
           {Array.from({ length: 18 }, (_, i) => <path key={i} d={`M0 ${192-i*5} C210 ${198+i*3} 290 ${-85+i*9} 460 ${36+i*6} S605 ${190-i*7} 670 ${124-i*7}`} />)}
         </svg>
         <div className="candidate-identity flex flex-wrap items-center gap-x-4 gap-y-3">
-          <CandidateAvatar photoId={c.photo?.id ?? null} name={fullName(c)} className="size-12 rounded-2xl bg-hero-foreground/10 text-base" />
+          <CandidateHeaderPhoto candidate={c} />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="page-title [overflow-wrap:anywhere]">{fullName(c)}</h1>

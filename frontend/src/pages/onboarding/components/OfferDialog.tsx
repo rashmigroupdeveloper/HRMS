@@ -1,6 +1,7 @@
 import { IntakeDraftActions } from './IntakeDraftActions'
 import { InfoTip } from '@/components/InfoTip'
 import { ReviewDocumentPicker } from './ReviewDocumentsCard'
+import { NewCandidatePhoto } from './CandidatePhoto'
 import { type ReviewDocumentChoice, uploadReviewDocuments } from './review-documents'
 import { useIntakeDraft, useProtectIntakeDraft } from './useIntakeDraft'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -300,12 +301,15 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
   // the hiring review's documents chosen in a new candidate's form (2026-12-18): uploaded once the candidate is created; a file
   // that does not go up is listed and attached later on the Offer tab - the candidate is never created twice
   const [staged, setStaged] = useState<ReviewDocumentChoice[]>([])
+  // the candidate's photo, uploaded with them (2026-12-19)
+  const [photo, setPhoto] = useState<File | null>(null)
   const [uploading, setUploading] = useState(false)
   const [created, setCreated] = useState<{ id: number; failed: string[] } | null>(null)
   const afterCreate = async (id: number) => {
-    if (!staged.length) return done(id)
+    const uploads: ReviewDocumentChoice[] = [...(photo ? [{ type: 'PHOTO' as const, label: '', files: [photo] }] : []), ...staged]
+    if (!uploads.length) return done(id)
     setUploading(true)
-    const failed = await uploadReviewDocuments(id, staged)
+    const failed = await uploadReviewDocuments(id, uploads)
     setUploading(false)
     if (!failed.length) return done(id)
     void queryClient.invalidateQueries({ queryKey: orpc.candidates.key() })
@@ -318,7 +322,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
   const trainee = values.employmentType === 'TRAINEE'
   const stagesKey = (s: StagePayValues) => JSON.stringify(stagePaysInput(s, stagesAfterFirst(trainee)))
   const stagesChanged = stagesKey(stages) !== stagesKey(initialStages)
-  const dirty = fields.some((f) => (values[f.name] ?? '') !== (initial[f.name] ?? '')) || breakupChanged || stagesChanged || staged.length > 0
+  const dirty = fields.some((f) => (values[f.name] ?? '') !== (initial[f.name] ?? '')) || breakupChanged || stagesChanged || staged.length > 0 || !!photo
 
   useProtectIntakeDraft(!candidate && dirty && !pending, !candidate && draft.busy)
 
@@ -617,6 +621,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
             )}
           </div>
           <div className="space-y-3 p-4">
+            {section.id === 'candidate' && !candidate && <NewCandidatePhoto file={photo} onChange={setPhoto} disabled={pending} />}
             {section.id === 'documents' && (
               <div className="space-y-1.5">
                 <p className="text-xs font-medium text-muted-foreground">Always needed</p>
