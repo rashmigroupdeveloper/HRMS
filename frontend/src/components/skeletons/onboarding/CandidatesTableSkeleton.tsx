@@ -10,6 +10,7 @@ const DONE = [2, 4, 1, 3]
 // Loading placeholder for the onboarding page's candidate table: the real column headings and rows of the real row
 // (avatar beside name over mobile, position over company · location · type, joining date over "in N days", the
 // progress steps over the count, status pill over the next step, the round open button), with the same columns hidden on a phone.
+// Under the mobile number: who recorded the candidate details and who recorded the vacancy.
 export function CandidatesTableSkeleton({ rows = 6, label = 'Loading' }: { rows?: number; label?: string }) {
   return (
     <div role="status" aria-label={label}>
@@ -38,6 +39,9 @@ export function CandidatesTableSkeleton({ rows = 6, label = 'Loading' }: { rows?
                     </div>
                     <div className="flex h-4 items-center">
                       <Skeleton className="h-3 w-20 rounded-full" />
+                    </div>
+                    <div className="flex h-4 items-center">
+                      <Skeleton className="h-3 w-44 rounded-full" />
                     </div>
                     {/* narrow screens: the position under the name (on a phone with the joining date) */}
                     <div className="flex h-4 items-center md:hidden">

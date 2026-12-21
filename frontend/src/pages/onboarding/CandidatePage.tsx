@@ -505,6 +505,7 @@ const OFFER_GROUPS: OfferGroup[] = [
     columns: 'sm:grid-cols-3',
     rows: [
       ['Approved vacancy', (c) => c.approvedPosition ? <Link to="/manage/approved-vacancies" className="underline underline-offset-4">{c.approvedPosition.title} · {c.approvedPosition.approvalReference}</Link> : 'Historical candidate — no approved vacancy'],
+      ['Vacancy recorded by', (c) => c.approvedPosition ? formatDoneBy(c.approvedPosition.createdAt, c.approvedPosition.createdBy) : '—'],
       ['Hiring reason', (c) => c.hiringReason === 'REPLACEMENT' ? 'Replacement' : c.hiringReason === 'NEW_POSITION' ? 'New position' : 'Not recorded'],
       ['Replaced employee ID', (c) => c.replacementEmployee?.employeeCode ?? '—', false, (c) => c.hiringReason === 'REPLACEMENT' || !!c.replacementEmployee],
       ['Designation', (c) => c.designation.name],
@@ -526,6 +527,7 @@ const OFFER_GROUPS: OfferGroup[] = [
     columns: 'grid-cols-2',
     rows: [
       ['Addressed to', (c) => `${c.salutation ? `${SALUTATION[c.salutation]} ` : ''}${fullName(c)}`],
+      ['Created by', (c) => formatDoneBy(c.createdAt, c.createdBy)],
       ['Mobile', (c) => c.mobile],
       ['Personal email', (c) => c.personalEmail ?? '—', true],
       ['Address', (c) => c.address ?? '—', true],
@@ -558,7 +560,7 @@ function momentsOf(c: Candidate, loi: { sentAt: Date; sentBy: { name: string } |
   // the Letter of Intent and the full offer are two letters (2026-12-13 - the LOI showed as "Offer sent")
   const loiTime = loi ?? (c.offerNumber ? null : { sentAt: c.offerSentAt, sentBy: c.offerSentBy })
   const moments = [
-    at('Created', c.createdAt, c.createdBy),
+    at('Candidate details created', c.createdAt, c.createdBy),
     ...(viaLoi(c) ? [
       { label: 'Letter of Intent sent', done: loiSent(c), when: loiSent(c) && loiTime?.sentAt ? formatDoneBy(loiTime.sentAt, loiTime.sentBy) : '', note: c.loiNumber },
       at('Letter of Intent accepted', c.loiAcceptedAt, c.loiAcceptedBy),
@@ -575,7 +577,7 @@ function momentsOf(c: Candidate, loi: { sentAt: Date; sentBy: { name: string } |
   return moments.map((m, i) => (!m.done && moments.slice(i + 1).some((later) => later.done) ? { ...m, when: 'Skipped' } : m))
 }
 // the timeline's labels as the skeleton shows them (an open candidate - Letter of Intent first); change with momentsOf
-const TIMELINE_LABELS = ['Created', 'Letter of Intent sent', 'Letter of Intent accepted', 'Offer sent', 'Offer accepted', 'Joining confirmed', 'Joined']
+const TIMELINE_LABELS = ['Candidate details created', 'Letter of Intent sent', 'Letter of Intent accepted', 'Offer sent', 'Offer accepted', 'Joining confirmed', 'Joined']
 
 function OfferDetails({ c }: { c: Candidate }) {
   const money = (n: number) => formatMoney(n, c.ctcCurrency)

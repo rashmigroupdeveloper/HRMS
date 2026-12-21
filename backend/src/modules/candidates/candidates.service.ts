@@ -256,17 +256,34 @@ export async function mayChangePhoto(viewer: CurrentUser, candidateId: number) {
 }
 
 // Only the candidates inside the viewer's Onboarding View data access
+function namedVacancy<T extends { createdById: number }>(
+  position: T | null,
+  person: (id: number | null | undefined) => { employeeCode: string | null; name: string } | null,
+) {
+  if (!position) return null
+  const { createdById, ...row } = position
+  return { ...row, createdBy: person(createdById) }
+}
+
 export async function listCandidates(input: z.infer<typeof listCandidatesInput>, viewer: CurrentUser) {
   const rows = await candidatesRepository.list({ scope: scopeOf(viewer, 'ONBOARDING', 'READ'), status: input?.status, companyId: input?.companyId })
+  const person = await employeesService.lookupPeople(rows.flatMap((r) => [r.createdById, r.approvedPosition?.createdById]))
   const master = await isMasterControl(viewer)
-  return rows.map(({ recruitmentApprovals, documents, ...candidate }) => {
+  return rows.map(({ recruitmentApprovals, documents, createdById, approvedPosition, ...candidate }) => {
     const review = recruitmentApprovals[0]
     const request = review && { ...review.request, steps: review.request.steps.filter((s) => s.roundNo === review.request.currentRound) }
     const step = request?.steps.find(s => s.status === 'OPEN' || s.status === 'WAITING')
     const seesPhoto = master || isReviewApprover(viewer, review && { ...review, request: request! })
-    return { ...candidate, photo: documents[0] ?? null, seesPhoto, hiringApproval: request ? {
-      status: request.status, heldReason: request.heldReason, stage: step ? step.stepNo - 1 : null,
-    } : null }
+    return {
+      ...candidate,
+      approvedPosition: namedVacancy(approvedPosition, person),
+      createdBy: person(createdById),
+      photo: documents[0] ?? null,
+      seesPhoto,
+      hiringApproval: request ? {
+        status: request.status, heldReason: request.heldReason, stage: step ? step.stepNo - 1 : null,
+      } : null,
+    }
   })
 }
 
@@ -304,6 +321,8 @@ export async function exportCandidates(input: z.infer<typeof exportCandidatesInp
       columns: [
         { header: 'Candidate #', key: 'id', width: 12 },
         { header: 'Name', key: 'name', width: 26 },
+        { header: 'Candidate details by', key: 'createdBy', width: 24 },
+        { header: 'Vacancy recorded by', key: 'vacancyBy', width: 24 },
         { header: 'Mobile', key: 'mobile', width: 14 },
         { header: 'Company', key: 'company', width: 12 },
         { header: 'Designation', key: 'designation', width: 22 },
@@ -327,6 +346,8 @@ export async function exportCandidates(input: z.infer<typeof exportCandidatesInp
       rows: rows.map((c) => ({
         id: c.id,
         name: name(c),
+        createdBy: c.createdBy?.name ?? '',
+        vacancyBy: c.approvedPosition?.createdBy?.name ?? '',
         mobile: c.mobile,
         company: c.company.code,
         designation: c.designation.name,
@@ -384,6 +405,7 @@ async function withPeople(candidate: CandidateRow) {
     joiningFormOpenedById,
     medicalDeclaredById,
     documents,
+    approvedPosition,
     ...rest
   } = candidate
   const person = await employeesService.lookupPeople([
@@ -397,9 +419,11 @@ async function withPeople(candidate: CandidateRow) {
     joiningFormReturnedById,
     joiningFormOpenedById,
     medicalDeclaredById,
+    approvedPosition?.createdById,
   ])
   return {
     ...rest,
+    approvedPosition: namedVacancy(approvedPosition, person),
     photo: documents[0] ?? null,
     createdBy: person(createdById),
     updatedBy: person(updatedById),

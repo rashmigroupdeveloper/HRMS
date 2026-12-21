@@ -81,9 +81,17 @@ const candidateSelect = {
   updatedAt: true,
 } satisfies Prisma.CandidateSelect
 
+// Who recorded the linked vacancy. The list and the candidate page name this person; create and update keep the shared select.
 // One candidate: also the medical result (health data - not shown in lists) and who did each step.
+const vacancyCreatorSelect = {
+  ...candidateSelect.approvedPosition.select,
+  createdAt: true,
+  createdById: true,
+} satisfies Prisma.ApprovedPositionSelect
+
 const candidateDetailSelect = {
   ...candidateSelect,
+  approvedPosition: { select: vacancyCreatorSelect },
   createdById: true,
   updatedById: true,
   offerSentById: true,
@@ -144,6 +152,8 @@ export function list(
     orderBy: { createdAt: 'desc' },
     select: {
       ...candidateSelect,
+      createdById: true,
+      approvedPosition: { select: vacancyCreatorSelect },
       recruitmentApprovals: { take: 1, orderBy: { revision: 'desc' }, select: {
         managerId: true, hodId: true, hrHeadId: true, ceoId: true,
         request: { select: { status: true, heldReason: true, currentRound: true, steps: {

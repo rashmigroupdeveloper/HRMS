@@ -319,6 +319,14 @@ export function Hiring(props: Props) {
               <Text style={ui.label}>
                 Proposed joining · {dateText(data?.c.proposedJoiningDate ?? entry.date)}
               </Text>
+              {data && (
+                <Text style={ui.label}>
+                  Details by {data.c.createdBy?.name ?? '—'}
+                  {data.c.approvedPosition
+                    ? ' · Vacancy by ' + (data.c.approvedPosition.createdBy?.name ?? '—')
+                    : ' · No approved vacancy'}
+                </Text>
+              )}
             </View>
             {data && access ? (
               <Work

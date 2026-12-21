@@ -27,6 +27,8 @@ type Vacancy = Input & {
   department: { name: string }
   manager: PickItem
   hod: PickItem
+  createdAt?: Date
+  createdBy?: { employeeCode: string | null; name: string } | null
 }
 const demo = {
   company: { code: 'Demo' },
@@ -57,6 +59,8 @@ export const initialVacancies: Vacancy[] = [
     filled: 0,
     reserved: 1,
     editable: false,
+    createdAt: new Date('2026-11-02'),
+    createdBy: { employeeCode: 'DEMO01', name: 'Ira Shah' },
   },
 ]
 type Props = Desk & { sample: Vacancy[]; update: (rows: Vacancy[]) => void; start: (id: number) => void }
@@ -202,6 +206,10 @@ function VacancyCard(
           <View style={[ui.rule, { gap: 9 }]}>
             <Text style={ui.label}>
               Approved {dateText(v.approvedOn)} · {v.department.name}
+            </Text>
+            <Text style={ui.label}>
+              Recorded by {v.createdBy?.name ?? '—'}
+              {v.createdAt ? ' · ' + dateText(v.createdAt) : ''}
             </Text>
             <Text style={ui.body}>{band(v)} annually</Text>
             <Text style={ui.body}>
@@ -545,6 +553,8 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
               closedAt: row?.closedAt ?? null,
               editable: true,
               updatedAt: new Date(),
+              createdAt: row?.createdAt ?? new Date(),
+              createdBy: row?.createdBy ?? { employeeCode: null, name: 'Ira Shah' },
             },
             ...sample.filter((r) => r.id !== id),
           ])
