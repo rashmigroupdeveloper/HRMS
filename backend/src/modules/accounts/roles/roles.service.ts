@@ -94,6 +94,17 @@ export const AREA_INFO: Record<AccessArea, { label: string; read: string; write:
     read: "The Salary tab: employees' salaries - the fixed CTC, performance pay, monthly breakup and history (everyone always sees their own). With Payroll View over a whole company: the amounts in its pay runs, the salary register and payslips",
     write: 'Nothing more for now - salary changes are asked for with "Request salary changes" and go for approval',
   },
+  // the Salaries page (the user, 2026-12-19)
+  SALARIES: {
+    label: 'Salary · Details',
+    read: "The Salaries page: everyone's current salary in one list - the fixed CTC, performance pay and monthly breakup, with Excel - for the employees of the companies, plants and departments covered (by their legal placement). Apart from Employee · Salary, which shows the profile's Salary tab",
+    write: 'Nothing more - salary changes are asked for with "Request salary changes" and go for approval',
+  },
+  SALARY_SETUP: {
+    label: 'Salary · Setup',
+    read: 'See the salary components and salary structures, the retired ones too (on the Salaries page)',
+    write: 'Also add and change salary components (how payroll treats each: PF / ESI wages, taxable, statutory, settlement and loan roles) and salary structures (how an offer\'s breakup is worked out from its CTC) - for all companies, the lists are shared',
+  },
   ATTENDANCE: {
     label: 'Attendance',
     read: "See everyone's attendance and the monthly muster (one's own attendance needs no access)",
@@ -236,6 +247,8 @@ const AREA_ORDER: AccessArea[] = [
   'EMPLOYEE_IDS_BANK',
   'EMPLOYEE_DOCUMENTS',
   'SALARY',
+  'SALARIES',
+  'SALARY_SETUP',
   'PAYROLL',
   'PAYROLL_MONTH_LOCK',
   'MEDICAL',

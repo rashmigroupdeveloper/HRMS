@@ -1,4 +1,4 @@
-import { accessProcedure } from '#core/rpc/procedures'
+import { authedProcedure } from '#core/rpc/procedures'
 import { exportOrganizationInput } from './organization.schema.js'
 import * as organizationService from './organization.service.js'
 import { companiesRouter } from './companies/companies.router.js'
@@ -15,7 +15,8 @@ import { salaryStructuresRouter } from './salary-structures/salary-structures.ro
 
 // Organization masters: organization.companies.list, organization.departments.create, ...
 export const organizationRouter = {
-  export: accessProcedure('ORGANIZATION', 'READ').input(exportOrganizationInput).handler(({ input, context }) => organizationService.exportOrganization(context.user, input)),
+  // the area is checked in the service: Organization View, or Salary · Setup View for the salary components
+  export: authedProcedure.input(exportOrganizationInput).handler(({ input, context }) => organizationService.exportOrganization(context.user, input)),
   companies: companiesRouter,
   regions: regionsRouter,
   workLocations: workLocationsRouter,

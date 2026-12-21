@@ -53,12 +53,14 @@ export function RequestsSkeleton({ rows = 5, mode = 'decide', label = 'Loading' 
                   <Skeleton className="h-3 w-16 rounded-full" />
                   <Skeleton className={cn('h-3.5 rounded-full', WHO[i % WHO.length])} />
                 </span>
+                {mode === 'override' && <Skeleton className="h-3 w-14 rounded-full" />}
               </>
             )}
           </div>
           <div className="space-y-1">
             <Skeleton className="h-3.5 w-20 rounded-full" />
             <Skeleton className="h-3 w-16 rounded-full" />
+            {mode === 'override' && <Skeleton className="h-3 w-20 rounded-full" />}
           </div>
           <div className="flex justify-end gap-1.5">
             {mode === 'decide' ? (

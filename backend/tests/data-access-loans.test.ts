@@ -95,7 +95,7 @@ describe('Payroll stage 7: loans and advances', () => {
       const e = await createEmployee({ companyId: a, plantId: plant })
       await prisma.employee.update({ where: { id: e.id }, data: { dateOfBirth: new Date(Date.UTC(2080, 0, 1)), gender: 'MALE', dateOfJoining: new Date(Date.UTC(2020, 0, 1)) } })
       await prisma.$transaction((tx) =>
-        employeesService.saveSalary(e.id, { effectiveFrom: new Date(Date.UTC(2021, 0, 1)), annualCtc: 120000, performancePayAnnual: null, currency: 'INR', reason: 'JOINING', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: [{ salaryComponentId: basic, monthlyAmount: 10000 }] }, false, SYSTEM_ACTOR, tx),
+        employeesService.saveSalary(e.id, { salaryStructureId: null, effectiveFrom: new Date(Date.UTC(2021, 0, 1)), annualCtc: 120000, performancePayAnnual: null, currency: 'INR', reason: 'JOINING', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: [{ salaryComponentId: basic, monthlyAmount: 10000 }] }, false, SYSTEM_ACTOR, tx),
       )
       await prisma.employeeStatutory.create({ data: { employeeId: e.id, pfApplicable: true, ...by } })
       await placeAt(e.id, location.id)

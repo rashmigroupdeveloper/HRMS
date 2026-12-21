@@ -11,7 +11,12 @@ import { row, userWith } from './helpers/users.js'
 
 const by = { createdById: 0, updatedById: 0 }
 const ownerMail = 'core_developers@rashmigroup.com'
-const contextOf = (user: CurrentUser | null): Context => ({ headers: {}, clientIp: null, getCurrentUser: async () => user, getCurrentCandidate: async () => null })
+const contextOf = (user: CurrentUser | null): Context => ({
+  headers: {},
+  clientIp: null,
+  getCurrentUser: async () => user,
+  getCurrentCandidate: async () => null,
+})
 const input = { hours: 24 as const, status: 'ALL' as const, search: '', page: 1 }
 
 describe('Master Control: pinned account boundary and honest operational data', () => {
@@ -22,19 +27,45 @@ describe('Master Control: pinned account boundary and honest operational data', 
   beforeAll(async () => {
     // No retained owner fixture is overwritten. Test data is isolated to TEST_DATABASE_URL.
     const reserved = await prisma.employee.findUnique({ where: { workEmail: ownerMail }, select: { id: true } })
-    if (reserved) throw new Error('The test database already has the reserved owner email; remove only the old synthetic fixture before running this test.')
-    const c = await createCompany(), p = await createPlant(c.id)
+    if (reserved)
+      throw new Error(
+        'The test database already has the reserved owner email; remove only the old synthetic fixture before running this test.',
+      )
+    const c = await createCompany(),
+      p = await createPlant(c.id)
     ownerCompany = c.id
     const a = await createEmployee({ companyId: c.id, plantId: p.id })
     const b = await createEmployee({ companyId: c.id, plantId: p.id })
-    const aa = await giveLogin(a.id, []), bb = await giveLogin(b.id, [])
+    const aa = await giveLogin(a.id, []),
+      bb = await giveLogin(b.id, [])
     await prisma.employee.update({ where: { id: a.id }, data: { workEmail: ownerMail, ...by } })
     owner = { ...userWith(a, []), accountId: aa.id }
     other = { ...userWith(b, [], { isSuperAdmin: true }), accountId: bb.id }
     env.MASTER_CONTROL_ACCOUNT_ID = aa.id
-    const run = await prisma.jobRun.create({ data: { job: tag, status: 'FAILED', startedAt: new Date(), finishedAt: new Date(), error: 'ETIMEDOUT secret@example.com password=do-not-return bank=123456789012', ...by } })
+    const run = await prisma.jobRun.create({
+      data: {
+        job: tag,
+        status: 'FAILED',
+        startedAt: new Date(),
+        finishedAt: new Date(),
+        error: 'ETIMEDOUT secret@example.com password=do-not-return bank=123456789012',
+        ...by,
+      },
+    })
     runId = run.id
-    mailId = (await prisma.mailRetry.create({ data: { recipient: 'synthetic@example.invalid', subject: 'Private one-time code', messageEncrypted: 'not-selected', status: 'PENDING', attempts: 2, nextAttemptAt: new Date(Date.now() + 60_000), ...by } })).id
+    mailId = (
+      await prisma.mailRetry.create({
+        data: {
+          recipient: 'synthetic@example.invalid',
+          subject: 'Private one-time code',
+          messageEncrypted: 'not-selected',
+          status: 'PENDING',
+          attempts: 2,
+          nextAttemptAt: new Date(Date.now() + 60_000),
+          ...by,
+        },
+      })
+    ).id
   })
   afterAll(async () => {
     env.MASTER_CONTROL_ACCOUNT_ID = previousPin
@@ -52,40 +83,70 @@ describe('Master Control: pinned account boundary and honest operational data', 
     expect(overview.jobs.failed).toBeGreaterThan(0)
     expect(overview.jobs.total).toBe(overview.jobs.ok + overview.jobs.failed + overview.jobs.running)
     expect(overview.jobs.timeline.reduce((n, bin) => n + bin.count, 0)).toBe(overview.jobs.total)
-    expect(JSON.stringify(overview)).not.toMatch(/synthetic@example|Private one-time|not-selected|DATABASE_URL|DATA_ENCRYPTION_KEY/)
+    expect(JSON.stringify(overview)).not.toMatch(
+      /synthetic@example|Private one-time|not-selected|DATABASE_URL|DATA_ENCRYPTION_KEY/,
+    )
     const board = await call(masterControlsRouter.organisation, {}, { context: contextOf(owner) })
     expect(board.level).toBe('NONE')
     expect(board.slices).toEqual([])
-    await expect(call(masterControlsRouter.exportOrganisation, {}, { context: contextOf(owner) })).rejects.toMatchObject({ code: 'FORBIDDEN' })
-    const authorized = { ...userWith({ id: owner.employeeId, employeeCode: owner.employeeCode }, [{ access: { PAYROLL: 'READ' }, rows: [row(ownerCompany, null, null)] }]), accountId: owner.accountId }
+    await expect(call(masterControlsRouter.exportOrganisation, {}, { context: contextOf(owner) })).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    })
+    const authorized = {
+      ...userWith({ id: owner.employeeId, employeeCode: owner.employeeCode }, [
+        { access: { PAYROLL: 'READ' }, rows: [row(ownerCompany, null, null)] },
+      ]),
+      accountId: owner.accountId,
+    }
     const scoped = await call(masterControlsRouter.organisation, {}, { context: contextOf(authorized) })
     expect(scoped.level).toBe('COMPANY')
-    expect(scoped.slices.map(slice => slice.companyId)).toEqual([ownerCompany])
+    expect(scoped.slices.map((slice) => slice.companyId)).toEqual([ownerCompany])
     expect(JSON.stringify(scoped)).not.toMatch(/employeeCode|firstName|workEmail|salary/)
-    const departments = await call(masterControlsRouter.organisation, { companyId: ownerCompany }, { context: contextOf(authorized) })
+    const departments = await call(
+      masterControlsRouter.organisation,
+      { companyId: ownerCompany },
+      { context: contextOf(authorized) },
+    )
     expect(departments.level).toBe('DEPARTMENT')
     const outside = (await createCompany()).id
-    await expect(call(masterControlsRouter.organisation, { companyId: outside }, { context: contextOf(authorized) })).rejects.toMatchObject({ code: 'NOT_FOUND' })
-    await expect(call(masterControlsRouter.exportOrganisation, { companyId: outside }, { context: contextOf(authorized) })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    await expect(
+      call(masterControlsRouter.organisation, { companyId: outside }, { context: contextOf(authorized) }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    await expect(
+      call(masterControlsRouter.exportOrganisation, { companyId: outside }, { context: contextOf(authorized) }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' })
     const file = await call(masterControlsRouter.exportOrganisation, {}, { context: contextOf(authorized) })
     expect(file.name).toBe('organisation.xlsx')
     expect(file.size).toBeGreaterThan(0)
-
   })
 
   it('refuses unauthenticated, temporary-password and other Super Admin callers on both APIs', async () => {
     for (const proc of [masterControlsRouter.overview, masterControlsRouter.runs]) {
-      await expect(call(proc as never, input as never, { context: contextOf(null) })).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
-      await expect(call(proc as never, input as never, { context: contextOf(other) })).rejects.toMatchObject({ code: 'NOT_FOUND' })
-      await expect(call(proc as never, input as never, { context: contextOf({ ...owner, mustChangePassword: true }) })).rejects.toMatchObject({ code: 'FORBIDDEN' })
+      await expect(call(proc as never, input as never, { context: contextOf(null) })).rejects.toMatchObject({
+        code: 'UNAUTHORIZED',
+      })
+      await expect(call(proc as never, input as never, { context: contextOf(other) })).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      })
+      await expect(
+        call(proc as never, input as never, { context: contextOf({ ...owner, mustChangePassword: true }) }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' })
     }
     for (const proc of [masterControlsRouter.organisation, masterControlsRouter.exportOrganisation]) {
       await expect(call(proc as never, {} as never, { context: contextOf(other) })).rejects.toMatchObject({ code: 'NOT_FOUND' })
-      await expect(call(proc as never, {} as never, { context: contextOf({ ...owner, mustChangePassword: true }) })).rejects.toMatchObject({ code: 'FORBIDDEN' })
+      await expect(
+        call(proc as never, {} as never, { context: contextOf({ ...owner, mustChangePassword: true }) }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' })
     }
-    await expect(call(masterControlsRouter.organisation, {}, { context: contextOf(null) })).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
-    await expect(call(masterControlsRouter.organisation, {}, { context: contextOf(other) })).rejects.toMatchObject({ code: 'NOT_FOUND' })
-    await expect(call(masterControlsRouter.organisation, {}, { context: contextOf({ ...owner, mustChangePassword: true }) })).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await expect(call(masterControlsRouter.organisation, {}, { context: contextOf(null) })).rejects.toMatchObject({
+      code: 'UNAUTHORIZED',
+    })
+    await expect(call(masterControlsRouter.organisation, {}, { context: contextOf(other) })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    })
+    await expect(
+      call(masterControlsRouter.organisation, {}, { context: contextOf({ ...owner, mustChangePassword: true }) }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' })
     expect((await accountsService.me(other)).canMasterControl).toBe(false)
   })
 
@@ -119,14 +180,66 @@ describe('Master Control: pinned account boundary and honest operational data', 
   })
 
   it('filters and pages real runs and excludes raw failure text', async () => {
-    const result = await call(masterControlsRouter.runs, { ...input, search: tag, status: 'FAILED' }, { context: contextOf(owner) })
+    const result = await call(
+      masterControlsRouter.runs,
+      { ...input, search: tag, status: 'FAILED' },
+      { context: contextOf(owner) },
+    )
     expect(result.total).toBe(1)
     expect(result.items[0]).toMatchObject({ id: runId, status: 'FAILED', failure: { category: 'Timed out' } })
     expect(result.items[0]).not.toHaveProperty('error')
     expect(JSON.stringify(result)).not.toMatch(/secret@example|password=|123456789012/)
     expect((await masterControlsService.listRuns(owner, { ...input, search: tag, status: 'OK' })).total).toBe(0)
     expect((await masterControlsService.listRuns(owner, { ...input, search: tag, page: 2 })).items).toEqual([])
-    await expect(call(masterControlsRouter.runs, { ...input, page: 0 }, { context: contextOf(owner) })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
-    await expect(call(masterControlsRouter.runs, { ...input, hours: 999 } as never, { context: contextOf(owner) })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    await expect(call(masterControlsRouter.runs, { ...input, page: 0 }, { context: contextOf(owner) })).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+    })
+    await expect(
+      call(masterControlsRouter.runs, { ...input, hours: 999 } as never, { context: contextOf(owner) }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+  })
+
+  it('requires the pinned identity and step-up, serializes decisions and protects private fields', async () => {
+    const reason = 'Investigated the worker failure'
+    const action = { action: 'ACKNOWLEDGE' as const, id: runId, reason }
+    await expect(masterControlsService.act(other, action)).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    await expect(masterControlsService.act({ ...owner, passwordConfirmedUntil: null }, action)).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    })
+    await expect(masterControlsService.act(owner, { ...action, action: 'RESOLVE' })).rejects.toMatchObject({ code: 'CONFLICT' })
+    const attempts = await Promise.allSettled([
+      masterControlsService.act(owner, action),
+      masterControlsService.act(owner, action),
+    ])
+    expect(attempts.filter((row) => row.status === 'fulfilled')).toHaveLength(1)
+    const list = await masterControlsService.incidents(owner, { state: 'ACKNOWLEDGED', page: 1 })
+    expect(list.items.find((run) => run.id === runId)?.category).toBe('Timed out')
+    expect(JSON.stringify(list)).not.toContain('secret@example')
+    await masterControlsService.act(owner, { ...action, action: 'RESOLVE' })
+    await expect(masterControlsService.act(owner, { ...action, action: 'RETRY_JOB' })).rejects.toMatchObject({ code: 'CONFLICT' })
+    const queue = await masterControlsService.queue(owner, { page: 1, status: 'PENDING' })
+    expect(JSON.stringify(queue)).not.toMatch(/synthetic@example|Private one-time|not-selected/)
+    const mail = { action: 'RETRY_MAIL' as const, id: mailId, attempts: 2, reason }
+    await expect(masterControlsService.act(owner, mail)).resolves.toMatchObject({ status: 'DUE' })
+    await expect(masterControlsService.act(owner, mail)).rejects.toMatchObject({ code: 'CONFLICT' })
+  })
+  it('blocks normal operations while maintaining owner controls and rejects stale resumes', async () => {
+    const reason = 'Testing scheduled maintenance'
+    const window = await masterControlsService.act(owner, { action: 'MAINTENANCE', minutes: 15, reason })
+    try {
+      await expect(masterControlsService.enforceMaintenance(['employees', 'list'])).rejects.toMatchObject({
+        code: 'SERVICE_UNAVAILABLE',
+      })
+      await masterControlsService.enforceMaintenance(['masterControl', 'operations'])
+      await expect(masterControlsService.act(owner, { action: 'RESUME', id: window.id + 1, reason })).rejects.toMatchObject({
+        code: 'CONFLICT',
+      })
+      const ops = await masterControlsService.operations(owner)
+      expect(ops.inventory.some((row) => row.name === 'mail.retryFailedMails')).toBe(true)
+      expect(ops.maintenance?.id).toBe(window.id)
+    } finally {
+      await masterControlsService.act(owner, { action: 'RESUME', id: window.id, reason })
+    }
+    await masterControlsService.enforceMaintenance(['employees', 'list'])
   })
 })

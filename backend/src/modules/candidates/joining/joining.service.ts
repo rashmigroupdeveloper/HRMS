@@ -361,6 +361,7 @@ export async function completeJoining(input: z.infer<typeof completeJoiningInput
             annualCtc: candidate.annualCtc,
             performancePayAnnual: candidate.performancePayAnnual,
             currency: candidate.ctcCurrency,
+            salaryStructureId: candidate.salaryStructureId,
             lines: candidate.salaryLines.map((line) => ({ salaryComponentId: line.salaryComponent.id, monthlyAmount: line.monthlyAmount })),
           },
           ...(eps && { epsMember: eps.member }),

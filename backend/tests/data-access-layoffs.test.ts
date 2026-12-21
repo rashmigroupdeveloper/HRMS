@@ -103,6 +103,7 @@ describe('layoffs register data access & salary note visibility', () => {
       employeesService.saveSalary(
         emp.id,
         {
+          salaryStructureId: null,
           effectiveFrom: day(2025, 1, 1),
           annualCtc: 600000,
           performancePayAnnual: null,

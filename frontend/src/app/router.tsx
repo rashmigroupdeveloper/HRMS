@@ -63,6 +63,8 @@ import { NotFoundPage } from '@/pages/not-found/NotFoundPage'
 //     /ess|manage/approvals/hiring/:requestId - one pending hiring review, every detail, for an active Super Admin /
 //                                    verified Master Control to override (checked on the page and the server - 2026-12-19)
 //     /manage/organization         - Organization: View, or HOD appointments: View (the Department heads tab only)
+//     /manage/salaries             - everyone's current salary (Salary · Details: View, by legal placement) and the salary components
+//                                    and structures (Salary · Setup: View; changes Edit for all companies - 2026-12-19)
 //     /manage/letter-templates[/new|/:id] - Letter templates: View (changing needs Letter templates: Edit)
 //     /manage/access               - Roles & access: View
 //     /manage/approval-chains      - Approval chains: View
@@ -161,6 +163,11 @@ export const router = createBrowserRouter([
               {
                 element: <RequireAccess area={['ORGANIZATION', 'HOD_APPOINTMENTS']} />,
                 children: [{ path: 'organization', lazy: async () => ({ Component: (await import('@/pages/organization/OrganizationPage')).OrganizationPage }) }],
+              },
+              // everyone's salary and the salary setup (moved from Organization - the user, 2026-12-19)
+              {
+                element: <RequireAccess area={['SALARIES', 'SALARY_SETUP']} />,
+                children: [{ path: 'salaries', lazy: async () => ({ Component: (await import('@/pages/salaries/SalariesPage')).SalariesPage }) }],
               },
               {
                 element: <RequireAccess area="ONBOARDING" />,

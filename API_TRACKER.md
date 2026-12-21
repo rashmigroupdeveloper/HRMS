@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 618**
+**Total APIs: 627**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -134,7 +134,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 32 | `employees.getByCode` | Own record; others: Employee · Directory & job: View (each part its own area) | One employee's profile (IDs / bank as last 4 digits) |
 | 33 | `employees.updateStatutoryNumbers` | Employee · IDs, bank & statutory: Edit | Record the UAN, PF member number and ESIC IP number given after joining |
 | 34 | `employees.updateOnboardingChecklist` | Employees: Edit | The office checklist after joining: payroll updated, ID card / access, induction date |
-| 35 | `employees.salaryHistory` | Own record; others: Employee · Salary: View | An employee's salaries from each day, why and who approved |
+| 35 | `employees.salaryHistory` | Own record; others: Salary · Details View, or Employee · Salary: View | An employee's salaries from each day, why and who approved |
 | 36 | `employees.documents.list` | Own record; others: Employee · Documents & letters: View | An employee's documents |
 | 37 | `employees.documents.download` | Own record; others: Employee · Documents & letters: View | Download an employee's document |
 | 38 | `employees.documents.upload` | Own: Employee self-service; others: scoped Documents Edit | Submit an own document for HR review, or HR adds one |
@@ -187,11 +187,11 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 85 | `organization.positions.create` | Organization: Edit, or Onboarding: Edit | Add a position |
 | 86 | `organization.positions.update` | Organization: Edit | Rename or retire a position |
 | 87 | `organization.salaryComponents.list` | Logged in | List salary components (lines of an offer's salary breakup) |
-| 88 | `organization.salaryComponents.create` | Organization: Edit | Add a salary component |
-| 89 | `organization.salaryComponents.update` | Organization: Edit | Change or retire a salary component |
-| 90 | `organization.salaryStructures.list` | Logged in (retired ones: Organization: View) | List salary structures (how an offer's breakup is worked out from its CTC) |
-| 91 | `organization.salaryStructures.create` | Organization: Edit (all companies) | Add a salary structure with its lines |
-| 92 | `organization.salaryStructures.update` | Organization: Edit (all companies) | Change, re-line or retire a salary structure |
+| 88 | `organization.salaryComponents.create` | Salary · Setup: Edit (all companies) | Add a salary component |
+| 89 | `organization.salaryComponents.update` | Salary · Setup: Edit (all companies) | Change or retire a salary component |
+| 90 | `organization.salaryStructures.list` | Logged in (retired ones: Salary · Setup: View) | List salary structures (how an offer's breakup is worked out from its CTC) |
+| 91 | `organization.salaryStructures.create` | Salary · Setup: Edit (all companies) | Add a salary structure with its lines |
+| 92 | `organization.salaryStructures.update` | Salary · Setup: Edit (all companies) | Change, re-line or retire a salary structure |
 | 93 | `organization.salaryStructures.calculate` | Logged in | The breakup of an annual CTC by the structure an offer matches (or a draft) |
 | 94 | `candidates.list` | Onboarding: View | List candidates (offers), optionally by status / company |
 | 95 | `candidates.get` | Onboarding: View | Get one candidate by id |
@@ -372,7 +372,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 252 | `leave.compOff.claim` | Logged in (their own), Employee self-service only | claims comp-off for work on a weekly off / holiday - goes for approval |
 | 253 | `leave.compOff.cancel` | the employee (their own), Employee self-service only | withdraws a claim still waiting |
 | 254 | `leave.compOff.mine` | Logged in | the employee's comp-off claims |
-| 255 | `organization.export` | Organization: View | Excel review report |
+| 255 | `organization.export` | Organization: View (salary components: Salary · Setup: View) | Excel review report |
 | 256 | `approvals.export` | Logged in; held mode additionally Approval chains: Edit | Excel review report |
 | 257 | `approvals.chains.export` | Approval chains: View | Excel review report |
 | 258 | `attendance.days.exportMonth` | Logged in; another employee as employeeMonth | Excel review report |
@@ -635,6 +635,15 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 616 | `candidates.recruitment.decideDocument` | The review's HR Head | Approve or reject one of the review's documents |
 | 617 | `candidates.documents.photo` | The hiring review's approvers, Master Control | The candidate's photo (image) |
 | 618 | `candidates.documents.uploadPhoto` | Onboarding: Edit, the review's approvers, Master Control | Add or change the candidate's photo |
+| 619 | `employees.salaries.list` | Salary · Details: View | One page of employees with their current salary - CTC, monthly gross, breakup (the Salaries page) |
+| 620 | `employees.salaries.export` | Salary · Details: View | Every matching employee with their current salary, as Excel |
+| 621 | `employees.salaries.get` | Logged in: one's own; others: Salary · Details View, or Employee · Salary: View | One employee's salary as the profile's Salary tab shows it (the Salaries page's default view) |
+| 622 | `candidates.duplicates` | Onboarding: Edit | Employees already using a new offer's mobile / e-mail |
+| 623 | `masterControl.operations` | Pinned developer account only | Worker schedules, action history, recovery and maintenance |
+| 624 | `masterControl.incidents` | Pinned developer account only | Paged failed-job incidents with recorded decisions |
+| 625 | `masterControl.queue` | Pinned developer account only | Paged mail retry metadata |
+| 626 | `masterControl.act` | Pinned developer account only | Confirm and audit an operator action |
+| 627 | `masterControl.checkMail` | Pinned developer account only | Verify SMTP connection and configured sign-in |
 | 500 | `payroll.statutory.saveClaimHead` | Payroll: Edit for every company | Add or change a claim head of income tax (what an employee may claim) |
 | 501 | `payroll.statutory.deleteClaimHead` | Payroll: Edit for every company | Remove a claim head nobody declared under |
 | 502 | `payroll.taxDeclarations.mine` | Logged in (their own) | One's tax regime, declaration and tax sheet of a tax year |
@@ -696,7 +705,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 558 | `accounts.bulkLogins.sheetCheck` | Roles & access: Edit | Who of an Excel list can get a login, who is left out and why |
 | 559 | `POST /api/v2/attendance/asca/swipes` | Signed Kent request | Receive device-selected In/Out punches |
 | 560 | `POST /api/v2/attendance/kent/webhook` | Kent bearer secret and configured account | Convert Kent recognition events to swipe rows |
-| 561 | `employees.stagePay` | Own record; others: Employee · Salary: View | An employee's employment stage, its dates and the planned pay of the stages ahead |
+| 561 | `employees.stagePay` | Own record; others: Salary · Details View, or Employee · Salary: View | An employee's employment stage, its dates and the planned pay of the stages ahead |
 | 562 | `employees.saveStagePay` | Employee · Salary: Edit (never one's own) | Change the planned pay of an employee's stages still ahead |
 | 563 | `probationReviews.recordPf` | Probation reviews: Edit (never one's own); a UAN also IDs, bank & statutory: Edit | Record the PF details of an approved move into probation |
 | 564 | `employees.revealNumber` | Own record; others: scoped Directory + IDs & bank View | Reveal a single ID or bank account number on demand |
@@ -1061,8 +1070,10 @@ client, and completed actions retain their ordinary audit behavior.
 
 ### `employees.salaryHistory`
 - **HTTP:** `POST /api/rpc/employees/salaryHistory` · **Code:** `backend/src/modules/employees/`
-- **Access:** any logged-in employee for their own code; anyone else's: Employee · Directory & job View + Employee · Salary View.
-- **Scope:** one's own record; anyone else's: both areas covering the employee (outside Employees View `404`, without the salary access `403`).
+- **Access:** any logged-in employee for their own code; anyone else's: Salary · Details View (2026-12-19 - the Salaries
+  page), or Employee · Directory & job View + Employee · Salary View.
+- **Scope:** one's own record; anyone else's: Salary · Details covering their legal placement (`hasLevelAt`), else both
+  areas covering the employee (outside Employees View `404`, without the salary access `403`) - `getEmployeeForSalary`.
 - **Input:** `{ employeeCode: string }`
 - **Returns:** `[{ id, effectiveFrom, annualCtc, performancePayAnnual, currency, reason, jobChangeRequestId, approvedAt, approvedById,
   approvedBy {employeeCode, name} | null, note | null, inForce, upcoming, changePercent, lines[] {monthlyAmount, salaryComponent {id, name, kind}} }]`,
@@ -1076,8 +1087,10 @@ client, and completed actions retain their ordinary audit behavior.
 
 ### `employees.stagePay`
 - **HTTP:** `POST /api/rpc/employees/stagePay` · **Code:** `backend/src/modules/employees/`
-- **Access:** any logged-in employee for their own code; anyone else's: Employee · Directory & job View + Employee · Salary View.
-- **Scope:** one's own record; anyone else's: both areas covering the employee (outside Employees View `404`, without the salary access `403`) - as `employees.salaryHistory`.
+- **Access:** any logged-in employee for their own code; anyone else's: Salary · Details View (2026-12-19 - the Salaries
+  page), or Employee · Directory & job View + Employee · Salary View.
+- **Scope:** as `employees.salaryHistory` (one's own; Salary · Details covering their legal placement; or Directory +
+  Salary View - `getEmployeeForSalary`). `canChange` still needs Employee · Salary Edit.
 - **Input:** `{ employeeCode: string }`
 - **Returns:** `{ stage: TRAINEE | PROBATION | CONFIRMED, trainingEndDate | null, probationStartDate | null, probationEndDate | null,
   confirmationDate | null, stagesAhead: (PROBATION | CONFIRMED)[], stages: [{ stage, annualCtc, performancePayAnnual | null, currency,
@@ -1412,6 +1425,62 @@ client, and completed actions retain their ordinary audit behavior.
   zeros apart), what happens, why. No amounts.
 - **Does:** the full list behind the check (which returns at most 2,000 rows), to correct the sheet from.
 - **Errors:** UNAUTHORIZED, FORBIDDEN; BAD_REQUEST unreadable file, or the columns are still to say.
+### `employees.salaries.list`
+- **HTTP:** `POST /api/rpc/employees/salaries/list` · **Code:** `backend/src/modules/employees/salaries/`
+- **Access:** Salary · Details: View (the user, 2026-12-19). Employee · Salary is neither needed nor enough.
+- **Scope:** `scopeOf(viewer, 'SALARIES', 'READ')` on each employee's LEGAL company / plant / department (`scopeWhere`,
+  never the working / OUMIS placement - a salary follows the legal employer); outside it nobody is listed. The counts use
+  the same scope. The salaries are read only for the people so listed (`listSalariesOf`, `// data access:`).
+- **Input:** optional `{ search?: text ≤ 100 (code or name), companyIds?, plantIds?, departmentIds?: id[] (legal placement),
+  status?: 'WORKING' (default - active and on notice) | 'EXITED' | 'ALL', salary?: 'WITH' | 'WITHOUT' (a salary saved or
+  not) | 'MISMATCH' (the salary shown has a monthly breakup that does not add up to the annual CTC / 12, to the paisa), ctcFrom?, ctcTo?: whole number 0-2,000,000,000 (the annual fixed CTC of the salary shown, in the person's own
+  currency; either = only people with a salary; from above to `400`), structureId?: id | 'NONE' (the structure recorded on
+  the salary shown, or none recorded - 2026-12-19), page?: ≥ 1, pageSize?: 1-100 (default 50) }`; strict.
+  With a CTC range, MISMATCH or a structure the matching ids are read first and the salary shown is worked out for each (it is not one database
+  condition), then the page.
+- **Returns:** `{ items: [{ employeeCode, name, status, placement: { companyId, plantId, departmentId }, company: { code,
+  name }, plant: { plantCode, name }, department, designation, salary: { effectiveFrom, upcoming, reason, currency,
+  structure { id, name } | null (recorded with the salary), annualCtc, performancePayAnnual, monthlyGross, monthlyCtc, breakupDifference (monthly breakup less annual CTC / 12; 0
+  when it adds up), lines: [{ salaryComponentId, monthlyAmount }] } | null }],
+  components: [{ id, name, kind }] (those the page's salaries use, in the breakup's order), total, withSalary, page,
+  pageSize }`.
+- **Does:** each employee by code with the salary in force today (the newest that started by today) - or, when the first
+  salary starts later, that one with `upcoming: true`; `null` when none is saved. Monthly gross = the earning lines,
+  monthly CTC = every line. Amounts are each in the row's currency, never added across rows.
+- **Errors:** UNAUTHORIZED, FORBIDDEN (no Salary · Details View), BAD_REQUEST invalid input or CTC from above CTC to.
+
+### `employees.salaries.get`
+- **HTTP:** `POST /api/rpc/employees/salaries/get` · **Code:** `backend/src/modules/employees/salaries/`
+- **Access:** any logged-in employee for their own salary (the default); anyone else's: Salary · Details View, or
+  Employee · Directory & job View + Employee · Salary View (as the profile's Salary tab) - the Salaries page's "One
+  employee" view (the user, 2026-12-19).
+- **Scope:** one's own; else Salary · Details covering the employee's LEGAL placement (`hasLevelAt`), else the profile's
+  rule (outside Employees View `404`, without the salary access `403`) - `getEmployeeForSalary`, shared with
+  `employees.salaryHistory` and `employees.stagePay`.
+- **Input:** optional `{ employeeCode?: string }` (also a former code); none = one's own.
+- **Returns:** `{ employeeCode, name, status, self, company { code, name }, plant { plantCode, name }, department | null,
+  designation | null, dateOfJoining, kind { joiningType, employmentType, workforceCategory }, salary: { effectiveFrom,
+  annualCtc, performancePayAnnual, currency, note, salaryStructure { id, name } | null, lines[] { monthlyAmount,
+  salaryComponent { id, name, kind } } } | null }` - the salary in force today, as on the profile.
+- **Does:** reads one employee and their salary in force; the screen adds the history and planned stage pay from
+  `employees.salaryHistory` / `employees.stagePay`.
+- **Errors:** UNAUTHORIZED, NOT_FOUND (unknown, or outside every rule above), FORBIDDEN (in the directory without the
+  salary access).
+
+### `employees.salaries.export`
+- **HTTP:** `POST /api/rpc/employees/salaries/export` · **Code:** `backend/src/modules/employees/salaries/`
+- **Access:** Salary · Details: View.
+- **Scope:** as `employees.salaries.list` (Salary · Details scope on the legal placement); the ids first, then the rows and
+  salaries some at a time (`readInBatches`).
+- **Input:** the list's filters without paging, plus `selection?: text ≤ 300` (the filters as the screen shows them, for
+  the cover sheet); strict.
+- **Returns:** Excel file `salaries-<date>.xlsx`: one row per employee - code, name, status, company, plant, department,
+  designation, salary from, reason, salary structure, currency, annual fixed CTC, performance pay, monthly gross, monthly CTC, breakup less
+  CTC / 12 (empty when it adds up) and one
+  column per salary component (monthly) - plus Review notes. No totals (several currencies).
+- **Does:** the list's rows, every page.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST invalid input.
+
 ### `employees.form.get`
 - **HTTP:** `POST /api/rpc/employees/form/get` · **Code:** `backend/src/modules/employees/form/`
 - **Access:** Employee · Directory & job: View; the answer has only the sections whose area the caller may view
@@ -2147,6 +2216,15 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
 - **What it does:** looks up one candidate. The duplicates are only shown to HR - they never stop anything.
 - **Errors:** `400` invalid input · `404 NOT_FOUND` "No candidate found with id X".
 
+### `candidates.duplicates`
+- **HTTP:** `POST /api/rpc/candidates/duplicates` · **Code:** `backend/src/modules/candidates/`
+- **Access:** Onboarding: Edit.
+- **Scope:** searches every employee of the group by mobile / e-mail, as `candidates.get` does for a saved candidate (a duplicate anywhere matters); one outside the caller's Employee · Directory & job View data access shows as code + name only (`status` null - A5).
+- **Input:** `{ mobile?: string (a mobile number), personalEmail?: string (an e-mail) }` - at least one.
+- **Returns:** `[{ employeeCode, name, status, matchedOn: ('mobile' | 'e-mail')[] }]`, at most 5 - the same list as `candidates.get`'s `possibleDuplicates`.
+- **What it does:** the new-candidate form checks the typed mobile and e-mail before the candidate is saved (2026-12-19), so HR sees a rehire or an offer made twice at once. Shown only - it never stops anything.
+- **Errors:** `400` invalid input or neither given.
+
 ## Approved positions (2026-12-08)
 
 On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/approved-vacancies`); the API, code and table names keep "approved position", and the error messages say "approved vacancy".
@@ -2283,6 +2361,7 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
   | `probationMonths` | number | no (the letter needs it) | 0-24 |
   | `noticeMonthsProbation`, `noticeMonthsConfirmed` | number | no (the letter needs them) | 0-24 - notice during probation / after confirmation |
   | `salaryLines` | `[{ salaryComponentId, monthlyAmount }]` | no (the letter needs it) | active salary components (earnings / employer contributions - never a `DEDUCTION`), each once; per month, up to 2 decimals (paise - 2026-11-24); **the monthly total must equal `annualCtc` / 12 to the paisa** (5,84,000 -> 48,666.67) |
+  | `salaryStructureId` | number \| null | no | the salary structure the form worked the breakup out by - recorded only when `salaryLines` are exactly what it gives for the CTC, else null (a record only, never an offer term: no letter, review or approval change - 2026-12-19) |
   | `extraRequiredDocuments` | DocumentType[] | no | documents this offer needs on top of the pack's compulsory ones (2026-11-20) - only types from `documents.requirements` `requestable`; duplicates dropped. The candidate uploads them before signing and HR verifies them before joining (`joining.checklist`). Not printed on the letter |
   | `joiningFormOnAcceptance` | boolean | no | default `false` (2026-11-20): `true` = the joining form opens when the candidate accepts and its link is e-mailed with the acceptance; `false` = HR opens it later with `offerLetters.newLink` ("Send link"). Not printed on the letter |
 
@@ -2309,7 +2388,9 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **Input:** `id` and the original `expectedUpdatedAt` (date, required) plus any field of `create` (same rules). Only the fields sent are changed; `null`
   clears an optional one (`salutation`, `middleName`, `lastName`, `personalEmail`, `address`,
   `departmentId`, `gradeId`, `contractEndDate`, `offerValidUntil`, `performancePayAnnual`, `probationMonths`,
-  `noticeMonths...`). `salaryLines` replaces the whole breakup (`[]` removes it). The breakup must still add up to the
+  `noticeMonths...`). `salaryLines` replaces the whole breakup (`[]` removes it); `salaryStructureId` (2026-12-19) is checked
+  again whenever the lines, the CTC or it change - kept only while the lines are exactly what it gives (left out: the
+  recorded one is checked); it is never an offer term. The breakup must still add up to the
   (new) CTC.
 - **Returns:** the updated candidate, approved position link and nullable hiring reason/replacement identity.
 - **A change keeps the hiring review in its place (the user, 2026-12-18 - replaces "a change supersedes the review"):** a change by someone in the chain after the steps above them approved opens those steps again (from the one above them); anyone else's change leaves the review at its step. A new round of the request starts (its steps copied, earlier approvals kept in the history), the change is recorded (`RecruitmentChange`) and those who already approved are e-mailed what changed - a salary only "higher" / "lower". After the CEO's approval only Master Control changes the offer (`403`), except the joining date, filling a missing department and the documents asked for; the approval stays and nobody is e-mailed. A review sent back or one whose vacancy or legal placement changes during review requires route confirmation and resubmission. The write rechecks the CEO lock inside the audited transaction. A stale edit returns `409`. Master Control may revise an open accepted offer. A material change to issued terms requires fresh candidate acceptance of the revised letter before joining.
@@ -3644,7 +3725,7 @@ site can be used by several companies.
 
 ### `organization.salaryComponents.list`
 - **HTTP:** `POST /api/rpc/organization/salaryComponents/list` · **Code:** `backend/src/modules/organization/salary-components/`
-- **Access:** any logged-in employee; `includeInactive: true` needs Organization: View.
+- **Access:** any logged-in employee; `includeInactive: true` needs Salary · Setup: View (Organization: View until 2026-12-19, when the list moved to the Salaries page).
 - **Scope:** not limited by data access (one list for every company).
 - **Input (optional):** `{ includeInactive?: boolean }`
 - **Returns:** `[{ id, name, code, kind, enteredMonthly, cutForUnpaidDays, pfWage, esiWage, taxable, statutoryRole, settlementRole, loanRole, taxRole, wageClassification, displayOrder, isActive }]` in breakup order
@@ -3664,12 +3745,12 @@ site can be used by several companies.
 - **What it does:** the lines an offer's salary breakup is made of (seeded with the 12 lines of the RML offer letter
   Annexure-I), and the payslip's deductions (seeded 2026-11-24: Employee PF, Professional Tax, Canteen Recovery). One
   group-wide list; payroll will reuse it. The offer / salary forms offer only earnings and employer contributions.
-- **Errors:** `400` invalid input · `403 FORBIDDEN` `includeInactive` without Organization: View.
+- **Errors:** `400` invalid input · `403 FORBIDDEN` `includeInactive` without Salary · Setup: View.
 
 ### `organization.salaryComponents.create`
 - **HTTP:** `POST /api/rpc/organization/salaryComponents/create` · **Code:** `backend/src/modules/organization/salary-components/`
-- **Access:** Organization: Edit.
-- **Scope:** shared by every company - needs Organization Edit for **all companies** (`403`).
+- **Access:** Salary · Setup: Edit (Organization: Edit until 2026-12-19).
+- **Scope:** shared by every company - needs Salary · Setup Edit for **all companies** (`403`).
 - **Input:** `{ name: string (1-100, unique), kind: 'EARNING' | 'EMPLOYER_CONTRIBUTION' | 'DEDUCTION', displayOrder: number
   (0-999), code?: string | null (capital letters, digits and _, starting with a letter, at most 30; unique),
   enteredMonthly?: boolean (default false), cutForUnpaidDays?: boolean (default true; only used for earnings of the
@@ -3689,8 +3770,8 @@ site can be used by several companies.
 
 ### `organization.salaryComponents.update`
 - **HTTP:** `POST /api/rpc/organization/salaryComponents/update` · **Code:** `backend/src/modules/organization/salary-components/`
-- **Access:** Organization: Edit.
-- **Scope:** shared by every company - needs Organization Edit for **all companies** (`403`).
+- **Access:** Salary · Setup: Edit (Organization: Edit until 2026-12-19).
+- **Scope:** shared by every company - needs Salary · Setup Edit for **all companies** (`403`).
 - **Input:** `{ id: number, name?, kind?, displayOrder?, isActive?: boolean, code?: string | null, enteredMonthly?:
   boolean, cutForUnpaidDays?: boolean, pfWage?, esiWage?, taxable?, statutoryRole?, settlementRole?, loanRole?, taxRole?, wageClassification? }` (rules as `create`; a change counts
   in a draft pay run the next time its pay is worked out)
@@ -3705,7 +3786,7 @@ site can be used by several companies.
 ### `organization.salaryStructures.list`
 - **HTTP:** `POST /api/rpc/organization/salaryStructures/list` · **Code:** `backend/src/modules/organization/salary-structures/`
 - **Access:** any logged-in employee (the offer form lets HR pick a structure - 2026-11-24); `includeInactive: true` needs
-  Organization: View.
+  Salary · Setup: View.
 - **Scope:** not limited by data access (one list for every company - no one's records).
 - **Input (optional):** `{ includeInactive?: boolean }`
 - **Returns:** `[{ id, name, joiningType, employmentType, workforceCategory (each null = any), basicComponentId, isActive,
@@ -3718,12 +3799,12 @@ site can be used by several companies.
   200 + medical 1,250 (white collar only), employer PF 12% and gratuity 4.81% of Basic, employer ESI 3.25% of the gross
   while the gross is at most 21,000, special allowance the balance; "Trainee" (Consultant & Intern trainees) - the whole
   CTC as stipend.
-- **Errors:** `400` invalid input · `403 FORBIDDEN` `includeInactive` without Organization: View.
+- **Errors:** `400` invalid input · `403 FORBIDDEN` `includeInactive` without Salary · Setup: View.
 
 ### `organization.salaryStructures.create`
 - **HTTP:** `POST /api/rpc/organization/salaryStructures/create` · **Code:** `backend/src/modules/organization/salary-structures/`
-- **Access:** Organization: Edit.
-- **Scope:** shared by every company - needs Organization Edit for **all companies** (`403`).
+- **Access:** Salary · Setup: Edit (Organization: Edit until 2026-12-19).
+- **Scope:** shared by every company - needs Salary · Setup Edit for **all companies** (`403`).
 - **Input:**
   | Field | Type | Required | Rules |
   |---|---|---|---|
@@ -3737,8 +3818,8 @@ site can be used by several companies.
 
 ### `organization.salaryStructures.update`
 - **HTTP:** `POST /api/rpc/organization/salaryStructures/update` · **Code:** `backend/src/modules/organization/salary-structures/`
-- **Access:** Organization: Edit.
-- **Scope:** shared by every company - needs Organization Edit for **all companies** (`403`).
+- **Access:** Salary · Setup: Edit (Organization: Edit until 2026-12-19).
+- **Scope:** shared by every company - needs Salary · Setup Edit for **all companies** (`403`).
 - **Input:** `{ id: number, name?, joiningType?, employmentType?, workforceCategory?, basicComponentId?, lines?, isActive?:
   boolean }` (rules as `create`; `lines` given = the whole new list).
 - **What it does:** changes a structure - e.g. HRA from 50% to 40% of Basic. Offers already made keep their amounts; new
@@ -5175,9 +5256,9 @@ already raised go on.
 - **HTTP:** `POST /api/rpc/approvals/listAllPending` · **Code:** `backend/src/modules/approvals/`
 - **Access:** Active `Super Admin` role (`isSuperAdmin`) or verified `Master Control` (`canUseMasterControl`, including Employee self-service) (added 2026-12-12).
 - **Scope:** Group-wide pending and held approval requests across every company and workflow, gated to active Super Admin or verified Master Control (`403 FORBIDDEN` otherwise); rows indicate `isOwn` and `canOverride` (`isMaster || !isOwn`).
-- **Input:** Optional `{ feature? (ApprovalFeature), filter ('ALL' | 'LATE' | 'HELD', default 'ALL'), search? (1-100 chars: #id, summary, employee/candidate/company), page (default 1), pageSize (1-100, default 50) }`.
+- **Input:** Optional `{ feature? (ApprovalFeature), filter ('ALL' | 'LATE' | 'HELD', default 'ALL'), search? (1-100 chars: request #ID, candidate #ID with the word “candidate”, summary, employee/candidate/company), page (default 1), pageSize (1-100, default 50) }`.
 - **Returns:** `{ items: [...row, isOwn, canOverride, expectedStepId (open step id or null), late], total, page, pageSize, counts: { all, late, held, byFeature } }`.
-- **What it does:** Lists all pending and held requests across all companies and features so Super Admin or Master Control can inspect and override missed or stuck approvals.
+- **What it does:** Lists all pending and held requests across all companies and features, newest first, in the dedicated Master Override tab. Submitter does not limit this queue.
 - **Errors:** `400 BAD_REQUEST` · `401` · `403 FORBIDDEN`.
 
 ### `approvals.override`
@@ -5304,7 +5385,7 @@ salary figures). One open change per employee at a time (waiting for approval, o
   | `reportingManagerCode` | string \| null | no | an employee who has not left, not the employee, no loop |
   | `functionalManagerCode` | string \| null | no | an employee who has not left, not the employee |
   | `employmentType`, `workforceCategory` | enum | no | |
-  | `salary` | object | for `SALARY_*` | `{ annualCtc (int > 0), performancePayAnnual? (int \| null), currency? (3 letters, default the current salary's), lines [{ salaryComponentId, monthlyAmount (up to 2 decimals) }] (1-50, each component once, active, not a `DEDUCTION`, total = annualCtc / 12 to the paisa) }` |
+  | `salary` | object | for `SALARY_*` | `{ annualCtc (int > 0), performancePayAnnual? (int \| null), currency? (3 letters, default the current salary's), salaryStructureId? (the structure the form used - recorded only when the lines are exactly what it gives, else null; carried to the salary on approval - 2026-12-19), lines [{ salaryComponentId, monthlyAmount (up to 2 decimals) }] (1-50, each component once, active, not a `DEDUCTION`, total = annualCtc / 12 to the paisa) }` |
 
 - **Returns:** the change, as `get`.
 - **What it does:** raises the request for approval - the job chain when job details change, the salary chain when the salary
@@ -5638,7 +5719,8 @@ leave year is the calendar year.
 
 ### `organization.export`
 - **HTTP:** `POST /api/rpc/organization/export` · **Code:** `backend/src/modules/organization/`
-- **Access:** Organization: View.
+- **Access:** Organization: View; the `salaryComponents` section needs Salary · Setup: View instead (2026-12-19 - the salary
+  components moved to the Salaries page). Checked in the service by the section asked for.
 - **Scope:** Not limited by data access: shared organization reference lists, using the same authorized `list*For` readers as Organization. Client IDs only narrow the result; they cannot authorize a record.
 - **Input:** `{ section, ids, selection? }`: section is companies/plants/costCenters/workLocations/departments/designations/regions/positions/grades/salaryComponents; `ids`: up to 20,000 positive IDs, in display order; `selection`: optional text up to 300 characters.
 - **Returns:** Excel File with report data and Review notes. One worksheet of explicit master fields and status, plus Review notes. Unknown IDs are ignored; duplicates removed. Current client search, status, attention filter and sorting are represented by the selected IDs.
@@ -7587,10 +7669,10 @@ employee or login is provisioned by these APIs. Temporary-password sessions are 
 - **Returns:** `checkedAt`, `since` (24-hour start), `databaseMs`; `runtime` (environment, optional deployment-supplied
   release, Node version, uptime seconds, RSS/heap bytes, mail configuration mode); `storage` (permission-probe result,
   filesystem free/total bytes or null); `migrations` (applied/unresolved counts and latest applied time, or null);
-  `jobs` (OK/FAILED/RUNNING/total counts and exact hourly bins); `worker` (latest mail-retry job start/finish/status and
+  `jobs` (OK/FAILED/RUNNING/total counts and exact hourly bins); `worker` (latest dedicated heartbeat start/finish/status and
   whether its start is within 3 minutes); `mail` (pending/failed counts, oldest pending time and oldest 12 retry records:
   id, status, attempts, createdAt, nextAttemptAt).
-- **What it does:** read-only diagnostics. Worker evidence is not a dedicated heartbeat; SMTP configuration is not a
+- **What it does:** read-only diagnostics with current maintenance deadline. Worker heartbeat is independent of job completion. SMTP configuration is not a
   delivery check; filesystem permission checks are not file-integrity/restore tests; migration records are not a
   comparison with the release's expected migration set. API uptime/memory belong to the serving process only.
   Job counts and hourly bins cover starts in the last 24 hours, with partial edge hours. Missing migration metadata
@@ -8117,7 +8199,7 @@ permission is implied. The movement export adds the readable current classificat
 - **HTTP:** `POST /api/rpc/probationReviews/propose` · **Code:** `backend/src/modules/probation-reviews/`
 - **Access:** Logged in; manager ESS or Probation reviews View/Edit as appropriate.
 - **Scope:** Manager relationship in ESS or PROBATION_REVIEWS scope; original/current manager rechecked for evaluation, HR Edit for proposals/retries; salary separately requires SALARY. Lists/counts/export use the same people scope.
-- **Input:** { id, outcome, notes (10..4000), effectiveFrom, extendedUntil?, templateId?, salary?: { annualCtc, performancePayAnnual, currency, lines: [{ salaryComponentId, monthlyAmount }] } }.
+- **Input:** { id, outcome, notes (10..4000), effectiveFrom, extendedUntil?, templateId?, salary?: { annualCtc, performancePayAnnual, currency, lines: [{ salaryComponentId, monthlyAmount }], salaryStructureId? (recorded only when the lines are exactly what it gives; carried to the salary when applied - 2026-12-19) } }.
 - **Returns:** Existing approval request for a non-self reviewed proposal; confirmation requires template, extension requires a later end; salary requires Salary Edit.
 - **What it does:** Existing approval request for a non-self reviewed proposal; confirmation requires template, extension requires a later end; salary requires Salary Edit.
 - **Errors:** `400` invalid input or business-rule violation; `403` insufficient change permission; `404` missing or outside scope; `409` stale/closed/changed business state.
@@ -9237,3 +9319,48 @@ PDF / JPG / PNG, no approval step, no e-mail. Withdrawn = shown to nobody, kept 
 - **Returns:** `{ id }`.
 - **What it does:** Takes the file off the announcement; the stored copy is kept for recovery (the change history keeps its key).
 - **Errors:** `403`; `404` unknown file or outside the View; `409` withdrawn.
+
+### `masterControl.operations`
+- **HTTP:** `POST /api/rpc/masterControl/operations` · **Code:** `backend/src/modules/master-controls/`
+- **Access:** Pinned developer account, valid employee session and non-temporary password.
+- **Scope:** not limited by data access. Installation operations only.
+- **Input:** No input.
+- **Returns:** Registered schedules and last execution, latest 30 actions, backup and restore evidence, current maintenance deadline, migration-name alignment and integration configuration. Backup fingerprints and server locations are omitted.
+- **What it does:** Compares scheduled activity and migration history. No business data reads outside historical action actors.
+- **Errors:** 400 invalid input, 401 unauthenticated, 403 unavailable session or missing password confirmation, 404 non-owner, 409 conflicting action state.
+
+### `masterControl.incidents`
+- **HTTP:** `POST /api/rpc/masterControl/incidents` · **Code:** `backend/src/modules/master-controls/`
+- **Access:** Pinned developer account, valid employee session and non-temporary password.
+- **Scope:** not limited by data access. Installation operations only.
+- **Input:** Strict object with page (1–10000) and state (OPEN, ACKNOWLEDGED, RESOLVED or ALL).
+- **Returns:** Up to 15 rows, matched count, fixed failure advice and whether the job type supports manual retry.
+- **What it does:** Joins failed executions to latest recorded incident decision. Raw server errors stay on the server.
+- **Errors:** 400 invalid input, 401 unauthenticated, 403 unavailable session or missing password confirmation, 404 non-owner, 409 conflicting action state.
+
+### `masterControl.queue`
+- **HTTP:** `POST /api/rpc/masterControl/queue` · **Code:** `backend/src/modules/master-controls/`
+- **Access:** Pinned developer account, valid employee session and non-temporary password.
+- **Scope:** not limited by data access. Installation operations only.
+- **Input:** Strict object with page (1–10000) and status (ALL, FAILED or PENDING).
+- **Returns:** Up to 12 rows and matched count. Each row has ID, state, attempt count, next attempt and creation time.
+- **What it does:** Reads retry metadata without addresses, bodies, attachments or raw errors.
+- **Errors:** 400 invalid input, 401 unauthenticated, 403 unavailable session or missing password confirmation, 404 non-owner, 409 conflicting action state.
+
+### `masterControl.act`
+- **HTTP:** `POST /api/rpc/masterControl/act` · **Code:** `backend/src/modules/master-controls/`
+- **Access:** Pinned developer account, valid employee session and non-temporary password.
+- **Scope:** not limited by data access. Installation operations only.
+- **Input:** Strict discriminated action plus reason (8–240 characters). MAINTENANCE takes minutes (15, 30 or 60). RESUME, ACKNOWLEDGE, RESOLVE, RETRY_JOB and DRILL take positive integer id. RETRY_MAIL also takes attempts (1–4). BACKUP takes only reason.
+- **Returns:** Action ID and status.
+- **What it does:** Requires recent password confirmation. Serializes owner decisions. Queues backup, disposable restore drill or latest eligible session cleanup retry. Brings forward a still-waiting mail retry. Records maintenance start or resume and incident transitions. Returns CONFLICT on invalid state.
+- **Errors:** 400 invalid input, 401 unauthenticated, 403 unavailable session or missing password confirmation, 404 non-owner, 409 conflicting action state.
+
+### `masterControl.checkMail`
+- **HTTP:** `POST /api/rpc/masterControl/checkMail` · **Code:** `backend/src/modules/master-controls/`
+- **Access:** Pinned developer account, valid employee session and non-temporary password.
+- **Scope:** not limited by data access. Installation operations only.
+- **Input:** No input.
+- **Returns:** Fixed status and timestamp.
+- **What it does:** Checks SMTP connection without sending a message. Reports local outbox mode when SMTP is unset.
+- **Errors:** 400 invalid input, 401 unauthenticated, 403 unavailable session or missing password confirmation, 404 non-owner, 409 conflicting action state.

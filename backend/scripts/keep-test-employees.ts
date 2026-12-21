@@ -250,7 +250,7 @@ async function giveSalaries(commit: boolean, only?: Set<number>) {
   if (!commit) return console.log('  REHEARSAL - no salary was saved.')
   for (const plan of plans) {
     await prisma.$transaction((tx) =>
-      employeesService.saveSalary(plan.e.id, { effectiveFrom: plan.e.dateOfJoining, annualCtc: plan.annualCtc, performancePayAnnual: null, currency: 'INR', reason: 'JOINING', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: plan.lines }, false, SYSTEM_ACTOR, tx),
+      employeesService.saveSalary(plan.e.id, { salaryStructureId: null, effectiveFrom: plan.e.dateOfJoining, annualCtc: plan.annualCtc, performancePayAnnual: null, currency: 'INR', reason: 'JOINING', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: plan.lines }, false, SYSTEM_ACTOR, tx),
     )
   }
   console.log(`  SAVED ${plans.length} salaries.`)

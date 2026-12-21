@@ -6,6 +6,7 @@ import { DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { useAccess } from '@/hooks/useAccess'
 import { SETUP_PARTS } from '@/pages/attendance/components/labels'
 import { organizationTabs } from '@/pages/organization/components/organization-tabs'
+import { salariesTabs } from '@/pages/salaries/components/salaries-labels'
 import { cn } from '@/lib/utils'
 
 type Page = { label: string; to: string }
@@ -82,6 +83,9 @@ function useDestinations({ pages, team }: Props) {
         break
       case '/manage/organization':
         for (const [key, name] of organizationTabs(can('ORGANIZATION'), can('HOD_APPOINTMENTS'))) sub(name, '?part=' + key)
+        break
+      case '/manage/salaries':
+        for (const [key, name] of salariesTabs(can('SALARIES'), can('SALARY_SETUP')).slice(1)) sub(name, '?tab=' + key, 'pay ctc breakup')
         break
       case '/manage/attendance-setup':
         for (const [key, name] of SETUP_PARTS) sub(name, '?part=' + key)

@@ -178,11 +178,11 @@ export async function saveType(viewer: CurrentUser, input: SaveTypeInput) {
   assertGroupWide(viewer, 'PAYROLL', 'The loan types')
   const components = await salaryComponentsService.listSalaryComponents()
   const recovery = components.find((c) => c.id === input.recoveryComponentId)
-  if (!recovery || recovery.loanRole !== 'RECOVERY') throw new ORPCError('BAD_REQUEST', { message: 'Choose a deduction component marked "Loan recovery" (Organization › Salary components)' })
+  if (!recovery || recovery.loanRole !== 'RECOVERY') throw new ORPCError('BAD_REQUEST', { message: 'Choose a deduction component marked "Loan recovery" (Salaries › Salary components)' })
   const charges = INTEREST_METHODS.has(input.method)
   if (!charges && input.interestRatePercent !== 0) throw new ORPCError('BAD_REQUEST', { message: 'This kind has no interest - leave the rate at 0' })
   if (charges && input.interestRatePercent > 0 && !components.some((c) => c.loanRole === 'INTEREST')) {
-    throw new ORPCError('BAD_REQUEST', { message: 'Add a deduction component marked "Loan interest" first (Organization › Salary components)' })
+    throw new ORPCError('BAD_REQUEST', { message: 'Add a deduction component marked "Loan interest" first (Salaries › Salary components)' })
   }
   return loansRepository.saveType(input, viewer.employeeId)
 }
@@ -528,7 +528,7 @@ export async function forRun(
       result.set(personId, mine)
       if (loan.status === 'APPROVED') {
         if (run.kind !== 'REGULAR' || loan.disbursalMode !== 'WITH_SALARY') continue
-        if (disbursal === null) mine.problem = 'A loan is to be paid out with salary, but no component is marked "Loan paid out" (Organization › Salary components)'
+        if (disbursal === null) mine.problem = 'A loan is to be paid out with salary, but no component is marked "Loan paid out" (Salaries › Salary components)'
         else if (await loansRepository.reserve(loan.id, personId, actorId, tx)) {
           keep.push(loan.id)
           mine.disbursals.push({ loanId: loan.id, salaryComponentId: disbursal, amount: loan.amount, base: null })
@@ -546,7 +546,7 @@ export async function forRun(
         if (rates.benchmarkPercent === null || rates.exemptLimit === null) mine.problem = `No loan benchmark rate or exemption limit in force for ${formatDate(run.payMonth)} (Payroll › Statutory settings)`
         else benefit = benefitOf(owed, loan.interestRatePercent, rates.benchmarkPercent, rates.exemptLimit, fromPaise(lentTo.get(loan.employeeId) ?? 0))
       }
-      if (month.interest > 0 && interestComponent === null) mine.problem = 'A loan charges interest, but no component is marked "Loan interest" (Organization › Salary components)'
+      if (month.interest > 0 && interestComponent === null) mine.problem = 'A loan charges interest, but no component is marked "Loan interest" (Salaries › Salary components)'
       if (month.principal > 0 || benefit > 0) mine.recoveries.push({ loanId: loan.id, salaryComponentId: loan.loanType.recoveryComponentId, amount: month.principal, base: benefit > 0 ? benefit : null })
       if (month.interest > 0 && interestComponent !== null) mine.recoveries.push({ loanId: loan.id, salaryComponentId: interestComponent, amount: month.interest, base: null })
       mine.benefit = fromPaise(toPaise(mine.benefit) + toPaise(benefit))

@@ -12,13 +12,14 @@ import { Skeleton } from '@/components/ui/skeleton'
 import type { ApprovedPosition } from '../ApprovedPositionsPage'
 import { Pill } from '@/components/Pill'
 import { useCallback, useRef, useState } from 'react'
+import { useSettled } from '@/hooks/useSettled'
 import { DrawerCancel, FormDrawer } from '@/components/FormDrawer'
 import { FormError } from '@/components/FormError'
 import { Button } from '@/components/ui/button'
 import { useAccess, type Where } from '@/hooks/useAccess'
 import { type StructureChoice, useStructureBreakup } from '@/hooks/useStructureBreakup'
 import { client, orpc } from '@/lib/orpc'
-import { cn, costCentreLabel, formatMoney, monthlyOf, sumMoney } from '@/lib/utils'
+import { cn, costCentreLabel, formatMoney, monthlyOf, sumMoney, toDateInput, todayDay } from '@/lib/utils'
 import { FieldsGrid } from '@/components/FormFields'
 import { type BreakupValues, breakupLines, changedValues, type FieldDef, type FormValues, fromFormValues, isShown, type StagePayValues, stagePaysInput, stagePayValuesOf, stagesAfterFirst, toFormValues } from '@/lib/form-values'
 import { type Candidate, DOCUMENT_TYPE, EMPLOYMENT_TYPE, EMPLOYMENT_TYPES_FOR, FIXED_PERIOD, fullName, JOINING_TYPE, type Option, SALUTATION, STATUS_TONE, statusLabel, toOptions, WORKFORCE } from './labels'
@@ -57,7 +58,7 @@ const SECTIONS: { id: string; title: string; short: string; icon: LucideIcon; hi
       { name: 'middleName', label: 'Middle name' },
       { name: 'lastName', label: 'Last name' },
       { name: 'mobile', label: 'Mobile', required: true, placeholder: '10-digit mobile' },
-      { name: 'personalEmail', label: 'Personal email', type: 'email', placeholder: 'The letter and link are e-mailed here' },
+      { name: 'personalEmail', label: 'Personal email', type: 'email', placeholder: 'name@example.com', info: 'The letter and the candidate’s link are e-mailed here.' },
       { name: 'address', label: 'Address (printed on the letter)', type: 'textarea', wide: true, placeholder: 'House, street, city, state - PIN' },
     ],
   },
@@ -126,7 +127,7 @@ const SECTIONS: { id: string; title: string; short: string; icon: LucideIcon; hi
   {
     id: 'after',
     title: 'After acceptance',
-    short: 'After acceptance',
+    short: 'Joining link',
     icon: Send,
     hint: "Not printed on the letter. Unticked, HR sends the joining form link from the candidate's Joining form tab after they accept.",
     fields: [
@@ -141,6 +142,8 @@ const SECTIONS: { id: string; title: string; short: string; icon: LucideIcon; hi
   },
 ]
 const ALL_FIELDS = SECTIONS.flatMap((s) => s.fields)
+// where the person joins - a new offer takes them from the approved vacancy, so they wait for it
+const FROM_VACANCY = ['companyId', 'plantId', 'departmentId', 'workLocationId', 'positionId', 'gradeId']
 
 const breakupOf = (candidate?: Candidate): BreakupValues =>
   Object.fromEntries((candidate?.salaryLines ?? []).map((l) => [l.salaryComponent.id, String(l.monthlyAmount)]))
@@ -190,7 +193,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
             designationId: candidate.designation.id,
             gradeId: candidate.grade?.id,
           }
-        : { salutation: 'MR', trainingMonths: 6, noticeMonthsTraining: 1, probationMonths: 6, noticeMonthsProbation: 1, noticeMonthsConfirmed: 1,hiringReason:'NEW_POSITION',...(initialPosition&&{approvedPositionId:initialPosition.id,companyId:initialPosition.companyId,plantId:initialPosition.plantId,departmentId:initialPosition.departmentId,workLocationId:initialPosition.workLocationId,positionId:initialPosition.positionId,gradeId:initialPosition.gradeId,annualCtc:initialPosition.annualCtcMin,ctcCurrency:initialPosition.currency}) },
+        : { salutation: 'MR', trainingMonths: 6, noticeMonthsTraining: 1, probationMonths: 6, noticeMonthsProbation: 1, noticeMonthsConfirmed: 1,hiringReason:'NEW_POSITION',...(initialPosition&&{approvedPositionId:initialPosition.id,companyId:initialPosition.companyId,plantId:initialPosition.plantId,departmentId:initialPosition.departmentId,workLocationId:initialPosition.workLocationId,positionId:initialPosition.positionId,gradeId:initialPosition.gradeId,ctcCurrency:initialPosition.currency}) },
     ),
   )
   const [values, setValues] = useState(initial)
@@ -227,6 +230,16 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
   const salaryComponents = useQuery(orpc.organization.salaryComponents.list.queryOptions())
   // the pack's compulsory documents and what an offer may ask for on top (2026-11-20)
   const docRules = useQuery(orpc.candidates.documents.requirements.queryOptions())
+
+  // employees already using the mobile / e-mail typed on a new offer (a rehire, or an offer made twice) - shown, never blocking
+  const typedMobile = (values.mobile ?? '').trim()
+  const typedEmail = (values.personalEmail ?? '').trim()
+  // settled as text when HR stops typing (an object would be new on every render)
+  const contact = JSON.parse(useSettled(JSON.stringify({
+    mobile: typedMobile.replace(/\D/g, '').length >= 10 ? typedMobile : undefined,
+    personalEmail: /^\S+@\S+\.\S+$/.test(typedEmail) ? typedEmail : undefined,
+  }), 500)) as { mobile?: string; personalEmail?: string }
+  const duplicates = useQuery({ ...orpc.candidates.duplicates.queryOptions({ input: contact }), enabled: !candidate && !!(contact.mobile || contact.personalEmail), retry: false })
 
   // only where the viewer may place offers (data access - the backend checks the same)
   const { covers } = useAccess()
@@ -273,8 +286,20 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
   // the employment types that fit the chosen joining type
   const joiningType = values.joiningType as Candidate['joiningType'] | ''
   const employmentOptions = joiningType ? EMPLOYMENT_TYPES_FOR[joiningType].map((t) => ({ value: t, label: EMPLOYMENT_TYPE[t] })) : undefined
+  const waitsForVacancy = !candidate && !values.approvedPositionId
+  // the dates: the offer is answered by the joining date at the latest (the backend refuses later), and is not yet
+  // past when the letter is sent
+  const today = toDateInput(todayDay())
+  const datesOpen = !accepted && !approvalLocked
+  const dateError = datesOpen && values.offerValidUntil && values.proposedJoiningDate && values.offerValidUntil > values.proposedJoiningDate
+    ? 'Must be on or before the joining date' : undefined
   const prepare = (field: FieldDef): FieldDef => ({
     ...field,
+    ...(waitsForVacancy && FROM_VACANCY.includes(field.name) && { placeholder: 'From the vacancy' }),
+    ...(field.name === 'approvedPositionId' && approvedPositions.isSuccess && !masterOptions.approvedPositionId!.length && { empty: 'No open approved vacancy yet' }),
+    ...(field.name === 'annualCtc' && selectedPosition && { hint: `Vacancy range ${formatMoney(selectedPosition.annualCtcMin, selectedPosition.currency)} – ${formatMoney(selectedPosition.annualCtcMax, selectedPosition.currency)}` }),
+    ...(field.name === 'proposedJoiningDate' && datesOpen && values.proposedJoiningDate && values.proposedJoiningDate < today && { hint: 'This date is in the past' }),
+    ...(field.name === 'offerValidUntil' && datesOpen && { min: today, max: values.proposedJoiningDate || undefined, error: dateError }),
     ...(accepted&&!candidate?.approvedPositionId&&['approvedPositionId','hiringReason'].includes(field.name)&&{required:false}),
     ...(COMPULSORY_AT_ONBOARDING.includes(field.name)&&!!candidate?.loiNumber&&!initial[field.name]&&{required:false}),
     ...(field.name === 'positionId' && { create: createPosition }),
@@ -282,10 +307,10 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
     ...(field.name === 'contractEndDate' && { required: FIXED_PERIOD.includes(values.employmentType as Candidate['employmentType']) }),
     // the offer's own salary is the first stage's (2026-12-12): training for a trainee, else probation
     ...(field.name === 'annualCtc' && { label: values.employmentType === 'TRAINEE' ? 'Annual CTC during training (fixed)' : 'Annual CTC during probation (fixed)' }),
-    ...(field.name === 'plantId' && !companyId && { placeholder: 'Choose the company first' }),
-    ...(field.name === 'departmentId' && !plantId && { placeholder: 'Choose the plant first' }),
+    ...(field.name === 'plantId' && !companyId && !waitsForVacancy && { placeholder: 'Choose the company first' }),
+    ...(field.name === 'departmentId' && !plantId && !waitsForVacancy && { placeholder: 'Choose the plant first' }),
     // Accepted offer: the terms are locked (except the joining date and the documents asked for)
-    disabled: (approvalLocked && !mayEditAfterApproval(field.name)) || (field.name === 'approvedPositionId' && !!candidate?.loiNumber) || (accepted && !PERSON.includes(field.name) && !CHANGEABLE_WHEN_ACCEPTED.includes(field.name)) || (!!selectedPosition && (['companyId','plantId','departmentId','ctcCurrency'].includes(field.name) || (field.name==='workLocationId'&&!!selectedPosition.workLocationId) || (field.name==='positionId'&&!!selectedPosition.positionId) || (field.name==='gradeId'&&!!selectedPosition.gradeId))),
+    disabled: (waitsForVacancy && FROM_VACANCY.includes(field.name)) || (approvalLocked && !mayEditAfterApproval(field.name)) || (field.name === 'approvedPositionId' && !!candidate?.loiNumber) || (accepted && !PERSON.includes(field.name) && !CHANGEABLE_WHEN_ACCEPTED.includes(field.name)) || (!!selectedPosition && (['companyId','plantId','departmentId','ctcCurrency'].includes(field.name) || (field.name==='workLocationId'&&!!selectedPosition.workLocationId) || (field.name==='positionId'&&!!selectedPosition.positionId) || (field.name==='gradeId'&&!!selectedPosition.gradeId))),
   })
   const fields = ALL_FIELDS.map(prepare)
 
@@ -342,11 +367,25 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
     return payload
   }
 
+  // the first required field still empty (or a date that cannot be saved): its section is brought into view and the field
+  // focused, instead of sending what the server would refuse
+  const firstGap = () => {
+    if (dateError) return 'offerValidUntil'
+    return fields.find((f) => f.required && !f.disabled && isShown(f, values) && !(values[f.name] ?? '').trim())?.name
+  }
+  const showGap = (name: string) => {
+    const section = SECTIONS.find((s) => s.fields.some((f) => f.name === name))
+    if (section) goTo(section.id)
+    setTimeout(() => document.getElementById(`field-${name}`)?.focus({ preventScroll: true }), 400)
+  }
+
   function submit() {
+    const gap = firstGap()
+    if (gap) return showGap(gap)
     if (!candidate) {
       const lines = breakupLines(breakup)
       const stagePays = stagePaysInput(stages, stagesAfterFirst(trainee))
-      create.mutate({ draftRevision: draft.revision, ...withIds(fromFormValues(fields, values)), ...(lines.length && { salaryLines: lines }), ...(stagePays.length && { stagePays }) } as CreateInput)
+      create.mutate({ draftRevision: draft.revision, ...withIds(fromFormValues(fields, values)), ...(lines.length && { salaryLines: lines, salaryStructureId: structure.usedId }), ...(stagePays.length && { stagePays }) } as CreateInput)
       return
     }
     const changes = withIds(changedValues(fields, initial, values))
@@ -363,6 +402,8 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
     // every box unticked = no extra documents
     if (changes.extraRequiredDocuments === null) changes.extraRequiredDocuments = []
     if (breakupChanged && !accepted && !approvalLocked) changes.salaryLines = breakupLines(breakup)
+    // the structure the breakup was worked out by - a record only, never an offer term (2026-12-19)
+    if ((breakupChanged || changes.annualCtc !== undefined) && !accepted && !approvalLocked) changes.salaryStructureId = structure.usedId
     if (stagesChanged && !accepted && !approvalLocked) changes.stagePays = stagePaysInput(stages, stagesAfterFirst(trainee))
     if (Object.keys(changes).length === 0) return onDone()
     update.mutate({ id: candidate.id, expectedUpdatedAt, ...changes } as UpdateInput)
@@ -373,7 +414,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
       const next = { ...s, [name]: v }
       if(name==='approvedPositionId') {
         const p=approvedPositions.data?.find(p=>String(p.id)===v)
-        if(p) Object.assign(next,{companyId:String(p.companyId),plantId:String(p.plantId),departmentId:String(p.departmentId),workLocationId:p.workLocationId?String(p.workLocationId):'',positionId:p.positionId?String(p.positionId):'',gradeId:p.gradeId?String(p.gradeId):'',ctcCurrency:p.currency,annualCtc:String(p.annualCtcMin)})
+        if(p) Object.assign(next,{companyId:String(p.companyId),plantId:String(p.plantId),departmentId:String(p.departmentId),workLocationId:p.workLocationId?String(p.workLocationId):'',positionId:p.positionId?String(p.positionId):'',gradeId:p.gradeId?String(p.gradeId):'',ctcCurrency:p.currency})
       }
       if(name==='hiringReason'&&v==='NEW_POSITION') next.replacementEmployeeCode=''
       // another company has other plants, another plant other departments: pick them again
@@ -394,7 +435,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
   const totalMissing = Object.values(missing).reduce((a, b) => a + b, 0)
   // a step is done (green tick) when its required fields are filled; a step with nothing required (Documents, After
   // acceptance) once every step before it is done
-  const stepDone = SECTIONS.map((s, i) => (hasRequired(s.id) ? missing[s.id] === 0 : SECTIONS.slice(0, i).every((p) => !hasRequired(p.id) || missing[p.id] === 0)))
+  const stepDone = SECTIONS.map((s, i) => (hasRequired(s.id) ? missing[s.id] === 0 && !(s.id === 'dates' && dateError) : SECTIONS.slice(0, i).every((p) => !hasRequired(p.id) || missing[p.id] === 0)))
 
   // The step bar follows the scrolling: the section crossing a line 20% down the panel, or the last one at the very end
   // (a short last section never reaches the line). A clicked step stays marked while the panel scrolls to it - near the
@@ -420,11 +461,16 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
     scroller.addEventListener('scroll', update, { passive: true })
     return () => scroller.removeEventListener('scroll', update)
   }, [])
+  // scrolls the form's own panel only (scrollIntoView would also move the drawer when the panel is already at its end)
   const goTo = (id: string) => {
     clicked.current = { id }
     setActive(id)
     const section = document.getElementById(`offer-${id}`)
-    section?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    const nav = section?.parentElement?.querySelector<HTMLElement>('nav[aria-label="Offer sections"]')
+    const scroller = nav?.parentElement
+    if (!section || !nav || !scroller) return
+    const top = section.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - nav.offsetHeight - 12
+    scroller.scrollTo({ top: Math.max(top, 0), behavior: 'smooth' })
   }
 
   const currency = values.ctcCurrency || 'INR'
@@ -481,10 +527,10 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
             className={cn('mr-auto flex items-center gap-1.5 text-xs font-medium', totalMissing || (candidate && !totalChanges) ? 'text-muted-foreground' : 'text-positive-ink')}
           >
             {totalMissing ? (
-              <>
+              <button type="button" className="flex min-h-9 items-center gap-1.5 rounded-full pr-2 hover:text-foreground" onClick={() => { const gap = firstGap(); if (gap) showGap(gap) }}>
                 <span className="grid size-5 place-items-center rounded-full bg-gold-soft text-xs text-foreground tabular-nums">{totalMissing}</span>
-                required {totalMissing === 1 ? 'field' : 'fields'} left
-              </>
+                <span className="underline-offset-4 hover:underline">required {totalMissing === 1 ? 'field' : 'fields'} left</span>
+              </button>
             ) : candidate ? (
               totalChanges ? (
                 <>
@@ -541,7 +587,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
             </select>
           </label>
         </div>
-        <div className="hidden flex-wrap gap-1 border-b border-border/60 bg-surface-2/65 px-6 py-2 sm:flex">
+        <div className="hidden gap-1 overflow-x-auto border-b border-border/60 bg-surface-2/65 px-6 py-2 [scrollbar-width:none] sm:flex">
           {SECTIONS.map((s, index) => {
             const current = active === s.id
             const complete = stepDone[index]!
@@ -596,9 +642,9 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
             <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-surface-2 text-muted-foreground">
               <section.icon className="size-4" />
             </span>
-            <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 flex-1 items-center gap-0.5">
               <h3 className="text-sm font-semibold tracking-tight">{section.title}</h3>
-              {section.hint && <p className="mt-0.5 text-xs leading-snug text-muted-foreground">{section.hint}</p>}
+              {section.hint && <InfoTip label={`About ${section.title}`}>{section.hint}</InfoTip>}
             </div>
             {locked(section.id) ? (
               <span className="flex shrink-0 items-center gap-1 rounded-full bg-surface-2 px-2 py-0.5 text-xs font-medium text-muted-foreground">
@@ -613,7 +659,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
                 </span>
               )
             ) : (
-              hasRequired(section.id) && (
+              hasRequired(section.id) && !(section.id === 'dates' && dateError) && (
                 <span className="flex shrink-0 items-center gap-1 rounded-full bg-positive/10 px-2 py-0.5 text-xs font-medium text-positive-ink">
                   <Check className="size-3.5" /> Complete
                 </span>
@@ -663,8 +709,17 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
                 <ReviewDocumentPicker action="add" busy={pending} onChoose={(choice) => { setStaged((all) => [...all, choice]); return true }} />
               </div>
             )}
-            {section.id==='approved'&&<div className="space-y-2 text-xs"><Link className="inline-flex min-h-9 items-center underline underline-offset-4" to="/manage/approved-vacancies" target="_blank" rel="noopener noreferrer">Manage approved vacancies (new tab)</Link>{selectedPosition&&<p className="rounded-xl bg-surface-2 px-3 py-2">{selectedPosition.manager.name} · reporting manager<br/>{formatMoney(selectedPosition.annualCtcMin,selectedPosition.currency)} – {formatMoney(selectedPosition.annualCtcMax,selectedPosition.currency)} annual fixed CTC<br/>{selectedPosition.costCenter ? `Cost centre: ${costCentreLabel(selectedPosition.costCenter)}` : 'Working allocation follows legal placement'}</p>}{values.hiringReason==='REPLACEMENT'&&values.replacementEmployeeCode&&<div>{replacement.isFetching?<Skeleton className="h-4 w-48"/>:replacement.data?<p>{replacement.data.employeeCode} · {replacement.data.name} · {replacement.data.company.name}{replacement.data.salary&&<> · {formatMoney(replacement.data.salary.annualCtc,replacement.data.salary.currency)} annual fixed CTC</>}</p>:null}<FormError error={replacement.error}/></div>}<FormError error={approvedPositions.error}/></div>}
+            {section.id==='approved'&&<div className="space-y-2 text-xs">{!candidate && approvedPositions.isSuccess && !masterOptions.approvedPositionId!.length && <p className="rounded-xl bg-gold-soft px-3 py-2 text-sm">No open approved vacancy yet. Add one first, then choose it here.</p>}<Link className="inline-flex min-h-9 items-center underline underline-offset-4" to="/manage/approved-vacancies" target="_blank" rel="noopener noreferrer">Manage approved vacancies (new tab)</Link>{selectedPosition&&<p className="rounded-xl bg-surface-2 px-3 py-2">{selectedPosition.manager.name} · reporting manager<br/>{formatMoney(selectedPosition.annualCtcMin,selectedPosition.currency)} – {formatMoney(selectedPosition.annualCtcMax,selectedPosition.currency)} annual fixed CTC<br/>{selectedPosition.costCenter ? `Cost centre: ${costCentreLabel(selectedPosition.costCenter)}` : 'Working allocation follows legal placement'}</p>}{values.hiringReason==='REPLACEMENT'&&values.replacementEmployeeCode&&<div>{replacement.isFetching?<Skeleton className="h-4 w-48"/>:replacement.data?<p>{replacement.data.employeeCode} · {replacement.data.name} · {replacement.data.company.name}{replacement.data.salary&&<> · {formatMoney(replacement.data.salary.annualCtc,replacement.data.salary.currency)} annual fixed CTC</>}</p>:null}<FormError error={replacement.error}/></div>}<FormError error={approvedPositions.error}/></div>}
             <FieldsGrid fields={section.fields.map(prepare)} values={values} onChange={set} />
+            {section.id === 'candidate' && !candidate && !!duplicates.data?.length && (
+              <p role="status" className="flex items-start gap-2 rounded-xl bg-gold-soft px-3 py-2 text-sm">
+                <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+                <span>
+                  <span className="font-medium">Possibly already an employee: </span>
+                  {duplicates.data.map((d) => `${d.name} (${d.employeeCode}${d.status === 'EXITED' ? ', left' : ''}) - same ${d.matchedOn.join(' and ')}`).join(' · ')}
+                </span>
+              </p>
+            )}
             {section.id === 'pay' && ctc > 0 && (
               // what the letter will say: the fixed CTC, performance pay on top, and the Total CTC
               <dl className="grid grid-cols-3 overflow-hidden rounded-xl bg-hero text-hero-foreground">
@@ -690,7 +745,8 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
                   {!accepted && <SalaryStructurePicker s={structure} />}
                 </div>
                 {!accepted && <SalaryStructureStatus s={structure} needs="Type the annual CTC and choose the joining type, employment type and workforce" />}
-                <SalaryBreakupFields
+                {/* a new offer's empty grid waits for what fills it: a structure to work it out, or "typed by hand" */}
+                {(!!candidate || structure.choice === 'none' || structure.canCalculate || breakupLines(breakup).length > 0) && <SalaryBreakupFields
                   components={components}
                   values={breakup}
                   onChange={structure.change}
@@ -699,7 +755,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
                   currency={values.ctcCurrency || 'INR'}
                   onUseTotal={(annual) => set('annualCtc', String(annual))}
                   disabled={accepted || approvalLocked}
-                />
+                />}
               </div>
             )}
             {section.id === 'stages' && (
@@ -717,7 +773,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
                   workforceCategory: values.workforceCategory as Candidate['workforceCategory'] | '',
                 }}
                 disabled={accepted || approvalLocked}
-                warnUnset={trainee || !!Number(values.probationMonths)}
+                warnUnset={ctc > 0 && (trainee || !!Number(values.probationMonths))}
               />
             )}
           </div>

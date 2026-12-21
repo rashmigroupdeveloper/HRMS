@@ -8,7 +8,7 @@ const RULE = ['w-24', 'w-28', 'w-20', 'w-24', 'w-44', 'w-32', 'w-24', 'w-28', 'w
 // lines per card, as the seeded structures in name order (blue collar, white collar, trainee)
 const CARDS = [7, 9, 1]
 
-// Loading placeholder for the Organization page's "Salary structures" tab, drawn like the loaded cards
+// Loading placeholder for the Salaries page's "Salary structures" tab, drawn like the loaded cards
 // (SalaryStructuresTab): per structure its name, the "For:" line and a row per line (component, rule); `canEdit` adds
 // the pencil (disabled) as the loaded cards have it
 export function SalaryStructuresSkeleton({ canEdit = false, label = 'Loading' }: { canEdit?: boolean; label?: string }) {

@@ -261,6 +261,12 @@ describe('approval overrides: Super Admin and Master Control', () => {
     const loi = (await prisma.letterTemplate.create({ data: { kind: 'LETTER_OF_INTENT', name: `LOI OVR ${tag}`, body: '{}', ...by } })).id
     await submitApproval(cand.id, managerEmp.id, hodEmp.id, loi, hrViewer, null, initialView.candidateUpdatedAt)
     const submitted = await approvalView(cand.id, hrViewer)
+    const queue = await call(approvalsRouter.listAllPending, {
+      feature: 'HIRING', search: `candidate #${cand.id}`,
+    }, { context: contextOf(masterEssViewer) })
+    expect(queue.items).toMatchObject([{
+      id: submitted.row!.requestId, candidate: { id: cand.id }, canOverride: true, isOwn: false,
+    }])
 
     const hireOverridden = await call(approvalsRouter.override, { id: submitted.row!.requestId, approve: true, scope: 'FULL_REQUEST', reason: 'Urgent executive override' }, { context: contextOf(superViewer) })
     expect(hireOverridden.status).toBe('APPROVED')
@@ -382,7 +388,7 @@ describe('approval overrides: Super Admin and Master Control', () => {
     const location = await workLocationIn('ZX')
     await placeAt(worker.id, location.id)
     await prisma.$transaction((tx) =>
-      employeesService.saveSalary(worker.id, { effectiveFrom: new Date(Date.UTC(2026, 0, 1)), annualCtc: 300000, performancePayAnnual: null, currency: 'INR', reason: 'JOINING', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: [{ salaryComponentId: basicComponent, monthlyAmount: 25000 }] }, false, SYSTEM_ACTOR, tx),
+      employeesService.saveSalary(worker.id, { salaryStructureId: null, effectiveFrom: new Date(Date.UTC(2026, 0, 1)), annualCtc: 300000, performancePayAnnual: null, currency: 'INR', reason: 'JOINING', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: [{ salaryComponentId: basicComponent, monthlyAmount: 25000 }] }, false, SYSTEM_ACTOR, tx),
     )
     const days = daysIn(setup.attendanceFrom, setup.attendanceTo)
     const addDays = (d: Date, n: number) => new Date(d.getTime() + n * 86_400_000)

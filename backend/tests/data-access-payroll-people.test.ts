@@ -36,7 +36,7 @@ describe('Payroll stage 2: people, salary copy, inputs', () => {
     await prisma.$transaction((tx) =>
       employeesService.saveSalary(
         employeeId,
-        { effectiveFrom, annualCtc, performancePayAnnual: null, currency: 'INR', reason: 'JOINING', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: [{ salaryComponentId: basic, monthlyAmount: monthly / 2 }, { salaryComponentId: special, monthlyAmount: monthly / 2 }] },
+        { salaryStructureId: null, effectiveFrom, annualCtc, performancePayAnnual: null, currency: 'INR', reason: 'JOINING', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: [{ salaryComponentId: basic, monthlyAmount: monthly / 2 }, { salaryComponentId: special, monthlyAmount: monthly / 2 }] },
         false,
         SYSTEM_ACTOR,
         tx,

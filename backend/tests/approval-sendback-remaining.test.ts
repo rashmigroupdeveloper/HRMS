@@ -603,6 +603,7 @@ describe('approval send-back / resubmit across remaining 6 adapters', () => {
       employeesService.saveSalary(
         emp.id,
         {
+          salaryStructureId: null,
           effectiveFrom: new Date('2025-01-01T00:00:00.000Z'),
           annualCtc: 120000,
           performancePayAnnual: null,

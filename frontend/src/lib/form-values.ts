@@ -32,6 +32,15 @@ export type FieldDef = {
   sensitive?: boolean
   // a short note under the field
   hint?: string
+  // an explanation behind an (i) next to the label (CLAUDE.md section 5 - never written into the form)
+  info?: string
+  // what is wrong with the value now, shown under the field in red
+  error?: string
+  // a date field's earliest / latest day (yyyy-mm-dd)
+  min?: string
+  max?: string
+  // a 'search' field's text when no option fits
+  empty?: string
   // shown for information only and never sent when saving (e.g. the candidate's e-mail from the offer)
   readOnly?: boolean
   // shown only when this returns true for the values being edited (e.g. the spouse's name only when married);

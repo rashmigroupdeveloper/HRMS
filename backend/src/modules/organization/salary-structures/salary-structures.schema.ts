@@ -46,7 +46,7 @@ export const updateSalaryStructureInput = z.object({
 })
 
 // The breakup for a CTC: by the offer's joining type / employment type / category (the structure that matches), or by a
-// structure being edited (`draft` - the live example on the Organization page)
+// structure being edited (`draft` - the live example on the Salaries page's Salary structures tab)
 export const calculateInput = z
   .object({
     annualCtc: z.number().int().positive().max(2_400_000_000),

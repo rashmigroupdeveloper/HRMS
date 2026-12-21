@@ -3,9 +3,9 @@ import { listInput } from '#shared/schemas/common.schema'
 import { calculateInput, createSalaryStructureInput, updateSalaryStructureInput } from './salary-structures.schema.js'
 import * as salaryStructuresService from './salary-structures.service.js'
 
-// Routes + controller layer. List: any logged-in employee (retired ones: ORGANIZATION READ); create / update: ORGANIZATION WRITE (for all companies - checked in
-// the service); calculate: any logged-in employee (the offer and salary forms - a calculation, nobody's record).
-const changeProcedure = accessProcedure('ORGANIZATION', 'WRITE')
+// Routes + controller layer. List: any logged-in employee (retired ones: SALARY_SETUP READ); create / update: SALARY_SETUP WRITE (for all companies - checked in
+// the service; Organization until 2026-12-19); calculate: any logged-in employee (the offer and salary forms - a calculation, nobody's record).
+const changeProcedure = accessProcedure('SALARY_SETUP', 'WRITE')
 
 export const salaryStructuresRouter = {
   list: authedProcedure

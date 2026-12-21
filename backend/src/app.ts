@@ -1,3 +1,4 @@
+import { masterControlsService } from '#modules/master-controls'
 import { env } from '#core/config/env'
 import { errorHandler, notFoundHandler } from '#core/http/error-handler'
 import { requestLogger } from '#core/http/request-logger'
@@ -24,7 +25,7 @@ export function createApp() {
 
   // oRPC reads request bodies itself, so no express.json() before it.
   app.use(
-    createRpcMiddleware(router, { resolveUser: accountsService.resolveUser, resolveCandidate: candidatePortalService.resolveCandidate }),
+    createRpcMiddleware(router, { beforeCall: masterControlsService.enforceMaintenance, resolveUser: accountsService.resolveUser, resolveCandidate: candidatePortalService.resolveCandidate }),
   )
 
   app.use(notFoundHandler)

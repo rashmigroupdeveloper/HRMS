@@ -1,14 +1,17 @@
-import { Fragment, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Pencil, Plus, Trash2, X } from 'lucide-react'
+import { Ban, Ellipsis, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { EmptyState } from '@/components/EmptyState'
 import { FormError } from '@/components/FormError'
 import { DrawerCancel, FormDrawer } from '@/components/FormDrawer'
 import { InfoTip } from '@/components/InfoTip'
 import { Pill } from '@/components/Pill'
+import { StatutoryCardsSkeleton } from '@/components/skeletons/payroll/StatutoryCardsSkeleton'
+import { StatutoryGroupsSkeleton } from '@/components/skeletons/payroll/StatutoryGroupsSkeleton'
 import { StatutoryTableSkeleton } from '@/components/skeletons/payroll/StatutoryTableSkeleton'
 import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -17,21 +20,24 @@ import { Textarea } from '@/components/ui/textarea'
 import { client, orpc } from '@/lib/orpc'
 import { cn, formatDate, fromDateInput, toDateInput, todayDay } from '@/lib/utils'
 import { SCHEME, SCHEMES, type Scheme } from './deposits-labels'
-import { Below, FromDate, StateName, StatutoryCard } from './StatutoryCard'
+import { Below, GroupColumns, GroupPanel, HistoryList, HistoryRow, ItemCard, NilPanel, OldValuesToggle, StateName, StatutoryCard, StatutorySection, ValueRow } from './StatutoryCard'
 import {
-  GENDER, LWF_COLUMNS, LWF_WIDTHS, MONTHS, PARAMETERS, PT_COLUMNS, PT_WIDTHS, RATE_COLUMNS, RATE_WIDTHS, REGIME, TAX_COLUMNS, TAX_WIDTHS, amountText, taxYearLabel, type Parameter,
-  DUE_COLUMNS, DUE_NOTE, DUE_WIDTHS, SETTING_LABELS, ordinalDay,
+  GENDER, MONTHS, PARAMETERS, REGIME, amountText, taxYearLabel, type Parameter,
+  DUE_NOTE, SETTING_LABELS, ordinalDay,
   CLAIM_COLUMNS, CLAIM_KIND, CLAIM_NOTE, CLAIM_ROLE, CLAIM_WIDTHS, type ClaimRole,
-  CELL_CLASS, COL_WIDTH_CLASS, GROUP_CLASS, HEAD_CLASS, ROW_CLASS, TABLE_CLASS, rowTone, standingsOf,
-  CLAIM_TITLE, CLAIM_WIDE, DUE_GROUP, DUE_TITLE, DUE_WIDE, LWF_HINT, LWF_TITLE, LWF_WIDE, PT_HINT, PT_TITLE, PT_WIDE, RATE_GROUPS, RATE_WIDE, RATES_HINT, RATES_TITLE,
-  SETTINGS_HINT, SETTINGS_TITLE, TAX_HINT, TAX_TITLE, TAX_WIDE,
+  CELL_CLASS, COL_WIDTH_CLASS, HEAD_CLASS, ROW_CLASS, TABLE_CLASS, periodText, standingsOf,
+  CLAIM_TITLE, CLAIM_WIDE, DUE_GROUP, DUE_GROUP_ICONS, DUE_TITLE, LWF_FIGURES, LWF_HINT, LWF_TITLE, PT_HINT, PT_SLAB_HEADS, PT_TITLE, RATE_GROUPS, RATE_GROUP_ICONS, RATES_HINT, RATES_TITLE,
+  ITEM_GRID, LWF_NIL_TITLE, MONTH_OFF, MONTH_ON, NIL_ROW, PT_NIL_TITLE, SETTINGS_HINT, SETTINGS_TITLE, TAX_GRID, TAX_HINT, TAX_SLAB_HEADS, TAX_TITLE, dueGroupRows, groupWeight, rateGroupRows,
 } from './statutory-labels'
 
 // The statutory settings (payroll stage 4): dated rates, professional-tax slabs per State, the labour welfare fund per
 // State and the income-tax slabs per regime and tax year - one list for the group, read with Payroll View and changed
 // only with Payroll Edit for every company (checked on the server too). Every figure carries its notification.
-// Each tab is one card (StatutoryCard - redesigned 2026-12-19 in the Payroll page's language); its table folds the
-// columns marked `*_WIDE` under the first cell below md, so a phone does not scroll sideways.
+// Redesigned 2026-12-19 (the user: the wide tables were "boring, not modern, not aligned"): each tab's heading sits on
+// the canvas (StatutorySection); Rates and Due dates are one card per group, each figure a row with its value on the
+// right; professional tax, the labour welfare fund and income tax a grid of cards, one a State or regime. A figure's
+// old values fold under it (useHistory) with the days each applied. Tax claims stay one table (StatutoryCard), which
+// folds the columns marked `*_WIDE` under the first cell below md.
 
 export type Settings = Awaited<ReturnType<typeof client.payroll.statutory.list>>
 type Rate = Settings['rates'][number]
@@ -47,6 +53,41 @@ const useReload = () => {
   const queryClient = useQueryClient()
   return () => void queryClient.invalidateQueries({ queryKey: orpc.payroll.statutory.key() })
 }
+// Old values (rows a later figure replaced) fold under the figure in force of the same key - each figure has its own
+// dropdown, a history of which value applied from which day to which (the user, 2026-12-19). `entries`: the figures
+// to draw (in force or upcoming), in the rows' order, each with its old values (on the last one of its key);
+// `period(row)`: the days it applies; `toggle` / `oldShown`: its dropdown and the old values while it is open.
+type Entry<T> = { row: T; old: T[] }
+function useHistory<T>(rows: readonly T[], key: (row: T) => string, from: (row: T) => Date) {
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
+  const standing = standingsOf(rows, key, from)
+  const groups = new Map<string, T[]>()
+  for (const row of rows) groups.set(key(row), [...(groups.get(key(row)) ?? []), row])
+  const entries: Entry<T>[] = []
+  const untils = new Map<T, Date>()
+  const newest = (a: T, b: T) => from(b).getTime() - from(a).getTime()
+  for (const group of groups.values()) {
+    const byDate = [...group].sort(newest)
+    // a value applies until the day before the next one starts
+    byDate.forEach((r, i) => { if (i > 0) untils.set(r, new Date(from(byDate[i - 1]!).getTime() - 86_400_000)) })
+    const live = byDate.filter((r) => standing.get(r) !== 'replaced')
+    const old = byDate.filter((r) => standing.get(r) === 'replaced')
+    live.forEach((row, i) => entries.push({ row, old: i === live.length - 1 ? old : [] }))
+  }
+  const isOpen = (row: T) => open.has(key(row))
+  const flip = (row: T) => setOpen((prev) => { const next = new Set(prev); if (!next.delete(key(row))) next.add(key(row)); return next })
+  return {
+    standing,
+    entries,
+    period: (row: T) => periodText(from(row), untils.get(row)),
+    toggle: (e: Entry<T>) => (e.old.length ? <OldValuesToggle count={e.old.length} open={isOpen(e.row)} onToggle={() => flip(e.row)} /> : null),
+    oldShown: (e: Entry<T>) => (e.old.length && isOpen(e.row) ? e.old : []),
+  }
+}
+// The tab's empty state, on a card like its figures
+function EmptyCard({ title, hint }: { title: string; hint: string }) {
+  return <div className="surface-card p-4 sm:p-5"><EmptyState className="py-6" title={title} hint={hint} /></div>
+}
 const wholeOrEmpty = (text: string) => /^\d+$/.test(text.trim())
 const decimal = (text: string, places: number) => new RegExp(`^\\d+(\\.\\d{1,${places}})?$`).test(text.trim())
 
@@ -57,6 +98,21 @@ function Actions({ canChange, edit, remove, what }: { canChange: boolean; edit: 
       <Button size="icon-sm" variant="ghost" className="size-9 rounded-full text-muted-foreground hover:text-foreground" aria-label={`Change ${what}`} onClick={edit}><Pencil aria-hidden /></Button>
       <Button size="icon-sm" variant="ghost" className="size-9 rounded-full text-muted-foreground hover:text-destructive" aria-label={`Remove ${what}`} onClick={remove}><Trash2 aria-hidden /></Button>
     </div>
+  )
+}
+
+// A figure's change / remove in a list of figures: one "…" menu a row, so the rows are not two columns of icons (a
+// State's card keeps the two buttons in its header - `Actions`)
+function RowMenu({ canChange, edit, remove, what }: { canChange: boolean; edit: () => void; remove: () => void; what: string }) {
+  if (!canChange) return null
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger aria-label={`Change or remove ${what}`} className="-my-1 grid size-9 shrink-0 place-items-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"><Ellipsis aria-hidden className="size-4" /></DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-44 rounded-2xl p-1.5 shadow-float motion-reduce:animate-none">
+        <DropdownMenuItem onClick={edit}><Pencil />Change</DropdownMenuItem>
+        <DropdownMenuItem variant="destructive" onClick={remove}><Trash2 />Remove</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -80,10 +136,6 @@ function Head({ columns, widths, wide = [], right = [], spaced = [] }: { columns
   )
 }
 
-// A group's heading row inside a table (Rates by PF / ESIC..., due dates by scheme)
-function GroupRow({ title, span, first }: { title: string; span: number; first: boolean }) {
-  return <tr><th colSpan={span} scope="colgroup" className={cn(GROUP_CLASS, first && 'pt-1')}>{title}</th></tr>
-}
 
 // The figure of a rate with its unit: ₹25,000 a month, 12%, 58 years
 const valueParts = (value: number, unit: string) => {
@@ -114,45 +166,54 @@ export function RatesTab({ data, pending, canChange }: { data: Settings | undefi
   const reload = useReload()
   const remove = useMutation({ ...orpc.payroll.statutory.deleteRate.mutationOptions(), onSuccess: () => { setRemoving(null); reload() } })
   const order = Object.keys(PARAMETERS) as Parameter[]
-  const rows = [...(data?.rates ?? [])].sort((a, b) => order.indexOf(a.parameter) - order.indexOf(b.parameter) || b.effectiveFrom.getTime() - a.effectiveFrom.getTime())
-  const standing = standingsOf(rows, (r) => r.parameter, (r) => r.effectiveFrom)
-  const groups = RATE_GROUPS.map((group) => ({ group, rows: rows.filter((r) => PARAMETERS[r.parameter].group === group) })).filter((g) => g.rows.length)
+  const rows = [...(data?.rates ?? [])].sort((a, b) => order.indexOf(a.parameter) - order.indexOf(b.parameter))
+  const history = useHistory(rows, (r) => r.parameter, (r) => r.effectiveFrom)
+  const groups = RATE_GROUPS.map((group) => ({ group, entries: history.entries.filter((e) => PARAMETERS[e.row.parameter].group === group) })).filter((g) => g.entries.length)
+  const actions = (r: Rate) => <RowMenu canChange={canChange} what={PARAMETERS[r.parameter].label} edit={() => setEditing(r)} remove={() => setRemoving(r)} />
   return (
-    <StatutoryCard id="st-rates" title={RATES_TITLE} count={pending ? null : rows.length} hint={RATES_HINT} actions={canChange && <AddButton pending={pending} onClick={() => setEditing('new')}>Add a rate</AddButton>}>
+    <StatutorySection id="st-rates" title={RATES_TITLE} count={pending ? null : history.entries.length} hint={RATES_HINT} actions={canChange && <AddButton pending={pending} onClick={() => setEditing('new')}>Add a rate</AddButton>}>
       <FormError error={remove.error} />
       {pending ? (
-        <StatutoryTableSkeleton columns={RATE_COLUMNS} widths={RATE_WIDTHS} wide={RATE_WIDE} right={[1]} spaced={[2]} groups={RATE_GROUPS.map((title) => ({ title, rows: Object.values(PARAMETERS).filter((p) => p.group === title).length }))} />
+        <StatutoryGroupsSkeleton groups={rateGroupRows()} actions={canChange} label="Loading rates" />
       ) : !rows.length ? (
-        <EmptyState className="py-6" title="No rates yet" hint="Add each PF, ESIC and income-tax figure from its notification." />
+        <EmptyCard title="No rates yet" hint="Add each PF, ESIC and income-tax figure from its notification." />
       ) : (
-        <table aria-label="Statutory rates" className={TABLE_CLASS}>
-          <Head columns={RATE_COLUMNS} widths={RATE_WIDTHS} wide={RATE_WIDE} right={[1]} spaced={[2]} />
-          {groups.map(({ group, rows: inGroup }, n) => (
-            <tbody key={group} className="divide-y divide-border/60">
-              <GroupRow title={group} span={RATE_COLUMNS.length} first={n === 0} />
-              {inGroup.map((r) => {
-                const p = PARAMETERS[r.parameter]
-                const value = valueParts(r.value, p.unit)
-                return (
-                  <tr key={r.id} className={cn(ROW_CLASS, rowTone(standing.get(r)))}>
-                    <td className={CELL_CLASS}>
-                      <span className="block font-medium">{p.label}</span>
-                      <Below><FromDate date={r.effectiveFrom} standing={standing.get(r)} /></Below>
-                      <Below>{r.reference}</Below>
-                    </td>
-                    <td className={cn(CELL_CLASS, 'text-right tabular-nums')}>
-                      <span className="font-medium">{value.main}</span>
-                      {value.rest && <span className="ml-1 text-xs text-muted-foreground">{value.rest}</span>}
-                    </td>
-                    <td className={cn(CELL_CLASS, wideOnly(RATE_WIDE, 2), 'pl-6')}><FromDate date={r.effectiveFrom} standing={standing.get(r)} /></td>
-                    <td className={cn(CELL_CLASS, wideOnly(RATE_WIDE, 3), 'text-xs break-words text-muted-foreground')}>{r.reference}</td>
-                    <td className={CELL_CLASS}><Actions canChange={canChange} what={p.label} edit={() => setEditing(r)} remove={() => setRemoving(r)} /></td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          ))}
-        </table>
+        <GroupColumns
+          groups={groups}
+          weight={(g) => groupWeight(g.entries.length)}
+          render={({ group, entries }) => (
+            <GroupPanel key={group} title={group} icon={RATE_GROUP_ICONS[group]} count={entries.length}>
+              <ul className="mt-1 divide-y divide-border/60">
+                {entries.map((e) => {
+                  const p = PARAMETERS[e.row.parameter]
+                  const value = valueParts(e.row.value, p.unit)
+                  const old = history.oldShown(e)
+                  return (
+                    <ValueRow
+                      key={e.row.id}
+                      title={p.label}
+                      standing={history.standing.get(e.row)}
+                      period={history.period(e.row)}
+                      note={e.row.reference}
+                      value={value.main}
+                      unit={value.rest}
+                      actions={actions(e.row)}
+                      toggle={history.toggle(e)}
+                      history={old.length > 0 && (
+                        <HistoryList>
+                          {old.map((o) => {
+                            const was = valueParts(o.value, p.unit)
+                            return <HistoryRow key={o.id} period={history.period(o)} note={o.reference} value={was.main} unit={was.rest} actions={actions(o)} />
+                          })}
+                        </HistoryList>
+                      )}
+                    />
+                  )
+                })}
+              </ul>
+            </GroupPanel>
+          )}
+        />
       )}
       {editing && <RateDrawer existing={editing === 'new' ? undefined : editing} close={() => setEditing(null)} />}
       {removing && (
@@ -165,7 +226,7 @@ export function RatesTab({ data, pending, canChange }: { data: Settings | undefi
           onClose={() => { if (!remove.isPending) setRemoving(null) }}
         />
       )}
-    </StatutoryCard>
+    </StatutorySection>
   )
 }
 
@@ -218,29 +279,41 @@ function RateDrawer({ existing, close }: { existing?: Rate; close: () => void })
 
 // --- Professional tax ---
 
-// A State's slabs as two aligned columns (gross range, tax); women's slabs (Maharashtra) as their own list. A State
-// without the tax (one slab: 0 and above, nothing due) reads "No professional tax".
-function PtSlabs({ set }: { set: PtSet }) {
+// A State's slabs: the month's gross on the left, the tax on the right (and a month with its own tax - February's in
+// Maharashtra - in a column of its own); women's slabs as their own list. A State without the tax (one slab: 0 and
+// above, nothing due) reads "No professional tax". `compact`: an old value's slabs, in the history list.
+const ptNil = (set: PtSet) => {
   const only = set.slabs.length === 1 ? set.slabs[0]! : null
-  if (only && only.wagesFrom === 0 && only.wagesTo === null && only.amount === 0 && !only.specialMonth && !only.gender) return <Pill tone="neutral">No professional tax</Pill>
+  return !!only && only.wagesFrom === 0 && only.wagesTo === null && only.amount === 0 && !only.specialMonth && !only.gender
+}
+function PtSlabs({ set, compact = false }: { set: PtSet; compact?: boolean }) {
+  if (ptNil(set)) return compact ? <p className="mt-0.5">No professional tax</p> : <p className="rounded-xl bg-surface-2/60 px-3 py-3 text-sm text-muted-foreground">No professional tax in this State</p>
   const lists = new Map<string, PtSet['slabs']>()
   for (const s of set.slabs) lists.set(s.gender ?? '', [...(lists.get(s.gender ?? '') ?? []), s])
-  // a month with its own tax (February's 300 in Maharashtra) gets a column of its own, so the amounts stay aligned
-  const special = set.slabs.some((s) => s.specialMonth)
+  const specialMonth = set.slabs.find((s) => s.specialMonth)?.specialMonth
   return (
-    <div className="space-y-2">
+    <div className={cn(compact ? 'mt-1 space-y-1.5' : 'space-y-3')}>
       {[...lists].map(([gender, slabs]) => (
         <div key={gender}>
           {lists.size > 1 && <p className="mb-0.5 text-xs font-medium text-muted-foreground">{gender ? GENDER[gender as keyof typeof GENDER] : 'Everyone else'}</p>}
-          <dl className={cn('grid justify-start gap-x-3 gap-y-0.5 text-[13px] tabular-nums sm:gap-x-6', special ? 'grid-cols-[auto_auto_auto]' : 'grid-cols-[auto_auto]')}>
-            {slabs.map((s) => (
-              <Fragment key={`${s.wagesFrom}`}>
-                <dt className="text-muted-foreground sm:min-w-[9.5rem]">{rangeText(s.wagesFrom, s.wagesTo)}</dt>
-                <dd className="text-right font-medium">{amountText(s.amount)}</dd>
-                {special && <dd className="text-xs leading-5 text-muted-foreground">{s.specialMonth ? `${MONTHS[s.specialMonth - 1]}: ${amountText(s.specialAmount ?? 0)}` : ''}</dd>}
-              </Fragment>
-            ))}
-          </dl>
+          <table className={cn('w-full tabular-nums', compact ? 'text-xs' : 'text-sm')}>
+            <thead className={cn(compact && 'sr-only')}>
+              <tr className="text-xs text-muted-foreground">
+                <th className="pb-1 text-left font-normal">{PT_SLAB_HEADS[0]}</th>
+                <th className="pb-1 text-right font-normal">{PT_SLAB_HEADS[1]}</th>
+                {specialMonth && <th className="w-16 pb-1 text-right font-normal">{MONTHS[specialMonth - 1]} (₹)</th>}
+              </tr>
+            </thead>
+            <tbody className={cn(!compact && 'divide-y divide-border/50')}>
+              {slabs.map((s) => (
+                <tr key={s.wagesFrom}>
+                  <td className={cn('pr-3 text-muted-foreground', !compact && 'py-1.5')}>{rangeText(s.wagesFrom, s.wagesTo)}</td>
+                  <td className="text-right font-medium">{amountText(s.amount)}</td>
+                  {specialMonth && <td className="text-right text-muted-foreground">{s.specialMonth ? amountText(s.specialAmount ?? 0) : ''}</td>}
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       ))}
     </div>
@@ -253,32 +326,39 @@ export function PtTab({ data, pending, canChange }: { data: Settings | undefined
   const reload = useReload()
   const remove = useMutation({ ...orpc.payroll.statutory.deletePtSlabs.mutationOptions(), onSuccess: () => { setRemoving(null); reload() } })
   const rows = data?.ptSets ?? []
-  const standing = standingsOf(rows, (s) => s.stateCode, (s) => s.effectiveFrom)
+  const history = useHistory(rows, (s) => s.stateCode, (s) => s.effectiveFrom)
+  const actions = (set: PtSet) => <Actions canChange={canChange} what={`${set.stateCode} slabs`} edit={() => setEditing(set)} remove={() => setRemoving(set)} />
+  const menu = (set: PtSet) => <RowMenu canChange={canChange} what={`${set.stateCode} slabs from ${formatDate(set.effectiveFrom)}`} edit={() => setEditing(set)} remove={() => setRemoving(set)} />
+  const keyOf = (set: PtSet) => `${set.stateCode}-${set.effectiveFrom.getTime()}`
+  // the States without the tax share one card under the others
+  const cards = history.entries.filter((e) => !ptNil(e.row))
+  const nils = history.entries.filter((e) => ptNil(e.row))
+  const oldValues = (e: (typeof history.entries)[number]) => {
+    const old = history.oldShown(e)
+    return old.length > 0 && <HistoryList>{old.map((o) => <HistoryRow key={keyOf(o)} period={history.period(o)} note={o.reference} actions={menu(o)}><PtSlabs set={o} compact /></HistoryRow>)}</HistoryList>
+  }
   return (
-    <StatutoryCard id="st-pt" title={PT_TITLE} count={pending ? null : new Set(rows.map((s) => s.stateCode)).size} hint={PT_HINT} actions={canChange && <AddButton pending={pending} onClick={() => setEditing('new')}>Add slabs</AddButton>}>
+    <StatutorySection id="st-pt" title={PT_TITLE} count={pending ? null : new Set(rows.map((s) => s.stateCode)).size} hint={PT_HINT} actions={canChange && <AddButton pending={pending} onClick={() => setEditing('new')}>Add slabs</AddButton>}>
       <FormError error={remove.error} />
-      {pending ? <StatutoryTableSkeleton columns={PT_COLUMNS} widths={PT_WIDTHS} wide={PT_WIDE} rows={6} lines={[1, 1, 3]} fold={5} chip /> : !rows.length ? (
-        <EmptyState className="py-6" title="No professional-tax slabs yet" hint="One set per State from a date. A State without professional tax gets a nil slab (0, no upper limit, 0)." />
+      {pending ? <StatutoryCardsSkeleton kind="pt" actions={canChange} label="Loading professional-tax slabs" /> : !rows.length ? (
+        <EmptyCard title="No professional-tax slabs yet" hint="One set per State from a date. A State without professional tax gets a nil slab (0, no upper limit, 0)." />
       ) : (
-        <table aria-label="Professional-tax slabs" className={TABLE_CLASS}>
-          <Head columns={PT_COLUMNS} widths={PT_WIDTHS} wide={PT_WIDE} />
-          <tbody className="divide-y divide-border/60">
-            {rows.map((set) => (
-              <tr key={`${set.stateCode}-${set.effectiveFrom.getTime()}`} className={cn(ROW_CLASS, rowTone(standing.get(set)))}>
-                <td className={CELL_CLASS}>
-                  <StateName code={set.stateCode} />
-                  <Below><FromDate date={set.effectiveFrom} standing={standing.get(set)} /></Below>
-                  <span className="mt-2 block md:hidden"><PtSlabs set={set} /></span>
-                  <Below>{set.reference}</Below>
-                </td>
-                <td className={cn(CELL_CLASS, wideOnly(PT_WIDE, 1))}><FromDate date={set.effectiveFrom} standing={standing.get(set)} /></td>
-                <td className={cn(CELL_CLASS, wideOnly(PT_WIDE, 2))}><PtSlabs set={set} /></td>
-                <td className={cn(CELL_CLASS, wideOnly(PT_WIDE, 3), 'text-xs break-words text-muted-foreground')}>{set.reference}</td>
-                <td className={CELL_CLASS}><Actions canChange={canChange} what={`${set.stateCode} slabs`} edit={() => setEditing(set)} remove={() => setRemoving(set)} /></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="space-y-4">
+          {cards.length > 0 && (
+            <ul aria-label="Professional-tax slabs by State" className={ITEM_GRID}>
+              {cards.map((e) => (
+                <ItemCard key={keyOf(e.row)} title={<StateName code={e.row.stateCode} />} standing={history.standing.get(e.row)} period={history.period(e.row)} actions={actions(e.row)} note={e.row.reference} toggle={history.toggle(e)} history={oldValues(e)}>
+                  <PtSlabs set={e.row} />
+                </ItemCard>
+              ))}
+            </ul>
+          )}
+          {nils.length > 0 && (
+            <NilPanel title={PT_NIL_TITLE} icon={Ban} count={nils.length}>
+              {nils.map((e) => <ValueRow key={keyOf(e.row)} className={NIL_ROW} title={<StateName code={e.row.stateCode} />} standing={history.standing.get(e.row)} period={history.period(e.row)} note={e.row.reference} actions={menu(e.row)} toggle={history.toggle(e)} history={oldValues(e)} />)}
+            </NilPanel>
+          )}
+        </div>
       )}
       {editing && <PtDrawer existing={editing === 'new' ? undefined : editing} close={() => setEditing(null)} />}
       {removing && (
@@ -291,7 +371,7 @@ export function PtTab({ data, pending, canChange }: { data: Settings | undefined
           onClose={() => { if (!remove.isPending) setRemoving(null) }}
         />
       )}
-    </StatutoryCard>
+    </StatutorySection>
   )
 }
 
@@ -368,49 +448,73 @@ function PtDrawer({ existing, close }: { existing?: PtSet; close: () => void }) 
 
 // --- Labour welfare fund ---
 
+// a State without the fund: a nil row (0 and 0) - never read as a deduction of nothing
+const lwfNil = (r: Lwf) => r.employeeAmount === 0 && r.employerAmount === 0
+const lwfMonths = (months: number[]) => (months.length ? months.map((m) => MONTHS[m - 1]).join(', ') : 'Every month')
+
+// A State's fund: the employee's and the employer's amount, and the pay months it is deducted in (a year's strip)
+function LwfFigures({ row }: { row: Lwf }) {
+  if (lwfNil(row)) return <p className="rounded-xl bg-surface-2/60 px-3 py-3 text-sm text-muted-foreground">No labour welfare fund in this State</p>
+  return (
+    <>
+      <dl className="grid grid-cols-2 gap-2">
+        {LWF_FIGURES.map((label, i) => (
+          <div key={label} className="rounded-xl bg-surface-2/50 px-3 py-2.5">
+            <dt className="text-xs text-muted-foreground">{label}</dt>
+            <dd className="mt-0.5 text-xl font-medium tracking-tight tabular-nums">₹{amountText(i === 0 ? row.employeeAmount : row.employerAmount)}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-3 text-xs text-muted-foreground">{row.months.length ? `Deducted in ${lwfMonths(row.months)}` : 'Deducted every month'}</p>
+      <div aria-hidden className="mt-1.5 grid grid-cols-12 gap-1">
+        {MONTHS.map((m, i) => {
+          const on = !row.months.length || row.months.includes(i + 1)
+          return <span key={m} className={cn('grid h-7 place-items-center rounded-md text-xs', on ? MONTH_ON : MONTH_OFF)}>{m[0]}</span>
+        })}
+      </div>
+    </>
+  )
+}
+
 export function LwfTab({ data, pending, canChange }: { data: Settings | undefined; pending: boolean; canChange: boolean }) {
   const [editing, setEditing] = useState<Lwf | 'new' | null>(null)
   const [removing, setRemoving] = useState<Lwf | null>(null)
   const reload = useReload()
   const remove = useMutation({ ...orpc.payroll.statutory.deleteLwf.mutationOptions(), onSuccess: () => { setRemoving(null); reload() } })
   const rows = data?.lwf ?? []
-  const standing = standingsOf(rows, (r) => r.stateCode, (r) => r.effectiveFrom)
-  // a State without the fund: a nil row (0 and 0) - never read as a deduction of nothing
-  const nil = (r: Lwf) => r.employeeAmount === 0 && r.employerAmount === 0
-  const monthsText = (months: number[]) => (months.length ? months.map((m) => MONTHS[m - 1]).join(', ') : 'Every month')
+  const history = useHistory(rows, (r) => r.stateCode, (r) => r.effectiveFrom)
+  const actions = (r: Lwf) => <Actions canChange={canChange} what={`${r.stateCode} fund`} edit={() => setEditing(r)} remove={() => setRemoving(r)} />
+  const menu = (r: Lwf) => <RowMenu canChange={canChange} what={`${r.stateCode} fund from ${formatDate(r.effectiveFrom)}`} edit={() => setEditing(r)} remove={() => setRemoving(r)} />
+  // the States without the fund share one card under the others
+  const cards = history.entries.filter((e) => !lwfNil(e.row))
+  const nils = history.entries.filter((e) => lwfNil(e.row))
+  const oldValues = (e: (typeof history.entries)[number]) => {
+    const old = history.oldShown(e)
+    return old.length > 0 && <HistoryList>{old.map((o) => <HistoryRow key={o.id} period={history.period(o)} note={o.reference} actions={menu(o)}><p className="mt-0.5 tabular-nums">{wasText(o)}</p></HistoryRow>)}</HistoryList>
+  }
+  const wasText = (r: Lwf) => (lwfNil(r) ? 'No labour welfare fund' : `${LWF_FIGURES[0]} ₹${amountText(r.employeeAmount)} · ${LWF_FIGURES[1]} ₹${amountText(r.employerAmount)} · ${lwfMonths(r.months)}`)
   return (
-    <StatutoryCard id="st-lwf" title={LWF_TITLE} count={pending ? null : new Set(rows.map((r) => r.stateCode)).size} hint={LWF_HINT} actions={canChange && <AddButton pending={pending} onClick={() => setEditing('new')}>Add a State</AddButton>}>
+    <StatutorySection id="st-lwf" title={LWF_TITLE} count={pending ? null : new Set(rows.map((r) => r.stateCode)).size} hint={LWF_HINT} actions={canChange && <AddButton pending={pending} onClick={() => setEditing('new')}>Add a State</AddButton>}>
       <FormError error={remove.error} />
-      {pending ? <StatutoryTableSkeleton columns={LWF_COLUMNS} widths={LWF_WIDTHS} wide={LWF_WIDE} right={[2, 3]} spaced={[4]} rows={6} chip /> : !rows.length ? (
-        <EmptyState className="py-6" title="No labour welfare fund rows yet" hint="One per State from a date. A State without the fund gets a nil row (0 and 0)." />
+      {pending ? <StatutoryCardsSkeleton kind="lwf" actions={canChange} label="Loading the labour welfare fund" /> : !rows.length ? (
+        <EmptyCard title="No labour welfare fund rows yet" hint="One per State from a date. A State without the fund gets a nil row (0 and 0)." />
       ) : (
-        <table aria-label="Labour welfare fund" className={TABLE_CLASS}>
-          <Head columns={LWF_COLUMNS} widths={LWF_WIDTHS} wide={LWF_WIDE} right={[2, 3]} spaced={[4]} />
-          <tbody className="divide-y divide-border/60">
-            {rows.map((r) => (
-              <tr key={r.id} className={cn(ROW_CLASS, rowTone(standing.get(r)))}>
-                <td className={CELL_CLASS}>
-                  <StateName code={r.stateCode} />
-                  <Below><FromDate date={r.effectiveFrom} standing={standing.get(r)} /></Below>
-                  {!nil(r) && <Below>{monthsText(r.months)}</Below>}
-                  <Below>{r.reference}</Below>
-                </td>
-                <td className={cn(CELL_CLASS, wideOnly(LWF_WIDE, 1))}><FromDate date={r.effectiveFrom} standing={standing.get(r)} /></td>
-                {nil(r) ? (
-                  <td colSpan={2} className={cn(CELL_CLASS, 'text-right')}><Pill tone="neutral">No labour welfare fund</Pill></td>
-                ) : (
-                  <>
-                    <td className={cn(CELL_CLASS, 'text-right font-medium tabular-nums')}>{amountText(r.employeeAmount)}</td>
-                    <td className={cn(CELL_CLASS, 'text-right font-medium tabular-nums')}>{amountText(r.employerAmount)}</td>
-                  </>
-                )}
-                <td className={cn(CELL_CLASS, wideOnly(LWF_WIDE, 4), 'pl-6', (nil(r) || !r.months.length) && 'text-muted-foreground')}>{nil(r) ? '—' : monthsText(r.months)}</td>
-                <td className={cn(CELL_CLASS, wideOnly(LWF_WIDE, 5), 'text-xs break-words text-muted-foreground')}>{r.reference}</td>
-                <td className={CELL_CLASS}><Actions canChange={canChange} what={`${r.stateCode} fund`} edit={() => setEditing(r)} remove={() => setRemoving(r)} /></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="space-y-4">
+          {cards.length > 0 && (
+            <ul aria-label="Labour welfare fund by State" className={ITEM_GRID}>
+              {cards.map((e) => (
+                <ItemCard key={e.row.id} title={<StateName code={e.row.stateCode} />} standing={history.standing.get(e.row)} period={history.period(e.row)} actions={actions(e.row)} note={e.row.reference} toggle={history.toggle(e)} history={oldValues(e)}>
+                  <LwfFigures row={e.row} />
+                </ItemCard>
+              ))}
+            </ul>
+          )}
+          {nils.length > 0 && (
+            <NilPanel title={LWF_NIL_TITLE} icon={Ban} count={nils.length}>
+              {nils.map((e) => <ValueRow key={e.row.id} className={NIL_ROW} title={<StateName code={e.row.stateCode} />} standing={history.standing.get(e.row)} period={history.period(e.row)} note={e.row.reference} actions={menu(e.row)} toggle={history.toggle(e)} history={oldValues(e)} />)}
+            </NilPanel>
+          )}
+        </div>
       )}
       {editing && <LwfDrawer existing={editing === 'new' ? undefined : editing} close={() => setEditing(null)} />}
       {removing && (
@@ -423,7 +527,7 @@ export function LwfTab({ data, pending, canChange }: { data: Settings | undefine
           onClose={() => { if (!remove.isPending) setRemoving(null) }}
         />
       )}
-    </StatutoryCard>
+    </StatutorySection>
   )
 }
 
@@ -479,20 +583,32 @@ function LwfDrawer({ existing, close }: { existing?: Lwf; close: () => void }) {
 
 // --- Income tax ---
 
-// A tax year's slabs: income range, a quiet bar on one scale for every set (so the regimes compare at a glance), rate
-function TaxSlabs({ set, topRate }: { set: TaxSet; topRate: number }) {
+// A tax year's slabs: income range, a quiet bar on one scale for every set (so the regimes compare at a glance), rate.
+// `compact`: an old tax year's slabs, in the history list (no bars).
+function TaxSlabs({ set, topRate, compact = false }: { set: TaxSet; topRate: number; compact?: boolean }) {
   return (
-    <dl className="grid grid-cols-[auto_auto] items-center justify-start gap-x-4 gap-y-1 text-[13px] tabular-nums">
-      {set.slabs.map((s) => (
-        <Fragment key={s.incomeFrom}>
-          <dt className="text-muted-foreground sm:min-w-[10.5rem]">{rangeText(s.incomeFrom, s.incomeTo)}</dt>
-          <dd className="flex items-center justify-end gap-3 font-medium">
-            <span aria-hidden className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-surface-2 sm:block"><span className="block h-full rounded-full bg-foreground/35" style={{ width: `${(s.ratePercent / topRate) * 100}%` }} /></span>
-            <span className="min-w-[3.5ch] text-right">{amountText(s.ratePercent)}%</span>
-          </dd>
-        </Fragment>
-      ))}
-    </dl>
+    <table className={cn('w-full tabular-nums', compact ? 'mt-1 text-xs' : 'text-sm')}>
+      <thead className={cn(compact && 'sr-only')}>
+        <tr className="text-xs text-muted-foreground">
+          <th className="pb-1 text-left font-normal">{TAX_SLAB_HEADS[0]}</th>
+          {!compact && <th className="pb-1 font-normal"><span className="sr-only">Rate on a scale</span></th>}
+          <th className="pb-1 text-right font-normal">{TAX_SLAB_HEADS[1]}</th>
+        </tr>
+      </thead>
+      <tbody className={cn(!compact && 'divide-y divide-border/50')}>
+        {set.slabs.map((s) => (
+          <tr key={s.incomeFrom}>
+            <td className={cn('pr-3 text-muted-foreground', !compact && 'py-1.5')}>{rangeText(s.incomeFrom, s.incomeTo)}</td>
+            {!compact && (
+              <td className="w-[36%] pr-3">
+                <span aria-hidden className="block h-1.5 overflow-hidden rounded-full bg-surface-2"><span className="block h-full rounded-full bg-foreground/40" style={{ width: `${(s.ratePercent / topRate) * 100}%` }} /></span>
+              </td>
+            )}
+            <td className="w-14 text-right font-medium">{amountText(s.ratePercent)}%</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   )
 }
 
@@ -501,45 +617,46 @@ export function TaxTab({ data, pending, canChange }: { data: Settings | undefine
   const [removing, setRemoving] = useState<TaxSet | null>(null)
   const reload = useReload()
   const remove = useMutation({ ...orpc.payroll.statutory.deleteTaxSlabs.mutationOptions(), onSuccess: () => { setRemoving(null); reload() } })
-  const rows = data?.taxSets ?? []
-  const standing = standingsOf(rows, (s) => `${s.regime}-${s.ageFrom}`, (s) => s.taxYearFrom)
+  // the new regime first, then the old; everyone's slabs before the senior citizens'
+  const rows = [...(data?.taxSets ?? [])].sort((a, b) => (a.regime === b.regime ? 0 : a.regime === 'NEW' ? -1 : 1) || a.ageFrom - b.ageFrom)
+  const history = useHistory(rows, (s) => `${s.regime}-${s.ageFrom}`, (s) => s.taxYearFrom)
   // the rate bars share one scale (0-40%, wider when a rate is higher), so the regimes compare at a glance
   const topRate = Math.max(40, ...rows.flatMap((s) => s.slabs.map((x) => x.ratePercent)))
-  const regimeText = (set: TaxSet) => `${REGIME[set.regime]} regime${set.ageFrom > 0 ? `, from ${set.ageFrom} years` : ''}`
+  const actions = (set: TaxSet) => <Actions canChange={canChange} what={`${taxYearLabel(set.taxYearFrom)} slabs`} edit={() => setEditing(set)} remove={() => setRemoving(set)} />
+  const menu = (set: TaxSet) => <RowMenu canChange={canChange} what={`${REGIME[set.regime].toLowerCase()} regime ${taxYearLabel(set.taxYearFrom)} slabs`} edit={() => setEditing(set)} remove={() => setRemoving(set)} />
+  const keyOf = (set: TaxSet) => `${set.regime}-${set.taxYearFrom.getTime()}-${set.ageFrom}`
+  // a set of slabs is for its own tax year
+  const yearText = (set: TaxSet) => `Tax year ${taxYearLabel(set.taxYearFrom)}`
   return (
-    <StatutoryCard id="st-tax" title={TAX_TITLE} count={pending ? null : rows.length} hint={TAX_HINT} actions={canChange && <AddButton pending={pending} onClick={() => setEditing('new')}>Add slabs</AddButton>}>
+    <StatutorySection id="st-tax" title={TAX_TITLE} count={pending ? null : history.entries.length} hint={TAX_HINT} actions={canChange && <AddButton pending={pending} onClick={() => setEditing('new')}>Add slabs</AddButton>}>
       <FormError error={remove.error} />
-      {pending ? <StatutoryTableSkeleton columns={TAX_COLUMNS} widths={TAX_WIDTHS} wide={TAX_WIDE} rows={4} lines={[1, 1, 4]} fold={6} /> : !rows.length ? (
-        <EmptyState className="py-6" title="No income-tax slabs yet" hint="The slabs of each regime and tax year (senior citizens' slabs from their age); the standard deductions, rebates and cess are on Rates." />
+      {pending ? <StatutoryCardsSkeleton kind="tax" actions={canChange} label="Loading income-tax slabs" /> : !rows.length ? (
+        <EmptyCard title="No income-tax slabs yet" hint="The slabs of each regime and tax year (senior citizens' slabs from their age); the standard deductions, rebates and cess are on Rates." />
       ) : (
-        <table aria-label="Income-tax slabs" className={TABLE_CLASS}>
-          <Head columns={TAX_COLUMNS} widths={TAX_WIDTHS} wide={TAX_WIDE} />
-          <tbody className="divide-y divide-border/60">
-            {rows.map((set) => (
-              <tr key={`${set.regime}-${set.taxYearFrom.getTime()}-${set.ageFrom}`} className={cn(ROW_CLASS, rowTone(standing.get(set)))}>
-                <td className={CELL_CLASS}>
-                  <span className="inline-flex flex-wrap items-center gap-2">
-                    <span className="font-medium tabular-nums">{taxYearLabel(set.taxYearFrom)}</span>
-                    {standing.get(set) === 'upcoming' && <Pill tone="info">Upcoming</Pill>}
-                    {standing.get(set) === 'replaced' && <Pill tone="neutral">Replaced</Pill>}
-                  </span>
-                  <Below>{regimeText(set)}</Below>
-                  <span className="mt-2 block md:hidden"><TaxSlabs set={set} topRate={topRate} /></span>
-                  <Below>{set.reference}</Below>
-                </td>
-                <td className={cn(CELL_CLASS, wideOnly(TAX_WIDE, 1))}>
-                  <span className="block font-medium">{REGIME[set.regime]} regime</span>
-                  {set.ageFrom > 0 && <span className="block text-xs text-muted-foreground">From {set.ageFrom} years</span>}
-                </td>
-                <td className={cn(CELL_CLASS, wideOnly(TAX_WIDE, 2))}>
-                  <TaxSlabs set={set} topRate={topRate} />
-                </td>
-                <td className={cn(CELL_CLASS, wideOnly(TAX_WIDE, 3), 'text-xs break-words text-muted-foreground')}>{set.reference}</td>
-                <td className={CELL_CLASS}><Actions canChange={canChange} what={`${taxYearLabel(set.taxYearFrom)} slabs`} edit={() => setEditing(set)} remove={() => setRemoving(set)} /></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <ul aria-label="Income-tax slabs by regime" className={TAX_GRID}>
+          {history.entries.map((e) => {
+            const old = history.oldShown(e)
+            return (
+              <ItemCard
+                key={keyOf(e.row)}
+                title={(
+                  <p className="flex flex-wrap items-center gap-2 text-base font-medium">
+                    {REGIME[e.row.regime]} regime
+                    {e.row.ageFrom > 0 && <Pill tone="neutral">From {e.row.ageFrom} years</Pill>}
+                  </p>
+                )}
+                standing={history.standing.get(e.row)}
+                period={yearText(e.row)}
+                actions={actions(e.row)}
+                note={e.row.reference}
+                toggle={history.toggle(e)}
+                history={old.length > 0 && <HistoryList>{old.map((o) => <HistoryRow key={keyOf(o)} period={yearText(o)} note={o.reference} actions={menu(o)}><TaxSlabs set={o} topRate={topRate} compact /></HistoryRow>)}</HistoryList>}
+              >
+                <TaxSlabs set={e.row} topRate={topRate} />
+              </ItemCard>
+            )
+          })}
+        </ul>
       )}
       {editing && <TaxDrawer existing={editing === 'new' ? undefined : editing} close={() => setEditing(null)} />}
       {removing && (
@@ -552,7 +669,7 @@ export function TaxTab({ data, pending, canChange }: { data: Settings | undefine
           onClose={() => { if (!remove.isPending) setRemoving(null) }}
         />
       )}
-    </StatutoryCard>
+    </StatutorySection>
   )
 }
 
@@ -790,41 +907,52 @@ export function DueDatesTab({ data, pending, canChange }: { data: Settings | und
   const [removing, setRemoving] = useState<DueDate | null>(null)
   const reload = useReload()
   const remove = useMutation({ ...orpc.payroll.statutory.deleteDueDate.mutationOptions(), onSuccess: () => { setRemoving(null); reload() } })
-  const rows = [...(data?.dueDates ?? [])].sort((a, b) => SCHEMES.indexOf(a.scheme) - SCHEMES.indexOf(b.scheme) || (a.stateCode ?? '').localeCompare(b.stateCode ?? '') || b.effectiveFrom.getTime() - a.effectiveFrom.getTime())
-  const standing = standingsOf(rows, (r) => `${r.scheme}-${r.stateCode ?? ''}`, (r) => r.effectiveFrom)
-  const groups = SCHEMES.map((scheme) => ({ scheme, rows: rows.filter((r) => r.scheme === scheme) })).filter((g) => g.rows.length)
+  const rows = [...(data?.dueDates ?? [])].sort((a, b) => SCHEMES.indexOf(a.scheme) - SCHEMES.indexOf(b.scheme) || (a.stateCode ?? '').localeCompare(b.stateCode ?? ''))
+  const history = useHistory(rows, (r) => `${r.scheme}-${r.stateCode ?? ''}`, (r) => r.effectiveFrom)
+  const groups = SCHEMES.map((scheme) => ({ scheme, entries: history.entries.filter((e) => e.row.scheme === scheme) })).filter((g) => g.entries.length)
+  const actions = (r: DueDate) => <RowMenu canChange={canChange} what={`${SCHEME[r.scheme]}${r.stateCode ? ` ${r.stateCode}` : ''} due date`} edit={() => setEditing(r)} remove={() => setRemoving(r)} />
+  const unit = (r: DueDate) => <>of the next month{r.day > 28 && <span className="block">or its last day</span>}</>
+  const special = (r: DueDate) => (r.specialMonth && r.specialDay ? `${MONTHS[r.specialMonth - 1]}’s pay: the ${ordinalDay(r.specialDay)}` : null)
   return (
-    <StatutoryCard id="st-due" title={DUE_TITLE} count={pending ? null : rows.length} hint={DUE_NOTE} actions={canChange && <AddButton pending={pending} onClick={() => setEditing('new')}>Add a due date</AddButton>}>
+    <StatutorySection id="st-due" title={DUE_TITLE} count={pending ? null : history.entries.length} hint={DUE_NOTE} actions={canChange && <AddButton pending={pending} onClick={() => setEditing('new')}>Add a due date</AddButton>}>
       <FormError error={remove.error} />
       {pending ? (
-        <StatutoryTableSkeleton columns={DUE_COLUMNS} widths={DUE_WIDTHS} wide={DUE_WIDE} groups={SCHEMES.map((s) => ({ title: DUE_GROUP[s], rows: byState(s) ? 4 : 1 }))} chip />
+        <StatutoryGroupsSkeleton groups={dueGroupRows()} actions={canChange} label="Loading due dates" />
       ) : !rows.length ? (
-        <EmptyState className="py-6" title="No due dates yet" hint="Add PF, ESIC and the two income-tax challans, and professional tax and LWF for each State - each from its rule." />
+        <EmptyCard title="No due dates yet" hint="Add PF, ESIC and the two income-tax challans, and professional tax and LWF for each State - each from its rule." />
       ) : (
-        <table aria-label="Due dates" className={TABLE_CLASS}>
-          <Head columns={DUE_COLUMNS} widths={DUE_WIDTHS} wide={DUE_WIDE} />
-          {groups.map(({ scheme, rows: inGroup }, n) => (
-            <tbody key={scheme} className="divide-y divide-border/60">
-              <GroupRow title={DUE_GROUP[scheme]} span={DUE_COLUMNS.length} first={n === 0} />
-              {inGroup.map((r) => (
-                <tr key={r.id} className={cn(ROW_CLASS, rowTone(standing.get(r)))}>
-                  <td className={CELL_CLASS}>
-                    {r.stateCode ? <StateName code={r.stateCode} /> : <span className="font-medium">Whole group</span>}
-                    <Below><FromDate date={r.effectiveFrom} standing={standing.get(r)} /></Below>
-                    <Below>{r.reference}</Below>
-                  </td>
-                  <td className={CELL_CLASS}>
-                    <span className="font-medium tabular-nums">{ordinalDay(r.day)}</span>{r.day > 28 && <span className="text-muted-foreground"> or its last day</span>}
-                    {r.specialMonth && r.specialDay ? <span className="block text-xs text-muted-foreground">{MONTHS[r.specialMonth - 1]}’s pay: the {ordinalDay(r.specialDay)}</span> : null}
-                  </td>
-                  <td className={cn(CELL_CLASS, wideOnly(DUE_WIDE, 2))}><FromDate date={r.effectiveFrom} standing={standing.get(r)} /></td>
-                  <td className={cn(CELL_CLASS, wideOnly(DUE_WIDE, 3), 'text-xs break-words text-muted-foreground')}>{r.reference}</td>
-                  <td className={CELL_CLASS}><Actions canChange={canChange} what={`${SCHEME[r.scheme]}${r.stateCode ? ` ${r.stateCode}` : ''} due date`} edit={() => setEditing(r)} remove={() => setRemoving(r)} /></td>
-                </tr>
-              ))}
-            </tbody>
-          ))}
-        </table>
+        <GroupColumns
+          groups={groups}
+          weight={(g) => groupWeight(g.entries.length)}
+          render={({ scheme, entries }) => (
+            <GroupPanel key={scheme} title={DUE_GROUP[scheme]} icon={DUE_GROUP_ICONS[scheme]} count={entries.length}>
+              <ul className="mt-1 divide-y divide-border/60">
+                {entries.map((e) => {
+                  const old = history.oldShown(e)
+                  return (
+                    <ValueRow
+                      key={e.row.id}
+                      title={e.row.stateCode ? <StateName code={e.row.stateCode} /> : 'Whole group'}
+                      standing={history.standing.get(e.row)}
+                      extra={special(e.row) && <p className="mt-1 text-xs text-muted-foreground">{special(e.row)}</p>}
+                      period={history.period(e.row)}
+                      note={e.row.reference}
+                      value={ordinalDay(e.row.day)}
+                      unit={unit(e.row)}
+                      actions={actions(e.row)}
+                      toggle={history.toggle(e)}
+                      history={old.length > 0 && (
+                        <HistoryList>
+                          {old.map((o) => <HistoryRow key={o.id} period={history.period(o)} note={o.reference} value={ordinalDay(o.day)} unit={unit(o)} actions={actions(o)}>{special(o) && <p className="mt-0.5">{special(o)}</p>}</HistoryRow>)}
+                        </HistoryList>
+                      )}
+                    />
+                  )
+                })}
+              </ul>
+            </GroupPanel>
+          )}
+        />
       )}
       {editing && <DueDateDrawer existing={editing === 'new' ? undefined : editing} close={() => setEditing(null)} />}
       {removing && (
@@ -837,7 +965,7 @@ export function DueDatesTab({ data, pending, canChange }: { data: Settings | und
           onClose={() => { if (!remove.isPending) setRemoving(null) }}
         />
       )}
-    </StatutoryCard>
+    </StatutorySection>
   )
 }
 
@@ -935,7 +1063,7 @@ export function RunSettingsTab({ data, pending, canChange }: { data: Settings | 
       hint={SETTINGS_HINT}
       actions={canChange && <Button variant="gold" className="h-10 rounded-full px-4" disabled={pending || !s} onClick={() => setEditing(true)}><Pencil aria-hidden />Change</Button>}
     >
-      <p className="-mt-1 text-xs text-muted-foreground">{s ? (s.saved ? `Saved${s.updatedBy ? ` by ${s.updatedBy.name}` : ''}.` : 'Not saved yet - these defaults apply.') : <Skeleton className="h-3 w-28" />}</p>
+      <p className="text-xs text-muted-foreground">{s ? (s.saved ? `Saved${s.updatedBy ? ` by ${s.updatedBy.name}` : ''}.` : 'Not saved yet - these defaults apply.') : <Skeleton className="h-3 w-28" />}</p>
       <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {(Object.keys(SETTING_LABELS) as (keyof typeof SETTING_LABELS)[]).map((key) => (
           <div key={key} className="flex flex-col rounded-2xl bg-surface-2/50 px-4 py-3">

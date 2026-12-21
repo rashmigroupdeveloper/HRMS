@@ -62,3 +62,23 @@ enum MailRetryStatus {
 
   @@map("mail_retry_status")
 }
+
+// Owner operations. Each decision records its own actor and reason. The worker updates queued requests
+// with a fixed, non-sensitive outcome. Expiry is a deadline, never a completed action.
+model MasterOperation {
+  id Int @id @default(autoincrement())
+  action String
+  target String
+  status String
+  reason String
+  result String?
+  expiresAt DateTime? @map("expires_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById Int @map("created_by_id")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById Int @map("updated_by_id")
+
+  @@index([action, target, id])
+  @@index([status, id])
+  @@map("master_operations")
+}

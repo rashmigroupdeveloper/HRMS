@@ -327,7 +327,7 @@ export async function check(viewer: CurrentUser, { save, ...input }: CheckInput)
       if (done.fileProblems.length || done.plans.some((p) => p.outcome === 'PROBLEM') || !loading.length) return present(done, input.posting, null, tx)
       for (const plan of loading) {
         const { monthlyPaise: _total, effectiveFrom, ...figures } = plan.figures!
-        const salary = { ...figures, currency: input.posting?.currency ?? 'INR', reason: 'OTHER' as const, jobChangeRequestId: null, approvedAt: null, approvedById: null }
+        const salary = { ...figures, currency: input.posting?.currency ?? 'INR', reason: 'OTHER' as const, jobChangeRequestId: null, approvedAt: null, approvedById: null, salaryStructureId: null }
         if (plan.replaces?.sameDay) await employeesRepository.replaceSalary(plan.replaces.id, salary, viewer.employeeId, tx)
         else {
           if (plan.replaces) await employeesRepository.deleteSalary(plan.replaces.id, tx)

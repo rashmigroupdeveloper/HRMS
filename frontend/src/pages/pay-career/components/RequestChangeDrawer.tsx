@@ -443,7 +443,7 @@ export function RequestChangeDrawer({ employee, returned, onClose }: { employee:
       ...(!salaryOnly && managerChanged && { reportingManagerCode: managerCode || null }),
       ...(!salaryOnly && functionalChanged && { functionalManagerCode: functionalCode || null }),
       ...(salaryShown && {
-        salary: { annualCtc: Number(annualCtc), performancePayAnnual: performancePay ? Number(performancePay) : null, currency: current?.currency, lines },
+        salary: { annualCtc: Number(annualCtc), performancePayAnnual: performancePay ? Number(performancePay) : null, currency: current?.currency, lines, salaryStructureId: structure.usedId },
       }),
       ...(arrears && { arrearsSalaryFrom: fromDateInput(arrearsFrom)! }),
     } as CreateInput

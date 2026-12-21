@@ -26,7 +26,7 @@ describe('job change: arrears (a salary starts earlier)', () => {
     prisma.$transaction((tx) =>
       employeesService.saveSalary(
         employeeId,
-        { effectiveFrom, annualCtc: monthly * 12, performancePayAnnual: null, currency: 'INR', reason: 'INCREMENT', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: [{ salaryComponentId: component, monthlyAmount: monthly }] },
+        { salaryStructureId: null, effectiveFrom, annualCtc: monthly * 12, performancePayAnnual: null, currency: 'INR', reason: 'INCREMENT', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: [{ salaryComponentId: component, monthlyAmount: monthly }] },
         false,
         SYSTEM_ACTOR,
         tx,

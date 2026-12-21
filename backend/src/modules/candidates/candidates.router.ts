@@ -8,6 +8,7 @@ import {
   listCandidatesInput,
   exportCandidatesInput,
   declareMedicalInput,
+  duplicatesInput,
   recordMedicalInput,
   updateCandidateInput,
 } from './candidates.schema.js'
@@ -37,6 +38,8 @@ export const candidatesRouter = {
   // The offers and candidates (same filters as list) as an Excel file - the "Offers & candidates" report
   export: viewProcedure.input(exportCandidatesInput).handler(({ input, context }) => candidatesService.exportCandidates(input, context.user)),
   get: viewProcedure.input(candidateIdInput).handler(({ input, context }) => candidatesService.getCandidateDetails(input.id, context.user)),
+  // employees already using the mobile / e-mail typed on a new offer (before it is saved)
+  duplicates: changeProcedure.input(duplicatesInput).handler(({ input, context }) => candidatesService.findPossibleDuplicates(input, context.user)),
   create: changeProcedure.input(createCandidateInput).handler(({ input, context }) => candidatesService.createCandidate(input, context.user)),
   update: changeProcedure.input(updateCandidateInput.required({ expectedUpdatedAt: true })).handler(({ input, context }) => candidatesService.updateCandidate(input, context.user)),
   // writes the offer letter from the template HR picked, gives the offer number, e-mails the letter + the candidate's link

@@ -309,7 +309,7 @@ forgotten filters and grant hand-outs) on 2026-11-17. A role says WHAT (areas, V
 ### 11. Employee fields that belong to later modules
 Compared with an employee-profile screen from another HR system (2026-11-14); these were left out on purpose:
 - **Salary:** since 2026-11-15 the offer's salary and breakup are copied on the joining day as the employee's first
-  salary (`employee_salaries` + `employee_salary_lines` in `payroll.prisma`, effective from the date of joining; the
+  salary (`employee_salaries` + `employee_salary_lines`, in `salary.prisma` since 2026-12-19, effective from the date of joining; the
   employees who had already joined were filled in from their offers); the profile's Salary tab shows the salary in
   effect (the employee themselves or the `SALARY` access, 2026-11-15). **Revisions / increments are done** through
   approved job changes (2026-11-20; status corrected 2026-11-24), with a salary row from its effective date.
@@ -1322,7 +1322,7 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     tax slab or due date is entered): the work location of everyone (the State for professional tax and
     LWF), PF / ESIC details, PANs and bank accounts (the employee import has the columns), every dated rate and slab
     on Statutory settings (since B1, 2026-12-10, also the least share of wages - without it everyone with deductions is
-    held), the wage classification of every earning (Organization › Salary components), and six salary components HR's sheet has and the system has not (Telephone Reimbursement,
+    held), the wage classification of every earning (Salaries › Salary components), and six salary components HR's sheet has and the system has not (Telephone Reimbursement,
     Personal Development, City Compensatory, Internet, Telephone and Other allowance). The salary sheet on this machine
     may be old (a sibling workbook carries a 2022 export stamp): HR to confirm which sheet is current.
   - **Payroll readiness & missing-records audit: built 2026-12-11** (`payroll/readiness/`, `payroll.readiness.{get,export}`, Payroll › Payroll tools › Readiness & missing data): highlights unconfigured statutory rates, PT/LWF state coverage, tax slabs/window/claim heads, due dates, salary component flags, approval chains, attendance lock, holidays, and loan types, plus field-level scoped follow-up rows and Excel export (`payroll-readiness-YYYY-MM-DD.xlsx`) for active employees missing salary, work location/state, PAN, Aadhaar, UAN, DOB, or bank account.
@@ -1970,18 +1970,20 @@ The React Native app (item 33 below) still has these gaps next to the website; a
   diagnostic copy/download. Existing role/session/history/setup tools are linked only with ordinary active-role access.
   No models, migrations or libraries added. Reuses JobRun and MailRetry; neither is a delivery receipt or backup record.
 - **Access:** pin `MASTER_CONTROL_ACCOUNT_ID` to the existing user account id AND verify its current exact work email.
-  No role grants it. Local activation waits because the current development database has neither the identified
-  employee/former code nor email. Do not provision a fictitious employee; needs the real account in its owning environment.
-- **Remaining release work (reuse item 31 Delivery):** real database + stored-file backups, separate recoverable encryption
-  key custody, demonstrated restore, release/migration-set comparison and deployment/worker supervision. The console
-  reports recovery as unconnected, never healthy. Needs the chosen hosting topology and real evidence sources.
-- **Later slices, not implemented:** dedicated worker heartbeat and schedule/overdue-job inventory; durable incident
-  alerts/acknowledgement, correlated error/log investigation, safe workflow-specific retries/regeneration, maintenance
-  controls, permission diagnostics, sensitive-read auditing and integration health/replay. Need each owning contract,
-  approved fields/models where required, scope/security decisions and idempotent recovery. Arbitrary "run any job" and
-  raw database/secret editors are not part of the console. Approval overrides (`approvals.listAllPending`, `approvals.override`,
-  and the Approvals **All pending** queue, drawer controls, and override trail badges — completed 2026-12-12) use
-  explicit audited override fields while keeping business-integrity preconditions (`onApproved`). Keep existing business permission gates.
+  No role grants it. Local identity matched on 2026-12-21. Verify the deployed pin and sign-in separately.
+- **Overview and navigation (2026-12-21):** service map and actionable exceptions first, recovery coverage separate,
+  job drill-down with clean filters, compact phone navigation, searchable permitted tools and direct pending approvals.
+  Broader cross-module exception summaries, historical comparisons, permission inspection and data-quality review
+  need scoped source queries and agreed metrics.
+- **Operations implemented:** dedicated heartbeat, schedule inventory, failed-job incident decisions, paged mail metadata,
+  expedited pending mail, allowlisted session-cleanup retry, timed maintenance, backup and disposable restore drill,
+  action history, migration-name check, SMTP connection check, scoped work totals and permission inspection.
+- **Remaining release work (item 31 Delivery):** provision and verify the production encrypted backup volume, independent
+  key custody, off-host retention and a restore drill on production-shaped data. Verify worker supervision, SMTP and Kent
+  connectivity in the deployment environment.
+- **Remaining enhancements:** persistent application error ingestion and correlation, external incident notifications,
+  historical and data-quality analytics, sensitive-read auditing and integration replay need approved sources and contracts.
+  Additional retry types require workflow-specific idempotency. Existing approval overrides retain their business checks.
 
 
 ### 35. Organisation dashboard access and drill-down hardening (2026-11-30)
@@ -2375,12 +2377,12 @@ A3 waits for the meeting with the finance team. Then C, D, E.
   half-of-wages deduction limit reads the same dated share (no longer 50 in code - none in force holds a person with
   deductions, like any missing rate); the warning on the salary forms (offer, job change, probation - the shared breakup
   editor), the profile's Salary tab, the opening salaries sheet and the pay run (acknowledged like the others, from the
-  month's earned pay). Which components are wages is the wage classification on Organization › Salary components. How
+  month's earned pay). Which components are wages is the wage classification on Salaries › Salary components. How
   the rule is read stays the CA question in item 31 ("PF wages under the Labour Codes"); a warning, never a block.
   Chosen while building - to confirm:
   - [ ] The share in force on the pay period's last day counts for a run; on a form the salary's day (a job change's
     "applies from", the Salary tab's "effective from"), and today for an offer and a probation confirmation.
-  - [ ] A salary structure (Organization › Salary structures) is not checked by itself - the breakup it works out is,
+  - [ ] A salary structure (Salaries › Salary structures) is not checked by itself - the breakup it works out is,
     in the form; one's own Pay & career page shows no note (only the profile's Salary tab, for HR).
   - [ ] An earning with no wage classification: the forms say "not checked" and name it; the run already holds (above).
   - [ ] The pay-run warning reads today's classification of the components (it is worked out only for drafts, which are

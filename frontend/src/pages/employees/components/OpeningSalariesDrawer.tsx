@@ -182,7 +182,7 @@ export function OpeningSalariesDrawer({ onClose }: { onClose: () => void }) {
                       disabled={busy || saved}
                       onChoose={(index, choice) => { setChoices((old) => ({ ...old, [index]: choice })); again() }}
                     />
-                    <p className="text-xs text-muted-foreground">A column with no salary component yet? Add the component on Organization › Salary components, then choose the file again.</p>
+                    <p className="text-xs text-muted-foreground">A column with no salary component yet? Add the component on Salaries › Salary components, then choose the file again.</p>
                   </>
                 )}
               </div>

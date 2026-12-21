@@ -64,7 +64,7 @@ export const SETTLEMENT_ROLE = {
   NOTICE_PAY: ['Notice pay', 'For notice the company did not ask the leaver to work'],
   NOTICE_RECOVERY: ['Notice recovery', 'Uses the statutory deduction allowance left after other deductions. Any unpaid balance is shown as owed.'],
 } as const
-export const SETTLEMENT_ROLE_MISSING = 'No salary component carries this item yet - set one up on Organization › Salary components (entered monthly, with this settlement item).'
+export const SETTLEMENT_ROLE_MISSING = 'No salary component carries this item yet - set one up on Salaries › Salary components (entered monthly, with this settlement item).'
 export const CLEARANCE_TITLE = 'Notice and clearance'
 export const CLEARANCE_NOTE = 'The settlement is sent for approval only once the clearance is recorded.'
 export const LEAVE_BALANCE_TITLE = 'Leave balance on the leaving date'
@@ -214,7 +214,8 @@ export const HOLD_REASON = {
   OTHER_CURRENCY: 'Salary in another currency',
   DAYS_MISSING: 'Days missing in attendance',
   NO_WORK_LOCATION: 'No work location',
-  NO_RATE: 'A rate or slab not in force',
+  // also a setting a rate needs: the earnings' wage classification, a State, a date of birth (its note says which)
+  NO_RATE: 'A statutory rate or setting missing',
   NO_COMPONENT: 'A statutory component not set',
   OVER_HALF: 'Deductions over half of statutory wages',
   TAX_TO_TYPE: 'Income tax to type',

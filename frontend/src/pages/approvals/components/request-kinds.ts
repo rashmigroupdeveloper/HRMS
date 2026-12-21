@@ -17,7 +17,7 @@ export type ApprovalRow = Omit<WaitingRow, 'switchTo' | 'switchToSelfService'> &
   decision?: Awaited<ReturnType<typeof client.approvals.listDecided>>[number]['decision']
 }
 export type ApprovalFeature = ApprovalRow['feature']
-// which tab a list is on: decide (Waiting for me - with Approve / Reject), decided (Decided by me), mine (Raised by me), held, override (All pending)
+// which tab a list is on: decide (Waiting for me - with Approve / Reject), decided (Decided by me), mine (Raised by me), held, override (Master Override)
 export type ListMode = 'decide' | 'decided' | 'mine' | 'held' | 'override'
 
 // Who a request is about: candidate for hiring, employee otherwise, or company for a pay run

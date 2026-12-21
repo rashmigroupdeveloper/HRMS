@@ -204,7 +204,7 @@ export function InputsSheetDrawer({ runId, onClose }: { runId: number; onClose: 
                       disabled={busy || !!saved}
                       onChoose={(index, choice) => { setChoices((old) => ({ ...old, [index]: choice })); again() }}
                     />
-                    <p className="text-xs text-muted-foreground">Only components entered each month are offered. A column with no such component yet? Add or mark it on Organization › Salary components, then choose the file again.</p>
+                    <p className="text-xs text-muted-foreground">Only components entered each month are offered. A column with no such component yet? Add or mark it on Salaries › Salary components, then choose the file again.</p>
                   </>
                 )}
               </div>

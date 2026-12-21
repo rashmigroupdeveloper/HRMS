@@ -335,6 +335,8 @@ export type JoiningRows = {
     annualCtc: number
     performancePayAnnual: number | null
     currency: string
+    // the structure the offer's breakup was worked out by (a record only - 2026-12-19)
+    salaryStructureId?: number | null
     lines: { salaryComponentId: number; monthlyAmount: number }[]
   }
 }
@@ -368,6 +370,7 @@ export function createWithJoiningRecords(rows: JoiningRows, actorId: ActorId, db
           annualCtc: rows.salary.annualCtc,
           performancePayAnnual: rows.salary.performancePayAnnual,
           currency: rows.salary.currency,
+          salaryStructureId: rows.salary.salaryStructureId ?? null,
           ...by,
           lines: { create: withBy(rows.salary.lines) },
         },
@@ -448,6 +451,9 @@ export type SalaryInput = {
   approvedAt: Date | null
   approvedById: number | null
   note?: string | null
+  // the structure the breakup was worked out by, checked by the caller (salaryStructuresService.structureUsed); null =
+  // none recorded - always given, so a correction never keeps one that no longer fits (2026-12-19)
+  salaryStructureId: number | null
   lines: { salaryComponentId: number; monthlyAmount: number }[]
 }
 
@@ -764,6 +770,8 @@ export async function findCurrentSalary(employeeId: number, db: DbClient = prism
       performancePayAnnual: true,
       currency: true,
       note: true,
+      // the structure the breakup was worked out by, when recorded (2026-12-19)
+      salaryStructure: { select: { id: true, name: true } },
       lines: {
         select: { monthlyAmount: true, salaryComponent: { select: { id: true, name: true, kind: true } } },
         orderBy: [{ salaryComponent: { displayOrder: 'asc' } }, { salaryComponent: { name: 'asc' } }],

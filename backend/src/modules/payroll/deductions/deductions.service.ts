@@ -239,7 +239,7 @@ export function workOutDeductions(person: Person, ctx: Context): { heldFor: PayH
   let taxSheet: TaxSheet | null = null
   const add = (role: StatutoryRole, amount: number, base: number | null) => {
     const componentId = ctx.roleComponent.get(role)
-    if (componentId === undefined) return hold('NO_COMPONENT', `No salary component carries ${ROLE_NAMES[role]} (Organization › Salary components)`)
+    if (componentId === undefined) return hold('NO_COMPONENT', `No salary component carries ${ROLE_NAMES[role]} (Salaries › Salary components)`)
     lines.push({ salaryComponentId: componentId, amount, base })
   }
   const rates = ctx.settings.rates
@@ -390,7 +390,7 @@ export function workOutDeductions(person: Person, ctx: Context): { heldFor: PayH
     const share = statutoryService.valueOn(rates, 'WAGES_MIN_SHARE', ctx.to)
     const { limit, missing } = deductionLimit([...person.earnings, ...(person.arrearLines ?? [])], lines, ctx.components, share ?? 0)
     if (share === null) hold('NO_RATE', `Not in force on ${formatDate(ctx.to)}: ${NAMES.WAGES_MIN_SHARE} (Payroll › Statutory settings)`)
-    else if (missing) hold('NO_RATE', 'Set the statutory wage classification for the earnings in Organization → Salary components')
+    else if (missing) hold('NO_RATE', 'Set the statutory wage classification for the earnings in Salaries › Salary components')
     else if (deducted > limit) {
       hold('OVER_HALF', 'The deductions are more than half of statutory wages (Code on Wages) - reduce an input')
     } else recoveryRoomPaise = Math.max(0, limit - deducted)

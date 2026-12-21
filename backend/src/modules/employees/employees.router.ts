@@ -29,6 +29,7 @@ import { layoffsRouter } from './layoffs/layoffs.router.js'
 import { employeeImportsRouter } from './imports/imports.router.js'
 import { openingSalariesRouter } from './opening-salaries/opening-salaries.router.js'
 import { profileRequestsRouter } from './profile-requests/profile-requests.router.js'
+import { salariesRouter } from './salaries/salaries.router.js'
 import * as employeesService from './employees.service.js'
 
 // Routes + controller layer: auth, input validation -> service -> result. No business logic here.
@@ -100,6 +101,8 @@ export const employeesRouter = {
   jobHistory: jobHistoryRouter,
   imports: employeeImportsRouter,
   openingSalaries: openingSalariesRouter,
+  // the Salaries page's list of everyone's current salary (the user, 2026-12-19)
+  salaries: salariesRouter,
   movements: movementsRouter,
   probation: probationRouter,
   // HR edits the employee's records (the joining form's sections) after joining

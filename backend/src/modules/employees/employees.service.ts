@@ -524,6 +524,8 @@ export type JoiningSalary = {
   annualCtc: number
   performancePayAnnual: number | null
   currency: string
+  // the structure the offer's breakup was worked out by (a record only - 2026-12-19; the offer's own salary)
+  salaryStructureId?: number | null
   lines: { salaryComponentId: number; monthlyAmount: number }[]
 }
 export type PreEmploymentMedical = { result: MedicalResult; examDate: Date | null; examiner: string | null; restrictions: string | null }
@@ -1310,9 +1312,20 @@ export async function findHiringReplacement(employeeCode: string, scope: import(
 
 // The employee's salaries, the latest first, each with what changed from the one before (%), why, and who approved it.
 // Own record, or Employee · Salary View (with Employees View) covering them.
+// Whose salary someone may read (the salary history, the planned stage pay - and the Salaries page's one-employee view):
+// one's own; "Salary · Details" View covering the employee's LEGAL placement (the user, 2026-12-19 - no directory access
+// needed); or, as before, Employee · Directory & job with Employee · Salary View. Outside all three: as getEmployeeFor
+// (not found) / assertPart (forbidden).
+export async function getEmployeeForSalary(viewer: CurrentUser, employeeCode: string) {
+  const employee = await employeesRepository.findSummaryByCode(employeeCode)
+  if (employee && (employee.employeeCode === viewer.employeeCode || hasLevelAt(viewer, 'SALARIES', placementOf(employee), 'READ'))) return employee
+  const seen = await getEmployeeFor(viewer, employeeCode)
+  assertPart(viewer, seen, 'SALARY')
+  return seen
+}
+
 export async function salaryHistory(viewer: CurrentUser, employeeCode: string) {
-  const employee = await getEmployeeFor(viewer, employeeCode)
-  assertPart(viewer, employee, 'SALARY')
+  const employee = await getEmployeeForSalary(viewer, employeeCode)
   const rows = await employeesRepository.listSalaries(employee.id)
   const person = await lookupPeople(rows.map((r) => r.approvedById))
   const now = new Date()
@@ -1662,8 +1675,7 @@ const STAGES_AHEAD: Record<EmploymentStage, ('PROBATION' | 'CONFIRMED')[]> = { T
 const STAGE_WORD: Record<EmploymentStage, string> = { TRAINEE: 'training', PROBATION: 'probation', CONFIRMED: 'confirmed' }
 // The employee's stage, its dates and the planned pay ahead - one's own, or Employee · Salary View covering them
 export async function stagePay(viewer: CurrentUser, employeeCode: string) {
-  const employee = await getEmployeeFor(viewer, employeeCode)
-  assertPart(viewer, employee, 'SALARY')
+  const employee = await getEmployeeForSalary(viewer, employeeCode)
   const dates = (await employeesRepository.findProbationDates(employee.id))!
   const rows = await employeesRepository.listStagePays(employee.id)
   const person = await lookupPeople(rows.map((r) => r.updatedById))

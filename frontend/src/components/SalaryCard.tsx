@@ -52,7 +52,17 @@ export function SalaryCard({ s, tiles: showTiles = true, wageRule = false }: { s
       </section>
       )}
       {s.lines.length > 0 && (
-        <InfoCard icon={Wallet} title="Monthly breakup" aside={<Chip>{showTiles ? `${s.lines.length} components` : `From ${formatDate(s.effectiveFrom)}`}</Chip>}>
+        <InfoCard
+          icon={Wallet}
+          title="Monthly breakup"
+          aside={
+            <span className="flex flex-wrap justify-end gap-1.5">
+              {/* the structure it was worked out by, when recorded (2026-12-19) */}
+              {s.salaryStructure && <Chip>{s.salaryStructure.name}</Chip>}
+              <Chip>{showTiles ? `${s.lines.length} components` : `From ${formatDate(s.effectiveFrom)}`}</Chip>
+            </span>
+          }
+        >
           <table className="w-full text-sm tabular-nums [&_td+td]:pl-3">
             <thead className="text-xs text-muted-foreground">
               <tr>

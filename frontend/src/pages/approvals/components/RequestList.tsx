@@ -53,7 +53,7 @@ function RequestRow({ r, mode, onOpen, onDecided, onOverride }: { r: ApprovalRow
         <span className="grid size-9 shrink-0 place-items-center rounded-full bg-hero text-xs font-semibold text-hero-foreground">{initialsOf(subjectOf(r).name)}</span>
         <div className="min-w-0">
           <p className="truncate text-sm font-medium">
-            {subjectOf(r).name} <span className="text-xs font-normal text-muted-foreground">{subjectOf(r).employeeCode}</span>
+            {subjectOf(r).name} <span className="text-xs font-normal text-muted-foreground">{mode === 'override' && r.candidate ? `Candidate #${r.candidate.id}` : subjectOf(r).employeeCode}</span>
           </p>
           <span className={cn('mt-0.5 inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium', kind.tint)}>
             <Icon aria-hidden className="size-3 shrink-0" />
@@ -79,13 +79,18 @@ function RequestRow({ r, mode, onOpen, onDecided, onOverride }: { r: ApprovalRow
             {mode === 'override' && <p className="truncate text-xs text-warning-ink">{r.held.reason}</p>}
           </div>
         ) : r.step ? (
-          <StepProgress step={r.step} />
+          <StepProgress step={r.step} showRole={mode === 'override'} />
         ) : null}
       </div>
 
       {/* when */}
       <div className="text-xs text-muted-foreground tabular-nums">
         <span className="text-sm text-foreground">{formatDate(r.raisedAt)}</span>
+        {mode === 'override' && (
+          <span className="block">
+            {r.held ? `Held ${waited(r.held.at)}` : `Waiting ${waited(r.step?.openedAt ?? r.raisedAt)}`}
+          </span>
+        )}
         <span className="block">
           {mode === 'decide' && r.step?.openedAt ? `waiting ${waited(r.step.openedAt)}` : mode !== 'mine' && r.requestedBy ? `by ${r.requestedBy.name}` : null}
         </span>
@@ -161,7 +166,7 @@ function MyDecision({ r }: { r: ApprovalRow }) {
 }
 
 // "Step 1 of 2" as segments - done, the one waiting (gold), the ones after - with who decides it
-function StepProgress({ step }: { step: NonNullable<ApprovalRow['step']> }) {
+function StepProgress({ step, showRole }: { step: NonNullable<ApprovalRow['step']>; showRole: boolean }) {
   return (
     <div className="min-w-0 space-y-1">
       <div className="flex items-center gap-1" aria-hidden>
@@ -178,6 +183,7 @@ function StepProgress({ step }: { step: NonNullable<ApprovalRow['step']> }) {
         {step.byFallback && <Pill tone="gold">Fallback</Pill>}
         {step.late && <Pill tone="negative">Late</Pill>}
       </p>
+      {showRole && step.approver && step.approver.name !== step.who && <p className="text-xs text-muted-foreground">{step.who}</p>}
     </div>
   )
 }

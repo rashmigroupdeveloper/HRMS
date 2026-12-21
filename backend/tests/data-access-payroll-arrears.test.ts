@@ -59,6 +59,7 @@ describe('Payroll stage 7: arrears', () => {
       employeesService.saveSalary(
         employeeId,
         {
+          salaryStructureId: null,
           effectiveFrom,
           annualCtc: (monthly + allowance) * 12,
           performancePayAnnual: null,

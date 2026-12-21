@@ -6,7 +6,7 @@ import { cn, formatMoney } from '@/lib/utils'
 
 // B1, the Labour Codes' wage rule (approved by the user 2026-12-10): under a salary breakup - an offer's, a job change's, a
 // probation confirmation's, the salary on the profile - a note when the pay outside wages is above what the rule allows
-// (the share is a dated figure on Payroll › Statutory settings; which components are wages is Organization › Salary
+// (the share is a dated figure on Payroll › Statutory settings; which components are wages is Salaries › Salary
 // components). A warning, never a block, until the CA confirms how the rule is read. Nothing shows while it loads, when
 // no share is entered, for another currency, or when the breakup is within the rule.
 
@@ -36,7 +36,7 @@ export function WageRuleNote({ lines, on, currency = 'INR', className }: { lines
         <Info className="mt-0.5 size-3.5 shrink-0" />
         <span>
           Not checked against the wage rule: {r.unclassified.join(', ')} {r.unclassified.length === 1 ? 'has' : 'have'} no wage classification yet
-          (Organization › Salary components).
+          (Salaries › Salary components).
         </span>
       </p>
     )

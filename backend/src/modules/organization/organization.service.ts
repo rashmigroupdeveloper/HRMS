@@ -1,3 +1,4 @@
+import { assertAccess } from '#core/auth/access'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { reportFile, reportSheet, type ReportField } from '#core/excel/report'
 import type { z } from 'zod'
@@ -13,9 +14,11 @@ import * as positions from './positions/positions.service.js'
 import * as grades from './grades/grades.service.js'
 import * as salary from './salary-components/salary-components.service.js'
 
-// Shared reference lists, as on Organization. The router requires Organization READ, including retired records.
+// Shared reference lists, as on Organization (the salary components: as on the Salaries page). Organization View, or
+// Salary · Setup View for the salary components (moved there 2026-12-19), including retired records.
 // Requested IDs can only narrow the authorized list; their order preserves the screen's sort and filters.
 export async function exportOrganization(viewer: CurrentUser, input: z.infer<typeof exportOrganizationInput>) {
+  assertAccess(viewer.access, input.section === 'salaryComponents' ? 'SALARY_SETUP' : 'ORGANIZATION', 'READ')
   const build = <T extends { id: number; isActive: boolean }>(name: string, rows: T[], fields: ReportField<T>[]) => {
     const byId = new Map(rows.map((row) => [row.id, row]))
     const selected = [...new Set(input.ids)].flatMap((id) => byId.get(id) ? [byId.get(id)!] : [])

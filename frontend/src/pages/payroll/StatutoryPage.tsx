@@ -16,7 +16,8 @@ import { CHANGE_NOTE, STATUTORY_NOTE, STATUTORY_TABS, STATUTORY_TITLE, type Stat
 // View; changes need Payroll Edit for every company) - opening tax figures, which are people's records (whole-company Payroll scope by the employee's company),
 // the run settings (stage 5) and the due dates of the statutory deposits (stage 6 slice 3). Redesigned 2026-12-19 (the
 // user: "boring, not professional, not the site's theme") in the Payroll page's language: the note behind the title's
-// (i), and each tab one card with its title, count and the tab's gold main action.
+// (i); each tab's title, count and gold main action over its cards - one card per group (Rates, Due dates), per State
+// or regime (professional tax, the fund, income tax), or one for the whole tab (redesigned again the same day).
 const TAB_ICONS: Record<StatutoryTab, LucideIcon> = { rates: Percent, pt: Landmark, lwf: HandCoins, tax: ReceiptText, claims: ListChecks, due: CalendarClock, openings: FileSpreadsheet, settings: SlidersHorizontal }
 
 export function StatutoryPage() {

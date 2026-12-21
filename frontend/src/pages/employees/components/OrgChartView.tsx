@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { orpc, type client } from '@/lib/orpc'
 import { cn, initialsOf } from '@/lib/utils'
-import { ColleagueCard } from './ColleagueCard'
+import { ColleagueCard } from '@/components/ColleagueCard'
 
 type ChartPerson = Awaited<ReturnType<typeof client.employees.orgChart>>['items'][number]
 type Graph = { people: Map<string, ChartPerson>; children: Map<string, ChartPerson[]> }

@@ -20,7 +20,9 @@ export const evaluationInput = reviewInput.extend({ recommendation: outcome, not
 export const proposalInput = reviewInput.extend({
   outcome, notes: z.string().trim().min(10).max(4000), effectiveFrom: calendarDateSchema, extendedUntil: calendarDateSchema.optional(), templateId: idSchema.optional(),
   probationEndDate: calendarDateSchema.optional(), salaryFrom: calendarDateSchema.optional(),
-  salary: z.object({ annualCtc: z.number().int().positive().max(2_000_000_000), performancePayAnnual: z.number().int().nonnegative().max(2_000_000_000).nullable(), currency: z.string().regex(/^[A-Z]{3}$/), lines: z.array(z.object({ salaryComponentId: idSchema, monthlyAmount: monthlyAmountSchema })).min(1).max(100) }).optional(),
+  salary: z.object({ annualCtc: z.number().int().positive().max(2_000_000_000), performancePayAnnual: z.number().int().nonnegative().max(2_000_000_000).nullable(), currency: z.string().regex(/^[A-Z]{3}$/), lines: z.array(z.object({ salaryComponentId: idSchema, monthlyAmount: monthlyAmountSchema })).min(1).max(100),
+    // the salary structure the form worked the breakup out by - recorded only when the lines are exactly what it gives (a record only - 2026-12-19)
+    salaryStructureId: idSchema.nullable().optional() }).optional(),
 }).superRefine((v,ctx) => {
   if (v.outcome === 'EXTEND' && (!v.extendedUntil || v.extendedUntil <= v.effectiveFrom)) ctx.addIssue({ code: 'custom', path: ['extendedUntil'], message: 'Give the new end date after the effective date' })
   if (v.outcome !== 'CONFIRM' && v.salary) ctx.addIssue({ code: 'custom', path: ['salary'], message: 'A new salary belongs to a confirmation or a move into probation' })

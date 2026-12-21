@@ -73,7 +73,7 @@ export function InputDrawer({ runId, person, existing, close }: { runId: number;
               <NativeSelectOption value="">{components.isPending ? 'Loading…' : monthly.length ? 'Choose an item' : 'No item is marked “entered each month” yet'}</NativeSelectOption>
               {monthly.map((c) => <NativeSelectOption key={c.id} value={String(c.id)}>{c.name} ({c.kind === 'DEDUCTION' ? 'deduction' : 'earning'})</NativeSelectOption>)}
             </NativeSelect>
-            {!components.isPending && !monthly.length && <p className="text-xs text-muted-foreground">Mark items such as Incentive or Canteen recovery on Organization › Salary components.</p>}
+            {!components.isPending && !monthly.length && <p className="text-xs text-muted-foreground">Mark items such as Incentive or Canteen recovery on Salaries › Salary components.</p>}
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="in-amount">Amount (₹)</Label>

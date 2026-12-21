@@ -13,7 +13,7 @@ import { approvalsService } from '#modules/approvals'
 import { employeesSchemas, employeesService, jobHistoryService } from '#modules/employees'
 import { employeeLettersService } from '#modules/employee-letters'
 import { payrollService } from '#modules/payroll'
-import { companiesService, plantsService, salaryComponentsService } from '#modules/organization'
+import { companiesService, plantsService, salaryComponentsService, salaryStructuresService } from '#modules/organization'
 import { today } from '#shared/utils/dates'
 import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
@@ -228,7 +228,12 @@ async function prepareJobChange(input: z.infer<typeof createJobChangeInput>, vie
       throw new ORPCError('FORBIDDEN', { message: 'Asking for a salary change needs "Request salary changes": Edit and Employee · Salary: View for the employee' })
     }
     await checkSalary(employee.id, input.kind, input.effectiveFrom, now.dateOfJoining, input.salary)
-    salary = { ...input.salary, currency: input.salary.currency ?? (await employeesService.listSalaries(employee.id))[0]?.currency ?? 'INR' }
+    salary = {
+      ...input.salary,
+      currency: input.salary.currency ?? (await employeesService.listSalaries(employee.id))[0]?.currency ?? 'INR',
+      // a record only (2026-12-19): the structure the form used, when its lines are exactly what it gives
+      salaryStructureId: await salaryStructuresService.structureUsed(input.salary.salaryStructureId, input.salary.annualCtc, input.salary.lines),
+    }
   }
   // the job part: "Request job changes" Edit where they are - and, for a move, where they go (its approvers must cover both
   // too); its own area since 2026-11-21, apart from Employees Edit
@@ -274,7 +279,7 @@ export async function createJobChange(input: z.infer<typeof createJobChangeInput
     if (prep.salary) {
       await jobChangesRepository.createSalary(
         record.id,
-        { annualCtc: prep.salary.annualCtc, performancePayAnnual: prep.salary.performancePayAnnual ?? null, currency: prep.salary.currency, lines: prep.salary.lines },
+        { annualCtc: prep.salary.annualCtc, performancePayAnnual: prep.salary.performancePayAnnual ?? null, currency: prep.salary.currency, salaryStructureId: prep.salary.salaryStructureId ?? null, lines: prep.salary.lines },
         viewer.employeeId,
         tx,
       )
@@ -375,7 +380,7 @@ approvalsService.registerFeature('JOB_CHANGE', {
       if (prep.salary) {
         await jobChangesRepository.replaceSalary(
           record.id,
-          { annualCtc: prep.salary.annualCtc, performancePayAnnual: prep.salary.performancePayAnnual ?? null, currency: prep.salary.currency, lines: prep.salary.lines },
+          { annualCtc: prep.salary.annualCtc, performancePayAnnual: prep.salary.performancePayAnnual ?? null, currency: prep.salary.currency, salaryStructureId: prep.salary.salaryStructureId ?? null, lines: prep.salary.lines },
           viewer.employeeId,
           tx,
         )
@@ -463,6 +468,7 @@ export async function applyNow(id: number, actorId: ActorId) {
             jobChangeRequestId: record.id,
             approvedAt: approval?.closedAt ?? null,
             approvedById: approval?.closedById ?? null,
+            salaryStructureId: record.salary.salaryStructureId,
             lines: salary.lines,
           },
           record.kind === 'SALARY_CORRECTION',

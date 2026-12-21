@@ -56,7 +56,7 @@ describe('Recovery plans', () => {
     const make = async () => {
       const e = await createEmployee({ companyId: a, plantId: plantA })
       await prisma.employee.update({ where: { id: e.id }, data: { dateOfBirth: new Date(Date.UTC(2090, 0, 1)), gender: 'MALE' } })
-      await prisma.$transaction((tx) => employeesService.saveSalary(e.id, { effectiveFrom: new Date(Date.UTC(2026, 0, 1)), annualCtc: 360000, performancePayAnnual: null, currency: 'INR', reason: 'JOINING', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: [{ salaryComponentId: basic, monthlyAmount: 30000 }] }, false, SYSTEM_ACTOR, tx))
+      await prisma.$transaction((tx) => employeesService.saveSalary(e.id, { salaryStructureId: null, effectiveFrom: new Date(Date.UTC(2026, 0, 1)), annualCtc: 360000, performancePayAnnual: null, currency: 'INR', reason: 'JOINING', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: [{ salaryComponentId: basic, monthlyAmount: 30000 }] }, false, SYSTEM_ACTOR, tx))
       await placeAt(e.id, location.id)
       await prisma.attendanceDay.createMany({
         data: Array.from({ length: daysIn(setup.attendanceFrom, setup.attendanceTo) }, (_, i) => ({ employeeId: e.id, date: addDays(setup.attendanceFrom, i), status: 'PRESENT' as const, firstHalf: 'PRESENT' as const, secondHalf: 'PRESENT' as const, autoStatus: 'PRESENT' as const, punchCount: 0, workedMinutes: 0, lateMinutes: 0, earlyMinutes: 0, ...by })),

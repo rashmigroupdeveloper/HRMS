@@ -37,6 +37,8 @@ const candidateSelect = {
   annualCtc: true,
   performancePayAnnual: true,
   ctcCurrency: true,
+  // the structure the breakup was worked out by (a record only - 2026-12-19)
+  salaryStructureId: true,
   proposedJoiningDate: true,
   contractEndDate: true,
   offerValidUntil: true,

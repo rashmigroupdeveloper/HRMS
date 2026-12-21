@@ -25,6 +25,7 @@ export function SearchableSelect({
   onQuery,
   selectedOption,
   create,
+  empty = 'Nothing matches.',
 }: {
   id?: string
   value: string
@@ -40,6 +41,8 @@ export function SearchableSelect({
   // Keep a remote selection visible without adding it to unrelated results.
   selectedOption?: SelectOption | null
   create?: CreateOption
+  // the list's text when no option fits
+  empty?: string
 }) {
   const [typed, setTyped] = useState('')
   const [creating, setCreating] = useState(false)
@@ -88,7 +91,7 @@ export function SearchableSelect({
         }}
       />
       <ComboboxContent>
-        <ComboboxEmpty>Nothing matches.</ComboboxEmpty>
+        <ComboboxEmpty>{empty}</ComboboxEmpty>
         <ComboboxList>
           {(option: Item) => (
             <ComboboxItem key={`${option.typed ? 'typed:' : ''}${option.value}`} value={option}>

@@ -46,6 +46,11 @@ const trainingMonthsSchema = z.number().int().min(1).max(36)
 
 export const candidateIdInput = z.object({ id: idSchema })
 
+// the mobile / e-mail typed on a new offer, checked against the employees before it is saved
+export const duplicatesInput = z
+  .object({ mobile: mobileSchema.optional(), personalEmail: emailSchema.optional() })
+  .refine((v) => v.mobile || v.personalEmail, 'Give a mobile or an e-mail')
+
 export const listCandidatesInput = z
   .object({ status: z.enum(CandidateStatus).optional(), companyId: idSchema.optional() })
   .optional()
@@ -95,6 +100,9 @@ export const createCandidateInput = z.object({
   trainingMonths: trainingMonthsSchema.optional(),
   noticeMonthsTraining: monthsSchema.optional(),
   salaryLines: salaryLinesSchema.optional(),
+  // the salary structure the form worked the breakup out by - recorded only when the lines are exactly what it gives
+  // (checked in the service; a record only, never an offer term - 2026-12-19); null = none
+  salaryStructureId: idSchema.nullable().optional(),
   stagePays: stagePaysSchema.optional(),
   // true = the joining form opens when the candidate accepts, its link e-mailed then; false (default) = HR sends the
   // link later (2026-11-20)
@@ -142,6 +150,9 @@ export const updateCandidateInput = z.object({
   trainingMonths: trainingMonthsSchema.nullable().optional(),
   noticeMonthsTraining: monthsSchema.nullable().optional(),
   salaryLines: salaryLinesSchema.optional(),
+  // the salary structure the form worked the breakup out by - recorded only when the lines are exactly what it gives
+  // (checked in the service; a record only, never an offer term - 2026-12-19); null = none
+  salaryStructureId: idSchema.nullable().optional(),
   stagePays: stagePaysSchema.optional(),
   // not printed on the letter: changing it never sends the offer back to draft; locked once the offer is accepted
   joiningFormOnAcceptance: z.boolean().optional(),

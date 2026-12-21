@@ -48,7 +48,7 @@ describe('Payroll stage 6: salary payments', () => {
     await prisma.$transaction((tx) =>
       employeesService.saveSalary(
         employeeId,
-        { effectiveFrom: new Date(Date.UTC(2026, 0, 1)), annualCtc: 336000, performancePayAnnual: null, currency: 'INR', reason: 'JOINING', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: [{ salaryComponentId: basic, monthlyAmount: 28000 }] },
+        { salaryStructureId: null, effectiveFrom: new Date(Date.UTC(2026, 0, 1)), annualCtc: 336000, performancePayAnnual: null, currency: 'INR', reason: 'JOINING', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: [{ salaryComponentId: basic, monthlyAmount: 28000 }] },
         false,
         SYSTEM_ACTOR,
         tx,

@@ -11,7 +11,7 @@ import { employeesService } from '#modules/employees'
 import { employeeLettersService } from '#modules/employee-letters'
 import { letterTemplatesService } from '#modules/letter-templates'
 import { payrollService } from '#modules/payroll'
-import { salaryComponentsService } from '#modules/organization'
+import { salaryComponentsService, salaryStructuresService } from '#modules/organization'
 import { today } from '#shared/utils/dates'
 import { addDays, DAY_MS } from '#shared/utils/time'
 import { ORPCError } from '@orpc/server'
@@ -168,9 +168,11 @@ async function checkProposal(viewer:CurrentUser,r:Review,input:z.infer<typeof pr
  }
 }
 async function saveProposal(r:Review,input:z.infer<typeof proposalInput>,actorId:ActorId,tx:DbClient) {
+ // a record only (2026-12-19): the structure the form used, when the lines are exactly what it gives
+ const salaryStructureId=input.salary?await salaryStructuresService.structureUsed(input.salary.salaryStructureId,input.salary.annualCtc,input.salary.lines):null
  // (a move's PF is recorded after its approval - recordPf; a new proposal clears any)
  const pf={pfApplicable:null,uan:null,epsMember:null}
- await repository.update(r.id,{proposalCompanyId:r.employee.companyId,proposalPlantId:r.employee.plantId,proposalDepartmentId:r.employee.departmentId,proposedOutcome:input.outcome,decisionNotes:input.notes,effectiveFrom:input.effectiveFrom,extendedUntil:input.outcome==='EXTEND'?input.extendedUntil!:null,probationEndDate:r.stage==='TRAINING'&&input.outcome==='CONFIRM'?input.probationEndDate!:null,salaryFrom:input.salary?input.salaryFrom??null:null,...pf,letterTemplateId:r.stage==='PROBATION'&&input.outcome==='CONFIRM'?input.templateId!:null,annualCtc:input.salary?.annualCtc??null,performancePayAnnual:input.salary?.performancePayAnnual??null,currency:input.salary?.currency??null,applyError:null},actorId,tx)
+ await repository.update(r.id,{proposalCompanyId:r.employee.companyId,proposalPlantId:r.employee.plantId,proposalDepartmentId:r.employee.departmentId,proposedOutcome:input.outcome,decisionNotes:input.notes,effectiveFrom:input.effectiveFrom,extendedUntil:input.outcome==='EXTEND'?input.extendedUntil!:null,probationEndDate:r.stage==='TRAINING'&&input.outcome==='CONFIRM'?input.probationEndDate!:null,salaryFrom:input.salary?input.salaryFrom??null:null,...pf,letterTemplateId:r.stage==='PROBATION'&&input.outcome==='CONFIRM'?input.templateId!:null,annualCtc:input.salary?.annualCtc??null,performancePayAnnual:input.salary?.performancePayAnnual??null,currency:input.salary?.currency??null,salaryStructureId,applyError:null},actorId,tx)
  await repository.replaceSalary(r.id,input.salary?.lines??[],actorId,tx)
  const what=r.stage==='TRAINING'?{CONFIRM:'Training - move into probation',EXTEND:'Training extend',SEPARATE:'Training separate'}[input.outcome]:`Probation ${input.outcome.toLowerCase()}`
  return `${what} · ${r.employee.employeeCode} · from ${input.effectiveFrom.toISOString().slice(0,10)}${input.salary&&input.salaryFrom&&input.salaryFrom<input.effectiveFrom?` · salary from ${input.salaryFrom.toISOString().slice(0,10)}`:''}`
@@ -238,7 +240,7 @@ async function apply(id:number,actorId:ActorId=SYSTEM_ACTOR) {
     if(latest&&latest.effectiveFrom>=salaryFrom) throw new ORPCError('CONFLICT',{message:"A salary now overlaps the new salary's start. HR must resolve it before retrying."})
     const lines=r.salaryLines.map(l=>({salaryComponentId:l.salaryComponentId,monthlyAmount:l.monthlyAmount.toNumber()}))
     await salaryComponentsService.checkBreakup(lines,r.annualCtc)
-    await employeesService.saveSalary(r.employeeId,{effectiveFrom:salaryFrom,annualCtc:r.annualCtc,performancePayAnnual:r.performancePayAnnual,currency:r.currency!,reason:r.stage==='TRAINING'?'PROBATION_START':'CONFIRMATION',jobChangeRequestId:null,approvedAt:r.approvalRequest.closedAt,approvedById:r.approvalRequest.closedById,lines},false,actorId,tx)
+    await employeesService.saveSalary(r.employeeId,{effectiveFrom:salaryFrom,annualCtc:r.annualCtc,performancePayAnnual:r.performancePayAnnual,currency:r.currency!,reason:r.stage==='TRAINING'?'PROBATION_START':'CONFIRMATION',jobChangeRequestId:null,approvedAt:r.approvalRequest.closedAt,approvedById:r.approvalRequest.closedById,salaryStructureId:r.salaryStructureId,lines},false,actorId,tx)
    }
    // SEPARATE records the approved recommendation. Employment and notice changes belong to the exit workflow.
    await repository.update(r.id,{appliedAt:new Date(),appliedById:actorId,applyError:null},actorId,tx)
