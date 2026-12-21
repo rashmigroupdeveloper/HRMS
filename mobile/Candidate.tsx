@@ -561,6 +561,8 @@ export function Candidate({
         company: position.company.code,
         date: iso(v('Joining date')),
         status: 'DRAFT',
+        createdBy: live?.me.name ?? 'Ira Shah',
+        vacancyBy: position?.createdBy?.name ?? null,
       })
     } catch (e) {
       fail(e instanceof Error ? e.message : 'Could not save. Check the candidate list before retrying.')

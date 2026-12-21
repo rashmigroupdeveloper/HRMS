@@ -83,7 +83,8 @@ export function OnboardingPage() {
   const shown = words ? filtered.filter(r => {
     const { owner, action } = candidateNextStep(r)
     return [fullName(r), r.mobile, r.designation.name, r.company.name, r.company.code, r.plant.name, r.loiNumber,
-      r.offerNumber, statusLabel(r), hiringState(r) && hiringStatus(r), owner, action, r.hiringApproval?.heldReason]
+      r.offerNumber, statusLabel(r), hiringState(r) && hiringStatus(r), owner, action, r.hiringApproval?.heldReason,
+      r.createdBy?.name, r.approvedPosition?.createdBy?.name, r.approvedPosition?.title]
       .join(' ').toLowerCase().includes(words)
   }) : filtered
 
@@ -238,6 +239,7 @@ export function OnboardingPage() {
                         <div className="min-w-0">
                           <button type="button" className="min-h-9 text-left font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring" onClick={e => { e.stopPropagation(); open(r.id) }}>{name}</button>
                           <p className="text-xs text-muted-foreground">{r.mobile}</p>
+                          <p className="text-xs text-muted-foreground">Details by {r.createdBy?.name ?? '—'} · {r.approvedPosition ? `Vacancy by ${r.approvedPosition.createdBy?.name ?? '—'}` : 'No approved vacancy'}</p>
                           {/* narrow screens: the columns that are hidden */}
                           <p className="text-xs text-muted-foreground md:hidden">
                             {r.designation.name}

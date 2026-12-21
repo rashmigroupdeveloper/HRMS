@@ -52,6 +52,8 @@ const examples = [
   ][i],
   date: new Date(Date.UTC(2026, 11, 15 + i)),
   status: ['ACCEPTED', 'ACCEPTED', 'OFFERED', 'LOI_ACCEPTED', 'JOINED', 'DRAFT', 'REVIEW', 'APPROVED'][i],
+  createdBy: 'Ira Shah',
+  vacancyBy: i % 4 === 0 ? null : 'Aaron Sen',
 }))
 export function RoleDesk({
   live,
@@ -187,7 +189,7 @@ export function RoleDesk({
     (c) =>
       (!activeSite || activeSite === c.company + ' · ' + c.site) &&
       (!lookup ||
-        [c.name, c.company, c.job, c.site, c.status, bucket(c), c.approval]
+        [c.name, c.company, c.job, c.site, c.status, bucket(c), c.approval, c.createdBy, c.vacancyBy]
           .join(' ')
           .toLowerCase()
           .includes(lookup)),
@@ -709,6 +711,10 @@ export function RoleDesk({
                                     ? (c.letter ?? 'Offer') + ' sent'
                                     : bucket(c)}{' '}
                                 · {dateText(c.date)}
+                              </Text>
+                              <Text style={ui.label}>
+                                Details by {c.createdBy ?? '—'}
+                                {c.vacancyBy ? ' · Vacancy by ' + c.vacancyBy : ' · No approved vacancy'}
                               </Text>
                             </View>
                             <ChevronRight size={18} color={muted} />

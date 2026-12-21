@@ -2182,9 +2182,9 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
 ### `candidates.list`
 - **HTTP:** `POST /api/rpc/candidates/list` · **Code:** `backend/src/modules/candidates/`
 - **Access:** Onboarding: View.
-- **Scope:** only candidates inside the caller's Onboarding View data access.
+- **Scope:** only candidates inside the caller's Onboarding View data access. Naming who recorded the candidate or the linked vacancy is the actor id already stored on that authorized row, not a separate workforce list.
 - **Input (optional):** `{ status?: CandidateStatus, companyId?: number }`
-- **Returns:** `[candidate]`, newest first. Each row includes `photo: { verificationStatus } | null` (2026-12-19: the newest JPG / PNG `PHOTO` document not deleted or rejected; null once joined), `seesPhoto: boolean` (the viewer may open it through `candidates.documents.photo` - an approver of the candidate's latest hiring review or Master Control) and `hiringApproval: { status, heldReason, stage } | null` from its latest review; `stage` is zero-based (Reporting Manager → HOD → HR Head → CEO), null when no step remains. No reviewer identities, decision notes or compensation are added by this summary.
+- **Returns:** `[candidate]`, newest first. Each row includes `photo: { verificationStatus } | null` (2026-12-19: the newest JPG / PNG `PHOTO` document not deleted or rejected; null once joined), `seesPhoto: boolean` (the viewer may open it through `candidates.documents.photo` - an approver of the candidate's latest hiring review or Master Control) and `hiringApproval: { status, heldReason, stage } | null` from its latest review; `stage` is zero-based (Reporting Manager → HOD → HR Head → CEO), null when no step remains. No reviewer identities, decision notes or compensation are added by this summary. Each row also includes `createdBy: { employeeCode, name } | null` (who recorded the candidate details) and, on `approvedPosition`, `createdAt` and `createdBy` in the same shape (who recorded that vacancy). A historical candidate has `approvedPosition` null. The recorder is the employee id already stored on the authorized row, named with `lookupPeople` (System for a script). Raw actor ids are not returned.
 - **What it does:** lists candidates, optionally only one status (e.g. `ACCEPTED` = joining soon) or one company.
 - **Errors:** `400` invalid input.
 
@@ -2193,9 +2193,9 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
 - **Report presentation (2026-11-30):** filter notes now use readable statuses, dates, scope and selected placement names/codes instead of serialized request JSON. Existing access, row scope, columns and limits are retained.
 - **HTTP:** `POST /api/rpc/candidates/export` · **Code:** `backend/src/modules/candidates/`
 - **Access:** Onboarding: View.
-- **Scope:** only candidates inside the caller's Onboarding View data access.
+- **Scope:** only candidates inside the caller's Onboarding View data access. Naming who recorded the candidate or the linked vacancy is the actor id already stored on that authorized row, not a separate workforce list.
 - **Input (optional):** `{ status?, companyId?, statuses?, ids? }` (`status`/`companyId` as `list`). `ids` is at most 10,000 positive candidate IDs, intersected with the authorized rows and other filters; an empty list exports no candidates.
-- **Returns:** a file `offers-and-candidates-YYYY-MM-DD.xlsx` - one row per candidate: number, name, mobile, company,
+- **Returns:** a file `offers-and-candidates-YYYY-MM-DD.xlsx` - one row per candidate: number, name, who recorded the candidate details, who recorded the vacancy, mobile, company,
   designation, department, joining type, status, Letter of Intent number and its status (Accepted / Yet to accept / Not
   accepted / Replaced by the offer), offer number, sent, accepted, valid until, joining date, fixed CTC and currency,
   joined as, close reason. Also includes the latest internal approval status and current approval step.
@@ -2208,9 +2208,9 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
 ### `candidates.get`
 - **HTTP:** `POST /api/rpc/candidates/get` · **Code:** `backend/src/modules/candidates/`
 - **Access:** Onboarding: View.
-- **Scope:** Onboarding View covering the candidate's company / plant / department (else `404` "No candidate found"); a possible duplicate outside the caller's Employee · Directory & job View data access shows as code + name only (`status` null - A5).
+- **Scope:** Onboarding View covering the candidate's company / plant / department (else `404` "No candidate found"); a possible duplicate outside the caller's Employee · Directory & job View data access shows as code + name only (`status` null - A5). Naming who recorded the candidate or the linked vacancy is the actor id already stored on that authorized row, not a separate workforce list.
 - **Input:** `{ id: number }`
-- **Returns:** the candidate, with `photo: { verificationStatus } | null` and `seesPhoto` (2026-12-19, as in `list`) and `possibleDuplicates: [{ employeeCode, name, status, matchedOn: ('mobile' | 'e-mail')[] }]`
+- **Returns:** the candidate, with `photo: { verificationStatus } | null` and `seesPhoto` (2026-12-19, as in `list`), `createdBy` (who recorded the candidate details) and `possibleDuplicates: [{ employeeCode, name, status, matchedOn: ('mobile' | 'e-mail')[] }]`. `approvedPosition`, when linked, also includes `createdAt` and `createdBy` (who recorded the vacancy). The recorder is the actor id already stored on that authorized row.
   - employees with the same mobile (its last 10 digits) or e-mail (personal or work) as the candidate, at most 5 (a
   rehire, or an offer made twice - 2026-11-16, inspired by the old HRMS); empty once joined.
 - **What it does:** looks up one candidate. The duplicates are only shown to HR - they never stop anything.
@@ -2233,16 +2233,16 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 ### `candidates.approvedPositions.list`
 - **HTTP:** `POST /api/rpc/candidates/approvedPositions/list` · **Code:** `backend/src/modules/candidates/approved-positions/`
 - **Access:** Onboarding: View.
-- **Scope:** Onboarding View at each vacancy's legal company/plant/department, applied inside the repository; counts use the same scoped records.
+- **Scope:** Onboarding View at each vacancy's legal company/plant/department, applied inside the repository; counts use the same scoped records. Naming who recorded the vacancy is the actor id already stored on that authorized row, not a separate workforce list.
 - **Input:** Optional `{includeClosed?: boolean}` (default false).
-- **Returns:** Approved positions with identity/reference/date, legal and working master IDs/names, manager/HOD basic identity, separate grade, annual fixed CTC range/currency, openings, closedAt, createdAt/updatedAt, filled/reserved/available and editable flags. Candidate IDs and details are not returned.
+- **Returns:** Approved positions with identity/reference/date, legal and working master IDs/names, manager/HOD basic identity, separate grade, annual fixed CTC range/currency, openings, closedAt, createdAt/updatedAt, `createdBy: { employeeCode, name } | null` (who recorded the vacancy; System for a script), filled/reserved/available and editable flags. Candidate IDs and details are not returned. The raw `createdById` is not returned.
 - **What it does:** Lists manually recorded approved vacancies. LOI-issued open candidates reserve headcount; joined candidates fill it; closed outcomes release it. Draft pipeline candidates do not reserve an opening.
 - **Errors:** 401/403 for login/access; 400 invalid input.
 
 ### `candidates.approvedPositions.get`
 - **HTTP:** `POST /api/rpc/candidates/approvedPositions/get` · **Code:** `backend/src/modules/candidates/approved-positions/`
 - **Access:** Onboarding: View.
-- **Scope:** Onboarding View at the approved position's legal placement; outside View returns 404.
+- **Scope:** Onboarding View at the approved position's legal placement; outside View returns 404. Naming who recorded the vacancy is the actor id already stored on that authorized row, not a separate workforce list.
 - **Input:** `{id: positive integer}`.
 - **Returns:** The same single-position projection as list.
 - **What it does:** Opens approved terms for candidate creation or recruiter review.

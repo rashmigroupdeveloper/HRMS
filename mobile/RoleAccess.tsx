@@ -46,6 +46,8 @@ export function row(c: Candidate) {
       ? { approval: c.hiringApproval.heldReason ? 'Held' : words(c.hiringApproval.status) }
       : {}),
     ...(c.status === 'OFFERED' ? { letter: c.offerNumber ? 'Offer' : 'LOI' } : {}),
+    createdBy: c.createdBy?.name ?? null,
+    vacancyBy: c.approvedPosition?.createdBy?.name ?? null,
   }
 }
 export type Entry = ReturnType<typeof row>

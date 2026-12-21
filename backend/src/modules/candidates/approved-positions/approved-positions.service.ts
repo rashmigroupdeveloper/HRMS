@@ -18,11 +18,18 @@ export const personName = (p: { firstName: string; middleName: string | null; la
 function bad(message: string): never { throw new ORPCError('BAD_REQUEST', { message }) }
 function conflict(message: string): never { throw new ORPCError('CONFLICT', { message }) }
 const place = (p: { companyId: number; plantId: number; departmentId: number }) => ({ companyId: p.companyId, plantId: p.plantId, departmentId: p.departmentId })
-const view = (p: Position) => {
-  const { candidates, manager, hod, ...row } = p
+function view(p: Position, person: (id: number | null | undefined) => { employeeCode: string | null; name: string } | null) {
+  const { candidates, manager, hod, createdById, ...row } = p
   const filled = candidates.filter(c => c.status === 'JOINED').length
   const reserved = candidates.filter(c => c.status !== 'JOINED' && !closed.includes(c.status) && c.loiNumber !== null).length
-  return { ...row, manager: { id: manager.id, employeeCode: manager.employeeCode, name: personName(manager) }, hod: { id: hod.id, employeeCode: hod.employeeCode, name: personName(hod) }, filled, reserved, available: Math.max(0, p.openings - filled - reserved), editable: candidates.length === 0 }
+  return { ...row, createdBy: person(createdById), manager: { id: manager.id, employeeCode: manager.employeeCode, name: personName(manager) }, hod: { id: hod.id, employeeCode: hod.employeeCode, name: personName(hod) }, filled, reserved, available: Math.max(0, p.openings - filled - reserved), editable: candidates.length === 0 }
+}
+async function present(rows: Position[], db?: DbClient) {
+  const person = await employeesService.lookupPeople(rows.map(p => p.createdById), db)
+  return rows.map(p => view(p, person))
+}
+async function presentOne(p: Position, db?: DbClient) {
+  return (await present([p], db))[0]!
 }
 export async function getPositionFor(viewer: CurrentUser, id: number, level: 'READ' | 'WRITE' = 'READ', db: DbClient = prisma) {
   const p = await repository.find(id, db)
@@ -32,9 +39,9 @@ export async function getPositionFor(viewer: CurrentUser, id: number, level: 'RE
 }
 export async function listPositions(viewer: CurrentUser, input: z.infer<typeof schema.listPositionsInput>) {
   const rows = await repository.list(scopeOf(viewer, 'ONBOARDING', 'READ'), input?.includeClosed ?? false)
-  return rows.map(p=>view(p))
+  return present(rows)
 }
-export async function getPosition(viewer: CurrentUser, id: number) { return view(await getPositionFor(viewer, id)) }
+export async function getPosition(viewer: CurrentUser, id: number) { return presentOne(await getPositionFor(viewer, id)) }
 async function validate(viewer: CurrentUser, input: z.infer<typeof schema.positionFields>, db: DbClient) {
   if (!hasLevelAt(viewer, 'ONBOARDING', place(input), 'WRITE')) throw new ORPCError('FORBIDDEN', { message: 'Choose a legal placement within your Onboarding Edit access' })
   await plantsService.assertPlacement(input, { plant: true, department: true })
@@ -50,7 +57,7 @@ export async function createPosition(viewer: CurrentUser, { draftRevision, ...in
     await serializeAuditedDecision(tx)
     await validate(viewer, input, tx)
     if (draftRevision) await intakeDrafts.consume(viewer, { kind: 'VACANCY' }, draftRevision, tx)
-    return view(await repository.create(input, viewer.employeeId, tx))
+    return presentOne(await repository.create(input, viewer.employeeId, tx), tx)
   })
 }
 // A vacancy a candidate uses is changed only by a Super Admin or Master Control (the user, 2026-12-18 - replaces "used
@@ -67,7 +74,7 @@ export async function updatePosition(viewer: CurrentUser, { id, expectedUpdatedA
     }
     await validate(viewer, input, tx)
     const lines = vacancyChanges(p, input)
-    const updated = view(await repository.update(id, input, viewer.employeeId, tx))
+    const updated = await presentOne(await repository.update(id, input, viewer.employeeId, tx), tx)
     return { updated, mails: p.candidates.length && lines.length ? await recruitment.vacancyChanged(id, lines, viewer, tx) : [] }
   })
   await recruitment.afterVacancyChange(result.mails, viewer.employeeId)
@@ -93,8 +100,8 @@ export async function closePosition(viewer: CurrentUser, input: z.infer<typeof s
     await serializeAuditedDecision(tx)
     const p = await getPositionFor(viewer, input.id, 'WRITE', tx)
     if (p.updatedAt.getTime() !== input.expectedUpdatedAt.getTime()) conflict('This vacancy changed. Reload before continuing.')
-    if (input.closed && view(p).reserved > 0) conflict('Complete or withdraw candidates with issued letters before closing this vacancy.')
-    return view(await repository.update(p.id, { closedAt: input.closed ? new Date() : null, closedById: input.closed ? viewer.employeeId : null }, viewer.employeeId, tx))
+    if (input.closed && view(p, () => null).reserved > 0) conflict('Complete or withdraw candidates with issued letters before closing this vacancy.')
+    return presentOne(await repository.update(p.id, { closedAt: input.closed ? new Date() : null, closedById: input.closed ? viewer.employeeId : null }, viewer.employeeId, tx), tx)
   })
 }
 // Candidate reviewers may head any active post in the group. The vacancy stores the HOD HR chose; the post's HOD is only the default.
