@@ -36,37 +36,38 @@ export const CHANGE_NOTE = 'Changing them needs Payroll Edit for every company.'
 export const SETTINGS_TITLE = 'Run settings'
 export const SETTINGS_HINT = 'For every company. Draft runs follow them from the next “Work out pay”.'
 
-// The rates (backend StatutoryParameter - change both together): what each is and its unit
+// The rates (backend StatutoryParameter - change both together): what each is and its unit - a percentage names what it
+// is of, as the pay run applies it (backend payroll/deductions; the user, 2026-12-21: "percentage of what?")
 export const PARAMETERS = {
-  PF_EMPLOYEE_RATE: { label: "Employee's PF", unit: '%', group: 'PF' },
-  PF_EMPLOYER_RATE: { label: "Employer's PF (EPF + EPS)", unit: '%', group: 'PF' },
-  EPS_RATE: { label: 'Pension (EPS) share', unit: '%', group: 'PF' },
-  EDLI_RATE: { label: 'EDLI', unit: '%', group: 'PF' },
+  PF_EMPLOYEE_RATE: { label: "Employee's PF", unit: '% of PF wages', group: 'PF' },
+  PF_EMPLOYER_RATE: { label: "Employer's PF (EPF + EPS)", unit: '% of PF wages', group: 'PF' },
+  EPS_RATE: { label: 'Pension (EPS) share', unit: '% of PF wages up to the ceiling', group: 'PF' },
+  EDLI_RATE: { label: 'EDLI', unit: '% of PF wages up to the ceiling', group: 'PF' },
   PF_WAGE_CEILING: { label: 'PF wage ceiling', unit: '₹ a month', group: 'PF' },
   EPS_AGE_LIMIT: { label: 'EPS age limit', unit: 'years', group: 'PF' },
-  ESIC_EMPLOYEE_RATE: { label: "Employee's ESIC", unit: '%', group: 'ESIC' },
-  ESIC_EMPLOYER_RATE: { label: "Employer's ESIC", unit: '%', group: 'ESIC' },
+  ESIC_EMPLOYEE_RATE: { label: "Employee's ESIC", unit: '% of ESI wages', group: 'ESIC' },
+  ESIC_EMPLOYER_RATE: { label: "Employer's ESIC", unit: '% of ESI wages', group: 'ESIC' },
   ESIC_WAGE_CEILING: { label: 'ESIC wage ceiling', unit: '₹ a month', group: 'ESIC' },
   ESIC_WAGE_CEILING_DISABLED: { label: 'ESIC ceiling, persons with disabilities', unit: '₹ a month', group: 'ESIC' },
   TAX_STANDARD_DEDUCTION: { label: 'Standard deduction (new regime)', unit: '₹ a year', group: 'Income tax' },
   TAX_REBATE_INCOME_LIMIT: { label: 'Rebate income limit (new regime)', unit: '₹ a year', group: 'Income tax' },
   TAX_REBATE_MAX: { label: 'Largest rebate (new regime)', unit: '₹ a year', group: 'Income tax' },
-  TAX_CESS_RATE: { label: 'Health and education cess', unit: '%', group: 'Income tax' },
-  TAX_NO_PAN_MIN_RATE: { label: 'Missing-PAN TDS minimum rate (s.206AA)', unit: '%', group: 'Income tax' },
+  TAX_CESS_RATE: { label: 'Health and education cess', unit: '% of the income tax', group: 'Income tax' },
+  TAX_NO_PAN_MIN_RATE: { label: 'Missing-PAN TDS minimum rate (s.206AA)', unit: '% of taxable income', group: 'Income tax' },
   TAX_SURCHARGE_FROM: { label: 'Surcharge from (TDS typed above it)', unit: '₹ a year', group: 'Income tax' },
   // the tax year (stage 7): the old regime's figures and the house-rent rule
   TAX_OLD_STANDARD_DEDUCTION: { label: 'Standard deduction (old regime)', unit: '₹ a year', group: 'Income tax' },
   TAX_OLD_REBATE_INCOME_LIMIT: { label: 'Rebate income limit (old regime)', unit: '₹ a year', group: 'Income tax' },
   TAX_OLD_REBATE_MAX: { label: 'Largest rebate (old regime)', unit: '₹ a year', group: 'Income tax' },
-  TAX_RENT_LISTED_CITY_PERCENT: { label: 'House rent: share of salary, house in a listed city', unit: '%', group: 'Income tax' },
-  TAX_RENT_OTHER_CITY_PERCENT: { label: 'House rent: share of salary, house elsewhere', unit: '%', group: 'Income tax' },
-  TAX_RENT_OVER_SALARY_PERCENT: { label: 'House rent: rent counts above this share of salary', unit: '%', group: 'Income tax' },
+  TAX_RENT_LISTED_CITY_PERCENT: { label: 'House rent: share of salary, house in a listed city', unit: '% of salary for the rent rule', group: 'Income tax' },
+  TAX_RENT_OTHER_CITY_PERCENT: { label: 'House rent: share of salary, house elsewhere', unit: '% of salary for the rent rule', group: 'Income tax' },
+  TAX_RENT_OVER_SALARY_PERCENT: { label: 'House rent: rent counts above this share of salary', unit: '% of salary for the rent rule', group: 'Income tax' },
   TAX_RENT_PAN_ABOVE: { label: "House rent: landlord's PAN needed above", unit: '₹ of rent a year', group: 'Income tax' },
   // loans and advances (stage 7): a cheap or free loan's taxable benefit
-  LOAN_BENCHMARK_RATE: { label: 'Benchmark interest rate (cheap-loan benefit)', unit: '% a year', group: 'Loans' },
+  LOAN_BENCHMARK_RATE: { label: 'Benchmark interest rate (cheap-loan benefit)', unit: '% a year of what is owed', group: 'Loans' },
   LOAN_BENEFIT_EXEMPT_LIMIT: { label: 'Loans exempt up to (in all, per person)', unit: '₹', group: 'Loans' },
   // the Labour Codes' wage rule (B1, 2026-12-10)
-  WAGES_MIN_SHARE: { label: 'Least share of wages in the whole pay (allowances above the rest count as wages)', unit: '%', group: 'Wages' },
+  WAGES_MIN_SHARE: { label: 'Least share of wages in the whole pay (allowances above the rest count as wages)', unit: '% of the whole pay', group: 'Wages' },
 } as const
 export type Parameter = keyof typeof PARAMETERS
 // Rates and due dates are one card per group (the user, 2026-12-19: the wide table was "boring, not aligned") - its

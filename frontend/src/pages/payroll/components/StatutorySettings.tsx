@@ -15,6 +15,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Skeleton } from '@/components/ui/skeleton'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
 import { client, orpc } from '@/lib/orpc'
@@ -137,6 +138,9 @@ function Head({ columns, widths, wide = [], right = [], spaced = [] }: { columns
 }
 
 
+// The rates as the picker's value shows them ("PF · Employee's PF")
+const RATE_ITEMS = (Object.keys(PARAMETERS) as Parameter[]).map((p) => ({ value: p, label: `${PARAMETERS[p].group} · ${PARAMETERS[p].label}` }))
+
 // The figure of a rate with its unit: ₹25,000 a month, 12%, 58 years
 const valueParts = (value: number, unit: string) => {
   const n = amountText(value)
@@ -256,10 +260,32 @@ function RateDrawer({ existing, close }: { existing?: Rate; close: () => void })
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); submit() }}>
         <fieldset disabled={save.isPending} className="space-y-4">
           <Field id="sr-parameter" label="Rate">
-            <NativeSelect id="sr-parameter" className="w-full [&_select]:h-9" value={parameter} onChange={(e) => setParameter(e.target.value as Parameter)}>
-              <NativeSelectOption value="">Choose a rate</NativeSelectOption>
-              {(Object.keys(PARAMETERS) as Parameter[]).map((p) => <NativeSelectOption key={p} value={p}>{PARAMETERS[p].group} · {PARAMETERS[p].label}</NativeSelectOption>)}
-            </NativeSelect>
+            {/* a styled list, by group, each rate with what it is of (the user, 2026-12-21 - the browser's list was one long run) */}
+            <Select items={RATE_ITEMS} value={parameter || null} onValueChange={(v) => setParameter((v ?? '') as Parameter)}>
+              <SelectTrigger
+                id="sr-parameter"
+                className="w-full rounded-xl bg-card px-3 text-sm hover:border-foreground/25 data-popup-open:border-gold data-popup-open:ring-3 data-popup-open:ring-gold/25 data-[size=default]:h-9"
+              >
+                <SelectValue placeholder="Choose a rate" />
+              </SelectTrigger>
+              <SelectContent alignItemWithTrigger={false} sideOffset={6} className="max-h-[min(24rem,var(--available-height))] min-w-(--anchor-width) rounded-2xl p-1.5 shadow-float ring-border">
+                {RATE_GROUPS.map((group) => (
+                  <SelectGroup key={group}>
+                    <SelectLabel className="px-3 pt-2 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">{group}</SelectLabel>
+                    {(Object.keys(PARAMETERS) as Parameter[])
+                      .filter((p) => PARAMETERS[p].group === group)
+                      .map((p) => (
+                        <SelectItem key={p} value={p} className="rounded-xl py-1.5 pl-3 whitespace-normal data-selected:font-medium">
+                          <span className="flex min-w-0 flex-col">
+                            <span>{PARAMETERS[p].label}</span>
+                            <span className="text-xs font-normal text-muted-foreground">{PARAMETERS[p].unit}</span>
+                          </span>
+                        </SelectItem>
+                      ))}
+                  </SelectGroup>
+                ))}
+              </SelectContent>
+            </Select>
           </Field>
           <Field id="sr-from" label="From" hint={tax ? 'Income-tax figures start on 1 April.' : undefined}>
             <Input id="sr-from" type="date" className="h-9" value={from} onChange={(e) => setFrom(e.target.value)} />
