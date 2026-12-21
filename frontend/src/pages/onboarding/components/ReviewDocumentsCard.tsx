@@ -49,7 +49,9 @@ export function ReviewDocumentPicker({ onChoose, busy = false, action }: { onCho
           <Label htmlFor={`${id}-label`} className="text-xs text-muted-foreground">{labelTitle(type)}{labelled && <span className="text-negative-ink">*</span>}</Label>
           <Input id={`${id}-label`} className="h-9 rounded-xl" maxLength={150} value={label} placeholder={labelPlaceholder(type)} onChange={(e) => setLabel(e.target.value)} />
         </div>
-        <div className="min-w-0 space-y-1">
+        {/* relative: the sr-only input must sit here, inside the drawer's scrolling body - positioned by the drawer's own
+            box (overflow hidden) it lay far below, and focusing it scrolled that box, leaving the drawer blank */}
+        <div className="relative min-w-0 space-y-1">
           <p className="text-xs font-medium text-muted-foreground">Files, 5 MB each</p>
           <input key={inputKey} id={`${id}-file`} type="file" multiple accept=".pdf,.jpg,.jpeg,.png" className="peer sr-only" onChange={(e) => {
             const chosen = [...(e.target.files ?? [])]
