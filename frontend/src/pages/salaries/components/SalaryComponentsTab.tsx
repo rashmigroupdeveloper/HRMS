@@ -1,5 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { FormError } from '@/components/FormError'
+import { InfoTip } from '@/components/InfoTip'
+import { Pill } from '@/components/Pill'
+import { holdsOf, missingRoles } from './salary-component-holds'
 import { MasterSection, OrderBadge } from '@/components/MasterSection'
 import { client, orpc } from '@/lib/orpc'
 
@@ -63,6 +66,17 @@ const SALARY_KIND_GROUP: Record<SalaryKind, { order: number; label: string }> = 
 
 export function SalaryComponentsTab({ canChange }: { canChange: boolean }) {
   const components = useQuery(orpc.organization.salaryComponents.list.queryOptions({ input: ALL }))
+  // what can hold a pay run (2026-12-21): the roles no component carries - shown above the list
+  const missing = components.data ? missingRoles(components.data) : null
+  const notice = missing && (missing.statute.length > 0 || missing.loans.length > 0) && (
+    <span className="flex flex-wrap items-center gap-1">
+      {missing.statute.length > 0 && <>No component carries {missing.statute.join(', ')} - the pay run holds everyone that amount is due for.</>}
+      {missing.loans.length > 0 && <> No component is marked {missing.loans.join(', ')} - anyone with a loan is held.</>}
+      <InfoTip label="Why a missing role holds the pay run">
+        The pay run puts each statutory amount (PF, EPS, ESIC, professional tax, LWF, income tax) and each loan instalment on the salary component that carries its role. With no such component it has nowhere to put the amount, so it holds the person rather than leave it out. Set the role on a deduction or employer contribution under "Special roles".
+      </InfoTip>
+    </span>
+  )
   return (
     <>
       <FormError error={components.error} />
@@ -75,6 +89,8 @@ export function SalaryComponentsTab({ canChange }: { canChange: boolean }) {
         area="SALARY_SETUP"
         rows={components.data ?? []}
         loading={components.isPending}
+        notice={notice || undefined}
+        filters={[{ key: 'holds', label: 'Holds pay', test: (c) => c.isActive && holdsOf(c).length > 0, warning: true }]}
         // as the offer letter's breakup prints them: earnings first, each group in its order; deductions last
         sort={(a, b) => SALARY_KIND_GROUP[a.kind].order - SALARY_KIND_GROUP[b.kind].order || a.displayOrder - b.displayOrder}
         groupBy={(s) => ({ key: s.kind, label: SALARY_KIND_GROUP[s.kind].label })}
@@ -84,19 +100,31 @@ export function SalaryComponentsTab({ canChange }: { canChange: boolean }) {
           title: v.name ?? '',
           subtitle: [SALARY_KIND[v.kind as SalaryKind], v.enteredMonthly === 'yes' ? 'Entered each month' : '', v.kind === 'EARNING' && v.enteredMonthly !== 'yes' && v.cutForUnpaidDays === 'no' ? 'Paid in full for unpaid days' : '', v.code ?? ''].filter(Boolean).join(' · '),
         })}
-        item={(s) => ({ lead: <OrderBadge value={s.displayOrder} title="Order in the breakup" />, title: s.name, subtitle: [s.code, s.enteredMonthly ? 'Entered each month in payroll' : '', s.kind === 'EARNING' && !s.enteredMonthly && !s.cutForUnpaidDays ? 'Paid in full for unpaid days' : '', s.kind === 'EARNING' && s.pfWage ? 'PF wage' : '', s.statutoryRole ? STATUTORY_ROLE[s.statutoryRole] : '', s.settlementRole ? `Settlement: ${SETTLEMENT_ROLE[s.settlementRole]}` : '', s.loanRole ? LOAN_ROLE[s.loanRole] : '', s.taxRole ? TAX_ROLE[s.taxRole] : ''].filter(Boolean).join(' · ') || undefined })}
+        // what in this component can hold a pay run, as typed so far (2026-12-21)
+        formNotice={(v) => {
+          const why = holdsOf({ kind: v.kind as SalaryKind, wageClassification: v.wageClassification || null, settlementRole: v.settlementRole || null, loanRole: v.loanRole || null })
+          return why.length > 0 && (
+            <p role="status" className="rounded-xl bg-warning/10 px-3 py-2 text-xs text-warning-ink">
+              <span className="font-medium">Holds pay: </span>
+              {why.join(' ')}
+            </p>
+          )
+        }}
+        item={(s) => ({ lead: <OrderBadge value={s.displayOrder} title="Order in the breakup" />, title: s.name, subtitle: [s.code, s.enteredMonthly ? 'Entered each month in payroll' : '', s.kind === 'EARNING' && !s.enteredMonthly && !s.cutForUnpaidDays ? 'Paid in full for unpaid days' : '', s.kind === 'EARNING' && s.pfWage ? 'PF wage' : '', s.statutoryRole ? STATUTORY_ROLE[s.statutoryRole] : '', s.settlementRole ? `Settlement: ${SETTLEMENT_ROLE[s.settlementRole]}` : '', s.loanRole ? LOAN_ROLE[s.loanRole] : '', s.taxRole ? TAX_ROLE[s.taxRole] : ''].filter(Boolean).join(' · ') || undefined, tags: s.isActive && <HoldsPay why={holdsOf(s)} /> })}
         fields={[
-          { name: 'name', label: 'Name', required: true, placeholder: 'e.g. Special Allowance', hint: 'As printed in the salary breakup of the offer letter, or on the payslip' },
+          { section: 'The line', name: 'name', label: 'Name', required: true, placeholder: 'e.g. Special Allowance', hint: 'As printed in the salary breakup of the offer letter, or on the payslip' },
           {
+            section: 'The line',
             name: 'kind',
             label: 'Type',
             required: true,
             options: Object.entries(SALARY_KIND).map(([value, label]) => ({ value, label })),
             hint: 'Earnings add up to the Monthly Gross; employer contributions are paid on top (part of the CTC)',
           },
-          { name: 'displayOrder', label: 'Order', required: true, digitsOnly: 3, placeholder: 'e.g. 65', hint: 'Position in the breakup - lower comes first' },
-          { name: 'code', label: 'Code', upperCase: true, clearable: true, placeholder: 'e.g. BASIC', hint: 'Short code for Excel files and the payroll register - capital letters, digits and _' },
+          { section: 'The line', name: 'displayOrder', label: 'Order', required: true, digitsOnly: 3, placeholder: 'e.g. 65', hint: 'Position in the breakup - lower comes first' },
+          { section: 'The line', name: 'code', label: 'Code', upperCase: true, clearable: true, placeholder: 'e.g. BASIC', hint: 'Short code for Excel files and the payroll register - capital letters, digits and _' },
           {
+            section: 'The line',
             name: 'enteredMonthly',
             label: 'How it is filled',
             required: true,
@@ -109,6 +137,7 @@ export function SalaryComponentsTab({ canChange }: { canChange: boolean }) {
           },
           {
             // payroll stage 3 (the user, 2026-11-27): only an earning of the salary breakup is cut for unpaid days
+            section: 'In the pay run',
             name: 'cutForUnpaidDays',
             label: 'For unpaid days',
             required: true,
@@ -122,17 +151,19 @@ export function SalaryComponentsTab({ canChange }: { canChange: boolean }) {
           },
           // payroll stage 4 (the user, 2026-11-27): what the deductions are worked out on - your CA's answers as ticks
           {
+            section: 'In the pay run',
             name: 'wageClassification',
             label: 'Statutory wages for deductions',
             clearable: true,
             options: [{ value: '', label: 'Unclassified' }, ...Object.entries(WAGE_CLASSIFICATION).map(([value, label]) => ({ value, label }))],
-            hint: 'Used for the 50% deduction cap. Gratuity and loan payouts are excluded automatically.',
+            hint: 'The Labour Codes: all deductions together may be at most half of statutory wages. Counts as wages: Basic, DA, special allowance. Counts towards the add-back: HRA, conveyance, bonus, LTA - they are added back to wages when they are more than half the pay. Outside statutory remuneration: reimbursements. Unclassified holds the pay run. Gratuity and loan payouts are left out by themselves. Your CA confirms the split.',
             showWhen: (v) => v.kind === 'EARNING' && v.settlementRole !== 'GRATUITY' && v.loanRole !== 'DISBURSAL',
           },
-          { name: 'pfWage', label: 'PF wages', required: true, defaultValue: 'no', options: [{ value: 'yes', label: 'Counts for PF wages' }, { value: 'no', label: 'Not a PF wage' }], hint: 'Basic and DA count for PF (your CA confirms the wage rules)', showWhen: (v) => v.kind === 'EARNING' },
-          { name: 'esiWage', label: 'ESI wages', required: true, defaultValue: 'yes', options: [{ value: 'yes', label: 'Counts for ESI wages' }, { value: 'no', label: 'Not an ESI wage' }], showWhen: (v) => v.kind === 'EARNING' },
-          { name: 'taxable', label: 'Income tax', required: true, defaultValue: 'yes', options: [{ value: 'yes', label: 'Taxable' }, { value: 'no', label: 'Not taxable' }], showWhen: (v) => v.kind === 'EARNING' },
+          { section: 'In the pay run', name: 'pfWage', label: 'PF wages', required: true, defaultValue: 'no', options: [{ value: 'yes', label: 'Counts for PF wages' }, { value: 'no', label: 'Not a PF wage' }], hint: 'Basic and DA count for PF (your CA confirms the wage rules)', showWhen: (v) => v.kind === 'EARNING' },
+          { section: 'In the pay run', name: 'esiWage', label: 'ESI wages', required: true, defaultValue: 'yes', options: [{ value: 'yes', label: 'Counts for ESI wages' }, { value: 'no', label: 'Not an ESI wage' }], hint: 'ESI wages decide whether the person is covered (the ESI wage limit on Statutory settings) and the ESI contributions on them. Usually every regular earning counts; a reimbursement does not.', showWhen: (v) => v.kind === 'EARNING' },
+          { section: 'In the pay run', name: 'taxable', label: 'Income tax', required: true, defaultValue: 'yes', options: [{ value: 'yes', label: 'Taxable' }, { value: 'no', label: 'Not taxable' }], hint: 'Taxable earnings are salary income for the monthly TDS. Not taxable: an exempt payment (e.g. a reimbursement against bills) - your CA confirms.', showWhen: (v) => v.kind === 'EARNING' },
           {
+            section: 'Special roles',
             name: 'statutoryRole',
             label: 'Statutory amount',
             clearable: true,
@@ -142,6 +173,7 @@ export function SalaryComponentsTab({ canChange }: { canChange: boolean }) {
           },
           {
             // payroll stage 7 (the user, 2026-11-29): HR types these amounts on a leaver's final settlement
+            section: 'Special roles',
             name: 'settlementRole',
             label: 'Settlement item',
             clearable: true,
@@ -151,6 +183,7 @@ export function SalaryComponentsTab({ canChange }: { canChange: boolean }) {
           },
           {
             // payroll stage 7 (the user, 2026-12-02): what loans and advances use this component for
+            section: 'Special roles',
             name: 'loanRole',
             label: 'Loans',
             clearable: true,
@@ -160,6 +193,7 @@ export function SalaryComponentsTab({ canChange }: { canChange: boolean }) {
           },
           {
             // payroll stage 7, the tax year (the user, 2026-12-04): what the house-rent exemption of income tax looks at
+            section: 'Special roles',
             name: 'taxRole',
             label: 'House-rent rule (income tax)',
             clearable: true,
@@ -209,5 +243,16 @@ export function SalaryComponentsTab({ canChange }: { canChange: boolean }) {
         }
       />
     </>
+  )
+}
+
+// "Holds pay" on a component that can hold someone's pay in a run, with why behind its (i) (2026-12-21)
+function HoldsPay({ why }: { why: string[] }) {
+  if (!why.length) return null
+  return (
+    <span className="inline-flex items-center gap-0.5">
+      <Pill tone="warning">Holds pay</Pill>
+      <InfoTip label="Why this can hold the pay run">{why.join(' ')}</InfoTip>
+    </span>
   )
 }
