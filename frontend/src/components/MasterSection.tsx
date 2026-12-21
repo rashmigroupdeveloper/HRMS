@@ -6,6 +6,7 @@ import { Children, Fragment, isValidElement, useEffect, useRef, useState } from 
 import { DrawerCancel, FormDrawer } from '@/components/FormDrawer'
 import { EmptyState } from '@/components/EmptyState'
 import { FormError } from '@/components/FormError'
+import { InfoTip } from '@/components/InfoTip'
 import { SearchableSelect } from '@/components/SearchableSelect'
 import { MasterRowsSkeleton } from '@/components/skeletons/common/MasterRowsSkeleton'
 import { Button } from '@/components/ui/button'
@@ -99,6 +100,7 @@ export function MasterSection<T extends MasterRow>({
   directory,
   about,
   preview,
+  formNotice,
   searchText,
   filters,
   fields,
@@ -132,6 +134,8 @@ export function MasterSection<T extends MasterRow>({
   about?: React.ReactNode
   // the drawer's live preview: the entry as the list will show it, from what is typed so far
   preview?: (values: Values) => Item
+  // under the drawer's preview: a warning about the entry as typed so far (e.g. what can hold a pay run - 2026-12-21)
+  formNotice?: (values: Values) => React.ReactNode
   // what the search looks in (default: the text the columns / list entry show)
   searchText?: (row: T) => string
   filters?: Filter<T>[]
@@ -431,6 +435,7 @@ export function MasterSection<T extends MasterRow>({
         <MasterDialog
           singular={singular}
           preview={preview}
+          formNotice={formNotice}
           // what a new one is for / which entry is being changed (the preview card shows it when there is one)
           description={editing === 'new' ? about : preview ? undefined : <Subject row={editing} item={item} columns={columns} />}
           fields={editing === 'new' ? fields : fields.filter((f) => !f.createOnly)}
@@ -692,6 +697,7 @@ function SplitView<T extends MasterRow>({
 function MasterDialog({
   singular,
   preview,
+  formNotice,
   description,
   fields,
   initial,
@@ -700,6 +706,7 @@ function MasterDialog({
 }: {
   singular: string
   preview?: (values: Values) => Item
+  formNotice?: (values: Values) => React.ReactNode
   description?: React.ReactNode
   fields: Field[]
   initial: Values
@@ -773,6 +780,7 @@ function MasterDialog({
       {/* stays on top while the form scrolls: the live preview and - for a long form - the section bar */}
       <div className="sticky top-0 z-10 -mx-6 space-y-2 bg-card px-6 pb-2">
         {preview && <PreviewCard item={preview({ ...initial, ...values })} singular={singular} filled={required.length - emptyRequired} total={required.length} />}
+        {formNotice?.({ ...initial, ...values })}
         {sections.length > 1 && (
           <nav aria-label="Sections" className="flex gap-1 overflow-x-auto [scrollbar-width:none]">
             {sections.map(({ heading, items }) => {
@@ -819,15 +827,19 @@ function MasterDialog({
                 )
               return (
                 <div key={f.name} className={cn('space-y-1.5', f.wide && 'sm:col-span-2')}>
-                  <Label htmlFor={id} className="text-[13px]">
-                    {f.label}
-                    {isRequired(f) && (
-                      <span aria-hidden className="text-destructive">
-                        *
-                      </span>
-                    )}
+                  {/* the field's explanation behind its (i) (the user, 2026-12-11 / 2026-12-21 - never a paragraph under it) */}
+                  <div className="flex items-center gap-1">
+                    <Label htmlFor={id} className="text-[13px]">
+                      {f.label}
+                      {isRequired(f) && (
+                        <span aria-hidden className="text-destructive">
+                          *
+                        </span>
+                      )}
+                    </Label>
+                    {f.hint && <InfoTip label={`About ${f.label.toLowerCase()}`}>{f.hint}</InfoTip>}
                     {changed.includes(f) && <span className="ml-auto rounded-full bg-gold-soft px-1.5 text-xs font-normal">changed</span>}
-                  </Label>
+                  </div>
                   {options && options.length > 3 ? (
                     <SearchableSelect
                       id={id}
@@ -838,7 +850,8 @@ function MasterDialog({
                     />
                   ) : options ? (
                     <NativeSelect id={id} className="w-full" value={values[f.name]} onChange={(e) => set(e.target.value)}>
-                      {!f.defaultValue && <NativeSelectOption value="">Choose…</NativeSelectOption>}
+                      {/* "Choose…" only when no choice already means "none" */}
+                      {!f.defaultValue && !options.some((o) => o.value === '') && <NativeSelectOption value="">Choose…</NativeSelectOption>}
                       {options.map((o) => (
                         <NativeSelectOption key={o.value} value={o.value}>
                           {o.label}
@@ -866,12 +879,10 @@ function MasterDialog({
                       }}
                     />
                   )}
-                  {changed.includes(f) ? (
+                  {changed.includes(f) && (
                     <p className="truncate text-xs text-muted-foreground">
                       Was: <span className="text-foreground">{start[f.name] ? shownAs(f, start[f.name]!) : 'empty'}</span>
                     </p>
-                  ) : (
-                    f.hint && <p className="text-xs leading-relaxed text-muted-foreground">{f.hint}</p>
                   )}
                 </div>
               )

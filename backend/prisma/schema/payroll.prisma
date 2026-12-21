@@ -431,7 +431,7 @@ enum PayHold {
   NO_WORK_LOCATION
   // a statutory rate or slab not in force (or the person's date of birth / gender a slab needs is missing)
   NO_RATE
-  // a statutory amount with no salary component carrying it (Organization › Salary components)
+  // a statutory amount with no salary component carrying it (Salaries › Salary components)
   NO_COMPONENT
   // all deductions together above half of the wages (Code on Wages s.18)
   OVER_HALF

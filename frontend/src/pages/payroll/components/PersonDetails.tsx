@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileText, PauseCircle, PlayCircle, Plus } from 'lucide-react'
+import { ArrowUpRight, ChevronDown, FileText, PauseCircle, PlayCircle, Plus } from 'lucide-react'
+import { Link } from 'react-router'
 import { FormDialog, DialogCancel } from '@/components/FormDialog'
 import { FormError } from '@/components/FormError'
 import { ReasonDialog } from '@/components/ReasonDialog'
@@ -12,6 +13,7 @@ import { EMPLOYMENT_TYPE, SALARY_REASON, WORKFORCE } from '@/lib/choices'
 import { client, orpc } from '@/lib/orpc'
 import { cn, costCentreLabel, errorMessage, formatDate, formatDateTime, formatMoney, openPdf } from '@/lib/utils'
 import { InputDrawer } from './InputDrawer'
+import { type HoldFix, holdFixes } from './hold-fixes'
 import { AGAIN_NOTE, ALL_ABSENT_NOTE, DAYS_LEGEND, DAYS_NOT_WORKED_OUT, DAY_TOTAL_LABELS, DEDUCTIONS_TITLE, EMPLOYER_TITLE, HOLD_REASON, PAY_TITLE, SALARY_HIDDEN_NOTE, STATUS_CODE, dayCount } from './payroll-labels'
 
 type Status = keyof typeof STATUS_CODE
@@ -147,9 +149,11 @@ export function PersonDetails({ runId, personId, canChange, close }: { runId: nu
                 </p>
               )}
               {p.pay && p.pay.status !== 'WORKED_OUT' && !(p.manualHold && p.pay.heldFor.length === 1 && p.pay.heldFor[0] === 'MANUAL_HOLD') && (
-                <p className="rounded-xl bg-warning/10 px-3 py-2 text-xs text-warning-ink">
-                  {p.pay.status === 'AGAIN' ? AGAIN_NOTE : <><span className="font-medium">Pay held - {p.pay.heldFor.map((reason) => HOLD_REASON[reason]).join(', ')}.</span>{p.pay.heldNote && <> {p.pay.heldNote}.</>}</>}
-                </p>
+                <div className="rounded-xl bg-warning/10 px-3 py-2 text-xs text-warning-ink">
+                  <p>{p.pay.status === 'AGAIN' ? AGAIN_NOTE : <><span className="font-medium">Pay held - {p.pay.heldFor.map((reason) => HOLD_REASON[reason]).join(', ')}.</span>{p.pay.heldNote && <> {p.pay.heldNote}.</>}</>}</p>
+                  {/* where and how to fix it (the user, 2026-12-21) */}
+                  {p.pay.status !== 'AGAIN' && <HoldFixes fixes={holdFixes(p.pay.heldFor, p.pay.heldNote)} />}
+                </div>
               )}
               {/* held by the deductions: what they earned still shows (the user, 2026-11-27) - never deductions or net */}
               {p.pay?.status === 'HELD' && !!p.pay.lines?.length && (
@@ -279,5 +283,36 @@ export function PersonDetails({ runId, personId, canChange, close }: { runId: nu
         />
       )}
     </>
+  )
+}
+
+// "How to fix" under a held person's pay: a dropdown per reason - where to go and what to change, with a link there
+function HoldFixes({ fixes }: { fixes: HoldFix[] }) {
+  if (!fixes.length) return null
+  return (
+    <details className="group mt-1.5">
+      <summary className="flex w-fit cursor-pointer list-none items-center gap-1 font-medium underline-offset-2 hover:underline [&::-webkit-details-marker]:hidden">
+        <ChevronDown aria-hidden className="size-3.5 transition-transform group-open:rotate-180 motion-reduce:transition-none" />
+        How to fix
+      </summary>
+      <div className="mt-2 space-y-2.5 rounded-lg bg-card/70 p-2.5 text-foreground">
+        {fixes.map((fix) => (
+          <section key={fix.title} className="space-y-1">
+            <h4 className="font-medium">{fix.title}</h4>
+            <ol className="list-decimal space-y-0.5 pl-4 text-muted-foreground">
+              {fix.steps.map((step) => (
+                <li key={step}>{step}</li>
+              ))}
+            </ol>
+            {fix.link && (
+              <Link to={fix.link.to} className="inline-flex items-center gap-0.5 font-medium text-foreground underline-offset-2 hover:underline">
+                {fix.link.label}
+                <ArrowUpRight aria-hidden className="size-3.5" />
+              </Link>
+            )}
+          </section>
+        ))}
+      </div>
+    </details>
   )
 }
