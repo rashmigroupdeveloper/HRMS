@@ -22,7 +22,7 @@ const ACTIONS = { APPROVE: 'Approved', RETURN: 'Returned', REJECT: 'Rejected' } 
 // A pending hiring review on a screen of its own for an active Super Admin / verified Master Control about to override it
 // (the user, 2026-12-19: "he should see all details and in a proper screen") - everything its reviewers see (terms, pay
 // at each stage, the replacement salary comparison, LOI, documents) and the review's own record (its steps, every
-// decision with its reason, the changes made while it ran), with Override. Opened from Approvals > All pending.
+// decision with its reason, the changes made while it ran), with Override. Opened from Approvals > Master Override.
 export function HiringOverridePage() {
   const id = Number(useParams().requestId)
   const { me, ready } = useAccess()
@@ -38,7 +38,7 @@ export function HiringOverridePage() {
 
   const title = (
     <div className="flex flex-wrap items-center gap-2">
-      <Button variant="ghost" size="sm" className="rounded-full" nativeButton={false} render={<Link to={back} />}><ArrowLeft aria-hidden /> All pending</Button>
+      <Button variant="ghost" size="sm" className="rounded-full" nativeButton={false} render={<Link to={back} />}><ArrowLeft aria-hidden /> Master Override</Button>
     </div>
   )
   if (ready && !canOverride) return <div className="space-y-3">{title}<h1 className="page-title">Hiring review</h1><EmptyState title="Only an active Super Admin or Master Control can open a hiring review for an override." hint="Switch to the Super Admin role, or open it from Approvals." /></div>

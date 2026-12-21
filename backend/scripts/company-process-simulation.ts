@@ -69,7 +69,7 @@ try{
  await shifts.assignShift({employeeCodes:people.map(p=>p.employeeCode),patternId:pattern.id,startWeek:1,effectiveFrom:date('2099-12-01')},sa)
  const basic=await salaryComponentsService.createSalaryComponent({name:tag+' Basic',kind:'EARNING',displayOrder:10,pfWage:true,esiWage:true,taxable:true},0),location=await workLocationIn('ZX')
  await madeUpSettings(2099,'ZX');await roleComponents()
- for(const p of people){await prisma.employeeJobRecord.updateMany({where:{employeeId:p.id},data:{workLocationId:location.id}});await prisma.$transaction(tx=>employeesService.saveSalary(p.id,{effectiveFrom:date('2099-12-01'),annualCtc:360000,performancePayAnnual:null,currency:'INR',reason:'JOINING',jobChangeRequestId:null,approvedAt:null,approvedById:null,lines:[{salaryComponentId:basic.id,monthlyAmount:30000}]},false,0,tx))}
+ for(const p of people){await prisma.employeeJobRecord.updateMany({where:{employeeId:p.id},data:{workLocationId:location.id}});await prisma.$transaction(tx=>employeesService.saveSalary(p.id,{salaryStructureId:null,effectiveFrom:date('2099-12-01'),annualCtc:360000,performancePayAnnual:null,currency:'INR',reason:'JOINING',jobChangeRequestId:null,approvedAt:null,approvedById:null,lines:[{salaryComponentId:basic.id,monthlyAmount:30000}]},false,0,tx))}
  const lt=await types.createType(sa,{code:tag.slice(-8),name:tag+' Paid',isPaid:true,creditPerMonth:0,creditAfterMonths:0,maxCarryForward:null,maxPerRequest:10,allowHalfDay:true,countsOffDays:false,genders:[],employmentTypes:[]})
  await balances.giveMany(hr,{leaveTypeId:lt.id,days:10,note:'Dummy simulation opening balance',employeeCodes:people.map(p=>p.employeeCode)})
  }

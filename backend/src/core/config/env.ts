@@ -29,6 +29,8 @@ const envSchema = z.object({
   // The one account permitted to use Master Control. Unset = disabled; the account's current work email must also
   // be core_developers@rashmigroup.com. Pinning the id prevents an editable email from granting this capability.
   MASTER_CONTROL_ACCOUNT_ID: z.coerce.number().int().positive().optional(),
+  MASTER_BACKUP_DIR: z.string().trim().min(1).optional(),
+  MASTER_PG_BIN: z.string().trim().min(1).optional(),
   APP_RELEASE: z.string().trim().min(1).max(100).optional(),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   // Only for the automated tests (vitest.config.ts runs them with DATABASE_URL set to this) - never read by the app.

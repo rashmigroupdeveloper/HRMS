@@ -446,6 +446,8 @@ export function Candidate({
         (v('Valid until') && !dateOK(v('Valid until')))
       )
         return fail('Use YYYY-MM-DD for dates. The contract must end after joining.')
+      if (v('Valid until') && v('Valid until') > v('Joining date'))
+        return fail('"Valid until" must be on or before the joining date.')
       if (
         !position ||
         !Number.isInteger(annualCtc) ||

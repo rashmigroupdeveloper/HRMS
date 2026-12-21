@@ -49,7 +49,7 @@ function lastDueAt(schedule: JobSchedule, now: Date): Date {
 }
 
 // Due when it never ran, or its last start was before the latest due moment
-function isDue(schedule: JobSchedule, lastStart: Date | undefined, now: Date) {
+export function isDue(schedule: JobSchedule, lastStart: Date | undefined, now: Date) {
   if (!lastStart) return true
   return 'everyMinutes' in schedule ? lastStart <= lastDueAt(schedule, now) : lastStart < lastDueAt(schedule, now)
 }
@@ -61,18 +61,22 @@ async function lastStartOf(job: string, now: Date) {
 }
 
 // Runs the job once if it is due and no other worker is running it
-async function runIfDue(job: Job) {
+async function runIfDue(job: Job, retryId?:number) {
   const now = new Date()
-  if (!isDue(job.schedule, await lastStartOf(job.name, now), now)) return
+  if (!retryId && !isDue(job.schedule, await lastStartOf(job.name, now), now)) return
   try {
-    await prisma.$transaction(
+    return await prisma.$transaction(
       async (tx) => {
         const rows = await tx.$queryRaw<{ locked: boolean }[]>`SELECT pg_try_advisory_xact_lock(hashtext(${`job:${job.name}`})) AS locked`
         const locked = rows[0]?.locked === true
         // another worker has it - or ran it a moment ago
         const nowAgain = new Date()
-        if (!locked || !isDue(job.schedule, await lastStartOf(job.name, nowAgain), nowAgain)) return
-        await outsideTransaction(() => runOnce(job))
+        if (!locked) return
+        if(retryId){
+          const latest=await tx.jobRun.findFirst({where:{job:job.name},orderBy:[{startedAt:'desc'},{id:'desc'}],select:{id:true,status:true}})
+          if(latest?.id!==retryId || latest.status!=='FAILED')return
+        } else if (!isDue(job.schedule, await lastStartOf(job.name, nowAgain), nowAgain)) return
+        return outsideTransaction(() => runOnce(job))
       },
       { timeout: MAX_RUN_MS, maxWait: 10_000 },
     )
@@ -87,15 +91,20 @@ async function runOnce(job: Job) {
     const summary = await runWithAuditRequest({ source: `job:${job.name}`, ip: null, userAgent: null, actorId: SYSTEM_ACTOR }, job.run)
     await prisma.jobRun.update({ where: { id: run.id }, data: { status: 'OK', finishedAt: new Date(), summary, ...updatedBy(SYSTEM_ACTOR) } })
     console.log(`[worker] ${job.name}: ${summary}`)
+    return true
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     await prisma.jobRun.update({ where: { id: run.id }, data: { status: 'FAILED', finishedAt: new Date(), error: message.slice(0, 2000), ...updatedBy(SYSTEM_ACTOR) } })
     console.error(`[worker] ${job.name} failed:`, error)
+    return false
   }
 }
 
+// Recheck the latest failure under the very same lock the automatic scheduler holds.
+export function retryFailedRun(job:Job,id:number){return runIfDue(job,id)}
+
 // Starts checking the jobs every minute (and once now). Returns a function that stops it.
-export async function startScheduler(jobs: Job[]) {
+export async function startScheduler(jobs: Job[], beforeTick?:()=>Promise<boolean>) {
   // runs a stopped worker left "RUNNING"
   await prisma.jobRun.updateMany({
     where: { status: 'RUNNING', startedAt: { lt: new Date(Date.now() - STALE_MS) } },
@@ -106,13 +115,21 @@ export async function startScheduler(jobs: Job[]) {
     if (busy) return
     busy = true
     try {
+      if(beforeTick && !(await beforeTick())) return
       for (const job of jobs) await runIfDue(job)
       await prisma.jobRun.deleteMany({ where: { startedAt: { lt: new Date(Date.now() - KEEP_DAYS * 86_400_000) } } })
     } finally {
       busy = false
     }
   }
-  const timer = setInterval(() => void tick(), TICK_MS)
-  await tick()
+  const pulse = async () => {
+    const now=new Date()
+    await prisma.jobRun.create({data:{job:'worker.heartbeat',startedAt:now,finishedAt:now,status:'OK',...createdBy(SYSTEM_ACTOR)},select:{id:true}})
+  }
+  const timer = setInterval(() => {
+    void pulse().catch(error=>console.error('[worker] heartbeat failed',error))
+    void tick().catch(error=>console.error('[worker] tick failed',error))
+  }, TICK_MS)
+  try {await pulse();await tick()} catch(error){clearInterval(timer);throw error}
   return () => clearInterval(timer)
 }

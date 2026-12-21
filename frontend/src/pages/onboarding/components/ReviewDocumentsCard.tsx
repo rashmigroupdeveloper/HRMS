@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Download, Eye, FileText, Plus, Trash2, TriangleAlert, Upload } from 'lucide-react'
+import { Download, Eye, FileText, Paperclip, Plus, Trash2, TriangleAlert, Upload } from 'lucide-react'
 import { useId, useState } from 'react'
 import { DocumentViewer, type ViewedDocument } from '@/components/DocumentViewer'
 import { FormError } from '@/components/FormError'
@@ -12,7 +12,7 @@ import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
-import { downloadFile } from '@/lib/utils'
+import { cn, downloadFile } from '@/lib/utils'
 import { type Candidate, candidatePlace, type CandidateDocument, DOCUMENT_TYPE } from './labels'
 import { ReasonDialog } from './ReasonDialog'
 import { fileProblem, labelPlaceholder, labelTitle, needsLabel, REVIEW_DOCUMENT_TYPES, type ReviewDocumentChoice, type ReviewDocumentType, uploadReviewDocuments } from './review-documents'
@@ -50,13 +50,19 @@ export function ReviewDocumentPicker({ onChoose, busy = false, action }: { onCho
           <Input id={`${id}-label`} className="h-9 rounded-xl" maxLength={150} value={label} placeholder={labelPlaceholder(type)} onChange={(e) => setLabel(e.target.value)} />
         </div>
         <div className="min-w-0 space-y-1">
-          <Label htmlFor={`${id}-file`} className="text-xs text-muted-foreground">Files (PDF / JPG / PNG, 5 MB each)</Label>
-          <Input key={inputKey} id={`${id}-file`} type="file" multiple accept=".pdf,.jpg,.jpeg,.png" className="h-9 rounded-xl" onChange={(e) => {
+          <p className="text-xs font-medium text-muted-foreground">Files, 5 MB each</p>
+          <input key={inputKey} id={`${id}-file`} type="file" multiple accept=".pdf,.jpg,.jpeg,.png" className="peer sr-only" onChange={(e) => {
             const chosen = [...(e.target.files ?? [])]
             const bad = fileProblem(chosen)
             setProblem(bad)
             setFiles(bad ? [] : chosen)
           }} />
+          <label htmlFor={`${id}-file`} className="flex h-9 cursor-pointer items-center gap-2 rounded-xl border border-input bg-card px-3 text-sm transition-colors hover:border-foreground/25 peer-focus-visible:border-ring peer-focus-visible:ring-3 peer-focus-visible:ring-ring/50">
+            <Paperclip className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+            <span className={cn('min-w-0 truncate', !files.length && 'text-muted-foreground')}>
+              {files.length === 0 ? 'PDF, JPG or PNG' : files.length === 1 ? files[0]!.name : `${files.length} files chosen`}
+            </span>
+          </label>
         </div>
         <Button type="button" className="h-9 rounded-xl" variant={action === 'add' ? 'secondary' : 'default'} disabled={!files.length || busy || (labelled && !label.trim())} onClick={() => void choose()}>
           {action === 'add' ? <Plus aria-hidden /> : <Upload aria-hidden />}

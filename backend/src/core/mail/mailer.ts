@@ -86,3 +86,10 @@ export async function sendMail(mail: Mail): Promise<MailDelivery> {
 export const mailJobs = retryJobs(deliverMail)
 
 export { enqueueMail } from './retry.js'
+
+// Connection and authentication only. No envelope or message is sent.
+export async function verifyTransport(){
+ if(!env.SMTP_HOST)return 'Local outbox'
+ try{await (await smtpTransport(env.SMTP_HOST)).verify();return 'SMTP connection verified'}
+ catch{return 'SMTP verification failed'}
+}

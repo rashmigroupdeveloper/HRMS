@@ -47,15 +47,17 @@ export function ApprovalsPage() {
   const mine = useQuery(orpc.approvals.listMine.queryOptions())
   const held = useQuery({ ...orpc.approvals.listHeld.queryOptions(), enabled: canRepair })
   const allPending = useQuery({
-    ...orpc.approvals.listAllPending.queryOptions({ input: { feature: undefined, filter: 'ALL', search: undefined, page: 1 } }),
+    ...orpc.approvals.listAllPending.queryOptions({ input: { filter: 'ALL', page: 1, pageSize: 1 } }),
     enabled: canOverride,
+    refetchOnWindowFocus: 'always',
+    refetchInterval: 30_000,
   })
   // Hiring decisions have a dedicated inbox. Keep requests that require a workspace switch here.
   const waiting = toDecide.data?.filter(r => r.feature !== 'HIRING' || r.switchToSelfService || r.switchTo.length)
   const tabs: [string, string, number | undefined][] = [
     ['waiting', 'Waiting for me', waiting?.length],
     ['hiring', 'Hiring approvals', hiring.data?.length],
-    ...(canOverride ? ([['override', 'All pending', allPending.data?.counts.all]] as [string, string, number | undefined][]) : []),
+    ...(canOverride ? ([['override', 'Master Override', allPending.data?.counts.all]] as [string, string, number | undefined][]) : []),
     ['decided', 'Decided by me', portal === 'ess' ? decidedList.data?.length : undefined],
     ['mine', 'My requests', portal === 'ess' ? mine.data?.length : undefined],
     ['team', 'Team requests', undefined],
@@ -65,12 +67,13 @@ export function ApprovalsPage() {
   const asked = params.get('tab')
   const tab = tabs.find(([value]) => value === asked)?.[0] ?? 'waiting'
   const primary = ['waiting', 'hiring', 'mine', 'decided']
-  const additional = tabs.filter(([value]) => !primary.includes(value))
+  const additional = tabs.filter(([value]) => !primary.includes(value) && value !== 'override')
   const changeQueue = (next: string) => setParams(next === 'waiting' ? {} : { tab: next }, { replace: true })
   const kind = params.get('kind')
   const filterParam = params.get('filter')
   const filter: OverrideFilter = filterParam === 'LATE' || filterParam === 'HELD' ? filterParam : 'ALL'
-  const page = Math.max(1, Number(params.get('page')) || 1)
+  const requestedPage = Number(params.get('page'))
+  const page = Number.isInteger(requestedPage) && requestedPage >= 1 && requestedPage <= 100_000 ? requestedPage : 1
   const go = (next: { tab?: string; kind?: string | null; filter?: OverrideFilter | null; page?: number | null }) => {
     const t = next.tab ?? tab
     const k = next.kind === undefined ? kind : next.kind
@@ -100,16 +103,18 @@ export function ApprovalsPage() {
           <h1 className="page-title">Approvals</h1>
           <InfoTip label="About approvals" className="size-9">
             Waiting for me shows requests you can review. Hiring has its own queue.
-            Use My requests to track what you submitted. Export includes the selected request type across the queue,
+            Use My requests to track what you submitted. Master Override covers pending requests across the group.
+            Export includes the selected request type across the queue,
             regardless of search or urgency.
           </InfoTip>
         </div>
         {tab !== 'team' && tab !== 'delegations' && tab !== 'hiring' && <ExportButton title="Export the queue for this request type, including all search and urgency results" load={() => client.approvals.export({ mode: tab as 'waiting' | 'decided' | 'mine' | 'held' | 'override', feature: REQUEST_KINDS.some((k) => k.feature === kind) ? kind! : undefined })} />}
       </header>
       <nav aria-label="Approval queues" className="flex items-center gap-2">
-        <NativeSelect aria-label="Approval queue" value={tab} onChange={e => changeQueue(e.target.value)}
+        <NativeSelect aria-label="Approval queue" value={tab === 'override' ? '' : tab} onChange={e => changeQueue(e.target.value)}
           className="w-full rounded-full bg-card font-medium shadow-card lg:hidden [&_select]:h-11 [&_select]:rounded-full [&_select]:border-0 [&_select]:pl-4">
-          {options(tabs)}
+          <NativeSelectOption disabled value="">Other queues</NativeSelectOption>
+          {options(tabs.filter(([value]) => value !== 'override'))}
         </NativeSelect>
         <div className="ess-queues hidden items-center gap-1 rounded-full bg-card p-1 shadow-card lg:flex">
           {tabs.filter(([value]) => primary.includes(value)).map(([value, label, count]) => (
@@ -122,10 +127,19 @@ export function ApprovalsPage() {
             </button>
           ))}
         </div>
-        <NativeSelect aria-label="More approval queues" value={primary.includes(tab) ? '' : tab}
+        {canOverride && (
+          <button type="button" aria-current={tab === 'override' ? 'page' : undefined}
+            onClick={() => { if (tab !== 'override') changeQueue('override') }}
+            className={cn('inline-flex h-11 shrink-0 items-center gap-2 rounded-full px-3 text-sm font-medium shadow-card focus-visible:ring-2 focus-visible:ring-ring lg:h-9 lg:px-4',
+              tab === 'override' ? 'bg-hero text-hero-foreground' : 'bg-card text-foreground')}>
+            Master Override
+            {allPending.data && <span className={cn('rounded-full px-2 py-0.5 text-xs tabular-nums', tab === 'override' ? 'bg-gold text-gold-foreground' : 'bg-surface-2')}>{allPending.data.counts.all}</span>}
+          </button>
+        )}
+        <NativeSelect aria-label="More approval queues" value={primary.includes(tab) || tab === 'override' ? '' : tab}
           onChange={e => changeQueue(e.target.value)}
           className={cn('hidden rounded-full shadow-card lg:block [&_select]:h-10 [&_select]:rounded-full [&_select]:border-0 [&_select]:pl-4',
-            primary.includes(tab) ? 'bg-card' : 'bg-hero text-hero-foreground')}>
+            primary.includes(tab) || tab === 'override' ? 'bg-card' : 'bg-hero text-hero-foreground')}>
           <NativeSelectOption disabled value="">More views</NativeSelectOption>
           {options(additional)}
         </NativeSelect>
@@ -178,6 +192,7 @@ export function ApprovalsPage() {
                 kind={kind}
                 filter={filter}
                 page={page}
+                showOnboardingLink={can('ONBOARDING')}
                 onKind={(k) => go({ kind: k, page: 1 })}
                 onFilter={(f) => go({ filter: f, page: 1 })}
                 onPage={(p) => go({ page: p })}

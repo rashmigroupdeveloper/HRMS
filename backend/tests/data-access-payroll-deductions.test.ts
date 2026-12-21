@@ -77,7 +77,7 @@ describe('Payroll stage 4: deductions and net pay', () => {
       await prisma.$transaction((tx) =>
         employeesService.saveSalary(
           id,
-          { effectiveFrom: new Date(Date.UTC(2026, 0, 1)), annualCtc: 240000, performancePayAnnual: null, currency: 'INR', reason: 'JOINING', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: [{ salaryComponentId: basic, monthlyAmount: 15000 }, { salaryComponentId: hra, monthlyAmount: 5000 }] },
+          { salaryStructureId: null, effectiveFrom: new Date(Date.UTC(2026, 0, 1)), annualCtc: 240000, performancePayAnnual: null, currency: 'INR', reason: 'JOINING', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: [{ salaryComponentId: basic, monthlyAmount: 15000 }, { salaryComponentId: hra, monthlyAmount: 5000 }] },
           false,
           SYSTEM_ACTOR,
           tx,

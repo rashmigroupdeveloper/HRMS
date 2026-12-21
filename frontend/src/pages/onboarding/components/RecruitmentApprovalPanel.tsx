@@ -145,7 +145,11 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, sec
     setEditing(true)
   }
   const send = useMutation(orpc.candidates.recruitment.submit.mutationOptions({
-    onSuccess: () => { setEditing(false); void cache.invalidateQueries({ queryKey: orpc.candidates.recruitment.key() }) },
+    onSuccess: () => {
+      setEditing(false)
+      void cache.invalidateQueries({ queryKey: orpc.candidates.key() })
+      void cache.invalidateQueries({ queryKey: orpc.approvals.key() })
+    },
     onError: () => void cache.invalidateQueries({ queryKey: orpc.candidates.recruitment.view.key({ input: { id } }) }),
   }))
   const canSubmit = !!view?.canSubmit

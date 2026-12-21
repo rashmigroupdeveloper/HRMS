@@ -96,7 +96,7 @@ describe('Payroll stage 6: statutory deposits', () => {
       await prisma.$transaction((tx) =>
         employeesService.saveSalary(
           id,
-          { effectiveFrom: new Date(Date.UTC(2026, 0, 1)), annualCtc: monthly * 12, performancePayAnnual: null, currency: 'INR', reason: 'JOINING', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: [{ salaryComponentId: basic, monthlyAmount: monthly }] },
+          { salaryStructureId: null, effectiveFrom: new Date(Date.UTC(2026, 0, 1)), annualCtc: monthly * 12, performancePayAnnual: null, currency: 'INR', reason: 'JOINING', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: [{ salaryComponentId: basic, monthlyAmount: monthly }] },
           false,
           SYSTEM_ACTOR,
           tx,

@@ -43,6 +43,7 @@ describe('Stage 3: plant-based headcount & total salary report', () => {
       employeesService.saveSalary(
         employeeId,
         {
+          salaryStructureId: null,
           effectiveFrom,
           annualCtc: monthly * 12,
           performancePayAnnual: null,

@@ -99,7 +99,7 @@ describe('Canteen deductions through payroll, register and issued payslips', () 
     for (const person of [employee, freeEmployee]) {
       await prisma.employee.update({ where: { id: person.id }, data: { firstName: person.id === employee.id ? 'Asha' : 'Mira', lastName: 'Example', dateOfBirth: new Date('2070-01-01'), gender: 'FEMALE', ...by } })
       await placeAt(person.id, location.id)
-      await prisma.$transaction(tx => employeesService.saveSalary(person.id, { effectiveFrom, annualCtc: 1200000, performancePayAnnual: null, currency: 'INR', reason: 'JOINING', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: [{ salaryComponentId: basic.id, monthlyAmount: 100000 }] }, false, 0, tx))
+      await prisma.$transaction(tx => employeesService.saveSalary(person.id, { salaryStructureId: null, effectiveFrom, annualCtc: 1200000, performancePayAnnual: null, currency: 'INR', reason: 'JOINING', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: [{ salaryComponentId: basic.id, monthlyAmount: 100000 }] }, false, 0, tx))
     }
     const period = await payrollService.getSetup(admin, { payMonth })
     const run = await payrollService.createRun(hr, { companyId: company.id, payMonth, expectedAttendanceFrom: period.attendanceFrom, expectedAttendanceTo: period.attendanceTo })

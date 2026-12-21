@@ -399,6 +399,9 @@ It never looks up people or sends a request on the user's behalf. In self-servic
 “Apply for leave” opens the usual form. In the role portal, “cost center” opens the Cost centres tab when permitted.
 
 **Approvals** keeps Waiting for me, Hiring approvals, Decided by me and My requests visible on desktop.
+Authorized users have a dedicated **Master Override** tab on desktop and phone. It shows pending and held requests
+across the group, regardless of submitter. For candidates who need a submission or correction, use the
+Candidates needing attention link when you have Onboarding access.
 More views lists the remaining permitted queues. On smaller screens one queue picker lists them all.
 Filter by request type or search the loaded requests by name, code, request number or summary.
 Overdue narrows Waiting for me to late steps. Clear filters returns to the whole queue. Choosing a different
@@ -1079,8 +1082,7 @@ of them until it is reconciled.
 The developer workspace at `/ess/master-control` or `/manage/master-control` shows a selectable service map,
 an Organisation tab (active-role-scoped headcount by company and department, counts only, with matching Excel export),
 open outcome numerals, proportional execution mix, selectable 24-hour execution rhythm, job search/result/time filters and paging, mail retry metadata, runtime/storage/migration
-observations and a redacted diagnostic copy/download. Automatic refresh can be paused. Unknown recovery status is
-shown explicitly; there is no simulated backup/heartbeat/delivery status and no web-based arbitrary job rerun.
+observations and a redacted diagnostic copy/download. Automatic refresh can be paused. The worker publishes a dedicated heartbeat. Scheduled jobs, incidents, maintenance, recovery and integration observations have their own views.
 
 Access belongs only to the existing account for `core_developers@rashmigroup.com`; the user identified its employee
 as `RML033903`. Set `MASTER_CONTROL_ACCOUNT_ID` in the backend environment to that employee's **user account id**,
@@ -1091,9 +1093,17 @@ transfer the pinned identity. It works in either portal and grants no HR access 
 controls menu visibility; direct API requests are independently protected. Optional `APP_RELEASE` supplies the actual
 release/commit label; without it the UI says "Not supplied".
 
-Local activation was not performed: neither that employee code (including former codes) nor work email exists in the
-current development database. Do not invent an employee or reset credentials to activate this screen. Map the real
-account in the environment where it exists, or establish the employee/login through the normal approved process.
+Local identity and account configuration matched on 2026-12-21. Verify the pin independently in each environment.
+Overview lists detected issues separately from unknown backup coverage. Job totals open matching runs, clearing prior
+filters. Worker activity uses the latest independent heartbeat. Scheduled jobs link to seven-day execution history. Toolbox searches authorised
+destinations and links to the existing Approvals › Master Override workflow in the current portal.
+
+Master Control commands require a reason and recent password confirmation. A timed maintenance window rejects new business RPCs with 503 and pauses scheduled batches. Health checks, login, logout, account status, password confirmation and change, and Master Control stay available. In-flight requests and device webhooks continue. An active window can be ended early.
+
+Set `MASTER_BACKUP_DIR` to a private encrypted volume outside the app and file storage on the API and worker. The worker needs PostgreSQL dump and restore tools on its PATH or under `MASTER_PG_BIN`. The restore drill creates a new randomly named database, verifies its restored schema and file hashes, then cleans up the drill. The worker needs permission to create and drop that temporary database. Keep the application encryption key in separately recoverable custody. Use an operational maintenance window and verify database and file consistency when taking recovery snapshots. Deployments using schema push can have incomplete migration history.
+
+The incident queue retains job failures within job history retention. Acknowledge and resolve decisions record the actor and reason. Only the latest failed expired-session cleanup can be retried manually. The scheduler rechecks it under its own lock. Mail can be brought forward only while its payload is intact and it is still waiting. The attempt limit remains in force. The mail connection check verifies SMTP connectivity and sign-in, with inbox delivery outside its scope. Workflows and Permissions use existing access-controlled APIs.
+
 
 Observations are deliberately precise: a recent mail-retry job is worker-activity evidence, SMTP is only configuration,
 storage checks permissions/free space, and applied migration counts do not prove release alignment. A failed background

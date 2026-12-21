@@ -46,6 +46,11 @@ const trainingMonthsSchema = z.number().int().min(1).max(36)
 
 export const candidateIdInput = z.object({ id: idSchema })
 
+// the mobile / e-mail typed on a new offer, checked against the employees before it is saved
+export const duplicatesInput = z
+  .object({ mobile: mobileSchema.optional(), personalEmail: emailSchema.optional() })
+  .refine((v) => v.mobile || v.personalEmail, 'Give a mobile or an e-mail')
+
 export const listCandidatesInput = z
   .object({ status: z.enum(CandidateStatus).optional(), companyId: idSchema.optional() })
   .optional()

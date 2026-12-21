@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Search, X } from 'lucide-react'
-import { useState } from 'react'
-import { useNavigate } from 'react-router'
+import { useEffect, useState } from 'react'
+import { Link, useNavigate } from 'react-router'
 import { usePortal } from '@/hooks/usePortal'
 import { EmptyState } from '@/components/EmptyState'
 import { FormError } from '@/components/FormError'
@@ -25,6 +25,7 @@ export function OverrideQueue({
   kind,
   filter,
   page,
+  showOnboardingLink,
   onKind,
   onFilter,
   onPage,
@@ -34,6 +35,7 @@ export function OverrideQueue({
   kind: string | null
   filter: OverrideFilter
   page: number
+  showOnboardingLink: boolean
   onKind: (kind: string | null) => void
   onFilter: (filter: OverrideFilter) => void
   onPage: (page: number) => void
@@ -48,14 +50,14 @@ export function OverrideQueue({
 
   const chosen = kind && REQUEST_KINDS.some((k) => k.feature === kind) ? (kind as ApprovalFeature) : null
   const query = useQuery(
-    orpc.approvals.listAllPending.queryOptions({
+    { ...orpc.approvals.listAllPending.queryOptions({
       input: {
         feature: chosen ?? undefined,
         filter,
         search: settledSearch || undefined,
         page,
       },
-    }),
+    }), refetchOnMount: 'always', refetchOnWindowFocus: 'always', refetchInterval: 30_000 },
   )
 
   const counts = query.data?.counts
@@ -78,8 +80,21 @@ export function OverrideQueue({
 
   const pages = query.data ? Math.max(1, Math.ceil(query.data.total / query.data.pageSize)) : 1
 
+  const outOfRange = !!query.data && page > pages
+  useEffect(() => {
+    if (outOfRange) onPage(pages)
+  }, [outOfRange, onPage, pages])
+
   return (
     <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <p className="text-sm text-muted-foreground">Pending approvals across all companies and submitters</p>
+        {showOnboardingLink && (
+          <Link className="inline-flex min-h-9 items-center text-sm font-medium underline underline-offset-4" to="/manage/onboarding?approval=attention">
+            Candidates needing attention
+          </Link>
+        )}
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
           <div role="tablist" aria-label="Pending urgency filter" className="flex items-center gap-1.5">
@@ -102,6 +117,7 @@ export function OverrideQueue({
             ))}
           </div>
           <InfoTip label="How overrides work">
+            Search by candidate or employee name, request #ID, or “candidate ID” followed by its number.
             Override approves or rejects the current open step (or held step) or completes the full remaining chain at once with a recorded reason.
           </InfoTip>
         </div>
@@ -115,7 +131,8 @@ export function OverrideQueue({
               setSearch(e.target.value)
               if (page !== 1) onPage(1)
             }}
-            placeholder="Search employee, #id, summary…"
+            placeholder="Name, company or ID"
+            maxLength={100}
             aria-label="Search pending approvals"
             className="h-9 rounded-full pr-8 pl-9 text-sm"
           />
@@ -139,9 +156,9 @@ export function OverrideQueue({
 
       <FormError error={query.error} />
 
-      {query.isPending ? (
+      {query.isPending || outOfRange ? (
         <RequestsSkeleton mode="override" label="Loading pending approvals" />
-      ) : !query.data?.items.length ? (
+      ) : !query.data ? null : !query.data.items.length ? (
         <EmptyState
           title={
             settledSearch || chosen || filter !== 'ALL'

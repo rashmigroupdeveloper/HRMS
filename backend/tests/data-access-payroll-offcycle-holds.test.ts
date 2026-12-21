@@ -66,7 +66,7 @@ describe('Payroll stage 3B: off-cycle runs, manual draft holds, and missing-PAN 
       await prisma.employee.update({ where: { id: empId }, data: { dateOfBirth: new Date('2090-01-01'), gender: 'MALE', dateOfJoining: new Date('2129-01-01') } })
       await placeAt(empId, location.id)
       await prisma.$transaction((tx) =>
-        employeesService.saveSalary(empId, { effectiveFrom: new Date('2129-01-01'), annualCtc: 600000, performancePayAnnual: null, currency: 'INR', reason: 'JOINING', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: [{ salaryComponentId: basicId, monthlyAmount: 50000 }] }, false, SYSTEM_ACTOR, tx),
+        employeesService.saveSalary(empId, { salaryStructureId: null, effectiveFrom: new Date('2129-01-01'), annualCtc: 600000, performancePayAnnual: null, currency: 'INR', reason: 'JOINING', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: [{ salaryComponentId: basicId, monthlyAmount: 50000 }] }, false, SYSTEM_ACTOR, tx),
       )
     }
   })

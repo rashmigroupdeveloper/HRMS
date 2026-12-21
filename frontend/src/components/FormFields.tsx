@@ -1,6 +1,7 @@
 import { CircleCheck, type LucideIcon, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { FormError } from '@/components/FormError'
+import { InfoTip } from '@/components/InfoTip'
 import { SearchableSelect } from '@/components/SearchableSelect'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -41,9 +42,9 @@ export function FieldInput({
           <Select items={opts} value={value || null} disabled={off} onValueChange={(v) => onChange(v ?? '')}>
             <SelectTrigger
               id={id}
-              className="w-full rounded-xl bg-card px-3 text-sm hover:border-foreground/25 data-popup-open:border-gold data-popup-open:ring-3 data-popup-open:ring-gold/25 data-[size=default]:h-9"
+              className="w-full rounded-xl bg-card px-3 text-base hover:border-foreground/25 data-disabled:bg-input/50 md:text-sm data-popup-open:border-gold data-popup-open:ring-3 data-popup-open:ring-gold/25 data-[size=default]:h-9"
             >
-              <SelectValue placeholder={field.required ? 'Select…' : '—'} />
+              <SelectValue placeholder={field.placeholder ?? (field.required ? 'Select…' : '—')} />
             </SelectTrigger>
             {/* as wide as the longest option (never narrower than the field, never off the screen), so long names show in full */}
             <SelectContent
@@ -76,6 +77,7 @@ export function FieldInput({
             create={field.create}
             disabled={off}
             placeholder={field.placeholder ?? (field.allowCustom ? 'Type or pick…' : 'Type to search…')}
+            empty={field.empty}
             className="h-9 w-full rounded-xl bg-card"
           />
         )
@@ -123,6 +125,10 @@ export function FieldInput({
             readOnly={field.readOnly}
             disabled={off}
             placeholder={field.placeholder}
+            min={field.min}
+            max={field.max}
+            aria-invalid={field.error ? true : undefined}
+            aria-describedby={field.error ? `${id}-error` : undefined}
             onChange={(e) => onChange(e.target.value)}
           />
         )
@@ -130,11 +136,15 @@ export function FieldInput({
   })()
   return (
     <div className={cn('min-w-0 space-y-1', field.wide && '@md:col-span-2')}>
-      <Label htmlFor={id} className="text-xs font-medium text-muted-foreground">
-        {field.label}
-        {field.required && <span className="text-negative-ink">*</span>}
-      </Label>
+      <div className="flex min-h-4 items-center gap-0.5">
+        <Label htmlFor={id} className="text-xs font-medium text-muted-foreground">
+          {field.label}
+          {field.required && <span className="text-negative-ink">*</span>}
+        </Label>
+        {field.info && <InfoTip label={`About ${field.label}`} className="-my-1.5 size-6">{field.info}</InfoTip>}
+      </div>
       {control}
+      {field.error && <p id={`${id}-error`} className="text-xs leading-snug text-negative-ink">{field.error}</p>}
       {field.hint && <p className="text-xs leading-snug text-muted-foreground">{field.hint}</p>}
     </div>
   )

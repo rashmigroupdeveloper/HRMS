@@ -13,6 +13,7 @@ const PREFIX = '/api/rpc'
 const MAX_REQUEST_BYTES = 6 * 1024 * 1024
 
 type Options = {
+  beforeCall?: (path: readonly string[]) => Promise<void>
   // Finds the logged-in user from the request headers (session cookie), or null
   resolveUser: (headers: IncomingHttpHeaders) => Promise<CurrentUser | null>
   // Finds the signed-in candidate (candidate cookie), or null
@@ -21,7 +22,7 @@ type Options = {
 
 // Express middleware that serves every procedure of `router` under /api/rpc
 // (e.g. POST /api/rpc/employees/getByCode). The router and the user lookup are passed in, so core never imports modules.
-export function createRpcMiddleware(router: Router<any, Context>, { resolveUser, resolveCandidate }: Options): RequestHandler {
+export function createRpcMiddleware(router: Router<any, Context>, { resolveUser, resolveCandidate, beforeCall }: Options): RequestHandler {
   const handler = new RPCHandler(router, {
     // ResponseHeadersPlugin gives procedures `context.resHeaders` (used to set the session cookie)
     plugins: [new BodyLimitPlugin({ maxBodySize: MAX_REQUEST_BYTES }), new ResponseHeadersPlugin()],
@@ -34,8 +35,9 @@ export function createRpcMiddleware(router: Router<any, Context>, { resolveUser,
       return result
     }],
     clientInterceptors: [
-      async ({ next }) => {
+      async ({ next, path }) => {
         try {
+          await beforeCall?.(path)
           return await next()
         } catch (error) {
           const apiError = toApiError(error)

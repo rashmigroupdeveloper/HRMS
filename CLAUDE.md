@@ -303,7 +303,7 @@ frontend/src/
   "Admin" fallback is decided only with that role active, and listed in self-service (and under other roles) to everyone
   who may decide it with one of their roles, with the switch (each role judged on its own, never combined -
   `accountsService.asEachRole`); **Override (the user, 2026-12-12):** active `Super Admin` and verified `Master Control`
-  may view all pending/held requests (`approvals.listAllPending`) and override any step (`STEP`) or remaining chain
+  may view all pending/held requests in the dedicated Master Override tab (`approvals.listAllPending`) and override any step (`STEP`) or remaining chain
   (`FULL_REQUEST`) across every workflow with a mandatory reason (`approvals.override`, recording `isOverride`,
   `overrideScope`, and `overriddenForId` while keeping each feature's `onApproved` data-integrity checks); only verified
   `Master Control` may override own requests (`employeeId` or `requestedById`). "My
@@ -321,14 +321,17 @@ frontend/src/
   sessions cannot use it. `accounts.me.canMasterControl` only controls discoverability; other Super Admins never
   inherit it. It grants no business-area or data-access permissions (except `approvals.listAllPending` / `approvals.override`
   and reading pending requests under override review, revised by the user 2026-12-12, where Master Control is also the
-  only actor permitted to override its own approval requests). The same read-only workspace is in both portals
+  only actor permitted to override its own approval requests). The same workspace is in both portals
   (`/ess/master-control`, `/manage/master-control`); business tool links still require the active role's access.
-  Operational responses exclude people records, mail recipients/content and raw errors. The Organisation tab
+  Operational responses exclude workforce records, mail recipients/content and raw errors. Action history names its actor. The Organisation tab
   (revised by the user, 2026-11-30) uses the active role's existing workforce permissions and current HOD relationship,
   exactly like `employees.organisationBoard` — never installation-wide access from the technical capability alone.
   Classifications follow that board's permissions (gender and age bands require Personal details as well as directory access).
-  With no workforce scope or HOD appointment it returns NONE; no salary, names or employee records are exposed. Jobs are inspected, never
-  arbitrarily rerun; backups, restore, maintenance writes and integration controls await their owning workflows.
+  With no workforce scope or HOD appointment it returns NONE. Workforce responses exclude salaries, names and employee records.
+  **Owner operations (2026-12-21):** `MasterOperation` records reasons, action owners and outcomes. Commands require recent
+  password confirmation. Maintenance is time-bounded and blocks new business RPCs and scheduled batches. Recovery drills
+  use disposable databases. Only the latest failed expired-session cleanup can be retried through the scheduler lock.
+  Mail retries keep their existing attempt limit and can only be expedited while waiting with an intact payload.
 - **Data access - whose records (decided 2026-11-18, BACKLOG 3a).** Each role given to an employee has rows of company ->
   plant -> department ("all" at any level) at View / Edit, worked out only by `core/auth/scope.ts`; only the active role's
   rows count. Every API that

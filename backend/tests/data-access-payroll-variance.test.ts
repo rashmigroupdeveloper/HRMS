@@ -34,6 +34,7 @@ describe('Payroll variance report (month-over-month comparison)', () => {
       employeesService.saveSalary(
         employeeId,
         {
+          salaryStructureId: null,
           effectiveFrom,
           annualCtc: monthly * 12,
           performancePayAnnual: null,

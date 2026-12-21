@@ -74,7 +74,7 @@ describe('Opening salaries at the cut-over', () => {
     deduction = (await salaryComponentsService.createSalaryComponent({ name: `Recovery ${tag}`, kind: 'DEDUCTION', displayOrder: 40 }, SYSTEM_ACTOR)).id
     // an offer's salary from the day of joining: never overwritten
     await prisma.$transaction((tx) =>
-      employeesService.saveSalary(offered.id, { effectiveFrom: day(2026, 1), annualCtc: 240000, performancePayAnnual: null, currency: 'INR', reason: 'JOINING', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: [{ salaryComponentId: basic, monthlyAmount: 20000 }] }, false, SYSTEM_ACTOR, tx),
+      employeesService.saveSalary(offered.id, { salaryStructureId: null, effectiveFrom: day(2026, 1), annualCtc: 240000, performancePayAnnual: null, currency: 'INR', reason: 'JOINING', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: [{ salaryComponentId: basic, monthlyAmount: 20000 }] }, false, SYSTEM_ACTOR, tx),
     )
 
     headings = ['S. No.', 'Employee No - ID', 'Employee Name - Name', `BASIC ${tag} - Monthly`, `HOUSING ${tag} - Monthly`, 'PF - Monthly', 'Gross - Monthly', 'Monthly Fixed Gross - Monthly', 'Annual Fixed Gross - Annually', 'Annual Variable - Annually', 'Remarks']

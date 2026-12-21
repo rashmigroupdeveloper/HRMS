@@ -132,7 +132,7 @@ async function checkTerms(terms: Terms, options: { checkLocation: boolean; accep
   }
   // Once accepted, the joining date may move past the old validity date - that is fine
   if (!options.accepted && terms.offerValidUntil && terms.offerValidUntil > terms.proposedJoiningDate) {
-    badRequest('offerValidUntil must be on or before proposedJoiningDate')
+    badRequest('"Offer valid until" must be on or before the joining date')
   }
 }
 
@@ -416,15 +416,18 @@ async function withPeople(candidate: CandidateRow) {
   }
 }
 
+// employees with the same mobile or e-mail (a rehire, or an offer made twice) - shown to HR, never blocking. One outside
+// the viewer's data access shows as code + name only (A5, 2026-11-18)
+export async function findPossibleDuplicates(contact: { mobile?: string | null; personalEmail?: string | null }, viewer: CurrentUser) {
+  const found = await employeesService.findPossibleDuplicates({ mobile: contact.mobile ?? null, email: contact.personalEmail ?? null })
+  const visible = scopeOf(viewer, 'EMPLOYEES', 'READ')
+  return found.map(({ placement, ...match }) => (scopeAllows(visible, placement) ? match : { ...match, status: null }))
+}
+
 export async function getCandidateDetails(id: number, viewer: CurrentUser) {
   const candidate = await getCandidateFor(viewer, id)
-  // employees with the same mobile or e-mail (a rehire, or an offer made twice) - shown to HR, never blocking; not after
-  // joining (the employee is then the candidate's own). One outside the viewer's data access shows as code + name only
-  // (A5, 2026-11-18)
-  const found =
-    candidate.status === 'JOINED' ? [] : await employeesService.findPossibleDuplicates({ mobile: candidate.mobile, email: candidate.personalEmail })
-  const visible = scopeOf(viewer, 'EMPLOYEES', 'READ')
-  const possibleDuplicates = found.map(({ placement, ...match }) => (scopeAllows(visible, placement) ? match : { ...match, status: null }))
+  // not after joining: the employee is then the candidate's own
+  const possibleDuplicates = candidate.status === 'JOINED' ? [] : await findPossibleDuplicates(candidate, viewer)
   return { ...(await withPeople(candidate)), seesPhoto: await seesPhoto(viewer, id), possibleDuplicates }
 }
 
@@ -652,9 +655,9 @@ export function assertCanSend(candidate: CandidateRow, kind: 'OFFER_LETTER' | 'L
   } else if (candidate.status !== 'DRAFT' && candidate.status !== 'LOI_ACCEPTED') {
     conflict(`Only a draft offer (or one whose Letter of Intent was accepted) can be sent; this candidate is ${candidate.status}`)
   }
-  if (!candidate.offerValidUntil) badRequest('Set offerValidUntil before sending the offer')
+  if (!candidate.offerValidUntil) badRequest('Set "Offer valid until" before sending the offer')
   if (candidate.offerValidUntil < today()) {
-    badRequest(`offerValidUntil (${formatDate(candidate.offerValidUntil)}) is in the past`)
+    badRequest(`"Offer valid until" (${formatDate(candidate.offerValidUntil)}) is in the past - set a later date`)
   }
   if (candidate.proposedJoiningDate < today()) {
     badRequest(`proposedJoiningDate (${formatDate(candidate.proposedJoiningDate)}) is in the past`)
@@ -669,7 +672,7 @@ export function assertCanAnswer(candidate: CandidateRow) {
   if (candidate.offerValidUntil && candidate.offerValidUntil < today()) {
     conflict(
       `The offer expired on ${formatDate(candidate.offerValidUntil)}. ` +
-        'Extend offerValidUntil and send it again, or close it as EXPIRED.',
+        'Extend "Offer valid until" and send it again, or close it as EXPIRED.',
     )
   }
 }

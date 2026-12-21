@@ -1970,18 +1970,20 @@ The React Native app (item 33 below) still has these gaps next to the website; a
   diagnostic copy/download. Existing role/session/history/setup tools are linked only with ordinary active-role access.
   No models, migrations or libraries added. Reuses JobRun and MailRetry; neither is a delivery receipt or backup record.
 - **Access:** pin `MASTER_CONTROL_ACCOUNT_ID` to the existing user account id AND verify its current exact work email.
-  No role grants it. Local activation waits because the current development database has neither the identified
-  employee/former code nor email. Do not provision a fictitious employee; needs the real account in its owning environment.
-- **Remaining release work (reuse item 31 Delivery):** real database + stored-file backups, separate recoverable encryption
-  key custody, demonstrated restore, release/migration-set comparison and deployment/worker supervision. The console
-  reports recovery as unconnected, never healthy. Needs the chosen hosting topology and real evidence sources.
-- **Later slices, not implemented:** dedicated worker heartbeat and schedule/overdue-job inventory; durable incident
-  alerts/acknowledgement, correlated error/log investigation, safe workflow-specific retries/regeneration, maintenance
-  controls, permission diagnostics, sensitive-read auditing and integration health/replay. Need each owning contract,
-  approved fields/models where required, scope/security decisions and idempotent recovery. Arbitrary "run any job" and
-  raw database/secret editors are not part of the console. Approval overrides (`approvals.listAllPending`, `approvals.override`,
-  and the Approvals **All pending** queue, drawer controls, and override trail badges — completed 2026-12-12) use
-  explicit audited override fields while keeping business-integrity preconditions (`onApproved`). Keep existing business permission gates.
+  No role grants it. Local identity matched on 2026-12-21. Verify the deployed pin and sign-in separately.
+- **Overview and navigation (2026-12-21):** service map and actionable exceptions first, recovery coverage separate,
+  job drill-down with clean filters, compact phone navigation, searchable permitted tools and direct pending approvals.
+  Broader cross-module exception summaries, historical comparisons, permission inspection and data-quality review
+  need scoped source queries and agreed metrics.
+- **Operations implemented:** dedicated heartbeat, schedule inventory, failed-job incident decisions, paged mail metadata,
+  expedited pending mail, allowlisted session-cleanup retry, timed maintenance, backup and disposable restore drill,
+  action history, migration-name check, SMTP connection check, scoped work totals and permission inspection.
+- **Remaining release work (item 31 Delivery):** provision and verify the production encrypted backup volume, independent
+  key custody, off-host retention and a restore drill on production-shaped data. Verify worker supervision, SMTP and Kent
+  connectivity in the deployment environment.
+- **Remaining enhancements:** persistent application error ingestion and correlation, external incident notifications,
+  historical and data-quality analytics, sensitive-read auditing and integration replay need approved sources and contracts.
+  Additional retry types require workflow-specific idempotency. Existing approval overrides retain their business checks.
 
 
 ### 35. Organisation dashboard access and drill-down hardening (2026-11-30)

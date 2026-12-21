@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 621**
+**Total APIs: 627**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -638,6 +638,12 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 619 | `employees.salaries.list` | Salary · Details: View | One page of employees with their current salary - CTC, monthly gross, breakup (the Salaries page) |
 | 620 | `employees.salaries.export` | Salary · Details: View | Every matching employee with their current salary, as Excel |
 | 621 | `employees.salaries.get` | Logged in: one's own; others: Salary · Details View, or Employee · Salary: View | One employee's salary as the profile's Salary tab shows it (the Salaries page's default view) |
+| 622 | `candidates.duplicates` | Onboarding: Edit | Employees already using a new offer's mobile / e-mail |
+| 623 | `masterControl.operations` | Pinned developer account only | Worker schedules, action history, recovery and maintenance |
+| 624 | `masterControl.incidents` | Pinned developer account only | Paged failed-job incidents with recorded decisions |
+| 625 | `masterControl.queue` | Pinned developer account only | Paged mail retry metadata |
+| 626 | `masterControl.act` | Pinned developer account only | Confirm and audit an operator action |
+| 627 | `masterControl.checkMail` | Pinned developer account only | Verify SMTP connection and configured sign-in |
 | 500 | `payroll.statutory.saveClaimHead` | Payroll: Edit for every company | Add or change a claim head of income tax (what an employee may claim) |
 | 501 | `payroll.statutory.deleteClaimHead` | Payroll: Edit for every company | Remove a claim head nobody declared under |
 | 502 | `payroll.taxDeclarations.mine` | Logged in (their own) | One's tax regime, declaration and tax sheet of a tax year |
@@ -2209,6 +2215,15 @@ together with their time, e.g. when a changed offer goes back to draft). Calenda
   rehire, or an offer made twice - 2026-11-16, inspired by the old HRMS); empty once joined.
 - **What it does:** looks up one candidate. The duplicates are only shown to HR - they never stop anything.
 - **Errors:** `400` invalid input · `404 NOT_FOUND` "No candidate found with id X".
+
+### `candidates.duplicates`
+- **HTTP:** `POST /api/rpc/candidates/duplicates` · **Code:** `backend/src/modules/candidates/`
+- **Access:** Onboarding: Edit.
+- **Scope:** searches every employee of the group by mobile / e-mail, as `candidates.get` does for a saved candidate (a duplicate anywhere matters); one outside the caller's Employee · Directory & job View data access shows as code + name only (`status` null - A5).
+- **Input:** `{ mobile?: string (a mobile number), personalEmail?: string (an e-mail) }` - at least one.
+- **Returns:** `[{ employeeCode, name, status, matchedOn: ('mobile' | 'e-mail')[] }]`, at most 5 - the same list as `candidates.get`'s `possibleDuplicates`.
+- **What it does:** the new-candidate form checks the typed mobile and e-mail before the candidate is saved (2026-12-19), so HR sees a rehire or an offer made twice at once. Shown only - it never stops anything.
+- **Errors:** `400` invalid input or neither given.
 
 ## Approved positions (2026-12-08)
 
@@ -5241,9 +5256,9 @@ already raised go on.
 - **HTTP:** `POST /api/rpc/approvals/listAllPending` · **Code:** `backend/src/modules/approvals/`
 - **Access:** Active `Super Admin` role (`isSuperAdmin`) or verified `Master Control` (`canUseMasterControl`, including Employee self-service) (added 2026-12-12).
 - **Scope:** Group-wide pending and held approval requests across every company and workflow, gated to active Super Admin or verified Master Control (`403 FORBIDDEN` otherwise); rows indicate `isOwn` and `canOverride` (`isMaster || !isOwn`).
-- **Input:** Optional `{ feature? (ApprovalFeature), filter ('ALL' | 'LATE' | 'HELD', default 'ALL'), search? (1-100 chars: #id, summary, employee/candidate/company), page (default 1), pageSize (1-100, default 50) }`.
+- **Input:** Optional `{ feature? (ApprovalFeature), filter ('ALL' | 'LATE' | 'HELD', default 'ALL'), search? (1-100 chars: request #ID, candidate #ID with the word “candidate”, summary, employee/candidate/company), page (default 1), pageSize (1-100, default 50) }`.
 - **Returns:** `{ items: [...row, isOwn, canOverride, expectedStepId (open step id or null), late], total, page, pageSize, counts: { all, late, held, byFeature } }`.
-- **What it does:** Lists all pending and held requests across all companies and features so Super Admin or Master Control can inspect and override missed or stuck approvals.
+- **What it does:** Lists all pending and held requests across all companies and features, newest first, in the dedicated Master Override tab. Submitter does not limit this queue.
 - **Errors:** `400 BAD_REQUEST` · `401` · `403 FORBIDDEN`.
 
 ### `approvals.override`
@@ -7654,10 +7669,10 @@ employee or login is provisioned by these APIs. Temporary-password sessions are 
 - **Returns:** `checkedAt`, `since` (24-hour start), `databaseMs`; `runtime` (environment, optional deployment-supplied
   release, Node version, uptime seconds, RSS/heap bytes, mail configuration mode); `storage` (permission-probe result,
   filesystem free/total bytes or null); `migrations` (applied/unresolved counts and latest applied time, or null);
-  `jobs` (OK/FAILED/RUNNING/total counts and exact hourly bins); `worker` (latest mail-retry job start/finish/status and
+  `jobs` (OK/FAILED/RUNNING/total counts and exact hourly bins); `worker` (latest dedicated heartbeat start/finish/status and
   whether its start is within 3 minutes); `mail` (pending/failed counts, oldest pending time and oldest 12 retry records:
   id, status, attempts, createdAt, nextAttemptAt).
-- **What it does:** read-only diagnostics. Worker evidence is not a dedicated heartbeat; SMTP configuration is not a
+- **What it does:** read-only diagnostics with current maintenance deadline. Worker heartbeat is independent of job completion. SMTP configuration is not a
   delivery check; filesystem permission checks are not file-integrity/restore tests; migration records are not a
   comparison with the release's expected migration set. API uptime/memory belong to the serving process only.
   Job counts and hourly bins cover starts in the last 24 hours, with partial edge hours. Missing migration metadata
@@ -9304,3 +9319,48 @@ PDF / JPG / PNG, no approval step, no e-mail. Withdrawn = shown to nobody, kept 
 - **Returns:** `{ id }`.
 - **What it does:** Takes the file off the announcement; the stored copy is kept for recovery (the change history keeps its key).
 - **Errors:** `403`; `404` unknown file or outside the View; `409` withdrawn.
+
+### `masterControl.operations`
+- **HTTP:** `POST /api/rpc/masterControl/operations` · **Code:** `backend/src/modules/master-controls/`
+- **Access:** Pinned developer account, valid employee session and non-temporary password.
+- **Scope:** not limited by data access. Installation operations only.
+- **Input:** No input.
+- **Returns:** Registered schedules and last execution, latest 30 actions, backup and restore evidence, current maintenance deadline, migration-name alignment and integration configuration. Backup fingerprints and server locations are omitted.
+- **What it does:** Compares scheduled activity and migration history. No business data reads outside historical action actors.
+- **Errors:** 400 invalid input, 401 unauthenticated, 403 unavailable session or missing password confirmation, 404 non-owner, 409 conflicting action state.
+
+### `masterControl.incidents`
+- **HTTP:** `POST /api/rpc/masterControl/incidents` · **Code:** `backend/src/modules/master-controls/`
+- **Access:** Pinned developer account, valid employee session and non-temporary password.
+- **Scope:** not limited by data access. Installation operations only.
+- **Input:** Strict object with page (1–10000) and state (OPEN, ACKNOWLEDGED, RESOLVED or ALL).
+- **Returns:** Up to 15 rows, matched count, fixed failure advice and whether the job type supports manual retry.
+- **What it does:** Joins failed executions to latest recorded incident decision. Raw server errors stay on the server.
+- **Errors:** 400 invalid input, 401 unauthenticated, 403 unavailable session or missing password confirmation, 404 non-owner, 409 conflicting action state.
+
+### `masterControl.queue`
+- **HTTP:** `POST /api/rpc/masterControl/queue` · **Code:** `backend/src/modules/master-controls/`
+- **Access:** Pinned developer account, valid employee session and non-temporary password.
+- **Scope:** not limited by data access. Installation operations only.
+- **Input:** Strict object with page (1–10000) and status (ALL, FAILED or PENDING).
+- **Returns:** Up to 12 rows and matched count. Each row has ID, state, attempt count, next attempt and creation time.
+- **What it does:** Reads retry metadata without addresses, bodies, attachments or raw errors.
+- **Errors:** 400 invalid input, 401 unauthenticated, 403 unavailable session or missing password confirmation, 404 non-owner, 409 conflicting action state.
+
+### `masterControl.act`
+- **HTTP:** `POST /api/rpc/masterControl/act` · **Code:** `backend/src/modules/master-controls/`
+- **Access:** Pinned developer account, valid employee session and non-temporary password.
+- **Scope:** not limited by data access. Installation operations only.
+- **Input:** Strict discriminated action plus reason (8–240 characters). MAINTENANCE takes minutes (15, 30 or 60). RESUME, ACKNOWLEDGE, RESOLVE, RETRY_JOB and DRILL take positive integer id. RETRY_MAIL also takes attempts (1–4). BACKUP takes only reason.
+- **Returns:** Action ID and status.
+- **What it does:** Requires recent password confirmation. Serializes owner decisions. Queues backup, disposable restore drill or latest eligible session cleanup retry. Brings forward a still-waiting mail retry. Records maintenance start or resume and incident transitions. Returns CONFLICT on invalid state.
+- **Errors:** 400 invalid input, 401 unauthenticated, 403 unavailable session or missing password confirmation, 404 non-owner, 409 conflicting action state.
+
+### `masterControl.checkMail`
+- **HTTP:** `POST /api/rpc/masterControl/checkMail` · **Code:** `backend/src/modules/master-controls/`
+- **Access:** Pinned developer account, valid employee session and non-temporary password.
+- **Scope:** not limited by data access. Installation operations only.
+- **Input:** No input.
+- **Returns:** Fixed status and timestamp.
+- **What it does:** Checks SMTP connection without sending a message. Reports local outbox mode when SMTP is unset.
+- **Errors:** 400 invalid input, 401 unauthenticated, 403 unavailable session or missing password confirmation, 404 non-owner, 409 conflicting action state.

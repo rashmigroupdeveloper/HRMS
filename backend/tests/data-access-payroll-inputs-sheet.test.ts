@@ -57,7 +57,7 @@ describe('Monthly inputs from a sheet', () => {
     const make = async (companyId: number, plantId: number) => {
       const e = await createEmployee({ companyId, plantId })
       const named = await prisma.employee.update({ where: { id: e.id }, data: { lastName: `Inputsheet ${letters(4)}` }, select: { id: true, employeeCode: true, firstName: true, middleName: true, lastName: true } })
-      await prisma.$transaction((tx) => employeesService.saveSalary(named.id, { effectiveFrom: new Date(Date.UTC(2026, 0, 1)), annualCtc: 360000, performancePayAnnual: null, currency: 'INR', reason: 'JOINING', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: [{ salaryComponentId: basic, monthlyAmount: 30000 }] }, false, SYSTEM_ACTOR, tx))
+      await prisma.$transaction((tx) => employeesService.saveSalary(named.id, { salaryStructureId: null, effectiveFrom: new Date(Date.UTC(2026, 0, 1)), annualCtc: 360000, performancePayAnnual: null, currency: 'INR', reason: 'JOINING', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: [{ salaryComponentId: basic, monthlyAmount: 30000 }] }, false, SYSTEM_ACTOR, tx))
       return { id: named.id, employeeCode: named.employeeCode, name: employeesService.fullName(named), personId: 0 }
     }
     ;[one, two, own] = [await make(a, plantA), await make(a, plantA), await make(a, plantA)]

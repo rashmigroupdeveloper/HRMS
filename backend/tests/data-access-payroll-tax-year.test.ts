@@ -141,7 +141,7 @@ describe('Payroll stage 7: the tax year - regime, declarations, the old regime',
       await prisma.$transaction((tx) =>
         employeesService.saveSalary(
           e.id,
-          { effectiveFrom: day(2026, 1), annualCtc: 600000, performancePayAnnual: null, currency: 'INR', reason: 'JOINING', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: [{ salaryComponentId: basic, monthlyAmount: 30000 }, { salaryComponentId: hra, monthlyAmount: 20000 }] },
+          { salaryStructureId: null, effectiveFrom: day(2026, 1), annualCtc: 600000, performancePayAnnual: null, currency: 'INR', reason: 'JOINING', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: [{ salaryComponentId: basic, monthlyAmount: 30000 }, { salaryComponentId: hra, monthlyAmount: 20000 }] },
           false,
           SYSTEM_ACTOR,
           tx,

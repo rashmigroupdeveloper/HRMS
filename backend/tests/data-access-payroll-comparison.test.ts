@@ -66,7 +66,7 @@ describe('The cut-over: the register comparison', () => {
       const e = await createEmployee({ companyId: a, plantId: plantA })
       await prisma.employee.update({ where: { id: e.id }, data: { dateOfBirth: day(2085, 1), gender: 'MALE', lastName: `Register ${letters(4)}` } })
       await prisma.$transaction((tx) =>
-        employeesService.saveSalary(e.id, { effectiveFrom: day(2026, 1), annualCtc: 600000, performancePayAnnual: null, currency: 'INR', reason: 'JOINING', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: [{ salaryComponentId: basic, monthlyAmount: 30000 }, { salaryComponentId: hra, monthlyAmount: 20000 }] }, false, SYSTEM_ACTOR, tx),
+        employeesService.saveSalary(e.id, { salaryStructureId: null, effectiveFrom: day(2026, 1), annualCtc: 600000, performancePayAnnual: null, currency: 'INR', reason: 'JOINING', jobChangeRequestId: null, approvedAt: null, approvedById: null, lines: [{ salaryComponentId: basic, monthlyAmount: 30000 }, { salaryComponentId: hra, monthlyAmount: 20000 }] }, false, SYSTEM_ACTOR, tx),
       )
       await prisma.employeeStatutory.create({ data: { employeeId: e.id, pfApplicable: true, ...by } })
       await placeAt(e.id, location.id)

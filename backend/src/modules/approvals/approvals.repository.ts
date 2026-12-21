@@ -262,6 +262,7 @@ function pendingWhere(input: PendingFilter, now: Date, includeFilter = true, inc
   const raw = input.search?.trim() ?? ''
   const idMatch = /^#?(\d+)$/.exec(raw)
   const searchId = idMatch ? Number(idMatch[1]) : null
+  const candidateId = Number(/^candidate\s+(?:id\s+)?#?(\d+)$/i.exec(raw)?.[1])
   const search = raw ? { contains: raw, mode: 'insensitive' as const } : undefined
   const words = raw ? raw.split(/\s+/).filter(Boolean) : []
   const filterWhere: Prisma.ApprovalRequestWhereInput = !includeFilter
@@ -280,6 +281,7 @@ function pendingWhere(input: PendingFilter, now: Date, includeFilter = true, inc
         ? [{
             OR: [
               ...(searchId && Number.isSafeInteger(searchId) && searchId > 0 && searchId <= 2_147_483_647 ? [{ id: searchId }] : []),
+              ...(Number.isInteger(candidateId) && candidateId > 0 && candidateId <= 2_147_483_647 ? [{ candidateId }] : []),
               { summary: search },
               { company: { OR: [{ code: search }, { name: search }] } },
               ...(words.length
@@ -299,7 +301,7 @@ function pendingWhere(input: PendingFilter, now: Date, includeFilter = true, inc
 export async function listAllPending(input: PendingFilter, paging: { skip: number; take: number }, now: Date, db: DbClient = prisma) {
   const where = pendingWhere(input, now, true, true)
   const [items, total, all, late, held, byFeature] = await Promise.all([
-    db.approvalRequest.findMany({ where, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], skip: paging.skip, take: paging.take, select: requestSelect }),
+    db.approvalRequest.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: paging.skip, take: paging.take, select: requestSelect }),
     db.approvalRequest.count({ where }),
     db.approvalRequest.count({ where: pendingWhere(input, now, false, true) }),
     db.approvalRequest.count({ where: pendingWhere({ ...input, filter: 'LATE' }, now, true, true) }),
