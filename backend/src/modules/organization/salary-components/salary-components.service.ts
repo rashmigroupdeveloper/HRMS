@@ -65,7 +65,7 @@ function assertRoleFits(kind: SalaryComponentKind, enteredMonthly: boolean, role
   const employee = EMPLOYEE_ROLES.has(role)
   if (employee && kind !== 'DEDUCTION') throw new ORPCError('BAD_REQUEST', { message: 'What the employee pays (PF, ESIC, professional tax, LWF, income tax) is a deduction' })
   if (!employee && kind !== 'EMPLOYER_CONTRIBUTION') throw new ORPCError('BAD_REQUEST', { message: 'What the company pays on top (its PF, EPS, EDLI, ESIC and LWF shares) is an employer contribution' })
-  if (role === 'INCOME_TAX' && !enteredMonthly) throw new ORPCError('BAD_REQUEST', { message: 'Income tax can also be typed in a pay run - mark it "Entered each month in payroll"' })
+  if (role === 'INCOME_TAX' && !enteredMonthly) throw new ORPCError('BAD_REQUEST', { message: 'Income tax can also be typed in a pay run - mark it "Changes each month"' })
   if (role !== 'INCOME_TAX' && enteredMonthly) throw new ORPCError('BAD_REQUEST', { message: 'A statutory amount other than income tax is worked out from the rates - it is never typed each month' })
 }
 
@@ -77,7 +77,7 @@ function assertSettlementRoleFits(kind: SalaryComponentKind, enteredMonthly: boo
   if (statutoryRole) throw new ORPCError('BAD_REQUEST', { message: 'A statutory amount cannot also be a leaving item of a settlement' })
   if (role === 'NOTICE_RECOVERY' && kind !== 'DEDUCTION') throw new ORPCError('BAD_REQUEST', { message: 'The notice recovery is taken from the settlement - it is a deduction' })
   if (role !== 'NOTICE_RECOVERY' && kind !== 'EARNING') throw new ORPCError('BAD_REQUEST', { message: 'Gratuity, leave encashment and notice pay are paid to the leaver - they are earnings' })
-  if (!enteredMonthly) throw new ORPCError('BAD_REQUEST', { message: 'A leaving item is typed on the settlement - mark it "Entered each month in payroll"' })
+  if (!enteredMonthly) throw new ORPCError('BAD_REQUEST', { message: 'A leaving item is typed on the settlement - mark it "Changes each month"' })
 }
 
 // The part a component plays for loans and advances (payroll stage 7, approved by the user 2026-12-02): the pay-out is an
@@ -87,7 +87,7 @@ function assertLoanRoleFits(c: { kind: SalaryComponentKind; enteredMonthly: bool
   if (!role) return
   if (statutoryRole || settlementRole) throw new ORPCError('BAD_REQUEST', { message: 'A loan component cannot also be a statutory amount or a settlement item' })
   if (role === 'DISBURSAL') {
-    if (c.kind !== 'EARNING' || !c.enteredMonthly) throw new ORPCError('BAD_REQUEST', { message: 'The loan paid out with salary is an earning "Entered each month in payroll" (never part of a salary breakup)' })
+    if (c.kind !== 'EARNING' || !c.enteredMonthly) throw new ORPCError('BAD_REQUEST', { message: 'The loan paid out with salary is an earning that "Changes each month" (never part of a salary breakup)' })
     if (c.pfWage || c.esiWage || c.taxable) throw new ORPCError('BAD_REQUEST', { message: 'A loan paid out is not wages: not a PF wage, not an ESI wage, not taxable' })
   } else if (c.kind !== 'DEDUCTION' || c.enteredMonthly) {
     throw new ORPCError('BAD_REQUEST', { message: 'A loan recovery or loan interest is a deduction payroll works out - not entered each month' })

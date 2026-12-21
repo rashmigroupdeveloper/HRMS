@@ -5,7 +5,7 @@ import { prisma, SYSTEM_ACTOR } from '#core/db/prisma'
 import { attendanceService } from '#modules/attendance'
 import { employeesService } from '#modules/employees'
 import { letterTemplatesService } from '#modules/letter-templates'
-import { companiesService, salaryComponentsService } from '#modules/organization'
+import { companiesService, salaryComponentsService, salaryStructuresService } from '#modules/organization'
 import { changeHistoryService } from '#modules/change-history'
 import { payrollService } from '#modules/payroll'
 import { today } from '#shared/utils/dates'
@@ -766,5 +766,53 @@ describe('Payroll stage 7: the tax year - regime, declarations, the old regime',
     } finally {
       await salaryComponentsService.updateSalaryComponent({ id: hra.salaryComponentId, taxable: true, taxRole: 'HOUSE_RENT_ALLOWANCE' }, SYSTEM_ACTOR)
     }
+  })
+  it("the tax calculator: one's own facts, any CTC split by a structure, both regimes by the pay run's rule - nothing saved", async () => {
+    // q: June 2115's person - PF applicable (10% of the 10,000 ceiling), the made-up State ZW (no PT / LWF), no declaration;
+    // 2115-16's rates: standard deduction 50,000, a flat 10% (new) / nothing to 2 lakh then 10% (old), cess 4%
+    vi.setSystemTime(day(2115, 5, 10))
+    const tag = Math.random().toString(36).slice(2, 7).toUpperCase()
+    const basic = (await salaryComponentsService.createSalaryComponent({ name: `Calc basic ${tag}`, kind: 'EARNING', wageClassification: 'WAGE', displayOrder: 10, pfWage: true, taxRole: 'HOUSE_RENT_SALARY' }, SYSTEM_ACTOR)).id
+    const hra = (await salaryComponentsService.createSalaryComponent({ name: `Calc HRA ${tag}`, kind: 'EARNING', wageClassification: 'WAGE', displayOrder: 20, taxRole: 'HOUSE_RENT_ALLOWANCE' }, SYSTEM_ACTOR)).id
+    const match = { joiningType: 'OVERSEAS', employmentType: 'CONTRACT', workforceCategory: 'BLUE_COLLAR' } as const
+    for (const old of (await salaryStructuresService.listSalaryStructures()).filter((s) => s.joiningType === match.joiningType && s.employmentType === match.employmentType && s.workforceCategory === match.workforceCategory)) {
+      await salaryStructuresService.updateSalaryStructure({ id: old.id, isActive: false }, SYSTEM_ACTOR)
+    }
+    const structure = await salaryStructuresService.createSalaryStructure({ name: `Calc structure ${tag}`, ...match, basicComponentId: basic, lines: [{ salaryComponentId: basic, method: 'PERCENT_OF_CTC', value: 60 }, { salaryComponentId: hra, method: 'BALANCE' }] }, SYSTEM_ACTOR)
+    try {
+      const claimsBefore = await prisma.taxClaim.count({ where: { employeeId: q } })
+      // 6,00,000 a year: Basic 30,000 + HRA 20,000 a month; PF 1,000 a month
+      const r = await taxDeclarationsService.calculate(self(q), { annualCtc: 600000, structureId: structure.id, claims: [], rent: null })
+      expect(r.inputs).toMatchObject({ annualCtc: 600000, structureId: structure.id, claims: [], rent: null })
+      expect(r.breakup?.lines.map((l) => [l.monthlyAmount, l.taxable])).toEqual([[30000, true], [20000, true]])
+      expect(r.rentCounted).toBe(true)
+      const NEW = r.regimes!.NEW
+      // 6,00,000 - 50,000 = 5,50,000; 10% = 55,000, above the 5 lakh rebate limit: marginal relief to 50,000; cess 2,000
+      expect(NEW.sheet).toMatchObject({ taxableIncome: 550000, yearTax: 52000, monthsLeft: 12, monthly: 4333 })
+      expect(NEW.monthly).toMatchObject({ gross: 50000, deductions: [{ role: 'PF_EMPLOYEE', amount: 1000 }], tds: 4333, takeHome: 50000 - 1000 - 4333 })
+      expect(NEW.yearly).toMatchObject({ gross: 600000, deductions: [{ role: 'PF_EMPLOYEE', amount: 12000 }], tax: 52000, takeHome: 600000 - 12000 - 52000 })
+      // the old regime: 50,000 more of investments is 50,000 less taxable income - 10% + 4% cess = 5,200 less tax
+      const OLD = r.regimes!.OLD.sheet!
+      const more = await taxDeclarationsService.calculate(self(q), { annualCtc: 600000, structureId: structure.id, claims: [{ headId: (await headOf(y2115, 'Test investments', { kind: 'AMOUNT', yearlyLimit: 100000, payrollRole: 'PF_EMPLOYEE' })), amount: 50000 }], rent: null })
+      expect(more.regimes!.OLD.sheet!.taxableIncome).toBe(OLD.taxableIncome - 50000)
+      expect(more.regimes!.OLD.sheet!.yearTax).toBeCloseTo(OLD.yearTax - 5200, 2)
+      // rent counts in the old regime only: 25,000 a month in a listed city - the least of HRA 20,000, rent - 10% of Basic
+      // 22,000, half the Basic 15,000 = 15,000 a month exempt
+      const rented = await taxDeclarationsService.calculate(self(q), { annualCtc: 600000, structureId: structure.id, claims: [], rent: { monthlyRent: 25000, inListedCity: true } })
+      expect(rented.regimes!.OLD.sheet!.taxableIncome).toBe(OLD.taxableIncome - 180000)
+      expect(rented.regimes!.NEW.sheet!.yearTax).toBe(52000)
+      // above the surcharge limit the tax is typed by HR - said, never guessed
+      const big = await taxDeclarationsService.calculate(self(q), { annualCtc: 60000000, structureId: structure.id, claims: [], rent: null })
+      expect(big.regimes!.NEW).toMatchObject({ sheet: null, problem: expect.stringContaining('surcharge') })
+      // only the heads that take typed amounts; a tax year before this one is refused; a retired structure too
+      const payrollOnly2115 = await headOf(y2115, 'Test professional tax paid', { kind: 'PAYROLL_ONLY', yearlyLimit: null, payrollRole: 'PROFESSIONAL_TAX' })
+      await expect(taxDeclarationsService.calculate(self(q), { annualCtc: 600000, structureId: structure.id, claims: [{ headId: payrollOnly2115, amount: 1000 }] })).rejects.toThrow('takes typed amounts')
+      await expect(taxDeclarationsService.calculate(self(q), { taxYearFrom: day(2114, 4) })).rejects.toThrow('current tax year or the next')
+      // nothing typed is saved
+      expect(await prisma.taxClaim.count({ where: { employeeId: q } })).toBe(claimsBefore)
+    } finally {
+      await salaryStructuresService.updateSalaryStructure({ id: structure.id, isActive: false }, SYSTEM_ACTOR)
+    }
+    await expect(taxDeclarationsService.calculate(self(q), { annualCtc: 600000, structureId: structure.id })).rejects.toThrow('active salary structure')
   })
 })

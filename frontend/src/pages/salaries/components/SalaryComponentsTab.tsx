@@ -23,7 +23,7 @@ const STATUTORY_ROLE: Record<StatutoryRoleKey, string> = {
   ESIC_EMPLOYEE: 'Employee ESIC (deduction)',
   PROFESSIONAL_TAX: 'Professional tax (deduction)',
   LWF_EMPLOYEE: 'Employee LWF (deduction)',
-  INCOME_TAX: 'Income tax / TDS (deduction, entered each month)',
+  INCOME_TAX: 'Income tax / TDS (deduction, changes each month)',
   PF_EMPLOYER: 'Employer PF - EPF share (employer)',
   EPS: 'Employer pension - EPS (employer)',
   EDLI: 'EDLI (employer)',
@@ -64,8 +64,22 @@ const SALARY_KIND_GROUP: Record<SalaryKind, { order: number; label: string }> = 
   DEDUCTION: { order: 3, label: 'Deductions - taken out of the monthly pay by payroll, never in a salary breakup' },
 }
 
+// --- What each choice allows (2026-12-21: the form offers only what the server accepts - salary-components.service.ts,
+// change both together) ---
+// what the employee pays: a deduction; what the company pays on top: an employer contribution
+const EMPLOYEE_ROLES = new Set<string>(['PF_EMPLOYEE', 'ESIC_EMPLOYEE', 'PROFESSIONAL_TAX', 'LWF_EMPLOYEE', 'INCOME_TAX'])
+const NONE = { value: '', label: 'None' }
+const choicesOf = <K extends string>(labels: Record<K, string>, keep: (key: K) => boolean) => [NONE, ...(Object.entries(labels) as [K, string][]).filter(([key]) => keep(key)).map(([value, label]) => ({ value, label }))]
+const monthly = (v: Record<string, string>) => v.enteredMonthly === 'yes'
+const YES_NO = (yes: string, no: string) => [{ value: 'yes', label: yes }, { value: 'no', label: no }]
+// a loan paid out is never wages: not a PF or ESI wage, not taxable
+const notForPayout = (yes: string, no: string) => (v: Record<string, string>) => (v.loanRole === 'DISBURSAL' ? [{ value: 'no', label: no }] : YES_NO(yes, no))
+
 export function SalaryComponentsTab({ canChange }: { canChange: boolean }) {
   const components = useQuery(orpc.organization.salaryComponents.list.queryOptions({ input: ALL }))
+  // the roles another component already carries (one component each - its own stays offered)
+  const taken = (pick: (c: NonNullable<typeof components.data>[number]) => string | null, own: string | undefined) =>
+    new Set((components.data ?? []).map(pick).filter((role): role is string => !!role && role !== own))
   // what can hold a pay run (2026-12-21): the roles no component carries - shown above the list
   const missing = components.data ? missingRoles(components.data) : null
   const notice = missing && (missing.statute.length > 0 || missing.loans.length > 0) && (
@@ -83,7 +97,7 @@ export function SalaryComponentsTab({ canChange }: { canChange: boolean }) {
       <MasterSection
         title="Salary components" exportSection="salaryComponents"
         singular="salary component"
-        about="A line of the salary breakup in offer letters, an item entered each month in payroll, or a deduction on the payslip."
+        about="A fixed line of the salary breakup in offer letters, an item that changes each month in payroll, or a deduction on the payslip."
         canChange={canChange}
         shared
         area="SALARY_SETUP"
@@ -98,7 +112,7 @@ export function SalaryComponentsTab({ canChange }: { canChange: boolean }) {
         preview={(v) => ({
           lead: <OrderBadge value={v.displayOrder || '?'} title="Order" />,
           title: v.name ?? '',
-          subtitle: [SALARY_KIND[v.kind as SalaryKind], v.enteredMonthly === 'yes' ? 'Entered each month' : '', v.kind === 'EARNING' && v.enteredMonthly !== 'yes' && v.cutForUnpaidDays === 'no' ? 'Paid in full for unpaid days' : '', v.code ?? ''].filter(Boolean).join(' · '),
+          subtitle: [SALARY_KIND[v.kind as SalaryKind], v.enteredMonthly === 'yes' ? 'Changes each month' : '', v.kind === 'EARNING' && v.enteredMonthly !== 'yes' && v.cutForUnpaidDays === 'no' ? 'Paid in full for unpaid days' : '', v.code ?? ''].filter(Boolean).join(' · '),
         })}
         // what in this component can hold a pay run, as typed so far (2026-12-21)
         formNotice={(v) => {
@@ -110,7 +124,7 @@ export function SalaryComponentsTab({ canChange }: { canChange: boolean }) {
             </p>
           )
         }}
-        item={(s) => ({ lead: <OrderBadge value={s.displayOrder} title="Order in the breakup" />, title: s.name, subtitle: [s.code, s.enteredMonthly ? 'Entered each month in payroll' : '', s.kind === 'EARNING' && !s.enteredMonthly && !s.cutForUnpaidDays ? 'Paid in full for unpaid days' : '', s.kind === 'EARNING' && s.pfWage ? 'PF wage' : '', s.statutoryRole ? STATUTORY_ROLE[s.statutoryRole] : '', s.settlementRole ? `Settlement: ${SETTLEMENT_ROLE[s.settlementRole]}` : '', s.loanRole ? LOAN_ROLE[s.loanRole] : '', s.taxRole ? TAX_ROLE[s.taxRole] : ''].filter(Boolean).join(' · ') || undefined, tags: s.isActive && <HoldsPay why={holdsOf(s)} /> })}
+        item={(s) => ({ lead: <OrderBadge value={s.displayOrder} title="Order in the breakup" />, title: s.name, subtitle: [s.code, s.enteredMonthly ? 'Changes each month' : '', s.kind === 'EARNING' && !s.enteredMonthly && !s.cutForUnpaidDays ? 'Paid in full for unpaid days' : '', s.kind === 'EARNING' && s.pfWage ? 'PF wage' : '', s.statutoryRole ? STATUTORY_ROLE[s.statutoryRole] : '', s.settlementRole ? `Settlement: ${SETTLEMENT_ROLE[s.settlementRole]}` : '', s.loanRole ? LOAN_ROLE[s.loanRole] : '', s.taxRole ? TAX_ROLE[s.taxRole] : ''].filter(Boolean).join(' · ') || undefined, tags: s.isActive && <HoldsPay why={holdsOf(s)} /> })}
         fields={[
           { section: 'The line', name: 'name', label: 'Name', required: true, placeholder: 'e.g. Special Allowance', hint: 'As printed in the salary breakup of the offer letter, or on the payslip' },
           {
@@ -119,6 +133,11 @@ export function SalaryComponentsTab({ canChange }: { canChange: boolean }) {
             label: 'Type',
             required: true,
             options: Object.entries(SALARY_KIND).map(([value, label]) => ({ value, label })),
+            // a deduction never becomes anything else, nor the other way round (the breakups add up to the CTC)
+            optionsFor: (_v, form) =>
+              Object.entries(SALARY_KIND)
+                .filter(([value]) => form.isNew || ((value === 'DEDUCTION') === (form.start.kind === 'DEDUCTION') && (value !== 'EMPLOYER_CONTRIBUTION' || form.start.enteredMonthly !== 'yes')))
+                .map(([value, label]) => ({ value, label })),
             hint: 'Earnings add up to the Monthly Gross; employer contributions are paid on top (part of the CTC)',
           },
           { section: 'The line', name: 'displayOrder', label: 'Order', required: true, digitsOnly: 3, placeholder: 'e.g. 65', hint: 'Position in the breakup - lower comes first' },
@@ -130,10 +149,16 @@ export function SalaryComponentsTab({ canChange }: { canChange: boolean }) {
             required: true,
             defaultValue: 'no',
             options: [
-              { value: 'no', label: 'From the salary breakup' },
-              { value: 'yes', label: 'Entered each month in payroll' },
+              { value: 'no', label: 'Fixed - from the salary breakup' },
+              { value: 'yes', label: 'Changes each month - typed, imported or worked out' },
             ],
-            hint: 'Entered each month: an incentive, a canteen recovery... - never part of a salary breakup. An earning keeps what it was added with.',
+            // an employer contribution is always worked out from the wages; an earning keeps what it was added with
+            showWhen: (v) => !!v.kind && v.kind !== 'EMPLOYER_CONTRIBUTION',
+            optionsFor: (v, form) =>
+              [{ value: 'no', label: 'Fixed - from the salary breakup' }, { value: 'yes', label: 'Changes each month - typed, imported or worked out' }].filter(
+                (o) => form.isNew || v.kind !== 'EARNING' || o.value === (form.start.enteredMonthly || 'no'),
+              ),
+            hint: 'Fixed: the same amount every month, saved in each employee\'s salary (Basic, HRA). Changes each month: never part of a salary breakup - the month\'s amount is typed by HR (an incentive), imported from a sheet, or worked out by a module (canteen from the Kent canteen punches, guest house, overtime, income tax). An earning keeps what it was added with.',
           },
           {
             // payroll stage 3 (the user, 2026-11-27): only an earning of the salary breakup is cut for unpaid days
@@ -159,17 +184,23 @@ export function SalaryComponentsTab({ canChange }: { canChange: boolean }) {
             hint: 'The Labour Codes: all deductions together may be at most half of statutory wages. Counts as wages: Basic, DA, special allowance. Counts towards the add-back: HRA, conveyance, bonus, LTA - they are added back to wages when they are more than half the pay. Outside statutory remuneration: reimbursements. Unclassified holds the pay run. Gratuity and loan payouts are left out by themselves. Your CA confirms the split.',
             showWhen: (v) => v.kind === 'EARNING' && v.settlementRole !== 'GRATUITY' && v.loanRole !== 'DISBURSAL',
           },
-          { section: 'In the pay run', name: 'pfWage', label: 'PF wages', required: true, defaultValue: 'no', options: [{ value: 'yes', label: 'Counts for PF wages' }, { value: 'no', label: 'Not a PF wage' }], hint: 'Basic and DA count for PF (your CA confirms the wage rules)', showWhen: (v) => v.kind === 'EARNING' },
-          { section: 'In the pay run', name: 'esiWage', label: 'ESI wages', required: true, defaultValue: 'yes', options: [{ value: 'yes', label: 'Counts for ESI wages' }, { value: 'no', label: 'Not an ESI wage' }], hint: 'ESI wages decide whether the person is covered (the ESI wage limit on Statutory settings) and the ESI contributions on them. Usually every regular earning counts; a reimbursement does not.', showWhen: (v) => v.kind === 'EARNING' },
-          { section: 'In the pay run', name: 'taxable', label: 'Income tax', required: true, defaultValue: 'yes', options: [{ value: 'yes', label: 'Taxable' }, { value: 'no', label: 'Not taxable' }], hint: 'Taxable earnings are salary income for the monthly TDS. Not taxable: an exempt payment (e.g. a reimbursement against bills) - your CA confirms.', showWhen: (v) => v.kind === 'EARNING' },
+          { section: 'In the pay run', name: 'pfWage', label: 'PF wages', required: true, defaultValue: 'no', options: YES_NO('Counts for PF wages', 'Not a PF wage'), optionsFor: notForPayout('Counts for PF wages', 'Not a PF wage'), hint: 'Basic and DA count for PF (your CA confirms the wage rules)', showWhen: (v) => v.kind === 'EARNING' },
+          { section: 'In the pay run', name: 'esiWage', label: 'ESI wages', required: true, defaultValue: 'yes', options: YES_NO('Counts for ESI wages', 'Not an ESI wage'), optionsFor: notForPayout('Counts for ESI wages', 'Not an ESI wage'), hint: 'ESI wages decide whether the person is covered (the ESI wage limit on Statutory settings) and the ESI contributions on them. Usually every regular earning counts; a reimbursement does not.', showWhen: (v) => v.kind === 'EARNING' },
+          { section: 'In the pay run', name: 'taxable', label: 'Income tax', required: true, defaultValue: 'yes', options: YES_NO('Taxable', 'Not taxable'), optionsFor: notForPayout('Taxable', 'Not taxable'), hint: 'Taxable earnings are salary income for the monthly TDS. Not taxable: an exempt payment (e.g. a reimbursement against bills) - your CA confirms.', showWhen: (v) => v.kind === 'EARNING' },
           {
             section: 'Special roles',
             name: 'statutoryRole',
             label: 'Statutory amount',
             clearable: true,
             options: [{ value: '', label: 'None' }, ...Object.entries(STATUTORY_ROLE).map(([value, label]) => ({ value, label }))],
-            hint: 'The amount payroll works out into this component - one component each. What the employee pays is a deduction (income tax is also entered each month); what the company pays, an employer contribution.',
-            showWhen: (v) => v.kind !== 'EARNING',
+            hint: 'The amount payroll works out into this component - one component each. What the employee pays is a deduction (income tax also changes each month); what the company pays, an employer contribution.',
+            showWhen: (v) => !!v.kind && v.kind !== 'EARNING',
+            // the employee's roles on a deduction, the company's on an employer contribution; income tax alone changes each
+            // month; never a role another component carries
+            optionsFor: (v, form) => {
+              const others = taken((c) => c.statutoryRole, form.start.statutoryRole)
+              return choicesOf(STATUTORY_ROLE, (role) => EMPLOYEE_ROLES.has(role) === (v.kind === 'DEDUCTION') && (role === 'INCOME_TAX') === monthly(v) && !others.has(role))
+            },
           },
           {
             // payroll stage 7 (the user, 2026-11-29): HR types these amounts on a leaver's final settlement
@@ -179,7 +210,12 @@ export function SalaryComponentsTab({ canChange }: { canChange: boolean }) {
             clearable: true,
             options: [{ value: '', label: 'None' }, ...Object.entries(SETTLEMENT_ROLE).map(([value, label]) => ({ value, label }))],
             hint: 'The leaving item typed on a final settlement - one component each. Gratuity, leave encashment and notice pay are earnings; the notice recovery a deduction.',
-            showWhen: (v) => v.enteredMonthly === 'yes' && v.kind !== 'EMPLOYER_CONTRIBUTION',
+            showWhen: (v) => !!v.kind && monthly(v) && v.kind !== 'EMPLOYER_CONTRIBUTION' && !v.statutoryRole,
+            // the notice recovery is taken (a deduction); gratuity, leave encashment and notice pay are paid (earnings)
+            optionsFor: (v, form) => {
+              const others = taken((c) => c.settlementRole, form.start.settlementRole)
+              return choicesOf(SETTLEMENT_ROLE, (role) => (role === 'NOTICE_RECOVERY') === (v.kind === 'DEDUCTION') && !others.has(role))
+            },
           },
           {
             // payroll stage 7 (the user, 2026-12-02): what loans and advances use this component for
@@ -188,8 +224,16 @@ export function SalaryComponentsTab({ canChange }: { canChange: boolean }) {
             label: 'Loans',
             clearable: true,
             options: [{ value: '', label: 'None' }, ...Object.entries(LOAN_ROLE).map(([value, label]) => ({ value, label }))],
-            hint: 'Loan paid out: an earning entered each month, not a PF or ESI wage and not taxable (one). Loan recovery: a deduction from the salary breakup setting (each loan type picks one). Loan interest: a deduction (one).',
-            showWhen: (v) => v.kind !== 'EMPLOYER_CONTRIBUTION',
+            // only the roles the type can have (the server refuses the others): the pay-out is an earning, the recovery
+            // and the interest deductions
+            // the pay-out is an earning that changes each month; the recovery and the interest deductions payroll works out
+            // (fixed); one pay-out and one interest component in all
+            optionsFor: (v, form) => {
+              const others = taken((c) => (c.loanRole === 'RECOVERY' ? null : c.loanRole), form.start.loanRole)
+              return choicesOf(LOAN_ROLE, (role) => (role === 'DISBURSAL' ? v.kind === 'EARNING' && monthly(v) : v.kind === 'DEDUCTION' && !monthly(v)) && !others.has(role))
+            },
+            hint: 'Loan paid out: an earning that changes each month, not a PF or ESI wage and not taxable (one). Loan recovery: a deduction from the salary breakup setting (each loan type picks one). Loan interest: a deduction (one).',
+            showWhen: (v) => !!v.kind && v.kind !== 'EMPLOYER_CONTRIBUTION' && !v.statutoryRole && !v.settlementRole,
           },
           {
             // payroll stage 7, the tax year (the user, 2026-12-04): what the house-rent exemption of income tax looks at
@@ -199,7 +243,7 @@ export function SalaryComponentsTab({ canChange }: { canChange: boolean }) {
             clearable: true,
             options: [{ value: '', label: 'None' }, ...Object.entries(TAX_ROLE).map(([value, label]) => ({ value, label }))],
             hint: 'House rent allowance: the allowance whose exempt part is worked out from the rent an employee declares. Salary for the house-rent rule: what the rent is measured against (Basic, DA).',
-            showWhen: (v) => v.kind === 'EARNING',
+            showWhen: (v) => v.kind === 'EARNING' && v.loanRole !== 'DISBURSAL',
           },
         ]}
         toValues={(s) => ({ name: s.name, kind: s.kind, displayOrder: String(s.displayOrder), code: s.code ?? '', enteredMonthly: s.enteredMonthly ? 'yes' : 'no', cutForUnpaidDays: s.cutForUnpaidDays ? 'yes' : 'no', pfWage: s.pfWage ? 'yes' : 'no', esiWage: s.esiWage ? 'yes' : 'no', taxable: s.taxable ? 'yes' : 'no', statutoryRole: s.statutoryRole ?? '', settlementRole: s.settlementRole ?? '', loanRole: s.loanRole ?? '', taxRole: s.taxRole ?? '', wageClassification: s.wageClassification ?? '' })}

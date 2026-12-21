@@ -50,7 +50,7 @@ export function InputDrawer({ runId, person, existing, close }: { runId: number;
       closed={closed}
       dirty={dirty && !create.isSuccess && !update.isSuccess}
       title={existing ? 'Change input' : 'Add input'}
-      description="An amount for this month only. Items come from the salary components marked “entered each month”."
+      description="An amount for this month only. Items come from the salary components marked “Changes each month”."
       footer={warning ? <Button onClick={() => setClosed(true)}>Done</Button> : <><DrawerCancel /><Button disabled={!valid || saving} onClick={submit}>{saving ? 'Saving…' : 'Save'}</Button></>}
     >
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); submit() }}>
@@ -70,7 +70,7 @@ export function InputDrawer({ runId, person, existing, close }: { runId: number;
           <div className="space-y-1.5">
             <Label htmlFor="in-item">Item</Label>
             <NativeSelect id="in-item" className="w-full [&_select]:h-9" value={componentId} onChange={(e) => setComponentId(e.target.value)}>
-              <NativeSelectOption value="">{components.isPending ? 'Loading…' : monthly.length ? 'Choose an item' : 'No item is marked “entered each month” yet'}</NativeSelectOption>
+              <NativeSelectOption value="">{components.isPending ? 'Loading…' : monthly.length ? 'Choose an item' : 'No item is marked “Changes each month” yet'}</NativeSelectOption>
               {monthly.map((c) => <NativeSelectOption key={c.id} value={String(c.id)}>{c.name} ({c.kind === 'DEDUCTION' ? 'deduction' : 'earning'})</NativeSelectOption>)}
             </NativeSelect>
             {!components.isPending && !monthly.length && <p className="text-xs text-muted-foreground">Mark items such as Incentive or Canteen recovery on Salaries › Salary components.</p>}

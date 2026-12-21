@@ -10,7 +10,7 @@ import { cleanFileName, detectFileType } from '#shared/utils/file-type'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { attendanceService } from '#modules/attendance'
 import { employeesService } from '#modules/employees'
-import { companiesService, salaryComponentsService, workLocationsService } from '#modules/organization'
+import { companiesService, salaryComponentsService, salaryStructuresService, workLocationsService } from '#modules/organization'
 import { today } from '#shared/utils/dates'
 import { fromPaise, toPaise } from '#shared/utils/money'
 import * as deductionsRepository from '../deductions/deductions.repository.js'
@@ -21,7 +21,7 @@ import * as peopleService from '../people/people.service.js'
 import * as statutoryService from '../statutory/statutory.service.js'
 import * as openingsService from '../tax-openings/tax-openings.service.js'
 import * as taxDeclarationsRepository from './tax-declarations.repository.js'
-import type { DeclarationInput, ListInput, ReviewInput, SaveYearSettingInput, UploadProofInput, YearSheetInput } from './tax-declarations.schema.js'
+import type { CalculateInput, DeclarationInput, ListInput, ReviewInput, SaveYearSettingInput, UploadProofInput, YearSheetInput } from './tax-declarations.schema.js'
 
 // Payroll stage 7, the tax year, part 1 (approved by the user 2026-12-04): the regime of each tax year, what employees
 // declare, and the tax sheet.
@@ -363,6 +363,142 @@ async function me(viewer: CurrentUser) {
 // One's own regime, declaration and tax sheet of a tax year (the current one when none is given) - both portals
 export async function mine(viewer: CurrentUser, { taxYearFrom }: { taxYearFrom?: Date | undefined }) {
   return viewOf(await me(viewer), taxYearFrom ?? deductionsService.taxYearOf(today()), 'EMPLOYEE', true)
+}
+
+// --- The tax calculator (Pay & career, the user 2026-12-21) ---
+// A what-if on one's own facts: a CTC (one's own by default) split by a salary structure (one's own - the one the salary
+// was worked out by, else the one one's job matches - or another active one), and the claims and rent typed (one's own
+// declaration by default), worked out by the pay run's own calculator for a whole tax year at that salary from April,
+// for both regimes: the year's tax, the monthly TDS, the other deductions (PF, ESIC, professional tax, LWF - by one's own
+// statutory details and work location) and the take-home. Nothing is saved; one's own facts only (the session's
+// employee, never an id from the request).
+
+const SURCHARGE = 'Above the surcharge limit the tax has a surcharge, which is not worked out here - HR types the TDS'
+const CONSULTANT = "A consultant's TDS is typed by HR (the fee rate), so it is not worked out here"
+const CANNOT = 'The tax cannot be worked out yet - HR has to complete the payroll settings first.'
+
+export async function calculate(viewer: CurrentUser, input: CalculateInput) {
+  const employee = await me(viewer)
+  const day = today()
+  const taxYearFrom = input.taxYearFrom ?? deductionsService.taxYearOf(day)
+  if (!declarable(taxYearFrom, day)) throw bad('Choose the current tax year or the next one')
+  const yearEnd = yearEndOf(taxYearFrom)
+  const [own, facts, settings, components, structures, heads, setting, ownClaims, ownRents] = await Promise.all([
+    employeesService.findTaxCalculatorFacts(employee.id),
+    employeesService.listPayrollFacts([employee.id], yearEnd),
+    statutoryService.loadSettings(),
+    salaryComponentsService.listSalaryComponents(true),
+    salaryStructuresService.listSalaryStructures(),
+    statutoryService.claimHeadsOf(taxYearFrom),
+    taxDeclarationsRepository.findSetting(taxYearFrom),
+    taxDeclarationsRepository.listClaims(employee.id, taxYearFrom),
+    taxDeclarationsRepository.listRents(employee.id, taxYearFrom),
+  ])
+  const fact = facts[0]
+  if (!own || !fact) throw new ORPCError('NOT_FOUND', { message: 'No employee record found' })
+
+  // what one has: the CTC (rupees only), the structure and the declaration as it counts today
+  const ownCtc = own.salary && own.salary.currency === 'INR' ? own.salary.annualCtc : null
+  const ownStructure =
+    structures.find((s) => s.id === own.salary?.salaryStructureId) ??
+    (own.joiningType && own.employmentType && own.workforceCategory ? salaryStructuresService.pickStructure(structures, { joiningType: own.joiningType, employmentType: own.employmentType, workforceCategory: own.workforceCategory }) : null)
+  const counted = countedOf(ownClaims, ownRents, proofStage(setting, day).due)
+  const ownClaimsByHead = new Map<number, number>()
+  for (const c of counted.claims) ownClaimsByHead.set(c.headId, (ownClaimsByHead.get(c.headId) ?? 0) + c.amount)
+  const ownRentYear = counted.rents.reduce((sum, r) => sum + r.monthlyRent * monthsIn(r.fromMonth, r.toMonth), 0)
+  const ownRent = ownRentYear > 0 ? { monthlyRent: Math.round(ownRentYear / 12), inListedCity: counted.rents[0]!.inListedCity } : null
+
+  // the claim heads one types amounts under (the others count by themselves: the house rent below, the pay-run ones)
+  const amountHeads = heads.filter((h) => h.kind === 'AMOUNT')
+  if (input.claims?.some((c) => !amountHeads.some((h) => h.id === c.headId))) throw bad('A claim is not under a claim head of the tax year that takes typed amounts')
+  const claims = input.claims ?? [...ownClaimsByHead].map(([headId, amount]) => ({ headId, amount }))
+  const rent = input.rent === undefined ? ownRent : input.rent
+  const annualCtc = input.annualCtc ?? ownCtc
+  const structureId = input.structureId ?? ownStructure?.id ?? null
+  if (input.structureId && !structures.some((s) => s.id === input.structureId)) throw bad('Choose an active salary structure')
+
+  const used = { taxYearFrom, annualCtc, structureId, claims, rent }
+  const base = {
+    inputs: used,
+    own: { annualCtc: ownCtc, structureId: ownStructure?.id ?? null },
+    heads: heads.map((h) => ({ id: h.id, name: h.name, kind: h.kind, yearlyLimit: h.yearlyLimit, payrollRole: h.payrollRole, newRegimeToo: h.newRegimeToo, help: h.help })),
+    missing: deductionsService.taxSettingsMissing(settings, taxYearFrom),
+  }
+  if (annualCtc === null || structureId === null) return { ...base, breakup: null, rentCounted: false, regimes: null }
+
+  const breakup = await salaryStructuresService.calculateBreakup({ annualCtc, structureId })
+  const info = new Map(components.map((c) => [c.id, c]))
+  const lines = breakup.lines.map((l) => {
+    const c = info.get(l.salaryComponentId)!
+    return { salaryComponentId: l.salaryComponentId, name: c.name, kind: c.kind, monthlyAmount: l.monthlyAmount, taxable: c.kind === 'EARNING' && c.taxable, taxRole: c.taxRole, statutoryRole: c.statutoryRole }
+  })
+  const earnings = lines.filter((l) => l.kind === 'EARNING').map((l) => ({ salaryComponentId: l.salaryComponentId, amount: l.monthlyAmount }))
+  const monthlyOf = (pick: (l: (typeof lines)[number]) => boolean) => fromPaise(lines.reduce((sum, l) => (l.kind === 'EARNING' && pick(l) ? sum + toPaise(l.monthlyAmount) : sum), 0))
+  const gross = monthlyOf(() => true)
+  const rentCounted = lines.some((l) => l.kind === 'EARNING' && l.taxRole === 'HOUSE_RENT_ALLOWANCE') && lines.some((l) => l.kind === 'EARNING' && l.taxRole === 'HOUSE_RENT_SALARY')
+
+  // a whole tax year at this salary: joined before it, nothing paid or typed for it yet
+  const joined = new Date(taxYearFrom.getTime() - DAY)
+  const yearEndMonth = new Date(Date.UTC(taxYearFrom.getUTCFullYear() + 1, 2, 1))
+  const person: Omit<deductionsService.Person, 'tax'> = {
+    earnings,
+    deductionInputs: [],
+    employmentType: own.employmentType,
+    stateCode: own.workLocation ? own.workLocation.stateCode : undefined,
+    monthlyTaxable: monthlyOf((l) => l.taxable),
+    monthlyRentAllowance: monthlyOf((l) => l.taxRole === 'HOUSE_RENT_ALLOWANCE'),
+    monthlyRentSalary: monthlyOf((l) => l.taxRole === 'HOUSE_RENT_SALARY'),
+    dateOfBirth: fact.dateOfBirth,
+    gender: fact.gender,
+    isPhysicallyDisabled: fact.isPhysicallyDisabled,
+    dateOfJoining: joined,
+    dateOfLeaving: null,
+    hasPan: fact.hasPan,
+    statutory: fact.statutory,
+    salaries: [{ effectiveFrom: joined, lines: breakup.lines }],
+    opening: null,
+    earlier: new Map(),
+  }
+  const roleComponent = new Map<StatutoryRole, number>(components.filter((c) => c.statutoryRole).map((c) => [c.statutoryRole!, c.id]))
+  const declaration = { claims: claims.filter((c) => c.amount > 0), rents: rent && rent.monthlyRent > 0 ? [{ fromMonth: taxYearFrom, toMonth: yearEndMonth, monthlyRent: rent.monthlyRent, inListedCity: rent.inListedCity }] : [] }
+
+  const regimeOf = (regime: TaxRegime) => {
+    // each month of the year (professional tax and LWF can differ by month); the tax from April, the first month
+    let sheet: deductionsService.TaxSheet | null = null
+    const year = new Map<StatutoryRole, number>()
+    let firstMonth: { role: StatutoryRole; amount: number }[] = []
+    for (let i = 0; i < 12; i++) {
+      const from = new Date(Date.UTC(taxYearFrom.getUTCFullYear(), 3 + i, 1))
+      const to = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 1, 0))
+      const result = deductionsService.workOutDeductions({ ...person, tax: { ...declaration, regime } }, { from, to, payMonth: from, settings, components: info, roleComponent, taxForecast: true })
+      if (result.heldFor.length) {
+        const problem = own.employmentType === 'CONSULTANT' ? CONSULTANT : result.notes.some((n) => n.includes('surcharge')) ? SURCHARGE : CANNOT
+        return { sheet: null, problem, monthly: null, yearly: null }
+      }
+      if (i === 0) sheet = result.taxSheet
+      const deductions = result.lines.flatMap((l) => {
+        const c = info.get(l.salaryComponentId)
+        return c?.kind === 'DEDUCTION' && c.statutoryRole && c.statutoryRole !== 'INCOME_TAX' ? [{ role: c.statutoryRole, amount: l.amount }] : []
+      })
+      if (i === 0) firstMonth = deductions
+      for (const d of deductions) year.set(d.role, fromPaise((toPaise(year.get(d.role) ?? 0)) + toPaise(d.amount)))
+    }
+    if (!sheet) return { sheet: null, problem: CANNOT, monthly: null, yearly: null }
+    const yearGross = fromPaise(toPaise(gross) * 12)
+    const yearDeductions = [...year].map(([role, amount]) => ({ role, amount }))
+    const otherYear = yearDeductions.reduce((sum, d) => sum + toPaise(d.amount), 0)
+    const takeHomeYear = fromPaise(toPaise(yearGross) - otherYear - toPaise(sheet.yearTax))
+    const otherMonth = firstMonth.reduce((sum, d) => sum + toPaise(d.amount), 0)
+    return {
+      sheet,
+      problem: null,
+      // April's month: the gross, the deductions and its TDS (the year's tax / 12 - the pay run spreads it this way when
+      // nothing changes in the year)
+      monthly: { gross, deductions: firstMonth, tds: sheet.monthly, takeHome: fromPaise(toPaise(gross) - otherMonth - toPaise(sheet.monthly)) },
+      yearly: { gross: yearGross, deductions: yearDeductions, tax: sheet.yearTax, takeHome: takeHomeYear },
+    }
+  }
+  return { ...base, breakup: { structure: breakup.structure, monthlyCtc: breakup.monthlyCtc, gross, lines }, rentCounted, regimes: { NEW: regimeOf('NEW'), OLD: regimeOf('OLD') } }
 }
 
 // Choosing one's regime, inside the period HR opened (or a joiner's days)

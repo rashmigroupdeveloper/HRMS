@@ -31,6 +31,8 @@ import { cn } from '@/lib/utils'
 // Status chips (Active - the default - / Retired / All) and the page's own `filters` (e.g. "missing employer details") narrow the rows.
 
 export type MasterRow = { id: number; isActive: boolean }
+// what a field's choices may also depend on: adding or changing, and the values the form opened with
+export type FormContext = { isNew: boolean; start: Values }
 export type Field = {
   name: string
   label: string
@@ -47,9 +49,11 @@ export type Field = {
   // pre-filled when adding (e.g. IN, Asia/Kolkata)
   defaultValue?: string
   // shown only when this returns true (e.g. state only for India); a hidden field is saved empty
-  showWhen?: (values: Values) => boolean
-  // choices that depend on the other values (e.g. Indian states when the country is India); none = a text box
-  optionsFor?: (values: Values) => { value: string; label: string }[] | undefined
+  showWhen?: (values: Values, form: FormContext) => boolean
+  // choices that depend on the other values (e.g. Indian states when the country is India); none = a text box. A value no
+  // longer among them is replaced by the first one (2026-12-21 - the form never keeps a choice the others ruled out); a
+  // field left with nothing but an empty choice ("None") is hidden, and one with a single choice is shown locked
+  optionsFor?: (values: Values, form: FormContext) => { value: string; label: string }[] | undefined
   // heading the field is grouped under (fields keep their order; consecutive fields share a heading)
   section?: string
   // takes the whole row in a two-column form
@@ -720,7 +724,30 @@ function MasterDialog({
   )
   const [values, setValues] = useState<Values>(start)
   const dirty = fields.some((f) => (values[f.name] ?? '') !== (start[f.name] ?? ''))
-  const visible = fields.filter((f) => !f.showWhen || f.showWhen(values))
+  const form: FormContext = { isNew, start }
+  // a field is shown when its own rule says so and it has more to offer than an empty choice
+  const shows = (f: Field, v: Values) => (!f.showWhen || f.showWhen(v, form)) && !f.optionsFor?.(v, form)?.every((o) => o.value === '')
+  // after a change, a choice the other values ruled out is replaced - by the only choice left, else by the empty one or the
+  // field's default - again until nothing moves (one change can rule out another)
+  const settle = (v: Values) => {
+    let next = v
+    for (let round = 0; round < fields.length; round++) {
+      let moved = false
+      for (const f of fields) {
+        const options = shows(f, next) ? f.optionsFor?.(next, form) : undefined
+        const value = next[f.name] ?? ''
+        if (!options || options.some((o) => o.value === value)) continue
+        const has = (x: string | undefined) => x !== undefined && options.some((o) => o.value === x)
+        const replacement = options.length === 1 ? options[0]!.value : has('') ? '' : has(f.defaultValue) ? f.defaultValue! : ''
+        if (replacement === value) continue
+        next = { ...next, [f.name]: replacement }
+        moved = true
+      }
+      if (!moved) break
+    }
+    return next
+  }
+  const visible = fields.filter((f) => shows(f, values))
   // after saving, the drawer slides out and then calls onClose
   const [saved, setSaved] = useState(false)
   const save = useMutation({
@@ -733,7 +760,7 @@ function MasterDialog({
   const twoColumns = fields.length > 5
   // changing an entry: the fields changed so far (each marked, with what it was)
   const changed = isNew ? [] : visible.filter((f) => (values[f.name] ?? '') !== (start[f.name] ?? ''))
-  const shownAs = (f: Field, value: string) => (f.optionsFor ? f.optionsFor(start) : f.options)?.find((o) => o.value === value)?.label ?? value
+  const shownAs = (f: Field, value: string) => (f.optionsFor ? f.optionsFor(start, form) : f.options)?.find((o) => o.value === value)?.label ?? value
   const required = visible.filter(isRequired)
   const sections = sectionsOf(visible)
   // the section cards, for the section bar to scroll to
@@ -820,10 +847,10 @@ function MasterDialog({
           <div className={cn('grid gap-x-4 gap-y-4', twoColumns && 'sm:grid-cols-2')}>
             {items.map((f) => {
               const id = `master-${f.name}`
-              const options = f.optionsFor ? f.optionsFor(values) : f.options
+              const options = f.optionsFor ? f.optionsFor(values, form) : f.options
               const set = (value: string) =>
                 setValues((v) =>
-                  v[f.name] === value ? v : { ...v, ...Object.fromEntries((f.clears ?? []).map((other) => [other, ''])), [f.name]: value },
+                  v[f.name] === value ? v : settle({ ...v, ...Object.fromEntries((f.clears ?? []).map((other) => [other, ''])), [f.name]: value }),
                 )
               return (
                 <div key={f.name} className={cn('space-y-1.5', f.wide && 'sm:col-span-2')}>
@@ -849,7 +876,8 @@ function MasterDialog({
                       onChange={set}
                     />
                   ) : options ? (
-                    <NativeSelect id={id} className="w-full" value={values[f.name]} onChange={(e) => set(e.target.value)}>
+                    // (a single choice is the only one the other values allow - shown, not changeable)
+                    <NativeSelect id={id} className="w-full" value={values[f.name]} disabled={!!f.optionsFor && options.length === 1} onChange={(e) => set(e.target.value)}>
                       {/* "Choose…" only when no choice already means "none" */}
                       {!f.defaultValue && !options.some((o) => o.value === '') && <NativeSelectOption value="">Choose…</NativeSelectOption>}
                       {options.map((o) => (

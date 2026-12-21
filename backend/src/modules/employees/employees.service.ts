@@ -1065,6 +1065,11 @@ export function findSummaryById(id: number, db?: DbClient) {
   return employeesRepository.findSummaryById(id, db)
 }
 
+// One's own facts for the tax calculator (payroll/tax-declarations) - the employee of the session only
+export function findTaxCalculatorFacts(id: number, db?: DbClient) {
+  return employeesRepository.findTaxCalculatorFacts(id, db)
+}
+
 // The name and work e-mail of an employee, to e-mail them; null if unknown. `email` is null when they have none.
 // Who an approval request is about (modules/approvals): code, name, status, where they are, their reporting and
 // functional managers and HOD post - or null

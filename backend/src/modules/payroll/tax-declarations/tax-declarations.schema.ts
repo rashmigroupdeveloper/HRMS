@@ -44,6 +44,19 @@ const declaration = { taxYearFrom, claims: z.array(claim).max(100), rents: z.arr
 
 // One's own (Employee self-service)
 export const mineInput = z.object({ taxYearFrom: taxYearFrom.optional() }).strict()
+// The tax calculator (Pay & career, 2026-12-21): a what-if on one's own facts - a left-out field is taken from one's own
+// salary and declaration; nothing is saved
+const calculatorClaim = z.object({ headId: id, amount: z.number().int('Whole rupees').min(0).max(1_000_000_000) }).strict()
+export const calculateInput = z
+  .object({
+    taxYearFrom: taxYearFrom.optional(),
+    annualCtc: z.number().int('Whole rupees').positive().max(2_400_000_000).optional(),
+    structureId: id.optional(),
+    claims: z.array(calculatorClaim).max(50).refine((c) => new Set(c.map((x) => x.headId)).size === c.length, 'One amount a claim head').optional(),
+    rent: z.object({ monthlyRent: z.number().int('Whole rupees').min(0).max(100_000_000), inListedCity: z.boolean() }).strict().nullable().optional(),
+  })
+  .strict()
+export type CalculateInput = z.infer<typeof calculateInput>
 export const chooseRegimeInput = z.object({ taxYearFrom, regime: z.enum(TaxRegime) }).strict()
 export const saveMineInput = z.object(declaration).strict()
 

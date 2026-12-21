@@ -588,6 +588,14 @@ frontend/src/
   `TaxRegimeChoice`) show only with Payroll View over the employee's whole company. Chosen while building, to confirm (BACKLOG, the tax year): the marginal
   relief of the rebate is the new regime's only; senior slabs go by the age reached by 31 March of the tax year; months
   inside the opening figures are taken as typed; past months' rent allowance and salary follow today's component markers.
+  **The tax calculator (the user, 2026-12-21, `payroll.taxDeclarations.calculate`, Pay & career › Tax calculator,
+  self-service):** a what-if on one's own facts - a yearly CTC split by a salary structure (one's own by default, any
+  active one to try) and the claims and rent typed (one's declaration by default), one field per claim head of kind AMOUNT;
+  worked out by the pay run's own calculator for a whole tax year at that salary from April, both regimes side by side:
+  the breakup with what is taxable, the year's tax and the monthly TDS, PF / ESIC / professional tax / LWF by one's own
+  statutory details and work location, and the take-home a month and a year. Worked out only when Calculate is pressed,
+  never while typing; a refusal (a CTC too low for the structure) shows above the last answer and the form stays. Nothing
+  is saved; above the surcharge limit it says HR types the TDS.
   **Stage 7, the tax year, part 2 - proofs and HR's review (built 2026-12-07, same folders):** decided by the user - HR
   sets a **proof period** for the tax year (`TaxYearSetting.proofFrom / proofTo`, with the choice period). From its first
   day the employee's declaration is locked: they attach proof files to its lines (`TaxProof` - PDF / JPG / PNG, stored

@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 627**
+**Total APIs: 628**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -647,6 +647,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 500 | `payroll.statutory.saveClaimHead` | Payroll: Edit for every company | Add or change a claim head of income tax (what an employee may claim) |
 | 501 | `payroll.statutory.deleteClaimHead` | Payroll: Edit for every company | Remove a claim head nobody declared under |
 | 502 | `payroll.taxDeclarations.mine` | Logged in (their own) | One's tax regime, declaration and tax sheet of a tax year |
+| 628 | `payroll.taxDeclarations.calculate` | Logged in (their own) | Tax calculator: the tax at any CTC, structure and claims, both regimes - nothing saved |
 | 503 | `payroll.taxDeclarations.chooseRegime` | Logged in (their own), Employee self-service only | Choose one's tax regime inside the period HR opened |
 | 504 | `payroll.taxDeclarations.saveMine` | Logged in (their own), Employee self-service only | Save one's declaration: typed claims and rent |
 | 505 | `payroll.taxDeclarations.list` | Payroll: View covering whole company | The people of a company in a tax year with their regime and what they declared |
@@ -6632,6 +6633,34 @@ out, no longer typed. The tax sheet is the pay run's own calculator. Code: `payr
   the calculation needs has no verified tax classification, the estimate is unavailable unless verified opening
   figures cover it.
 - **Errors:** UNAUTHORIZED, FORBIDDEN (a former employee), BAD_REQUEST.
+
+### `payroll.taxDeclarations.calculate`
+- **HTTP:** `POST /api/rpc/payroll/taxDeclarations/calculate` · **Code:** `backend/src/modules/payroll/tax-declarations/`
+- **Access:** any logged-in employee (Pay & career › Tax calculator, self-service - the user, 2026-12-21).
+- **Scope:** not limited by data access - a calculation on one's own facts (the employee of the session, never an id from
+  the request) and the figures typed; it returns no one else's records and saves nothing.
+- **Input:** `{ taxYearFrom?: 1 April (default: the tax year today is in; the current one or the next), annualCtc?: int
+  (1 - 240 crore), structureId?: an active salary structure, claims?: [{ headId: a claim head of the tax year of kind
+  AMOUNT, amount: whole rupees >= 0 }] (one per head, at most 50), rent?: { monthlyRent: whole rupees >= 0, inListedCity:
+  boolean } | null }`; strict. A field left out is one's own: the current salary's CTC (in rupees only), the structure it
+  was worked out by - else the one one's job matches (`pickStructure`) - and one's declaration as it counts today (the
+  claims added up per head; the year's rent / 12, the first row's city). `rent: null` = no rent.
+- **Returns:** `{ inputs: { taxYearFrom, annualCtc | null, structureId | null, claims, rent } (what was worked out - the
+  form fills itself from it), own: { annualCtc, structureId }, heads: [{ id, name, kind, yearlyLimit, payrollRole,
+  newRegimeToo, help }], missing: { oldRegime, rent } (the tax year's figures not entered), breakup: { structure: { id, name },
+  monthlyCtc, gross, lines: [{ salaryComponentId, name, kind, monthlyAmount, taxable (an earning counted in taxable pay),
+  taxRole, statutoryRole }] } | null, rentCounted (the structure has a house rent allowance and a salary for the rent rule
+  - else rent cannot count), regimes: { NEW, OLD: { sheet: TaxSheet (as `mine`) | null, problem: string | null, monthly:
+  { gross, deductions: [{ role, amount }], tds, takeHome } | null (April's month), yearly: { gross, deductions, tax,
+  takeHome } | null } } | null }` - `breakup` and `regimes` null with no CTC or no structure.
+- **What it does:** splits the CTC by the structure (`salaryStructures.calculate`'s rule) and works a whole tax year at that
+  salary out by the pay run's own calculator (`workOutDeductions` with `taxForecast` - no half-of-wages check): joined
+  before 1 April, nothing paid or typed yet, each month from April to March (PF, ESIC, professional tax and LWF by one's
+  own statutory details, the job in force's work location and employment type; the TDS from April's: the year's tax / 12).
+  A held person gives `problem` (the surcharge limit and a consultant's typed TDS are named; anything else is "HR has to
+  complete the payroll settings first").
+- **Errors:** UNAUTHORIZED, NOT_FOUND (no employee record), BAD_REQUEST (another tax year, a head that takes no typed
+  amounts, a retired structure, a CTC too low for the structure).
 
 ### `payroll.taxDeclarations.chooseRegime`
 - **HTTP:** `POST /api/rpc/payroll/taxDeclarations/chooseRegime` · **Code:** `backend/src/modules/payroll/tax-declarations/`

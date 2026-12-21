@@ -826,7 +826,7 @@ transfer inside the period makes two stretches. Open a run (`/manage/payroll/:id
 salary) and **Inputs** (amounts for this month only, e.g. an incentive, with a reason). Managed canteen charges come
 from the Canteen register and show as **From canteen** in the person’s pay breakdown. "Refresh from employee records" rebuilds the copy while the run is a draft; people with inputs are never dropped. Only someone
 with Payroll Edit over the whole company enters inputs, never for themselves. Salary figures also need **Salary** View
-over the whole company. Items typed each month are salary components marked "Entered each month in payroll" on
+over the whole company. Items typed each month are salary components marked "Changes each month" on
 Salaries › Salary components (they never appear in a salary breakup); components also get a short code there.
 
 **Stage 3, the days and the earnings (2026-11-27):** once the attendance month of the pay period is locked (Payroll ›
@@ -930,7 +930,7 @@ attendance is open again and older changes are listed there, never paid or deduc
 
 **Stage 7, the final settlement (2026-11-29):** apply `payroll_stage7_settlement` with `npm run db:migrate`. First set up
 the leaving items on Salaries › Salary components: one component each for gratuity, leave encashment and notice pay
-(earnings) and the notice recovery (a deduction), "Entered each month in payroll", with its **Settlement item**. Record the
+(earnings) and the notice recovery (a deduction), "Changes each month", with its **Settlement item**. Record the
 leaver's leaving date on the employee, then **New settlement** on Payroll: it makes the leaver's own run in the pay month of
 the leaving date (that month's regular run leaves them out). On its **Settlement** tab type the gratuity, encashment and
 notice amounts (the facts are beside them), record the notice days short and the clearance, then **Work out pay** (no

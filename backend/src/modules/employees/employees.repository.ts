@@ -1126,6 +1126,19 @@ export function findSummaryById(id: number, db: DbClient = prisma) {
   return db.employee.findUnique({ where: { id }, select: employeeSummarySelect })
 }
 
+// One's own facts for the tax calculator (Pay & career, 2026-12-21): what picks a salary structure, the job in force today
+// as a pay run copies it (its employment type and its work location's State - professional tax / LWF), and the current
+// salary's CTC
+export async function findTaxCalculatorFacts(id: number, db: DbClient = prisma) {
+  const on = new Date()
+  const [employee, job, salary] = await Promise.all([
+    db.employee.findUnique({ where: { id }, select: { joiningType: true, employmentType: true, workforceCategory: true } }),
+    db.employeeJobRecord.findFirst({ where: { employeeId: id, effectiveFrom: { lte: on } }, orderBy: { effectiveFrom: 'desc' }, select: { employmentType: true, workLocation: { select: { stateCode: true } } } }),
+    db.employeeSalary.findFirst({ where: { employeeId: id, effectiveFrom: { lte: on } }, orderBy: { effectiveFrom: 'desc' }, select: { annualCtc: true, currency: true, salaryStructureId: true } }),
+  ])
+  return employee && { ...employee, employmentType: job?.employmentType ?? employee.employmentType, workLocation: job ? job.workLocation : null, salary }
+}
+
 // Who an approval request is about: where they are, their managers and HOD post (modules/approvals), or null
 export function findApprovalSubject(id: number, db: DbClient = prisma) {
   return db.employee.findUnique({

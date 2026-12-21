@@ -37,6 +37,8 @@ export const SHEET_ROWS = {
   deducted: 'Deducted so far',
   remaining: 'Still to deduct',
   monthly: 'Each month from now',
+  // the tax calculator's whole year (Pay & career › Tax calculator)
+  eachMonth: 'Each month',
 } as const
 export const MONTH_KIND = { OPENING: 'earlier figures', PAID: 'paid', THIS: 'next to pay', ESTIMATE: 'estimate', NONE: 'not employed' } as const
 

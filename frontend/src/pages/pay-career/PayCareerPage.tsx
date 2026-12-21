@@ -1,4 +1,4 @@
-import { BriefcaseBusiness, FileText, Landmark, Calculator } from 'lucide-react'
+import { BriefcaseBusiness, FileText, Landmark, Calculator, Sigma } from 'lucide-react'
 import { AccessDenied } from '@/components/RouteGuards'
 import { useSearchParams } from 'react-router'
 import { ChangeListSkeleton } from '@/components/skeletons/pay-career/ChangeListSkeleton'
@@ -13,6 +13,7 @@ import { MyPayslipsView } from './components/MyPayslipsView'
 import { MyTaxView } from './components/MyTaxView'
 import { OverviewView } from './components/OverviewView'
 import { RaiseChangeView } from './components/RaiseChangeView'
+import { TaxCalculatorView } from './components/TaxCalculatorView'
 
 // Pay & career (/pay-career - the user, 2026-11-21; was "Job changes", then "Jobs & salary"): a sidebar of sections - more come later (payslips,
 // tax statements, loans, reimbursements...). The first is everyone's; every other one follows its access area:
@@ -22,6 +23,8 @@ import { RaiseChangeView } from './components/RaiseChangeView'
 //   professional tax and LWF deductions reached the scheme, month by month once the payslips are released
 // - Income tax (?view=tax, self-service only - payroll stage 7, the tax year): one's regime for the tax year, what one
 //   declares against income tax, and how the monthly tax is worked out
+// - Tax calculator (?view=tax-calculator, self-service only - the user 2026-12-21): a what-if - a CTC, a salary structure
+//   and claims, worked out for both regimes by the pay run's own tax rule; opens with one's own figures, nothing is saved
 // - Raise a change (?view=raise): "Request job changes" or "Request salary changes" - ask for others, follow what they asked
 // - Change register (?view=register): Employees: View - every change of the employees inside their data access
 // Two portals (2026-11-25): /ess/pay-career is the Overview alone (no role, so the others never show); /manage/pay-career
@@ -40,6 +43,8 @@ export function PayCareerPage() {
     { key: 'deposits', icon: Landmark, label: 'Statutory deposits', show: portal === 'ess' },
     // one's tax regime, declaration and tax sheet (payroll stage 7, the tax year) - self-service only
     { key: 'tax', icon: Calculator, label: 'Income tax', show: portal === 'ess' },
+    // a what-if of the tax at any CTC (the user, 2026-12-21) - self-service only
+    { key: 'tax-calculator', icon: Sigma, label: 'Tax calculator', show: portal === 'ess' },
     { key: 'raise', label: 'Raise a change', show: can('JOB_CHANGE_REQUEST', 'WRITE') || can('SALARY_CHANGE_REQUEST', 'WRITE') },
     { key: 'register', label: 'Change register', show: can('EMPLOYEES') },
   ].filter((s) => s.show)
@@ -90,6 +95,8 @@ export function PayCareerPage() {
             <MyDepositsView />
           ) : view === 'tax' ? (
             <MyTaxView />
+          ) : view === 'tax-calculator' ? (
+            <TaxCalculatorView />
           ) : view === 'register' ? (
             <ChangeRegisterView />
           ) : portal === 'manage' ? (

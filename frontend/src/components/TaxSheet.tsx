@@ -13,7 +13,10 @@ type Sheet = NonNullable<TaxSheets[Regime]['sheet']>
 const inr = (amount: number) => formatMoney(amount, 'INR')
 const REGIMES: Regime[] = ['NEW', 'OLD']
 
-export function TaxSheet({ sheets, regime, separateCalendar = false }: { sheets: TaxSheets; regime: Regime; separateCalendar?: boolean }) {
+// `mark`: the words under the highlighted regime's heading ("in force"; the tax calculator marks the lower tax); `whatIf`:
+// the tax calculator's whole year at one salary - nothing deducted yet, so its "deducted" and "still to deduct" rows go
+// and the month row reads "each month"
+export function TaxSheet({ sheets, regime, separateCalendar = false, mark = 'in force', whatIf = false }: { sheets: TaxSheets; regime: Regime; separateCalendar?: boolean; mark?: string; whatIf?: boolean }) {
   const own = sheets[regime].sheet
   // every head that counts in either regime, in the order the settings list them
   const heads = [...new Map(REGIMES.flatMap((r) => sheets[r].sheet?.heads ?? []).map((h) => [h.headId, h])).values()]
@@ -34,9 +37,13 @@ export function TaxSheet({ sheets, regime, separateCalendar = false }: { sheets:
     { key: 'rebate', label: SHEET_ROWS.rebate, value: (s) => (s.rebate ? `−\u00a0${inr(s.rebate)}` : inr(0)) },
     { key: 'cess', label: SHEET_ROWS.cess, value: (s) => inr(s.cess) },
     { key: 'year', label: SHEET_ROWS.yearTax, value: (s) => inr(s.yearTax), strong: true },
-    { key: 'deducted', label: SHEET_ROWS.deducted, value: (s) => inr(s.deducted) },
-    { key: 'remaining', label: SHEET_ROWS.remaining, value: (s) => inr(s.remaining) },
-    { key: 'monthly', label: SHEET_ROWS.monthly, value: (s) => (s.monthsLeft ? `${inr(s.monthly)} × ${s.monthsLeft} ${s.monthsLeft === 1 ? 'month' : 'months'}` : '—'), strong: true },
+    ...(whatIf
+      ? []
+      : [
+          { key: 'deducted', label: SHEET_ROWS.deducted, value: (s: Sheet) => inr(s.deducted) },
+          { key: 'remaining', label: SHEET_ROWS.remaining, value: (s: Sheet) => inr(s.remaining) },
+        ]),
+    { key: 'monthly', label: whatIf ? SHEET_ROWS.eachMonth : SHEET_ROWS.monthly, value: (s) => (s.monthsLeft ? `${inr(s.monthly)} × ${s.monthsLeft} ${s.monthsLeft === 1 ? 'month' : 'months'}` : '—'), strong: true },
   ]
   const [a, b] = [sheets.NEW.sheet, sheets.OLD.sheet]
   const lower = a && b && a.yearTax !== b.yearTax ? (a.yearTax < b.yearTax ? 'NEW' : 'OLD') : null
@@ -50,7 +57,7 @@ export function TaxSheet({ sheets, regime, separateCalendar = false }: { sheets:
               {REGIMES.map((r) => (
                 <th key={r} className={cn('w-[28%] rounded-t-lg px-2 py-1.5 text-right font-medium', r === regime && 'bg-gold-soft text-foreground')}>
                   {REGIME_NAME[r]}
-                  {r === regime && <span className="block text-[11px] font-normal">in force</span>}
+                  {r === regime && <span className="block text-[11px] font-normal">{mark}</span>}
                 </th>
               ))}
             </tr>
@@ -74,12 +81,12 @@ export function TaxSheet({ sheets, regime, separateCalendar = false }: { sheets:
       </div>
       {lower && a && b && (
         <p className="text-sm">
-          With what is declared, the <span className="font-medium">{REGIME_NAME[lower].toLowerCase()}</span> gives {inr(Math.abs(a.yearTax - b.yearTax))} less tax for the year.
+          {whatIf ? 'With these figures, the' : 'With what is declared, the'} <span className="font-medium">{REGIME_NAME[lower].toLowerCase()}</span> gives {inr(Math.abs(a.yearTax - b.yearTax))} less tax for the year.
         </p>
       )}
       {own && (
         <>
-          {!separateCalendar && <ul aria-label="The months of the tax year" className="flex flex-wrap gap-1.5">
+          {!separateCalendar && !whatIf && <ul aria-label="The months of the tax year" className="flex flex-wrap gap-1.5">
             {own.months.map((m) => (
               <li key={m.month.getTime()}>
                 <Pill tone={m.kind === 'PAID' ? 'positive' : m.kind === 'THIS' ? 'gold' : 'neutral'} className="py-0.5">
@@ -88,7 +95,7 @@ export function TaxSheet({ sheets, regime, separateCalendar = false }: { sheets:
               </li>
             ))}
           </ul>}
-          {!separateCalendar && <p className="text-xs text-muted-foreground">{own.monthsLeft ? SHEET_ESTIMATE : SHEET_FINAL} Green months show the tax deducted in them.</p>}
+          {!separateCalendar && !whatIf && <p className="text-xs text-muted-foreground">{own.monthsLeft ? SHEET_ESTIMATE : SHEET_FINAL} Green months show the tax deducted in them.</p>}
           {own.noPanMinApplied && <p className="text-xs text-warning-ink">Missing-PAN minimum TDS rate (s.206AA) applied because no PAN is recorded on file.</p>}
         </>
       )}
