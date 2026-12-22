@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 632**
+**Total APIs: 639**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -124,6 +124,13 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 22 | `accounts.roles.create` | Roles & access: Edit | Make a role (View / Edit per area) |
 | 23 | `accounts.roles.update` | Roles & access: Edit | Rename a role, change its access, mark it as the fallback approver |
 | 24 | `accounts.roles.delete` | Roles & access: Edit | Delete a role nobody has and no approval chain uses |
+| 633 | `accounts.ats.status` | Logged in | Whether ATS sign-in is on, and the start address when one's own ATS link is valid |
+| 634 | `accounts.ats.inspect` | Roles & access: Edit for every company | Someone's ATS link, or the ATS account their code and work e-mail match |
+| 635 | `accounts.ats.change` | Roles & access: Edit for every company (+ password re-entered) | Link or unlink someone's login and their ATS account |
+| 636 | `accounts.ats.authorize` | Logged in | Approve one's own ATS sign-in: a one-time code back to the ATS |
+| 637 | `accounts.ats.token` | ATS sign-in secret | The ATS exchanges the one-time code for a signed 60-second assertion |
+| 638 | `accounts.ats.introspect` | ATS sign-in secret | The ATS asks whether a linked HRMS session is still live |
+| 639 | `accounts.ats.logout` | ATS sign-in secret | The ATS ends the linked HRMS session |
 | 25 | `employees.list` | Employees: View | The employee directory: search, filters, pages |
 | 26 | `employees.export` | Employees: View | The directory (same filters) as an Excel file |
 | 27 | `employees.search` | Employees: View | People pickers: employees who have not left, by code or name, across the group |
@@ -1843,6 +1850,93 @@ access.
   again, already has a login, has left, no e-mail address; to correct: several fit, or the name differs - a row to
   correct does not hold the others back (a login is per person). Nothing is saved; the file is not kept.
 - **Errors:** UNAUTHORIZED, FORBIDDEN; BAD_REQUEST an unreadable file, no rows, more than 5,000 rows.
+
+### `accounts.ats.status`
+- **HTTP:** `POST /api/rpc/accounts/ats/status` · **Code:** `backend/src/modules/accounts/` (`ats-signin.service.ts`)
+- **Access:** logged in (`authedProcedure`).
+- **Scope:** not limited by data access - one's own login's ATS link only.
+- **Input:** none.
+- **Returns:** `{ enabled: boolean, start: string | null }` - `enabled` false when ATS sign-in is not configured
+  (`ATS_SSO_ORIGIN` unset); `start` the ATS sign-in start address (`<ATS_SSO_ORIGIN>/api/hrms/sso/start`) only when one's
+  own login has an ATS link and the login's identity (employee code + work e-mail) still matches what was linked.
+- **Does:** reads one's own link; nothing is saved.
+- **Errors:** `UNAUTHORIZED`.
+
+### `accounts.ats.inspect`
+- **HTTP:** `POST /api/rpc/accounts/ats/inspect` · **Code:** `backend/src/modules/accounts/` (`ats-signin.service.ts`)
+- **Access:** Roles & access: Edit, over every company (`assertGroupWide`).
+- **Scope:** group-wide only (`assertGroupWide(user, 'ACCESS', ...)`); never one's own login (refused as not found).
+- **Input:** `{ employeeCode }` (the employee code schema).
+- **Returns:** `{ linkId, subject, name, email }` - an existing link (`linkId`, the ATS `subject`, `name` / `email`
+  null - shown even while the ATS is offline, so a stale link can be revoked); else `linkId` null and the ATS account
+  matching BOTH the employee code and the work e-mail (`subject`, `name`, `email`, asked of the ATS server).
+- **Does:** reads; nothing is saved. The ATS is asked only when there is no link (5 s timeout).
+- **Errors:** `UNAUTHORIZED`; `FORBIDDEN` (the same message for every refusal: "Check your ATS account link with the access administrator and restart sign-in") - also for an unknown code or one's own; `NOT_FOUND` ATS sign-in not
+  configured; `CONFLICT` the login is not usable (disabled, locked, temporary password, reset pending, not active / on
+  notice, left, no work e-mail) or no single active ATS account matches the code and work e-mail; `SERVICE_UNAVAILABLE`
+  the ATS cannot be reached.
+
+### `accounts.ats.change`
+- **HTTP:** `POST /api/rpc/accounts/ats/change` · **Code:** `backend/src/modules/accounts/` (`ats-signin.service.ts`)
+- **Access:** Roles & access: Edit, over every company, with the password re-entered in the last minutes
+  (`assertPasswordConfirmed`, as `accounts.confirmPassword`).
+- **Scope:** group-wide only (`assertGroupWide`); never one's own login.
+- **Input:** `{ employeeCode, action: 'link' | 'unlink', subject: ATS account id (digits, no leading zero, up to 15),
+  expectedLinkId: number | null }`; strict.
+- **Returns:** `{ linked: boolean }`.
+- **Does:** `link` - asks the ATS again that the subject is the account matching the code and work e-mail, then saves
+  the link with a fingerprint of that identity (a later change of the code or work e-mail makes the link unusable until
+  linked again); `unlink` - removes the link with that subject. Inside one audited transaction that re-reads the login
+  and refuses when `expectedLinkId` is no longer the current link (changed meanwhile).
+- **Errors:** `UNAUTHORIZED`; `FORBIDDEN` (the same message for every refusal: "Check your ATS account link with the access administrator and restart sign-in"); `FORBIDDEN` password not re-entered recently; `NOT_FOUND` / `CONFLICT` /
+  `SERVICE_UNAVAILABLE` as `accounts.ats.inspect`.
+
+### `accounts.ats.authorize`
+- **HTTP:** `POST /api/rpc/accounts/ats/authorize` · **Code:** `backend/src/modules/accounts/` (`ats-signin.service.ts`)
+- **Access:** logged in (`authedProcedure`) - the employee signing in to the ATS with their HRMS login.
+- **Scope:** not limited by data access - one's own login and session only.
+- **Input:** `{ clientId, redirectUri, state, challenge }`; strict. `clientId` / `redirectUri` must be the configured
+  ATS client (`ATS_SSO_CLIENT_ID`, `<ATS_SSO_ORIGIN>/api/hrms/sso/callback`); `state` and `challenge` 43 URL-safe
+  characters (PKCE).
+- **Returns:** `{ redirect }` - the callback address with a one-time `code` and the `state`.
+- **Does:** checks one's own link (identity unchanged, and the ATS still confirms its subject), then saves a code for
+  this session (only its hash, with the challenge), valid 2 minutes and usable once.
+- **Errors:** `UNAUTHORIZED`; `FORBIDDEN` (the same message for every refusal: "Check your ATS account link with the access administrator and restart sign-in"); `NOT_FOUND` / `CONFLICT` / `SERVICE_UNAVAILABLE` as
+  `accounts.ats.inspect`.
+
+### `accounts.ats.token`
+- **HTTP:** `POST /api/rpc/accounts/ats/token` · **Code:** `backend/src/modules/accounts/` (`ats-signin.service.ts`)
+- **Access:** the ATS server only - `atsSignInProcedure`: `Authorization: Bearer <ATS_SSO_SECRET>` (compared in
+  constant time; a hiring bridge token or an employee cookie is refused); responses `Cache-Control: no-store`.
+- **Scope:** not limited by data access - the one sign-in the code was issued for.
+- **Input:** `{ clientId, redirectUri, code, verifier }`; strict - the configured client, the one-time code and the
+  PKCE verifier.
+- **Returns:** `{ assertion }` - an HS256 JWT signed with the shared secret, 60 seconds: subject = the ATS account id,
+  issuer `APP_URL`, audience the client id; claims `hrmsSession`, `linkId`, `linkNonce`, `sessionExpiresAt`,
+  `employeeCode`, `email`.
+- **Does:** in one audited transaction finds the code (by hash), refuses it if used, expired, its session ended, the
+  link changed or the verifier does not match the challenge, then marks it used (once only).
+- **Errors:** `UNAUTHORIZED` wrong or missing secret; `FORBIDDEN` (the same message for every refusal: "Check your ATS account link with the access administrator and restart sign-in"); `NOT_FOUND` ATS sign-in not configured.
+
+### `accounts.ats.introspect`
+- **HTTP:** `POST /api/rpc/accounts/ats/introspect` · **Code:** `backend/src/modules/accounts/` (`ats-signin.service.ts`)
+- **Access:** the ATS server only (`atsSignInProcedure`, as `accounts.ats.token`).
+- **Scope:** not limited by data access - the one linked session named.
+- **Input:** `{ linkId, linkNonce: uuid, sid: uuid }`; strict - from the assertion.
+- **Returns:** `{ active: false, subject: null }`, or `{ active: true, subject, employeeCode, email }` while the HRMS
+  session is live, the link unchanged and the login still usable.
+- **Does:** reads; nothing is saved.
+- **Errors:** `UNAUTHORIZED` wrong or missing secret.
+
+### `accounts.ats.logout`
+- **HTTP:** `POST /api/rpc/accounts/ats/logout` · **Code:** `backend/src/modules/accounts/` (`ats-signin.service.ts`)
+- **Access:** the ATS server only (`atsSignInProcedure`, as `accounts.ats.token`).
+- **Scope:** not limited by data access - the one linked session named.
+- **Input:** `{ linkId, linkNonce: uuid, sid: uuid }`; strict.
+- **Returns:** `{ success: true }`.
+- **Does:** ends the HRMS session behind the ATS sign-in (signing out of the ATS signs out of the HRMS), in an audited
+  transaction.
+- **Errors:** `UNAUTHORIZED` wrong or missing secret; `FORBIDDEN` (the same message for every refusal: "Check your ATS account link with the access administrator and restart sign-in") - an unknown, unused or no longer live session.
 
 ### `accounts.resetPassword`
 - **HTTP:** `POST /api/rpc/accounts/resetPassword` · **Code:** `backend/src/modules/accounts/`
