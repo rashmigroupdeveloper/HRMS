@@ -811,7 +811,7 @@ client, and completed actions retain their ordinary audit behavior.
 
 - **Returns:** the employee - `legalView: boolean` (true for own record or legal-placement Employee View; false for read-only destination MIS view), official (`employeeCode`, `joiningType`, `employmentType`, `workforceCategory`,
   `dateOfJoining`, `contractEndDate`, `probationEndDate`, `noticeMonthsProbation`, `noticeMonthsConfirmed` (from the
-  offer), `confirmationDate`, `dateOfLeaving`, `status`), placement
+  offer; "1M" / "30D" since 2026-12-22, a bare number is months), `confirmationDate`, `dateOfLeaving`, `status`), placement
   (`company {id, code, name}`, `plant {id, plantCode, name}`, `workLocation {id, name, countryCode, address, postalCode, region {name} | null}`
   (the address and region of the location - 2026-11-19), `department`, `designation`, `grade`, `position` (2026-11-19) as
   `{id, name}`, `costCenter {id, code, name, company {id, code, name}, plant {id, plantCode, name} | null}` or null (2026-12-02), `oumis {id, company {id, code, name}, plant {id, plantCode, name}, department {id, code, name}}` or null (2026-12-02), `reportingManager` as `{employeeCode, name}` or null - 2026-11-16,
@@ -2166,7 +2166,7 @@ saved to `<STORAGE_DIR>/outbox/` instead of being sent.
 `workLocation {id, name, countryCode}`, `department`, `designation`, `grade` as `{id, name}`, `joiningType`,
 `employmentType`, `workforceCategory`, `annualCtc` (fixed), `performancePayAnnual`, `ctcCurrency`,
 `proposedJoiningDate`, `contractEndDate`, `offerValidUntil`, `probationMonths`, `noticeMonthsProbation`,
-`noticeMonthsConfirmed`, `offerNumber` (null until first sent), `loiNumber` / `loiAcceptedAt` (the Letter of Intent,
+`noticeMonthsConfirmed` ("1M" / "30D" since 2026-12-22, a bare number is months), `offerNumber` (null until first sent), `loiNumber` / `loiAcceptedAt` (the Letter of Intent,
 null without one)); progress (`status`,
 `offerSentAt`, `acceptedAt`, `closedAt`, `closeReason`, `joiningConfirmedAt`, `joiningFormSubmittedAt` (the candidate
 signed the joining form online), `joiningFormReturnedAt` (HR sent it back), `createdAt`, `updatedAt`), and the
@@ -2398,7 +2398,7 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
   | `salutation` | `MR` / `MS` / `MRS` / `DR` | no (the letter needs it) | |
   | `address` | string | no (the letter needs it) | 1-300 chars - printed under the name |
   | `probationMonths` | number | no (the letter needs it) | 0-24 |
-  | `noticeMonthsProbation`, `noticeMonthsConfirmed` | number | no (the letter needs them) | 0-24 - notice during probation / after confirmation |
+  | `noticeMonthsProbation`, `noticeMonthsConfirmed` | string \| number | no (the letter needs them) | notice during probation / after confirmation, in months or days (2026-12-22): `"1M"` / `"30D"` (case and spaces ignored), a number alone is months; at most 24M or 730D. Saved and returned as `"1M"` / `"30D"`; the letter prints "one month" / "30 days" |
   | `salaryLines` | `[{ salaryComponentId, monthlyAmount }]` | no (the letter needs it) | active salary components (earnings / employer contributions - never a `DEDUCTION`), each once; per month, up to 2 decimals (paise - 2026-11-24); **the monthly total must equal `annualCtc` / 12 to the paisa** (5,84,000 -> 48,666.67) |
   | `salaryStructureId` | number \| null | no | the salary structure the form worked the breakup out by - recorded only when `salaryLines` are exactly what it gives for the CTC, else null (a record only, never an offer term: no letter, review or approval change - 2026-12-19) |
   | `extraRequiredDocuments` | DocumentType[] | no | documents this offer needs on top of the pack's compulsory ones (2026-11-20) - only types from `documents.requirements` `requestable`; duplicates dropped. The candidate uploads them before signing and HR verifies them before joining (`joining.checklist`). Not printed on the letter |
@@ -2413,8 +2413,8 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
   does not fit the joining type, a missing (or, for permanent, an unwanted) contract end date, or a breakup that does not
   add up to the CTC · `409 CONFLICT` unknown company or master id, or `draftRevision` is not the current CANDIDATE intake draft (the offer is not saved and the draft stays).
 - **Employment stages (approved by the user 2026-12-12):** input also `trainingMonths` (int 1-36 - a `TRAINEE` offer only, and
-  required for one; it replaces the contract end date, which a trainee offer no longer has), `noticeMonthsTraining` (0-24, a
-  trainee offer only) and `stagePays` ([{ stage: PROBATION | CONFIRMED, annualCtc, performancePayAnnual?, salaryLines? }], each
+  required for one; it replaces the contract end date, which a trainee offer no longer has), `noticeMonthsTraining` ("1M" / "30D"
+  as the other notices - 2026-12-22; a trainee offer only) and `stagePays` ([{ stage: PROBATION | CONFIRMED, annualCtc, performancePayAnnual?, salaryLines? }], each
   stage once; PROBATION only on a trainee offer; the whole list replaces). The offer's own salary is the first stage's (training
   for a trainee, else probation); each stage's fixed CTC is at least the one before (`400`). The approved vacancy's CTC range is
   checked against the pay the offer finally reaches (the confirmed pay, else the last stage given). Stage pay is an offer term:
@@ -2457,8 +2457,8 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **Errors:** `400` invalid input, a date / location rule, a plant / department rule, or the type / end-date rules · `404 NOT_FOUND` unknown id · `409 CONFLICT` the
   candidate is closed or JOINED, a term of an accepted offer was sent, or an unknown company / master id. Â· `409` "This offer was changed a moment ago" - the status changed since it was read (a candidate's answer and HR's change at the same moment - 2026-11-23)
 - **Employment stages (approved by the user 2026-12-12):** input also `trainingMonths` (int 1-36 - a `TRAINEE` offer only, and
-  required for one; it replaces the contract end date, which a trainee offer no longer has), `noticeMonthsTraining` (0-24, a
-  trainee offer only) and `stagePays` ([{ stage: PROBATION | CONFIRMED, annualCtc, performancePayAnnual?, salaryLines? }], each
+  required for one; it replaces the contract end date, which a trainee offer no longer has), `noticeMonthsTraining` ("1M" / "30D"
+  as the other notices - 2026-12-22; a trainee offer only) and `stagePays` ([{ stage: PROBATION | CONFIRMED, annualCtc, performancePayAnnual?, salaryLines? }], each
   stage once; PROBATION only on a trainee offer; the whole list replaces). The offer's own salary is the first stage's (training
   for a trainee, else probation); each stage's fixed CTC is at least the one before (`400`). The approved vacancy's CTC range is
   checked against the pay the offer finally reaches (the confirmed pay, else the last stage given). Stage pay is an offer term:
@@ -3958,6 +3958,11 @@ the text it starts on the next page. Layout: `backend/src/core/pdf/letter-pdf.ts
   and ESIC numbers, totals, net pay in figures and words; blocks `employee_details`, `pay_table`, `leave_table` - no
   signature block. The payslip catalog also includes `monthly_earnings` (sum of monthly amounts shown in the
   earnings table) and `loan_deductions` (total of loan-linked deduction lines, already included in total deductions).
+- **2026-12-22 (the user - HR's consultant agreement typed "Contract Duration: Eleven (11) months"):** offers, LOIs and
+  employee letters have `contract_duration` - joining date to contract end date, both days included, in whole calendar
+  months then the days left, written as HR does: "Eleven (11) months", "Twelve (12) months and Fifteen (15) days".
+  Required on an offer / LOI ("The letter needs: Contract duration" without a contract end date), optional on an
+  employee letter (its line left out). Nothing stored - worked out from the two dates.
   The same fields are available through list, get, create, update and preview.
 - **What it does:** what the editor offers for a new template of a kind (`/letter-templates/new?kind=...`).
 - **Errors:** `403 FORBIDDEN`.
@@ -7671,7 +7676,7 @@ read with the run APIs above.
   `leaveBalancesService.periodLeaveOf` for the leaver alone.
 - **Input:** `{ runId: positive int }`; strict.
 - **Returns:** `{ runId, employee { employeeCode, name }, leavingDate, leavingDateNow, leavingDateChanged, dateOfJoining,
-  service { years, months, days }, notice { months, confirmed, daysShort }, pfWagesMonthly | null, leaveBalances [{ code,
+  service { years, months, days }, notice { period ("1M" / "30D" - was `months`, 2026-12-22), confirmed, daysShort }, pfWagesMonthly | null, leaveBalances [{ code,
   name, days }], salaryDays, personId, clearance { at, by, note } | null, items [{ role, component { id, name, isActive } |
   null, inputs [{ id, amount | null, note }], typed | null, worked | null, owed | null }], seesAmounts, canChange, updatedAt }`
   - `worked`: what the worked-out settlement pays or takes for the item (null until worked out); `owed`: the notice
@@ -8059,7 +8064,7 @@ permission is implied. The movement export adds the readable current classificat
 - **Access:** Employee self-service, including retained own access.
 - **Scope:** Session employee only.
 - **Input:** none.
-- **Returns:** own employee identity, applicable notice months, canSubmit and latest 100 case rows.
+- **Returns:** own employee identity, the applicable notice (`noticeMonths`: "1M" / "30D" since 2026-12-22, a bare number is months), canSubmit and latest 100 case rows.
 - **Behaviour:** Retains own history after employment ends; no business roles granted
 - **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
 
@@ -8102,7 +8107,7 @@ permission is implied. The movement export adds the readable current classificat
 - **HTTP:** `POST /api/rpc/separations/resolveNotice` · **Code:** `backend/src/modules/separations/`
 - **Access:** Exit management: Edit covering another employee.
 - **Scope:** another employee inside `hasLevelAt(viewer, 'EXIT_MANAGEMENT', record.employee, 'WRITE')` (never self).
-- **Input:** `{ id, noticeMonths: int (0..24), reason: string (10..1000) }`.
+- **Input:** `{ id, noticeMonths: "1M" / "30D" or a number of months (at most 24M or 730D - 2026-12-22), reason: string (10..1000) }`. A notice in days ends that many days after the filing day.
 - **Returns:** updated separation case.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, CONFLICT (notice already resolved or case closed).
 

@@ -13,17 +13,16 @@ import { assetsService } from '#modules/assets'
 import { employeeLettersService } from '#modules/employee-letters'
 import { employeesService } from '#modules/employees'
 import { today, formatDate } from '#shared/utils/dates'
+import { noticeEnd, noticeText } from '#shared/utils/notice'
 import * as repository from './separations.repository.js'
 import { createForCase as createInterview } from './interviews/interviews.service.js'
 import * as schema from './separations.schema.js'
 import { submitInput, type savePolicyInput, type listInput, type resolveNoticeInput } from './separations.schema.js'
 
 const slice = (companyId: number) => ({ companyId, plantId: null, departmentId: null })
-// Calendar-month notice: clamp to the final day of the target month (31 Jan + one month = 28/29 Feb).
-export function noticeEnd(filedOn: Date, months: number) {
-  const end = new Date(Date.UTC(filedOn.getUTCFullYear(), filedOn.getUTCMonth() + months + 1, 0))
-  return new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), Math.min(filedOn.getUTCDate(), end.getUTCDate())))
-}
+// The day a notice ends - calendar months clamped to the month's last day (31 Jan + one month = 28/29 Feb), days counted
+// on (2026-12-22): one rule, `noticeEnd` in #shared/utils/notice
+export { noticeEnd }
 const missing = () => new ORPCError('NOT_FOUND', { message: 'Exit case not found' })
 const noticeOf = (p: NonNullable<Awaited<ReturnType<typeof repository.findSubject>>>, on: Date) => p.confirmationDate && p.confirmationDate <= on ? p.noticeMonthsConfirmed : p.noticeMonthsProbation
 export async function setup(viewer: CurrentUser) {
@@ -208,7 +207,7 @@ export async function exportCases(viewer: CurrentUser, input: z.infer<typeof lis
     { header: 'Filed on', width: 15, date: true, value: r => r.filedOn },
     { header: 'Requested LWD', width: 18, date: true, value: r => r.requestedLwd },
     { header: 'Approved LWD', width: 18, date: true, value: r => r.approvedLwd },
-    { header: 'Notice (months)', width: 20, value: r => r.noticeMonths ?? 'Unresolved' },
+    { header: 'Notice', width: 20, value: r => noticeText(r.noticeMonths) ?? 'Unresolved' },
     { header: 'Reason', width: 50, value: r => r.reason },
     { header: 'Clearances', width: 60, value: r => r.clearances.map(c => `${c.label}: ${{ PENDING: 'Pending', CLEARED: 'Cleared', BLOCKED: 'Needs HR review', WAIVED: 'Waived', REFERRED_TO_FINANCE: 'Referred to Finance' }[c.state]}`).join('; ') },
     { header: 'HR finalised', width: 22, dateTime: true, value: r => r.finalisedAt },

@@ -1,5 +1,5 @@
 import { CandidateStatus, EmploymentType, JoiningType, MedicalResult, Salutation, WorkforceCategory } from '#core/db/prisma'
-import { emailSchema, idSchema, mobileSchema, monthlyAmountSchema, nameSchema } from '#shared/schemas/common.schema'
+import { emailSchema, idSchema, mobileSchema, monthlyAmountSchema, nameSchema, noticeSchema } from '#shared/schemas/common.schema'
 import { z } from 'zod'
 import { REQUESTABLE_DOCUMENTS } from './documents/documents.service.js'
 
@@ -16,7 +16,7 @@ const annualCtcSchema = z.number().int().positive().max(2_000_000_000)
 // Postal address printed on the offer letter
 const addressSchema = z.string().trim().min(1).max(300)
 
-// Probation length / notice period in months
+// Probation / training length in months
 const monthsSchema = z.number().int().min(0).max(24)
 
 // The salary breakup (offer letter Annexure-I): one monthly amount per salary component, each component at most
@@ -95,10 +95,10 @@ export const createCandidateInput = z.object({
   contractEndDate: z.date().optional(),
   offerValidUntil: z.date().optional(),
   probationMonths: monthsSchema.optional(),
-  noticeMonthsProbation: monthsSchema.optional(),
-  noticeMonthsConfirmed: monthsSchema.optional(),
+  noticeMonthsProbation: noticeSchema.optional(),
+  noticeMonthsConfirmed: noticeSchema.optional(),
   trainingMonths: trainingMonthsSchema.optional(),
-  noticeMonthsTraining: monthsSchema.optional(),
+  noticeMonthsTraining: noticeSchema.optional(),
   salaryLines: salaryLinesSchema.optional(),
   // the salary structure the form worked the breakup out by - recorded only when the lines are exactly what it gives
   // (checked in the service; a record only, never an offer term - 2026-12-19); null = none
@@ -145,10 +145,10 @@ export const updateCandidateInput = z.object({
   contractEndDate: z.date().nullable().optional(),
   offerValidUntil: z.date().nullable().optional(),
   probationMonths: monthsSchema.nullable().optional(),
-  noticeMonthsProbation: monthsSchema.nullable().optional(),
-  noticeMonthsConfirmed: monthsSchema.nullable().optional(),
+  noticeMonthsProbation: noticeSchema.nullable().optional(),
+  noticeMonthsConfirmed: noticeSchema.nullable().optional(),
   trainingMonths: trainingMonthsSchema.nullable().optional(),
-  noticeMonthsTraining: monthsSchema.nullable().optional(),
+  noticeMonthsTraining: noticeSchema.nullable().optional(),
   salaryLines: salaryLinesSchema.optional(),
   // the salary structure the form worked the breakup out by - recorded only when the lines are exactly what it gives
   // (checked in the service; a record only, never an offer term - 2026-12-19); null = none

@@ -19,7 +19,7 @@ import { Button } from '@/components/ui/button'
 import { useAccess, type Where } from '@/hooks/useAccess'
 import { type StructureChoice, useStructureBreakup } from '@/hooks/useStructureBreakup'
 import { client, orpc } from '@/lib/orpc'
-import { cn, costCentreLabel, formatMoney, monthlyOf, sumMoney, toDateInput, todayDay } from '@/lib/utils'
+import { cn, costCentreLabel, formatDate, formatMoney, monthlyOf, periodEnd, periodLength, periodText, sumMoney, toDateInput, todayDay } from '@/lib/utils'
 import { FieldsGrid } from '@/components/FormFields'
 import { type BreakupValues, breakupLines, changedValues, type FieldDef, type FormValues, fromFormValues, isShown, type StagePayValues, stagePaysInput, stagePayValuesOf, stagesAfterFirst, toFormValues } from '@/lib/form-values'
 import { type Candidate, DOCUMENT_TYPE, EMPLOYMENT_TYPE, EMPLOYMENT_TYPES_FOR, FIXED_PERIOD, fullName, JOINING_TYPE, type Option, SALUTATION, STATUS_TONE, statusLabel, toOptions, WORKFORCE } from './labels'
@@ -34,6 +34,8 @@ type UpdateInput = Parameters<typeof client.candidates.update>[0]
 const PERSON = ['salutation', 'firstName', 'middleName', 'lastName', 'mobile', 'personalEmail', 'address']
 // Still changeable once the offer is accepted
 const CHANGEABLE_WHEN_ACCEPTED = ['proposedJoiningDate', 'extraRequiredDocuments']
+// a notice period in months or days (2026-12-22) - printed on the letters as "one month" / "30 days"
+const NOTICE_INFO = 'Months or days: 1M is one month, 30D is 30 days; a number alone is months. The letter prints "one month" or "30 days".'
 // what HR still changes after the CEO's approval (the user, 2026-12-22: the whole "Dates, probation and notice" section) -
 // the same list as OPEN_AFTER_APPROVAL in recruitment-approvals.service.ts, change both together
 const OPEN_AFTER_APPROVAL = ['proposedJoiningDate', 'offerValidUntil', 'contractEndDate', 'trainingMonths', 'noticeMonthsTraining', 'probationMonths', 'noticeMonthsProbation', 'noticeMonthsConfirmed', 'extraRequiredDocuments', 'joiningFormOnAcceptance']
@@ -99,10 +101,10 @@ const SECTIONS: { id: string; title: string; short: string; icon: LucideIcon; hi
       { name: 'contractEndDate', label: 'Contract / engagement end', type: 'date', showIf: (v) => !!v.employmentType && v.employmentType !== 'PERMANENT' && v.employmentType !== 'TRAINEE' },
       // a trainee's offer: training first, then probation (employment stages, 2026-12-12)
       { name: 'trainingMonths', label: 'Training (months)', type: 'number', required: true, placeholder: 'e.g. 6', showIf: (v) => v.employmentType === 'TRAINEE' },
-      { name: 'noticeMonthsTraining', label: 'Notice during training (months)', type: 'number', placeholder: 'e.g. 1', showIf: (v) => v.employmentType === 'TRAINEE' },
+      { name: 'noticeMonthsTraining', label: 'Notice during training', placeholder: 'e.g. 1M or 30D', info: NOTICE_INFO, showIf: (v) => v.employmentType === 'TRAINEE' },
       { name: 'probationMonths', label: 'Probation (months)', type: 'number', placeholder: 'e.g. 6' },
-      { name: 'noticeMonthsProbation', label: 'Notice during probation (months)', type: 'number', placeholder: 'e.g. 1' },
-      { name: 'noticeMonthsConfirmed', label: 'Notice after confirmation (months)', type: 'number', placeholder: 'e.g. 1' },
+      { name: 'noticeMonthsProbation', label: 'Notice during probation', placeholder: 'e.g. 1M or 30D', info: NOTICE_INFO },
+      { name: 'noticeMonthsConfirmed', label: 'Notice after confirmation', placeholder: 'e.g. 1M or 30D', info: NOTICE_INFO },
     ],
   },
   {
@@ -196,7 +198,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
             designationId: candidate.designation.id,
             gradeId: candidate.grade?.id,
           }
-        : { salutation: 'MR', trainingMonths: 6, noticeMonthsTraining: 1, probationMonths: 6, noticeMonthsProbation: 1, noticeMonthsConfirmed: 1,hiringReason:'NEW_POSITION',...(initialPosition&&{approvedPositionId:initialPosition.id,companyId:initialPosition.companyId,plantId:initialPosition.plantId,departmentId:initialPosition.departmentId,workLocationId:initialPosition.workLocationId,positionId:initialPosition.positionId,gradeId:initialPosition.gradeId,ctcCurrency:initialPosition.currency}) },
+        : { salutation: 'MR', trainingMonths: 6, noticeMonthsTraining: '1M', probationMonths: 6, noticeMonthsProbation: '1M', noticeMonthsConfirmed: '1M',hiringReason:'NEW_POSITION',...(initialPosition&&{approvedPositionId:initialPosition.id,companyId:initialPosition.companyId,plantId:initialPosition.plantId,departmentId:initialPosition.departmentId,workLocationId:initialPosition.workLocationId,positionId:initialPosition.positionId,gradeId:initialPosition.gradeId,ctcCurrency:initialPosition.currency}) },
     ),
   )
   const [values, setValues] = useState(initial)
@@ -316,6 +318,19 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
     disabled: (waitsForVacancy && FROM_VACANCY.includes(field.name)) || (approvalLocked && !mayEditAfterApproval(field.name)) || (field.name === 'approvedPositionId' && !!candidate?.loiNumber) || (accepted && !PERSON.includes(field.name) && !CHANGEABLE_WHEN_ACCEPTED.includes(field.name)) || (!!selectedPosition && (['companyId','plantId','departmentId','ctcCurrency'].includes(field.name) || (field.name==='workLocationId'&&!!selectedPosition.workLocationId) || (field.name==='positionId'&&!!selectedPosition.positionId) || (field.name==='gradeId'&&!!selectedPosition.gradeId))),
   })
   const fields = ALL_FIELDS.map(prepare)
+  // The joining date moved and the contract end date did not (the user, 2026-12-22: "give option or remind, don't force"):
+  // say how long the contract runs now, and offer the end date that keeps the length it had - never applied by itself
+  const contractShift = (() => {
+    const day = (v: string | undefined) => (v ? new Date(`${v}T00:00:00Z`) : null)
+    const joinedWas = day(initial.proposedJoiningDate), endWas = day(initial.contractEndDate), joinsNow = day(values.proposedJoiningDate)
+    const endField = fields.find((f) => f.name === 'contractEndDate')
+    if (!candidate || !joinedWas || !endWas || !joinsNow || !endField || !isShown(endField, values)) return null
+    if (values.proposedJoiningDate === initial.proposedJoiningDate || values.contractEndDate !== initial.contractEndDate) return null
+    const was = periodLength(joinedWas, endWas)
+    if (!was) return null
+    const keeps = new Date(periodEnd(joinsNow, was.months).getTime() + was.days * 86_400_000)
+    return { was, now: periodLength(joinsNow, endWas), keeps, endLocked: !!endField.disabled }
+  })()
 
   // active components, plus any retired one this offer already uses (so it still shows)
   const used = (candidate?.salaryLines ?? []).map((l) => l.salaryComponent)
@@ -714,6 +729,20 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
             )}
             {section.id==='approved'&&<div className="space-y-2 text-xs">{!candidate && approvedPositions.isSuccess && !masterOptions.approvedPositionId!.length && <p className="rounded-xl bg-gold-soft px-3 py-2 text-sm">No open approved vacancy yet. Add one first, then choose it here.</p>}<Link className="inline-flex min-h-9 items-center underline underline-offset-4" to="/manage/approved-vacancies" target="_blank" rel="noopener noreferrer">Manage approved vacancies (new tab)</Link>{selectedPosition&&<p className="rounded-xl bg-surface-2 px-3 py-2">{selectedPosition.manager.name} · reporting manager<br/>{formatMoney(selectedPosition.annualCtcMin,selectedPosition.currency)} – {formatMoney(selectedPosition.annualCtcMax,selectedPosition.currency)} annual fixed CTC<br/>{selectedPosition.costCenter ? `Cost centre: ${costCentreLabel(selectedPosition.costCenter)}` : 'Working allocation follows legal placement'}</p>}{values.hiringReason==='REPLACEMENT'&&values.replacementEmployeeCode&&<div>{replacement.isFetching?<Skeleton className="h-4 w-48"/>:replacement.data?<p>{replacement.data.employeeCode} · {replacement.data.name} · {replacement.data.company.name}{replacement.data.salary&&<> · {formatMoney(replacement.data.salary.annualCtc,replacement.data.salary.currency)} annual fixed CTC</>}</p>:null}<FormError error={replacement.error}/></div>}<FormError error={approvedPositions.error}/></div>}
             <FieldsGrid fields={section.fields.map(prepare)} values={values} onChange={set} />
+            {section.id === 'dates' && contractShift && (
+              <div role="status" className="flex flex-wrap items-center gap-2 rounded-xl bg-gold-soft/55 px-3 py-2 text-sm">
+                <TriangleAlert className="size-4 shrink-0 text-warning-ink" aria-hidden />
+                <span className="min-w-0 flex-1">
+                  {contractShift.now ? `With the new joining date the contract runs ${periodText(contractShift.now)}` : 'The contract now ends before the joining date'} - it was {periodText(contractShift.was)}.
+                  {contractShift.endLocked && ' The contract end date is locked here - only Master Control can change it now.'}
+                </span>
+                {!contractShift.endLocked && (
+                  <Button type="button" size="sm" variant="secondary" onClick={() => set('contractEndDate', toDateInput(contractShift.keeps))}>
+                    Keep {periodText(contractShift.was)}: end on {formatDate(contractShift.keeps)}
+                  </Button>
+                )}
+              </div>
+            )}
             {section.id === 'candidate' && !candidate && !!duplicates.data?.length && (
               <p role="status" className="flex items-start gap-2 rounded-xl bg-gold-soft px-3 py-2 text-sm">
                 <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />

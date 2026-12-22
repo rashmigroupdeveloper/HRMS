@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { isValidMobile } from '../utils/identity.js'
 import { hasPaiseOnly } from '../utils/money.js'
+import { NOTICE_HELP, normalizeNotice } from '../utils/notice.js'
 
 // Reusable zod pieces shared by many modules.
 
@@ -15,6 +16,17 @@ export const monthlyAmountSchema = z
   .min(0)
   .max(200_000_000)
   .refine(hasPaiseOnly, { message: 'An amount has at most 2 decimals' })
+
+// A notice period (2026-12-22): "1M" / "30D" as typed, or a number of months (what the API took before - the mobile app
+// still sends one); saved as "1M" / "30D"
+export const noticeSchema = z.union([z.number().int(), z.string()]).transform((value, ctx) => {
+  const notice = normalizeNotice(value)
+  if (notice === null) {
+    ctx.addIssue({ code: 'custom', message: NOTICE_HELP })
+    return z.NEVER
+  }
+  return notice
+})
 
 // Optional input of every "list" procedure: inactive entries are hidden unless asked for
 export const listInput = z.object({ includeInactive: z.boolean().optional() }).optional()

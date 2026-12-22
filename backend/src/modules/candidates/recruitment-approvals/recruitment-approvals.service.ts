@@ -13,6 +13,7 @@ import { sendMail } from '#core/mail/mailer'
 import { employeesService } from '#modules/employees'
 import { letterTemplatesService } from '#modules/letter-templates'
 import { z } from 'zod'
+import { noticeText, parseNotice } from '#shared/utils/notice'
 import { assertCanSend, finalPayOf, getCandidate, getCandidateFor, seesPhoto } from '../candidates.service.js'
 import * as recruitmentRepository from './recruitment-approvals.repository.js'
 import * as documentsService from '../documents/documents.service.js'
@@ -35,12 +36,15 @@ const stageOf = (r:Review) => {
   return r.request.status==='APPROVED'?4:Math.max(0,r.request.steps.findLast(s=>s.decidedById!==null&&!signedAhead(r,s))?.stepNo??1)-1
 }
 const statusOf = (r:Review) => r.request.status
+// A notice in the terms' hash as it was before days came (2026-12-22): months as the number they were stored as, so every
+// review approved before keeps its hash; days only as "30D"
+const hashNotice = (notice:string|null) => { const n=parseNotice(notice); return n===null?notice:n.unit==='M'?n.count:`${n.count}D` }
 export function approvalTermsHash(c: Candidate) {
   return createHash('sha256').update(JSON.stringify([
     c.salutation, c.firstName, c.middleName, c.lastName, c.personalEmail, c.mobile, c.address,
     c.company.id, c.plant.id, c.department?.id, c.workLocation?.id, c.designation.id, c.grade?.id,
     c.joiningType, c.employmentType, c.workforceCategory, c.proposedJoiningDate, c.offerValidUntil,
-    c.contractEndDate, c.probationMonths, c.noticeMonthsProbation, c.noticeMonthsConfirmed,
+    c.contractEndDate, c.probationMonths, hashNotice(c.noticeMonthsProbation), hashNotice(c.noticeMonthsConfirmed),
     c.annualCtc, c.performancePayAnnual, c.ctcCurrency,
     ...(c.approvedPositionId ? [c.approvedPositionId, c.hiringReason, c.replacementEmployeeId] : []),
     // the candidate's own position (2026-12-18) - only when it has one, so reviews approved before keep their hash
@@ -48,7 +52,7 @@ export function approvalTermsHash(c: Candidate) {
     c.salaryLines.map(l => [l.salaryComponent.id, l.monthlyAmount]).sort((a, b) => a[0]! - b[0]!),
     // employment stages (2026-12-12) - only when the offer has them, so the terms of offers made before keep their hash
     ...(c.trainingMonths !== null || c.noticeMonthsTraining !== null || c.stagePays.length ? [[
-      c.trainingMonths, c.noticeMonthsTraining,
+      c.trainingMonths, hashNotice(c.noticeMonthsTraining),
       c.stagePays.map(s => [s.stage, s.annualCtc, s.performancePayAnnual, s.lines.map(l => [l.salaryComponent.id, l.monthlyAmount]).sort((a, b) => a[0]! - b[0]!)]),
     ]] : []),
   ])).digest('hex')
@@ -416,8 +420,8 @@ export function describeChanges(a:Candidate,b:Candidate) {
   field('Work location',a.workLocation?.name,b.workLocation?.name);field('Position',a.position?.name,b.position?.name);field('Designation',a.designation.name,b.designation.name);field('Grade',a.grade?.name,b.grade?.name)
   field('Joining type',a.joiningType,b.joiningType);field('Employment type',a.employmentType,b.employmentType);field('Workforce',a.workforceCategory,b.workforceCategory)
   field('Joining date',day(a.proposedJoiningDate),day(b.proposedJoiningDate));field('Offer valid until',day(a.offerValidUntil),day(b.offerValidUntil));field('Contract end',day(a.contractEndDate),day(b.contractEndDate))
-  field('Training (months)',a.trainingMonths,b.trainingMonths);field('Notice during training (months)',a.noticeMonthsTraining,b.noticeMonthsTraining);field('Probation (months)',a.probationMonths,b.probationMonths)
-  field('Notice during probation (months)',a.noticeMonthsProbation,b.noticeMonthsProbation);field('Notice after confirmation (months)',a.noticeMonthsConfirmed,b.noticeMonthsConfirmed)
+  field('Training (months)',a.trainingMonths,b.trainingMonths);field('Notice during training',noticeText(a.noticeMonthsTraining),noticeText(b.noticeMonthsTraining));field('Probation (months)',a.probationMonths,b.probationMonths)
+  field('Notice during probation',noticeText(a.noticeMonthsProbation),noticeText(b.noticeMonthsProbation));field('Notice after confirmation',noticeText(a.noticeMonthsConfirmed),noticeText(b.noticeMonthsConfirmed))
   field('Currency',a.ctcCurrency,b.ctcCurrency)
   if(a.annualCtc!==b.annualCtc)out.push(`Salary (annual fixed CTC): ${way(a.annualCtc,b.annualCtc)} than before`)
   else if(JSON.stringify(a.salaryLines.map(l=>[l.salaryComponent.id,l.monthlyAmount]))!==JSON.stringify(b.salaryLines.map(l=>[l.salaryComponent.id,l.monthlyAmount])))out.push('Salary breakup changed')

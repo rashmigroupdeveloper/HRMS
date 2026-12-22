@@ -19,7 +19,7 @@ import {
   Sport,
   WorkforceCategory,
 } from '#core/db/prisma'
-import { countryCodeSchema, emailSchema, idSchema, mobileSchema, monthlyAmountSchema } from '#shared/schemas/common.schema'
+import { countryCodeSchema, emailSchema, idSchema, mobileSchema, monthlyAmountSchema, noticeSchema } from '#shared/schemas/common.schema'
 import { isPersonalPan, isValidAadhaar } from '#shared/utils/identity'
 import { yearsOld } from '#shared/utils/dates'
 import { z } from 'zod'
@@ -502,10 +502,10 @@ export const createEmployeeInput = z.object({
   // employment stages (2026-12-12): a trainee's planned end of training (null = joined straight into probation)
   trainingEndDate: z.date().optional(),
   probationEndDate: z.date().optional(),
-  // notice during training (a trainee's offer) / during probation / after confirmation (from the offer)
-  noticeMonthsTraining: z.number().int().min(0).max(24).optional(),
-  noticeMonthsProbation: z.number().int().min(0).max(24).optional(),
-  noticeMonthsConfirmed: z.number().int().min(0).max(24).optional(),
+  // notice during training (a trainee's offer) / during probation / after confirmation (from the offer) - "1M" / "30D"
+  noticeMonthsTraining: noticeSchema.optional(),
+  noticeMonthsProbation: noticeSchema.optional(),
+  noticeMonthsConfirmed: noticeSchema.optional(),
   confirmationDate: z.date().optional(),
   dateOfLeaving: z.date().optional(),
   status: z.enum(EmployeeStatus).optional(),

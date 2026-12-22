@@ -33,8 +33,10 @@ model Employee {
   contractEndDate       DateTime?         @map("contract_end_date") @db.Date
   // Notice either side gives to end the employment, during probation / after confirmation (offer letter 4.1 / 4.2) -
   // copied from the offer on the joining day (2026-11-15); used when the employee leaves
-  noticeMonthsProbation Int?              @map("notice_months_probation") @db.SmallInt
-  noticeMonthsConfirmed Int?              @map("notice_months_confirmed") @db.SmallInt
+  // A notice is its count and unit, "1M" one month / "30D" 30 days; a bare number is months (how notices saved before the
+  // change read - the columns held months until 2026-12-22, the user: "allow entering notice period in days")
+  noticeMonthsProbation String?           @map("notice_months_probation") @db.VarChar(4)
+  noticeMonthsConfirmed String?           @map("notice_months_confirmed") @db.VarChar(4)
   // Employment stages (approved by the user 2026-12-12): Trainee -> Probation -> Confirmed, read from the dates - a
   // training end date and no probation start = Trainee; no confirmation date = Probation; else Confirmed. Each move is a
   // review's decision, never automatic; the planned dates stay, so a late move can be judged for arrears.
@@ -43,8 +45,8 @@ model Employee {
   trainingEndDate       DateTime?         @map("training_end_date") @db.Date
   // ACTUAL day a trainee moved into probation (the training review); null while training and for a direct joiner
   probationStartDate    DateTime?         @map("probation_start_date") @db.Date
-  // Notice during training (the offer's, copied on the joining day)
-  noticeMonthsTraining  Int?              @map("notice_months_training") @db.SmallInt
+  // Notice during training (the offer's, copied on the joining day) - "1M" / "30D", as the two above
+  noticeMonthsTraining  String?           @map("notice_months_training") @db.VarChar(4)
   // PLANNED end of probation - for a trainee, the planned training end + the offer's probation months until the training
   // review sets it from the actual move
   probationEndDate      DateTime?         @map("probation_end_date") @db.Date

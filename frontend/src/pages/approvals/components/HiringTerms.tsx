@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { stagesAfterFirst, UNSET_STAGE, unsetStages } from '@/lib/form-values'
 import { client } from '@/lib/orpc'
-import { formatDate, formatDateTime, openPdf } from '@/lib/utils'
+import { formatDate, formatDateTime, noticeText, openPdf } from '@/lib/utils'
 import { hiringMoney, type HiringReview } from './hiring-review'
 
 type StageRow = { label: string; annual: number; performance: number | null; unset: string | null }
@@ -31,9 +31,9 @@ export function HiringTerms({ row, readOnly = false }: { row: HiringReview; read
   ]
   const terms = [
     ['Position', row.terms.position ?? 'Not set'], ['Work location', row.terms.location ?? 'Not set'], ['Offer valid until', formatDate(row.terms.validUntil)],
-    ...(row.terms.trainingMonths !== null ? [['Training', months(row.terms.trainingMonths)], ['Notice · training', months(row.terms.noticeTraining)]] : []),
+    ...(row.terms.trainingMonths !== null ? [['Training', months(row.terms.trainingMonths)], ['Notice · training', (row.terms.noticeTraining === null ? 'Not set' : noticeText(row.terms.noticeTraining))]] : []),
     ['Probation', months(row.terms.probationMonths)], ['Contract ends', formatDate(row.terms.contractEnd)],
-    ['Notice · probation', months(row.terms.noticeProbation)], ['Notice · confirmed', months(row.terms.noticeConfirmed)],
+    ['Notice · probation', (row.terms.noticeProbation === null ? 'Not set' : noticeText(row.terms.noticeProbation))], ['Notice · confirmed', (row.terms.noticeConfirmed === null ? 'Not set' : noticeText(row.terms.noticeConfirmed))],
   ]
   return <>
     {/* the LOI the review was sent with (the user, 2026-12-13: every reviewer may open it) */}

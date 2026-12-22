@@ -363,7 +363,7 @@ describe('approval send-back / resubmit across remaining 6 adapters', () => {
 
   it('SEPARATION: returns resignation, validates future LWD, preserves notice & clearances, allows withdraw when sent back', async () => {
     const emp = await createEmployee({ companyId: companyA, plantId: plantA1, departmentId: deptA1 })
-    await prisma.employee.update({ where: { id: emp.id }, data: { noticeMonthsProbation: 1, ...by } })
+    await prisma.employee.update({ where: { id: emp.id }, data: { noticeMonthsProbation: '1M', ...by } })
     await prisma.employee.update({where:{id:emp.id},data:{reportingManagerId:reviewer.employeeId,...by}})
     const post=await prisma.employee.findUniqueOrThrow({where:{id:emp.id},select:{hodPostId:true}})
     await prisma.hodAppointment.create({data:{postId:post.hodPostId!,employeeId:reviewer2.employeeId,startsAt:new Date(Date.now()-86400000),...by}})

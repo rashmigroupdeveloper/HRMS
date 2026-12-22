@@ -34,6 +34,16 @@ export function periodEnd(start: Date, months: number): Date {
   return new Date(Date.UTC(year, month, Math.min(start.getUTCDate(), lastDay)) - 24 * 60 * 60 * 1000)
 }
 
+// How long a period from `start` to `end` is, both days included - whole calendar months by `periodEnd`, then the days
+// left (01 Dec 2026 to 30 Nov 2027 = 12 months; to 15 Dec 2027 = 12 months 15 days) - a contract's duration on its letter
+// (the user, 2026-12-22); null when `end` is before `start`
+export function periodLength(start: Date, end: Date): { months: number; days: number } | null {
+  if (end < start) return null
+  let months = 0
+  while (periodEnd(start, months + 1) <= end) months++
+  return { months, days: Math.round((end.getTime() - periodEnd(start, months).getTime()) / (24 * 60 * 60 * 1000)) }
+}
+
 // "2026-11-11" - for messages.
 export function formatDate(date: Date): string {
   return date.toISOString().slice(0, 10)

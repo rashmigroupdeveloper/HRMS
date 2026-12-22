@@ -22,7 +22,7 @@ beforeAll(async()=>{
 })
 afterAll(()=>prisma.$disconnect())
 const own=()=>userWith(owner,[]),delegate=()=>userWith(target,[])
-async function pending(){const e=await createEmployee({companyId,plantId});await prisma.employee.update({where:{id:e.id},data:{reportingManagerId:owner.id,noticeMonthsProbation:0,...by}});const request=await separationsService.submit(userWith(e,[]),{requestedLwd:day(10),reason:'Synthetic delegation approval check'});return request.approvalRequestId!}
+async function pending(){const e=await createEmployee({companyId,plantId});await prisma.employee.update({where:{id:e.id},data:{reportingManagerId:owner.id,noticeMonthsProbation:'0M',...by}});const request=await separationsService.submit(userWith(e,[]),{requestedLwd:day(10),reason:'Synthetic delegation approval check'});return request.approvalRequestId!}
 async function schedule(){return {id:(await delegations.save(own(),{companyIds:[companyId],toEmployeeCode:target.employeeCode,fromDate:day(0),toDate:day(2)})).ids[0]!}}
 it('delegates opted-in new and waiting named steps and records actual actor plus original authority',async()=>{
  const before=await pending(),authority=await schedule(),after=await pending()
@@ -70,7 +70,7 @@ it('does not forward again, widen confidential steps or allow self-approval; exp
  await expect(approvalsService.getRequest(delegate(),request)).rejects.toMatchObject({code:'NOT_FOUND'})
  expect((await approvalsService.getRequest(own(),request)).canDecide).toBe(false)
  await prisma.employee.update({where:{employeeCode:subject.employee!.employeeCode},data:{reportingManagerId:owner.id,...by}})
- await prisma.employee.update({where:{id:target.id},data:{reportingManagerId:owner.id,noticeMonthsProbation:0,...by}})
+ await prisma.employee.update({where:{id:target.id},data:{reportingManagerId:owner.id,noticeMonthsProbation:'0M',...by}})
  const selfRequest=await separationsService.submit(delegate(),{requestedLwd:day(10),reason:'Synthetic self approval prevention'})
  expect((await approvalsService.getRequest(delegate(),selfRequest.approvalRequestId!)).canDecide).toBe(false)
  expect((await approvalsService.getRequest(own(),selfRequest.approvalRequestId!)).canDecide).toBe(true)

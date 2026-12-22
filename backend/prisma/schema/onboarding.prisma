@@ -78,14 +78,16 @@ model Candidate {
   // Probation length (offer letter point 4); on the joining day it suggests the employee's probation end date
   probationMonths       Int?              @map("probation_months") @db.SmallInt
   // Notice either side must give to end the employment, during probation / after confirmation (letter 4.1 / 4.2)
-  noticeMonthsProbation Int?              @map("notice_months_probation") @db.SmallInt
-  noticeMonthsConfirmed Int?              @map("notice_months_confirmed") @db.SmallInt
+  // A notice is its count and unit, "1M" one month / "30D" 30 days; a bare number is months (how notices saved before the
+  // change read - the columns held months until 2026-12-22, the user: "allow entering notice period in days")
+  noticeMonthsProbation String?           @map("notice_months_probation") @db.VarChar(4)
+  noticeMonthsConfirmed String?           @map("notice_months_confirmed") @db.VarChar(4)
   // Employment stages (approved by the user 2026-12-12): an offer whose employment type is Trainee starts at the trainee
   // stage - training of these months (typed per offer, 6 by default; a minimum, never a move by itself), then probation;
   // every other offer starts at probation. Replaces the contract end date for trainees (HR's LOIs RML/GET/DET/ITI)
   trainingMonths        Int?              @map("training_months") @db.SmallInt
-  // Notice to end the engagement during training (HR's trainee LOIs) - per offer, 1 month by default
-  noticeMonthsTraining  Int?              @map("notice_months_training") @db.SmallInt
+  // Notice to end the engagement during training (HR's trainee LOIs) - per offer, 1M by default; "1M" / "30D" as above
+  noticeMonthsTraining  String?           @map("notice_months_training") @db.VarChar(4)
 
   // --- Offer letter ---
   // Given on the first send, e.g. RML/OFFER/2026/0001 (company e-code prefix / year / running number); kept by
