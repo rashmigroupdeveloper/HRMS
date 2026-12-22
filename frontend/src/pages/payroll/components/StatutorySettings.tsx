@@ -9,7 +9,6 @@ import { InfoTip } from '@/components/InfoTip'
 import { Pill } from '@/components/Pill'
 import { StatutoryCardsSkeleton } from '@/components/skeletons/payroll/StatutoryCardsSkeleton'
 import { StatutoryGroupsSkeleton } from '@/components/skeletons/payroll/StatutoryGroupsSkeleton'
-import { StatutoryTableSkeleton } from '@/components/skeletons/payroll/StatutoryTableSkeleton'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -17,17 +16,15 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
-import { Textarea } from '@/components/ui/textarea'
 import { client, orpc } from '@/lib/orpc'
-import { cn, formatDate, fromDateInput, toDateInput, todayDay } from '@/lib/utils'
+import { cn, formatDate, fromDateInput, toDateInput } from '@/lib/utils'
 import { SCHEME, SCHEMES, type Scheme } from './deposits-labels'
-import { Below, GroupColumns, GroupPanel, HistoryList, HistoryRow, ItemCard, NilPanel, OldValuesToggle, StateName, StatutoryCard, StatutorySection, ValueRow } from './StatutoryCard'
+import { GroupColumns, GroupPanel, HistoryList, HistoryRow, ItemCard, NilPanel, OldValuesToggle, StateName, StatutoryCard, StatutorySection, ValueRow } from './StatutoryCard'
 import {
   GENDER, MONTHS, PARAMETERS, REGIME, amountText, taxYearLabel, type Parameter,
-  DUE_NOTE, SETTING_LABELS, ordinalDay,
-  CLAIM_COLUMNS, CLAIM_KIND, CLAIM_NOTE, CLAIM_ROLE, CLAIM_WIDTHS, type ClaimRole,
-  CELL_CLASS, COL_WIDTH_CLASS, HEAD_CLASS, ROW_CLASS, TABLE_CLASS, periodText, standingsOf,
-  CLAIM_TITLE, CLAIM_WIDE, DUE_GROUP, DUE_GROUP_ICONS, DUE_TITLE, LWF_FIGURES, LWF_HINT, LWF_TITLE, PT_HINT, PT_SLAB_HEADS, PT_TITLE, RATE_GROUPS, RATE_GROUP_ICONS, RATES_HINT, RATES_TITLE,
+  DUE_NOTE, SETTING_LABELS, ordinalDay, wholeOrEmpty, wideOnly,
+  COL_WIDTH_CLASS, HEAD_CLASS, periodText, standingsOf,
+  DUE_GROUP, DUE_GROUP_ICONS, DUE_TITLE, LWF_FIGURES, LWF_HINT, LWF_TITLE, PT_HINT, PT_SLAB_HEADS, PT_TITLE, RATE_GROUPS, RATE_GROUP_ICONS, RATES_HINT, RATES_TITLE,
   ITEM_GRID, LWF_NIL_TITLE, MONTH_OFF, MONTH_ON, NIL_ROW, PT_NIL_TITLE, SETTINGS_HINT, SETTINGS_TITLE, TAX_GRID, TAX_HINT, TAX_SLAB_HEADS, TAX_TITLE, dueGroupRows, groupWeight, rateGroupRows,
 } from './statutory-labels'
 
@@ -37,19 +34,17 @@ import {
 // Redesigned 2026-12-19 (the user: the wide tables were "boring, not modern, not aligned"): each tab's heading sits on
 // the canvas (StatutorySection); Rates and Due dates are one card per group, each figure a row with its value on the
 // right; professional tax, the labour welfare fund and income tax a grid of cards, one a State or regime. A figure's
-// old values fold under it (useHistory) with the days each applied. Tax claims stay one table (StatutoryCard), which
-// folds the columns marked `*_WIDE` under the first cell below md.
+// old values fold under it (useHistory) with the days each applied. (The tax claim heads moved to Payroll › Income tax -
+// ClaimHeadsSection, 2026-12-22.)
 
 export type Settings = Awaited<ReturnType<typeof client.payroll.statutory.list>>
 type Rate = Settings['rates'][number]
 type PtSet = Settings['ptSets'][number]
 type Lwf = Settings['lwf'][number]
 type TaxSet = Settings['taxSets'][number]
-type ClaimHead = Settings['claimHeads'][number]
 type DueDate = Settings['dueDates'][number]
 type RunSettings = Settings['settings']
 
-const wideOnly = (wide: number[], i: number) => (wide.includes(i) ? 'hidden md:table-cell' : '')
 const useReload = () => {
   const queryClient = useQueryClient()
   return () => void queryClient.invalidateQueries({ queryKey: orpc.payroll.statutory.key() })
@@ -89,10 +84,9 @@ function useHistory<T>(rows: readonly T[], key: (row: T) => string, from: (row: 
 function EmptyCard({ title, hint }: { title: string; hint: string }) {
   return <div className="surface-card p-4 sm:p-5"><EmptyState className="py-6" title={title} hint={hint} /></div>
 }
-const wholeOrEmpty = (text: string) => /^\d+$/.test(text.trim())
 const decimal = (text: string, places: number) => new RegExp(`^\\d+(\\.\\d{1,${places}})?$`).test(text.trim())
 
-function Actions({ canChange, edit, remove, what }: { canChange: boolean; edit: () => void; remove: () => void; what: string }) {
+export function Actions({ canChange, edit, remove, what }: { canChange: boolean; edit: () => void; remove: () => void; what: string }) {
   if (!canChange) return null
   return (
     <div className="-my-1 flex justify-end gap-0.5 whitespace-nowrap">
@@ -118,12 +112,12 @@ function RowMenu({ canChange, edit, remove, what }: { canChange: boolean; edit: 
 }
 
 // The tab's main action - the screen's one gold button
-function AddButton({ pending, onClick, children }: { pending: boolean; onClick: () => void; children: React.ReactNode }) {
+export function AddButton({ pending, onClick, children }: { pending: boolean; onClick: () => void; children: React.ReactNode }) {
   return <Button variant="gold" className="h-10 rounded-full px-4" disabled={pending} onClick={onClick}><Plus aria-hidden />{children}</Button>
 }
 
 // A table's headings, the same on every tab and in its skeleton (statutory-labels' classes)
-function Head({ columns, widths, wide = [], right = [], spaced = [] }: { columns: readonly string[]; widths: readonly string[]; wide?: number[]; right?: number[]; spaced?: number[] }) {
+export function Head({ columns, widths, wide = [], right = [], spaced = [] }: { columns: readonly string[]; widths: readonly string[]; wide?: number[]; right?: number[]; spaced?: number[] }) {
   return (
     <thead>
       <tr>
@@ -152,7 +146,7 @@ const valueParts = (value: number, unit: string) => {
 // A slab's range of income or gross: "15,001 – 20,000", "20,001 and above"
 const rangeText = (from: number, to: number | null) => (to === null ? `${amountText(from)} and above` : `${amountText(from)} – ${amountText(to)}`)
 
-function Field({ id, label, children, hint }: { id: string; label: string; children: React.ReactNode; hint?: string }) {
+export function Field({ id, label, children, hint }: { id: string; label: string; children: React.ReactNode; hint?: string }) {
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id}>{label}</Label>
@@ -763,159 +757,6 @@ function TaxDrawer({ existing, close }: { existing?: TaxSet; close: () => void }
             ))}
             <Button type="button" variant="secondary" size="sm" className="gap-1.5" onClick={() => setRows([...rows, { from: rows.at(-1)?.to ?? '', to: '', rate: '' }])}><Plus className="size-3.5" aria-hidden />Add a slab</Button>
           </div>
-        </fieldset>
-        <FormError error={save.error} />
-      </form>
-    </FormDrawer>
-  )
-}
-
-// --- Claim heads (stage 7, the tax year): what an employee may claim against income tax ---
-
-const yearsText = (h: { fromTaxYear: Date; toTaxYear: Date | null }) => (h.toTaxYear === null ? `from ${taxYearLabel(h.fromTaxYear)}` : h.toTaxYear.getTime() === h.fromTaxYear.getTime() ? taxYearLabel(h.fromTaxYear) : `${taxYearLabel(h.fromTaxYear)} to ${taxYearLabel(h.toTaxYear)}`)
-
-export function ClaimHeadsTab({ data, pending, canChange }: { data: Settings | undefined; pending: boolean; canChange: boolean }) {
-  const [editing, setEditing] = useState<ClaimHead | 'new' | null>(null)
-  const [removing, setRemoving] = useState<ClaimHead | null>(null)
-  const reload = useReload()
-  const remove = useMutation({ ...orpc.payroll.statutory.deleteClaimHead.mutationOptions(), onSuccess: () => { setRemoving(null); reload() } })
-  const rows = data?.claimHeads ?? []
-  // a head whose last tax year is over has ended; one whose first tax year is still to come is upcoming
-  const today = todayDay()
-  const taxYearNow = Date.UTC(today.getUTCMonth() >= 3 ? today.getUTCFullYear() : today.getUTCFullYear() - 1, 3, 1)
-  const standingOf = (h: ClaimHead) => (h.toTaxYear && h.toTaxYear.getTime() < taxYearNow ? 'replaced' : h.fromTaxYear.getTime() > taxYearNow ? 'upcoming' : 'current')
-  const kindText = (h: ClaimHead) => (
-    <>
-      {CLAIM_KIND[h.kind]}
-      {h.payrollRole && <span className="block text-xs text-muted-foreground">{h.kind === 'PAYROLL_ONLY' ? CLAIM_ROLE[h.payrollRole as ClaimRole] : `+ ${CLAIM_ROLE[h.payrollRole as ClaimRole]}, from the pay runs`}</span>}
-    </>
-  )
-  const countsIn = (h: ClaimHead) => <Pill tone={h.newRegimeToo ? 'info' : 'neutral'}>{h.newRegimeToo ? 'Both regimes' : 'Old regime'}</Pill>
-  const years = (h: ClaimHead) => (
-    <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
-      <span className="tabular-nums">{yearsText(h)}</span>
-      {standingOf(h) === 'replaced' && <Pill tone="neutral">Ended</Pill>}
-      {standingOf(h) === 'upcoming' && <Pill tone="info">Upcoming</Pill>}
-    </span>
-  )
-  return (
-    <StatutoryCard id="st-claims" title={CLAIM_TITLE} count={pending ? null : rows.length} hint={CLAIM_NOTE} actions={canChange && <AddButton pending={pending} onClick={() => setEditing('new')}>Add a head</AddButton>}>
-      <FormError error={remove.error} />
-      {pending ? <StatutoryTableSkeleton columns={CLAIM_COLUMNS} widths={CLAIM_WIDTHS} wide={CLAIM_WIDE} right={[2]} spaced={[3]} rows={8} /> : !rows.length ? (
-        <EmptyState className="py-6" title="No claim heads yet" hint="Until heads are set up employees have nothing to declare, and the old regime counts no claims." />
-      ) : (
-        <table aria-label="Tax claim heads" className={TABLE_CLASS}>
-          <Head columns={CLAIM_COLUMNS} widths={CLAIM_WIDTHS} wide={CLAIM_WIDE} right={[2]} spaced={[3]} />
-          <tbody className="divide-y divide-border/60">
-            {rows.map((h) => (
-              <tr key={h.id} className={cn(ROW_CLASS, standingOf(h) === 'replaced' && 'text-muted-foreground')}>
-                <td className={cn(CELL_CLASS, 'break-words')}>
-                  <span className="block font-medium">{h.name}</span>
-                  <Below>{kindText(h)}</Below>
-                  <span className="mt-1 flex flex-wrap items-center gap-2 md:hidden">{countsIn(h)}<span className="text-xs text-muted-foreground">{years(h)}</span></span>
-                  <Below>{h.reference}</Below>
-                </td>
-                <td className={cn(CELL_CLASS, wideOnly(CLAIM_WIDE, 1), 'break-words')}>{kindText(h)}</td>
-                <td className={cn(CELL_CLASS, 'text-right tabular-nums')}>{h.yearlyLimit === null ? <span className="text-muted-foreground">No limit</span> : <span className="font-medium">₹{amountText(h.yearlyLimit)}</span>}</td>
-                <td className={cn(CELL_CLASS, wideOnly(CLAIM_WIDE, 3), 'pl-6')}>{countsIn(h)}</td>
-                <td className={cn(CELL_CLASS, wideOnly(CLAIM_WIDE, 4))}>{years(h)}</td>
-                <td className={cn(CELL_CLASS, wideOnly(CLAIM_WIDE, 5), 'text-xs break-words text-muted-foreground')}>{h.reference}</td>
-                <td className={CELL_CLASS}><Actions canChange={canChange} what={h.name} edit={() => setEditing(h)} remove={() => setRemoving(h)} /></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      {editing && <ClaimHeadDrawer existing={editing === 'new' ? undefined : editing} close={() => setEditing(null)} />}
-      {removing && (
-        <ConfirmDialog
-          title={`Remove "${removing.name}"?`}
-          description="Only a head nobody declared under can be removed - otherwise give it a last tax year."
-          confirm={remove.isPending ? 'Removing…' : 'Remove'}
-          pending={remove.isPending}
-          onConfirm={() => remove.mutate({ id: removing.id })}
-          onClose={() => { if (!remove.isPending) setRemoving(null) }}
-        />
-      )}
-    </StatutoryCard>
-  )
-}
-
-function ClaimHeadDrawer({ existing, close }: { existing?: ClaimHead; close: () => void }) {
-  const [name, setName] = useState(existing?.name ?? '')
-  const [kind, setKind] = useState<ClaimHead['kind']>(existing?.kind ?? 'AMOUNT')
-  const [limit, setLimit] = useState(existing?.yearlyLimit == null ? '' : String(existing.yearlyLimit))
-  const [role, setRole] = useState<ClaimRole | ''>((existing?.payrollRole as ClaimRole | null | undefined) ?? '')
-  const [both, setBoth] = useState(existing?.newRegimeToo ?? false)
-  const [reference, setReference] = useState(existing?.reference ?? '')
-  const [help, setHelp] = useState(existing?.help ?? '')
-  const [from, setFrom] = useState(existing ? String(existing.fromTaxYear.getUTCFullYear()) : '')
-  const [to, setTo] = useState(existing?.toTaxYear ? String(existing.toTaxYear.getUTCFullYear()) : '')
-  const [initial] = useState(() => JSON.stringify({ name, kind, limit, role, both, reference, help, from, to }))
-  const reload = useReload()
-  const save = useMutation({ ...orpc.payroll.statutory.saveClaimHead.mutationOptions(), onSuccess: reload })
-  const year = (text: string) => (/^\d{4}$/.test(text.trim()) ? new Date(Date.UTC(Number(text), 3, 1)) : null)
-  const fromTaxYear = year(from)
-  const toTaxYear = to.trim() === '' ? null : year(to)
-  const yearsValid = !!fromTaxYear && (to.trim() === '' || (!!toTaxYear && toTaxYear >= fromTaxYear))
-  const valid = name.trim().length >= 2 && (limit.trim() === '' || wholeOrEmpty(limit)) && reference.trim().length >= 3 && yearsValid && (kind !== 'PAYROLL_ONLY' || role !== '')
-  const dirty = JSON.stringify({ name, kind, limit, role, both, reference, help, from, to }) !== initial
-  const submit = () => {
-    if (!valid || save.isPending) return
-    save.mutate({
-      ...(existing && { id: existing.id }),
-      name: name.trim(),
-      kind,
-      yearlyLimit: limit.trim() === '' ? null : Number(limit),
-      payrollRole: kind === 'HOUSE_RENT' || role === '' ? null : role,
-      newRegimeToo: both,
-      reference: reference.trim(),
-      help: help.trim() || null,
-      fromTaxYear: fromTaxYear!,
-      toTaxYear,
-    })
-  }
-  return (
-    <FormDrawer
-      onClose={close}
-      closed={save.isSuccess}
-      dirty={dirty && !save.isSuccess}
-      width={520}
-      title={existing ? existing.name : 'Add a claim head'}
-      description="Something an employee may claim against income tax, as the law gives it. Employees see the name and the help text on their declaration."
-      footer={<><DrawerCancel /><Button disabled={!valid || save.isPending} onClick={submit}>{save.isPending ? 'Saving…' : 'Save'}</Button></>}
-    >
-      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); submit() }}>
-        <fieldset disabled={save.isPending} className="space-y-4">
-          <Field id="ch-name" label="Name" hint='e.g. "Investments and payments", "Medical insurance - parents", "House rent"'><Input id="ch-name" className="h-9" value={name} onChange={(e) => setName(e.target.value)} /></Field>
-          <Field id="ch-kind" label="Kind" hint={kind === 'HOUSE_RENT' ? 'The employee types the rent paid; the exempt part of the house rent allowance is worked out each month from the house-rent figures on Rates. One such head in a tax year.' : kind === 'PAYROLL_ONLY' ? 'Nothing is typed: it counts what the pay runs deducted.' : 'The employee types lines with amounts.'}>
-            <NativeSelect id="ch-kind" className="w-full [&_select]:h-9" value={kind} onChange={(e) => setKind(e.target.value as ClaimHead['kind'])}>
-              {(Object.keys(CLAIM_KIND) as ClaimHead['kind'][]).map((k) => <NativeSelectOption key={k} value={k}>{CLAIM_KIND[k]}</NativeSelectOption>)}
-            </NativeSelect>
-          </Field>
-          {kind !== 'HOUSE_RENT' && (
-            <Field id="ch-role" label="Taken from the pay runs by itself" hint="The employee's own deduction that counts under this head without being typed, inside the same limit.">
-              <NativeSelect id="ch-role" className="w-full [&_select]:h-9" value={role} onChange={(e) => setRole(e.target.value as ClaimRole | '')}>
-                <NativeSelectOption value="">{kind === 'PAYROLL_ONLY' ? 'Choose' : 'Nothing'}</NativeSelectOption>
-                {(Object.keys(CLAIM_ROLE) as ClaimRole[]).map((r) => <NativeSelectOption key={r} value={r}>{CLAIM_ROLE[r][0]!.toUpperCase() + CLAIM_ROLE[r].slice(1)}</NativeSelectOption>)}
-              </NativeSelect>
-            </Field>
-          )}
-          <div className="grid grid-cols-2 gap-3">
-            <Field id="ch-limit" label="Limit (₹ a year)" hint="Empty: no limit"><Input id="ch-limit" className="h-9 tabular-nums" inputMode="numeric" value={limit} onChange={(e) => setLimit(e.target.value)} /></Field>
-            <Field id="ch-regime" label="Counts in">
-              <NativeSelect id="ch-regime" className="w-full [&_select]:h-9" value={both ? 'BOTH' : 'OLD'} onChange={(e) => setBoth(e.target.value === 'BOTH')}>
-                <NativeSelectOption value="OLD">The old regime only</NativeSelectOption>
-                <NativeSelectOption value="BOTH">Both regimes</NativeSelectOption>
-              </NativeSelect>
-            </Field>
-            <Field id="ch-from" label="First tax year (from 1 April)" hint={fromTaxYear ? `Tax year ${taxYearLabel(fromTaxYear)}` : 'e.g. 2026'}><Input id="ch-from" className="h-9 tabular-nums" inputMode="numeric" maxLength={4} value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
-            <Field id="ch-to" label="Last tax year" hint={toTaxYear ? `Tax year ${taxYearLabel(toTaxYear)}` : 'Empty: it still applies'}><Input id="ch-to" className="h-9 tabular-nums" inputMode="numeric" maxLength={4} value={to} onChange={(e) => setTo(e.target.value)} /></Field>
-          </div>
-          <Field id="ch-reference" label="Section / rule" hint="Where it comes from - for your CA's check"><Input id="ch-reference" className="h-9" value={reference} onChange={(e) => setReference(e.target.value)} /></Field>
-          <Field id="ch-help" label="Help text for employees" hint={kind === 'HOUSE_RENT' ? 'Name the cities with the higher share here - employees tick whether their house is in one of them.' : 'What counts under it, in plain words.'}>
-            <Textarea id="ch-help" rows={3} value={help} onChange={(e) => setHelp(e.target.value)} />
-          </Field>
         </fieldset>
         <FormError error={save.error} />
       </form>

@@ -21,8 +21,16 @@ export function saveSetting(taxYearFrom: Date, data: { regimeChoiceFrom: Date; r
 
 const regimeSelect = { regime: true, note: true, createdById: true, updatedAt: true, updatedById: true } as const
 // HR's review of a line and the proof files attached to it (part 2)
-const reviewSelect = { reviewStatus: true, acceptedAmount: true, reviewNote: true, reviewedAt: true, reviewedById: true, proofs: { orderBy: { id: 'asc' }, select: { id: true, fileName: true, mimeType: true, sizeBytes: true } } } as const
-const claimSelect = { id: true, headId: true, description: true, amount: true, ...reviewSelect } as const
+const reviewSelect = {
+  reviewStatus: true,
+  acceptedAmount: true,
+  reviewNote: true,
+  reviewedAt: true,
+  reviewedById: true,
+  proofs: { orderBy: { id: 'asc' }, select: { id: true, fileName: true, mimeType: true, sizeBytes: true, sha256: true, confirmedChecklist: true } },
+} as const
+// (the answers to the head's details - the user, 2026-12-22)
+const claimSelect = { id: true, headId: true, description: true, amount: true, details: { orderBy: { fieldId: 'asc' }, select: { id: true, fieldId: true, value: true } }, ...reviewSelect } as const
 // (never the encrypted PAN - only its last 4 characters)
 const rentSelect = { id: true, headId: true, fromMonth: true, toMonth: true, monthlyRent: true, inListedCity: true, landlordName: true, landlordAddress: true, landlordPanLast4: true, ...reviewSelect } as const
 // a line changed after its review is to be reviewed again
@@ -53,6 +61,31 @@ export function createClaim(data: { employeeId: number; taxYearFrom: Date; headI
 // (`again`: what the review looked at changed - the line is to be reviewed again)
 export function updateClaim(id: number, data: { headId: number; description: string; amount: number }, again: boolean, actorId: ActorId, db: DbClient = prisma) {
   return db.taxClaim.update({ where: { id }, data: { ...data, ...(again && NOT_REVIEWED), ...updatedBy(actorId) }, select: { id: true } })
+}
+
+// The answers of a line to its head's details (the user, 2026-12-22) - the service worked out which change
+export function createDetail(claimId: number, fieldId: number, value: string, actorId: ActorId, db: DbClient = prisma) {
+  return db.taxClaimDetail.create({ data: { claimId, fieldId, value, ...createdBy(actorId) }, select: { id: true } })
+}
+export function updateDetail(id: number, value: string, actorId: ActorId, db: DbClient = prisma) {
+  return db.taxClaimDetail.update({ where: { id }, data: { value, ...updatedBy(actorId) }, select: { id: true } })
+}
+export function deleteDetail(id: number, db: DbClient = prisma) {
+  return db.taxClaimDetail.delete({ where: { id }, select: { id: true } })
+}
+
+// The verification of a declaration (the user, 2026-12-22): the last save's time and who made it
+export function findVerification(employeeId: number, taxYearFrom: Date, db: DbClient = prisma) {
+  return db.taxDeclarationVerification.findUnique({ where: { employeeId_taxYearFrom: { employeeId, taxYearFrom } }, select: { verifiedAt: true, verifiedById: true } })
+}
+export function saveVerification(employeeId: number, taxYearFrom: Date, actorId: ActorId, db: DbClient = prisma) {
+  const verified = { verifiedAt: new Date(), verifiedById: actorId }
+  return db.taxDeclarationVerification.upsert({
+    where: { employeeId_taxYearFrom: { employeeId, taxYearFrom } },
+    create: { employeeId, taxYearFrom, ...verified, ...createdBy(actorId) },
+    update: { ...verified, ...updatedBy(actorId) },
+    select: { id: true },
+  })
 }
 
 export function reviewClaim(id: number, review: Review, actorId: ActorId, db: DbClient = prisma) {
@@ -86,19 +119,34 @@ export function reviewRent(id: number, review: Review, actorId: ActorId, db: DbC
 // --- Proof files (part 2) - the service checked whose line it is first ---
 
 // One line with whose it is, its review and how many proofs it has (to attach a proof to it)
+// (with its head's proof checklist - the user, 2026-12-22)
+const lineSelect = { employeeId: true, taxYearFrom: true, reviewStatus: true, head: { select: { proofChecklist: true } }, _count: { select: { proofs: true } } } as const
 export async function findClaim(id: number, db: DbClient = prisma) {
-  const row = await db.taxClaim.findUnique({ where: { id }, select: { employeeId: true, taxYearFrom: true, reviewStatus: true, _count: { select: { proofs: true } } } })
-  return row && { employeeId: row.employeeId, taxYearFrom: row.taxYearFrom, reviewStatus: row.reviewStatus, proofs: row._count.proofs }
+  const row = await db.taxClaim.findUnique({ where: { id }, select: lineSelect })
+  return row && { employeeId: row.employeeId, taxYearFrom: row.taxYearFrom, reviewStatus: row.reviewStatus, proofs: row._count.proofs, checklist: row.head.proofChecklist }
 }
 export async function findRent(id: number, db: DbClient = prisma) {
-  const row = await db.taxRentClaim.findUnique({ where: { id }, select: { employeeId: true, taxYearFrom: true, reviewStatus: true, _count: { select: { proofs: true } } } })
-  return row && { employeeId: row.employeeId, taxYearFrom: row.taxYearFrom, reviewStatus: row.reviewStatus, proofs: row._count.proofs }
+  const row = await db.taxRentClaim.findUnique({ where: { id }, select: lineSelect })
+  return row && { employeeId: row.employeeId, taxYearFrom: row.taxYearFrom, reviewStatus: row.reviewStatus, proofs: row._count.proofs, checklist: row.head.proofChecklist }
 }
 
 const proofSelect = { id: true, employeeId: true, taxYearFrom: true, claimId: true, rentClaimId: true, storageKey: true, fileName: true, mimeType: true, sizeBytes: true, claim: { select: { reviewStatus: true } }, rentClaim: { select: { reviewStatus: true } } } as const
 
-export function createProof(data: { employeeId: number; taxYearFrom: Date; claimId: number | null; rentClaimId: number | null; storageKey: string; fileName: string; mimeType: string; sizeBytes: number }, actorId: ActorId, db: DbClient = prisma) {
+export function createProof(
+  data: { employeeId: number; taxYearFrom: Date; claimId: number | null; rentClaimId: number | null; storageKey: string; fileName: string; mimeType: string; sizeBytes: number; sha256: string; confirmedChecklist: string[] },
+  actorId: ActorId,
+  db: DbClient = prisma,
+) {
   return db.taxProof.create({ data: { ...data, ...createdBy(actorId) }, select: { id: true } })
+}
+
+// The proofs with the same file (the same SHA-256) as these - to flag a file attached to two lines or by two employees
+// (the user, 2026-12-22)
+// data access: every employee on purpose - the service shows only how many lines of the same employee and how many other
+// employees have the file, never who they are; it found the employee in the viewer's scope (or the viewer's own) first
+export function listSameFiles(sha256s: string[], db: DbClient = prisma) {
+  if (!sha256s.length) return Promise.resolve([])
+  return db.taxProof.findMany({ where: { sha256: { in: sha256s } }, select: { id: true, sha256: true, employeeId: true, claimId: true, rentClaimId: true } })
 }
 
 export function findProof(id: number, db: DbClient = prisma) {

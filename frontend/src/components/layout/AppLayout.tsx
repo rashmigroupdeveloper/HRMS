@@ -84,7 +84,7 @@ export function AppLayout() {
           ...(team ? [{ to: '/ess/team-attendance', label: 'Team attendance', icon: UsersRound }] : []),
           // their own leave, their holidays and their team's - switched between on the leave pages (2026-11-22)
           { to: '/ess/leave', label: 'Leave', icon: CalendarDays, also: ['/ess/team-leave', '/ess/holidays'] },
-          { to: '/ess/pay-career', label: 'Pay & career', icon: BadgeIndianRupee },
+          { to: '/ess/pay-career', label: 'Pay & career', icon: BadgeIndianRupee, also: ['/ess/it-declaration'] },
           // the company directory and org chart (2026-11-21)
           { to: '/ess/employees', label: 'People', icon: Contact },
           // an HOD: the employees whose HOD they are (BACKLOG 3e)

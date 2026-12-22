@@ -50,6 +50,16 @@ export const REVIEW = {
   REJECTED: ['Not accepted', 'negative'],
 } as const
 export type ReviewStatus = keyof typeof REVIEW
+// The statement every save of a declaration confirms (the user, 2026-12-22)
+export const VERIFY_BY_EMPLOYEE = 'I declare that what is stated above is true and complete, and that the proofs I attach are genuine and about these payments.'
+export const VERIFY_BY_HR = 'I hold the employee’s signed declaration with these figures.'
+
+// --- The IT declaration page (/ess/it-declaration - the user, 2026-12-22) ---
+export const IT_TITLE = 'IT declaration'
+export const IT_NOTE =
+  'What you claim against income tax for the year, with the details of each payment and its proofs. HR checks each line against its proof; after the proof period only what HR accepted counts in your monthly tax. Most claims count in the old regime only.'
+export const IT_FACTS = { regime: 'Tax regime', age: 'Your age', proof: 'Proof period', confirmed: 'Last confirmed' } as const
+export const IT_DECLARATION = 'Declaration'
 export const PROOF_TITLE = 'Proof period'
 export const PROOF_NONE = 'No proof period yet - what is declared counts as typed.'
 

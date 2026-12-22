@@ -386,6 +386,8 @@ export async function saveClaimHead(viewer: CurrentUser, { id, ...data }: SaveCl
   if (data.kind === 'PAYROLL_ONLY' && !data.payrollRole) throw bad('Say which deduction of the pay runs this head takes (e.g. professional tax)')
   if (data.kind === 'HOUSE_RENT' && data.payrollRole) throw bad('The house-rent head takes nothing from the pay runs by itself')
   if (data.payrollRole && !HEAD_ROLES.has(data.payrollRole)) throw bad("A head can take in only what is deducted from the employee's own pay: PF, ESIC, professional tax or LWF")
+  if (data.kind !== 'AMOUNT' && data.fields?.length) throw bad('Only a head with typed lines asks for details on each line')
+  if (data.kind === 'PAYROLL_ONLY' && data.proofChecklist?.length) throw bad('Nothing is typed under a head taken from the pay runs - it needs no proof checklist')
   return prisma.$transaction(async (tx) => {
     if (id) {
       const current = await statutoryRepository.findClaimHead(id, tx)
@@ -405,8 +407,37 @@ export async function saveClaimHead(viewer: CurrentUser, { id, ...data }: SaveCl
       if (clash) throw new ORPCError('CONFLICT', { message: `"${clash.name}" is already the house-rent head for those tax years - end it first (one a tax year)` })
     }
     // (the same name twice from one tax year: CONFLICT, mapped centrally)
-    return id ? statutoryRepository.updateClaimHead(id, data, viewer.employeeId, tx) : statutoryRepository.createClaimHead(data, viewer.employeeId, tx)
+    const { fields = [], proofChecklist = [], ...rest } = data
+    const head = { ...rest, proofChecklist }
+    const saved = id ? await statutoryRepository.updateClaimHead(id, head, viewer.employeeId, tx) : await statutoryRepository.createClaimHead(head, viewer.employeeId, tx)
+    await saveClaimFields(saved.id, fields, viewer.employeeId, tx)
+    return saved
   })
+}
+
+// The details a head's lines ask for (the user, 2026-12-22): a field employees answered keeps its type and stays (it can be
+// renamed or made optional); one nobody answered can be changed or removed freely. Old answers to a removed choice stay
+// as they were typed.
+async function saveClaimFields(headId: number, fields: NonNullable<SaveClaimHeadInput['fields']>, actorId: number, tx: DbClient) {
+  const saved = await statutoryRepository.listFieldsInUse(headId, tx)
+  const savedOf = new Map(saved.map((f) => [f.id, f]))
+  const kept = new Set(fields.flatMap((f) => (f.id ? [f.id] : [])))
+  for (const f of saved) {
+    if (kept.has(f.id)) continue
+    if (f.answers) throw new ORPCError('CONFLICT', { message: `Employees have answered "${f.label}" on their lines - it stays. Make it optional instead, or end the head and add a new one from the next tax year` })
+    await statutoryRepository.deleteClaimField(f.id, tx)
+  }
+  for (const [position, { id, ...f }] of fields.entries()) {
+    const data = { ...f, choices: f.type === 'CHOICE' ? (f.choices ?? []) : [], position }
+    if (!id) {
+      await statutoryRepository.createClaimField(headId, data, actorId, tx)
+      continue
+    }
+    const before = savedOf.get(id)
+    if (!before) throw new ORPCError('CONFLICT', { message: 'The head was changed meanwhile - reload and try again' })
+    if (before.answers && before.type !== f.type) throw new ORPCError('CONFLICT', { message: `Employees have answered "${before.label}" - its kind of answer stays` })
+    await statutoryRepository.updateClaimField(id, data, actorId, tx)
+  }
 }
 
 // Only a head nobody declared under can be deleted (otherwise end it with its last tax year)

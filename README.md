@@ -955,22 +955,29 @@ balance is taken by the final settlement.
 "income-tax regime" of an employee's statutory details becomes a choice per tax year; today's "Old" ones move to tax year
 2026-27). Set up first, from the law and with the CA's check - nothing is filled in: on Payroll › Statutory settings ›
 **Rates** the old regime's standard deduction and rebate and the four house-rent figures; on **Income tax** the old
-regime's slabs (and senior citizens' slabs with their starting age); on **Tax claims** each head an employee may claim
-under - amounts they type, house rent, or what the pay runs deducted (the employee's PF, professional tax) - with its
+regime's slabs (and senior citizens' slabs with their starting age); on **Payroll › Income tax › Claim heads** (on
+Statutory settings before 2026-12-22) each head an employee may claim under - amounts they type, house rent, or what the pay runs deducted (the employee's PF, professional tax) - with its
 yearly limit and whether it counts in the new regime too. On Salaries › Salary components mark the house rent
 allowance and the salary the rent is measured against (**House-rent rule**). On **Payroll › Income tax** open the period
-in which employees choose their regime. Employees then choose and declare on **Pay & career › Income tax**, where they
-also see how their monthly tax is worked out for both regimes; HR can enter a paper declaration or set a regime (with
+in which employees choose their regime. Employees then choose on **Pay & career › Income tax**, where they
+also see how their monthly tax is worked out for both regimes, and declare on **IT declaration** (2026-12-22); HR can enter a paper declaration or set a regime (with
 the reason) on Payroll › Income tax - HR also for the tax year just ended. The old regime cannot be chosen, and rent
 cannot be declared, until that tax year's figures are entered. What is declared counts from the next **Work out pay**;
 the old regime is worked out, no longer typed.
 
 **Stage 7, the tax year, part 2 - proofs (2026-12-07):** apply `payroll_stage7_tax_proofs` with `npm run db:migrate`. On
 Payroll › Income tax set the **proof period** of the tax year (with the regime period). From its first day employees can
-no longer change their declaration: on Pay & career › Income tax they attach a proof (PDF, JPG or PNG) to each line. HR
+no longer change their declaration: on the IT declaration page (Pay & career › Income tax until 2026-12-22) they attach a proof (PDF, JPG or PNG) to each line. HR
 opens a person on Payroll › Income tax and **Review**s each line - accepted, accepted in part (with the amount and the
 reason) or not accepted - and can attach a paper proof or correct a line. Until the period's last day what was declared
 still counts; after it only what HR accepted counts in the monthly tax.
+
+**The IT declaration (2026-12-22):** apply `tax_declaration_details` with `npm run db:migrate`. Employees declare on
+their own page, **IT declaration** (`/ess/it-declaration`, linked from Pay & career): each line answers the details its
+claim head asks for, each save confirms that the declaration is true, and in the proof period each proof is attached
+with the head's checklist ticked. On **Payroll › Income tax › Claim heads** give each head its details (e.g. policy
+number, insured person, paid on) and what a proof must show. HR's review shows the details next to the proofs and flags
+a file attached elsewhere.
 
 **Payroll Change history (2026-12-09).** Payroll values in Change history and its Excel export require whole-company View in the owning area. Opening tax
 balances require Payroll and Salary, monthly inputs and loan records require Payroll, and payment batches, amounts and

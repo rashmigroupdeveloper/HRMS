@@ -62,7 +62,8 @@ function useDestinations({ pages, team }: Props) {
         break
       case '/ess/pay-career':
         sub('Payslips', '?view=payslips', 'salary slip pay slip download')
-        sub('Income tax', '?view=tax', 'tds declaration proofs regime')
+        sub('Income tax', '?view=tax', 'tds regime tax sheet')
+        add('IT declaration', '/ess/it-declaration', label, 'income tax declaration investments 80c 80d rent hra proofs')
         sub('Statutory deposits', '?view=deposits')
         break
       case '/ess/employees':

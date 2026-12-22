@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { Gender, StatutoryParameter, StatutoryRole, StatutoryScheme, TaxClaimKind, TaxRegime } from '#core/db/prisma'
+import { Gender, StatutoryParameter, StatutoryRole, StatutoryScheme, TaxClaimFieldType, TaxClaimKind, TaxRegime } from '#core/db/prisma'
 import { hasPaiseOnly } from '#shared/utils/money'
 
 // Payroll stage 4 (approved 2026-11-27): the statutory settings - dated rates, professional-tax slabs, labour welfare
@@ -51,6 +51,20 @@ export const saveTaxSlabsInput = z
   .strict()
 export const deleteTaxSlabsInput = z.object({ regime: z.enum(TaxRegime), taxYearFrom, ageFrom }).strict()
 
+// A detail each line under a head asks for (the user, 2026-12-22): an id = a field already saved; the list's order is the
+// form's order. A CHOICE field has 2 to 20 choices, the other types none.
+const claimField = z
+  .object({
+    id: id.optional(),
+    label: z.string().trim().min(2, 'Name the detail (at least 2 characters)').max(60),
+    type: z.enum(TaxClaimFieldType),
+    choices: z.array(z.string().trim().min(1).max(60)).max(20).default([]),
+    required: z.boolean(),
+  })
+  .strict()
+  .refine((f) => (f.type === 'CHOICE' ? f.choices.length >= 2 : f.choices.length === 0), { message: 'A choice list has at least 2 choices; the other kinds of detail have none', path: ['choices'] })
+  .refine((f) => new Set(f.choices.map((c) => c.toLowerCase())).size === f.choices.length, { message: 'Each choice once', path: ['choices'] })
+
 // A claim head (stage 7, the tax year - approved 2026-12-04): what an employee may claim against income tax
 export const saveClaimHeadInput = z
   .object({
@@ -64,9 +78,14 @@ export const saveClaimHeadInput = z
     help: z.string().trim().min(1).max(1000).nullable(),
     fromTaxYear: taxYearFrom,
     toTaxYear: taxYearFrom.nullable(),
+    // the details a line asks for (AMOUNT heads only) and what a proof must show (the user, 2026-12-22)
+    fields: z.array(claimField).max(15).default([]),
+    proofChecklist: z.array(z.string().trim().min(3, 'Say what the proof must show (at least 3 characters)').max(200)).max(10).default([]),
   })
   .strict()
   .refine((h) => h.toTaxYear === null || h.toTaxYear >= h.fromTaxYear, { message: 'The last tax year is on or after the first', path: ['toTaxYear'] })
+  .refine((h) => new Set(h.fields.map((f) => f.label.toLowerCase())).size === h.fields.length, { message: 'Each detail once (two have the same name)', path: ['fields'] })
+  .refine((h) => new Set(h.proofChecklist.map((c) => c.toLowerCase())).size === h.proofChecklist.length, { message: 'Each checklist item once', path: ['proofChecklist'] })
 export const deleteClaimHeadInput = z.object({ id }).strict()
 
 // When a statutory deposit is due (stage 6 slice 3, approved 2026-11-28): the day of the month after the pay month, from a
@@ -107,7 +126,8 @@ export const saveSettingsInput = z
 
 export type SavePtSlabsInput = z.infer<typeof savePtSlabsInput>
 export type SaveTaxSlabsInput = z.infer<typeof saveTaxSlabsInput>
-export type SaveClaimHeadInput = z.infer<typeof saveClaimHeadInput>
+// (as the router passes it - or a caller in code, the details and checklist left out = none)
+export type SaveClaimHeadInput = z.input<typeof saveClaimHeadInput>
 
 // B1, the wage rule: a salary breakup to check (the monthly amounts a screen shows) on a day (none: today)
 export const wageCheckInput = z

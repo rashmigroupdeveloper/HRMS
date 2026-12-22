@@ -2507,7 +2507,9 @@ body:has(.app-header[data-portal=ess])::before {
     display: flex; position: static; flex-direction: row; flex-wrap: wrap; width: fit-content;
     padding: 4px; border-radius: 2rem; background: var(--panel); box-shadow: none; border: 1px solid var(--border);
   }
-  .career-layout nav[aria-label="Pay & career"] button { padding-inline: 1rem; min-height: 2.5rem; box-shadow: none; }
+  /* (the IT declaration is a link to its own page among the buttons - 2026-12-22) */
+  .career-layout nav[aria-label="Pay & career"] :is(button, a) { padding-inline: 1rem; min-height: 2.5rem; box-shadow: none; }
+  .career-layout nav[aria-label="Pay & career"] a { display: inline-flex; align-items: center; background: transparent; }
   .career-pair { display: grid; grid-template-columns: minmax(0,1fr); gap: 1rem; }
   .pay-cover, .career-identity { display: flex; flex-direction: column; justify-content: space-between; gap: 1.25rem; padding: clamp(1.15rem,2vw,2rem); border-radius: 1.75rem; min-width: 0; }
   .pay-cover {
@@ -2573,7 +2575,7 @@ body:has(.app-header[data-portal=ess])::before {
   }
   @media (max-width: 40rem) {
     .career-layout nav[aria-label="Pay & career"] { display: grid; width: 100%; border-radius: 1.5rem; grid-template-columns: repeat(2,minmax(0,1fr)); }
-    .career-layout nav[aria-label="Pay & career"] button { padding: .5rem; font-size: .8rem; }
+    .career-layout nav[aria-label="Pay & career"] :is(button, a) { padding: .5rem; font-size: .8rem; }
     .team-lead,.org-compass { padding: 1rem; }
     .org-compass button { padding: .55rem .8rem; }
     .pay-seal { right: -9rem; opacity: .36; }

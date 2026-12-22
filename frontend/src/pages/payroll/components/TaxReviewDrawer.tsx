@@ -6,7 +6,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { client, orpc } from '@/lib/orpc'
-import { downloadFile, formatMoney } from '@/lib/utils'
+import { Copy } from 'lucide-react'
+import { downloadFile, formatDate, formatMoney, fromDateInput } from '@/lib/utils'
 import { MONTH_YEAR, REVIEW, taxYearLabel, type ReviewStatus } from './tax-labels'
 
 // HR's review of an employee's declaration against the proofs (payroll stage 7, the tax year part 2): each line accepted
@@ -14,15 +15,23 @@ import { MONTH_YEAR, REVIEW, taxYearLabel, type ReviewStatus } from './tax-label
 // or left to review. After the proof period only what is accepted here counts in the monthly tax.
 
 type PersonView = Awaited<ReturnType<typeof client.payroll.taxDeclarations.get>>
-type Row = { key: string; kind: 'claim' | 'rent'; id: number; title: string; detail: string; declared: number; unit: string; proofs: PersonView['claims'][number]['proofs']; status: ReviewStatus; amount: string; note: string }
+// (`answers`: the details the line gave, "Policy number POL-1 · Paid on 5 Jun 2026" - the user, 2026-12-22)
+type Row = { key: string; kind: 'claim' | 'rent'; id: number; title: string; detail: string; answers: string; declared: number; unit: string; proofs: PersonView['claims'][number]['proofs']; status: ReviewStatus; amount: string; note: string }
 const inr = (amount: number) => formatMoney(amount, 'INR')
 const STATUSES = Object.keys(REVIEW) as ReviewStatus[]
 
 export function TaxReviewDrawer({ view, saved, close }: { view: PersonView; saved: (data: PersonView) => void; close: () => void }) {
   const headName = (id: number) => view.heads.find((h) => h.id === id)?.name ?? ''
+  const answersOf = (c: PersonView['claims'][number]) =>
+    (view.heads.find((h) => h.id === c.headId)?.fields ?? [])
+      .flatMap((f) => {
+        const value = c.details.find((d) => d.fieldId === f.id)?.value
+        return value ? [`${f.label} ${f.type === 'DATE' || f.type === 'PAID_ON' ? formatDate(fromDateInput(value)) : value}`] : []
+      })
+      .join(' · ')
   const [rows, setRows] = useState<Row[]>(() => [
-    ...view.claims.map((c): Row => ({ key: `c${c.id}`, kind: 'claim', id: c.id, title: c.description, detail: headName(c.headId), declared: c.amount, unit: 'for the year', proofs: c.proofs, status: c.review.status, amount: c.review.status === 'PARTLY' ? String(c.review.acceptedAmount ?? '') : '', note: c.review.note ?? '' })),
-    ...view.rents.map((r): Row => ({ key: `r${r.id}`, kind: 'rent', id: r.id, title: `Rent, ${MONTH_YEAR.format(r.fromMonth)} – ${MONTH_YEAR.format(r.toMonth)}`, detail: `${r.landlordName}${r.inListedCity ? ' · listed city' : ''}`, declared: r.monthlyRent, unit: 'a month', proofs: r.proofs, status: r.review.status, amount: r.review.status === 'PARTLY' ? String(r.review.acceptedAmount ?? '') : '', note: r.review.note ?? '' })),
+    ...view.claims.map((c): Row => ({ key: `c${c.id}`, kind: 'claim', id: c.id, title: c.description, detail: headName(c.headId), answers: answersOf(c), declared: c.amount, unit: 'for the year', proofs: c.proofs, status: c.review.status, amount: c.review.status === 'PARTLY' ? String(c.review.acceptedAmount ?? '') : '', note: c.review.note ?? '' })),
+    ...view.rents.map((r): Row => ({ key: `r${r.id}`, kind: 'rent', id: r.id, title: `Rent, ${MONTH_YEAR.format(r.fromMonth)} – ${MONTH_YEAR.format(r.toMonth)}`, detail: `${r.landlordName}${r.inListedCity ? ' · listed city' : ''}`, answers: '', declared: r.monthlyRent, unit: 'a month', proofs: r.proofs, status: r.review.status, amount: r.review.status === 'PARTLY' ? String(r.review.acceptedAmount ?? '') : '', note: r.review.note ?? '' })),
   ])
   const [initial] = useState(() => new Map(rows.map((r) => [r.key, JSON.stringify([r.status, r.amount, r.note])])))
   const [fileError, setFileError] = useState<string | null>(null)
@@ -56,9 +65,18 @@ export function TaxReviewDrawer({ view, saved, close }: { view: PersonView; save
                 <p className="min-w-0 font-medium break-words">{r.title}<span className="ml-1.5 text-xs font-normal text-muted-foreground">{r.detail}</span></p>
                 <p className="shrink-0 tabular-nums">{inr(r.declared)} <span className="text-xs text-muted-foreground">{r.unit}</span></p>
               </div>
+              {r.answers && <p className="text-xs break-words text-muted-foreground">{r.answers}</p>}
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
                 {r.proofs.length ? r.proofs.map((proof) => (
-                  <button key={proof.id} type="button" className="max-w-full truncate rounded-full bg-card px-2 py-0.5 underline underline-offset-2" onClick={() => void downloadFile(() => client.payroll.taxDeclarations.downloadProof({ id: proof.id }), setFileError)}>{proof.fileName}</button>
+                  <span key={proof.id} className="inline-flex max-w-full items-center gap-1 rounded-full bg-card px-2 py-0.5">
+                    <button type="button" className="truncate underline underline-offset-2" title={proof.confirmedChecklist.length ? `Ticked: ${proof.confirmedChecklist.join('; ')}` : undefined} onClick={() => void downloadFile(() => client.payroll.taxDeclarations.downloadProof({ id: proof.id }), setFileError)}>{proof.fileName}</button>
+                    {(proof.sameFile.ownLines > 0 || proof.sameFile.otherEmployees > 0) && (
+                      <span className="inline-flex shrink-0 items-center gap-0.5 text-warning-ink">
+                        <Copy className="size-3" aria-hidden />
+                        {[proof.sameFile.ownLines > 0 && 'also on another line', proof.sameFile.otherEmployees > 0 && `also from ${proof.sameFile.otherEmployees} other ${proof.sameFile.otherEmployees === 1 ? 'employee' : 'employees'}`].filter(Boolean).join(', ')}
+                      </span>
+                    )}
+                  </span>
                 )) : <span className="text-muted-foreground">No proof attached</span>}
               </div>
               <div className="grid gap-2 sm:grid-cols-[11rem_9rem_minmax(0,1fr)]">

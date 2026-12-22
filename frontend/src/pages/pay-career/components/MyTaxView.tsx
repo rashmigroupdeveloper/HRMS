@@ -1,35 +1,33 @@
 import { TaxYearOverview } from './TaxYearOverview'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Pencil } from 'lucide-react'
+import { Link } from 'react-router'
+import { ArrowRight } from 'lucide-react'
 import { FormError } from '@/components/FormError'
 import { SegmentedControl } from '@/components/SegmentedControl'
 import { MyTaxSkeleton } from '@/components/skeletons/pay-career/MyTaxSkeleton'
-import { TaxDeclarationDrawer, TaxDeclarationSummary } from '@/components/TaxDeclaration'
 import { TaxSheet } from '@/components/TaxSheet'
 import { Button } from '@/components/ui/button'
 import { orpc } from '@/lib/orpc'
-import { formatDate, formatDoneBy, todayDay } from '@/lib/utils'
-import { DECLARATION_CARD, DECLARATION_NOTE, MY_TAX_NOTE, MY_TAX_TITLE, REGIME_CARD, REGIME_NAME, SHEET_CARD, nextTaxYear, taxYearLabel, taxYearOf } from '@/pages/payroll/components/tax-labels'
+import { formatDate, formatDoneBy, formatMoney, todayDay } from '@/lib/utils'
+import { DECLARATION_CARD, DECLARATION_NOTE, MY_TAX_NOTE, MY_TAX_TITLE, REGIME_CARD, REGIME_NAME, REVIEW, SHEET_CARD, nextTaxYear, taxYearLabel, taxYearOf } from '@/pages/payroll/components/tax-labels'
 
 // "Income tax" of Pay & career in self-service (payroll stage 7, the tax year): one's regime for the tax year - chosen
-// here while the period HR opened is running - what one declares against income tax (typed claims, rent), and how the
-// monthly tax is worked out, both regimes side by side. For the current tax year or the next one.
+// here while the period HR opened is running - a summary of what one declares against income tax (the declaration
+// itself, its details and proofs are the IT declaration page - the user, 2026-12-22), and how the monthly tax is worked
+// out, both regimes side by side. For the current tax year or the next one.
 export function MyTaxView() {
   const current = taxYearOf(todayDay())
   const [which, setWhich] = useState<'current' | 'next'>('current')
   const taxYearFrom = which === 'current' ? current : nextTaxYear(current)
-  const [editing, setEditing] = useState(false)
   const queryClient = useQueryClient()
   const options = orpc.payroll.taxDeclarations.mine.queryOptions({ input: { taxYearFrom } })
   const query = useQuery(options)
   // (both answer with the view as it is now)
   const choose = useMutation({ ...orpc.payroll.taxDeclarations.chooseRegime.mutationOptions(), onSuccess: (data) => queryClient.setQueryData(options.queryKey, data) })
-  const save = useMutation({ ...orpc.payroll.taxDeclarations.saveMine.mutationOptions(), onSuccess: (data) => queryClient.setQueryData(options.queryKey, data) })
-  // proofs (part 2): attached and removed inside the proof period
-  const attach = useMutation({ ...orpc.payroll.taxDeclarations.uploadProof.mutationOptions(), onSuccess: (data) => queryClient.setQueryData(options.queryKey, data as typeof query.data) })
-  const detach = useMutation({ ...orpc.payroll.taxDeclarations.deleteProof.mutationOptions(), onSuccess: () => queryClient.invalidateQueries({ queryKey: options.queryKey }) })
   const view = query.data
+  const typed = view ? view.claims.reduce((sum, c) => sum + c.amount, 0) : 0
+  const toReview = view ? [...view.claims, ...view.rents].filter((line) => line.review.status === 'PENDING').length : 0
   const other = view?.regime === 'OLD' ? 'NEW' : 'OLD'
   return (
     <section className="income-tax min-w-0 space-y-4">
@@ -41,11 +39,11 @@ export function MyTaxView() {
         <SegmentedControl
           label="Tax year" tone="hero"
           value={which}
-          onChange={(value) => { if (!choose.isPending && !attach.isPending && !detach.isPending) { choose.reset(); setWhich(value) } }}
+          onChange={(value) => { if (!choose.isPending) { choose.reset(); setWhich(value) } }}
           options={[{ value: 'current', label: taxYearLabel(current) }, { value: 'next', label: taxYearLabel(nextTaxYear(current)) }]}
         />
       </div>
-      <FormError error={query.error ?? choose.error ?? attach.error ?? detach.error} />
+      <FormError error={query.error ?? choose.error} />
       {query.isPending ? (
         <MyTaxSkeleton label="Loading your income tax" />
       ) : view ? (
@@ -80,23 +78,22 @@ export function MyTaxView() {
                     </p>
                   ))}
               </div>
-              <div className="tax-declaration surface-card space-y-4">
-                <div className="flex items-center justify-between gap-3">
-                  <h3 className="text-lg tracking-tight">{DECLARATION_CARD}</h3>
-                  {view.canDeclare && !view.proof.locked && view.heads.some((h) => h.kind !== 'PAYROLL_ONLY') && <Button variant="secondary" size="sm" className="gap-1.5 rounded-full" onClick={() => { save.reset(); setEditing(true) }}><Pencil className="size-3.5" aria-hidden />Edit declaration</Button>}
-                </div>
-                <TaxDeclarationSummary
-                  view={view}
-                  actions={view.proof.open ? { attach: (line, file) => attach.mutate({ ...line, file }), remove: (id) => detach.mutate({ id }), removable: (line) => line.review.status === 'PENDING', busy: attach.isPending || detach.isPending } : {}}
-                />
+              {/* a summary - the declaration, its details and proofs are the IT declaration page (the user, 2026-12-22) */}
+              <div className="tax-declaration surface-card space-y-3">
+                <h3 className="text-lg tracking-tight">{DECLARATION_CARD}</h3>
+                <p className="text-sm tabular-nums">
+                  {view.claims.length || view.rents.length
+                    ? [view.claims.length > 0 && `${view.claims.length} ${view.claims.length === 1 ? 'line' : 'lines'}, ${formatMoney(typed, 'INR')}`, view.rents.length > 0 && 'rent declared'].filter(Boolean).join(' · ')
+                    : 'Nothing declared yet'}
+                  {view.proof.locked && toReview > 0 && <span className="text-muted-foreground"> · {toReview} {REVIEW.PENDING[0].toLowerCase()}</span>}
+                </p>
+                <Button variant="secondary" size="sm" className="gap-1.5 rounded-full" render={<Link to="/ess/it-declaration" />}>Open IT declaration<ArrowRight className="size-3.5" aria-hidden /></Button>
                 <p className="text-xs text-muted-foreground">
                   {view.proof.due
                     ? `The proof period ended on ${formatDate(view.proof.to)} - only what HR accepted counts in your tax now.`
                     : view.proof.open
-                      ? `Proof period until ${formatDate(view.proof.to)}: attach a proof (PDF, JPG or PNG) to each line. Your declaration is locked - ask HR to correct a line. After that day only what HR accepted counts.`
-                      : view.proof.from
-                        ? `${DECLARATION_NOTE} Proofs are attached from ${formatDate(view.proof.from)} to ${formatDate(view.proof.to)}.`
-                        : DECLARATION_NOTE}
+                      ? `Proof period until ${formatDate(view.proof.to)} - attach your proofs on the IT declaration page.`
+                      : DECLARATION_NOTE}
                 </p>
               </div>
             </div>
@@ -109,9 +106,6 @@ export function MyTaxView() {
           </div>
         </div>
       ) : null}
-      {editing && view && (
-        <TaxDeclarationDrawer view={view} who="My declaration" pending={save.isPending} saved={save.isSuccess} error={save.error} onSave={(input) => save.mutate(input)} onClose={() => setEditing(false)} />
-      )}
     </section>
   )
 }

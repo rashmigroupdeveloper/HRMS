@@ -1,4 +1,6 @@
+import { ArrowRight } from 'lucide-react'
 import { TaxSheetSkeleton } from '@/components/skeletons/common/TaxSheetSkeleton'
+import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DECLARATION_CARD, DECLARATION_NOTE, REGIME_CARD, SHEET_CARD } from '@/pages/payroll/components/tax-labels'
 
@@ -21,18 +23,11 @@ export function MyTaxSkeleton({ label = 'Loading' }: { label?: string }) {
           {/* (the switch button and the day the choice closes) */}
           <div className="flex h-9 items-center gap-3 pt-1"><Skeleton className="h-8 w-44 rounded-full" /><Skeleton className="h-3 w-40" /></div>
         </div>
-        <div className="space-y-2 rounded-xl bg-surface-2/50 p-3">
-          <div className="flex h-8 items-center justify-between gap-3">
-            <h3 className="text-xs font-medium text-muted-foreground">{DECLARATION_CARD}</h3>
-          </div>
-          <div className="space-y-3">
-            {['w-40', 'w-32', 'w-24'].map((width) => (
-              <div key={width} className="flex h-5 items-center justify-between gap-3">
-                <Skeleton className={`h-4 ${width}`} />
-                <Skeleton className="h-3 w-28" />
-              </div>
-            ))}
-          </div>
+        {/* the declaration's summary and the link to the IT declaration page (2026-12-22) */}
+        <div className="tax-declaration surface-card space-y-3">
+          <h3 className="text-lg tracking-tight">{DECLARATION_CARD}</h3>
+          <p className="flex h-5 items-center"><Skeleton className="h-4 w-48" /></p>
+          <Button variant="secondary" size="sm" className="gap-1.5 rounded-full" disabled>Open IT declaration<ArrowRight className="size-3.5" aria-hidden /></Button>
           <p className="text-xs text-muted-foreground">{DECLARATION_NOTE}</p>
         </div>
       </div>

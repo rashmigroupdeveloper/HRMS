@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { Link, useSearchParams } from 'react-router'
-import { ArrowLeft, CalendarClock, FileSpreadsheet, HandCoins, Landmark, ListChecks, Percent, ReceiptText, SlidersHorizontal, type LucideIcon } from 'lucide-react'
+import { Link, Navigate, useSearchParams } from 'react-router'
+import { ArrowLeft, CalendarClock, FileSpreadsheet, HandCoins, Landmark, Percent, ReceiptText, SlidersHorizontal, type LucideIcon } from 'lucide-react'
 import { FormError } from '@/components/FormError'
 import { InfoTip } from '@/components/InfoTip'
 import { PillTabsList, PillTabsTrigger } from '@/components/PillTabs'
@@ -8,17 +8,17 @@ import { Tabs, TabsContent } from '@/components/ui/tabs'
 import { useAccess } from '@/hooks/useAccess'
 import { orpc } from '@/lib/orpc'
 import { OpeningsTab } from './components/OpeningsTab'
-import { ClaimHeadsTab, DueDatesTab, LwfTab, PtTab, RatesTab, RunSettingsTab, TaxTab } from './components/StatutorySettings'
+import { DueDatesTab, LwfTab, PtTab, RatesTab, RunSettingsTab, TaxTab } from './components/StatutorySettings'
 import { CHANGE_NOTE, STATUTORY_NOTE, STATUTORY_TABS, STATUTORY_TITLE, type StatutoryTab } from './components/statutory-labels'
 
 // Payroll › Statutory settings (payroll stage 4, approved 2026-11-27): the dated rates, the professional-tax and
-// income-tax slabs, the claim heads of income tax (stage 7), the labour welfare fund - one list for the group (Payroll
+// income-tax slabs (the claim heads of income tax moved to Payroll › Income tax - 2026-12-22), the labour welfare fund - one list for the group (Payroll
 // View; changes need Payroll Edit for every company) - opening tax figures, which are people's records (whole-company Payroll scope by the employee's company),
 // the run settings (stage 5) and the due dates of the statutory deposits (stage 6 slice 3). Redesigned 2026-12-19 (the
 // user: "boring, not professional, not the site's theme") in the Payroll page's language: the note behind the title's
 // (i); each tab's title, count and gold main action over its cards - one card per group (Rates, Due dates), per State
 // or regime (professional tax, the fund, income tax), or one for the whole tab (redesigned again the same day).
-const TAB_ICONS: Record<StatutoryTab, LucideIcon> = { rates: Percent, pt: Landmark, lwf: HandCoins, tax: ReceiptText, claims: ListChecks, due: CalendarClock, openings: FileSpreadsheet, settings: SlidersHorizontal }
+const TAB_ICONS: Record<StatutoryTab, LucideIcon> = { rates: Percent, pt: Landmark, lwf: HandCoins, tax: ReceiptText, due: CalendarClock, openings: FileSpreadsheet, settings: SlidersHorizontal }
 
 export function StatutoryPage() {
   const [params, setParams] = useSearchParams()
@@ -29,6 +29,8 @@ export function StatutoryPage() {
   // add buttons' place, disabled - so nothing jumps when they arrive
   const canChange = settings.data ? settings.data.canChange : ready && can('PAYROLL', 'WRITE')
   const tabProps = { data: settings.data, pending: settings.isPending, canChange }
+  // the tax claim heads moved to Payroll › Income tax (the user, 2026-12-22) - an old link goes there
+  if (params.get('tab') === 'claims') return <Navigate to="/manage/payroll/income-tax?tab=heads" replace />
   return (
     <div className="space-y-4">
       <header className="space-y-1">
@@ -53,7 +55,6 @@ export function StatutoryPage() {
         <TabsContent value="pt" className="mt-3"><PtTab {...tabProps} /></TabsContent>
         <TabsContent value="lwf" className="mt-3"><LwfTab {...tabProps} /></TabsContent>
         <TabsContent value="tax" className="mt-3"><TaxTab {...tabProps} /></TabsContent>
-        <TabsContent value="claims" className="mt-3"><ClaimHeadsTab {...tabProps} /></TabsContent>
         <TabsContent value="due" className="mt-3"><DueDatesTab {...tabProps} /></TabsContent>
         <TabsContent value="settings" className="mt-3"><RunSettingsTab {...tabProps} /></TabsContent>
         <TabsContent value="openings" className="mt-3"><OpeningsTab canAdd={ready && can('PAYROLL', 'WRITE')} /></TabsContent>

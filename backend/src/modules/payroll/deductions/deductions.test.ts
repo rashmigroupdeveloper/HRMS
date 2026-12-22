@@ -84,6 +84,8 @@ const head = (id: number, extra: Partial<statutoryService.Settings['claimHeads']
   ...audit,
   id,
   name: `Head ${id}`,
+  fields: [],
+  proofChecklist: [],
   kind: 'AMOUNT',
   yearlyLimit: null,
   payrollRole: null,

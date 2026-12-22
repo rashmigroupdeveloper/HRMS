@@ -12,8 +12,7 @@ export const STATUTORY_TABS = [
   { value: 'pt', label: 'Professional tax' },
   { value: 'lwf', label: 'Labour welfare fund' },
   { value: 'tax', label: 'Income tax' },
-  // stage 7, the tax year: what an employee may claim against income tax
-  { value: 'claims', label: 'Tax claims' },
+  // (the tax claim heads moved to Payroll › Income tax › Claim heads - the user, 2026-12-22; ?tab=claims goes there)
   // stage 6 slice 3: when the statutory deposits are due
   { value: 'due', label: 'Due dates' },
   { value: 'openings', label: 'Opening tax figures' },
@@ -148,6 +147,18 @@ export const CLAIM_KIND = {
 // the employee's own deductions a head can take from the pay runs by itself
 export const CLAIM_ROLE = { PF_EMPLOYEE: "the employee's PF", ESIC_EMPLOYEE: "the employee's ESIC", PROFESSIONAL_TAX: 'professional tax', LWF_EMPLOYEE: "the employee's LWF" } as const
 export type ClaimRole = keyof typeof CLAIM_ROLE
+// a table column shown from md up only (folded under the first cell below it), and a whole number or nothing typed
+export const wideOnly = (wide: number[], i: number) => (wide.includes(i) ? 'hidden md:table-cell' : '')
+export const wholeOrEmpty = (text: string) => /^\d+$/.test(text.trim())
+// The kinds of answer a detail of a line takes (the user, 2026-12-22 - backend TaxClaimFieldType; change both together)
+export const CLAIM_FIELD_TYPE = {
+  TEXT: 'Text',
+  NUMBER: 'Number',
+  DATE: 'Date',
+  CHOICE: 'One of a list',
+  PAID_ON: 'Payment date',
+} as const
+export type ClaimFieldType = keyof typeof CLAIM_FIELD_TYPE
 // When the statutory deposits are due (stage 6 slice 3): the day of the month after the pay month, per scheme (and State)
 export const DUE_TITLE = 'Deposit due dates'
 // the due dates' group headings - the scheme's name in full (the deposits pages say LWF)

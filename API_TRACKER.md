@@ -6390,7 +6390,8 @@ The deductions themselves are worked out by `payroll.calculation.compute` and re
   updatedAt, slabs: [{ incomeFrom, incomeTo, ratePercent }] }], dueDates: [{ id, scheme,
   stateCode, effectiveFrom, day, reference, createdAt, updatedAt, updatedBy }] (stage 6 slice 3), claimHeads: [{ id, name,
   kind: 'AMOUNT' | 'HOUSE_RENT' | 'PAYROLL_ONLY', yearlyLimit | null, payrollRole | null, newRegimeToo, reference, help,
-  fromTaxYear, toTaxYear | null, createdAt, updatedAt, updatedBy }] (stage 7, the tax year), settings: { tdsCountsDraftRuns,
+  fromTaxYear, toTaxYear | null, proofChecklist, fields: [{ id, label, type, choices, required }] (2026-12-22), createdAt,
+  updatedAt, updatedBy }] (stage 7, the tax year - edited on Payroll › Income tax › Claim heads), settings: { tdsCountsDraftRuns,
   bigChangePercent, epsAgeSoonMonths, paymentDueDays (stage 6 slice 2), depositReminderDays (stage 6 slice 3), arrearsMonths
   (stage 7), saved, updatedAt, updatedBy } (stage 5 - the defaults until saved), canChange }` -
   `canChange`: Payroll Edit for every company.
@@ -6578,8 +6579,9 @@ The regime is kept per tax year: chosen by the employee in the period HR opens (
 changes it, with a reason. A declaration - typed lines under the claim heads HR / the CA set up, and the rent paid -
 counts in the monthly TDS from the next "Work out pay" (at once, until proofs are due: part 2). The old regime is worked
 out, no longer typed. The tax sheet is the pay run's own calculator. Code: `payroll/tax-declarations/`,
-`payroll/statutory/` (heads), `payroll/deductions/` (the rule); pages `/ess/pay-career?view=tax`,
-`/manage/payroll/income-tax`, Statutory settings › Tax claims.
+`payroll/statutory/` (heads), `payroll/deductions/` (the rule); pages `/ess/pay-career?view=tax`, `/ess/it-declaration`
+(the declaration with its details and proofs - 2026-12-22), `/manage/payroll/income-tax` (declarations, and the claim
+heads on its Claim heads tab - moved there from Statutory settings on 2026-12-22).
 
 ### `payroll.statutory.saveClaimHead`
 - **HTTP:** `POST /api/rpc/payroll/statutory/saveClaimHead` · **Code:** `backend/src/modules/payroll/statutory/`
@@ -6587,15 +6589,23 @@ out, no longer typed. The tax sheet is the pay run's own calculator. Code: `payr
 - **Scope:** as `payroll.statutory.saveRate` (a list shared by every company - `assertGroupWide`).
 - **Input:** `{ id? (a change), name: string 2-100, kind: 'AMOUNT' | 'HOUSE_RENT' | 'PAYROLL_ONLY', yearlyLimit: whole rupees
   | null, payrollRole: 'PF_EMPLOYEE' | 'ESIC_EMPLOYEE' | 'PROFESSIONAL_TAX' | 'LWF_EMPLOYEE' | null, newRegimeToo: boolean,
-  reference: string 3-300, help: string up to 1000 | null, fromTaxYear: 1 April, toTaxYear: 1 April | null }`; strict.
+  reference: string 3-300, help: string up to 1000 | null, fromTaxYear: 1 April, toTaxYear: 1 April | null, fields?: up to
+  15 of { id? (a saved one), label: string 2-60 (each once), type: 'TEXT' | 'NUMBER' | 'DATE' | 'CHOICE' | 'PAID_ON',
+  choices: up to 20 strings 1-60 (2 or more, each once, for CHOICE - none otherwise), required: boolean } (the details
+  each line asks for, in the form's order - AMOUNT heads only; left out = none), proofChecklist?: up to 10 strings 3-200,
+  each once (what a proof must show - not for PAYROLL_ONLY; left out = none) }`; strict.
 - **Returns:** `{ id }`.
 - **Does:** what an employee may claim against income tax, as the law gives it (nothing seeded): AMOUNT - lines the
   employee types; HOUSE_RENT - the rent paid, the exempt part worked out (one such head in a tax year); PAYROLL_ONLY -
   only what the pay runs deducted (`payrollRole` compulsory). `payrollRole`: the employee's own deductions of that
   statutory role count under the head by themselves, inside its limit. A head applies from a tax year to another; once
-  someone declared under it its kind stays and its tax years go on covering theirs. Recorded in the change history.
-- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST (a kind / pay-run deduction that does not fit); CONFLICT (a
-  second house-rent head for a tax year, a change under people's declarations, the same name from the same tax year).
+  someone declared under it its kind stays and its tax years go on covering theirs. The details (the user, 2026-12-22):
+  saved with the head - the list is the whole set; a detail nobody answered is changed or removed freely, one employees
+  answered keeps its kind and is never removed (rename it or make it optional). Recorded in the change history.
+  The page: Payroll › Income tax › Claim heads (`/manage/payroll/income-tax?tab=heads`).
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST (a kind / pay-run deduction that does not fit; details on a
+  head that is not AMOUNT; a checklist on a PAYROLL_ONLY head); CONFLICT (a second house-rent head for a tax year, a change
+  under people's declarations, the same name from the same tax year, removing or retyping an answered detail).
 
 ### `payroll.statutory.deleteClaimHead`
 - **HTTP:** `POST /api/rpc/payroll/statutory/deleteClaimHead` · **Code:** `backend/src/modules/payroll/statutory/`
@@ -6610,21 +6620,27 @@ out, no longer typed. The tax sheet is the pay run's own calculator. Code: `payr
 - **HTTP:** `POST /api/rpc/payroll/taxDeclarations/mine` · **Code:** `backend/src/modules/payroll/tax-declarations/`
 - **Access:** any logged-in employee (both portals).
 - **Scope:** not limited by data access - one's own record only (the employee of the session, never an id from the request).
-- **Input:** `{ taxYearFrom?: 1 April (default: the tax year today is in) }`; strict.
+- **Input:** `{ taxYearFrom?: 1 April (default: the tax year today is in), sheets?: boolean (false = without the tax sheets -
+  the IT declaration page, 2026-12-22; `sheets: null`) }`; strict.
 - **Returns:** `{ taxYearFrom, canDeclare (the current tax year or the next), regime: 'NEW' | 'OLD', regimeChoice: { by, at,
   note, byEmployee } | null (null = nothing chosen: the new regime), choice: { open, from, to, asJoiner } (whether the
-  regime can be chosen today), heads: [{ id, name, kind, yearlyLimit, payrollRole, newRegimeToo, help }] (the claim heads
-  of the tax year), claims: [{ id, headId, description, amount }], rents: [{ id, fromMonth, toMonth, monthlyRent,
+  regime can be chosen today), heads: [{ id, name, kind, yearlyLimit, payrollRole, newRegimeToo, help, fields: [{ id,
+  label, type, choices, required }], proofChecklist }] (the claim heads of the tax year), age: { today, atYearEnd } (one's
+  age today and on 31 March of the tax year - null without a birth date; `get` gives only `atYearEnd`), verification: { at,
+  by, byEmployee } | null (the last save's confirmation; null = none since it was asked for - 2026-12-22), claims: [{ id,
+  headId, description, amount, details: [{ fieldId, value }] }], rents: [{ id, fromMonth, toMonth, monthlyRent,
   inListedCity, landlordName, landlordAddress, landlordPanLast4 }] (never the PAN itself), landlordPanAbove: rupees | null,
   ready: { oldRegime, rent } (whether the old regime can be chosen and rent declared yet - only once the tax year's
   figures are entered on Statutory settings), proof: { from, to, locked, open, due } (part 2: the tax year's proof
   period - the employee's declaration is locked from its first day, proofs are attached inside it, after it only what HR
   accepted counts); each claim and rent row also carries `review: { status: 'PENDING' | 'ACCEPTED' | 'PARTLY' |
-  'REJECTED', acceptedAmount, note, at, by }` and `proofs: [{ id, fileName, mimeType, sizeBytes }]`; sheets: { NEW, OLD: { sheet: TaxSheet | null, problem: string | null } } }`. `TaxSheet`: `{ regime, taxYearFrom, months:
+  'REJECTED', acceptedAmount, note, at, by }` and `proofs: [{ id, fileName, mimeType, sizeBytes, confirmedChecklist, sameFile:
+  { ownLines, otherEmployees } }]` (the same file - by its SHA-256 - also on another of one's lines, or from other
+  employees: counted only, never named, and `otherEmployees` only to HR - `get`; 0 on one's own view); sheets: { NEW, OLD: { sheet: TaxSheet | null, problem: string | null } } }`. `TaxSheet`: `{ regime, taxYearFrom, months:
   [{ month, kind: 'OPENING' | 'PAID' | 'THIS' | 'ESTIMATE' | 'NONE', taxable, tds }], opening, income, standardDeduction,
   heads: [{ headId, name, kind, limit, declared, fromPayroll, counted }], claimed, taxableIncome, slabTax, rebate, cess,
   yearTax, deducted, remaining, monthsLeft, monthly }`.
-- **Does:** one's own "Income tax" (Pay & career). The sheets are worked out by the pay run's calculator for both regimes:
+- **Does:** one's own "Income tax" (Pay & career) and the IT declaration page (`/ess/it-declaration`). The sheets are worked out by the pay run's calculator for both regimes:
   the approved runs of the tax year whose payslips are released (never a draft or unreleased run), the first month without
   figures as a full month at today's salary, the months after it the same. The deduction cap applies when the run
   is calculated. If the estimate is unavailable, `problem` gives a generic message. After the proof deadline the sheets
@@ -6680,8 +6696,10 @@ out, no longer typed. The tax sheet is the pay run's own calculator. Code: `payr
 - **HTTP:** `POST /api/rpc/payroll/taxDeclarations/saveMine` · **Code:** `backend/src/modules/payroll/tax-declarations/`
 - **Access:** any logged-in employee, in Employee self-service only (refused with a role active).
 - **Scope:** not limited by data access - one's own record only.
-- **Input:** `{ taxYearFrom: 1 April, claims: up to 100 of { id? (a saved line), headId, description: string 2-120, amount:
-  whole rupees > 0 }, rents: up to 12 of { id?, fromMonth, toMonth (first days of months), monthlyRent: whole rupees > 0,
+- **Input:** `{ taxYearFrom: 1 April, verified: true (the statement that the declaration is true - every save, the user
+  2026-12-22), claims: up to 100 of { id? (a saved line), headId, description: string 2-120, amount: whole rupees > 0,
+  details?: up to 15 of { fieldId, value: string up to 200 (a number as typed, a day as YYYY-MM-DD; empty = not answered) },
+  one a field }, rents: up to 12 of { id?, fromMonth, toMonth (first days of months), monthlyRent: whole rupees > 0,
   inListedCity: boolean, landlordName: string 2-120, landlordAddress: string 5-500, landlordPan?: PAN | null (left out =
   the saved one stays; null removes it) } }`; strict.
 - **Returns:** as `payroll.taxDeclarations.mine`.
@@ -6692,9 +6710,13 @@ out, no longer typed. The tax sheet is the pay run's own calculator. Code: `payr
   refused until the tax year's three house-rent percentages are entered (it would only hold the pay - the user,
   2026-12-04). Refused (FORBIDDEN) from the first day of the tax year's proof period: the declaration is locked, the
   employee attaches proofs and HR corrects a line (part 2, 2026-12-07). For the current tax year or the next. It counts from the next "Work out pay"; approved months never change.
+  The details (2026-12-22): a new or changed line answers its head's details as they are now - a compulsory one, a number,
+  a day, one of the choices, a PAID_ON day inside the tax year (a future one too); a saved line left as it is keeps its
+  answers. A changed answer sends the line back for review. Every save records the verification (`TaxDeclarationVerification`:
+  its time and who made it); declarations saved before it was asked keep counting.
 - **Errors:** UNAUTHORIZED, FORBIDDEN (a role is active), BAD_REQUEST (another tax year, a head that cannot be declared,
-  rent months, a missing PAN, the house-rent figures not entered yet); CONFLICT a line is not of this declaration
-  (changed meanwhile).
+  a detail missing or wrong, rent months, a missing PAN, the house-rent figures not entered yet, the statement not
+  ticked); CONFLICT a line is not of this declaration (changed meanwhile).
 
 ### `payroll.taxDeclarations.list`
 - **HTTP:** `POST /api/rpc/payroll/taxDeclarations/list` · **Code:** `backend/src/modules/payroll/tax-declarations/`
@@ -6736,7 +6758,8 @@ out, no longer typed. The tax sheet is the pay run's own calculator. Code: `payr
 - **Access:** Payroll: Edit.
 - **Scope:** the employee's company must be inside the viewer's whole-company Payroll scope (otherwise NOT_FOUND), at Edit
   (View only: FORBIDDEN); never one's own record (FORBIDDEN - that is done in Employee self-service).
-- **Input:** `{ employeeCode, ...as payroll.taxDeclarations.saveMine }`; strict.
+- **Input:** `{ employeeCode, ...as payroll.taxDeclarations.saveMine }`; strict (`verified`: HR holds the employee's signed
+  paper form - recorded as confirmed by HR).
 - **Returns:** as `payroll.taxDeclarations.get`.
 - **Does:** HR enters or corrects an employee's declaration (a paper form) - the rules of `saveMine` without the
   proof-period lock (a line whose amount, head, months, rent or city changes is to be reviewed again; a removed line
@@ -6780,14 +6803,16 @@ out, no longer typed. The tax sheet is the pay run's own calculator. Code: `payr
   the viewer's whole-company Payroll scope (otherwise NOT_FOUND) at Edit, never one's own record there (FORBIDDEN). A
   line of someone else's declaration: NOT_FOUND.
 - **Input:** `{ employeeCode?, claimId? | rentClaimId? (exactly one), file: PDF / JPG / PNG up to 5 MB (the type is read
-  from the file's content) }`; strict.
+  from the file's content), confirmed?: up to 10 strings (the head's proof checklist items ticked - every one of them) }`;
+  strict.
 - **Returns:** as `payroll.taxDeclarations.mine` (one's own) or `payroll.taxDeclarations.get` (HR).
 - **Does:** attaches a proof to a line (at most 10 a line), stored as
   `employees/<code>/TAX_PROOF-<tax year>/<date>_<random>.<ext>`. One's own: only inside the tax year's proof period; a
   line HR already reviewed goes back to "to review". HR (a paper proof): for the current tax year, the next or the one
-  just ended.
+  just ended. Since 2026-12-22: the line's head's proof checklist must all be ticked (HR's paper proof too) - kept on the
+  proof (`confirmedChecklist`); the file's SHA-256 is worked out from its bytes and kept, to flag the same file elsewhere.
 - **Errors:** UNAUTHORIZED, FORBIDDEN (a role is active; outside the proof period), NOT_FOUND, BAD_REQUEST (not a PDF /
-  JPG / PNG, too many files).
+  JPG / PNG, too many files, a checklist item not ticked).
 
 ### `payroll.taxDeclarations.deleteProof`
 - **HTTP:** `POST /api/rpc/payroll/taxDeclarations/deleteProof` · **Code:** `backend/src/modules/payroll/tax-declarations/`

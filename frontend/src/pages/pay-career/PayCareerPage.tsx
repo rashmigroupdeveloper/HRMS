@@ -1,6 +1,6 @@
-import { BriefcaseBusiness, FileText, Landmark, Calculator, Sigma } from 'lucide-react'
+import { BriefcaseBusiness, FileText, Landmark, Calculator, Sigma, ReceiptText } from 'lucide-react'
 import { AccessDenied } from '@/components/RouteGuards'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { ChangeListSkeleton } from '@/components/skeletons/pay-career/ChangeListSkeleton'
 import { PayOverviewSkeleton } from '@/components/skeletons/pay-career/PayOverviewSkeleton'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -21,8 +21,9 @@ import { TaxCalculatorView } from './components/TaxCalculatorView'
 // - Payslips (?view=payslips, self-service only - payroll stage 6): one's own payslips once HR releases them
 // - Statutory deposits (?view=deposits, self-service only - payroll stage 6 slice 3): whether one's own PF, ESIC,
 //   professional tax and LWF deductions reached the scheme, month by month once the payslips are released
-// - Income tax (?view=tax, self-service only - payroll stage 7, the tax year): one's regime for the tax year, what one
-//   declares against income tax, and how the monthly tax is worked out
+// - Income tax (?view=tax, self-service only - payroll stage 7, the tax year): one's regime for the tax year, a summary
+//   of what one declares (the declaration itself is the IT declaration page, /ess/it-declaration - 2026-12-22), and how
+//   the monthly tax is worked out
 // - Tax calculator (?view=tax-calculator, self-service only - the user 2026-12-21): a what-if - a CTC, a salary structure
 //   and claims, worked out for both regimes by the pay run's own tax rule; opens with one's own figures, nothing is saved
 // - Raise a change (?view=raise): "Request job changes" or "Request salary changes" - ask for others, follow what they asked
@@ -78,6 +79,12 @@ export function PayCareerPage() {
               {s.icon && <s.icon aria-hidden className="mr-2 inline size-4" />}{s.label}
             </button>
           ))}
+          {/* the IT declaration is a page of its own (the user, 2026-12-22) - listed here with the tax sections */}
+          {portal === 'ess' && (
+            <Link to="/ess/it-declaration" className="shrink-0 rounded-full bg-card px-3 py-1.5 text-sm whitespace-nowrap text-muted-foreground shadow-card transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 lg:rounded-lg lg:bg-transparent lg:px-2.5 lg:shadow-none lg:hover:bg-surface-2">
+              <ReceiptText aria-hidden className="mr-2 inline size-4" />IT declaration
+            </Link>
+          )}
           {/* the other sections follow the access - bars until accounts.me answers */}
           {!ready &&
             ['w-24', 'w-28'].map((width) => (

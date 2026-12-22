@@ -91,7 +91,8 @@ function neededAccess(model: string | null, field: string): AccessArea | null {
   if (model === 'CandidateSalaryLine' || (model === 'Candidate' && /ctc|performancePay/i.test(field))) return 'ONBOARDING'
   // what an employee chose and declared against income tax (payroll stage 7, the tax year - the user, 2026-12-04: seen with
   // Payroll over the whole company, as the declarations themselves)
-  if (model === 'TaxClaim' || model === 'TaxRentClaim' || model === 'TaxRegimeChoice' || model === 'TaxProof') return 'PAYROLL'
+  // (and the answers to a head's details and the declaration's verification - 2026-12-22)
+  if (model === 'TaxClaim' || model === 'TaxRentClaim' || model === 'TaxRegimeChoice' || model === 'TaxProof' || model === 'TaxClaimDetail' || model === 'TaxDeclarationVerification') return 'PAYROLL'
   // a kept register comparison (the cut-over, 2026-12-09): the two amounts of a difference are salary figures, the rest
   // (the counts, the reasons) is payroll's
   if (model === 'PayrollComparisonItem' && (field === 'registerValue' || field === 'runValue')) return 'SALARY'

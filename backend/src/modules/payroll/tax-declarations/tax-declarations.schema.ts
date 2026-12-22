@@ -15,8 +15,15 @@ const month = z.date().refine((d) => midnight(d) && d.getUTCDate() === 1, 'Choos
 const rupees = z.number().int('Whole rupees').min(1, 'More than 0').max(1_000_000_000)
 const employeeCode = z.string().trim().toUpperCase().min(1).max(30)
 
+// An answer to a detail the head asks for (the user, 2026-12-22): as text - a number as typed, a day as YYYY-MM-DD; empty =
+// not answered. Checked against the head's fields in the service.
+const detail = z.object({ fieldId: id, value: z.string().trim().max(200) }).strict()
+
 // One typed line under a claim head of kind AMOUNT (an id = a line already saved)
-const claim = z.object({ id: id.optional(), headId: id, description: z.string().trim().min(2, 'Say what it is (at least 2 characters)').max(120), amount: rupees }).strict()
+const claim = z
+  .object({ id: id.optional(), headId: id, description: z.string().trim().min(2, 'Say what it is (at least 2 characters)').max(120), amount: rupees, details: z.array(detail).max(15).default([]) })
+  .strict()
+  .refine((c) => new Set(c.details.map((d) => d.fieldId)).size === c.details.length, { message: 'One answer a detail', path: ['details'] })
 
 // The rent of some months. The landlord's PAN: a string sets it, null removes it, left out keeps the one saved (it is
 // never sent back - only its last 4 characters are shown).
@@ -40,10 +47,13 @@ const rent = z
   .strict()
   .refine((r) => r.toMonth >= r.fromMonth, { message: 'The last month is on or after the first', path: ['toMonth'] })
 
-const declaration = { taxYearFrom, claims: z.array(claim).max(100), rents: z.array(rent).max(12) }
+// Every save confirms the verification statement (the user, 2026-12-22): the employee - or HR, holding the employee's
+// signed paper form
+const declaration = { taxYearFrom, claims: z.array(claim).max(100), rents: z.array(rent).max(12), verified: z.literal(true, 'Tick the statement that the declaration is true') }
 
 // One's own (Employee self-service)
-export const mineInput = z.object({ taxYearFrom: taxYearFrom.optional() }).strict()
+// (`sheets: false` - the IT declaration page: without the tax sheets, which take the longest to work out)
+export const mineInput = z.object({ taxYearFrom: taxYearFrom.optional(), sheets: z.boolean().optional() }).strict()
 // The tax calculator (Pay & career, 2026-12-21): a what-if on one's own facts - a left-out field is taken from one's own
 // salary and declaration; nothing is saved
 const calculatorClaim = z.object({ headId: id, amount: z.number().int('Whole rupees').min(0).max(1_000_000_000) }).strict()
@@ -97,7 +107,14 @@ export const saveYearSettingInput = z
 const MAX_PROOF_BYTES = 5 * 1024 * 1024
 // A proof file of one line: one's own (no employeeCode - Employee self-service) or, with employeeCode, HR for an employee
 export const uploadProofInput = z
-  .object({ employeeCode: employeeCode.optional(), claimId: id.optional(), rentClaimId: id.optional(), file: z.file().min(1, 'The file is empty').max(MAX_PROOF_BYTES, 'The file must be 5 MB or smaller') })
+  .object({
+    employeeCode: employeeCode.optional(),
+    claimId: id.optional(),
+    rentClaimId: id.optional(),
+    file: z.file().min(1, 'The file is empty').max(MAX_PROOF_BYTES, 'The file must be 5 MB or smaller'),
+    // the items of the head's proof checklist ticked by the uploader - all of them (the user, 2026-12-22)
+    confirmed: z.array(z.string().trim().max(200)).max(10).default([]),
+  })
   .strict()
   .refine((p) => (p.claimId === undefined) !== (p.rentClaimId === undefined), { message: 'Say which line the proof is for' })
 export const proofInput = z.object({ id }).strict()
@@ -116,7 +133,8 @@ export const reviewInput = z
 
 export type ListInput = z.infer<typeof listInput>
 export type YearSheetInput = z.infer<typeof yearSheetInput>
-export type DeclarationInput = { taxYearFrom: Date; claims: z.infer<typeof claim>[]; rents: z.infer<typeof rent>[] }
+// (a line's details left out = none answered)
+export type DeclarationInput = { taxYearFrom: Date; claims: z.input<typeof claim>[]; rents: z.infer<typeof rent>[]; verified: true }
 export type SaveYearSettingInput = z.infer<typeof saveYearSettingInput>
-export type UploadProofInput = z.infer<typeof uploadProofInput>
+export type UploadProofInput = z.input<typeof uploadProofInput>
 export type ReviewInput = z.infer<typeof reviewInput>

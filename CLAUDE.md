@@ -560,7 +560,7 @@ frontend/src/
   benefit, worked out as what is owed x (benchmark - loan rate) / 12 above the exemption limit.
   **Stage 7, the tax year, part 1 - regime, declarations, the old regime (built 2026-12-04, `payroll/tax-declarations/`,
   the claim heads in `payroll/statutory/`, the rule in `payroll/deductions/`; `/ess/pay-career?view=tax`,
-  `/manage/payroll/income-tax`, Statutory settings › Tax claims):** decided by the user - built in four parts (1 this;
+  `/manage/payroll/income-tax` with its Claim heads tab, `/ess/it-declaration`):** decided by the user - built in four parts (1 this;
   2 proofs and HR's review; 3 TDS challans; 4 the quarterly and yearly data sheets - official file layouts wait for the
   CA's samples). **The regime is kept per tax year** (`TaxRegimeChoice`; no row = the new regime, the law's default) -
   it replaced `EmployeeStatutory.taxRegime` and the rule that an old-regime person is held until HR types the TDS (both
@@ -596,6 +596,20 @@ frontend/src/
   statutory details and work location, and the take-home a month and a year. Worked out only when Calculate is pressed,
   never while typing; a refusal (a CTC too low for the structure) shows above the last answer and the form stays. Nothing
   is saved; above the surcharge limit it says HR types the TDS.
+  **The IT declaration (the user, 2026-12-22 - schema approved: `TaxClaimField`, `TaxClaimDetail`,
+  `TaxDeclarationVerification`, `TaxClaimHead.proofChecklist`, `TaxProof.confirmedChecklist / sha256`):** the declaration
+  moved out of Pay & career › Income tax to a page of its own, `/ess/it-declaration` (Income tax keeps the regime, a
+  summary with the link, and the tax sheet); the claim heads moved from Statutory settings to Payroll › Income tax ›
+  Claim heads (`?tab=heads`; the old address goes there), beside the declarations HR reviews - the same APIs and access.
+  So employees cannot send the wrong thing: **each head lists the details a line asks for** (data, set by HR - text,
+  number, date, one of a list, or a payment date that must lie inside the tax year, a future day too; compulsory or not)
+  and HR matches them with the proof; a new or changed line answers them, a saved line left as it is keeps its answers,
+  a changed answer is reviewed again; a detail employees answered keeps its kind and is never removed (rename it or make
+  it optional). **Every save confirms the verification statement** (the employee's, or HR holding the signed paper form)
+  - its time and who made it; declarations saved before it was asked keep counting. **A head may list what a proof must
+  show** - each item ticked before a proof is taken, HR's too, kept on the proof. **The same file** (its SHA-256, from
+  the bytes) on another line or from another employee is flagged - counted, never named, other employees only to HR.
+  The page also shows one's age today and on 31 March (the senior citizens' limits); HR sees only the latter.
   **Stage 7, the tax year, part 2 - proofs and HR's review (built 2026-12-07, same folders):** decided by the user - HR
   sets a **proof period** for the tax year (`TaxYearSetting.proofFrom / proofTo`, with the choice period). From its first
   day the employee's declaration is locked: they attach proof files to its lines (`TaxProof` - PDF / JPG / PNG, stored

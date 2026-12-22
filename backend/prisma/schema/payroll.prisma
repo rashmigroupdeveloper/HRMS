@@ -657,6 +657,9 @@ model TaxClaimHead {
   // 1 April of the first and of the last tax year it applies to (to empty = it still applies)
   fromTaxYear  DateTime       @map("from_tax_year") @db.Date
   toTaxYear    DateTime?      @map("to_tax_year") @db.Date
+  // What a proof of a line under this head must show (the user, 2026-12-22 - so employees do not upload the wrong thing):
+  // written by HR, shown when a proof is attached; each item is ticked before the upload is accepted. Empty = no list.
+  proofChecklist String[]     @default([]) @map("proof_checklist")
   createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   createdById  Int            @map("created_by_id")
   updatedAt    DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -664,9 +667,91 @@ model TaxClaimHead {
 
   claims     TaxClaim[]
   rentClaims TaxRentClaim[]
+  fields     TaxClaimField[]
 
   @@unique([name, fromTaxYear])
   @@map("tax_claim_heads")
+}
+
+// The kind of answer a detail of a declaration line takes (the user, 2026-12-22): TEXT, NUMBER, DATE, CHOICE (one of the
+// field's choices) or PAID_ON - the day it was paid, which must lie inside the tax year (a future day too: employees
+// declare what they plan to pay)
+enum TaxClaimFieldType {
+  TEXT
+  NUMBER
+  DATE
+  CHOICE
+  PAID_ON
+
+  @@map("tax_claim_field_type")
+}
+
+// A detail each line under a claim head asks for (the user, 2026-12-22 - a line was only a description and an amount): set
+// up by HR with the head ("Policy number", "Insured person", "Relation", "Lender", "Paid on"); HR matches the answers with
+// the proof. No section is written in code - the fields are data. A field with answers keeps its type and is never
+// deleted (renamed or made optional instead).
+model TaxClaimField {
+  id          Int               @id @default(autoincrement())
+  headId      Int               @map("head_id")
+  label       String
+  type        TaxClaimFieldType
+  // the choices of a CHOICE field, in order (empty for the other types)
+  choices     String[]          @default([])
+  // a line is saved only with an answer
+  required    Boolean           @default(false)
+  // the order on the form
+  position    Int               @db.SmallInt
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById Int               @map("created_by_id")
+  updatedAt   DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById Int               @map("updated_by_id")
+
+  head    TaxClaimHead     @relation(fields: [headId], references: [id], onDelete: Cascade)
+  details TaxClaimDetail[]
+
+  @@unique([headId, label])
+  @@map("tax_claim_fields")
+}
+
+// One answer of a declaration line to a field of its head (the user, 2026-12-22): kept as text - a number as typed, a day
+// as YYYY-MM-DD. A changed answer has the line reviewed again.
+model TaxClaimDetail {
+  id          Int      @id @default(autoincrement())
+  claimId     Int      @map("claim_id")
+  fieldId     Int      @map("field_id")
+  value       String
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById Int      @map("created_by_id")
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById Int      @map("updated_by_id")
+
+  claim TaxClaim      @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  field TaxClaimField @relation(fields: [fieldId], references: [id], onDelete: Restrict)
+
+  @@unique([claimId, fieldId])
+  @@index([fieldId])
+  @@map("tax_claim_details")
+}
+
+// The verification of an employee's declaration of a tax year (the user, 2026-12-22): every save of the declaration
+// confirms the statement that what it says is true - the last save's time and who made it (the employee in
+// self-service; HR entering a signed paper form records HR). One row an employee and tax year.
+model TaxDeclarationVerification {
+  id           Int      @id @default(autoincrement())
+  employeeId   Int      @map("employee_id")
+  // 1 April of the tax year
+  taxYearFrom  DateTime @map("tax_year_from") @db.Date
+  verifiedAt   DateTime @map("verified_at") @db.Timestamptz(3)
+  verifiedById Int      @map("verified_by_id")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById  Int      @map("created_by_id")
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById  Int      @map("updated_by_id")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, taxYearFrom])
+  @@map("tax_declaration_verifications")
 }
 
 // The regime choice period of a tax year (the user, 2026-12-04: employees choose in a period HR opens, then the choice
@@ -745,9 +830,10 @@ model TaxClaim {
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
   updatedById Int      @map("updated_by_id")
 
-  employee Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  head     TaxClaimHead @relation(fields: [headId], references: [id], onDelete: Restrict)
+  employee Employee         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  head     TaxClaimHead     @relation(fields: [headId], references: [id], onDelete: Restrict)
   proofs   TaxProof[]
+  details  TaxClaimDetail[]
 
   @@index([employeeId, taxYearFrom])
   @@map("tax_claims")
@@ -778,6 +864,11 @@ model TaxProof {
   fileName    String   @map("file_name")
   mimeType    String   @map("mime_type")
   sizeBytes   Int      @map("size_bytes")
+  // the file's SHA-256, worked out from its bytes on the server (the user, 2026-12-22): HR's review flags a file also
+  // attached to another line or by another employee. Empty for proofs from before.
+  sha256      String?  @db.Char(64)
+  // the items of the head's proof checklist the uploader ticked (the user, 2026-12-22)
+  confirmedChecklist String[] @default([]) @map("confirmed_checklist")
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   createdById Int      @map("created_by_id")
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -790,6 +881,7 @@ model TaxProof {
   @@index([employeeId, taxYearFrom])
   @@index([claimId])
   @@index([rentClaimId])
+  @@index([sha256])
   @@map("tax_proofs")
 }
 

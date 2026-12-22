@@ -1552,7 +1552,8 @@ settlement applies its remaining statutory deduction allowance to loan recovery 
 #### The tax year, part 1: regime, declarations, the old regime — built 2026-12-04 (payroll stage 7)
 
 **Built** (`backend/src/modules/payroll/tax-declarations/`, the claim heads in `payroll/statutory/`, the rule in
-`payroll/deductions/`; pages Pay & career › Income tax, Payroll › Income tax, Statutory settings › Tax claims; the user
+`payroll/deductions/`; pages Pay & career › Income tax, the IT declaration (2026-12-22), Payroll › Income tax and its
+Claim heads tab (on Statutory settings until 2026-12-22); the user
 approved `TaxClaimHead`, `TaxYearSetting`, `TaxRegimeChoice`, `TaxClaim`, `TaxRentClaim`, `IncomeTaxSlab.ageFrom`,
 `SalaryComponent.taxRole`, seven statutory parameters, and removing `EmployeeStatutory.taxRegime`).
 **Decided by the user 2026-12-04:** four parts - (1) the regime per tax year, declarations, the old regime worked out,
@@ -1666,6 +1667,21 @@ may still correct the regime and declaration of the tax year just ended (employe
 - [ ] The change history shows declaration values (claims, rent, landlord, regime) only with Payroll View over the
   employee's whole company (built 2026-12-04). Since 2026-12-09, opening tax balances, monthly inputs, loans,
   loan approval summaries and payment records follow their owning permissions in Change history and its Excel export.
+
+#### The IT declaration — built 2026-12-22 (payroll stage 7, the tax year)
+
+**Built** (`/ess/it-declaration`; claim heads on Payroll › Income tax › Claim heads; schema approved by the user:
+`TaxClaimField`, `TaxClaimDetail`, `TaxDeclarationVerification`, `TaxClaimHead.proofChecklist`,
+`TaxProof.confirmedChecklist / sha256`). Chosen while building, to confirm with the user / the CA:
+- [ ] A saved line left as it is keeps counting without the details its head asks for later (only new or changed lines
+  must answer them).
+- [ ] A payment date (PAID_ON) may be a future day inside the tax year (planned payments are declared in April).
+- [ ] The same-file flag counts proofs of every company (counts only, never names; other employees only to HR).
+- [ ] Declarations saved before 2026-12-22 have no verification and keep counting.
+- [ ] A detail with answers cannot be retired for later tax years - rename it, make it optional, or end the head.
+- [ ] hrms_new only: the starter details and checklists on the 11 heads (made by Claude to show the feature) need the
+  CA's check - e.g. "Paid on" is compulsory on 80C, NPS and 80D, but a monthly SIP or a quarterly premium has no single
+  day. The server's heads get theirs from HR.
 
 #### Reimbursements and payment batches — DEFERRED
 

@@ -41,6 +41,7 @@ export function TaxPersonDrawer({ employeeCode, taxYearFrom, close }: { employee
       <TaxDeclarationDrawer
         view={view}
         who={`${view.employee.name} · ${view.employee.employeeCode}`}
+        byHr
         pending={save.isPending}
         saved={save.isSuccess}
         error={save.error}
@@ -78,7 +79,12 @@ export function TaxPersonDrawer({ employeeCode, taxYearFrom, close }: { employee
                 {view.canEdit && view.heads.some((h) => h.kind !== 'PAYROLL_ONLY') && <Button variant="secondary" size="sm" className="gap-1.5 rounded-full" onClick={() => { save.reset(); setMode('edit') }}><Pencil className="size-3.5" aria-hidden />Edit</Button>}
               </div>
             </div>
-            <TaxDeclarationSummary view={view} actions={view.canEdit ? { attach: (line, file) => attach.mutate({ employeeCode, ...line, file }), remove: (id) => detach.mutate({ id }), busy: attach.isPending || detach.isPending } : {}} />
+            <TaxDeclarationSummary view={view} actions={view.canEdit ? { attach: (line, file, confirmed) => attach.mutate({ employeeCode, ...line, file, confirmed }), remove: (id) => detach.mutate({ id }), busy: attach.isPending || detach.isPending } : {}} />
+            {/* who confirmed the declaration last, and the age that decides the senior limits (the user, 2026-12-22) */}
+            <p className="text-xs break-words text-muted-foreground">
+              {view.verification ? `Confirmed ${view.verification.byEmployee ? 'by the employee' : 'from the signed paper form'}, ${formatDoneBy(view.verification.at, view.verification.byEmployee ? null : view.verification.by)}` : lines > 0 ? 'Not confirmed - saved before the confirmation was asked for.' : null}
+              {view.age.atYearEnd !== null && `${view.verification || lines > 0 ? ' · ' : ''}Age on 31 March: ${view.age.atYearEnd}`}
+            </p>
             {view.proof.from && <p className="text-xs text-muted-foreground">Proof period {formatDate(view.proof.from)} to {formatDate(view.proof.to)}{view.proof.due ? ' - over: only what is accepted counts now.' : view.proof.open ? ' - running: what is declared still counts until its last day.' : '.'}</p>}
           </section>
           <section className="space-y-2">

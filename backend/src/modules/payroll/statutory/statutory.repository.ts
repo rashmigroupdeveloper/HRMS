@@ -1,4 +1,4 @@
-import { prisma, createdBy, updatedBy, type ActorId, type DbClient, type Gender, type StatutoryParameter, type StatutoryRole, type StatutoryScheme, type TaxClaimKind, type TaxRegime } from '#core/db/prisma'
+import { prisma, createdBy, updatedBy, type ActorId, type DbClient, type Gender, type StatutoryParameter, type StatutoryRole, type StatutoryScheme, type TaxClaimFieldType, type TaxClaimKind, type TaxRegime } from '#core/db/prisma'
 
 // Database access for the statutory settings (payroll stage 4): one list for the whole group - not people's records.
 
@@ -130,8 +130,23 @@ export function createTaxSet(regime: TaxRegime, taxYearFrom: Date, ageFrom: numb
 
 // --- Claim heads (stage 7, the tax year - approved by the user 2026-12-04): what an employee may claim against income tax ---
 
-const claimHeadSelect = { id: true, name: true, kind: true, yearlyLimit: true, payrollRole: true, newRegimeToo: true, reference: true, help: true, fromTaxYear: true, toTaxYear: true, ...audit } as const
-export type ClaimHeadData = { name: string; kind: TaxClaimKind; yearlyLimit: number | null; payrollRole: StatutoryRole | null; newRegimeToo: boolean; reference: string; help: string | null; fromTaxYear: Date; toTaxYear: Date | null }
+const claimHeadSelect = {
+  id: true,
+  name: true,
+  kind: true,
+  yearlyLimit: true,
+  payrollRole: true,
+  newRegimeToo: true,
+  reference: true,
+  help: true,
+  fromTaxYear: true,
+  toTaxYear: true,
+  proofChecklist: true,
+  // the details a line asks for (the user, 2026-12-22), in the form's order
+  fields: { orderBy: { position: 'asc' }, select: { id: true, label: true, type: true, choices: true, required: true } },
+  ...audit,
+} as const
+export type ClaimHeadData = { name: string; kind: TaxClaimKind; yearlyLimit: number | null; payrollRole: StatutoryRole | null; newRegimeToo: boolean; reference: string; help: string | null; fromTaxYear: Date; toTaxYear: Date | null; proofChecklist: string[] }
 
 export function listClaimHeads(db: DbClient = prisma) {
   return db.taxClaimHead.findMany({ orderBy: [{ fromTaxYear: 'desc' }, { name: 'asc' }], select: claimHeadSelect })
@@ -147,6 +162,28 @@ export function createClaimHead(data: ClaimHeadData, actorId: ActorId, db: DbCli
 
 export function updateClaimHead(id: number, data: ClaimHeadData, actorId: ActorId, db: DbClient = prisma) {
   return db.taxClaimHead.update({ where: { id }, data: { ...data, ...updatedBy(actorId) }, select: { id: true } })
+}
+
+// --- The details a head's lines ask for (the user, 2026-12-22) ---
+
+export type ClaimFieldData = { label: string; type: TaxClaimFieldType; choices: string[]; required: boolean; position: number }
+
+// A head's fields with how many lines answered each
+export async function listFieldsInUse(headId: number, db: DbClient = prisma) {
+  const rows = await db.taxClaimField.findMany({ where: { headId }, select: { id: true, label: true, type: true, _count: { select: { details: true } } } })
+  return rows.map((r) => ({ id: r.id, label: r.label, type: r.type, answers: r._count.details }))
+}
+
+export function createClaimField(headId: number, data: ClaimFieldData, actorId: ActorId, db: DbClient = prisma) {
+  return db.taxClaimField.create({ data: { headId, ...data, ...createdBy(actorId) }, select: { id: true } })
+}
+
+export function updateClaimField(id: number, data: ClaimFieldData, actorId: ActorId, db: DbClient = prisma) {
+  return db.taxClaimField.update({ where: { id }, data: { ...data, ...updatedBy(actorId) }, select: { id: true } })
+}
+
+export function deleteClaimField(id: number, db: DbClient = prisma) {
+  return db.taxClaimField.delete({ where: { id }, select: { id: true } })
 }
 
 export function deleteClaimHead(id: number, db: DbClient = prisma) {

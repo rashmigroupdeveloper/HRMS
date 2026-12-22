@@ -185,6 +185,7 @@ model Employee {
   taxClaims          TaxClaim[]
   taxRentClaims      TaxRentClaim[]
   taxProofs          TaxProof[]
+  taxDeclarationVerifications TaxDeclarationVerification[]
   // arrears of earlier months not paid in a run, and why (payroll stage 7)
   payrollArrearNotes PayrollArrearNote[]
   payrollComparisonItems PayrollComparisonItem[]

@@ -26,6 +26,7 @@ import { NotFoundPage } from '@/pages/not-found/NotFoundPage'
 //                            and HOD department (nobody to see: an access explanation)
 //     /ess/leave           - one's own leave; /ess/holidays - one's holiday list's holidays; /ess/team-leave - one's team's
 //     /ess/pay-career      - one's own job and salary; ?view=payslips one's own payslips (payroll stage 6)
+//     /ess/it-declaration  - what one claims against income tax, with details and proofs (2026-12-22)
 //     /ess/employees       - the directory + org chart
 //     /ess/my-department   - the employees whose HOD they are (none: an empty page)
 //     /ess/approvals       - the same page as /manage/approvals (the user, 2026-12-09): steps named to them, their
@@ -50,7 +51,7 @@ import { NotFoundPage } from '@/pages/not-found/NotFoundPage'
 //                                    and opening tax figures (whole-company Payroll scope)
 //     /manage/payroll/income-tax   - each person's tax regime and declaration of a tax year, the regime choice period
 //                                    (Payroll: View over the whole company; the tax sheet also needs Salary: View;
-//                                    payroll stage 7, the tax year). One's own: /ess/pay-career?view=tax
+//                                    payroll stage 7, the tax year). One's own: /ess/pay-career?view=tax, /ess/it-declaration
 //     /manage/payroll/ctc-statements - the annual CTC statement letters, one employee or the whole company (Payroll +
 //                                    Salary: View over the whole company; issuing needs Payroll Edit; B3)
 //     /manage/salary-payments[/:id] - paying the approved runs: to pay & owed, batches, one batch (Payroll payments: View;
@@ -113,6 +114,8 @@ export const router = createBrowserRouter([
               { path: 'holidays', lazy: async () => ({ Component: (await import('@/pages/leave/HolidaysPage')).HolidaysPage }) },
               { path: 'team-leave', lazy: async () => ({ Component: (await import('@/pages/leave/TeamLeavePage')).TeamLeavePage }) },
               { path: 'pay-career', lazy: async () => ({ Component: (await import('@/pages/pay-career/PayCareerPage')).PayCareerPage }) },
+              // what one claims against income tax, with its details and proofs (the user, 2026-12-22)
+              { path: 'it-declaration', lazy: async () => ({ Component: (await import('@/pages/pay-career/ItDeclarationPage')).ItDeclarationPage }) },
               { path: 'employees', lazy: async () => ({ Component: (await import('@/pages/employees/PeoplePage')).PeoplePage }) },
               { path: 'my-department', lazy: async () => ({ Component: (await import('@/pages/my-department/MyDepartmentPage')).MyDepartmentPage }) },
               { path: 'organisation-dashboard', lazy: async () => ({ Component: (await import('@/pages/organisation/OrganisationDashboardPage')).OrganisationDashboardPage }) },
