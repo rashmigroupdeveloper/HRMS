@@ -274,13 +274,15 @@ async function emailLetter(details: Details, kind: EmployeeLetterKind, letterNum
   if (!to) return null
   try {
     const result = await sendMail({
+      kind: 'EMPLOYEE_LETTER',
       to,
       subject: `${KIND_NAME[kind]} - ${e.company.name}`,
       text: [`Dear ${details.name},`, '', `Please find attached your ${KIND_NAME[kind].toLowerCase()} (${letterNumber}).`, '', 'You can also see it in RashmiOne under My profile > Letters.'].join('\n'),
       attachments: [{ filename: fileNameOf(kind, letterNumber), content: Buffer.from(pdf), contentType: 'application/pdf' }],
     })
-    // no mail server (only saved in the outbox folder): not e-mailed - the letter is not marked as sent (2026-11-23)
-    return result === 'SAVED_TO_OUTBOX' ? null : to
+    // not e-mailed (no mail server - only saved in the outbox folder, 2026-11-23; this kind switched off or the address
+    // on the "never e-mail" list, 2026-12-22): the letter is not marked as sent
+    return result === 'SENT' ? to : null
   } catch (error) {
     console.error(`[mail] ${kind} ${letterNumber} to ${e.employeeCode} failed:`, error)
     return null
@@ -294,6 +296,7 @@ async function emailLink(details: Details, kind: WrittenKind, letterNumber: stri
   if (!to) return null
   try {
     const result = await sendMail({
+      kind: 'CTC_STATEMENT',
       to,
       subject: `Your ${KIND_NAME[kind].toLowerCase()} - ${e.company.name}`,
       text: [
@@ -305,7 +308,7 @@ async function emailLink(details: Details, kind: WrittenKind, letterNumber: stri
         'It is not attached to this e-mail because it shows your salary.',
       ].join('\n'),
     })
-    return result === 'SAVED_TO_OUTBOX' ? null : to
+    return result === 'SENT' ? to : null
   } catch (error) {
     console.error(`[mail] ${kind} ${letterNumber} to ${e.employeeCode} failed:`, error)
     return null

@@ -930,6 +930,7 @@ export async function remindDue(only?: { companyIds: number[] }, now: Date = tod
       return `- ${l.company.code} · ${SCHEME_NAME[l.scheme]}${l.stateCode ? ` (${l.stateCode})` : ''} · ${MONTH.format(l.payMonth)}: ${when} - ${STATE_TEXT[l.state]}${people}`
     })
     await sendMail({
+      kind: 'STATUTORY_DEPOSITS_DUE',
       to: person.email,
       subject: `Statutory deposits to look at: ${items.length}`,
       text: [

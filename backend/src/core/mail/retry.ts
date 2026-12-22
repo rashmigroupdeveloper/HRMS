@@ -3,6 +3,7 @@ import { decrypt, encrypt } from '../crypto/encryption.js'
 import { createdBy, prisma, SYSTEM_ACTOR, updatedBy, type ActorId, type DbClient } from '../db/prisma.js'
 import type { Job } from '../jobs/scheduler.js'
 import type { Mail, MailDelivery } from './mailer.js'
+import { isSwitchedOff } from './switches.js'
 
 // Trying a failed e-mail again (2026-11-16, inspired by the old HRMS's mail queue): an e-mail the mail server refused
 // is kept (encrypted - it may hold a temporary password or a code) and tried again by the worker after 1, 5, 15 and 60
@@ -30,6 +31,7 @@ export async function keepForRetry(mail: Mail, error: unknown) {
         attempts: 1,
         nextAttemptAt: nextAttempt(1),
         lastError: String((error as Error)?.message ?? error).slice(0, 500),
+        mailKey: mail.kind,
         ...createdBy(SYSTEM_ACTOR),
       },
     }),
@@ -38,30 +40,43 @@ export async function keepForRetry(mail: Mail, error: unknown) {
 
 // Durable enqueue for workflow reminders. The owning workflow saves its checkpoint in the same transaction;
 // the existing mail worker owns delivery/retries, so a transient SMTP failure cannot enqueue the reminder twice.
+// Null: e-mails of this kind are switched off (2026-12-22) - nothing is kept, and the workflow's checkpoint is still
+// saved, so switching the kind on again later does not send what was missed.
 export async function enqueueMail(mail: Mail, actorId: ActorId, db: DbClient) {
+  if (await isSwitchedOff(mail.kind, db)) return null
   const stored: StoredMail = { ...mail, attachments: mail.attachments?.map(a => ({ ...a, content: a.content.toString('base64') })) }
-  return db.mailRetry.create({ data: { recipient: mail.to, subject: mail.subject.slice(0, 300), messageEncrypted: encrypt(JSON.stringify(stored)), status: 'PENDING', attempts: 0, nextAttemptAt: new Date(), ...createdBy(actorId) }, select: { id: true } })
+  return db.mailRetry.create({ data: { recipient: mail.to, subject: mail.subject.slice(0, 300), messageEncrypted: encrypt(JSON.stringify(stored)), status: 'PENDING', attempts: 0, nextAttemptAt: new Date(), mailKey: mail.kind, ...createdBy(actorId) }, select: { id: true } })
 }
 
-// The worker: tries the waiting e-mails that are due; removes old failed ones. `send` is the real sending (mailer).
+// The worker: tries the waiting e-mails that are due; removes old failed ones. `send` is the real sending (mailer) -
+// it answers SWITCHED_OFF / BLOCKED for an e-mail whose kind was switched off, or whose every address was put on the
+// "never e-mail" list, while it waited: that e-mail is dropped (removed, never tried again).
 export async function retryDueMails(send: (mail: Mail) => Promise<MailDelivery>) {
   const due = await prisma.mailRetry.findMany({
     where: { status: 'PENDING', nextAttemptAt: { lte: new Date() } },
     orderBy: { nextAttemptAt: 'asc' },
     take: 50,
-    select: { id: true, attempts: true, messageEncrypted: true },
+    select: { id: true, attempts: true, messageEncrypted: true, mailKey: true },
   })
   let sent = 0
   let saved = 0
+  let dropped = 0
   let failed = 0
   for (const row of due) {
+    // its kind was switched off while it waited: dropped without opening the message
+    if (await isSwitchedOff(row.mailKey ?? undefined)) {
+      await prisma.mailRetry.delete({ where: { id: row.id } })
+      dropped++
+      continue
+    }
     const stored = JSON.parse(decrypt(row.messageEncrypted!)) as StoredMail
     const mail: Mail = { ...stored, attachments: stored.attachments?.map((a) => ({ ...a, content: Buffer.from(a.content, 'base64') })) }
     try {
       const delivery = await send(mail)
       await prisma.mailRetry.delete({ where: { id: row.id } })
       if (delivery === 'SENT') sent++
-      else saved++
+      else if (delivery === 'SAVED_TO_OUTBOX') saved++
+      else dropped++
     } catch (error) {
       const attempts = row.attempts + 1
       const last = attempts >= MAX_TRIES
@@ -78,7 +93,7 @@ export async function retryDueMails(send: (mail: Mail) => Promise<MailDelivery>)
     }
   }
   const cleared = await prisma.mailRetry.deleteMany({ where: { status: 'FAILED', updatedAt: { lt: new Date(Date.now() - KEEP_FAILED_DAYS * 86_400_000) } } })
-  return `${due.length} tried: ${sent} sent, ${saved} saved to outbox, ${failed} gave up${cleared.count ? `; ${cleared.count} old failed removed` : ''}`
+  return `${due.length} tried: ${sent} sent, ${saved} saved to outbox, ${failed} gave up${dropped ? `; ${dropped} dropped (switched off, or nobody left to send to)` : ''}${cleared.count ? `; ${cleared.count} old failed removed` : ''}`
 }
 
 export function mailJobs(send: (mail: Mail) => Promise<MailDelivery>): Job[] {

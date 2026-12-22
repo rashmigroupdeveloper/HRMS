@@ -5,7 +5,7 @@ import type { CurrentUser } from '#core/rpc/procedures'
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { env } from '#core/config/env'
 import { prisma, SYSTEM_ACTOR, type ActorId, type EmploymentType, type Salutation } from '#core/db/prisma'
-import { sendMail } from '#core/mail/mailer'
+import { notSentReason, sendMail } from '#core/mail/mailer'
 import { copyFile, deleteFile, isOldKey, readStoredFile, saveFile, type FilePlace } from '#core/storage/file-storage'
 import { employeesService } from '#modules/employees'
 import { letterTemplatesService } from '#modules/letter-templates'
@@ -271,6 +271,7 @@ async function emailLetter(candidate: Candidate, letter: LetterRow, offerNumber:
   let result: Awaited<ReturnType<typeof sendMail>>
   try {
     result = await sendMail({
+      kind: 'CANDIDATE_LETTER',
       to: candidate.personalEmail,
       ...(copies.length && { cc: copies }),
       subject: `${isLoi(letter) ? 'Letter of Intent' : 'Offer letter'} from ${candidate.company.name}`,
@@ -296,9 +297,8 @@ async function emailLetter(candidate: Candidate, letter: LetterRow, offerNumber:
     // the mailer's message is plain words for HR (2026-12-14); the server's own text is in the log
     return { emailedTo: null, emailError: `The e-mail could not be sent: ${(error as Error).message}` }
   }
-  if (result === 'SAVED_TO_OUTBOX') {
-    return { emailedTo: null, emailError: 'E-mail is not set up on the server, so nothing was e-mailed (saved in the outbox folder).' }
-  }
+  // not sent - no mail server, this kind of e-mail switched off, or the address on the "never e-mail" list (2026-12-22)
+  if (result !== 'SENT') return { emailedTo: null, emailError: notSentReason(result) }
   await offerLettersRepository.update(letter.id, { emailedAt: new Date(), emailedById: actorId }, actorId)
   return { emailedTo: candidate.personalEmail, emailError: null }
 }
@@ -491,6 +491,7 @@ export async function sendPortalLink(candidateId: number, actorId: ActorId, sent
   let result: Awaited<ReturnType<typeof sendMail>>
   try {
     result = await sendMail({
+      kind: 'CANDIDATE_JOINING_FORM',
       to: candidate.personalEmail,
       subject: sentBackReason ? `Please update your joining form - ${candidate.company.name}` : `Your joining form - ${candidate.company.name}`,
       text: [
@@ -511,9 +512,7 @@ export async function sendPortalLink(candidateId: number, actorId: ActorId, sent
     // plain words for HR (the mailer, 2026-12-14); the server's own text is in the log
     return { link: joiningFormLinkOf(token), emailedTo: null, emailError: `The e-mail could not be sent: ${(error as Error).message}` }
   }
-  if (result === 'SAVED_TO_OUTBOX') {
-    return { link: joiningFormLinkOf(token), emailedTo: null, emailError: 'E-mail is not set up on the server, so nothing was e-mailed (saved in the outbox folder).' }
-  }
+  if (result !== 'SENT') return { link: joiningFormLinkOf(token), emailedTo: null, emailError: notSentReason(result) }
   return { link: joiningFormLinkOf(token), emailedTo: candidate.personalEmail, emailError: null }
 }
 
@@ -682,6 +681,7 @@ export async function sendCode(token: string) {
     SYSTEM_ACTOR,
   )
   void sendMail({
+    kind: 'CANDIDATE_CODE',
     to: candidate.personalEmail,
     // the letter as sent - a Letter of Intent is not called an offer (2026-12-13)
     subject: forJoiningForm ? `Your code for your joining form - ${candidate.company.name}` : `Your code to answer the ${isLoi(letter) ? 'Letter of Intent' : 'offer'} from ${candidate.company.name}`,
@@ -811,6 +811,7 @@ async function emailAcceptance(candidate: Candidate, letter: LetterRow, token: s
   const pdf = await readStoredFile(letter.storageKey)
   const salutation = candidate.salutation ? `${SALUTATION[candidate.salutation]} ` : ''
   await sendMail({
+    kind: 'CANDIDATE_ACCEPTANCE',
     to: candidate.personalEmail!,
     subject: `You have accepted the ${loi ? 'Letter of Intent' : 'offer'} from ${candidate.company.name} (${offerNumber})`,
     text: [

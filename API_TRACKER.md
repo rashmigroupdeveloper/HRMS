@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 639**
+**Total APIs: 643**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -731,6 +731,10 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 572 | `announcements.withdraw` | Announcements: Edit over the whole audience | Take an announcement down early (kept for the record) |
 | 573 | `announcements.addFile` | Announcements: Edit over the whole audience | Attach a PDF / JPG / PNG to an announcement |
 | 574 | `announcements.removeFile` | Announcements: Edit over the whole audience | Take a file off an announcement (its stored copy is kept) |
+| 640 | `mailSettings.get` | E-mail settings: View (all companies) | Every kind of e-mail with its switch, and the addresses that never get e-mail |
+| 641 | `mailSettings.setSwitches` | E-mail settings: Edit (all companies) | Switch one kind of e-mail, or several, on or off |
+| 642 | `mailSettings.blockAddress` | E-mail settings: Edit (all companies) | Add an address that never gets e-mail |
+| 643 | `mailSettings.unblockAddress` | E-mail settings: Edit (all companies) | Take an address off that list |
 | 605 | `candidates.intakeDrafts.get` | Onboarding: Edit | The caller's saved candidate, vacancy or Complete joining form, or none |
 | 606 | `candidates.intakeDrafts.save` | Onboarding: Edit | Save that form on this login, replacing the previous copy |
 | 607 | `candidates.intakeDrafts.discard` | Onboarding: Edit | Delete the caller's saved form when it is still the copy they opened |
@@ -9567,3 +9571,56 @@ PDF / JPG / PNG, no approval step, no e-mail. Withdrawn = shown to nobody, kept 
 - **Returns:** Fixed status and timestamp.
 - **What it does:** Checks SMTP connection without sending a message. Reports local outbox mode when SMTP is unset.
 - **Errors:** 400 invalid input, 401 unauthenticated, 403 unavailable session or missing password confirmation, 404 non-owner, 409 conflicting action state.
+
+---
+
+## mailSettings (2026-12-22)
+
+E-mail settings, approved by the user on 2026-12-22 (tables `MailSwitch`, `MailBlockedAddress`, column
+`MailRetry.mailKey`, area `EMAIL_SETTINGS`): every kind of e-mail the system sends names its kind (`Mail.kind`, the list
+in `backend/src/core/mail/types.ts`) and has a switch on `/manage/email-settings`; the approval service's five notices
+(to approve, reminder, held, result, sent back) have one per request type, keyed `<notice>:<feature>`
+(`APPROVAL_TO_APPROVE:HIRING`). No saved switch = on. Switched off, an e-mail of that kind is not sent, not saved to the
+outbox and not kept for another try; one already waiting is dropped by the worker (`mail.retryFailedMails`), and
+switching the kind on again sends nothing that was missed (a reminder's checkpoint is still saved). The sign-in e-mails
+(`PASSWORD_RESET_CODE`, `CANDIDATE_CODE`, `NEW_LOGIN`) have no switch. An address on the "never e-mail" list is taken out
+of every e-mail's `to` and `cc` (an e-mail left with nobody is not sent); only the sign-in e-mails still reach it. Both
+are read in `core/mail` at every send, by the API and the worker alike. An API that reports "e-mailed to" (sending a
+letter or the joining form to a candidate, an employee letter, a new login) reports "not e-mailed" with the reason
+instead. Nothing else changes: the approval, reminder or letter itself still happens in the app.
+
+### `mailSettings.get`
+- **HTTP:** `POST /api/rpc/mailSettings/get` · **Code:** `backend/src/modules/mail-settings/`
+- **Access:** E-mail settings: View.
+- **Scope:** Not limited by data access to people's records - one set of settings for the whole group, so the area must cover every company (View for all companies); a role limited to a company or plant is refused.
+- **Input:** none.
+- **Returns:** `{ mayChange, groups: string[], types: { type, group, label, about, alwaysOn, perFeature }[], features: { feature, label }[], switches: { key, enabled, changedAt, changedBy: { employeeCode, name } | null }[], blocked: { id, email, note, addedAt, addedBy: { employeeCode, name } | null }[] }`. `types`: every kind from the list in code, in the page's order; `perFeature` kinds are the approval notices - their switch keys are `<type>:<feature>` for each of `features`. `switches`: only the kinds someone has switched (any other kind is on). `mayChange`: the viewer has Edit for all companies.
+- **What it does:** Reads the page: the kinds, the saved switches and the "never e-mail" list.
+- **Errors:** `401`; `403` without the area for all companies.
+
+### `mailSettings.setSwitches`
+- **HTTP:** `POST /api/rpc/mailSettings/setSwitches` · **Code:** `backend/src/modules/mail-settings/`
+- **Access:** E-mail settings: Edit.
+- **Scope:** Not limited by data access to people's records - shared by every company: Edit for all companies (`assertGroupWide`).
+- **Input:** `keys` - string[], 1 to 100, each a switch key: a kind (`PROBATION_REVIEW_DUE`) or, for an approval notice, `<notice>:<feature>` (`APPROVAL_TO_APPROVE:HIRING`); `enabled` - boolean.
+- **Returns:** `{ keys, enabled }`.
+- **What it does:** Saves the switch of every key, all of them or none (one transaction). It holds from the next e-mail on, in the API and the worker; an e-mail of a kind switched off that is waiting to be tried again is dropped at its next try.
+- **Errors:** `400` an unknown key, a notice without its feature, or a sign-in e-mail (always on) - none is switched; `403`.
+
+### `mailSettings.blockAddress`
+- **HTTP:** `POST /api/rpc/mailSettings/blockAddress` · **Code:** `backend/src/modules/mail-settings/`
+- **Access:** E-mail settings: Edit.
+- **Scope:** Not limited by data access to people's records - shared by every company: Edit for all companies (`assertGroupWide`). The address is typed, never looked up from an employee.
+- **Input:** `email` - an e-mail address (trimmed, saved lower case); `note` - string up to 200, optional: why.
+- **Returns:** `{ id, email }`.
+- **What it does:** Puts the address on the "never e-mail" list: from the next e-mail on it is taken out of every `to` and `cc`, in any letter case. The sign-in e-mails still reach it.
+- **Errors:** `400` not an e-mail address; `403`; `409` already on the list.
+
+### `mailSettings.unblockAddress`
+- **HTTP:** `POST /api/rpc/mailSettings/unblockAddress` · **Code:** `backend/src/modules/mail-settings/`
+- **Access:** E-mail settings: Edit.
+- **Scope:** Not limited by data access to people's records - shared by every company: Edit for all companies (`assertGroupWide`).
+- **Input:** `id` - the list row's id.
+- **Returns:** `{ id, email }`.
+- **What it does:** Takes the address off the list (the row is deleted; the change history keeps who and when). It gets e-mails again from then on; what was not sent meanwhile is not sent later.
+- **Errors:** `403`; `404` not on the list any more.

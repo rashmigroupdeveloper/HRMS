@@ -4,6 +4,8 @@ import { join, resolve } from 'node:path'
 import nodemailer from 'nodemailer'
 import { env } from '../config/env.js'
 import { keepForRetry, mailJobs as retryJobs, MAX_TRIES } from './retry.js'
+import { isSwitchedOff, withoutBlocked } from './switches.js'
+import type { MailKind } from './types.js'
 
 // Outgoing e-mail. With SMTP_HOST set, e-mails go out through that mail server. Without it (development, or until
 // IT gives the mail server details) nothing is sent: each e-mail is saved as an .eml file in <STORAGE_DIR>/outbox/
@@ -11,12 +13,19 @@ import { keepForRetry, mailJobs as retryJobs, MAX_TRIES } from './retry.js'
 // sendMail says which happened, so callers never tell HR an e-mail went out when it was only saved. When the mail
 // server refuses an e-mail, it is kept and tried again by the worker (retry.ts, 2026-11-16); sendMail still fails, with
 // a message saying so.
+// Switches (the user, 2026-12-22): every e-mail names its kind. A kind switched off on the E-mail settings page is not
+// sent, not saved and not kept for another try (SWITCHED_OFF); an address on the "never e-mail" list is taken out of the
+// e-mail, and one left with nobody is not sent either (BLOCKED). Both are read at every send (the API and the worker are
+// two processes), on the first try and on each later one - so an e-mail already waiting stops too.
 
-export type MailDelivery = 'SENT' | 'SAVED_TO_OUTBOX'
+export type MailDelivery = 'SENT' | 'SAVED_TO_OUTBOX' | 'SWITCHED_OFF' | 'BLOCKED'
 
 export type MailAttachment = { filename: string; content: Buffer; contentType: string }
 
 export type Mail = {
+  // which kind of e-mail it is - the key of its switch (types.ts)
+  kind: MailKind
+  // one address, or several with commas between them
   to: string
   // copied on it (2026-12-17 - an approval request's first e-mail, to the colleagues its raiser named)
   cc?: string[]
@@ -48,14 +57,25 @@ async function smtpTransport(smtpHost: string) {
 const transport = () => (env.SMTP_HOST ? smtpTransport(env.SMTP_HOST) : Promise.resolve(outboxTransport))
 
 // Both direct sends and queued retries must finish the same delivery step. A stream alone is not an outbox.
+// (an e-mail kept before the switches came has no kind: it is sent as before, less the addresses on the list)
 async function deliverMail(mail: Mail): Promise<MailDelivery> {
-  const info = await (await transport()).sendMail({ from: env.MAIL_FROM, ...mail })
+  if (await isSwitchedOff(mail.kind)) {
+    console.info(`[mail] ${mail.kind} e-mails are switched off - "${mail.subject}" not sent`)
+    return 'SWITCHED_OFF'
+  }
+  const open = await withoutBlocked(mail)
+  if (!open) {
+    console.info(`[mail] "${mail.subject}" not sent - every address it was for is on the "never e-mail" list`)
+    return 'BLOCKED'
+  }
+  const { kind: _kind, ...message } = open
+  const info = await (await transport()).sendMail({ from: env.MAIL_FROM, ...message })
   if (env.SMTP_HOST) return 'SENT'
   // Not sent: keep it in the outbox folder
   await mkdir(OUTBOX, { recursive: true })
   const file = join(OUTBOX, `${new Date().toISOString().replace(/[:.]/g, '-')}-${Math.random().toString(36).slice(2, 8)}.eml`)
   await writeFile(file, (info as unknown as { message: Buffer }).message)
-  console.info(`[mail] SMTP_HOST is not set - e-mail to ${mail.to} ("${mail.subject}") saved to ${file}`)
+  console.info(`[mail] SMTP_HOST is not set - e-mail to ${open.to} ("${mail.subject}") saved to ${file}`)
   return 'SAVED_TO_OUTBOX'
 }
 
@@ -80,6 +100,14 @@ export async function sendMail(mail: Mail): Promise<MailDelivery> {
     await keepForRetry(mail, error).catch((keepError: unknown) => console.error('[mail] could not keep the e-mail for a retry:', keepError))
     throw new Error(`${plainReason(error)}. It will be tried again automatically (up to ${MAX_TRIES} times).`, { cause: error })
   }
+}
+
+// Why an e-mail did not go out, in words for the person who asked for it (HR sending a letter): shown instead of
+// "e-mailed to ...", so they pass it on another way.
+export function notSentReason(delivery: Exclude<MailDelivery, 'SENT'>) {
+  if (delivery === 'SWITCHED_OFF') return 'E-mails of this kind are switched off (E-mail settings), so nothing was e-mailed.'
+  if (delivery === 'BLOCKED') return 'The address is on the "never e-mail" list (E-mail settings), so nothing was e-mailed.'
+  return 'E-mail is not set up on the server, so nothing was e-mailed (saved in the outbox folder).'
 }
 
 // Retries use delivery directly: failures update the existing row, never enqueue a duplicate.

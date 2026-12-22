@@ -298,6 +298,8 @@ HRMS_NEW/
 │     │  ├─ storage/            uploaded files on disk under STORAGE_DIR (later: cloud storage)
 │     │  ├─ mail/               sending e-mail (SMTP); without SMTP_HOST, e-mails are saved to STORAGE_DIR/outbox/;
 │     │  │                      retry.ts: queued/refused e-mails use the same delivery path; saved-to-outbox and sent counts are distinct
+│     │  │                      types.ts: every kind of e-mail (each has a switch); switches.ts: a kind switched off or an address on the
+│     │  │                      "never e-mail" list is not sent and not tried again (2026-12-22)
 │     │  ├─ pdf/                letters as A4 PDFs from the editor's rich-text document, with validated letterhead images (pdfmake); writing onto an existing PDF form (pdf-lib)
 │     │  ├─ excel/              writing .xlsx sheets (exports, templates with dropdowns) and reading one back (imports) - exceljs
 │     │  ├─ audit/              the change history: records every create / change / delete automatically (Prisma hook), hash chain
@@ -349,6 +351,8 @@ HRMS_NEW/
 │     │  ├─ separations/        separation approval, ordered clearance, HR closure, private interviews and LWD job
 │     │  ├─ assets/             scoped physical inventory, custody, returns/repairs and verified product photos
 │     │  ├─ daily-movement-reports/ group-wide email schedule and HR Head role settings; delivery follows later
+│     │  ├─ mail-settings/      E-mail settings: a switch per kind of e-mail (approval notices per request type) and the
+│     │  │                      addresses that never get e-mail (2026-12-22)
 │     │  ├─ announcements/      notices for a group of employees (company / plant / department rows), their files;
 │     │  │                      shown in self-service, posted in the role portal (2026-12-16)
 │     │  └─ employees/          directory (+ Excel export), profile, "Add employee" / "Edit details", reporting manager,

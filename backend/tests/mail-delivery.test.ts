@@ -9,13 +9,15 @@ import { retryDueMails } from '#core/mail/retry'
 
 const outbox = resolve(env.STORAGE_DIR, 'outbox')
 const mail: Mail = {
+  kind: 'PROBATION_REVIEW_DUE',
   to: 'reminder-qa@example.com', subject: 'Synthetic probation reminder', text: 'Review the synthetic employee.',
   attachments: [{ filename: 'review.txt', content: Buffer.from('Synthetic attachment'), contentType: 'text/plain' }],
 }
 
 // Only this test's queue row is returned to the worker. Existing test data is never drained.
 async function queueOne() {
-  const { id } = await enqueueMail(mail, SYSTEM_ACTOR, prisma)
+  // (never null here: this kind is not switched off)
+  const { id } = (await enqueueMail(mail, SYSTEM_ACTOR, prisma))!
   const row = await prisma.mailRetry.findUniqueOrThrow({ where: { id } })
   vi.spyOn(prisma.mailRetry, 'findMany').mockResolvedValueOnce([row])
   return id

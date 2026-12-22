@@ -467,6 +467,7 @@ async function emailOfferSender(candidate: Awaited<ReturnType<typeof candidatesS
     return
   }
   await sendMail({
+    kind: 'JOINING_FORM_SUBMITTED',
     to: sender.email,
     subject: `Joining form submitted: ${fullName(candidate)} (${candidate.offerNumber ?? candidate.loiNumber ?? 'offer'})`,
     text: [

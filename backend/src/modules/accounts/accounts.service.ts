@@ -402,6 +402,7 @@ export async function requestPasswordReset({ employeeCode }: z.infer<typeof requ
   // another ask at the same moment sent its code
   if (!stored) return answer
   void sendMail({
+    kind: 'PASSWORD_RESET_CODE',
     to: employee.personalEmail,
     subject: `Your code to reset your RashmiOne password - ${employee.company.name}`,
     text: [
@@ -466,6 +467,7 @@ export async function emailNewLogin(employeeCode: string, temporaryPassword: str
   if (!employee?.personalEmail) return { emailedTo: null }
   try {
     const result = await sendMail({
+      kind: 'NEW_LOGIN',
       to: employee.personalEmail,
       subject: `Welcome to ${employee.company.name} - your RashmiOne login`,
       text: [
@@ -482,7 +484,7 @@ export async function emailNewLogin(employeeCode: string, temporaryPassword: str
       ].join('\n'),
     })
     // no mail server (only saved in the outbox folder): nothing reached the employee - HR is shown the password (2026-11-23)
-    if (result === 'SAVED_TO_OUTBOX') return { emailedTo: null }
+    if (result !== 'SENT') return { emailedTo: null }
     return { emailedTo: maskEmail(employee.personalEmail) }
   } catch (error) {
     console.error(`[mail] the login e-mail for ${employee.employeeCode} failed:`, error)

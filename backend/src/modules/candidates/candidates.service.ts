@@ -976,6 +976,7 @@ export async function remindUnconfirmedJoining(days: number) {
       (c) => `- ${[c.firstName, c.middleName, c.lastName].filter(Boolean).join(' ')} (${c.company.code}) - joining ${formatDate(c.proposedJoiningDate)}: ${env.APP_URL}/manage/onboarding/${c.id}`,
     )
     await sendMail({
+      kind: 'JOINING_NOT_CONFIRMED',
       to: person.email,
       subject: `Joining not confirmed yet: ${items.length} candidate(s) joining soon`,
       text: [

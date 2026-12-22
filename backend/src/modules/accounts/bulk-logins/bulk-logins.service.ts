@@ -56,6 +56,7 @@ export async function listCandidates(viewer: CurrentUser, { page, pageSize, with
 
 function loginMail(p: Contact, to: string, temporaryPassword: string) {
   return {
+    kind: 'NEW_LOGIN' as const,
     to,
     subject: `Your RashmiOne login - ${p.company.name}`,
     text: [

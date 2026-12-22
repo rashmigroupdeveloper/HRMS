@@ -535,6 +535,7 @@ export async function remindDueTasks() {
   }
   for (const mail of mails) {
     await sendMail({
+      kind: 'JOINING_TASKS_DUE',
       to: mail.to.email,
       subject: `Joining tasks: ${mail.tasks.length} due or overdue`,
       text: [
