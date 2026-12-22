@@ -22,7 +22,7 @@ import { documentsRouter } from './documents/documents.router.js'
 import { joiningFormRouter } from './joining-form/joining-form.router.js'
 import { joiningRouter } from './joining/joining.router.js'
 import { offerLettersRouter, offerResponseRouter } from './offer-letters/offer-letters.router.js'
-import { offerTemplateInput } from './offer-letters/offer-letters.schema.js'
+import { sendOfferInput } from './offer-letters/offer-letters.schema.js'
 import * as offerLettersService from './offer-letters/offer-letters.service.js'
 import { portalRouter } from './portal/portal.router.js'
 import { printedFormsRouter } from './printed-forms/printed-forms.router.js'
@@ -54,8 +54,8 @@ export const candidatesRouter = {
   update: changeProcedure.input(updateCandidateInput.required({ expectedUpdatedAt: true })).handler(({ input, context }) => candidatesService.updateCandidate(input, context.user)),
   // writes the offer letter from the template HR picked, gives the offer number, e-mails the letter + the candidate's link
   send: changeProcedure
-    .input(offerTemplateInput)
-    .handler(({ input, context }) => offerLettersService.sendOffer(input.id, input.templateId, context.user)),
+    .input(sendOfferInput)
+    .handler(({ input, context }) => offerLettersService.sendOffer(input.id, input.templateId, context.user, input.cc)),
   // accepted on paper - needs the signed copy uploaded (online acceptance: offerResponse.accept)
   accept: changeProcedure.input(candidateIdInput).handler(({ input, context }) => offerLettersService.acceptOnPaper(input.id, context.user)),
   close: changeProcedure.input(closeCandidateInput).handler(({ input, context }) => candidatesService.closeCandidateFor(input, context.user)),

@@ -262,14 +262,17 @@ export async function loiProblem(candidate: Candidate, templateId: number) {
 // E-mails the letter and the link. Never fails the step it belongs to: the offer is already sent - on a mail error
 // HR sees the message and can share the link or send a new one. When the server has no mail server set up
 // (SMTP_HOST), the e-mail is only saved to the outbox: HR is told it was not sent, and it is not recorded as e-mailed.
-async function emailLetter(candidate: Candidate, letter: LetterRow, offerNumber: string, token: string, pdf: Uint8Array, actorId: ActorId) {
+// `cc`: the colleagues HR copied (the user, 2026-12-22) - they get the same e-mail, the letter and its pay included.
+async function emailLetter(candidate: Candidate, letter: LetterRow, offerNumber: string, token: string, pdf: Uint8Array, actorId: ActorId, cc: Copied[] = []) {
   if (!candidate.personalEmail) return { emailedTo: null, emailError: null }
+  const copies = [...new Set(cc.map((c) => c.email))].filter((email) => email !== candidate.personalEmail)
   const salutation = candidate.salutation ? `${SALUTATION[candidate.salutation]} ` : ''
   const rev = await revisionOfKind(letter)
   let result: Awaited<ReturnType<typeof sendMail>>
   try {
     result = await sendMail({
       to: candidate.personalEmail,
+      ...(copies.length && { cc: copies }),
       subject: `${isLoi(letter) ? 'Letter of Intent' : 'Offer letter'} from ${candidate.company.name}`,
       text: [
         `Dear ${salutation}${fullName(candidate)},`,
@@ -300,13 +303,34 @@ async function emailLetter(candidate: Candidate, letter: LetterRow, offerNumber:
   return { emailedTo: candidate.personalEmail, emailError: null }
 }
 
+type Copied = { employeeCode: string; name: string; email: string }
+
+// The colleagues to copy on the letter's e-mail, by code: still employed, with an e-mail address on record (work, else
+// personal). Refused by name otherwise - the letter is never sent with a copy that cannot go out.
+// Not limited by data access: HR chooses whom to tell, as an employee does on their own request (section 8, item 9).
+async function copiedColleagues(codes: string[] | undefined): Promise<Copied[]> {
+  const unique = [...new Set((codes ?? []).map((c) => c.trim().toUpperCase()))]
+  if (!unique.length) return []
+  const ids = await employeesService.mapCodesToIds(unique)
+  const unknown = unique.filter((code) => !ids.has(code))
+  if (unknown.length) throw new ORPCError('NOT_FOUND', { message: `No employee found with code ${unknown.join(', ')}` })
+  const contacts = (await employeesService.listMailContacts([...ids.values()])).filter((c) => c.status === 'ACTIVE' || c.status === 'ON_NOTICE')
+  const missing = unique.filter((code) => !contacts.some((c) => c.employeeCode === code))
+  if (missing.length) {
+    throw new ORPCError('BAD_REQUEST', { message: `${missing.join(', ')} cannot be copied - no e-mail address on record, or no longer employed` })
+  }
+  return unique.map((code) => contacts.find((c) => c.employeeCode === code)!).map(({ employeeCode, name, email }) => ({ employeeCode, name, email }))
+}
+
 // --- HR: sending and the letters of an offer ---
 
 // DRAFT -> OFFERED: writes the letter (a new revision), stores it, gives the offer its number the first time, and
 // e-mails the letter with the candidate's link. Returns the link once - only its hash is kept.
-export async function sendOffer(candidateId: number, templateId: number, viewer: CurrentUser) {
+// `cc`: employee codes of colleagues to copy on the e-mail (the user, 2026-12-22); not kept - the e-mail only.
+export async function sendOffer(candidateId: number, templateId: number, viewer: CurrentUser, cc?: string[]) {
   const actorId = viewer.employeeId
   const kind = await sentKindOf(templateId)
+  const copied = await copiedColleagues(cc)
   const token = newToken()
   let storageKey: string | undefined
   let result
@@ -373,8 +397,10 @@ export async function sendOffer(candidateId: number, templateId: number, viewer:
     if (storageKey) await deleteFile(storageKey).catch(() => undefined)
     throw error
   }
-  const email = await emailLetter(result.updated, result.letter, result.offerNumber, token, result.pdf, actorId)
-  return { candidate: await candidatesService.toCandidateDetails(result.updated), link: linkOf(token), ...email }
+  const email = await emailLetter(result.updated, result.letter, result.offerNumber, token, result.pdf, actorId, copied)
+  // who was copied - only when the e-mail went out
+  const ccNames = email.emailedTo ? copied.map(({ employeeCode, name }) => ({ employeeCode, name })) : []
+  return { candidate: await candidatesService.toCandidateDetails(result.updated), link: linkOf(token), ...email, cc: ccNames }
 }
 
 // Gives letters stored before the readable names (offer-letters/<uuid>) their readable name. For

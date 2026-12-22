@@ -2686,11 +2686,17 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 ### `candidates.send`
 - **HTTP:** `POST /api/rpc/candidates/send` · **Code:** `backend/src/modules/candidates/`
 - **Access:** Onboarding: Edit.
-- **Scope:** Onboarding Edit covering the candidate (outside the View data access `404`, View only `403`).
-- **Input:** `{ id: number, templateId: number }` - the candidate and the letter template HR picked (an active offer
+- **Scope:** Onboarding Edit covering the candidate (outside the View data access `404`, View only `403`). The CC
+  colleagues are not limited by data access: any employee may be copied - HR chooses whom to tell (section 8, item 9).
+- **Input:** `{ id: number, templateId: number, cc?: string[] }` - the candidate and the letter template HR picked (an active offer
   letter or Letter of Intent template with its full letterhead; `candidates.offerLetters.templates` lists them). The
-  template's kind decides what is sent.
-- **Returns:** `{ candidate, link, emailedTo, emailError }` - the candidate (status `OFFERED`, `offerSentAt`,
+  template's kind decides what is sent. `cc` (the user, 2026-12-22): employee codes of colleagues to copy on the
+  candidate's e-mail, at most 5 - each still employed (active or on notice) with an e-mail address on record (work, else
+  personal); an unknown code is `404`, someone who cannot be copied `400` by code, before anything is written. They get
+  the same e-mail (the letter and its link); not kept - the e-mail only. The web form remembers the last list per
+  signed-in employee in the browser (localStorage).
+- **Returns:** `{ candidate, link, emailedTo, emailError, cc }` - `cc` `[{ employeeCode, name }]`: who was copied (empty
+  when the e-mail did not go out); the candidate (status `OFFERED`, `offerSentAt`,
   `offerNumber` - or `loiNumber` for a Letter of Intent), the candidate's link `APP_URL/offer/<token>` (**shown once** - only its SHA-256 is stored), the
   address it was e-mailed to (`null` without a personal e-mail, or when it was not sent) and a mail error message if
   sending failed or the server has no mail server set up (`SMTP_HOST` - the e-mail is then only saved in the outbox

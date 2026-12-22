@@ -1,10 +1,17 @@
 import { idSchema, nameSchema } from '#shared/schemas/common.schema'
+import { employeesSchemas } from '#modules/employees'
 import { z } from 'zod'
 
 export const offerLetterIdInput = z.object({ id: idSchema })
 
 // Sending / previewing an offer letter: the candidate (`id`) and the letter template HR picked
 export const offerTemplateInput = z.object({ id: idSchema, templateId: idSchema })
+
+// Sending it: also the colleagues HR copies on the candidate's e-mail (the user, 2026-12-22) - employee codes, at most 5
+export const MAX_LETTER_CC = 5
+export const sendOfferInput = offerTemplateInput.extend({
+  cc: z.array(employeesSchemas.employeeCodeSchema).max(MAX_LETTER_CC, `At most ${MAX_LETTER_CC} people can be copied`).optional(),
+})
 
 // The templates to pick from for this candidate: the full offer (default) or the Letter of Intent (2026-11-16)
 // APPOINTMENT_LETTER (2026-12-14): the appointment letters HR picks from in Complete joining, with a guess

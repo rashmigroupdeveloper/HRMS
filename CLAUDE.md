@@ -1050,7 +1050,9 @@ your answer which rule the API follows.
    (`accountsService.mailRecipients(area, level, placement)` / `mailRecipientsFor`). **One exception (the user,
    2026-12-17):** the colleagues an employee names as CC on their OWN request (`ApprovalRequestCc` - regularization /
    on duty) are copied on its first e-mail whatever their data access: the employee chose to tell them. They get that
-   e-mail only - no access in the app.
+   e-mail only - no access in the app. **And (the user, 2026-12-22):** the colleagues HR names as CC when sending a
+   candidate's Letter of Intent or offer (`candidates.send`) get that e-mail with the letter, its pay included: HR chose
+   to tell them. Not kept; no access in the app.
 10. **Frontend**: forms offer only what the user may choose - `useAccess().covers(area, level, where)`.
 11. **Test it**: add the outside-range case to `backend/tests/data-access-*.test.ts` (someone limited to company A gets
     "not found" / an empty list for company B).

@@ -1,13 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, Copy, Download, FileText, Mail, Send, TriangleAlert } from 'lucide-react'
+import { Check, Copy, Download, FileText, Mail, Send, TriangleAlert, X } from 'lucide-react'
 import { useState } from 'react'
+import { EmployeePicker, type PickedEmployee } from '@/components/EmployeePicker'
 import { FormError } from '@/components/FormError'
+import { InfoTip } from '@/components/InfoTip'
 import { Pill } from '@/components/Pill'
 import { Button } from '@/components/ui/button'
 import { DialogCancel, FormDialog } from '@/components/FormDialog'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { client, orpc } from '@/lib/orpc'
 import { formatDateTime, formatDoneBy, openPdf } from '@/lib/utils'
@@ -18,8 +21,33 @@ import type { Candidate, OfferLetter } from './labels'
 // The offer letter on the candidate panel: opening a PDF, the link dialog after sending, accepting on paper, and the
 // history of the letters sent.
 
-export type LinkResult = { link: string; emailedTo: string | null; emailError: string | null }
+export type LinkResult = { link: string; emailedTo: string | null; emailError: string | null; cc?: PickedEmployee[] }
 type SendResult = Awaited<ReturnType<typeof client.candidates.send>>
+
+// The colleagues copied on a letter's e-mail (the user, 2026-12-22): at most 5 (the server's MAX_LETTER_CC - change both
+// together). This browser remembers, per signed-in employee, whom they copied last, so the next letter starts with them.
+const MAX_CC = 5
+const ccKey = (me: string) => `hrms:letter-cc:${me}`
+function rememberedCc(me: string | undefined): PickedEmployee[] {
+  if (!me) return []
+  try {
+    const saved: unknown = JSON.parse(window.localStorage.getItem(ccKey(me)) ?? '[]')
+    if (!Array.isArray(saved)) return []
+    return saved
+      .filter((p): p is PickedEmployee => typeof p?.employeeCode === 'string' && typeof p?.name === 'string')
+      .slice(0, MAX_CC)
+  } catch {
+    return []
+  }
+}
+function rememberCc(me: string | undefined, cc: PickedEmployee[]) {
+  if (!me) return
+  try {
+    window.localStorage.setItem(ccKey(me), JSON.stringify(cc.map(({ employeeCode, name }) => ({ employeeCode, name }))))
+  } catch {
+    // storage full or blocked: the letter is sent all the same
+  }
+}
 
 // Sending the Letter of Intent or the offer: HR picks the letter template (its wording and letterhead - one suggested
 // for the joining type), can preview the letter, then sends it
@@ -44,16 +72,21 @@ export function SendOfferDialog({
   const templateId = approvedId !== null ? String(approvedId) : (picked ?? (options.data?.suggestedId ? String(options.data.suggestedId) : ''))
   const chosen = options.data?.templates.find((t) => String(t.id) === templateId)
   const [previewError, setPreviewError] = useState<string | null>(null)
+  const me = useCurrentUser().data?.employeeCode
+  // null = not changed here: the colleagues this browser remembers for the signed-in employee
+  const [ccPicked, setCc] = useState<PickedEmployee[] | null>(null)
+  const cc = ccPicked ?? rememberedCc(me)
   const send = useMutation(
     orpc.candidates.send.mutationOptions({
       onSuccess: (result) => {
+        rememberCc(me, cc)
         void queryClient.invalidateQueries({ queryKey: orpc.candidates.key() })
         onSent(result)
       },
     }),
   )
   return (
-    <FormDialog onOpenChange={(open) => !open && onClose()} dirty={picked !== null} className="rounded-3xl sm:max-w-md">
+    <FormDialog onOpenChange={(open) => !open && onClose()} dirty={picked !== null || ccPicked !== null} className="rounded-3xl sm:max-w-md">
         <DialogHeader>
           <DialogTitle>
             {loi ? (revised ? 'Send the revised Letter of Intent' : 'Send the Letter of Intent') : revised ? 'Send the revised offer' : candidate.loiAcceptedAt ? 'Send the full offer' : 'Send the offer'}
@@ -91,6 +124,51 @@ export function SendOfferDialog({
             <p className="text-xs text-negative-ink">No template has its letterhead yet - upload it on the Letter templates page.</p>
           )}
         </div>
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1">
+              <Label htmlFor="offer-cc" className="text-xs text-muted-foreground">
+                CC
+              </Label>
+              <InfoTip label="About CC">
+                Colleagues copied on the e-mail to the candidate - they get the same e-mail, with the letter and its pay attached. This browser remembers whom you
+                copied last and offers them again next time.
+              </InfoTip>
+            </span>
+            <span className="text-xs text-muted-foreground tabular-nums">
+              optional · {cc.length}/{MAX_CC}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {cc.map((c) => (
+              <span key={c.employeeCode} className="inline-flex h-8 items-center gap-1 rounded-full bg-surface-2 pr-1 pl-3 text-xs font-medium">
+                {c.name}
+                <button
+                  type="button"
+                  aria-label={`Remove ${c.name}`}
+                  onClick={() => setCc(cc.filter((x) => x.employeeCode !== c.employeeCode))}
+                  className="grid size-6 place-items-center rounded-full text-muted-foreground hover:bg-card hover:text-foreground"
+                >
+                  <X className="size-3.5" aria-hidden />
+                </button>
+              </span>
+            ))}
+            {cc.length < MAX_CC && (
+              <div className="min-w-52 flex-1">
+                {/* a new picker after each choice, so it is empty again */}
+                <EmployeePicker
+                  key={cc.length}
+                  id="offer-cc"
+                  value=""
+                  excludeCodes={cc.map((c) => c.employeeCode)}
+                  placeholder="Search a colleague by name or code…"
+                  className="h-10 w-full rounded-xl"
+                  onChange={(e) => e && !cc.some((x) => x.employeeCode === e.employeeCode) && setCc([...cc, e])}
+                />
+              </div>
+            )}
+          </div>
+        </div>
         {previewError && <p className="text-sm text-negative-ink">{previewError}</p>}
         <FormError error={send.error ?? options.error} />
         <DialogFooter>
@@ -105,7 +183,7 @@ export function SendOfferDialog({
           >
             <FileText /> Preview
           </Button>
-          <Button variant="gold" disabled={!chosen?.ready || send.isPending} onClick={() => send.mutate({ id: candidate.id, templateId: Number(templateId) })}>
+          <Button variant="gold" disabled={!chosen?.ready || send.isPending} onClick={() => send.mutate({ id: candidate.id, templateId: Number(templateId), ...(cc.length > 0 && { cc: cc.map((c) => c.employeeCode) }) })}>
             <Send /> {send.isPending ? 'Writing the letter…' : 'Send'}
           </Button>
         </DialogFooter>
@@ -140,7 +218,8 @@ export function LinkDialog({
         </DialogHeader>
         {result.emailedTo && (
           <p className="flex items-center gap-2 rounded-2xl bg-positive/10 px-4 py-3 text-sm text-positive-ink">
-            <Mail className="size-4 shrink-0" /> {emailed} {result.emailedTo}.
+            <Mail className="size-4 shrink-0" /> {emailed} {result.emailedTo}
+            {result.cc?.length ? `, copied to ${result.cc.map((c) => c.name).join(', ')}` : ''}.
           </p>
         )}
         {result.emailError && (

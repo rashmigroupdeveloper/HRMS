@@ -3,6 +3,7 @@ import { createApp } from '../src/app.js'
 import { testCandidateMasters, approveReviewDocuments, attachReviewPayslip, createApprovedCandidate, prepareAcceptedOverseasCandidate, testLoiTemplateId } from './helpers/candidates.js'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { env } from '#core/config/env'
+import * as mailer from '#core/mail/mailer'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { ORPCError } from '@orpc/server'
 import { createdBy, prisma, SYSTEM_ACTOR } from '#core/db/prisma'
@@ -225,7 +226,25 @@ describe('hiring approval: draft to CEO sign-off', () => {
     // the approved LOI only: another template needs a new review (2026-12-13)
     expect((await offerLettersService.listTemplatesForOffer(c.id,'LETTER_OF_INTENT',hr)).approvedTemplateId).toBe(loi)
     await expect(offerLettersService.sendOffer(c.id,await testLoiTemplateId(),hr)).rejects.toThrow('approved with another template')
-    const sent = await offerLettersService.sendOffer(c.id,loi,hr)
+    // CC (the user, 2026-12-22): an unknown code or someone without an e-mail address is refused before anything is written
+    await expect(offerLettersService.sendOffer(c.id,loi,hr,['NOSUCH999'])).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    await expect(offerLettersService.sendOffer(c.id,loi,hr,[hod.employeeCode])).rejects.toThrow('cannot be copied')
+    expect(await prisma.offerLetter.count({where:{candidateId:c.id}})).toBe(0)
+    const colleague = await createEmployee(place)
+    const colleagueMail = `cc-${randomUUID()}@example.test`
+    await prisma.employee.update({where:{id:colleague.id},data:{workEmail:colleagueMail}})
+    const mails = vi.spyOn(mailer,'sendMail')
+    let sent: Awaited<ReturnType<typeof offerLettersService.sendOffer>>
+    try {
+      sent = await offerLettersService.sendOffer(c.id,loi,hr,[colleague.employeeCode])
+      const letterMail = mails.mock.calls.map(([m])=>m).find(m=>m.to===c.personalEmail)!
+      expect(letterMail.cc).toEqual([colleagueMail])
+      expect(letterMail.attachments).toHaveLength(1)
+      // named back only when the e-mail went out (the test server may only save it to the outbox)
+      expect(sent.cc).toEqual(sent.emailedTo ? [{employeeCode:colleague.employeeCode,name:expect.any(String)}] : [])
+    } finally {
+      mails.mockRestore()
+    }
     await progress('LOI_SENT', 1)
     expect(sent.candidate.loiNumber).toBeTruthy()
     await expect(offerLettersService.acceptOnPaper(c.id,hr)).rejects.toThrow('must accept this letter online')
