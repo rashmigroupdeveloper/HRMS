@@ -1,4 +1,5 @@
 import { ReplacementComparison } from './ReplacementComparison'
+import { LoiCheck } from './LoiCheck'
 import { useEffect, useId, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, ArrowUpRight, Check, ChevronRight, Clock3, GitBranch, LockKeyhole, MailCheck, Pencil, TriangleAlert, UserRoundCheck } from 'lucide-react'
@@ -100,6 +101,8 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, sec
   // the LOI the review is sent with (the user, 2026-12-13): reviewers open it; once approved it is the one sent
   const [loi, setLoi] = useState<number | null>(null)
   const [loiError, setLoiError] = useState<string | null>(null)
+  // the last step (the user, 2026-12-22): the LOI as it will be written, then "Yes, submit"
+  const [checking, setChecking] = useState(false)
   const loiTemplates = useQuery({ ...orpc.candidates.offerLetters.templates.queryOptions({ input: { id, kind: 'LETTER_OF_INTENT' } }), enabled: editing })
   const cache = useQueryClient()
   const { can } = useAccess()
@@ -138,7 +141,7 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, sec
       const personId = index === 0 ? row?.hrHeadId : row?.ceoId
       return !needsNew && p && personId ? { id: personId, name: p.name, code: p.employeeCode ?? '' } : null
     }
-    setHrHeadPick(currentPick(0)); setCeoPick(currentPick(1)); setLoi(null); setLoiError(null)
+    setHrHeadPick(currentPick(0)); setCeoPick(currentPick(1)); setLoi(null); setLoiError(null); setChecking(false)
     if (!view) return
     setEditingVersion({ candidate: view.candidateUpdatedAt, review: row?.id ?? null })
     send.reset()
@@ -311,11 +314,14 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, sec
           )}
         </aside>
       </div>
-      {editing && <FormDialog className="approver-dialog max-h-[90dvh] overflow-y-auto rounded-3xl sm:max-w-2xl" onOpenChange={open => { if (!open && !send.isPending) setEditing(false) }} dirty={dirty && !send.isSuccess}>
+      {editing && <FormDialog className={cn('approver-dialog max-h-[90dvh] overflow-y-auto rounded-3xl', checking ? 'sm:max-w-4xl' : 'sm:max-w-2xl')} onOpenChange={open => { if (!open && !send.isPending) setEditing(false) }} dirty={dirty && !send.isSuccess}>
+        {checking && loiId && editingVersion ? <LoiCheck candidateId={id} templateId={loiId} templateName={loiChosen?.name ?? 'Letter of Intent'} version={editingVersion.candidate} pending={send.isPending} error={send.error} onBack={() => { send.reset(); setChecking(false) }}
+          onSubmit={() => { if (manager && hod && !send.isPending) send.mutate({ id, managerId: manager.id, hodId: hod.id, ...(hrHeadPick && { hrHeadId: hrHeadPick.id }), ...(ceoPick && { ceoId: ceoPick.id }), loiTemplateId: loiId, expected: editingVersion.review, expectedCandidate: editingVersion.candidate }) }} /> : <>
         <DialogHeader><DialogTitle className="flex items-center gap-2 text-xl font-light tracking-tight">{row && !needsNew ? 'Edit approval setup' : 'Prepare hiring approval'}<InfoTip label="About the approvers">The vacancy sets the reporting manager. You can choose any currently appointed HOD with an active login across companies for this candidate. Submitting starts internal review without contacting the candidate.</InfoTip></DialogTitle></DialogHeader>
         <form id={`hiring-approvers-${id}`} className="space-y-4" onSubmit={(e) => {
           e.preventDefault()
-          if (manager && hod && editingVersion && !send.isPending && (needsNew || changed)) send.mutate({ id, managerId: manager.id, hodId: hod.id, ...(hrHeadPick && { hrHeadId: hrHeadPick.id }), ...(ceoPick && { ceoId: ceoPick.id }), loiTemplateId: loiId!, expected: editingVersion.review, expectedCandidate: editingVersion.candidate })
+          // the LOI is shown first; "Yes, submit" under it sends the review (2026-12-22)
+          if (manager && hod && loiId && editingVersion && (needsNew || changed)) { send.reset(); setChecking(true) }
         }}>
           <div className="grid divide-y divide-border/65 border-y border-border/65">
             <div className="py-3"><ApproverPicker candidateId={id} kind="manager" picked={manager} onPick={setManager} /></div>
@@ -335,7 +341,7 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, sec
               </NativeSelect>
               <Button type="button" variant="secondary" className="h-10 rounded-xl" disabled={!loiId} onClick={() => { setLoiError(null); void openPdf(() => client.candidates.offerLetters.preview({ id, templateId: loiId! }), setLoiError) }}>View LOI</Button>
             </div>
-            {loiChosen && !loiChosen.ready && <p className="text-xs text-warning-ink">This template is not ready - add its header or stamp + signature on Letter templates before the LOI can be sent.</p>}
+            {loiChosen && !loiChosen.ready && <p className="text-xs text-warning-ink">This template is not ready - add its header or stamp + signature on Letter templates before the review can be submitted.</p>}
             {loiTemplates.data && loiTemplates.data.templates.length === 0 && <p className="text-xs text-negative-ink">No active Letter of Intent template for this company - add one on Letter templates.</p>}
             {loiError && <p className="text-xs text-negative-ink">{loiError}</p>}
           </div>
@@ -346,7 +352,8 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, sec
           {row && !needsNew && <p className="text-xs text-muted-foreground">Changing a reviewer or the LOI template restarts approval.</p>}
           <FormError error={send.error} />
         </form>
-        <DialogFooter><DialogCancel disabled={send.isPending} /><Button type="submit" form={`hiring-approvers-${id}`} variant="gold" disabled={!manager || !hod || !hrHeadPick || !ceoPick || hrHeadPick.id === ceoPick.id || !!view?.documentsMissing || !loiId || send.isPending || (!needsNew && !changed)}>{send.isPending ? 'Submitting…' : 'Submit for approval'} <ChevronRight aria-hidden /></Button></DialogFooter>
+        <DialogFooter><DialogCancel disabled={send.isPending} /><Button type="submit" form={`hiring-approvers-${id}`} variant="gold" disabled={!manager || !hod || !hrHeadPick || !ceoPick || hrHeadPick.id === ceoPick.id || !!view?.documentsMissing || !loiId || (!needsNew && !changed)}>Submit for approval <ChevronRight aria-hidden /></Button></DialogFooter>
+        </>}
       </FormDialog>}
     </section>
   )

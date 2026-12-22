@@ -1,6 +1,6 @@
 import * as intakeDrafts from './intake-drafts/intake-drafts.service.js'
 import { serializeAuditedDecision } from '#core/audit/capture'
-import { afterReviewChange, approvalTermsHash, assertMayChange, cancelOpenRecruitment, keepReviewInPlace, type ReviewChange } from './recruitment-approvals/recruitment-approvals.service.js'
+import { afterReviewChange, approvalTermsHash, assertMayChange, assertReviewLoiStillWritable, cancelOpenRecruitment, keepReviewInPlace, type ReviewChange } from './recruitment-approvals/recruitment-approvals.service.js'
 import { writeReport } from '#core/excel/report'
 import type { CurrentUser } from '#core/rpc/procedures'
 import type { AccessLevel } from '#core/db/prisma'
@@ -661,6 +661,8 @@ export async function updateCandidate({ id, expectedUpdatedAt, salaryLines, stag
     }, actorId, tx) : next
     // the hiring review keeps its place (2026-12-18)
     reviewChange = await keepReviewInPlace(fresh, final, viewer, tx)
+    // ...and its LOI can still be made (2026-12-22)
+    await assertReviewLoiStillWritable(fresh, final, tx)
     return final
   })
   await afterReviewChange(reviewChange).catch(error => console.error('[hiring] candidate edit saved, notification failed:', id, error))

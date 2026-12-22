@@ -1,5 +1,5 @@
 import { approveReviewDocuments, attachReviewPayslip, testCandidateMasters, testLoiTemplateId } from './helpers/candidates.js'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { createdBy, prisma } from '#core/db/prisma'
 import { serializeAuditedDecision } from '#core/audit/capture'
 import { candidatesService } from '#modules/candidates'
@@ -20,6 +20,9 @@ describe('approved positions linked to onboarding',()=>{
   let hr:ReturnType<typeof userWith>, reader:ReturnType<typeof userWith>, hrHead:ReturnType<typeof userWith>, ceo:ReturnType<typeof userWith>
   let input:Parameters<typeof positions.createPosition>[1], designationId:number, masters:Awaited<ReturnType<typeof testCandidateMasters>>
   beforeAll(async()=>{
+    // sending a review writes its LOI as a test (2026-12-22) - the test template has no letterhead
+    const writer=await vi.importActual<typeof import('../src/modules/letter-templates/letter-templates.service.js')>('../src/modules/letter-templates/letter-templates.service.js')
+    vi.spyOn(writer,'writeLetter').mockResolvedValue(Buffer.from('%PDF-1.4\n%%EOF'))
     company=await createCompany();plant=await createPlant(company.id);department=await createDepartment()
     await plantsService.addPlantDepartments(plant.id,[department.id],0)
     const place={companyId:company.id,plantId:plant.id,departmentId:department.id}

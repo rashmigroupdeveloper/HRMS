@@ -40,11 +40,15 @@ export function FileReview({
   load,
   close,
   seen,
+  confirm,
 }: {
   title: string
   load: () => Promise<File>
   close: () => void
   seen?: () => void
+  // a last step shown with the file (the user, 2026-12-22: the LOI before "Yes, submit"): its button only once the file
+  // opened without an error
+  confirm?: { label: string; detail?: string; run: () => void }
 }) {
   const [error, fail] = useState(''),
     [file, set] = useState<File>(),
@@ -74,10 +78,12 @@ export function FileReview({
     <Modal visible onRequestClose={close} animationType="fade">
       <SafeAreaView style={{ flex: 1, backgroundColor: paper, padding: 12, gap: 10 }}>
         <Text style={ui.body}>{title}</Text>
+        {!!confirm?.detail && <Text style={ui.body}>{confirm.detail}</Text>}
         <View style={{ flex: 1 }}>
           {error ? (
             <Text accessibilityRole="alert" style={ui.body}>
               {error}
+              {confirm ? '\n\nThis cannot be submitted until that is fixed.' : ''}
             </Text>
           ) : image ? (
             <Image
@@ -97,7 +103,8 @@ export function FileReview({
             </View>
           )}
         </View>
-        <Action label="Close preview" run={close} />
+        {confirm && file && !error && <Action label={confirm.label} run={confirm.run} />}
+        <Action label={confirm ? 'Back' : 'Close preview'} color={confirm ? paper : undefined} run={close} />
       </SafeAreaView>
     </Modal>
   )

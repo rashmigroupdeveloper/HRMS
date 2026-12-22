@@ -34,6 +34,9 @@ type UpdateInput = Parameters<typeof client.candidates.update>[0]
 const PERSON = ['salutation', 'firstName', 'middleName', 'lastName', 'mobile', 'personalEmail', 'address']
 // Still changeable once the offer is accepted
 const CHANGEABLE_WHEN_ACCEPTED = ['proposedJoiningDate', 'extraRequiredDocuments']
+// what HR still changes after the CEO's approval (the user, 2026-12-22: the whole "Dates, probation and notice" section) -
+// the same list as OPEN_AFTER_APPROVAL in recruitment-approvals.service.ts, change both together
+const OPEN_AFTER_APPROVAL = ['proposedJoiningDate', 'offerValidUntil', 'contractEndDate', 'trainingMonths', 'noticeMonthsTraining', 'probationMonths', 'noticeMonthsProbation', 'noticeMonthsConfirmed', 'extraRequiredDocuments', 'joiningFormOnAcceptance']
 const ID_FIELDS = ['approvedPositionId', 'companyId', 'plantId', 'workLocationId', 'positionId', 'departmentId', 'designationId', 'gradeId']
 // compulsory for a new candidate, its review and its LOI (2026-12-18); a candidate whose LOI went out before keeps none
 const COMPULSORY_AT_ONBOARDING = ['workLocationId', 'positionId']
@@ -176,7 +179,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
   const queryClient = useQueryClient()
   const [expectedUpdatedAt] = useState(candidate?.updatedAt)
   const approvalLocked = !!review?.approved && !review.master
-  const mayEditAfterApproval = (name: string) => ['proposedJoiningDate', 'extraRequiredDocuments', 'joiningFormOnAcceptance'].includes(name) || (name === 'departmentId' && !candidate?.department)
+  const mayEditAfterApproval = (name: string) => OPEN_AFTER_APPROVAL.includes(name) || (name === 'departmentId' && !candidate?.department)
   const draft = useIntakeDraft({ kind: 'CANDIDATE' }, !candidate, onDone)
   const [initial] = useState<FormValues>(() =>
     toFormValues(
@@ -290,7 +293,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
   // the dates: the offer is answered by the joining date at the latest (the backend refuses later), and is not yet
   // past when the letter is sent
   const today = toDateInput(todayDay())
-  const datesOpen = !accepted && !approvalLocked
+  const datesOpen = !accepted
   const dateError = datesOpen && values.offerValidUntil && values.proposedJoiningDate && values.offerValidUntil > values.proposedJoiningDate
     ? 'Must be on or before the joining date' : undefined
   const prepare = (field: FieldDef): FieldDef => ({
@@ -560,7 +563,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
     >
       {candidate && (approvalLocked || review?.stageName || review?.master) && (
         <p className="my-2 rounded-lg border border-border bg-card px-3 py-2.5 text-sm text-muted-foreground">
-          {approvalLocked ? 'Approved terms are locked. The available joining fields can still be updated.'
+          {approvalLocked ? 'Approved terms are locked. The dates, probation and notice and the documents asked for can still be updated.'
             : review?.stageName ? `Review is with ${review.stageName}. A vacancy change that changes the route requires a new approval.`
             : 'Master Control editing. Changes to issued terms may require sending a revised letter.'}
         </p>

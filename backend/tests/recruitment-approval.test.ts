@@ -2,6 +2,7 @@ import { approveReviewDocuments, attachReviewPayslip, createApprovedCandidate, p
 import { createHash } from 'node:crypto'
 import { env } from '#core/config/env'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { ORPCError } from '@orpc/server'
 import { createdBy, prisma, SYSTEM_ACTOR } from '#core/db/prisma'
 import { candidateDocumentsService, candidatePortalService, candidatesService, offerLettersService } from '#modules/candidates'
 import { designationsService, plantsService } from '#modules/organization'
@@ -216,6 +217,10 @@ describe('hiring approval: draft to CEO sign-off', () => {
     // approved: the pay is Master Control's to change now; the joining date stays HR's, the approval standing
     await expect(candidatesService.updateCandidate({id:c.id,annualCtc:2_500_000},hr)).rejects.toThrow('only Master Control')
     await candidatesService.updateCandidate({id:c.id,proposedJoiningDate:new Date('2099-01-20')},hr)
+    // the whole "Dates, probation and notice" section stays HR's too (the user, 2026-12-22)
+    await candidatesService.updateCandidate({id:c.id,offerValidUntil:new Date('2099-01-12'),probationMonths:3,noticeMonthsProbation:1,noticeMonthsConfirmed:2},hr)
+    const saved = await candidatesService.getCandidate(c.id)
+    expect([saved.probationMonths,saved.noticeMonthsProbation,saved.noticeMonthsConfirmed]).toEqual([3,1,2])
     expect((await approvalView(c.id,hr)).row?.status).toBe('APPROVED')
     expect((await approvalView(c.id,hr)).ready).toBe(true)
   })
@@ -258,6 +263,30 @@ describe('hiring approval: draft to CEO sign-off', () => {
     await expect(decideApproval(r.id, 0, 'APPROVE', undefined, { ...userWith(manager, []), activeRoleId: managerRoleId })).rejects.toThrow('not assigned')
     expect((await recruitmentInbox({ ...userWith(manager, []), activeRoleId: managerRoleId })).find(x => x.id === r.id)).toBeUndefined()
     await decideApproval(r.id, 0, 'APPROVE', undefined, userWith(manager, []))
+  })
+  it('refuses a review whose LOI cannot be written, saving nothing (2026-12-22)', async () => {
+    const c = await candidate()
+    const writer = await vi.importActual<typeof import('../src/modules/letter-templates/letter-templates.service.js')>('../src/modules/letter-templates/letter-templates.service.js')
+    vi.mocked(writer.writeLetter).mockRejectedValueOnce(new ORPCError('BAD_REQUEST', { message: 'The letter needs: Salutation' }))
+    await expect(submit(c.id, false)).rejects.toThrow('The Letter of Intent cannot be made - The letter needs: Salutation')
+    expect(await prisma.recruitmentApproval.count({ where: { candidateId: c.id } })).toBe(0)
+    // the same review goes once the letter can be written
+    expect((await submit(c.id, false)).revision).toBe(1)
+  })
+  it('refuses an edit during the review that leaves its LOI unable to be made, but not one an LOI already failed before (2026-12-22)', async () => {
+    const c = await candidate()
+    await submit(c.id, false)
+    const writer = await vi.importActual<typeof import('../src/modules/letter-templates/letter-templates.service.js')>('../src/modules/letter-templates/letter-templates.service.js')
+    const needs = () => new ORPCError('BAD_REQUEST', { message: 'The letter needs: Address' })
+    // the edit breaks it: the LOI after the edit fails, before it did not
+    vi.mocked(writer.writeLetter).mockRejectedValueOnce(needs())
+    await expect(candidatesService.updateCandidate({ id: c.id, mobile: '9000000598' }, hr)).rejects.toThrow("hiring review's Letter of Intent could not be made with it. The letter needs: Address")
+    expect((await candidatesService.getCandidate(c.id)).mobile).toBe(c.mobile)
+    expect((await approvalView(c.id, hr)).row?.status).toBe('PENDING')
+    // it failed already before the edit: the edit is not what broke it
+    vi.mocked(writer.writeLetter).mockRejectedValueOnce(needs()).mockRejectedValueOnce(needs())
+    await candidatesService.updateCandidate({ id: c.id, mobile: '9000000599' }, hr)
+    expect((await candidatesService.getCandidate(c.id)).mobile).toBe('9000000599')
   })
   it('bulk approves only selected stages and rolls back all decisions when one item is stale', async () => {
     const a = await candidate(true), b = await candidate(true)

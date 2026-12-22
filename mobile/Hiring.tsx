@@ -420,7 +420,7 @@ function Work({
     [busy, wait] = useState(false),
     [error, fail] = useState(''),
     lock = useRef(false)
-  const [preview, show] = useState<{ title: string; load: () => Promise<File>; doc?: number }>()
+  const [preview, show] = useState<{ title: string; load: () => Promise<File>; doc?: number; confirm?: { label: string; detail?: string; run: () => void } }>()
   const [seen, mark] = useState<number[]>([]),
     [command, ask] = useState<Command>(),
     [discard, confirm] = useState(false)
@@ -548,6 +548,25 @@ function Work({
           return
         }
         ask({ title, detail, run })
+      }}
+    />
+  )
+  // sending the hiring review (the user, 2026-12-22): the LOI as it will be written first, then "Yes, submit" under it - a
+  // letter that cannot be made shows why and offers no submit (the server refuses it too)
+  const checkLoiThen = (title: string, detail: string, loiTemplateId: number, run: Command['run']) => (
+    <Action
+      label={title}
+      color={accent}
+      run={() => {
+        if (note || fit) {
+          fail('Finish or cancel your current review first.')
+          return
+        }
+        show({
+          title: 'Check the Letter of Intent',
+          load: () => api.offerLetters.preview({ id, templateId: loiTemplateId }),
+          confirm: { label: 'Yes, submit for approval', detail, run: () => { show(undefined); void execute({ title, detail, run }) } },
+        })
       }}
     />
   )
@@ -745,9 +764,10 @@ function Work({
                     <Text style={ui.body}>A manager, HOD, {view.route.roles[0] ?? 'HR Head'}, {view.route.roles[1] ?? 'CEO'}, the review documents and an active approval chain are required.</Text>
                   ) : (
                     !!templateId &&
-                    action(
+                    checkLoiThen(
                       'Submit for approval',
                       editSetup ? 'Confirm the new route and letter. Any previous decision on this review will be kept in history.' : 'This sends the case for internal approval.',
+                      templateId,
                       async (a) => {
                         await a.recruitment.submit({
                           id,

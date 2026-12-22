@@ -16,6 +16,7 @@ import { z } from 'zod'
 import { assertCanSend, finalPayOf, getCandidate, getCandidateFor, seesPhoto } from '../candidates.service.js'
 import * as recruitmentRepository from './recruitment-approvals.repository.js'
 import * as documentsService from '../documents/documents.service.js'
+import * as offerLettersService from '../offer-letters/offer-letters.service.js'
 
 type Candidate = Awaited<ReturnType<typeof getCandidate>>
 type Review = NonNullable<Awaited<ReturnType<typeof recruitmentRepository.findById>>>
@@ -253,6 +254,13 @@ function vacancyMismatch(c:Candidate) {
   return out
 }
 export async function submitApproval(id:number,managerId:number,hodId:number,loiTemplateId:number,viewer:CurrentUser,expected:number|null,expectedCandidate:string,chosen:{hrHeadId?:number;ceoId?:number}={}) {
+  // the LOI it is sent with: an active LOI template of the candidate's company or a shared one (2026-12-13), and one that
+  // can be written now (the user, 2026-12-22 - a missing field refused only the approvers' View LOI). Written outside the
+  // transaction (a PDF takes time) from the version HR saw; the transaction checks that version is still the one sent.
+  const seen=await getCandidateFor(viewer,id,'WRITE')
+  if(seen.updatedAt.toISOString()!==expectedCandidate)conflict('The candidate changed. Reload and review the updated terms before submitting.')
+  if(!(await letterTemplatesService.listTemplatesToSend('LETTER_OF_INTENT',seen.joiningType,seen.company.id)).templates.some(t=>t.id===loiTemplateId))throw new ORPCError('BAD_REQUEST',{message:'Choose an active Letter of Intent template of the candidate’s company'})
+  await offerLettersService.assertLoiWritable(seen,loiTemplateId)
   const result=await prisma.$transaction(async tx=>{
     await serializeAuditedDecision(tx)
     const c=await getCandidateFor(viewer,id,'WRITE',tx)
@@ -265,8 +273,6 @@ export async function submitApproval(id:number,managerId:number,hodId:number,loi
     const comparison = await replacementComparison.capture(c, viewer, tx)
     if(!c.personalEmail)conflict('Enter the candidate’s personal email so they can confirm the LOI and offer online.')
     if(!c.department)conflict('Set the candidate’s department before submitting.')
-    // the LOI it is sent with: an active LOI template of the candidate's company or a shared one (2026-12-13)
-    if(!(await letterTemplatesService.listTemplatesToSend('LETTER_OF_INTENT',c.joiningType,c.company.id)).templates.some(t=>t.id===loiTemplateId))throw new ORPCError('BAD_REQUEST',{message:'Choose an active Letter of Intent template of the candidate’s company'})
     assertCanSend(c)
     if (!await eligibleReviewer(managerId, false, tx)) conflict('The vacancy’s reporting manager needs an active login.')
     if (!await eligibleReviewer(hodId, true, tx)) conflict('Choose a current appointed HOD with an active login from any company.')
@@ -387,12 +393,14 @@ export async function requireApprovedOffer(c:Candidate,tx:DbClient) {
 // The approvers who already approved are e-mailed what changed (salary only "higher" / "lower"). After the CEO's approval
 // only Master Control changes the offer - the approval stays, no e-mail - except the joining date, filling a missing
 // department and the documents asked for, which HR still changes.
-const OPEN_AFTER_APPROVAL = new Set(['proposedJoiningDate','extraRequiredDocuments','joiningFormOnAcceptance'])
+// what HR still changes after the CEO's approval: the joining date, the documents asked for and (the user, 2026-12-22) the
+// whole "Dates, probation and notice" section - recorded on the review, nobody e-mailed
+const OPEN_AFTER_APPROVAL = new Set(['proposedJoiningDate','offerValidUntil','contractEndDate','trainingMonths','noticeMonthsTraining','probationMonths','noticeMonthsProbation','noticeMonthsConfirmed','extraRequiredDocuments','joiningFormOnAcceptance'])
 export async function assertMayChange(current:Candidate, changed:string[], master:boolean, tx:DbClient) {
   const row=await recruitmentRepository.findCurrent(current.id,tx)
   if(!row||row.request.status!=='APPROVED')return
   const locked=changed.filter(f=>!OPEN_AFTER_APPROVAL.has(f)&&!(f==='departmentId'&&!current.department))
-  if(locked.length&&!master)throw new ORPCError('FORBIDDEN',{message:`The CEO has approved this offer - only Master Control can change it now (${locked.join(', ')}). HR can still change the joining date and the documents asked for.`})
+  if(locked.length&&!master)throw new ORPCError('FORBIDDEN',{message:`The CEO has approved this offer - only Master Control can change it now (${locked.join(', ')}). HR can still change the dates, probation and notice and the documents asked for.`})
 }
 const day=(d:Date|null)=>d?d.toISOString().slice(0,10):'none'
 const way=(a:number,b:number)=>b>a?'higher':'lower'
@@ -423,6 +431,21 @@ export function describeChanges(a:Candidate,b:Candidate) {
   return out.length?out:['The hiring terms changed']
 }
 export type ReviewChange = { requestId:number; outcome:Awaited<ReturnType<typeof approvalsService.amendRequest>>['outcome']; notify:number[]; lines:string[]; candidateId:number; candidateName:string; nowAt:string; changedById:number }
+// An edit while the review runs or after its approval (the user, 2026-12-22): it may not leave the review's LOI unable to be
+// made - blanking a field the template prints is refused, so an approver never meets "The letter needs: ...". Only while the
+// LOI is still a letter to come (no formal offer sent, not accepted), and only when this edit breaks it: an LOI that already
+// failed before (a template that lost its signature) does not stop unrelated edits. Inside the edit's transaction, after
+// keepReviewInPlace (a review it superseded is no longer checked).
+export async function assertReviewLoiStillWritable(previous:Candidate,next:Candidate,tx:DbClient) {
+  if(next.offerNumber||next.status==='ACCEPTED')return
+  const row=await recruitmentRepository.findCurrent(next.id,tx)
+  if(!row||!['PENDING','APPROVED'].includes(row.request.status))return
+  // no LOI template chosen for the review (sent before 2026-12-13): nothing to keep writable - edits go on (the user)
+  const templateId=await loiTemplateOf(row.requestId,tx)
+  if(templateId===null)return
+  const problem=await offerLettersService.loiProblem(next,templateId)
+  if(problem&&!(await offerLettersService.loiProblem(previous,templateId)))throw new ORPCError('BAD_REQUEST',{message:`This change cannot be saved - the hiring review's Letter of Intent could not be made with it. ${problem}`})
+}
 // Inside the candidate change's transaction; send its e-mails after it (afterReviewChange)
 export async function keepReviewInPlace(previous:Candidate,next:Candidate,viewer:CurrentUser,tx:DbClient):Promise<ReviewChange|null> {
   const before=approvalTermsHash(previous), after=approvalTermsHash(next)

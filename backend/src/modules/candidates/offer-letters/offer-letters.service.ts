@@ -238,6 +238,24 @@ export async function previewReviewLoi(requestId: number, viewer: CurrentUser) {
   return pdfFile(pdf, 'Letter of Intent preview.pdf')
 }
 
+// Sending a hiring review (the user, 2026-12-22): its LOI is written once as a test, as it would be sent now, so a field
+// the template prints but the offer lacks ("The letter needs: ...") or a template without its letterhead refuses the
+// review - before an approver opens it and finds it cannot be made. Nothing is kept.
+export async function assertLoiWritable(candidate: Candidate, templateId: number) {
+  const problem = await loiProblem(candidate, templateId)
+  if (problem) throw new ORPCError('BAD_REQUEST', { message: `The Letter of Intent cannot be made - ${problem}` })
+}
+// Why this candidate's LOI cannot be written from this template now ("The letter needs: ..."), or null when it can
+export async function loiProblem(candidate: Candidate, templateId: number) {
+  try {
+    await writeOfferLetter(candidate, candidate.loiNumber ?? '(given when sent)', templateId, 'LETTER_OF_INTENT')
+    return null
+  } catch (error) {
+    if (error instanceof ORPCError && error.code === 'BAD_REQUEST') return error.message
+    throw error
+  }
+}
+
 // --- E-mails ---
 
 // E-mails the letter and the link. Never fails the step it belongs to: the offer is already sent - on a mail error
