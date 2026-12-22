@@ -64,7 +64,7 @@ import {
 } from './components/labels'
 import { MedicalTab } from './components/MedicalTab'
 import { OfferDialog } from './components/OfferDialog'
-import { type LinkResult, LinkDialog, OfferLettersCard, PaperAcceptDialog, SendOfferDialog } from './components/OfferLetters'
+import { type LinkResult, LinkDialog, NewLinkDialog, OfferLettersCard, PaperAcceptDialog, SendOfferDialog } from './components/OfferLetters'
 import { Pill } from '@/components/Pill'
 import { ReasonDialog } from './components/ReasonDialog'
 import { DetailCard } from './components/DetailCard'
@@ -155,14 +155,8 @@ function CandidatePanel({ id }: { id: number }) {
 
   // picking the letter template, previewing and sending happen in the send dialog - the Letter of Intent or the offer
   const [sending, setSending] = useState<SentKind | null>(null)
-  const newLink = useMutation(
-    orpc.candidates.offerLetters.newLink.mutationOptions({
-      onSuccess: (result) => {
-        setLinkResult({ title: 'New link for the candidate', result })
-        void refresh()
-      },
-    }),
-  )
+  // "New link" asks first: what happens, and whom to copy (2026-12-22)
+  const [askingNewLink, setAskingNewLink] = useState(false)
   // straight to the joining form, without the formal offer (optional - the user, 2026-12-13)
   const [skipping, setSkipping] = useState(false)
   const skipOffer = useMutation(
@@ -298,8 +292,8 @@ function CandidatePanel({ id }: { id: number }) {
                       {approval.isSuccess && !approval.data.row && <Button variant="gold" size="sm" onClick={() => setPaperAccept(true)}>
                         <Signature /> Accepted on paper
                       </Button>}
-                      <Button variant="secondary" size="sm" disabled={newLink.isPending} onClick={() => newLink.mutate({ id: c.id })}>
-                        <Link2 /> {newLink.isPending ? 'Sending…' : 'New link'}
+                      <Button variant="secondary" size="sm" onClick={() => setAskingNewLink(true)}>
+                        <Link2 /> New link
                       </Button>
                     </>
                   )}
@@ -333,7 +327,6 @@ function CandidatePanel({ id }: { id: number }) {
             Joining steps open when the candidate accepts the formal offer or HR skips it after LOI acceptance.
           </p>
         ) : <p className="text-sm text-gold">{journey.next}</p>}
-        <FormError error={newLink.error} />
         {/* employees with the same mobile or e-mail - a rehire, or an offer made twice (shown, never blocking) */}
         {c.possibleDuplicates.length > 0 && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl bg-amber-300/90 px-4 py-2.5 text-sm text-amber-950">
@@ -440,6 +433,16 @@ function CandidatePanel({ id }: { id: number }) {
               title: sending === 'LETTER_OF_INTENT' ? `Letter of Intent sent - ${result.candidate.loiNumber}` : `Offer sent - ${result.candidate.offerNumber}`,
               result,
             })
+          }}
+        />
+      )}
+      {askingNewLink && (
+        <NewLinkDialog
+          candidate={c}
+          onClose={() => setAskingNewLink(false)}
+          onSent={(result) => {
+            setAskingNewLink(false)
+            setLinkResult({ title: 'New link for the candidate', result })
           }}
         />
       )}

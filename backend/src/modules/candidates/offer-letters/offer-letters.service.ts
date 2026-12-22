@@ -425,10 +425,16 @@ export async function renameOldFiles(actorId: ActorId) {
 
 // A new link for the newest letter (the old link stops working), e-mailed again. Also gives the candidate fresh
 // one-time codes. While the offer is open; after acceptance (ACCEPTED) it is the link to the joining-form page.
-export async function newLink(candidateId: number, viewer: CurrentUser) {
+// `cc`: colleagues copied on the letter's e-mail, as when it was first sent (the user, 2026-12-22) - the letter only,
+// never the joining-form link.
+export async function newLink(candidateId: number, viewer: CurrentUser, cc?: string[]) {
   const actorId = viewer.employeeId
   const initial = await candidatesService.getCandidateFor(viewer, candidateId, 'WRITE')
-  if (initial.status === 'ACCEPTED') return sendPortalLink(candidateId, actorId)
+  if (initial.status === 'ACCEPTED') {
+    if (cc?.length) throw new ORPCError('BAD_REQUEST', { message: 'Colleagues can be copied only on the Letter of Intent or offer e-mail, not on the joining-form link' })
+    return sendPortalLink(candidateId, actorId)
+  }
+  const copied = await copiedColleagues(cc)
   const token = newToken()
   const { candidate, updated } = await prisma.$transaction(async tx => {
     await serializeAuditedDecision(tx)
@@ -443,8 +449,10 @@ export async function newLink(candidateId: number, viewer: CurrentUser) {
     return { candidate, updated }
   })
   const pdf = new Uint8Array(await readStoredFile(updated.storageKey))
-  const email = await emailLetter(candidate, updated, numberOf(updated, candidate), token, pdf, actorId)
-  return { link: linkOf(token), ...email }
+  const email = await emailLetter(candidate, updated, numberOf(updated, candidate), token, pdf, actorId, copied)
+  // who was copied - only when the e-mail went out
+  const ccNames = email.emailedTo ? copied.map(({ employeeCode, name }) => ({ employeeCode, name })) : []
+  return { link: linkOf(token), ...email, cc: ccNames }
 }
 
 // Straight to the joining form, without a formal offer (the user, 2026-12-13 - the offer letter is optional): once the

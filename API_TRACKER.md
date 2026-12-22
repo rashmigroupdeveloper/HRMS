@@ -215,7 +215,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 102 | `candidates.offerLetters.preview` | Onboarding: View | The offer letter PDF as it would be sent now with a template |
 | 103 | `candidates.offerLetters.list` | Onboarding: View | Every letter sent for an offer, with the candidate's online answer |
 | 104 | `candidates.offerLetters.download` | Onboarding: View | One sent letter, exactly as sent |
-| 105 | `candidates.offerLetters.newLink` | Onboarding: Edit | A new link for the candidate (the old one stops), e-mailed again - after acceptance the joining-form link |
+| 105 | `candidates.offerLetters.newLink` | Onboarding: Edit | A new link for the candidate (the old one stops), e-mailed again with optional CC - after acceptance the joining-form link |
 | 584 | `candidates.offerLetters.skipOffer` | Onboarding: Edit | Skip the optional formal offer after the accepted LOI and e-mail the joining-form link |
 | 106 | `candidates.offerResponse.view` | Public (secret link) | What the candidate's offer page shows |
 | 107 | `candidates.offerResponse.download` | Public (secret link) | The candidate downloads their letter |
@@ -2816,12 +2816,18 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 ### `candidates.offerLetters.newLink`
 - **HTTP:** `POST /api/rpc/candidates/offerLetters/newLink` · **Code:** `backend/src/modules/candidates/offer-letters/`
 - **Access:** Onboarding: Edit.
-- **Scope:** Onboarding Edit covering the candidate (outside the View data access `404`, View only `403`).
-- **Input:** `{ id: number }` (the candidate)
-- **Returns:** `{ link, emailedTo, emailError }` (as `candidates.send`).
+- **Scope:** Onboarding Edit covering the candidate (outside the View data access `404`, View only `403`). The CC
+  colleagues are not limited by data access, as on `candidates.send` (section 8, item 9).
+- **Input:** `{ id: number, cc?: string[] }` - the candidate; `cc` (the user, 2026-12-22): colleagues copied on the
+  letter's e-mail, with the same rules as `candidates.send`'s `cc` (at most 5, still employed with an e-mail address;
+  unknown code `404`, cannot be copied `400`, before anything changes). Only while the letter is open - with the
+  candidate `ACCEPTED` (the joining-form link) a `cc` is refused `400`.
+- **Returns:** `{ link, emailedTo, emailError, cc? }` (as `candidates.send`; `cc` for a letter's link, empty when the
+  e-mail did not go out).
 - **What it does:** gives the newest letter a new secret link - the old link stops working at once - resets its
-  one-time codes and e-mails the letter and link again. For a lost / forwarded e-mail or a candidate who used up their
-  codes. After acceptance (`ACCEPTED`) it is the **joining-form link** `APP_URL/joining-form/<token>`: the
+  one-time codes and e-mails the same letter (no new revision) and the link again, with the colleagues copied. For a
+  lost / forwarded e-mail or a candidate who used up their codes. The web page asks first, both links (what will happen; CC for a letter -
+  2026-12-22). After acceptance (`ACCEPTED`) it is the **joining-form link** `APP_URL/joining-form/<token>`: the
   e-mail asks the candidate to fill in their joining form (no letter attached) - and it **opens the joining form** when
   it was not open yet (`joiningFormOpenedAt` / `...ById` = the HR person; an offer with `joiningFormOnAcceptance` false
   waits for this, 2026-11-20). A joining-form link also signs the candidate out of every open joining-form session (the

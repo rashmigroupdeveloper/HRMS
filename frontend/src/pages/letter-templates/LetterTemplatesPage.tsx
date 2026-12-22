@@ -15,7 +15,6 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useAccess } from '@/hooks/useAccess'
 import { orpc } from '@/lib/orpc'
 import { cn, formatDoneBy } from '@/lib/utils'
-import { useLetterheadImage } from './components/useLetterheadImage'
 import { isLetterKind, JOINING_TYPE, KIND, KIND_GROUPS, KIND_HINT, KIND_ORDER, type LetterKind, type TemplateRow } from './components/labels'
 
 // The wording of the letters the system writes, by kind: to candidates (Letter of Intent, offer letter) and to employees
@@ -50,38 +49,6 @@ const byPlace = (a: TemplateRow, b: TemplateRow) =>
   (a.company?.code ?? '').localeCompare(b.company?.code ?? '') || a.name.localeCompare(b.name)
 // the day a template last changed, on this computer's clock (the time and who are in its tooltip)
 const changedOn = (t: TemplateRow) => t.updatedAt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
-
-// Full-page A4 letterheads uploaded so far (2026-12-22): shown here on the list, because they are kept in the image
-// library and only picked inside a template's editor ("Full-page letterhead (optional)").
-function FullPageLetterheads() {
-  const images = useQuery(orpc.letterTemplates.images.queryOptions({ input: { part: 'FULL_PAGE' } }))
-  if (!images.data || images.data.length === 0) return null
-  return (
-    <section aria-labelledby="full-page-letterheads-title" className="space-y-2 surface-card p-4 shadow-card">
-      <h2 id="full-page-letterheads-title" className="text-base font-medium">Full-page letterheads</h2>
-      <p className="text-xs text-muted-foreground">Whole A4 letterhead pages, printed edge to edge behind every page. To use one, open a template (or create one) and pick it under Letterhead → Full-page letterhead (optional).</p>
-      <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {images.data.map((image) => <FullPageLetterheadCard key={image.id} image={image} />)}
-      </ul>
-    </section>
-  )
-}
-
-function FullPageLetterheadCard({ image }: { image: { id: number; fileName: string; usedBy: { id: number; name: string }[] } }) {
-  const url = useLetterheadImage(image.id)
-  return (
-    <li className="flex gap-3 rounded-2xl border p-3">
-      <div className="flex h-28 w-20 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-white">
-        {url ? <img src={url} alt={image.fileName} className="max-h-full max-w-full object-contain" /> : <Skeleton role="status" aria-label="Loading the letterhead" className="size-full" />}
-      </div>
-      <div className="min-w-0 text-xs text-muted-foreground">
-        <p className="truncate font-medium text-foreground">{image.fileName}</p>
-        <p>Image #{image.id}</p>
-        <p className="break-words">{image.usedBy.length ? 'Used by ' + image.usedBy.map((t) => t.name).join(', ') : 'Not used by any template yet'}</p>
-      </div>
-    </li>
-  )
-}
 
 export function LetterTemplatesPage() {
   const queryClient = useQueryClient()
@@ -249,7 +216,6 @@ export function LetterTemplatesPage() {
           <Input type="search" value={q} onChange={(e) => set('q', e.target.value, '')} aria-label="Search letter templates" placeholder="Search by name, company or letter" className="h-10 rounded-full bg-card pl-10" />
         </label>
       </div>
-      <FullPageLetterheads />
       {templates.error && <FormError error={templates.error} />}
       <FormError error={toggle.error} />
 
