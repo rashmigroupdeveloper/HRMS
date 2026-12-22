@@ -9,13 +9,13 @@ import { Button } from '@/components/ui/button'
 import { Pill } from '@/components/Pill'
 import { ExitDetailSkeleton } from '@/components/skeletons/separations/ExitSkeleton'
 import { client, orpc } from '@/lib/orpc'
-import { formatDate } from '@/lib/utils'
+import { formatDate, noticeText } from '@/lib/utils'
 import { usePortal } from '@/hooks/usePortal'
 import { EXIT_STATES, EXIT_KINDS } from './exit-labels'
 import { NoticeForm, ResignationForm } from './ExitForms'
 export type ExitCase = Awaited<ReturnType<typeof client.separations.get>>
 export function ExitFacts({ record }: { record: ExitCase }) {
-  return <div className="space-y-5"><ExitPhaseRail record={record}/><dl className="grid grid-cols-2 gap-x-4 gap-y-4 text-sm">{[['Requested last day',formatDate(record.requestedLwd)],['Approved last day',formatDate(record.approvedLwd)],['Filed on',formatDate(record.filedOn)],['Notice period',record.kind !== 'RESIGNATION' ? 'HR / payroll review' : record.noticeMonths === null ? 'Needs HR resolution' : `${record.noticeMonths} month(s)`]].map(([label,value]) => <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 font-medium tabular-nums">{value}</dd></div>)}</dl><section><h3 className="mb-2 font-medium">Reason</h3><p className="whitespace-pre-wrap break-words text-sm">{record.reason}</p></section>{record.noticeResolutionReason && <section><h3 className="mb-2 font-medium">HR notice resolution</h3><p className="whitespace-pre-wrap break-words text-sm">{record.noticeResolutionReason}</p></section>}</div>
+  return <div className="space-y-5"><ExitPhaseRail record={record}/><dl className="grid grid-cols-2 gap-x-4 gap-y-4 text-sm">{[['Requested last day',formatDate(record.requestedLwd)],['Approved last day',formatDate(record.approvedLwd)],['Filed on',formatDate(record.filedOn)],['Notice period',record.kind !== 'RESIGNATION' ? 'HR / payroll review' : record.noticeMonths === null ? 'Needs HR resolution' : noticeText(record.noticeMonths)]].map(([label,value]) => <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 font-medium tabular-nums">{value}</dd></div>)}</dl><section><h3 className="mb-2 font-medium">Reason</h3><p className="whitespace-pre-wrap break-words text-sm">{record.reason}</p></section>{record.noticeResolutionReason && <section><h3 className="mb-2 font-medium">HR notice resolution</h3><p className="whitespace-pre-wrap break-words text-sm">{record.noticeResolutionReason}</p></section>}</div>
 }
 export function ExitDetails({ id, close }: { id:number; close:()=>void }) {
   const {to} = usePortal(), cache = useQueryClient()

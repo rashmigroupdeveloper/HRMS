@@ -7,8 +7,9 @@ import { copyFile, deleteFile, isOldKey, namedOwner, readStoredFile, saveFile, t
 import { companiesService } from '#modules/organization'
 import { employeesService } from '#modules/employees'
 import { cleanFileName } from '#shared/utils/file-type'
-import { today } from '#shared/utils/dates'
-import { rupeesInWords, sumMoney } from '#shared/utils/money'
+import { periodLength, today } from '#shared/utils/dates'
+import { inWords, rupeesInWords, sumMoney } from '#shared/utils/money'
+import { parseNotice } from '#shared/utils/notice'
 import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
 import * as letterTemplatesRepository from './letter-templates.repository.js'
@@ -57,10 +58,11 @@ const EMPLOYEE_PLACEHOLDERS: Placeholder[] = [
   { name: 'joining_date', label: 'Date of joining' },
   { name: 'probation_end_date', label: 'Probation ends on (its line is left out when there is none)', optional: true },
   { name: 'contract_end_date', label: 'Contract ends on (its line is left out when there is none)', optional: true },
+  { name: 'contract_duration', label: 'Contract duration, joining to contract end, e.g. "Eleven (11) months" (its line is left out when there is none)', optional: true },
 ]
 const SALARY_PLACEHOLDERS: Placeholder[] = [
-  { name: 'notice_probation', label: 'Notice period during probation, e.g. "one month"', optional: true },
-  { name: 'notice_confirmed', label: 'Notice period after confirmation, e.g. "one month"', optional: true },
+  { name: 'notice_probation', label: 'Notice period during probation, e.g. "one month" or "30 days"', optional: true },
+  { name: 'notice_confirmed', label: 'Notice period after confirmation, e.g. "one month" or "30 days"', optional: true },
   { name: 'annual_ctc', label: 'Fixed CTC per year' },
   { name: 'monthly_ctc', label: 'Fixed CTC per month' },
   { name: 'performance_pay', label: 'Performance pay per year' },
@@ -76,7 +78,7 @@ const CONFIRMED_CTC_BLOCK = { name: 'confirmed_ctc_table', label: 'Salary breaku
 // training pay of a trainee's offer, else the probation pay)
 const STAGE_PLACEHOLDERS: Placeholder[] = [
   { name: 'training_months', label: "Training (months) - a trainee's offer" },
-  { name: 'notice_training', label: 'Notice period during training, e.g. "one month"' },
+  { name: 'notice_training', label: 'Notice period during training, e.g. "one month" or "30 days"' },
   { name: 'training_monthly_ctc', label: 'Fixed CTC per month during training' },
   { name: 'training_annual_ctc', label: 'Fixed CTC per year during training' },
   { name: 'probation_monthly_ctc', label: 'Fixed CTC per month during probation' },
@@ -168,9 +170,11 @@ export const PLACEHOLDERS: Record<LetterKind, Placeholder[]> = {
     { name: 'joining_date', label: 'Joining date' },
     { name: 'valid_until', label: 'Offer valid until' },
     { name: 'contract_end_date', label: 'Contract end date' },
+    // the user, 2026-12-22: HR's consultant agreements wrote "Contract Duration: Eleven (11) months" by hand
+    { name: 'contract_duration', label: 'Contract duration, joining date to contract end, e.g. "Eleven (11) months"' },
     { name: 'probation_months', label: 'Probation (months)' },
-    { name: 'notice_probation', label: 'Notice period during probation, e.g. "one month"' },
-    { name: 'notice_confirmed', label: 'Notice period after confirmation, e.g. "one month"' },
+    { name: 'notice_probation', label: 'Notice period during probation, e.g. "one month" or "30 days"' },
+    { name: 'notice_confirmed', label: 'Notice period after confirmation, e.g. "one month" or "30 days"' },
     { name: 'annual_ctc', label: 'Fixed CTC per year' },
     { name: 'monthly_ctc', label: 'Fixed CTC per month' },
     { name: 'performance_pay', label: 'Performance pay per year' },
@@ -200,8 +204,8 @@ export const PLACEHOLDERS: Record<LetterKind, Placeholder[]> = {
     { name: 'joining_date', label: 'Expected joining date' },
     { name: 'valid_until', label: 'Accept by (valid until)' },
     { name: 'probation_months', label: 'Probation (months)' },
-    { name: 'notice_probation', label: 'Notice period during probation, e.g. "one month"' },
-    { name: 'notice_confirmed', label: 'Notice period after confirmation, e.g. "one month"' },
+    { name: 'notice_probation', label: 'Notice period during probation, e.g. "one month" or "30 days"' },
+    { name: 'notice_confirmed', label: 'Notice period after confirmation, e.g. "one month" or "30 days"' },
     { name: 'annual_ctc', label: 'Fixed CTC per year' },
     { name: 'monthly_ctc', label: 'Fixed CTC per month' },
     { name: 'performance_pay', label: 'Performance pay per year' },
@@ -302,6 +306,24 @@ export function monthsInWords(months: number | null | undefined): string | undef
   if (months === null || months === undefined) return undefined
   const words = NUMBER_WORDS[months] ?? String(months)
   return `${words} ${months === 1 ? 'month' : 'months'}`
+}
+
+// A contract's length on a letter (the user, 2026-12-22 - it was typed into the template): joining date to contract end,
+// both days included, as HR writes it - "Eleven (11) months", "Twelve (12) months and Fifteen (15) days", "Twenty (20) days"
+export function durationInWords(start: Date | null | undefined, end: Date | null | undefined): string | undefined {
+  const length = start && end ? periodLength(start, end) : null
+  if (!length) return undefined
+  const part = (n: number, unit: string) => `${inWords(n)} (${n}) ${unit}${n === 1 ? '' : 's'}`
+  if (!length.months) return part(length.days, 'day')
+  return length.days ? `${part(length.months, 'month')} and ${part(length.days, 'day')}` : part(length.months, 'month')
+}
+
+// A notice period on a letter (2026-12-22): months in words as before ("1M" -> "one month"), days in digits ("30D" ->
+// "30 days" - the user's choice)
+export function noticeInWords(notice: string | null | undefined): string | undefined {
+  const parsed = parseNotice(notice)
+  if (!parsed) return undefined
+  return parsed.unit === 'M' ? monthsInWords(parsed.count) : `${parsed.count} ${parsed.count === 1 ? 'day' : 'days'}`
 }
 
 // A calendar date as printed on letters: "01 Sep 2025"
@@ -1083,6 +1105,7 @@ const EXAMPLE_VALUES: Record<LetterKind, LetterValues> = {
     joining_date: '01 Dec 2026',
     valid_until: '20 Nov 2026',
     contract_end_date: '30 Nov 2027',
+    contract_duration: 'Twelve (12) months',
     probation_months: '6',
     notice_probation: 'one month',
     notice_confirmed: 'one month',

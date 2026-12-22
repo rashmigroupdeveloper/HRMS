@@ -91,6 +91,49 @@ export const monthlyOf = (annual: number) => Math.round((annual * 100) / 12) / 1
 // ---- People ---------------------------------------------------------------------------------------------------
 
 // Initials of a name, for the round avatar of a person (used by several pages): "Priya Sharma" -> "PS"
+// A notice period (2026-12-22): "1M" one month, "30D" 30 days; a bare number is months (how notices saved before read, and
+// how a hiring review sent before shows them). Copies of parseNotice / noticeText / noticeEnd in
+// backend/src/shared/utils/notice.ts - change both together.
+export function parseNotice(value: string | number | null | undefined): { count: number; unit: 'M' | 'D' } | null {
+  const match = value === null || value === undefined ? null : /^(\d{1,3})\s*([MD])?$/.exec(String(value).trim().toUpperCase())
+  return match ? { count: Number(match[1]), unit: match[2] === 'D' ? 'D' : 'M' } : null
+}
+// "1 month", "2 months", "30 days"; '—' when there is none
+export function noticeText(value: string | number | null | undefined): string {
+  const notice = parseNotice(value)
+  if (!notice) return '—'
+  return `${notice.count} ${notice.unit === 'D' ? 'day' : 'month'}${notice.count === 1 ? '' : 's'}`
+}
+// The day a notice given on `from` ends: calendar months clamped to the month's last day, days counted on; null when none
+export function noticeEnd(from: Date, value: string | number | null | undefined): Date | null {
+  const notice = parseNotice(value)
+  if (!notice) return null
+  if (notice.unit === 'D') return new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate() + notice.count))
+  const end = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + notice.count + 1, 0))
+  return new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), Math.min(from.getUTCDate(), end.getUTCDate())))
+}
+
+// The last day of `months` calendar months from `start` (01 Jan + 6 = 30 Jun), and how long `start` to `end` is (both days
+// included: whole months, then the days left; null when `end` is earlier). Copies of periodEnd / periodLength in
+// backend/src/shared/utils/dates.ts - change both together.
+export function periodEnd(start: Date, months: number): Date {
+  const month = start.getUTCMonth() + months
+  const lastDay = new Date(Date.UTC(start.getUTCFullYear(), month + 1, 0)).getUTCDate()
+  return new Date(Date.UTC(start.getUTCFullYear(), month, Math.min(start.getUTCDate(), lastDay)) - 86_400_000)
+}
+export function periodLength(start: Date, end: Date): { months: number; days: number } | null {
+  if (end < start) return null
+  let months = 0
+  while (periodEnd(start, months + 1) <= end) months++
+  return { months, days: Math.round((end.getTime() - periodEnd(start, months).getTime()) / 86_400_000) }
+}
+// "11 months", "10 months 15 days", "20 days"
+export function periodText(length: { months: number; days: number }): string {
+  const part = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`
+  if (!length.months) return part(length.days, 'day')
+  return length.days ? `${part(length.months, 'month')} ${part(length.days, 'day')}` : part(length.months, 'month')
+}
+
 export function initialsOf(name: string) {
   return name
     .split(/\s+/)

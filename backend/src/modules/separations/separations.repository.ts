@@ -52,7 +52,7 @@ export async function list(scope: DataScope, input: { phase?: 'APPROVAL' | 'CLEA
 }
 export function create(data: Omit<Prisma.SeparationCaseUncheckedCreateInput, 'createdById' | 'updatedById'>, actorId: ActorId, db: DbClient = prisma) { return db.separationCase.create({ data: { ...data, ...createdBy(actorId) }, select: { id: true } }) }
 export function update(id: number, data: Prisma.SeparationCaseUncheckedUpdateInput, actorId: ActorId, db: DbClient = prisma) { return db.separationCase.update({ where: { id }, data: { ...data, ...updatedBy(actorId) }, select: { id: true } }) }
-export async function resolveNotice(id: number, data: { noticeMonths: number; noticeResolutionReason: string; noticeResolvedAt: Date; noticeResolvedById: number }, actorId: ActorId, db: DbClient = prisma) {
+export async function resolveNotice(id: number, data: { noticeMonths: string; noticeResolutionReason: string; noticeResolvedAt: Date; noticeResolvedById: number }, actorId: ActorId, db: DbClient = prisma) {
   return (await db.separationCase.updateMany({ where: { id, state: 'SUBMITTED', noticeMonths: null }, data: { ...data, ...updatedBy(actorId) } })).count === 1
 }
 export function createClearance(data: { separationCaseId: number; label: string; roleId: number; isRequired: boolean; stage?: 'IT' | 'ADMIN' | 'FINANCE' | null }, actorId: ActorId, db: DbClient = prisma) { return db.exitClearance.create({ data: { ...data, ...createdBy(actorId) }, select: { id: true } }) }

@@ -368,7 +368,7 @@ describe('approval overrides: Super Admin and Master Control', () => {
     const exitCase = (await separationsService.list(superViewer, { companyId: companyA, page: 1 })).items.find((i) => i.employee.employeeCode === leaver.employeeCode)!
     // Business preconditions remain enforced on override: missing notice terms still refuse approval until HR resolves them.
     await expect(call(approvalsRouter.override, { id: exitCase.approvalRequestId!, approve: true, scope: 'FULL_REQUEST', reason: 'Too early before notice resolution' }, { context: contextOf(superViewer) })).rejects.toMatchObject({ code: 'CONFLICT' })
-    await separationsService.resolveNotice(superViewer, { id: exitCase.id, noticeMonths: 1, reason: 'Standard confirmed notice' })
+    await separationsService.resolveNotice(superViewer, { id: exitCase.id, noticeMonths: '1M', reason: 'Standard confirmed notice' })
     await call(approvalsRouter.override, { id: exitCase.approvalRequestId!, approve: true, scope: 'FULL_REQUEST', reason: 'Approve exit by Super Admin' }, { context: contextOf(superViewer) })
     const afterExit = await separationsService.getCase(superViewer, exitCase.id)
     const itClearance = afterExit.clearances.find((c) => c.stage === 'IT')!

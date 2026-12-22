@@ -96,7 +96,7 @@ const fileNameOf = (offerNumber: string, revision: number, kind: string = 'OFFER
 
 // The letter PDF of this candidate - the full offer, or the Letter of Intent - with this number
 async function writeOfferLetter(candidate: Candidate, offerNumber: string, templateId: number, kind: SentKind = 'OFFER_LETTER') {
-  const { money, monthsInWords, letterDate, ctcTable, stagePayTable } = letterTemplatesService
+  const { money, noticeInWords, durationInWords, letterDate, ctcTable, stagePayTable } = letterTemplatesService
   const currency = candidate.ctcCurrency
   const name = fullName(candidate)
   const salutation = candidate.salutation ? SALUTATION[candidate.salutation] : undefined
@@ -140,15 +140,16 @@ async function writeOfferLetter(candidate: Candidate, offerNumber: string, templ
       joining_date: letterDate(candidate.proposedJoiningDate),
       valid_until: letterDate(candidate.offerValidUntil),
       contract_end_date: letterDate(candidate.contractEndDate),
+      contract_duration: durationInWords(candidate.proposedJoiningDate, candidate.contractEndDate),
       probation_months: candidate.probationMonths?.toString(),
-      notice_probation: monthsInWords(candidate.noticeMonthsProbation),
-      notice_confirmed: monthsInWords(candidate.noticeMonthsConfirmed),
+      notice_probation: noticeInWords(candidate.noticeMonthsProbation),
+      notice_confirmed: noticeInWords(candidate.noticeMonthsConfirmed),
       annual_ctc: money(candidate.annualCtc, currency),
       monthly_ctc: money(candidate.annualCtc / 12, currency),
       performance_pay: candidate.performancePayAnnual ? money(candidate.performancePayAnnual, currency) : undefined,
       total_ctc: money(totalCtc, currency),
       training_months: trainee ? candidate.trainingMonths!.toString() : undefined,
-      notice_training: trainee ? monthsInWords(candidate.noticeMonthsTraining) : undefined,
+      notice_training: trainee ? noticeInWords(candidate.noticeMonthsTraining) : undefined,
       training_monthly_ctc: trainee ? perMonth(candidate.annualCtc) : undefined,
       training_annual_ctc: trainee ? money(candidate.annualCtc, currency) : undefined,
       probation_monthly_ctc: probation ? perMonth(probation.annualCtc) : undefined,

@@ -36,7 +36,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useAccess } from '@/hooks/useAccess'
 import { stagesAfterFirst, UNSET_STAGE, unsetStages } from '@/lib/form-values'
 import { client, orpc } from '@/lib/orpc'
-import { cn, errorMessage, formatDate, formatDoneBy, formatMoney, sumMoney } from '@/lib/utils'
+import { cn, errorMessage, formatDate, formatDoneBy, formatMoney, noticeText, sumMoney } from '@/lib/utils'
 import { BackgroundChecksTab } from './components/BackgroundChecksTab'
 import { DocumentsTab } from './components/DocumentsTab'
 import { ReviewDocumentsCard } from './components/ReviewDocumentsCard'
@@ -543,9 +543,9 @@ const OFFER_GROUPS: OfferGroup[] = [
       // where the offer form asks for it (OfferDialog: not Permanent, not Trainee), or a date was recorded anyway
       ['Contract end', (c) => formatDate(c.contractEndDate), false, (c) => !!c.contractEndDate || (c.employmentType !== 'PERMANENT' && c.employmentType !== 'TRAINEE')],
       // a trainee's offer: training first (employment stages, 2026-12-12)
-      ['Training', (c) => (c.trainingMonths !== null ? `${months(c.trainingMonths)} · notice ${months(c.noticeMonthsTraining)}` : '—'), false, (c) => c.employmentType === 'TRAINEE'],
+      ['Training', (c) => (c.trainingMonths !== null ? `${months(c.trainingMonths)} · notice ${noticeText(c.noticeMonthsTraining)}` : '—'), false, (c) => c.employmentType === 'TRAINEE'],
       ['Probation', (c) => months(c.probationMonths)],
-      ['Notice (probation / confirmed)', (c) => `${months(c.noticeMonthsProbation)} / ${months(c.noticeMonthsConfirmed)}`],
+      ['Notice (probation / confirmed)', (c) => `${noticeText(c.noticeMonthsProbation)} / ${noticeText(c.noticeMonthsConfirmed)}`],
     ],
   },
 ]

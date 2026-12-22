@@ -32,6 +32,27 @@ const intakeSteps = ['candidate', 'position', 'pay', 'stages'] as const
 const iso = (v: string) => new Date(v + 'T00:00:00Z')
 const dateOK = (v: string) => Number.isFinite(+iso(v)) && iso(v).toISOString().slice(0, 10) === v
 const money = (n: number) => n.toLocaleString('en-IN')
+// A notice period in months or days (2026-12-22): saved as "1M" / "30D" (a bare number is months); here a count and its unit
+const NOTICES = ['Notice during probation', 'Notice after confirmation', 'Notice during training']
+const noticeCount = (n: string | null) => (n === null ? '' : (/^\s*(\d+)/.exec(n)?.[1] ?? ''))
+const noticeUnit = (n: string | null) => (/d\s*$/i.test(n ?? '') ? 'DAYS' : 'MONTHS')
+// A contract's length, both days included (whole months, then the days left) - copies of periodEnd / periodLength in
+// backend/src/shared/utils/dates.ts, change them together. Used to remind HR when the joining date moves (2026-12-22)
+function periodEnd(start: Date, months: number) {
+  const month = start.getUTCMonth() + months
+  const lastDay = new Date(Date.UTC(start.getUTCFullYear(), month + 1, 0)).getUTCDate()
+  return new Date(Date.UTC(start.getUTCFullYear(), month, Math.min(start.getUTCDate(), lastDay)) - 86_400_000)
+}
+function periodLength(start: Date, end: Date) {
+  if (end < start) return null
+  let months = 0
+  while (periodEnd(start, months + 1) <= end) months++
+  return { months, days: Math.round((end.getTime() - periodEnd(start, months).getTime()) / 86_400_000) }
+}
+const periodText = (p: { months: number; days: number }) => {
+  const part = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`
+  return !p.months ? part(p.days, 'day') : p.days ? `${part(p.months, 'month')} ${part(p.days, 'day')}` : part(p.months, 'month')
+}
 export function Options({
   items,
   value,
@@ -91,9 +112,12 @@ function defaults(c: Draft): Record<string, string> {
     'Probation CTC': stage('PROBATION'),
     'Probation months': String(c.probationMonths ?? ''),
     'Training months': String(c.trainingMonths ?? ''),
-    'Notice during training': String(c.noticeMonthsTraining ?? ''),
-    'Notice during probation': String(c.noticeMonthsProbation ?? ''),
-    'Notice after confirmation': String(c.noticeMonthsConfirmed ?? ''),
+    'Notice during training': noticeCount(c.noticeMonthsTraining),
+    'Notice during probation': noticeCount(c.noticeMonthsProbation),
+    'Notice after confirmation': noticeCount(c.noticeMonthsConfirmed),
+    'Notice during training unit': noticeUnit(c.noticeMonthsTraining),
+    'Notice during probation unit': noticeUnit(c.noticeMonthsProbation),
+    'Notice after confirmation unit': noticeUnit(c.noticeMonthsConfirmed),
   }
 }
 async function choices(access: Access, draft?: Draft) {
@@ -220,7 +244,20 @@ export function Candidate({
   const workforceCategory = v('Workforce', 'WHITE_COLLAR') as Offer['workforceCategory']
   const replacement = v('Reason') === 'REPLACEMENT',
     trainee = employmentType === 'TRAINEE',
-    contract = ['CONTRACT', 'APPRENTICE'].includes(employmentType)
+    contract = ['CONTRACT', 'APPRENTICE'].includes(employmentType),
+    // as on the web (the user, 2026-12-22 - a consultant's end date was hidden here and wiped on save): every kind but
+    // permanent and trainee has a contract end date - required for a contract / apprentice, optional for the rest
+    hasEnd = !['PERMANENT', 'TRAINEE'].includes(employmentType)
+  // the joining date moved and the contract end did not (the user, 2026-12-22): remind HR and offer the end date that keeps
+  // the length - an option only, never applied by itself
+  const contractShift = (() => {
+    const was0 = initial['Joining date'], end0 = initial['Contract end'], now0 = v('Joining date')
+    if (!draft || !was0 || !end0 || !dateOK(now0) || now0 === was0 || v('Contract end') !== end0) return null
+    const was = periodLength(iso(was0), iso(end0))
+    if (!was) return null
+    const keeps = new Date(periodEnd(iso(now0), was.months).getTime() + was.days * 86_400_000).toISOString().slice(0, 10)
+    return { was, now: periodLength(iso(now0), iso(end0)), keeps }
+  })()
   const annualCtc = +v('Annual fixed CTC'),
     final = +v('Confirmed CTC') || (trainee && +v('Probation CTC')) || annualCtc
   const name = [v('First name'), v('Middle name'), v('Last name')].join(' ').trim()
@@ -371,6 +408,10 @@ export function Candidate({
     ...(trainee ? ['Training months', 'Notice during training'] : []),
   ]
   const months = (label: string) => (label.includes('months') ? '6' : '1')
+  // a notice's unit and its longest count: 24 months or 730 days
+  const unitOf = (label: string) => v(label + ' unit', 'MONTHS')
+  const most = (label: string) => (label === 'Training months' ? 36 : NOTICES.includes(label) && unitOf(label) === 'DAYS' ? 730 : 24)
+  const notice = (label: string, fallback = '1') => +v(label, fallback) + (unitOf(label) === 'DAYS' ? 'D' : 'M')
   const stages: NonNullable<Offer['stagePays']> = []
   if (trainee && v('Probation CTC')) stages.push({ stage: 'PROBATION', annualCtc: +v('Probation CTC'), performancePayAnnual: Number(webFields.probationPerformance) || undefined })
   if (v('Confirmed CTC')) stages.push({ stage: 'CONFIRMED', annualCtc: +v('Confirmed CTC'), performancePayAnnual: Number(webFields.confirmedPerformance) || undefined })
@@ -442,7 +483,7 @@ export function Candidate({
     if (stage === 2) {
       if (
         !dateOK(v('Joining date')) ||
-        (contract && (!dateOK(v('Contract end')) || v('Contract end') <= v('Joining date'))) ||
+        (hasEnd && (contract || !!v('Contract end')) && (!dateOK(v('Contract end')) || v('Contract end') <= v('Joining date'))) ||
         (v('Valid until') && !dateOK(v('Valid until')))
       )
         return fail('Use YYYY-MM-DD for dates. The contract must end after joining.')
@@ -463,11 +504,11 @@ export function Candidate({
         periods.some(
           (k) =>
             !/^\d+$/.test(v(k, months(k))) ||
-            +v(k, months(k)) > (k === 'Training months' ? 36 : 24) ||
+            +v(k, months(k)) > most(k) ||
             (k === 'Training months' && !+v(k, months(k))),
         )
       )
-        return fail('Use 0–24 whole months, or 1–36 months for training.')
+        return fail('Use 0–24 whole months (notice: 0–24 months or 0–730 days), or 1–36 months for training.')
     }
     if (stage < 3) return go(stage + 1)
     if (!position || !job || !workLocationId || !postId || (access && !breakup.data)) return
@@ -504,15 +545,15 @@ export function Candidate({
           designationId: job.id,
           ctcCurrency: p.currency,
           proposedJoiningDate: iso(v('Joining date')),
-          contractEndDate: contract ? iso(v('Contract end')) : undefined,
+          contractEndDate: hasEnd && v('Contract end') ? iso(v('Contract end')) : undefined,
           offerValidUntil: v('Valid until') ? iso(v('Valid until')) : undefined,
           joiningFormOnAcceptance: (webFields.joiningFormOnAcceptance ?? 'yes') === 'yes',
           performancePayAnnual: +v('Performance pay') || undefined,
           probationMonths: +v(periods[0], '6'),
-          noticeMonthsProbation: +v(periods[1], '1'),
-          noticeMonthsConfirmed: +v(periods[2], '1'),
+          noticeMonthsProbation: notice(periods[1]),
+          noticeMonthsConfirmed: notice(periods[2]),
           trainingMonths: trainee ? +v(periods[3], '6') : undefined,
-          noticeMonthsTraining: trainee ? +v(periods[4], '1') : undefined,
+          noticeMonthsTraining: trainee ? notice(periods[4]) : undefined,
           salaryLines: salaries[0].lines,
           stagePays: stages.map((s, i) => ({ ...s, salaryLines: salaries[i + 1].lines })),
         }
@@ -522,6 +563,9 @@ export function Candidate({
             throw Error('This candidate changed. Reopen the record to review the latest terms.')
           const period = (i: number, old: number | null) =>
             values[periods[i]] === undefined ? old : +v(periods[i])
+          // a notice unchanged (neither its count nor its unit touched) stays as saved
+          const noticeOf = (i: number, old: string | null) =>
+            values[periods[i]] === undefined && values[periods[i] + ' unit'] === undefined ? old : notice(periods[i], '')
           await access.client.candidates.update({
             ...input,
             id: draft.id,
@@ -536,8 +580,8 @@ export function Candidate({
             joiningFormOnAcceptance: draft.joiningFormOnAcceptance,
             gradeId: p.gradeId ?? (p.id === draft.approvedPositionId ? draft.grade?.id : null),
             probationMonths: period(0, draft.probationMonths),
-            noticeMonthsProbation: period(1, draft.noticeMonthsProbation),
-            noticeMonthsConfirmed: period(2, draft.noticeMonthsConfirmed),
+            noticeMonthsProbation: noticeOf(1, draft.noticeMonthsProbation),
+            noticeMonthsConfirmed: noticeOf(2, draft.noticeMonthsConfirmed),
             trainingMonths: trainee ? input.trainingMonths : null,
             noticeMonthsTraining: trainee ? input.noticeMonthsTraining : null,
             salaryLines: recalc || manual.FIXED ? (input.salaryLines ?? []) : undefined,
@@ -710,13 +754,21 @@ export function Candidate({
                   tint={tint}
                 />
               }
-              {contract && (
+              {hasEnd && (
                 <DayField
-                  label="Contract end"
+                  label={contract ? 'Contract end' : 'Contract end (optional)'}
                   value={v('Contract end')}
                   change={(x) => set('Contract end', x)}
                   tint={tint}
                 />
+              )}
+              {hasEnd && contractShift && (
+                <View style={[ui.card, { gap: 8 }]}>
+                  <Text accessibilityRole="alert" style={ui.body}>
+                    {contractShift.now ? 'With the new joining date the contract runs ' + periodText(contractShift.now) : 'The contract now ends before the joining date'} - it was {periodText(contractShift.was)}.
+                  </Text>
+                  <Action label={'Keep ' + periodText(contractShift.was) + ': end on ' + contractShift.keeps} color={paper} run={() => set('Contract end', contractShift.keeps)} />
+                </View>
               )}
               {
                 <DayField
@@ -744,15 +796,19 @@ export function Candidate({
               {periodsOpen ? (
                 <Rise>
                   {periods.map((label) => (
-                    <Counter
-                      key={label}
-                      tint={tint}
-                      label={label}
-                      value={v(label, draft && initial[label] === '' ? '' : months(label))}
-                      change={(s) => set(label, s)}
-                      max={label === 'Training months' ? 36 : 24}
-                      min={label === 'Training months' ? 1 : 0}
-                    />
+                    <View key={label} style={{ gap: 6 }}>
+                      <Counter
+                        tint={tint}
+                        label={label}
+                        value={v(label, draft && initial[label] === '' ? '' : months(label))}
+                        change={(s) => set(label, s)}
+                        max={most(label)}
+                        min={label === 'Training months' ? 1 : 0}
+                      />
+                      {NOTICES.includes(label) && (
+                        <Options items={['MONTHS', 'DAYS']} value={unitOf(label)} set={(u) => set(label + ' unit', u)} tint={tint} />
+                      )}
+                    </View>
                   ))}
                 </Rise>
               ) : (
@@ -811,7 +867,7 @@ export function Candidate({
               </Text>
               <Text style={ui.body}>
                 Joining {v('Joining date')}
-                {contract ? ' through ' + v('Contract end') : ''}
+                {hasEnd && v('Contract end') ? ' through ' + v('Contract end') : ''}
                 {v('Valid until') ? ' · Valid until ' + v('Valid until') : ''}
               </Text>
               {(!access || breakup.data) &&
@@ -852,7 +908,10 @@ export function Candidate({
                   {label.replace(' months', '')} ·{' '}
                   {draft && initial[label] === '' && values[label] === undefined
                     ? 'Unset'
-                    : v(label, months(label)) + (v(label, months(label)) === '1' ? ' month' : ' months')}
+                    : v(label, months(label)) +
+                      (NOTICES.includes(label) && unitOf(label) === 'DAYS'
+                        ? v(label, months(label)) === '1' ? ' day' : ' days'
+                        : v(label, months(label)) === '1' ? ' month' : ' months')}
                 </Text>
               ))}
               <Text style={ui.label}>

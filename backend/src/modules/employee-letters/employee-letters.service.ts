@@ -65,7 +65,7 @@ function checkCanWrite(kind: WrittenKind, details: Details, lastWorkingDay: Date
 
 // The letter PDF: the template filled with the employee's details (a CTC statement: with what the year paid - `paid`)
 async function writePdf(kind: WrittenKind, templateId: number, details: Details, letterNumber: string, letterDate: Date, lastWorkingDay: Date | undefined, paid?: letterTemplatesService.PaidTableInput) {
-  const { money, monthsInWords, letterDate: inWords, ctcTable, paidTable, stagePayTable } = letterTemplatesService
+  const { money, noticeInWords, durationInWords, letterDate: inWords, ctcTable, paidTable, stagePayTable } = letterTemplatesService
   const e = details.employee
   const s = details.salary
   const d = details.dates
@@ -121,10 +121,11 @@ async function writePdf(kind: WrittenKind, templateId: number, details: Details,
       joining_date: inWords(e.dateOfJoining),
       probation_end_date: inWords(e.probationEndDate),
       contract_end_date: inWords(e.contractEndDate),
+      contract_duration: durationInWords(e.dateOfJoining, e.contractEndDate),
       confirmation_date: inWords(e.confirmationDate),
       last_working_day: inWords(lastWorkingDay),
-      notice_probation: monthsInWords(e.noticeMonthsProbation),
-      notice_confirmed: monthsInWords(e.noticeMonthsConfirmed),
+      notice_probation: noticeInWords(e.noticeMonthsProbation),
+      notice_confirmed: noticeInWords(e.noticeMonthsConfirmed),
       annual_ctc: s ? money(s.annualCtc, s.currency) : undefined,
       monthly_ctc: s ? money(s.annualCtc / 12, s.currency) : undefined,
       performance_pay: s?.performancePayAnnual ? money(s.performancePayAnnual, s.currency) : undefined,
@@ -136,7 +137,7 @@ async function writePdf(kind: WrittenKind, templateId: number, details: Details,
       email: e.workEmail ?? e.personalEmail ?? undefined,
       permanent_address: details.permanentAddress,
       training_months: trainingMonths,
-      notice_training: trainee ? monthsInWords(d.noticeMonthsTraining) : undefined,
+      notice_training: trainee ? noticeInWords(d.noticeMonthsTraining) : undefined,
       training_monthly_ctc: trainee && s ? perMonth(s.annualCtc) : undefined,
       training_annual_ctc: trainee && s ? money(s.annualCtc, currency) : undefined,
       probation_monthly_ctc: probation ? perMonth(probation.annualCtc) : undefined,

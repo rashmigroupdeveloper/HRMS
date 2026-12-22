@@ -76,7 +76,7 @@ describe('employment stages', () => {
     await expect(offer({ joiningType: 'REGULAR', employmentType: 'PERMANENT', trainingMonths: 6 })).rejects.toThrow('Only a trainee offer has training months')
     await expect(offer({ joiningType: 'REGULAR', employmentType: 'PERMANENT', stagePays: [{ stage: 'PROBATION', annualCtc: 700_000 }] })).rejects.toThrow('probation pay of its own')
 
-    const c = await offer({ trainingMonths: 6, noticeMonthsTraining: 1, probationMonths: 6, stagePays: [{ stage: 'PROBATION', annualCtc: 840_000 }, { stage: 'CONFIRMED', annualCtc: 1_200_000, performancePayAnnual: 120_000 }] })
+    const c = await offer({ trainingMonths: 6, noticeMonthsTraining: '1M', probationMonths: 6, stagePays: [{ stage: 'PROBATION', annualCtc: 840_000 }, { stage: 'CONFIRMED', annualCtc: 1_200_000, performancePayAnnual: 120_000 }] })
     expect(c.trainingMonths).toBe(6)
     expect(c.stagePays.map((s) => [s.stage, s.annualCtc])).toEqual([['PROBATION', 840_000], ['CONFIRMED', 1_200_000]])
   })

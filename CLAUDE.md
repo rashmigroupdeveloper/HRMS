@@ -1114,7 +1114,10 @@ resignation restarts the entire current chain and retains past rounds. HR-initia
 EXIT_TERMINATIONS and EXIT_MANAGEMENT Edit covering another employee; its policy explicitly chooses separate approval
 or authorised direct confirmation. No termination authority is assumed when the setting is unset.
 
-Recorded appointment notice uses actual confirmation date and calendar months clamped at month end. Unknown terms
+Recorded appointment notice uses actual confirmation date and calendar months clamped at month end - or days counted on:
+since 2026-12-22 (the user) each notice (training, probation, after confirmation; the offer, the employee, the exit case)
+is written "1M" / "30D" - a bare number is months, how every notice saved before reads; one rule,
+`#shared/utils/notice`; letters print months in words ("one month") and days in digits ("30 days"). Unknown terms
 need an authorised HR source/reason. Short notice needs its separate NOTICE_WAIVER approval, encrypted and bound to the
 case/date/exact shortfall. A date with a waiver cannot silently change; withdraw/file afresh. Approval atomically records
 ON_NOTICE and the approved LWD. One open case per employee is protected by the existing partial unique index.

@@ -49,8 +49,10 @@ model SeparationCase {
   filedOn DateTime @map("filed_on") @db.Date
   requestedLwd DateTime @map("requested_lwd") @db.Date
   approvedLwd DateTime? @map("approved_lwd") @db.Date
-  // Snapshot of the applicable recorded appointment terms. Null is unresolved, never zero notice.
-  noticeMonths Int? @map("notice_months")
+  // Snapshot of the applicable recorded appointment terms. Null is unresolved, never zero notice. "1M" / "30D" - a bare
+  // number is months (it held months until 2026-12-22). VarChar(11), not 4: the column was an Integer, and only a text
+  // as wide as any integer lets the server's `db push` convert it without a data-loss refusal (tested 2026-12-22)
+  noticeMonths String? @map("notice_months") @db.VarChar(11)
   noticeResolutionReason String? @map("notice_resolution_reason")
   noticeResolvedAt DateTime? @map("notice_resolved_at") @db.Timestamptz(3)
   noticeResolvedById Int? @map("notice_resolved_by_id")

@@ -14,7 +14,7 @@ import { Label } from '@/components/ui/label'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import { orpc } from '@/lib/orpc'
-import { formatDate, formatDoneBy, formatMoney } from '@/lib/utils'
+import { formatDate, formatDoneBy, formatMoney, noticeText } from '@/lib/utils'
 import {
   CLEARANCE_NOTE,
   CLEARANCE_TITLE,
@@ -54,7 +54,7 @@ export function RunSettlement({ runId }: { runId: number }) {
     formatDate(s.leavingDate),
     formatDate(s.dateOfJoining),
     service,
-    s.notice.months === null ? '—' : `${plural(s.notice.months, 'month')} (${s.notice.confirmed ? 'confirmed' : 'probation'})`,
+    s.notice.period === null ? '—' : `${noticeText(s.notice.period)} (${s.notice.confirmed ? 'confirmed' : 'probation'})`,
     dayCount(s.salaryDays),
     s.seesAmounts ? inr(s.pfWagesMonthly) : '—',
   ]

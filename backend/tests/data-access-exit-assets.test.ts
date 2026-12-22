@@ -19,7 +19,7 @@ type Viewer=ReturnType<typeof userWith>
 describe('exit phases, custody integrity and private feedback',()=>{
  let companyId:number,plantId:number,outsideId:number,categoryId:number,hr:Viewer,itOwner:Viewer,admin:Viewer,finance:Viewer,reviewer:Viewer,manager:Viewer,hod:Viewer
  async function staff(access:NonNullable<Parameters<typeof createRole>[0]>){const p=await createEmployee({companyId,plantId}),role=await createRole(access);const account=await giveLogin(p.id,[{roleId:role.id,companyId}]);return {...userWith(p,[{access,rows:[row(companyId,null,null)]}]),accountId:account.id,activeRoleId:role.id}}
- async function person(){const p=await createEmployee({companyId,plantId});await giveLogin(p.id,[]);await prisma.employee.update({where:{id:p.id},data:{noticeMonthsProbation:0,reportingManagerId:manager.employeeId,...by}});const found=await prisma.employee.findUniqueOrThrow({where:{id:p.id},select:{hodPostId:true}});if(!await prisma.hodAppointment.findFirst({where:{postId:found.hodPostId!},select:{id:true}}))await prisma.hodAppointment.create({data:{postId:found.hodPostId!,employeeId:hod.employeeId,startsAt:new Date(Date.now()-86400000),...by}});return p}
+ async function person(){const p=await createEmployee({companyId,plantId});await giveLogin(p.id,[]);await prisma.employee.update({where:{id:p.id},data:{noticeMonthsProbation:'0M',reportingManagerId:manager.employeeId,...by}});const found=await prisma.employee.findUniqueOrThrow({where:{id:p.id},select:{hodPostId:true}});if(!await prisma.hodAppointment.findFirst({where:{postId:found.hodPostId!},select:{id:true}}))await prisma.hodAppointment.create({data:{postId:found.hodPostId!,employeeId:hod.employeeId,startsAt:new Date(Date.now()-86400000),...by}});return p}
  async function asset(){return assetsService.save(itOwner,{companyId,plantId,categoryId,assetTag:`UNIT-${tag}-${Math.random().toString(36).slice(2,8)}`,serialNumber:'SN-'+tag+'-'+Math.random(),brand:'Dell',model:'Latitude test fixture',description:null,purchasedOn:null,warrantyUntil:null,condition:'GOOD'})}
  async function terminate(p:Awaited<ReturnType<typeof person>>){return exits.terminate(hr,{employeeCode:p.employeeCode,requestedLwd:addDays(today(),1),reason:'Documented synthetic HR termination for workflow testing'})}
  async function sign(recordId:number,stage:'IT'|'ADMIN'|'FINANCE',actor:Viewer){const r=await exits.getCase(hr,recordId),c=r.clearances.find(c=>c.stage===stage)!;expect(c.approvalRequestId).toBeTruthy();await approvalsService.decide(actor,{id:c.approvalRequestId!,approve:true})}
@@ -116,7 +116,7 @@ describe('exit phases, custody integrity and private feedback',()=>{
   expect((await exits.getPolicy(hr,companyId)).rules).toHaveLength(3)
  })
  it('requires separate waiver authority and binds the approved shortfall to the requested date',async()=>{
-  const p=await person();await prisma.employee.update({where:{id:p.id},data:{noticeMonthsProbation:1,...by}})
+  const p=await person();await prisma.employee.update({where:{id:p.id},data:{noticeMonthsProbation:'1M',...by}})
   const r=await exits.submit(userWith(p,[]),{requestedLwd:addDays(today(),1),reason:'Requested early release for a documented personal reason'})
   const days=Math.round((exits.noticeEnd(r.filedOn,1).getTime()-r.requestedLwd.getTime())/86400000)
   const a=await createEmployee({companyId,plantId});await giveLogin(a.id,[{roleId:hr.activeRoleId!,companyId}])

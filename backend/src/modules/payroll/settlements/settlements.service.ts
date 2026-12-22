@@ -191,8 +191,9 @@ export async function getSettlement(viewer: CurrentUser, { runId }: RunInput) {
     dateOfJoining: leaver?.dateOfJoining ?? null,
     service: leaver ? serviceLength(leaver.dateOfJoining, leavingDate) : null,
     notice: {
-      // the notice in the appointment (offer letter 4.1 / 4.2) - after confirmation or during probation
-      months: (confirmed ? leaver?.noticeMonthsConfirmed : leaver?.noticeMonthsProbation) ?? null,
+      // the notice in the appointment (offer letter 4.1 / 4.2) - after confirmation or during probation: "1M" / "30D"
+      // (months or days since 2026-12-22; a bare number is months)
+      period: (confirmed ? leaver?.noticeMonthsConfirmed : leaver?.noticeMonthsProbation) ?? null,
       confirmed,
       daysShort: settlement.noticeDaysShort,
     },

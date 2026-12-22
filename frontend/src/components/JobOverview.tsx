@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { useAccess } from '@/hooks/useAccess'
 import { type client, orpc } from '@/lib/orpc'
-import { cn, costCentreLabel, formatDate, formatLastDay, formatMoment, relativeDay } from '@/lib/utils'
+import { cn, costCentreLabel, formatDate, formatLastDay, formatMoment, noticeText, relativeDay } from '@/lib/utils'
 import { EMPLOYMENT_TYPE, JOINING_TYPE, WORKFORCE, SALES_CLASSIFICATION } from '@/lib/choices'
 import { HodPlacesDrawer } from '@/pages/organization/components/HodDialogs'
 import { InfoCard, Lines, type LineRow } from './ProfileCards'
@@ -183,7 +183,7 @@ export function EmploymentTimeline({ employee, dark }: { employee: Dates; dark?:
 }
 
 // The notice period in words ("1 month in probation · 3 months after")
-export function NoticePeriod({ probation, confirmed }: { probation: number | null; confirmed: number | null }) {
+export function NoticePeriod({ probation, confirmed }: { probation: string | null; confirmed: string | null }) {
   return <>{notice(probation, confirmed)}</>
 }
 
@@ -257,10 +257,9 @@ function Fill({ fraction }: { fraction: number }) {
   )
 }
 
-// "1 month during probation, 1 month after confirmation"
-function notice(probation: number | null, confirmed: number | null) {
-  const months = (n: number) => `${n} ${n === 1 ? 'month' : 'months'}`
+// "1 month in probation · 30 days after" - months or days (2026-12-22)
+function notice(probation: string | null, confirmed: string | null) {
   if (probation === null && confirmed === null) return 'not set'
-  if (probation === confirmed && probation !== null) return months(probation)
-  return [probation !== null && `${months(probation)} in probation`, confirmed !== null && `${months(confirmed)} after`].filter(Boolean).join(' · ')
+  if (probation !== null && noticeText(probation) === noticeText(confirmed)) return noticeText(probation)
+  return [probation !== null && `${noticeText(probation)} in probation`, confirmed !== null && `${noticeText(confirmed)} after`].filter(Boolean).join(' · ')
 }
