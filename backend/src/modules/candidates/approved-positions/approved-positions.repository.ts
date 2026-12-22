@@ -70,3 +70,56 @@ export function hod(plantId: number, departmentId: number, db: DbClient = prisma
   const at = new Date()
   return db.hodAppointment.findFirst({ where: { post: { plantId, departmentId, isActive: true }, startsAt: { lte: at }, OR: [{ endsAt: null }, { endsAt: { gt: at } }], employee: { status: 'ACTIVE', dateOfLeaving: null, account: { is: { disabledAt: null } } } }, select: { employee: { select: person } } }).then(r => r?.employee ?? null)
 }
+
+// data access: only detect collisions on one ATS reference, including outside scope. No record is returned to ATS until scoped.
+export async function atsReference(approvalReference: string, db: DbClient) {
+  const matches = await db.approvedPosition.findMany({ where: { approvalReference }, select: { id: true }, take: 2 })
+  // A manual correction after a lost response must not make the original reference available again.
+  const moved = await db.auditLog.findFirst({
+    where: { model: 'ApprovedPosition', changes: { path: ['approvalReference', '0'], equals: approvalReference },
+      ...(matches.length === 1 && { NOT: { recordId: matches[0]!.id } }) },
+    select: { id: true },
+  })
+  return { ambiguous: !!moved || matches.length > 1, id: matches[0]?.id }
+}
+
+// data access: resolve only an active login by exact work address. Reject ambiguous case variants.
+export function atsManager(email: string, db: DbClient) {
+  return db.employee.findMany({
+    where: { ...activeLogin, workEmail: { equals: email.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' } },
+    select: person, take: 2,
+  })
+}
+
+export function atsPlacements(scope: DataScope, managerId: number, db: DbClient) {
+  const post = { id: true, isActive: true, plant: { select: { id: true, name: true, isActive: true, companyId: true } },
+    department: { select: { id: true, name: true, isActive: true } } } as const
+  return db.employee.findMany({
+    where: { AND: [scopeWhere(scope), { OR: [{ id: managerId }, { reportingManagerId: managerId }] }],
+      status: 'ACTIVE', dateOfLeaving: null, company: { isActive: true }, plant: { isActive: true },
+      department: { isActive: true }, plantDepartment: { isActive: true } },
+    distinct: ['plantId', 'departmentId', 'oumisPostId', 'costCenterId'],
+    select: { company: { select: { id: true, name: true } }, plantDepartment: { select: post }, oumisPost: { select: post },
+      costCenter: { select: { id: true, name: true, code: true, isActive: true, companyId: true, plantId: true } } },
+    orderBy: { id: 'asc' },
+  })
+}
+
+// data access: only the current HODs for the working posts already authorized by atsPlacements.
+export function atsHods(postIds: number[], db: DbClient) {
+  return db.hodAppointment.findMany({
+    where: { ...currentAppointment(), postId: { in: postIds }, employee: activeLogin },
+    select: { postId: true, employee: { select: { ...person, workEmail: true } } },
+  })
+}
+
+// Group-wide hiring choices contain no employee records.
+export async function atsCatalog(db: DbClient) {
+  const options = { where: { isActive: true }, select: { id: true, name: true }, orderBy: { name: 'asc' } } as const
+  return {
+    workLocation: await db.workLocation.findMany(options),
+    position: await db.position.findMany(options),
+    grade: await db.grade.findMany(options),
+    designation: await db.designation.findMany(options),
+  }
+}

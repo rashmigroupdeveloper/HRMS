@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 628**
+**Total APIs: 632**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -196,6 +196,10 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 94 | `candidates.list` | Onboarding: View | List candidates (offers), optionally by status / company |
 | 95 | `candidates.get` | Onboarding: View | Get one candidate by id |
 | 96 | `candidates.create` | Onboarding: Edit | Make a new offer (as a draft) |
+| 631 | `candidates.ats.masters` | Scoped ATS bridge: Onboarding Edit | Read live placements and hiring choices |
+| 632 | `candidates.ats.vacancy` | Scoped ATS bridge: Onboarding Edit | Register a sanctioned ATS vacancy |
+| 629 | `candidates.ats.draft` | Scoped ATS bridge: Onboarding Edit | Import a selected application as a draft |
+| 630 | `candidates.ats.progress` | Scoped ATS bridge: Onboarding View | Project hiring and joining progress |
 | 97 | `candidates.update` | Onboarding: Edit | Change a candidate's details or offer terms |
 | 98 | `candidates.send` | Onboarding: Edit | Write the Letter of Intent or the offer letter from the picked template, number it, e-mail it with the candidate's link |
 | 99 | `candidates.accept` | Onboarding: Edit | Record that the candidate accepted the newest letter (LOI or offer) on paper (signed copy uploaded) |
@@ -2324,6 +2328,40 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **Returns:** `{ discarded: true }`.
 - **What it does:** deletes the specified revision. A mismatch deletes nothing.
 - **Errors:** as get, plus `409` for a stale or missing revision.
+
+### `candidates.ats.masters`
+- **HTTP:** `POST /api/rpc/candidates/ats/masters` · **Code:** `backend/src/modules/candidates/approved-positions/`
+- **Access:** ATS bearer credential and pinned active ordinary account with Onboarding Edit.
+- **Scope:** Legal placements of the active requester and active direct reports within Onboarding Edit scope. Returns current working-post HOD work email to the ATS server for routing. Active group hiring catalogs contain no personnel.
+- **Input:** Optional requesterEmail supplied by the ATS server. Omit for catalogs only.
+- **Returns:** Active locations, positions, grades, designations, placement choices, issue and observation time.
+- **Errors:** Invalid credentials or role. Ambiguous identity, unavailable post or HOD returns empty placements.
+
+### `candidates.ats.vacancy`
+- **HTTP:** `POST /api/rpc/candidates/ats/vacancy` · **Code:** `backend/src/modules/candidates/approved-positions/`
+- **Access:** ATS bearer credential and pinned active ordinary account with Onboarding Edit.
+- **Scope:** Onboarding Edit at the sanctioned legal placement and any matched vacancy. Historical reference checks only detect collisions.
+- **Input:** Approved position fields with an ATS-prefixed UUID in approvalReference and an Indian calendar date (YYYY-MM-DD) in approvedOn.
+- **Returns:** approvalReference and approvedPositionId. Exact retry returns the same ID without editing HRMS terms.
+- **Errors:** Invalid credentials, scope, inactive choices, ambiguous, closed, renamed or conflicting vacancy.
+
+### `candidates.ats.draft`
+- **HTTP:** `POST /api/rpc/candidates/ats/draft` · **Code:** `backend/src/modules/candidates/`
+- **Access:** ATS bridge bearer secret plus the configured active HRMS integration account and its single Onboarding Edit role.
+- **Scope:** Onboarding Edit at the candidate's legal company, plant and department and the linked approved vacancy. Existing receipts are readable for replay only within that Edit scope.
+- **Input:** `selectionId` UUID, `approvalReference` string up to 150 characters, and `terms` using the same candidate identity, placement, fixed pay, employment and replacement fields as `candidates.create`. Dates in the packet are YYYY-MM-DD. Optional fields are middle and last name, e-mail, grade, currency, replacement code, contract end date and training months. Position, work location, approved vacancy and proposed joining date are required.
+- **Returns:** ATS selection UUID, HRMS candidate ID and registered approved position ID.
+- **What it does:** Creates an ordinary HRMS candidate DRAFT with an atomic selection receipt. An identical retry returns the same candidate, and no hiring review, letter, signature or joining action starts from this API.
+- **Errors:** Disabled integration, invalid credential or scoped role, invalid candidate terms, vacancy-reference mismatch or conflicting receipt reuse.
+
+### `candidates.ats.progress`
+- **HTTP:** `POST /api/rpc/candidates/ats/progress` · **Code:** `backend/src/modules/candidates/`
+- **Access:** ATS bridge bearer secret plus the configured active HRMS integration account and its single Onboarding View role.
+- **Scope:** Only the exact ATS-created candidate in that role's legal placement and its scoped approved vacancy. No arbitrary candidate ID lookup.
+- **Input:** `selectionId` UUID.
+- **Returns:** Selection, candidate and approved position IDs, current hiring or joining stage, linked employee ID for Joined, observation time, and HRMS opening, reservation, filled and closure facts. No salary, documents, access links or personal contact fields.
+- **What it does:** Projects current workflow state without modifying a candidate or a vacancy.
+- **Errors:** Disabled integration, invalid credential or scoped role, or no matching receipt within scope.
 
 ### `candidates.create`
 - **HTTP:** `POST /api/rpc/candidates/create` · **Code:** `backend/src/modules/candidates/`

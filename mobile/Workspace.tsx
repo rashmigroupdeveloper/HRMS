@@ -337,11 +337,9 @@ export function Segments({
         />
         {items.map((name, i) => (
           <Tap key={name} label={name} selected={index === i} onPress={() => select(i)} style={{ flex: 1 }}>
-            <View style={{ height: 42, justifyContent: 'center', alignItems: 'center' }}>
+            <View style={{ minHeight: 44, paddingVertical: 6, justifyContent: 'center', alignItems: 'center' }}>
               <Text
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                style={[ui.label, { fontFamily: fonts.bold, color: ink }]}
+                style={[ui.label, { fontFamily: fonts.bold, color: ink, textAlign: 'center' }]}
               >
                 {name}
               </Text>

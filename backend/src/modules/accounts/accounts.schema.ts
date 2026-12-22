@@ -87,3 +87,12 @@ export const adminResetPasswordInput = accountCodeInput.extend({
 export const bulkResetPasswordsInput = z.object({
   employeeCodes: z.array(employeesSchemas.employeeCodeSchema).min(1).max(25),
 })
+
+const opaque = z.string().regex(/^[A-Za-z0-9_-]{43}$/)
+const atsClient = z.object({ clientId: z.string().min(1).max(64), redirectUri: z.url().max(1024) })
+export const atsAuthorize = atsClient.extend({ state: opaque, challenge: opaque }).strict()
+export const atsExchange = atsClient.extend({ code: opaque, verifier: opaque }).strict()
+export const atsSession = z.strictObject({ linkId: idSchema, linkNonce: z.uuid(), sid: z.uuid() })
+export const atsLinkChange = accountCodeInput.extend({
+  action: z.enum(['link', 'unlink']), subject: z.string().regex(/^[1-9]\d{0,14}$/), expectedLinkId: idSchema.nullable(),
+}).strict()

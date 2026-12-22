@@ -393,12 +393,16 @@ export function Tap({
   children,
   style,
   selected,
+  expanded,
+  disabled = false,
 }: {
   label: string
   onPress: () => void
   children: ReactNode
   style?: StyleProp<ViewStyle>
   selected?: boolean
+  expanded?: boolean
+  disabled?: boolean
   haptic?: boolean
 }) {
   const reduced = useReduced()
@@ -417,7 +421,8 @@ export function Tap({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={label}
-        accessibilityState={selected === undefined ? {} : { selected }}
+        disabled={disabled}
+        accessibilityState={{ selected, expanded, disabled }}
         style={({ pressed }) => ({ opacity: reduced && pressed ? 0.7 : 1 })}
         onPressIn={reduced ? undefined : press}
         onPressOut={release}

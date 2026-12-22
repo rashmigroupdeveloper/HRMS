@@ -32,6 +32,15 @@ const envSchema = z.object({
   MASTER_BACKUP_DIR: z.string().trim().min(1).optional(),
   MASTER_PG_BIN: z.string().trim().min(1).optional(),
   APP_RELEASE: z.string().trim().min(1).max(100).optional(),
+  ATS_SSO_ORIGIN: z.url().refine(value => {
+    const u = new URL(value)
+    return u.origin === value && (u.protocol === 'https:' || (u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname)))
+  }).optional(),
+  ATS_SSO_CLIENT_ID: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
+  ATS_SSO_SECRET: z.string().regex(/^[A-Za-z0-9_-]{43,128}$/).optional(),
+  ATS_DRAFT_BRIDGE_SECRET: z.string().regex(/^[A-Za-z0-9_-]{43,128}$/).optional(),
+  ATS_DRAFT_BRIDGE_ACCOUNT_ID: z.coerce.number().int().positive().optional(),
+  ATS_DRAFT_BRIDGE_ROLE_ID: z.coerce.number().int().positive().optional(),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   // Only for the automated tests (vitest.config.ts runs them with DATABASE_URL set to this) - never read by the app.
   // Its database name must end in _test: the tests add their own data to it on every run.
@@ -85,6 +94,15 @@ const envSchema = z.object({
   PRETEND_NOW: z.string().min(1).optional(),
   PRETEND_SET_AT: z.string().min(1).optional(),
 }).refine((e) => e.NODE_ENV !== 'production' || !e.PRETEND_NOW, { message: 'PRETEND_NOW is for development only', path: ['PRETEND_NOW'] })
+  .refine((e) => {
+    const count = [e.ATS_SSO_ORIGIN, e.ATS_SSO_CLIENT_ID, e.ATS_SSO_SECRET].filter(Boolean).length
+    return count === 0 || (count === 3 && e.ATS_SSO_SECRET !== e.ATS_DRAFT_BRIDGE_SECRET &&
+      (e.NODE_ENV !== 'production' || (e.ATS_SSO_ORIGIN?.startsWith('https://') && e.APP_URL.startsWith('https://'))))
+  }, { path: ['ATS_SSO_SECRET'], message: 'Use a separate sign-in secret, client ID and origin together, with HTTPS in production' })
+  .refine((e) => {
+    const count = [e.ATS_DRAFT_BRIDGE_SECRET, e.ATS_DRAFT_BRIDGE_ACCOUNT_ID, e.ATS_DRAFT_BRIDGE_ROLE_ID].filter(Boolean).length
+    return count === 0 || count === 3
+  }, { path: ['ATS_DRAFT_BRIDGE_SECRET'], message: 'Configure the ATS bridge secret, account and role together' })
   .refine((e) => Boolean(e.KENT_SWIPE_API_ID) === Boolean(e.KENT_SWIPE_PUBLIC_KEY_BASE64), {
     message: 'Configure both the Kent swipe API ID and public key, or leave both unset',
     path: ['KENT_SWIPE_API_ID'],

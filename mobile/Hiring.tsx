@@ -178,16 +178,16 @@ export function Hiring(props: Props) {
           </View>
         </Rise>
       ) : (
-        <View style={{ flexDirection: 'row', gap: 4 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
           {['Approval', 'LOI', 'Offer', 'Files', 'Joining'].map((title, i) => (
             <Tap
               key={title}
-              label={'About ' + title}
-              selected={hint === i}
-              style={{ flex: 1 }}
+              label={'About ' + title + (i === stage ? ', current stage' : '')}
+              expanded={hint === i}
+              style={{ flexBasis: 54, flexGrow: 1 }}
               onPress={() => explain(hint === i ? undefined : i)}
             >
-              <View style={{ minHeight: 36, gap: 6, alignItems: 'center' }}>
+              <View style={{ minHeight: 44, gap: 6, alignItems: 'center' }}>
                 <View
                   style={{
                     height: 5,
@@ -196,7 +196,7 @@ export function Hiring(props: Props) {
                     backgroundColor: i === stage ? accent : '#DDDAD2',
                   }}
                 />
-                <Text style={[ui.label, { color: i <= stage ? ink : undefined }]}>{title}</Text>
+                <Text style={[ui.label, { textAlign: 'center', color: i <= stage ? ink : undefined }]}>{title}</Text>
               </View>
             </Tap>
           ))}
@@ -228,7 +228,7 @@ export function Hiring(props: Props) {
         </Text>
       )}
       {!complete && ['ACCEPTED', 'VERIFIED', 'JOINED'].includes(status) && (
-        <View style={{ flexDirection: 'row', gap: 7 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
           {[
             {
               label: 'Joining form',
@@ -261,7 +261,7 @@ export function Hiring(props: Props) {
           ]
             .filter((t) => t.show)
             .map(({ label, text, icon: Icon, run }) => (
-              <Tap key={label} label={label} style={{ flex: 1 }} onPress={run}>
+              <Tap key={label} label={text + ' · ' + label} style={{ flexGrow: 1, flexBasis: 86 }} onPress={run}>
                 <View
                   style={{
                     paddingVertical: 11,
@@ -272,7 +272,7 @@ export function Hiring(props: Props) {
                   }}
                 >
                   <Icon color={deep} size={21} />
-                  <Text style={ui.body}>{text}</Text>
+                  <Text style={[ui.body, { textAlign: 'center' }]}>{text}</Text>
                 </View>
               </Tap>
             ))}

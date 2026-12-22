@@ -1,6 +1,6 @@
-import { Field, Picker, type PickItem } from './HrControls'
+import { Confirm, Banner, Field, Picker, TaskLayout, type PickItem } from './HrControls'
 import { Rise } from './Motion'
-import { useState, useRef, useLayoutEffect, type RefObject } from 'react'
+import { useState, useEffect, useRef, useLayoutEffect, type RefObject } from 'react'
 import { Text, TextInput, View } from 'react-native'
 import { Check, Clock3 } from 'lucide-react-native'
 import { Bar, dateText, useRead } from './Live'
@@ -10,34 +10,72 @@ import { Segments, ui } from './Workspace'
 import { tints, type Tint, ink, muted } from './theme'
 
 type Scope = 'ALL' | 'MINE'
-const sampleTasks = ['Issue access card', 'Prepare laptop', 'Set up work email'].map((name, i) => ({
-  id: i + 1,
-  name,
-  team: ['Administration', 'IT', 'IT'][i],
-  employee: { name: 'Riya Bose', employeeCode: 'DEMO8' },
-  assignedTo: { name: 'Anita Saha', employeeCode: 'DEMO1' },
-  roleId: null,
-  note: '',
-  dueDate: new Date(Date.UTC(2026, 11, 15 + i)),
-  overdue: false,
-  doneAt: null,
-}))
+type Task = Awaited<ReturnType<Access['client']['joiningTasks']['list']>>['items'][number]
+type TaskRow = Pick<
+  Task,
+  | 'id'
+  | 'name'
+  | 'team'
+  | 'assignedTo'
+  | 'roleId'
+  | 'note'
+  | 'dueDate'
+  | 'overdue'
+  | 'doneAt'
+  | 'notNeededAt'
+  | 'workEmail'
+  | 'kind'
+  | 'assetCategories'
+  | 'description'
+> & {
+  employee: Pick<Task['employee'], 'employeeCode' | 'name'>
+  asset: Pick<NonNullable<Task['asset']>, 'assetTag' | 'returnedAt' | 'writtenOffAt'> | null
+}
+
+function actionName(task: TaskRow, closed: boolean) {
+  return closed
+    ? 'Reopen'
+    : task.kind === 'ASSET'
+      ? 'Choose unit'
+      : task.kind === 'WORK_EMAIL'
+        ? 'Review email'
+        : 'Mark done'
+}
+
+export const sampleTasks: TaskRow[] = ['Issue access card', 'Prepare laptop', 'Set up work email'].map(
+  (name, i) => ({
+    id: i + 1,
+    name,
+    team: ['Administration', 'IT', 'IT'][i],
+    employee: { name: 'Riya Bose', employeeCode: 'DEMO8' },
+    assignedTo: { name: 'Anita Saha', employeeCode: 'DEMO1' },
+    roleId: null,
+    note: '',
+    dueDate: new Date(Date.UTC(2026, 11, 15 + i)),
+    overdue: false,
+    kind: i === 1 ? ('ASSET' as const) : i === 2 ? ('WORK_EMAIL' as const) : ('GENERAL' as const),
+    assetCategories: null,
+    asset: null,
+    description: null,
+    workEmail: null,
+    notNeededAt: null,
+    doneAt: null,
+  }),
+)
 export function JoiningTasks({
   access,
   tint,
   scope,
   guard,
-  completed,
-  mark,
-  undo,
+  demo,
+  setDemo,
 }: {
   access?: Access
   tint: Tint
   scope: Scope
   guard: RefObject<null | (() => void)>
-  completed: number[]
-  mark: (id: number) => void
-  undo: (id: number) => void
+  demo: TaskRow[]
+  setDemo: React.Dispatch<React.SetStateAction<TaskRow[]>>
 }) {
   const [status, setStatus] = useState(0)
   const [query, setQuery] = useState('')
@@ -48,7 +86,15 @@ export function JoiningTasks({
   const [reassign, assign] = useState(false),
     [person, pick] = useState<PickItem>(),
     [note, writeNote] = useState('')
-  const [demo, setDemo] = useState(sampleTasks)
+  const [closing, setClosing] = useState(false)
+  const [email, setEmail] = useState('')
+  const [asset, setAsset] = useState<PickItem>()
+  const [unitQuery, findUnit] = useState('')
+  const [term, setTerm] = useState('')
+  useEffect(() => {
+    const timer = setTimeout(() => setTerm(unitQuery.trim()), 300)
+    return () => clearTimeout(timer)
+  }, [unitQuery])
   const [busy, wait] = useState(false)
   const sending = useRef(false)
   const [error, fail] = useState('')
@@ -58,24 +104,46 @@ export function JoiningTasks({
     choose(undefined)
     assign(false)
     pick(undefined)
+    setAsset(undefined)
+    findUnit('')
+    setTerm('')
+    setClosing(false)
+    setEmail('')
     writeNote('')
     fail('')
-    show(20)
+  }
+  const [pending, defer] = useState<() => void>()
+  const switchTask = (next: () => void) => {
+    if (sending.current) return
+    const dirty =
+      selected &&
+      (asset ||
+        person ||
+        (closing
+          ? note
+          : !status && !reassign && (note !== (current?.note ?? '') || email !== (current?.workEmail ?? ''))))
+    const proceed = () => {
+      reset()
+      next()
+    }
+    if (dirty) defer(() => proceed)
+    else proceed()
   }
   const refresh = () => bump((v) => v + 1)
   useLayoutEffect(() => {
-    guard.current = busy ? () => {} : null
+    guard.current = busy ? () => {} : selected ? () => switchTask(() => {}) : null
     return () => {
       guard.current = null
     }
-  }, [busy, guard])
+  })
   const { data, error: problem } = useRead(JSON.stringify([scope, status, revision, search]), async () => {
     if (!access)
       return {
         write: true,
+        canIssue: true,
         items: demo.filter(
           (t) =>
-            completed.includes(t.id) === !!status &&
+            !!(t.doneAt || t.notNeededAt) === !!status &&
             (t.employee.name + ' ' + t.employee.employeeCode).toLowerCase().includes(search.toLowerCase()),
         ),
       }
@@ -86,14 +154,39 @@ export function JoiningTasks({
       status: status ? 'DONE' : 'OPEN',
       search: search || undefined,
     })
-    return { write, items: result.items }
+    const items: TaskRow[] = result.items
+    return { write, canIssue: me.access.ASSETS === 'WRITE', items }
   })
   const teams = useRead(access && scope === 'ALL' && reassign ? 'teams' + revision : null, () =>
     access!.client.joiningTasks.assignees({}),
   )
-  const taskRole = data?.items.find((t) => t.id === selected)?.roleId
+  const current = data?.items.find((t) => t.id === selected)
+  const taskRole = current?.roleId
+  const codes = current?.assetCategories?.map((c) => c.code) ?? []
+  const issuing = current?.kind === 'ASSET' && !status && !closing && !reassign
+  const recording = current?.kind === 'WORK_EMAIL' && !status && !closing && !reassign
+  const units = useRead(
+    access && issuing && data?.canIssue && codes.length ? JSON.stringify([selected, codes, term, revision]) : null,
+    () => access!.client.assets.list({ view: 'STOCK', categoryCodes: codes, search: term || undefined, page: 1 }),
+  )
+  const choices = access
+    ? units.data?.items.map((u) => ({
+        id: u.id,
+        name: [u.assetTag, u.category.name, u.brand, u.model, u.serialNumber, u.plant.name]
+          .filter(Boolean)
+          .join(' · '),
+      }))
+    : [
+        { id: 1, name: 'DEMO-LT-01 · Laptop' },
+        { id: 2, name: 'DEMO-LT-02 · Laptop' },
+      ]
+  const unit = choices?.find((u) => u.id === asset?.id && u.name === asset.name)
+  const held = current?.asset && !current.asset.returnedAt && !current.asset.writtenOffAt
+  const address = current?.workEmail || email.trim()
   const pool = access
-    ? teams.data?.filter((t) => taskRole == null || t.id === taskRole).flatMap((t) => t.people)
+    ? teams.data
+        ?.filter((t) => taskRole == null || t.id === taskRole)
+        .flatMap((t) => t.people.filter((p) => current?.kind !== 'ASSET' || p.issuesAssets))
     : [
         { name: 'Anita Saha', employeeCode: 'DEMO1' },
         { name: 'Ira Shah', employeeCode: 'DEMO2' },
@@ -106,8 +199,22 @@ export function JoiningTasks({
       label: p.name + ' · ' + p.employeeCode,
     }))
   const owner = people?.find((p) => p.id === person?.id && p.label === person.name)
+  const validEmail = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address)
+  const ready =
+    current &&
+    (reassign
+      ? !!owner
+      : status
+        ? !held
+        : closing
+          ? note.trim().length >= 3
+          : issuing
+            ? !!unit && data?.canIssue && term === unitQuery.trim()
+            : recording
+              ? !!current.workEmail || validEmail
+              : true)
   const complete = async (id: number) => {
-    if (sending.current || !data?.write || (reassign && !owner) || selected !== id) return
+    if (sending.current || !ready || !data?.write || selected !== id) return
     sending.current = true
     wait(true)
     fail('')
@@ -119,17 +226,41 @@ export function JoiningTasks({
         const api = access.client.joiningTasks
         if (reassign && owner && scope === 'ALL') await api.assign({ id, assigneeCode: owner.employeeCode })
         else if (status) await api.reopen({ id })
-        else await api.complete({ id, note: note.trim() || undefined })
-      } else if (reassign && owner)
-        setDemo((old) => old.map((t) => (t.id === id ? { ...t, assignedTo: owner } : t)))
-      else if (status) undo(id)
-      else {
-        mark(id)
-        setDemo((old) => old.map((t) => (t.id === id ? { ...t, note: note.trim() } : t)))
+        else if (closing) await api.markNotNeeded({ id, reason: note.trim() })
+        else
+          await api.complete({
+            id,
+            note: note.trim() || null,
+            ...(issuing && unit ? { assetId: unit.id } : {}),
+            ...(recording ? { workEmail: address } : {}),
+          })
+      } else {
+        setDemo((old) =>
+          old.map((t) => {
+            if (t.id !== id) return t
+            if (reassign && owner) return { ...t, assignedTo: owner }
+            if (status) return { ...t, doneAt: null, notNeededAt: null, note: t.notNeededAt ? null : t.note }
+            if (closing) return { ...t, notNeededAt: new Date(), note: note.trim() }
+            return {
+              ...t,
+              doneAt: new Date(),
+              note: note.trim(),
+              workEmail: recording ? address : null,
+              asset: issuing && unit ? { assetTag: unit.name, returnedAt: null, writtenOffAt: null } : null,
+            }
+          }),
+        )
       }
       reset()
       announce(
-        (access ? '' : 'Sample · ') + (reassign ? 'Task reassigned' : status ? 'Task reopened' : 'Task completed'),
+        (access ? '' : 'Sample · ') +
+          (reassign
+            ? 'Task reassigned'
+            : status
+              ? 'Task reopened'
+              : closing
+                ? 'Closed as not needed'
+                : 'Task completed'),
       )
       feedback(true)
       refresh()
@@ -142,156 +273,300 @@ export function JoiningTasks({
   }
   return (
     <View style={{ gap: 13 }} pointerEvents={busy ? 'none' : 'auto'}>
-      <View style={[ui.card, { backgroundColor: soft }]}>
-        <Text style={ui.title}>{scope === 'ALL' ? 'All joining tasks' : 'My joining tasks'}</Text>
-        <View style={ui.row}>
-          <TextInput
-            accessibilityLabel="Task employee"
-            value={query}
-            maxLength={100}
-            onChangeText={setQuery}
-            placeholder="Employee name or code"
-            placeholderTextColor={muted}
-            style={[ui.field, { flex: 1, backgroundColor: 'white' }]}
-          />
-          <Action
-            label="Search"
-            run={() => {
-              reset()
-              apply(query.trim())
-              refresh()
-            }}
-          />
-        </View>
-      </View>
-      <Segments
-        index={status}
-        select={(i) => {
-          reset()
-          setStatus(i)
-          announce('')
-        }}
-        items={['Open', 'Done']}
-        tint={tint}
-      />
-      {!!notice && (
-        <Text accessibilityLiveRegion="polite" style={ui.body}>
-          {notice}
-        </Text>
-      )}
-      {problem ? (
-        <Problem message={problem} retry={refresh} />
-      ) : (
-        <View style={ui.card}>
-          <Text style={ui.title}>{status ? 'Recently completed' : 'Due first'}</Text>
-          {!data ? (
-            [1, 2, 3].map((n) => (
-              <View key={n} style={[ui.rule, { gap: 7 }]}>
-                <Bar width={145} />
-                <Bar width={195} />
-                <Bar />
+      <TaskLayout
+        context={
+          <>
+            <Banner
+              kind="checks"
+              tint={tint}
+              label={scope === 'ALL' ? 'All joining tasks' : 'My joining tasks'}
+              title={data ? data.items.length + (status ? ' closed' : ' open') : 'Joining tasks'}
+              caption={
+                search
+                  ? 'Results for ' + search
+                  : status
+                    ? 'Completed or marked not needed'
+                    : 'Earliest due dates first'
+              }
+            />
+            <View style={[ui.card, { padding: 12 }]}>
+              <View style={[ui.row, { flexWrap: 'wrap' }]}>
+                <TextInput
+                  accessibilityLabel="Employee name or code"
+                  value={query}
+                  maxLength={100}
+                  onChangeText={setQuery}
+                  placeholder="Name or code"
+                  placeholderTextColor={muted}
+                  style={[ui.field, { flexGrow: 1, flexBasis: 175, minWidth: 0 }]}
+                />
+                <Action
+                  label="Search"
+                  run={() =>
+                    switchTask(() => {
+                      show(20)
+                      announce('')
+                      apply(query.trim())
+                      refresh()
+                    })
+                  }
+                />
               </View>
-            ))
-          ) : !data.items.length ? (
-            <Text style={ui.body}>No matching tasks.</Text>
-          ) : (
-            data.items.slice(0, limit).map((task) => (
-              <View key={task.id} style={[ui.rule, { gap: 6 }]}>
-                <View style={ui.inline}>
-                  {status ? <Check color={deep} size={18} /> : <Clock3 size={18} color={ink} />}
-                  <Text style={[ui.body, { flex: 1 }]}>{task.name}</Text>
+            </View>
+            <Segments
+              index={status}
+              select={(i) =>
+                i !== status &&
+                switchTask(() => {
+                  show(20)
+                  setStatus(i)
+                  announce('')
+                })
+              }
+              items={['Open', 'Closed']}
+              tint={tint}
+            />
+            {!!notice && (
+              <Text accessibilityLiveRegion="polite" style={ui.body}>
+                {notice}
+              </Text>
+            )}
+          </>
+        }
+      >
+        {problem ? (
+          <Problem message={problem} retry={refresh} />
+        ) : (
+          <View style={{ gap: 12 }}>
+            {!data ? (
+              [1, 2, 3].map((n) => (
+                <View key={n} style={[ui.rule, { gap: 7 }]}>
+                  <Bar width={145} />
+                  <Bar width={195} />
+                  <Bar />
                 </View>
-                <Text style={ui.body}>
-                  {task.employee.name} · {task.employee.employeeCode}
-                </Text>
-                <Text style={ui.label}>
-                  {task.team} · {task.assignedTo?.name ?? 'Unassigned'}
-                </Text>
-                <Text style={[ui.label, { color: task.overdue ? '#9B3C23' : deep }]}>
-                  {status && !access
-                    ? 'Completed in sample'
-                    : task.doneAt
-                      ? 'Completed ' + dateText(task.doneAt)
-                      : (task.overdue ? 'Overdue · ' : 'Due ') + dateText(task.dueDate)}
-                </Text>
-                {!!task.note && <Text style={ui.body}>{task.note}</Text>}
-                {data.write &&
-                  (selected === task.id ? (
-                    <Rise>
-                      <View style={{ gap: 9 }}>
-                        {reassign ? (
-                          <>
-                            {teams.error ? (
-                              <Text style={ui.body}>{teams.error}</Text>
-                            ) : people?.length === 0 ? (
-                              <Text style={ui.body}>No available team members.</Text>
-                            ) : (
-                              <Picker
-                                label="Task owner"
-                                items={people?.map((p) => ({ id: p.id, name: p.label }))}
-                                id={person?.id}
-                                choose={pick}
-                                tint={tint}
-                              />
-                            )}
-                          </>
-                        ) : status ? (
-                          <Text style={ui.body}>Reopen this task and keep the note?</Text>
-                        ) : (
-                          <Field label="Completion note (optional)" value={note} change={writeNote} />
-                        )}
-                        {!!error && (
-                          <Text accessibilityRole="alert" style={ui.body}>
-                            {error}
-                          </Text>
-                        )}
-                        {(!reassign || owner) && (
+              ))
+            ) : !data.items.length ? (
+              <Text style={ui.body}>No matching tasks.</Text>
+            ) : (
+              data.items.slice(0, limit).map((task) => (
+                <View key={task.id} style={[ui.card, { gap: 8 }]}>
+                  <View style={ui.inline}>
+                    {status ? <Check color={deep} size={18} /> : <Clock3 size={18} color={ink} />}
+                    <Text accessibilityRole="header" style={[ui.title, { flex: 1 }]}>
+                      {task.name}
+                    </Text>
+                  </View>
+                  <Text style={ui.body}>
+                    {task.employee.name} · {task.employee.employeeCode}
+                  </Text>
+                  <Text style={ui.label}>
+                    {task.team} · {task.assignedTo ? 'Assigned to ' + task.assignedTo.name : 'Unassigned'}
+                  </Text>
+                  <Text style={[ui.label, { color: task.overdue ? '#9B3C23' : deep }]}>
+                    {task.notNeededAt
+                      ? 'Not needed · ' + dateText(task.notNeededAt)
+                      : task.doneAt
+                        ? 'Completed · ' + dateText(task.doneAt)
+                        : (task.overdue ? 'Overdue · ' : 'Due ') + dateText(task.dueDate)}
+                  </Text>
+                  {!!task.description && <Text style={ui.label}>{task.description}</Text>}
+                  {!!task.asset && <Text style={ui.body}>Issued · {task.asset.assetTag}</Text>}
+                  {!!task.workEmail && <Text style={ui.body}>Work email · {task.workEmail}</Text>}
+                  {!!task.note && (
+                    <Text style={ui.body}>
+                      {task.notNeededAt ? 'Reason · ' : 'Note · '}
+                      {task.note}
+                    </Text>
+                  )}
+                  {data.write &&
+                    (selected === task.id ? (
+                      <Rise>
+                        <View style={{ gap: 9 }}>
+                          {reassign ? (
+                            <>
+                              {teams.error ? (
+                                <Text style={ui.body}>{teams.error}</Text>
+                              ) : people?.length === 0 ? (
+                                <Text style={ui.body}>No available team members.</Text>
+                              ) : (
+                                <Picker
+                                  label="Task owner"
+                                  items={people?.map((p) => ({ id: p.id, name: p.label }))}
+                                  id={person?.id}
+                                  choose={pick}
+                                  tint={tint}
+                                />
+                              )}
+                            </>
+                          ) : status ? (
+                            <Text style={ui.body}>
+                              {held
+                                ? 'Receive the unit back in Assets before reopening this task.'
+                                : task.notNeededAt
+                                  ? 'Reopening clears the reason this task was not needed.'
+                                  : task.workEmail
+                                    ? 'Reopening keeps the employee’s existing work email.'
+                                    : 'Reopen this task and keep its note?'}
+                            </Text>
+                          ) : closing ? (
+                            <Field
+                              label="Why is this task not needed? (at least 3 characters)"
+                              value={note}
+                              change={writeNote}
+                              long
+                            />
+                          ) : (
+                            <>
+                              {issuing &&
+                                (!data.canIssue ? (
+                                  <Text style={ui.body}>
+                                    Issuing equipment requires Assets Edit for this team and employee.
+                                  </Text>
+                                ) : access && !codes.length ? (
+                                  <Text style={ui.body}>No asset category is configured for this task.</Text>
+                                ) : units.error ? (
+                                  <Text accessibilityRole="alert" style={ui.body}>
+                                    {units.error}
+                                  </Text>
+                                ) : (
+                                  <>
+                                    <Picker
+                                      label="Unit handed over"
+                                      tint={tint}
+                                      items={unitQuery.trim() === term ? choices : undefined}
+                                      id={unit?.id}
+                                      choose={setAsset}
+                                      query={unitQuery}
+                                      search={
+                                        access
+                                          ? (value) => {
+                                              findUnit(value)
+                                              setAsset(undefined)
+                                            }
+                                          : undefined
+                                      }
+                                    />
+                                    <Text style={ui.label}>
+                                      {unit
+                                        ? 'Confirming issues this unit to ' + task.employee.name + '.'
+                                        : 'Choose an available unit from stock.'}
+                                    </Text>
+                                  </>
+                                ))}
+                              {recording &&
+                                (task.workEmail ? (
+                                  <Text style={ui.body}>
+                                    Confirm the existing work email above. It will not be replaced.
+                                  </Text>
+                                ) : (
+                                  <Field
+                                    label="Work email"
+                                    value={email}
+                                    change={setEmail}
+                                    hint="name@company.com"
+                                  />
+                                ))}
+                              {recording && !task.workEmail && !validEmail && (
+                                <Text style={ui.label}>
+                                  Enter the address created for {task.employee.name}, including the domain.
+                                </Text>
+                              )}
+                              <Field label="Completion note (optional)" value={note} change={writeNote} />
+                            </>
+                          )}
+                          {!!error && (
+                            <Text accessibilityRole="alert" style={ui.body}>
+                              {error}
+                            </Text>
+                          )}
+                          {ready && (
+                            <Action
+                              label={
+                                busy
+                                  ? 'Saving…'
+                                  : reassign
+                                    ? 'Confirm reassignment'
+                                    : status
+                                      ? 'Confirm reopening'
+                                      : closing
+                                        ? 'Confirm not needed'
+                                        : issuing
+                                          ? 'Issue unit and complete'
+                                          : recording
+                                            ? 'Confirm work email'
+                                            : 'Confirm completion'
+                              }
+                              run={() => complete(task.id)}
+                            />
+                          )}
+                          <Action label="Cancel" color={soft} run={() => switchTask(() => {})} />
+                        </View>
+                      </Rise>
+                    ) : (
+                      <View style={[ui.inline, { flexWrap: 'wrap' }]}>
+                        <Action
+                          label={actionName(task, !!status)}
+                          description={
+                            actionName(task, !!status) + ' · ' + task.name + ' for ' + task.employee.name
+                          }
+                          color={tints[tint][0]}
+                          run={() =>
+                            switchTask(() => {
+                              choose(task.id)
+                              writeNote(task.note ?? '')
+                              setEmail(task.workEmail ?? '')
+                              announce('')
+                            })
+                          }
+                        />
+                        {!status && (
                           <Action
-                            label={
-                              busy
-                                ? 'Saving…'
-                                : reassign
-                                  ? 'Confirm reassignment'
-                                  : status
-                                    ? 'Confirm reopening'
-                                    : 'Confirm completion'
+                            label="Not needed"
+                            color={soft}
+                            description={'Not needed · ' + task.name + ' for ' + task.employee.name}
+                            run={() =>
+                              switchTask(() => {
+                                choose(task.id)
+                                setClosing(true)
+                                announce('')
+                              })
                             }
-                            run={() => complete(task.id)}
                           />
                         )}
-                        <Action label="Cancel" color={soft} run={reset} />
+                        {!status && scope === 'ALL' && (
+                          <Action
+                            color={soft}
+                            label="Reassign"
+                            description={'Reassign ' + task.name + ' for ' + task.employee.name}
+                            run={() =>
+                              switchTask(() => {
+                                choose(task.id)
+                                assign(true)
+                                announce('')
+                              })
+                            }
+                          />
+                        )}
                       </View>
-                    </Rise>
-                  ) : (
-                    <View style={[ui.inline, { flexWrap: 'wrap' }]}>
-                      <Action
-                        label={status ? 'Reopen ' + task.name : 'Complete ' + task.name}
-                        color={soft}
-                        run={() => {
-                          reset()
-                          choose(task.id)
-                          writeNote(task.note ?? '')
-                          announce('')
-                        }}
-                      />
-                      {!status && scope === 'ALL' && (
-                        <Action
-                          label="Reassign"
-                          run={() => {
-                            reset()
-                            choose(task.id)
-                            assign(true)
-                            announce('')
-                          }}
-                        />
-                      )}
-                    </View>
-                  ))}
-              </View>
-            ))
-          )}
-          {!!data && data.items.length > limit && <Action label="Show more" run={() => show(limit + 20)} />}
-        </View>
+                    ))}
+                </View>
+              ))
+            )}
+            {!!data && data.items.length > limit && <Action label="Show more" run={() => show(limit + 20)} />}
+          </View>
+        )}
+      </TaskLayout>
+      {pending && (
+        <Confirm
+          title="Discard task changes?"
+          detail="Your edits to this task have not been saved."
+          no={() => defer(undefined)}
+          yes={() => {
+            defer(undefined)
+            pending()
+          }}
+        />
       )}
     </View>
   )

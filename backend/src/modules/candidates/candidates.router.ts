@@ -1,7 +1,11 @@
+import { atsMastersInput, atsVacancyInput } from './approved-positions/approved-positions.schema.js'
+import { atsMasters, registerAtsVacancy } from './approved-positions/approved-positions.service.js'
 import { recruitmentApprovalsRouter } from './recruitment-approvals/recruitment-approvals.router.js'
 import { approvedPositionsRouter } from './approved-positions/approved-positions.router.js'
-import { accessProcedure } from '#core/rpc/procedures'
+import { accessProcedure, atsBridgeProcedure } from '#core/rpc/procedures'
 import {
+  atsDraftInput,
+  atsProgressInput,
   candidateIdInput,
   closeCandidateInput,
   createCandidateInput,
@@ -31,6 +35,12 @@ const changeProcedure = accessProcedure('ONBOARDING', 'WRITE')
 import { intakeDraftsRouter } from './intake-drafts/intake-drafts.router.js'
 
 export const candidatesRouter = {
+  ats: {
+    masters: atsBridgeProcedure.input(atsMastersInput).handler(({ input }) => atsMasters(input)),
+    vacancy: atsBridgeProcedure.input(atsVacancyInput).handler(({ input }) => registerAtsVacancy(input)),
+    draft: atsBridgeProcedure.input(atsDraftInput).handler(({ input }) => candidatesService.acceptAtsDraft(input)),
+    progress: atsBridgeProcedure.input(atsProgressInput).handler(({ input }) => candidatesService.getAtsProgress(input.selectionId)),
+  },
   intakeDrafts: intakeDraftsRouter,
   approvedPositions: approvedPositionsRouter,
   recruitment: recruitmentApprovalsRouter,

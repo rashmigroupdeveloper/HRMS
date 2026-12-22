@@ -1,5 +1,7 @@
-import { approveReviewDocuments, attachReviewPayslip, createApprovedCandidate, prepareAcceptedOverseasCandidate, testLoiTemplateId } from './helpers/candidates.js'
-import { createHash } from 'node:crypto'
+import { once } from 'node:events'
+import { createApp } from '../src/app.js'
+import { testCandidateMasters, approveReviewDocuments, attachReviewPayslip, createApprovedCandidate, prepareAcceptedOverseasCandidate, testLoiTemplateId } from './helpers/candidates.js'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { env } from '#core/config/env'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { ORPCError } from '@orpc/server'
@@ -116,13 +118,73 @@ describe('hiring approval: draft to CEO sign-off', () => {
     await expect(saveChain(hr,{kind:'HIRING',companyId:company.id,steps:steps({3:{roleId:hrHead.activeRoleId}})})).rejects.toThrow('Steps 3 and 4 use the same role')
     await expect(saveChain(hr,{kind:'HIRING',companyId:company.id,steps:steps({0:{allowDelegation:true}})})).rejects.toThrow('Step 1: untick "Allow dated delegation"')
   })
-  it('blocks both letter types, then requires CEO before LOI and reuses approval for unchanged full offer', async () => {
-    const c = await candidate(true)
+  it('takes an authenticated ATS draft through CEO approval, both letters and joining', async ({ onTestFinished }) => {
+    const bridge = await createEmployee(place)
+    const role = await createRole({ ONBOARDING: 'WRITE' })
+    const account = await giveLogin(bridge.id, [{ roleId: role.id, companyId: company.id }])
+    const previous = {
+      ATS_DRAFT_BRIDGE_SECRET: env.ATS_DRAFT_BRIDGE_SECRET,
+      ATS_DRAFT_BRIDGE_ACCOUNT_ID: env.ATS_DRAFT_BRIDGE_ACCOUNT_ID,
+      ATS_DRAFT_BRIDGE_ROLE_ID: env.ATS_DRAFT_BRIDGE_ROLE_ID,
+    }
+    const secret = randomBytes(32).toString('base64url')
+    const server = createApp().listen(0, '127.0.0.1')
+    onTestFinished(() => {
+      Object.assign(env, previous)
+      server.close()
+    })
+    await once(server, 'listening')
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('No test HTTP address')
+    env.ATS_DRAFT_BRIDGE_SECRET = secret
+    env.ATS_DRAFT_BRIDGE_ROLE_ID = role.id
+    env.ATS_DRAFT_BRIDGE_ACCOUNT_ID = account.id
+    const base = `http://127.0.0.1:${address.port}/api/rpc/candidates/ats`
+    const rpc = (method: string, json: unknown, token = secret) => fetch(base + '/' + method, {
+      method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+      body: JSON.stringify({ json }),
+    })
+    const selectionId = randomUUID()
+    const approvalReference = 'ATS-' + randomUUID()
+    const registration = await rpc('vacancy', {
+      ...place, title: 'Test intake', approvalReference, approvedOn: '2026-01-01',
+      managerId: hod.id, hodId: hod.id, annualCtcMin: 1, annualCtcMax: 2400000, currency: 'INR', openings: 1,
+    })
+    expect(registration.status).toBe(200)
+    const vacancy = { id: (await registration.json()).json.approvedPositionId as number }
+    const terms = {
+      ...place, ...await testCandidateMasters(), designationId: designation.id, approvedPositionId: vacancy.id,
+      firstName: 'QA candidate', lastName: company.code, mobile: '9000000500', personalEmail: 'candidate-loi@demo.example',
+      hiringReason: 'NEW_POSITION', joiningType: 'OVERSEAS', employmentType: 'PERMANENT', workforceCategory: 'WHITE_COLLAR',
+      annualCtc: 2400000, ctcCurrency: 'INR', proposedJoiningDate: '2099-01-15',
+    }
+    const packet = { selectionId, approvalReference, terms }
+    expect((await rpc('draft', packet, 'B'.repeat(43))).status).toBe(401)
+    const responses = await Promise.all([rpc('draft', packet), rpc('draft', packet)])
+    const receipts = await Promise.all(responses.map(async response => {
+      expect(response.status).toBe(200)
+      return (await response.json()).json
+    }))
+    expect(receipts[1]).toEqual(receipts[0])
+    const c = { id: receipts[0].candidateId as number, personalEmail: terms.personalEmail }
+    const progress = async (status: string, reserved = 0, employeeId: number | null = null) => {
+      const response = await rpc('progress', { selectionId })
+      expect(response.status).toBe(200)
+      expect((await response.json()).json).toMatchObject({
+        selectionId, candidateId: c.id, approvedPositionId: vacancy.id, status, employeeId,
+        capacity: { openings: 1, reserved, joined: employeeId ? 1 : 0, closed: false },
+      })
+    }
+    await progress('DRAFT')
+    // HR Operations owns validity, review evidence and all subsequent decisions.
+    await candidatesService.updateCandidate({ id: c.id, offerValidUntil: new Date('2099-01-10') }, hr)
+    await attachReviewPayslip(c.id)
     await storeReviewFile(c.id)
     expect((await approverOptions(c.id,'hod','',hr)).suggested?.id).toBe(hod.id)
     await expect(offerLettersService.sendOffer(c.id,loi,hr)).rejects.toThrow('CEO approval')
     await expect(offerLettersService.sendOffer(c.id,offer,hr)).rejects.toThrow('CEO approval')
     const r = await submit(c.id,true)
+    await progress('HIRING_REVIEW')
     // the manager is the HOD: one approval, at the HOD step - the manager step is skipped with why (2026-12-18)
     expect((await candidatesService.listCandidates({companyId:company.id},hr)).find(x=>x.id===c.id)?.hiringApproval)
       .toEqual({status:'PENDING',stage:1,heldReason:null})
@@ -154,6 +216,7 @@ describe('hiring approval: draft to CEO sign-off', () => {
     await expect(offerLettersService.sendOffer(c.id,loi,hr)).rejects.toThrow('CEO approval')
     await expect(decideApproval(r.id,3,'APPROVE',undefined,outside)).rejects.toThrow('not assigned')
     await decideApproval(r.id,3,'APPROVE',undefined,ceo)
+    await progress('HIRING_APPROVED')
     expect((await candidatesService.listCandidates({companyId:company.id},hr)).find(x=>x.id===c.id)?.hiringApproval)
       .toEqual({status:'APPROVED',stage:null,heldReason:null})
     expect((await approvalView(c.id,hr)).ready).toBe(true)
@@ -163,6 +226,7 @@ describe('hiring approval: draft to CEO sign-off', () => {
     expect((await offerLettersService.listTemplatesForOffer(c.id,'LETTER_OF_INTENT',hr)).approvedTemplateId).toBe(loi)
     await expect(offerLettersService.sendOffer(c.id,await testLoiTemplateId(),hr)).rejects.toThrow('approved with another template')
     const sent = await offerLettersService.sendOffer(c.id,loi,hr)
+    await progress('LOI_SENT', 1)
     expect(sent.candidate.loiNumber).toBeTruthy()
     await expect(offerLettersService.acceptOnPaper(c.id,hr)).rejects.toThrow('must accept this letter online')
     const letter = await prisma.offerLetter.findFirstOrThrow({where:{candidateId:c.id,kind:'LETTER_OF_INTENT'}})
@@ -170,8 +234,10 @@ describe('hiring approval: draft to CEO sign-off', () => {
     await prisma.offerLetter.update({where:{id:letter.id},data:{otpHash:createHash('sha256').update(`${letter.id}:${code}`).digest('hex'),otpValidUntil:new Date(Date.now()+60000)}})
     const token = new URL(sent.link).pathname.split('/').at(-1)!
     await offerLettersService.acceptOnline({token,code,name:`QA candidate ${company.code}`},{ip:null,userAgent:null})
+    await progress('LOI_ACCEPTED', 1)
     expect((await approvalView(c.id,hr)).ready).toBe(true)
     const formal = await offerLettersService.sendOffer(c.id,offer,hr)
+    await progress('FORMAL_OFFER_SENT', 1)
     expect(formal.candidate.offerNumber).toBeTruthy()
     // the offer is out: it can no longer be skipped (2026-12-13)
     await expect(offerLettersService.skipOffer(c.id,hr)).rejects.toThrow('only once the Letter of Intent is accepted')
@@ -190,10 +256,12 @@ describe('hiring approval: draft to CEO sign-off', () => {
     await prisma.candidate.update({where:{id:c.id},data:{personalEmail:c.personalEmail}})
     await offerLettersService.newLink(c.id,hr)
     await signOverseasForm(c.id,second.id,code)
+    await progress('JOINING', 1)
     const joined = await completeJoining(await joiningInput(c.id),hr)
     expect(joined.candidate).toMatchObject({status:'JOINED',offerNumber:formal.candidate.offerNumber})
     const row = await prisma.candidate.findUniqueOrThrow({where:{id:c.id},select:{employeeId:true}})
     expect(await prisma.employeeSalary.count({where:{employeeId:row.employeeId!}})).toBe(1)
+    await progress('JOINED', 0, row.employeeId)
   })
   it('requires the correct sequential approver, records return/reject, and locks the approved offer to Master Control', async () => {
     const c = await candidate()

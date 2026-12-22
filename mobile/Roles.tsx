@@ -1,9 +1,10 @@
+import { DeskArt, TaskLayout } from './HrControls'
 import { Gateway } from './Portals'
 import { Rules } from './Rules'
 import { Batch } from './Approvals'
 import { VacancyEditor, Vacancies, initialVacancies } from './Vacancies'
 import { HiringBoard, bucket, startOfWeek } from './HiringBoard'
-import { JoiningTasks } from './JoiningTasks'
+import { JoiningTasks, sampleTasks } from './JoiningTasks'
 import { Action, Problem, verify, row, type Role, type Entry } from './RoleAccess'
 import { useMemo, useState, useRef, useEffect, useLayoutEffect } from 'react'
 import { Animated, BackHandler, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
@@ -78,7 +79,7 @@ export function RoleDesk({
   const [creating, create] = useState(false)
   const [sample, update] = useState<Entry[]>(examples)
   const [tasks, openTasks] = useState<'ALL' | 'MINE'>()
-  const [completed, mark] = useState<number[]>([])
+  const [sampleWork, setSampleWork] = useState(sampleTasks)
   const [joined, finish] = useState<number[]>([])
   const [rev, bump] = useState(0)
   const [loi, toggleLoi] = useState(true)
@@ -102,7 +103,8 @@ export function RoleDesk({
   const [limit, show] = useState(20)
   const guard = useRef<null | (() => void)>(null)
   const [accent, soft, , , deep] = tints[tint]
-  const { top, bottom } = useSafeAreaInsets()
+  const { top, bottom, left, right } = useSafeAreaInsets()
+  const maxWidth = role && !rules ? 1060 : 710
   const visited = useRef(false)
   const leave = (home = false) => motion.play(0, () => exit(visited.current, home))
   const reduced = useReduced()
@@ -234,6 +236,8 @@ export function RoleDesk({
         StyleSheet.absoluteFill,
         {
           backgroundColor: paper,
+          paddingLeft: left,
+          paddingRight: right,
           paddingTop: Math.max(20, top + 4),
           opacity: motion.progress.interpolate({ inputRange: [0, 0.6, 1], outputRange: [0, 1, 1] }),
           borderRadius: motion.progress.interpolate({ inputRange: [0, 1], outputRange: [36, 0] }),
@@ -246,13 +250,13 @@ export function RoleDesk({
         },
       ]}
     >
-      <View style={[ui.row, { paddingHorizontal: 18, marginBottom: 12 }]}>
+      <View style={[ui.row, { paddingHorizontal: 18, marginBottom: 12, width: '100%', alignSelf: 'center', maxWidth }]}>
         <Tap label="Workspace back" onPress={back}>
           <View style={ui.round}>
             <ArrowLeft size={20} color={ink} />
           </View>
         </Tap>
-        <Text style={ui.title}>
+        <Text accessibilityRole="header" style={[ui.title, { flex: 1, textAlign: 'center' }]}>
           {rules
             ? 'Approval rules'
             : register
@@ -283,7 +287,7 @@ export function RoleDesk({
           ref={scroll}
           automaticallyAdjustKeyboardInsets
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: bottom + 32, gap: 14 }}
+          contentContainerStyle={{ width: '100%', maxWidth, alignSelf: 'center', paddingHorizontal: 16, paddingBottom: bottom + 32, gap: 14 }}
         >
           {!live && (
             <Text style={[ui.label, { textAlign: 'center' }]}>Sample workspace · No live HRMS changes</Text>
@@ -314,9 +318,8 @@ export function RoleDesk({
               scope={tasks}
               tint={tint}
               guard={guard}
-              completed={completed}
-              undo={(id) => mark((ids) => ids.filter((i) => i !== id))}
-              mark={(id) => mark((ids) => [...ids, id])}
+              demo={sampleWork}
+              setDemo={setSampleWork}
             />
           ) : register ? (
             <Vacancies
@@ -392,8 +395,8 @@ export function RoleDesk({
               }}
             />
           ) : (
-            <>
-              <Tap label="Change active workspace" onPress={back}>
+            <TaskLayout context={<>
+              <Tap label={"Change active workspace · " + role.name} onPress={back}>
                 <View style={[ui.row, { backgroundColor: 'white', borderRadius: 24, padding: 10 }]}>
                   <View style={[ui.round, { backgroundColor: accent }]}>
                     <BriefcaseBusiness color={ink} size={20} />
@@ -411,7 +414,7 @@ export function RoleDesk({
                 <View
                   style={[
                     ui.row,
-                    { paddingHorizontal: 14, minHeight: 42, borderRadius: 22, backgroundColor: soft },
+                    { paddingHorizontal: 14, minHeight: 44, borderRadius: 22, backgroundColor: soft },
                   ]}
                 >
                   <ArrowLeft size={16} color={deep} />
@@ -439,7 +442,34 @@ export function RoleDesk({
                   )}
                 </View>
               )}
+              {data?.permit && (
+                <View style={[ui.card, { gap: 0, paddingVertical: 5 }]}>
+                  {(['vacancy', 'checks'] as const).map(kind => {
+                    const vacancy = kind === 'vacancy'
+                    const label = vacancy ? 'Approved vacancies' : 'All joining tasks'
+                    return (
+                      <Tap key={kind} label={label} onPress={() => {
+                        if (vacancy) showRegister(true)
+                        else openTasks('ALL')
+                        topOfPage()
+                      }}>
+                        <View style={[ui.inline, { paddingVertical: 10 }, !vacancy && ui.rule]}>
+                          <View accessible={false} importantForAccessibility="no-hide-descendants" style={{ width: 58, height: 56 }}>
+                            <DeskArt kind={kind} tint={tint} />
+                          </View>
+                          <View style={{ flex: 1, gap: 3 }}>
+                            <Text style={ui.body}>{label}</Text>
+                            <Text style={ui.label}>{vacancy ? 'Approvals and open seats' : 'Owners and due dates'}</Text>
+                          </View>
+                          <ChevronRight size={18} color={deep} />
+                        </View>
+                      </Tap>
+                    )
+                  })}
+                </View>
+              )}
               {data?.mine && <Action label="My joining tasks" run={() => openTasks('MINE')} color={soft} />}
+            </>}>
               {error ? (
                 <Problem message={error} retry={() => bump((v) => v + 1)} />
               ) : data && !data.permit ? (
@@ -449,7 +479,7 @@ export function RoleDesk({
               ) : (
                 <>
                   <Segments
-                    items={['LOI desk', 'All hiring']}
+                    items={['Letters of intent', 'All hiring']}
                     tint={tint}
                     index={loi ? 0 : 1}
                     select={(i) => {
@@ -462,7 +492,7 @@ export function RoleDesk({
                   {loi ? (
                     <Rise>
                       <View style={[ui.card, { backgroundColor: ink }]}>
-                        <View style={ui.row}>
+                        <View style={[ui.row, { flexWrap: 'wrap' }]}>
                           <Text style={[ui.title, { color: paper }]}>Letter of intent</Text>
                           <Text style={[ui.body, { color: accent }]}>{matches?.length ?? '—'} candidates</Text>
                         </View>
@@ -480,7 +510,7 @@ export function RoleDesk({
                           ].map((key) => (
                             <Tap
                               key={key}
-                              label={'LOI ' + key}
+                              label={key + ', ' + (counts.get(key) ?? 0) + ' candidates'}
                               selected={filter === key}
                               style={{ width: '48%', flexGrow: 1 }}
                               onPress={() => {
@@ -524,16 +554,6 @@ export function RoleDesk({
                         moveWeek(next)
                         pickDate(day)
                         show(20)
-                      }}
-                    />
-                  )}
-                  {data?.permit && (
-                    <Action
-                      label="Approved vacancies"
-                      color={soft}
-                      run={() => {
-                        showRegister(true)
-                        topOfPage()
                       }}
                     />
                   )}
@@ -726,12 +746,10 @@ export function RoleDesk({
                       <Action label="Show more" run={() => show(limit + 20)} />
                     )}
                   </View>
-                  {data?.permit && <Action label="All joining tasks" run={() => openTasks('ALL')} />}
+
                 </>
               )}
-              <Action label="Switch workspace" run={back} color={soft} />
-              <Action label="Return to self-service" run={() => leave(true)} />
-            </>
+            </TaskLayout>
           )}
         </ScrollView>
       </PageSwap>

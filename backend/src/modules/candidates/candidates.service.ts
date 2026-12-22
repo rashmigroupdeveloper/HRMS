@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto'
+import { assertAccess } from '#core/auth/access'
+import { setAuditActor } from '#core/audit/request'
 import * as intakeDrafts from './intake-drafts/intake-drafts.service.js'
 import { serializeAuditedDecision } from '#core/audit/capture'
 import { afterReviewChange, approvalTermsHash, assertMayChange, assertReviewLoiStillWritable, cancelOpenRecruitment, keepReviewInPlace, type ReviewChange } from './recruitment-approvals/recruitment-approvals.service.js'
@@ -19,6 +22,7 @@ import * as candidatesRepository from './candidates.repository.js'
 import * as approvedPositionsService from './approved-positions/approved-positions.service.js'
 import * as recruitmentRepository from './recruitment-approvals/recruitment-approvals.repository.js'
 import type {
+  atsDraftInput,
   closeCandidateInput,
   createCandidateInput,
   listCandidatesInput,
@@ -455,9 +459,26 @@ export async function getCandidateDetails(id: number, viewer: CurrentUser) {
   return { ...(await withPeople(candidate)), seesPhoto: await seesPhoto(viewer, id), possibleDuplicates }
 }
 
+type AtsIntake = { selectionId: string; hash: string; approvalReference: string }
+type DraftTerms = z.infer<typeof createCandidateInput>
+
+function atsIntakeHash(approvalReference: string, terms: Record<string, unknown>) {
+  const normalized = Object.fromEntries(Object.entries(terms).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key, value]) => [key, value instanceof Date ? value.toISOString().slice(0, 10) : value]))
+  return createHash('sha256').update(JSON.stringify([approvalReference, normalized])).digest('hex')
+}
+
+async function replayAtsDraft(receipt: AtsIntake, viewer: CurrentUser, db?: DbClient) {
+  const found = await candidatesRepository.findAtsReceipt(receipt.selectionId, scopeOf(viewer, 'ONBOARDING', 'WRITE'), db)
+  if (!found) return null
+  if (found.atsIntakeHash !== receipt.hash) conflict('This ATS selection was already received with different candidate terms')
+  return getCandidateFor(viewer, found.id, 'WRITE', db)
+}
+
 // A new offer, as a DRAFT.
-export async function createCandidate({ draftRevision, salaryLines = [], stagePays = [], replacementEmployeeCode, salaryStructureId: structureAsked, ...input }: z.infer<typeof createCandidateInput>, viewer: CurrentUser) {
+async function createDraft({ draftRevision, salaryLines = [], stagePays = [], replacementEmployeeCode, salaryStructureId: structureAsked, ...input }: DraftTerms, viewer: CurrentUser, ats?: AtsIntake) {
   const actorId = viewer.employeeId
+  const existing = ats ? await replayAtsDraft(ats, viewer) : null
+  if (existing) return existing
   assertCanPlace(viewer, { companyId: input.companyId, plantId: input.plantId, departmentId: input.departmentId ?? null })
   await checkTerms(input, { checkLocation: true, accepted: false })
   await positionsService.assertActivePosition(input.positionId)
@@ -468,18 +489,66 @@ export async function createCandidate({ draftRevision, salaryLines = [], stagePa
   if (input.employmentType !== 'TRAINEE' && input.noticeMonthsTraining != null) badRequest('Only a trainee offer has a notice period during training')
   await checkStages({ employmentType: input.employmentType, trainingMonths: input.trainingMonths, annualCtc: input.annualCtc, stagePays })
   if (input.extraRequiredDocuments) input.extraRequiredDocuments = [...new Set(input.extraRequiredDocuments)]
-  const created = await prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx) => {
     await serializeAuditedDecision(tx)
+    const replay = ats ? await replayAtsDraft(ats, viewer, tx) : null
+    if (replay) return replay
     // the vacancy's CTC range is about the pay the offer finally reaches (2026-12-12)
     const approved = await approvedPositionsService.validateCandidate(viewer, { ...input, annualCtc: finalAnnualOf(input.annualCtc, stagePays), replacementEmployeeCode }, tx)
+    if (ats && approved.position.approvalReference !== ats.approvalReference) {
+      conflict('The ATS vacancy reference does not match the approved HRMS vacancy')
+    }
     if (draftRevision) await intakeDrafts.consume(viewer, { kind: 'CANDIDATE' }, draftRevision, tx)
-    const candidate = await candidatesRepository.create({ ...input, salaryStructureId, replacementEmployeeId: approved.replacementEmployeeId }, actorId, tx)
+    const candidate = await candidatesRepository.create({ ...input, ...ats && { atsSelectionId: ats.selectionId, atsIntakeHash: ats.hash }, salaryStructureId, replacementEmployeeId: approved.replacementEmployeeId }, actorId, tx)
     if (salaryLines.length === 0 && stagePays.length === 0) return candidate
     if (salaryLines.length) await candidatesRepository.replaceSalaryLines(candidate.id, salaryLines, actorId, tx)
     if (stagePays.length) await candidatesRepository.replaceStagePays(candidate.id, stagePays, actorId, tx)
     return getCandidate(candidate.id, tx)
   })
-  return withPeople(created)
+}
+
+
+export async function createCandidate(input: z.infer<typeof createCandidateInput>, viewer: CurrentUser) {
+  return withPeople(await createDraft(input, viewer))
+}
+
+export async function acceptAtsDraft(input: z.infer<typeof atsDraftInput>) {
+  const viewer = await accountsService.resolveAtsBridgeUser()
+  assertAccess(viewer.access, 'ONBOARDING', 'WRITE')
+  setAuditActor(viewer.employeeId)
+  const hash = atsIntakeHash(input.approvalReference, input.terms)
+  const candidate = await createDraft(input.terms, viewer, { selectionId: input.selectionId, approvalReference: input.approvalReference, hash })
+  if (!candidate.approvedPositionId) conflict('The ATS draft was saved without its approved vacancy')
+  return { selectionId: input.selectionId, candidateId: candidate.id, approvedPositionId: candidate.approvedPositionId }
+}
+
+type AtsProgressRow = NonNullable<Awaited<ReturnType<typeof candidatesRepository.findAtsReceipt>>>
+function atsProgressStatus(row: AtsProgressRow) {
+  if (row.status === 'OFFERED') return row.offerLetters[0]?.kind === 'OFFER_LETTER' ? 'FORMAL_OFFER_SENT' : 'LOI_SENT'
+  if (row.status === 'LOI_ACCEPTED') return row.joiningFormOpenedAt ? 'JOINING' : 'LOI_ACCEPTED'
+  if (row.status === 'ACCEPTED') return row.joiningFormOpenedAt ? 'JOINING' : 'ACCEPTED'
+  if (row.status !== 'DRAFT') return row.status
+  const status = row.recruitmentApprovals[0]?.request.status
+  if (status === 'SENT_BACK') return 'RETURNED'
+  if (status === 'REJECTED') return 'HIRING_REJECTED'
+  if (status === 'APPROVED') return 'HIRING_APPROVED'
+  if (status === 'PENDING') return 'HIRING_REVIEW'
+  return 'DRAFT'
+}
+
+export async function getAtsProgress(selectionId: string) {
+  const viewer = await accountsService.resolveAtsBridgeUser()
+  assertAccess(viewer.access, 'ONBOARDING', 'READ')
+  return prisma.$transaction(async (tx) => {
+    const observedAt = new Date().toISOString()
+    const row = await candidatesRepository.findAtsReceipt(selectionId, scopeOf(viewer, 'ONBOARDING', 'READ'), tx)
+    if (!row?.approvedPositionId) throw new ORPCError('NOT_FOUND', { message: 'ATS selection not found in the integration placement scope' })
+    const capacity = await approvedPositionsService.getAtsCapacity(viewer, row.approvedPositionId, tx)
+    return {
+      selectionId, candidateId: row.id, approvedPositionId: row.approvedPositionId, status: atsProgressStatus(row),
+      employeeId: row.status === 'JOINED' ? row.employeeId : null, observedAt, capacity,
+    }
+  }, { isolationLevel: 'RepeatableRead' })
 }
 
 // DRAFT: anything can change. OFFERED: changing any offer term moves it back to DRAFT (it must be sent again).

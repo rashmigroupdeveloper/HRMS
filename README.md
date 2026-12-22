@@ -127,9 +127,15 @@ an accepted offer to check readiness. Onboarding Edit at the candidate’s place
 reviewing the date, manager, sales classification, work email, holidays, appointment letter and tasks, then creating
 the employee. Review the final confirmation carefully. A live join can send a letter. Training and probation dates
 start from the offer. Override the planned end dates if needed or choose Restore offer dates.
-All joining tasks uses Onboarding access. My joining tasks uses Joining tasks access. Both support employee search,
-open and completed work, completion notes and confirmed reopening. HR can also reassign open work to
-a team member in All joining tasks. The server checks scope on each operation.
+The mobile role desk, vacancy register, vacancy form and joining work use two columns when space and text size allow.
+Changing the legal placement, cost centre or working post resets the vacancy reviewers. At joining, pick an eligible
+owner or explicitly skip each task. Check the choices in the review before creating the employee.
+
+All joining tasks uses Onboarding access. My joining tasks uses Joining tasks access. Search by employee and
+switch between Open and Closed. Record a completion note, choose an in-stock unit with Assets Edit or confirm
+a work email as the task requires. Closing work as not needed requires a reason. Reopening clears that reason.
+Receive issued equipment back in Assets before reopening a task while the employee still holds the unit.
+HR can also reassign open work to an eligible team member. The server checks scope on each operation.
 
 More → Edit lets an employee choose four Home shortcuts on this device. Select a spot, then
 a service. Picking an existing shortcut swaps the two. Save applies the selection, Cancel discards the
@@ -1343,8 +1349,8 @@ vacancy with its reference, HRMS placement/reviewers, separate grade, annual fix
 headcount. No vacancy reapproval is created. Start onboarding from that record; placement and approved bounds carry
 through, and HR chooses New position or Replacement. Replacement uses an HRMS employee ID and freezes old/new salary
 at hiring submission for the assigned HOD, HR Head and CEO. Missing salary is shown as unavailable. The LOI reserves
-an opening, joining fills it and withdrawal releases it. Used approved terms remain immutable; ATS connection remains
-future work. Legal employer is preserved when a working cost centre/OUMIS belongs to another group company.
+an opening, joining fills it and withdrawal releases it. Used approved terms remain immutable. Vacancy registration
+stays on this form; selected ATS applications can enter as ordinary drafts. Legal employer is preserved when a working cost centre/OUMIS belongs to another group company.
 
 ### Mobile attendance and overseas joining
 
@@ -1358,3 +1364,26 @@ Employees open My attendance over HTTPS and tap Punch in or Punch out, then allo
 The server checks the browser reading once per punch. A reading whose accuracy extends beyond the site is refused.
 Browser GPS is self-reported and cannot prove physical presence. Raw punches keep site ID, distance and accuracy
 without employee coordinates. Machine punches remain available. VND and IDR offers do not enable foreign payroll.
+
+
+### ATS candidate drafts and progress
+
+The ATS can use `candidates.ats.draft` and `candidates.ats.progress` after a vacancy is registered in HRMS. Set
+`ATS_DRAFT_BRIDGE_SECRET`, `ATS_DRAFT_BRIDGE_ACCOUNT_ID` and `ATS_DRAFT_BRIDGE_ROLE_ID` together in HRMS. Use a
+dedicated active account with an ordinary role covering the intended legal placements. A Super Admin role is refused.
+The bearer secret authorizes only the four ATS procedures. Draft creation reuses the normal candidate service and
+stores a unique selection receipt with the candidate. HRMS continues to own hiring approvals, letters and joining.
+
+Apply the HRMS migration and regenerate the Prisma client before enabling the bridge. Use a dedicated random
+base64url secret (43–128 characters) over HTTPS. Configure the same value in ATS as `HRMS_DRAFT_BRIDGE_SECRET`
+and set `HRMS_DRAFT_BRIDGE_RPC_URL` to the HRMS origin followed by `/api/rpc/candidates/ats`. Keep both secrets
+on the servers. Verify the pinned role has Onboarding Edit on each intended placement and the account has
+completed initial login. Keep the ATS TA reviewer assignment separate.
+
+For a pilot, match the manager and HOD work emails to their active ATS accounts. ATS reads current master choices
+from `candidates.ats.masters` at form load and rechecks placement on submission and approval. The existing
+Approval/Vacancy Reference receives the ATS reference automatically via `candidates.ats.vacancy` after sanction.
+Wait for the returned HRMS ID in ATS and send one prepared selection. Confirm one HRMS draft before proceeding. HR Operations sets offer validity,
+completes the evidence and salary review, then uses the existing approval and letter screens. At joining, check the
+same HRMS candidate ID, the employee ID and the vacancy's filled count in ATS. Progress reads the candidate and
+opening counts from one database snapshot. If the connection fails, retry the same selection after restoring service.

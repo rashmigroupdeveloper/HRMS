@@ -51,11 +51,11 @@ export function row(c: Candidate) {
   }
 }
 export type Entry = ReturnType<typeof row>
-export function Action({ label, run, color = ink }: { label: string; run: () => void; color?: string }) {
+export function Action({ label, run, color = ink, description }: { label: string; run: () => void; color?: string; description?: string }) {
   return (
-    <Tap label={label} onPress={run}>
+    <Tap label={description ?? label} onPress={run} style={{ maxWidth: '100%' }}>
       <View style={[ui.button, { backgroundColor: color }]}>
-        <Text style={[ui.body, { color: color === ink ? paper : ink }]}>{label}</Text>
+        <Text style={[ui.body, { flexShrink: 1, textAlign: 'center', color: color === ink ? paper : ink }]}>{label}</Text>
       </View>
     </Tap>
   )

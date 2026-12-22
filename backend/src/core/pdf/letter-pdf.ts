@@ -72,6 +72,9 @@ export type LetterPdfInput = {
   // Default identity when the caller has no custom letterhead header.
   companyIdentity?: { name: string; address: string; logo?: Uint8Array | undefined } | undefined
   footer?: Uint8Array | undefined
+  // A full-page A4 letterhead (PNG or JPEG) drawn edge to edge behind every page, instead of the header / footer
+  // images and the company logo header (2026-12-22).
+  background?: Uint8Array | undefined
   // Document title (PDF properties)
   title: string
 }
@@ -105,6 +108,11 @@ const SIDE_MARGIN = 50
 const CONTENT_WIDTH = 595.28 - 2 * SIDE_MARGIN
 const HEADER_HEIGHT = 78
 const FOOTER_HEIGHT = 34
+// Full-page letterhead: room left above the text for the letterhead's header art and below it for its footer art
+// (top 126 pt, bottom 98 pt - the Indo Green Venture letterhead's header ends at ~112 pt and its footer starts at ~755 pt).
+const BACKGROUND_TOP = 126
+const BACKGROUND_BOTTOM = 98
+const BACKGROUND_PAGE_NUMBER_TOP = 113
 const ALIGN = new Set(['left', 'center', 'right', 'justify'])
 
 function dataUrl(bytes: Uint8Array): string {
@@ -232,9 +240,9 @@ function nodeContent(node: LetterNode, blocks: Record<string, PdfBlock>, listNum
 }
 
 // The PDF bytes
-export async function renderLetterPdf({ doc, blocks = {}, header, footer, companyIdentity, title }: LetterPdfInput): Promise<Buffer> {
+export async function renderLetterPdf({ doc, blocks = {}, header, footer, background, companyIdentity, title }: LetterPdfInput): Promise<Buffer> {
   // Await validation before PDFKit can start an asynchronous image decoder that throws outside getBuffer().
-  const images = [header, footer, ...(!header ? [companyIdentity?.logo] : []), ...Object.values(blocks).flatMap(block => block.kind === 'image' ? [block.data] : [])]
+  const images = [header, footer, background, ...(!header && !background ? [companyIdentity?.logo] : []), ...Object.values(blocks).flatMap(block => block.kind === 'image' ? [block.data] : [])]
   for (const image of new Set(images)) if (image) await validateLetterImage(image)
   const content: Content[] = []
   let newPage = false
@@ -249,7 +257,19 @@ export async function renderLetterPdf({ doc, blocks = {}, header, footer, compan
   }
 
   const payslip = !!blocks.pay_table
-  const definition: DocumentDefinition = {
+  const definition: DocumentDefinition = background ? {
+    info: { title },
+    pageSize: 'A4',
+    pageMargins: [SIDE_MARGIN, BACKGROUND_TOP, SIDE_MARGIN, BACKGROUND_BOTTOM],
+    defaultStyle: { font: 'Roboto', fontSize: 10, lineHeight: 1.25 },
+    // the page number goes in the background stack, after the image - a header would be painted over by the full-page image
+    background: (currentPage: number) => ({ stack: [
+      { image: dataUrl(background), width: 595.28, height: 841.89, absolutePosition: { x: 0, y: 0 } },
+      // ":: 2 ::" on every page after the first, just below the letterhead's header art
+      ...(currentPage > 1 ? [{ text: `:: ${currentPage} ::`, alignment: 'center' as const, fontSize: 9, margin: [SIDE_MARGIN, BACKGROUND_PAGE_NUMBER_TOP, SIDE_MARGIN, 0] as [number, number, number, number] }] : []),
+    ] }),
+    content,
+  } : {
     info: { title },
     pageSize: 'A4',
     pageMargins: [SIDE_MARGIN, header || companyIdentity ? HEADER_HEIGHT + 40 : 50, SIDE_MARGIN, footer ? FOOTER_HEIGHT + 36 : 50],

@@ -435,9 +435,11 @@ type TemplateImages = {
   headerImageId: number | null
   footerImageId: number | null
   signatureImageId: number | null
+  backgroundImageId: number | null
   headerImage: ImageRef
   footerImage: ImageRef
   signatureImage: ImageRef
+  backgroundImage: ImageRef
 }
 type ImagePart = (typeof TEMPLATE_IMAGE_PARTS)[number]
 
@@ -447,7 +449,7 @@ const imagePlace = (template: { id: number; name: string }, part: ImagePart): Fi
   owner: [namedOwner(template.id, template.name)],
   what: part,
 })
-const IMAGE_COLUMN = { HEADER: 'headerImageId', FOOTER: 'footerImageId', SIGNATURE: 'signatureImageId' } as const satisfies Record<
+const IMAGE_COLUMN = { HEADER: 'headerImageId', FOOTER: 'footerImageId', SIGNATURE: 'signatureImageId', FULL_PAGE: 'backgroundImageId' } as const satisfies Record<
   ImagePart,
   keyof TemplateImages
 >
@@ -456,10 +458,11 @@ const IMAGE_COLUMN = { HEADER: 'headerImageId', FOOTER: 'footerImageId', SIGNATU
 // `letterTemplates.image`), and readiness includes the owner company logo as a default header; a payslip needs no images.
 // `missing`: what keeps it from being ready - the header (no image, no company logo) and / or the stamp + signature.
 function withImages<T extends TemplateImages & { kind: LetterKind }>(template: T) {
-  const { headerImageId, footerImageId, signatureImageId, headerImage, footerImage, signatureImage, company, ...row } = template
-  const images = { header: headerImageId !== null, footer: footerImageId !== null, signature: signatureImageId !== null }
-  const imageIds = { header: headerImageId, footer: footerImageId, signature: signatureImageId }
-  const missing: ('HEADER' | 'SIGNATURE')[] = template.kind === 'PAYSLIP' ? [] : [...(images.header || company?.logoStorageKey ? [] : ['HEADER' as const]), ...(images.signature ? [] : ['SIGNATURE' as const])]
+  const { headerImageId, footerImageId, signatureImageId, backgroundImageId, headerImage, footerImage, signatureImage, backgroundImage, company, ...row } = template
+  const images = { header: headerImageId !== null, footer: footerImageId !== null, signature: signatureImageId !== null, background: backgroundImageId !== null }
+  const imageIds = { header: headerImageId, footer: footerImageId, signature: signatureImageId, background: backgroundImageId }
+  // a full-page letterhead stands in for the header
+  const missing: ('HEADER' | 'SIGNATURE')[] = template.kind === 'PAYSLIP' ? [] : [...(images.header || images.background || company?.logoStorageKey ? [] : ['HEADER' as const]), ...(images.signature ? [] : ['SIGNATURE' as const])]
   return { ...row, company: company ? { id: company.id, code: company.code, name: company.name } : null, images, imageIds, missing, ready: missing.length === 0 }
 }
 
@@ -548,7 +551,7 @@ async function checkImageIds(imageIds: z.infer<typeof templateImageIdsSchema> | 
   return columns
 }
 
-const PART_FIELD = { HEADER: 'header', FOOTER: 'footer', SIGNATURE: 'signature' } as const satisfies Record<ImagePart, string>
+const PART_FIELD = { HEADER: 'header', FOOTER: 'footer', SIGNATURE: 'signature', FULL_PAGE: 'background' } as const satisfies Record<ImagePart, string>
 
 async function checkLetterImage(bytes: Uint8Array) {
   try { return await validateLetterImage(bytes) }
@@ -588,10 +591,10 @@ export async function setImage({ id, part, imageId }: z.infer<typeof setTemplate
 export async function listImages({ part }: z.infer<typeof listLetterheadImagesInput>, viewer?: CurrentUser) {
   const rows = await letterTemplatesRepository.listImages(part)
   const person = await employeesService.lookupPeople(rows.map((r) => r.createdById))
-  return rows.map(({ createdById, headerOf, footerOf, signatureOf, ...image }) => ({
+  return rows.map(({ createdById, headerOf, footerOf, signatureOf, backgroundOf, ...image }) => ({
     ...image,
     uploadedBy: person(createdById),
-    usedBy: [...headerOf, ...footerOf, ...signatureOf].filter(t => !viewer || canReadTemplate(viewer, t.companyId)),
+    usedBy: [...headerOf, ...footerOf, ...signatureOf, ...backgroundOf].filter(t => !viewer || canReadTemplate(viewer, t.companyId)),
   }))
 }
 
@@ -602,7 +605,7 @@ export async function renameOldFiles(actorId: ActorId) {
   for (const image of await letterTemplatesRepository.listImageKeys()) {
     if (!isOldKey(image.storageKey)) continue
     // stored under a template that uses it (an unused one under its own id)
-    const template = [...image.headerOf, ...image.footerOf, ...image.signatureOf][0]
+    const template = [...image.headerOf, ...image.footerOf, ...image.signatureOf, ...image.backgroundOf][0]
     const place = template ? imagePlace(template, image.part) : { area: 'letter-templates', owner: [`image-${image.id}`], what: image.part }
     const type = image.mimeType === 'image/jpeg' ? 'image/jpeg' : 'image/png'
     const storageKey = await copyFile(image.storageKey, place, { type })
@@ -662,17 +665,18 @@ export async function listPayslipTemplates(companyId: number) {
 // --- Writing a letter ---
 
 // The letterhead images (a missing one is undefined)
-type Letterhead = { header: ImageRef; footer: ImageRef; signature: ImageRef }
+type Letterhead = { header: ImageRef; footer: ImageRef; signature: ImageRef; background?: ImageRef }
 async function readImages(letterhead: Letterhead) {
-  const read = async (image: ImageRef) => (image ? new Uint8Array(await readStoredFile(image.storageKey)) : undefined)
-  const [header, footer, signature] = await Promise.all([read(letterhead.header), read(letterhead.footer), read(letterhead.signature)])
-  return { header, footer, signature }
+  const read = async (image: ImageRef | undefined) => (image ? new Uint8Array(await readStoredFile(image.storageKey)) : undefined)
+  const [header, footer, signature, background] = await Promise.all([read(letterhead.header), read(letterhead.footer), read(letterhead.signature), read(letterhead.background)])
+  return { header, footer, signature, background }
 }
 
 const letterheadOf = (template: TemplateImages): Letterhead => ({
   header: template.headerImage,
   footer: template.footerImage,
   signature: template.signatureImage,
+  background: template.backgroundImage,
 })
 
 // The document with every field replaced by its words. A line (up to a line break) with an empty optional field is
@@ -739,7 +743,7 @@ async function render(options: {
   const { kind, body, values, title } = options
   const blocks = { ...options.blocks }
   const letterhead = options.images ? await readImages(options.images) : undefined
-  if (options.requireLetterhead && !((letterhead?.header || options.companyIdentity?.logo) && letterhead?.signature)) {
+  if (options.requireLetterhead && !((letterhead?.header || letterhead?.background || options.companyIdentity?.logo) && letterhead?.signature)) {
     badRequest("This template is not ready - upload its header (or the company logo) and its stamp + signature on the Letter templates page")
   }
   blocks.signature = letterhead?.signature
@@ -749,7 +753,7 @@ async function render(options: {
   const { doc, missing } = fillIn(kind, body, values, blocks)
   if (missing.size) badRequest(`The letter needs: ${[...missing].join(', ')}`)
   try {
-    return await renderLetterPdf({ doc, blocks, header: letterhead?.header, footer: letterhead?.footer, companyIdentity: options.companyIdentity, title })
+    return await renderLetterPdf({ doc, blocks, header: letterhead?.header, footer: letterhead?.footer, background: letterhead?.background, companyIdentity: options.companyIdentity, title })
   } catch (error) {
     if (error instanceof InvalidLetterImageError) badRequest(error.message)
     throw error
@@ -1179,7 +1183,7 @@ export async function previewTemplate({ kind, body, id, imageIds, companyId }: z
   const picked = async (imageId: number | undefined): Promise<ImageRef> => (imageId ? { storageKey: (await getImageRow(imageId)).storageKey } : null)
   const images = id
     ? letterheadOf(await getTemplateRow(id))
-    : { header: await picked(imageIds?.header), footer: await picked(imageIds?.footer), signature: await picked(imageIds?.signature) }
+    : { header: await picked(imageIds?.header), footer: await picked(imageIds?.footer), signature: await picked(imageIds?.signature), background: await picked(imageIds?.background) }
   const ownerId = companyId ?? (id ? (await getTemplateRow(id)).companyId : null)
   const companyIdentity = ownerId ? await companiesService.documentIdentity(ownerId) : undefined
   const example = { ...EXAMPLE_VALUES[kind], company_address: EXAMPLE_PAYSLIP.companyAddress, ...(companyIdentity && { company: companyIdentity.name, company_address: companyIdentity.address }) }

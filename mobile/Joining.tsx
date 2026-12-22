@@ -1,5 +1,5 @@
 import { DayField } from './Journey'
-import { Progress } from './HrControls'
+import { Picker, Progress, TaskLayout } from './HrControls'
 import { IntakeDraftAction, useIntakeDraft } from './IntakeDraft'
 import { useState, useRef, useLayoutEffect, type RefObject } from 'react'
 import { Modal, Text, TextInput, View, ScrollView } from 'react-native'
@@ -46,7 +46,8 @@ async function load(access: Access, id: number) {
   const tasks = (options?.[2] ?? [])
     .filter((t) => !t.joiningTypes.length || t.joiningTypes.includes(c.joiningType))
     .map((t) => {
-      const people = options?.[3].find((team) => team.id === t.role.id)?.people ?? []
+      const people = options?.[3].find((team) => team.id === t.role.id)?.people
+        .filter(person => t.kind !== 'ASSET' || person.issuesAssets) ?? []
       return {
         id: t.id,
         name: t.name,
@@ -142,7 +143,10 @@ function Form({
   const [expanded, expand] = useState(false)
   const [called, record] = useState(false)
   const tasks = data?.tasks ?? []
-  const owner = (t: (typeof tasks)[number]) => owners[t.id] ?? t.owner
+  const owner = (t: (typeof tasks)[number]) => {
+    const code = owners[t.id] ?? t.owner
+    return code === '-' || t.people.some(person => person.employeeCode === code) ? code : ''
+  }
   const writable = data?.edit ?? !access
   const ready = data?.check?.ready ?? !access
   const draft = useIntakeDraft(writable && accepted && !receipt ? access : undefined, { kind: 'JOINING', candidateId: entry.id }, close, fail)
@@ -153,7 +157,10 @@ function Form({
   const probation =
     customProbation ??
     endOfTerm(valid(training) ? iso(new Date(Date.parse(training) + 86400000)) : date, c?.probationMonths ?? null)
-  const issue =
+  const invalidSelection = (holiday && !data?.lists.some(l => l.id === holiday)) ||
+    (letter && !data?.templates.some(t => t.id === letter))
+  const issue = invalidSelection ? 'Choose an available holiday list and appointment letter, or explicitly select the alternatives.' :
+    email.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()) ? 'Enter a valid work email or leave it blank.' :
     !valid(date) || date > today
       ? 'Enter a valid joining date on or before ' + today
       : trainee && (!valid(training) || training <= date)
@@ -172,7 +179,7 @@ function Form({
     return () => {
       guard.current = null
     }
-  }, [busy, dirty, receipt, guard])
+  }, [busy, draft.busy, dirty, receipt, guard])
   useLayoutEffect(() => {
     if (!live || !access || !c || (!dirty && !busy && !draft.busy) || receipt) return
     live.resumeJoining.current = async () => {
@@ -330,8 +337,9 @@ function Form({
     )
   return (
     <>
+      <TaskLayout context={<>
       <View style={[ui.card, { backgroundColor: soft }]}>
-        <Text style={ui.title}>{name}</Text>
+        <Text accessibilityRole="header" style={ui.title}>{name}</Text>
         <Text style={ui.body}>
           {c?.designation?.name ?? entry.job} · {c?.company.code ?? entry.company} · {c?.plant.name ?? entry.site}
         </Text>
@@ -354,8 +362,8 @@ function Form({
       </View>
       {accepted && (
         <View style={ui.card}>
-          <View style={ui.row}>
-            <Text style={ui.title}>Joining checklist</Text>
+          <View style={[ui.row, { flexWrap: 'wrap' }]}>
+            <Text accessibilityRole="header" style={ui.title}>Joining checklist</Text>
             <Text style={[ui.body, { color: deep }]}>
               {passed} / {required.length}
             </Text>
@@ -375,13 +383,13 @@ function Form({
           ) : (
             ready && (
               <Text style={[ui.body, { color: deep }]}>
-                Required checks complete. Review joining details below.
+                Required checks complete. Review the joining details.
               </Text>
             )
           )}
           {items.length > 4 && (
             <Action
-              label={expanded ? 'Hide completed checks' : 'Show all checks · ' + items.length}
+              label={expanded ? 'Show required items left' : 'Show all checks · ' + items.length}
               color={soft}
               run={() => expand(!expanded)}
             />
@@ -393,6 +401,7 @@ function Form({
                 {item.ok ? <Check color={deep} size={19} /> : <Clock3 color={ink} size={19} />}
                 <View style={{ flex: 1 }}>
                   <Text style={ui.body}>{item.label}</Text>
+                  {item.ok && <Text style={ui.label}>Complete</Text>}
                   {!item.ok && (
                     <Text style={ui.label}>
                       {item.required ? 'Required' : 'Reminder'}
@@ -405,10 +414,11 @@ function Form({
           {!writable && <Text style={ui.body}>View only · Onboarding Edit required</Text>}
         </View>
       )}
+      </>}>
       {accepted && writable && (
         <>
           <View style={ui.card}>
-            <Text style={ui.title}>Complete joining</Text>
+            <Text accessibilityRole="header" style={ui.title}>Complete joining</Text>
             <Text style={ui.label}>
               {data?.check?.siteName ?? entry.site} · Today {today}
             </Text>
@@ -451,13 +461,14 @@ function Form({
                 label="Restore offer dates"
                 color={soft}
                 run={() => {
+                  edit(true)
                   train(undefined)
                   probate(undefined)
                 }}
               />
             )}
             <Text style={ui.label}>Sales classification</Text>
-            <View style={ui.inline}>
+            <View style={[ui.inline, { flexWrap: 'wrap' }]}>
               {pick('Sales', sales === 'SALES', () => classify('SALES'))}
               {pick('Non-sales', sales === 'NON_SALES', () => classify('NON_SALES'))}
             </View>
@@ -470,26 +481,38 @@ function Form({
           </View>
           <View style={ui.card}>
             <Text style={ui.title}>Calendar & letter</Text>
-            <Text style={ui.label}>Holiday list</Text>
-            {data?.lists.map((l) => pick(l.name, holiday === l.id, () => setHoliday(l.id)))}
-            {pick('No holiday list', !holiday, () => setHoliday(0))}
-            <Text style={ui.label}>Appointment letter</Text>
-            {data?.templates.map((l) => pick(l.name, letter === l.id, () => setLetter(l.id)))}
-            {pick('Issue later', !letter, () => setLetter(0))}
+            <Picker label="Holiday list" tint={tint} id={holiday}
+              items={[{ id: 0, name: 'No holiday list' }, ...(data?.lists ?? [])]}
+              choose={item => { if (item) { setHoliday(item.id); edit(true) } }} />
+            <Picker label="Appointment letter" tint={tint} id={letter}
+              items={[{ id: 0, name: 'Issue later' }, ...(data?.templates ?? [])]}
+              choose={item => { if (item) { setLetter(item.id); edit(true) } }} />
+            <Text style={ui.label}>{letter ? 'Joining will issue this letter and may email it to the employee.' :
+              'You can issue the appointment letter after joining.'}</Text>
           </View>
           <View style={ui.card}>
             <Text style={ui.title}>Joining tasks</Text>
             {tasks.length
               ? tasks.map((t) => (
                   <View key={t.id} style={{ gap: 6 }}>
-                    <Text style={ui.body}>{t.name}</Text>
-                    <ScrollView horizontal contentContainerStyle={{ gap: 6 }}>
-                      {[...t.people, { employeeCode: '-', name: 'Skip task' }].map((p) =>
-                        pick(p.name + ' · ' + p.employeeCode, owner(t) === p.employeeCode, () =>
-                          assign({ ...owners, [t.id]: p.employeeCode }),
-                        ),
-                      )}
-                    </ScrollView>
+                    <Picker
+                      label={t.name + ' · Owner'}
+                      tint={tint}
+                      items={[
+                        ...t.people.map((person, index) => ({ id: index + 1, name: person.name + ' · ' + person.employeeCode })),
+                        { id: -1, name: 'Skip this task' },
+                      ]}
+                      id={owner(t) === '-' ? -1 : t.people.findIndex(person => person.employeeCode === owner(t)) + 1}
+                      choose={item => {
+                        if (!item) return
+                        const code = item.id === -1 ? '-' : t.people[item.id - 1]?.employeeCode
+                        if (code) {
+                          assign({ ...owners, [t.id]: code })
+                          edit(true)
+                        }
+                      }}
+                    />
+                    {!t.people.length && <Text style={ui.label}>No eligible owner for this placement. Check the team before skipping.</Text>}
                   </View>
                 ))
               : pick('No joining tasks', none, () => mark(!none))}
@@ -521,13 +544,14 @@ function Form({
             {!ready ? (
               <Text style={ui.body}>Complete the required checks before creating the employee.</Text>
             ) : issue ? (
-              <Text style={ui.body}>{issue}</Text>
+              <Text accessibilityLiveRegion="polite" style={ui.body}>{issue}</Text>
             ) : !draft.pendingResume && !draft.loading && !draft.error && !draft.busy && (
               <Action label="Review joining" run={() => show('review')} />
             )}
           </View>
         </>
       )}
+      </TaskLayout>
       {!!dialog && (!live || live.foreground) && (
         <Modal
           transparent
@@ -546,14 +570,15 @@ function Form({
             }}
           >
             <View style={[ui.card, { width: '100%', maxWidth: 480, maxHeight: '90%' }]}>
-              <Text style={ui.title}>
+              <ScrollView contentContainerStyle={{ gap: 12 }}>
+              <Text accessibilityRole="header" style={ui.title}>
                 {dialog === 'discard'
                   ? 'Discard changes?'
                   : dialog === 'call'
                     ? 'Candidate confirmed by phone?'
                     : 'Create employee?'}
               </Text>
-              <ScrollView contentContainerStyle={{ gap: 9 }}>
+              <View style={{ gap: 9 }}>
                 <Text style={ui.body}>
                   {name} · {c?.company.code ?? entry.company}
                 </Text>
@@ -576,7 +601,7 @@ function Form({
                     </Text>
                     {tasks.map((t) => (
                       <Text key={t.id} style={ui.body}>
-                        {t.name} · {owner(t) === '-' ? 'Skipped' : owner(t)}
+                        {t.name} · {owner(t) === '-' ? 'Skipped' : t.people.find(person => person.employeeCode === owner(t))?.name + ' · ' + owner(t)}
                       </Text>
                     ))}
                     {!tasks.length && <Text style={ui.body}>No joining tasks</Text>}
@@ -592,7 +617,7 @@ function Form({
                     {failure}
                   </Text>
                 )}
-              </ScrollView>
+              </View>
               {busy ? (
                 <Text style={ui.body}>Saving…</Text>
               ) : (
@@ -619,6 +644,7 @@ function Form({
                   />
                 </>
               )}
+              </ScrollView>
             </View>
           </View>
         </Modal>

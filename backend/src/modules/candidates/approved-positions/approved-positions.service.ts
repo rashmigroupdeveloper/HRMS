@@ -1,3 +1,7 @@
+import { today } from '#shared/utils/dates'
+import { accountsService } from '#modules/accounts'
+import { assertAccess } from '#core/auth/access'
+import { setAuditActor } from '#core/audit/request'
 import * as intakeDrafts from '../intake-drafts/intake-drafts.service.js'
 import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
@@ -41,8 +45,13 @@ export async function listPositions(viewer: CurrentUser, input: z.infer<typeof s
   const rows = await repository.list(scopeOf(viewer, 'ONBOARDING', 'READ'), input?.includeClosed ?? false)
   return present(rows)
 }
+// Reuse the vacancy ledger in the same snapshot as the selected candidate.
+export async function getAtsCapacity(viewer: CurrentUser, id: number, db: DbClient) {
+  const position = view(await getPositionFor(viewer, id, 'READ', db), () => null)
+  return { openings: position.openings, reserved: position.reserved, joined: position.filled, closed: position.closedAt !== null }
+}
 export async function getPosition(viewer: CurrentUser, id: number) { return presentOne(await getPositionFor(viewer, id)) }
-async function validate(viewer: CurrentUser, input: z.infer<typeof schema.positionFields>, db: DbClient) {
+async function validate(viewer: CurrentUser, input: z.infer<typeof schema.positionFields>, db: DbClient, latestApproval = new Date()) {
   if (!hasLevelAt(viewer, 'ONBOARDING', place(input), 'WRITE')) throw new ORPCError('FORBIDDEN', { message: 'Choose a legal placement within your Onboarding Edit access' })
   await plantsService.assertPlacement(input, { plant: true, department: true })
   await employeesService.assertMastersInUse(input, db)
@@ -50,7 +59,7 @@ async function validate(viewer: CurrentUser, input: z.infer<typeof schema.positi
   await employeesService.assertOumisMatches(input.oumisPostId ?? null, input.companyId, input.costCenterId ?? null, true, db)
   if (!await repository.manager(input.managerId, db)) bad('Choose an active employee with a login')
   if (!await repository.appointedHod(input.hodId, db)) bad('Choose a current appointed HOD with an active login')
-  if (input.approvedOn > new Date()) bad('Approval date cannot be in the future')
+  if (input.approvedOn > latestApproval) bad('Approval date cannot be in the future')
 }
 export async function createPosition(viewer: CurrentUser, { draftRevision, ...input }: z.infer<typeof schema.createPositionInput>) {
   return prisma.$transaction(async tx => {
@@ -161,4 +170,63 @@ export async function assertCapacity(positionId: number | null, candidateId: num
   if (!p || p.closedAt) conflict('The approved vacancy is closed or unavailable')
   const others = p.candidates.filter(c => c.id !== candidateId && (c.status === 'JOINED' || (c.loiNumber !== null && !closed.includes(c.status))))
   if (others.length >= p.openings) conflict('All approved openings are reserved or filled')
+}
+
+async function atsViewer() {
+  const viewer = await accountsService.resolveAtsBridgeUser()
+  assertAccess(viewer.access, 'ONBOARDING', 'WRITE')
+  setAuditActor(viewer.employeeId)
+  return viewer
+}
+
+export async function atsMasters({ requesterEmail }: z.infer<typeof schema.atsMastersInput>) {
+  const viewer = await atsViewer()
+  const scope = scopeOf(viewer, 'ONBOARDING', 'WRITE')
+  return prisma.$transaction(async tx => {
+    const catalog = await repository.atsCatalog(tx)
+    const managers = requesterEmail ? await repository.atsManager(requesterEmail, tx) : []
+    const manager = managers.length === 1 ? managers[0] : undefined
+    const rows = manager ? await repository.atsPlacements(scope, manager.id, tx) : []
+    const hods = await repository.atsHods([...new Set(rows.map(r => (r.oumisPost ?? r.plantDepartment).id))], tx)
+    const label = (x: { id: number; name: string }) => ({ id: x.id, label: x.name })
+    const placements = rows.flatMap(({ company, plantDepartment: legal, oumisPost, costCenter }) => {
+      const working = oumisPost ?? legal
+      const appointments = hods.filter(h => h.postId === working.id)
+      const head = appointments.length === 1 ? appointments[0]?.employee : undefined
+      if (!manager || !head?.workEmail || !working.isActive || !working.plant.isActive || !working.department.isActive ||
+          (costCenter && !costCenter.isActive)) return []
+      if (oumisPost && (working.plant.companyId !== (costCenter?.companyId ?? company.id) ||
+          (costCenter?.plantId && costCenter.plantId !== working.plant.id))) return []
+      return [{
+        key: [legal.id, working.id, costCenter?.id ?? 0, manager.id, head.id, oumisPost?.id ?? 0].join('-'),
+        company: label(company), plant: label(legal.plant), department: label(legal.department),
+        manager: { id: manager.id, label: personName(manager) }, hod: { id: head.id, label: personName(head) },
+        hodEmail: head.workEmail,
+        ...(costCenter && { costCenter: { id: costCenter.id, label: costCenter.code + ' · ' + costCenter.name } }),
+        ...(oumisPost && { oumisPost: { id: working.id, label: working.plant.name + ' · ' + working.department.name } }),
+      }]
+    })
+    const issue = !requesterEmail || placements.length ? null : !manager ? 'identity' : !rows.length ? 'scope' : 'appointment'
+    return { catalog, placements, issue, observedAt: new Date().toISOString() }
+  }, { isolationLevel: 'RepeatableRead' })
+}
+
+export async function registerAtsVacancy(input: z.infer<typeof schema.atsVacancyInput>) {
+  const viewer = await atsViewer()
+  return prisma.$transaction(async tx => {
+    await serializeAuditedDecision(tx)
+    if (!hasLevelAt(viewer, 'ONBOARDING', place(input), 'WRITE')) throw new ORPCError('FORBIDDEN')
+    const { approvalReference } = input
+    const match = await repository.atsReference(approvalReference, tx)
+    if (match.ambiguous) conflict('Reconcile the HRMS vacancy reference before retrying')
+    if (match.id) {
+      const existing = await getPositionFor(viewer, match.id, 'WRITE', tx)
+      if (existing.closedAt || existing.managerId !== input.managerId || existing.hodId !== input.hodId || vacancyChanges(existing, input).length) conflict('The registered vacancy differs from the sanction')
+      return { approvalReference, approvedPositionId: existing.id }
+    }
+    // ATS sanctions use the Indian calendar day even before UTC midnight.
+    await validate(viewer, input, tx, today())
+    const saved = await repository.create(input, viewer.employeeId, tx)
+    return { approvalReference, approvedPositionId: saved.id }
+  })
 }

@@ -14,9 +14,11 @@ const templateSummarySelect = {
   headerImageId: true,
   footerImageId: true,
   signatureImageId: true,
+  backgroundImageId: true,
   headerImage: { select: { storageKey: true } },
   footerImage: { select: { storageKey: true } },
   signatureImage: { select: { storageKey: true } },
+  backgroundImage: { select: { storageKey: true } },
   isActive: true,
   updatedAt: true,
   updatedById: true,
@@ -61,6 +63,7 @@ const imageSelect = {
   headerOf: templateRef,
   footerOf: templateRef,
   signatureOf: templateRef,
+  backgroundOf: templateRef,
 } satisfies Prisma.LetterheadImageSelect
 
 // The uploaded images of one part, newest first

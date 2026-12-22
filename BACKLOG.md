@@ -74,7 +74,7 @@ and the "Reports to" filter.
   when picked up.
 
 ### 2. Hiring approval (shared engine and UI completed 2026-12-04)
-- **Approved positions built 2026-12-08:** (shown on screen as "Approved vacancies" since 2026-12-11) HR manually records already-approved vacancies in a dedicated workspace linked from Onboarding, using HRMS masters. Required linkage, separate grade (the designation choices were removed by the user 2026-12-11), annual fixed CTC bounds, headcount reservations and replacement employee ID with frozen old/new comparison are implemented. ATS integration remains deferred until its interface is available; no duplicate vacancy approval is introduced.
+- **Approved positions built 2026-12-08:** (shown on screen as "Approved vacancies" since 2026-12-11) HR manually records already-approved vacancies in a dedicated workspace linked from Onboarding, using HRMS masters. Required linkage, separate grade (the designation choices were removed by the user 2026-12-11), annual fixed CTC bounds, headcount reservations and replacement employee ID with frozen old/new comparison are implemented. Selected ATS applications can enter as ordinary drafts (`candidates.ats.draft`); ATS sanctions register automatically using the existing approval reference. No duplicate vacancy approval is introduced.
 - HR submits a candidate version for mandatory Reporting Manager, HOD, HR Head and CEO approval. A person on several steps approves once, at the highest; the lower steps are skipped with why (2026-12-18). Review and bulk approval are in **Approvals → Hiring approvals**.
 - CEO sign-off unlocks the LOI, online candidate acceptance unlocks the formal offer, and the candidate must accept any formal offer that is issued and sign their joining form. Deployment requires scoped HR Head/CEO role assignments and active letter templates; see [setup](RECRUITMENT_APPROVAL_SETUP.md).
 - **Reporting manager (the user, 2026-12-17):** any active employee with a login, in any company or plant. The earlier question (may a manager come from another company or site) is decided.
@@ -369,9 +369,9 @@ Compared with an employee-profile screen from another HR system (2026-11-14); th
 - **Employees added with "Add employee" or imported** get no tasks automatically; HR makes them from the profile's
   Record tab ("Make joining tasks") when they are new joiners.
 
-### 15. Offers from an outside recruitment system (phase 7 - skipped for now)
-- The old HRMS received accepted offers from an ATS (recruitment app) machine to machine.
-- **Needs:** only if an ATS is used - which one, and what it sends.
+### 15. ATS candidate intake and progress (2026-12-21)
+- Selected ATS applications enter HRMS as drafts. HRMS owns hiring review, terms, letters, acceptance and joining.
+- Deployment still needs a scoped integration account, matching secrets and a live pilot. See the recruitment integration checklist below.
 
 ### 16. Home pages per role (initial delivery 2026-11-24)
 - **Built 2026-11-24 after the user selected this work:** one useful Home adapting to active access and actual team/HOD
@@ -1731,14 +1731,13 @@ and actual registration/filing obligations; verify current legal requirements wh
 
 #### Accounts, SSO and recruitment integration
 
-**Reference:** `backend/src/modules/auth/`, `sso/`, `ats-bridge/`.
-**Needs:** account ownership/authentication model, identity provider, actual ATS contract and service-actor design.
+**Reference:** `backend/src/modules/accounts/`, `backend/src/modules/candidates/`.
+**Needs for rollout:** configure the dedicated ordinary ATS bridge account and scoped role, deploy both versions, and run a pilot across the deployed systems. SSO remains a separate decision.
 See items 3, 15 and 18.
 
 - [ ] **DEFERRED / DECISION NEEDED:** SSO account linking/unlinking, external-account lookup, authorization/token,
   introspection and logout integration; confirm the provider and required interoperability.
-- [ ] **INTENTIONALLY DEFERRED (phase 7, 2026-11-16):** external ATS employing-entity lookup and accepted-offer ingestion;
-  only needed if an ATS will be used (item 15).
+- **Implemented 2026-12-22** Live hiring masters and registration of ATS sanctions using Approval/Vacancy Reference. Verify requester and HOD work email alignment and the scoped bridge role in the deployed pilot.
 - [ ] **DECISION NEEDED:** non-employee admin/service accounts; current actors are employee ids or SYSTEM_ACTOR.
 - [ ] **DECISION NEEDED:** increasing lockout duration on repeated lockouts versus the new configurable fixed duration.
 - **PRESENT:** password re-entry, password history/reset codes, session administration, security rules and active-role

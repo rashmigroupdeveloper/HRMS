@@ -1,3 +1,5 @@
+import { timingSafeEqual } from 'node:crypto'
+import { env } from '../config/env.js'
 import type { IncomingHttpHeaders } from 'node:http'
 import { ORPCError, os } from '@orpc/server'
 import type { ResponseHeadersPluginContext } from '@orpc/server/plugins'
@@ -50,6 +52,28 @@ const base = os.$context<Context>()
 
 // Anyone can call these - no login needed.
 export const publicProcedure = base
+
+// ATS master, vacancy, draft and progress procedures only. A browser session cannot authorize this boundary.
+export const atsBridgeProcedure = base.use(async ({ context, next }) => {
+  const secret = env.ATS_DRAFT_BRIDGE_SECRET
+  if (!secret) throw new ORPCError('NOT_FOUND', { message: 'ATS integration is disabled' })
+  const token = context.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43,128})$/)?.[1]
+  if (!token || token.length !== secret.length || !timingSafeEqual(Buffer.from(token), Buffer.from(secret))) {
+    throw new ORPCError('UNAUTHORIZED', { message: 'ATS integration authorization is required' })
+  }
+  return next()
+})
+
+// Dedicated confidential client. A hiring bridge token or an employee cookie cannot exchange a code.
+export const atsSignInProcedure = base.use(({ context, next }) => {
+  const secret = env.ATS_SSO_SECRET
+  const token = context.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43,128})$/)?.[1]
+  if (!secret || !token || token.length !== secret.length || !timingSafeEqual(Buffer.from(token), Buffer.from(secret))) {
+    throw new ORPCError('UNAUTHORIZED')
+  }
+  context.resHeaders?.set('Cache-Control', 'no-store')
+  return next()
+})
 
 // A candidate signed in to their own joining-form page (candidates.portal.*): the handler gets `context.candidate`
 // and may only touch that candidate's data. Not an employee login - employees use the procedures below.

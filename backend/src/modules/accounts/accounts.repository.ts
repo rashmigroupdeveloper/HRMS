@@ -47,6 +47,14 @@ export function findByEmployeeId(employeeId: number, db: DbClient = prisma) {
   return db.userAccount.findUnique({ where: { employeeId }, select: { id: true, ...rolesSelect } })
 }
 
+// data access: the configured ATS bridge account id, never a caller-supplied employee list
+export function findAtsBridgeAccount(accountId: number, db: DbClient = prisma) {
+  return db.userAccount.findUnique({
+    where: { id: accountId },
+    select: { id: true, employeeId: true, disabledAt: true, requiresResetOtp: true, mustChangePassword: true, ...rolesSelect },
+  })
+}
+
 const accountListSelect = {
   id: true,
   employeeId: true,

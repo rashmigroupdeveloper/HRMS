@@ -24,3 +24,9 @@ export const peopleInput = z.object({
   search: z.string().trim().max(100).default(''), hodSearch: z.string().trim().max(100).optional(),
 })
 export const replacementInput = z.object({ positionId: idSchema, employeeCode: z.string().trim().min(1).max(30) })
+
+export const atsMastersInput = z.strictObject({ requesterEmail: z.email().optional() })
+export const atsVacancyInput = positionFields.extend({
+  approvalReference: z.string().regex(/^ATS-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
+  approvedOn: z.iso.date().transform(day => new Date(day + 'T00:00:00Z')),
+}).strict().refine(x => x.annualCtcMax >= x.annualCtcMin, { message: 'Invalid fixed CTC range' })

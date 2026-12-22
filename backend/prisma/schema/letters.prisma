@@ -24,6 +24,9 @@ model LetterTemplate {
   headerImageId    Int?         @map("header_image_id")
   footerImageId    Int?         @map("footer_image_id")
   signatureImageId Int?         @map("signature_image_id")
+  // A full-page A4 letterhead (the whole printed page, edge to edge) drawn behind every page (2026-12-22). When set,
+  // it replaces the header / footer images and the company logo header.
+  backgroundImageId Int?        @map("background_image_id")
   isActive         Boolean      @default(true) @map("is_active")
   createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   createdById      Int          @map("created_by_id")
@@ -33,6 +36,7 @@ model LetterTemplate {
   headerImage     LetterheadImage? @relation("TemplateHeader", fields: [headerImageId], references: [id], onDelete: Restrict)
   footerImage     LetterheadImage? @relation("TemplateFooter", fields: [footerImageId], references: [id], onDelete: Restrict)
   signatureImage  LetterheadImage? @relation("TemplateSignature", fields: [signatureImageId], references: [id], onDelete: Restrict)
+  backgroundImage LetterheadImage? @relation("TemplateBackground", fields: [backgroundImageId], references: [id], onDelete: Restrict)
   offerLetters    OfferLetter[]
   employeeLetters EmployeeLetter[]
   ctcStatementBatches CtcStatementBatch[]
@@ -43,6 +47,7 @@ model LetterTemplate {
   @@index([headerImageId])
   @@index([footerImageId])
   @@index([signatureImageId])
+  @@index([backgroundImageId])
   @@map("letter_templates")
 }
 
@@ -66,6 +71,7 @@ model LetterheadImage {
   headerOf    LetterTemplate[] @relation("TemplateHeader")
   footerOf    LetterTemplate[] @relation("TemplateFooter")
   signatureOf LetterTemplate[] @relation("TemplateSignature")
+  backgroundOf LetterTemplate[] @relation("TemplateBackground")
 
   @@index([part])
   @@map("letterhead_images")
@@ -76,6 +82,8 @@ enum LetterheadPart {
   HEADER
   FOOTER
   SIGNATURE
+  // a full-page A4 letterhead, drawn behind the whole page (2026-12-22)
+  FULL_PAGE
 
   @@map("letterhead_part")
 }

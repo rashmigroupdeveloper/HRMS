@@ -48,11 +48,13 @@ type Props = {
   // the document as the editor reads it (its own normal form) - the "nothing changed yet" state
   onReady: (doc: JSONContent) => void
   // whether the letter has a header / footer image - the PDF leaves room for them on every page
-  letterhead: { header: boolean; footer: boolean }
+  letterhead: { header: boolean; footer: boolean; background?: boolean }
   // the letterhead images (data: URLs) - null while loading or when there is none
   companyIdentity?: { name: string; address: string; logo: string | null; hasLogo: boolean } | undefined
   header?: string | null
   footer?: string | null
+  // a full-page A4 letterhead drawn behind every page (instead of the header / footer)
+  background?: string | null
   // the stamp + signature image, shown in the letter's signature block
   signature?: string | null
   // a side panel beside the paper (starts level with the paper; the toolbar spans both)
@@ -69,6 +71,7 @@ export function LetterEditor({
   letterhead,
   header,
   footer,
+  background = null,
   signature = null,
   companyIdentity,
   aside,
@@ -135,8 +138,8 @@ export function LetterEditor({
 
   const pages = useEditorState({ editor, selector: ({ editor: e }) => pageCount(e.state) })
   // the letterhead decides how much of each page the text has
-  const { header: hasHeader, footer: hasFooter } = letterhead
-  useEffect(() => setLetterhead(editor.view, { header: hasHeader, footer: hasFooter }), [editor, hasHeader, hasFooter])
+  const { header: hasHeader, footer: hasFooter, background: hasBackground = false } = letterhead
+  useEffect(() => setLetterhead(editor.view, { header: hasHeader, footer: hasFooter, background: hasBackground }), [editor, hasHeader, hasFooter, hasBackground])
   // useEditor reads `editable` only once - the access (accounts.me) may answer after the template, so follow it (no update
   // event: it is not a change of the letter)
   useEffect(() => editor.setEditable(editable, false), [editor, editable])
@@ -307,10 +310,10 @@ export function LetterEditor({
               editor.commands.focus('end')
             }}
           >
-            <Sheets payslip={blocks.some(b => b.name === 'pay_table')} companyIdentity={companyIdentity} pages={pages} letterhead={letterhead} header={header ?? null} footer={footer ?? null} />
+            <Sheets payslip={blocks.some(b => b.name === 'pay_table')} companyIdentity={companyIdentity} pages={pages} letterhead={letterhead} header={header ?? null} footer={footer ?? null} background={background ?? null} />
             <div
               className="relative text-[10pt] text-black"
-              style={{ padding: `${pageTop(letterhead.header)}pt ${PAGE.side}pt 0`, fontFamily: 'Roboto, sans-serif' }}
+              style={{ padding: `${pageTop(letterhead.header, letterhead.background)}pt ${PAGE.side}pt 0`, fontFamily: 'Roboto, sans-serif' }}
             >
               <SignatureImageContext value={signature}>
                 <EditorContent editor={editor} />
@@ -334,13 +337,15 @@ function Sheets({
   letterhead,
   header,
   footer,
+  background,
 }: {
   payslip: boolean
   companyIdentity?: Props['companyIdentity']
   pages: number
-  letterhead: { header: boolean; footer: boolean }
+  letterhead: { header: boolean; footer: boolean; background?: boolean }
   header: string | null
   footer: string | null
+  background: string | null
 }) {
   const width = PAGE.width - 2 * PAGE.side
   // the header image's printed height (the page number goes 4 pt below it)
@@ -352,11 +357,12 @@ function Sheets({
       className="absolute inset-x-0 bg-white shadow-float"
       style={{ top: i * SHEET_PITCH, height: PAGE.height * PX }}
     >
-      {!header && companyIdentity && <div data-company-identity className="absolute flex items-start gap-[12pt] text-black" style={{ top: '18pt', left: `${PAGE.side}pt`, width: `${width}pt`, fontFamily: 'Roboto, sans-serif' }}>
+      {letterhead.background && background && <img src={background} alt="" className="absolute inset-0 h-full w-full" />}
+      {!letterhead.background && !header && companyIdentity && <div data-company-identity className="absolute flex items-start gap-[12pt] text-black" style={{ top: '18pt', left: `${PAGE.side}pt`, width: `${width}pt`, fontFamily: 'Roboto, sans-serif' }}>
         {companyIdentity.hasLogo && <span className={cn('shrink-0', payslip ? 'h-[68pt] w-[132pt]' : 'h-[48pt] w-[80pt]')}>{companyIdentity.logo && <img src={companyIdentity.logo} alt="" className={cn('object-contain object-left-top', payslip ? 'h-[68pt] w-[126pt]' : 'h-[48pt] w-[70pt]')} />}</span>}
         <div className={cn('min-w-0 flex-1', payslip && companyIdentity.hasLogo && 'pt-[12pt]')}><p className={cn('mb-[4pt] font-bold', payslip ? 'text-[13pt]' : 'text-[11pt]')}>{companyIdentity.name}</p><p className={cn('leading-[1.1]', payslip ? 'text-[9pt]' : 'text-[8pt]')}>{companyIdentity.address}</p></div>
       </div>}
-      {letterhead.header && header && (
+      {!letterhead.background && letterhead.header && header && (
         <img
           src={header}
           alt=""
@@ -371,12 +377,12 @@ function Sheets({
       {i > 0 && (
         <p
           className="absolute inset-x-0 text-center text-[9pt] leading-none text-black"
-          style={{ top: `${18 + (letterhead.header ? headerHeight + 4 : 0)}pt`, fontFamily: 'Roboto, sans-serif' }}
+          style={{ top: `${letterhead.background ? 113 : 18 + (letterhead.header ? headerHeight + 4 : 0)}pt`, fontFamily: 'Roboto, sans-serif' }}
         >
           :: {i + 1} ::
         </p>
       )}
-      {letterhead.footer && footer && (
+      {!letterhead.background && letterhead.footer && footer && (
         <img
           src={footer}
           alt=""

@@ -27,7 +27,7 @@ Hiring is included in the shared approval count, raised/decided history and norm
 Current business rules remain: online email acceptance is mandatory for managed candidates, the reporting manager is any active employee with a login (any company or plant, the user 2026-12-17), rejected proposals may be submitted as a new review, and approval covers structured terms and the LOI template chosen at submission (2026-12-13) rather than a frozen PDF. An assisted no-email route or binding approval to exact wording needs HR agreement before implementation.
 
 
-Before starting a new candidate, record the already-approved vacancy in **Onboarding → Approved vacancies**.
+For ATS sanctions, wait for automatic registration and confirm the ATS reference in **Onboarding → Approved vacancies**. Avoid re-entering a pending vacancy. For other hiring, record the approved vacancy on that screen as usual.
 Use HRMS master data, select the legal placement and working cost centre/OUMIS, choose the separate grade (optional), and enter the annual fixed CTC range. The reporting manager is any active employee with a login;
 the working department must have an eligible current HOD. Candidate review uses the approved manager and the HOD selected for that review. Replacement proposals require the replaced employee's HRMS ID. Verify missing-salary and currency
-mismatch states during rollout; neither is treated as zero. ATS import is not connected yet.
+mismatch states during rollout; neither is treated as zero. Selected ATS applications can enter as ordinary drafts once the dedicated bridge account is configured.

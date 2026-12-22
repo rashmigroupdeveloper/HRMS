@@ -186,3 +186,20 @@ export const recordMedicalInput = z.object({
   // Required for FIT_WITH_RESTRICTIONS (checked in the service); not stored for other results
   restrictions: z.string().trim().min(1).max(500).optional(),
 })
+
+// ATS uses ISO calendar dates on the wire and the same candidate terms as the ordinary draft form.
+const atsCalendarDate = z.iso.date().transform((date) => new Date(date + 'T00:00:00.000Z'))
+const atsCandidateTerms = createCandidateInput.pick({
+  firstName: true, middleName: true, lastName: true, mobile: true, personalEmail: true, approvedPositionId: true,
+  hiringReason: true, replacementEmployeeCode: true, companyId: true, plantId: true, departmentId: true,
+  workLocationId: true, positionId: true, designationId: true, gradeId: true, joiningType: true,
+  employmentType: true, workforceCategory: true, annualCtc: true, ctcCurrency: true,
+}).extend({ proposedJoiningDate: atsCalendarDate, contractEndDate: atsCalendarDate.optional(), trainingMonths: trainingMonthsSchema.optional() })
+  .strict()
+
+export const atsDraftInput = z.strictObject({
+  selectionId: z.uuid(),
+  approvalReference: z.string().trim().min(1).max(150),
+  terms: atsCandidateTerms,
+})
+export const atsProgressInput = z.strictObject({ selectionId: z.uuid() })

@@ -1,5 +1,7 @@
 import { bulkLoginsRouter } from './bulk-logins/bulk-logins.router.js'
-import { accessProcedure, authedProcedure, publicProcedure, sessionProcedure } from '#core/rpc/procedures'
+import * as ats from './ats-signin.service.js'
+import { atsAuthorize, atsExchange, atsLinkChange, atsSession } from './accounts.schema.js'
+import { atsSignInProcedure, accessProcedure, authedProcedure, publicProcedure, sessionProcedure } from '#core/rpc/procedures'
 import {
   accountCodeInput,
   adminResetPasswordInput,
@@ -21,6 +23,15 @@ import { securityRouter } from './security/security.router.js'
 
 // accounts.* - log in / out, who is logged in, and who has which role. Routes + controller layer.
 export const accountsRouter = {
+  ats: {
+    status: authedProcedure.handler(({ context }) => ats.status(context.user)),
+    inspect: accessProcedure('ACCESS', 'WRITE').input(accountCodeInput).handler(({ context, input }) => ats.inspect(context.user, input.employeeCode)),
+    change: accessProcedure('ACCESS', 'WRITE').input(atsLinkChange).handler(({ context, input }) => ats.change(context.user, input)),
+    authorize: authedProcedure.input(atsAuthorize).handler(({ context, input }) => ats.authorize(context.user, input)),
+    token: atsSignInProcedure.input(atsExchange).handler(({ input }) => ats.token(input)),
+    introspect: atsSignInProcedure.input(atsSession).handler(({ input }) => ats.introspect(input)),
+    logout: atsSignInProcedure.input(atsSession).handler(({ input }) => ats.logout(input)),
+  },
   login: publicProcedure
     .input(loginInput)
     .handler(({ input, context }) =>

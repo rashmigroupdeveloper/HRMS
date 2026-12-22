@@ -112,7 +112,7 @@ function TemplateForm({ template, kind, lists, companies, back }: { template: Te
   // after creating: the new template's id - the page moves there (that is not "leaving with unsaved changes")
   const [createdId, setCreatedId] = useState<number | null>(null)
   // a new template: the letterhead images picked from the ones uploaded before (saved with the template)
-  const [picked, setPicked] = useState<ImageIds>({ header: null, footer: null, signature: null })
+  const [picked, setPicked] = useState<ImageIds>({ header: null, footer: null, signature: null, background: null })
   const imageIds = isNew ? picked : template.imageIds
   const dirty =
     values.companyId !== start.companyId ||
@@ -124,10 +124,11 @@ function TemplateForm({ template, kind, lists, companies, back }: { template: Te
   // the template's letterhead on the paper (a new template: the images picked for it)
   const company = companies.find(c => c.id === Number(values.companyId))
   const companyLogo = useCompanyLogo(company?.id ?? null)
-  const companyIdentity = company && imageIds.header === null ? { name: company.name, address: [company.address, company.region, company.postalCode].filter(Boolean).join(', '), logo: companyLogo, hasLogo: company.hasLogo } : undefined
+  const companyIdentity = company && imageIds.header === null && !imageIds.background ? { name: company.name, address: [company.address, company.region, company.postalCode].filter(Boolean).join(', '), logo: companyLogo, hasLogo: company.hasLogo } : undefined
   const headerImage = useLetterheadImage(imageIds.header)
   const footerImage = useLetterheadImage(imageIds.footer)
   const signatureImage = useLetterheadImage(imageIds.signature)
+  const backgroundImage = useLetterheadImage(imageIds.background ?? null)
   // for the API: only the picked ones
   const pickedIds = Object.fromEntries(Object.entries(picked).filter(([, id]) => id !== null)) as { header?: number; footer?: number; signature?: number }
 
@@ -268,10 +269,11 @@ function TemplateForm({ template, kind, lists, companies, back }: { template: Te
           setDoc(ready)
           setStartDoc(JSON.stringify(ready))
         }}
-        letterhead={{ header: imageIds.header !== null || !!companyIdentity, footer: imageIds.footer !== null }}
+        letterhead={{ header: imageIds.header !== null || !!companyIdentity, footer: imageIds.footer !== null, background: !!imageIds.background }}
         companyIdentity={companyIdentity}
         header={headerImage}
         footer={footerImage}
+        background={backgroundImage}
         signature={signatureImage}
         // the template's settings, level with the paper (stays in view, below the toolbar, while scrolling the letter)
         aside={

@@ -15,8 +15,9 @@ import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 
 // A4 and the PDF's margins, in points - keep in step with letter-pdf.ts (SIDE_MARGIN, HEADER_HEIGHT + 40, FOOTER_HEIGHT + 36)
 export const PAGE = { width: 595.28, height: 841.89, side: 50 }
-export const pageTop = (header: boolean) => (header ? 118 : 50)
-export const pageBottom = (footer: boolean) => (footer ? 70 : 50)
+// a full-page letterhead (background) leaves 126 pt above and 98 pt below the text - keep in step with letter-pdf.ts
+export const pageTop = (header: boolean, background = false) => (background ? 126 : header ? 118 : 50)
+export const pageBottom = (footer: boolean, background = false) => (background ? 98 : footer ? 70 : 50)
 // CSS pixels per point, and the grey space between two sheets on screen
 export const PX = 96 / 72
 export const SHEET_GAP = 28
@@ -29,14 +30,14 @@ type PageBreak = {
   // inside a paragraph (an inline spacer before a line) or before a whole block
   inline: boolean
 }
-type PagesState = { breaks: PageBreak[]; pages: number; header: boolean; footer: boolean; runs: DecorationSet }
-type PagesMeta = Partial<Pick<PagesState, 'breaks' | 'pages' | 'header' | 'footer'>>
+type PagesState = { breaks: PageBreak[]; pages: number; header: boolean; footer: boolean; background: boolean; runs: DecorationSet }
+type PagesMeta = Partial<Pick<PagesState, 'breaks' | 'pages' | 'header' | 'footer' | 'background'>>
 
 export const letterPagesKey = new PluginKey<PagesState>('letterPages')
 export const pageCount = (state: EditorState) => letterPagesKey.getState(state)?.pages ?? 1
 // Tell the editor whether the letter has a header / footer image (they change the text area of every page). Not a
 // step to undo - nor is what other parts add in reply (the empty line StarterKit keeps after a final block).
-export const setLetterhead = (view: EditorView, letterhead: { header: boolean; footer: boolean }) =>
+export const setLetterhead = (view: EditorView, letterhead: { header: boolean; footer: boolean; background?: boolean }) =>
   view.dispatch(view.state.tr.setMeta(letterPagesKey, letterhead satisfies PagesMeta).setMeta('addToHistory', false))
 
 // Every piece of text in a span (class letter-run): its line height is set there, from its own font (index.css)
@@ -57,7 +58,7 @@ export const LetterPages = Extension.create({
       new Plugin<PagesState>({
         key: letterPagesKey,
         state: {
-          init: (_, state) => ({ breaks: [], pages: 1, header: false, footer: false, runs: textRuns(state.doc) }),
+          init: (_, state) => ({ breaks: [], pages: 1, header: false, footer: false, background: false, runs: textRuns(state.doc) }),
           apply: (tr, value) => {
             const meta = tr.getMeta(letterPagesKey) as PagesMeta | undefined
             let next = value
@@ -101,7 +102,7 @@ export const LetterPages = Extension.create({
             update: (view, previous) => {
               const now = letterPagesKey.getState(view.state)!
               const before = letterPagesKey.getState(previous)!
-              if (view.state.doc !== previous.doc || now.header !== before.header || now.footer !== before.footer) schedule()
+              if (view.state.doc !== previous.doc || now.header !== before.header || now.footer !== before.footer || now.background !== before.background) schedule()
             },
             destroy: () => {
               cancelAnimationFrame(frame)
@@ -188,7 +189,7 @@ function lineStart(view: EditorView, pieces: { node: Text; rects: DOMRect[] }[],
 // Measure the letter without pages and work out the page breaks; store them when they changed
 function measure(view: EditorView) {
   const state = letterPagesKey.getState(view.state)!
-  const height = (PAGE.height - pageTop(state.header) - pageBottom(state.footer)) * PX
+  const height = (PAGE.height - pageTop(state.header, state.background) - pageBottom(state.footer, state.background)) * PX
   const spacers = view.dom.querySelectorAll<HTMLElement>('.letter-page-spacer')
   spacers.forEach((s) => (s.style.display = 'none'))
   const breaks: PageBreak[] = []

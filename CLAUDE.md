@@ -276,7 +276,9 @@ frontend/src/
   token and needs a one-time code to answer - approved 2026-11-12 - `candidates.portal.signIn`, the same link +
   code, and "forgot password" on the sign-in page, `accounts.requestPasswordReset` and `accounts.resetPasswordWithCode`,
   which answer the same whatever the employee code is and need a one-time code e-mailed to the employee - approved
-  2026-11-15), `candidateProcedure` (ONLY for `candidates.portal.*`: a candidate signed in to their own joining-form page
+  2026-11-15), `atsBridgeProcedure` (ONLY for `candidates.ats.masters`, `candidates.ats.vacancy`, `candidates.ats.draft` and `candidates.ats.progress`: the dedicated ATS
+  bearer secret plus the pinned ordinary HRMS account and Onboarding role - approved 2026-12-21; a browser session cannot
+  authorize this boundary), `candidateProcedure` (ONLY for `candidates.portal.*`: a candidate signed in to their own joining-form page
   with a session of its own, not an employee login; gives `context.candidate` and the handler works only on
   `context.candidate.candidateId`, never on an id from the request - approved 2026-11-13), `authedProcedure` (logged-in employee with current business access, gives `context.user`), `selfServiceProcedure` (one's own action - applying for leave, comp-off,
   regularizations, shift changes: a logged-in employee with no active role, refused in the role portal - 2026-11-25; a
@@ -1520,7 +1522,10 @@ Hiring workspace (2026-12-08): candidate names are first-class subjects in Home 
 Approved positions (user, 2026-12-08; shown as "Approved vacancies" since 2026-12-11 - the screens, messages and the
 address, `/manage/approved-vacancies`, the old one redirecting; code, APIs and tables keep "approved position"): HR
 records an already-approved vacancy on `/manage/approved-vacancies`,
-linked from Onboarding, using existing HRMS masters. This is manual intake until ATS integration; there is no second
+linked from Onboarding, using existing HRMS masters. The ATS bridge also registers sanctioned vacancies under the existing approval reference.
+Registration serializes with ordinary writes and checks current and previous references before creating a vacancy.
+The live master endpoint limits placements to the requester and direct reports within the bridge role's Onboarding Edit scope.
+In ATS, selected applications can enter as ordinary drafts through `candidates.ats.draft`. There is no second
 vacancy approval flow. Each entry records title/reference/date, legal company/plant/department, optional group cost
 centre and matching OUMIS working post, work location, optional position master and grade, named reporting manager
 (any active employee with a login, any company or plant - the user, 2026-12-17),

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Text, TextInput, View } from 'react-native'
+import { Text, TextInput, View, useWindowDimensions } from 'react-native'
 import { CalendarDays, Check, ChevronLeft, ChevronRight, Minus, Plus } from 'lucide-react-native'
 import { Rise, Tap } from './Motion'
 import { ui } from './Workspace'
@@ -16,10 +16,15 @@ export function Journey({
   back: (i: number) => void
   tint: Tint
 }) {
+  const { fontScale } = useWindowDimensions()
+  const [width, measure] = useState(0)
+  const large = width > 0 && width < steps.length * 79 * fontScale
   const [accent, soft, , , deep] = tints[tint]
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+    <View onLayout={e => measure(e.nativeEvent.layout.width)} style={{ flexDirection: 'row', alignItems: 'flex-start', flexWrap: 'wrap', gap: 3 }}>
       {steps.map((label, i) => {
+        const size = large ? { width: '49%' as const } : { flex: 1 }
+        const context = 'Step ' + (i + 1) + ' of ' + steps.length + ', ' + label
         const content = (
           <View style={{ alignItems: 'center', gap: 5 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', width: '100%' }}>
@@ -27,14 +32,14 @@ export function Journey({
                 style={{
                   height: 3,
                   flex: 1,
-                  backgroundColor: i === 0 ? 'transparent' : i <= at ? deep : '#DEDDD7',
+                  backgroundColor: i === 0 || (large && i % 2 === 0) ? 'transparent' : i <= at ? deep : '#DEDDD7',
                 }}
               />
               <View
                 style={{
                   borderRadius: 19,
-                  width: 35,
-                  height: 35,
+                  minWidth: 36,
+                  minHeight: 36,
                   alignItems: 'center',
                   justifyContent: 'center',
                   backgroundColor: i < at ? deep : i === at ? accent : 'white',
@@ -50,21 +55,21 @@ export function Journey({
                 style={{
                   height: 3,
                   flex: 1,
-                  backgroundColor: i === steps.length - 1 ? 'transparent' : i < at ? deep : '#DEDDD7',
+                  backgroundColor: i === steps.length - 1 || (large && i % 2 === 1) ? 'transparent' : i < at ? deep : '#DEDDD7',
                 }}
               />
             </View>
-            <Text style={[ui.label, { color: i <= at ? ink : muted }]} numberOfLines={1} adjustsFontSizeToFit>
+            <Text style={[ui.label, { color: i <= at ? ink : muted, textAlign: 'center' }]}>
               {label}
             </Text>
           </View>
         )
         return i < at ? (
-          <Tap key={label} style={{ flex: 1 }} label={'Return to ' + label} onPress={() => back(i)}>
+          <Tap key={label} style={size} label={'Return to ' + context} onPress={() => back(i)}>
             {content}
           </Tap>
         ) : (
-          <View style={{ flex: 1 }} key={label}>
+          <View style={size} key={label} accessible accessibilityLabel={context + (i === at ? ', current step' : ', upcoming')}>
             {content}
           </View>
         )
@@ -74,23 +79,27 @@ export function Journey({
 }
 type Props = { label: string; value: string; change: (v: string) => void; tint: Tint }
 export function Counter({ label, value, change, tint, max, min = 0 }: { max: number; min?: number } & Props) {
+  const { fontScale } = useWindowDimensions()
   const button = (amount: number) => (
+
     <Tap
+      disabled={!!value && (amount < 0 ? Number(value) <= min : Number(value) >= max)}
       label={(amount < 0 ? 'Decrease ' : 'Increase ') + label}
       onPress={() => change(String(Math.max(min, Math.min(max, (Number(value) || 0) + amount))))}
     >
-      <View style={[ui.round, { width: 38, height: 38, backgroundColor: amount < 0 ? paper : tints[tint][0] }]}>
+      <View style={[ui.round, { width: 44, height: 44, backgroundColor: amount < 0 ? paper : tints[tint][0] }]}>
         {amount < 0 ? <Minus size={16} color={ink} /> : <Plus size={16} color={ink} />}
       </View>
     </Tap>
   )
   return (
-    <View style={ui.row}>
-      <Text style={[ui.body, { flex: 1 }]}>{label}</Text>
+    <View style={fontScale > 1.24 ? { gap: 5 } : ui.row}>
+      <Text style={[ui.body, { flexShrink: 1 }]}>{label}</Text>
+      <View style={ui.inline}>
       {button(-1)}
       <TextInput
         accessibilityLabel={label}
-        style={[ui.body, { width: 52, textAlign: 'center', height: 44 }]}
+        style={[ui.body, { width: 52 * fontScale, textAlign: 'center', minHeight: 44, flexShrink: 1 }]}
         maxLength={String(max).length}
         keyboardType="number-pad"
         value={value}
@@ -100,12 +109,14 @@ export function Counter({ label, value, change, tint, max, min = 0 }: { max: num
         }}
       />
       {button(1)}
+      </View>
     </View>
   )
 }
 const iso = (d: Date) => d.toISOString().slice(0, 10)
 const asDate = (s: string) => new Date(s + 'T00:00:00Z')
 export function DayField({ label, value, change, tint, maximum }: { maximum?: string } & Props) {
+  const { fontScale } = useWindowDimensions()
   const [open, expand] = useState(false)
   const [accent, soft, , , deep] = tints[tint]
   const today = iso(new Date(Date.now() + 330 * 60000))
@@ -131,23 +142,23 @@ export function DayField({ label, value, change, tint, maximum }: { maximum?: st
           maxLength={10}
           placeholder="YYYY-MM-DD"
           placeholderTextColor={muted}
-          style={[ui.field, { flex: 1, backgroundColor: 'transparent' }]}
+          style={[ui.field, { flex: 1, minWidth: 0, backgroundColor: 'transparent' }]}
           onChangeText={change}
         />
-        {valid && (
+        {valid && fontScale <= 1.2 && (
           <Text style={[ui.label, { color: deep }]}>
             {asDate(value).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })}
           </Text>
         )}
         <Tap
           label={'Calendar for ' + label}
-          selected={open}
+          expanded={open}
           onPress={() => {
             if (valid) show(asDate(value))
             expand(!open)
           }}
         >
-          <View style={[ui.round, { width: 38, height: 38, backgroundColor: open ? accent : 'white' }]}>
+          <View style={[ui.round, { width: 44, height: 44, backgroundColor: open ? accent : 'white' }]}>
             <CalendarDays size={18} color={ink} />
           </View>
         </Tap>
@@ -161,7 +172,7 @@ export function DayField({ label, value, change, tint, maximum }: { maximum?: st
                   <ChevronLeft color={ink} size={18} />
                 </View>
               </Tap>
-              <Text style={ui.body}>
+              <Text accessibilityLiveRegion="polite" style={[ui.body, { flexShrink: 1, textAlign: 'center' }]}>
                 {start.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })}
               </Text>
               <Tap label="Next month" onPress={() => move(1)}>
@@ -183,7 +194,7 @@ export function DayField({ label, value, change, tint, maximum }: { maximum?: st
                   const cell = (
                     <View
                       style={{
-                        minHeight: 41,
+                        minHeight: 44,
                         borderRadius: 19,
                         justifyContent: 'center',
                         alignItems: 'center',
@@ -200,7 +211,7 @@ export function DayField({ label, value, change, tint, maximum }: { maximum?: st
                   ) : (
                     <Tap
                       key={i}
-                      label={v}
+                      label={asDate(v).toLocaleDateString('en-GB', { dateStyle: 'full', timeZone: 'UTC' })}
                       selected={v === value}
                       style={{ width: '14.285%' }}
                       onPress={() => pick(v)}
@@ -211,7 +222,7 @@ export function DayField({ label, value, change, tint, maximum }: { maximum?: st
                 })}
               </View>
             </Rise>
-            <View style={ui.inline}>
+            <View style={[ui.inline, { flexWrap: 'wrap' }]}>
               {[0, 7, 14, 30].map((d) => {
                 const v = iso(new Date(+asDate(today) + d * 86400000))
                 return maximum && v > maximum ? null : (

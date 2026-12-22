@@ -271,6 +271,24 @@ async function earlierPasswordsKept() {
   return Math.max(0, (await securityService.getRules()).passwordHistory - 1)
 }
 
+// ATS has only the current Onboarding grant of its pinned account and role. It cannot establish a browser session.
+export async function resolveAtsBridgeUser(): Promise<CurrentUser> {
+  const id = env.ATS_DRAFT_BRIDGE_ACCOUNT_ID
+  const roleId = env.ATS_DRAFT_BRIDGE_ROLE_ID
+  const refused = () => new ORPCError('FORBIDDEN', { message: 'ATS integration account or role is unavailable' })
+  if (!id || !roleId) throw refused()
+  const account = await accountsRepository.findAtsBridgeAccount(id)
+  if (!account || account.disabledAt || account.requiresResetOtp || account.mustChangePassword) throw refused()
+  const employee = await employeesService.findSummaryById(account.employeeId)
+  if (!employee || !BUSINESS_STATUSES.includes(employee.status) || (employee.dateOfLeaving && employee.dateOfLeaving < today())) throw refused()
+  const selected = selectActiveRole(account, String(roleId))
+  if (selected.activeRoleId !== roleId || selected.isSuperAdmin) throw refused()
+  return {
+    ...selected, sessionId: 0, accountId: account.id, employeeId: employee.id, employeeCode: employee.employeeCode,
+    name: fullName(employee), mustChangePassword: false, passwordConfirmedUntil: null,
+  }
+}
+
 // The logged-in user of a request, or null: no / unknown / expired session, or the employee may no longer log in.
 // Roles are read on every request, so a role change applies at once. Passed to the RPC handler by app.ts.
 export async function resolveUser(headers: IncomingHttpHeaders): Promise<CurrentUser | null> {

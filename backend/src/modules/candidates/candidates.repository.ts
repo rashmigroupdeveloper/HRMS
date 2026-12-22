@@ -269,3 +269,14 @@ export function listUnconfirmedJoining(from: Date, to: Date, db: DbClient = pris
 export function deletePortalSessions(candidateId: number, db: DbClient = prisma) {
   return db.candidateSession.deleteMany({ where: { candidateId } })
 }
+
+// Exact external receipt lookup, inside the integration account's legal placement scope.
+export function findAtsReceipt(selectionId: string, scope: DataScope, db: DbClient = prisma) {
+  return db.candidate.findFirst({
+    where: { AND: [scopeWhere(scope), { atsSelectionId: selectionId }] },
+    select: { id: true, atsIntakeHash: true, approvedPositionId: true, status: true, employeeId: true, joiningFormOpenedAt: true,
+      recruitmentApprovals: { take: 1, orderBy: { revision: 'desc' }, select: { request: { select: { status: true } } } },
+      offerLetters: { take: 1, orderBy: { id: 'desc' }, select: { kind: true } },
+    },
+  })
+}

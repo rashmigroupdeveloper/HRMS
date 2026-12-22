@@ -10,6 +10,9 @@
 //         acceptance), BACKED_OUT (accepted, then said they won't join), NO_SHOW (did not turn up on the joining date)
 
 model Candidate {
+  // ATS selection receipt. Both keys are written with the first draft only, so a retry can never create a second candidate.
+  atsSelectionId String? @unique @map("ats_selection_id") @db.Uuid
+  atsIntakeHash  String? @map("ats_intake_hash") @db.Char(64)
   approvalRequests ApprovalRequest[]
   id Int @id @default(autoincrement())
 

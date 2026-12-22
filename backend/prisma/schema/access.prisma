@@ -52,6 +52,7 @@ model UserAccount {
 
   employee        Employee          @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   sessions        Session[]
+  atsLink         AtsAccountLink?
   roles           UserAccountRole[]
   passwordHistory PasswordHistory[]
 
@@ -79,6 +80,7 @@ model PasswordHistory {
 // A logged-in browser. The browser holds a random token in an httpOnly cookie; only its SHA-256 hash is stored,
 // so a copy of the database cannot be used to log in. Logout deletes the row.
 model Session {
+  atsGrants      AtsSignInGrant[]
   id             Int       @id @default(autoincrement())
   accountId      Int       @map("account_id")
   tokenHash      String    @unique @map("token_hash")
@@ -347,4 +349,47 @@ model SecuritySetting {
   updatedById            Int      @map("updated_by_id")
 
   @@map("security_settings")
+}
+
+// Roles & access → People. Only an explicitly verified, unique ATS subject may use this HRMS login.
+// Replacing a link gives it a fresh nonce. No ATS permission is stored here.
+model AtsAccountLink {
+  id          Int      @id @default(autoincrement())
+  accountId   Int      @unique @map("account_id")
+  subject     String   @unique
+  nonceToken  String   @unique @default(uuid()) @map("nonce_token") @db.Uuid
+  identityHash String  @map("identity_hash") @db.Char(64)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById Int      @map("created_by_id")
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById Int      @map("updated_by_id")
+
+  account UserAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  grants  AtsSignInGrant[]
+
+  @@map("ats_account_links")
+}
+
+// One PKCE exchange per grant. Its opaque public session handle is valid only while both parents live.
+model AtsSignInGrant {
+  id          Int      @id @default(autoincrement())
+  linkId      Int      @map("link_id")
+  sessionId   Int      @map("session_id")
+  handleToken String   @unique @default(uuid()) @map("handle_token") @db.Uuid
+  codeHash    String   @unique @map("code_hash") @db.Char(64)
+  challengeHash String @map("challenge_hash") @db.Char(43)
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz(3)
+  consumedAt  DateTime? @map("consumed_at") @db.Timestamptz(3)
+  consumedById Int?    @map("consumed_by_id")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById Int      @map("created_by_id")
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById Int      @map("updated_by_id")
+
+  link    AtsAccountLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@index([linkId])
+  @@map("ats_sign_in_grants")
 }

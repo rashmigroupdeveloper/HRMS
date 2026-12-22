@@ -3,7 +3,7 @@ import { Journey, DayField, Counter } from './Journey'
 import { useEffect, useRef, useState } from 'react'
 import { Text, View } from 'react-native'
 import { ChevronDown, ChevronUp } from 'lucide-react-native'
-import { type Desk, Banner, Field, Picker, type PickItem, Placeholder, covers, useEditor } from './HrControls'
+import { type Desk, TaskLayout, Banner, Field, Picker, type PickItem, Placeholder, covers, useEditor } from './HrControls'
 import { type Access, Action, Problem, verify } from './RoleAccess'
 import { Options } from './Candidate'
 import { dateText, useRead } from './Live'
@@ -112,10 +112,10 @@ export function Vacancies(props: Props) {
   const seats = rows.reduce((n, r) => n + (r.closedAt ? 0 : r.available), 0)
   return (
     <Rise>
-      <View style={{ gap: 12 }}>
+      <TaskLayout context={<>
         <Banner
           kind="vacancy"
-          label="Seat availability"
+          label="Approved headcount"
           title={seats + ' open seat' + (seats === 1 ? '' : 's')}
           caption={active + (active === 1 ? ' active vacancy' : ' active vacancies')}
           tint={tint}
@@ -131,11 +131,15 @@ export function Vacancies(props: Props) {
           />
         )}
         <View style={[ui.card, { padding: 12, gap: 6 }]}>
-          <Field label="Find vacancy" value={query} change={search} hint="Title, reference, site or manager" />
+          <Field label="Find a vacancy" value={query} change={search} hint="Title, ref, site or manager" />
           <Options items={['OPEN', 'FULL', 'CLOSED', 'ALL']} value={filter} set={select} tint={tint} />
         </View>
+        </>}>
         <Rise key={filter}>
           <View style={{ gap: 10 }}>
+            <Text accessibilityLiveRegion="polite" style={ui.body}>
+              {list.length} {list.length === 1 ? 'vacancy' : 'vacancies'} · {filter === 'FULL' ? 'No available seats' : filter === 'OPEN' ? 'Accepting candidates' : filter === 'ALL' ? 'All statuses' : 'Closed'}
+            </Text>
             {!list.length && <Text style={ui.body}>No matching vacancies.</Text>}
             {list.slice(0, limit).map((v) => (
               <VacancyCard
@@ -156,7 +160,7 @@ export function Vacancies(props: Props) {
             {list.length > limit && <Action label="More vacancies" run={() => more(limit + 16)} />}
           </View>
         </Rise>
-      </View>
+      </TaskLayout>
     </Rise>
   )
 }
@@ -176,7 +180,7 @@ function VacancyCard(
   const Icon = open ? ChevronUp : ChevronDown
   return (
     <View style={ui.card}>
-      <Tap label={v.title + ' · ' + v.approvalReference} selected={open} onPress={toggle}>
+      <Tap label={[v.title, v.approvalReference, v.company.code, v.plant.name, v.closedAt ? 'Closed' : v.available + ' seats available', v.reserved + ' reserved', v.filled + ' filled'].join(', ')} expanded={open} onPress={toggle}>
         <View style={{ gap: 8 }}>
           <View style={ui.row}>
             <Text style={[ui.label, { flex: 1 }]}>
@@ -191,9 +195,9 @@ function VacancyCard(
             )}
           </View>
           {v.closedAt && <Text style={ui.label}>Closed vacancy</Text>}
-          <View style={[ui.row, { alignItems: 'flex-start' }]}>
+          <View style={[ui.row, { alignItems: 'flex-start', flexWrap: 'wrap' }]}>
             {([['Available', v.available], ['Reserved', v.reserved], ['Filled', v.filled]] as const).map(([label, count]) => (
-              <View key={label} style={{ flex: 1, gap: 3 }}>
+              <View key={label} style={{ flexGrow: 1, flexBasis: 73, gap: 3 }}>
                 <Text style={ui.label}>{label}</Text>
                 <Text style={[ui.title, { fontVariant: ['tabular-nums'] }]}>{count}</Text>
               </View>
@@ -384,7 +388,7 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
         hodSearch: hodTerm,
       }),
   )
-  const suggestedHod = access ? people.data?.hod : demo.hod
+  const suggestedHod = access ? people.data?.hod : departmentId ? demo.hod : undefined
   const hodSeen = useRef<number | null>(null)
   useEffect(() => {
     if (hodTouched || !suggestedHod || hodSeen.current === suggestedHod.id) return
@@ -393,7 +397,7 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
       id: suggestedHod.id,
       name: 'employeeCode' in suggestedHod ? suggestedHod.name + ' · ' + suggestedHod.employeeCode : suggestedHod.name,
     })
-  }, [suggestedHod, hodTouched])
+  }, [suggestedHod, hodTouched, companyId, plantId, departmentId, costCenterId, oumisPostId])
   const managers = access
     ? people.data?.people.map((p) => ({ id: p.id, name: p.name + ' · ' + p.employeeCode }))
     : [demo.manager]
@@ -409,6 +413,7 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
         label={label}
         value={fields[key]}
         number={number}
+        limit={key === 'title' ? 100 : key === 'reference' ? 150 : key === 'currency' ? 3 : 10}
         hint={hint}
         change={(s) => {
           mark(true)
@@ -428,6 +433,7 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
         id={Number(v[key]) || undefined}
         optional={optional}
         choose={(item) => {
+          if (v[key] === item?.id) return
           const next = { ...v, [key]: item?.id }
           if (key === 'companyId' || key === 'workLocationId') put({ ...fields, currency: '' })
           if (key === 'companyId') {
@@ -437,10 +443,11 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
           }
           if (key === 'plantId' || key === 'companyId') {
             next.departmentId = undefined
+          }
+          if (['companyId', 'plantId', 'departmentId', 'costCenterId', 'oumisPostId'].includes(key)) {
             appoint(undefined)
             search('')
-          }
-          if (!hodTouched && ['companyId', 'plantId', 'departmentId', 'costCenterId', 'oumisPostId'].includes(key)) {
+            touchHod(false)
             hodSeen.current = null
             chooseHod(undefined)
             setHodQuery('')
@@ -461,20 +468,18 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
     annualCtcMax = Number(fields.max)
   function next() {
     if (draft.busy) return
-    if (
-      !title ||
-      !approvalReference ||
-      approvalReference.length > 150 ||
-      !Number.isFinite(+approvedOn) ||
-      day(approvedOn) !== fields.date ||
-      fields.date > today ||
-      !Number.isInteger(openings) ||
-      openings < 1 ||
-      openings > 1000
-    )
-      return editor.fail('Enter a title, approval reference, valid date through today and 1–1,000 openings.')
-    if (page > 0 && access && (!base.data || !plants.data || !deps.data))
+    if (!title || title.length > 100) return editor.fail('Enter the approved vacancy title, up to 100 characters.')
+    if (!approvalReference || approvalReference.length > 150)
+      return editor.fail('Enter the approval reference, up to 150 characters.')
+    if (!Number.isFinite(+approvedOn) || day(approvedOn) !== fields.date || fields.date > today)
+      return editor.fail('Use an approval date on or before today in YYYY-MM-DD format.')
+    if (!Number.isInteger(openings) || openings < 1 || openings > 1000)
+      return editor.fail('Enter between 1 and 1,000 openings.')
+    if (page > 0 && access && companyId && plantId && !error && (!base.data || !plants.data || !deps.data))
       return editor.fail('Wait for the placement details to load.')
+    if (page > 0 && access && companyId && plantId && departmentId && !error && (!base.data?.companies.some(c => c.id === companyId) ||
+      !plants.data?.some(p => p.id === plantId) || !deps.data?.some(d => d.id === departmentId)))
+      return editor.fail('Return to Placement and choose an available company, plant and department.')
     if (page > 0 && (!companyId || !plantId || !departmentId || error))
       return editor.fail('Choose a valid company, plant and department.')
     if (page > 1 && (!manager || !hodPick)) return editor.fail('Choose a reporting manager and an appointed HOD.')
@@ -484,12 +489,10 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
       editor.fail('')
       return
     }
-    if (
-      ![annualCtcMin, annualCtcMax].every((n) => Number.isInteger(n) && n > 0 && n <= 2000000000) ||
-      annualCtcMax < annualCtcMin ||
-      !/^[A-Z]{3}$/.test(currency)
-    )
-      return editor.fail('Use whole, positive amounts in ascending order and a three-letter currency.')
+    if (!/^[A-Z]{3}$/.test(currency)) return editor.fail('Use the three-letter currency on the approval.')
+    if (![annualCtcMin, annualCtcMax].every((n) => Number.isInteger(n) && n > 0 && n <= 2000000000))
+      return editor.fail('Enter both annual amounts as whole numbers between 1 and 2,000,000,000.')
+    if (annualCtcMax < annualCtcMin) return editor.fail('Maximum annual pay cannot be lower than the minimum.')
     const input: Input = {
       ...v,
       costCenterId: v.costCenterId ?? null,
@@ -563,11 +566,13 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
       },
     )
   }
+  const steps = ['Approval', 'Placement', 'Reviewers', 'Pay']
   return (
-    <View pointerEvents={editor.busy ? 'none' : 'auto'} style={{ gap: 12 }}>
+    <View pointerEvents={editor.busy ? 'none' : 'auto'}>
+      <TaskLayout context={<>
       <Banner
         kind="vacancy"
-        label={page + 1 + ' / 4 · ' + ['Approval', 'Placement', 'Reviewers', 'Grade & pay'][page]}
+        label={'Step ' + (page + 1) + ' of 4 · ' + steps[page]}
         title={title || 'New vacancy'}
         caption={
           (fields.count || '0') +
@@ -577,7 +582,7 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
         tint={tint}
       />
       <Journey
-        steps={['Approval', 'Location', 'People', 'Pay']}
+        steps={steps}
         at={page}
         back={(i) => {
           go(i)
@@ -586,11 +591,15 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
         }}
         tint={tint}
       />
+      </>}>
       <Rise key={page}>
         <View style={ui.card}>
+          <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={ui.title}>
+            {['Approval details', 'Where is the role based?', 'Who reviews this role?', 'Approved pay range'][page]}
+          </Text>
           {page === 0 ? (
             <>
-              <Text style={ui.body}>Use an existing approval. Each issued letter reserves one seat.</Text>
+              <Text style={ui.label}>Copy these details from the signed approval. Each issued letter of intent reserves one seat.</Text>
               {field('title', 'Vacancy title')}
               {field('reference', 'Approval reference')}
               <DayField
@@ -616,17 +625,10 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
                   editor.fail('')
                 }}
               />
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>
-                {Array.from({ length: Math.min(openings || 0, 12) }, (_, i) => (
-                  <Rise key={i} delay={i * 12}>
-                    <View style={{ width: 17, height: 17, borderRadius: 5, backgroundColor: accent }} />
-                  </Rise>
-                ))}
-                {openings > 12 && <Text style={ui.label}>+{openings - 12}</Text>}
-              </View>
             </>
           ) : page === 1 ? (
             <>
+              <Text style={ui.label}>Changing the legal placement, cost centre or working post resets the reviewers.</Text>
               {pick('companyId', 'Legal company', base.data?.companies, 'Demo')}
               {!!companyId && pick('plantId', 'Legal plant', plants.data, 'Kharagpur')}
               {!!plantId && pick('departmentId', 'Legal department', deps.data, 'Design')}
@@ -675,7 +677,7 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
                 query={query}
               />
               <Picker
-                label="HOD approver"
+                label="Approving head of department"
                 items={
                   access
                     ? hodQuery.trim() === hodTerm
@@ -706,9 +708,9 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
               </Text>
               {field('min', 'Minimum annual fixed CTC', true)}
               {field('max', 'Maximum annual fixed CTC', true)}
-              <Text style={ui.body}>
-                {currency} {annualCtcMin.toLocaleString('en-IN')} – {annualCtcMax.toLocaleString('en-IN')}
-              </Text>
+              {annualCtcMin > 0 && annualCtcMax >= annualCtcMin && (
+                <Text style={ui.body}>{currency} {annualCtcMin.toLocaleString('en-IN')} – {annualCtcMax.toLocaleString('en-IN')} a year</Text>
+              )}
             </>
           )}
           {error && <Problem message={error} retry={() => reload(revision + 1)} />}
@@ -728,13 +730,14 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
                 count: values.openings ?? '1', min: values.annualCtcMin ?? '', max: values.annualCtcMax ?? '', currency: values.currency ?? '' })
               appoint(values.managerId ? { id: Number(values.managerId), name: values.managerLabel ?? '' } : undefined)
               chooseHod(values.hodId ? { id: Number(values.hodId), name: values.hodLabel ?? '' } : undefined)
+              hodSeen.current = null
               touchHod(!!values.hodId)
               details(!!(values.costCenterId || values.oumisPostId || values.workLocationId || values.positionId))
               mark(true)
               go(Math.max(0, sections.indexOf(section)))
               top()
             }} />}
-          <Action label={page === 3 ? 'Review vacancy' : 'Continue'} color={accent} run={next} />
+          <Action label={page === 3 ? 'Review vacancy' : 'Continue to ' + steps[page + 1].toLowerCase()} color={accent} run={next} />
           {page > 0 && !draft.busy && (
             <Action
               label="Previous step"
@@ -749,6 +752,7 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
           <Action label="Cancel" color={paper} run={editor.exit} />
         </View>
       </Rise>
+      </TaskLayout>
     </View>
   )
 }

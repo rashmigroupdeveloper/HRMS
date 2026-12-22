@@ -23,6 +23,8 @@ const PARTS: { part: ImagePart; field: Field; label: string; hint: string; heigh
   // optional (the user, 2026-12-14): several companies' own letters have no footer
   { part: 'FOOTER', field: 'footer', label: 'Footer (optional)', hint: 'Bottom of every page - e.g. the factory address. A wide, short image.', height: 'h-9' },
   { part: 'SIGNATURE', field: 'signature', label: 'Stamp + signature', hint: "The signatory's signature with the company stamp (white or transparent background).", height: 'h-20' },
+  // optional (2026-12-22): the whole printed letterhead page, edge to edge, behind every page - replaces the header / footer
+  { part: 'FULL_PAGE', field: 'background', label: 'Full-page letterhead (optional)', hint: 'The whole A4 letterhead page, edge to edge, printed behind every page instead of the header and footer. An A4 image, e.g. 2480 × 3508 px.', height: 'h-40' },
 ]
 
 // `templateId` null = a template not created yet: images can only be picked (`onPick`), uploading comes after creating
@@ -43,7 +45,7 @@ export function LetterheadImages({
   companyHeader?: boolean
 }) {
   // ready to send: a header (its own or the company logo) and a stamp + signature - the footer is optional
-  const lacks = [imageIds.header === null && !companyHeader && 'a header (custom or company logo)', imageIds.signature === null && 'a stamp + signature'].filter(Boolean)
+  const lacks = [imageIds.header === null && !imageIds.background && !companyHeader && 'a header (custom or company logo)', imageIds.signature === null && 'a stamp + signature'].filter(Boolean)
   const ready = lacks.length === 0
   return (
     <div className="space-y-3">
@@ -59,7 +61,7 @@ export function LetterheadImages({
       )}
       {!optional && <p className="text-xs text-muted-foreground">Without a custom header, the company logo, name and address are used.</p>}
       {PARTS.map((p) => (
-        <LetterheadImage key={p.part} templateId={templateId} imageId={imageIds[p.field]} canChange={canChange} onPick={onPick} {...p} />
+        <LetterheadImage key={p.part} templateId={templateId} imageId={imageIds[p.field] ?? null} canChange={canChange} onPick={onPick} imageIds={imageIds} {...p} />
       ))}
       <p className="text-xs text-muted-foreground">PNG or JPG, up to 2 MB each. Replaced images are kept.</p>
     </div>
@@ -76,7 +78,8 @@ function LetterheadImage({
   label,
   hint,
   height,
-}: (typeof PARTS)[number] & { templateId: number | null; imageId: number | null; canChange: boolean; onPick?: (field: Field, imageId: number | null) => void }) {
+  imageIds,
+}: (typeof PARTS)[number] & { templateId: number | null; imageId: number | null; canChange: boolean; onPick?: (field: Field, imageId: number | null) => void; imageIds: ImageIds }) {
   const queryClient = useQueryClient()
   const url = useLetterheadImage(imageId)
   const [choosing, setChoosing] = useState(false)
@@ -131,7 +134,7 @@ function LetterheadImage({
           <Skeleton role="status" aria-label={`Loading the ${label.toLowerCase()}`} className="size-full rounded-lg" />
         )}
       </div>
-      {canChange && imageId !== null && <Button variant="ghost" size="sm" className="max-sm:h-9" disabled={setImage.isPending || upload.isPending} onClick={() => pick(null)}>{part === 'HEADER' ? 'Use company default' : 'Remove image'}</Button>}
+      {canChange && imageId !== null && <Button variant="ghost" size="sm" className="max-sm:h-9" disabled={setImage.isPending || upload.isPending} onClick={() => pick(null)}>{part === 'HEADER' && !imageIds.background ? 'Use company default' : 'Remove image'}</Button>}
       <FormError error={upload.error ?? setImage.error} />
       {choosing && (
         <ImagePicker

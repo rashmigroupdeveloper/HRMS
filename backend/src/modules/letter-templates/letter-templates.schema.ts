@@ -61,14 +61,15 @@ const letterDocumentSchema = letterNodeSchema.refine(
 export const templateIdInput = z.object({ id: idSchema })
 
 // The three letterhead images of a template
-export const TEMPLATE_IMAGE_PARTS = ['HEADER', 'FOOTER', 'SIGNATURE'] as const
+// FULL_PAGE: a full-page A4 letterhead drawn behind every page (2026-12-22)
+export const TEMPLATE_IMAGE_PARTS = ['HEADER', 'FOOTER', 'SIGNATURE', 'FULL_PAGE'] as const
 
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024
 
 export const templateImageInput = z.object({ id: idSchema, part: z.enum(TEMPLATE_IMAGE_PARTS) })
 
 // Letterhead images already uploaded, picked by id (e.g. for a new template); each must be of its part
-export const templateImageIdsSchema = z.object({ header: idSchema.optional(), footer: idSchema.optional(), signature: idSchema.optional() })
+export const templateImageIdsSchema = z.object({ header: idSchema.optional(), footer: idSchema.optional(), signature: idSchema.optional(), background: idSchema.optional() })
 
 // One uploaded letterhead image (a thumbnail when picking, or the template page)
 export const letterheadImageInput = z.object({ imageId: idSchema })

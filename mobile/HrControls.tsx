@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { Animated, Modal, ScrollView, Text, TextInput, View } from 'react-native'
+import { Animated, Modal, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import Svg, { Circle, G, Path, Rect } from 'react-native-svg'
 import { Check, ChevronDown, Eye, EyeOff } from 'lucide-react-native'
 import { type Me } from './hrms'
@@ -137,6 +137,20 @@ export function useEditor(
   )
   return { busy, fail, exit, confirm, alerts, run }
 }
+// Keep both panes mounted when the window folds so focus, drafts and picker state survive.
+export function TaskLayout({ context, children }: { context: React.ReactNode; children: React.ReactNode }) {
+  const { fontScale } = useWindowDimensions()
+  const [width, measure] = useState(0)
+  const wide = !!children && width >= 710 * Math.max(1, fontScale)
+  return (
+    <View onLayout={e => measure(e.nativeEvent.layout.width)}
+      style={{ gap: wide ? 22 : 12, flexDirection: wide ? 'row' : 'column', alignItems: 'stretch' }}>
+      <View style={[{ gap: 12 }, wide && { flex: 4, minWidth: 0 }]}>{context}</View>
+      <View style={[{ gap: 12 }, wide && { flex: 6, minWidth: 0 }]}>{children}</View>
+    </View>
+  )
+}
+
 export function Field({
   label,
   value,
@@ -164,6 +178,7 @@ export function Field({
       <Text style={ui.label}>{label}</Text>
       <View style={ui.inline}>
         <TextInput
+          accessibilityState={{ disabled: readOnly }}
           editable={!readOnly}
           accessibilityLabel={label}
           autoCorrect={false}
@@ -223,7 +238,7 @@ export function Picker({
         {label}
         {optional ? ' · Optional' : ''}
       </Text>
-      <Tap label={'Choose ' + label} selected={open} onPress={() => toggle(!open)}>
+      <Tap label={[label, current?.name ?? (items ? 'No selection' : 'Loading'), optional && 'Optional'].filter(Boolean).join(', ')} expanded={open} onPress={() => toggle(!open)}>
         <View style={[ui.row, { padding: 13, borderRadius: 15, backgroundColor: current ? soft : paper }]}>
           <Text style={[ui.body, { flex: 1 }]}>
             {current?.name ?? (items ? 'Choose ' + label : 'Fetching choices…')}
@@ -239,6 +254,7 @@ export function Picker({
                 accessibilityLabel={'Search ' + label}
                 style={ui.field}
                 placeholder="Search"
+                maxLength={search ? 100 : undefined}
                 placeholderTextColor={muted}
                 value={query ?? local}
                 onChangeText={(q) => {
@@ -260,7 +276,7 @@ export function Picker({
             {!list ? (
               <Bar width={140} height={38} />
             ) : !list.length ? (
-              <Text style={ui.label}>No matching choices</Text>
+              <Text style={ui.label}>{(query ?? local).trim() ? 'No matches. Try a different search.' : 'No choices available.'}</Text>
             ) : (
               list.slice(0, limit).map((item) => (
                 <Tap
@@ -276,7 +292,7 @@ export function Picker({
                   <View
                     style={[
                       ui.row,
-                      { padding: 12, borderRadius: 13, backgroundColor: id === item.id ? accent : paper },
+                      { minHeight: 44, padding: 12, borderRadius: 13, backgroundColor: id === item.id ? accent : paper },
                     ]}
                   >
                     <Text style={[ui.body, { flex: 1 }]}>{item.name}</Text>
@@ -314,6 +330,60 @@ export function Placeholder() {
     </>
   )
 }
+type ArtKind = 'checks' | 'form' | 'vacancy'
+
+export function DeskArt({ kind, tint }: { kind: ArtKind; tint: Tint }) {
+  const [accent, soft, , mid, deep] = tints[tint]
+  return (
+    <Svg viewBox="0 0 120 110" width="100%" height="100%">
+      {kind === 'vacancy' ? (
+        <G>
+          <Circle cx={65} cy={56} r={47} fill={deep} opacity={0.35} />
+          <G rotation={-13} origin="55,54">
+            <Rect x={20} y={19} width={64} height={78} rx={9} fill={mid} />
+            <Rect x={25} y={22} width={60} height={75} rx={8} fill={accent} />
+          </G>
+          <G rotation={8} origin="68,54">
+            <Rect x={38} y={13} width={59} height={78} rx={8} fill={soft} />
+            <Rect x={50} y={7} width={33} height={12} rx={5} fill={accent} />
+            <Circle cx={67} cy={35} r={9} fill={mid} />
+            <Path d="M50 57Q67 35 84 57Z" fill={deep} />
+            <Path d="M48 66H81M48 75H67" stroke={mid} strokeWidth={4} strokeLinecap="round" />
+          </G>
+          <Circle cx={88} cy={80} r={18} fill={accent} stroke={ink} strokeWidth={3} />
+          <Path d="M80 80l6 6 11-13" stroke={ink} strokeWidth={4} strokeLinecap="round" fill="none" />
+        </G>
+      ) : kind === 'checks' ? (
+        <G>
+          <Circle cx={59} cy={55} r={48} fill={deep} opacity={0.34} />
+          <Path d="M12 52L57 13Q60 10 64 13L108 52V91Q108 98 100 98H20Q12 98 12 90Z" fill={mid} />
+          <G rotation={-8} origin="57,53">
+            <Rect x={27} y={18} width={66} height={68} rx={6} fill={soft} />
+            <Path d="M74 18V34H93Z" fill={accent} />
+            <Path d="M38 37l4 4 7-9M38 51l4 4 7-9M38 65l4 4 7-9" stroke={deep} strokeWidth={3} strokeLinecap="round" fill="none" />
+            <Path d="M56 38H67M56 52H81M56 66H75" stroke={mid} strokeWidth={3} strokeLinecap="round" />
+          </G>
+          <Path d="M12 52L60 81L108 52V90Q108 98 100 98H20Q12 98 12 90Z" fill={accent} />
+          <Path d="M14 95L60 72L106 95Q105 98 99 98H20Q15 98 14 95" fill={mid} opacity={0.6} />
+          <Circle cx={86} cy={76} r={18} fill={ink} stroke={soft} strokeWidth={3} />
+          <Path d="M78 76l6 6 11-13" fill="none" stroke={accent} strokeWidth={4} strokeLinecap="round" />
+        </G>
+      ) : (
+        <G>
+          {[-15, 0, 14].map((a, i) => (
+            <G key={a} transform={'rotate(' + a + ' 58 92)'}>
+              <Rect x={29} y={15} width={62} height={81} rx={8} fill={[deep, mid, soft][i]} />
+              <Path d="M39 35h22M39 48h41M39 59h32M39 70h35" stroke={deep} strokeWidth={3} />
+            </G>
+          ))}
+          <Circle cx={84} cy={80} r={17} fill={accent} />
+          <Path d="M77 86l3-7 11-11 5 5-12 11Z" fill={ink} />
+        </G>
+      )}
+    </Svg>
+  )
+}
+
 export function Banner({
   kind,
   label,
@@ -321,13 +391,13 @@ export function Banner({
   caption,
   tint,
 }: {
-  kind: 'checks' | 'form' | 'vacancy'
+  kind: ArtKind
   label: string
   title: string
   caption: string
   tint: Tint
 }) {
-  const [accent, soft, , mid, deep] = tints[tint],
+  const [accent] = tints[tint],
     drift = useFloat(3100, true)
   return (
     <View
@@ -337,73 +407,22 @@ export function Banner({
       ]}
     >
       <Animated.View
+        accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
         pointerEvents="none"
         style={{
           position: 'absolute',
           right: 3,
-          top: 12,
-          width: '34%',
+          top: 9,
+          width: '33%',
           height: 110,
           transform: [{ translateY: Animated.multiply(drift, -5) }],
         }}
       >
-        <Svg viewBox="0 0 120 110" width="100%" height="100%">
-          {kind === 'vacancy' ? (
-            <G>
-              {[0, 1, 2, 3, 4, 5].map((i) => (
-                <Path
-                  key={i}
-                  d={'M10 ' + (44 + i * 9) + 'l48-25 51 24-48 25Z'}
-                  stroke={mid}
-                  fill={deep}
-                  fillOpacity={0.28}
-                />
-              ))}
-              <Path d="M10 41l48-25 51 24-48 25Z" fill={accent} />
-              <Path
-                d="M27 39l30-15 33 16-30 15Z M43 31l33 16M74 32L44 47"
-                stroke={deep}
-                strokeWidth={2}
-                fill="none"
-              />
-              <Path d="M10 41v45m51-21v42m48-67v44" stroke={accent} strokeWidth={2} />
-            </G>
-          ) : kind === 'checks' ? (
-            <G>
-              {[48, 37, 26].map((r) => (
-                <Circle
-                  key={r}
-                  cx={60}
-                  cy={55}
-                  r={r}
-                  stroke={mid}
-                  strokeOpacity={0.65}
-                  fill="none"
-                  strokeDasharray={r === 37 ? '3 4' : undefined}
-                />
-              ))}
-              <Path d="M60 55L96 23a48 48 0 0 1 8 51Z" fill={accent} opacity={0.29} />
-              <Circle cx={97} cy={32} r={4} fill={accent} />
-              <Path d="M60 24l24 10v20q0 19-24 31Q36 73 36 54V34Z" fill={accent} />
-              <Path d="M48 52l9 9 15-17" fill="none" stroke={ink} strokeWidth={5} strokeLinecap="round" />
-            </G>
-          ) : (
-            <G>
-              {[-15, 0, 14].map((a, i) => (
-                <G key={a} transform={'rotate(' + a + ' 58 92)'}>
-                  <Rect x={29} y={15} width={62} height={81} rx={8} fill={[deep, mid, soft][i]} />
-                  <Path d="M39 35h22M39 48h41M39 59h32M39 70h35" stroke={deep} strokeWidth={3} />
-                </G>
-              ))}
-              <Circle cx={84} cy={80} r={17} fill={accent} />
-              <Path d="M77 86l3-7 11-11 5 5-12 11Z" fill={ink} />
-            </G>
-          )}
-        </Svg>
+        <DeskArt kind={kind} tint={tint} />
       </Animated.View>
       <View style={{ width: '66%', gap: 6 }}>
         <Text style={[ui.label, { color: accent }]}>{label}</Text>
-        <Text style={[ui.title, { color: paper }]}>{title}</Text>
+        <Text accessibilityRole="header" style={[ui.title, { color: paper }]}>{title}</Text>
         <Text style={[ui.label, { color: paper }]}>{caption}</Text>
       </View>
     </View>
@@ -476,13 +495,13 @@ export function Confirm({
   return (
     <Modal transparent visible animationType="fade" onRequestClose={no}>
       <View style={{ flex: 1, backgroundColor: '#10101070', justifyContent: 'center', padding: 20 }}>
-        <View style={[ui.card, { maxWidth: 460, width: '100%', alignSelf: 'center' }]}>
-          <Text style={ui.title}>{title}</Text>
-          <ScrollView style={{ maxHeight: 280 }}>
+        <View style={[ui.card, { maxWidth: 460, maxHeight: '100%', width: '100%', alignSelf: 'center' }]}>
+          <ScrollView contentContainerStyle={{ gap: 12 }}>
+            <Text accessibilityRole="header" style={ui.title}>{title}</Text>
             <Text style={ui.body}>{detail}</Text>
+            <Action label="Confirm" run={yes} />
+            <Action label="Cancel" run={no} color={paper} />
           </ScrollView>
-          <Action label="Confirm" run={yes} />
-          <Action label="Cancel" run={no} color={paper} />
         </View>
       </View>
     </Modal>

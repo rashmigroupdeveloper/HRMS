@@ -63,7 +63,7 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
   const dayName=(i:number)=>{const record=marks[i];return record?.status==='Half day'?record.halves?.join(' / '):record?.status}
 
   const hours=new Date().getHours()
-  const {width,height}=useWindowDimensions()
+  const {width,height,fontScale}=useWindowDimensions()
   const insets=useSafeAreaInsets()
   const scroll=useRef(new Animated.Value(0)).current
   const feed=useRef<React.ComponentRef<typeof ScrollView>>(null)
@@ -271,21 +271,21 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
           </View></Rise>
           {!choices.brief&&summary}
           {(!live||work)&&<Rise delay={120}><View collapsable={false} ref={v=>{widgets.current.week=v}} style={s.card}>
-            <View style={s.row}>
+            <View style={[s.row,{flexWrap:'wrap'}]}>
               <Text style={s.heading}>This week</Text>
               <Tap label="Open attendance" onPress={()=>expand('week','Attendance',live?week[day].getTime():14+day)}><View style={s.link}><Text style={s.sub}>{week[0].getUTCDate()} – {week[6].toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})}</Text><ArrowUpRight size={16} color={ink}/></View></Tap>
             </View>
             <View {...weekBind} style={[s.row,{marginVertical:6,...(Platform.OS==='web'&&{touchAction:'pan-y' as const})}]}>
               {!!weekWidth && <Animated.View pointerEvents="none" style={{position:'absolute',top:0,bottom:0,left:1,width:weekWidth/7-2,borderRadius:28,backgroundColor:accent,transform:[{translateX:Animated.multiply(cursor,weekWidth/7)}]}}/>}
-              {days.map((d,i)=><Tap key={d} selected={day===i} label={d+' '+week[i].getUTCDate()+(live?' · '+(dayName(i)??'Outside cycle'):'')} onPress={()=>pick(i)} style={{flex:1}}>
+              {days.map((d,i)=><Tap key={d} selected={day===i} label={week[i].toLocaleDateString('en-GB',{dateStyle:'full',timeZone:'UTC'})+(live?' · '+(dayName(i)??'Outside cycle'):'')} onPress={()=>pick(i)} style={{flex:1}}>
                 <View style={s.day}>
-                  <Text style={[s.sub,day===i&&{color:ink}]}>{d}</Text>
+                  <Text style={[s.sub,day===i&&{color:ink}]}>{weekWidth && weekWidth < 280*fontScale ? d.slice(0,2) : d}</Text>
                   <Text style={[s.number,i===6 && day!==i && {color:muted}]}>{week[i].getUTCDate()}</Text>
                   {live?attendanceMarks(marks[i]?.halves??[marks[i]?.status??'Scheduled',marks[i]?.status??'Scheduled']):<View style={{width:5,height:5,borderRadius:3,backgroundColor:i===0||(i===1&&first)?'#397155':i===4?'#D07F2C':'transparent'}}/>}
                 </View></Tap>)}
             </View>
-            <Rise key={day}><View style={[s.row,{borderTopWidth:1,borderColor:'#EEEDE7',paddingTop:10}]}>
-              <View style={s.inline}><Clock3 size={16} color={muted}/><Text style={s.body}>{live?(results[day]?(results[day]?.inAt??'—')+' – '+(results[day]?.outAt??'—'):'Outside cycle'):day===1?punchSummary(attendance!):records[day]}</Text></View>
+            <Rise key={day}><View style={[s.row,{borderTopWidth:1,borderColor:'#EEEDE7',paddingTop:10,flexWrap:'wrap',gap:6}]}>
+              <View style={[s.inline,{maxWidth:'100%'}]}><Clock3 size={16} color={muted}/><Text style={[s.body,{flexShrink:1}]}>{live?(results[day]?(results[day]?.inAt??'—')+' – '+(results[day]?.outAt??'—'):'Outside cycle'):day===1?punchSummary(attendance!):records[day]}</Text></View>
               <Text style={[s.sub,{flexShrink:1,textAlign:'right'}]}>{live?dayName(day):['Present','Today','General shift','General shift','Leave pending','General shift','Sunday'][day]}</Text>
             </View></Rise>
           </View></Rise>
@@ -347,7 +347,6 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
       <Dock active={returning?'Home':section??'Home'} former={!!former} select={selectTab} accent={accent} bottom={bottom} gutter={gutter}/>
       </>}
     </Animated.View>
-    {desk&&!former&&<RoleDesk tint={tint} live={live} motion={deskMotion} exit={exitDesk}/>}
       {live?.notice}
       {panel==='Appearance'&&<Appearance tint={tint} close={close} apply={name=>{
         setTint(name);close()
@@ -385,6 +384,7 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
         </View>
       </Modal>
     </View>
+    {desk&&!former&&<RoleDesk tint={tint} live={live} motion={deskMotion} exit={exitDesk}/>}
   </View>
 }
 const s=StyleSheet.create({
