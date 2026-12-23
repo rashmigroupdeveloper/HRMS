@@ -244,6 +244,8 @@ export async function getByCodeFor(viewer: CurrentUser, employeeCode: string) {
   // the HOD HR chose for them (the user, 2026-12-23) - it counts only while that person heads a post
   const chosen = chosenHod && { employeeCode: chosenHod.employeeCode, name: fullName(chosenHod) }
   const chosenNow = chosenHod && chosenHod.hodAppointments.length > 0 ? chosen : null
+  // who may change their HOD (employees.hods.assign): Employees Edit covering their legal placement, never their own
+  const maySetHod = viewer.employeeCode !== employeeCode && hasLevelAt(viewer, 'EMPLOYEES', placementOf(ref), 'WRITE')
   const person = await lookupPeople([
     createdById,
     updatedById,
@@ -274,7 +276,10 @@ export async function getByCodeFor(viewer: CurrentUser, employeeCode: string) {
     // the HOD post (a plant-department - BACKLOG 3e) and their HOD now (`holder`): the one HR chose for them while that
     // person heads a post (`chosen`), else whoever heads the post (`departmentHod`) - null: nobody (approvals go to HR);
     // the employee themselves when they head the place they work in - and who is appointed to the post next.
-    // `lapsedChoice`: a chosen HOD who heads nothing any more - they are back with the department's HOD
+    // `lapsedChoice`: a chosen HOD who heads nothing any more - they are back with the department's HOD.
+    // Only the HOD they have now is shown (the user, 2026-12-23): `departmentHod` and `lapsedChoice` go only to someone
+    // who may change their HOD (`maySetHod` - the "Change HOD" dialog needs them), never to the employee themselves;
+    // and nobody is told who heads the post next while a chosen HOD is theirs
     hod: hodPost && {
       postId: hodPost.id,
       company: hodPost.plant.company.code,
@@ -282,9 +287,9 @@ export async function getByCodeFor(viewer: CurrentUser, employeeCode: string) {
       department: hodPost.department.name,
       holder: chosenNow ? { ...chosenNow, since: null, until: null } : departmentHod,
       chosen: chosenNow !== null,
-      departmentHod,
-      lapsedChoice: chosenNow ? null : chosen,
-      next: hodNext ? { employeeCode: hodNext.employee.employeeCode, name: fullName(hodNext.employee), from: hodNext.startsAt } : null,
+      departmentHod: maySetHod ? departmentHod : null,
+      lapsedChoice: maySetHod && !chosenNow ? chosen : null,
+      next: hodNext && !chosenNow ? { employeeCode: hodNext.employee.employeeCode, name: fullName(hodNext.employee), from: hodNext.startsAt } : null,
     },
     medicalInfo: seesMedical ? medicalInfo : null,
     medicalInfoHidden: !seesMedical && medicalInfo !== null,

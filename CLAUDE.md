@@ -1275,6 +1275,9 @@ add a second HOD on a post, do not set `hodPostId` by hand, and do not ask HR to
   "Departments I head" board all read it - never `hodPostId` alone.
 - **Each HOD sees only their own:** the chosen HOD sees the employee, the own department's HOD does not. Lists of the
   posts someone heads count the people who follow that post's HOD; those given another HOD are counted under that person.
+- **The profile shows only the HOD an employee has now** (the user, 2026-12-23): never the department's own head beside
+  a chosen HOD. `employees.getByCode` gives `departmentHod` and `lapsedChoice` only to someone who may change that
+  employee's HOD (the "Change HOD" dialog and its warning) - never to the employee themselves.
 - **Who sets it:** Employee · Directory & job **Edit** covering the employee's legal placement, never one's own
   (`employees.hods.assign`, one employee on the profile or up to 200 ticked in the list; all rows or none). Not "Approve
   job & salary changes" and not the job timeline - the change history records it. Only people who head a post now can be

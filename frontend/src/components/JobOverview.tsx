@@ -25,7 +25,8 @@ export function JobOverview({ employee: e, self }: { employee: Employee; self: b
   const manager = e.reportingManager
   const functional = e.functionalManager
   // their HOD: the one HR chose for them while that person heads a department (the user, 2026-12-23), else the head of
-  // their working OUMIS or legal plant + department (BACKLOG 3e) - none when nobody heads it (HR approves)
+  // their working OUMIS or legal plant + department (BACKLOG 3e) - none when nobody heads it (HR approves). Only the
+  // HOD they have now is shown here - never the department's own head beside a chosen one (the user, 2026-12-23)
   const hod = e.hod
   const headsOwnPlace = !!hod?.holder && hod.holder.employeeCode === e.employeeCode
   const hodWhere = e.oumis
@@ -100,12 +101,7 @@ export function JobOverview({ employee: e, self }: { employee: Employee; self: b
           </>
         )}
         {hod?.holder?.until && <span className="font-normal text-muted-foreground"> · until {formatLastDay(hod.holder.until, true)}</span>}
-        {hod?.chosen && (
-          <span className="block text-xs font-normal text-muted-foreground">
-            Chosen for {self ? 'you' : 'them'} · department&apos;s HOD: {hod.departmentHod?.name ?? 'none'}
-          </span>
-        )}
-        {hod?.lapsedChoice && (
+        {canChooseHod && hod?.lapsedChoice && (
           <span className="block text-xs font-normal text-warning-ink">
             {hod.lapsedChoice.name} was chosen as HOD but heads no department now
           </span>

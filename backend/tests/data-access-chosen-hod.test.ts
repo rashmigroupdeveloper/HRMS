@@ -87,6 +87,9 @@ describe('a chosen HOD per employee', () => {
       departmentHod: { employeeCode: people.itHead.employeeCode },
       lapsedChoice: null,
     })
+    // the employee themselves sees only the HOD they have now - never who heads their own department beside it
+    const own = await employeesService.getByCodeFor(userWith(people.it1, []), people.it1.employeeCode)
+    expect(own.hod).toMatchObject({ chosen: true, holder: { employeeCode: people.prodHead.employeeCode }, departmentHod: null, lapsedChoice: null, next: null })
     // "My department" marks them as from another department; the others of IT stay with the IT head
     const mine = await hodsService.myDepartment(asHod(people.prodHead))
     expect(mine.others).toBe(1)
@@ -214,6 +217,12 @@ describe('a chosen HOD per employee', () => {
       chosen: false,
       holder: { employeeCode: people.itHead.employeeCode },
       lapsedChoice: { employeeCode: people.prodHead.employeeCode },
+    })
+    // the employee is not told about the choice that lapsed - only their HOD now
+    expect((await employeesService.getByCodeFor(userWith(people.it1, []), people.it1.employeeCode)).hod).toMatchObject({
+      holder: { employeeCode: people.itHead.employeeCode },
+      departmentHod: null,
+      lapsedChoice: null,
     })
     const lapsed = (await hodsService.listGaps(admin)).lapsed.find((l) => l.employeeCode === people.it1.employeeCode)
     expect(lapsed).toMatchObject({ chosenHod: { employeeCode: people.prodHead.employeeCode }, hodNow: { employeeCode: people.itHead.employeeCode } })
