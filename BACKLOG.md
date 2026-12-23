@@ -289,6 +289,11 @@ forgotten filters and grant hand-outs) on 2026-11-17. A role says WHAT (areas, V
   e-mails are saved in `backend/storage/outbox/` and HR shares the link by hand.
 - **Letterheads:** upload the header (or the company logo) and the stamp + signature images on each letter template
   (Letters page; the footer is optional since 2026-12-14) - e.g. one offer letter template per company.
+- **Full-page letterhead - remove it for good (the user, 2026-12-23: "not needed now").** It is no longer offered on the
+  template page (a header / footer can be placed edge to edge), but a template that has one still prints with it.
+  Waits for: a look at the live templates - none may use `background_image_id` any more (re-arrange those first). Then,
+  with the user's approval of the schema change: drop `LetterTemplate.backgroundImageId`, the `FULL_PAGE` letterhead
+  part, the `background` path in `core/pdf/letter-pdf.ts` and the `background` image id in the letter-template APIs.
 - **When deployed:** the IP kept as proof of an online answer is right behind a proxy on the same machine (nginx /
   IIS - `trust proxy` is `loopback`, 2026-11-13). If the proxy / load balancer runs on another machine, add its
   address to `trust proxy` in `app.ts`, otherwise the proxy's IP is recorded.

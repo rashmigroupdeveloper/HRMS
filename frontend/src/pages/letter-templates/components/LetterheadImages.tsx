@@ -26,8 +26,9 @@ const PARTS: { part: ImagePart; field: Field; label: string; hint: string; heigh
   // optional (the user, 2026-12-14): several companies' own letters have no footer
   { part: 'FOOTER', field: 'footer', label: 'Footer (optional)', hint: 'Bottom of every page - e.g. the factory address. A wide, short image.', height: 'h-9' },
   { part: 'SIGNATURE', field: 'signature', label: 'Stamp + signature', hint: "The signatory's signature with the company stamp (white or transparent background).", height: 'h-20' },
-  // optional (2026-12-22): the whole printed letterhead page, edge to edge, behind every page - replaces the header / footer
-  { part: 'FULL_PAGE', field: 'background', label: 'Full-page letterhead (optional)', hint: 'The whole A4 letterhead page, edge to edge, printed behind every page instead of the header and footer. An A4 image, e.g. 2480 × 3508 px.', height: 'h-40' },
+  // The whole printed letterhead page behind every page (2026-12-22). No longer offered (the user, 2026-12-23: the header
+  // and footer can be placed edge to edge now) - shown only on a template that still has one, to take it off.
+  { part: 'FULL_PAGE', field: 'background', label: 'Full-page letterhead', hint: 'The whole A4 letterhead page, edge to edge, printed behind every page instead of the header and footer. An A4 image, e.g. 2480 × 3508 px.', height: 'h-40' },
 ]
 
 // `templateId` null = a template not created yet: images can only be picked (`onPick`), uploading comes after creating
@@ -66,7 +67,7 @@ export function LetterheadImages({
         </p>
       )}
       {!optional && <p className="text-xs text-muted-foreground">Without a custom header, the company logo, name and address are used.</p>}
-      {PARTS.map((p) => (
+      {PARTS.filter((p) => p.part !== 'FULL_PAGE' || imageIds.background).map((p) => (
         <LetterheadImage key={p.part} templateId={templateId} imageId={imageIds[p.field] ?? null} canChange={canChange} onPick={onPick} onChanged={onChanged} imageIds={imageIds} {...p} />
       ))}
       <p className="text-xs text-muted-foreground">PNG or JPG, up to 2 MB each. Replaced images are kept.</p>
@@ -115,7 +116,7 @@ function LetterheadImage({
     <section className="space-y-1">
       <div className="flex items-center justify-between gap-1">
         <span className="text-xs font-medium">{label}</span>
-        {canChange && (
+        {canChange && part !== 'FULL_PAGE' && (
           <div className="flex gap-0.5">
             <Button variant="ghost" size="sm" onClick={() => setChoosing(true)}>
               <Images /> Choose

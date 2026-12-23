@@ -17,6 +17,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { type client, orpc } from '@/lib/orpc'
 import { cn, formatLastDay, formatMoment, fromDateInput, toDateInput } from '@/lib/utils'
 import { HodAvatar } from './HodAvatar'
+import type { When } from './hod-when'
 import { HodPlacesPicker, type PlantRef } from './HodPlacesPicker'
 
 // The Department heads tab's dialogs (BACKLOG 3e): add an HOD / change their places, hand their places over, end their
@@ -94,16 +95,8 @@ function ChosenNotice({ chosen, onClose }: { chosen: Chosen; onClose: () => void
 
 // --- when a change takes effect ---
 
-// now; a day (+ a time if needed), India time; for an end, "no end" (takes back a planned end)
-export type When = { mode: 'now' | 'day' | 'none'; day: string; time: string }
+// the When type and whenAt live in hod-when.ts
 const NOW: When = { mode: 'now', day: '', time: '' }
-// A start at this moment in India time: its day, and the time unless it is midnight - e.g. the successor
-// of an HOD who stops then (the gap list's "Appoint next")
-export function whenAt(at: Date): When {
-  const timeZone = 'Asia/Kolkata'
-  const time = at.toLocaleTimeString('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-  return { mode: 'day', day: at.toLocaleDateString('en-CA', { timeZone }), time: time === '00:00' ? '' : time }
-}
 const sameWhen = (a: When, b: When) => a.mode === b.mode && (a.mode !== 'day' || (a.day === b.day && a.time === b.time))
 const whenReady = (w: When) => w.mode !== 'day' || !!w.day
 // for the API: none = now; a day = its start (an end: the end of the last day), or that minute of it

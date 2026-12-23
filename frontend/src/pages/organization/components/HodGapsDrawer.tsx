@@ -4,7 +4,8 @@ import { InfoTip } from '@/components/InfoTip'
 import { Button } from '@/components/ui/button'
 import type { client } from '@/lib/orpc'
 import { cn, formatDate, formatLastDay, formatMoment } from '@/lib/utils'
-import { type HodPerson, type When, whenAt } from './HodDialogs'
+import type { HodPerson } from './HodDialogs'
+import { type When, whenAt } from './hod-when'
 
 // The gap list (BACKLOG 3e) - what still needs HR, inside the user's data access: places with employees but no HOD now
 // (their approvals go to HR; who is appointed next, if anyone), places whose HOD stops at a planned moment with nobody

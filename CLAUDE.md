@@ -1232,6 +1232,9 @@ on every page, in the editor and the PDF alike. Only with the template's own ima
 a full-page letterhead; a new image keeps the place when it fits there, else it is back in the standard place. A **crop**
 is cut in the browser and uploaded as a new image through `letterTemplates.uploadImage` ("<name> (cropped)") - the
 original stays to choose, nothing is cut on the server and no library was added. The stamp is not placed or cropped.
+**The full-page letterhead is no longer offered** (the user, 2026-12-23 - a header / footer placed edge to edge does its
+job): the template page shows it only on a template that still has one, to take it off; such a template keeps printing
+with it, and the column, the `FULL_PAGE` part and the PDF path stay until none is left (BACKLOG).
 
 ### Department names (2026-12-12)
 

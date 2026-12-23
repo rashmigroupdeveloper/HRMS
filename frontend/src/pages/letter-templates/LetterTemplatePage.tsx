@@ -314,9 +314,11 @@ function TemplateForm({ template, kind, lists, companies, back }: { template: Te
         onPlacement={canChange ? (part, placement) => setPlaces((current) => ({ ...current, [part === 'HEADER' ? 'header' : 'footer']: placement })) : undefined}
         signature={signatureImage}
         candidateSigns={kind === 'LETTER_OF_INTENT' || kind === 'OFFER_LETTER'}
-        // the template's settings, level with the paper (stays in view, below the toolbar, while scrolling the letter)
+        // the template's settings, level with the paper (stays in view, below the toolbar, while scrolling the letter).
+        // Never taller than the screen there: it scrolls by itself, so its lower part - the letterhead images - is
+        // reached at once, not only at the letter's end (the user, 2026-12-23).
         aside={
-          <aside className="space-y-4 surface-card p-5 shadow-card lg:sticky lg:top-[8.5rem]">
+          <aside className="space-y-4 surface-card p-5 shadow-card lg:sticky lg:top-[8.5rem] lg:max-h-[calc(100dvh-9.5rem)] lg:overflow-y-auto">
             <div className="space-y-1.5">
               <Label htmlFor="tpl-company">Company</Label>
               <NativeSelect id="tpl-company" value={values.companyId} disabled={!isNew} onChange={event => {

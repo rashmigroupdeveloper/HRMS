@@ -213,15 +213,17 @@ export function LetterEditor({
   return (
     <div className="space-y-3">
       {editable && (
+        // One row on a laptop (the user, 2026-12-23): tight gaps, narrow tools and lists, the tools' words only on a very
+        // wide screen - at 1280 px it fits with "Arrange letterhead" switched on. Narrower screens wrap.
         <div
           role="toolbar"
           aria-label="Formatting"
-          className="sm:sticky sm:top-20 z-10 flex flex-wrap items-center gap-1 rounded-2xl border bg-card/95 p-1.5 shadow-card backdrop-blur-sm max-sm:[&_button]:min-h-9 max-sm:[&_select]:min-h-9"
+          className="sm:sticky sm:top-20 z-10 flex flex-wrap items-center gap-0.5 rounded-2xl border bg-card/95 p-1.5 shadow-card backdrop-blur-sm max-sm:[&_button]:min-h-9 max-sm:[&_select]:min-h-9"
         >
           <NativeSelect
             aria-label="Font"
             title="Font"
-            className="w-[10.5rem] [&_select]:h-8 [&_select]:rounded-lg [&_select]:text-sm"
+            className="w-36 [&_select]:h-8 [&_select]:rounded-lg [&_select]:text-sm"
             value={active.font}
             onChange={(e) => applyTextStyle(editor, { fontFamily: e.target.value || null }, true)}
           >
@@ -266,7 +268,7 @@ export function LetterEditor({
           <Divider />
           <NativeSelect
             aria-label="Insert field"
-            className="w-40 [&_select]:h-8 [&_select]:rounded-lg [&_select]:text-sm"
+            className="w-36 [&_select]:h-8 [&_select]:rounded-lg [&_select]:text-sm"
             value=""
             onChange={(e) => {
               if (e.target.value)
@@ -346,9 +348,7 @@ export function LetterEditor({
             onClick={() => chain().insertContent({ type: 'pageBreak' }).run()}
             icon={<SeparatorHorizontal />}
           />
-          <Divider />
-          <Tool label="Undo" disabled={!active.canUndo} onClick={() => chain().undo().run()} icon={<Undo2 />} />
-          <Tool label="Redo" disabled={!active.canRedo} onClick={() => chain().redo().run()} icon={<Redo2 />} />
+          {/* the letterhead's own tool, with the page's tools - before undo / redo (the user, 2026-12-23) */}
           {onPlacement && (
             <>
               <Divider />
@@ -370,6 +370,10 @@ export function LetterEditor({
               )}
             </>
           )}
+          {/* undo / redo stand at the right end, so the row is filled at any width - no gap after it */}
+          <Divider className="ml-auto" />
+          <Tool label="Undo" disabled={!active.canUndo} onClick={() => chain().undo().run()} icon={<Undo2 />} />
+          <Tool label="Redo" disabled={!active.canRedo} onClick={() => chain().redo().run()} icon={<Redo2 />} />
         </div>
       )}
 
@@ -526,18 +530,18 @@ function Tool({
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
       className={cn(
-        'inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-sm text-foreground transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-4',
+        'inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-1.5 text-sm text-foreground max-sm:min-w-9 transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-4',
         on && 'bg-hero text-hero-foreground hover:bg-hero',
       )}
     >
       {icon}
-      {text && <span className="hidden 2xl:inline">{text}</span>}
+      {text && <span className="hidden min-[1760px]:inline">{text}</span>}
     </button>
   )
 }
 
-function Divider() {
-  return <span aria-hidden className="mx-0.5 h-5 w-px bg-border" />
+function Divider({ className }: { className?: string }) {
+  return <span aria-hidden className={cn('mx-0.5 h-5 w-px bg-border', className)} />
 }
 
 // The font size box, as in Word: a list to pick from (the ▾ button, or the down arrow key) and a box to type any size

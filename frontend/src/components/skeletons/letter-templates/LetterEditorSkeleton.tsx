@@ -56,7 +56,7 @@ export function LetterEditorSkeleton({
   heading?: { title: string; kind: string }
   label?: string
 }) {
-  const tool = 'inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-sm opacity-40 [&_svg]:size-4'
+  const tool = 'inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-1.5 text-sm opacity-40 max-sm:min-w-9 [&_svg]:size-4'
   const divider = <span aria-hidden className="mx-0.5 h-5 w-px bg-border" />
   return (
     <div role="status" aria-label={label} className="space-y-4">
@@ -107,8 +107,8 @@ export function LetterEditorSkeleton({
       <p className="text-xs text-muted-foreground lg:hidden">The letter is shown at its real size - scroll sideways, or edit on a computer.</p>
       <div className="space-y-3">
         {canChange && (
-          <div className="flex flex-wrap items-center gap-1 rounded-2xl border bg-card/95 p-1.5 shadow-card max-sm:[&>span:not(.contents)]:min-h-9">
-            <span className="flex h-8 w-[10.5rem] items-center justify-between rounded-lg border border-input px-2.5 text-sm opacity-50">
+          <div className="flex flex-wrap items-center gap-0.5 rounded-2xl border bg-card/95 p-1.5 shadow-card max-sm:[&>span:not(.contents)]:min-h-9">
+            <span className="flex h-8 w-36 items-center justify-between rounded-lg border border-input px-2.5 text-sm opacity-50">
               Default font <ChevronDown className="size-4 text-muted-foreground" />
             </span>
             <span className="flex h-8 items-center rounded-lg border border-input text-sm opacity-50">
@@ -128,7 +128,7 @@ export function LetterEditorSkeleton({
               </span>
             ))}
             {divider}
-            <span className="flex h-8 w-40 items-center justify-between rounded-lg border border-input px-2.5 text-sm opacity-50">
+            <span className="flex h-8 w-36 items-center justify-between rounded-lg border border-input px-2.5 text-sm opacity-50">
               + Insert field… <ChevronDown className="size-4 text-muted-foreground" />
             </span>
             {(kind === 'PAYSLIP' || kind === 'CTC_STATEMENT') && (
@@ -142,16 +142,17 @@ export function LetterEditorSkeleton({
               </span>
             ))}
             {divider}
+            {/* (LetterEditor's "Arrange letterhead" tool - change both together) */}
+            <span className={tool}>
+              <Move />
+            </span>
+            {/* (undo / redo at the right end, as in LetterEditor) */}
+            <span aria-hidden className="mx-0.5 ml-auto h-5 w-px bg-border" />
             <span className={tool}>
               <Undo2 />
             </span>
             <span className={tool}>
               <Redo2 />
-            </span>
-            {divider}
-            {/* (LetterEditor's "Arrange letterhead" tool - change both together) */}
-            <span className={tool}>
-              <Move />
             </span>
           </div>
         )}
