@@ -31,6 +31,7 @@ const FEATURE_LABEL: Record<ApprovalFeature, string> = {
   OVERTIME: 'Overtime',
   FAMILY_NOMINEE_CHANGE: 'Family & nominee change',
   LOANS: 'Loans & advances',
+  TRAVEL_BUDGET: 'Travel budget',
   PAYROLL: 'Pay run & register comparison',
   SEPARATION: 'Resignation / separation',
   EXIT_CLEARANCE: 'Exit clearance',
