@@ -259,9 +259,12 @@ async function stopAppointment(
   return 'ended'
 }
 
-// Appoints the employee to the posts from `from` (none = now), in one transaction: whoever heads a post
-// then (someone else) stops at that moment; the posts they head then already stay as they are; their own upcoming
-// appointment of a post starts earlier instead; `endPostIds` (posts they stop heading) end at that moment.
+// Appoints the employee to the posts from `from` (none = now), in one transaction. **A post that has an HOD is left
+// alone (the user, 2026-12-23 - before, whoever headed it was replaced at that moment):** a post someone else heads
+// then, or is appointed to from later, keeps that person and is answered in `skipped` - the others are still appointed;
+// HR ends the HOD there first, then appoints. Only a hand-over replaces: with `handOverFrom`, a post that person heads
+// then ends for them at that moment (`replaced`). The posts they head then already stay as they are; their own
+// upcoming appointment of a post starts earlier instead; `endPostIds` (posts they stop heading) end at that moment.
 // `chosen`: of the HODs whose appointment this ends, those some employees were given as their HOD, with how many - they
 // keep that HOD while the person heads any other post (the user, 2026-12-23), so HR is told to look at them
 export async function appointHod(input: z.infer<typeof appointHodInput>, viewer: CurrentUser) {
@@ -287,6 +290,8 @@ export async function appointHod(input: z.infer<typeof appointHodInput>, viewer:
     const wasAnHod = (await hodsRepository.listAppointmentsOfEmployee(person.id, tx)).some((a) => a.endsAt === null || a.endsAt > now)
     const toCreate: { postId: number; employeeId: number; startsAt: Date }[] = []
     const replaced: { post: string; employeeCode: string; name: string }[] = []
+    // the posts left with the HOD they have: who heads each then - or is appointed to it from a later moment (`from`)
+    const skipped: { postId: number; post: string; employeeCode: string; name: string; from: Date | null }[] = []
     const stopped = new Map<number, Person>()
     const counts = { appointed: 0, unchanged: 0, ended: 0, cancelled: 0 }
     for (const id of adding) {
@@ -306,6 +311,18 @@ export async function appointHod(input: z.infer<typeof appointHodInput>, viewer:
       }
       // a retired place gets no new HOD - one heading it stays, and can still be ended (2026-11-23, the review)
       if (!post.isActive || !post.plant.isActive || !post.department.isActive) throw fail(label, `${label} is retired - it gets no new HOD`)
+      // a post that has an HOD keeps them (the user, 2026-12-23): someone else heading it then, or appointed to it from
+      // later, is never pushed out by an appointment - only the hand-over of that very person's posts replaces. Only an
+      // appointment not over yet counts: a backdated start inside one that is history is refused below, as before
+      const live = (a: Appointment | undefined) => (a && (a.endsAt === null || a.endsAt > now) ? a : undefined)
+      const handedOver = !!then && !!input.handOverFrom && then.employee.employeeCode === input.handOverFrom
+      const later = input.handOverFrom ? undefined : live(next)
+      const taken = live(then) && !handedOver ? live(then) : later && later.employee.id !== person.id ? later : undefined
+      if (taken) {
+        // `from`: when they start, for one who has not started yet
+        skipped.push({ postId: id, post: label, employeeCode: taken.employee.employeeCode, name: fullName(taken.employee), from: taken.startsAt > now ? taken.startsAt : null })
+        continue
+      }
       // backdating reaches back to the start of the appointment going on now (or the end of the last one) - no further
       const latest = rows.filter((a) => a.startsAt <= now).at(-1)
       if (latest) {
@@ -344,7 +361,7 @@ export async function appointHod(input: z.infer<typeof appointHodInput>, viewer:
       if (!wasAnHod) await hodsRepository.clearChoicesOf(person.id, viewer.employeeId, tx)
       await hodsRepository.createAppointments(toCreate, viewer.employeeId, tx)
     }
-    return { ...counts, replaced, chosen: await chosenOf(stopped, tx) }
+    return { ...counts, replaced, skipped, chosen: await chosenOf(stopped, tx) }
   })
 }
 

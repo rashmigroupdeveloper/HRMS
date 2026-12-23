@@ -6,7 +6,6 @@ import { useAccess } from '@/hooks/useAccess'
 import { type client, orpc } from '@/lib/orpc'
 import { cn, costCentreLabel, formatDate, formatLastDay, formatMoment, noticeText, relativeDay } from '@/lib/utils'
 import { EMPLOYMENT_TYPE, JOINING_TYPE, WORKFORCE, SALES_CLASSIFICATION } from '@/lib/choices'
-import { HodPlacesDrawer } from '@/pages/organization/components/HodDialogs'
 import { HodChoiceDialog } from './HodChoiceDialog'
 import { InfoCard, Lines, type LineRow } from './ProfileCards'
 import { HolidayListValueSkeleton } from './skeletons/employees/EmployeeProfileSkeleton'
@@ -19,7 +18,6 @@ type Employee = Awaited<ReturnType<typeof client.employees.getByCode>>
 
 export function JobOverview({ employee: e, self }: { employee: Employee; self: boolean }) {
   const { covers } = useAccess()
-  const [configuringHod, setConfiguringHod] = useState(false)
   const [choosingHod, setChoosingHod] = useState(false)
   const [showAll, setShowAll] = useState(false)
   const manager = e.reportingManager
@@ -29,11 +27,8 @@ export function JobOverview({ employee: e, self }: { employee: Employee; self: b
   // HOD they have now is shown here - never the department's own head beside a chosen one (the user, 2026-12-23)
   const hod = e.hod
   const headsOwnPlace = !!hod?.holder && hod.holder.employeeCode === e.employeeCode
-  const hodWhere = e.oumis
-    ? { companyId: e.oumis.company.id, plantId: e.oumis.plant.id, departmentId: e.oumis.department.id }
-    : { companyId: e.company.id, plantId: e.plant.id, departmentId: e.department?.id ?? null }
-  const canConfigureHod = !self && !!hod && covers('HOD_APPOINTMENTS', 'WRITE', hodWhere)
-  // choosing an employee's HOD: Employee · Directory & job Edit covering where they are (legally), never one's own
+  // choosing an employee's HOD - by name only (the user, 2026-12-23: no "Configure" of the department's head here; that is
+  // Organization > Department heads): Employee · Directory & job Edit covering where they are (legally), never one's own
   const canChooseHod = !self && !!hod && e.status !== 'EXITED' && covers('EMPLOYEES', 'WRITE', { companyId: e.company.id, plantId: e.plant.id, departmentId: e.department?.id ?? null })
   // the holiday list they follow (the user, 2026-11-25 - its name only; HR changes it on Attendance setup > Schedules)
   const holidayList = useQuery({
@@ -121,15 +116,6 @@ export function JobOverview({ employee: e, self }: { employee: Employee; self: b
             Change HOD
           </button>
         )}
-        {canConfigureHod && hod && (
-          <button
-            type="button"
-            onClick={() => setConfiguringHod(true)}
-            className="ml-2 inline-flex rounded-full border border-border px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
-          >
-            Configure
-          </button>
-        )}
       </span>,
     ],
     ['Joining type', JOINING_TYPE[e.joiningType]],
@@ -174,14 +160,10 @@ export function JobOverview({ employee: e, self }: { employee: Employee; self: b
       {choosingHod && hod && (
         <HodChoiceDialog
           people={[{ employeeCode: e.employeeCode, name: [e.firstName, e.lastName].filter(Boolean).join(' ') }]}
-          stored={hod.chosen ? 'CHOSEN' : hod.lapsedChoice ? 'LAPSED' : 'NONE'}
-          chosen={hod.chosen && hod.holder ? { employeeCode: hod.holder.employeeCode, name: hod.holder.name } : null}
-          departmentHod={hod.departmentHod?.name ?? null}
+          current={hod.holder && { employeeCode: hod.holder.employeeCode, name: hod.holder.name }}
+          lapsed={!!hod.lapsedChoice}
           onClose={() => setChoosingHod(false)}
         />
-      )}
-      {configuringHod && hod && (
-        <HodPlacesDrawer preselect={[hod.postId]} focusPlantId={hodWhere.plantId} onClose={() => setConfiguringHod(false)} />
       )}
     </div>
   )

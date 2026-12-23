@@ -89,7 +89,7 @@ describe('HOD appointments on plant-departments', () => {
 
   it('appoints and ends HODs only inside the data access', async () => {
     const result = await hodsService.appointHod({ employeeCode: people.hod1.employeeCode, from: clock(-60), postIds: [post.a1m!] }, hrForA1)
-    expect(result).toMatchObject({ appointed: 1, unchanged: 0, replaced: [] })
+    expect(result).toMatchObject({ appointed: 1, unchanged: 0, replaced: [], skipped: [] })
     // plant A2 and company B are outside: "not found"
     await expect(hodsService.appointHod({ employeeCode: people.hod1.employeeCode, from: clock(-60), postIds: [post.a2m!] }, hrForA1)).rejects.toThrow('No HOD post found')
     await expect(hodsService.appointHod({ employeeCode: people.hod1.employeeCode, from: clock(-60), postIds: [post.b1m!] }, hrForA)).rejects.toThrow('No HOD post found')
@@ -105,9 +105,22 @@ describe('HOD appointments on plant-departments', () => {
     expect(hods.find((h) => h.employeeCode === people.hod1.employeeCode)?.places.map((p) => p.id)).toEqual([post.a1m])
   })
 
-  it('replaces an HOD at the very moment the next starts, without gaps or overlaps; one person heads several places', async () => {
-    const result = await hodsService.appointHod({ employeeCode: people.hod2.employeeCode, from: clock(-30), postIds: [post.a1m!, post.a2m!] }, hrForA)
-    expect(result.appointed).toBe(2)
+  it('leaves a place that has an HOD alone - only a hand-over replaces, at the very moment the next starts; one person heads several places', async () => {
+    // plant A1 / Maintenance has hod1: appointing hod2 to it and to a free place appoints only the free one (the user, 2026-12-23)
+    const first = await hodsService.appointHod({ employeeCode: people.hod2.employeeCode, from: clock(-30), postIds: [post.a1m!, post.a2m!] }, hrForA)
+    expect(first).toMatchObject({ appointed: 1, replaced: [], skipped: [{ postId: post.a1m, employeeCode: people.hod1.employeeCode, from: null }] })
+    expect((await hodsService.hodHistory({ postId: post.a1m! }, hrForA1)).map((h) => [h.employeeCode, h.endsAt])).toEqual([[people.hod1.employeeCode, null]])
+    // every ticked place taken: nothing is saved
+    const none = await hodsService.appointHod({ employeeCode: people.a1m2.employeeCode, postIds: [post.a1m!, post.a2m!] }, hrForA)
+    expect(none).toMatchObject({ appointed: 0, replaced: [], chosen: [] })
+    expect(none.skipped.map((s) => [s.postId, s.employeeCode]).sort()).toEqual([[post.a1m, people.hod1.employeeCode], [post.a2m, people.hod2.employeeCode]].sort())
+    expect((await hodsService.hodHistory({ employeeCode: people.a1m2.employeeCode }, hrForA)).length).toBe(0)
+    // a hand-over names whose places are handed over: a place someone else heads is not taken with it
+    const wrong = await hodsService.appointHod({ employeeCode: people.a1m2.employeeCode, handOverFrom: people.hod2.employeeCode, postIds: [post.a1m!] }, hrForA)
+    expect(wrong).toMatchObject({ appointed: 0, replaced: [], skipped: [{ postId: post.a1m, employeeCode: people.hod1.employeeCode }] })
+    // hod1's place handed over to hod2
+    const result = await hodsService.appointHod({ employeeCode: people.hod2.employeeCode, handOverFrom: people.hod1.employeeCode, from: clock(-30), postIds: [post.a1m!] }, hrForA)
+    expect(result).toMatchObject({ appointed: 1, skipped: [] })
     expect(result.replaced.map((r) => r.employeeCode)).toEqual([people.hod1.employeeCode])
     const history = await hodsService.hodHistory({ postId: post.a1m! }, hrForA1)
     expect(history.map((h) => [h.employeeCode, iso(h.startsAt), iso(h.endsAt), h.status])).toEqual([
@@ -117,7 +130,7 @@ describe('HOD appointments on plant-departments', () => {
     expect((await hodsService.hodHistory({ employeeCode: people.hod2.employeeCode }, hrForA)).length).toBe(2)
     // already theirs: unchanged; backdating reaches back to the current HOD's start - no further
     expect(await hodsService.appointHod({ employeeCode: people.hod2.employeeCode, from: clock(-5), postIds: [post.a1m!] }, hrForA)).toMatchObject({ appointed: 0, unchanged: 1 })
-    await expect(hodsService.appointHod({ employeeCode: people.a1m2.employeeCode, from: clock(-30), postIds: [post.a1m!] }, hrForA)).rejects.toThrow('can only start after')
+    await expect(hodsService.appointHod({ employeeCode: people.a1m2.employeeCode, handOverFrom: people.hod2.employeeCode, from: clock(-30), postIds: [post.a1m!] }, hrForA)).rejects.toThrow('can only start after')
     // changing places in one go: plant A2 / other added, plant A1 / Maintenance taken away at that moment
     await hodsService.appointHod({ employeeCode: people.hod2.employeeCode, from: clock(-10), postIds: [post.a2o!], endPostIds: [post.a1m!] }, hrForA)
     const hods = await hodsService.listHods(hrForA)
@@ -159,14 +172,32 @@ describe('HOD appointments on plant-departments', () => {
     expect((await hodsService.myDepartment(userWith(people.a1m2, []))).posts.map((p) => p.id)).not.toContain(place)
     // the planned end cannot be taken back while someone takes over; another HOD cannot slip in before the successor
     await expect(hodsService.endHod({ employeeCode: people.hod1.employeeCode, lastDay: null, postIds: [place] }, hrForA)).rejects.toThrow('cancel that first')
-    await expect(hodsService.appointHod({ employeeCode: people.a1m.employeeCode, from: clock(2), postIds: [place] }, hrForA)).rejects.toThrow('cancel that first')
+    expect(await hodsService.appointHod({ employeeCode: people.a1m.employeeCode, from: clock(2), postIds: [place] }, hrForA)).toMatchObject({
+      appointed: 0,
+      skipped: [{ postId: place, employeeCode: people.hod1.employeeCode, from: null }],
+    })
     // ending the upcoming one before it starts cancels it; then the planned end is taken back (the resignation withdrawn)
     expect(await hodsService.endHod({ employeeCode: people.a1m2.employeeCode, postIds: [place] }, hrForA)).toMatchObject({ cancelled: 1 })
     expect(await hodsService.endHod({ employeeCode: people.hod1.employeeCode, lastDay: null, postIds: [place] }, hrForA)).toMatchObject({ ended: 1 })
     expect((await hodsService.hodHistory({ postId: place }, admin)).map((h) => [h.employeeCode, h.endsAt])).toEqual([[people.hod1.employeeCode, null]])
-    // at once: the old HOD stops at the very moment the new one starts
+    // a place that is free now but has someone appointed from later is left for that person too
+    const waiting = await freshPost(plantA1)
+    await hodsService.appointHod({ employeeCode: people.a1m2.employeeCode, from: clock(6), postIds: [waiting] }, hrForA)
+    expect(await hodsService.appointHod({ employeeCode: people.a1m.employeeCode, postIds: [waiting] }, hrForA)).toMatchObject({
+      appointed: 0,
+      skipped: [{ postId: waiting, employeeCode: people.a1m2.employeeCode, from: at(6) }],
+    })
+    await hodsService.endHod({ employeeCode: people.a1m2.employeeCode, postIds: [waiting] }, hrForA)
+    // a place that had an HOD and is vacant now is not "taken": a backdated start inside that past appointment is refused
+    const past = await freshPost(plantA1)
+    await hodsService.appointHod({ employeeCode: people.hod1.employeeCode, from: clock(-20), postIds: [past] }, hrForA)
+    await hodsService.endHod({ employeeCode: people.hod1.employeeCode, lastDay: clock(-10), postIds: [past] }, hrForA)
+    await expect(hodsService.appointHod({ employeeCode: people.a1m.employeeCode, from: clock(-15), postIds: [past] }, hrForA)).rejects.toThrow('can only start from then')
+    expect(await hodsService.appointHod({ employeeCode: people.a1m.employeeCode, from: clock(-5), postIds: [past] }, hrForA)).toMatchObject({ appointed: 1, skipped: [] })
+    await hodsService.endHod({ employeeCode: people.a1m.employeeCode, postIds: [past] }, hrForA)
+    // handed over at once: the old HOD stops at the very moment the new one starts
     const before = new Date()
-    await hodsService.appointHod({ employeeCode: people.a1m.employeeCode, postIds: [place] }, hrForA)
+    await hodsService.appointHod({ employeeCode: people.a1m.employeeCode, handOverFrom: people.hod1.employeeCode, postIds: [place] }, hrForA)
     const [now, previous] = await hodsService.hodHistory({ postId: place }, admin)
     expect(now).toMatchObject({ employeeCode: people.a1m.employeeCode, endsAt: null, status: 'CURRENT' })
     expect(now!.startsAt >= before).toBe(true)
@@ -192,11 +223,10 @@ describe('HOD appointments on plant-departments', () => {
     await plantsService.addPlantDepartments(plantA2, [lab], SYSTEM_ACTOR)
     const labPost = await postOf(plantA2, lab)
     const appoint = (who: Person) => hodsService.appointHod({ employeeCode: who.employeeCode, from: clock(-2), postIds: [labPost] }, hrForA)
-    const results = await Promise.allSettled([appoint(people.a2m), appoint(people.a2o)])
-    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
-    // the second waits for the first (lockPosts), then sees the place taken - the usual message, not a database error
-    const failed = results.find((r) => r.status === 'rejected')
-    expect(String((failed as PromiseRejectedResult).reason)).toContain('can only start after')
+    const results = await Promise.all([appoint(people.a2m), appoint(people.a2o)])
+    // the second waits for the first (lockPosts), then sees the place taken and leaves it - not a database error
+    expect(results.map((r) => r.appointed).sort()).toEqual([0, 1])
+    expect(results.find((r) => r.appointed === 0)!.skipped.map((s) => s.postId)).toEqual([labPost])
     const current = (await hodsService.hodHistory({ postId: labPost }, admin)).filter((h) => h.status === 'CURRENT')
     expect(current).toHaveLength(1)
     // and the database itself refuses an appointment of the post overlapping another (one before it, ended, is history)
@@ -265,10 +295,13 @@ describe('an HOD above their own manager', () => {
     const itPost = (await plantsService.findPlantDepartmentId(plantId, itDept))!
     const adminPost = (await plantsService.findPlantDepartmentId(plantId, admins))!
     await expect(hodsService.appointHod({ employeeCode: junior.employeeCode, postIds: [adminPost] }, admin)).resolves.toMatchObject({ appointed: 1 })
-    // someone else is appointed to IT later: appointing the other to both places now stops, naming IT to untick
+    // someone else is appointed to IT later, and heads Admin now: both places keep them (the user, 2026-12-23)
     const later = new Date(Date.now() + 10 * 24 * 3600 * 1000)
     await hodsService.appointHod({ employeeCode: junior.employeeCode, postIds: [itPost], from: { day: later } }, admin)
-    await expect(hodsService.appointHod({ employeeCode: other.employeeCode, postIds: [adminPost, itPost] }, admin)).rejects.toThrow(/Untick .* to go on with the other places/)
+    expect((await hodsService.appointHod({ employeeCode: other.employeeCode, postIds: [adminPost, itPost] }, admin)).skipped.map((s) => s.postId).sort()).toEqual([adminPost, itPost].sort())
+    // handing the junior's places over stops at IT, where they have not started yet - naming IT to untick; nothing changes
+    await expect(hodsService.appointHod({ employeeCode: other.employeeCode, handOverFrom: junior.employeeCode, postIds: [adminPost, itPost] }, admin)).rejects.toThrow(/Untick .* to go on with the other places/)
+    expect((await hodsService.hodHistory({ postId: adminPost }, admin)).map((h) => [h.employeeCode, h.endsAt])).toEqual([[junior.employeeCode, null]])
   })
 })
 

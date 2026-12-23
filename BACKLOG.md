@@ -189,7 +189,10 @@ forgotten filters and grant hand-outs) on 2026-11-17. A role says WHAT (areas, V
   tool - was replaced before use.)
 - **Appointment** = who heads a post **from a moment until a moment** (the end not included; changed with the user
   2026-11-19 - before, from a day to a day, today or earlier only); **one HOD per post at a time** (the database refuses
-  overlaps); appointing someone ends the HOD then at that very moment. A change takes effect **now**, from a **later day**
+  overlaps); **a place that has an HOD keeps them** (the user, 2026-12-23 - before, appointing someone ended the HOD then
+  at that very moment): Add HOD / Change places name the ticked places that already have an HOD, and Continue appoints
+  only to the others - HR ends the HOD there first (End), then appoints; only **Hand over** replaces, at the very moment
+  the new one starts. A change takes effect **now**, from a **later day**
   (upcoming - cancelled by ending it before it starts; nothing has to run when it comes) or an **earlier** one (backdating,
   back to the start of the appointment going on - older history never changes). Days and times are **India time
   for every plant** (the user, 2026-11-19 - a plant time zone was tried and removed the same day): a day starts at

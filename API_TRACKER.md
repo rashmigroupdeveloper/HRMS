@@ -180,7 +180,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 51 | `employees.form.save` | Each section: its area's Edit | HR saves sections of the employee's records after joining |
 | 52 | `employees.hods.list` | HOD appointments: View | The HODs with the places (plant + department) each heads now or will head |
 | 53 | `employees.hods.places` | HOD appointments: View | Every place (company + plant + department) with who heads it now and next - the place picker |
-| 54 | `employees.hods.appoint` | HOD appointments: Edit | Appoint someone to places now, from a later or an earlier moment (replacing their HODs then); end some of theirs at once |
+| 54 | `employees.hods.appoint` | HOD appointments: Edit | Appoint someone to places now, from a later or an earlier moment - a place that has an HOD is left alone (a hand-over replaces); end some of theirs at once |
 | 55 | `employees.hods.end` | HOD appointments: Edit | End someone's appointments on some places (now or after a last day); cancel an upcoming one; take back a planned end |
 | 56 | `employees.hods.history` | HOD appointments: View | Who headed a place when - or the places someone headed |
 | 57 | `employees.hods.gaps` | HOD appointments: View | The gap list: places without an HOD, HODs stopping with nobody after, leavers heading places, employees whose chosen HOD heads nothing |
@@ -1596,16 +1596,23 @@ client, and completed actions retain their ordinary audit behavior.
   | Field | Type | Required | Rules |
   |---|---|---|---|
   | `employeeCode` | string | yes | the HOD - an employee who has not left (when places are added), still working there at the start (before the end of their leaving day) |
+  | `handOverFrom` | string | no | a hand-over (the user, 2026-12-23): the code of the HOD whose places are handed to the employee - a place in `postIds` that person heads at `from` ends for them at that moment. Omitted: nobody is replaced |
   | `from` | `{ day: Date, minute?: 0-1439 }` | no | when they start, India time: the start of `day`, or `minute` after its midnight; omitted = now. Earlier (backdating) back to after the start of the appointment going on (or from the end of the last one); later = an upcoming appointment |
   | `postIds` | number[] | yes | the places (plant-department ids) they head from `from`; may be empty when `endPostIds` is given |
   | `endPostIds` | number[] | no | places they stop heading at that same moment (one not started yet is cancelled); none of `postIds` |
 
-- **Returns:** `{ appointed, unchanged, ended, cancelled, replaced: [{ post, employeeCode, name }], chosen: [{ employeeCode, name, employees }] }` - `unchanged` places they head then already; `replaced` the HODs whose appointment ends at that moment; `chosen` (the user, 2026-12-23) of the HODs whose appointment this call ends (the replaced ones, and the employee for `endPostIds`), those some employees were given as their chosen HOD, with how many across the group - a count only, so whoever ended it looks at them.
-- **What it does:** in one transaction, for each place: whoever heads it at that moment (someone else) stops at that very
-  moment and the employee heads it from then - their own upcoming appointment of the place starts earlier instead. An
+- **Returns:** `{ appointed, unchanged, ended, cancelled, replaced: [{ post, employeeCode, name }], skipped: [{ postId, post, employeeCode, name, from: Date | null }], chosen: [{ employeeCode, name, employees }] }` - `unchanged` places they head then already; `replaced` the HODs whose appointment ends at that moment (a hand-over only); `skipped` (the user, 2026-12-23) the places left alone because someone else heads them at that moment (`from` null) or is appointed to them from a later moment (`from`) - nothing was changed there; `chosen` (the user, 2026-12-23) of the HODs whose appointment this call ends (the replaced ones, and the employee for `endPostIds`), those some employees were given as their chosen HOD, with how many across the group - a count only, so whoever ended it looks at them.
+- **What it does:** in one transaction, for each place: the employee heads it from that moment - their own upcoming
+  appointment of the place starts earlier instead. **A place that has an HOD keeps them (the user, 2026-12-23 - before,
+  whoever headed it was ended at that moment):** a place someone else heads at that moment, or is appointed to from
+  later, is not changed and is answered in `skipped`; the other places are still appointed (all of them skipped = nothing
+  saved, no error). HR ends the HOD there first (`end`), then appoints. A place whose HOD stops by that moment (a planned
+  end) is free. Only a hand-over replaces: with `handOverFrom`, a place that person heads at that moment ends for them at
+  that very moment (a place someone else heads by then is skipped; one where someone else is appointed later is refused -
+  "cancel that first"). An
   appointment runs from a moment until a moment (the end not included), India time for every plant (the user,
   2026-11-19), so "who was the HOD at 15:00 on 15-05" can always be answered and nothing has to run when
-  a planned change comes. A place with someone else appointed later must have that cancelled first. The `endPostIds`
+  a planned change comes. The `endPostIds`
   appointments end at that moment. One person may head any number of places, in any companies. The places' employees have
   the new HOD from that moment (they store the place, not the person). Two changes of the same place at the same moment
   (`appoint` / `end`) run one after the other, and the second is checked against what the first did; the database also
@@ -1616,7 +1623,7 @@ client, and completed actions retain their ordinary audit behavior.
   appointed to nothing is appointed again, the choices that named them before are cleared in the same transaction (for
   every employee, whatever the appointer's data access): a returning HOD starts with nobody. When several places are given and one cannot change,
   nothing changes and the message ends "Untick <place> to go on with the other places".
-- **Errors:** `400` invalid input, a start too early, someone else appointed later ("cancel that first"), an unknown employee, one who left or leaves before the start, a place in both lists, a place in `endPostIds` they do not head · `403` · `404 NOT_FOUND` a place · `409 CONFLICT` an overlap the database refused. Â· `400` "<post> is retired - it gets no new HOD" (a retired plant-department, plant or department - 2026-11-23)
+- **Errors:** `400` invalid input, a start too early, in a hand-over someone else appointed later ("cancel that first"), an unknown employee, one who left or leaves before the start, a place in both lists, a place in `endPostIds` they do not head · `403` · `404 NOT_FOUND` a place · `409 CONFLICT` an overlap the database refused. Â· `400` "<post> is retired - it gets no new HOD" (a retired plant-department, plant or department - 2026-11-23)
 
 ### `employees.hods.end`
 - **HTTP:** `POST /api/rpc/employees/hods/end` · **Code:** `backend/src/modules/employees/hods/`
@@ -1656,7 +1663,7 @@ client, and completed actions retain their ordinary audit behavior.
   comes before their appointment ends (the exit workflow ends a leaver's appointments at the end of their last working
   day since 2026-12-02; HR can end one earlier); `lapsed` (the user, 2026-12-23) employees who were given an HOD that
   heads no place any more - `hodNow` is their own department's HOD meanwhile (null: none) - until someone with Employees
-  Edit chooses again or sets "Department's HOD". `employees` in `vacant` / `ending` count only those who follow the
+  Edit chooses again (picking the department's own head clears it). `employees` in `vacant` / `ending` count only those who follow the
   place's HOD: an employee given another HOD who heads a place now is not part of their own place's gap.
 - **Errors:** `403` (see Access).
 

@@ -93,6 +93,91 @@ function ChosenNotice({ chosen, onClose }: { chosen: Chosen; onClose: () => void
   )
 }
 
+// A place that has an HOD keeps them (the user, 2026-12-23 - before, appointing someone replaced whoever headed it): the
+// places an appointment leaves alone, each with who heads it then - or is appointed to it from a later moment (`from`).
+// HR ends the HOD there first (End), then appoints; only "Hand over" replaces
+type Taken = { postId: number; post: string; employeeCode: string; name: string; from: Date | null; until?: Date | null }
+type Place = Awaited<ReturnType<typeof client.employees.hods.places>>[number]
+// who has the place at `at` for someone appointing `code` - the server's rule (hods.service appointHod), so a place whose
+// HOD stops by then (a planned end) is free
+function takenBy(place: Place, code: string, at: Date): Taken | null {
+  const { hod, next } = place
+  if (hod && hod.employeeCode !== code && (!hod.until || hod.until > at)) return { postId: place.id, post: place.label, employeeCode: hod.employeeCode, name: hod.name, from: null, until: hod.until }
+  if (next && next.employeeCode !== code) return { postId: place.id, post: place.label, employeeCode: next.employeeCode, name: next.name, from: next.from }
+  return null
+}
+function TakenList({ taken }: { taken: Taken[] }) {
+  return (
+    <ul className="max-h-64 divide-y overflow-y-auto rounded-2xl bg-surface-2/50">
+      {taken.map((place) => (
+        <li key={place.postId} className="px-3 py-1.5 text-sm">
+          {place.post}
+          <span className="block text-xs text-muted-foreground">
+            {place.name} <span className="tabular-nums">{place.employeeCode}</span>
+            {place.from ? ` · appointed from ${formatMoment(place.from, true)}` : place.until ? ` · until ${formatLastDay(place.until, true)}` : ''}
+          </span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+const TAKEN_HOW = 'To give a place a new HOD, end the current HOD there first (End), then appoint.'
+const placesText = (n: number) => `${n} place${n === 1 ? '' : 's'}`
+
+// Before saving: the ticked places that already have an HOD. Continue appoints only to the other ticked places -
+// `rest` of them, with `ending` taken away at the same moment; with nothing else to save there is only Back
+function TakenDialog({ taken, rest, ending, busy, error, onBack, onContinue }: { taken: Taken[]; rest: number; ending: number; busy: boolean; error: unknown; onBack: () => void; onContinue: () => void }) {
+  const something = rest + ending > 0
+  return (
+    <Dialog open onOpenChange={(open) => !open && !busy && onBack()}>
+      <DialogContent className="rounded-3xl sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{taken.length === 1 ? 'This place already has an HOD' : `${taken.length} places already have an HOD`}</DialogTitle>
+          <DialogDescription>{TAKEN_HOW}</DialogDescription>
+        </DialogHeader>
+        <TakenList taken={taken} />
+        <p className="text-sm">
+          {something
+            ? `${taken.length === 1 ? 'It keeps its HOD' : 'They keep their HODs'}. Continue saves the rest: ${[rest ? `${placesText(rest)} appointed` : '', ending ? `${placesText(ending)} taken away` : ''].filter(Boolean).join(', ')}.`
+            : 'Nothing else is ticked, so there is nothing to save.'}
+        </p>
+        <FormError error={error} />
+        <DialogFooter>
+          <Button variant="secondary" disabled={busy} onClick={onBack}>
+            Back
+          </Button>
+          {something && (
+            <Button variant="gold" disabled={busy} onClick={onContinue}>
+              {busy ? 'Saving…' : 'Continue'}
+            </Button>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+// After saving: places the server left with their HOD that the screen had not shown as taken (someone appointed there
+// meanwhile) - `saved`: whether anything else was saved
+function LeftAloneNotice({ taken, saved, onClose }: { taken: Taken[]; saved: boolean; onClose: () => void }) {
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="rounded-3xl sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{saved ? `Saved - ${placesText(taken.length)} left as ${taken.length === 1 ? 'it is' : 'they are'}` : 'Nothing saved - already an HOD there'}</DialogTitle>
+          <DialogDescription>{TAKEN_HOW}</DialogDescription>
+        </DialogHeader>
+        <TakenList taken={taken} />
+        <DialogFooter>
+          <Button variant="gold" onClick={onClose}>
+            {saved ? 'Done' : 'Back'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 // --- when a change takes effect ---
 
 // the When type and whenAt live in hod-when.ts
@@ -100,6 +185,8 @@ const NOW: When = { mode: 'now', day: '', time: '' }
 const sameWhen = (a: When, b: When) => a.mode === b.mode && (a.mode !== 'day' || (a.day === b.day && a.time === b.time))
 const whenReady = (w: When) => w.mode !== 'day' || !!w.day
 // for the API: none = now; a day = its start (an end: the end of the last day), or that minute of it
+// the moment itself (a day's time is India time for every plant) - as the server reads `toClock`
+const momentOf = (w: When) => (w.mode === 'day' && w.day ? new Date(`${w.day}T${w.time || '00:00'}:00+05:30`) : new Date())
 function toClock(w: When) {
   if (w.mode !== 'day' || !w.day) return undefined
   const [hours, minutes] = w.time ? w.time.split(':').map(Number) : []
@@ -171,7 +258,8 @@ function WhenField({ id, value, onChange, end, keep }: { id: string; value: When
 // --- the dialogs ---
 
 // Add an HOD (pick the person) - or change an HOD's places: tick the places they head; the ones ticked anew start at the
-// moment chosen (replacing whoever heads them then), the ones unticked end at that moment
+// moment chosen, the ones unticked end at that moment. A ticked place that already has an HOD then is never replaced
+// (the user, 2026-12-23): Save lists those first, and Continue appoints only to the others
 // `from`: the moment offered first (else now); `focusPlantId`: optional plant to filter the picker initially
 export function HodPlacesDrawer({ hod, preselect, focusPlantId, from, onClose }: { hod?: Hod; preselect?: number[]; focusPlantId?: number; from?: When; onClose: () => void }) {
   const changed = useHodsChanged()
@@ -211,10 +299,17 @@ export function HodPlacesDrawer({ hod, preselect, focusPlantId, from, onClose }:
   const added = [...selected].filter((id) => !current.has(id))
   const removed = [...current].filter((id) => !selected.has(id))
   const byId = new Map((places.data ?? []).map((p) => [p.id, p]))
-  const replacing = added.filter((id) => {
-    const holder = byId.get(id)?.hod
-    return holder && holder.employeeCode !== code
-  }).length
+  // the ticked places that have an HOD at that moment (or one appointed from later) - left as they are
+  const moment = momentOf(when)
+  const taken = added.flatMap((id) => {
+    const place = byId.get(id)
+    return (place && takenBy(place, code, moment)) || []
+  })
+  const takenIds = new Set(taken.map((t) => t.postId))
+  const free = added.filter((id) => !takenIds.has(id))
+  const [asking, setAsking] = useState(false)
+  // after saving: what the server left alone all the same, and whether anything was saved
+  const [leftAlone, setLeftAlone] = useState<{ taken: Taken[]; saved: boolean } | null>(null)
   const currentPlantIds = currentPlant
     ? (places.data ?? []).filter((p) => p.canChange && p.plant.id === currentPlant.id).map((p) => p.id)
     : []
@@ -223,12 +318,18 @@ export function HodPlacesDrawer({ hod, preselect, focusPlantId, from, onClose }:
     orpc.employees.hods.appoint.mutationOptions({
       onSuccess: (result) => {
         changed()
+        setAsking(false)
+        const saved = result.appointed + result.ended + result.cancelled > 0
         if (result.chosen.length) setNotice(result.chosen)
-        else setClosed(true)
+        if (result.skipped.length) setLeftAlone({ taken: result.skipped, saved })
+        else if (!result.chosen.length) setClosed(true)
       },
     }),
   )
+  const save = () => appoint.mutate({ employeeCode: code, from: toClock(when), postIds: free, endPostIds: removed.length ? removed : undefined })
   const dirty = (!hod && !!code) || !sameSet(selected, initial) || !sameWhen(when, start)
+  // nothing saved: back to the form (the places show who heads them now); saved: on to the next notice, or close
+  if (leftAlone) return <LeftAloneNotice taken={leftAlone.taken} saved={leftAlone.saved} onClose={() => (leftAlone.saved && !notice ? onClose() : setLeftAlone(null))} />
   if (notice) return <ChosenNotice chosen={notice} onClose={onClose} />
   return (
     <FormDrawer
@@ -240,7 +341,7 @@ export function HodPlacesDrawer({ hod, preselect, focusPlantId, from, onClose }:
       description={
         hod
           ? 'Tick the places they head. The ones ticked anew start at the moment below; the ones unticked end at that moment (one not started yet is cancelled).'
-          : 'Pick the person and tick the places they head - a place is a department at a plant. Whoever heads a ticked place then is replaced at that moment.'
+          : 'Pick the person and tick the places they head - a place is a department at a plant.'
       }
       footer={
         <>
@@ -248,7 +349,7 @@ export function HodPlacesDrawer({ hod, preselect, focusPlantId, from, onClose }:
           <Button
             variant="gold"
             disabled={!code || !whenReady(when) || added.length + removed.length === 0 || appoint.isPending}
-            onClick={() => appoint.mutate({ employeeCode: code, from: toClock(when), postIds: added, endPostIds: removed.length ? removed : undefined })}
+            onClick={() => (taken.length ? setAsking(true) : save())}
           >
             {appoint.isPending ? 'Saving…' : hod ? 'Save places' : `Appoint to ${added.length} place${added.length === 1 ? '' : 's'}`}
           </Button>
@@ -301,12 +402,15 @@ export function HodPlacesDrawer({ hod, preselect, focusPlantId, from, onClose }:
       )}
       {(added.length > 0 || removed.length > 0) && (
         <p className="text-xs text-muted-foreground">
-          {added.length > 0 && `${added.length} place${added.length === 1 ? '' : 's'} added${replacing ? ` (${replacing} with another HOD now - replaced at that moment)` : ''}`}
+          {added.length > 0 && `${added.length} place${added.length === 1 ? '' : 's'} added${taken.length ? ` (${taken.length} already ${taken.length === 1 ? 'has' : 'have'} an HOD - left as ${taken.length === 1 ? 'it is' : 'they are'})` : ''}`}
           {added.length > 0 && removed.length > 0 && ' · '}
           {removed.length > 0 && `${removed.length} taken away at the same moment`}
         </p>
       )}
-      <FormError error={places.error ?? appoint.error} />
+      <FormError error={places.error ?? (asking ? null : appoint.error)} />
+      {asking && (
+        <TakenDialog taken={taken} rest={free.length} ending={removed.length} busy={appoint.isPending} error={appoint.error} onBack={() => setAsking(false)} onContinue={save} />
+      )}
       {places.isPending ? (
         <HodPlacesSkeleton label="Loading the places" />
       ) : (
@@ -332,15 +436,19 @@ export function HandOverDialog({ hod, onClose }: { hod: Hod; onClose: () => void
   const [when, setWhen] = useState<When>(NOW)
   const [ticked, setTicked] = useState(() => new Set(mine.map((p) => p.id)))
   const [notice, setNotice] = useState<Chosen | null>(null)
+  // a ticked place someone else heads by now (changed since this list loaded) is not handed over
+  const [leftAlone, setLeftAlone] = useState<{ taken: Taken[]; saved: boolean } | null>(null)
   const appoint = useMutation(
     orpc.employees.hods.appoint.mutationOptions({
       onSuccess: (result) => {
         changed()
         if (result.chosen.length) setNotice(result.chosen)
-        else onClose()
+        if (result.skipped.length) setLeftAlone({ taken: result.skipped, saved: result.appointed > 0 })
+        else if (!result.chosen.length) onClose()
       },
     }),
   )
+  if (leftAlone) return <LeftAloneNotice taken={leftAlone.taken} saved={leftAlone.saved} onClose={() => (notice ? setLeftAlone(null) : onClose())} />
   if (notice) return <ChosenNotice chosen={notice} onClose={onClose} />
   return (
     <FormDialog
@@ -366,7 +474,7 @@ export function HandOverDialog({ hod, onClose }: { hod: Hod; onClose: () => void
         <Button
           variant="gold"
           disabled={!code || !whenReady(when) || !ticked.size || appoint.isPending}
-          onClick={() => appoint.mutate({ employeeCode: code, from: toClock(when), postIds: [...ticked] })}
+          onClick={() => appoint.mutate({ employeeCode: code, handOverFrom: hod.employeeCode, from: toClock(when), postIds: [...ticked] })}
         >
           {appoint.isPending ? 'Saving…' : `Hand over ${ticked.size}`}
         </Button>

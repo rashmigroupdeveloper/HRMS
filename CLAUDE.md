@@ -1250,7 +1250,7 @@ preserved. The shared master includes retired names. Serialize the name check an
 
 Employees belong legally to `Employee.companyId` / `plantId` / `departmentId` (`employeeCode` and PF/payroll billing always run on the legal company), while `costCenterId` can belong to any active group company and optional `oumisPostId` (`PlantDepartment` = working plant + department of the cost centre) captures the operational working placement:
 
-- **HOD routing & current-plant controls**: `hodPostOf` resolves to `oumisPostId ?? legalPlantDepartmentId`, so - unless HR chose an HOD for the employee ("A chosen HOD per employee", below) - the destination plant/department HOD handles approvals and sees the employee under My Department (with working placement + legal company + cost centre shown). `countEmployeesByPost` uses `directoryScopeWhere` so cross-company OUMIS staff count under destination HOD coverage. Organization → Department Heads and Employee Profile → Job provide direct current-plant / whole-plant HOD configuration controls for anyone in the group.
+- **HOD routing & current-plant controls**: `hodPostOf` resolves to `oumisPostId ?? legalPlantDepartmentId`, so - unless HR chose an HOD for the employee ("A chosen HOD per employee", below) - the destination plant/department HOD handles approvals and sees the employee under My Department (with working placement + legal company + cost centre shown). `countEmployeesByPost` uses `directoryScopeWhere` so cross-company OUMIS staff count under destination HOD coverage. Organization → Department Heads provides direct current-plant / whole-plant HOD configuration controls for anyone in the group; the profile's Job tab only changes one employee's HOD by name (its "Configure" was removed by the user, 2026-12-23).
 - **Directory, Bulk MIS & read-only visibility (`directoryScopeWhere`)**: Destination `EMPLOYEES: READ` viewers covering `oumisPost` (or `costCenter` when `oumisPostId` is unset) see those employees in `employees.list`, `employees.export`, `employees.exportDirectory`, and read-only `employees.getByCode` (`legalView: false`). All writes (`EMPLOYEES: WRITE`, `employees.bulkUpdateMis` requiring both `EMPLOYEES: WRITE` + `JOB_CHANGE_APPROVAL: WRITE`, job changes, imports, lay-offs) and sensitive areas (`SALARY`, `EMPLOYEE_PERSONAL_DETAILS`, `EMPLOYEE_IDS_BANK`, `EMPLOYEE_DOCUMENTS`, `MEDICAL`, `PAYROLL`) remain strictly gated on legal placement (`scopeWhere` / `hasLevelAt`).
 - **Organisation board basis (`MIS` vs `LEGAL`)**: `employees.organisationBoard` defaults to `'MIS'` (grouping Directory viewers by working OUMIS/cost-centre placement, emitting a synthetic `NO-OUMIS` department slice if a cross-company cost centre lacks `oumisPostId`) and supports `'LEGAL'` (billing placement, always used for Payroll-only scope). Cross-company slices suppress `gender` and `ageBand` whenever any counted employee lacks legal `EMPLOYEE_PERSONAL_DETAILS` View access.
 - **Plant Headcount & Total Salary report (`payroll.plantReport.*`, `/manage/payroll/plant-report`)**: aggregates headcount and salary totals per plant (`MIS` working plant vs `LEGAL` billing plant) plus a `Working Plant × Legal Billing Company` matrix and downloadable Excel (`PAYROLL` source gated on whole-company `PAYROLL: READ` + `SALARY: READ`; `ACTIVE` source strictly intersecting legal `EMPLOYEES: READ` + `SALARY: READ`).
@@ -1281,8 +1281,10 @@ add a second HOD on a post, do not set `hodPostId` by hand, and do not ask HR to
 - **Who sets it:** Employee · Directory & job **Edit** covering the employee's legal placement, never one's own
   (`employees.hods.assign`, one employee on the profile or up to 200 ticked in the list; all rows or none). Not "Approve
   job & salary changes" and not the job timeline - the change history records it. Only people who head a post now can be
-  picked (`employees.search` with `hodsOnly`), so Organization > Department heads is filled in first. Choosing the head of
-  the employee's own department stores "none", so a new head takes them over.
+  picked (`employees.search` with `hodsOnly`), so Organization > Department heads is filled in first. **HR only types the
+  name, picks the person and saves (the user, 2026-12-23)** - the dialog offers no "Department's HOD" / "Another HOD"
+  choice: the backend decides. The head of the employee's own department is stored as "none" (followed as the
+  department's HOD, so a new head takes them over); anyone else becomes the chosen HOD.
 - **The choice stops by itself:** when the chosen person heads nothing any more (ended everywhere, or left) the employee
   is back with their own department's HOD at that moment - no job - and the gap list shows them (`lapsed`) until HR
   chooses again; the choice is not cleared then. It IS cleared when the employee is moved (`hodAfterMove`, beside
@@ -1301,6 +1303,16 @@ add a second HOD on a post, do not set `hodPostId` by hand, and do not ask HR to
   followed) or heads nothing on the joining day. The joining checklist says who it will be (`hod`), and Complete joining
   shows it read-only. "Add employee" and the Excel import start with no chosen HOD.
 - An HOD step already open moves to the new HOD with the daily job (07:30), as for any change of HOD.
+
+**Appointing never replaces an HOD (the user, 2026-12-23 - before, whoever headed a ticked place was ended at that
+moment).** On Organization > Department heads, Add HOD / Change places (`employees.hods.appoint`) leaves a place alone
+when someone else heads it at the chosen moment, or is appointed to it from later: Save first lists those places ("To
+give a place a new HOD, end the current HOD there first (End), then appoint"), and Continue appoints only to the other
+ticked places; the server answers what it left in `skipped` and never ends anyone for it. A place whose HOD stops by the
+chosen moment (a planned last day) is free. Replacing in one step is **Hand over** only - it names the outgoing HOD
+(`handOverFrom`) and ends that person's appointment of a ticked place at the very moment the new one starts; a place
+someone else heads by then is left too. ONE rule, `appointHod` (`hods.service.ts`), mirrored for the warning in
+`takenBy` (`HodDialogs.tsx`).
 
 ### Reviewed raw punch import — approved and implemented 2026-12-03
 

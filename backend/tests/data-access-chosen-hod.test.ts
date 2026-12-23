@@ -188,8 +188,8 @@ describe('a chosen HOD per employee', () => {
   })
 
   it('keeps the people of an HOD replaced on one of their places, and tells who ends it how many chose them', async () => {
-    // Stores gets its own head: the Production head still heads Production, so it1 stays with them
-    const result = await hodsService.appointHod({ employeeCode: people.storesHead.employeeCode, postIds: [post.stores] }, admin)
+    // Stores is handed to its own head: the Production head still heads Production, so it1 stays with them
+    const result = await hodsService.appointHod({ employeeCode: people.storesHead.employeeCode, handOverFrom: people.prodHead.employeeCode, postIds: [post.stores] }, admin)
     expect(result.replaced.map((r) => r.employeeCode)).toEqual([people.prodHead.employeeCode])
     expect(result.chosen).toEqual([expect.objectContaining({ employeeCode: people.prodHead.employeeCode, employees: 1 })])
     await expectHod(people.it1, people.prodHead, [people.itHead, people.storesHead])
@@ -281,7 +281,7 @@ describe('a chosen HOD per employee', () => {
     await hodsService.assignHod({ employeeCodes: [employee.employeeCode], hodCode: people.prodHead.employeeCode }, hrA)
     const before = (await hodsService.listHods(admin)).find((h) => h.employeeCode === people.prodHead.employeeCode)!.chosenBy
     // the Production head takes over IT too
-    await hodsService.appointHod({ employeeCode: people.prodHead.employeeCode, postIds: [post.it] }, admin)
+    await hodsService.appointHod({ employeeCode: people.prodHead.employeeCode, handOverFrom: people.itHead.employeeCode, postIds: [post.it] }, admin)
     expect(await chosenIdOf(employee)).toBe(people.prodHead.id)
     await expectHod(employee, people.prodHead, [people.itHead])
     // no longer "from another department": on the HOD's own place
@@ -290,7 +290,7 @@ describe('a chosen HOD per employee', () => {
     const mine = await hodsService.myDepartment(asHod(people.prodHead))
     expect(mine.employees.find((e) => e.employeeCode === employee.employeeCode)).toMatchObject({ chosen: false, postId: post.it })
     // IT gets another head later: the employee stays with the HOD chosen by name
-    await hodsService.appointHod({ employeeCode: people.itHead.employeeCode, postIds: [post.it] }, admin)
+    await hodsService.appointHod({ employeeCode: people.itHead.employeeCode, handOverFrom: people.prodHead.employeeCode, postIds: [post.it] }, admin)
     await expectHod(employee, people.prodHead, [people.itHead])
   })
 })

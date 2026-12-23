@@ -9,10 +9,62 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
-import { cn } from '@/lib/utils'
+import { cn, parseNotice } from '@/lib/utils'
 import { type FieldDef, type FormValues, fromFormValues, isShown, toFormValues } from '@/lib/form-values'
 
 // Form building blocks (onboarding, the candidate's joining-form page). Fields are described in lib/form-values.ts.
+
+const NOTICE_UNITS = [
+  { value: 'M', label: 'Months' },
+  { value: 'D', label: 'Days' },
+]
+
+// A notice period (2026-12-23): the number is typed, its unit picked beside it - Months unless Days is chosen; the value
+// stays "1M" / "30D" (a bare number saved before reads as months). The unit is kept while the number is empty.
+function NoticeInput({ id, label, value, onChange, disabled, placeholder }: { id: string; label: string; value: string; onChange: (value: string) => void; disabled?: boolean; placeholder?: string }) {
+  const parsed = parseNotice(value)
+  const [unit, setUnit] = useState<'M' | 'D'>(parsed?.unit ?? 'M')
+  const count = parsed ? String(parsed.count) : ''
+  const shownUnit = parsed?.unit ?? unit
+  const write = (nextCount: string, nextUnit: 'M' | 'D') => onChange(nextCount === '' ? '' : `${Number(nextCount)}${nextUnit}`)
+  return (
+    <div className="flex gap-2">
+      <Input
+        id={id}
+        inputMode="numeric"
+        className="h-9 min-w-0 flex-1 rounded-xl"
+        value={count}
+        disabled={disabled}
+        placeholder={placeholder ?? 'e.g. 1'}
+        onChange={(e) => write(e.target.value.replace(/\D/g, '').slice(0, 3), shownUnit)}
+      />
+      <Select
+        items={NOTICE_UNITS}
+        value={shownUnit}
+        disabled={disabled}
+        onValueChange={(v) => {
+          const next = v === 'D' ? 'D' : 'M'
+          setUnit(next)
+          write(count, next)
+        }}
+      >
+        <SelectTrigger
+          aria-label={`${label}: months or days`}
+          className="w-28 shrink-0 rounded-xl bg-card px-3 text-base hover:border-foreground/25 data-disabled:bg-input/50 md:text-sm data-popup-open:border-gold data-popup-open:ring-3 data-popup-open:ring-gold/25 data-[size=default]:h-9"
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent alignItemWithTrigger={false} sideOffset={6} className="min-w-(--anchor-width) rounded-2xl p-1.5 shadow-float ring-border">
+          {NOTICE_UNITS.map((o) => (
+            <SelectItem key={o.value} value={o.value} className="rounded-xl py-2 pl-3 data-selected:font-medium">
+              {o.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  )
+}
 
 export function FieldInput({
   field,
@@ -114,6 +166,8 @@ export function FieldInput({
         )
       case 'textarea':
         return <Textarea id={id} className="rounded-xl" value={value} disabled={off} placeholder={field.placeholder} onChange={(e) => onChange(e.target.value)} />
+      case 'notice':
+        return <NoticeInput id={id} label={field.label} value={value} onChange={onChange} disabled={off} placeholder={field.placeholder} />
       default:
         return (
           <Input

@@ -35,8 +35,9 @@ type UpdateInput = Parameters<typeof client.candidates.update>[0]
 const PERSON = ['salutation', 'firstName', 'middleName', 'lastName', 'mobile', 'personalEmail', 'address']
 // Still changeable once the offer is accepted
 const CHANGEABLE_WHEN_ACCEPTED = ['proposedJoiningDate', 'extraRequiredDocuments']
-// a notice period in months or days (2026-12-22) - printed on the letters as "one month" / "30 days"
-const NOTICE_INFO = 'Months or days: 1M is one month, 30D is 30 days; a number alone is months. The letter prints "one month" or "30 days".'
+// a notice period in months or days (2026-12-22) - a number and Months / Days beside it (2026-12-23), saved as "1M" / "30D"
+// and printed on the letters as "one month" / "30 days"
+const NOTICE_INFO = 'Type the number and choose Months or Days beside it. The letter prints it as "one month" or "30 days".'
 // what HR still changes after the CEO's approval (the user, 2026-12-22: the whole "Dates, probation and notice" section) -
 // the same list as OPEN_AFTER_APPROVAL in recruitment-approvals.service.ts, change both together
 const OPEN_AFTER_APPROVAL = ['proposedJoiningDate', 'offerValidUntil', 'contractEndDate', 'trainingMonths', 'noticeMonthsTraining', 'probationMonths', 'noticeMonthsProbation', 'noticeMonthsConfirmed', 'extraRequiredDocuments', 'joiningFormOnAcceptance']
@@ -102,10 +103,10 @@ const SECTIONS: { id: string; title: string; short: string; icon: LucideIcon; hi
       { name: 'contractEndDate', label: 'Contract / engagement end', type: 'date', showIf: (v) => !!v.employmentType && v.employmentType !== 'PERMANENT' && v.employmentType !== 'TRAINEE' },
       // a trainee's offer: training first, then probation (employment stages, 2026-12-12)
       { name: 'trainingMonths', label: 'Training (months)', type: 'number', required: true, placeholder: 'e.g. 6', showIf: (v) => v.employmentType === 'TRAINEE' },
-      { name: 'noticeMonthsTraining', label: 'Notice during training', placeholder: 'e.g. 1M or 30D', info: NOTICE_INFO, showIf: (v) => v.employmentType === 'TRAINEE' },
+      { name: 'noticeMonthsTraining', label: 'Notice during training', type: 'notice', info: NOTICE_INFO, showIf: (v) => v.employmentType === 'TRAINEE' },
       { name: 'probationMonths', label: 'Probation (months)', type: 'number', placeholder: 'e.g. 6' },
-      { name: 'noticeMonthsProbation', label: 'Notice during probation', placeholder: 'e.g. 1M or 30D', info: NOTICE_INFO },
-      { name: 'noticeMonthsConfirmed', label: 'Notice after confirmation', placeholder: 'e.g. 1M or 30D', info: NOTICE_INFO },
+      { name: 'noticeMonthsProbation', label: 'Notice during probation', type: 'notice', info: NOTICE_INFO },
+      { name: 'noticeMonthsConfirmed', label: 'Notice after confirmation', type: 'notice', info: NOTICE_INFO },
     ],
   },
   {

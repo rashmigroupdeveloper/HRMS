@@ -14,7 +14,8 @@ export const toOptions = <K extends string>(labels: Record<K, string>): Option[]
 // 'search': a dropdown you can type into to filter a long list (countries, states, banks...)
 // 'checks': tick boxes, any number of the options (kept as "A,B" while editing, a list in the API)
 // 'checkbox': one tick that must be given, e.g. a consent - its text is the field's placeholder
-export type FieldType = 'text' | 'email' | 'number' | 'date' | 'select' | 'search' | 'yesno' | 'textarea' | 'checks' | 'checkbox'
+// 'notice': a notice period - a number and Months / Days beside it (Months unless chosen), kept as "1M" / "30D" (2026-12-23)
+export type FieldType = 'text' | 'email' | 'number' | 'date' | 'select' | 'search' | 'yesno' | 'textarea' | 'checks' | 'checkbox' | 'notice'
 
 export type FieldDef = {
   name: string

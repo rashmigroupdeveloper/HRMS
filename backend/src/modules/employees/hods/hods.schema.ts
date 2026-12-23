@@ -10,11 +10,14 @@ import { employeeCodeSchema } from '../employees.schema.js'
 export const clockSchema = z.object({ day: z.date(), minute: z.number().int().min(0).max(1439).optional() })
 
 // Appoints the employee to these posts from `from` (omitted = now; a past moment too - backdating - or a later one: an
-// upcoming appointment), replacing whoever heads each then (their appointment ends at that moment). `endPostIds`: posts
-// the employee stops heading at the same moment.
+// upcoming appointment). A post that has an HOD then - or one appointed to it from later - is left with that person
+// (the user, 2026-12-23): HR ends the HOD there first. `endPostIds`: posts the employee stops heading at the same moment.
 export const appointHodInput = z
   .object({
     employeeCode: employeeCodeSchema,
+    // a hand-over: the HOD whose posts are handed to the employee - a post that person heads then ends for them at that
+    // moment (the only way an appointment replaces an HOD)
+    handOverFrom: employeeCodeSchema.optional(),
     // the start of `day`, or `minute` of it
     from: clockSchema.optional(),
     postIds: z.array(idSchema).max(2000),
