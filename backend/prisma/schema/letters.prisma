@@ -5,6 +5,8 @@
 
 model LetterTemplate {
   // Approved 2026-12-01: null is shared; a company-bound template cannot issue another company’s documents.
+  // It changes only while the template is unused, or from shared to the one company it was used in (the user, 2026-12-23 -
+  // letter-templates.service.ts, ownerChoicesOf).
   companyId Int? @map("company_id")
   company Company? @relation(fields: [companyId], references: [id], onDelete: Restrict)
   probationReviews ProbationReview[]

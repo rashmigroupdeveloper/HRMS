@@ -55,6 +55,23 @@ export function update(id: number, data: Prisma.LetterTemplateUncheckedUpdateInp
   return db.letterTemplate.update({ where: { id }, data: { ...data, ...updatedBy(actorId) }, select: templateSelect })
 }
 
+// The companies a template has been used in (the user, 2026-12-23 - may its company still change): the company of the
+// candidates whose LOI / offer letter was written from it, of the employees with a letter or a probation review naming
+// it, of the pay runs whose payslips it makes and of the CTC statement batches.
+// data access: a rule about the template itself - returns company ids only, never a person or a letter
+export async function listUsedCompanyIds(templateId: number, db: DbClient = prisma) {
+  // (one after the other: `db` may be a transaction, which runs one query at a time)
+  const candidates = await db.candidate.findMany({ where: { offerLetters: { some: { letterTemplateId: templateId } } }, select: { companyId: true }, distinct: ['companyId'] })
+  const employees = await db.employee.findMany({
+    where: { OR: [{ letters: { some: { letterTemplateId: templateId } } }, { probationReviews: { some: { letterTemplateId: templateId } } }] },
+    select: { companyId: true },
+    distinct: ['companyId'],
+  })
+  const runs = await db.payrollRun.findMany({ where: { payslipTemplateId: templateId }, select: { companyId: true }, distinct: ['companyId'] })
+  const batches = await db.ctcStatementBatch.findMany({ where: { letterTemplateId: templateId }, select: { companyId: true }, distinct: ['companyId'] })
+  return [...new Set([...candidates, ...employees, ...runs, ...batches].map((row) => row.companyId))]
+}
+
 // --- Letterhead images ---
 
 const templateRef = { select: { id: true, name: true, companyId: true }, orderBy: { name: 'asc' } } as const

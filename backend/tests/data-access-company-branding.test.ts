@@ -48,10 +48,30 @@ describe('Company branding and document ownership', () => {
     await expect(letterTemplatesService.assertPayslipTemplate(other.id, a)).rejects.toMatchObject({ code: 'BAD_REQUEST' })
     const letter = await letterTemplatesService.createTemplateFor(system, { companyId: b, kind: 'CONFIRMATION_LETTER', name: `Letter ${b}`, body })
     await expect(letterTemplatesService.writeLetter({ companyId: a, templateId: letter.id, kind: 'CONFIRMATION_LETTER', title: 'Wrong company', values: {}, blocks: {} })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
-    await expect(letterTemplatesService.updateTemplateFor(system, { id: owned.id, companyId: b })).rejects.toMatchObject({ code: 'CONFLICT' })
+    // Whose template (the user, 2026-12-23 - replaces "ownership is set when created"): its company changes while no
+    // letter was written from it - with Edit over the old and the new company
     await expect(letterTemplatesService.updateTemplateFor(hr, { id: owned.id, companyId: b })).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    const movable = await letterTemplatesService.createTemplateFor(system, { companyId: a, kind: 'CONFIRMATION_LETTER', name: `Movable ${a}`, body })
+    expect(movable.ownerChoices).toBe('ANY')
+    expect((await letterTemplatesService.updateTemplateFor(system, { id: movable.id, companyId: b })).companyId).toBe(b)
+    expect((await letterTemplatesService.updateTemplateFor(system, { id: movable.id, companyId: null })).companyId).toBeNull()
+    // a company's template that was used stays that company's
     await prisma.employeeLetter.create({ data: { employeeId, kind: 'CONFIRMATION_LETTER', letterTemplateId: letter.id, letterNumber: `BRANDING-${a}`, letterDate: new Date(), storageKey: `test-branding-${a}`, sha256: '0'.repeat(64), issuedAt: new Date(), issuedById: 0, createdById: 0, updatedById: 0 }, select: { id: true } })
     await expect(letterTemplatesService.updateTemplateFor(system, { id: letter.id, companyId: a })).rejects.toMatchObject({ code: 'CONFLICT' })
+    expect((await letterTemplatesService.getTemplateFor(system, letter.id)).ownerChoices).toEqual([])
+    // a shared template used in one company only: it may become that company's own - no other's - and is then fixed
+    await prisma.employeeLetter.create({ data: { employeeId, kind: 'CONFIRMATION_LETTER', letterTemplateId: movable.id, letterNumber: `BRANDING-M-${a}`, letterDate: new Date(), storageKey: `test-branding-m-${a}`, sha256: '0'.repeat(64), issuedAt: new Date(), issuedById: 0, createdById: 0, updatedById: 0 }, select: { id: true } })
+    expect((await letterTemplatesService.getTemplateFor(system, movable.id)).ownerChoices).toEqual([a])
+    await expect(letterTemplatesService.updateTemplateFor(system, { id: movable.id, companyId: b })).rejects.toMatchObject({ code: 'CONFLICT', message: expect.stringContaining('only') })
+    expect((await letterTemplatesService.updateTemplateFor(system, { id: movable.id, companyId: a })).companyId).toBe(a)
+    await expect(letterTemplatesService.updateTemplateFor(system, { id: movable.id, companyId: null })).rejects.toMatchObject({ code: 'CONFLICT' })
+    // a shared template used in two companies stays shared
+    const both = await letterTemplatesService.createTemplateFor(system, { kind: 'CONFIRMATION_LETTER', name: `Both ${a}`, body })
+    const elsewhere = await createEmployee({ companyId: b, plantId: (await createPlant(b)).id })
+    await prisma.employeeLetter.create({ data: { employeeId: employeeId, kind: 'CONFIRMATION_LETTER', letterTemplateId: both.id, letterNumber: `BRANDING-BA-${a}`, letterDate: new Date(), storageKey: `test-branding-ba-${a}`, sha256: '0'.repeat(64), issuedAt: new Date(), issuedById: 0, createdById: 0, updatedById: 0 }, select: { id: true } })
+    await prisma.employeeLetter.create({ data: { employeeId: elsewhere.id, kind: 'CONFIRMATION_LETTER', letterTemplateId: both.id, letterNumber: `BRANDING-BB-${a}`, letterDate: new Date(), storageKey: `test-branding-bb-${a}`, sha256: '0'.repeat(64), issuedAt: new Date(), issuedById: 0, createdById: 0, updatedById: 0 }, select: { id: true } })
+    expect((await letterTemplatesService.getTemplateFor(system, both.id)).ownerChoices).toEqual([])
+    for (const companyId of [a, b]) await expect(letterTemplatesService.updateTemplateFor(system, { id: both.id, companyId })).rejects.toMatchObject({ code: 'CONFLICT', message: expect.stringContaining('stays shared') })
   })
   it('renders LOI and salary-slip defaults with the target company logo/address, and preserves a custom header override', async () => {
     const current = await companiesService.getCompany(a)

@@ -9,6 +9,7 @@ import {
   FileText,
   Images,
   IndentDecrease,
+  Info,
   IndentIncrease,
   Italic,
   List,
@@ -173,7 +174,7 @@ export function LetterEditorSkeleton({
           </div>
 
           <aside className="space-y-4 surface-card p-5 shadow-card">
-            <div className="space-y-1.5"><Label>Company</Label><Skeleton className="h-9 w-full rounded-lg" /><p className="text-xs text-muted-foreground">Ownership is set when created. Create a separate template for another company.</p><p className="text-xs text-muted-foreground">Logo and address: Organization → Companies.</p></div>
+            <div className="space-y-1.5"><div className="flex items-center gap-1"><Label>Company</Label><span className="inline-grid size-7 place-items-center text-muted-foreground"><Info aria-hidden className="size-4" /></span></div><Skeleton className="h-9 w-full rounded-lg" /><p className="text-xs text-muted-foreground">Logo and address: Organization → Companies.</p></div>
             <div className="space-y-1.5">
               <Label>
                 Name<span className="text-negative-ink">*</span>

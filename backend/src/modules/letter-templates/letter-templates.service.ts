@@ -559,6 +559,8 @@ async function toTemplate({ createdById, updatedById, body, ...template }: Templ
   const person = await employeesService.lookupPeople([createdById, updatedById])
   return {
     ...withImages(template),
+    // whose it may still become: 'ANY', or the company ids (none = its company is fixed) - ownerChoicesOf
+    ownerChoices: await ownerChoicesOf(template),
     body: documentOf(body),
     placeholders: PLACEHOLDERS[template.kind],
     blocks: blocksOf(template.kind),
@@ -601,11 +603,34 @@ export async function createTemplate({ body, imageIds, headerPlacement, footerPl
   return toTemplate(await letterTemplatesRepository.create({ ...input, ...images, ...placed, body: JSON.stringify(body) }, actorId))
 }
 
+// --- Whose template (the user, 2026-12-23 - replaces "ownership is set when created", 2026-12-01) ---
+// A template's company (or "shared") may change while it is not used: no LOI / offer / employee letter written from it,
+// no probation review, pay run or CTC statement batch naming it. A shared template used in ONE company only may become
+// that company's own. Anything else is fixed - a company's template never issues another company's documents (the
+// final writers check that, assertTemplateCompany), so a used template cannot leave the company it was used in.
+// 'ANY', or the company ids it may be given to (none = fixed).
+async function ownerChoicesOf(template: { id: number; companyId: number | null }, db?: DbClient): Promise<'ANY' | number[]> {
+  const used = await letterTemplatesRepository.listUsedCompanyIds(template.id, db)
+  if (used.length === 0) return 'ANY'
+  return template.companyId === null && used.length === 1 ? used : []
+}
+
 // Letters already sent keep their wording - they are stored as PDFs.
 export async function updateTemplate({ id, body, headerPlacement, footerPlacement, ...changes }: z.infer<typeof updateTemplateInput>, actorId: ActorId) {
   const current = await getTemplateRow(id)
-  if (changes.companyId !== undefined && changes.companyId !== current.companyId) {
-    throw new ORPCError('CONFLICT', { message: 'Template ownership is set when created. Create a separate template for another company.' })
+  const moving = changes.companyId !== undefined && changes.companyId !== current.companyId
+  if (moving) {
+    const choices = await ownerChoicesOf(current)
+    if (choices !== 'ANY' && !(changes.companyId != null && choices.includes(changes.companyId))) {
+      const only = choices.length ? (await companiesService.getCompany(choices[0]!)).name : null
+      throw new ORPCError('CONFLICT', {
+        message: only
+          ? `This template has been used for ${only} only - it can become that company's template, not another's. Create a separate template for another company.`
+          : current.companyId === null
+            ? 'This shared template has been used for more than one company, so it stays shared. Create a separate template for one company.'
+            : 'Letters have been written from this template, so its company can no longer change. Create a separate template for another company.',
+      })
+    }
   }
   if (body !== undefined) checkBody(current.kind, body)
   // a moved header / footer (null = back to the standard place) - checked against the image the template has
@@ -617,7 +642,19 @@ export async function updateTemplate({ id, body, headerPlacement, footerPlacemen
     await checkPlacement(part, placement, part === 'HEADER' ? current.headerImage : current.footerImage)
     Object.assign(placed, placementColumns(part, placement))
   }
-  return toTemplate(await letterTemplatesRepository.update(id, { ...changes, ...placed, ...(body !== undefined && { body: JSON.stringify(body) }) }, actorId))
+  const data = { ...changes, ...placed, ...(body !== undefined && { body: JSON.stringify(body) }) }
+  if (!moving) return toTemplate(await letterTemplatesRepository.update(id, data, actorId))
+  // A letter written from it for another company while this was being saved: the change is undone (checked again in
+  // the same transaction, after the change).
+  const updated = await prisma.$transaction(async (tx) => {
+    const row = await letterTemplatesRepository.update(id, data, actorId, tx)
+    const used = await letterTemplatesRepository.listUsedCompanyIds(id, tx)
+    if (row.companyId !== null && used.some((companyId) => companyId !== row.companyId)) {
+      throw new ORPCError('CONFLICT', { message: 'A letter was just written from this template for another company - its company was not changed.' })
+    }
+    return row
+  })
+  return toTemplate(updated)
 }
 
 // --- Letterhead images (kept, never erased; one image can serve several templates) ---

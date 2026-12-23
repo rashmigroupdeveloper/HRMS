@@ -4,6 +4,7 @@ import { ArrowLeft, FileText } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useBlocker, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { FormError } from '@/components/FormError'
+import { InfoTip } from '@/components/InfoTip'
 import { Pill } from '@/components/Pill'
 import { LetterEditorSkeleton } from '@/components/skeletons/letter-templates/LetterEditorSkeleton'
 import { Button } from '@/components/ui/button'
@@ -111,6 +112,12 @@ function TemplateForm({ template, kind, lists, companies, back }: { template: Te
   const [values, setValues] = useState(start)
   const canOwn = (companyId: string) => companyId ? access.coversWhole('LETTER_TEMPLATES', 'WRITE', { companyId: Number(companyId) }) : access.coversGroup('LETTER_TEMPLATES')
   const canChange = canOwn(values.companyId) && (isNew || canOwn(String(template.companyId ?? '')))
+  // Whose it may become (the user, 2026-12-23): anyone's while no letter was written from it; a shared template used
+  // in one company only, that company's; else its company is fixed. The server decides (`ownerChoices`).
+  const ownerChoices = isNew ? 'ANY' : template.ownerChoices
+  const mayOwn = (companyId: number | null) => (!isNew && companyId === template.companyId) || ownerChoices === 'ANY' || (companyId !== null && ownerChoices.includes(companyId))
+  const companyFixed = ownerChoices !== 'ANY' && ownerChoices.length === 0
+  const onlyCompany = ownerChoices !== 'ANY' && ownerChoices.length === 1 ? companies.find((c) => c.id === ownerChoices[0]) : undefined
   const [doc, setDoc] = useState<JSONContent>(() => (isNew ? (kind === 'PAYSLIP' ? NEW_PAYSLIP : NEW_LETTER) : template.body) as JSONContent)
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [previewing, setPreviewing] = useState(false)
@@ -320,8 +327,14 @@ function TemplateForm({ template, kind, lists, companies, back }: { template: Te
         aside={
           <aside className="space-y-4 surface-card p-5 shadow-card lg:sticky lg:top-[8.5rem] lg:max-h-[calc(100dvh-9.5rem)] lg:overflow-y-auto">
             <div className="space-y-1.5">
-              <Label htmlFor="tpl-company">Company</Label>
-              <NativeSelect id="tpl-company" value={values.companyId} disabled={!isNew} onChange={event => {
+              <div className="flex items-center gap-1">
+                <Label htmlFor="tpl-company">Company</Label>
+                <InfoTip label="When a template's company can change">
+                  A template&apos;s company can be changed until a letter is written from it. A shared template used for one company only can be
+                  made that company&apos;s own. After that it is fixed - create a separate template for another company.
+                </InfoTip>
+              </div>
+              <NativeSelect id="tpl-company" value={values.companyId} disabled={!isNew && (companyFixed || !canOwn(String(template.companyId ?? '')))} onChange={event => {
                 const companyId = event.target.value
                 const next = companies.find(c => String(c.id) === companyId)
                 setValues(v => ({
@@ -329,10 +342,11 @@ function TemplateForm({ template, kind, lists, companies, back }: { template: Te
                   ...(kind === 'PAYSLIP' && (!v.name.trim() || v.name === payslipName(company?.name)) && { name: payslipName(next?.name) }),
                 }))
               }}>
-                <NativeSelectOption value="" disabled={!access.coversGroup('LETTER_TEMPLATES')}>{access.coversGroup('LETTER_TEMPLATES') ? 'Shared · all companies' : 'Choose a company'}</NativeSelectOption>
-                {companies.filter(c => canOwn(String(c.id)) || (!isNew && c.id === template.companyId)).map(c => <NativeSelectOption key={c.id} value={c.id}>{c.name}</NativeSelectOption>)}
+                <NativeSelectOption value="" disabled={!access.coversGroup('LETTER_TEMPLATES') || !mayOwn(null)}>{access.coversGroup('LETTER_TEMPLATES') ? 'Shared · all companies' : 'Choose a company'}</NativeSelectOption>
+                {companies.filter(c => (canOwn(String(c.id)) && mayOwn(c.id)) || (!isNew && c.id === template.companyId)).map(c => <NativeSelectOption key={c.id} value={c.id}>{c.name}</NativeSelectOption>)}
               </NativeSelect>
-              <p className="text-xs text-muted-foreground">Ownership is set when created. Create a separate template for another company.</p>
+              {companyFixed && <p className="text-xs text-muted-foreground">{!isNew && template.companyId === null ? 'Used for more than one company - it stays shared.' : 'Letters have been written from it - its company can no longer change.'}</p>}
+              {onlyCompany && <p className="text-xs text-muted-foreground">Used for {onlyCompany.name} only - it can be made that company&apos;s own.</p>}
               <p className="text-xs text-muted-foreground">Logo and address: {company && access.coversWhole('ORGANIZATION', 'READ', { companyId: company.id }) ? <Link to="/manage/organization" className="underline underline-offset-2">Organization → Companies</Link> : 'Organization → Companies'}.</p>
             </div>
             <div className="space-y-1.5">

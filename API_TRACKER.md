@@ -4185,15 +4185,16 @@ needs no API of its own: the browser cuts the image and uploads the cut as a new
 - **Scope:** shared templates are visible with Letter templates View; company-bound templates need that area covering the whole owner company. Outside-company details return `404`.
 - **Input:** `{ id: number }`
 - **What it does:** returns `companyId` and `company { id, code, name }` (null for shared) alongside the fields below; filters company-owned templates by active-role access.
-- **Returns:** `{ id, kind, joiningType, name, body (the letter document), images, imageIds, placement, ready, isActive, createdAt,
+- **Returns:** `{ id, kind, joiningType, name, body (the letter document), images, imageIds, placement, ownerChoices, ready, isActive, createdAt,
   createdBy, updatedAt, updatedBy, placeholders, blocks }` (`images` / `imageIds` / `placement` and `blocks` with their `example`, as
-  in `list`)
+  in `list`). `ownerChoices` (2026-12-23): whose the template may still become - `'ANY'`, or the company ids (`[]` = its
+  company is fixed); the rule is under `update`, "Company ownership".
 - **Errors:** `400` invalid input · `404 NOT_FOUND`.
 
 ### `letterTemplates.create`
 - **HTTP:** `POST /api/rpc/letterTemplates/create` · **Code:** `backend/src/modules/letter-templates/`
 - **Access:** Letter templates: Edit.
-- **Scope:** shared templates need group-wide Letter templates Edit; company-bound templates need Edit for the whole company. Ownership is immutable after creation to keep concurrent document issuance in the original company.
+- **Scope:** shared templates need group-wide Letter templates Edit; company-bound templates need Edit for the whole company. A change of company (`update`, only while the template allows it - `ownerChoices`) needs that Edit over the old and the new owner.
 - **Input:** `{ kind: LetterKind, joiningType?: JoiningType, name: string (1-100, unique), body: letter document
   (not empty), imageIds?: { header?: number, footer?: number, signature?: number } }` - letterhead images picked from
   the ones uploaded before (`letterTemplates.images`); each must be of its part and pass the retained-artwork
@@ -4205,12 +4206,12 @@ needs no API of its own: the browser cuts the image and uploads the cut as a new
   without its image / that does not fit the page (it says which way: too small, off the page, too far down / up) · `404 NOT_FOUND` unknown image ·
   `409 CONFLICT` name already used.
 
-- **Company ownership (2026-12-01):** optional nullable `companyId`; null is shared, omitted on update preserves the current owner. Changing ownership after creation returns `409`, even before use, so concurrent document issuance cannot race a reassignment; create a separate template instead.
+- **Company ownership (2026-12-01; the change rule the user, 2026-12-23 - replaces "ownership never changes after creation"):** optional nullable `companyId`; null is shared, omitted on update preserves the current owner. `update` may change it only while the template's `ownerChoices` allows: `'ANY'` while it is unused (no LOI / offer / employee letter written from it, no probation review, pay run or CTC statement batch naming it) - to any company or to shared; `[companyId]` for a shared template used in that one company only - to that company; `[]` = fixed. Anything else `409 CONFLICT` (it says why); checked again inside the saving transaction, so a letter written meanwhile for another company undoes the change (`409`). The final writers still refuse a company's template for another company's document.
 
 ### `letterTemplates.update`
 - **HTTP:** `POST /api/rpc/letterTemplates/update` · **Code:** `backend/src/modules/letter-templates/`
 - **Access:** Letter templates: Edit.
-- **Scope:** shared templates need group-wide Letter templates Edit; company-bound templates need Edit for the whole company. Ownership is immutable after creation to keep concurrent document issuance in the original company.
+- **Scope:** shared templates need group-wide Letter templates Edit; company-bound templates need Edit for the whole company. A change of company (`update`, only while the template allows it - `ownerChoices`) needs that Edit over the old and the new owner.
 - **Input:** `{ id: number, joiningType?: JoiningType | null, name?, body?, isActive?: boolean, headerPlacement?,
   footerPlacement?: { x, y, width } | null }` (rules as `create`; `joiningType: null` = suggested for none; a placement
   left out = as it is, `null` = back to the standard place)
@@ -4220,7 +4221,7 @@ needs no API of its own: the browser cuts the image and uploads the cut as a new
   from now on.
 - **Errors:** as `create` · `404 NOT_FOUND`.
 
-- **Company ownership (2026-12-01):** optional nullable `companyId`; null is shared, omitted on update preserves the current owner. Changing ownership after creation returns `409`, even before use, so concurrent document issuance cannot race a reassignment; create a separate template instead.
+- **Company ownership (2026-12-01; the change rule the user, 2026-12-23 - replaces "ownership never changes after creation"):** optional nullable `companyId`; null is shared, omitted on update preserves the current owner. `update` may change it only while the template's `ownerChoices` allows: `'ANY'` while it is unused (no LOI / offer / employee letter written from it, no probation review, pay run or CTC statement batch naming it) - to any company or to shared; `[companyId]` for a shared template used in that one company only - to that company; `[]` = fixed. Anything else `409 CONFLICT` (it says why); checked again inside the saving transaction, so a letter written meanwhile for another company undoes the change (`409`). The final writers still refuse a company's template for another company's document.
 
 ### `letterTemplates.preview`
 - **HTTP:** `POST /api/rpc/letterTemplates/preview` · **Code:** `backend/src/modules/letter-templates/`
@@ -4243,7 +4244,7 @@ needs no API of its own: the browser cuts the image and uploads the cut as a new
 ### `letterTemplates.uploadImage`
 - **HTTP:** `POST /api/rpc/letterTemplates/uploadImage` (multipart) · **Code:** `backend/src/modules/letter-templates/`
 - **Access:** Letter templates: Edit.
-- **Scope:** shared templates need group-wide Letter templates Edit; company-bound templates need Edit for the whole company. Ownership is immutable after creation to keep concurrent document issuance in the original company.
+- **Scope:** shared templates need group-wide Letter templates Edit; company-bound templates need Edit for the whole company. A change of company (`update`, only while the template allows it - `ownerChoices`) needs that Edit over the old and the new owner.
 - **Input:** `{ id: number, part: 'HEADER' | 'FOOTER' | 'SIGNATURE', file: File }` - PNG or JPG (checked from the
   content), up to 2 MB. Image structure is checked before storage; PNG compressed pixel streams and row filters
   are validated. Maximum 16 million pixels; PNG inflated scanlines at most 64 MiB. Interlaced PNGs under five pixels
@@ -4263,7 +4264,7 @@ needs no API of its own: the browser cuts the image and uploads the cut as a new
 ### `letterTemplates.setImage`
 - **HTTP:** `POST /api/rpc/letterTemplates/setImage` · **Code:** `backend/src/modules/letter-templates/`
 - **Access:** Letter templates: Edit.
-- **Scope:** shared templates need group-wide Letter templates Edit; company-bound templates need Edit for the whole company. Ownership is immutable after creation to keep concurrent document issuance in the original company.
+- **Scope:** shared templates need group-wide Letter templates Edit; company-bound templates need Edit for the whole company. A change of company (`update`, only while the template allows it - `ownerChoices`) needs that Edit over the old and the new owner.
 - **Input:** `{ id: number, part: 'HEADER' | 'FOOTER' | 'SIGNATURE', imageId: number }`
 - **Returns:** the template (shape of `get`).
 - **What it does:** uses a letterhead image uploaded before (for this or another template) as the template's image of

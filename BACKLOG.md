@@ -289,6 +289,13 @@ forgotten filters and grant hand-outs) on 2026-11-17. A role says WHAT (areas, V
   e-mails are saved in `backend/storage/outbox/` and HR shares the link by hand.
 - **Letterheads:** upload the header (or the company logo) and the stamp + signature images on each letter template
   (Letters page; the footer is optional since 2026-12-14) - e.g. one offer letter template per company.
+- **A template's company and a hiring review in progress (2026-12-23).** A template counts as "used" - its company fixed -
+  by the letters, probation reviews, pay runs and CTC batches that name it. The LOI template a hiring review was SENT
+  with is not counted: it is kept only inside the review's encrypted snapshot, so it cannot be looked up by template. If
+  such a never-used shared LOI template is given to another company before the LOI goes out, sending that LOI is refused
+  ("choose a template belonging to this company") until the template is moved back (it is still unused) or the review is
+  sent again with another template. Needs: the candidates module telling letter templates which open reviews name a
+  template (a registered check, as `employeesService.registerWageCheck`), or a column for the review's LOI template.
 - **Full-page letterhead - remove it for good (the user, 2026-12-23: "not needed now").** It is no longer offered on the
   template page (a header / footer can be placed edge to edge), but a template that has one still prints with it.
   Waits for: a look at the live templates - none may use `background_image_id` any more (re-arrange those first). Then,
@@ -2206,8 +2213,12 @@ headers use the logo, with a company-code fallback. Earlier logo files remain re
 `LetterTemplate.companyId` is null for shared wording or identifies one company. Shared edits require group-wide
 Letter templates Edit; company wording/images require that capability over the entire owner company. Company templates
 are visible only with whole-company Letter templates View. The editor and register show ownership; document pickers
-and final offer/employee-letter/probation/payslip writers enforce the recipient/run company. A template
-cannot change ownership after creation; create a new one instead. Existing shared templates and stored PDFs are retained. Letterhead
+and final offer/employee-letter/probation/payslip writers enforce the recipient/run company. A template's
+company can change only while it is unused (the user, 2026-12-23 - replaces "cannot change ownership after creation",
+2026-12-01): no LOI / offer / employee letter written from it, no probation review, pay run or CTC statement batch
+naming it - then to any company or to shared, with Edit over the old and the new owner; a shared template used in ONE
+company only may become that company's own; anything else is fixed (`ownerChoicesOf`, `letterTemplates.update`; the
+template's `ownerChoices` tells the page) - create a new one instead. Existing shared templates and stored PDFs are retained. Letterhead
 images remain a shared asset catalogue; the company logo/name/address provide a default header; custom headers override it. Footer/signature remain explicitly configured for letters.
 
 Company document defaults (user request, 2026-12-01): LOIs, offers, employee letters and salary slips use the target
