@@ -1,11 +1,20 @@
 import { createApprovedCandidate } from './helpers/candidates.js'
 import { createHash, randomBytes } from 'node:crypto'
 import { createdBy, prisma, SYSTEM_ACTOR } from '#core/db/prisma'
+import { saveFile } from '#core/storage/file-storage'
 import { candidatesService, offerLettersService } from '#modules/candidates'
 import { designationsService } from '#modules/organization'
+import { PDFDocument } from 'pdf-lib'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createCompany, createPlant } from './helpers/organization.js'
+import { signaturePng } from './helpers/signature.js'
 import { userWith } from './helpers/users.js'
+
+async function blankPdf() {
+  const pdf = await PDFDocument.create()
+  pdf.addPage()
+  return pdf.save()
+}
 
 // The candidate's one-time codes (2026-11-20): at most 5 in a row - the count starts again after 30 minutes without a
 // code (a candidate whose e-mails do not arrive is not blocked for good) and when a code is used, e.g. to accept.
@@ -17,7 +26,7 @@ describe('one-time codes on the offer link', () => {
   let designationId: number
   let templateId: number
 
-  // a sent offer with a known link token (the letter PDF itself is not needed here)
+  // a sent offer with a known link token; its PDF is a blank page (accepting puts the signature on a copy)
   async function sentOffer() {
     const candidate = await createApprovedCandidate(
       {
@@ -44,7 +53,7 @@ describe('one-time codes on the offer link', () => {
         candidateId: candidate.id,
         revision: 0,
         letterTemplateId: templateId,
-        storageKey: `test/offer-${candidate.id}-${token.slice(0, 8)}.pdf`,
+        storageKey: await saveFile({ area: 'offer-letters', owner: ['TEST', String(candidate.id)], what: 'rev-0' }, 'application/pdf', await blankPdf()),
         sha256: sha256(token),
         sentAt: new Date(),
         sentById: SYSTEM_ACTOR,
@@ -93,7 +102,7 @@ describe('one-time codes on the offer link', () => {
     }
     // the code the candidate got (only its hash is stored - set a known one)
     await prisma.offerLetter.update({ where: { id: letterId }, data: { otpHash: sha256(`${letterId}:123456`), otpValidUntil: new Date(Date.now() + 600_000) } })
-    await offerLettersService.acceptOnline({ token, code: '123456', name: 'Code Test' }, { ip: null, userAgent: null })
+    await offerLettersService.acceptOnline({ token, code: '123456', name: 'Code Test', signature: signaturePng() }, { ip: null, userAgent: null })
     const letter = await prisma.offerLetter.findUniqueOrThrow({ where: { id: letterId }, select: { otpSentCount: true, otpFailedAttempts: true, response: true } })
     expect(letter).toEqual({ otpSentCount: 0, otpFailedAttempts: 0, response: 'ACCEPTED' })
   })

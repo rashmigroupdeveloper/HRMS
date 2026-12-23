@@ -234,13 +234,13 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 101 | `candidates.offerLetters.templates` | Onboarding: View | The offer letter or Letter of Intent templates to pick from when sending (+ the suggested one) |
 | 102 | `candidates.offerLetters.preview` | Onboarding: View | The offer letter PDF as it would be sent now with a template |
 | 103 | `candidates.offerLetters.list` | Onboarding: View | Every letter sent for an offer, with the candidate's online answer |
-| 104 | `candidates.offerLetters.download` | Onboarding: View | One sent letter, exactly as sent |
+| 104 | `candidates.offerLetters.download` | Onboarding: View | One sent letter: with the candidate's signature once accepted online, or exactly as sent |
 | 105 | `candidates.offerLetters.newLink` | Onboarding: Edit | A new link for the candidate (the old one stops), e-mailed again with optional CC - after acceptance the joining-form link |
 | 584 | `candidates.offerLetters.skipOffer` | Onboarding: Edit | Skip the optional formal offer after the accepted LOI and e-mail the joining-form link |
 | 106 | `candidates.offerResponse.view` | Public (secret link) | What the candidate's offer page shows |
 | 107 | `candidates.offerResponse.download` | Public (secret link) | The candidate downloads their letter |
 | 108 | `candidates.offerResponse.sendCode` | Public (secret link) | E-mail the candidate a one-time code |
-| 109 | `candidates.offerResponse.accept` | Public (secret link) | The candidate accepts online (code + typed name) |
+| 109 | `candidates.offerResponse.accept` | Public (secret link) | The candidate accepts online (code, typed name, their signature) |
 | 110 | `candidates.offerResponse.decline` | Public (secret link) | The candidate declines online (code, optional reason) |
 | 111 | `candidates.portal.signIn` | Public (secret link + code) | The candidate opens their joining form: starts a candidate session |
 | 112 | `candidates.portal.me` | Candidate session | The candidate's joining-form page (numbers masked) |
@@ -2819,7 +2819,8 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **Scope:** Onboarding View covering the candidate's company / plant / department (else `404` "No candidate found").
 - **Input:** `{ id: number }` (the candidate)
 - **Returns:** `[{ id, revision, kind (`OFFER_LETTER` / `LETTER_OF_INTENT`), template { id, name }, isCurrent, sha256, sentAt, sentBy, emailedAt, emailedBy, response, respondedAt,
-  responseName, responseIp, responseUserAgent, declineReason }]`, newest first. `response` is `ACCEPTED` /
+  responseName, responseIp, responseUserAgent, declineReason, signed, signedSha256 }]`, newest first. `signed` (2026-12-23): the candidate signed it
+  online - `download` gives that copy, `signedSha256` is its fingerprint (`sha256` stays the letter's as sent). `response` is `ACCEPTED` /
   `DECLINED` / null (only online answers - paper ones are on the candidate); `isCurrent` = the newest letter, the only
   one the candidate can still answer.
 - **What it does:** the history of the letters sent for the offer, with the proof of an online answer (the name the
@@ -2830,8 +2831,9 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **HTTP:** `POST /api/rpc/candidates/offerLetters/download` · **Code:** `backend/src/modules/candidates/offer-letters/`
 - **Access:** Onboarding: View.
 - **Scope:** Onboarding View covering the candidate's company / plant / department (else `404` "No candidate found").
-- **Input:** `{ id: number }` (the letter, from `list`)
-- **Returns:** the PDF exactly as sent.
+- **Input:** `{ id: number, original?: boolean }` (the letter, from `list`)
+- **Returns:** the PDF - the copy with the candidate's signature when they accepted it online (2026-12-23); else, or with
+  `original: true`, exactly as sent.
 - **Errors:** `400` invalid input · `404 NOT_FOUND`.
 
 ### `candidates.offerLetters.newLink`
@@ -2880,13 +2882,14 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **Input:** `{ token: string }` (43 characters, from the link `APP_URL/offer/<token>` or the joining-form link
   `APP_URL/joining-form/<token>` - the same token)
 - **Returns:** `{ state, kind, offerNumber, revision, sentAt, name, fullName, company, designation, joiningDate, validUntil,
-  codeEmail, respondedAt, joiningFormOpen, joiningFormNext }`. `kind`: `OFFER_LETTER` or `LETTER_OF_INTENT` (2026-11-16); `offerNumber`
+  codeEmail, respondedAt, signed, joiningFormOpen, joiningFormNext }`. `kind`: `OFFER_LETTER` or `LETTER_OF_INTENT` (2026-11-16); `offerNumber`
   is the number on this letter (the LOI's own for a Letter of Intent) and `revision` counts the letters of its kind.
   `state`: `OPEN` (can be answered), `ACCEPTED` (answered online, or
   accepted on paper - then `respondedAt` is null; a Letter of Intent accepted on paper too) / `DECLINED` (answered online), `EXPIRED`
   (past `offerValidUntil`), `REPLACED` (a newer letter was sent, or the offer went back to draft), `CLOSED` (withdrawn
   etc.). `codeEmail` is the masked address the code goes to (`pr*****@gmail.com`), null when the offer has no
   e-mail (then it can only be answered on paper). `fullName` is what the candidate must type to accept.
+  `signed`: `download` gives the letter with their signature.
   `joiningFormOpen`: accepted, not joined yet, and the joining form opened for the candidate (at acceptance or by HR's
   link) - the joining-form page then opens the form (`candidates.portal.*`). `joiningFormNext` (2026-11-20), after an
   accepted offer: `EMAILED` (the form is open - its link was e-mailed) or `FROM_HR` (HR will send the link); otherwise
@@ -2901,7 +2904,7 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **Access:** **public** (secret link).
 - **Scope:** not limited by data access - the candidate's own secret link.
 - **Input:** `{ token: string }`
-- **Returns:** the PDF of the letter the link belongs to (works in every state, so the candidate keeps a copy).
+- **Returns:** the PDF of the letter the link belongs to - with their signature once they accepted it online (2026-12-23) (works in every state, so the candidate keeps a copy).
 - **Errors:** `400` · `404 NOT_FOUND`.
 
 ### `candidates.offerResponse.sendCode`
@@ -2925,8 +2928,13 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **HTTP:** `POST /api/rpc/candidates/offerResponse/accept` · **Code:** `backend/src/modules/candidates/offer-letters/`
 - **Access:** **public** (secret link + one-time code).
 - **Scope:** not limited by data access - the candidate's own secret link.
-- **Input:** `{ token: string, code: string (6 digits), name: string (1-300) }`
+- **Input:** `{ token: string, code: string (6 digits), name: string (1-300), signature: File }` - `signature` (2026-12-23) is a
+  PNG of at most 1 MB and 1200 x 600 pixels, transparent around the ink; the page makes it from a photo or a drawing.
 - **Returns:** the page view (as `view`), `state: ACCEPTED`.
+- **The signature (the user, 2026-12-23):** compulsory. It is placed, with the time, in the "Candidate's signature" box beside
+  the company's stamp on a **copy** of the letter (a letter sent before the box existed gets a signed page at the end);
+  the letter as sent never changes. The signature, the signed copy and its SHA-256 are kept on the letter. A picture that
+  cannot be read is refused (`400`) before the code is checked, so it uses no try.
 - **What it does:** the candidate's electronic acceptance: the right code (10 minutes; after 5 wrong tries it stops
   working - every try is counted in the database before the check, so guesses at the same moment each count, 2026-11-23;
   the same for `decline` and `portal.signIn`) and their full name typed as on the letter (case and spaces ignored). In one transaction the letter records
@@ -2934,8 +2942,8 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
   again (2026-11-20), so the codes asked for while answering do not use up the joining form's - and the candidate becomes `ACCEPTED` by System (a Letter of
   Intent: `LOI_ACCEPTED` - the e-mail then says only that we proceed with the next steps, never that an offer letter follows
   (the user, 2026-12-13), with no joining-form link). Then the
-  candidate is e-mailed their record of the acceptance: the accepted PDF attached, with the offer number / revision,
-  time, typed name, IP, the address the code went to and the letter's SHA-256 - a copy outside our system, so a later
+  candidate is e-mailed their record of the acceptance: the signed PDF attached, with the offer number / revision,
+  time, typed name, IP, the address the code went to and the SHA-256 of the signed PDF and of the letter as sent - a copy outside our system, so a later
   change to the stored letter would show - and the next step: with `joiningFormOnAcceptance` the joining form opens now
   and the e-mail carries its link (`APP_URL/joining-form/<token>`, the same token); without it, the e-mail says HR will
   send the link (2026-11-20). The e-mail is

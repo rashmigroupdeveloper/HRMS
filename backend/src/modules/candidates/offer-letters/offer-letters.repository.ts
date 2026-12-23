@@ -24,6 +24,9 @@ const letterSelect = {
   responseName: true,
   responseIp: true,
   responseUserAgent: true,
+  signatureStorageKey: true,
+  signedStorageKey: true,
+  signedSha256: true,
   declineReason: true,
 } satisfies Prisma.OfferLetterSelect
 

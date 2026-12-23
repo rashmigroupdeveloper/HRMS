@@ -13,9 +13,10 @@ import { formatDate, formatDateTime } from '@/lib/utils'
 import { CandidateCard as Card, CandidatePageFrame } from './components/CandidatePageFrame'
 import { CandidateError } from './components/CandidateError'
 import { candidateMessage } from './components/candidate-message'
+import { SignatureField } from './components/SignatureField'
 
 // The candidate's own page, opened from the link in the offer e-mail (no login - the secret link is the key).
-// They read the letter and accept it (typing their full name) or decline it; both need a one-time code e-mailed to
+// They read the letter and accept it (typing their full name and adding their signature) or decline it; both need a one-time code e-mailed to
 // them. The backend keeps the proof (time, IP, browser, the exact PDF's fingerprint). After acceptance it points to
 // their joining form, a page of its own (JoiningFormPage). Errors show only candidate-safe messages (CandidateError).
 // The letter may be a Letter of Intent (2026-11-16): accepted the same way; the candidate is never promised an offer letter
@@ -83,7 +84,7 @@ function Offer({ token, view }: { token: string; view: View }) {
           </div>
         </dl>
         <Button variant="secondary" className="mt-5 w-full" onClick={() => void openLetter()}>
-          <FileText /> Read the {letterName(view)} (PDF)
+          <FileText /> {view.signed ? `Open your signed ${letterName(view)}` : `Read the ${letterName(view)}`} (PDF)
         </Button>
         {pdfError && <p className="mt-2 text-sm text-negative-ink">{pdfError}</p>}
       </Card>
@@ -134,6 +135,7 @@ function Answer({ token, view }: { token: string; view: View }) {
   const [code, setCode] = useState('')
   const [name, setName] = useState('')
   const [agreed, setAgreed] = useState(false)
+  const [signature, setSignature] = useState<File | null>(null)
   const [reason, setReason] = useState('')
   const [codeSentTo, setCodeSentTo] = useState<string | null>(null)
 
@@ -172,7 +174,7 @@ function Answer({ token, view }: { token: string; view: View }) {
 
   const accepting = choice === 'accept'
   const pending = accept.isPending || decline.isPending
-  const ready = /^\d{6}$/.test(code) && (accepting ? agreed && name.trim().length > 0 : true)
+  const ready = /^\d{6}$/.test(code) && (accepting ? agreed && signature !== null && name.trim().length > 0 : true)
   return (
     <Card>
       <h2 className="text-xl font-light tracking-tight">
@@ -209,11 +211,12 @@ function Answer({ token, view }: { token: string; view: View }) {
               </Label>
               <Input id="name" className="h-11 rounded-xl" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
             </div>
+            <SignatureField name={view.fullName} onChange={setSignature} />
             <label className="flex items-start gap-3 text-sm">
               <Checkbox checked={agreed} onCheckedChange={(v) => setAgreed(v === true)} className="mt-0.5" />
               <span>
-                I have read the {letterName(view)} and accept {answered(view)} and its terms and conditions. I understand that typing my name here is my
-                signature.
+                I have read the {letterName(view)} and accept {answered(view)} and its terms and conditions. The signature above is mine, and I agree
+                that it is placed on the letter.
               </span>
             </label>
           </>
@@ -228,13 +231,16 @@ function Answer({ token, view }: { token: string; view: View }) {
 
         <CandidateError error={accept.error ?? decline.error} />
         <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="ghost" onClick={() => setChoice(null)} disabled={pending}>
+          <Button variant="ghost" onClick={() => {
+              setChoice(null)
+              setSignature(null)
+            }} disabled={pending}>
             Back
           </Button>
           <Button
             variant={accepting ? 'gold' : 'destructive'}
             disabled={!ready || pending}
-            onClick={() => (accepting ? accept.mutate({ token, code, name }) : decline.mutate({ token, code, reason: reason.trim() || undefined }))}
+            onClick={() => (accepting ? signature && accept.mutate({ token, code, name, signature }) : decline.mutate({ token, code, reason: reason.trim() || undefined }))}
           >
             {pending ? 'Saving…' : `${accepting ? 'Accept' : 'Decline'} ${answered(view)}`}
           </Button>

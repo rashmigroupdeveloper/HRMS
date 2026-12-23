@@ -1066,7 +1066,7 @@ function Work({
                       </Text>
                       {!!l.declineReason && <Text style={ui.label}>{l.declineReason}</Text>}
                       <Action
-                        label="Inspect issued letter"
+                        label={l.signed ? 'Inspect signed letter' : 'Inspect issued letter'}
                         color={paper}
                         run={() =>
                           show({ title: words(l.kind), load: () => api.offerLetters.download({ id: l.id }) })

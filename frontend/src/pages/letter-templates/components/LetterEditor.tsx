@@ -25,7 +25,7 @@ import {
 import { useEffect, useState } from 'react'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { LetterBlockView } from './LetterBlockView'
-import { SignatureImageContext } from './letter-images-context'
+import { CandidateSignsContext, SignatureImageContext } from './letter-images-context'
 import { cn } from '@/lib/utils'
 import type { LetterBlockInfo, Placeholder } from './labels'
 import { DEFAULT_SIZE, LETTER_FONT_SIZES as SIZES, LETTER_FONTS as FONTS, parseFontSize } from './letter-fonts'
@@ -57,6 +57,8 @@ type Props = {
   background?: string | null
   // the stamp + signature image, shown in the letter's signature block
   signature?: string | null
+  // the candidate signs this kind of letter, beside the stamp
+  candidateSigns?: boolean
   // a side panel beside the paper (starts level with the paper; the toolbar spans both)
   aside?: React.ReactNode
 }
@@ -73,6 +75,7 @@ export function LetterEditor({
   footer,
   background = null,
   signature = null,
+  candidateSigns = false,
   companyIdentity,
   aside,
 }: Props) {
@@ -316,7 +319,9 @@ export function LetterEditor({
               style={{ padding: `${pageTop(letterhead.header, letterhead.background)}pt ${PAGE.side}pt 0`, fontFamily: 'Roboto, sans-serif' }}
             >
               <SignatureImageContext value={signature}>
-                <EditorContent editor={editor} />
+                <CandidateSignsContext value={candidateSigns}>
+                  <EditorContent editor={editor} />
+                </CandidateSignsContext>
               </SignatureImageContext>
             </div>
           </div>

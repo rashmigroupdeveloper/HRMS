@@ -275,6 +275,7 @@ function TemplateForm({ template, kind, lists, companies, back }: { template: Te
         footer={footerImage}
         background={backgroundImage}
         signature={signatureImage}
+        candidateSigns={kind === 'LETTER_OF_INTENT' || kind === 'OFFER_LETTER'}
         // the template's settings, level with the paper (stays in view, below the toolbar, while scrolling the letter)
         aside={
           <aside className="space-y-4 surface-card p-5 shadow-card lg:sticky lg:top-[8.5rem]">

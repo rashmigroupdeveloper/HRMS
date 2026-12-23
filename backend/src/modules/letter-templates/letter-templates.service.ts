@@ -749,6 +749,23 @@ function fillIn(kind: LetterKind, doc: LetterNode, values: LetterValues, blocks:
   return { doc: walk(doc)!, missing }
 }
 
+// The candidate signs these (the editor draws the box too: LetterTemplatePage's CANDIDATE_SIGNS - change both together)
+const CANDIDATE_SIGNS: ReadonlySet<LetterKind> = new Set<LetterKind>(['LETTER_OF_INTENT', 'OFFER_LETTER'])
+// A letter with the company's stamp in several places has the candidate's box beside the first one only
+const SECOND_SIGNATURE = 'signature_again'
+function oneSignatureBox(doc: LetterNode): LetterNode {
+  let boxed = false
+  const walk = (node: LetterNode): LetterNode => {
+    if (node.type === 'letterBlock' && nameOf(node) === 'signature') {
+      if (boxed) return { ...node, attrs: { ...node.attrs, name: SECOND_SIGNATURE } }
+      boxed = true
+      return node
+    }
+    return node.content ? { ...node, content: node.content.map(walk) } : node
+  }
+  return walk(doc)
+}
+
 async function render(options: {
   kind: LetterKind
   body: LetterNode
@@ -768,12 +785,18 @@ async function render(options: {
   if (options.requireLetterhead && !((letterhead?.header || letterhead?.background || options.companyIdentity?.logo) && letterhead?.signature)) {
     badRequest("This template is not ready - upload its header (or the company logo) and its stamp + signature on the Letter templates page")
   }
-  blocks.signature = letterhead?.signature
+  const companySignature: PdfBlock = letterhead?.signature
     ? { kind: 'image', data: letterhead.signature, width: SIGNATURE_WIDTH }
     : { kind: 'note', text: '[stamp + signature - not uploaded for this template yet]' }
+  // the letters a candidate answers (the user, 2026-12-23): a box for the candidate's signature beside the company's stamp,
+  // on every template - signed when they accept online (offer-letters.service.ts), or by hand on paper
+  const signed = CANDIDATE_SIGNS.has(kind)
+  blocks.signature = signed ? { ...companySignature, signatureBox: { caption: "Candidate's signature", name: values.name?.trim() || ' ' } } : companySignature
+  blocks[SECOND_SIGNATURE] = companySignature
 
-  const { doc, missing } = fillIn(kind, body, values, blocks)
+  const { doc: filled, missing } = fillIn(kind, body, values, blocks)
   if (missing.size) badRequest(`The letter needs: ${[...missing].join(', ')}`)
+  const doc = signed ? oneSignatureBox(filled) : filled
   try {
     return await renderLetterPdf({ doc, blocks, header: letterhead?.header, footer: letterhead?.footer, background: letterhead?.background, companyIdentity: options.companyIdentity, title })
   } catch (error) {

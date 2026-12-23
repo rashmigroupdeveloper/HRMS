@@ -2,7 +2,7 @@ import { NodeViewWrapper, type ReactNodeViewProps } from '@tiptap/react'
 import { useContext } from 'react'
 import { cn } from '@/lib/utils'
 import type { ExampleTable } from './labels'
-import { SignatureImageContext } from './letter-images-context'
+import { CandidateSignsContext, SignatureImageContext } from './letter-images-context'
 
 // How a letter block shows on the editor's page, as the PDF prints it:
 // - the stamp + signature: the uploaded image, 110 pt wide, 4 pt above and below (else a box saying what goes there);
@@ -13,6 +13,7 @@ import { SignatureImageContext } from './letter-images-context'
 
 export function LetterBlockView({ node, extension }: ReactNodeViewProps) {
   const signature = useContext(SignatureImageContext)
+  const candidateSigns = useContext(CandidateSignsContext)
   const name = String(node.attrs.name)
   const options = extension.options as { labels: Record<string, string>; examples: Record<string, ExampleTable> }
   const label = options.labels[name] ?? name
@@ -21,8 +22,9 @@ export function LetterBlockView({ node, extension }: ReactNodeViewProps) {
   if (name === 'signature' && signature) {
     return (
       <NodeViewWrapper className="py-[4pt]">
-        <div data-block={name} className="w-fit rounded-lg" title={label}>
+        <div data-block={name} className={cn('flex items-start justify-between rounded-lg', !candidateSigns && 'w-fit')} title={label}>
           <img src={signature} alt={label} draggable={false} className="block h-auto w-[110pt]" />
+          {candidateSigns && <CandidateBox />}
         </div>
       </NodeViewWrapper>
     )
@@ -37,7 +39,7 @@ export function LetterBlockView({ node, extension }: ReactNodeViewProps) {
     )
   }
   return (
-    <NodeViewWrapper className={name === 'signature' ? 'py-[12pt]' : 'pt-[4pt] pb-[10pt]'}>
+    <NodeViewWrapper className={name === 'signature' ? cn('py-[12pt]', candidateSigns && 'flex items-start gap-[20pt] [&>.letter-block]:flex-1') : 'pt-[4pt] pb-[10pt]'}>
       <div data-block={name} className="letter-block">
         <span className="letter-block-title">{label}</span>
         <span className="letter-block-hint">
@@ -46,7 +48,20 @@ export function LetterBlockView({ node, extension }: ReactNodeViewProps) {
             : 'Filled from the offer when the letter is written'}
         </span>
       </div>
+      {name === 'signature' && candidateSigns && <CandidateBox />}
     </NodeViewWrapper>
+  )
+}
+
+// The empty box the candidate signs in - on accepting online, or by hand (backend core/pdf/signature-box.ts, the same sizes)
+function CandidateBox() {
+  return (
+    <div className="w-[190pt] shrink-0 pt-[52pt] text-left text-[9pt] leading-[1.17] text-black/65" title="The candidate's signature is placed here when they accept online">
+      <div className="mb-[4pt] border-t border-black/65" />
+      Candidate's signature
+      <div className="text-[10pt] font-bold text-black">Candidate's name</div>
+      Date:
+    </div>
   )
 }
 

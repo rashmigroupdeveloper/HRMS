@@ -480,6 +480,13 @@ model OfferLetter {
   responseName      String?        @map("response_name")
   responseIp        String?        @map("response_ip")
   responseUserAgent String?        @map("response_user_agent")
+  // The candidate's signature on an online acceptance (the user, 2026-12-23): the cleaned picture they uploaded or drew,
+  // and a copy of the letter with it placed in the candidate's signature box, with that copy's own SHA-256. The letter as
+  // sent (`storageKey`, `sha256`) never changes. All three set together with the answer; null on a decline, on an answer
+  // on paper and on letters accepted before.
+  signatureStorageKey String?      @map("signature_storage_key")
+  signedStorageKey    String?      @map("signed_storage_key")
+  signedSha256        String?      @map("signed_sha256") @db.Char(64)
   // Optional reason given when declining - drop-out analysis
   declineReason     String?        @map("decline_reason")
   createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)

@@ -2,7 +2,8 @@ import { idSchema, nameSchema } from '#shared/schemas/common.schema'
 import { employeesSchemas } from '#modules/employees'
 import { z } from 'zod'
 
-export const offerLetterIdInput = z.object({ id: idSchema })
+// One sent letter: the copy the candidate signed when there is one, or (`original`) the letter as it was sent
+export const downloadLetterInput = z.object({ id: idSchema, original: z.boolean().optional() })
 
 // Sending / previewing an offer letter: the candidate (`id`) and the letter template HR picked
 export const offerTemplateInput = z.object({ id: idSchema, templateId: idSchema })
@@ -29,11 +30,14 @@ export const codeSchema = z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit 
 
 export const tokenInput = z.object({ token: tokenSchema })
 
+const MAX_SIGNATURE_BYTES = 1024 * 1024
 export const acceptOnlineInput = z.object({
   token: tokenSchema,
   code: codeSchema,
   // The candidate types their full name as it is on the letter - their electronic acceptance
   name: z.string().trim().min(1, 'Type your full name').max(300),
+  // Their signature (the user, 2026-12-23): the picture the page cleaned from their photo or drawing - a small PNG
+  signature: z.file('Add your signature').min(1, 'Add your signature').max(MAX_SIGNATURE_BYTES, 'The signature picture is too large - add it again'),
 })
 
 export const declineOnlineInput = z.object({

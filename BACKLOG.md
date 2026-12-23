@@ -275,8 +275,8 @@ forgotten filters and grant hand-outs) on 2026-11-17. A role says WHAT (areas, V
 - **When deployed:** the IP kept as proof of an online answer is right behind a proxy on the same machine (nginx /
   IIS - `trust proxy` is `loopback`, 2026-11-13). If the proxy / load balancer runs on another machine, add its
   address to `trust proxy` in `app.ts`, otherwise the proxy's IP is recorded.
-- **Maybe later:** e-mail HR when a candidate answers online (today HR sees it on the candidate); Aadhaar eSign for
-  the appointment letter if HR / legal want a stronger signature than the online acceptance.
+- **Maybe later:** Aadhaar eSign for the appointment letter if HR / legal want a stronger signature than the online
+  acceptance.
 
 ### 6. Automatic reminders (background jobs)
 - **Done (2026-11-16, phase 5 - `src/worker.ts`, run with `npm run worker -w backend`):** offers past their valid-until
@@ -2526,9 +2526,6 @@ links, up to 5 PDF / JPG / PNG files, withdrawn rather than deleted. Left out on
 
 Built: a switch per kind of e-mail (the approval notices per request type), the "never e-mail" list, the area
 `EMAIL_SETTINGS` and the page `/manage/email-settings` (CLAUDE.md, "E-mail switches").
-- **The local database `hrms_new` does not have the migration** `20261222140000_mail_switches` (nor three earlier ones
-  of other work): `.env` pointed at the live server's database that day, so nothing was applied by hand. Apply it when
-  `.env` is back on `hrms_new`. The server gets the tables from the release deploy's `db push`.
 - **On the server nobody but the Super Admin role has the area** until it is given on Roles & access.
 - **The list is by address, not by person** (chosen while building): a person's work and personal address are two
   entries, and a changed address must be added again. A list by employee would follow the person - ask the user if the

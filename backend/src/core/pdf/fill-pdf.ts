@@ -17,11 +17,13 @@ export type PdfMark =
   // a picture fitted inside a box (kept in proportion, centred) - e.g. the photo; the caller checks the image first
   | { kind: 'image'; page: number; x0: number; y0: number; x1: number; y1: number; bytes: Uint8Array; type: 'image/png' | 'image/jpeg' }
 
-const INK = rgb(0.04, 0.12, 0.45)
+// Pen blue: what is filled in by hand on a paper form (and the date beside an online signature)
+export const PEN_INK = [0.04, 0.12, 0.45] as const
+const INK = rgb(...PEN_INK)
 const MIN_SIZE = 5.5
 
 // The built-in PDF fonts only know Western characters: accents are dropped and anything else becomes "?"
-function printable(text: string): string {
+export function printable(text: string): string {
   return text
     .normalize('NFKD')
     .replace(/[̀-ͯ]/g, '')

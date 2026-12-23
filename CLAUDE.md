@@ -737,6 +737,12 @@ frontend/src/
  Master Control account see it (`candidatesService.seesPhoto`; `candidates.documents.photo`, and the `PHOTO` through
  `documents.download`); HR with Onboarding Edit covering the candidate may add or change it (`uploadPhoto`) without seeing
  it - "Photo added"; everyone else sees initials. From DRAFT to ACCEPTED.
+- **The candidate's signature (the user, 2026-12-23):** accepting a Letter of Intent or formal offer online needs the
+ candidate's signature - a photo cleaned in their browser (`pages/offer-response/components/signature-image.ts`; the photo
+ itself is never sent) or drawn. Every letter of the two kinds has a "Candidate's signature" box beside the company's
+ stamp (`core/pdf/signature-box.ts`), so a template needs no signature lines of its own; the PDF itself says where the box
+ is. `acceptOnline` places the signature and time on a **copy** (`OfferLetter.signedStorageKey / signedSha256`); the letter
+ as sent never changes. HR with Onboarding View covering the candidate, and the candidate, open the signed copy; HR also the original.
 - **Disconnected RPC responses (2026-11-30):** after a procedure completes, the shared handler discards its response
   body if the request AbortSignal is already aborted, before the Node adapter constructs a multipart producer. Never
   suppress process exceptions to hide cancelled export failures, or silently undo a completed authorized action.

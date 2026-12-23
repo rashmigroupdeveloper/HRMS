@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path'
 import pdfmake from 'pdfmake'
 import type { Content } from 'pdfmake'
 import { validateLetterImage } from './letter-images.js'
+import { type SignatureBox, signatureBoxContent } from './signature-box.js'
 
 // Writes a letter as an A4 PDF (pdfmake) from a rich-text document - the JSON the letter editor (TipTap) produces.
 // Knows nothing about HR: the caller replaces the `field` nodes with the words and gives the `letterBlock` contents.
@@ -59,9 +60,10 @@ export type PdfTable = { kind: 'table'; widths: (number | '*')[]; rows: PdfCell[
 export type PdfBlock =
   | PdfTable
   // PNG or JPEG; width in points (1/72 inch)
-  | { kind: 'image'; data: Uint8Array; width: number }
+  // `signatureBox`: an empty box at its right for the reader's own signature (once per letter - signature-box.ts)
+  | { kind: 'image'; data: Uint8Array; width: number; signatureBox?: SignatureBox | undefined }
   // a grey stand-in (e.g. in a preview where the image is not uploaded yet)
-  | { kind: 'note'; text: string }
+  | { kind: 'note'; text: string; signatureBox?: SignatureBox | undefined }
 
 export type LetterPdfInput = {
   // the document with every field already replaced by text
@@ -189,8 +191,12 @@ function blockContent(name: string, blocks: Record<string, PdfBlock>): Content {
   const block = blocks[name]
   if (!block) throw new Error(`The letter uses the block "${name}", which has no content`)
   if (block.kind === 'table') return tableContent(block, name)
-  if (block.kind === 'note') return { text: block.text, italics: true, color: '#888888', margin: [0, 12, 0, 12] }
-  return { image: dataUrl(block.data), width: block.width, margin: [0, 4, 0, 4] }
+  const own: Content = block.kind === 'note'
+    ? { text: block.text, italics: true, color: '#888888', margin: [0, 12, 0, 12] }
+    : { image: dataUrl(block.data), width: block.width, margin: [0, 4, 0, 4] }
+  if (!block.signatureBox) return own
+  // both signatures side by side, never split over two pages
+  return { unbreakable: true, stack: [{ columns: [{ width: '*', stack: [own] }, signatureBoxContent(block.signatureBox)], columnGap: 20 }] }
 }
 
 // A numbered list: "1." at the top level, "4.1" for a sub-list inside item 4; a bullet list uses "•"

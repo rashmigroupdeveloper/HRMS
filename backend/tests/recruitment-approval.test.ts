@@ -1,3 +1,5 @@
+import { PDFDocument } from 'pdf-lib'
+import { signaturePng } from './helpers/signature.js'
 import { once } from 'node:events'
 import { createApp } from '../src/app.js'
 import { testCandidateMasters, approveReviewDocuments, attachReviewPayslip, createApprovedCandidate, prepareAcceptedOverseasCandidate, testLoiTemplateId } from './helpers/candidates.js'
@@ -35,7 +37,10 @@ describe('hiring approval: draft to CEO sign-off', () => {
   const hr = userWith({ id: 0, employeeCode: 'SYSTEM' }, [], { isSuperAdmin: true })
   beforeAll(async () => {
     const writer = await vi.importActual<typeof import('../src/modules/letter-templates/letter-templates.service.js')>('../src/modules/letter-templates/letter-templates.service.js')
-    vi.spyOn(writer, 'writeLetter').mockResolvedValue(Buffer.from('%PDF-1.4\n%%EOF'))
+    // a real (blank) PDF: accepting online puts the signature on a copy of it
+    const letterFile = await PDFDocument.create()
+    letterFile.addPage()
+    vi.spyOn(writer, 'writeLetter').mockResolvedValue(Buffer.from(await letterFile.save()))
     company = await createCompany()
     plant = await createPlant(company.id)
     department = await createDepartment()
@@ -265,7 +270,7 @@ describe('hiring approval: draft to CEO sign-off', () => {
     await prisma.offerLetter.update({where:{id:letter.id},data:{otpHash:createHash('sha256').update(`${letter.id}:${code}`).digest('hex'),otpValidUntil:new Date(Date.now()+60000)}})
     // the first link stopped working with the new one
     const token = new URL(again.link).pathname.split('/').at(-1)!
-    await offerLettersService.acceptOnline({token,code,name:`QA candidate ${company.code}`},{ip:null,userAgent:null})
+    await offerLettersService.acceptOnline({token,code,name:`QA candidate ${company.code}`,signature:signaturePng()},{ip:null,userAgent:null})
     await progress('LOI_ACCEPTED', 1)
     expect((await approvalView(c.id,hr)).ready).toBe(true)
     const formal = await offerLettersService.sendOffer(c.id,offer,hr)
@@ -276,7 +281,7 @@ describe('hiring approval: draft to CEO sign-off', () => {
     await expect(offerLettersService.acceptOnPaper(c.id,hr)).rejects.toThrow('must accept this letter online')
     const second = await prisma.offerLetter.findFirstOrThrow({where:{candidateId:c.id,kind:'OFFER_LETTER'}})
     await prisma.offerLetter.update({where:{id:second.id},data:{otpHash:createHash('sha256').update(`${second.id}:${code}`).digest('hex'),otpValidUntil:new Date(Date.now()+60000)}})
-    await offerLettersService.acceptOnline({token:new URL(formal.link).pathname.split('/').at(-1)!,code,name:`QA candidate ${company.code}`},{ip:null,userAgent:null})
+    await offerLettersService.acceptOnline({token:new URL(formal.link).pathname.split('/').at(-1)!,code,name:`QA candidate ${company.code}`,signature:signaturePng()},{ip:null,userAgent:null})
     // after the CEO's approval only Master Control changes the offer - the e-mail too (the user, 2026-12-18)
     await expect(candidatesService.updateCandidate({id:c.id,personalEmail:null},hr)).rejects.toMatchObject({code:'FORBIDDEN'})
     await prisma.candidate.update({where:{id:c.id},data:{personalEmail:null},select:{id:true}})
@@ -324,8 +329,8 @@ describe('hiring approval: draft to CEO sign-off', () => {
     try {
       const sent = await offerLettersService.sendOffer(c.id,loi,hr)
       const loiToken = await ready(sent.link,'LETTER_OF_INTENT',sender.id)
-      await expect(offerLettersService.acceptOnline({token:loiToken,code:'000000',name},proof)).rejects.toThrow('Wrong code')
-      await offerLettersService.acceptOnline({token:loiToken,code,name},proof)
+      await expect(offerLettersService.acceptOnline({token:loiToken,code:'000000',name,signature:signaturePng()},proof)).rejects.toThrow('Wrong code')
+      await offerLettersService.acceptOnline({token:loiToken,code,name,signature:signaturePng()},proof)
       await vi.waitFor(()=>expect(toHr()).toHaveLength(3))
       expect(toHr().map(m=>m.to).sort()).toEqual(Object.values(emails).sort())
       for(const mail of toHr()) {
@@ -559,7 +564,7 @@ describe('hiring approval: draft to CEO sign-off', () => {
     const code = '518204'
     const withCode = () => prisma.offerLetter.update({where:{id:letter.id},data:{otpHash:createHash('sha256').update(`${letter.id}:${code}`).digest('hex'),otpValidUntil:new Date(Date.now()+60000)}})
     await withCode()
-    await offerLettersService.acceptOnline({token:new URL(sent.link).pathname.split('/').at(-1)!,code,name:`QA candidate ${company.code}`},{ip:null,userAgent:null})
+    await offerLettersService.acceptOnline({token:new URL(sent.link).pathname.split('/').at(-1)!,code,name:`QA candidate ${company.code}`,signature:signaturePng()},{ip:null,userAgent:null})
     // outside the Onboarding Edit range: as if it did not exist
     await expect(offerLettersService.skipOffer(c.id,outside)).rejects.toMatchObject({code:'NOT_FOUND'})
     const skipped = await offerLettersService.skipOffer(c.id,hr)

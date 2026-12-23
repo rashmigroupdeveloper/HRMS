@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, Copy, Download, FileText, Link2, Mail, Send, TriangleAlert, X } from 'lucide-react'
+import { Check, Copy, Download, FileSignature, FileText, Link2, Mail, Send, TriangleAlert, X } from 'lucide-react'
 import { useState } from 'react'
 import { EmployeePicker, type PickedEmployee } from '@/components/EmployeePicker'
 import { FormError } from '@/components/FormError'
@@ -405,10 +405,18 @@ export function OfferLettersCard({ candidate }: { candidate: Candidate }) {
                 </p>
               )}
               {letter.respondedAt && <p className="truncate font-mono text-xs text-muted-foreground" title="SHA-256 fingerprint of the exact PDF the candidate answered">PDF fingerprint {letter.sha256}</p>}
+              {letter.signedSha256 && <p className="truncate font-mono text-xs text-muted-foreground" title="SHA-256 fingerprint of the PDF with the candidate's signature">Signed fingerprint {letter.signedSha256}</p>}
             </div>
-            <Button variant="ghost" size="sm" onClick={() => void openPdf(() => client.candidates.offerLetters.download({ id: letter.id }), setError)}>
-              <Download /> PDF
-            </Button>
+            <div className="flex flex-wrap items-center gap-1">
+              {letter.signed && (
+                <Button variant="secondary" size="sm" className="max-sm:h-9" onClick={() => void openPdf(() => client.candidates.offerLetters.download({ id: letter.id }), setError)}>
+                  <FileSignature /> Signed letter
+                </Button>
+              )}
+              <Button variant="ghost" size="sm" className="max-sm:h-9" onClick={() => void openPdf(() => client.candidates.offerLetters.download({ id: letter.id, original: true }), setError)}>
+                <Download /> {letter.signed ? 'As sent' : 'PDF'}
+              </Button>
+            </div>
           </li>
         ))}
       </ul>

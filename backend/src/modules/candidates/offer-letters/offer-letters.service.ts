@@ -6,11 +6,14 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto
 import { env } from '#core/config/env'
 import { prisma, SYSTEM_ACTOR, type ActorId, type EmploymentType, type Salutation } from '#core/db/prisma'
 import { notSentReason, sendMail } from '#core/mail/mailer'
+import { InvalidLetterImageError, validateLetterImage } from '#core/pdf/letter-images'
+import { signPdf } from '#core/pdf/signature-box'
 import { copyFile, deleteFile, isOldKey, readStoredFile, saveFile, type FilePlace } from '#core/storage/file-storage'
 import { employeesService } from '#modules/employees'
 import { letterTemplatesService } from '#modules/letter-templates'
 import { companiesService } from '#modules/organization'
 import { today } from '#shared/utils/dates'
+import { detectFileType } from '#shared/utils/file-type'
 import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
 import * as candidatesService from '../candidates.service.js'
@@ -31,7 +34,8 @@ import type { acceptOnlineInput, declineOnlineInput } from './offer-letters.sche
 // - Only the SHA-256 of the link token and of the one-time code are stored.
 
 // Stored as offer-letters/<company code>/<offer number>/rev-<n>/<date>_<random>.pdf
-// (e.g. offer-letters/RML/RML-OFFER-2026-0001/rev-0/2026-11-13_9e8f7a6b.pdf)
+// (e.g. offer-letters/RML/RML-OFFER-2026-0001/rev-0/2026-11-13_9e8f7a6b.pdf);
+// the candidate's signature and the signed copy are beside it: .../rev-0-signature/ and .../rev-0-signed/
 const placeOf = (companyCode: string, offerNumber: string, revision: number): FilePlace => ({
   area: 'offer-letters',
   owner: [companyCode, offerNumber],
@@ -89,8 +93,13 @@ const numberOf = (letter: { kind: string }, candidate: { offerNumber: string | n
 // The revision of the letter among the letters of its kind (0 = the first Letter of Intent / the first full offer)
 const revisionOfKind = (letter: { candidateId: number; kind: SentKind | LetterRow['kind']; revision: number }) =>
   offerLettersRepository.countEarlier(letter.candidateId, letter.kind, letter.revision)
-const fileNameOf = (offerNumber: string, revision: number, kind: string = 'OFFER_LETTER') =>
-  `${kind === 'LETTER_OF_INTENT' ? 'Letter of Intent' : 'Offer letter'} ${offerNumber.replace(/\//g, '-')}${revision > 0 ? ` rev ${revision}` : ''}.pdf`
+const fileNameOf = (offerNumber: string, revision: number, kind: string = 'OFFER_LETTER', signed = false) =>
+  `${kind === 'LETTER_OF_INTENT' ? 'Letter of Intent' : 'Offer letter'} ${offerNumber.replace(/\//g, '-')}${revision > 0 ? ` rev ${revision}` : ''}${signed ? ' signed' : ''}.pdf`
+// The letter's PDF: the copy the candidate signed when there is one, else (or with `original`) the letter as sent
+async function letterFile(letter: LetterRow, candidate: Candidate, original = false) {
+  const signedKey = original ? null : letter.signedStorageKey
+  return pdfFile(await readStoredFile(signedKey ?? letter.storageKey), fileNameOf(numberOf(letter, candidate), await revisionOfKind(letter), letter.kind, signedKey !== null))
+}
 
 // --- Writing the letter ---
 
@@ -549,6 +558,9 @@ export async function listOfferLetters(candidateId: number, viewer: CurrentUser)
     responseIp: r.responseIp,
     responseUserAgent: r.responseUserAgent,
     declineReason: r.declineReason,
+    // the candidate signed it online: `download` gives that copy, and this is its fingerprint
+    signed: r.signedStorageKey !== null,
+    signedSha256: r.signedSha256,
   }))
 }
 
@@ -558,11 +570,11 @@ async function getLetter(id: number) {
   return letter
 }
 
-// One sent letter, exactly as sent
-export async function downloadOfferLetter(id: number, viewer: CurrentUser) {
+// One sent letter: the copy the candidate signed when there is one (the user, 2026-12-23), or (`original`) exactly as sent
+export async function downloadOfferLetter(id: number, viewer: CurrentUser, original = false) {
   const letter = await getLetter(id)
   const candidate = await candidatesService.getCandidateFor(viewer, letter.candidateId)
-  return pdfFile(await readStoredFile(letter.storageKey), fileNameOf(numberOf(letter, candidate), await revisionOfKind(letter), letter.kind))
+  return letterFile(letter, candidate, original)
 }
 
 // OFFERED -> ACCEPTED on paper: HR first uploads the signed copy (document SIGNED_OFFER_LETTER) as proof.
@@ -641,6 +653,8 @@ export async function viewByToken(token: string) {
     // where the one-time code goes; none = the offer can only be answered on paper / through HR
     codeEmail: candidate.personalEmail ? maskEmail(candidate.personalEmail) : null,
     respondedAt: letter.respondedAt,
+    // the letter `download` gives has their signature on it
+    signed: letter.signedStorageKey !== null,
     // accepted and not joined yet: the link opens the candidate's joining form (candidates.portal.*)
     joiningFormOpen: isPortalOpen(state, candidate, isLatest),
     // after accepting the offer, what the page tells the candidate (it shows no joining-form button - 2026-11-20):
@@ -651,7 +665,7 @@ export async function viewByToken(token: string) {
 
 export async function downloadByToken(token: string) {
   const { letter, candidate } = await findByToken(token)
-  return pdfFile(await readStoredFile(letter.storageKey), fileNameOf(numberOf(letter, candidate), await revisionOfKind(letter), letter.kind))
+  return letterFile(letter, candidate)
 }
 
 // E-mails a 6-digit code (valid 10 minutes) to the candidate's address; a new one at most every 60 seconds and
@@ -768,20 +782,24 @@ type Proof = { ip: string | null; userAgent: string | null }
 
 // The candidate accepts online: right code + their full name typed as on the letter. The offer becomes ACCEPTED
 // (by System); the letter keeps the proof (name, time, IP, browser) next to the SHA-256 of the exact PDF, and the
-// candidate is e-mailed the accepted letter with that proof.
-export async function acceptOnline({ token, code, name }: z.infer<typeof acceptOnlineInput>, proof: Proof) {
+// candidate is e-mailed the accepted letter with that proof. Their signature (2026-12-23) is placed in the letter's
+// signature box on a copy - the signed letter HR and the candidate open; the letter as sent is never changed.
+export async function acceptOnline({ token, code, name, signature }: z.infer<typeof acceptOnlineInput>, proof: Proof) {
   const { letter, candidate, state } = await findByToken(token)
   assertOpen(state)
+  const picture = await readSignature(signature)
   await checkCode(letter, code)
   if (!sameName(name, fullName(candidate))) {
     throw new ORPCError('BAD_REQUEST', { message: `Type your full name exactly as it is on the letter: ${fullName(candidate)}` })
   }
   const acceptedAt = new Date()
+  const signed = await saveSignedLetter(letter, candidate, picture, name.trim(), acceptedAt)
   await prisma.$transaction(async (tx) => {
     await offerLettersRepository.update(
       letter.id,
       {
         response: 'ACCEPTED',
+        ...signed.columns,
         respondedAt: acceptedAt,
         respondedById: SYSTEM_ACTOR,
         responseName: name.trim(),
@@ -799,12 +817,68 @@ export async function acceptOnline({ token, code, name }: z.infer<typeof acceptO
     )
     if (isLoi(letter)) await candidatesService.recordLoiAccepted(candidate.id, SYSTEM_ACTOR, tx)
     else await candidatesService.recordOfferAccepted(candidate.id, SYSTEM_ACTOR, tx)
+  }).catch(async (error: unknown) => {
+    // not accepted after all (e.g. HR changed the offer at the same moment): no orphan files
+    await Promise.all([signed.columns.signatureStorageKey, signed.columns.signedStorageKey].map((key) => deleteFile(key).catch(() => undefined)))
+    throw error
   })
-  void emailAcceptance(candidate, letter, token, { acceptedAt, name: name.trim(), ip: proof.ip }).catch((error: unknown) =>
+  void emailAcceptance(candidate, letter, token, signed, { acceptedAt, name: name.trim(), ip: proof.ip }).catch((error: unknown) =>
     console.error(`[mail] the acceptance e-mail for offer letter ${letter.id} failed:`, error),
   )
   tellHr(candidate, letter, { accepted: true, at: acceptedAt })
   return viewByToken(token)
+}
+
+// The signature the candidate's page sends: a PNG that can be drawn on the letter, never larger than the page makes it
+// (900 x 300, signature-image.ts). Checked before the one-time code, so a bad picture does not cost a try.
+const MAX_SIGNATURE_WIDTH = 1200
+const MAX_SIGNATURE_HEIGHT = 600
+async function readSignature(file: Blob): Promise<Uint8Array> {
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  const refuse = (): never => {
+    throw new ORPCError('BAD_REQUEST', { message: 'This signature picture could not be read. Please add your signature again.' })
+  }
+  if (detectFileType(bytes) !== 'image/png' || bytes.length < 33) return refuse()
+  const size = new DataView(bytes.buffer)
+  if (size.getUint32(16) > MAX_SIGNATURE_WIDTH || size.getUint32(20) > MAX_SIGNATURE_HEIGHT) return refuse()
+  try {
+    await validateLetterImage(bytes)
+  } catch (error) {
+    if (error instanceof InvalidLetterImageError) return refuse()
+    throw error
+  }
+  return bytes
+}
+
+// Writes the signed copy of the letter and stores it with the signature; the caller saves the columns
+async function saveSignedLetter(letter: LetterRow, candidate: Candidate, signature: Uint8Array, name: string, at: Date) {
+  const number = numberOf(letter, candidate)
+  const word = isLoi(letter) ? 'Letter of Intent' : 'offer letter'
+  const pdf = await signPdf(new Uint8Array(await readStoredFile(letter.storageKey)), {
+    signature,
+    name,
+    signedAt: acceptedTime(at),
+    // a letter sent before the signature box (2026-12-23) is signed on a page of its own
+    page: {
+      title: `Acceptance of the ${word}`,
+      lines: [
+        `${isLoi(letter) ? 'Letter of Intent' : 'Offer letter'}: ${number}`,
+        `Company: ${candidate.company.name}`,
+        `Position: ${candidate.designation.name}`,
+        `I have read this ${word} and accept it and its terms and conditions.`,
+      ],
+      caption: "Candidate's signature",
+    },
+  })
+  const place = placeOf(candidate.company.code, number, letter.revision)
+  const signatureStorageKey = await saveFile({ ...place, what: `${place.what}-signature` }, 'image/png', signature)
+  try {
+    const signedStorageKey = await saveFile({ ...place, what: `${place.what}-signed` }, 'application/pdf', pdf)
+    return { pdf, columns: { signatureStorageKey, signedStorageKey, signedSha256: sha256(pdf) } }
+  } catch (error) {
+    await deleteFile(signatureStorageKey).catch(() => undefined)
+    throw error
+  }
 }
 
 type Answer = { accepted: boolean; at: Date; reason?: string | undefined }
@@ -853,6 +927,7 @@ async function emailHrAnswer(candidate: Candidate, letter: LetterRow, { accepted
           `Joining date: ${letterTemplatesService.letterDate(candidate.proposedJoiningDate)}`,
           ...(accepted ? [] : [`Reason:       ${reason || 'not given'}`]),
           ...(next ? ['', next] : []),
+          ...(accepted ? ['', 'The letter with their signature is on the candidate page, under Letters sent.'] : []),
           '',
           `Open the candidate: ${env.APP_URL.replace(/\/$/, '')}/manage/onboarding/${candidate.id}`,
           '',
@@ -872,11 +947,10 @@ const acceptedTime = (date: Date) =>
 // After an online acceptance: the candidate gets their own copy of what they accepted - the letter itself and the
 // proof. A copy outside our system: if the stored letter (or its SHA-256) were ever changed, it would no longer match.
 // Started in the background like the code e-mail (the candidate does not wait); a failure is only logged.
-async function emailAcceptance(candidate: Candidate, letter: LetterRow, token: string, accepted: { acceptedAt: Date; name: string; ip: string | null }) {
+async function emailAcceptance(candidate: Candidate, letter: LetterRow, token: string, signed: Awaited<ReturnType<typeof saveSignedLetter>>, accepted: { acceptedAt: Date; name: string; ip: string | null }) {
   const offerNumber = numberOf(letter, candidate)
   const loi = isLoi(letter)
   const rev = await revisionOfKind(letter)
-  const pdf = await readStoredFile(letter.storageKey)
   const salutation = candidate.salutation ? `${SALUTATION[candidate.salutation]} ` : ''
   await sendMail({
     kind: 'CANDIDATE_ACCEPTANCE',
@@ -886,16 +960,17 @@ async function emailAcceptance(candidate: Candidate, letter: LetterRow, token: s
       `Dear ${salutation}${fullName(candidate)},`,
       '',
       `Thank you for accepting our ${loi ? 'Letter of Intent' : 'offer'} for the position of ${candidate.designation.name} at ${candidate.company.name}.`,
-      'This e-mail is your record of the acceptance. The letter you accepted is attached - please keep it.',
+      'This e-mail is your record of the acceptance. The letter with your signature is attached - please keep it.',
       '',
       `${loi ? 'Letter of Intent:' : 'Offer letter:    '} ${offerNumber}${rev > 0 ? ` (revision ${rev})` : ''}`,
       `Accepted on:      ${acceptedTime(accepted.acceptedAt)}`,
       `Name typed:       ${accepted.name}`,
       `From IP address:  ${accepted.ip ?? 'not known'}`,
       `Confirmed with:   a one-time code sent to ${candidate.personalEmail}`,
-      `Letter SHA-256:   ${letter.sha256}`,
+      `Signed letter:    ${signed.columns.signedSha256}`,
+      `Letter as sent:   ${letter.sha256}`,
       '',
-      'The SHA-256 is the fingerprint of the attached PDF: any change to the file would change it.',
+      'The last two are SHA-256 fingerprints - of the attached signed PDF and of the letter as it was sent to you: any change to a file would change its fingerprint.',
       '',
       ...(loi
         ? ['We will now proceed with the next steps and get in touch with you.', 'If you did not accept this Letter of Intent, reply to this e-mail at once.']
@@ -911,7 +986,7 @@ async function emailAcceptance(candidate: Candidate, letter: LetterRow, token: s
       'Regards,',
       `HR - ${candidate.company.name}`,
     ].join('\n'),
-    attachments: [{ filename: fileNameOf(offerNumber, rev, letter.kind), content: Buffer.from(pdf), contentType: 'application/pdf' }],
+    attachments: [{ filename: fileNameOf(offerNumber, rev, letter.kind, true), content: Buffer.from(signed.pdf), contentType: 'application/pdf' }],
   })
 }
 

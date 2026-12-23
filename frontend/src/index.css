@@ -25,6 +25,7 @@
   /* extra Warm Editorial tokens */
   --color-surface-2: var(--surface-2);
   --color-hero: var(--hero);
+  --color-pen-ink: var(--pen-ink);
   --color-hero-foreground: var(--hero-foreground);
   --color-hero-muted: var(--hero-muted);
   --color-gold: var(--gold);
@@ -85,6 +86,8 @@
   --hero: #1c1c1e;
   --hero-foreground: #fbf9f3;
   --hero-muted: #9b978d;
+  /* a candidate's drawn signature, on white paper in both themes - the pen blue of the PDFs (PEN_INK, backend fill-pdf.ts) */
+  --pen-ink: #0a1f73;
   --gold: #f5c518;
   --gold-foreground: #1c1c1e;
   --gold-soft: #fbeec0;
